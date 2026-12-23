@@ -148,6 +148,8 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 	writeFile(t, unfinished, append(append([]byte(nil), leaf.cert...), intermediate[:len(intermediate)/2]...))
 	cutAtBegin := filepath.Join(dir, "cut-at-begin")
 	writeFile(t, cutAtBegin, append(append([]byte(nil), leaf.cert...), "-----BEG"...))
+	cutInDashes := filepath.Join(dir, "cut-in-dashes")
+	writeFile(t, cutInDashes, append(append([]byte(nil), leaf.cert...), "---"...))
 	notACert := filepath.Join(dir, "not-a-cert")
 	writeFile(t, notACert, append(append([]byte(nil), leaf.cert...),
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("junk")})...))
@@ -164,6 +166,7 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 		"key of another certificate": {certFile, otherKey, []string{"server.tls.cert_file", "server.tls.key_file"}},
 		"unfinished intermediate":    {unfinished, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"cut in the next BEGIN line": {cutAtBegin, leafKey, []string{"server.tls.cert_file", "unfinished"}},
+		"cut in the next dashes":     {cutInDashes, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"intermediate that is none":  {notACert, leafKey, []string{"server.tls.cert_file"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -316,7 +319,11 @@ func TestCertReloader_ASlowReadHoldsNoOtherHandshake(t *testing.T) {
 		t.Error("a second handshake waits for the first one's read")
 	}
 	releaseRead()
-	<-first
+	select {
+	case <-first:
+	case <-time.After(2 * time.Second):
+		t.Error("the first handshake does not return after its read ends")
+	}
 }
 
 // Many handshakes arrive at once while the files change: run with -race.

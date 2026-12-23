@@ -128,7 +128,9 @@ func wholeChain(certPEM []byte, chain [][]byte) error {
 		blocks, tail = blocks+1, rest
 	}
 	// Dashes behind the last whole block are a next one that was cut off.
-	if blocks != bytes.Count(certPEM, []byte("-----BEGIN ")) || bytes.Contains(tail, []byte("-----")) {
+	end := bytes.TrimSpace(tail)
+	lastLine := end[bytes.LastIndexByte(end, '\n')+1:]
+	if blocks != bytes.Count(certPEM, []byte("-----BEGIN ")) || bytes.HasPrefix(lastLine, []byte("-")) {
 		return errors.New("a PEM block is unfinished or malformed")
 	}
 	for _, der := range chain {
