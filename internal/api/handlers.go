@@ -442,9 +442,10 @@ func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The body is decoded over the stored values, so a field that it leaves out keeps its value. A
-	// field that it sends, also as an empty text, is taken as sent. The three times stay empty: the
-	// version check reads the updated_at that the client sent, and the save keeps the other two.
+	// The body is decoded over the stored values, so a field that it leaves out, or sends as null,
+	// keeps its value. A field that it sends, also as an empty text, is taken as sent. The three
+	// times are not prefilled: the version check reads the updated_at that the client sent, and the
+	// save keeps a stored created_at and last_seen where the body gives none.
 	updatedDevice := database.Device{
 		IP:       existingDevice.IP,
 		MAC:      existingDevice.MAC,
@@ -457,6 +458,13 @@ func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&updatedDevice); err != nil {
 		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
 		return
+	}
+
+	// Settings that the body leaves out are not read, so a stored text that nothing can read does
+	// not refuse the save.
+	keptSettings := updatedDevice.Settings == existingDevice.Settings
+	if keptSettings {
+		updatedDevice.Settings = ""
 	}
 
 	// The client read the device with its secrets masked: a mask that comes back takes the stored
@@ -472,8 +480,10 @@ func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate and normalize device settings
-	if err := h.validateDeviceSettings(&updatedDevice, func() (any, bool) { return storedGen(existingDevice) }); err != nil {
+	// Validate and normalize device settings. Unchanged settings are saved as they are stored.
+	if keptSettings || updatedDevice.Settings == existingDevice.Settings {
+		updatedDevice.Settings = existingDevice.Settings
+	} else if err := h.validateDeviceSettings(&updatedDevice, func() (any, bool) { return storedGen(existingDevice) }); err != nil {
 		h.responseWriter().WriteValidationError(w, r, fmt.Sprintf("Invalid device settings: %v", err))
 		return
 	}
@@ -1744,6 +1754,10 @@ func (h *Handler) validateDeviceSettings(device *database.Device, fallbackGen fu
 	var settings map[string]interface{}
 	if err := json.Unmarshal([]byte(text), &settings); err != nil {
 		return fmt.Errorf("settings must be valid JSON: %w", err)
+	}
+	// The text null is valid JSON and leaves no map to add to.
+	if settings == nil {
+		return errors.New("settings must be a JSON object")
 	}
 
 	// Ensure minimum required fields exist
