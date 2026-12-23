@@ -3,66 +3,31 @@ package metrics
 import (
 	"context"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
 func setupTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	// The tables are the ones the database upgrade makes.
+	manager, err := database.NewManagerFromPathWithLogger(filepath.Join(t.TempDir(), "metrics.db"), logging.GetDefault())
 	if err != nil {
 		t.Fatalf("Failed to open test database: %v", err)
 	}
+	t.Cleanup(func() { _ = manager.Close() })
 
-	// Create test tables
-	err = db.Exec(`
-		CREATE TABLE IF NOT EXISTS drift_trends (
-			id INTEGER PRIMARY KEY,
-			severity TEXT,
-			category TEXT,
-			resolved BOOLEAN DEFAULT FALSE
-		)
-	`).Error
-	if err != nil {
-		t.Fatalf("Failed to create drift_trends table: %v", err)
-	}
-
-	err = db.Exec(`
-		CREATE TABLE IF NOT EXISTS resolution_histories (
-			id INTEGER PRIMARY KEY,
-			category TEXT,
-			method TEXT,
-			type TEXT,
-			success BOOLEAN,
-			executed_at DATETIME DEFAULT CURRENT_TIMESTAMP
-		)
-	`).Error
-	if err != nil {
-		t.Fatalf("Failed to create resolution_histories table: %v", err)
-	}
-
-	err = db.Exec(`
-		CREATE TABLE IF NOT EXISTS devices (
-			id INTEGER PRIMARY KEY,
-			name TEXT,
-			type TEXT,
-			status TEXT
-		)
-	`).Error
-	if err != nil {
-		t.Fatalf("Failed to create devices table: %v", err)
-	}
-
-	return db
+	return manager.GetDB()
 }
 
 func setupTestService(t *testing.T) (*Service, prometheus.Gatherer) {
@@ -238,23 +203,6 @@ func TestRecordResolutionRequest(t *testing.T) {
 	}
 }
 
-func TestUpdateAutoFixSuccessRate(t *testing.T) {
-	service, _ := setupTestService(t)
-
-	service.UpdateAutoFixSuccessRate("network", 0.85)
-	service.UpdateAutoFixSuccessRate("auth", 0.92)
-
-	networkRate := testutil.ToFloat64(service.autoFixSuccessRate.WithLabelValues("network"))
-	if networkRate != 0.85 {
-		t.Errorf("Expected network success rate 0.85, got %f", networkRate)
-	}
-
-	authRate := testutil.ToFloat64(service.autoFixSuccessRate.WithLabelValues("auth"))
-	if authRate != 0.92 {
-		t.Errorf("Expected auth success rate 0.92, got %f", authRate)
-	}
-}
-
 func TestRecordManualReviewTime(t *testing.T) {
 	service, _ := setupTestService(t)
 
@@ -401,31 +349,19 @@ func TestCollectMetricsWithData(t *testing.T) {
 	service, _ := setupTestService(t)
 
 	// Insert test data
-	err := service.db.Exec(`
-		INSERT INTO drift_trends (severity, category, resolved) VALUES 
-		('critical', 'network', false),
-		('warning', 'auth', false),
-		('info', 'time', true)
-	`).Error
+	err := service.db.Create(&[]configuration.DriftTrend{
+		{DeviceID: 1, Severity: "critical", Category: "network"},
+		{DeviceID: 2, Severity: "warning", Category: "auth"},
+		{DeviceID: 2, Severity: "info", Category: "time", Resolved: true},
+	}).Error
 	if err != nil {
 		t.Fatalf("Failed to insert test drift trends: %v", err)
 	}
 
-	err = service.db.Exec(`
-		INSERT INTO resolution_histories (category, method, type, success) VALUES 
-		('network', 'auto', 'auto_fix', true),
-		('auth', 'manual', 'auto_fix', false),
-		('time', 'auto', 'auto_fix', true)
-	`).Error
-	if err != nil {
-		t.Fatalf("Failed to insert test resolution histories: %v", err)
-	}
-
-	err = service.db.Exec(`
-		INSERT INTO devices (name, type, status) VALUES 
-		('Switch 1', 'SHSW-1', 'online'),
-		('Dimmer 1', 'SHDM-1', 'offline')
-	`).Error
+	err = service.db.Create(&[]database.Device{
+		{IP: "192.0.2.1", MAC: "00:00:5E:00:53:01", Name: "Switch 1", Type: "SHSW-1", Status: "online"},
+		{IP: "192.0.2.2", MAC: "00:00:5E:00:53:02", Name: "Dimmer 1", Type: "SHDM-1", Status: "offline"},
+	}).Error
 	if err != nil {
 		t.Fatalf("Failed to insert test devices: %v", err)
 	}
@@ -446,12 +382,6 @@ func TestCollectMetricsWithData(t *testing.T) {
 	warningCount := testutil.ToFloat64(service.driftSeverityDistribution.WithLabelValues("warning"))
 	if warningCount != 1 {
 		t.Errorf("Expected warning severity count 1, got %f", warningCount)
-	}
-
-	// Check auto-fix success rate for network category
-	networkSuccessRate := testutil.ToFloat64(service.autoFixSuccessRate.WithLabelValues("network"))
-	if networkSuccessRate != 1.0 {
-		t.Errorf("Expected network success rate 1.0, got %f", networkSuccessRate)
 	}
 }
 

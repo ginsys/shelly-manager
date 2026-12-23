@@ -29,9 +29,7 @@ type Service struct {
 
 	// Resolution metrics
 	resolutionRequestsTotal prometheus.CounterVec
-	autoFixSuccessRate      prometheus.GaugeVec
 	manualReviewTime        prometheus.HistogramVec
-	resolutionsByCategory   prometheus.GaugeVec
 
 	// Notification metrics
 	notificationsSent    prometheus.CounterVec
@@ -126,14 +124,6 @@ func (s *Service) initializePrometheusMetrics() {
 		[]string{"type", "status", "category"},
 	)
 
-	s.autoFixSuccessRate = *promauto.With(s.registry).NewGaugeVec(
-		prometheus.GaugeOpts{
-			Name: "shelly_auto_fix_success_rate",
-			Help: "Success rate of auto-fix operations",
-		},
-		[]string{"category"},
-	)
-
 	s.manualReviewTime = *promauto.With(s.registry).NewHistogramVec(
 		prometheus.HistogramOpts{
 			Name:    "shelly_manual_review_duration_seconds",
@@ -141,14 +131,6 @@ func (s *Service) initializePrometheusMetrics() {
 			Buckets: []float64{60, 300, 900, 1800, 3600, 7200, 21600, 86400}, // 1m to 1d
 		},
 		[]string{"priority", "category"},
-	)
-
-	s.resolutionsByCategory = *promauto.With(s.registry).NewGaugeVec(
-		prometheus.GaugeOpts{
-			Name: "shelly_resolutions_by_category",
-			Help: "Number of resolutions by category",
-		},
-		[]string{"category", "method"},
 	)
 
 	// Notification metrics
@@ -281,21 +263,6 @@ func (s *Service) RecordResolutionRequest(requestType, status, category string) 
 	}).Debug("Recorded resolution request metric")
 }
 
-// UpdateAutoFixSuccessRate updates the auto-fix success rate
-func (s *Service) UpdateAutoFixSuccessRate(category string, rate float64) {
-	if !s.enabled {
-		return
-	}
-
-	s.autoFixSuccessRate.WithLabelValues(category).Set(rate)
-
-	s.logger.WithFields(map[string]any{
-		"category":     category,
-		"success_rate": rate,
-		"component":    "metrics",
-	}).Debug("Updated auto-fix success rate")
-}
-
 // RecordManualReviewTime records the time taken for manual review
 func (s *Service) RecordManualReviewTime(priority, category string, duration time.Duration) {
 	if !s.enabled {
@@ -411,14 +378,6 @@ func (s *Service) CollectMetrics(ctx context.Context) error {
 		}).Error("Failed to collect drift metrics")
 	}
 
-	// Collect resolution metrics
-	if err := s.collectResolutionMetrics(ctx); err != nil {
-		s.logger.WithFields(map[string]any{
-			"error":     err.Error(),
-			"component": "metrics",
-		}).Error("Failed to collect resolution metrics")
-	}
-
 	// Collect device status metrics
 	if err := s.collectDeviceMetrics(ctx); err != nil {
 		s.logger.WithFields(map[string]any{
@@ -470,57 +429,6 @@ func (s *Service) collectDriftMetrics(ctx context.Context) error {
 	// Update total distributions
 	for severity, count := range severityCount {
 		s.driftSeverityDistribution.WithLabelValues(severity).Set(float64(count))
-	}
-
-	return nil
-}
-
-// collectResolutionMetrics collects resolution-related metrics from database
-func (s *Service) collectResolutionMetrics(ctx context.Context) error {
-	// Calculate auto-fix success rates by category
-	var autoFixStats []struct {
-		Category    string
-		Attempts    int
-		Successes   int
-		SuccessRate float64
-	}
-
-	if err := s.db.WithContext(ctx).Raw(`
-		SELECT 
-			category,
-			COUNT(*) as attempts,
-			SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) as successes,
-			CAST(SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS FLOAT) / COUNT(*) as success_rate
-		FROM resolution_histories 
-		WHERE type = 'auto_fix' 
-		  AND executed_at >= datetime('now', '-24 hours')
-		GROUP BY category
-	`).Scan(&autoFixStats).Error; err != nil {
-		return fmt.Errorf("failed to query auto-fix stats: %w", err)
-	}
-
-	for _, stat := range autoFixStats {
-		s.UpdateAutoFixSuccessRate(stat.Category, stat.SuccessRate)
-	}
-
-	// Count resolutions by category and method
-	var resolutionCounts []struct {
-		Category string
-		Method   string
-		Count    int
-	}
-
-	if err := s.db.WithContext(ctx).
-		Table("resolution_histories").
-		Select("category, method, COUNT(*) as count").
-		Where("executed_at >= datetime('now', '-24 hours')").
-		Group("category, method").
-		Scan(&resolutionCounts).Error; err != nil {
-		return fmt.Errorf("failed to query resolution counts: %w", err)
-	}
-
-	for _, count := range resolutionCounts {
-		s.resolutionsByCategory.WithLabelValues(count.Category, count.Method).Set(float64(count.Count))
 	}
 
 	return nil

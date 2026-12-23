@@ -61,6 +61,9 @@ takes the admin key:
 - `GET /metrics/resolution` (admin)
   - ResolutionMetrics summary: totals and success rates.
 
+When a count cannot be read from the database, the dashboard and summary routes above answer 500
+`INTERNAL_ERROR` and the WebSocket skips that update. A failed count never shows as zero.
+
 ## WebSocket: `/metrics/ws`
 
 - Connect with standard WebSocket client.

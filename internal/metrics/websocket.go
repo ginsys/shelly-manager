@@ -285,10 +285,6 @@ func (h *WebSocketHub) startMetricsCollection(ctx context.Context) {
 		case <-ticker.C:
 			metrics, err := h.collectDashboardMetrics(ctx)
 			if err != nil {
-				h.logger.WithFields(map[string]any{
-					"error":     err.Error(),
-					"component": "websocket",
-				}).Error("Failed to collect dashboard metrics")
 				continue
 			}
 
@@ -306,8 +302,18 @@ func (h *WebSocketHub) startMetricsCollection(ctx context.Context) {
 	}
 }
 
-// collectDashboardMetrics collects all metrics for the dashboard
-func (h *WebSocketHub) collectDashboardMetrics(ctx context.Context) (*DashboardMetrics, error) {
+// collectDashboardMetrics collects all metrics for the dashboard. A failure is logged here, for every
+// caller, and there is no partial answer: a count that failed must not read as zero.
+func (h *WebSocketHub) collectDashboardMetrics(ctx context.Context) (_ *DashboardMetrics, retErr error) {
+	defer func() {
+		if retErr != nil {
+			h.logger.WithFields(map[string]any{
+				"error":     retErr.Error(),
+				"component": "websocket",
+			}).Error("Failed to collect dashboard metrics")
+		}
+	}()
+
 	// Trigger metrics collection
 	if err := h.service.CollectMetrics(ctx); err != nil {
 		return nil, fmt.Errorf("failed to collect metrics: %w", err)
@@ -357,10 +363,6 @@ func (h *WebSocketHub) sendInitialMetrics(client *WebSocketClient) {
 	ctx := context.Background()
 	metrics, err := h.collectDashboardMetrics(ctx)
 	if err != nil {
-		h.logger.WithFields(map[string]any{
-			"error":     err.Error(),
-			"component": "websocket",
-		}).Error("Failed to collect initial metrics")
 		return
 	}
 
@@ -644,8 +646,7 @@ func (h *WebSocketHub) getSystemStatus(ctx context.Context) (*SystemStatus, erro
 
 	// Count devices with drift (simplified query)
 	if err := h.service.db.WithContext(ctx).Table("drift_trends").Where("resolved = ?", false).Distinct("device_id").Count(&devicesWithDrift).Error; err != nil {
-		// If drift_trends table doesn't exist yet, set to 0
-		devicesWithDrift = 0
+		return nil, fmt.Errorf("failed to count devices with drift: %w", err)
 	}
 
 	return &SystemStatus{
@@ -691,21 +692,8 @@ func (h *WebSocketHub) getDriftMetrics(ctx context.Context) (*DriftMetrics, erro
 	severityDist := make(map[string]int)
 	categoryDist := make(map[string]int)
 
-	// Check if drift_trends table exists
-	var count int
-	err := h.service.db.WithContext(ctx).Raw("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='drift_trends'").Scan(&count).Error
-	if err != nil || count == 0 {
-		// Table doesn't exist, return empty metrics
-		return &DriftMetrics{
-			TotalDriftIssues:     0,
-			SeverityDistribution: severityDist,
-			CategoryDistribution: categoryDist,
-			TrendAnalysis:        []DriftTrend{},
-		}, nil
-	}
-
 	if err := h.service.db.WithContext(ctx).Table("drift_trends").Where("resolved = ?", false).Count(&totalDrift).Error; err != nil {
-		totalDrift = 0
+		return nil, fmt.Errorf("failed to count drift issues: %w", err)
 	}
 
 	// Get severity distribution
@@ -717,10 +705,11 @@ func (h *WebSocketHub) getDriftMetrics(ctx context.Context) (*DriftMetrics, erro
 		Select("severity, COUNT(*) as count").
 		Where("resolved = ?", false).
 		Group("severity").
-		Scan(&severityResults).Error; err == nil {
-		for _, result := range severityResults {
-			severityDist[result.Severity] = result.Count
-		}
+		Scan(&severityResults).Error; err != nil {
+		return nil, fmt.Errorf("failed to count drift by severity: %w", err)
+	}
+	for _, result := range severityResults {
+		severityDist[result.Severity] = result.Count
 	}
 
 	// Get category distribution
@@ -732,10 +721,11 @@ func (h *WebSocketHub) getDriftMetrics(ctx context.Context) (*DriftMetrics, erro
 		Select("category, COUNT(*) as count").
 		Where("resolved = ?", false).
 		Group("category").
-		Scan(&categoryResults).Error; err == nil {
-		for _, result := range categoryResults {
-			categoryDist[result.Category] = result.Count
-		}
+		Scan(&categoryResults).Error; err != nil {
+		return nil, fmt.Errorf("failed to count drift by category: %w", err)
+	}
+	for _, result := range categoryResults {
+		categoryDist[result.Category] = result.Count
 	}
 
 	return &DriftMetrics{
@@ -747,32 +737,18 @@ func (h *WebSocketHub) getDriftMetrics(ctx context.Context) (*DriftMetrics, erro
 }
 
 func (h *WebSocketHub) getNotificationMetrics(ctx context.Context) (*NotificationMetrics, error) {
-	// Check if notification_histories table exists
-	var count int
-	err := h.service.db.WithContext(ctx).Raw("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='notification_histories'").Scan(&count).Error
-	if err != nil || count == 0 {
-		// Table doesn't exist, return empty metrics
-		return &NotificationMetrics{
-			TotalSent:           0,
-			TotalFailed:         0,
-			ChannelBreakdown:    make(map[string]int),
-			AlertLevelBreakdown: make(map[string]int),
-			AverageLatency:      0,
-		}, nil
-	}
-
 	var totalSent, totalFailed int64
 	channelBreakdown := make(map[string]int)
 	alertLevelBreakdown := make(map[string]int)
 
 	// Count successful notifications (status = 'sent')
 	if err := h.service.db.WithContext(ctx).Table("notification_histories").Where("status = ?", "sent").Count(&totalSent).Error; err != nil {
-		totalSent = 0
+		return nil, fmt.Errorf("failed to count sent notifications: %w", err)
 	}
 
 	// Count failed notifications (status = 'failed')
 	if err := h.service.db.WithContext(ctx).Table("notification_histories").Where("status = ?", "failed").Count(&totalFailed).Error; err != nil {
-		totalFailed = 0
+		return nil, fmt.Errorf("failed to count failed notifications: %w", err)
 	}
 
 	return &NotificationMetrics{
@@ -785,26 +761,13 @@ func (h *WebSocketHub) getNotificationMetrics(ctx context.Context) (*Notificatio
 }
 
 func (h *WebSocketHub) getResolutionMetrics(ctx context.Context) (*ResolutionMetrics, error) {
-	// Check if resolution_histories table exists
-	var count int
-	err := h.service.db.WithContext(ctx).Raw("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='resolution_histories'").Scan(&count).Error
-	if err != nil || count == 0 {
-		// Table doesn't exist, return empty metrics
-		return &ResolutionMetrics{
-			TotalResolutions:      0,
-			AutoFixSuccessRate:    make(map[string]float64),
-			ResolutionsByCategory: make(map[string]int),
-			AverageReviewTime:     0,
-		}, nil
-	}
-
 	var totalResolutions int64
 	autoFixSuccessRate := make(map[string]float64)
 	resolutionsByCategory := make(map[string]int)
 
 	// Count total resolutions
 	if err := h.service.db.WithContext(ctx).Table("resolution_histories").Count(&totalResolutions).Error; err != nil {
-		totalResolutions = 0
+		return nil, fmt.Errorf("failed to count resolutions: %w", err)
 	}
 
 	return &ResolutionMetrics{

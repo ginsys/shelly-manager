@@ -255,10 +255,6 @@ func (h *Handler) GetDashboardMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	metrics, err := h.wsHub.collectDashboardMetrics(r.Context())
 	if err != nil {
-		h.logger.WithFields(map[string]any{
-			"error":     err.Error(),
-			"component": "metrics",
-		}).Error("Failed to collect dashboard metrics")
 		writeErrorResponse(w, "INTERNAL_ERROR", "Failed to collect dashboard metrics", http.StatusInternalServerError)
 		return
 	}
