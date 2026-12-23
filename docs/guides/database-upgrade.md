@@ -4,7 +4,8 @@
 
 A server upgrades the database when it starts, and so does every command that opens the database. The
 upgrade is one list of numbered steps. The database records each finished step in the `schema_steps`
-table. A database with all steps recorded is only read: its schema is not changed.
+table. A start on a database with all steps recorded takes no upgrade lock and leaves the schema as it
+is.
 
 - **Several servers can start together.** One of them takes a database lock and runs the steps. The
   others wait and then find them done. SQLite has no such lock: there each step holds the write lock of
