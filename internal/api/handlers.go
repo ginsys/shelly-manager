@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -423,6 +424,12 @@ func (h *Handler) AddDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A device that nothing has seen yet is dated by the add, as an import dates a new one. MySQL
+	// rejects a zero datetime with error 1292 (ginsys/shelly-manager#957).
+	if device.LastSeen.IsZero() {
+		device.LastSeen = time.Now()
+	}
+
 	if err := h.DB.AddDevice(&device); err != nil {
 		// Enhanced error logging for debugging test issues
 		h.logger.WithFields(map[string]any{
@@ -472,6 +479,59 @@ func (h *Handler) GetDevice(w http.ResponseWriter, r *http.Request) {
 	h.responseWriter().WriteSuccess(w, r, maskDeviceSecrets(*device))
 }
 
+// sentField says that a request body sends a field. null counts as not sent, as it does for the
+// decode into the device.
+type sentField bool
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (f *sentField) UnmarshalJSON(data []byte) error {
+	if string(data) != "null" {
+		*f = true
+	}
+	return nil
+}
+
+// sentDeviceFields are the fields of a device that a PUT writes, under the JSON names of
+// database.Device.
+type sentDeviceFields struct {
+	IP        sentField `json:"ip"`
+	MAC       sentField `json:"mac"`
+	Type      sentField `json:"type"`
+	Name      sentField `json:"name"`
+	Firmware  sentField `json:"firmware"`
+	Status    sentField `json:"status"`
+	LastSeen  sentField `json:"last_seen"`
+	Settings  sentField `json:"settings"`
+	CreatedAt sentField `json:"created_at"`
+}
+
+// unsent names the columns of the fields that the body does not send.
+func (f sentDeviceFields) unsent() []string {
+	var columns []string
+	for _, field := range []struct {
+		column string
+		sent   sentField
+	}{
+		{"ip", f.IP}, {"mac", f.MAC}, {"type", f.Type}, {"name", f.Name}, {"firmware", f.Firmware},
+		{"status", f.Status}, {"last_seen", f.LastSeen}, {"settings", f.Settings}, {"created_at", f.CreatedAt},
+	} {
+		if !field.sent {
+			columns = append(columns, field.column)
+		}
+	}
+	return columns
+}
+
+// sameSettings says that two settings texts are the same text or the same JSON document.
+func sameSettings(a, b string) bool {
+	if a == b {
+		return true
+	}
+	docA, okA := decodeDocument(a)
+	docB, okB := decodeDocument(b)
+	return okA && okB && reflect.DeepEqual(docA, docB)
+}
+
 // UpdateDevice handles PUT /api/v1/devices/{id}
 func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
@@ -492,10 +552,12 @@ func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The body is decoded over the stored values, so a field that it leaves out, or sends as null,
-	// keeps its value. A field that it sends, also as an empty text, is taken as sent. The three
-	// times are not prefilled: the version check reads the updated_at that the client sent, and the
-	// save keeps a stored created_at and last_seen where the body gives none.
+	// Only the fields that the body sends are written. One that it leaves out, or sends as null,
+	// keeps what the row holds at the save, whoever wrote it (ginsys/shelly-manager#957). A field
+	// that it sends, also as an empty text, is taken as sent. The body is decoded over the stored
+	// values, for the checks and the answer below. The three times are not prefilled: the version
+	// check reads the updated_at that the client sent, and the save keeps a stored created_at and
+	// last_seen where the body gives a zero one.
 	updatedDevice := database.Device{
 		IP:       existingDevice.IP,
 		MAC:      existingDevice.MAC,
@@ -505,7 +567,17 @@ func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 		Status:   existingDevice.Status,
 		Settings: existingDevice.Settings,
 	}
-	if err := json.NewDecoder(r.Body).Decode(&updatedDevice); err != nil {
+	// The first JSON value of the body is read once and decoded twice.
+	var body json.RawMessage
+	var sent sentDeviceFields
+	err = json.NewDecoder(r.Body).Decode(&body)
+	if err == nil {
+		err = json.Unmarshal(body, &updatedDevice)
+	}
+	if err == nil {
+		err = json.Unmarshal(body, &sent)
+	}
+	if err != nil {
 		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
 		return
 	}
@@ -524,15 +596,12 @@ func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Only a changed address is checked, so a row that holds a bad one can still be edited.
-	if updatedDevice.IP != existingDevice.IP && !configuration.ValidDeviceAddress(updatedDevice.IP) {
-		h.responseWriter().WriteValidationError(w, r, badDeviceAddress)
-		return
-	}
-
-	// Validate and normalize device settings. Unchanged settings are saved as they are stored.
-	if keptSettings || updatedDevice.Settings == existingDevice.Settings {
+	// Validate and normalize device settings. Settings that come back as they were read are no
+	// change and are not written: the same text, or the same document, since a restored mask is
+	// encoded anew.
+	if keptSettings || sameSettings(updatedDevice.Settings, existingDevice.Settings) {
 		updatedDevice.Settings = existingDevice.Settings
+		sent.Settings = false
 	} else if err := h.validateDeviceSettings(&updatedDevice, func() (any, bool) { return storedGen(existingDevice) }); err != nil {
 		h.responseWriter().WriteValidationError(w, r, fmt.Sprintf("Invalid device settings: %v", err))
 		return
@@ -541,7 +610,11 @@ func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 	// Update existing device with new data
 	updatedDevice.ID = existingDevice.ID
 	// The write keeps a login that was saved after the read above, unless the request changes it.
-	if err := h.Service.UpdateDeviceKeepingLogin(existingDevice, &updatedDevice); err != nil {
+	if err := h.Service.UpdateDeviceKeepingLogin(existingDevice, &updatedDevice, sent.unsent()...); err != nil {
+		if errors.Is(err, service.ErrBadDeviceAddress) {
+			h.responseWriter().WriteValidationError(w, r, badDeviceAddress)
+			return
+		}
 		if errors.Is(err, service.ErrDeviceChanged) {
 			h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict,
 				"The device changed after you read it. Reload it and try again.", nil)

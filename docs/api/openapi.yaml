@@ -453,6 +453,7 @@ components:
         last_seen:
           type: string
           format: date-time
+          description: A device added without it counts as seen at the moment it was added.
         settings:
           type: object
         created_at:
@@ -489,22 +490,40 @@ components:
 
     DeviceUpdate:
       type: object
+      description: >-
+        Only the fields that the body sends are written. A field that it leaves out, or sends as
+        null, keeps what the stored record holds at the save.
       properties:
         ip:
-          type: string
+          type: [string, 'null']
           description: >-
             As in DeviceCreate. An unchanged value is not checked. A body without ip keeps the stored
             address.
+        mac:
+          type: [string, 'null']
+        type:
+          type: [string, 'null']
         name:
-          type: string
+          type: [string, 'null']
         firmware:
-          type: string
+          type: [string, 'null']
+        status:
+          type: [string, 'null']
+        last_seen:
+          type: [string, 'null']
+          format: date-time
+          description: A zero time keeps the stored one.
+        created_at:
+          type: [string, 'null']
+          format: date-time
+          description: A zero time keeps the stored one.
         settings:
-          type: string
+          type: [string, 'null']
           description: >-
             The device settings as a JSON text. A sent text replaces the stored one, and a masked
             secret in it keeps the stored secret. An empty text takes the defaults. A new text that
-            is not a JSON object is refused. A body without settings keeps the stored text untouched.
+            is not a JSON object is refused. A body without settings keeps the stored text untouched,
+            and so does a text that comes back as it was read.
 
     DeviceControl:
       type: object
@@ -1432,10 +1451,11 @@ paths:
         PUT /api/v1/devices/{id}/templates/new, overrides with PUT or PATCH
         /api/v1/devices/{id}/overrides/new, and config_applied with
         POST /api/v1/devices/{id}/config/new/apply. desired_config is derived from the templates and
-        overrides (read it with GET /api/v1/devices/{id}/desired-config). A field that the body leaves
-        out, or sends as null (ip, mac, type, name, firmware, status, settings), keeps its stored
-        value; a field that it sends, also as an empty text, is taken as sent (for settings, see
-        DeviceUpdate). A changed ip must be an address as POST /api/v1/devices takes it; an unchanged
+        overrides (read it with GET /api/v1/devices/{id}/desired-config). Only the fields that the body
+        sends are written: one that it leaves out, or sends as null (ip, mac, type, name, firmware,
+        status, last_seen, settings, created_at), keeps what the record holds at the save, whoever
+        wrote it; a field that it sends, also as an empty text, is taken as sent (for settings and
+        the two times, see DeviceUpdate). A changed ip must be an address as POST /api/v1/devices takes it; an unchanged
         ip is not checked.
       operationId: updateDevice
       security:

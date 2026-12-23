@@ -223,6 +223,15 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 
 		var existing database.Device
 		lookup := tx.Where("mac = ?", in.MAC).First(&existing)
+		// A forced import writes over the record and fills its masked values from it. So it reads the
+		// row again under a row lock, by primary key, and takes the stored values, the address and the
+		// old desired_config from that read: a write of another server waits for this transaction
+		// (ginsys/shelly-manager#957). SQLite drops the lock and serialises writers anyway.
+		if lookup.Error == nil && opts.ForceOverwrite {
+			id := existing.ID
+			existing = database.Device{}
+			lookup = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&existing, id)
+		}
 		// A record that does not exist yet has no stored values to keep in place of a redaction.
 		var storedSettings, storedDesired string
 		if lookup.Error == nil {
@@ -294,15 +303,9 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 				updates["last_seen"] = in.LastSeen
 			}
 			// The old side of the history row is the desired_config this update replaces (never the older
-			// device_configs row storedDesiredConfig may return), read under a row lock so a write that
-			// commits meanwhile cannot leave it stale. SQLite drops the lock and serialises writers anyway.
-			var oldDesired string
+			// device_configs row storedDesiredConfig may return), from the locked read above.
+			oldDesired := existing.DesiredConfig
 			if desired != "" {
-				var current database.Device
-				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "desired_config").Take(&current, existing.ID).Error; err != nil {
-					return fmt.Errorf("read device %s desired configuration: %w", in.MAC, err)
-				}
-				oldDesired = current.DesiredConfig
 				// A new desired configuration has not reached the device yet.
 				updates["desired_config"] = desired
 				updates["config_applied"] = false

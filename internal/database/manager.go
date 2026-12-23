@@ -329,13 +329,14 @@ func nextDeviceVersion(stored time.Time) time.Time {
 	return next
 }
 
-// UpdateDeviceIfVersion is the save of the device PUT. It writes every column of the device that
-// the PUT owns, which is all of them except deviceConfigColumns, but only where the stored
-// updated_at is still version. Check and save are one UPDATE, so no writer can commit between them.
+// UpdateDeviceIfVersion is the save of the device PUT. It writes the columns of the device that the
+// PUT owns, which is all of them except deviceConfigColumns and the ones named in omit (the fields
+// the request did not send, ginsys/shelly-manager#957), but only where the stored updated_at is
+// still version. Check and save are one UPDATE, so no writer can commit between them.
 // It returns ErrDeviceVersionChanged when the row exists with another updated_at, and
 // gorm.ErrRecordNotFound when no device has that id. version must be a value read from the
 // database, so that it survives the timestamp round trip of the driver.
-func (m *Manager) UpdateDeviceIfVersion(device *Device, version time.Time) error {
+func (m *Manager) UpdateDeviceIfVersion(device *Device, version time.Time, omit ...string) error {
 	if err := m.keepStoredTimes(device); err != nil {
 		return err
 	}
@@ -343,7 +344,8 @@ func (m *Manager) UpdateDeviceIfVersion(device *Device, version time.Time) error
 	next := nextDeviceVersion(version)
 	device.UpdatedAt = next
 	db := m.GetDB().Session(&gorm.Session{NowFunc: func() time.Time { return next }})
-	result := db.Model(device).Where("updated_at = ?", version).Select("*").Omit(deviceConfigColumns...).Updates(device)
+	omitted := append(append([]string{}, deviceConfigColumns...), omit...)
+	result := db.Model(device).Where("updated_at = ?", version).Select("*").Omit(omitted...).Updates(device)
 	if result.Error != nil {
 		m.logger.WithFields(map[string]any{
 			"device_id": device.ID,
@@ -358,9 +360,15 @@ func (m *Manager) UpdateDeviceIfVersion(device *Device, version time.Time) error
 		return nil
 	}
 	// The UPDATE always sets a new updated_at, so a matched row counts as changed on every driver.
-	// Zero rows therefore means no match: tell a missing device from a changed one.
+	// Zero rows therefore means no match.
+	return missingOrChanged(m.GetDB(), device.ID)
+}
+
+// missingOrChanged says why a write that named a version matched no row: gorm.ErrRecordNotFound
+// when no device has that id, else ErrDeviceVersionChanged.
+func missingOrChanged(db *gorm.DB, id uint) error {
 	var found int64
-	if err := m.GetDB().Model(&Device{}).Where("id = ?", device.ID).Count(&found).Error; err != nil {
+	if err := db.Model(&Device{}).Where("id = ?", id).Count(&found).Error; err != nil {
 		return err
 	}
 	if found == 0 {
@@ -378,13 +386,29 @@ func (m *Manager) RecordDeviceSeen(id uint, status string, lastSeen time.Time) e
 }
 
 // UpdateDeviceSettings stores the settings text of a device and no other column
-// (ginsys/shelly-manager#565). A whole-row save of a row read earlier writes old values over
-// config_applied and desired_config, which the apply and the import write with their own UPDATE.
-// It moves updated_at: the device PUT is versioned on it and writes the whole row, so a PUT that
-// read the old settings must meet a 409 and not write them back. It reports gorm.ErrRecordNotFound
-// when no device has that id.
-func (m *Manager) UpdateDeviceSettings(id uint, settings string) error {
-	return m.updateDeviceColumns(id, "update-settings", map[string]any{"settings": settings}, true)
+// (ginsys/shelly-manager#565), but only where the stored updated_at is still version: the one of the
+// row the caller built the text from. Check and save are one UPDATE, so no writer, on this server or
+// another, can commit between the caller's read and the save without being noticed
+// (ginsys/shelly-manager#957). It moves updated_at, so every other writer that read the old settings
+// notices too. It returns ErrDeviceVersionChanged when the row exists with another updated_at, and
+// gorm.ErrRecordNotFound when no device has that id.
+func (m *Manager) UpdateDeviceSettings(id uint, settings string, version time.Time) error {
+	result := m.GetDB().Model(&Device{}).Where("id = ? AND updated_at = ?", id, version).
+		UpdateColumns(map[string]any{"settings": settings, "updated_at": nextDeviceVersion(version)})
+	if result.Error != nil {
+		m.logger.WithFields(map[string]any{
+			"device_id": id,
+			"error":     result.Error.Error(),
+			"operation": "update-settings",
+			"table":     "devices",
+			"component": "database",
+		}).Error("Database operation failed")
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		return nil
+	}
+	return missingOrChanged(m.GetDB(), id)
 }
 
 // UpdateDeviceDiscovery stores what a discovery found again about a known device (address, type,
@@ -484,14 +508,7 @@ func writeDeviceColumns(db *gorm.DB, id uint, columns map[string]any, moveVersio
 		return nil
 	}
 	// Every attempt lost to another writer, or the row went after the last read: tell them apart.
-	var found int64
-	if err := db.Model(&Device{}).Where("id = ?", id).Count(&found).Error; err != nil {
-		return err
-	}
-	if found == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return ErrDeviceVersionChanged
+	return missingOrChanged(db, id)
 }
 
 // DeleteDevice deletes a device (legacy compatibility)
