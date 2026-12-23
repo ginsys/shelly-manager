@@ -311,6 +311,26 @@ func TestRestoreCommand(t *testing.T) {
 			}
 		}
 
+		// A link says where the database is: the leftovers and the side files are beside the target.
+		snapshot := filepath.Join(r.dir, "snapshot.sqlite")
+		leftover := filepath.Join(restore.Dir(r.live), "staged.sqlite.tmp")
+		for path, content := range map[string][]byte{snapshot: data, snapshot + "-wal": []byte("changes"), leftover: data} {
+			if err := os.WriteFile(path, content, 0o600); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+		}
+		for link, target := range map[string]string{"latest.sqlite": snapshot, "staged-link.sqlite": leftover} {
+			if err := os.Symlink(target, filepath.Join(r.dir, link)); err != nil {
+				t.Fatalf("link: %v", err)
+			}
+		}
+		r.refused(t, filepath.Join(r.dir, "latest.sqlite"), snapshot+"-wal")
+		r.refused(t, filepath.Join(r.dir, "staged-link.sqlite"), "copy it elsewhere")
+		// Staging below removes the target of the second one.
+		if err := os.Remove(filepath.Join(r.dir, "staged-link.sqlite")); err != nil {
+			t.Fatalf("remove: %v", err)
+		}
+
 		if err := restore.Stage(context.Background(), r.live, backup, "from-the-web-page", false); err != nil {
 			t.Fatalf("stage: %v", err)
 		}
@@ -355,6 +375,28 @@ func TestRestoreCommand(t *testing.T) {
 			if list := r.devices(t); !strings.Contains(list, "before-backup") {
 				t.Errorf("%s: %s", name, list)
 			}
+		}
+	})
+
+	t.Run("after an interrupted restore the kept copy is named as that one's", func(t *testing.T) {
+		r := newRestoreRig(t, binary)
+		backup := r.backedUp(t)
+		if err := os.MkdirAll(restore.Dir(r.live), 0o700); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		for path, content := range map[string]string{
+			r.live + ".pre-restore":                            "the original",
+			filepath.Join(restore.Dir(r.live), "pending.json"): `{"backup_id":"earlier","sha256":"x","kept":true}`,
+		} {
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+		}
+
+		out := r.restore(t, backup)
+
+		if !strings.Contains(out, "The copy that an interrupted restore made is kept as "+r.live+".pre-restore") {
+			t.Errorf("output:\n%s", out)
 		}
 	})
 
