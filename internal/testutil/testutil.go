@@ -16,6 +16,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
@@ -84,8 +85,18 @@ func TestDatabase(t *testing.T) (*database.Manager, func()) {
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 	require.NoError(t, err, "Failed to create logger")
 
-	// Create database manager with the temporary file using provider abstraction
-	dbManager, err := database.NewManagerFromPathWithLogger(tmpFile.Name(), logger)
+	// Create database manager with the temporary file using provider abstraction.
+	// A test database needs no protection against a power cut, so it makes no disk syncs.
+	// synchronous=OFF is set twice: in the DSN, so that it holds when the provider switches the
+	// journal to WAL (it applies its pragmas in map order), and in Options, so that the provider
+	// does not set it back to NORMAL.
+	dbManager, err := database.NewManagerWithLogger(provider.DatabaseConfig{
+		Provider:           "sqlite",
+		DSN:                tmpFile.Name() + "?_pragma=synchronous(OFF)",
+		SlowQueryThreshold: 500 * time.Millisecond,
+		LogLevel:           "warn",
+		Options:            map[string]string{"synchronous": "OFF"},
+	}, logger)
 	require.NoError(t, err, "Failed to create test database")
 
 	var cleanupOnce sync.Once
