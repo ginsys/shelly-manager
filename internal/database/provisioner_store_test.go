@@ -260,6 +260,35 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 		assert.ErrorIs(t, err, ErrAgentNotFound)
 	})
 
+	t.Run("a claim drops the report of an earlier run", func(t *testing.T) {
+		register(t, s, adminActor, "again", "tok-again", now)
+		task := newTask("ag-1", "assigned", "again", 0, now)
+		task.Config = map[string]interface{}{"kept": "yes"}
+		require.NoError(t, s.CreateTask(ctx, task))
+		report := map[string]interface{}{"_error": "the first run failed", "_result": map[string]interface{}{"step": "one"}}
+		waiting, err := s.UpdateTaskStatus(ctx, tokenActor("tok-again"), "ag-1", "pending", report, now)
+		require.NoError(t, err)
+		require.Contains(t, waiting.Config, "_error", "control: the report is stored with the pending task")
+
+		claimed, err := s.ClaimTasks(ctx, tokenActor("tok-again"), "again", now)
+		require.NoError(t, err)
+		var got *ProvisioningTask
+		for i := range claimed {
+			if claimed[i].TaskID == "ag-1" {
+				got = &claimed[i]
+			}
+		}
+		require.NotNil(t, got, "the task is claimed again")
+		stored, err := s.GetTask(ctx, "ag-1")
+		require.NoError(t, err)
+		for name, task := range map[string]ProvisioningTask{"claimed": *got, "stored": stored} {
+			assert.NotContains(t, task.Config, "_error", name)
+			assert.NotContains(t, task.Config, "_result", name)
+			assert.Equal(t, "yes", task.Config["kept"], name)
+			assert.Equal(t, "assigned", task.Status, name)
+		}
+	})
+
 	t.Run("cancel, list and count", func(t *testing.T) {
 		before, err := s.Counts(ctx, now, testOfflineAfter)
 		require.NoError(t, err)

@@ -375,6 +375,32 @@ func TestOneCard_TheTestGuardStillSeesABoundDial(t *testing.T) {
 	assert.Contains(t, refusals[0], "192.0.2.1:80")
 }
 
+// stoppingCard connects, and the run is stopped at that moment.
+type stoppingCard struct {
+	NetworkInterface
+	stop context.CancelFunc
+}
+
+func (c stoppingCard) ConnectToNetwork(context.Context, string) error {
+	c.stop()
+	return nil
+}
+
+// A stop during a connect says so. It is not the device that gave no answer.
+func TestConnectToDeviceAP_AStoppedRunSaysItWasStopped(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sp := NewShellyProvisioner(quietLogger(t), stoppingCard{stop: cancel}, "")
+
+	err := sp.ConnectToDeviceAP(ctx, UnprovisionedDevice{SSID: deviceSSID, IP: standInDevice(t, nil).Listener.Addr().String()})
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Contains(t, err.Error(), "the run was stopped")
+	assert.NotContains(t, err.Error(), "no usable answer")
+	// A device that is too slow is still a device with no answer.
+	assert.Contains(t, sendError(context.DeadlineExceeded).Error(), "no usable answer in time")
+}
+
 // Every other client dials as before: without a named device the dialer is the zero one.
 func TestOneCard_OtherDialsAreNotBound(t *testing.T) {
 	assert.Equal(t, &net.Dialer{}, netguard.Dialer(context.Background()))

@@ -293,7 +293,21 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 		if len(won) == 0 {
 			return nil
 		}
-		return tx.Where("id IN ?", won).Order("priority DESC, created_at, id").Find(&claimed).Error
+		if err := tx.Where("id IN ?", won).Order("priority DESC, created_at, id").Find(&claimed).Error; err != nil {
+			return err
+		}
+		// A report left by an earlier run is not this run's, so a claimed task starts without one.
+		for i := range claimed {
+			before := len(claimed[i].Config)
+			dropOutcome(&claimed[i])
+			if len(claimed[i].Config) == before {
+				continue
+			}
+			if err := tx.Model(&claimed[i]).Select("Config").UpdateColumns(&claimed[i]).Error; err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return claimed, err
 }

@@ -147,7 +147,8 @@ func (ni *LinuxNetworkInterface) GetAvailableNetworks(ctx context.Context) ([]Wi
 
 	// Get the list of networks
 	cmd := nmcliCommand(ctx, "-t", "-f", "SSID,SECURITY,SIGNAL,CHAN,FREQ", "device", "wifi", "list", "ifname", ni.card)
-	output, err := cmd.CombinedOutput()
+	// Only stdout is the list: what nmcli warns about goes to stderr, and a warning can look like a network.
+	output, err := cmd.Output()
 	ni.logger.WithFields(map[string]any{
 		"component":    "network_interface",
 		"command":      "nmcli -t -f SSID,SECURITY,SIGNAL,CHAN,FREQ device wifi list",
@@ -157,6 +158,10 @@ func (ni *LinuxNetworkInterface) GetAvailableNetworks(ctx context.Context) ([]Wi
 	}).Debug("WiFi network list command output")
 
 	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			output = append(output, exit.Stderr...)
+		}
 		return nil, fmt.Errorf("failed to list WiFi networks: %w (output: %s)", err, string(output))
 	}
 
