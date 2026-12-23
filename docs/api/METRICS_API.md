@@ -6,6 +6,9 @@ Note: The WebSocket endpoint may be registered at `/metrics/ws` (top-level) and 
 
 ## HTTP Endpoints
 
+The HTTP paths below are under the base path `/api/v1`: the Prometheus address is `/api/v1/metrics/prometheus`.
+The WebSocket address `/metrics/ws` stays top-level.
+
 Authentication policy (when `security.admin_api_key` is configured): every
 endpoint below marked `(admin)` requires `Authorization: Bearer <ADMIN_KEY>` or
 `X-API-Key: <ADMIN_KEY>` and returns `401` otherwise. When no admin key is
