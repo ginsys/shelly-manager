@@ -158,14 +158,46 @@ If the archived device type cannot satisfy that scope (a `device_type`
 template archived with no device type), the import fails and writes nothing. A device whose archive entry has no configuration keeps the
 configuration it has now. Devices that swapped IP addresses since the export
 are restored: the import frees the address of every device it overwrites before
-it writes the archived addresses. An archived address that a device outside the
-archive still holds fails the import and writes nothing. When `force_overwrite`
+it writes the archived addresses. An archived address that another device still
+holds, one outside the archive or one whose entry has no address, fails the
+import and writes nothing (see "Device addresses" below). When `force_overwrite`
 replaces a template, every device that uses it gets its desired configuration
 recomputed from the new template and is marked pending, as saving the template
 does. Its stored configuration row follows the same value. A device the archive restored with its own desired configuration keeps
 exactly that configuration. If any recompute fails, the import fails and writes
 nothing. The result lists every change and a warning for anything that was not
 done.
+
+### Device addresses
+
+A real import stores a new or changed device address only when the device routes
+would accept it: an IPv4 address, a host name or a bracketed IPv6 address, each
+with an optional `:port`. An address that is already stored and that the archive
+does not change is not checked. Only one device can have a given address, and
+only one can have none. With `force_overwrite`, an entry with an empty address
+keeps the stored one. A record that is skipped is not checked. One refused
+device fails the whole import and writes nothing. The error names the device by
+its MAC address and never repeats the address. Preview and validate-only imports
+do not check addresses.
+
+If an archive holds a bad address of a device that is no longer in the database:
+
+1. Add the device with `POST /api/v1/devices`. Use the MAC address exactly as the
+   error prints it, an address that no other device has, in the database or in
+   the archive, and no `settings`. The server asks that address for the device
+   generation and stores 1 when nothing answers.
+2. Import the archive again without `force_overwrite`. The device you added is
+   skipped, so it keeps none of its archived settings and configuration. Every
+   other record that exists already is skipped too.
+
+The error names one device at a time, so repeat step 1 for each. While the
+archive holds such an address, a `force_overwrite` import of it stays refused.
+
+If the error says that another device already uses the address, or has none
+either, give that other device a different address (`PUT /api/v1/devices/{id}`)
+and import again.
+
+### Redacted values, and what is not restored
 
 An export redacts sensitive values by default and writes `[REDACTED]` in their
 place. The import never stores that text. A replaced record keeps the value it

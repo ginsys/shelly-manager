@@ -163,6 +163,8 @@ POST /api/v1/export/preview
   still refuse every source for the backup plugin with `501`.
 - GitOps import: `POST /api/v1/import/gitops`
 - GitOps preview: `POST /api/v1/import/gitops/preview`
+- An SMA import refuses a device address that it may not store. The rules, and how to restore such
+  an archive, are in [Device addresses](../guides/sma-format.md#device-addresses).
 - History: `GET /api/v1/import/history` (pagination: `page`, `page_size`; filters: `plugin`, `success`)
 - History item: `GET /api/v1/import/history/{import_id}`
 - Statistics: `GET /api/v1/import/statistics`
