@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -37,6 +38,16 @@ func TestImportTwoServersProviders(t *testing.T) {
 			}
 			require.NoError(t, dbA.AddDevice(device))
 			other := service.NewService(dbB, &config.Config{})
+
+			// The row lock is checked in the statement too: what follows shows it only as long as
+			// server B writes within the time it is given.
+			locked := false
+			require.NoError(t, dbA.GetDB().Callback().Query().After("gorm:query").
+				Register("test:row-lock", func(tx *gorm.DB) {
+					if tx.Statement.Table == "devices" && strings.Contains(tx.Statement.SQL.String(), "FOR UPDATE") {
+						locked = true
+					}
+				}))
 
 			// Right before the import writes the device, server B saves a new login. It either
 			// commits at once or waits for the import's row lock. The import goes on only once
@@ -73,6 +84,7 @@ func TestImportTwoServersProviders(t *testing.T) {
 			}}}, ImportOptions{ForceOverwrite: true})
 			require.NoError(t, err)
 			require.True(t, fired, "the import did not write the device")
+			assert.True(t, locked, "the import did not read the device with a row lock")
 
 			select {
 			case loginErr := <-done:
