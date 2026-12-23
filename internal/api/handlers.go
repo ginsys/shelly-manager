@@ -442,8 +442,18 @@ func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Decode updated device data
-	var updatedDevice database.Device
+	// The body is decoded over the stored values, so a field that it leaves out keeps its value. A
+	// field that it sends, also as an empty text, is taken as sent. The three times stay empty: the
+	// version check reads the updated_at that the client sent, and the save keeps the other two.
+	updatedDevice := database.Device{
+		IP:       existingDevice.IP,
+		MAC:      existingDevice.MAC,
+		Type:     existingDevice.Type,
+		Name:     existingDevice.Name,
+		Firmware: existingDevice.Firmware,
+		Status:   existingDevice.Status,
+		Settings: existingDevice.Settings,
+	}
 	if err := json.NewDecoder(r.Body).Decode(&updatedDevice); err != nil {
 		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
 		return

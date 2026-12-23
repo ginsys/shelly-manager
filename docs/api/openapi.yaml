@@ -493,8 +493,8 @@ components:
         ip:
           type: string
           description: >-
-            As in DeviceCreate. An unchanged value is not checked. A device that has an address
-            refuses a body without ip.
+            As in DeviceCreate. An unchanged value is not checked. A body without ip keeps the stored
+            address.
         name:
           type: string
         firmware:
@@ -1414,9 +1414,10 @@ paths:
         PUT /api/v1/devices/{id}/templates/new, overrides with PUT or PATCH
         /api/v1/devices/{id}/overrides/new, and config_applied with
         POST /api/v1/devices/{id}/config/new/apply. desired_config is derived from the templates and
-        overrides (read it with GET /api/v1/devices/{id}/desired-config). A changed ip must be an
-        address as POST /api/v1/devices takes it, and leaving ip out of a device that has one is
-        refused; an unchanged ip is not checked.
+        overrides (read it with GET /api/v1/devices/{id}/desired-config). A field that the body leaves
+        out (ip, mac, type, name, firmware, status, settings) keeps its stored value; a field that it
+        sends, also as an empty text, is saved as sent. A changed ip must be an address as
+        POST /api/v1/devices takes it; an unchanged ip is not checked.
       operationId: updateDevice
       security:
         - BearerAuth: []

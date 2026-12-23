@@ -80,19 +80,13 @@ func TestAddDevice_RefusesAnAddressThatIsNotAHost(t *testing.T) {
 }
 
 func TestUpdateDevice_RefusesAChangeToABadAddress(t *testing.T) {
-	bodies := map[string]string{
-		"no ip member": `{"mac":"AA:BB:CC:DD:EE:01","type":"Test Device","name":"Renamed"}`,
-	}
 	for name, address := range refusedAddresses {
-		bodies[name] = addressBody(t, address)
-	}
-	for name, body := range bodies {
 		t.Run(name, func(t *testing.T) {
 			h, cleanup := typedHandler(t)
 			defer cleanup()
 			device := storedDevice(t, h, "192.0.2.11")
 
-			status, code, answer := putAddress(t, h, device, body)
+			status, code, answer := putAddress(t, h, device, addressBody(t, address))
 
 			require.Equal(t, http.StatusBadRequest, status, answer)
 			assert.Equal(t, "VALIDATION_FAILED", code)
