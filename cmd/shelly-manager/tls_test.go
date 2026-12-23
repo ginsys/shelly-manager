@@ -191,6 +191,21 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 	}
 }
 
+// PEM files may hold other text between the blocks: `openssl s_client -showcerts` writes `---` lines.
+func TestServerTLS_TextBetweenTheBlocksLoads(t *testing.T) {
+	dir := testutil.TempDir(t)
+	leaf := newPair(t, "leaf")
+	keyFile := filepath.Join(dir, "leaf.key")
+	writeFile(t, keyFile, leaf.key)
+	certFile := filepath.Join(dir, "chain")
+	writeFile(t, certFile, bytes.Join([][]byte{leaf.cert, []byte("---\n"), newPair(t, "intermediate").cert}, nil))
+
+	got, err := serverTLS(certFile, keyFile, func(error) {})
+	if err != nil || got == nil {
+		t.Fatalf("got %v, %v; want the chain to load", got, err)
+	}
+}
+
 // A Kubernetes Secret is replaced by swapping one symlink that both files go through.
 func TestCertReloader_ServesThePairBehindASwappedSymlink(t *testing.T) {
 	dir := testutil.TempDir(t)
