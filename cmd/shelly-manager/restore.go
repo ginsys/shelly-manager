@@ -54,7 +54,7 @@ func runRestore(w io.Writer, configPath, backup string) error {
 
 	unlock, err := restore.Lock(live, true)
 	if errors.Is(err, restore.ErrLocked) {
-		return fmt.Errorf("a shelly-manager server or command has %s open: stop it first", live)
+		return fmt.Errorf("another shelly-manager program is using %s: stop the server, or wait until the other command has ended", live)
 	}
 	if err != nil {
 		return fmt.Errorf("cannot tell whether a server runs on %s: %w", live, err)
@@ -71,13 +71,13 @@ func runRestore(w io.Writer, configPath, backup string) error {
 
 	say := func(format string, args ...any) { _, _ = fmt.Fprintf(w, format+"\n", args...) }
 	if already {
-		say("%s already holds this backup: nothing to do.", live)
+		say("%s already holds this backup: it was not changed.", live)
 	} else {
 		say("Restored %s into %s.", name, live)
 	}
 	if os.IsNotExist(statErr) {
 		say("No database file was there before.")
-	} else if _, err := os.Stat(kept); err == nil {
+	} else if exists(kept) {
 		if already {
 			// It may be from any earlier restore: this run did not touch it.
 			say("The file %s, from an earlier restore, was left as it is.", kept)
@@ -85,18 +85,23 @@ func runRestore(w io.Writer, configPath, backup string) error {
 			say("The database from before the restore is kept as %s%s.", kept, keptBeside(kept))
 		}
 	}
-	// An earlier run of this command under the same name is not news; another staged restore is.
-	if staged != nil && staged.BackupID != name {
+	// Also one under the same name: the name does not say that it is the same backup.
+	if staged != nil {
 		say("The restore of %s that was staged earlier is dropped.", staged.BackupID)
 	}
 	return nil
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // keptBeside names the side files that are there beside the kept copy.
 func keptBeside(kept string) string {
 	var there []string
 	for _, side := range []string{"-wal", "-journal"} {
-		if _, err := os.Stat(kept + side); err == nil {
+		if exists(kept + side) {
 			there = append(there, kept+side)
 		}
 	}
@@ -106,15 +111,34 @@ func keptBeside(kept string) string {
 	return " (with " + strings.Join(there, " and ") + ")"
 }
 
-// checkBackupPath refuses a backup that is not there, and one of the files a restore writes itself.
+// byHand points to the way for a database whose -wal or -journal holds changes: a restore reads one file.
+const byHand = "stop the server and copy the database, with its -wal and -journal, over the database file by hand " +
+	"(docs/guides/export-import-system.md)"
+
+// checkBackupPath refuses a backup that is not there, one of the files a restore writes itself, and one
+// whose changes would be left behind.
 func checkBackupPath(live, backup string) error {
 	fi, err := os.Stat(backup)
 	if err != nil {
 		return fmt.Errorf("cannot read the backup: %w", err)
 	}
-	for _, suffix := range []string{"", ".pre-restore", ".pre-restore-wal", ".pre-restore-journal"} {
+	if other, err := os.Stat(live); err == nil && os.SameFile(fi, other) {
+		return fmt.Errorf("%s is the database itself: there is nothing to restore", backup)
+	}
+	for _, suffix := range []string{".pre-restore", ".pre-restore-wal", ".pre-restore-journal"} {
 		if other, err := os.Stat(live + suffix); err == nil && os.SameFile(fi, other) {
-			return fmt.Errorf("a restore replaces %s itself: copy it elsewhere first, with its -wal and -journal files", live+suffix)
+			return fmt.Errorf("%s is the copy a restore keeps: to go back to it, %s", live+suffix, byHand)
+		}
+	}
+	// Staging removes its own leftovers there, so none of them can be the backup.
+	if parent, err := os.Stat(filepath.Dir(backup)); err == nil {
+		if dir, err := os.Stat(restore.Dir(live)); err == nil && os.SameFile(parent, dir) {
+			return fmt.Errorf("a restore uses the directory of %s itself: copy it elsewhere first", backup)
+		}
+	}
+	for _, side := range []string{"-wal", "-journal"} {
+		if other, err := os.Stat(backup + side); err == nil && other.Size() > 0 {
+			return fmt.Errorf("%s holds changes that a restore of %s would lose: %s", backup+side, backup, byHand)
 		}
 	}
 	return nil
@@ -123,10 +147,10 @@ func checkBackupPath(live, backup string) error {
 // restoreFailure says what failed, and what the failure leaves behind.
 func restoreFailure(live string, cause error) error {
 	if staged, err := restore.Pending(live); err == nil && staged != nil {
-		cause = fmt.Errorf("%w; the restore of %s that was staged earlier still applies at the next server start", cause, staged.BackupID)
+		cause = fmt.Errorf("%w; the restore of %s is still staged: the next server start tries to apply it", cause, staged.BackupID)
 	}
-	if _, err := os.Stat(live + ".pre-restore"); err == nil {
-		cause = fmt.Errorf("%w; if you need %s.pre-restore, copy it elsewhere before you run restore again", cause, live)
+	if kept := live + ".pre-restore"; exists(kept) {
+		cause = fmt.Errorf("%w; if you need %s%s, copy it elsewhere before you run restore again", cause, kept, keptBeside(kept))
 	}
 	return cause
 }

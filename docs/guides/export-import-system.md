@@ -126,7 +126,7 @@ Not covered: a kill while the start puts the previous database back after a fail
 leave that database without its `-wal`, and a kill after the restore is recorded and before the
 restored file was opened leaves no rollback at the next start. Both need a kill and a bad restore
 together. Restore the copy by hand as described above. Also, after a killed run, a further restore
-that itself fails can forget that `.pre-restore` is the original: copy it elsewhere first.
+that fails or is killed too can forget that `.pre-restore` is the original: copy it elsewhere first.
 
 ### Restoring with the server stopped (SQLite)
 
@@ -141,18 +141,22 @@ file is. Use it when the server does not start.
    export directory.
 3. Start the server.
 
-It reads only the database settings, so for example a missing key file does not stop it. It runs
+It loads the configuration file and uses only the database and log settings, so for example a
+missing key file does not stop it. It runs
 the checks of the staged restore, keeps the present file as `.pre-restore`, and does not open or
 upgrade the restored database, so it also replaces a damaged file or one from a newer version.
 It exits non-zero and leaves the database as it was when a server or command has the database
-open, when the backup fails a check, and for PostgreSQL and MySQL. Run it again after a killed
+open, when the backup fails a check, and for PostgreSQL and MySQL. It also refuses a backup with
+a non-empty `-wal` or `-journal` beside it, because it reads one file only: to go back to such a
+copy, such as `.pre-restore`, stop the server and copy it by hand as described above. Run it again after a killed
 run. Where the database file already holds exactly this backup, it says so and keeps the
 `.pre-restore` copy. A successful run drops a restore that was staged on the web page.
 
 The command knows that a server runs from a lock on `<database file>.lock`, which every program
 holds while it has the database open. A mount whose locks stay local (for example NFS with
-`local_lock`) does not show a server on another machine. Where the filesystem gives no lock, the
-server warns and runs, and the command refuses.
+`local_lock`) does not show a server on another machine. Where the lock cannot be taken, the
+server warns and runs, and the command refuses while that lasts. Stop such a server yourself: it
+stays unseen when the lock works again.
 
 ## Errors
 

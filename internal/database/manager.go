@@ -106,7 +106,7 @@ func lockDatabase(live string, logger *logging.Logger) (func(), error) {
 // RestoreTarget returns the SQLite file a restore replaces for this configuration, or false when the
 // provider is not SQLite or its DSN is not a plain file path.
 func RestoreTarget(config provider.DatabaseConfig) (string, bool) {
-	switch strings.ToLower(config.Provider) {
+	switch strings.ToLower(strings.TrimSpace(config.Provider)) {
 	case "sqlite", "sqlite3":
 		return restore.LivePath(config.DSN)
 	}
