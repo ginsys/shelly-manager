@@ -121,7 +121,8 @@ discovery:
 	// report no devices, so the test never touches a real interface.
 	t.Run("scan-ap command", func(t *testing.T) {
 		emptyPath := t.TempDir()
-		output, err := runCommandWithEnv(t, 30*time.Second, []string{"PATH=" + emptyPath}, binaryPath, "--config", configPath, "scan-ap")
+		env := []string{"PATH=" + emptyPath, "SHELLY_NETWORK_INTERFACE=wlan0"}
+		output, err := runCommandWithEnv(t, 30*time.Second, env, binaryPath, "--config", configPath, "scan-ap")
 		if err != nil {
 			t.Fatalf("Scan-AP command failed: %v", err)
 		}
@@ -149,7 +150,7 @@ discovery:
 			t.Fatalf("Failed to write nmcli stand-in: %v", err)
 		}
 
-		env := []string{"PATH=" + shimDir, "NMCLI_CALL_LOG=" + callLog}
+		env := []string{"PATH=" + shimDir, "NMCLI_CALL_LOG=" + callLog, "SHELLY_NETWORK_INTERFACE=wlan0"}
 		if _, err := runCommandWithEnv(t, 30*time.Second, env, binaryPath, "--config", configPath, "scan-ap"); err != nil {
 			t.Fatalf("Scan-AP command failed: %v", err)
 		}
