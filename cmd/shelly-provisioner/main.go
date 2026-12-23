@@ -851,11 +851,11 @@ func initApp() {
 	provisioningManager = provisioning.NewProvisioningManager(cfg, logger)
 
 	// Create platform-specific network interface
-	netInterface = provisioning.CreateNetworkInterface(logger)
+	netInterface = provisioning.CreateNetworkInterface(logger, cfg.Network.Interface)
 	provisioningManager.SetNetworkInterface(netInterface)
 
 	// Create Shelly device provisioner
-	shellyProvisioner = provisioning.NewShellyProvisioner(logger, netInterface)
+	shellyProvisioner = provisioning.NewShellyProvisioner(logger, netInterface, cfg.Network.Interface)
 	provisioningManager.SetDeviceProvisioner(shellyProvisioner)
 
 	// Initialize API client if API URL is provided

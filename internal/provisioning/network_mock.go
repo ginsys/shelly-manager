@@ -201,7 +201,7 @@ func (ni *MockNetworkInterface) SetMockSignalStrength(ssid string, signal int) {
 }
 
 // CreateNetworkInterface creates a mock network interface for non-Linux platforms
-func CreateNetworkInterface(logger *logging.Logger) NetworkInterface {
+func CreateNetworkInterface(logger *logging.Logger, _ string) NetworkInterface {
 	logger.WithFields(map[string]any{
 		"component": "network_interface",
 		"platform":  "mock",

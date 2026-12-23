@@ -37,7 +37,7 @@ func TestProvisioningManager_DiscoverUnprovisionedDevices(t *testing.T) {
 	pm.SetNetworkInterface(mockNetIface)
 
 	// Create mock provisioner
-	mockProvisioner := NewShellyProvisioner(logger, mockNetIface)
+	mockProvisioner := NewShellyProvisioner(logger, mockNetIface, "")
 	pm.SetDeviceProvisioner(mockProvisioner)
 
 	// Test discovery
@@ -95,7 +95,7 @@ func TestProvisioningManager_ProvisionDevice(t *testing.T) {
 	pm.SetNetworkInterface(mockNetIface)
 
 	// Create mock provisioner
-	mockProvisioner := NewShellyProvisioner(logger, mockNetIface)
+	mockProvisioner := NewShellyProvisioner(logger, mockNetIface, "")
 	pm.SetDeviceProvisioner(mockProvisioner)
 
 	// Create test device
@@ -253,7 +253,7 @@ func TestShellyProvisioner_DiscoverUnprovisionedDevices(t *testing.T) {
 	}
 
 	mockIface := testMockInterface(logger)
-	provisioner := NewShellyProvisioner(logger, mockIface)
+	provisioner := NewShellyProvisioner(logger, mockIface, "")
 
 	ctx := context.Background()
 	devices, err := provisioner.DiscoverUnprovisionedDevices(ctx)
@@ -459,7 +459,7 @@ func BenchmarkProvisioningDiscovery(b *testing.B) {
 	mockIface := testMockInterface(logger)
 	pm.SetNetworkInterface(mockIface)
 
-	mockProvisioner := NewShellyProvisioner(logger, mockIface)
+	mockProvisioner := NewShellyProvisioner(logger, mockIface, "")
 	pm.SetDeviceProvisioner(mockProvisioner)
 
 	ctx := context.Background()
@@ -486,11 +486,11 @@ func ExampleProvisioningManager() {
 	pm := NewProvisioningManager(cfg, logger)
 
 	// Set up network interface (would be platform-specific in real usage)
-	netInterface := CreateNetworkInterface(logger)
+	netInterface := CreateNetworkInterface(logger, "")
 	pm.SetNetworkInterface(netInterface)
 
 	// Create device provisioner
-	shellyProvisioner := NewShellyProvisioner(logger, netInterface)
+	shellyProvisioner := NewShellyProvisioner(logger, netInterface, "")
 	pm.SetDeviceProvisioner(shellyProvisioner)
 
 	// Discover unprovisioned devices

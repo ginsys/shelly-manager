@@ -26,7 +26,7 @@ func TestMakeDeviceRequest_RefusesRedirects(t *testing.T) {
 	}))
 	defer redirector.Close()
 
-	sp := NewShellyProvisioner(logging.GetDefault(), nil)
+	sp := NewShellyProvisioner(logging.GetDefault(), nil, "")
 
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		var params interface{}
