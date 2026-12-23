@@ -173,10 +173,12 @@ done.
 A real import stores a new or changed device address only when the device routes
 would accept it: an IPv4 address, a host name or a bracketed IPv6 address, each
 with an optional `:port`. An address that is already stored and that the archive
-does not change is not checked. Only one device can have a given address, and
-only one can have none. With `force_overwrite`, an entry with an empty address
-keeps the stored one. A record that is skipped is not checked. One refused
-device fails the whole import and writes nothing. The error names the device by
+does not change is not checked. An empty address is the one exception to this
+rule: it means that no address is known, and the import creates a new device
+with it, which the device routes would refuse. Only one device can have a given
+address, and only one can have none. With `force_overwrite`, an entry with an
+empty address keeps the stored one. A record that is skipped is not checked. One
+refused device fails the whole import and writes nothing. The error names the device by
 its MAC address and never repeats the address. Preview and validate-only imports
 do not check addresses.
 
@@ -193,9 +195,14 @@ If an archive holds a bad address of a device that is no longer in the database:
 The error names one device at a time, so repeat step 1 for each. While the
 archive holds such an address, a `force_overwrite` import of it stays refused.
 
-If the error says that another device already uses the address, or has none
-either, give that other device a different address (`PUT /api/v1/devices/{id}`)
-and import again.
+The error can also say that another device already uses the address, or has none
+either:
+
+- If that other device is in the database, give it a different address
+  (`PUT /api/v1/devices/{id}`) and import again.
+- If it is not, because both devices are new in the archive, neither was
+  written. Add the device the error names first, as in step 1, then import
+  without `force_overwrite`.
 
 ### Redacted values, and what is not restored
 

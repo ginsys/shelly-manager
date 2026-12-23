@@ -185,8 +185,9 @@ func releasePlaceholder(id uint) string {
 
 // checkImportAddress refuses an address the import may not write to the device stored as existing,
 // which is the zero value for a new one. A new or changed address must pass the rule of the device
-// routes; a released device holds a placeholder, so its address counts as changed. An address that
-// another device holds would fail on the unique IP index, with an error the API answers as an
+// routes; a released device holds a placeholder, so its address counts as changed. An empty one
+// means that none is known, and a new device may have it. An address that another device holds
+// would fail on the unique IP index, with an error the API answers as an
 // internal one, so it is refused here. The error never repeats the address.
 func checkImportAddress(tx *gorm.DB, in DeviceData, existing database.Device) error {
 	if in.IP != "" && in.IP != existing.IP && !configuration.ValidDeviceAddress(in.IP) {
