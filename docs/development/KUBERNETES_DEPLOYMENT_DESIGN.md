@@ -58,10 +58,10 @@ build, so that the first published package supports several pods from day one.
 | The live metrics connection sends the admin key in its address (`internal/metrics/handlers.go:273`) | Gateways often log addresses, and then the key is in a log | A key that works once and for a short time |
 | The setting for trusted gateways has no effect, and the server believes any address a caller sends (`internal/api/middleware/security.go:826`) | A caller can avoid the request limit, which is what slows down guessing the admin key | Use the address of the connection, and the sent address only from a trusted gateway |
 | A saved device login is protected by a lock inside one pod (`internal/service/service.go:852`, `1305`) | With two pods, a new login can be erased when another pod is just refused with the old one | Write only if the record is still the one that was read |
-| An empty admin key leaves the whole API open | A Secret with an empty value would do that unseen | A setting "managed deployment": the server refuses to start without an admin key |
+| An empty admin key leaves the whole API open | A Secret with an empty value would do that unseen | A setting "managed deployment" (`security.managed_deployment`): the server refuses to start without an admin key |
 | The admin key, and metrics on or off, can be changed while the server runs. Only one pod changes, until its restart | Pods would disagree | In a managed deployment the server refuses both changes and says where to make them |
-| Without a host name the server accepts every web origin | Any web page could call it from your browser | In a managed deployment an empty list means none |
-| The Prometheus address needs no key | Anyone who reaches the server can read it | It gets its own key. Without that key it is closed in a managed deployment |
+| Without a host name the server accepts every web origin | Any web page could call it from your browser | In a managed deployment an empty list means none but the server's own page |
+| The Prometheus address needs no key | Anyone who reaches the server can read it | It gets its own key (`security.metrics_api_key`). Without that key it is closed in a managed deployment |
 
 **What stays separate per pod, and why that is acceptable:** request limits, the limit on notifications per hour, live
 updates in the web page, a running discovery, the connections to devices, and the hourly cleaning of old agent records. With three pods the
@@ -306,8 +306,8 @@ its size, version or backup on the Cluster object itself, not through the parame
 without a database until it is back. That is the default because it is enough for many installations. Set
 `database.instances: 3` when it is not.
 
-**MySQL, existing.** Version 8.0.17 or later. In a managed deployment the server refuses an older version and MariaDB,
-where today it only logs a warning. The TLS option in the connection text is yours to set; the server cannot check a
+**MySQL, existing.** Version 8.0.17 or later. In a managed deployment the server refuses an older version and MariaDB.
+Outside it, it only logs a warning. The TLS option in the connection text is yours to set; the server cannot check a
 certificate of a private CA for MySQL. The package creates no MySQL
 server.
 

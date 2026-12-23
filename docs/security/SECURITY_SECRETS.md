@@ -9,6 +9,7 @@ The app supports environment overrides via `SHELLY_` prefix and dot→underscore
 Supported secret keys (value or `_FILE`):
 - SHELLY_SECURITY_ADMIN_API_KEY
 - SHELLY_SECURITY_AGENT_API_KEY (the manager's agent key)
+- SHELLY_SECURITY_METRICS_API_KEY (opens the Prometheus address, nothing else)
 - SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD
 - SHELLY_OPNSENSE_API_KEY
 - SHELLY_OPNSENSE_API_SECRET
@@ -22,6 +23,18 @@ A plain variable that has a value wins over its `_FILE` form. An empty value cou
 Two keys, two jobs. The admin key opens every guarded route. The agent key opens only the five routes the provisioner agent calls (register, poll tasks, update task status, report discovered devices, health), so a leaked agent key cannot reach the admin-only configuration, device or admin routes, and cannot create tasks. On its own it opens register and health only: each agent gets its own token when it registers, and poll, task status and report need that token, so one agent cannot read another agent's tasks or mark them done. In the default `open` enrolment mode (see below), a holder of the agent key can still register a new agent id and claim tasks nobody was assigned, and can take over an id that has been silent for 5 minutes, so treat the agent key as a secret too: a task carries its configuration (any Wi-Fi settings or device credentials in it). Use two different values. The agent key has no effect while the admin key is empty.
 
 **Strict enrolment closes what the agent key still allows.** The agent key can register a new keyless agent id, claim tasks nobody was assigned and take over an id silent for 5 minutes. Setting `security.agent_enrolment` (`SHELLY_SECURITY_AGENT_ENROLMENT`) to `strict` ends all three for a keyless agent: the manager refuses a register without a public key with `403`, and the token of any agent that is not approved by its key authorizes nothing. In `strict` the agent key alone creates no keyless id, issues no token and opens no claim, so a leaked agent key lets nobody in; only the admin key holder can approve an agent. A holder of the agent key can still ask to enrol by key, which leaves a `pending` row (a soft limit of 20 at a time; concurrent registrations can exceed it) that works only once the admin key holder approves its fingerprint. `strict` needs an admin key and refuses to start without one. The default is `open`, which behaves as above. See the API overview, "Strict enrolment".
+
+**The metrics key.** `security.metrics_api_key` (`SHELLY_SECURITY_METRICS_API_KEY` or `_FILE`) is the only key that opens `GET /api/v1/metrics/prometheus`; neither the admin key nor the agent key does, and the metrics key opens nothing else. Prometheus sends it as `Authorization: Bearer <key>`. With no metrics key the address is open, as before. A key equal to the admin or agent key, or one that holds only blanks or a line end, stops the start-up. An unset or empty value is no key.
+
+## Managed deployment
+
+Set `security.managed_deployment` (`SHELLY_SECURITY_MANAGED_DEPLOYMENT=true`) when the installation is set up from outside, for example by Kubernetes. Off is the default. When it is on:
+
+- The server does not start without an admin key, nor with `SHELLY_SECURITY_VALIDATION_TEST_MODE=true`.
+- `POST /api/v1/admin/rotate-admin-key`, `POST /api/v1/metrics/enable` and `POST /api/v1/metrics/disable` answer `403` (`MANAGED_DEPLOYMENT`) and change nothing. Change the secret or `metrics.enabled` where the server gets it, and restart.
+- `GET /api/v1/metrics/prometheus` is closed (`403`) until a metrics key is set.
+- An empty `security.cors.allowed_origins` allows no other origin, for HTTP and for the live metrics connection. The server's own page still works, as long as the browser's `Origin` host equals the `Host` header the server receives. Behind a proxy that replaces `Host`, list the public origin.
+- MySQL must be 8.0.17 or later; MariaDB is refused. The server checks before it reads or changes the schema.
 
 Other relevant config keys:
 - SHELLY_EXPORT_OUTPUT_DIRECTORY (safe download base directory)
@@ -151,4 +164,5 @@ Notes:
 - Requires current admin key via `Authorization: Bearer ...` or `X-API-Key`.
 - Rotates key for protected HTTP routes and the metrics WebSocket. All of them share one key, so the switch is a single step: from the moment the call returns, the old key is refused everywhere and the new one is accepted everywhere. Each check reads the key once, so it sees either the old key or the new one. A few provisioner routes check more than once in one request (the agent-or-admin guard, then whether the caller may act for any agent). A rotation that lands between those checks can change the outcome of the later one, so such a request may be refused, or may skip an action that needs the admin key, and a retry gives the answer for the new key.
 - For persistence across restarts, update your secret source (K8s Secret, Docker secret, `.env`).
+- In a managed deployment the call answers `403`. A new key equal to the metrics key answers `400`.
 - The agent key is not touched by this call, so agents keep working. There is no API to rotate it: change the secret source and restart the manager and the agents.

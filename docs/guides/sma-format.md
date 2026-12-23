@@ -200,10 +200,11 @@ either. What to do depends on the archive:
 
 - One entry of the archive has that address, so a stored device holds it. Give
   that device a different address (`PUT /api/v1/devices/{id}`) and import again.
-- Two entries have that address. Import without `force_overwrite`. If the error
-  stays and the database holds one of the two devices, change its address with
-  `PUT`. If the database holds neither, add the first device the error names, as
-  in step 1. Then import again without `force_overwrite`.
+- Two or more entries have that address. Import without `force_overwrite`. If
+  the error stays and the device it names as the holder is in the database,
+  change the address of that device with `PUT`. If it is not, add the first
+  device the error names, as in step 1. Then import again without
+  `force_overwrite`, and repeat this while the error stays.
 
 ### Redacted values, and what is not restored
 

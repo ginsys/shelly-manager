@@ -8,12 +8,19 @@ Note: The WebSocket endpoint may be registered at `/metrics/ws` (top-level) and 
 
 Authentication policy (when `security.admin_api_key` is configured): every
 endpoint below marked `(admin)` requires `Authorization: Bearer <ADMIN_KEY>` or
-`X-API-Key: <ADMIN_KEY>` and returns `401` otherwise. `/metrics/prometheus` is
-`(public)` by convention — standard scrapers do not send the admin bearer, so
-secure it at the network layer. When no admin key is configured, all endpoints
-are open.
+`X-API-Key: <ADMIN_KEY>` and returns `401` otherwise. When no admin key is
+configured, those endpoints are open.
 
-- `GET /metrics/prometheus` (public)
+`/metrics/prometheus` has a key of its own, `security.metrics_api_key`, and never
+takes the admin key:
+
+| `metrics_api_key` | `managed_deployment` | Answer |
+|---|---|---|
+| set | either | only that key opens it, else `401` (`METRICS_KEY_REQUIRED`) |
+| unset | off | open |
+| unset | on | `403` (`MANAGED_DEPLOYMENT`) |
+
+- `GET /metrics/prometheus` (metrics key)
   - Exposes Prometheus metrics. Suitable for Prometheus scraping.
 
 - `GET /metrics/status` (admin)
@@ -21,6 +28,7 @@ are open.
 
 - `POST /metrics/enable` / `POST /metrics/disable` (admin)
   - Enables or disables metrics collection. Returns `{ "status": "enabled|disabled" }`.
+  - In a managed deployment both answer `403` (`MANAGED_DEPLOYMENT`): set `metrics.enabled` and restart.
 
 - `POST /metrics/collect` (admin)
   - Triggers a manual collection. Response includes `{ "status": "collected", "duration_ms": n, "collected_at": "..." }`.
@@ -69,7 +77,8 @@ ws.onmessage = (event) => {
 - Authenticate by:
   - Header: `Authorization: Bearer <ADMIN_KEY>`, or
   - Query param: `/metrics/ws?token=<ADMIN_KEY>`
-- Origins are restricted based on server CORS configuration.
+- Origins are restricted based on server CORS configuration. In a managed deployment an empty list allows
+  the server's own page only.
 - The server applies per-IP connection limits; excessive connections receive HTTP 429 before upgrade.
 
 Example (browser) with token query param:
