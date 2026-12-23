@@ -28,6 +28,8 @@ import (
 //   - No step alters a table on MySQL yet: MySQL makes a running server's transaction that reads
 //     and then writes the table the victim of a deadlock. A later change makes the server repeat
 //     such a transaction first.
+//   - A step that a server of an earlier step cannot work with sets needs; it then waits for those
+//     servers to stop and shuts them out (gate.go). A step that only adds leaves it 0.
 type upgradeStep struct {
 	number int
 	name   string
@@ -130,6 +132,11 @@ func upgradeDatabase(db *gorm.DB, logger *logging.Logger, steps []upgradeStep, l
 			return fmt.Errorf("failed to create the step record: %w", err)
 		}
 		for _, step := range steps {
+			if done, err := finishedSteps(conn); step.needs > 0 && (err != nil || !done[step.number]) {
+				if err := shutOutOlderServers(conn, wait, step); err != nil {
+					return fmt.Errorf("database upgrade step %d (%s): %w", step.number, step.name, err)
+				}
+			}
 			err := wait.retry(fmt.Sprintf("a lock for upgrade step %d (%s)", step.number, step.name), func() error {
 				return runStep(conn, logger, step)
 			})

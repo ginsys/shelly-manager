@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
@@ -34,6 +35,14 @@ func ShortServerTimes(t *testing.T) {
 	every, after := serverRenewEvery, serverGoneAfter
 	serverRenewEvery, serverGoneAfter = 200*time.Millisecond, 2*time.Second
 	t.Cleanup(func() { serverRenewEvery, serverGoneAfter = every, after })
+}
+
+// LastRenewal is when a server row was renewed last, in the database's seconds.
+func LastRenewal(t *testing.T, m *Manager) int64 {
+	t.Helper()
+	var renewed int64
+	require.NoError(t, m.GetDB().Raw("SELECT MAX(renewed_at) FROM running_servers").Scan(&renewed).Error)
+	return renewed
 }
 
 // HighestStep is the highest step this program knows, with the steps a test added.

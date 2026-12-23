@@ -26,6 +26,41 @@ is.
 **For the first upgrade to a release with this list, stop the old server first.** An older server does
 not take the upgrade lock and changes the schema at its own start.
 
+## Which servers may use the database
+
+Every running server has a row in the `running_servers` table with the highest step it knows. It
+renews the row every 5 seconds; the row counts for 60 seconds after the last renewal. The database's
+clock measures both.
+
+A step that an older server cannot work with does this:
+
+1. It waits until no server below the step's need has a live row. The log names those servers. They
+   keep running and keep the database as it was. After 15 minutes of waiting the start fails.
+2. It records the need in `server_requirement`. From then on an older server is refused: it does not
+   start, its `/readyz` answers 503, and on PostgreSQL and MySQL it gets no new connection.
+3. It ends the connections that older servers still hold, for example of a server that lost the
+   network and returns later. Then the step runs.
+
+A step that only adds does none of this, and older servers go on.
+
+**Use one database user for all servers of a database.** Ending connections needs no further right
+then. On PostgreSQL a connection of another user needs the role `pg_signal_backend`; without it the
+start fails and says so.
+
+**On MySQL all servers of a database must use the same MySQL user during an upgrade.** The upgrade
+sees only the connections of its own user. A running server of another user is still in the server
+list, so the upgrade waits for it. A server of another user that was cut off from the network is not
+ended: it can still write when it returns.
+
+Shelly Manager tags its connections so that a step can find them. On PostgreSQL it sets
+`application_name` to `shelly-manager/<step>`; a value you give there is replaced. On MySQL and
+MariaDB each connection holds the named lock `sm-conn:<connection id>:<step>`. There it also switches
+autocommit on for each connection; an `autocommit` value you give in the DSN or set on the server is
+replaced.
+
+A server from before this list (release v0.7.0-beta.0 and earlier) has no row and no tag, so no step
+can see it.
+
 ### MySQL: ids that compare without case
 
 The provisioner tables need the collation `utf8mb4_0900_bin` (MySQL 8.0.17 or later). Step 1 converts

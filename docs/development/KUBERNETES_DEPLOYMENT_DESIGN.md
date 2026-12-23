@@ -491,9 +491,11 @@ step 4 adds `kubernetes.md`, `kubernetes-parameters.md` and `kubernetes-upgrade-
 
 **To settle in the build:**
 
-- Step 1: the exact times for the lock and the server rows; a database from before this change, which has no version;
-  how long clocks may differ between pods; how the upgrade knows the connections of Shelly Manager, also when another
-  program uses the same database user.
+- Step 1, settled in the build: a start waits 15 minutes in total; a server row is renewed every 5 seconds and counts for
+  60; the database's clock measures that, so the clocks of the pods do not matter; a server's "version" is the highest
+  upgrade step it knows; a database from before this change has no requirement and admits every server; every connection
+  carries a tag with that step (PostgreSQL `application_name`, on MySQL a named lock), so connections of another program
+  with the same database user are left alone.
 - Step 2 is settled ([#956](https://github.com/ginsys/shelly-manager/issues/956)): one export is stored up to 32 MiB; a
   directory is stored as a zip; after each export, stored exports older than 30 days or beyond the newest 50 go.
 - Step 3: the delay between "not ready" and stopping, so that the gateway notices first.
