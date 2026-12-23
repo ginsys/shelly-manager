@@ -150,6 +150,8 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 	writeFile(t, cutAtBegin, append(append([]byte(nil), leaf.cert...), "-----BEG"...))
 	cutInDashes := filepath.Join(dir, "cut-in-dashes")
 	writeFile(t, cutInDashes, append(append([]byte(nil), leaf.cert...), "---"...))
+	shortDashes := filepath.Join(dir, "short-dashes")
+	writeFile(t, shortDashes, append(append([]byte(nil), leaf.cert...), "----BEGIN CERTIFICATE-----\nMIIB"...))
 	notACert := filepath.Join(dir, "not-a-cert")
 	writeFile(t, notACert, append(append([]byte(nil), leaf.cert...),
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("junk")})...))
@@ -167,6 +169,7 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 		"unfinished intermediate":    {unfinished, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"cut in the next BEGIN line": {cutAtBegin, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"cut in the next dashes":     {cutInDashes, leafKey, []string{"server.tls.cert_file", "unfinished"}},
+		"next BEGIN line malformed":  {shortDashes, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"intermediate that is none":  {notACert, leafKey, []string{"server.tls.cert_file"}},
 	} {
 		t.Run(name, func(t *testing.T) {

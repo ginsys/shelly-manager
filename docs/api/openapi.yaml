@@ -4703,6 +4703,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIResponse'
+        '403':
+          description: Managed deployment, nothing changed (MANAGED_DEPLOYMENT)
         '400':
           description: Invalid JSON, a blank key, a key that starts or ends with whitespace, or the metrics key (VALIDATION_FAILED); the stored key does not change
           content:
