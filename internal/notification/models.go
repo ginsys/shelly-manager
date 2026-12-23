@@ -3,6 +3,8 @@ package notification
 import (
 	"encoding/json"
 	"time"
+
+	_ "github.com/ginsys/shelly-manager/internal/database/rawtext" // registers the raw JSON serializer
 )
 
 // NotificationChannel represents a configured notification destination
@@ -11,7 +13,7 @@ type NotificationChannel struct {
 	Name        string          `json:"name" gorm:"size:191;uniqueIndex;not null"`
 	Type        string          `json:"type" gorm:"not null"` // "email", "webhook", "slack", "discord"
 	Enabled     bool            `json:"enabled" gorm:"default:true"`
-	Config      json.RawMessage `json:"config" gorm:"type:text"` // Channel-specific configuration
+	Config      json.RawMessage `json:"config" gorm:"type:text;serializer:rawtext"` // Channel-specific configuration
 	Description string          `json:"description"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
@@ -57,8 +59,8 @@ type NotificationRule struct {
 	AlertLevel     string          `json:"alert_level"`         // "critical", "warning", "info", "all"
 	MinSeverity    string          `json:"min_severity"`        // "critical", "warning", "info"
 	Categories     []string        `json:"categories" gorm:"-"` // "security", "network", "device", etc.
-	CategoriesJSON json.RawMessage `json:"-" gorm:"column:categories;type:text"`
-	DeviceFilter   json.RawMessage `json:"device_filter" gorm:"type:text"` // Device filtering criteria
+	CategoriesJSON json.RawMessage `json:"-" gorm:"column:categories;type:text;serializer:rawtext"`
+	DeviceFilter   json.RawMessage `json:"device_filter" gorm:"type:text;serializer:rawtext"` // Device filtering criteria
 
 	// Rate limiting
 	MinIntervalMinutes int `json:"min_interval_minutes"` // Minimum time between notifications
@@ -69,7 +71,7 @@ type NotificationRule struct {
 	ScheduleStart    string          `json:"schedule_start,omitempty"` // HH:MM format
 	ScheduleEnd      string          `json:"schedule_end,omitempty"`   // HH:MM format
 	ScheduleDays     []string        `json:"schedule_days" gorm:"-"`   // ["monday", "tuesday", ...]
-	ScheduleDaysJSON json.RawMessage `json:"-" gorm:"column:schedule_days;type:text"`
+	ScheduleDaysJSON json.RawMessage `json:"-" gorm:"column:schedule_days;type:text;serializer:rawtext"`
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -94,7 +96,7 @@ type NotificationHistory struct {
 	Message             string          `json:"message"`
 	AlertLevel          string          `json:"alert_level"`
 	AffectedDevices     []uint          `json:"affected_devices" gorm:"-"`
-	AffectedDevicesJSON json.RawMessage `json:"-" gorm:"column:affected_devices;type:text"`
+	AffectedDevicesJSON json.RawMessage `json:"-" gorm:"column:affected_devices;type:text;serializer:rawtext"`
 
 	// Delivery
 	Status      string     `json:"status"` // "pending", "sent", "failed", "retry"
@@ -124,7 +126,7 @@ type NotificationTemplate struct {
 	Subject       string          `json:"subject"` // For email
 	Body          string          `json:"body" gorm:"type:text"`
 	Variables     []string        `json:"variables" gorm:"-"`
-	VariablesJSON json.RawMessage `json:"-" gorm:"column:variables;type:text"`
+	VariablesJSON json.RawMessage `json:"-" gorm:"column:variables;type:text;serializer:rawtext"`
 	Description   string          `json:"description"`
 	IsDefault     bool            `json:"is_default"`
 	CreatedAt     time.Time       `json:"created_at"`
