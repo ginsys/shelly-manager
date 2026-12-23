@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -163,7 +164,7 @@ type heldRequest struct {
 
 func holdRequest(t *testing.T, addr string) *heldRequest {
 	t.Helper()
-	body := `{"ip":"192.0.2.10","mac":"AA:BB:CC:00:00:01","type":"SHSW-1","name":"held"}`
+	body := `{"ip":"192.0.2.10","mac":"AA:BB:CC:00:00:01","type":"SHSW-1","name":"held","settings":"{\"gen\":1}"}`
 	conn, err := net.Dial("tcp", addr)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
@@ -221,8 +222,11 @@ func TestStop_AnswersTheRunningRequest(t *testing.T) {
 				t.Fatalf("the running request was not answered: %v", err)
 			}
 			defer func() { _ = resp.Body.Close() }()
-			if resp.StatusCode < 200 || resp.StatusCode > 299 {
-				body, _ := io.ReadAll(resp.Body)
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatalf("the answer was cut off: %v", err)
+			}
+			if resp.StatusCode < 200 || resp.StatusCode > 299 || !json.Valid(body) || !strings.Contains(string(body), `"success":true`) {
 				t.Errorf("status %d, body %s", resp.StatusCode, body)
 			}
 
@@ -266,6 +270,26 @@ func TestStop_SecondSignalEndsAtOnce(t *testing.T) {
 	}
 }
 
+// Two signals right after each other: the second is not lost while the first is being handled.
+func TestStop_SecondSignalIsNotLost(t *testing.T) {
+	binary := buildTestBinary(t)
+	for range 10 {
+		p := startServerProcess(t, binary, "")
+		holdRequest(t, p.addr)
+
+		p.signal(t)
+		if err := p.cmd.Process.Signal(os.Interrupt); err != nil {
+			t.Fatalf("signal: %v", err)
+		}
+
+		select {
+		case <-p.done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("the second signal did not end the server")
+		}
+	}
+}
+
 // A stop waits longer than the longest request may run, and fits the 6 minutes the Kubernetes design
 // gives a stopping pod.
 func TestShutdownTimeout_OutlastsTheLongestRequest(t *testing.T) {
@@ -280,6 +304,12 @@ func TestShutdownTimeout_OutlastsTheLongestRequest(t *testing.T) {
 // A security.trusted_proxies entry that is ignored is named once when the server starts.
 func TestServerProcess_WarnsAboutAWrongTrustedProxy(t *testing.T) {
 	p := startServerProcess(t, buildTestBinary(t), "security:\n  trusted_proxies:\n    - proxy.lan\n    - 10.0.0.0/8\n")
+	p.signal(t)
+	select {
+	case <-p.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the server did not end")
+	}
 	var warned []string
 	for _, line := range strings.Split(p.output.String(), "\n") {
 		if strings.Contains(line, "level=WARN") && strings.Contains(line, "security.trusted_proxies") {

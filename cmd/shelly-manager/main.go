@@ -553,14 +553,20 @@ func startServer() {
 	// finished, and a drift run stops between devices. A device read already started is not
 	// interrupted (its client timeout bounds it, and Stop waits 15 seconds at most), so a run can
 	// still be left running; the first poll after its recorded start is more than ten minutes old
-	// marks it interrupted. After the first signal the next one has its default effect again and ends
-	// the process at once.
-	serveCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stopSignals()
-	context.AfterFunc(serveCtx, func() {
-		stopSignals()
+	// marks it interrupted. A second signal ends the process at once.
+	serveCtx, beginStop := context.WithCancel(context.Background())
+	defer beginStop()
+	// One reader for both signals and room for both, so that a second one that follows at once is kept.
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	go func() {
+		<-signals
 		logger.WithFields(map[string]any{"component": "server"}).Info("Stopping: finishing the running requests; a second signal ends at once")
-	})
+		beginStop()
+		second := <-signals
+		os.Exit(128 + int(second.(syscall.Signal))) // the status a shell shows for that signal
+	}()
 	stopScheduler := func() {
 		if scheduler == nil {
 			return

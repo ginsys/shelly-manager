@@ -30,6 +30,8 @@ server:
 - If the changed files cannot be used, the previous certificate stays and the server logs a warning.
 - The certificate's expiry is not checked. Every client, a provisioner agent too, must trust its CA.
 - The port does not change, and plain HTTP is no longer answered on it.
+- With the Compose file, set `SERVER_TLS_CERT_FILE` and `SERVER_TLS_KEY_FILE` to paths inside the
+  container, and mount the two files there, readable by user 10001.
 - The health check of the image and of the Compose file uses HTTPS when `SHELLY_SERVER_TLS_CERT_FILE` is
   set. It does not see HTTPS set only in a configuration file, and then reports the container unhealthy.
 
