@@ -30,7 +30,7 @@ Two keys, two jobs. The admin key opens every guarded route. The agent key opens
 
 Set `security.managed_deployment` (`SHELLY_SECURITY_MANAGED_DEPLOYMENT=true`) when the installation is set up from outside, for example by Kubernetes. Off is the default. When it is on:
 
-- The server does not start without an admin key, nor with `SHELLY_SECURITY_VALIDATION_TEST_MODE=true`.
+- The server does not start without an admin key, with one that no request header can carry (the rule of the metrics key above), nor with `SHELLY_SECURITY_VALIDATION_TEST_MODE=true`.
 - `POST /api/v1/admin/rotate-admin-key`, `POST /api/v1/metrics/enable` and `POST /api/v1/metrics/disable` answer `403` (`MANAGED_DEPLOYMENT`) and change nothing. Change the secret or `metrics.enabled` where the server gets it, and restart.
 - `GET /api/v1/metrics/prometheus` is closed (`403`) until a metrics key is set.
 - An empty `security.cors.allowed_origins` allows no other origin, for HTTP and for the live metrics connection. The server's own page still works, as long as the browser's `Origin` host equals the `Host` header the server receives. Behind a proxy that replaces `Host`, list the public origin.

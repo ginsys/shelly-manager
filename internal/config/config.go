@@ -308,9 +308,7 @@ func (c *Config) ValidateManagedDeployment() error {
 		switch {
 		case strings.TrimSpace(key) == "":
 			return errors.New("security.metrics_api_key holds only blanks: set a key, or leave it unset or empty for none")
-		case key != strings.TrimSpace(key) || strings.IndexFunc(key, unicode.IsControl) >= 0:
-			// A header loses or cannot carry these, so no request could present the key. A key file with
-			// CRLF keeps the CR, and one of two lines keeps the line end between them.
+		case headerCannotCarry(key):
 			return errors.New("security.metrics_api_key starts or ends with a blank, or holds a line end or another control character, which a request header cannot carry")
 		case key == s.AdminAPIKey:
 			return errors.New("security.metrics_api_key and security.admin_api_key are the same: give the metrics address a key of its own")
@@ -324,11 +322,20 @@ func (c *Config) ValidateManagedDeployment() error {
 	if strings.TrimSpace(s.AdminAPIKey) == "" {
 		return errors.New("security.managed_deployment is on, which needs an admin key (security.admin_api_key): with none, the whole API is open")
 	}
+	if headerCannotCarry(s.AdminAPIKey) {
+		return errors.New("security.managed_deployment is on, and security.admin_api_key starts or ends with a blank, or holds a line end or another control character: no request could present it")
+	}
 	// The exact value that selects the test-mode router and the test database settings.
 	if os.Getenv("SHELLY_SECURITY_VALIDATION_TEST_MODE") == "true" {
 		return errors.New("security.managed_deployment is on and SHELLY_SECURITY_VALIDATION_TEST_MODE is \"true\": test mode drops protections, so unset one of the two")
 	}
 	return nil
+}
+
+// headerCannotCarry tells that no request header could present the key: a header loses blanks at the ends
+// and cannot carry a line end. A key file with CRLF keeps the CR, one of two lines the line end between.
+func headerCannotCarry(key string) bool {
+	return key != strings.TrimSpace(key) || strings.IndexFunc(key, unicode.IsControl) >= 0
 }
 
 // ValidateProvisioningEnrolment is the agent's side: provisioning.enrolment must be "open" or "strict", and
