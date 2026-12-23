@@ -21,7 +21,8 @@ const (
 	// PostgreSQL's limit is below its deadlock_timeout of 1s, so the upgrade gives up before a
 	// request of a running server can be chosen as the victim of a deadlock. MySQL counts whole seconds.
 	postgresTableLockLimit = "SET lock_timeout = '500ms'"
-	mysqlTableLockLimit    = "SET SESSION lock_wait_timeout = 1, innodb_lock_wait_timeout = 1"
+	// autocommit is set because a DSN may switch it off, and the record would be lost with the connection.
+	mysqlTableLockLimit = "SET SESSION lock_wait_timeout = 1, innodb_lock_wait_timeout = 1, autocommit = 1"
 	// The advisory lock that one upgrading server holds. The first number is not the apply lock's.
 	postgresUpgradeLock = "SELECT pg_try_advisory_lock(1397247317, 1)"
 	// MySQL's lock names are server-wide and at most 64 characters long.
@@ -47,10 +48,10 @@ func (w *upgradeWait) pause(what string, tried, delay time.Duration) bool {
 		w.logger.WithFields(map[string]any{"waited": w.spent.Round(time.Second).String(), "limit": w.limit.String(), "component": "database"}).
 			Info("Database upgrade is waiting for " + what)
 	}
-	delay = min(delay, w.limit-w.spent) // the try that follows the limit is the last one
+	delay = min(delay, w.limit-w.spent)
 	time.Sleep(delay)
 	w.spent += delay
-	return true
+	return w.spent < w.limit // no try starts after the limit
 }
 
 // retry runs do again for as long as it fails only because another connection holds a lock.
