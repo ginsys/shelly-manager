@@ -727,9 +727,8 @@ func TestConfigTemplateScopeMigration_NoRebuildOnCleanStartup(t *testing.T) {
 	assertMigratedSchema(t, third)
 }
 
-// startFullStack mirrors what the server does at boot: the Manager migrates
-// config_templates, then the configuration service starts and migrates its own
-// tables.
+// startFullStack mirrors what the server does at boot: the Manager upgrades the
+// database, then the configuration service starts on it.
 func startFullStack(t *testing.T, path string) *Manager {
 	t.Helper()
 

@@ -27,19 +27,14 @@ type Service struct {
 	ConfigurationSvc *ConfigurationService
 }
 
+// Models lists this package's tables that only it names. The database upgrade creates them: a
+// service changes no schema.
+func Models() []any {
+	return []any{&DeviceConfig{}, &ConfigHistory{}, &DriftReport{}, &DriftTrend{}}
+}
+
 // NewService creates a new configuration service
 func NewService(db *gorm.DB, logger *logging.Logger) *Service {
-	// config_templates and the drift schedule tables are not migrated here: the database Manager
-	// owns them and stops startup when its migration fails, which this call would only log.
-	if err := db.AutoMigrate(
-		&DeviceConfig{},
-		&ConfigHistory{},
-		&DriftReport{},
-		&DriftTrend{},
-	); err != nil && logger != nil {
-		logger.Error("Failed to auto-migrate configuration tables", "error", err)
-	}
-
 	reporter := NewReporter(db, logger)
 	templateEngine := NewTemplateEngine(logger)
 

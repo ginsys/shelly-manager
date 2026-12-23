@@ -1,6 +1,43 @@
 # Upgrading an existing database
 
-Shelly Manager repairs legacy schemas at startup, before GORM's AutoMigrate runs.
+## How the upgrade runs
+
+A server upgrades the database when it starts, and so does every command that opens the database. The
+upgrade is one list of numbered steps. The database records each finished step in the `schema_steps`
+table. A database with all steps recorded is only read: its schema is not changed.
+
+- **Several servers can start together.** One of them takes a database lock and runs the steps. The
+  others wait and then find them done. SQLite has no such lock: there each step holds the write lock of
+  the database.
+- **An interrupted upgrade continues at the next start.** A step that has no record runs again. On
+  SQLite and PostgreSQL a stopped step is undone as a whole. MySQL cannot undo a schema change, so there
+  the step runs again over the part that was done.
+- **A failed step stops the start** and the error names the step. No action on the record is needed:
+  fix the cause and start again.
+- **A server that loses the database connection that holds the lock stops its start.** Start it again.
+- **Table locks are waited for briefly** (500 ms on PostgreSQL, 1 s on MySQL), so that requests of a
+  running server do not queue behind the upgrade. The step is then undone or repeated later. The log
+  says every 10 seconds what the start waits for. After 15 minutes of waiting in total the start fails.
+- **SQLite** switches foreign key enforcement off for the duration of a step and fails the step if it
+  left a new broken reference. References that were broken before stay as they are.
+
+**For the first upgrade to a release with this list, stop the old server first.** An older server does
+not take the upgrade lock and changes the schema at its own start.
+
+### MySQL: ids that compare without case
+
+The provisioner tables need the collation `utf8mb4_0900_bin` (MySQL 8.0.17 or later). Step 1 converts
+them. A server that was older then, and has the collation now, logs a warning at every start and does
+not convert. Stop the servers and run:
+
+```sql
+ALTER TABLE provisioner_agents CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin;
+ALTER TABLE provisioning_tasks CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin;
+```
+
+## The repair of legacy schemas
+
+Step 1 repairs legacy schemas before GORM's AutoMigrate runs.
 AutoMigrate cannot add a `NOT NULL` column to a table that already holds rows —
 SQLite refuses the `ALTER` outright and PostgreSQL rejects the NULLs it would
 create — so the server would otherwise abort on upgrade:
@@ -98,8 +135,9 @@ after the data transaction commits:
   other is not.
 - **A later AutoMigrate failure** leaves the completed repair in place.
 
-In every case the next startup resumes safely from wherever the previous one
-stopped.
+Step 1 runs in one transaction on SQLite and PostgreSQL, so there a failure
+undoes the repair as well. In every case the next startup resumes safely from
+wherever the previous one stopped.
 
 ## Provider notes
 

@@ -1,0 +1,233 @@
+package database
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/notification"
+)
+
+// The database upgrade is one list of numbered steps, run under one database lock. The database
+// records each finished step in schema_steps, so an interrupted upgrade continues at the first step
+// with no record. A server start is the only thing that changes the schema.
+//
+// Rules for a step:
+//   - It can run again: MySQL commits each schema statement on its own, so a step can stop halfway.
+//   - It does nothing where its change is already there: step 1 builds the current models.
+//   - A column added later is nullable or has a default: step 1 adds it to a filled database.
+//   - A record with a number this server does not know changes nothing: the start goes on.
+//   - No step alters a table on MySQL yet: MySQL makes a running server's transaction that reads
+//     and then writes the table the victim of a deadlock. Pull request 2 of
+//     ginsys/shelly-manager#955 makes the server repeat such a transaction first.
+type upgradeStep struct {
+	number int
+	name   string
+	run    func(db *gorm.DB, logger *logging.Logger) error
+}
+
+func upgradeSteps() []upgradeStep {
+	return []upgradeStep{
+		{number: 1, name: "base schema", run: createBaseSchema},
+	}
+}
+
+const createStepsTable = "CREATE TABLE IF NOT EXISTS schema_steps " +
+	"(number integer PRIMARY KEY, name varchar(100) NOT NULL, finished_at bigint NOT NULL)"
+
+// upgradeHook is nil outside tests. They use it to stop or disturb an upgrade at a named point.
+var upgradeHook func(point string, db *gorm.DB)
+
+func reached(point string, db *gorm.DB) {
+	if upgradeHook != nil {
+		upgradeHook(point, db)
+	}
+}
+
+// createBaseSchema is step 1: the whole upgrade as it was before there were steps.
+func createBaseSchema(db *gorm.DB, logger *logging.Logger) error {
+	// AutoMigrate cannot add a NOT NULL column to a populated table, so legacy schemas are repaired
+	// first (#275).
+	if err := runPreMigrationFixups(db, logger); err != nil {
+		return fmt.Errorf("failed to prepare database schema for migration: %w", err)
+	}
+	// The migrator reads some things from database/sql directly, so its error is sealed here.
+	if err := provider.SealOperationError(db.AutoMigrate(baseModels()...)); err != nil {
+		return fmt.Errorf("failed to migrate database: %w", err)
+	}
+	if err := useBinaryCollationMySQL(db); err != nil {
+		return fmt.Errorf("failed to prepare the provisioner tables: %w", err)
+	}
+	return nil
+}
+
+// baseModels are the models step 1 builds. A change to one of them needs a step of its own for the
+// databases that already have step 1; TestUpgrade_ModelsMatchTheSteps says so.
+func baseModels() []any {
+	return append([]any{
+		&Device{},
+		&DiscoveredDevice{},
+		&ExportHistory{},
+		&ImportHistory{},
+		&notification.NotificationChannel{},
+		&notification.NotificationRule{},
+		&notification.NotificationHistory{},
+		&notification.NotificationTemplate{},
+		&configuration.ResolutionPolicy{},
+		&configuration.ResolutionRequest{},
+		&configuration.ResolutionHistory{},
+		&configuration.ResolutionSchedule{},
+		&configuration.ResolutionMetrics{},
+		&configuration.DriftDetectionSchedule{},
+		&configuration.DriftDetectionRun{},
+		&configuration.DriftScheduleDevice{},
+		&ConfigTemplate{},
+		&configuration.DbDeviceTag{},
+		&configuration.DesiredConfigHistory{},
+		&ProvisionerAgent{},
+		&ProvisioningTask{},
+	}, configuration.Models()...)
+}
+
+// upgradeDatabase runs every step that has no record. An up-to-date database is only read: it takes
+// no lock and its schema is left alone.
+func upgradeDatabase(db *gorm.DB, logger *logging.Logger, steps []upgradeStep, limit time.Duration) error {
+	if done, err := finishedSteps(db); err == nil && !slices.ContainsFunc(steps, func(s upgradeStep) bool { return !done[s.number] }) {
+		return nil
+	}
+	wait := &upgradeWait{logger: logger, limit: limit}
+	return withUpgradeLock(db, wait, func(conn *gorm.DB) error {
+		reached("locked", conn)
+		if err := wait.retry("the step record", func() error { return conn.Exec(createStepsTable).Error }); err != nil {
+			return fmt.Errorf("failed to create the step record: %w", err)
+		}
+		for _, step := range steps {
+			err := wait.retry(fmt.Sprintf("a lock for upgrade step %d (%s)", step.number, step.name), func() error {
+				return runStep(conn, logger, step)
+			})
+			if err != nil {
+				return fmt.Errorf("database upgrade step %d (%s): %w", step.number, step.name, err)
+			}
+			reached("committed", conn)
+		}
+		return nil
+	})
+}
+
+func finishedSteps(db *gorm.DB) (map[int]bool, error) {
+	if !db.Migrator().HasTable("schema_steps") {
+		return nil, nil
+	}
+	var numbers []int
+	if err := db.Raw("SELECT number FROM schema_steps").Scan(&numbers).Error; err != nil {
+		return nil, fmt.Errorf("failed to read the finished upgrade steps: %w", err)
+	}
+	done := make(map[int]bool, len(numbers))
+	for _, number := range numbers {
+		done[number] = true
+	}
+	return done, nil
+}
+
+// runStep runs one step and records it. PostgreSQL and SQLite do both in one transaction. MySQL
+// cannot undo a schema statement, so there an interrupted step runs again.
+func runStep(conn *gorm.DB, logger *logging.Logger, step upgradeStep) error {
+	run := func(db *gorm.DB) error {
+		done, err := finishedSteps(db)
+		if err != nil || done[step.number] {
+			return err
+		}
+		reached("before step", db)
+		if err := step.run(db, logger); err != nil {
+			return err
+		}
+		reached("after step", db)
+		if err := db.Exec("INSERT INTO schema_steps (number, name, finished_at) VALUES (?, ?, ?)",
+			step.number, step.name, time.Now().Unix()).Error; err != nil {
+			return fmt.Errorf("failed to record the step: %w", err)
+		}
+		reached("after record", db)
+		logger.WithFields(map[string]any{"step": step.number, "name": step.name, "component": "database"}).
+			Info("Database upgrade step finished")
+		return nil
+	}
+	// A finished step takes no lock and opens no transaction. run reads the record again under the lock.
+	if done, err := finishedSteps(conn); err == nil && done[step.number] {
+		return nil
+	}
+	switch conn.Name() {
+	case "mysql":
+		return run(conn)
+	case "sqlite":
+		return runSQLiteStep(conn, run)
+	default:
+		return conn.Transaction(run)
+	}
+}
+
+// runSQLiteStep holds SQLite's own write lock for the step. SQLite alters a table by building it
+// anew and dropping the old one, and with foreign keys on that drop can delete child rows. The
+// setting cannot change inside a transaction, so it is switched off before, and the step fails if it
+// left a new broken reference. References that were broken before stay as they are.
+func runSQLiteStep(conn *gorm.DB, run func(*gorm.DB) error) (err error) {
+	var enabled int
+	if readErr := conn.Raw("PRAGMA foreign_keys").Scan(&enabled).Error; readErr != nil {
+		return readErr
+	}
+	if offErr := conn.Exec("PRAGMA foreign_keys = OFF").Error; offErr != nil {
+		return offErr
+	}
+	defer func() {
+		err = errors.Join(err, conn.Exec(fmt.Sprintf("PRAGMA foreign_keys = %d", enabled)).Error)
+	}()
+	return conn.Transaction(func(tx *gorm.DB) error {
+		// A write that changes nothing takes the lock before the record is read.
+		if err := tx.Exec("DELETE FROM schema_steps WHERE 1 = 0").Error; err != nil {
+			return err
+		}
+		before, checkErr := brokenReferences(tx)
+		if err := run(tx); err != nil {
+			return err
+		}
+		if checkErr != nil {
+			return nil // the old schema cannot be checked, so there is nothing to compare with
+		}
+		after, err := brokenReferences(tx)
+		if err != nil {
+			return err
+		}
+		for tables, count := range after {
+			if count > before[tables] {
+				return fmt.Errorf("the step broke references from %s to %s", tables.child, tables.parent)
+			}
+		}
+		return nil
+	})
+}
+
+type reference struct{ child, parent string }
+
+func brokenReferences(db *gorm.DB) (map[reference]int, error) {
+	rows, err := db.Raw(`SELECT "table", parent, COUNT(*) FROM pragma_foreign_key_check GROUP BY "table", parent`).Rows()
+	if err != nil {
+		return nil, provider.SealOperationError(err)
+	}
+	defer func() { _ = rows.Close() }()
+	broken := map[reference]int{}
+	for rows.Next() {
+		var child, parent sql.NullString
+		var count int
+		if err := rows.Scan(&child, &parent, &count); err != nil {
+			return nil, provider.SealOperationError(err)
+		}
+		broken[reference{child.String, parent.String}] = count
+	}
+	return broken, provider.SealOperationError(rows.Err())
+}

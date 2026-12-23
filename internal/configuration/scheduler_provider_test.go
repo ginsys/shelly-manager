@@ -33,9 +33,7 @@ func providerScheduler(t *testing.T, db *gorm.DB) *Scheduler {
 func openSchedulerReplicas(t *testing.T, srv lockServer) (*Scheduler, *Scheduler, *gorm.DB) {
 	t.Helper()
 	a, b := srv.open(t), srv.open(t)
-	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
-	require.NoError(t, err)
-	NewService(a, logger) // the tables the rest of the package owns
+	require.NoError(t, a.AutoMigrate(Models()...))
 	require.NoError(t, a.AutoMigrate(&Device{}, &DriftDetectionSchedule{}, &DriftDetectionRun{}, &DriftScheduleDevice{}))
 	return providerScheduler(t, a), providerScheduler(t, b), a
 }

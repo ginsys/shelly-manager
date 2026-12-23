@@ -17,24 +17,16 @@ import (
 // GORM's AutoMigrate cannot add a NOT NULL column to a populated table: SQLite
 // refuses the ALTER outright and PostgreSQL rejects the NULLs it would create.
 // Every fixup below therefore reshapes a legacy schema into one AutoMigrate can
-// handle, and each must be idempotent — a fully migrated database runs them as a
-// no-op.
+// handle, and each must be idempotent: step 1 of the upgrade runs them, and an
+// interrupted step runs again.
 //
-// Atomicity is bounded, and deliberately so:
+// On SQLite and PostgreSQL the step is one transaction, so a failure anywhere in
+// it undoes the fixups too. MySQL commits DDL implicitly and keeps what was done.
+// A preflight failure writes nothing on any provider. In every case the next
+// startup must be able to finish the job.
 //
-//   - preflight failure: nothing is written at all;
-//   - data-phase failure: SQLite/PostgreSQL roll the transaction back, while
-//     MySQL commits DDL implicitly and may keep a nullable column — recoverable
-//     on the next run;
-//   - constraint-phase failure: each ALTER is applied on its own (SQLite rebuilds
-//     the table inside its own transaction; on PostgreSQL each DDL statement is
-//     atomic), so an earlier constraint may already be committed;
-//   - a later AutoMigrate failure leaves a completed fixup in place.
-//
-// In every case the next startup must be able to finish the job.
-//
-// configuration.ConfigTemplate owns config_templates and the Manager's migration is the
-// only AutoMigrate of it; these fixups run before that migration.
+// configuration.ConfigTemplate owns config_templates and step 1 holds its only
+// AutoMigrate; these fixups run before it.
 
 const configTemplatesTable = "config_templates"
 
@@ -55,8 +47,9 @@ func runPreMigrationFixups(db *gorm.DB, logger *logging.Logger) error {
 // mysqlBinaryCollation compares strings byte for byte: no case folding, no accent folding.
 const mysqlBinaryCollation = "utf8mb4_0900_bin"
 
-// useBinaryCollationMySQL converts the two provisioner tables to a binary collation. It runs after
-// AutoMigrate and does nothing on another provider: SQLite and PostgreSQL already compare byte for byte.
+// useBinaryCollationMySQL converts the two provisioner tables to a binary collation. It runs in
+// step 1 after AutoMigrate and does nothing on another provider: SQLite and PostgreSQL already compare
+// byte for byte.
 //
 // Agent ids, task ids and task statuses are identities: "Alpha" is not "alpha". MySQL's default
 // collation (utf8mb4_0900_ai_ci) folds case and accents, so a registration of "Alpha" would find the row
@@ -64,35 +57,62 @@ const mysqlBinaryCollation = "utf8mb4_0900_bin"
 // collation, and so is idempotent. AutoMigrate does not compare collations, so it leaves the result alone.
 //
 // utf8mb4_0900_bin exists from MySQL 8.0.17. A server without it (MariaDB, MySQL 5.7, MySQL 8.0.0 to
-// 8.0.16) is not covered: the tables stay as AutoMigrate made them, and the start-up log says so.
-func useBinaryCollationMySQL(db *gorm.DB, logger *logging.Logger) error {
+// 8.0.16) is not covered: the tables stay as AutoMigrate made them, and warnFoldedCollationMySQL says
+// so at every start.
+func useBinaryCollationMySQL(db *gorm.DB) error {
 	if db.Name() != "mysql" {
 		return nil
 	}
-	var known int64
-	if err := db.Raw("SELECT COUNT(*) FROM information_schema.collations WHERE collation_name = ?", mysqlBinaryCollation).Scan(&known).Error; err != nil {
-		return fmt.Errorf("failed to read the server's collations: %w", err)
+	supported, folded, err := foldedProvisionerTables(db)
+	if err != nil || !supported {
+		return err
 	}
-	if known == 0 {
-		logger.WithFields(map[string]any{"collation": mysqlBinaryCollation, "component": "database"}).
-			Warn("This MySQL server lacks the binary collation the provisioner tables need (MySQL 8.0.17 or later): agent and task ids compare without case")
-		return nil
-	}
-
-	for _, table := range []string{provisionerAgentsTable, provisioningTasksTable} {
-		var folded int64
-		if err := db.Raw("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() "+
-			"AND table_name = ? AND collation_name IS NOT NULL AND collation_name <> ?", table, mysqlBinaryCollation).Scan(&folded).Error; err != nil {
-			return fmt.Errorf("failed to read the %s collations: %w", table, err)
-		}
-		if folded == 0 {
-			continue
-		}
+	for _, table := range folded {
 		if err := db.Exec(fmt.Sprintf("ALTER TABLE `%s` CONVERT TO CHARACTER SET utf8mb4 COLLATE %s", table, mysqlBinaryCollation)).Error; err != nil {
 			return fmt.Errorf("failed to convert %s to %s: %w", table, mysqlBinaryCollation, err)
 		}
 	}
 	return nil
+}
+
+// foldedProvisionerTables reads from the server's catalog whether it has the binary collation, and
+// which provisioner tables still have a column with another one.
+func foldedProvisionerTables(db *gorm.DB) (supported bool, folded []string, err error) {
+	var known int64
+	if err := db.Raw("SELECT COUNT(*) FROM information_schema.collations WHERE collation_name = ?", mysqlBinaryCollation).Scan(&known).Error; err != nil {
+		return false, nil, fmt.Errorf("failed to read the server's collations: %w", err)
+	}
+	for _, table := range []string{provisionerAgentsTable, provisioningTasksTable} {
+		var columns int64
+		if err := db.Raw("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() "+
+			"AND table_name = ? AND collation_name IS NOT NULL AND collation_name <> ?", table, mysqlBinaryCollation).Scan(&columns).Error; err != nil {
+			return false, nil, fmt.Errorf("failed to read the %s collations: %w", table, err)
+		}
+		if columns > 0 {
+			folded = append(folded, table)
+		}
+	}
+	return known > 0, folded, nil
+}
+
+// warnFoldedCollationMySQL says at every start that agent and task ids compare without case. A start
+// converts nothing: step 1 did, or the server could not.
+func warnFoldedCollationMySQL(db *gorm.DB, logger *logging.Logger) {
+	if db.Name() != "mysql" {
+		return
+	}
+	supported, folded, err := foldedProvisionerTables(db)
+	fields := map[string]any{"collation": mysqlBinaryCollation, "component": "database"}
+	switch {
+	case err != nil:
+		fields["error"] = err.Error()
+		logger.WithFields(fields).Warn("Could not check the collation of the provisioner tables")
+	case !supported:
+		logger.WithFields(fields).Warn("This MySQL server lacks the binary collation the provisioner tables need (MySQL 8.0.17 or later): agent and task ids compare without case")
+	case len(folded) > 0:
+		fields["tables"] = strings.Join(folded, ", ")
+		logger.WithFields(fields).Warn("Provisioner tables lack the binary collation: agent and task ids compare without case. docs/guides/database-upgrade.md gives the statement that converts them")
+	}
 }
 
 // backfillEnrolmentState gives every provisioner row written before the enrolment columns existed the
@@ -223,9 +243,10 @@ func fixupConfigTemplateScope(db *gorm.DB, logger *logging.Logger) (configTempla
 		return result, backfillErr
 	}
 
-	// Constraint phase — outside any transaction of ours. GORM's SQLite
-	// AlterColumn rebuilds the table and toggles PRAGMA foreign_keys around its
-	// own transaction; nesting that inside ours would silently drop the PRAGMA.
+	// Constraint phase. GORM's SQLite AlterColumn rebuilds the table and switches
+	// PRAGMA foreign_keys off around its own transaction. Inside the step's
+	// transaction that PRAGMA would do nothing, so runSQLiteStep switches it off
+	// before the transaction begins.
 	result.ScopeConstraintTightened, err = tightenConfigTemplateColumn(db, "scope")
 	if err != nil {
 		return result, err
