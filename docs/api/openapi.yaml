@@ -500,7 +500,11 @@ components:
         firmware:
           type: string
         settings:
-          type: object
+          type: string
+          description: >-
+            The device settings as a JSON text. A sent text replaces the stored one, and a masked
+            secret in it keeps the stored secret. An empty text takes the defaults. A new text that
+            is not a JSON object is refused. A body without settings keeps the stored text untouched.
 
     DeviceControl:
       type: object
@@ -1415,9 +1419,10 @@ paths:
         /api/v1/devices/{id}/overrides/new, and config_applied with
         POST /api/v1/devices/{id}/config/new/apply. desired_config is derived from the templates and
         overrides (read it with GET /api/v1/devices/{id}/desired-config). A field that the body leaves
-        out (ip, mac, type, name, firmware, status, settings) keeps its stored value; a field that it
-        sends, also as an empty text, is saved as sent. A changed ip must be an address as
-        POST /api/v1/devices takes it; an unchanged ip is not checked.
+        out, or sends as null (ip, mac, type, name, firmware, status, settings), keeps its stored
+        value; a field that it sends, also as an empty text, is taken as sent (for settings, see
+        DeviceUpdate). A changed ip must be an address as POST /api/v1/devices takes it; an unchanged
+        ip is not checked.
       operationId: updateDevice
       security:
         - BearerAuth: []

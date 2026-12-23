@@ -102,6 +102,69 @@ func TestUpdateDevice_TheListPageSaveKeepsTheOtherFields(t *testing.T) {
 	assert.Equal(t, "SHSW-1", storedSettings(t, h, device.ID)["model"])
 }
 
+// A save that leaves settings out does not read the stored text, whatever it holds.
+func TestUpdateDevice_ABodyWithoutSettingsLeavesTheStoredTextAlone(t *testing.T) {
+	stored := map[string]string{"null": "null", "broken JSON": `{"model":`, "an empty object": `{}`}
+	for name, settings := range stored {
+		t.Run(name, func(t *testing.T) {
+			h, cleanup := typedHandler(t)
+			defer cleanup()
+			device := filledDevice(t, h, "192.0.2.11", "AA:BB:CC:DD:EE:01")
+			require.NoError(t, h.DB.UpdateDeviceSettings(device.ID, settings))
+			device, err := h.DB.GetDevice(device.ID)
+			require.NoError(t, err)
+			body, err := json.Marshal(map[string]any{
+				"name": "Renamed", "type": device.Type, "ip": device.IP, "mac": device.MAC,
+				"updated_at": device.UpdatedAt,
+			})
+			require.NoError(t, err)
+
+			require.NotPanics(t, func() {
+				status, _, answer := putAddress(t, h, device, string(body))
+				require.Equal(t, http.StatusOK, status, answer)
+			})
+
+			after, err := h.DB.GetDevice(device.ID)
+			require.NoError(t, err)
+			assert.Equal(t, "Renamed", after.Name)
+			assert.Equal(t, settings, after.Settings)
+		})
+	}
+}
+
+// The settings text null is JSON, and it is not an object.
+func TestUpdateDevice_RefusesNullSettings(t *testing.T) {
+	h, cleanup := typedHandler(t)
+	defer cleanup()
+	device := filledDevice(t, h, "192.0.2.11", "AA:BB:CC:DD:EE:01")
+
+	require.NotPanics(t, func() {
+		status, code, answer := putAddress(t, h, device, `{"settings":"null"}`)
+		require.Equal(t, http.StatusBadRequest, status, answer)
+		assert.Equal(t, "VALIDATION_FAILED", code)
+		assert.Contains(t, answer, "settings must be a JSON object")
+	})
+
+	assert.Equal(t, "SHSW-1", storedSettings(t, h, device.ID)["model"])
+}
+
+func TestAddDevice_RefusesNullSettings(t *testing.T) {
+	h, cleanup := typedHandler(t)
+	defer cleanup()
+	withProbe(t, 2, nil)
+
+	require.NotPanics(t, func() {
+		w := serve(h.AddDevice, "POST", "/api/v1/devices", "",
+			`{"ip":"192.0.2.11","mac":"AA:BB:CC:DD:EE:01","type":"SHSW-1","name":"New","settings":"null"}`)
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), "settings must be a JSON object")
+	})
+
+	devices, err := h.DB.GetDevices()
+	require.NoError(t, err)
+	assert.Empty(t, devices, "no row is stored")
+}
+
 func TestUpdateDevice_ABodyWithoutSettingsKeepsTheLogin(t *testing.T) {
 	h, cleanup := typedHandler(t)
 	defer cleanup()
