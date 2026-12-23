@@ -56,11 +56,14 @@ esac
 case "$*" in
   *"device status") printf '%s\n' "$NMCLI_DEVICE_STATUS" ;;
   *"device wifi rescan"*) ;;
-  *"device wifi list"*) printf '` + deviceSSID + `::70:6:2437\n' ;;
+  *"device wifi list"*)
+    if [ -n "$NMCLI_LIST_HOLD" ]; then exec /bin/sleep 5; fi
+    printf '` + deviceSSID + `::70:6:2437\n' ;;
   *"connection add"*)
     case "$*" in *connection.uuid*) echo "Error: the UUID cannot be changed" >&2; exit 2 ;; esac
     if [ -n "$NMCLI_ADD_HOLD" ]; then while [ ! -e "$NMCLI_ADD_HOLD" ]; do :; done; fi
     printf '%s\n' "$NMCLI_ADD_OUTPUT" ;;
+  "connection up"*) if [ -n "$NMCLI_UP_HOLD" ]; then exec /bin/sleep 5; fi ;;
   *"-f NAME,UUID connection show") printf '%s\n' "$NMCLI_PROFILES" ;;
   *"-f NAME connection show") printf '` + deviceSSID + `\n' ;;
   *"connection show --active") printf '%s\n' "$NMCLI_ACTIVE" ;;
@@ -265,6 +268,49 @@ func TestOneCard_AStopDuringTheAddStillRemovesTheProfile(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, []string{"connection delete uuid " + ownUUID}, deletes(callLines(t, callLog)))
+}
+
+// A stop while the card joins the device's network says so: nmcli was ended, the device refused nothing.
+func TestOneCard_AStopDuringTheJoinSaysTheRunWasStopped(t *testing.T) {
+	callLog := oneCardStandIn(t)
+	t.Setenv("NMCLI_UP_HOLD", "1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if calls, _ := os.ReadFile(callLog); strings.Contains(string(calls), "connection up") {
+				break
+			}
+		}
+		cancel()
+	}()
+
+	err := NewLinuxNetworkInterface(quietLogger(t), "lo").ConnectToNetwork(ctx, deviceSSID)
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Contains(t, err.Error(), "the run was stopped")
+	assert.Equal(t, []string{"connection delete uuid " + ownUUID}, deletes(callLines(t, callLog)))
+}
+
+// The same for a stop during the scan.
+func TestOneCard_AStopDuringTheScanSaysTheRunWasStopped(t *testing.T) {
+	callLog := oneCardStandIn(t)
+	t.Setenv("NMCLI_LIST_HOLD", "1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if calls, _ := os.ReadFile(callLog); strings.Contains(string(calls), "device wifi list") {
+				break
+			}
+		}
+		cancel()
+	}()
+
+	_, err := NewLinuxNetworkInterface(quietLogger(t), "lo").GetAvailableNetworks(ctx)
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Contains(t, err.Error(), "the run was stopped")
 }
 
 // A Ctrl-C signals the whole process group of the terminal, so the add and the delete run in their own.

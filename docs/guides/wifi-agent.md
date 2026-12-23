@@ -10,7 +10,8 @@ the device's network and to leave it. What the agent then does is in
 
 ## What the machine needs
 
-- Linux 5.7 or newer, with Docker and Docker Compose.
+- Linux 5.7 or newer, with Docker and Docker Compose. Docker must not be rootless or remap user ids
+  (`userns-remap`): the machine has to see the container's uid 10001 as uid 10001.
 - NetworkManager 1.42 or newer, running, with polkit. The setup was tried with the NetworkManager of Debian 12
   (1.42) and Debian 13 (1.52), without a Wi-Fi card: that the agent joins a device's network is untried.
 - One Wi-Fi card that nothing else needs. The agent takes it off whatever network it is on. Read "Name the Wi-Fi
@@ -26,12 +27,13 @@ machine needs a user with that uid before the agent starts:
 sudo useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin shelly-agent
 ```
 
-If uid 10001 is taken on the machine, this setup does not fit it.
+`useradd` warns that 10001 is above the range for system users; that is expected. If uid 10001 is taken on the
+machine, this setup does not fit it.
 
 Without the user, the agent cannot read the card. `nmcli` in the container says:
 
 ```text
-Error: Could not create NMClient object: Could not connect: Unexpected lack of content trying to read a line.
+Error: Could not create NMClient object: The connection is closed.
 ```
 
 ## 2. Allow that user to use NetworkManager
@@ -45,6 +47,9 @@ sudo install -m 0644 50-shelly-agent.rules /etc/polkit-1/rules.d/50-shelly-agent
 It allows the user `shelly-agent` three NetworkManager actions: scan, connect, and change the system's
 connections.
 
+`scripts/test-wifi-agent-container.sh --rule` checks this on a NetworkManager of its own, for Debian 12 and 13.
+CI does not run that part: run it by hand after a change to the rule, the image or the Compose file.
+
 **The rule cannot name one card.** NetworkManager does not tell polkit which card or profile an action is for.
 So this user, and with it whoever controls the agent's container, can change every network connection of the
 machine, including the one you reach it by. Use a machine where that is acceptable.
@@ -54,8 +59,9 @@ tried. A system whose AppArmor or SELinux filters D-Bus needs its own rule.
 
 ## 3. Put the files on the machine
 
-Make a directory, and copy [compose.yaml](../../deploy/docker/agent/compose.yaml) into it. In the same
-directory:
+Make a directory, and copy [compose.yaml](../../deploy/docker/agent/compose.yaml) into it. Two of the files
+below are secrets. Run `umask 077` in your shell first, so that no other user of the machine can read them from
+the moment they exist. In the same directory:
 
 1. `agent-api-key`: the server's agent key, the value of its `SHELLY_SECURITY_AGENT_API_KEY`. Not the admin key.
 2. `agent-seed`: the agent's own key material, a secret. Make it with:
@@ -84,13 +90,23 @@ The image must be one that holds `nmcli`: the `latest` image, or that of a relea
 added. `TAG` in `.env` picks another tag.
 
 For a server with a certificate from your own certificate authority, put its certificate in `ca.crt` and
-uncomment the two lines for it in `compose.yaml`.
+uncomment the two lines for it in `compose.yaml`. The agent must be able to read that file, which is no secret:
+`chmod 0644 ca.crt`.
 
 ## 4. Start it and approve it
 
 The Compose file starts the agent in `strict` enrolment: it signs in with its own key, and the server lets it
-in only after you approve that key. Set the server's `SHELLY_SECURITY_AGENT_ENROLMENT` to `strict` too, so that
-the agent key alone lets nobody in.
+in only after you approve that key. Set the server to `strict` too, so that the agent key alone lets nobody in.
+The server then needs `SHELLY_SECURITY_AGENT_ENROLMENT=strict` and an admin key
+(`SHELLY_SECURITY_ADMIN_API_KEY`), and does not start without the admin key.
+
+With the server's Compose file in `deploy/docker-compose/`, set `ADMIN_API_KEY` and `AGENT_API_KEY` in its
+`.env`. That file passes no enrolment setting on, so also add this line to the `environment` list of its
+`shelly-manager` service:
+
+```yaml
+      - SHELLY_SECURITY_AGENT_ENROLMENT=strict
+```
 
 ```sh
 docker compose up -d

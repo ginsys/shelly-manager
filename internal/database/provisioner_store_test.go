@@ -549,6 +549,30 @@ func TestProvisionerStore_SQLite(t *testing.T) {
 	checkProvisionerStore(t, manager)
 }
 
+// A claim whose writes are rolled back hands out nothing: the tasks are still pending in the database.
+func TestProvisionerStore_AFailedClaimReturnsNoTask(t *testing.T) {
+	manager, cleanup := setupTestManager(t)
+	defer cleanup()
+	ctx := provisionerCtx(t)
+	s := NewProvisionerStore(manager.GetDB())
+	now := time.Now().UTC()
+
+	register(t, s, adminActor, "rolled", "tok-rolled", now)
+	task := newTask("rb-1", "pending", "rolled", 0, now)
+	task.Config = map[string]interface{}{"_error": "from an earlier run"}
+	require.NoError(t, s.CreateTask(ctx, task))
+	require.NoError(t, manager.GetDB().Exec(
+		`CREATE TRIGGER refuse_config BEFORE UPDATE OF config ON provisioning_tasks BEGIN SELECT RAISE(ABORT, 'refused'); END`).Error)
+
+	claimed, err := s.ClaimTasks(ctx, tokenActor("tok-rolled"), "rolled", now)
+
+	require.ErrorContains(t, err, "SQLite error 1811", "control: the trigger refused the claim's write")
+	assert.Empty(t, claimed)
+	stored, err := s.GetTask(ctx, "rb-1")
+	require.NoError(t, err)
+	assert.Equal(t, "pending", stored.Status)
+}
+
 // checkRegisterRace has twenty callers register one new id with no token: one gets the id and the others
 // find it in use. Any other error, a database deadlock included, fails the test by name. On SQLite the
 // pool has one connection and the callers run one after another; only PostgreSQL and MySQL prove that the
