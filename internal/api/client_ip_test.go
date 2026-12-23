@@ -110,6 +110,8 @@ func TestRequestLimitClientAddress(t *testing.T) {
 			header(xff, "198.51.100.1"), header(xff, "198.51.100.2"), same},
 		{"proxy headers off, forged X-Real-IP", proxySettings{}, directAddr,
 			header(xRealIP, "198.51.100.1"), header(xRealIP, "198.51.100.2"), same},
+		{"proxy headers off, connection from a listed proxy", proxySettings{trusted: []string{proxyAddr}}, proxyAddr,
+			header(xff, "198.51.100.1"), header(xff, "198.51.100.2"), same},
 		{"connection is not a trusted proxy", behindProxy(), directAddr,
 			header(xff, "198.51.100.1"), header(xff, "198.51.100.2"), same},
 		{"no trusted proxy listed", proxySettings{use: true}, proxyAddr,
