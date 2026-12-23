@@ -165,7 +165,9 @@ func releaseOverwrittenAddresses(tx *gorm.DB, data *ExportData) error {
 		}
 		released[existing.ID] = true
 		hold := releasePlaceholder(existing.ID)
-		if err := tx.Model(&database.Device{}).Where("id = ?", existing.ID).UpdateColumn("ip", hold).Error; err != nil {
+		// The MAC is part of the condition: another server may have given the row another one since
+		// the lookup, and then it is not the archived device (ginsys/shelly-manager#957).
+		if err := tx.Model(&database.Device{}).Where("id = ? AND mac = ?", existing.ID, in.MAC).UpdateColumn("ip", hold).Error; err != nil {
 			return fmt.Errorf("release the address of device %s: %w", in.MAC, err)
 		}
 	}
@@ -226,11 +228,12 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 		// A forced import writes over the record and fills its masked values from it. So it reads the
 		// row again under a row lock, by primary key, and takes the stored values, the address and the
 		// old desired_config from that read: a write of another server waits for this transaction
-		// (ginsys/shelly-manager#957). SQLite drops the lock and serialises writers anyway.
+		// (ginsys/shelly-manager#957). A row that has another MAC by now is another device, so the
+		// archived one is not found. SQLite drops the lock and serialises writers anyway.
 		if lookup.Error == nil && opts.ForceOverwrite {
 			id := existing.ID
 			existing = database.Device{}
-			lookup = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&existing, id)
+			lookup = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("mac = ?", in.MAC).Take(&existing, id)
 		}
 		// A record that does not exist yet has no stored values to keep in place of a redaction.
 		var storedSettings, storedDesired string
@@ -290,6 +293,9 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 			updates := map[string]interface{}{
 				"type": in.Type, "name": in.Name, "firmware": in.Firmware,
 				"status": in.Status, "settings": settings,
+				// Past the locked row's version, also where the clock has not moved: a writer that read
+				// the row before this import must find it changed.
+				"updated_at": database.NextDeviceVersion(existing.UpdatedAt),
 			}
 			// An empty archived address means that none is known: keep the stored value.
 			if in.IP != "" {
