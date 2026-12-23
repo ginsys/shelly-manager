@@ -139,7 +139,8 @@ check that NetworkManager runs and that the user of step 1 exists.
 
 The agent takes the task at its next poll, scans, and works only with the device of that name. It asks the
 device which generation it is, sends the settings and the Wi-Fi settings last, and asks for a restart. The task
-is named after the device's network name, and the device gets that name.
+is named after the device's network name, and the agent asks the device to take that name. A device that
+refuses the name still gets the Wi-Fi settings; the agent's log says so.
 
 The task reads `completed` with "Wi-Fi settings sent to the device. Not checked: whether it joined your
 network." Look for the device on your network, for example by a discovery. If the task says that the device gave
@@ -147,5 +148,5 @@ no answer to the Wi-Fi settings, **look on your home network first**: the device
 left its own network. Only if it is not there, create the task again.
 
 The server keeps the password only until the task ends, and no answer of the web page or the API shows it. A
-task that ended cannot be made pending again: create a new one. An agent gets a task with a password only when
+task whose password was removed cannot be made pending again: create a new one. An agent gets a task with a password only when
 its poll carries the agent's own token. Update server and agent together: an older agent refuses this task.

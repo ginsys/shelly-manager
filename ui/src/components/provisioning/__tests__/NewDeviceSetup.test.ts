@@ -61,6 +61,20 @@ describe('NewDeviceSetup', () => {
     expect(notice.value).toBeNull()
   })
 
+  it('leaves a new form alone when the answer to a cancelled one arrives', async () => {
+    const { wrapper, store } = mountForm()
+    let answer: (task: unknown) => void = () => {}
+    vi.mocked(store.addTask).mockImplementation(() => new Promise((resolve) => { answer = resolve }) as any)
+    await submit(wrapper)
+    await wrapper.find('.secondary-button').trigger('click')
+    await wrapper.find('.primary-button').trigger('click')
+    await wrapper.find('#password').setValue('the-next-password')
+    answer({ id: 'task_1' })
+    await flushPromises()
+    expect((wrapper.find('#password').element as HTMLInputElement).value).toBe('the-next-password')
+    expect(wrapper.find('router-link-stub').exists()).toBe(false)
+  })
+
   it('shows a failure in the app notice when the form was cancelled meanwhile', async () => {
     const { wrapper, store } = mountForm()
     let fail: (e: Error) => void = () => {}

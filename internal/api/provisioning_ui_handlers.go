@@ -100,7 +100,8 @@ func (h *Handler) toUITask(task *database.ProvisioningTask) uiProvisioningTask {
 		UpdatedAt:     task.UpdatedAt,
 	}
 
-	if task.DeviceMAC != "" && h.DB != nil {
+	// A named task sets up the device of its network name, whatever stored device it mentions.
+	if task.DeviceMAC != "" && task.Type != provisioning.TaskNamedDevice && h.DB != nil {
 		if dev, err := h.DB.GetDeviceByMAC(task.DeviceMAC); err == nil && dev != nil {
 			out.DeviceID = strconv.FormatUint(uint64(dev.ID), 10)
 			out.DeviceName = dev.Name

@@ -131,6 +131,16 @@ func TestNamedDeviceTask_ThePasswordGoesWhenTheTaskEnds(t *testing.T) {
 			code, answer := s.admin(http.MethodDelete, "/api/v1/provisioner/agents/"+url.PathEscape("office"), "")
 			require.Equal(s.t, http.StatusOK, code, answer)
 		},
+		"cancelled while reported running": func(s *taskServer, agent *provisioning.APIClient, id string) {
+			require.NoError(s.t, agent.UpdateTaskStatus(id, "running", nil, ""))
+			code, answer := s.admin(http.MethodPost, "/api/v1/provisioning/tasks/"+id+"/cancel", "{}")
+			require.Equal(s.t, http.StatusOK, code, answer)
+		},
+		"its agent deleted while reported running": func(s *taskServer, agent *provisioning.APIClient, id string) {
+			require.NoError(s.t, agent.UpdateTaskStatus(id, "running", nil, ""))
+			code, answer := s.admin(http.MethodDelete, "/api/v1/provisioner/agents/office", "")
+			require.Equal(s.t, http.StatusOK, code, answer)
+		},
 	}
 	for name, end := range endings {
 		t.Run(name, func(t *testing.T) {
@@ -197,4 +207,26 @@ func TestCreateTask_BothRoutesCheckTheTypeAndTheNetworkValues(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, code, answer)
 	code, answer = s.admin(http.MethodPost, "/api/v1/provisioner/tasks", `{"type":"configure"}`)
 	assert.Equal(t, http.StatusBadRequest, code, answer)
+
+	// The mask as a secret would be a task that any poll gets, whatever its type.
+	for _, key := range []string{"password", "auth_password"} {
+		body := `{"type":"provision_device","target_ssid":"HomeNet","config":{"` + key + `":"********"}}`
+		code, answer = s.admin(http.MethodPost, "/api/v1/provisioner/tasks", body)
+		assert.Equal(t, http.StatusBadRequest, code, "%s: %s", key, answer)
+	}
+}
+
+// A named task sets up the device of its network name, so the page names that one and no stored device.
+func TestNamedDeviceTask_ThePageNamesTheDeviceThatGetsTheSettings(t *testing.T) {
+	s := newTaskServer(t)
+	require.NoError(t, s.db.AddDevice(&database.Device{MAC: "AA:BB:CC:DD:EE:09", Name: "Kitchen", IP: "192.0.2.9"}))
+
+	code, answer := s.admin(http.MethodPost, "/api/v1/provisioner/tasks",
+		`{"type":"provision_named_device","device_mac":"AA:BB:CC:DD:EE:09","target_ssid":"HomeNet","config":{"device_ssid":"shelly1-AABBCC"}}`)
+	require.Equal(t, http.StatusCreated, code, answer)
+
+	code, answer = s.admin(http.MethodGet, "/api/v1/provisioning/tasks", "")
+	require.Equal(t, http.StatusOK, code, answer)
+	assert.Contains(t, answer, `"deviceName":"shelly1-AABBCC"`)
+	assert.NotContains(t, answer, "Kitchen")
 }

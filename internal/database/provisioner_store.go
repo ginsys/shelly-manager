@@ -514,7 +514,7 @@ func (s *ProvisionerStore) CancelTask(ctx context.Context, taskID string, now ti
 			return err
 		}
 		switch task.Status {
-		case "pending", "assigned", "in_progress":
+		case "pending", "assigned", "in_progress", "running":
 		default:
 			return nil
 		}
@@ -544,7 +544,7 @@ func removeAgent(tx *gorm.DB, agent ProvisionerAgent, reason string, now time.Ti
 // agent's row is locked by the caller. Delete and purge share it.
 func failStranded(tx *gorm.DB, agentID, reason string, now time.Time) error {
 	var stranded []ProvisioningTask
-	if err := tx.Clauses(forUpdate()).Where("agent_id = ? AND status IN ?", agentID, []string{"assigned", "in_progress"}).
+	if err := tx.Clauses(forUpdate()).Where("agent_id = ? AND status IN ?", agentID, []string{"assigned", "in_progress", "running"}).
 		Find(&stranded).Error; err != nil {
 		return err
 	}
