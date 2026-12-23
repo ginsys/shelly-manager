@@ -106,8 +106,13 @@ their writers back.
 If the restored file cannot be opened or migrated, the start puts the `.pre-restore` copy
 back (it is moved, so it is used up) and runs on it. Any failed apply keeps the old database and records the reason:
 `GET /api/v1/import/restore` shows the staged restore and the result of the last start.
-`DELETE /api/v1/import/restore` cancels a staged restore. To undo a restore by hand, stop the
-server and copy `.pre-restore` (and `.pre-restore-wal`, `.pre-restore-journal`) back over the database file.
+`DELETE /api/v1/import/restore` cancels a staged restore. To undo a restore by hand:
+
+1. Stop the server.
+2. Remove the database file's own `-wal`, `-journal` and `-shm` files. SQLite would replay them
+   into the file you put back.
+3. Copy `.pre-restore` over the database file, and `.pre-restore-wal` and `.pre-restore-journal`,
+   where they exist, to the matching `-wal` and `-journal` names.
 
 Space: staging needs room for the unpacked backup, and the apply needs room for one copy
 of the live database and its `-wal` and `-journal`, all beside the database file. The check refuses a

@@ -112,8 +112,7 @@ func keptBeside(kept string) string {
 }
 
 // byHand points to the way for a database whose -wal or -journal holds changes: a restore reads one file.
-const byHand = "stop the server and copy the database, with its -wal and -journal, over the database file by hand " +
-	"(docs/guides/export-import-system.md)"
+const byHand = "stop the server and put it back by hand as docs/guides/export-import-system.md describes"
 
 // checkBackupPath refuses a backup that is not there, one of the files a restore writes itself, and one
 // whose changes would be left behind.
