@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -61,22 +62,69 @@ func TestMetricsProviders_LiveMetrics(t *testing.T) {
 
 			// A count that fails is logged and fails the answer: it is never a zero.
 			// The database error names no table, so the log line is told apart by the count it names.
-			for table, count := range map[string]string{
-				"drift_trends":           "failed to count devices with drift",
-				"notification_histories": "failed to count sent notifications",
-				"resolution_histories":   "failed to count resolutions",
+			// The gauge collection reads drift_trends too and logs its own failed query.
+			for table, want := range map[string]struct {
+				count string
+				lines int
+			}{
+				"drift_trends":           {"failed to count devices with drift", 2},
+				"notification_histories": {"failed to count sent notifications", 1},
+				"resolution_histories":   {"failed to count resolutions", 1},
 			} {
 				require.NoError(t, db.Migrator().RenameTable(table, table+"_gone"))
-				answer := httptest.NewRecorder()
-				handler.GetNotificationSummary(answer, httptest.NewRequest(http.MethodGet, "/metrics/notifications", nil))
-				require.NoError(t, db.Migrator().RenameTable(table+"_gone", table))
+				for _, route := range []http.HandlerFunc{handler.GetDashboardMetrics, handler.GetNotificationSummary} {
+					answer := httptest.NewRecorder()
+					route(answer, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 
-				assert.Equal(t, http.StatusInternalServerError, answer.Code, table)
-				logged := errorLines()
-				assert.Equal(t, 1, strings.Count(logged, "Failed to collect dashboard metrics"), "%s: %s", table, logged)
-				assert.Contains(t, logged, count)
+					assert.Equal(t, http.StatusInternalServerError, answer.Code, table)
+					assert.Contains(t, answer.Body.String(), `"code":"INTERNAL_ERROR"`, table)
+					logged := errorLines()
+					assert.Equal(t, want.lines, strings.Count(logged, "\n"), "%s: %s", table, logged)
+					assert.Equal(t, 1, strings.Count(logged, "Failed to collect dashboard metrics"), "%s: %s", table, logged)
+					assert.Contains(t, logged, want.count)
+				}
+				require.NoError(t, db.Migrator().RenameTable(table+"_gone", table))
 			}
 		})
+	}
+}
+
+// A renamed table stops at its first count, so each count is also failed on its own.
+func TestLiveMetrics_EachFailedCountIsAnError(t *testing.T) {
+	db := setupTestDB(t)
+	hub := NewHandler(NewService(db, logging.GetDefault(), prometheus.NewRegistry()), logging.GetDefault()).wsHub
+
+	left := 0 // statements up to and including the one that fails; 0 fails none
+	failOne := func(tx *gorm.DB) {
+		if left > 0 {
+			if left--; left == 0 {
+				_ = tx.AddError(errors.New("forced failure"))
+			}
+		}
+	}
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:fail_one", failOne))
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("test:fail_one", failOne))
+
+	ctx := context.Background()
+	system := func() error { _, err := hub.getSystemStatus(ctx); return err }
+	drift := func() error { _, err := hub.getDriftMetrics(ctx); return err }
+	notifications := func() error { _, err := hub.getNotificationMetrics(ctx); return err }
+	resolutions := func() error { _, err := hub.getResolutionMetrics(ctx); return err }
+
+	for count, c := range map[string]struct {
+		statement int
+		read      func() error
+	}{
+		"devices with drift":   {3, system},
+		"drift issues":         {1, drift},
+		"drift by severity":    {2, drift},
+		"drift by category":    {3, drift},
+		"sent notifications":   {1, notifications},
+		"failed notifications": {2, notifications},
+		"resolutions":          {1, resolutions},
+	} {
+		left = c.statement
+		assert.ErrorContains(t, c.read(), "failed to count "+count)
 	}
 }
 
@@ -112,7 +160,8 @@ func storeMetricsRows(t *testing.T, db *gorm.DB) {
 // server, dropped after the test.
 func metricsDatabase(t *testing.T, name string) provider.DatabaseConfig {
 	t.Helper()
-	const dbName = "shelly_metrics_test"
+	// A name of its own for each run, so the test never drops a database it did not make.
+	dbName := fmt.Sprintf("shelly_metrics_test_%d", time.Now().UnixNano())
 	env := func(key, fallback string) string {
 		if value := os.Getenv(key); value != "" {
 			return value
@@ -147,7 +196,6 @@ func metricsDatabase(t *testing.T, name string) provider.DatabaseConfig {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close() })
 	require.NoError(t, admin.Ping(), "%s is configured but not reachable", name)
-	_, _ = admin.Exec("DROP DATABASE IF EXISTS " + dbName)
 	_, err = admin.Exec("CREATE DATABASE " + dbName)
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = admin.Exec("DROP DATABASE IF EXISTS " + dbName) })
