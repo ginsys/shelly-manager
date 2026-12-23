@@ -80,6 +80,15 @@ func TestTestDatabase(t *testing.T) {
 		t.Fatal("TestDatabase should return a database manager")
 	}
 
+	// The product asks for NORMAL (1), so 0 shows that the helper switched the disk syncs off.
+	var synchronous int
+	if err := db.GetDB().Raw("PRAGMA synchronous").Scan(&synchronous).Error; err != nil {
+		t.Fatalf("Failed to read PRAGMA synchronous: %v", err)
+	}
+	if synchronous != 0 {
+		t.Fatalf("Expected PRAGMA synchronous 0 (OFF), got %d", synchronous)
+	}
+
 	// Verify database is functional
 	testDevice := &database.Device{
 		IP:       "192.168.1.200",
