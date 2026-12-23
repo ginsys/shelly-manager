@@ -10,7 +10,7 @@ Shelly Manager keeps track of Shelly smart-home devices (Gen1 and Gen2) and sets
 
 Programs:
 
-- `cmd/shelly-manager`: the API server (the `server` command) and a few command-line commands such as `discover` and `add`. `main.go` builds the services and starts the server.
+- `cmd/shelly-manager`: the API server (the `server` command) and a few command-line commands such as `discover` and `add`. `main.go` builds the services and starts the server. A stop finishes the running requests (`serve`), and the server can speak HTTPS from a certificate and key file (`tls.go`).
 - `cmd/shelly-provisioner`: the agent. It registers with the server, polls it for tasks, scans for devices that are not on the network yet, and gives them Wi-Fi settings. It uses one Wi-Fi card, the one named in `network.interface`, through a NetworkManager profile of its own (`internal/provisioning/network_linux.go`). It talks to the server only over HTTP.
 - `cmd/shelly-test`: a small manual tool for one Gen1 device.
 

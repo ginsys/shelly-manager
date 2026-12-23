@@ -23,8 +23,9 @@ const (
 	driftRunTimeout   = 10 * time.Minute // a run left running longer than this is interrupted
 	driftRunsKept     = 100              // run rows kept per schedule
 
-	// DriftStopWait is the longest Stop waits for the loop; with the server's shutdown it must fit
-	// the 25 seconds under Kubernetes' default 30 second grace period (pinned in cmd/shelly-manager).
+	// DriftStopWait is the longest Stop waits for the loop; it must fit the 25 seconds under
+	// Kubernetes' default 30 second grace period (pinned in cmd/shelly-manager). The server's own
+	// shutdown runs beside it.
 	DriftStopWait = 15 * time.Second
 )
 

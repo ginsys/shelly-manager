@@ -42,9 +42,13 @@ const maxBulkApplyDevices = 10
 // outcome is unknown. Both are proposals, not measurements, like the cap. Variables so a test can
 // shorten them.
 var (
-	bulkApplyDeadline = 5 * time.Minute
+	bulkApplyDeadline = LongestRequestDeadline
 	bulkApplyBudget   = bulkApplyDeadline - time.Minute
 )
+
+// LongestRequestDeadline is the longest any request of this API may run: the bulk apply's limit. The
+// server's stop waits longer than this.
+const LongestRequestDeadline = 5 * time.Minute
 
 // Entry statuses.
 const (

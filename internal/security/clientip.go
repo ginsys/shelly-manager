@@ -20,11 +20,8 @@ func ClientIPMiddleware(useProxyHeaders bool, trustedProxies []string) func(http
 	var trusted []netip.Prefix
 	if useProxyHeaders {
 		for _, entry := range trustedProxies {
-			entry = strings.TrimSpace(entry)
-			if prefix, err := netip.ParsePrefix(entry); err == nil {
-				trusted = append(trusted, unmapPrefix(prefix))
-			} else if ip, ok := parseIP(entry); ok {
-				trusted = append(trusted, netip.PrefixFrom(ip, ip.BitLen()))
+			if prefix, ok := parseProxy(entry); ok {
+				trusted = append(trusted, prefix)
 			}
 		}
 	}
@@ -34,6 +31,29 @@ func ClientIPMiddleware(useProxyHeaders bool, trustedProxies []string) func(http
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// InvalidTrustedProxies returns the entries ClientIPMiddleware ignores, so that a start can say so.
+func InvalidTrustedProxies(entries []string) []string {
+	var invalid []string
+	for _, entry := range entries {
+		if _, ok := parseProxy(entry); !ok {
+			invalid = append(invalid, entry)
+		}
+	}
+	return invalid
+}
+
+// parseProxy reads one trusted proxy entry: an IP address or a CIDR range.
+func parseProxy(entry string) (netip.Prefix, bool) {
+	entry = strings.TrimSpace(entry)
+	if prefix, err := netip.ParsePrefix(entry); err == nil {
+		return unmapPrefix(prefix), true
+	}
+	if ip, ok := parseIP(entry); ok {
+		return netip.PrefixFrom(ip, ip.BitLen()), true
+	}
+	return netip.Prefix{}, false
 }
 
 // ClientIP returns the address ClientIPMiddleware decided for r, or the connection's address when

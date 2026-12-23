@@ -115,6 +115,7 @@ Internal documentation for contributors:
 ## Quick Links
 
 - **Admin Key Rotation**: `POST /api/v1/admin/rotate-admin-key`
+- **Liveness**: `GET /livez`
 - **Health Check**: `GET /healthz`
 - **Readiness**: `GET /readyz`
 - **Prometheus Metrics**: `GET /metrics/prometheus`

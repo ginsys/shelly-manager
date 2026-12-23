@@ -11,6 +11,28 @@ Shelly Manager should be deployed behind a TLS-terminating reverse proxy in prod
 - WebSocket upgrade support
 - Request logging and monitoring
 
+## HTTPS in the server
+
+The server can speak HTTPS itself, for example for the traffic between a gateway and the server. Set both
+files, or neither:
+
+```yaml
+server:
+  tls:
+    cert_file: /etc/shelly-manager/tls/tls.crt   # SHELLY_SERVER_TLS_CERT_FILE
+    key_file: /etc/shelly-manager/tls/tls.key    # SHELLY_SERVER_TLS_KEY_FILE
+```
+
+- With only one of the two set, or with a file that cannot be used, the server does not start, and the
+  error names the setting.
+- A renewed pair is used without a restart: the server reads the files again when a connection arrives, at
+  most every 10 seconds. A replaced Kubernetes Secret is picked up the same way.
+- If the changed files cannot be used, the previous certificate stays and the server logs a warning.
+- The certificate's expiry is not checked. Every client, a provisioner agent too, must trust its CA.
+- The port does not change, and plain HTTP is no longer answered on it.
+- The health check of the image and of the Compose file uses HTTPS when `SHELLY_SERVER_TLS_CERT_FILE` is
+  set. It does not see HTTPS set only in a configuration file, and then reports the container unhealthy.
+
 ## Nginx Configuration
 
 ### Basic TLS Termination
@@ -94,7 +116,7 @@ server {
     }
 
     # WebSocket-specific endpoints
-    location /api/v1/metrics/ws {
+    location /metrics/ws {
         proxy_pass http://shelly_backend;
         proxy_http_version 1.1;
 
@@ -116,7 +138,7 @@ server {
     }
 
     # Health check endpoints (no auth required)
-    location ~ ^/(healthz|readyz) {
+    location ~ ^/(livez|healthz|readyz) {
         proxy_pass http://shelly_backend;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -489,8 +511,8 @@ nginx-exporter:
 If WebSocket connections fail:
 
 1. Check nginx error log: `sudo tail -f /var/log/nginx/shelly-error.log`
-2. Verify Upgrade headers: `curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" https://shelly.example.com/api/v1/metrics/ws`
-3. Test without proxy: `wscat -c ws://shelly-manager:8080/api/v1/metrics/ws`
+2. Verify Upgrade headers: `curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" https://shelly.example.com/metrics/ws`
+3. Test without proxy: `wscat -c ws://shelly-manager:8080/metrics/ws`
 
 ### Certificate Validation Errors
 

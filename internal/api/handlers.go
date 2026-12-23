@@ -228,6 +228,12 @@ func (h *Handler) Healthz(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, resp)
 }
 
+// Livez answers that the server runs. It asks no database: a liveness probe that fails with the
+// database would restart a server that a restart cannot help. /readyz reports the database.
+func (h *Handler) Livez(w http.ResponseWriter, _ *http.Request) {
+	h.writeJSON(w, map[string]string{"status": "ok"})
+}
+
 // FastHealthz - Optimized health endpoint for test mode
 func (h *Handler) FastHealthz(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
