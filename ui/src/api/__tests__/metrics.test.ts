@@ -66,6 +66,20 @@ shelly_exports_total 123`
 
       await expect(getPrometheusMetrics()).rejects.toThrow('Failed to load Prometheus metrics')
     })
+
+    // The request asks for text, so a refusal arrives as text too. The page reads the message from the body.
+    it('gives a refusal its server message', async () => {
+      const refusal = { success: false, error: { code: 'METRICS_KEY_REQUIRED', message: 'only the metrics key' } }
+      ;(api.get as any).mockRejectedValue({ response: { status: 401, data: JSON.stringify(refusal) } })
+
+      await expect(getPrometheusMetrics()).rejects.toMatchObject({ response: { data: refusal } })
+    })
+
+    it('leaves a body that is no JSON as it is', async () => {
+      ;(api.get as any).mockRejectedValue({ response: { status: 502, data: '<html>bad gateway</html>' } })
+
+      await expect(getPrometheusMetrics()).rejects.toMatchObject({ response: { data: '<html>bad gateway</html>' } })
+    })
   })
 
   describe('enableMetrics', () => {
