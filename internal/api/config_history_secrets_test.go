@@ -122,22 +122,21 @@ func TestGetConfigHistory_LeavesStoredRowsIntact(t *testing.T) {
 	}
 }
 
-// A text that is not JSON cannot be searched for a secret, so it is masked whole, as
-// maskJSONText does for a stored configuration.
+// A stored text that is not JSON cannot be searched for a secret, so none of it is sent. The model
+// refuses to write one, so it is put there as SQL text, as another writer would.
 func TestGetConfigHistory_MasksATextThatIsNotJSON(t *testing.T) {
 	h, cleanup := typedHandler(t)
 	defer cleanup()
 	id := typedDevice(t, h, `{"mqtt":{"user":"iot"}}`)
 	devID, err := strconv.ParseUint(id, 10, 32)
 	require.NoError(t, err)
-	seedHistory(t, h, uint(devID), configuration.ConfigHistory{
-		Action:    "manual",
-		NewConfig: json.RawMessage(`pass=` + histNewSecret),
-		Changes:   json.RawMessage(`pass=` + histNewSecret),
-	})
+	seedHistory(t, h, uint(devID), configuration.ConfigHistory{Action: "manual"})
+	require.NoError(t, h.DB.GetDB().Exec("UPDATE config_histories SET new_config = ?, changes = ? WHERE action = 'manual'",
+		"pass="+histNewSecret, "pass="+histNewSecret).Error)
 
 	w := historyRequest(t, h, id)
 	assert.NotContains(t, w.Body.String(), histNewSecret)
+	require.Len(t, historyRows(t, w), 2) // the seeded row and the one the device's setup wrote
 }
 
 // maskChanges reads a difference the way the configuration is read: by every key on its path, and

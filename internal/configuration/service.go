@@ -11,6 +11,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/database/rawtext"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 	"github.com/ginsys/shelly-manager/internal/shelly/gen1"
@@ -599,7 +600,7 @@ func (s *Service) UpdateTemplate(template *ConfigTemplate) error {
 	if err := ValidateTemplateScope(template.Scope, template.DeviceType); err != nil {
 		return err
 	}
-	return s.db.Save(template).Error
+	return saveTemplate(s.db, template.ID, template)
 }
 
 // DeleteTemplate deletes a template
@@ -885,6 +886,16 @@ func min(a, b int) int {
 
 // createHistory creates a configuration history entry
 func (s *Service) createHistory(deviceID, configID uint, action string, oldConfig, newConfig json.RawMessage, changedBy string) {
+	// A stored value that could not be read is no version to keep, and writing it is refused.
+	if rawtext.IsUnreadable(oldConfig) {
+		s.logger.WithFields(map[string]any{
+			"device_id": deviceID,
+			"config_id": configID,
+			"component": "configuration",
+		}).Warn("Configuration history has no old value: the stored one could not be read")
+		oldConfig = nil
+	}
+
 	history := ConfigHistory{
 		DeviceID:  deviceID,
 		ConfigID:  configID,

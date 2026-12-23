@@ -19,16 +19,16 @@ type ResolutionPolicy struct {
 
 	// Scope filters
 	Categories     []string        `json:"categories" gorm:"-"`
-	CategoriesJSON json.RawMessage `json:"-" gorm:"column:categories;type:text"`
+	CategoriesJSON json.RawMessage `json:"-" gorm:"column:categories;type:text;serializer:rawtext"`
 	Severities     []string        `json:"severities" gorm:"-"`
-	SeveritiesJSON json.RawMessage `json:"-" gorm:"column:severities;type:text"`
-	DeviceFilter   json.RawMessage `json:"device_filter" gorm:"type:text"`
+	SeveritiesJSON json.RawMessage `json:"-" gorm:"column:severities;type:text;serializer:rawtext"`
+	DeviceFilter   json.RawMessage `json:"device_filter" gorm:"type:text;serializer:rawtext"`
 
 	// Auto-fix configuration
 	AutoFixCategories     []string        `json:"auto_fix_categories" gorm:"-"`
-	AutoFixCategoriesJSON json.RawMessage `json:"-" gorm:"column:auto_fix_categories;type:text"`
+	AutoFixCategoriesJSON json.RawMessage `json:"-" gorm:"column:auto_fix_categories;type:text;serializer:rawtext"`
 	ExcludedPaths         []string        `json:"excluded_paths" gorm:"-"`
-	ExcludedPathsJSON     json.RawMessage `json:"-" gorm:"column:excluded_paths;type:text"`
+	ExcludedPathsJSON     json.RawMessage `json:"-" gorm:"column:excluded_paths;type:text;serializer:rawtext"`
 
 	// Timing
 	MaxAge        int `json:"max_age"`        // Days - don't auto-fix old drift
@@ -55,14 +55,14 @@ type ResolutionRequest struct {
 	Path        string `json:"path"` // Configuration path
 
 	// Current state
-	CurrentValue  json.RawMessage `json:"current_value" gorm:"type:text"`
-	ExpectedValue json.RawMessage `json:"expected_value" gorm:"type:text"`
+	CurrentValue  json.RawMessage `json:"current_value" gorm:"type:text;serializer:rawtext"`
+	ExpectedValue json.RawMessage `json:"expected_value" gorm:"type:text;serializer:rawtext"`
 	Description   string          `json:"description"`
 	Impact        string          `json:"impact"`
 
 	// Resolution strategy
 	Strategy      string          `json:"strategy"` // "restore", "update", "ignore", "custom"
-	ProposedValue json.RawMessage `json:"proposed_value" gorm:"type:text"`
+	ProposedValue json.RawMessage `json:"proposed_value" gorm:"type:text;serializer:rawtext"`
 	Justification string          `json:"justification"`
 
 	// Workflow status
@@ -77,7 +77,7 @@ type ResolutionRequest struct {
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
 
 	// Results
-	ResolutionResult json.RawMessage `json:"resolution_result" gorm:"type:text"`
+	ResolutionResult json.RawMessage `json:"resolution_result" gorm:"type:text;serializer:rawtext"`
 	Error            string          `json:"error,omitempty"`
 
 	CreatedAt time.Time `json:"created_at"`
@@ -99,8 +99,8 @@ type ResolutionHistory struct {
 	Path     string `json:"path"`
 
 	// Changes made
-	OldValue   json.RawMessage `json:"old_value" gorm:"type:text"`
-	NewValue   json.RawMessage `json:"new_value" gorm:"type:text"`
+	OldValue   json.RawMessage `json:"old_value" gorm:"type:text;serializer:rawtext"`
+	NewValue   json.RawMessage `json:"new_value" gorm:"type:text;serializer:rawtext"`
 	ChangeType string          `json:"change_type"` // "restore", "update", "remove"
 
 	// Execution details
@@ -187,7 +187,7 @@ type ResolutionSchedule struct {
 	AutoApprove    bool            `json:"auto_approve"`    // Auto-approve during window
 	MaxResolutions int             `json:"max_resolutions"` // Max resolutions per window
 	Categories     []string        `json:"categories" gorm:"-"`
-	CategoriesJSON json.RawMessage `json:"-" gorm:"column:categories;type:text"`
+	CategoriesJSON json.RawMessage `json:"-" gorm:"column:categories;type:text;serializer:rawtext"`
 
 	// Timing
 	LastRun *time.Time `json:"last_run,omitempty"`

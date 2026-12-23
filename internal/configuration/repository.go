@@ -37,7 +37,7 @@ type DbConfigTemplate struct {
 	Description string          `json:"description,omitempty"`
 	Scope       string          `json:"scope"`
 	DeviceType  string          `json:"device_type,omitempty"`
-	Config      json.RawMessage `json:"config"`
+	Config      json.RawMessage `json:"config" gorm:"serializer:rawtext"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
@@ -145,13 +145,26 @@ func (r *GormConfigRepository) UpdateTemplate(template *ServiceConfigTemplate) e
 		Config:      template.Config,
 	}
 
-	result := r.db.Save(dbTemplate)
-	if result.Error != nil {
-		return fmt.Errorf("failed to update template: %w", result.Error)
+	if err := saveTemplate(r.db, template.ID, dbTemplate); err != nil {
+		return fmt.Errorf("failed to update template: %w", err)
 	}
 
 	template.UpdatedAt = dbTemplate.UpdatedAt
 	return nil
+}
+
+// saveTemplate stores an update of a template without writing created_at: a caller has none to send,
+// and the zero time would replace the stored one, or fail on MySQL. With no row for the id, Save
+// inserts as it always did and gorm sets the time.
+func saveTemplate(db *gorm.DB, id uint, template any) error {
+	var stored int64
+	if err := db.Model(&DbConfigTemplate{}).Where("id = ?", id).Count(&stored).Error; err != nil {
+		return err
+	}
+	if stored > 0 {
+		db = db.Omit("CreatedAt")
+	}
+	return db.Save(template).Error
 }
 
 func (r *GormConfigRepository) DeleteTemplate(id uint) error {
