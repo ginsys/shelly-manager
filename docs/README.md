@@ -108,6 +108,7 @@ Internal documentation for contributors:
 - [`development/RELEASING.md`](development/RELEASING.md) - how to cut a release: the Release workflow (a call of the shared ginsys release workflow), its inputs and what to do when it is red (ginsys/shelly-manager#846)
 - [`development/RELEASE_WORKFLOW_DESIGN.md`](development/RELEASE_WORKFLOW_DESIGN.md) - record, superseded by the shared release workflow: versioning, artifacts and a release workflow (ginsys/shelly-manager#846)
 - [`development/DESIRED_CONFIG_ROLLBACK_DESIGN.md`](development/DESIRED_CONFIG_ROLLBACK_DESIGN.md) - design note: roll a device's desired configuration back to an earlier version (ginsys/shelly-manager#775)
+- [`development/KUBERNETES_DEPLOYMENT_DESIGN.md`](development/KUBERNETES_DEPLOYMENT_DESIGN.md) - design: deploy on Kubernetes with Flux, from a signed manifest package and parameters (ginsys/shelly-manager#951)
 
 ---
 
