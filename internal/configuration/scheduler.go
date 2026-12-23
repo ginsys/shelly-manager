@@ -14,6 +14,7 @@ import (
 	"github.com/robfig/cron/v3"
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
@@ -236,7 +237,8 @@ func (s *Scheduler) claim(db *gorm.DB, sc DriftDetectionSchedule, next time.Time
 // another replica took the tick.
 func (s *Scheduler) claimAndRecord(sc DriftDetectionSchedule, next, now time.Time) (*DriftDetectionRun, error) {
 	var run *DriftDetectionRun
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := provider.RepeatTransaction(s.db, func(tx *gorm.DB) error {
+		run = nil
 		won, err := s.claim(tx, sc, next)
 		if err != nil || !won {
 			return err
@@ -273,7 +275,7 @@ func (s *Scheduler) claimAndRecord(sc DriftDetectionSchedule, next, now time.Tim
 // disabled, nor its failure recorded again; it bumps the revision itself, so the other replicas' reads of
 // the schedule go stale too.
 func (s *Scheduler) failSchedule(sc DriftDetectionSchedule, now time.Time, cause error) {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := provider.RepeatTransaction(s.db, func(tx *gorm.DB) error {
 		res := tx.Model(&DriftDetectionSchedule{}).
 			Where("id = ? AND enabled = ? AND cron_spec = ? AND revision = ?", sc.ID, true, sc.CronSpec, sc.Revision).
 			Updates(map[string]any{"enabled": false, "next_run": nil, "revision": gorm.Expr("revision + 1")}) // a disabled schedule has no next run

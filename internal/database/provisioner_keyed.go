@@ -86,7 +86,9 @@ func (s *ProvisionerStore) RegisterKeyed(ctx context.Context, reg KeyedRegistrat
 
 	var out KeyedResult
 	err := s.tx(ctx, func(tx *gorm.DB) error {
-		cur, wrote, err := s.insertThenLock(tx, &row)
+		out = KeyedResult{}
+		fresh := row // the insert sets the row's id, which a repeat must not reuse
+		cur, wrote, err := s.insertThenLock(tx, &fresh)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrEnrolmentState // another id holds this fingerprint: no register produces that
 		}

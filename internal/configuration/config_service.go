@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
@@ -303,6 +304,10 @@ func (s *ConfigurationService) GetDeviceTemplates(deviceID uint) ([]ServiceConfi
 	templates := make([]ServiceConfigTemplate, 0, len(templateIDs))
 	for _, id := range templateIDs {
 		tmpl, err := s.repo.GetTemplate(id)
+		if provider.IsLockTimeout(err) {
+			// Not a template to leave out: the caller's transaction has to run again.
+			return nil, fmt.Errorf("failed to get device templates: %w", err)
+		}
 		if err != nil {
 			continue
 		}

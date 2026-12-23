@@ -115,14 +115,15 @@ func (c stepConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	return conn, nil
 }
 
-// autocommitOn overrides a DSN or a server that switches autocommit off: a statement outside a
-// transaction would stay uncommitted with its locks held, and a later BEGIN would commit it.
+// autocommitOn overrides a DSN or a server that switches autocommit off or chains transactions: a
+// statement outside a transaction would stay uncommitted with its locks held, and a later BEGIN
+// would commit it.
 func autocommitOn(ctx context.Context, conn driver.Conn) error {
 	execer, ok := conn.(driver.ExecerContext)
 	if !ok {
 		return errors.New("the driver cannot run a statement on a new connection")
 	}
-	if _, err := execer.ExecContext(ctx, "SET autocommit = 1", nil); err != nil {
+	if _, err := execer.ExecContext(ctx, "SET autocommit = 1, completion_type = 'NO_CHAIN'", nil); err != nil {
 		return sealError(err)
 	}
 	return nil

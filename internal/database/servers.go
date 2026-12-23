@@ -89,13 +89,19 @@ func runningServers(db *gorm.DB) ([]runningServer, error) {
 
 // serving keeps the row of this server renewed until stop.
 type serving struct {
+	id     string
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
-func (s *serving) stop() {
+// stop ends the renewal and removes the row, so that a step does not wait for a server that is gone.
+// A row that cannot be removed expires by itself.
+func (s *serving) stop(db *gorm.DB) error {
 	s.cancel()
 	<-s.done
+	limited, done := context.WithTimeout(context.Background(), serverRenewLimit)
+	defer done()
+	return db.WithContext(limited).Exec("DELETE FROM running_servers WHERE id = ?", s.id).Error
 }
 
 // startServing writes the row of this server, which knows step, and starts renewing it.
@@ -120,7 +126,7 @@ func startServing(db *gorm.DB, logger *logging.Logger, step int) (*serving, erro
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &serving{cancel: cancel, done: make(chan struct{})}
+	s := &serving{id: id, cancel: cancel, done: make(chan struct{})}
 	every := serverRenewEvery
 	go func() {
 		defer close(s.done)

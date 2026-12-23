@@ -588,6 +588,10 @@ func startServer() {
 		}).Error("Server failed")
 		log.Fatal("Server failed:", err)
 	}
+	// Only after a clean stop: a server whose requests did not end stays listed until its row expires.
+	if err := dbManager.Close(); err != nil {
+		logger.WithFields(map[string]any{"error": err.Error(), "component": "database"}).Warn("Failed to close the database")
+	}
 }
 
 // The server's own limits, for a client that never finishes its request header or that holds an

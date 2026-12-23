@@ -10,6 +10,8 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 )
 
 // ErrInvalidDriftSchedule wraps every refusal of a schedule's input, so a caller can tell a bad
@@ -90,14 +92,16 @@ func (s *Service) CreateDriftSchedule(in ScheduleInput) (*DriftDetectionSchedule
 		return nil, err
 	}
 	enabled := in.Enabled == nil || *in.Enabled
-	sc := DriftDetectionSchedule{
+	given := DriftDetectionSchedule{
 		Name: strings.TrimSpace(in.Name), Description: in.Description, CronSpec: in.CronSpec,
 		Enabled: true, DeviceFilter: v.filter,
 	}
 	if enabled {
-		sc.NextRun = &v.next
+		given.NextRun = &v.next
 	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	var sc DriftDetectionSchedule
+	err = provider.RepeatTransaction(s.db, func(tx *gorm.DB) error {
+		sc = given // the create sets the row's id, which a repeat must not reuse
 		if res := tx.Create(&sc); res.Error != nil {
 			return res.Error
 		}
@@ -124,7 +128,7 @@ func (s *Service) UpdateDriftSchedule(id uint, revision int, in ScheduleInput) (
 	if err != nil {
 		return nil, err
 	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err = provider.RepeatTransaction(s.db, func(tx *gorm.DB) error {
 		var sc DriftDetectionSchedule
 		// Locked until the commit: a delete or a second update waits, so the reads below stay true.
 		if res := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&sc, id); res.Error != nil {
@@ -165,7 +169,7 @@ func (s *Service) UpdateDriftSchedule(id uint, revision int, in ScheduleInput) (
 // ToggleDriftSchedule flips enabled. Turning it on arms the schedule from now, so a long pause never
 // causes a catch-up run; turning it off clears the next run.
 func (s *Service) ToggleDriftSchedule(id uint) (*DriftDetectionSchedule, error) {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := provider.RepeatTransaction(s.db, func(tx *gorm.DB) error {
 		var sc DriftDetectionSchedule
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&sc, id).Error; err != nil { // as in the update: an edit waits
 			return err
@@ -189,7 +193,7 @@ func (s *Service) ToggleDriftSchedule(id uint) (*DriftDetectionSchedule, error) 
 // DeleteDriftSchedule removes a schedule with its device list and its runs. A schedule that does not
 // exist is gorm.ErrRecordNotFound.
 func (s *Service) DeleteDriftSchedule(id uint) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := provider.RepeatTransaction(s.db, func(tx *gorm.DB) error {
 		res := tx.Delete(&DriftDetectionSchedule{}, id)
 		if res.Error != nil {
 			return res.Error

@@ -194,8 +194,8 @@ jobs:
         MYSQL_TEST_USER: root
         MYSQL_TEST_PASSWORD: root
       run: |
-        go test ./internal/database -run '^(TestConfigTemplateScopeMigrationProviders|TestUpdateDeviceIfVersionProviders|TestUpdateDeviceZeroTimesKeptProviders|TestUpdateDeviceColumnsProviders|TestRemoveLegacyDeliveryErrorsProviders|TestProvisionerStoreProviders|TestDriftTablesMigrationProviders|TestDesiredHistoryProviders)$' -v
-        go test ./internal/sync -run '^(TestImportZeroLastSeenProviders$|TestImportTwoServersProviders$|TestExportStoreProviders_)' -v
+        go test ./internal/database -run '^(TestConfigTemplateScopeMigrationProviders|TestUpdateDeviceIfVersionProviders|TestUpdateDeviceZeroTimesKeptProviders|TestUpdateDeviceColumnsProviders|TestRemoveLegacyDeliveryErrorsProviders|TestProvisionerStoreProviders|TestDriftTablesMigrationProviders|TestDesiredHistoryProviders|TestProvisionerRepeatProviders|TestNotificationRepeatProviders)$' -v
+        go test ./internal/sync -run '^(TestImportZeroLastSeenProviders$|TestImportTwoServersProviders$|TestImportRepeatProviders$|TestExportStoreProviders_)' -v
         go test ./internal/api -run '^(TestExportStoreProviders_|TestWebSocketKeyProviders_)' -v
         go test ./internal/api -run '^TestDeviceAddProviders_' -v
         go test ./internal/service -run '^TestDeviceWriteProviders_' -v

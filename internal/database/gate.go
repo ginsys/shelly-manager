@@ -52,7 +52,7 @@ func recordNeed(conn *gorm.DB, wait *upgradeWait, needs int) error {
 		started := time.Now()
 		var older []runningServer
 		reached("before oldest step", conn)
-		err := conn.Transaction(func(tx *gorm.DB) error {
+		record := func(tx *gorm.DB) error {
 			if tx.Name() != "sqlite" {
 				if err := tx.Exec("SELECT oldest_step FROM server_requirement WHERE id = 1 FOR UPDATE").Error; err != nil {
 					return err
@@ -77,7 +77,13 @@ func recordNeed(conn *gorm.DB, wait *upgradeWait, needs int) error {
 			}
 			reached("inside oldest step", tx)
 			return nil
-		}, options...)
+		}
+		var err error
+		if conn.Name() == "sqlite" {
+			err = conn.Transaction(record)
+		} else {
+			err = bounded(conn, stepLimit, func(conn *gorm.DB) error { return conn.Transaction(record, options...) })
+		}
 		var what string
 		switch {
 		case err == nil:
@@ -106,7 +112,8 @@ func olderConnections(conn *gorm.DB, oldest int) ([]int64, error) {
 	if conn.Name() == "mysql" {
 		for step := provider.ServerListStep; step < oldest; step++ {
 			var ids []int64
-			if err := conn.Raw("SELECT ID FROM information_schema.processlist WHERE DB = DATABASE() " +
+			// BINARY: MySQL compares names without their case, and two databases may differ in it only.
+			if err := conn.Raw("SELECT ID FROM information_schema.processlist WHERE BINARY DB = BINARY DATABASE() " +
 				"AND IS_USED_LOCK(" + provider.MySQLTagLock("ID", step) + ") = ID").Scan(&ids).Error; err != nil {
 				return nil, err
 			}
@@ -123,7 +130,8 @@ func olderConnections(conn *gorm.DB, oldest int) ([]int64, error) {
 		provider.ServerTagPrefix+"%").Scan(&connections).Error
 	for _, connection := range connections {
 		step, parseErr := strconv.Atoi(strings.TrimPrefix(connection.Tag, provider.ServerTagPrefix))
-		if parseErr != nil || step < oldest {
+		// A tag without a number is not from a server of this program.
+		if parseErr == nil && step < oldest {
 			older = append(older, connection.ID)
 		}
 	}
@@ -139,7 +147,11 @@ func endOlderConnections(conn *gorm.DB, wait *upgradeWait, oldest int) error {
 	}
 	for {
 		started := time.Now()
-		older, err := olderConnections(conn, oldest)
+		var older []int64
+		err := bounded(conn, upgradeQueryLimit, func(conn *gorm.DB) (err error) {
+			older, err = olderConnections(conn, oldest)
+			return err
+		})
 		if err != nil {
 			return fmt.Errorf("failed to list the connections of older servers: %w", err)
 		}
@@ -148,7 +160,8 @@ func endOlderConnections(conn *gorm.DB, wait *upgradeWait, oldest int) error {
 		}
 		for _, id := range older {
 			// A connection that ended by itself meanwhile is no failure; the next list shows it.
-			if err := conn.Exec(end, id).Error; err != nil && !provider.IsUnknownThread(err) {
+			err := bounded(conn, upgradeQueryLimit, func(conn *gorm.DB) error { return conn.Exec(end, id).Error })
+			if err != nil && !provider.IsUnknownThread(err) {
 				return fmt.Errorf("failed to end a connection of an older server (the database user needs %s): %w", right, err)
 			}
 		}

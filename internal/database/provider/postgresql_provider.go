@@ -59,6 +59,20 @@ func NewPostgreSQLProvider(logger *logging.Logger) *PostgreSQLProvider {
 	}
 }
 
+// parseConnConfig is the driver's own reading of the built DSN, with one other default: each
+// statement is described when it runs. pgx otherwise keeps it prepared on the connection, and
+// PostgreSQL refuses a kept SELECT * once a newer server has added a column (SQLSTATE 0A000).
+func parseConnConfig(dsn string) (*pgx.ConnConfig, error) {
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if parsed, err := url.Parse(dsn); err == nil && !parsed.Query().Has("default_query_exec_mode") {
+		config.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
+	}
+	return config, nil
+}
+
 // Connect establishes connection to the PostgreSQL database
 func (p *PostgreSQLProvider) Connect(config DatabaseConfig) error {
 	p.connMu.Lock()
@@ -78,7 +92,7 @@ func (p *PostgreSQLProvider) Connect(config DatabaseConfig) error {
 
 	// The driver's own parser reads the DSN once, here, and what it refuses is
 	// reported without a word of its error: it quotes the DSN (#587).
-	connConfig, err := pgx.ParseConfig(dsn)
+	connConfig, err := parseConnConfig(dsn)
 	if err != nil {
 		return fmt.Errorf("failed to parse DSN: %w", errDSNNotParsed)
 	}

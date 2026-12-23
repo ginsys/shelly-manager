@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
@@ -272,7 +273,7 @@ func (r *GormConfigRepository) UpdateDeviceOverrides(deviceID uint, overrides js
 // (ginsys/shelly-manager#775).
 func (r *GormConfigRepository) SetDeviceDesiredConfigPending(deviceID uint, read DesiredRead, config json.RawMessage) error {
 	text := string(config)
-	return r.db.Transaction(func(tx *gorm.DB) error {
+	return provider.RepeatTransaction(r.db, func(tx *gorm.DB) error {
 		dialect := tx.Name()
 		updates := map[string]any{"desired_config": text, "config_applied": false}
 		res := tx.Model(&DbDevice{}).
@@ -342,7 +343,7 @@ func (r *GormConfigRepository) RollbackDeviceDesired(deviceID uint, read Desired
 		// the history alone, so the repository writes nothing either, on every server.
 		return nil
 	}
-	return r.db.Transaction(func(tx *gorm.DB) error {
+	return provider.RepeatTransaction(r.db, func(tx *gorm.DB) error {
 		dialect := tx.Name()
 		res := tx.Model(&DbDevice{}).
 			Where(deviceReadCondition(dialect), deviceID, read.TemplateIDs, read.Overrides, read.Desired).

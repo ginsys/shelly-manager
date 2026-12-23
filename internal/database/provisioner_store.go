@@ -14,6 +14,8 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 )
 
 // Errors a handler maps to a response. None of them carries a token or a hash.
@@ -97,9 +99,9 @@ type ProvisionerActor struct {
 // One cycle remains on MySQL: a register that replaces a token locks the agent row by its id, and a
 // request that presents the old token locks the same row through the token's index entry, which the
 // register then needs to replace. InnoDB detects the cycle and aborts one of the two with a deadlock
-// error. The aborted transaction rolls back: nothing is authorized or written by it, so the outcome is a
-// failed request and never a wrong answer. The caller gets the database error and decides whether to
-// retry; the provisioning agent logs a failed task status update and does not retry it.
+// error. The aborted transaction rolls back: nothing is authorized or written by it, and it is run again
+// from the start. A caller gets the database error only when every try lost; the provisioning agent logs
+// a failed task status update and does not retry it.
 //
 // Never call the database through another handle while a store transaction is open, and never from
 // inside one: on SQLite that call waits for the one connection for ever. Resolve everything the store
@@ -142,8 +144,10 @@ func HashAgentToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// tx runs fn in a transaction, and again from the start when the database ended it for a lock, so fn
+// sets everything it hands out in each run.
 func (s *ProvisionerStore) tx(ctx context.Context, fn func(tx *gorm.DB) error) error {
-	return s.db.WithContext(ctx).Transaction(fn)
+	return provider.RepeatTransaction(s.db.WithContext(ctx), fn)
 }
 
 func forUpdate() clause.Locking { return clause.Locking{Strength: "UPDATE"} }
@@ -239,10 +243,11 @@ func (s *ProvisionerStore) RegisterAgent(ctx context.Context, actor ProvisionerA
 	var out ProvisionerAgent
 	created := false
 	err := s.tx(ctx, func(tx *gorm.DB) error {
+		out, created = ProvisionerAgent{}, false
 		// A keyless register writes a legacy row, whatever the caller put in the state.
-		legacy := EnrolmentLegacy
-		agent.EnrolmentState = &legacy
-		cur, wrote, err := s.insertThenLock(tx, &agent)
+		row, legacy := agent, EnrolmentLegacy
+		row.EnrolmentState = &legacy
+		cur, wrote, err := s.insertThenLock(tx, &row)
 		if err != nil {
 			return err
 		}
@@ -275,9 +280,10 @@ func (s *ProvisionerStore) RegisterAgent(ctx context.Context, actor ProvisionerA
 // task cannot both get it. A task that holds a secret is claimed only by a caller that presents the
 // agent's own token, not by the admin key alone; otherwise it stays pending.
 func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActor, agentID string, now time.Time) ([]ProvisioningTask, error) {
-	claimed := []ProvisioningTask{}
+	var claimed []ProvisioningTask
 	var waiting []string
 	err := s.tx(ctx, func(tx *gorm.DB) error {
+		claimed, waiting = []ProvisioningTask{}, nil
 		agent, err := s.lockAgent(tx, actor, agentID)
 		if err != nil {
 			return err
@@ -346,6 +352,7 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor ProvisionerActor, taskID, status string, report map[string]interface{}, now time.Time) (ProvisioningTask, error) {
 	var task ProvisioningTask
 	err := s.tx(ctx, func(tx *gorm.DB) error {
+		task = ProvisioningTask{}
 		agentID := ""
 		if actor.Privileged && status == "pending" {
 			// A task the admin sets back to pending keeps its agent from a purge: lock that agent first, as Purge does.
@@ -435,6 +442,7 @@ func (s *ProvisionerStore) ReportDiscovered(ctx context.Context, actor Provision
 	persisted := 0
 	var failures []error
 	err := s.tx(ctx, func(tx *gorm.DB) error {
+		persisted, failures = 0, nil
 		// Identity first: a refused caller learns nothing from the validation answers below.
 		agent, err := s.lockAgent(tx, actor, agentID)
 		if err != nil {
@@ -452,12 +460,18 @@ func (s *ProvisionerStore) ReportDiscovered(ctx context.Context, actor Provision
 			return err
 		}
 		for i := range devices {
-			devices[i].AgentID = agentID // a device belongs to the agent that reported it
+			device := devices[i]     // a copy: the upsert sets the row's id, which a repeat must not reuse
+			device.AgentID = agentID // a device belongs to the agent that reported it
 			// A savepoint per device: on PostgreSQL a failed statement aborts the whole transaction.
 			if err := tx.Transaction(func(inner *gorm.DB) error {
-				_, upsertErr := upsertDiscoveredDevice(inner, &devices[i])
+				_, upsertErr := upsertDiscoveredDevice(inner, &device)
 				return upsertErr
 			}); err != nil {
+				// A lock error is not this device's fault, and on MySQL a deadlock has ended the whole
+				// transaction: the report runs again.
+				if provider.IsLockTimeout(err) {
+					return err
+				}
 				failures = append(failures, err)
 				continue
 			}
@@ -474,14 +488,20 @@ func (s *ProvisionerStore) ReportDiscovered(ctx context.Context, actor Provision
 // CreateTask stores a new task. A task for an agent locks that agent's row first, as Purge does, so a purge
 // cannot delete the agent between its check for a pending task and this insert.
 func (s *ProvisionerStore) CreateTask(ctx context.Context, task *ProvisioningTask) error {
-	return s.tx(ctx, func(tx *gorm.DB) error {
-		if task.AgentID != "" {
-			if _, err := s.lockAgent(tx, ProvisionerActor{Privileged: true}, task.AgentID); err != nil {
+	var row ProvisioningTask
+	err := s.tx(ctx, func(tx *gorm.DB) error {
+		row = *task
+		if row.AgentID != "" {
+			if _, err := s.lockAgent(tx, ProvisionerActor{Privileged: true}, row.AgentID); err != nil {
 				return err
 			}
 		}
-		return tx.Create(task).Error
+		return tx.Create(&row).Error
 	})
+	if err == nil {
+		*task = row
+	}
+	return err
 }
 
 // GetTask returns one task, or ErrTaskNotFound.
@@ -506,6 +526,7 @@ func (s *ProvisionerStore) ListTasks(ctx context.Context) ([]ProvisioningTask, e
 func (s *ProvisionerStore) CancelTask(ctx context.Context, taskID string, now time.Time) (ProvisioningTask, error) {
 	var task ProvisioningTask
 	err := s.tx(ctx, func(tx *gorm.DB) error {
+		task = ProvisioningTask{}
 		err := tx.Clauses(forUpdate()).Where("task_id = ?", taskID).First(&task).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrTaskNotFound
@@ -654,6 +675,7 @@ func (s *ProvisionerStore) Purge(ctx context.Context, now time.Time, silentFor, 
 		// What this row's transaction did, counted only once it has committed.
 		var expired, removed bool
 		err := s.tx(ctx, func(tx *gorm.DB) error {
+			expired, removed = false, false
 			var agent ProvisionerAgent
 			err := tx.Clauses(forUpdate()).Where("agent_id = ?", id).First(&agent).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {

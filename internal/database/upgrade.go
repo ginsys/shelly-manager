@@ -25,9 +25,11 @@ import (
 //   - It does nothing where its change is already there: step 1 builds the current models.
 //   - A column added later is nullable or has a default: step 1 adds it to a filled database.
 //   - A record with a number this server does not know changes nothing: the start goes on.
-//   - No step alters a table on MySQL yet: MySQL makes a running server's transaction that reads
-//     and then writes the table the victim of a deadlock. A later change makes the server repeat
-//     such a transaction first.
+//   - A step may alter a table: MySQL then ends a running server's transaction that reads and then
+//     writes it, and the server runs that again. So a transaction outside the upgrade goes through
+//     provider.RepeatTransaction.
+//   - A step ends after 15 minutes on PostgreSQL and MySQL. One that can take longer is split into
+//     several steps: each finished step is recorded, and a cut one starts again.
 //   - A step that a server of an earlier step cannot work with sets needs; it then waits for those
 //     servers to stop and shuts them out (gate.go). A step that only adds leaves it 0.
 type upgradeStep struct {
@@ -201,11 +203,11 @@ func runStep(conn *gorm.DB, logger *logging.Logger, step upgradeStep) error {
 	}
 	switch conn.Name() {
 	case "mysql":
-		return run(conn)
+		return bounded(conn, stepLimit, run)
 	case "sqlite":
 		return runSQLiteStep(conn, logger, run)
 	default:
-		return conn.Transaction(run)
+		return bounded(conn, stepLimit, func(conn *gorm.DB) error { return conn.Transaction(run) })
 	}
 }
 

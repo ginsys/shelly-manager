@@ -15,6 +15,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/redact"
 )
@@ -67,17 +68,22 @@ func (e *SyncEngine) ApplyImport(ctx context.Context, data *ExportData, opts Imp
 		return nil, ErrImportStoreUnavailable
 	}
 
-	result := &ImportApplyResult{Changes: []ImportChange{}}
-	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	// Asked outside the transaction: a lock error inside would read as "no table".
+	hasConfigs := db.WithContext(ctx).Migrator().HasTable(&configuration.DeviceConfig{})
+	// An import that lost against another connection's lock runs again from the start, so the result
+	// is made in the transaction and data is not changed.
+	var result *ImportApplyResult
+	err := provider.RepeatTransaction(db.WithContext(ctx), func(tx *gorm.DB) error {
+		result = &ImportApplyResult{Changes: []ImportChange{}}
 		restored := map[uint]bool{}    // devices whose desired configuration the archive wrote
 		overwritten := map[uint]bool{} // templates a forced import replaced
-		if err := importDevices(tx, data, opts, result, restored); err != nil {
+		if err := importDevices(tx, data, opts, result, restored, hasConfigs); err != nil {
 			return err
 		}
 		if err := importTemplates(tx, data, opts, result, overwritten); err != nil {
 			return err
 		}
-		if err := recomputeTemplateDevices(tx, e.logger, overwritten, restored); err != nil {
+		if err := recomputeTemplateDevices(tx, e.logger, overwritten, restored, hasConfigs); err != nil {
 			return err
 		}
 		return importDiscovered(tx, data, opts, result)
@@ -212,7 +218,7 @@ func checkImportAddress(tx *gorm.DB, in DeviceData, existing database.Device) er
 	}
 }
 
-func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *ImportApplyResult, restored map[uint]bool) error {
+func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *ImportApplyResult, restored map[uint]bool, hasConfigs bool) error {
 	if opts.ForceOverwrite {
 		if err := releaseOverwrittenAddresses(tx, data); err != nil {
 			return err
@@ -239,7 +245,10 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 		var storedSettings, storedDesired string
 		if lookup.Error == nil {
 			storedSettings = existing.Settings
-			storedDesired = storedDesiredConfig(tx, existing)
+			var err error
+			if storedDesired, err = storedDesiredConfig(tx, existing, hasConfigs); err != nil {
+				return fmt.Errorf("read the configuration of device %s: %w", in.MAC, err)
+			}
 		}
 		settings, err := restoreObject(in.Settings, storedSettings, result)
 		if err != nil {
@@ -270,7 +279,7 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 			if err := tx.Create(&device).Error; err != nil {
 				return fmt.Errorf("create device %s: %w", in.MAC, err)
 			}
-			if err := writeDeviceConfigRow(tx, device.ID, desired); err != nil {
+			if err := writeDeviceConfigRow(tx, device.ID, desired, hasConfigs); err != nil {
 				return fmt.Errorf("device %s configuration row: %w", in.MAC, err)
 			}
 			if desired != "" {
@@ -321,7 +330,7 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 			if err := tx.Model(&existing).Updates(updates).Error; err != nil {
 				return fmt.Errorf("update device %s: %w", in.MAC, err)
 			}
-			if err := writeDeviceConfigRow(tx, existing.ID, desired); err != nil {
+			if err := writeDeviceConfigRow(tx, existing.ID, desired, hasConfigs); err != nil {
 				return fmt.Errorf("device %s configuration row: %w", in.MAC, err)
 			}
 			if desired != "" {
@@ -418,7 +427,7 @@ func importTemplates(tx *gorm.DB, data *ExportData, opts ImportOptions, result *
 // device the archive restored with its own desired configuration is left as the archive wrote it.
 // It runs in the import transaction, and unlike the API path it fails the import on any device
 // error, so a half-recomputed state is never committed.
-func recomputeTemplateDevices(tx *gorm.DB, logger *logging.Logger, overwritten, restored map[uint]bool) error {
+func recomputeTemplateDevices(tx *gorm.DB, logger *logging.Logger, overwritten, restored map[uint]bool, hasConfigs bool) error {
 	if len(overwritten) == 0 {
 		return nil
 	}
@@ -439,7 +448,7 @@ func recomputeTemplateDevices(tx *gorm.DB, logger *logging.Logger, overwritten, 
 		if err := tx.Select("id", "desired_config").First(&recomputed, device.ID).Error; err != nil {
 			return fmt.Errorf("read device %d after recompute: %w", device.ID, err)
 		}
-		if err := writeDeviceConfigRow(tx, device.ID, recomputed.DesiredConfig); err != nil {
+		if err := writeDeviceConfigRow(tx, device.ID, recomputed.DesiredConfig, hasConfigs); err != nil {
 			return fmt.Errorf("device %d configuration row: %w", device.ID, err)
 		}
 	}
@@ -523,20 +532,24 @@ func templateScope(deviceType string) string {
 }
 
 // storedDesiredConfig returns the configuration an export of device would have written: the
-// desired configuration, or the older device_configs row when that is empty.
-func storedDesiredConfig(tx *gorm.DB, device database.Device) string {
+// desired configuration, or the older device_configs row when that is empty. A row that cannot be
+// read counts as none, except for a lock error, which the import has to be run again for.
+func storedDesiredConfig(tx *gorm.DB, device database.Device, hasConfigs bool) (string, error) {
 	raw := strings.TrimSpace(device.DesiredConfig)
 	if raw != "" && raw != "{}" && raw != "null" {
-		return device.DesiredConfig
+		return device.DesiredConfig, nil
 	}
-	if !tx.Migrator().HasTable(&configuration.DeviceConfig{}) {
-		return device.DesiredConfig
+	if !hasConfigs {
+		return device.DesiredConfig, nil
 	}
 	var legacy configuration.DeviceConfig
 	if err := tx.Where("device_id = ?", device.ID).First(&legacy).Error; err != nil {
-		return device.DesiredConfig
+		if provider.IsLockTimeout(err) {
+			return "", err
+		}
+		return device.DesiredConfig, nil
 	}
-	return string(legacy.Config)
+	return string(legacy.Config), nil
 }
 
 // writeDeviceConfigRow keeps the device_configs row in step with a desired configuration the
@@ -545,8 +558,8 @@ func storedDesiredConfig(tx *gorm.DB, device database.Device) string {
 // be drift-checked. The row is "pending", like config_applied=false: the device has not received
 // it. An existing row keeps its template. Nothing happens for an empty configuration, or when the
 // installation has no device_configs table.
-func writeDeviceConfigRow(tx *gorm.DB, deviceID uint, desired string) error {
-	if strings.TrimSpace(desired) == "" || !tx.Migrator().HasTable(&configuration.DeviceConfig{}) {
+func writeDeviceConfigRow(tx *gorm.DB, deviceID uint, desired string, hasConfigs bool) error {
+	if strings.TrimSpace(desired) == "" || !hasConfigs {
 		return nil
 	}
 	var row configuration.DeviceConfig
@@ -586,8 +599,35 @@ func restoreWith(resolve func(config, current map[string]interface{}) int, m map
 		// A stored value that is not an object has nothing to keep.
 		_ = json.Unmarshal([]byte(stored), &current)
 	}
-	result.Redacted += resolve(m, current)
-	return marshalObject(m)
+	// resolve changes what it is given, and the archived value is read again by a repeated import.
+	resolved, _ := copyJSON(m).(map[string]interface{})
+	result.Redacted += resolve(resolved, current)
+	return marshalObject(resolved)
+}
+
+// copyJSON copies a decoded JSON value down to its objects and lists.
+func copyJSON(value interface{}) interface{} {
+	switch v := value.(type) {
+	case map[string]interface{}:
+		if v == nil {
+			return v
+		}
+		out := make(map[string]interface{}, len(v))
+		for key, child := range v {
+			out[key] = copyJSON(child)
+		}
+		return out
+	case []interface{}:
+		if v == nil {
+			return v
+		}
+		out := make([]interface{}, len(v))
+		for i, child := range v {
+			out[i] = copyJSON(child)
+		}
+		return out
+	}
+	return value
 }
 
 // resolveRedacted replaces every RedactedValue in config with the value at the same path in
