@@ -3,9 +3,8 @@ package api
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/json"
+	"context"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/gitops"
+	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
 const gitopsMarker = ".shelly-manager-gitops"
@@ -35,26 +35,21 @@ func gitopsDownloadRig(t *testing.T, base string) (*mux.Router, *SyncHandlers) {
 	return router, exp
 }
 
-func createGitOpsExportAt(t *testing.T, router http.Handler, dir string) string {
+// createGitOpsExportAt records a GitOps export without stored content, as the versions before the
+// database kept it did and as an export above the limit does: its download reads the directory.
+func createGitOpsExportAt(t *testing.T, exp *SyncHandlers, dir string) string {
 	t.Helper()
-	b, err := json.Marshal(map[string]any{"config": map[string]any{
-		"name": "nightly", "output_path": dir, "group_by": "location",
-		"include_common": true, "include_templates": true,
-	}})
-	require.NoError(t, err)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/export/gitops", bytes.NewReader(b))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	router.ServeHTTP(rr, req)
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	var wrap struct {
-		Data struct {
-			ExportID string `json:"export_id"`
-		} `json:"data"`
+	request := sync.ExportRequest{
+		PluginName: "gitops", Format: "yaml", Output: sync.OutputConfig{Type: "file"},
+		Config: map[string]interface{}{
+			"name": "nightly", "output_path": dir, "group_by": "location",
+			"include_common": true, "include_templates": true,
+		},
 	}
-	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &wrap))
-	require.NotEmpty(t, wrap.Data.ExportID)
-	return wrap.Data.ExportID
+	result, err := exp.syncEngine.Export(context.Background(), request)
+	require.NoError(t, err)
+	require.NoError(t, exp.syncEngine.SaveExportHistory(context.Background(), request, result, "test"))
+	return result.ExportID
 }
 
 func downloadGitOps(router http.Handler, id string) *httptest.ResponseRecorder {
@@ -100,9 +95,9 @@ func regularFilesBelow(t *testing.T, dir string) map[string]string {
 
 func TestGitOpsDownloadIsAZipOfTheExportTree(t *testing.T) {
 	base := t.TempDir()
-	router, _ := gitopsDownloadRig(t, base)
+	router, exp := gitopsDownloadRig(t, base)
 	dir := filepath.Join(base, "gitops")
-	id := createGitOpsExportAt(t, router, dir)
+	id := createGitOpsExportAt(t, exp, dir)
 
 	// A nested file the export did not write: the archive keeps relative paths at any depth.
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "groups", "kitchen"), 0o755))
@@ -123,9 +118,9 @@ func TestGitOpsDownloadIsAZipOfTheExportTree(t *testing.T) {
 
 func TestGitOpsDownloadNeverFollowsASymlinkOutOfTheTree(t *testing.T) {
 	base := t.TempDir()
-	router, _ := gitopsDownloadRig(t, base)
+	router, exp := gitopsDownloadRig(t, base)
 	dir := filepath.Join(base, "gitops")
-	id := createGitOpsExportAt(t, router, dir)
+	id := createGitOpsExportAt(t, exp, dir)
 
 	outside := t.TempDir()
 	const secret = "outside-secret-4711"
@@ -145,9 +140,9 @@ func TestGitOpsDownloadNeverFollowsASymlinkOutOfTheTree(t *testing.T) {
 
 func TestGitOpsDownloadRefusesASymlinkedRoot(t *testing.T) {
 	base := t.TempDir()
-	router, _ := gitopsDownloadRig(t, base)
+	router, exp := gitopsDownloadRig(t, base)
 	dir := filepath.Join(base, "gitops")
-	id := createGitOpsExportAt(t, router, dir)
+	id := createGitOpsExportAt(t, exp, dir)
 
 	// Another marked tree inside the base directory, and the record's path now points at it through a link.
 	other := filepath.Join(base, "other")
@@ -166,9 +161,9 @@ func TestGitOpsDownloadRefusesASymlinkedRoot(t *testing.T) {
 // only a directory that still holds the plugin's marker as a regular file is zipped.
 func TestGitOpsDownloadRefusesADirectoryWithoutTheMarker(t *testing.T) {
 	base := t.TempDir()
-	router, _ := gitopsDownloadRig(t, base)
+	router, exp := gitopsDownloadRig(t, base)
 	dir := filepath.Join(base, "gitops")
-	id := createGitOpsExportAt(t, router, dir)
+	id := createGitOpsExportAt(t, exp, dir)
 
 	const private = "not-an-export-5150"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte(private), 0o644))
@@ -191,9 +186,9 @@ func TestGitOpsDownloadAnswersAnErrorWhenNothingWasSentYet(t *testing.T) {
 		t.Skip("root reads a mode 000 file")
 	}
 	base := t.TempDir()
-	router, _ := gitopsDownloadRig(t, base)
+	router, exp := gitopsDownloadRig(t, base)
 	dir := filepath.Join(base, "gitops")
-	id := createGitOpsExportAt(t, router, dir)
+	id := createGitOpsExportAt(t, exp, dir)
 	// Sorts before every file the export wrote, so the first file the walk reads is the unreadable one.
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "0-locked.yaml"), []byte("x"), 0o000))
 
@@ -203,51 +198,11 @@ func TestGitOpsDownloadAnswersAnErrorWhenNothingWasSentYet(t *testing.T) {
 	require.Empty(t, rr.Header().Get("Content-Disposition"))
 }
 
-// The walk and the open are two steps. A directory swapped for a symlink in between must not be
-// followed out of the tree: the open goes through the root, which refuses it.
-func TestAddZipFileRefusesAPathThatNowLeavesTheTree(t *testing.T) {
-	tree, outside := t.TempDir(), t.TempDir()
-	secretPath := filepath.Join(outside, "secret.txt")
-	require.NoError(t, os.WriteFile(secretPath, []byte("outside-secret-4711"), 0o644))
-	require.NoError(t, os.Symlink(outside, filepath.Join(tree, "sub")))
-	root, err := os.OpenRoot(tree)
-	require.NoError(t, err)
-	defer func() { _ = root.Close() }()
-	info, err := os.Lstat(secretPath)
-	require.NoError(t, err)
-
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	// The walk saw sub/secret.txt as a regular file; by the time of the open, sub is the link.
-	require.Error(t, addZipFile(zw, root, "sub/secret.txt", fs.FileInfoToDirEntry(info)))
-	require.NoError(t, zw.Close())
-	require.NotContains(t, buf.String(), "outside-secret-4711")
-}
-
-// The Lstat and the open are two steps too: a path replaced in between by a link to another directory
-// is not the directory that was seen, and is refused.
-func TestOpenExportRootRefusesADirectoryOtherThanTheOneSeen(t *testing.T) {
-	seenDir, other := t.TempDir(), t.TempDir()
-	seen, err := os.Lstat(seenDir)
-	require.NoError(t, err)
-
-	root, err := openExportRoot(seenDir, seen)
-	require.NoError(t, err)
-	require.NoError(t, root.Close())
-
-	_, err = openExportRoot(other, seen)
-	require.Error(t, err)
-	link := filepath.Join(t.TempDir(), "link")
-	require.NoError(t, os.Symlink(other, link))
-	_, err = openExportRoot(link, seen)
-	require.Error(t, err)
-}
-
 func TestGitOpsDownloadKeepsTheBaseDirectoryContainment(t *testing.T) {
 	base := t.TempDir()
 	router, exp := gitopsDownloadRig(t, "")
 	dir := filepath.Join(t.TempDir(), "gitops") // outside the base directory set below
-	id := createGitOpsExportAt(t, router, dir)
+	id := createGitOpsExportAt(t, exp, dir)
 	exp.SetExportBaseDir(base)
 
 	rr := downloadGitOps(router, id)

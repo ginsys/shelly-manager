@@ -35,9 +35,10 @@ type SyncEngine struct {
 	logger    *logging.Logger
 	mutex     sync.RWMutex
 
-	// In-memory result stores (recent results for retrieval/download)
-	exportResults map[string]*ExportResult
-	importResults map[string]*ImportResult
+	// Bounds of the exports the database keeps (see export_store.go); tests lower them.
+	storeLimit int64
+	keepCount  int
+	keepAge    time.Duration
 
 	// Security: Base directories for path validation
 	// If set, file imports/exports are restricted to these directories
@@ -51,11 +52,12 @@ type ExportEngine = SyncEngine
 // NewSyncEngine creates a new sync engine
 func NewSyncEngine(dbManager DatabaseManagerInterface, logger *logging.Logger) *SyncEngine {
 	return &SyncEngine{
-		plugins:       make(map[string]SyncPlugin),
-		dbManager:     dbManager,
-		logger:        logger,
-		exportResults: make(map[string]*ExportResult),
-		importResults: make(map[string]*ImportResult),
+		plugins:    make(map[string]SyncPlugin),
+		dbManager:  dbManager,
+		logger:     logger,
+		storeLimit: maxStoredExport,
+		keepCount:  keptExports,
+		keepAge:    keptExportAge,
 	}
 }
 
@@ -85,65 +87,10 @@ func (e *SyncEngine) SetExportBaseDir(dir string) {
 	}
 }
 
-// GetExportResult retrieves a stored export result by ID
-func (e *SyncEngine) GetExportResult(id string) (*ExportResult, bool) {
-	e.mutex.RLock()
-	defer e.mutex.RUnlock()
-	res, ok := e.exportResults[id]
-	return res, ok
-}
-
-// DeleteExport removes an export record from memory and history; optionally removes the file.
-func (e *SyncEngine) DeleteExport(ctx context.Context, exportID string, removeFile bool) error {
-	// Attempt to get in-memory result for path info
-	var path string
-	if res, ok := e.GetExportResult(exportID); ok && res != nil {
-		path = res.OutputPath
-	} else {
-		// Try history for path
-		if db := e.dbManager.GetDB(); db != nil {
-			var rec database.ExportHistory
-			if err := db.WithContext(ctx).Where("export_id = ?", exportID).First(&rec).Error; err == nil {
-				path = rec.FilePath
-			}
-		}
-	}
-
-	// Remove file if requested
-	if removeFile && path != "" {
-		_ = os.Remove(path)
-	}
-
-	// Delete DB history
-	if db := e.dbManager.GetDB(); db != nil {
-		if err := db.WithContext(ctx).Where("export_id = ?", exportID).Delete(&database.ExportHistory{}).Error; err != nil {
-			return fmt.Errorf("delete export history: %w", err)
-		}
-	}
-
-	// Remove from in-memory map
-	e.mutex.Lock()
-	delete(e.exportResults, exportID)
-	e.mutex.Unlock()
-	return nil
-}
-
-// GetImportResult retrieves a stored import result by ID
-func (e *SyncEngine) GetImportResult(id string) (*ImportResult, bool) {
-	e.mutex.RLock()
-	defer e.mutex.RUnlock()
-	res, ok := e.importResults[id]
-	return res, ok
-}
-
-// FindExportResult returns the result of an export: the one the engine still holds in memory, or
-// else the one its history record describes (the memory is empty after a restart, and is reset
-// when it grows past a limit). A record holds fewer fields than a result, so the fields it lacks
-// stay empty. It returns nil and no error when neither source knows the id.
+// FindExportResult returns the result of an export as its history record describes it, so every
+// server on the database answers the same. A record holds fewer fields than the answer to the export
+// did, so the fields it lacks stay empty. It returns nil and no error for an unknown id.
 func (e *SyncEngine) FindExportResult(ctx context.Context, id string) (*ExportResult, error) {
-	if res, ok := e.GetExportResult(id); ok && res != nil {
-		return res, nil
-	}
 	rec, err := e.GetExportHistory(ctx, id)
 	if err != nil || rec == nil {
 		return nil, err
@@ -162,12 +109,9 @@ func (e *SyncEngine) FindExportResult(ctx context.Context, id string) (*ExportRe
 	}, nil
 }
 
-// FindImportResult is FindExportResult for an import: the in-memory result, or else the one its
-// history record describes, without the change list and the warnings the record never held.
+// FindImportResult is FindExportResult for an import. The change list and the warnings are part of the
+// answer to the import only: the record does not hold them.
 func (e *SyncEngine) FindImportResult(ctx context.Context, id string) (*ImportResult, error) {
-	if res, ok := e.GetImportResult(id); ok && res != nil {
-		return res, nil
-	}
 	rec, err := e.GetImportHistory(ctx, id)
 	if err != nil || rec == nil {
 		return nil, err
@@ -357,16 +301,6 @@ func (e *SyncEngine) Export(ctx context.Context, request ExportRequest) (*Export
 		"records", result.RecordCount,
 	)
 
-	// Store result for later retrieval/download
-	e.mutex.Lock()
-	e.exportResults[result.ExportID] = result
-	// Optional: cap memory usage by trimming old entries (simple heuristic)
-	if len(e.exportResults) > 2000 {
-		// Best-effort cleanup: reset the map when too large
-		e.exportResults = map[string]*ExportResult{result.ExportID: result}
-	}
-	e.mutex.Unlock()
-
 	return result, nil
 }
 
@@ -538,14 +472,6 @@ func (e *SyncEngine) Import(ctx context.Context, request ImportRequest) (*Import
 		"skipped", result.RecordsSkipped,
 	)
 
-	// Store result for later retrieval
-	e.mutex.Lock()
-	e.importResults[result.ImportID] = result
-	if len(e.importResults) > 2000 {
-		e.importResults = map[string]*ImportResult{result.ImportID: result}
-	}
-	e.mutex.Unlock()
-
 	return result, nil
 }
 
@@ -627,6 +553,15 @@ func (e *SyncEngine) SaveExportHistory(ctx context.Context, request ExportReques
 	if db == nil || result == nil {
 		return nil
 	}
+	if err := db.WithContext(ctx).Create(exportRecord(request, result, requestedBy)).Error; err != nil {
+		e.logger.WithFields(map[string]any{"error": err.Error(), "component": "sync_engine"}).Warn("Failed to save export history")
+		return err
+	}
+	return nil
+}
+
+// exportRecord is the history record of an export result.
+func exportRecord(request ExportRequest, result *ExportResult, requestedBy string) *database.ExportHistory {
 	var fileSize int64
 	if result.OutputPath != "" {
 		if fi, err := os.Stat(result.OutputPath); err == nil {
@@ -638,7 +573,7 @@ func (e *SyncEngine) SaveExportHistory(ctx context.Context, request ExportReques
 			}
 		}
 	}
-	rec := &database.ExportHistory{
+	return &database.ExportHistory{
 		ExportID:   result.ExportID,
 		PluginName: request.PluginName,
 		Format:     request.Format,
@@ -672,11 +607,6 @@ func (e *SyncEngine) SaveExportHistory(ctx context.Context, request ExportReques
 		}(),
 		CreatedAt: time.Now(),
 	}
-	if err := db.WithContext(ctx).Create(rec).Error; err != nil {
-		e.logger.WithFields(map[string]any{"error": err.Error(), "component": "sync_engine"}).Warn("Failed to save export history")
-		return err
-	}
-	return nil
 }
 
 // SaveImportHistory persists an import operation record.

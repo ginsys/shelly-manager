@@ -1,10 +1,13 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -327,11 +330,8 @@ func (eh *SyncHandlers) CreateBackup(w http.ResponseWriter, r *http.Request) {
 	markAPIExport(&exportRequest)
 
 	// Perform the export
-	result, err := eh.syncEngine.Export(r.Context(), exportRequest)
+	result, err := eh.syncEngine.ExportAndStore(r.Context(), exportRequest, requesterFrom(r))
 	if err != nil {
-		if result != nil {
-			_ = eh.syncEngine.SaveExportHistory(r.Context(), exportRequest, result, requesterFrom(r))
-		}
 		// Map unsupported operation to 501 for clearer UX
 		msg := err.Error()
 		if strings.Contains(msg, "does not support backup operations") {
@@ -347,7 +347,6 @@ func (eh *SyncHandlers) CreateBackup(w http.ResponseWriter, r *http.Request) {
 		eh.writeSyncError(w, r, err)
 		return
 	}
-	_ = eh.syncEngine.SaveExportHistory(r.Context(), exportRequest, result, requesterFrom(r))
 	apiresp.NewResponseWriter(eh.logger).WriteSuccess(w, r, result)
 }
 
@@ -384,16 +383,12 @@ func (eh *SyncHandlers) CreateGitOpsExport(w http.ResponseWriter, r *http.Reques
 	markAPIExport(&exportRequest)
 
 	// Perform the export
-	result, err := eh.syncEngine.Export(r.Context(), exportRequest)
+	result, err := eh.syncEngine.ExportAndStore(r.Context(), exportRequest, requesterFrom(r))
 	if err != nil {
-		if result != nil {
-			_ = eh.syncEngine.SaveExportHistory(r.Context(), exportRequest, result, requesterFrom(r))
-		}
 		eh.logger.Error("GitOps export failed", "error", err)
 		eh.writeSyncError(w, r, err)
 		return
 	}
-	_ = eh.syncEngine.SaveExportHistory(r.Context(), exportRequest, result, requesterFrom(r))
 	apiresp.NewResponseWriter(eh.logger).WriteSuccess(w, r, result)
 }
 
@@ -422,16 +417,12 @@ func (eh *SyncHandlers) CreateJSONExport(w http.ResponseWriter, r *http.Request)
 		Options:    requestBody.Options,
 	}
 	markAPIExport(&exportRequest)
-	result, err := eh.syncEngine.Export(r.Context(), exportRequest)
+	result, err := eh.syncEngine.ExportAndStore(r.Context(), exportRequest, requesterFrom(r))
 	if err != nil {
-		if result != nil {
-			_ = eh.syncEngine.SaveExportHistory(r.Context(), exportRequest, result, requesterFrom(r))
-		}
 		eh.logger.Error("JSON export failed", "error", err)
 		eh.writeSyncError(w, r, err)
 		return
 	}
-	_ = eh.syncEngine.SaveExportHistory(r.Context(), exportRequest, result, requesterFrom(r))
 	apiresp.NewResponseWriter(eh.logger).WriteSuccess(w, r, result)
 }
 
@@ -460,16 +451,12 @@ func (eh *SyncHandlers) CreateSMAExport(w http.ResponseWriter, r *http.Request) 
 		Options:    requestBody.Options,
 	}
 	markAPIExport(&exportRequest)
-	result, err := eh.syncEngine.Export(r.Context(), exportRequest)
+	result, err := eh.syncEngine.ExportAndStore(r.Context(), exportRequest, requesterFrom(r))
 	if err != nil {
-		if result != nil {
-			_ = eh.syncEngine.SaveExportHistory(r.Context(), exportRequest, result, requesterFrom(r))
-		}
 		eh.logger.Error("SMA export failed", "error", err)
 		eh.writeSyncError(w, r, err)
 		return
 	}
-	_ = eh.syncEngine.SaveExportHistory(r.Context(), exportRequest, result, requesterFrom(r))
 	apiresp.NewResponseWriter(eh.logger).WriteSuccess(w, r, result)
 }
 
@@ -498,16 +485,12 @@ func (eh *SyncHandlers) CreateYAMLExport(w http.ResponseWriter, r *http.Request)
 		Options:    requestBody.Options,
 	}
 	markAPIExport(&exportRequest)
-	result, err := eh.syncEngine.Export(r.Context(), exportRequest)
+	result, err := eh.syncEngine.ExportAndStore(r.Context(), exportRequest, requesterFrom(r))
 	if err != nil {
-		if result != nil {
-			_ = eh.syncEngine.SaveExportHistory(r.Context(), exportRequest, result, requesterFrom(r))
-		}
 		eh.logger.Error("YAML export failed", "error", err)
 		eh.writeSyncError(w, r, err)
 		return
 	}
-	_ = eh.syncEngine.SaveExportHistory(r.Context(), exportRequest, result, requesterFrom(r))
 	apiresp.NewResponseWriter(eh.logger).WriteSuccess(w, r, result)
 }
 
@@ -534,16 +517,12 @@ func (eh *SyncHandlers) Export(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Perform the export
-	result, err := eh.syncEngine.Export(r.Context(), exportRequest)
+	result, err := eh.syncEngine.ExportAndStore(r.Context(), exportRequest, requesterFrom(r))
 	if err != nil {
-		if result != nil {
-			_ = eh.syncEngine.SaveExportHistory(r.Context(), exportRequest, result, requesterFrom(r))
-		}
 		eh.logger.Error("Export failed", "plugin", exportRequest.PluginName, "error", err)
 		eh.writeSyncError(w, r, err)
 		return
 	}
-	_ = eh.syncEngine.SaveExportHistory(r.Context(), exportRequest, result, requesterFrom(r))
 	apiresp.NewResponseWriter(eh.logger).WriteSuccess(w, r, result)
 }
 
@@ -586,7 +565,8 @@ func (eh *SyncHandlers) writeSyncError(w http.ResponseWriter, r *http.Request, e
 		errors.Is(err, sync.ErrUnsupportedFormat),
 		errors.Is(err, sync.ErrInvalidImportData),
 		errors.Is(err, sync.ErrInvalidExportData),
-		errors.Is(err, sync.ErrInvalidExportPath):
+		errors.Is(err, sync.ErrInvalidExportPath),
+		errors.Is(err, sync.ErrExportTooLarge):
 		apiresp.NewResponseWriter(eh.logger).WriteValidationError(w, r, err.Error())
 	case errors.Is(err, sync.ErrImportNotImplemented):
 		apiresp.NewResponseWriter(eh.logger).WriteError(
@@ -652,7 +632,7 @@ func (eh *SyncHandlers) DownloadExport(w http.ResponseWriter, r *http.Request) {
 	eh.serveExportByID(w, r, exportID)
 }
 
-// DeleteBackup deletes a backup export record and its file
+// DeleteBackup deletes an export: its record, its stored content and its file on this server.
 func (eh *SyncHandlers) DeleteBackup(w http.ResponseWriter, r *http.Request) {
 	if !eh.requireAdmin(w, r) {
 		return
@@ -662,13 +642,19 @@ func (eh *SyncHandlers) DeleteBackup(w http.ResponseWriter, r *http.Request) {
 		apiresp.NewResponseWriter(eh.logger).WriteValidationError(w, r, "Missing export ID")
 		return
 	}
-	// Remove both history and file
-	_ = eh.syncEngine.DeleteExport(r.Context(), id, true)
-	apiresp.NewResponseWriter(eh.logger).WriteNoContent(w, r)
+	err := eh.syncEngine.DeleteExport(r.Context(), id, eh.downloadRoot)
+	switch {
+	case errors.Is(err, sync.ErrExportNotFound):
+		apiresp.NewResponseWriter(eh.logger).WriteNotFoundError(w, r, "Export")
+	case err != nil:
+		apiresp.NewResponseWriter(eh.logger).WriteInternalError(w, r, err)
+	default:
+		apiresp.NewResponseWriter(eh.logger).WriteNoContent(w, r)
+	}
 }
 
-// DeleteGitOpsExport deletes the history record of a GitOps export. The files it wrote stay where
-// they are: the directory is the operator's, and a later export may already have replaced it.
+// DeleteGitOpsExport deletes the record and stored content of a GitOps export. The files it wrote stay
+// where they are: the directory is the operator's, and a later export may already have replaced it.
 func (eh *SyncHandlers) DeleteGitOpsExport(w http.ResponseWriter, r *http.Request) {
 	if !eh.requireAdmin(w, r) {
 		return
@@ -683,7 +669,7 @@ func (eh *SyncHandlers) DeleteGitOpsExport(w http.ResponseWriter, r *http.Reques
 		apiresp.NewResponseWriter(eh.logger).WriteNotFoundError(w, r, "GitOps export")
 		return
 	}
-	if err := eh.syncEngine.DeleteExport(r.Context(), id, false); err != nil {
+	if err := eh.syncEngine.DeleteExport(r.Context(), id, nil); err != nil {
 		apiresp.NewResponseWriter(eh.logger).WriteInternalError(w, r, err)
 		return
 	}
@@ -699,35 +685,44 @@ func (eh *SyncHandlers) downloadRoot(pluginName string) string {
 	return eh.exportBaseDir
 }
 
-// serveExportByID fetches an export by ID and serves its file (if available)
+// serveExportByID serves an export: its stored content, which every server on the database has, or
+// else, for an export without stored content, the file its record names on this server.
 func (eh *SyncHandlers) serveExportByID(w http.ResponseWriter, r *http.Request, id string) {
 	rw := apiresp.NewResponseWriter(eh.logger)
-	res, ok := eh.syncEngine.GetExportResult(id)
-	if !ok || res == nil {
-		// Fallback to persisted history for file path
-		if rec, err := eh.syncEngine.GetExportHistory(r.Context(), id); err == nil && rec != nil {
-			if rec.FilePath != "" {
-				if _, err := sync.ResolveUnderRoot(eh.downloadRoot(rec.PluginName), rec.FilePath); err != nil {
-					rw.WriteError(w, r, http.StatusForbidden, apiresp.ErrCodeForbidden, "Download path not allowed", nil)
-					return
-				}
-				eh.serveExportPath(w, r, rec.FilePath)
-				return
-			}
-		}
+	rec, err := eh.syncEngine.GetExportHistory(r.Context(), id)
+	if err != nil {
+		rw.WriteInternalError(w, r, err)
+		return
+	}
+	if rec == nil {
 		rw.WriteNotFoundError(w, r, "Export result")
 		return
 	}
-	if res.OutputPath == "" {
-		rw.WriteError(w, r, http.StatusUnprocessableEntity, apiresp.ErrCodeBadRequest, "No output file available for this export", nil)
+	content, err := eh.syncEngine.GetExportContent(r.Context(), id)
+	if err != nil {
+		rw.WriteInternalError(w, r, err)
+		return
+	}
+	if content != nil {
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", content.Filename))
+		setContentTypeForPath(w, content.Filename)
+		http.ServeContent(w, r, content.Filename, rec.CreatedAt, bytes.NewReader(content.Content))
+		return
+	}
+	if rec.FilePath == "" {
+		rw.WriteNotFoundError(w, r, "Export file")
 		return
 	}
 	// The file must lie inside the export root (the default one when none is configured)
-	if _, err := sync.ResolveUnderRoot(eh.downloadRoot(res.PluginName), res.OutputPath); err != nil {
+	if _, err := sync.ResolveUnderRoot(eh.downloadRoot(rec.PluginName), rec.FilePath); err != nil {
 		rw.WriteError(w, r, http.StatusForbidden, apiresp.ErrCodeForbidden, "Download path not allowed", nil)
 		return
 	}
-	eh.serveExportPath(w, r, res.OutputPath)
+	if _, err := os.Stat(rec.FilePath); errors.Is(err, fs.ErrNotExist) {
+		rw.WriteNotFoundError(w, r, "Export file")
+		return
+	}
+	eh.serveExportPath(w, r, rec.FilePath)
 }
 
 // setContentTypeForPath sets Content-Type header based on file extension for better UX

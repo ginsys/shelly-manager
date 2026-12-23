@@ -1,0 +1,326 @@
+package sync
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+)
+
+const (
+	// maxStoredExport is the largest content one export may keep in the database, on every provider.
+	// It is below the smallest standard limit of the three for one value, the 64 MiB packet of MySQL 8.
+	maxStoredExport = 32 << 20
+	// keptExports and keptExportAge bound the exports whose content the database keeps.
+	keptExports   = 50
+	keptExportAge = 30 * 24 * time.Hour
+)
+
+var (
+	// ErrExportTooLarge refuses an export that is above the limit and has no other place than the database.
+	ErrExportTooLarge = errors.New("export too large")
+	// ErrExportNotFound says that no record has the id.
+	ErrExportNotFound = errors.New("export not found")
+)
+
+// ExportAndStore runs an export, and writes its record, and what it produced, to the database, so that
+// every server on it can serve and delete the export. A plugin that writes under the export directory
+// and got no output_path keeps no file on this server; GitOps keeps its directory.
+func (e *SyncEngine) ExportAndStore(ctx context.Context, request ExportRequest, requestedBy string) (*ExportResult, error) {
+	plugin, err := e.GetPlugin(request.PluginName)
+	stores := err == nil && writesFiles(plugin)
+
+	temporary := ""
+	if outputPath, _ := request.Config["output_path"].(string); stores && outputPath == "" && request.PluginName != "gitops" {
+		temporary, err = e.temporaryExportDir()
+		if err != nil {
+			return nil, fmt.Errorf("create a directory for the export: %w", err)
+		}
+		defer func() {
+			if removeErr := os.RemoveAll(temporary); removeErr != nil {
+				e.logger.Warn("A temporary export directory was not removed", "path", temporary, "error", removeErr)
+			}
+		}()
+		config := maps.Clone(request.Config)
+		if config == nil {
+			config = map[string]interface{}{}
+		}
+		config["output_path"] = temporary
+		request.Config = config
+	}
+
+	started := time.Now()
+	result, err := e.Export(ctx, request)
+	if err != nil {
+		if result != nil {
+			if temporary != "" {
+				result.OutputPath = ""
+			}
+			_ = e.SaveExportHistory(ctx, request, result, requestedBy)
+		}
+		return result, err
+	}
+
+	var content *database.ExportContent
+	if stores && result.Success && result.OutputPath != "" {
+		content, err = e.readExport(result)
+		switch {
+		case errors.Is(err, ErrExportTooLarge) && temporary == "":
+			result.Warnings = append(result.Warnings, fmt.Sprintf(
+				"the export is not stored in the database (%v): only this server can serve it", err))
+		case err != nil:
+			failed := failedExportResult(result.ExportID, request, started, err)
+			_ = e.SaveExportHistory(ctx, request, failed, requestedBy)
+			return failed, err
+		}
+	}
+
+	record := exportRecord(request, result, requestedBy)
+	if temporary != "" {
+		result.OutputPath, record.FilePath = "", ""
+	}
+	err = e.inTransaction(ctx, func(tx *gorm.DB) error {
+		record.ID = 0
+		if createErr := tx.Create(record).Error; createErr != nil || content == nil {
+			return createErr
+		}
+		content.ExportID = record.ExportID
+		return tx.Create(content).Error
+	})
+	if err != nil {
+		return nil, fmt.Errorf("save the export: %w", err)
+	}
+	if content != nil {
+		if cleanupErr := e.cleanupExports(ctx); cleanupErr != nil {
+			e.logger.Warn("Old exports were not cleaned up", "error", cleanupErr)
+		}
+	}
+	return result, nil
+}
+
+// writesFiles reports whether what a plugin produces is a file under the export directory, which is
+// what the database keeps. A backup is a file of the database itself and stays where it is written.
+// (The name, not the category: the SMA plugin calls itself a backup too.)
+func writesFiles(plugin SyncPlugin) bool {
+	if plugin.Info().Name == "backup" {
+		return false
+	}
+	switch plugin.(type) {
+	case ExportPathRestrictedPlugin, PathRestrictedPlugin:
+		return true
+	}
+	return false
+}
+
+// temporaryExportDir makes a directory below the export directory that only this process can read: an
+// export can hold credentials.
+func (e *SyncEngine) temporaryExportDir() (string, error) {
+	root := e.exportBaseDir
+	if root == "" {
+		root = DefaultExportRoot
+	}
+	if err := EnsureExportRoot(root); err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp(root, ".export-")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(dir)
+}
+
+// readExport reads what an export wrote: a file as it is, a directory as its zip. It returns
+// ErrExportTooLarge without holding more than the limit in memory.
+func (e *SyncEngine) readExport(result *ExportResult) (*database.ExportContent, error) {
+	info, err := os.Lstat(result.OutputPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("the export wrote no file: %w", err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	name := filepath.Base(result.OutputPath)
+	if info.IsDir() {
+		root, openErr := OpenExportDir(result.OutputPath)
+		if openErr != nil {
+			return nil, openErr
+		}
+		defer func() { _ = root.Close() }()
+		archive := &cappedBuffer{limit: e.storeLimit}
+		if zipErr := ZipExportDir(archive, root); zipErr != nil {
+			if errors.Is(zipErr, ErrExportTooLarge) {
+				return nil, fmt.Errorf("%w: its files hold %d bytes and their zip is above the limit of %d bytes",
+					ErrExportTooLarge, result.FileSize, e.storeLimit)
+			}
+			return nil, zipErr
+		}
+		return &database.ExportContent{Filename: name + ".zip", Content: archive.data.Bytes()}, nil
+	}
+	tooLarge := func(size int64) error {
+		return fmt.Errorf("%w: it is %d bytes, above the limit of %d bytes", ErrExportTooLarge, size, e.storeLimit)
+	}
+	if info.Size() > e.storeLimit {
+		return nil, tooLarge(info.Size())
+	}
+	file, err := os.Open(result.OutputPath)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(io.LimitReader(file, e.storeLimit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > e.storeLimit {
+		return nil, tooLarge(int64(len(data)))
+	}
+	return &database.ExportContent{Filename: name, Content: data}, nil
+}
+
+// cappedBuffer is a buffer that refuses to grow past its limit.
+type cappedBuffer struct {
+	data  bytes.Buffer
+	limit int64
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	if int64(c.data.Len())+int64(len(p)) > c.limit {
+		return 0, ErrExportTooLarge
+	}
+	return c.data.Write(p)
+}
+
+// inTransaction runs fn in a transaction, and once more when another connection's lock made it fail.
+func (e *SyncEngine) inTransaction(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	db := e.dbManager.GetDB()
+	if db == nil {
+		return nil
+	}
+	err := db.WithContext(ctx).Transaction(fn)
+	if provider.IsLockTimeout(err) {
+		err = db.WithContext(ctx).Transaction(fn)
+	}
+	return err
+}
+
+// GetExportContent returns the stored content of an export, or nil when the database holds none.
+func (e *SyncEngine) GetExportContent(ctx context.Context, exportID string) (*database.ExportContent, error) {
+	db := e.dbManager.GetDB()
+	if db == nil {
+		return nil, nil
+	}
+	var content database.ExportContent
+	err := db.WithContext(ctx).Where("export_id = ?", exportID).First(&content).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &content, nil
+}
+
+// DeleteExport removes an export's record and content. With fileRoot it also removes the export's
+// file on this server, if that is a regular file inside the directory fileRoot names for the plugin;
+// a removal that fails keeps the record. It returns ErrExportNotFound for an unknown id.
+func (e *SyncEngine) DeleteExport(ctx context.Context, exportID string, fileRoot func(pluginName string) string) error {
+	record, err := e.GetExportHistory(ctx, exportID)
+	if err != nil {
+		return fmt.Errorf("read export history: %w", err)
+	}
+	if record == nil {
+		return ErrExportNotFound
+	}
+	if fileRoot != nil && record.FilePath != "" {
+		if err := removeExportFile(fileRoot(record.PluginName), record.FilePath); err != nil {
+			return fmt.Errorf("delete export file: %w", err)
+		}
+	}
+	return e.deleteExportRows(ctx, exportID)
+}
+
+// removeExportFile removes path if it is a regular file inside root. A file that is not on this
+// server, a directory and a path outside root are left alone.
+func removeExportFile(root, path string) error {
+	// A relative path is relative to the working directory, which is where os.Remove would take it.
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if _, outside := ResolveUnderRoot(root, abs); outside != nil {
+		return nil
+	}
+	info, err := os.Lstat(abs)
+	if err == nil && info.Mode().IsRegular() {
+		err = os.Remove(abs)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func (e *SyncEngine) deleteExportRows(ctx context.Context, exportID string) error {
+	err := e.inTransaction(ctx, func(tx *gorm.DB) error {
+		if err := tx.Where("export_id = ?", exportID).Delete(&database.ExportContent{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("export_id = ?", exportID).Delete(&database.ExportHistory{}).Error
+	})
+	if err != nil {
+		return fmt.Errorf("delete export history: %w", err)
+	}
+	return nil
+}
+
+// cleanupExports removes the exports with stored content that are older than keptExportAge or beyond
+// the newest keptExports, and content that no record names. It reads the ids first and deletes each
+// one in its own transaction, so two servers that clean up hold no lock over a range. It touches no
+// file, and leaves records without content alone.
+func (e *SyncEngine) cleanupExports(ctx context.Context) error {
+	db := e.dbManager.GetDB()
+	if db == nil {
+		return nil
+	}
+	var stored []database.ExportHistory
+	err := db.WithContext(ctx).Model(&database.ExportHistory{}).
+		Select("export_histories.export_id, export_histories.created_at").
+		Joins("JOIN export_contents ON export_contents.export_id = export_histories.export_id").
+		Order("export_histories.created_at DESC, export_histories.id DESC").
+		Find(&stored).Error
+	if err != nil {
+		return err
+	}
+	oldest := time.Now().Add(-e.keepAge)
+	var old []string
+	for i, record := range stored {
+		if i >= e.keepCount || record.CreatedAt.Before(oldest) {
+			old = append(old, record.ExportID)
+		}
+	}
+	var unnamed []string
+	err = db.WithContext(ctx).Model(&database.ExportContent{}).
+		Joins("LEFT JOIN export_histories ON export_histories.export_id = export_contents.export_id").
+		Where("export_histories.id IS NULL").
+		Pluck("export_contents.export_id", &unnamed).Error
+	if err != nil {
+		return err
+	}
+	for _, id := range append(old, unnamed...) {
+		if err := e.deleteExportRows(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}

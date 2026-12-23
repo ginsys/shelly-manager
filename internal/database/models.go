@@ -102,6 +102,14 @@ type ExportHistory struct {
 	CreatedAt    time.Time `json:"created_at" gorm:"index"`
 }
 
+// ExportContent is what an export produced, so that every server on the database can serve it. It is
+// a table of its own: a list of ExportHistory never loads the content.
+type ExportContent struct {
+	ExportID string `gorm:"primaryKey;size:191"`
+	Filename string
+	Content  []byte
+}
+
 // ImportHistory stores audit records for import operations
 type ImportHistory struct {
 	ID              uint      `json:"id" gorm:"primaryKey"`

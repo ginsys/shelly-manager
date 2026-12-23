@@ -20,22 +20,53 @@ This document describes the Export/Import endpoints, request/response schemas an
 - Plugin schema: `GET /api/v1/export/plugins/{name}/schema`
 - Generic export: `POST /api/v1/export`
 - Preview export: `POST /api/v1/export/preview`
-- Get result: `GET /api/v1/export/{id}` (and `GET /api/v1/export/backup/{id}`). The server keeps a
-  result in memory, and after a restart the answer comes from the history record instead, with
-  the same fields but no `checksum`, `warnings` or `metadata`, only the first error, and the
-  time the record was saved as `created_at`. An id with no result and no record answers `404`.
-- Download: `GET /api/v1/export/{id}/download`
+- Get result: `GET /api/v1/export/{id}` (and `GET /api/v1/export/backup/{id}`). The answer comes
+  from the history record, so every server on the database gives the same one: it has no
+  `checksum`, `warnings` or `metadata` (those are in the answer to the export only), only the
+  first error, and the time the record was saved as `created_at`. An id with no record answers
+  `404`.
+- Download: `GET /api/v1/export/{id}/download` (see Stored exports)
+- Delete: `DELETE /api/v1/export/backup/{id}` removes the record and the stored content and answers
+  `204`, for an export of any plugin. It also removes the export's file if this server has it
+  inside the export directory; a directory is left. A file that cannot be removed answers `500` and
+  keeps the record. An unknown id answers `404`.
 - History: `GET /api/v1/export/history` (pagination: `page`, `page_size`; filters: `plugin`, `success`)
 - History item: `GET /api/v1/export/history/{export_id}`
-- Statistics: `GET /api/v1/export/statistics`
+- Statistics: `GET /api/v1/export/statistics`. They count the history records that are there now, so
+  an export that was deleted or cleaned up is no longer counted.
 - Backup export: `POST /api/v1/export/backup`
 - Backup download: `GET /api/v1/export/backup/{id}/download`
 - GitOps export: `POST /api/v1/export/gitops`. `config.output_path` is a directory below the export directory (see Safe Downloads; default `gitops`; the export directory itself is refused) and must be a new or empty directory, or one an earlier GitOps export wrote. Such a directory holds a `.shelly-manager-gitops` marker file, or the `export-summary.yaml` file that earlier versions wrote, as a regular file; an export replaces every file in it, so files you add there are removed by the next export. A `.git` at the top of the directory is the exception: the export leaves it in place, so you can keep the directory in git (run `git init` after the first export). Any other non-empty directory answers `400` and is left untouched. Group and device type names become one directory name each: lower case, with `/`, `\`, spaces and a few other characters replaced. `config.include_common` and `config.include_templates` default to `true` when left out, in the export and in the preview; send `false` to leave the common file or the templates out. A value that is not a boolean answers `400`.
-- GitOps download: `GET /api/v1/export/gitops/{id}/download` streams a zip of the export directory (`application/zip`, file name `<directory name>.zip`, files by their relative paths, built as it is sent). It zips only a directory that still holds the `.shelly-manager-gitops` marker file as a regular file, and answers `403` for any other; the marker is left out of the archive. A symlink inside the tree is skipped, never followed, and a path outside the export base directory answers `403`. Files someone added to the directory after the export are in the archive too. A failure before the first byte answers `500`. A failure after it (a file that vanishes or becomes unreadable, or the request deadline passing mid-transfer) cuts the connection without the end of the stream, so the client sees a failed transfer and never a complete-looking archive.
+- GitOps download: `GET /api/v1/export/gitops/{id}/download` answers the zip stored with the export (see Stored exports). For an export without stored content it streams a zip of the export directory on this server (`application/zip`, file name `<directory name>.zip`, files by their relative paths, built as it is sent). It zips only a directory that still holds the `.shelly-manager-gitops` marker file as a regular file, and answers `403` for any other; the marker and a top-level `.git` are left out of the archive, stored or streamed. A symlink inside the tree is skipped, never followed, and a path outside the export base directory answers `403`. Files someone added to the directory after the export are in the archive too. A failure before the first byte answers `500`. A failure after it (a file that vanishes or becomes unreadable, or the request deadline passing mid-transfer) cuts the connection without the end of the stream, so the client sees a failed transfer and never a complete-looking archive.
 - GitOps list, result and preview use the generic routes: `GET /api/v1/export/history?plugin=gitops`, `GET /api/v1/export/{id}` and `POST /api/v1/export/preview` with `plugin_name: "gitops"`. The history item's `file_size` is the total size of the exported files.
-- GitOps delete: `DELETE /api/v1/export/gitops/{id}` removes the history record and answers `204`. It never removes the exported files. An id that is not a GitOps export answers `404`.
+- GitOps delete: `DELETE /api/v1/export/gitops/{id}` removes the history record and the stored content and answers `204`. It never removes the exported files. An id that is not a GitOps export answers `404`.
 - Export scheduling is not available. The former scheduling routes were
   removed because no scheduler executed the stored definitions.
+
+### Stored exports
+
+An export of the SMA, JSON, YAML or GitOps plugin is kept in the database, so every server on the
+database can serve and delete it. A file is kept as it is, the GitOps directory as a zip.
+
+- Without `config.output_path`, an SMA, JSON or YAML export leaves no file on the server, and the
+  answer has an empty `output_path`. To keep a file there as well, for example to import it later
+  by its path, set `output_path`. A GitOps export always writes its directory (default `gitops`).
+- One export may be up to 32 MiB (33554432 bytes). Above that, an export that has a file on the
+  server (an `output_path`, or the GitOps directory) succeeds, is not stored, and says so in
+  `warnings`: only that server can serve it. The web page does not show the warning. An SMA, JSON
+  or YAML export without `output_path` answers `400` with the size and the limit.
+- MySQL and MariaDB refuse a statement above `max_allowed_packet`. Its default is 64 MiB on MySQL 8,
+  16 MiB on MariaDB and 4 MiB on MySQL 5.7. Raise it to at least 34 MiB where it is lower, or an
+  export above it fails.
+- After each stored export the server removes stored exports that are older than 30 days or beyond
+  the newest 50: the record and the content, never a file. Records without stored content stay.
+- An export made before the database kept the content, or above the limit, is served from its file,
+  and only by the server that has it. A file that is not there answers `404`.
+- A backup (the `backup` plugin) is not stored in the database.
+
+A stored export holds what the export wrote, saved secrets included if it was made with
+`"exclude_sensitive": false`. It is served on the admin routes only, and a database backup made
+afterwards holds it.
 
 ### Request schema (Generic Export)
 
@@ -134,9 +165,9 @@ POST /api/v1/export/preview
 
 - Generic import: `POST /api/v1/import`
 - Preview import: `POST /api/v1/import/preview`
-- Get result: `GET /api/v1/import/{id}`. After a restart the answer comes from the history record,
-  with the same fields but no `changes`, `warnings` or `metadata`, only the first error, and the
-  time the record was saved as `created_at`. An id with no result and no record answers `404`.
+- Get result: `GET /api/v1/import/{id}`. The answer comes from the history record: it has no
+  `changes`, `warnings` or `metadata` (those are in the answer to the import only), only the first
+  error, and the time the record was saved as `created_at`. An id with no record answers `404`.
 - Check a stored backup: `POST /api/v1/import/restore-preview` with `{"backup_id": "<export id>"}`.
   It takes no path: the file is the one the export history records for that id, and it must
   be a regular file named like a backup inside the export directory. The answer says whether

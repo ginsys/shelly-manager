@@ -2,7 +2,6 @@ package api
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -33,32 +32,19 @@ func TestGitOpsDownloadThatFailsMidBodyAbortsTheTransfer(t *testing.T) {
 	router := SetupRoutesWithSecurity(h, logger, middleware.DefaultSecurityConfig(), middleware.DefaultValidationConfig())
 
 	dir := filepath.Join(base, "gitops")
-	body, err := json.Marshal(map[string]any{"config": map[string]any{
-		"name": "nightly", "output_path": dir, "group_by": "location",
-		"include_common": true, "include_templates": true,
-	}})
-	require.NoError(t, err)
-	created := authBodyDo(router, http.MethodPost, "/api/v1/export/gitops", string(body), nil)
-	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
-	var wrap struct {
-		Data struct {
-			ExportID string `json:"export_id"`
-		} `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &wrap))
-	require.NotEmpty(t, wrap.Data.ExportID)
+	id := createGitOpsExportAt(t, h.ExportHandlers, dir)
 
 	// The first file is big and incompressible, so zip bytes reach the client before the walk meets
 	// the unreadable one, which sorts after every file the export wrote.
 	big := make([]byte, 256<<10)
-	_, err = rand.Read(big)
+	_, err := rand.Read(big)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "0-big.bin"), big, 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "zz-locked.yaml"), []byte("x"), 0o000))
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
-	req, err := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/export/gitops/"+wrap.Data.ExportID+"/download", nil)
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/export/gitops/"+id+"/download", nil)
 	require.NoError(t, err)
 	req.Header.Set("User-Agent", "TestAgent/1.0")
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)

@@ -17,7 +17,7 @@ import (
 )
 
 // addColumnStep needs an exclusive lock on devices for a moment.
-var addColumnStep = upgradeStep{number: 2, name: "probe column", run: func(db *gorm.DB, _ *logging.Logger) error {
+var addColumnStep = upgradeStep{number: nextStep(), name: "probe column", run: func(db *gorm.DB, _ *logging.Logger) error {
 	if db.Migrator().HasColumn(&Device{}, "probe") {
 		return nil
 	}

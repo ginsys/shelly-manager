@@ -21,22 +21,7 @@ func findResultEngine(t *testing.T) (*SyncEngine, *database.Manager) {
 	return NewSyncEngine(db, logger), db
 }
 
-// The result the engine holds in memory wins over the history record, because it holds more.
-func TestFindExportResult_MemoryWinsOverHistory(t *testing.T) {
-	engine, db := findResultEngine(t)
-	require.NoError(t, db.GetDB().Create(&database.ExportHistory{
-		ExportID: "exp-1", PluginName: "from-history", Format: "txt", Success: true,
-	}).Error)
-	engine.exportResults["exp-1"] = &ExportResult{ExportID: "exp-1", PluginName: "from-memory", Checksum: "sha256:abc"}
-
-	res, err := engine.FindExportResult(context.Background(), "exp-1")
-	require.NoError(t, err)
-	require.NotNil(t, res)
-	require.Equal(t, "from-memory", res.PluginName)
-	require.Equal(t, "sha256:abc", res.Checksum)
-}
-
-// With nothing in memory the record is described field by field, and what it lacks stays empty.
+// The record is described field by field, and what it lacks stays empty.
 func TestFindExportResult_DescribesTheHistoryRecord(t *testing.T) {
 	engine, db := findResultEngine(t)
 	createdAt := time.Date(2026, 11, 1, 9, 30, 0, 0, time.UTC)
@@ -81,22 +66,6 @@ func TestFindExportResult_ADatabaseErrorIsReturned(t *testing.T) {
 	res, err := engine.FindExportResult(context.Background(), "exp-4")
 	require.Error(t, err)
 	require.Nil(t, res)
-}
-
-func TestFindImportResult_MemoryWinsOverHistory(t *testing.T) {
-	engine, db := findResultEngine(t)
-	require.NoError(t, db.GetDB().Create(&database.ImportHistory{
-		ImportID: "imp-1", PluginName: "from-history", Format: "txt", Success: true,
-	}).Error)
-	engine.importResults["imp-1"] = &ImportResult{
-		ImportID: "imp-1", PluginName: "from-memory", Changes: []ImportChange{{Type: "create", Resource: "device"}},
-	}
-
-	res, err := engine.FindImportResult(context.Background(), "imp-1")
-	require.NoError(t, err)
-	require.NotNil(t, res)
-	require.Equal(t, "from-memory", res.PluginName)
-	require.Len(t, res.Changes, 1)
 }
 
 func TestFindImportResult_DescribesTheHistoryRecord(t *testing.T) {
