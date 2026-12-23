@@ -219,11 +219,13 @@ func openProviderDB(t *testing.T, fixture providerFixture) *gorm.DB {
 }
 
 // freshProviderDB drops any leftover table so each case starts from a known
-// state and never depends on test ordering.
+// state and never depends on test ordering. The record of upgrade steps goes too:
+// with it the next start would leave the old schema alone.
 func freshProviderDB(t *testing.T, fixture providerFixture) *gorm.DB {
 	t.Helper()
 	db := openProviderDB(t, fixture)
 	require.NoError(t, db.Exec("DROP TABLE IF EXISTS config_templates").Error)
+	require.NoError(t, db.Exec("DROP TABLE IF EXISTS schema_steps").Error)
 	return db
 }
 
