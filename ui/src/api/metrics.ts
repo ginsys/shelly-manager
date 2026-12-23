@@ -48,7 +48,21 @@ export interface TestAlertResult {
 
 // Get Prometheus-formatted metrics
 export async function getPrometheusMetrics(): Promise<string> {
-  const res = await api.get('/metrics/prometheus', { responseType: 'text' })
+  let res
+  try {
+    res = await api.get('/metrics/prometheus', { responseType: 'text' })
+  } catch (e: any) {
+    // The answer is asked for as text, so a refusal's JSON arrives as text as well: parse it, so the
+    // page shows the server's message.
+    if (typeof e?.response?.data === 'string') {
+      try {
+        e.response.data = JSON.parse(e.response.data)
+      } catch {
+        // not JSON: keep the text
+      }
+    }
+    throw e
+  }
   if (typeof res.data === 'string') {
     return res.data
   }

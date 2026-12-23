@@ -122,6 +122,20 @@ describe('AdminSettingsPage', () => {
     expect(byId(w, 'admin-rotate-message').text()).toBe('Admin authorization required')
   })
 
+  it('shows why the server refused the rotation', async () => {
+    const message = 'This installation is managed from outside: change the admin key where the server gets it'
+    rotate.mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 403'), {
+        response: { data: { success: false, error: { code: 'MANAGED_DEPLOYMENT', message } } }
+      })
+    )
+    const w = mount(AdminSettingsPage)
+    await fill(w, 'abc', 'abc')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(byId(w, 'admin-rotate-message').text()).toBe(message)
+  })
+
   it('disables the button while the call runs', async () => {
     let finish!: (v: boolean) => void
     rotate.mockReturnValue(new Promise<boolean>((resolve) => (finish = resolve)))

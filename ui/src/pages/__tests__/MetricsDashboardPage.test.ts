@@ -477,6 +477,23 @@ describe('MetricsDashboardPage', () => {
       expect(alertSpy).not.toHaveBeenCalled()
     })
 
+    it.each([
+      ['Enable Collection', 'enableMetrics'],
+      ['Disable Collection', 'disableMetrics']
+    ] as const)('shows why a managed installation refused "%s"', async (label, api) => {
+      const message = 'This installation is managed from outside: set metrics.enabled in the configuration'
+      vi.mocked(metricsApi[api]).mockRejectedValueOnce(
+        Object.assign(new Error('Request failed with status code 403'), {
+          isAxiosError: true,
+          response: { status: 403, data: { success: false, error: { code: 'MANAGED_DEPLOYMENT', message } } }
+        })
+      )
+
+      await clickButton(label)
+
+      expect(actionError().text()).toContain(message)
+    })
+
     it('replaces an earlier outcome with the next one', async () => {
       vi.mocked(metricsApi.enableMetrics).mockRejectedValueOnce(new Error('backend said no'))
       await clickButton('Enable Collection')
