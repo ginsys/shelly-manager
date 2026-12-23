@@ -54,7 +54,9 @@ case "$*" in
     fi ;;
 esac
 case "$*" in
-  *"device status") printf '%s\n' "$NMCLI_DEVICE_STATUS" ;;
+  *"device status")
+    if [ -n "$NMCLI_STATUS_HOLD" ]; then exec /bin/sleep 5; fi
+    printf '%s\n' "$NMCLI_DEVICE_STATUS" ;;
   *"device wifi rescan"*) ;;
   *"device wifi list"*)
     if [ -n "$NMCLI_LIST_HOLD" ]; then exec /bin/sleep 5; fi
@@ -290,6 +292,27 @@ func TestOneCard_AStopDuringTheJoinSaysTheRunWasStopped(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Contains(t, err.Error(), "the run was stopped")
 	assert.Equal(t, []string{"connection delete uuid " + ownUUID}, deletes(callLines(t, callLog)))
+}
+
+// A stop during the card check before the join is a stop too, not a NetworkManager that does not answer.
+func TestOneCard_AStopDuringTheCardCheckSaysTheRunWasStopped(t *testing.T) {
+	callLog := oneCardStandIn(t)
+	t.Setenv("NMCLI_STATUS_HOLD", "1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if calls, _ := os.ReadFile(callLog); strings.Contains(string(calls), "device status") {
+				break
+			}
+		}
+		cancel()
+	}()
+
+	err := NewLinuxNetworkInterface(quietLogger(t), "lo").ConnectToNetwork(ctx, deviceSSID)
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Contains(t, err.Error(), "the run was stopped")
 }
 
 // The same for a stop during the scan.
