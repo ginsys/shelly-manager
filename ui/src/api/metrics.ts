@@ -34,6 +34,18 @@ export async function getDriftSummary(): Promise<any> {
   return res.data.data
 }
 
+// A key that opens the live connection once, within seconds. A server with no admin key gives none.
+export interface WebSocketKey {
+  key?: string
+  expires_at?: string
+}
+
+export async function requestWebSocketKey(): Promise<WebSocketKey> {
+  const res = await api.post<APIResponse<WebSocketKey>>('/metrics/ws-key')
+  if (!res.data.success || !res.data.data) throw new Error(res.data.error?.message || 'Failed to get a live connection key')
+  return res.data.data
+}
+
 // Advanced metrics answers. The dashboard, notification and resolution shapes
 // are the Go structs the WebSocket contract already mirrors (metricsContract.ts),
 // so they are imported, not redeclared.

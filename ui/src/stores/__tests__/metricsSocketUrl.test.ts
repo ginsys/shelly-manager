@@ -3,9 +3,9 @@ import { ref, computed } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 
 // Capture the options the store gives the socket composable; the url function is the thing under test.
-let captured: { url: () => string } | null = null
+let captured: { url: () => Promise<string> } | null = null
 vi.mock('@/composables/useWebSocket', () => ({
-  useWebSocket: (opts: { url: () => string }) => {
+  useWebSocket: (opts: { url: () => Promise<string> }) => {
     captured = opts
     return {
       status: ref('closed'),
@@ -26,9 +26,11 @@ vi.mock('@/api/metrics', () => ({
   getSystemMetrics: vi.fn(),
   getDevicesMetrics: vi.fn(),
   getDriftSummary: vi.fn(),
+  requestWebSocketKey: vi.fn(),
 }))
 
 import { useMetricsStore } from '../metrics'
+import { requestWebSocketKey } from '@/api/metrics'
 import { setAdminKey, forgetAdminKey } from '@/api/adminKey'
 
 describe('metrics socket URL', () => {
@@ -38,27 +40,42 @@ describe('metrics socket URL', () => {
     delete (window as any).__ADMIN_KEY__
     setActivePinia(createPinia())
     captured = null
+    vi.mocked(requestWebSocketKey).mockReset()
     useMetricsStore()
   })
   afterEach(() => {
     forgetAdminKey()
   })
 
-  it('carries the entered session key as the token', () => {
-    setAdminKey('a b&c')
-    expect(captured!.url()).toMatch(/\/metrics\/ws\?token=a%20b%26c$/)
+  it('carries a one-time key from the server, and never the admin key', async () => {
+    setAdminKey('admin-secret')
+    vi.mocked(requestWebSocketKey).mockResolvedValueOnce({ key: 'a b&c' })
+
+    const address = await captured!.url()
+
+    expect(address).toMatch(/\/metrics\/ws\?key=a%20b%26c$/)
+    expect(address).not.toContain('admin-secret')
   })
 
-  it('reads the key when the socket connects, not when the store was built', () => {
-    expect(captured!.url()).not.toContain('token=')
-    setAdminKey('later')
-    expect(captured!.url()).toContain('token=later')
-    forgetAdminKey()
-    expect(captured!.url()).not.toContain('token=')
+  it('asks for a key each time the socket connects', async () => {
+    vi.mocked(requestWebSocketKey)
+      .mockResolvedValueOnce({ key: 'first' })
+      .mockResolvedValueOnce({ key: 'second' })
+
+    expect(requestWebSocketKey).not.toHaveBeenCalled()
+    expect(await captured!.url()).toContain('?key=first')
+    expect(await captured!.url()).toContain('?key=second')
   })
 
-  it('still honours the window global from /app-config.js when nothing was entered', () => {
-    ;(window as any).__ADMIN_KEY__ = 'dev-key'
-    expect(captured!.url()).toContain('token=dev-key')
+  it('carries no parameter for a server with no admin key', async () => {
+    vi.mocked(requestWebSocketKey).mockResolvedValueOnce({})
+
+    expect(await captured!.url()).toMatch(/\/metrics\/ws$/)
+  })
+
+  it('gives no address when the server gives no answer', async () => {
+    vi.mocked(requestWebSocketKey).mockRejectedValueOnce(new Error('refused'))
+
+    await expect(captured!.url()).rejects.toThrow('refused')
   })
 })
