@@ -207,6 +207,57 @@ func (p *pathOnlyPlugin) Export(context.Context, *ExportData, ExportConfig) (*Ex
 	return &ExportResult{Success: true, ExportID: uuid.NewString(), OutputPath: "/nowhere/config.xml"}, nil
 }
 
+// linkPlugin hands back a link below the export directory that leads to a file outside it.
+type linkPlugin struct {
+	MockPlugin
+	root, target string
+}
+
+func (p *linkPlugin) SetBaseDir(dir string) { p.root = dir }
+
+func (p *linkPlugin) Export(context.Context, *ExportData, ExportConfig) (*ExportResult, error) {
+	path := filepath.Join(p.root, "link.txt")
+	if err := os.Symlink(p.target, path); err != nil {
+		return nil, err
+	}
+	return &ExportResult{Success: true, ExportID: uuid.NewString(), OutputPath: path}, nil
+}
+
+// Only what lies below the export directory is stored: a link out of it is not followed.
+func TestExportAndStore_ALinkOutOfTheExportDirectoryIsNotStored(t *testing.T) {
+	engine, manager, _ := testEngine(t, &writerPlugin{})
+	target := filepath.Join(t.TempDir(), "other")
+	require.NoError(t, os.WriteFile(target, []byte("not an export"), 0o600))
+	require.NoError(t, engine.RegisterPlugin(&linkPlugin{MockPlugin: MockPlugin{name: "link", formats: []string{"txt"}}, target: target}))
+	engine.SetExportBaseDir(t.TempDir())
+	request := writerRequest("")
+	request.PluginName = "link"
+
+	result, err := engine.ExportAndStore(context.Background(), request, "test")
+	require.Error(t, err)
+	var stored int64
+	require.NoError(t, manager.GetDB().Model(&database.ExportContent{}).Count(&stored).Error)
+	assert.Zero(t, stored)
+	require.NotNil(t, result)
+	assert.False(t, result.Success)
+}
+
+// A file the server cannot look at may still be there, so its record stays.
+func TestDeleteExport_AFileThatCannotBeInspected(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root searches any directory")
+	}
+	ctx := context.Background()
+	engine, manager, root := testEngine(t, &writerPlugin{size: 10})
+	closed := filepath.Join(root, "closed")
+	id := storedExport(t, engine, filepath.Join(closed, "inner"))
+	require.NoError(t, os.Chmod(closed, 0o600))
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
+
+	require.Error(t, engine.DeleteExport(ctx, id, func(string) string { return root }))
+	assertCounts(t, manager, id, 1, 1)
+}
+
 // The cleanup counts and removes exports with stored content only, and never touches a file.
 func TestExportCleanup(t *testing.T) {
 	engine, manager, root := testEngine(t, &writerPlugin{size: 10})
