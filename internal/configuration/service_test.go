@@ -1214,9 +1214,8 @@ func TestBulkDetectDrift_EmptyDeviceList(t *testing.T) {
 func TestServiceWithNilDB(t *testing.T) {
 	logger, _ := logging.New(logging.Config{Level: "info", Format: "text"})
 
-	// NewService with nil DB will panic due to AutoMigrate
-	// This is expected behavior
-	assert.Panics(t, func() {
+	// NewService does not touch the database: the upgrade steps own the schema.
+	assert.NotPanics(t, func() {
 		_ = NewService(nil, logger)
 	})
 }

@@ -47,6 +47,7 @@ func (w *upgradeWait) pause(what string, tried, delay time.Duration) bool {
 		w.logger.WithFields(map[string]any{"waited": w.spent.Round(time.Second).String(), "limit": w.limit.String(), "component": "database"}).
 			Info("Database upgrade is waiting for " + what)
 	}
+	delay = min(delay, w.limit-w.spent) // the try that follows the limit is the last one
 	time.Sleep(delay)
 	w.spent += delay
 	return true

@@ -1,17 +1,17 @@
 package database
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
-	"github.com/ginsys/shelly-manager/internal/notification"
 )
 
 // upgradeTarget is one kind of database an upgrade test runs on. Each call of open gives an empty one.
@@ -51,45 +51,39 @@ func openTarget(t *testing.T, cfg provider.DatabaseConfig) *gorm.DB {
 	return openProviderDB(t, providerFixture{config: cfg})
 }
 
-// releaseModels are the models release v0.7.0-beta.0 migrates, in its two places. A database made
-// from them stands for one from before the upgrade steps. The list is written out: it must not follow
-// the code.
-func releaseModels() []interface{} {
-	return []interface{}{
-		&Device{}, &DiscoveredDevice{}, &ExportHistory{}, &ImportHistory{},
-		&notification.NotificationChannel{}, &notification.NotificationRule{},
-		&notification.NotificationHistory{}, &notification.NotificationTemplate{},
-		&configuration.ResolutionPolicy{}, &configuration.ResolutionRequest{},
-		&configuration.ResolutionHistory{}, &configuration.ResolutionSchedule{},
-		&configuration.ResolutionMetrics{}, &configuration.DriftDetectionSchedule{},
-		&configuration.DriftDetectionRun{}, &configuration.DriftScheduleDevice{},
-		&configuration.ConfigTemplate{}, &configuration.DbDeviceTag{}, &configuration.DesiredConfigHistory{},
-		&ProvisionerAgent{}, &ProvisioningTask{},
-		&configuration.DeviceConfig{}, &configuration.ConfigHistory{},
-		&configuration.DriftReport{}, &configuration.DriftTrend{},
-	}
+// releaseRows are a filled database of release v0.7.0-beta.0, one statement for all providers.
+var releaseRows = []string{
+	"INSERT INTO devices (ip, mac, type, name, status, settings, template_ids, overrides, desired_config, config_applied, created_at, updated_at) VALUES ('192.0.2.1', 'AA0000000001', 'SHSW-1', 'kitchen', 'online', '{}', '[]', '{}', '{}', FALSE, '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+	"INSERT INTO devices (ip, mac, type, name, status, settings, template_ids, overrides, desired_config, config_applied, created_at, updated_at) VALUES ('192.0.2.2', 'AA0000000002', 'SHPLG-S', 'plug', 'offline', '{}', '[]', '{}', '{}', FALSE, '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+	"INSERT INTO config_templates (name, scope, device_type, generation, config, is_default) VALUES ('wildcard', 'global', 'all', 0, '{}', FALSE)",
+	"INSERT INTO device_configs (device_id, config, sync_status) VALUES (1, '{}', 'synced')",
+	"INSERT INTO provisioner_agents (agent_id, token_hash, hostname, status, capabilities, metadata) VALUES ('Alpha', 'hash-one', 'pi', 'online', '[]', '{}')",
 }
 
-// makeReleaseDatabase builds a filled database as the last release leaves it.
+// makeReleaseDatabase builds a filled database as release v0.7.0-beta.0 leaves it, from the schema
+// that release itself made (testdata, rows left out). It does not follow the models.
 func makeReleaseDatabase(t *testing.T, cfg provider.DatabaseConfig) {
 	t.Helper()
-	db := openTarget(t, cfg)
-	require.NoError(t, db.AutoMigrate(releaseModels()...))
-	require.NoError(t, useBinaryCollationMySQL(db))
-	now := time.Now() // MySQL refuses the zero time
-	require.NoError(t, db.Create(&Device{IP: "192.0.2.1", MAC: "AA0000000001", Type: "SHSW-1", Name: "kitchen", LastSeen: now}).Error)
-	require.NoError(t, db.Create(&configuration.ConfigTemplate{Name: "wildcard", Scope: "global", DeviceType: "all", Config: []byte(`{}`)}).Error)
-	require.NoError(t, db.Create(&configuration.DeviceConfig{DeviceID: 1, Config: []byte(`{}`), SyncStatus: "synced"}).Error)
-	require.NoError(t, db.Create(&ProvisionerAgent{AgentID: "Alpha", TokenHash: "hash-one", Hostname: "pi", LastSeen: now, RegisteredAt: now}).Error)
+	schema, err := os.ReadFile(fmt.Sprintf("testdata/release-v0.7.0-beta.0-%s.sql", cfg.Provider))
+	require.NoError(t, err)
+	statements := strings.Split(strings.TrimSpace(string(schema)), ";\n")
+	if cfg.Provider == "mysql" {
+		// The dump names tables in their own order, so references are not checked while it loads.
+		statements = append([]string{"SET FOREIGN_KEY_CHECKS = 0"}, append(statements, "SET FOREIGN_KEY_CHECKS = 1")...)
+	}
+	require.NoError(t, openTarget(t, cfg).Connection(func(conn *gorm.DB) error {
+		execAll(t, conn.Session(&gorm.Session{NewDB: true}), append(statements, releaseRows...)...)
+		return nil
+	}))
 }
 
 func assertReleaseRowsKept(t *testing.T, cfg provider.DatabaseConfig) {
 	t.Helper()
 	db := openTarget(t, cfg)
-	for _, table := range []string{"devices", "config_templates", "device_configs", provisionerAgentsTable} {
+	for table, want := range map[string]int64{"devices": 2, "config_templates": 1, "device_configs": 1, provisionerAgentsTable: 1} {
 		var rows int64
 		require.NoError(t, db.Table(table).Count(&rows).Error)
-		assert.EqualValues(t, 1, rows, "rows in %s", table)
+		assert.Equal(t, want, rows, "rows in %s", table)
 	}
 }
 
