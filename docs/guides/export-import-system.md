@@ -106,13 +106,20 @@ their writers back.
 If the restored file cannot be opened or migrated, the start puts the `.pre-restore` copy
 back (it is moved, so it is used up) and runs on it. Any failed apply keeps the old database and records the reason:
 `GET /api/v1/import/restore` shows the staged restore and the result of the last start.
-`DELETE /api/v1/import/restore` cancels a staged restore. To undo a restore by hand:
+`DELETE /api/v1/import/restore` cancels a staged restore.
+
+To put a database copy back by hand, to undo a restore with `.pre-restore` or to use another copy
+that has its own `-wal` or `-journal`:
 
 1. Stop the server.
-2. Remove the database file's own `-wal`, `-journal` and `-shm` files. SQLite would replay them
-   into the file you put back.
-3. Copy `.pre-restore` over the database file, and `.pre-restore-wal` and `.pre-restore-journal`,
-   where they exist, to the matching `-wal` and `-journal` names.
+2. Check that the copy is there. Without it, remove nothing.
+3. Remove the `<database file>.restore` directory. A restore that is still staged there would
+   replace your copy at the next start.
+4. Remove the database file's own `-wal`, `-journal` and `-shm` files. SQLite would use the old
+   `-wal` and `-journal` with the file you put back, and it builds `-shm` again.
+5. Copy the copy over the database file, and its `-wal` and `-journal`, where they exist, to the
+   database file's names. For `.pre-restore` these are `.pre-restore-wal` and
+   `.pre-restore-journal`.
 
 Space: staging needs room for the unpacked backup, and the apply needs room for one copy
 of the live database and its `-wal` and `-journal`, all beside the database file. The check refuses a
@@ -154,14 +161,16 @@ It exits non-zero and leaves the database as it was when a server or command has
 open, when the backup fails a check, and for PostgreSQL and MySQL. It also refuses a backup with
 a non-empty `-wal` or `-journal` beside it, because it reads one file only: to go back to such a
 copy, such as `.pre-restore`, stop the server and copy it by hand as described above. Run it again after a killed
-run. Where the database file already holds exactly this backup, it says so and keeps the
-`.pre-restore` copy. A successful run drops a restore that was staged on the web page.
+run. Where the database file already holds exactly this backup and no `-wal` or `-journal` file
+lies beside it, the command says so and leaves the `.pre-restore` copy alone. A successful run
+drops a restore that was staged on the web page.
 
-The command knows that a server runs from a lock on `<database file>.lock`, which every program
-holds while it has the database open. A mount whose locks stay local (for example NFS with
-`local_lock`) does not show a server on another machine. Where the lock cannot be taken, the
-server warns and runs, and the command refuses while that lasts. Stop such a server yourself: it
-stays unseen when the lock works again.
+The command knows that a server runs from a lock on `<database file>.lock`, which the
+shelly-manager programs hold while they have the database open by a plain path, not by a `file:`
+address. A server does not start while a restore holds that lock. A mount whose locks stay local
+(for example NFS with `local_lock`) does not show a server on another machine. Where the lock
+cannot be taken for another reason, the server warns and runs, and the command refuses while that
+lasts. Stop such a server yourself: it stays unseen when the lock works again.
 
 ## Errors
 

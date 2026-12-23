@@ -44,7 +44,13 @@ func runRestore(w io.Writer, configPath, backup string) error {
 	if err != nil {
 		return err
 	}
-	if err = checkBackupPath(live, backup); err != nil {
+	// Resolved once, so that the file that is checked is the file that is read. A -wal lies beside the
+	// target of a link, and staging can remove the target.
+	source, err := filepath.EvalSymlinks(backup)
+	if err != nil {
+		return fmt.Errorf("cannot read the backup: %w", err)
+	}
+	if err = checkBackupPath(live, backup, source); err != nil {
 		return err
 	}
 	quiet, err := logging.New(logging.Config{Level: loaded.Logging.Level, Format: loaded.Logging.Format, Output: "stderr"})
@@ -64,7 +70,7 @@ func runRestore(w io.Writer, configPath, backup string) error {
 	_, statErr := os.Stat(live)
 	staged, _ := restore.Pending(live)
 	name, kept := filepath.Base(backup), live+".pre-restore"
-	already, err := restore.Now(context.Background(), live, backup, name, quiet)
+	already, err := restore.Now(context.Background(), live, source, name, quiet)
 	if err != nil {
 		return restoreFailure(live, err)
 	}
@@ -81,6 +87,9 @@ func runRestore(w io.Writer, configPath, backup string) error {
 		if already {
 			// It may be from any earlier restore: this run did not touch it.
 			say("The file %s, from an earlier restore, was left as it is.", kept)
+		} else if staged != nil && staged.Kept {
+			// A killed run made the copy, and it may have replaced the database since.
+			say("The copy that an interrupted restore made is kept as %s%s.", kept, keptBeside(kept))
 		} else {
 			say("The database from before the restore is kept as %s%s.", kept, keptBeside(kept))
 		}
@@ -115,9 +124,9 @@ func keptBeside(kept string) string {
 const byHand = "stop the server and put it back by hand as docs/guides/export-import-system.md describes"
 
 // checkBackupPath refuses a backup that is not there, one of the files a restore writes itself, and one
-// whose changes would be left behind.
-func checkBackupPath(live, backup string) error {
-	fi, err := os.Stat(backup)
+// whose changes would be left behind. source is the file that backup names once links are followed.
+func checkBackupPath(live, backup, source string) error {
+	fi, err := os.Stat(source)
 	if err != nil {
 		return fmt.Errorf("cannot read the backup: %w", err)
 	}
@@ -130,14 +139,14 @@ func checkBackupPath(live, backup string) error {
 		}
 	}
 	// Staging removes its own leftovers there, so none of them can be the backup.
-	if parent, err := os.Stat(filepath.Dir(backup)); err == nil {
+	if parent, err := os.Stat(filepath.Dir(source)); err == nil {
 		if dir, err := os.Stat(restore.Dir(live)); err == nil && os.SameFile(parent, dir) {
 			return fmt.Errorf("a restore uses the directory of %s itself: copy it elsewhere first", backup)
 		}
 	}
 	for _, side := range []string{"-wal", "-journal"} {
-		if other, err := os.Stat(backup + side); err == nil && other.Size() > 0 {
-			return fmt.Errorf("%s holds changes that a restore of %s would lose: %s", backup+side, backup, byHand)
+		if other, err := os.Stat(source + side); err == nil && other.Size() > 0 {
+			return fmt.Errorf("%s holds changes that a restore of %s would lose: %s", source+side, backup, byHand)
 		}
 	}
 	return nil
