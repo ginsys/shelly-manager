@@ -50,6 +50,38 @@ func exists(path string) bool {
 	return err == nil
 }
 
+// A person who turns the export directory into a git checkout keeps the history: the next export
+// replaces the files and leaves .git, and does not count it in the size of the export.
+func TestExportKeepsGitDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "gitops")
+	if err := exportInto(t, dir, oneDevice(), nil); err != nil {
+		t.Fatalf("first export: %v", err)
+	}
+	history := filepath.Join(dir, ".git", "objects", "history")
+	writeFile(t, history, strings.Repeat("h", 1<<20))
+	writeFile(t, filepath.Join(dir, "old.yaml"), "replaced")
+
+	exporter := newTestExporter()
+	if err := exporter.Initialize(logging.GetDefault()); err != nil {
+		t.Fatalf("Initialize: %v", err)
+	}
+	result, err := exporter.Export(context.Background(),
+		&sync.ExportData{Devices: oneDevice()},
+		sync.ExportConfig{Format: "yaml", Config: map[string]interface{}{"output_path": dir, "group_by": "type"}})
+	if err != nil {
+		t.Fatalf("second export: %v", err)
+	}
+	if !exists(history) {
+		t.Error("the second export removed .git")
+	}
+	if exists(filepath.Join(dir, "old.yaml")) {
+		t.Error("the second export kept a file of the old export")
+	}
+	if result.FileSize >= 1<<20 {
+		t.Errorf("size %d counts .git", result.FileSize)
+	}
+}
+
 // T1: a directory that is not empty and was not written by an export is never cleaned.
 func TestExportRefusesAForeignDirectory(t *testing.T) {
 	dir := t.TempDir()

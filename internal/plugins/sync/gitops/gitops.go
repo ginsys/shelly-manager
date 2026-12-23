@@ -686,7 +686,8 @@ func (g *GitOpsPlugin) prepareOutputDir(root *os.Root, rel string) error {
 		return err
 	}
 	for _, e := range entries {
-		if e.Name() == markerName {
+		// .git is the history of a person who keeps this directory in git; no export wrote it.
+		if e.Name() == markerName || e.Name() == sync.ExportDirGit {
 			continue
 		}
 		if err := root.RemoveAll(filepath.Join(rel, e.Name())); err != nil {
@@ -808,6 +809,12 @@ func (g *GitOpsPlugin) calculateDirectorySize(root *os.Root, dir string) (int64,
 	err := fs.WalkDir(root.FS(), filepath.ToSlash(dir), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if path == filepath.ToSlash(filepath.Join(dir, sync.ExportDirGit)) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		if !d.IsDir() {
 			info, infoErr := d.Info()
