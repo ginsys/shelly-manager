@@ -58,10 +58,16 @@ operate as a standalone tool or as an agent connected to the main
 shelly-manager API server.`,
 }
 
+// needCard refuses a command that would steer a Wi-Fi card when none is named.
+func needCard(*cobra.Command, []string) error {
+	return provisioning.RequireCard(cfg.Network.Interface)
+}
+
 // Agent command - run as a service connected to main API
 var agentCmd = &cobra.Command{
-	Use:   "agent",
-	Short: "Run as provisioning agent connected to main API",
+	Use:     "agent",
+	PreRunE: needCard,
+	Short:   "Run as provisioning agent connected to main API",
 	Long: `Run as a provisioning agent that connects to the main shelly-manager
 API server and polls for provisioning tasks. This mode is intended for
 deployment on WiFi-capable hosts that can manage device provisioning
@@ -73,8 +79,9 @@ while the main API server runs in a container environment.`,
 
 // Scan AP command - scan for devices in AP mode
 var scanAPCmd = &cobra.Command{
-	Use:   "scan-ap",
-	Short: "Scan for Shelly devices in AP mode",
+	Use:     "scan-ap",
+	PreRunE: needCard,
+	Short:   "Scan for Shelly devices in AP mode",
 	Long: `Scan for unprovisioned Shelly devices broadcasting WiFi networks
 in AP mode. This command identifies devices that need provisioning.`,
 	Run: func(cmd *cobra.Command, args []string) {
@@ -84,8 +91,9 @@ in AP mode. This command identifies devices that need provisioning.`,
 
 // Provision command - provision specific devices
 var provisionCmd = &cobra.Command{
-	Use:   "provision <ssid> [password]",
-	Short: "Provision discovered devices to join WiFi network",
+	Use:     "provision <ssid> [password]",
+	PreRunE: needCard,
+	Short:   "Provision discovered devices to join WiFi network",
 	Long: `Provision unprovisioned Shelly devices to join a specific WiFi network.
 Devices must be in AP mode and accessible via WiFi interface.`,
 	Args: cobra.RangeArgs(1, 2),
@@ -230,6 +238,14 @@ func runAgent() {
 		"component":     "agent",
 	}).Info("Agent started successfully")
 
+	// A run that was killed may have left its profile on the card.
+	if err := netInterface.DisconnectFromNetwork(ctx); err != nil {
+		logger.WithFields(map[string]any{
+			"error":     err.Error(),
+			"component": "agent",
+		}).Warn("Failed to remove a left-over provisioning profile")
+	}
+
 	// Initial registration attempt
 	err := registerWithAPI()
 	if err != nil && !isNotEnrolled(err) {
@@ -267,7 +283,9 @@ func runAgent() {
 
 // scanForAPDevices scans for devices in AP mode
 func scanForAPDevices() {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(signalCtx, 60*time.Second)
 	defer cancel()
 
 	fmt.Println("Scanning for Shelly devices in AP mode...")
@@ -313,7 +331,10 @@ func scanForAPDevices() {
 
 // provisionDevices provisions discovered devices
 func provisionDevices(cmd *cobra.Command, targetSSID, targetPassword string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	// A stop signal ends the run, and the run still removes its profile.
+	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(signalCtx, 10*time.Minute)
 	defer cancel()
 
 	logger.WithFields(map[string]any{
@@ -399,14 +420,12 @@ func provisionDevices(cmd *cobra.Command, targetSSID, targetPassword string) {
 		logger.WithFields(map[string]any{
 			"device_mac":  device.MAC,
 			"device_name": result.DeviceName,
-			"device_ip":   result.DeviceIP,
 			"duration":    result.Duration,
 			"component":   "provision",
-		}).Info("Device provisioning completed successfully")
+		}).Info(provisioning.SettingsSentMessage)
 
-		fmt.Printf("✅ Provisioning completed successfully!\n")
+		fmt.Printf("✅ %s\n", provisioning.SettingsSentMessage)
 		fmt.Printf("   Device Name: %s\n", result.DeviceName)
-		fmt.Printf("   New IP: %s\n", result.DeviceIP)
 		fmt.Printf("   Duration: %s\n", result.Duration.String())
 		fmt.Printf("   Steps: %d/%d successful\n",
 			countSuccessfulSteps(result.Steps), len(result.Steps))
@@ -601,8 +620,12 @@ func pollForTasks(ctx context.Context) error {
 				"component": "agent",
 			}).Info("Task completed successfully")
 
-			// Update task status to completed
-			if updateErr := apiClient.UpdateTaskStatus(task.ID, "completed", nil, ""); updateErr != nil {
+			// Update task status to completed. A provisioning run says what it could not check.
+			var outcome map[string]interface{}
+			if task.Type == "provision_device" {
+				outcome = provisioning.SettingsSentResult()
+			}
+			if updateErr := apiClient.UpdateTaskStatus(task.ID, "completed", outcome, ""); updateErr != nil {
 				logger.WithFields(map[string]any{
 					"task_id":   task.ID,
 					"error":     updateErr.Error(),
@@ -728,10 +751,9 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 		"task_id":     task.ID,
 		"device_mac":  targetDevice.MAC,
 		"device_name": result.DeviceName,
-		"device_ip":   result.DeviceIP,
 		"duration":    result.Duration,
 		"component":   "agent",
-	}).Info("Device provisioning completed successfully")
+	}).Info(provisioning.SettingsSentMessage)
 
 	return nil
 }

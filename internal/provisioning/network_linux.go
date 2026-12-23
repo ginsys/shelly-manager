@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,9 +16,13 @@ import (
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
-// LinuxNetworkInterface implements NetworkInterface for Linux systems using NetworkManager
+// LinuxNetworkInterface implements NetworkInterface for Linux systems using NetworkManager. It steers one
+// Wi-Fi card, the one it is given by name, and changes no profile it did not add itself.
 type LinuxNetworkInterface struct {
 	logger *logging.Logger
+	card   string
+	// profileUUID is the profile this run added and has not deleted yet.
+	profileUUID string
 }
 
 // nmcliCommand builds an nmcli command that runs in the C.UTF-8 locale. nmcli translates its states and
@@ -33,6 +38,7 @@ func nmcliCommand(ctx context.Context, args ...string) *exec.Cmd {
 func NewLinuxNetworkInterface(logger *logging.Logger, card string) *LinuxNetworkInterface {
 	return &LinuxNetworkInterface{
 		logger: logger,
+		card:   card,
 	}
 }
 
@@ -47,16 +53,20 @@ func (ni *LinuxNetworkInterface) GetInterfaceInfo() NetworkInterfaceInfo {
 // interfaceInfoTimeout bounds the nmcli state read of GetInterfaceInfo. A variable so a test can shorten it.
 var interfaceInfoTimeout = 10 * time.Second
 
-// interfaceInfo reads the Wi-Fi device and its NetworkManager state with nmcli.
+// interfaceInfo reads the NetworkManager state of the named card with nmcli.
 func (ni *LinuxNetworkInterface) interfaceInfo(ctx context.Context) NetworkInterfaceInfo {
 	info := NetworkInterfaceInfo{
+		Name:         ni.card,
 		Type:         "wireless",
 		Tooling:      "nmcli (NetworkManager)",
 		Capabilities: []string{"scan", "connect", "disconnect", "monitor"},
-		Status:       "unknown",
+		Status:       cardNotFound,
+	}
+	if ni.card == "" {
+		info.Status, info.Capabilities = cardNotNamed, []string{"none"}
+		return info
 	}
 
-	// Try to get WiFi device information using nmcli
 	cmd := nmcliCommand(ctx, "-t", "-f", "DEVICE,TYPE,STATE", "device", "status")
 	output, err := cmd.Output()
 	if err != nil {
@@ -64,26 +74,23 @@ func (ni *LinuxNetworkInterface) interfaceInfo(ctx context.Context) NetworkInter
 			"component": "network_interface",
 			"error":     err.Error(),
 		}).Warn("Failed to get network device information")
-		info.Name = "unknown"
 		info.Status = "error"
 		return info
 	}
 
-	// Parse nmcli output to find WiFi device
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	for _, line := range lines {
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
 		fields := strings.Split(line, ":")
-		if len(fields) >= 3 && fields[1] == "wifi" {
-			info.Name = fields[0]
-			info.Status = fields[2] // NetworkManager's own state, passed through
-			break
+		if len(fields) < 3 || fields[0] != ni.card {
+			continue
 		}
+		info.Status = cardNotWiFi
+		if fields[1] == "wifi" {
+			info.Status = fields[2] // NetworkManager's own state, passed through
+		}
+		break
 	}
 
-	// If no WiFi device found, set default values
-	if info.Name == "" {
-		info.Name = NoWiFiDevice
-		info.Status = "unavailable"
+	if info.Status == cardNotFound || info.Status == cardNotWiFi {
 		info.Capabilities = []string{"none"}
 	}
 
@@ -109,7 +116,7 @@ func (ni *LinuxNetworkInterface) GetAvailableNetworks(ctx context.Context) ([]Wi
 	}
 
 	// Request a fresh scan
-	scanCmd := nmcliCommand(ctx, "device", "wifi", "rescan")
+	scanCmd := nmcliCommand(ctx, "device", "wifi", "rescan", "ifname", ni.card)
 	scanOutput, scanErr := scanCmd.CombinedOutput()
 	if scanErr != nil {
 		ni.logger.WithFields(map[string]any{
@@ -131,7 +138,7 @@ func (ni *LinuxNetworkInterface) GetAvailableNetworks(ctx context.Context) ([]Wi
 	time.Sleep(2 * time.Second)
 
 	// Get the list of networks
-	cmd := nmcliCommand(ctx, "-t", "-f", "SSID,SECURITY,SIGNAL,CHAN,FREQ", "device", "wifi", "list")
+	cmd := nmcliCommand(ctx, "-t", "-f", "SSID,SECURITY,SIGNAL,CHAN,FREQ", "device", "wifi", "list", "ifname", ni.card)
 	output, err := cmd.CombinedOutput()
 	ni.logger.WithFields(map[string]any{
 		"component":    "network_interface",
@@ -253,48 +260,53 @@ func (ni *LinuxNetworkInterface) parseNetworkList(output string) ([]WiFiNetwork,
 	return networks, nil
 }
 
-// ConnectToNetwork connects to a WiFi network using nmcli
-func (ni *LinuxNetworkInterface) ConnectToNetwork(ctx context.Context, ssid, password string) error {
+// ownProfileName is the name of the one profile this interface adds and deletes.
+func (ni *LinuxNetworkInterface) ownProfileName() string {
+	return "shelly-provisioner-" + ni.card
+}
+
+// uuidPattern finds the UUID that "nmcli connection add" prints. Only its shape is read, not the sentence.
+var uuidPattern = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
+
+// ConnectToNetwork joins the open network of a device on the named card, through a profile of its own.
+// The profile is never saved to disk, never the default route and never a source of DNS servers.
+func (ni *LinuxNetworkInterface) ConnectToNetwork(ctx context.Context, ssid string) (err error) {
 	ni.logger.WithFields(map[string]any{
 		"component": "network_interface",
-		"platform":  "linux",
+		"device":    ni.card,
 		"ssid":      ssid,
 	}).Info("Connecting to WiFi network")
 
-	// Check if we already have a connection profile for this network
-	profileExists := ni.checkConnectionProfile(ctx, ssid)
-
-	var cmd *exec.Cmd
-	if password == "" {
-		// Open network
-		if profileExists {
-			cmd = nmcliCommand(ctx, "connection", "up", ssid)
-		} else {
-			cmd = nmcliCommand(ctx, "device", "wifi", "connect", ssid)
-		}
-	} else {
-		// Secured network
-		if profileExists {
-			cmd = nmcliCommand(ctx, "connection", "up", ssid)
-		} else {
-			cmd = nmcliCommand(ctx, "device", "wifi", "connect", ssid, "password", password)
-		}
+	if problem := ni.interfaceInfo(ctx).Problem(); problem != "" {
+		return errors.New(problem)
 	}
+	// A run that was killed leaves its profile behind.
+	if leftoverErr := ni.DisconnectFromNetwork(ctx); leftoverErr != nil {
+		return leftoverErr
+	}
+	defer func() {
+		if err != nil {
+			// DisconnectFromNetwork logs its own failure; the connect error is the one to return.
+			_ = ni.DisconnectFromNetwork(context.WithoutCancel(ctx))
+		}
+	}()
 
-	output, err := cmd.CombinedOutput()
+	output, err := nmcliCommand(ctx, "connection", "add", "save", "no", "type", "wifi", "ifname", ni.card,
+		"con-name", ni.ownProfileName(), "ssid", ssid, "autoconnect", "no",
+		"ipv4.never-default", "yes", "ipv4.ignore-auto-dns", "yes", "ipv4.route-metric", "20000",
+		"ipv6.method", "disabled").CombinedOutput()
 	if err != nil {
-		ni.logger.WithFields(map[string]any{
-			"component": "network_interface",
-			"ssid":      ssid,
-			"error":     err.Error(),
-			"output":    string(output),
-		}).Error("Failed to connect to WiFi network")
-		return fmt.Errorf("failed to connect to network %s: %w", ssid, err)
+		return fmt.Errorf("failed to add a profile for network %s: %w (%s)", ssid, err, strings.TrimSpace(string(output)))
+	}
+	ni.profileUUID = uuidPattern.FindString(string(output))
+	if ni.profileUUID == "" {
+		return fmt.Errorf("nmcli added a profile for network %s and printed no UUID", ssid)
 	}
 
-	// Wait for connection to establish
-	if err := ni.waitForConnection(ctx, ssid, 30*time.Second); err != nil {
-		return fmt.Errorf("connection to %s timed out: %w", ssid, err)
+	// "connection up" returns once the card has its address, so nothing polls afterwards.
+	output, err = nmcliCommand(ctx, "connection", "up", "uuid", ni.profileUUID, "ifname", ni.card).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("failed to connect to network %s: %w (%s)", ssid, err, strings.TrimSpace(string(output)))
 	}
 
 	ni.logger.WithFields(map[string]any{
@@ -305,137 +317,59 @@ func (ni *LinuxNetworkInterface) ConnectToNetwork(ctx context.Context, ssid, pas
 	return nil
 }
 
-// checkConnectionProfile checks if a connection profile exists for the SSID
-func (ni *LinuxNetworkInterface) checkConnectionProfile(ctx context.Context, ssid string) bool {
-	cmd := nmcliCommand(ctx, "-t", "-f", "NAME", "connection", "show")
-	output, err := cmd.Output()
-	if err != nil {
-		return false
+// profileCleanupTimeout bounds the removal of the own profile, which also runs after a stop signal.
+const profileCleanupTimeout = 30 * time.Second
+
+// DisconnectFromNetwork deletes the profile this interface added. With none in hand it deletes what a
+// killed run left: a profile with the own name that is bound to the named card, and no other.
+func (ni *LinuxNetworkInterface) DisconnectFromNetwork(ctx context.Context) error {
+	if ni.card == "" {
+		return nil
 	}
-
-	profiles := strings.Split(strings.TrimSpace(string(output)), "\n")
-	for _, profile := range profiles {
-		if strings.TrimSpace(profile) == ssid {
-			return true
-		}
-	}
-
-	return false
-}
-
-// waitForConnection waits for a connection to be established
-func (ni *LinuxNetworkInterface) waitForConnection(ctx context.Context, ssid string, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, profileCleanupTimeout)
 	defer cancel()
 
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-			if connected, _ := ni.IsConnected(ctx, ssid); connected {
-				return nil
-			}
-		}
+	if uuid := ni.profileUUID; uuid != "" {
+		// Forgotten before the delete: when that fails, the next call finds the profile by its name.
+		ni.profileUUID = ""
+		return ni.deleteProfile(ctx, uuid)
 	}
-}
 
-// DisconnectFromNetwork disconnects from the current WiFi network
-func (ni *LinuxNetworkInterface) DisconnectFromNetwork(ctx context.Context) error {
-	ni.logger.WithFields(map[string]any{
-		"component": "network_interface",
-		"platform":  "linux",
-	}).Info("Disconnecting from current WiFi network")
-
-	// Get the active WiFi connection
-	cmd := nmcliCommand(ctx, "-t", "-f", "NAME,TYPE,STATE", "connection", "show", "--active")
-	output, err := cmd.Output()
+	output, err := nmcliCommand(ctx, "-t", "-f", "NAME,UUID", "connection", "show").Output()
 	if err != nil {
-		return fmt.Errorf("failed to get active connections: %w", err)
+		return fmt.Errorf("failed to list NetworkManager profiles: %w", err)
 	}
-
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	for _, line := range lines {
-		parts := strings.Split(line, ":")
-		if len(parts) >= 3 && parts[1] == "802-11-wireless" && parts[2] == "activated" {
-			connectionName := parts[0]
-
-			ni.logger.WithFields(map[string]any{
-				"component":  "network_interface",
-				"connection": connectionName,
-			}).Debug("Disconnecting from WiFi connection")
-
-			downCmd := nmcliCommand(ctx, "connection", "down", connectionName)
-			if err := downCmd.Run(); err != nil {
-				ni.logger.WithFields(map[string]any{
-					"component":  "network_interface",
-					"connection": connectionName,
-					"error":      err.Error(),
-				}).Warn("Failed to disconnect from WiFi connection")
-			}
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+		name, uuid, _ := strings.Cut(line, ":")
+		if name != ni.ownProfileName() {
+			continue
+		}
+		bound, err := nmcliCommand(ctx, "-g", "connection.interface-name", "connection", "show", "uuid", uuid).Output()
+		if err != nil {
+			return fmt.Errorf("failed to read the card of profile %s: %w", uuid, err)
+		}
+		if strings.TrimSpace(string(bound)) != ni.card {
+			continue
+		}
+		if err := ni.deleteProfile(ctx, uuid); err != nil {
+			return err
 		}
 	}
-
 	return nil
 }
 
-// GetCurrentNetwork returns the currently connected network info
-func (ni *LinuxNetworkInterface) GetCurrentNetwork(ctx context.Context) (*WiFiNetwork, error) {
-	// Get the active WiFi connection
-	cmd := nmcliCommand(ctx, "-t", "-f", "NAME,TYPE,STATE", "connection", "show", "--active")
-	output, err := cmd.Output()
+func (ni *LinuxNetworkInterface) deleteProfile(ctx context.Context, uuid string) error {
+	output, err := nmcliCommand(ctx, "connection", "delete", "uuid", uuid).CombinedOutput()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get active connections: %w", err)
+		ni.logger.WithFields(map[string]any{
+			"component": "network_interface",
+			"error":     err.Error(),
+			"output":    string(output),
+			"remove":    "nmcli connection delete uuid " + uuid,
+		}).Error("Failed to delete the provisioning profile")
+		return fmt.Errorf("failed to delete profile %s: %w", uuid, err)
 	}
-
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	for _, line := range lines {
-		parts := strings.Split(line, ":")
-		if len(parts) >= 3 && parts[1] == "802-11-wireless" && parts[2] == "activated" {
-			ssid := parts[0]
-
-			// Get detailed info about this connection
-			detailCmd := nmcliCommand(ctx, "-t", "-f", "802-11-wireless.ssid,802-11-wireless.security", "connection", "show", ssid)
-			detailOutput, err := detailCmd.Output()
-			if err != nil {
-				continue
-			}
-
-			network := &WiFiNetwork{
-				SSID: ssid,
-			}
-
-			// Parse connection details
-			detailLines := strings.Split(strings.TrimSpace(string(detailOutput)), "\n")
-			for _, detailLine := range detailLines {
-				detailParts := strings.Split(detailLine, ":")
-				if len(detailParts) >= 2 {
-					if strings.Contains(detailParts[0], "ssid") {
-						network.SSID = strings.TrimSpace(detailParts[1])
-					} else if strings.Contains(detailParts[0], "security") {
-						network.Security = strings.TrimSpace(detailParts[1])
-					}
-				}
-			}
-
-			return network, nil
-		}
-	}
-
-	return nil, fmt.Errorf("no active WiFi connection found")
-}
-
-// IsConnected checks if connected to a specific network
-func (ni *LinuxNetworkInterface) IsConnected(ctx context.Context, ssid string) (bool, error) {
-	current, err := ni.GetCurrentNetwork(ctx)
-	if err != nil {
-		return false, nil // Not connected to any network
-	}
-
-	return current.SSID == ssid, nil
+	return nil
 }
 
 // CreateNetworkInterface creates a platform-specific network interface

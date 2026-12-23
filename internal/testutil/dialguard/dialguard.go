@@ -36,7 +36,7 @@ var (
 func Dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	switch network {
 	case "unix", "unixgram", "unixpacket":
-		return (&net.Dialer{}).DialContext(ctx, network, addr)
+		return netguard.Dialer(ctx).DialContext(ctx, network, addr)
 	}
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -56,7 +56,7 @@ func Dial(ctx context.Context, network, addr string) (net.Conn, error) {
 		var conn net.Conn
 		var dialErr error
 		for _, loopback := range loopbacks {
-			if conn, dialErr = (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(loopback, port)); dialErr == nil {
+			if conn, dialErr = netguard.Dialer(ctx).DialContext(ctx, network, net.JoinHostPort(loopback, port)); dialErr == nil {
 				return conn, nil
 			}
 		}
@@ -64,7 +64,7 @@ func Dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	}
 	// netip accepts an IPv6 zone ("::1%lo"), which net.ParseIP does not.
 	if ip, parseErr := netip.ParseAddr(host); host == "localhost" || (parseErr == nil && ip.IsLoopback()) {
-		return (&net.Dialer{}).DialContext(ctx, network, addr)
+		return netguard.Dialer(ctx).DialContext(ctx, network, addr)
 	}
 	return nil, refuse(fmt.Sprintf("dialguard: a test dialled %s %s; tests must send nothing off this host", network, addr))
 }

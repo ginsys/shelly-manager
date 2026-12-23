@@ -102,7 +102,6 @@ func TestProvisioningManager_ProvisionDevice(t *testing.T) {
 	device := UnprovisionedDevice{
 		MAC:        "A4:CF:12:34:56:78",
 		SSID:       "shelly1-345678",
-		Password:   "",
 		Model:      "SHSW-1",
 		Generation: 1,
 		IP:         "192.168.33.1",
@@ -204,41 +203,15 @@ func TestMockNetworkInterfaceOperations(t *testing.T) {
 	}
 
 	// Test connection to Shelly AP (open network)
-	err = mockIface.ConnectToNetwork(ctx, shellyNetwork.SSID, "")
+	err = mockIface.ConnectToNetwork(ctx, shellyNetwork.SSID)
 	if err != nil {
 		t.Fatal("Failed to connect to mock network:", err)
-	}
-
-	// Test current network check
-	current, err := mockIface.GetCurrentNetwork(ctx)
-	if err != nil {
-		t.Fatal("Failed to get current network:", err)
-	}
-
-	if current.SSID != shellyNetwork.SSID {
-		t.Errorf("Expected current network %s, got %s", shellyNetwork.SSID, current.SSID)
-	}
-
-	// Test connection check
-	connected, err := mockIface.IsConnected(ctx, shellyNetwork.SSID)
-	if err != nil {
-		t.Fatal("Failed to check connection:", err)
-	}
-
-	if !connected {
-		t.Error("Should be connected to the network")
 	}
 
 	// Test disconnection
 	err = mockIface.DisconnectFromNetwork(ctx)
 	if err != nil {
 		t.Fatal("Failed to disconnect:", err)
-	}
-
-	// Verify disconnection
-	_, err = mockIface.GetCurrentNetwork(ctx)
-	if err == nil {
-		t.Error("Should not have current network after disconnect")
 	}
 }
 

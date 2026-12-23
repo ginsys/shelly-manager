@@ -95,21 +95,21 @@ metrics:
 
 	t.Run("Config Loading", func(t *testing.T) {
 		// Test config loading functionality
-		cfg, err := config.Load(configPath)
+		loaded, err := config.Load(configPath)
 		if err != nil {
 			t.Fatalf("Failed to load config: %v", err)
 		}
 
-		if cfg.Server.Port != 8080 {
-			t.Errorf("Expected port 8080, got %d", cfg.Server.Port)
+		if loaded.Server.Port != 8080 {
+			t.Errorf("Expected port 8080, got %d", loaded.Server.Port)
 		}
 
-		if cfg.Database.Path != dbPath {
-			t.Errorf("Expected database path %s, got %s", dbPath, cfg.Database.Path)
+		if loaded.Database.Path != dbPath {
+			t.Errorf("Expected database path %s, got %s", dbPath, loaded.Database.Path)
 		}
 
-		if len(cfg.Discovery.Networks) != 1 || cfg.Discovery.Networks[0] != "192.168.1.0/24" {
-			t.Errorf("Expected discovery networks [192.168.1.0/24], got %v", cfg.Discovery.Networks)
+		if len(loaded.Discovery.Networks) != 1 || loaded.Discovery.Networks[0] != "192.168.1.0/24" {
+			t.Errorf("Expected discovery networks [192.168.1.0/24], got %v", loaded.Discovery.Networks)
 		}
 	})
 

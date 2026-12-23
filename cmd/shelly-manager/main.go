@@ -187,8 +187,9 @@ func runAdd(w io.Writer, ip, name string) error {
 }
 
 var scanAPCmd = &cobra.Command{
-	Use:   "scan-ap",
-	Short: "Scan for Shelly devices in AP mode",
+	Use:     "scan-ap",
+	PreRunE: needCard,
+	Short:   "Scan for Shelly devices in AP mode",
 	Run: func(cmd *cobra.Command, args []string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -220,10 +221,16 @@ var scanAPCmd = &cobra.Command{
 	},
 }
 
+// needCard refuses a command that would steer a Wi-Fi card when none is named.
+func needCard(*cobra.Command, []string) error {
+	return provisioning.RequireCard(cfg.Network.Interface)
+}
+
 var provisionCmd = &cobra.Command{
-	Use:   "provision <ssid> [password]",
-	Short: "Provision unconfigured devices to join WiFi network",
-	Args:  cobra.RangeArgs(1, 2),
+	Use:     "provision <ssid> [password]",
+	PreRunE: needCard,
+	Short:   "Provision unconfigured devices to join WiFi network",
+	Args:    cobra.RangeArgs(1, 2),
 	Run: func(cmd *cobra.Command, args []string) {
 		targetSSID := args[0]
 		targetPassword := ""
@@ -231,7 +238,10 @@ var provisionCmd = &cobra.Command{
 			targetPassword = args[1]
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		// A stop signal ends the run, and the run still removes its profile.
+		signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		ctx, cancel := context.WithTimeout(signalCtx, 10*time.Minute)
 		defer cancel()
 
 		fmt.Printf("Searching for unprovisioned Shelly devices...\n")
@@ -296,9 +306,8 @@ var provisionCmd = &cobra.Command{
 				continue
 			}
 
-			fmt.Printf("✅ Provisioning completed successfully!\n")
+			fmt.Printf("✅ %s\n", provisioning.SettingsSentMessage)
 			fmt.Printf("   Device Name: %s\n", result.DeviceName)
-			fmt.Printf("   New IP: %s\n", result.DeviceIP)
 			fmt.Printf("   Duration: %s\n", result.Duration.String())
 			fmt.Printf("   Steps: %d/%d successful\n",
 				countSuccessfulSteps(result.Steps), len(result.Steps))

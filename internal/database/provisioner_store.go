@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -299,8 +300,9 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 
 // UpdateTaskStatus sets a task's status. An agent may update only a task assigned to it: an unassigned
 // or unknown task is nobody's, so an agent gets ErrForbidden for both and learns nothing about which
-// ids exist. The admin key gets ErrTaskNotFound for an unknown task.
-func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor ProvisionerActor, taskID, status string, now time.Time) (ProvisioningTask, error) {
+// ids exist. The admin key gets ErrTaskNotFound for an unknown task. A non-nil report replaces what an
+// earlier one left in config["_result"] and config["_error"]; a nil one leaves both.
+func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor ProvisionerActor, taskID, status string, report map[string]interface{}, now time.Time) (ProvisioningTask, error) {
 	var task ProvisioningTask
 	err := s.tx(ctx, func(tx *gorm.DB) error {
 		agentID := ""
@@ -338,12 +340,16 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 		if utf8.RuneCountInString(status) > MaxProvisionerValueLen {
 			return ErrStatusTooLong
 		}
-		if err := tx.Model(&ProvisioningTask{}).Where("id = ?", task.ID).
-			Updates(map[string]interface{}{"status": status, "updated_at": now}).Error; err != nil {
-			return err
+		if report != nil {
+			if task.Config == nil {
+				task.Config = map[string]interface{}{}
+			}
+			delete(task.Config, "_result")
+			delete(task.Config, "_error")
+			maps.Copy(task.Config, report)
 		}
 		task.Status, task.UpdatedAt = status, now
-		return nil
+		return tx.Model(&task).Select("Status", "Config", "UpdatedAt").Updates(&task).Error
 	})
 	return task, err
 }

@@ -2,6 +2,7 @@ package provisioning
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -39,7 +40,6 @@ type ProvisioningRequest struct {
 // ProvisioningResult contains the outcome of a provisioning operation
 type ProvisioningResult struct {
 	DeviceMAC  string             `json:"device_mac"`
-	DeviceIP   string             `json:"device_ip"`
 	DeviceName string             `json:"device_name"`
 	Status     ProvisioningStatus `json:"status"`
 	Error      string             `json:"error,omitempty"`
@@ -64,7 +64,6 @@ type ProvisioningStep struct {
 type UnprovisionedDevice struct {
 	MAC        string    `json:"mac"`
 	SSID       string    `json:"ssid"`       // AP SSID (e.g., shelly1-AABBCC)
-	Password   string    `json:"password"`   // Default AP password
 	Model      string    `json:"model"`      // Device model
 	Generation int       `json:"generation"` // Gen1 or Gen2+
 	IP         string    `json:"ip"`         // IP in AP mode (usually 192.168.33.1)
@@ -90,24 +89,57 @@ type NetworkInterfaceInfo struct {
 	Status       string   `json:"status"`       // Current status (up, down, connected, etc.)
 }
 
-// NoWiFiDevice is the Name an interface reports when the host has no Wi-Fi device at all.
-const NoWiFiDevice = "no-wifi-device"
+// The states an interface reports about the card it was given, beside NetworkManager's own.
+const (
+	cardNotNamed = "not named"
+	cardNotFound = "not found"
+	cardNotWiFi  = "not a Wi-Fi card"
+)
+
+// noCardNamed says what to set when no card is named. Nothing picks a card by itself.
+const noCardNamed = "no Wi-Fi card named: set network.interface (environment: SHELLY_NETWORK_INTERFACE) " +
+	"to the card that provisioning may use"
+
+// RequireCard refuses an empty card name.
+func RequireCard(card string) error {
+	if card == "" {
+		return errors.New(noCardNamed)
+	}
+	return nil
+}
+
+// SettingsSentMessage is all that a finished run can claim.
+const SettingsSentMessage = "Wi-Fi settings sent to the device. Not checked: whether it joined your network."
+
+// SettingsSentResult is the result the agent reports for a finished provisioning task.
+func SettingsSentResult() map[string]interface{} {
+	return map[string]interface{}{
+		"wifi_settings_sent":   true,
+		"seen_on_your_network": "not checked",
+		"message":              SettingsSentMessage,
+	}
+}
 
 // Problem says why the interface cannot scan, or returns "" when nothing stops it. The states that stop
-// a scan are "unavailable" (the radio is off or blocked), "unmanaged" (NetworkManager does not manage the
-// device), "error" (the state could not be read) and no Wi-Fi device. "disconnected" is not one: it is
-// the radio on and joined to nothing, the normal state of a host that scans.
+// a scan are a card that is not named, not there or not Wi-Fi, "unavailable" (the radio is off or
+// blocked), "unmanaged" (NetworkManager does not manage the device) and "error" (the state could not be
+// read). "disconnected" is not one: it is the radio on and joined to nothing, the normal state of a host
+// that scans.
 func (i NetworkInterfaceInfo) Problem() string {
 	const radioHint = "the radio may be off or blocked: check `nmcli radio wifi` and `rfkill list`"
-	switch {
-	case i.Name == NoWiFiDevice:
-		return "no Wi-Fi device found, so there is nothing to scan with (" + radioHint + ")"
-	case i.Status == "error":
+	switch i.Status {
+	case cardNotNamed:
+		return noCardNamed
+	case cardNotFound:
+		return fmt.Sprintf("the Wi-Fi card %s named in network.interface is not there (check `nmcli device status`; %s)", i.Name, radioHint)
+	case cardNotWiFi:
+		return fmt.Sprintf("%s, named in network.interface, is not a Wi-Fi card", i.Name)
+	case "error":
 		return "the Wi-Fi device state cannot be read with nmcli (is NetworkManager running?)"
-	case i.Status == "unmanaged":
+	case "unmanaged":
 		// The radio can be on: NetworkManager ignores the device, so the radio hint does not apply.
 		return fmt.Sprintf("the Wi-Fi device %s is unmanaged and cannot scan (NetworkManager does not manage it: `nmcli device set %s managed yes`)", i.Name, i.Name)
-	case i.Status == "unavailable":
+	case "unavailable":
 		return fmt.Sprintf("the Wi-Fi device %s is unavailable and cannot scan (%s)", i.Name, radioHint)
 	}
 	return ""
@@ -121,17 +153,11 @@ type NetworkInterface interface {
 	// GetAvailableNetworks scans for available WiFi networks
 	GetAvailableNetworks(ctx context.Context) ([]WiFiNetwork, error)
 
-	// ConnectToNetwork connects to a WiFi network with credentials
-	ConnectToNetwork(ctx context.Context, ssid, password string) error
+	// ConnectToNetwork joins the open network of a device
+	ConnectToNetwork(ctx context.Context, ssid string) error
 
-	// DisconnectFromNetwork disconnects from current WiFi network
+	// DisconnectFromNetwork removes what ConnectToNetwork added, also after a run that was killed
 	DisconnectFromNetwork(ctx context.Context) error
-
-	// GetCurrentNetwork returns the currently connected network info
-	GetCurrentNetwork(ctx context.Context) (*WiFiNetwork, error)
-
-	// IsConnected checks if connected to a specific network
-	IsConnected(ctx context.Context, ssid string) (bool, error)
 }
 
 // DeviceProvisioner handles communication with Shelly devices during provisioning
@@ -150,9 +176,6 @@ type DeviceProvisioner interface {
 
 	// RebootDevice reboots the device to apply new configuration
 	RebootDevice(ctx context.Context, device UnprovisionedDevice) error
-
-	// VerifyProvisioning verifies the device is accessible on the target network
-	VerifyProvisioning(ctx context.Context, device UnprovisionedDevice, targetSSID string, timeout time.Duration) (*ProvisioningResult, error)
 }
 
 // ProvisioningManager orchestrates the complete provisioning workflow
@@ -275,6 +298,14 @@ func (pm *ProvisioningManager) ProvisionDevice(ctx context.Context, device Unpro
 	// Execute provisioning steps
 	err := pm.executeProvisioningWorkflow(ctx, device, request, result)
 
+	// The card leaves the device network after every run, a stopped one included.
+	if cleanupErr := pm.netIface.DisconnectFromNetwork(context.WithoutCancel(ctx)); cleanupErr != nil {
+		pm.logger.WithFields(map[string]any{
+			"component": "provisioning",
+			"error":     cleanupErr.Error(),
+		}).Error("Failed to leave the device network")
+	}
+
 	// Finalize result
 	result.EndTime = time.Now()
 	result.Duration = result.EndTime.Sub(result.StartTime)
@@ -341,17 +372,6 @@ func (pm *ProvisioningManager) executeProvisioningWorkflow(ctx context.Context, 
 			description: "Reboot device to apply configuration",
 			execute: func() error {
 				return pm.provisioner.RebootDevice(ctx, device)
-			},
-		},
-		{
-			name:        "verify_provisioning",
-			description: "Verify device is accessible on target network",
-			execute: func() error {
-				verifyResult, err := pm.provisioner.VerifyProvisioning(ctx, device, request.SSID, 2*time.Minute)
-				if err == nil && verifyResult != nil {
-					result.DeviceIP = verifyResult.DeviceIP
-				}
-				return err
 			},
 		},
 	}
