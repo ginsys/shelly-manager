@@ -309,7 +309,11 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 		}
 		return nil
 	})
-	return claimed, err
+	// A rolled-back claim is no claim: the tasks are still pending in the database.
+	if err != nil {
+		return nil, err
+	}
+	return claimed, nil
 }
 
 // UpdateTaskStatus sets a task's status. An agent may update only a task assigned to it: an unassigned

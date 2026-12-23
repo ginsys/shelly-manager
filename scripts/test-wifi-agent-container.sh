@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the Wi-Fi agent's container files. With --rule it also tests the polkit rule on a NetworkManager of its own.
+# Checks the Wi-Fi agent's container files. --rule also tests the polkit rule on a NetworkManager of its own; CI leaves it out, so run it by hand.
 # No container here gets this computer's network, D-Bus or Wi-Fi card. Needs Docker with Compose.
 set -euo pipefail
 
@@ -54,13 +54,14 @@ docker build -q -f "$root/deploy/docker/Dockerfile.provisioner" -t "$image" "$ro
 alone=(--network none --cap-drop ALL)
 out=$(docker run --rm "${alone[@]}" "$image" sh -c 'id -u && nmcli --version')
 echo "$out"
-want "$out" 10001
+[[ ${out%%$'\n'*} == 10001 ]] || fail "the image's user is not uid 10001: $out"
 want "$out" "nmcli tool, version"
 
 echo "== no card named"
-if out=$(timeout 60 docker run --rm --name "$tag-nocard" "${alone[@]}" -e SHELLY_API_URL="$manager" "$image" 2>&1); then
-	fail "the agent started with no card named"
-fi
+status=0
+out=$(timeout 60 docker run --rm --name "$tag-nocard" "${alone[@]}" -e SHELLY_API_URL="$manager" "$image" 2>&1) || status=$?
+# 1 is the agent's refusal; 0 means it started, 124 that it named no card and did not stop.
+((status == 1)) || fail "with no card named the agent ended with status $status, not 1: $out"
 want "$out" "no Wi-Fi card named"
 
 echo "== a card named, no D-Bus"
@@ -94,14 +95,20 @@ for release in "${releases[@]}"; do
 	docker build -q -t "$nm_image-$release" - >/dev/null <<EOF
 FROM debian:$release-slim
 RUN apt-get update && apt-get install -y --no-install-recommends dbus polkitd network-manager && rm -rf /var/lib/apt/lists/*
-RUN useradd --system --uid 10001 --no-create-home shelly-agent && useradd --system --uid 10002 --no-create-home other
+RUN useradd --system --uid 10002 --no-create-home other
 EOF
 	docker volume create "$tag-bus-$release" >/dev/null
 	docker run -d --name "$tag-nm-$release" --network none -v "$tag-bus-$release:/run/dbus" "$nm_image-$release" \
 		sh -c 'dbus-daemon --system --fork && { /usr/lib/polkit-1/polkitd --no-debug & exec NetworkManager --no-daemon; }' >/dev/null
-	wait_for 60 as 10001 nmcli -t general status ||
+	wait_for 60 as 10002 nmcli -t general status ||
 		fail "NetworkManager did not start: $(docker logs "$tag-nm-$release" 2>&1)"
 	docker exec "$tag-nm-$release" NetworkManager --version
+
+	# The guide quotes this message for a host without the agent's user.
+	if out=$(as 10001 nmcli general status 2>&1); then fail "a host without the agent's user answered it"; fi
+	echo "a host without the agent's user: $out"
+	want "$out" "Could not create NMClient object: The connection is closed."
+	docker exec "$tag-nm-$release" useradd --system --uid 10001 --no-create-home shelly-agent
 
 	before=$(permissions 10001)
 	other_before=$(permissions 10002)
@@ -122,8 +129,5 @@ EOF
 
 	out=$(as 10001 ./shelly-provisioner status 2>&1)
 	want "$out" "the Wi-Fi card wlan1 named in network.interface is not there"
-
-	if out=$(as 12345 nmcli general status 2>&1); then fail "a user the D-Bus host does not know got an answer"; fi
-	echo "a user the host does not know: $out"
 done
 echo "OK in ${SECONDS} s"

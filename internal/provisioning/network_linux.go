@@ -105,8 +105,17 @@ func (ni *LinuxNetworkInterface) interfaceInfo(ctx context.Context) NetworkInter
 	return info
 }
 
+// sayStopped replaces an error that a stop of the run caused: the stop ends nmcli, and "signal: killed"
+// reads like a failure of the network or the device. A deadline keeps its error.
+func sayStopped(ctx context.Context, err *error) {
+	if *err != nil && errors.Is(ctx.Err(), context.Canceled) {
+		*err = fmt.Errorf("the run was stopped: %w", context.Canceled)
+	}
+}
+
 // GetAvailableNetworks scans for available WiFi networks using nmcli
-func (ni *LinuxNetworkInterface) GetAvailableNetworks(ctx context.Context) ([]WiFiNetwork, error) {
+func (ni *LinuxNetworkInterface) GetAvailableNetworks(ctx context.Context) (networks []WiFiNetwork, err error) {
+	defer sayStopped(ctx, &err)
 	ni.logger.WithFields(map[string]any{
 		"component": "network_interface",
 		"platform":  "linux",
@@ -293,6 +302,7 @@ func (ni *LinuxNetworkInterface) ConnectToNetwork(ctx context.Context, ssid stri
 	if problem := ni.interfaceInfo(ctx).Problem(); problem != "" {
 		return errors.New(problem)
 	}
+	defer sayStopped(ctx, &err)
 	// A run that was killed leaves its profile behind.
 	if leftoverErr := ni.DisconnectFromNetwork(ctx); leftoverErr != nil {
 		return leftoverErr
