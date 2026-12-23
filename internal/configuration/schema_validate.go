@@ -195,6 +195,19 @@ func isHostPort(s string) bool {
 	return n >= 1 && n <= 65535
 }
 
+// ValidDeviceAddress reports whether s can stand as the host of a URL that asks a device: a host
+// name or IPv4 address, or an IPv6 address in brackets, each with an optional :port. It takes no
+// path, query, user part or scheme.
+func ValidDeviceAddress(s string) bool {
+	rest, bracketed := strings.CutPrefix(s, "[")
+	if !bracketed {
+		return validTimeServer(s) || isHostPort(s)
+	}
+	host, port, found := strings.Cut(rest, "]")
+	// isHostPort checks the ":port" that follows the bracket, against a stand-in host.
+	return found && isIPv6Literal(host) && (port == "" || strings.HasPrefix(port, ":") && isHostPort("a"+port))
+}
+
 // schemaNumber reads a schema bound, which the schema builders write as an int or a float64.
 func schemaNumber(v interface{}) (float64, bool) {
 	switch n := v.(type) {

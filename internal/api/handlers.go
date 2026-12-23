@@ -342,6 +342,10 @@ func (h *Handler) GetDevices(w http.ResponseWriter, r *http.Request) {
 	h.responseWriter().WriteSuccessWithMeta(w, r, map[string]interface{}{"devices": pageDevices}, meta)
 }
 
+// badDeviceAddress answers an address that configuration.ValidDeviceAddress refuses. It does not
+// repeat the address.
+const badDeviceAddress = "ip must be an IPv4 address, a host name or a bracketed IPv6 address, each with an optional :port"
+
 // AddDevice handles POST /api/v1/devices
 func (h *Handler) AddDevice(w http.ResponseWriter, r *http.Request) {
 	var device database.Device
@@ -354,6 +358,12 @@ func (h *Handler) AddDevice(w http.ResponseWriter, r *http.Request) {
 	// With nothing stored no entry can be ambiguous, but a text that repeats a member name is refused.
 	if err := restoreDeviceSecrets(&device, nil); err != nil {
 		h.responseWriter().WriteValidationError(w, r, err.Error())
+		return
+	}
+
+	// Checked before the settings, because their validation asks the device at this address.
+	if !configuration.ValidDeviceAddress(device.IP) {
+		h.responseWriter().WriteValidationError(w, r, badDeviceAddress)
 		return
 	}
 
@@ -443,6 +453,12 @@ func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 	// value, so the mask is never saved over a secret.
 	if err := restoreDeviceSecrets(&updatedDevice, existingDevice); err != nil {
 		h.responseWriter().WriteValidationError(w, r, err.Error())
+		return
+	}
+
+	// Only a changed address is checked, so a row that holds a bad one can still be edited.
+	if updatedDevice.IP != existingDevice.IP && !configuration.ValidDeviceAddress(updatedDevice.IP) {
+		h.responseWriter().WriteValidationError(w, r, badDeviceAddress)
 		return
 	}
 

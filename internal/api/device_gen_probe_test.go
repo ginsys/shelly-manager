@@ -349,6 +349,7 @@ func TestProbeGeneration_HasItsOwnDeadlineAndSaysWhyItFellBack(t *testing.T) {
 		"a malformed address":    {"192.0.2.10 bad", 0, nil, true, "the address is not a valid URL host"},
 		"a negative answer":      {"192.0.2.10", -1, nil, false, "not a Shelly device"},
 		"an unparseable address": {"[::1", 0, nil, true, "the address is not a valid URL host"},
+		"a bare IPv6 address":    {"2001:db8::1", 0, nil, true, "the address is not a valid URL host"},
 	} {
 		t.Run("log: "+name, func(t *testing.T) {
 			h, path := newHandler(t)
