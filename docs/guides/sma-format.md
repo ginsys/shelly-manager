@@ -196,13 +196,14 @@ The error names one device at a time, so repeat step 1 for each. While the
 archive holds such an address, a `force_overwrite` import of it stays refused.
 
 The error can also say that another device already uses the address, or has none
-either:
+either. What to do depends on the archive:
 
-- If that other device is in the database, give it a different address
-  (`PUT /api/v1/devices/{id}`) and import again.
-- If it is not, because both devices are new in the archive, neither was
-  written. Add the device the error names first, as in step 1, then import
-  without `force_overwrite`.
+- One entry of the archive has that address, so a stored device holds it. Give
+  that device a different address (`PUT /api/v1/devices/{id}`) and import again.
+- Two entries have that address. Import without `force_overwrite`. If the error
+  stays and the database holds one of the two devices, change its address with
+  `PUT`. If the database holds neither, add the first device the error names, as
+  in step 1. Then import again without `force_overwrite`.
 
 ### Redacted values, and what is not restored
 
