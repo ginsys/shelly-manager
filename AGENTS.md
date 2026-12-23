@@ -103,4 +103,4 @@ baseline number quoted from a plan or issue is not verifiable statically — run
 - Do not commit secrets. Use `.env` and `configs/*.yaml`; see `.env.example` for keys (server, DB path, discovery, OPNSense, WiFi defaults).
 - Prefer Docker Compose for local runs that touch networks: `make docker-run`.
 - When adding integrations, ensure handlers/middleware in `internal/api` are covered by security tests.
- - Expose new endpoints behind authentication and document security controls in `docs/`.
+ - Expose new endpoints behind authentication and document security controls in `docs/`. The exceptions are the health checks (`/livez`, `/healthz`, `/readyz`, `/version`), which answer without a key.

@@ -178,7 +178,8 @@ SHELLY_SECURITY_AGENT_API_KEY=a-different-key-for-the-provisioner-agent
 ```
 
 When an admin key is set, every `/api/v1` route needs it (`Authorization: Bearer <key>` or `X-API-Key: <key>`),
-including the device and notification routes, except `GET /api/v1/version` and `GET /api/v1/metrics/prometheus`.
+including the device and notification routes, except `GET /api/v1/version` and `GET /api/v1/metrics/prometheus`. The Prometheus address never takes the admin key:
+it opens with `SHELLY_SECURITY_METRICS_API_KEY` alone, and is open while that key is unset.
 The five provisioner agent routes also accept the scoped agent key (`SHELLY_SECURITY_AGENT_API_KEY`); each agent proves
 its own identity with a token it receives when it registers.
 With no key set the routes are open. The web UI asks for the key in a dialog the first time the server answers 401,
@@ -195,6 +196,12 @@ The provisioner agent enrols by key when it has a seed (`shelly-provisioner seed
 holds it; see `docs/guides/provisioner-status.md`, "Enrolling by key"). An agent with no seed is keyless, so `strict` locks it out.
 `strict` needs an admin key and the manager refuses to start without one (see `docs/api/api-overview.md`, "Strict
 enrolment").
+
+An installation that is set up from outside, for example on Kubernetes, sets `security.managed_deployment`
+(`SHELLY_SECURITY_MANAGED_DEPLOYMENT=true`). The server then needs an admin key to start, refuses run-time changes of
+that key and of metrics, keeps the Prometheus address closed until the metrics key is set, allows no other web origin
+while `security.cors.allowed_origins` is empty, and needs MySQL 8.0.17 or later (see
+`docs/security/SECURITY_SECRETS.md`, "Managed deployment").
 
 Each secret also takes a `_FILE` form, for example `SHELLY_SECURITY_ADMIN_API_KEY_FILE=/run/secrets/admin_key`
 (see `docs/security/SECURITY_SECRETS.md`). A `_FILE` that names a file the process cannot read stops the start-up
@@ -283,7 +290,8 @@ network:
 [docs/guides/provisioner-status.md](docs/guides/provisioner-status.md).
 
 A `${...}` written in a value of these files is not replaced, so set the keys through the environment
-(`SHELLY_SECURITY_ADMIN_API_KEY`, `SHELLY_SECURITY_AGENT_API_KEY`, `SHELLY_API_KEY`, each also in the `_FILE` form).
+(`SHELLY_SECURITY_ADMIN_API_KEY`, `SHELLY_SECURITY_AGENT_API_KEY`, `SHELLY_SECURITY_METRICS_API_KEY`, `SHELLY_API_KEY`,
+each also in the `_FILE` form).
 
 ## Testing
 

@@ -164,11 +164,13 @@ security:
   use_proxy_headers: false          # Read the client address from X-Forwarded-For / X-Real-IP ...
   trusted_proxies: []               # ... only on connections from these proxy IPs or CIDRs; empty => never
   cors:
-    allowed_origins: []             # Empty => allow all (development). Set explicit origins in production.
+    allowed_origins: []             # Empty => allow all (development); none but the server's own page when managed_deployment is on. Set explicit origins in production.
     allowed_methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
     allowed_headers: ["Content-Type", "Authorization", "X-Requested-With"]
     max_age: 86400
-  admin_api_key: ""                # Optional: when set, every /api/v1 route except GET /version and GET /metrics/prometheus needs it (the five agent routes also take agent_api_key; the web UI asks for it in a dialog, or takes it built in as VITE_ADMIN_KEY). Prefer env (SHELLY_SECURITY_ADMIN_API_KEY or _FILE; a _FILE that cannot be read stops start-up, so a typo in the path cannot leave the routes open).
+  admin_api_key: ""                # Optional: when set, every /api/v1 route except GET /version and GET /metrics/prometheus (see metrics_api_key) needs it (the five agent routes also take agent_api_key; the web UI asks for it in a dialog, or takes it built in as VITE_ADMIN_KEY). Prefer env (SHELLY_SECURITY_ADMIN_API_KEY or _FILE; a _FILE that cannot be read stops start-up, so a typo in the path cannot leave the routes open).
+  managed_deployment: false        # true when the installation is set up from outside (for example Kubernetes): the start needs admin_api_key, the admin key and metrics on/off cannot be changed at run time, an empty cors.allowed_origins allows no other origin, and MySQL must be 8.0.17 or later (no MariaDB). Env: SHELLY_SECURITY_MANAGED_DEPLOYMENT.
+  metrics_api_key: ""              # The only key that opens GET /api/v1/metrics/prometheus; with none that address is open, and closed when managed_deployment is on. Use a value of its own. Prefer env (SHELLY_SECURITY_METRICS_API_KEY or _FILE).
   agent_enrolment: "open"          # "open" (default): the agent key can register a keyless agent. "strict": only an agent approved by its key gets in (a keyless register is 403, a token of an unapproved row authorizes nothing); needs admin_api_key, or the start is refused. Env: SHELLY_SECURITY_AGENT_ENROLMENT.
   agent_api_key: ""                # The key the provisioner agent sends; accepted only on the five agent routes (poll, status and report also need the agent's own token). Use a value different from the admin key; no effect while admin_api_key is empty. Prefer env (SHELLY_SECURITY_AGENT_API_KEY or _FILE; a _FILE that cannot be read stops start-up).
 

@@ -92,7 +92,8 @@ server {
         proxy_pass http://shelly_backend;
         proxy_http_version 1.1;
 
-        # Preserve original request information
+        # Preserve original request information. Keep Host: a managed deployment with no listed origin
+        # compares it with the page's Origin. $host drops a port; on a port other than 443 use $http_host.
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
