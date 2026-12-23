@@ -9,6 +9,9 @@ services:
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
+    # A stop during a run waits while the agent removes its Wi-Fi profile: killed before that, the card
+    # stays on the device's network.
+    stop_grace_period: 90s
     environment:
       SHELLY_API_URL: ${SHELLY_API_URL:?set it to the address of your Shelly Manager server}
       SHELLY_NETWORK_INTERFACE: ${SHELLY_NETWORK_INTERFACE:?set it to the one Wi-Fi card the agent may use}
