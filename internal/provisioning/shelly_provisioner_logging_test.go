@@ -20,7 +20,7 @@ func TestIdentifyShellyDevice_LogsNoPasswordField(t *testing.T) {
 	logFile := filepath.Join(t.TempDir(), "provisioner.log")
 	logger, err := logging.New(logging.Config{Level: logging.LevelDebug, Format: "json", Output: logFile})
 	require.NoError(t, err)
-	sp := NewShellyProvisioner(logger, testMockInterface(logger))
+	sp := NewShellyProvisioner(logger, testMockInterface(logger), "")
 
 	dev, identErr := sp.identifyShellyDevice(context.Background(), WiFiNetwork{SSID: "shelly1-AABBCC", Signal: -50})
 

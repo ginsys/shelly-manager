@@ -30,7 +30,7 @@ func nmcliCommand(ctx context.Context, args ...string) *exec.Cmd {
 }
 
 // NewLinuxNetworkInterface creates a new Linux network interface manager
-func NewLinuxNetworkInterface(logger *logging.Logger) *LinuxNetworkInterface {
+func NewLinuxNetworkInterface(logger *logging.Logger, card string) *LinuxNetworkInterface {
 	return &LinuxNetworkInterface{
 		logger: logger,
 	}
@@ -439,6 +439,6 @@ func (ni *LinuxNetworkInterface) IsConnected(ctx context.Context, ssid string) (
 }
 
 // CreateNetworkInterface creates a platform-specific network interface
-func CreateNetworkInterface(logger *logging.Logger) NetworkInterface {
-	return NewLinuxNetworkInterface(logger)
+func CreateNetworkInterface(logger *logging.Logger, card string) NetworkInterface {
+	return NewLinuxNetworkInterface(logger, card)
 }

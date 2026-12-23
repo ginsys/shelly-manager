@@ -54,7 +54,7 @@ func newTestLinuxInterface(t *testing.T) *LinuxNetworkInterface {
 	t.Helper()
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text", Output: "stdout"})
 	require.NoError(t, err)
-	return NewLinuxNetworkInterface(logger)
+	return NewLinuxNetworkInterface(logger, "wlo1")
 }
 
 const scanRefused = "Error: Scanning not allowed while unavailable"
@@ -269,7 +269,7 @@ func TestDiscoverUnprovisionedDevices_FailsWithTheReasonWhenTheDeviceCannotScan(
 	nmcliStandIn(t, "wlo1:wifi:unavailable", scanRefused, "")
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text", Output: "stdout"})
 	require.NoError(t, err)
-	sp := NewShellyProvisioner(logger, NewLinuxNetworkInterface(logger))
+	sp := NewShellyProvisioner(logger, NewLinuxNetworkInterface(logger, "wlo1"), "wlo1")
 
 	devices, err := sp.DiscoverUnprovisionedDevices(context.Background())
 

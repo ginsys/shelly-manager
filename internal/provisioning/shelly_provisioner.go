@@ -22,7 +22,7 @@ type ShellyProvisioner struct {
 }
 
 // NewShellyProvisioner creates a new Shelly device provisioner
-func NewShellyProvisioner(logger *logging.Logger, netIface NetworkInterface) *ShellyProvisioner {
+func NewShellyProvisioner(logger *logging.Logger, netIface NetworkInterface, card string) *ShellyProvisioner {
 	return &ShellyProvisioner{
 		logger:   logger,
 		netIface: netIface,

@@ -69,6 +69,11 @@ type Config struct {
 		// that hands out a token without a signed challenge. See ValidateProvisioningEnrolment.
 		Enrolment string `mapstructure:"enrolment"`
 	} `mapstructure:"provisioning"`
+	// Network is the Wi-Fi card that provisioning uses (the agent, and the server's scan-ap and provision).
+	Network struct {
+		// Interface names the card, for example wlan1. Nothing picks a card when it is empty.
+		Interface string `mapstructure:"interface"`
+	} `mapstructure:"network"`
 	DHCP struct {
 		Network     string `mapstructure:"network"`
 		StartIP     string `mapstructure:"start_ip"`
@@ -411,6 +416,7 @@ func setDefaults() {
 	viper.SetDefault("security.agent_enrolment", EnrolmentOpen)
 	viper.SetDefault("provisioning.enrolment", EnrolmentOpen)
 	viper.SetDefault("provisioning.agent_seed", "")
+	viper.SetDefault("network.interface", "")
 	// Validation test mode disabled by default (security validations enabled)
 	viper.SetDefault("security.validation_test_mode", false)
 	// Export defaults
