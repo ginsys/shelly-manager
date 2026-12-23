@@ -104,11 +104,11 @@ export const useMetricsStore = defineStore('metrics', () => {
   async function getWebSocketUrl(): Promise<string> {
     const base = (window as unknown as { __API_BASE__?: string }).__API_BASE__ || '/api/v1'
     const loc = window.location
-    const proto = loc.protocol === 'https:' ? 'wss' : 'ws'
     const { key } = await requestWebSocketKey()
-    return `${proto}://${loc.host}${base.replace('/api/v1', '')}/metrics/ws${
-      key ? `?key=${encodeURIComponent(key)}` : ''
-    }`
+    // The base may be a path or a whole address; the socket goes to the server that gave the key.
+    const address = new URL(`${base.replace('/api/v1', '')}/metrics/ws`, loc.href)
+    address.protocol = address.protocol === 'https:' ? 'wss:' : 'ws:'
+    return `${address.href}${key ? `?key=${encodeURIComponent(key)}` : ''}`
   }
 
   const ws = useWebSocket<unknown>({
@@ -127,8 +127,9 @@ export const useMetricsStore = defineStore('metrics', () => {
       // Fall back to polling; the feed is no longer live.
       if (feedState.value !== 'idle') feedState.value = 'polling'
     },
-    onError: (error) => {
-      console.error('WebSocket error:', error)
+    // The event is not logged: it leads to the socket, whose address holds the key.
+    onError: () => {
+      console.error('WebSocket error')
     },
   })
 
