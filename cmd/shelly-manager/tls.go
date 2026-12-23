@@ -121,8 +121,13 @@ func (r *certReloader) load() (seen [sha256.Size]byte, err error) {
 	return seen, nil
 }
 
-// boundaryLine is a line meant to open or close a PEM block: dashes, then at once BEGIN or END.
-var boundaryLine = regexp.MustCompile(`^-+(BEGIN|END)\b`)
+// boundaryLine is a line meant to open or close a PEM block: dashes and then BEGIN or END, or words
+// between four dashes or more.
+// wholeBoundary is such a line written right, of a block a certificate file may hold.
+var (
+	boundaryLine  = regexp.MustCompile(`(?i)^-+ *(BEGIN|END)\b|^-{4,}.*[A-Z].*-{4,}$`)
+	wholeBoundary = regexp.MustCompile(`^-----(BEGIN|END) (CERTIFICATE|([A-Z0-9]+ )*PRIVATE KEY|EC PARAMETERS)-----$`)
+)
 
 // wholeChain refuses what X509KeyPair passes over: an unfinished PEM block, as a file that is still
 // being written has, and an intermediate that is no certificate.
@@ -146,14 +151,13 @@ func wholeChain(certPEM []byte, chain [][]byte) error {
 		if !boundaryLine.Match(line) {
 			continue
 		}
-		whole := bytes.HasSuffix(line, []byte("-----"))
-		switch {
-		case whole && bytes.HasPrefix(line, []byte("-----BEGIN ")):
-			begins++
-		case whole && bytes.HasPrefix(line, []byte("-----END ")):
-			ends++
-		default:
+		switch m := wholeBoundary.FindSubmatch(line); {
+		case m == nil:
 			return unfinished
+		case string(m[1]) == "BEGIN":
+			begins++
+		default:
+			ends++
 		}
 	}
 	if begins != blocks || ends != blocks {

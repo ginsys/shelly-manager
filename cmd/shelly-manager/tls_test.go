@@ -160,6 +160,18 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 	misspelledBegin := filepath.Join(dir, "misspelled-begin")
 	writeFile(t, misspelledBegin, bytes.Join([][]byte{leaf.cert,
 		bytes.Replace(intermediate, []byte("BEGIN"), []byte("BEIGN"), 1), intermediate}, nil))
+	// Both lines take the extra dash into the type, so the block decodes and is then no certificate.
+	extraDash := filepath.Join(dir, "extra-dash")
+	writeFile(t, extraDash, append(append([]byte(nil), leaf.cert...),
+		bytes.ReplaceAll(intermediate, []byte("CERTIFICATE-----"), []byte("CERTIFICATE------"))...))
+	// Both lines alike, so the decoder and the counts see nothing wrong or nothing at all.
+	wrongType := filepath.Join(dir, "wrong-type")
+	writeFile(t, wrongType, append(append([]byte(nil), leaf.cert...),
+		bytes.ReplaceAll(intermediate, []byte("CERTIFICATE"), []byte("CERTIFICTE"))...))
+	bothWords := filepath.Join(dir, "both-words")
+	writeFile(t, bothWords, bytes.Join([][]byte{leaf.cert,
+		bytes.Replace(bytes.Replace(intermediate, []byte("BEGIN"), []byte("BEIGN"), 1), []byte("END"), []byte("EDN"), 1),
+		intermediate}, nil))
 	cutAfterWords := filepath.Join(dir, "cut-after-words")
 	writeFile(t, cutAfterWords, bytes.Join([][]byte{leaf.cert, []byte("-----BEGIN\nMIIB\n-----END\n"), intermediate}, nil))
 	notACert := filepath.Join(dir, "not-a-cert")
@@ -183,6 +195,9 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 		"short BEGIN, then a cert":   {shortBeforeValid, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"misspelled BEGIN, a cert":   {misspelledBegin, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"both lines cut at the word": {cutAfterWords, leafKey, []string{"server.tls.cert_file", "unfinished"}},
+		"a dash too many on both":    {extraDash, leafKey, []string{"server.tls.cert_file", "unfinished"}},
+		"type misspelled on both":    {wrongType, leafKey, []string{"server.tls.cert_file", "unfinished"}},
+		"BEGIN and END misspelled":   {bothWords, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"intermediate that is none":  {notACert, leafKey, []string{"server.tls.cert_file"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -207,7 +222,8 @@ func TestServerTLS_TextBetweenTheBlocksLoads(t *testing.T) {
 	writeFile(t, keyFile, leaf.key)
 	certFile := filepath.Join(dir, "chain")
 	// VENDOR holds the letters END.
-	writeFile(t, certFile, bytes.Join([][]byte{leaf.cert, []byte("---\n--- VENDOR NOTES ---\nThe marker is -----END CERTIFICATE-----\n"), newPair(t, "intermediate").cert}, nil))
+	writeFile(t, certFile, bytes.Join([][]byte{leaf.cert, []byte("---\n--- VENDOR NOTES ---\nThe marker is -----END CERTIFICATE-----\n"), newPair(t, "intermediate").cert,
+		leaf.key}, nil)) // a combined file holds the key too
 
 	got, err := serverTLS(certFile, keyFile, func(error) {})
 	if err != nil || got == nil {
