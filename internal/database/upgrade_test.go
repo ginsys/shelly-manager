@@ -53,8 +53,9 @@ func openTarget(t *testing.T, cfg provider.DatabaseConfig) *gorm.DB {
 
 // releaseRows are a filled database of release v0.7.0-beta.0, one statement for all providers.
 var releaseRows = []string{
-	"INSERT INTO devices (ip, mac, type, name, status, settings, template_ids, overrides, desired_config, config_applied, created_at, updated_at) VALUES ('192.0.2.1', 'AA0000000001', 'SHSW-1', 'kitchen', 'online', '{}', '[]', '{}', '{}', FALSE, '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
-	"INSERT INTO devices (ip, mac, type, name, status, settings, template_ids, overrides, desired_config, config_applied, created_at, updated_at) VALUES ('192.0.2.2', 'AA0000000002', 'SHPLG-S', 'plug', 'offline', '{}', '[]', '{}', '{}', FALSE, '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+	// The ids are given: the MySQL schema file starts its counter above 1.
+	"INSERT INTO devices (id, ip, mac, type, name, status, settings, template_ids, overrides, desired_config, config_applied, created_at, updated_at) VALUES (1, '192.0.2.1','AA0000000001', 'SHSW-1', 'kitchen', 'online', '{}', '[]', '{}', '{}', FALSE, '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+	"INSERT INTO devices (id, ip, mac, type, name, status, settings, template_ids, overrides, desired_config, config_applied, created_at, updated_at) VALUES (2, '192.0.2.2','AA0000000002', 'SHPLG-S', 'plug', 'offline', '{}', '[]', '{}', '{}', FALSE, '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
 	"INSERT INTO config_templates (name, scope, device_type, generation, config, is_default) VALUES ('wildcard', 'global', 'all', 0, '{}', FALSE)",
 	"INSERT INTO device_configs (device_id, config, sync_status) VALUES (1, '{}', 'synced')",
 	"INSERT INTO provisioner_agents (agent_id, token_hash, hostname, status, capabilities, metadata) VALUES ('Alpha', 'hash-one', 'pi', 'online', '[]', '{}')",
@@ -85,6 +86,9 @@ func assertReleaseRowsKept(t *testing.T, cfg provider.DatabaseConfig) {
 		require.NoError(t, db.Table(table).Count(&rows).Error)
 		assert.Equal(t, want, rows, "rows in %s", table)
 	}
+	var owner string
+	require.NoError(t, db.Raw("SELECT d.mac FROM device_configs c JOIN devices d ON d.id = c.device_id").Scan(&owner).Error)
+	assert.Equal(t, "AA0000000001", owner, "the configuration lost its device")
 }
 
 func assertEveryStepRecordedOnce(t *testing.T, cfg provider.DatabaseConfig) {

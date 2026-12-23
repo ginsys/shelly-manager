@@ -34,17 +34,25 @@ var oldRows = map[string]string{
 	"SELECT scope FROM config_templates ORDER BY name": "[device_type global]",
 }
 
-// schemaOf lists every column, with whether it takes NULL, and every index with what it covers and
-// whether it is unique.
+// schemaOf lists every column with its type, its default and whether it takes NULL, every foreign
+// key, and every index with what it covers and whether it is unique.
 func schemaOf(t *testing.T, cfg provider.DatabaseConfig) []string {
 	t.Helper()
 	query := map[string]string{
-		"sqlite": `SELECT m.name || '.' || c.name || ' ' || c."notnull" FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table'
+		"sqlite": `SELECT m.name || '.' || c.name || ' ' || c.type || ' ' || c."notnull" || ' ' || COALESCE(c.dflt_value, '') FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table'
+			UNION ALL SELECT 'key ' || m.name || '.' || f."from" || ' ' || f."table" || '.' || COALESCE(f."to", '') || ' ' || f.on_delete || ' ' || f.on_update
+			FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table'
 			UNION ALL SELECT 'index ' || m.name || '.' || i.name || ' unique=' || i."unique" || ' ' || c.seqno || ':' || COALESCE(c.name, '')
 			FROM sqlite_master m JOIN pragma_index_list(m.name) i JOIN pragma_index_info(i.name) c WHERE m.type = 'table' ORDER BY 1`,
-		"postgresql": `SELECT table_name || '.' || column_name || ' ' || is_nullable FROM information_schema.columns WHERE table_schema = 'public'
+		"postgresql": `SELECT table_name || '.' || column_name || ' ' || udt_name || ' ' || COALESCE(character_maximum_length, 0) || ' ' || is_nullable || ' ' || COALESCE(column_default, '')
+			FROM information_schema.columns WHERE table_schema = 'public'
+			UNION ALL SELECT 'key ' || conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace = 'public'::regnamespace
 			UNION ALL SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1`,
-		"mysql": `SELECT CONCAT(table_name, '.', column_name, ' ', is_nullable, ' ', COALESCE(collation_name, '')) FROM information_schema.columns WHERE table_schema = DATABASE()
+		"mysql": `SELECT CONCAT(table_name, '.', column_name, ' ', column_type, ' ', is_nullable, ' ', COALESCE(column_default, ''), ' ', COALESCE(collation_name, ''))
+			FROM information_schema.columns WHERE table_schema = DATABASE()
+			UNION ALL SELECT CONCAT('key ', table_name, '.', constraint_name, ' ', column_name, ' ', referenced_table_name, '.', referenced_column_name)
+			FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND referenced_table_name IS NOT NULL
+			UNION ALL SELECT CONCAT('rule ', constraint_name, ' ', delete_rule, ' ', update_rule) FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE()
 			UNION ALL SELECT CONCAT('index ', table_name, '.', index_name, ' non_unique=', non_unique, ' ', seq_in_index, ':', COALESCE(column_name, ''))
 			FROM information_schema.statistics WHERE table_schema = DATABASE() ORDER BY 1`,
 	}[cfg.Provider]
@@ -207,6 +215,16 @@ func TestUpgradeProviders_FailedCommit(t *testing.T) {
 	insert = "INSERT INTO probe_unique VALUES (1)"
 	require.NoError(t, upgradeDatabase(db, testLogger(t), steps, time.Minute))
 	assert.Equal(t, []int{1, 2}, recordedSteps(t, db))
+}
+
+// A DSN may switch autocommit off. The record of a step must still be kept: the connection that
+// wrote it is thrown away.
+func TestUpgradeProviders_MySQLWithoutAutocommit(t *testing.T) {
+	cfg := serverUpgradeTargets()[1].open(t)
+	other := openTarget(t, cfg)
+	cfg.DSN += "&autocommit=0"
+	require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), upgradeSteps(), time.Minute))
+	assert.Equal(t, []int{1}, recordedSteps(t, other))
 }
 
 // endConnection ends the upgrade's own connection from another one, as a network fault would.

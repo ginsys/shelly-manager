@@ -166,7 +166,7 @@ func TestUpgrade_SQLiteForeignKeysWithAnUncheckableTable(t *testing.T) {
 func TestUpgrade_WaitStopsAtTheLimit(t *testing.T) {
 	wait := &upgradeWait{logger: testLogger(t), limit: 100 * time.Millisecond}
 	started := time.Now()
-	assert.True(t, wait.pause("a test", 0, 10*time.Second))
+	assert.False(t, wait.pause("a test", 0, 10*time.Second), "a try would start after the limit")
 	assert.Less(t, time.Since(started), time.Second)
 	assert.False(t, wait.pause("a test", 0, time.Second))
 }
