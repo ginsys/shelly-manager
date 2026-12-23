@@ -119,11 +119,40 @@ columns in a newer backup are ignored and missing ones are added at start. A bac
 while the database had uncheckpointed writes can miss them, because the backup copies the
 file as it is.
 
-Not covered: a process killed in the middle of the start-up apply. A kill between two of its
-steps can leave the previous database without its `-wal` in the `.pre-restore` copy, or leave
-a restored file that cannot be migrated with no rollback at the next start. The staged file is
-checked before this point, so the cases need a kill and a bad restore together. Restore the
-copy by hand as described above.
+A killed apply is safe to repeat: the next start, or the next run of the command below, goes on
+with it and does not make the `.pre-restore` copy a second time.
+
+Not covered: a kill while the start puts the previous database back after a failed restore can
+leave that database without its `-wal`, and a kill after the restore is recorded and before the
+restored file was opened leaves no rollback at the next start. Both need a kill and a bad restore
+together. Restore the copy by hand as described above. Also, after a killed run, a further restore
+that itself fails can forget that `.pre-restore` is the original: copy it elsewhere first.
+
+### Restoring with the server stopped (SQLite)
+
+`shelly-manager restore <backup file>` checks and applies a backup at once, where the database
+file is. Use it when the server does not start.
+
+1. Stop the server. **Stop a server of a release without this command yourself: the command does
+   not see it.**
+2. Run it as the server's user, with the server's configuration (`--config` or the `SHELLY_*`
+   variables, and the same working directory when the database path is relative):
+   `shelly-manager restore shelly-backup-<date>-<time>-<id>.sqlite.gz`. Stored backups are in the
+   export directory.
+3. Start the server.
+
+It reads only the database settings, so for example a missing key file does not stop it. It runs
+the checks of the staged restore, keeps the present file as `.pre-restore`, and does not open or
+upgrade the restored database, so it also replaces a damaged file or one from a newer version.
+It exits non-zero and leaves the database as it was when a server or command has the database
+open, when the backup fails a check, and for PostgreSQL and MySQL. Run it again after a killed
+run. Where the database file already holds exactly this backup, it says so and keeps the
+`.pre-restore` copy. A successful run drops a restore that was staged on the web page.
+
+The command knows that a server runs from a lock on `<database file>.lock`, which every program
+holds while it has the database open. A mount whose locks stay local (for example NFS with
+`local_lock`) does not show a server on another machine. Where the filesystem gives no lock, the
+server warns and runs, and the command refuses.
 
 ## Errors
 

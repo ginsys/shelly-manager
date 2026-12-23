@@ -1,8 +1,9 @@
 // Package restore replaces a SQLite database with a stored backup in two steps. Stage checks a copy
 // of the backup beside the live file while the server runs and records that a restore is pending;
-// ApplyPending swaps the checked copy in at the next start, before the database is opened. The live
-// file is never replaced under a running server, because services keep the handle they took at
-// start and nothing holds their writers back.
+// ApplyPending swaps the checked copy in at the next start, before the database is opened. Now does
+// both at once for the restore command, which holds the exclusive Lock. The live file is never
+// replaced under a running server, because services keep the handle they took at start and nothing
+// holds their writers back.
 package restore
 
 import (
@@ -43,7 +44,7 @@ const (
 	sqliteHeader  = "SQLite format 3\x00"
 )
 
-// mu serialises Stage, Cancel and ApplyPending: they all work on one directory.
+// mu serialises the functions that change the restore directory or read it.
 var mu sync.Mutex
 
 // freeBytes reports the space available to an unprivileged writer in dir. A variable, so a test can
@@ -55,6 +56,10 @@ var freeBytes = func(dir string) (uint64, error) {
 	}
 	return uint64(st.Bavail) * uint64(st.Bsize), nil //nolint:gosec // block counts are not negative
 }
+
+// reached marks the points where a killed run leaves a different state. A variable, so a test can end
+// the process there.
+var reached = func(string) {}
 
 // CheckError is a backup that cannot be restored. Its Reason is safe to show to a client: it names
 // no server path.
@@ -71,6 +76,9 @@ type PendingInfo struct {
 	BackupID string    `json:"backup_id"`
 	StagedAt time.Time `json:"staged_at"`
 	SHA256   string    `json:"sha256"`
+	// Kept: the .pre-restore copy holds the database from before this restore, side files included.
+	// A run that finds it set does not make the copy again, so a killed run cannot lose the original.
+	Kept bool `json:"kept,omitempty"`
 }
 
 // Result is what the last apply did. Its error is a fixed sentence and names no path: the detail
@@ -111,11 +119,22 @@ func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool) 
 
 	dir := Dir(live)
 	staged := filepath.Join(dir, stagedName)
+	tmp := filepath.Join(dir, stagedName+".tmp")
+	// A killed run leaves these; they are not free space until they are gone.
+	_ = os.Remove(tmp)
+	old, oldErr := readPending(dir)
+	if old == nil && oldErr == nil {
+		_ = os.Remove(staged)
+	}
+	kept := old != nil && old.Kept && exists(live+".pre-restore")
 	free, err := freeBytes(filepath.Dir(live))
 	if err != nil {
 		return fmt.Errorf("read the free space: %w", err)
 	}
-	reserve := liveSize(live)
+	var reserve uint64
+	if !kept {
+		reserve = liveSize(live)
+	}
 	need := reserve + free/20
 	if free <= need {
 		return refuse("There is not enough free space beside the database: about %s are needed for the previous database, and %s are free", human(reserve), human(free))
@@ -126,10 +145,9 @@ func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool) 
 	if err = os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create the restore directory: %w", err)
 	}
-	tmp := filepath.Join(dir, stagedName+".tmp")
 	defer func() {
 		_ = os.Remove(tmp)
-		if dryRun && !dirExisted {
+		if !dirExisted {
 			_ = os.Remove(dir) // only succeeds while empty
 		}
 	}()
@@ -143,6 +161,7 @@ func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool) 
 	if dryRun {
 		return nil
 	}
+	reached("staging")
 	sum, err := fileSHA(tmp)
 	if err != nil {
 		return fmt.Errorf("hash the staged file: %w", err)
@@ -150,9 +169,11 @@ func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool) 
 	if err = os.Rename(tmp, staged); err != nil {
 		return fmt.Errorf("stage the file: %w", err)
 	}
-	info := PendingInfo{BackupID: backupID, StagedAt: time.Now().UTC(), SHA256: sum}
+	info := PendingInfo{BackupID: backupID, StagedAt: time.Now().UTC(), SHA256: sum, Kept: kept}
 	if err = writeJSON(filepath.Join(dir, pendingName), info); err != nil {
-		_ = clearPending(dir) // the old marker would point at bytes this stage replaced
+		if !kept {
+			_ = clearPending(dir) // the old marker would point at bytes this stage replaced
+		} // else the old marker stays: it alone says that the kept copy is the original
 		return fmt.Errorf("record the pending restore: %w", err)
 	}
 	return nil
@@ -217,42 +238,108 @@ func ApplyPending(live string, logger *logging.Logger) bool {
 		return false
 	}
 
-	sum, err := fileSHA(staged)
-	if err != nil {
-		return fail("The staged file is missing; an earlier apply may have completed", err)
+	pre := live + ".pre-restore"
+	done := func() bool {
+		recordResult(dir, Result{Status: StatusApplied, BackupID: p.BackupID})
+		reached("result")
+		_ = os.Remove(filepath.Join(dir, pendingName))
+		logger.Info("Restore applied", "backup_id", p.BackupID)
+		return true
 	}
-	if sum != p.SHA256 {
-		return fail("The staged file changed after it was checked", nil)
+	// Kept and no staged file: a killed run swapped it in and did not get to record that.
+	if p.Kept && !exists(staged) {
+		return done()
 	}
-	if err := keepPreRestore(live); err != nil {
-		return fail("The live database could not be copied, so nothing was replaced", err)
-	}
-	// From here the old database may lose its side files. A failure that keeps it must give them back.
+	// From the copy on, the old database may lose its side files. A failure that keeps it must give
+	// them back, but only while the live file still is that database: a -wal of the old database beside
+	// any other file would be replayed into it.
 	failKept := func(msg string, cause error) bool {
-		for _, side := range keptSides {
-			if exists(live+".pre-restore"+side) && !exists(live+side) {
-				if err := copyFile(live+".pre-restore"+side, live+side); err != nil {
-					logger.Error("Restore could not put a file beside the old database back", "file", side, "error", err)
+		if p.Kept && sameBytes(live, pre) {
+			for _, side := range keptSides {
+				if exists(pre+side) && !exists(live+side) {
+					if copyErr := copyFile(pre+side, live+side); copyErr != nil {
+						logger.Error("Restore could not put a file beside the old database back", "file", side, "error", copyErr)
+					}
 				}
 			}
 		}
 		return fail(msg, cause)
+	}
+
+	sum, err := fileSHA(staged)
+	if err != nil {
+		return failKept("The staged file is missing; an earlier apply may have completed", err)
+	}
+	if sum != p.SHA256 {
+		return failKept("The staged file changed after it was checked", nil)
+	}
+	if !p.Kept || !exists(pre) {
+		if err := keepPreRestore(live); err != nil {
+			return fail("The live database could not be copied, so nothing was replaced", err)
+		}
+		p.Kept = true
+		if err := writeJSON(filepath.Join(dir, pendingName), p); err != nil {
+			return fail("The restore could not be recorded, so nothing was replaced", err)
+		}
+		reached("kept")
 	}
 	for _, side := range staleSides {
 		if err := os.Remove(live + side); err != nil && !os.IsNotExist(err) {
 			return failKept("A file beside the old database could not be removed, so nothing was replaced", err)
 		}
 	}
+	reached("sides")
 	if fi, statErr := os.Stat(live); statErr == nil {
 		_ = os.Chmod(staged, fi.Mode().Perm())
 	}
 	if err := os.Rename(staged, live); err != nil {
 		return failKept("The staged file could not be moved into place", err)
 	}
-	recordResult(dir, Result{Status: StatusApplied, BackupID: p.BackupID})
-	_ = os.Remove(filepath.Join(dir, pendingName))
-	logger.Info("Restore applied", "backup_id", p.BackupID)
-	return true
+	reached("swapped")
+	return done()
+}
+
+// Now stages the backup and applies it at once, or reports that the live file already holds it. Call
+// it only while the lock from Lock is held exclusively.
+func Now(ctx context.Context, live, backupPath, backupID string, logger *logging.Logger) (already bool, err error) {
+	if err = Stage(ctx, live, backupPath, backupID, false); err != nil {
+		return false, err
+	}
+	if already, err = dropIfInPlace(live); already || err != nil {
+		return already, err
+	}
+	if ApplyPending(live, logger) {
+		return false, nil
+	}
+	if res, err := LastResult(live); err == nil && res != nil {
+		return false, errors.New(res.Error)
+	}
+	return false, errors.New("the restore was not applied")
+}
+
+// dropIfInPlace forgets the staged restore when the live file already holds it and no side file
+// could change what it holds. So a repeated command leaves the kept copy of the first one alone.
+func dropIfInPlace(live string) (bool, error) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	for _, side := range keptSides {
+		if exists(live + side) {
+			return false, nil
+		}
+	}
+	dir := Dir(live)
+	if !sameBytes(live, filepath.Join(dir, stagedName)) {
+		return false, nil
+	}
+	return true, clearPending(dir)
+}
+
+// sameBytes reports whether both files can be read and hold the same bytes.
+func sameBytes(a, b string) bool {
+	x, errA := fileSHA(a)
+	y, errB := fileSHA(b)
+	return errA == nil && errB == nil && x == y
 }
 
 // Rollback puts the pre-restore copy back after the restored database could not be opened or
@@ -322,6 +409,7 @@ func keepPreRestore(live string) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	reached("copy")
 	for _, side := range keptSides {
 		if exists(live + side) {
 			if err := copyFile(live+side, pre+side); err != nil {

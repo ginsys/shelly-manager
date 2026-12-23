@@ -1,0 +1,318 @@
+package main
+
+import (
+	"database/sql"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/glebarez/sqlite"
+
+	"github.com/ginsys/shelly-manager/internal/testutil"
+)
+
+// restoreRig is a SQLite installation in a temporary directory, run by the built program.
+type restoreRig struct {
+	binary, dir, config, live, addr string
+}
+
+func newRestoreRig(t *testing.T, binary string) *restoreRig {
+	t.Helper()
+	addr := freeAddr(t)
+	cmd, _ := serverCommand(t, binary, addr, "")
+	return &restoreRig{binary: binary, dir: cmd.Dir, config: cmd.Args[2], live: filepath.Join(cmd.Dir, "server.db"), addr: addr}
+}
+
+// run runs the program on the rig's configuration, without the caller's SHELLY_ variables.
+func (r *restoreRig) run(t *testing.T, env []string, args ...string) (string, error) {
+	t.Helper()
+	cmd := exec.Command(r.binary, append([]string{"--config", r.config}, args...)...) // #nosec G204 -- this test's binary
+	cmd.Dir = r.dir
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, "SHELLY_") {
+			cmd.Env = append(cmd.Env, v)
+		}
+	}
+	cmd.Env = append(cmd.Env, env...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func (r *restoreRig) restore(t *testing.T, backup string) string {
+	t.Helper()
+	out, err := r.run(t, nil, "restore", backup)
+	if err != nil {
+		t.Fatalf("restore: %v\n%s", err, out)
+	}
+	return out
+}
+
+// server starts the server. stop ends it with sig and waits for it.
+func (r *restoreRig) server(t *testing.T) (cmd *exec.Cmd, stop func(sig syscall.Signal)) {
+	t.Helper()
+	cmd = exec.Command(r.binary, "--config", r.config, "server") // #nosec G204 -- this test's binary
+	cmd.Dir = r.dir
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, "SHELLY_") {
+			cmd.Env = append(cmd.Env, v)
+		}
+	}
+	output := &lockedBuffer{}
+	cmd.Stdout, cmd.Stderr = output, output
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	ended := false
+	stop = func(sig syscall.Signal) {
+		if ended {
+			return
+		}
+		ended = true
+		_ = cmd.Process.Signal(sig)
+		_ = cmd.Wait()
+	}
+	t.Cleanup(func() {
+		stop(syscall.SIGKILL)
+		if t.Failed() {
+			t.Logf("server output:\n%s", output.String())
+		}
+	})
+	waitForListener(t, r.addr, true, 30*time.Second)
+	return cmd, stop
+}
+
+func (r *restoreRig) addDevice(t *testing.T, name string, n int) {
+	t.Helper()
+	body := `{"ip":"192.0.2.` + strconv.Itoa(n) + `","mac":"AA:BB:CC:00:00:0` + strconv.Itoa(n) +
+		`","type":"SHSW-1","name":"` + name + `","settings":"{\"gen\":1}"}`
+	req, err := http.NewRequest(http.MethodPost, "http://"+r.addr+"/api/v1/devices", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("add %s: %v", name, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if answer, _ := io.ReadAll(resp.Body); resp.StatusCode > 299 {
+		t.Fatalf("add %s: %d %s", name, resp.StatusCode, answer)
+	}
+}
+
+// backedUp runs a server that stores one device, stops it, and writes a backup of the database.
+func (r *restoreRig) backedUp(t *testing.T) string {
+	t.Helper()
+	_, stop := r.server(t)
+	r.addDevice(t, "before-backup", 1)
+	stop(syscall.SIGTERM)
+	backup := filepath.Join(r.dir, "backup.sqlite")
+	sqliteExec(t, r.live, "VACUUM INTO '"+backup+"'")
+	return backup
+}
+
+// snapshot is every file under the rig's directory with its content.
+func (r *restoreRig) snapshot(t *testing.T) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(r.dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			files[path+"/"] = ""
+			return nil
+		}
+		data, err := os.ReadFile(path) // #nosec G304 -- a file of this test
+		files[path] = string(data)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	return files
+}
+
+// refused runs restore and wants a failure that says want and leaves every file as it was.
+func (r *restoreRig) refused(t *testing.T, backup, want string) string {
+	t.Helper()
+	before := r.snapshot(t)
+	out, err := r.run(t, nil, "restore", backup)
+	if err == nil {
+		t.Fatalf("restore succeeded:\n%s", out)
+	}
+	if !strings.Contains(out, want) {
+		t.Errorf("want %q in the output:\n%s", want, out)
+	}
+	after := r.snapshot(t)
+	for path, content := range after {
+		if was, ok := before[path]; !ok {
+			t.Errorf("the refusal made %s", path)
+		} else if was != content {
+			t.Errorf("the refusal changed %s", path)
+		}
+	}
+	for path := range before {
+		if _, ok := after[path]; !ok {
+			t.Errorf("the refusal removed %s", path)
+		}
+	}
+	return out
+}
+
+func (r *restoreRig) devices(t *testing.T) string {
+	t.Helper()
+	out, err := r.run(t, nil, "list")
+	if err != nil {
+		t.Fatalf("list: %v\n%s", err, out)
+	}
+	return out
+}
+
+func sqliteExec(t *testing.T, path string, statements ...string) {
+	t.Helper()
+	db, err := sql.Open(sqlite.DriverName, path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	for _, s := range statements {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
+}
+
+func TestRestoreCommand(t *testing.T) {
+	binary := buildTestBinary(t)
+
+	t.Run("a killed server's database goes back, and the previous one is kept", func(t *testing.T) {
+		r := newRestoreRig(t, binary)
+		backup := r.backedUp(t)
+		_, stop := r.server(t)
+		r.addDevice(t, "after-backup", 2)
+		stop(syscall.SIGKILL)
+		if err := os.WriteFile(r.live+"-journal", []byte("a journal"), 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+
+		out := r.restore(t, backup)
+
+		for _, want := range []string{r.live, r.live + ".pre-restore"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("want %q in the output:\n%s", want, out)
+			}
+		}
+		for _, kept := range []string{".pre-restore", ".pre-restore-wal", ".pre-restore-journal"} {
+			if _, err := os.Stat(r.live + kept); err != nil {
+				t.Errorf("not kept: %v", err)
+			}
+		}
+		if out := r.restore(t, backup); !strings.Contains(out, "already") {
+			t.Errorf("a repeated command says the backup is in place:\n%s", out)
+		}
+		_, stop = r.server(t)
+		stop(syscall.SIGTERM)
+		list := r.devices(t)
+		if !strings.Contains(list, "before-backup") || strings.Contains(list, "after-backup") {
+			t.Errorf("want the backup's devices only:\n%s", list)
+		}
+	})
+
+	t.Run("a running server refuses", func(t *testing.T) {
+		r := newRestoreRig(t, binary)
+		backup := r.backedUp(t)
+		server, _ := r.server(t)
+		// Stopped, so that its own writes do not move the files between the two readings.
+		if err := server.Process.Signal(syscall.SIGSTOP); err != nil {
+			t.Fatalf("stop: %v", err)
+		}
+		defer func() { _ = server.Process.Signal(syscall.SIGCONT) }()
+
+		r.refused(t, backup, "stop it first")
+	})
+
+	t.Run("a backup that cannot be restored refuses", func(t *testing.T) {
+		r := newRestoreRig(t, binary)
+		backup := r.backedUp(t)
+		data, err := os.ReadFile(backup)
+		if err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		damaged := filepath.Join(r.dir, "damaged.sqlite")
+		text := filepath.Join(r.dir, "text.sqlite")
+		for path, content := range map[string][]byte{damaged: data[:len(data)/2+100], text: []byte("not a database")} {
+			if err := os.WriteFile(path, content, 0o600); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+		}
+		foreign := filepath.Join(r.dir, "foreign.sqlite")
+		sqliteExec(t, foreign, "CREATE TABLE other (id INTEGER)")
+
+		r.refused(t, damaged, "damaged")
+		r.refused(t, text, "not a SQLite database")
+		r.refused(t, foreign, "devices")
+		r.refused(t, filepath.Join(r.dir, "none.sqlite"), "none.sqlite")
+		r.refused(t, r.live, "copy it elsewhere")
+	})
+
+	t.Run("PostgreSQL and MySQL refuse", func(t *testing.T) {
+		for _, provider := range []string{"postgresql", "mysql"} {
+			r := newRestoreRig(t, binary)
+			config := "database:\n  provider: " + provider + "\n  dsn: \"" + provider + "://u:not-for-output@127.0.0.1:1/db\"\n"
+			if err := os.WriteFile(r.config, []byte(config), 0o600); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			out := r.refused(t, r.config, "SQLite")
+			if strings.Contains(out, "not-for-output") {
+				t.Errorf("the output shows the password:\n%s", out)
+			}
+		}
+	})
+
+	t.Run("a damaged and a newer database are restored over", func(t *testing.T) {
+		for name, spoil := range map[string]func(*restoreRig){
+			"damaged": func(r *restoreRig) {
+				if err := os.WriteFile(r.live, []byte(strings.Repeat("damaged ", 1000)), 0o600); err != nil {
+					t.Fatalf("write: %v", err)
+				}
+			},
+			"newer": func(r *restoreRig) { sqliteExec(t, r.live, "UPDATE server_requirement SET oldest_step = 999") },
+		} {
+			r := newRestoreRig(t, binary)
+			backup := r.backedUp(t)
+			spoil(r)
+
+			// A secret that cannot be read stops a server, and must not stop a restore.
+			out, err := r.run(t, []string{"SHELLY_SECURITY_ADMIN_API_KEY_FILE=" + filepath.Join(r.dir, "no-key")}, "restore", backup)
+			if err != nil {
+				t.Fatalf("%s: %v\n%s", name, err, out)
+			}
+
+			_, stop := r.server(t)
+			stop(syscall.SIGTERM)
+			if list := r.devices(t); !strings.Contains(list, "before-backup") {
+				t.Errorf("%s: %s", name, list)
+			}
+		}
+	})
+
+	t.Run("no database file yet", func(t *testing.T) {
+		r := newRestoreRig(t, binary)
+		backup := filepath.Join(testutil.TempDir(t), "backup.sqlite")
+		sqliteExec(t, backup, "CREATE TABLE devices (id INTEGER PRIMARY KEY)")
+
+		if out := r.restore(t, backup); !strings.Contains(out, "No database file was there") {
+			t.Errorf("output:\n%s", out)
+		}
+	})
+}
