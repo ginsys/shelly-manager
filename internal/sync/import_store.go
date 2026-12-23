@@ -145,9 +145,10 @@ func discoveredIdentityError(in DiscoveredDeviceData) error {
 // IP index at the first update although the final state has no clash. This phase moves every
 // matched device whose address changes to a placeholder address of its own, once per device,
 // inside the same transaction, and the second phase then writes the archived values. A device the
-// archive does not overwrite keeps its address, so an archived address that it holds still fails
-// the update. A placeholder is random, so a stored or archived address matches it under no
-// collation in practice, and it never survives: a later failure rolls the transaction back.
+// archive does not overwrite, or whose entry has no address, keeps its address, so an archived
+// address that it holds still fails the import. A placeholder is random, so a stored or archived
+// address matches it under no collation in practice, and it never survives: a later failure rolls
+// the transaction back.
 func releaseOverwrittenAddresses(tx *gorm.DB, data *ExportData) error {
 	released := make(map[uint]bool, len(data.Devices))
 	for _, in := range data.Devices {
@@ -159,7 +160,7 @@ func releaseOverwrittenAddresses(tx *gorm.DB, data *ExportData) error {
 		if lookup.Error != nil {
 			return fmt.Errorf("look up device %s: %w", in.MAC, lookup.Error)
 		}
-		if existing.IP == in.IP || released[existing.ID] {
+		if in.IP == "" || existing.IP == in.IP || released[existing.ID] {
 			continue
 		}
 		released[existing.ID] = true
@@ -180,6 +181,32 @@ func releasePlaceholder(id uint) string {
 	token := make([]byte, 16)
 	_, _ = rand.Read(token)
 	return fmt.Sprintf("import-hold-%d-%s", id, hex.EncodeToString(token))
+}
+
+// checkImportAddress refuses an address the import may not write to the device stored as existing,
+// which is the zero value for a new one. A new or changed address must pass the rule of the device
+// routes; a released device holds a placeholder, so its address counts as changed. An address that
+// another device holds would fail on the unique IP index, with an error the API answers as an
+// internal one, so it is refused here. The error never repeats the address.
+func checkImportAddress(tx *gorm.DB, in DeviceData, existing database.Device) error {
+	if in.IP != "" && in.IP != existing.IP && !configuration.ValidDeviceAddress(in.IP) {
+		return fmt.Errorf("%w: device %s: ip is not a valid device address (see docs/guides/sma-format.md)",
+			ErrInvalidImportData, in.MAC)
+	}
+
+	var holder database.Device
+	err := tx.Select("mac").Where("ip = ? AND id <> ?", in.IP, existing.ID).Take(&holder).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil
+	case err != nil:
+		return fmt.Errorf("look up the address of device %s: %w", in.MAC, err)
+	case in.IP == "":
+		return fmt.Errorf("%w: device %s: ip is empty, and device %s has none either",
+			ErrInvalidImportData, in.MAC, holder.MAC)
+	default:
+		return fmt.Errorf("%w: device %s: ip is already used by device %s", ErrInvalidImportData, in.MAC, holder.MAC)
+	}
 }
 
 func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *ImportApplyResult, restored map[uint]bool) error {
@@ -224,6 +251,9 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 				Status: in.Status, LastSeen: lastSeen, Settings: settings, DesiredConfig: desired,
 				CreatedAt: in.CreatedAt, UpdatedAt: in.UpdatedAt,
 			}
+			if err := checkImportAddress(tx, in, database.Device{}); err != nil {
+				return err
+			}
 			if err := tx.Create(&device).Error; err != nil {
 				return fmt.Errorf("create device %s: %w", in.MAC, err)
 			}
@@ -248,8 +278,15 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 			result.Skipped++
 		default:
 			updates := map[string]interface{}{
-				"ip": in.IP, "type": in.Type, "name": in.Name, "firmware": in.Firmware,
+				"type": in.Type, "name": in.Name, "firmware": in.Firmware,
 				"status": in.Status, "settings": settings,
+			}
+			// An empty archived address means that none is known: keep the stored value.
+			if in.IP != "" {
+				if err := checkImportAddress(tx, in, existing); err != nil {
+					return err
+				}
+				updates["ip"] = in.IP
 			}
 			// A zero last_seen means the archive never saw the device: keep the stored value.
 			if !in.LastSeen.IsZero() {

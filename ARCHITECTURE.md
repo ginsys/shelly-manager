@@ -60,7 +60,7 @@ Flow D. Import an SMA archive
 2. It checks the format version, the structure, the record count and the checksum. Any failure refuses the whole archive.
 3. It checks the identity of each record with `sync.ValidateImportIdentities`. A preview and a real import use the same check.
 4. A dry run or a validate-only request stops here and writes nothing.
-5. A real import writes the devices, templates and discovered devices in one database transaction. If it fails, nothing is written. Records that already exist stay as they are unless the request sets `force_overwrite`. Network, plugin and system settings in the archive are not restored, and the result says so.
+5. A real import writes the devices, templates and discovered devices in one database transaction. If it fails, nothing is written. Records that already exist stay as they are unless the request sets `force_overwrite`. A new or changed device address must pass the rule of the device routes, and an address that another device holds is refused. Network, plugin and system settings in the archive are not restored, and the result says so.
 
 Export runs the other way: `SyncEngine.Export` loads the data, masks secrets unless the request sets `exclude_sensitive` to false, and the plugin writes under the export root. The agent enrolment and notification delivery are not shown here.
 
