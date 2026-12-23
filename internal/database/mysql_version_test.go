@@ -42,8 +42,9 @@ func TestCheckMySQLVersion(t *testing.T) {
 	}
 }
 
-// The check runs before the upgrade: a server that is refused gets no table.
-func TestManagedDeployment_AnOldMySQLGetsNoSchema(t *testing.T) {
+// The check runs before the upgrade: a server that is refused gets no table. The name puts it in CI's job
+// with a MySQL server, which runs TestUpgradeProviders_ tests.
+func TestUpgradeProviders_ARefusedMySQLGetsNoSchema(t *testing.T) {
 	cfg := setupMySQLFixture(t).config
 	cfg.LogLevel = "silent"
 	read := mysqlServerVersion
