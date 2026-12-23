@@ -64,6 +64,8 @@ Flow D. Import an SMA archive
 
 Export runs the other way: `SyncEngine.Export` loads the data, masks secrets unless the request sets `exclude_sensitive` to false, and the plugin writes under the export root. The export routes call `SyncEngine.ExportAndStore`, which also keeps what a file plugin wrote in the database (table `export_contents`), so any server on it can serve and delete the export. The agent enrolment and notification delivery are not shown here.
 
+Flow E. Set up one new device from the web page. The page creates a `provision_named_device` task. An agent claims it on its next poll, configures only the device with the named network, sends the Wi-Fi settings last and reports that the settings were sent.
+
 ## 4. Rules the code keeps
 
 "Enforced by" names the test or CI job that fails when the rule breaks.
@@ -78,6 +80,7 @@ Export runs the other way: `SyncEngine.Export` loads the data, masks secrets unl
 | The Prometheus address, `/api/v1/metrics/prometheus`, never takes the admin key. With a metrics key (`security.metrics_api_key`) set only that key opens it; with none it is open, and in a managed deployment closed. | `TestPrometheusAddress` in `internal/api/managed_test.go` |
 | The live metrics connection does not take the admin key from its address. With an admin key set it opens for a bearer header, or for a connection key that opens one connection, on any server of the database, within 30 seconds. The database keeps only a hash of that key. | `TestWebSocketKey_*` in `internal/api/websocket_key_test.go` and `internal/metrics/websocket_key_test.go` |
 | In a managed deployment (`security.managed_deployment`) the server does not start without a usable admin key, and the admin key and the metrics switch cannot be changed at runtime. | `TestValidateManagedDeployment` in `internal/config/managed_test.go` and `TestServerProcess_RefusesAnUnsafeStart` in `cmd/shelly-manager/managed_test.go` (start); `TestManagedDeployment_RefusesRuntimeChanges` and `TestManagedDeployment_RefusesToEnableMetrics` in `internal/api/managed_test.go` (runtime) |
+| A task whose config holds a secret is claimed only with the agent's own token, and its secrets are replaced by `********` when it ends. | `TestNamedDeviceTask_OnlyTheClaimingAgentGetsThePassword` and `TestNamedDeviceTask_ThePasswordGoesWhenTheTaskEnds` in `internal/api/named_device_task_test.go` |
 | A client address comes from a proxy header only on a connection from a trusted proxy. Every place that needs one calls `security.ClientIP`; that no other code reads the headers is by review. | `TestRequestLimitClientAddress`, `TestWebSocketLimitClientAddress` and `TestRegisterClientAddress` in `internal/api/client_ip_test.go` |
 | Every call the UI makes has a registered route. | `TestRouteContract` in `internal/api/route_contract_test.go` |
 | WebSocket message types are the same in Go and TypeScript. | `TestMessageTypeManifestParity` in `internal/metrics/contract_test.go` |

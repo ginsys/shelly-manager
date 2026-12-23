@@ -3,9 +3,10 @@ import { ref, computed } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 
 // Capture the options the store gives the socket composable; the url function is the thing under test.
-let captured: { url: () => Promise<string> } | null = null
+type Captured = { url: () => Promise<string>; onError: (event: unknown) => void }
+let captured: Captured | null = null
 vi.mock('@/composables/useWebSocket', () => ({
-  useWebSocket: (opts: { url: () => Promise<string> }) => {
+  useWebSocket: (opts: Captured) => {
     captured = opts
     return {
       status: ref('closed'),
@@ -77,5 +78,26 @@ describe('metrics socket URL', () => {
     vi.mocked(requestWebSocketKey).mockRejectedValueOnce(new Error('refused'))
 
     await expect(captured!.url()).rejects.toThrow('refused')
+  })
+
+  it('goes to the server of an absolute API base', async () => {
+    ;(window as any).__API_BASE__ = 'http://api.example:8080/api/v1'
+    vi.mocked(requestWebSocketKey).mockResolvedValueOnce({ key: 'k' })
+
+    try {
+      expect(await captured!.url()).toBe('ws://api.example:8080/metrics/ws?key=k')
+    } finally {
+      delete (window as any).__API_BASE__
+    }
+  })
+
+  it('keeps the key out of the console when the socket fails', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // A browser's error event leads to its socket, and the socket holds the address.
+    captured!.onError({ target: { url: 'ws://host/metrics/ws?key=the-key' } })
+
+    expect(logged).toHaveBeenCalled()
+    expect(JSON.stringify(logged.mock.calls)).not.toContain('the-key')
+    logged.mockRestore()
   })
 })

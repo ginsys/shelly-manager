@@ -10,7 +10,8 @@ import (
 )
 
 // A database at the server list step gets the table of the live connection's keys from the next
-// step; a second start changes nothing and keeps the rows.
+// step. That step runs again after an interruption that left the table and no record, and keeps the
+// rows.
 func checkWebSocketKeyStep(t *testing.T, targets []upgradeTarget) {
 	for _, target := range targets {
 		t.Run(target.name, func(t *testing.T) {
@@ -24,6 +25,8 @@ func checkWebSocketKeyStep(t *testing.T, targets []upgradeTarget) {
 			require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), upgradeSteps(), time.Minute))
 			require.True(t, db.Migrator().HasTable("websocket_keys"))
 			require.NoError(t, AddWebSocketKey(db, "kept", 10))
+			// As MySQL leaves it when the start stops after the table and before the record.
+			require.NoError(t, db.Exec("DELETE FROM schema_steps WHERE number = ?", provider.ServerListStep+1).Error)
 
 			require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), upgradeSteps(), time.Minute))
 			used, err := UseWebSocketKey(db, "kept", 9)
@@ -35,6 +38,8 @@ func checkWebSocketKeyStep(t *testing.T, targets []upgradeTarget) {
 }
 
 func TestUpgrade_WebSocketKeys(t *testing.T) {
+	// `make test` sets the test mode, which locks a SQLite file to one server.
+	t.Setenv("SHELLY_SECURITY_VALIDATION_TEST_MODE", "")
 	checkWebSocketKeyStep(t, sqliteUpgradeTargets())
 }
 

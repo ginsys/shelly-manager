@@ -156,6 +156,10 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 	// The decoder skips a BEGIN line that lacks a dash, so the intermediate after it still decodes.
 	shortBeforeValid := filepath.Join(dir, "short-before-valid")
 	writeFile(t, shortBeforeValid, bytes.Join([][]byte{leaf.cert, []byte("----BEGIN CERTIFICATE-----\nMIIB\n"), intermediate}, nil))
+	// The whole block is skipped, and only its END line shows that it was there.
+	misspelledBegin := filepath.Join(dir, "misspelled-begin")
+	writeFile(t, misspelledBegin, bytes.Join([][]byte{leaf.cert,
+		bytes.Replace(intermediate, []byte("BEGIN"), []byte("BEIGN"), 1), intermediate}, nil))
 	notACert := filepath.Join(dir, "not-a-cert")
 	writeFile(t, notACert, append(append([]byte(nil), leaf.cert...),
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("junk")})...))
@@ -175,6 +179,7 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 		"cut in the next dashes":     {cutInDashes, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"next BEGIN line malformed":  {shortDashes, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"short BEGIN, then a cert":   {shortBeforeValid, leafKey, []string{"server.tls.cert_file", "unfinished"}},
+		"misspelled BEGIN, a cert":   {misspelledBegin, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"intermediate that is none":  {notACert, leafKey, []string{"server.tls.cert_file"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -198,7 +203,8 @@ func TestServerTLS_TextBetweenTheBlocksLoads(t *testing.T) {
 	keyFile := filepath.Join(dir, "leaf.key")
 	writeFile(t, keyFile, leaf.key)
 	certFile := filepath.Join(dir, "chain")
-	writeFile(t, certFile, bytes.Join([][]byte{leaf.cert, []byte("---\n"), newPair(t, "intermediate").cert}, nil))
+	// VENDOR holds the letters END.
+	writeFile(t, certFile, bytes.Join([][]byte{leaf.cert, []byte("---\n--- VENDOR NOTES ---\n"), newPair(t, "intermediate").cert}, nil))
 
 	got, err := serverTLS(certFile, keyFile, func(error) {})
 	if err != nil || got == nil {

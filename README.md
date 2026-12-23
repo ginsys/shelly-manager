@@ -32,14 +32,6 @@ serve it. One stored export is at most 32 MiB, and it is removed after 30 days o
 the newest 50. An SMA, JSON or YAML export leaves a file on the server only with
 `config.output_path`. See [Stored exports](docs/api/API_EXPORT_IMPORT.md#stored-exports).
 
-The server keeps an SMA, JSON, YAML or GitOps export in its database:
-
-- An SMA, JSON or YAML export leaves a file on the server only with `output_path`.
-- One stored export is at most 32 MiB.
-- Stored exports are removed after 30 days or beyond the newest 50. A file written to the server's disk stays.
-
-See [Stored exports](docs/api/API_EXPORT_IMPORT.md#stored-exports).
-
 ### Database Backup (`.db`)
 - **Use Case**: Full system backup including all data
 - **Format**: SQLite database file

@@ -1,6 +1,9 @@
 package metrics
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -138,8 +141,9 @@ func TestWebSocketKey_OnlyAHashIsStored(t *testing.T) {
 
 	rows := f.rows(t)
 	require.Len(t, rows, 1)
-	assert.Len(t, rows[0].Hash, 64)
-	assert.NotContains(t, rows[0].Hash, key)
+	mac := hmac.New(sha256.New, []byte(keyAdmin))
+	mac.Write([]byte(key))
+	assert.Equal(t, hex.EncodeToString(mac.Sum(nil)), rows[0].Hash)
 }
 
 func TestWebSocketKey_AnAdminKeyChangeEndsIt(t *testing.T) {

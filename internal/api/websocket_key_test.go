@@ -118,6 +118,8 @@ func dialLive(url, query, bearer string) int {
 }
 
 func sqliteKeyConfig(t *testing.T) provider.DatabaseConfig {
+	// `make test` sets the test mode, which locks a SQLite file to one server.
+	t.Setenv("SHELLY_SECURITY_VALIDATION_TEST_MODE", "")
 	return provider.DatabaseConfig{Provider: "sqlite", DSN: filepath.Join(t.TempDir(), "shelly.db"), LogLevel: "error"}
 }
 
