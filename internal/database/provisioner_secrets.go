@@ -22,13 +22,6 @@ func taskCanRun(status string) bool {
 // removeSecrets replaces every secret of the task's config, in memory, with the placeholder.
 func removeSecrets(task *ProvisioningTask) { redact.Mask(task.Config, redact.Placeholder) }
 
-// HoldsPlaceholder says whether a secret of the config is the placeholder itself and no other secret is held.
-// Such a task would read as one without a secret.
-func HoldsPlaceholder(config map[string]interface{}) bool {
-	_, removed := secretsOf(config)
-	return removed
-}
-
 // secretsOf says whether the config holds a secret value (held), or held one that was removed (removed).
 func secretsOf(config map[string]interface{}) (held, removed bool) {
 	with := func(mask *string) any {

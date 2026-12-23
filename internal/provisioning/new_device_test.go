@@ -134,19 +134,26 @@ func TestSetUp_ALostAnswerToTheWiFiSettingsSaysTheDeviceMayHaveThem(t *testing.T
 	assert.Contains(t, err.Error(), "may already have the settings")
 }
 
-// An empty answer with status 200 is no acknowledgement: the device may have left with the settings.
+// An answer with status 200 and neither a result nor an error is no acknowledgement: the device may have
+// left with the settings.
 func TestSetUp_AnEmptyAnswerToTheWiFiSettingsSaysTheDeviceMayHaveThem(t *testing.T) {
-	calls := 0
-	d := startDevice(t, gen2About, func(w http.ResponseWriter, _ *http.Request) {
-		if calls++; calls != 2 { // the second call writes the Wi-Fi settings
-			_, _ = w.Write([]byte(`{"id":1,"result":{}}`))
-		}
-	})
+	for _, reply := range []string{"", "null", "{}"} {
+		t.Run("reply "+reply, func(t *testing.T) {
+			calls := 0
+			d := startDevice(t, gen2About, func(w http.ResponseWriter, _ *http.Request) {
+				if calls++; calls != 2 { // the second call writes the Wi-Fi settings
+					_, _ = w.Write([]byte(`{"id":1,"result":null}`))
+					return
+				}
+				_, _ = w.Write([]byte(reply))
+			})
 
-	_, err := setUp(t, d, toHomeNet())
+			_, err := setUp(t, d, toHomeNet())
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "may already have the settings")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "may already have the settings")
+		})
+	}
 }
 
 func TestSetUp_CloudIsWrittenOnlyWhenAskedFor(t *testing.T) {

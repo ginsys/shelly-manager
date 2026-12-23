@@ -69,6 +69,7 @@ describe('NewDeviceSetup', () => {
     await wrapper.find('.secondary-button').trigger('click')
     await wrapper.find('.primary-button').trigger('click')
     await wrapper.find('#password').setValue('the-next-password')
+    expect(wrapper.find('.primary-button').attributes('disabled')).toBeUndefined()
     answer({ id: 'task_1' })
     await flushPromises()
     expect((wrapper.find('#password').element as HTMLInputElement).value).toBe('the-next-password')

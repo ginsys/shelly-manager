@@ -214,6 +214,9 @@ func TestCreateTask_BothRoutesCheckTheTypeAndTheNetworkValues(t *testing.T) {
 		code, answer = s.admin(http.MethodPost, "/api/v1/provisioner/tasks", body)
 		assert.Equal(t, http.StatusBadRequest, code, "%s: %s", key, answer)
 	}
+	code, answer = s.admin(http.MethodPost, "/api/v1/provisioner/tasks",
+		`{"type":"provision_named_device","target_ssid":"HomeNet","config":{"device_ssid":"shelly1-AABBCC","password":"********","auth_password":"set"}}`)
+	assert.Equal(t, http.StatusBadRequest, code, "the mask beside another secret: %s", answer)
 }
 
 // A named task sets up the device of its network name, so the page names that one and no stored device.

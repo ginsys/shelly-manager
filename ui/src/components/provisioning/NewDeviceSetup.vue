@@ -76,12 +76,13 @@ async function handleSubmit() {
     // request ran, or a page that was left, says it in the app notice.
     reportLate(e, { action: 'Create setup task', resource: 'Provisioning task' }, cancelled)
   } finally {
-    isSubmitting.value = false
+    if (sentFrom === formNumber) isSubmitting.value = false
   }
 }
 
 function handleCancel() {
   formNumber++
+  isSubmitting.value = false
   showForm.value = false
   password.value = ''
   error.value = ''

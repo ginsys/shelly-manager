@@ -599,8 +599,9 @@ func (sp *ShellyProvisioner) writeGen1(ctx context.Context, device Unprovisioned
 	return sp.send(ctx, "POST", "http://"+device.IP+path, "application/x-www-form-urlencoded", values.Encode(), nil)
 }
 
-// callRPC calls a method of a second or later generation device. Such a device refuses in the "error"
-// member of an answer with status 200. Only its number is passed on, never the device's text.
+// callRPC calls a method of a second or later generation device. Such a device answers with status 200 and a
+// "result" member (null for some methods) or refuses in an "error" member. Only the error's number is passed
+// on, never the device's text.
 func (sp *ShellyProvisioner) callRPC(ctx context.Context, device UnprovisionedDevice, method string, params interface{}) error {
 	request := map[string]interface{}{"id": 1, "method": method}
 	if params != nil {
@@ -617,11 +618,12 @@ func (sp *ShellyProvisioner) callRPC(ctx context.Context, device UnprovisionedDe
 			return sendError(err)
 		}
 		var reply struct {
-			Error *struct {
+			Result json.RawMessage `json:"result"`
+			Error  *struct {
 				Code int `json:"code"`
 			} `json:"error"`
 		}
-		if json.Unmarshal(raw, &reply) != nil {
+		if json.Unmarshal(raw, &reply) != nil || (reply.Result == nil && reply.Error == nil) {
 			return unanswered{errors.New("the device sent an answer that cannot be read")}
 		}
 		if reply.Error != nil {
