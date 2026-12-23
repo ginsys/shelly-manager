@@ -16,6 +16,7 @@ func securityConfigFrom(cfg *config.Config) *middleware.SecurityConfig {
 	secCfg.UseProxyHeaders = cfg.Security.UseProxyHeaders
 	secCfg.TrustedProxies = cfg.Security.TrustedProxies
 	secCfg.CORSAllowedOrigins = cfg.Security.CORS.AllowedOrigins
+	secCfg.ManagedDeployment = cfg.Security.ManagedDeployment
 	if len(cfg.Security.CORS.AllowedMethods) > 0 {
 		secCfg.CORSAllowedMethods = cfg.Security.CORS.AllowedMethods
 	}

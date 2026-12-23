@@ -48,6 +48,9 @@ type Handler struct {
 	// AgentAPIKey is the second key, accepted next to the admin key on the provisioner agent
 	// routes only. Empty means the agent routes accept the admin key alone.
 	AgentAPIKey string
+	// metricsKey and managed are security.metrics_api_key and security.managed_deployment; set once at start-up.
+	metricsKey string
+	managed    bool
 	// strictEnrolment is security.agent_enrolment "strict"; set once at start-up.
 	strictEnrolment bool
 	// driftSchedulerEnabled is whether this process runs the drift scheduler; set once at start-up.
@@ -114,10 +117,46 @@ func (h *Handler) ShareAdminKey() {
 // nothing else.
 func (h *Handler) SetAgentAPIKey(key string) { h.AgentAPIKey = key }
 
+// SetMetricsAPIKey sets the key of the Prometheus address. Call it before the routes are set up.
+func (h *Handler) SetMetricsAPIKey(key string) { h.metricsKey = key }
+
+// SetManagedDeployment says the installation is managed from outside. Call it before the routes are set up.
+func (h *Handler) SetManagedDeployment(managed bool) { h.managed = managed }
+
 // SetAgentEnrolment sets who may enrol a provisioner agent: "strict" lets in only an approved agent (no keyless
 // register, and the token of a row that is not approved authorizes nothing), any other value leaves enrolment
 // open as it was. The config check has refused any other value at start-up.
 func (h *Handler) SetAgentEnrolment(mode string) { h.strictEnrolment = mode == config.EnrolmentStrict }
+
+// fixedWhenManaged guards a route that changes, on this one server, what a managed deployment sets for
+// all of them: there it answers 403, after the admin key, with where to make the change.
+func (h *Handler) fixedWhenManaged(next http.HandlerFunc, where string) http.HandlerFunc {
+	if !h.managed {
+		return next
+	}
+	return h.adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		h.responseWriter().WriteError(w, r, http.StatusForbidden, apiresp.ErrCodeManagedDeployment,
+			"This installation is managed from outside (security.managed_deployment): "+where, nil)
+	})
+}
+
+// metricsKeyOnly guards the Prometheus address. With a metrics key set only that key opens it, neither
+// the admin key nor the agent key. With none it is open, and closed in a managed deployment. The codes
+// differ from UNAUTHORIZED, on which the web UI asks for the admin key.
+func (h *Handler) metricsKeyOnly(next http.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case h.metricsKey != "" && !apikey.Authorized(r, h.metricsKey):
+			h.responseWriter().WriteError(w, r, http.StatusUnauthorized, apiresp.ErrCodeMetricsKeyRequired,
+				"This address answers only with the metrics key (security.metrics_api_key), which the web page does not hold", nil)
+		case h.metricsKey == "" && h.managed:
+			h.responseWriter().WriteError(w, r, http.StatusForbidden, apiresp.ErrCodeManagedDeployment,
+				"This address is closed in a managed deployment until a metrics key is set (security.metrics_api_key)", nil)
+		default:
+			next.ServeHTTP(w, r)
+		}
+	}
+}
 
 // requireAdmin checks Authorization or X-API-Key against the admin key.
 func (h *Handler) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
@@ -172,6 +211,11 @@ func (h *Handler) RotateAdminKey(w http.ResponseWriter, r *http.Request) {
 	// trim, so the stored key is the one the operator typed.
 	if body.NewKey != strings.TrimSpace(body.NewKey) {
 		h.responseWriter().WriteValidationError(w, r, "new_key must not start or end with whitespace")
+		return
+	}
+
+	if h.metricsKey != "" && body.NewKey == h.metricsKey {
+		h.responseWriter().WriteValidationError(w, r, "new_key must differ from security.metrics_api_key")
 		return
 	}
 

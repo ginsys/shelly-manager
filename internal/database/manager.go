@@ -90,6 +90,14 @@ func openManager(factory *provider.Factory, config provider.DatabaseConfig, logg
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
+	// Before anything reads or changes the schema: a refused server is left as it was.
+	if err := requireSupportedMySQL(config.RequireSupportedMySQL, dbProvider.GetDB()); err != nil {
+		if closeErr := dbProvider.Close(); closeErr != nil {
+			logger.WithFields(map[string]any{"closeError": closeErr}).Error("Failed to close database provider after the version check")
+		}
+		return nil, err
+	}
+
 	if err := upgradeDatabase(dbProvider.GetDB(), logger, upgradeSteps(), upgradeWaitLimit); err != nil {
 		if closeErr := dbProvider.Close(); closeErr != nil {
 			logger.WithFields(map[string]any{"closeError": closeErr}).Error("Failed to close database provider after upgrade error")

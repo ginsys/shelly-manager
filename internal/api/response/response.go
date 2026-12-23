@@ -75,7 +75,11 @@ const (
 	ErrCodeValidationFailed  = "VALIDATION_FAILED"
 	ErrCodeRateLimitExceeded = "RATE_LIMIT_EXCEEDED"
 	ErrCodeRequestTooLarge   = "REQUEST_TOO_LARGE"
-	ErrCodeUnsupportedMedia  = "UNSUPPORTED_MEDIA_TYPE"
+	// ErrCodeManagedDeployment: security.managed_deployment refuses this, whatever the key.
+	ErrCodeManagedDeployment = "MANAGED_DEPLOYMENT"
+	// ErrCodeMetricsKeyRequired: only the metrics key opens the Prometheus address.
+	ErrCodeMetricsKeyRequired = "METRICS_KEY_REQUIRED"
+	ErrCodeUnsupportedMedia   = "UNSUPPORTED_MEDIA_TYPE"
 
 	// Server errors (5xx)
 	ErrCodeInternalServer       = "INTERNAL_SERVER_ERROR"

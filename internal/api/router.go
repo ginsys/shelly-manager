@@ -103,6 +103,9 @@ func SetupRoutesWithSecurity(handler *Handler, logger *logging.Logger, securityC
 		if securityConfig != nil {
 			if hub := handler.MetricsHandler.GetWebSocketHub(); hub != nil {
 				hub.SetAllowedOrigins(securityConfig.CORSAllowedOrigins)
+				if securityConfig.ManagedDeployment {
+					hub.RequireSameOriginWhenNoneListed()
+				}
 			}
 		}
 		wsRouter := r.PathPrefix("/").Subrouter()
@@ -170,12 +173,15 @@ func setCORSHeaders(w http.ResponseWriter, r *http.Request, config *middleware.S
 	origin := r.Header.Get("Origin")
 	w.Header().Set("Vary", "Origin")
 
-	// No allowlist, or no Origin header: "*". With an allowlist, an Origin
+	// A managed deployment with no listed origin allows none: the server's own page needs no header.
+	// Else, with no allowlist or no Origin header: "*". With an allowlist, an Origin
 	// outside it is refused (allowedOrigin ""): it gets no Access-Control-*
 	// header, so a browser blocks its preflight and will not let the page read
 	// the response. The request itself is still served.
 	allowedOrigin := "*"
-	if config != nil && len(config.CORSAllowedOrigins) > 0 && origin != "" {
+	if config != nil && config.ManagedDeployment && len(config.CORSAllowedOrigins) == 0 {
+		allowedOrigin = ""
+	} else if config != nil && len(config.CORSAllowedOrigins) > 0 && origin != "" {
 		allowedOrigin = ""
 		for _, ao := range config.CORSAllowedOrigins {
 			if ao == "*" || ao == origin {

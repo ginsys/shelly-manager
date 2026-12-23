@@ -50,7 +50,8 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	admin := handler.adminOnly
 
 	// Admin routes (guarded by simple admin key if configured)
-	api.HandleFunc("/admin/rotate-admin-key", handler.RotateAdminKey).Methods("POST")
+	api.HandleFunc("/admin/rotate-admin-key", handler.fixedWhenManaged(handler.RotateAdminKey,
+		"change the admin key where the server gets it (SHELLY_SECURITY_ADMIN_API_KEY or its _FILE; in Kubernetes its Secret) and restart the server")).Methods("POST")
 
 	// Device routes
 	api.HandleFunc("/devices", admin(handler.GetDevices)).Methods("GET")
@@ -181,14 +182,15 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 		//   Gated (mutating): /enable /disable /collect /test-alert
 		//   Gated (data reads, consistent with /health /system /...): /status /dashboard
 		//     plus /health /system /devices /drift /notifications /resolution /security
-		//   Public: /prometheus — standard scrapers do not send the admin bearer, and
-		//     it exposes only aggregate counters; secure it at the network layer instead.
+		//   /prometheus: never the admin key. It takes security.metrics_api_key alone; with none set it
+		//     is open, and closed in a managed deployment (metricsKeyOnly).
 		//   The /metrics/ws real-time stream is a separate concern (see #247).
 
 		// Control endpoints
 		metricsAPI.HandleFunc("/status", handler.MetricsHandler.GetMetricsStatus).Methods("GET")
-		metricsAPI.HandleFunc("/enable", handler.MetricsHandler.EnableMetrics).Methods("POST")
-		metricsAPI.HandleFunc("/disable", handler.MetricsHandler.DisableMetrics).Methods("POST")
+		const whereMetrics = "set metrics.enabled (SHELLY_METRICS_ENABLED) in the server's configuration and restart the server"
+		metricsAPI.HandleFunc("/enable", handler.fixedWhenManaged(handler.MetricsHandler.EnableMetrics, whereMetrics)).Methods("POST")
+		metricsAPI.HandleFunc("/disable", handler.fixedWhenManaged(handler.MetricsHandler.DisableMetrics, whereMetrics)).Methods("POST")
 		metricsAPI.HandleFunc("/collect", handler.MetricsHandler.CollectMetrics).Methods("POST")
 
 		// Dashboard endpoints
@@ -204,7 +206,7 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 		metricsAPI.HandleFunc("/resolution", handler.MetricsHandler.GetResolutionSummary).Methods("GET")
 
 		// Prometheus endpoint
-		metricsAPI.Handle("/prometheus", handler.MetricsHandler.PrometheusHandler()).Methods("GET")
+		metricsAPI.Handle("/prometheus", handler.metricsKeyOnly(handler.MetricsHandler.PrometheusHandler())).Methods("GET")
 	}
 
 	// Discovery route

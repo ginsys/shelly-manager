@@ -3,6 +3,7 @@ package secrets
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ginsys/shelly-manager/internal/config"
@@ -102,6 +103,37 @@ func TestApplyToConfig_AgentKeyFromFile(t *testing.T) {
 	}
 	if cfg.Security.AdminAPIKey != "" {
 		t.Fatalf("the agent key file must not set the admin key, got %q", cfg.Security.AdminAPIKey)
+	}
+}
+
+// The metrics key reads its _FILE form like the other keys (ginsys/shelly-manager#957).
+func TestApplyToConfig_MetricsKeyFromFile(t *testing.T) {
+	clearKeyEnv(t)
+	t.Setenv("SHELLY_SECURITY_METRICS_API_KEY", "")
+	t.Setenv("SHELLY_SECURITY_METRICS_API_KEY_FILE", writeKeyFile(t, "scrape789\n"))
+
+	cfg := &config.Config{}
+	mustApply(t, cfg)
+
+	if cfg.Security.MetricsAPIKey != "scrape789" || cfg.Security.AdminAPIKey != "" {
+		t.Fatalf("metrics key %q, admin key %q", cfg.Security.MetricsAPIKey, cfg.Security.AdminAPIKey)
+	}
+}
+
+// A metrics key file with only a line end is a blank key, which stops the start, and not no key, which
+// would leave the address open. An empty file stays no key.
+func TestApplyToConfig_MetricsKeyFileWithOnlyALineEnd(t *testing.T) {
+	for content, set := range map[string]bool{"\n": true, "\r\n": true, "": false} {
+		clearKeyEnv(t)
+		t.Setenv("SHELLY_SECURITY_METRICS_API_KEY", "")
+		t.Setenv("SHELLY_SECURITY_METRICS_API_KEY_FILE", writeKeyFile(t, content))
+
+		cfg := &config.Config{}
+		mustApply(t, cfg)
+
+		if (cfg.Security.MetricsAPIKey != "") != set || strings.TrimSpace(cfg.Security.MetricsAPIKey) != "" {
+			t.Errorf("file %q gave the key %q", content, cfg.Security.MetricsAPIKey)
+		}
 	}
 }
 

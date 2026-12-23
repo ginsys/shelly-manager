@@ -1,6 +1,9 @@
 package secrets
 
 import (
+	"fmt"
+	"os"
+
 	"github.com/ginsys/shelly-manager/internal/config"
 )
 
@@ -18,6 +21,7 @@ import (
 // - SHELLY_OPNSENSE_API_SECRET
 // - SHELLY_SECURITY_ADMIN_API_KEY (protects sensitive endpoints and WS)
 // - SHELLY_SECURITY_AGENT_API_KEY (the manager's key for the provisioner agent routes)
+// - SHELLY_SECURITY_METRICS_API_KEY (opens the Prometheus address, nothing else)
 // - SHELLY_API_KEY (used by provisioner agent config)
 // - SHELLY_PROVISIONING_AGENT_SEED (the provisioner agent's signing seed; the manager reads it and uses it nowhere)
 //
@@ -37,6 +41,7 @@ func ApplyToConfig(cfg *config.Config) error {
 		{&cfg.OPNSense.APISecret, "SHELLY_OPNSENSE_API_SECRET"},
 		{&cfg.Security.AdminAPIKey, "SHELLY_SECURITY_ADMIN_API_KEY"},
 		{&cfg.Security.AgentAPIKey, "SHELLY_SECURITY_AGENT_API_KEY"},
+		{&cfg.Security.MetricsAPIKey, "SHELLY_SECURITY_METRICS_API_KEY"},
 		{&cfg.API.Key, "SHELLY_API_KEY"},
 		{&cfg.Provisioning.AgentSeed, "SHELLY_PROVISIONING_AGENT_SEED"},
 	} {
@@ -46,5 +51,21 @@ func ApplyToConfig(cfg *config.Config) error {
 		}
 		*s.target = v
 	}
+	return keepBlankKeyFile(&cfg.Security.MetricsAPIKey, "SHELLY_SECURITY_METRICS_API_KEY_FILE")
+}
+
+// keepBlankKeyFile sets an unset key to the content of a key file that holds only line ends. Such a file
+// reads as no key, and for the metrics key no key means an open address: config.ValidateManagedDeployment
+// refuses the blank key instead. An empty file stays no key.
+func keepBlankKeyFile(target *string, fileVar string) error {
+	path := os.Getenv(fileVar)
+	if *target != "" || path == "" {
+		return nil
+	}
+	content, err := os.ReadFile(path) // #nosec G304 -- the operator names the file
+	if err != nil {
+		return fmt.Errorf("%s: %w", fileVar, err)
+	}
+	*target = string(content)
 	return nil
 }
