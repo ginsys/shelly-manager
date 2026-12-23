@@ -20,7 +20,8 @@ is.
   running server do not queue behind the upgrade. The step is then undone or repeated later. The log
   says every 10 seconds what the start waits for. After 15 minutes of waiting in total the start fails.
 - **SQLite** switches foreign key enforcement off for the duration of a step and fails the step if it
-  left a new broken reference. References that were broken before stay as they are.
+  left a new broken reference. References that were broken before stay as they are. A table whose
+  references SQLite cannot check (its key is wrong) is not checked; the log names it.
 
 **For the first upgrade to a release with this list, stop the old server first.** An older server does
 not take the upgrade lock and changes the schema at its own start.

@@ -3,6 +3,7 @@ package database
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -89,6 +90,85 @@ func TestUpgrade_SQLiteForeignKeys(t *testing.T) {
 	assert.Equal(t, []int{1, 2}, recordedSteps(t, db))
 	assert.Equal(t, []int{1, 2}, children(), "the rebuild deleted child rows")
 	assert.Equal(t, 1, foreignKeys())
+}
+
+// With a rollback journal a reader keeps the step from committing, and SQLite then leaves the
+// transaction open. The step must be run again, not be taken as recorded.
+func TestUpgrade_SQLiteBusyCommit(t *testing.T) {
+	cfg := sqliteUpgradeTargets()[0].open(t)
+	cfg.Options = map[string]string{"journal_mode": "DELETE", "busy_timeout": "50"}
+	db, other := openTarget(t, cfg), openTarget(t, cfg)
+	require.NoError(t, upgradeDatabase(db, testLogger(t), upgradeSteps(), time.Minute))
+	runs := 0
+	steps := append(upgradeSteps(), probeStep(2, func(*gorm.DB) error { runs++; return nil }))
+	read := func() *gorm.DB {
+		reader := other.Begin()
+		require.NoError(t, reader.Raw("SELECT number FROM schema_steps").Scan(&[]int{}).Error)
+		return reader
+	}
+	foreignKeys := func() (on int) {
+		require.NoError(t, db.Raw("PRAGMA foreign_keys").Scan(&on).Error)
+		return on
+	}
+
+	reader := read()
+	err := upgradeDatabase(db, testLogger(t), steps, 500*time.Millisecond)
+	require.ErrorContains(t, err, "database upgrade step 2 (probe): gave up after waiting")
+	require.NoError(t, reader.Rollback().Error)
+	assert.Equal(t, []int{1}, recordedSteps(t, other))
+	assert.Equal(t, []int{1}, recordedSteps(t, db), "the step's transaction stayed open")
+	assert.Equal(t, 1, foreignKeys())
+
+	reader = read()
+	released := make(chan error, 1)
+	time.AfterFunc(500*time.Millisecond, func() { released <- reader.Rollback().Error })
+	runs = 0
+	require.NoError(t, upgradeDatabase(db, testLogger(t), steps, time.Minute))
+	require.NoError(t, <-released)
+	assert.Greater(t, runs, 1, "the step was not run again")
+	assert.Equal(t, []int{1, 2}, recordedSteps(t, other))
+	assert.True(t, other.Migrator().HasTable("probe"))
+	assert.Equal(t, 1, foreignKeys())
+}
+
+// A table whose references cannot be checked does not switch the check off for the others.
+func TestUpgrade_SQLiteForeignKeysWithAnUncheckableTable(t *testing.T) {
+	db := openTarget(t, sqliteUpgradeTargets()[0].open(t))
+	execAll(t, db,
+		"PRAGMA foreign_keys = OFF",
+		"CREATE TABLE odd_parent (name text)",
+		"CREATE TABLE odd_child (name text REFERENCES odd_parent(name))", // no unique key to refer to
+		"CREATE TABLE parent (id integer PRIMARY KEY)",
+		"CREATE TABLE child (id integer PRIMARY KEY, parent_id integer REFERENCES parent(id))",
+		"INSERT INTO parent VALUES (1)",
+		"INSERT INTO child VALUES (1, 1)",
+		"PRAGMA foreign_keys = ON")
+	lose := upgradeStep{number: 2, name: "lose", run: func(db *gorm.DB, _ *logging.Logger) error {
+		return db.Exec("DELETE FROM parent").Error
+	}}
+	file := filepath.Join(t.TempDir(), "upgrade.log")
+	logger, err := logging.New(logging.Config{Level: "warn", Format: "text", Output: file})
+	require.NoError(t, err)
+
+	err = upgradeDatabase(db, logger, append(upgradeSteps(), lose), time.Minute)
+	require.ErrorContains(t, err, "broke references from child to parent")
+	assert.Equal(t, []int{1}, recordedSteps(t, db))
+
+	// The uncheckable table alone stops nothing.
+	require.NoError(t, upgradeDatabase(db, logger, append(upgradeSteps(), probeStep(2, func(*gorm.DB) error { return nil })), time.Minute))
+	assert.Equal(t, []int{1, 2}, recordedSteps(t, db))
+	logged, err := os.ReadFile(file)
+	require.NoError(t, err)
+	assert.Contains(t, string(logged), "odd_child", "the log does not name the unchecked table")
+}
+
+// A pause never ends after the limit, however long it was asked to be.
+func TestUpgrade_WaitStopsAtTheLimit(t *testing.T) {
+	wait := &upgradeWait{logger: testLogger(t), limit: 100 * time.Millisecond}
+	started := time.Now()
+	assert.True(t, wait.pause("a test", 0, 10*time.Second))
+	assert.Less(t, time.Since(started), time.Second)
+	assert.False(t, wait.pause("a test", 0, time.Second))
 }
 
 // The second of two processes waits for the first one's step and does not run it again. Without a

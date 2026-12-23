@@ -34,16 +34,19 @@ var oldRows = map[string]string{
 	"SELECT scope FROM config_templates ORDER BY name": "[device_type global]",
 }
 
-// schemaOf lists every column, with whether it takes NULL, and every index.
+// schemaOf lists every column, with whether it takes NULL, and every index with what it covers and
+// whether it is unique.
 func schemaOf(t *testing.T, cfg provider.DatabaseConfig) []string {
 	t.Helper()
 	query := map[string]string{
 		"sqlite": `SELECT m.name || '.' || c.name || ' ' || c."notnull" FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table'
-			UNION ALL SELECT 'index ' || name FROM sqlite_master WHERE type = 'index' ORDER BY 1`,
+			UNION ALL SELECT 'index ' || m.name || '.' || i.name || ' unique=' || i."unique" || ' ' || c.seqno || ':' || COALESCE(c.name, '')
+			FROM sqlite_master m JOIN pragma_index_list(m.name) i JOIN pragma_index_info(i.name) c WHERE m.type = 'table' ORDER BY 1`,
 		"postgresql": `SELECT table_name || '.' || column_name || ' ' || is_nullable FROM information_schema.columns WHERE table_schema = 'public'
-			UNION ALL SELECT 'index ' || indexname FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1`,
+			UNION ALL SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1`,
 		"mysql": `SELECT CONCAT(table_name, '.', column_name, ' ', is_nullable, ' ', COALESCE(collation_name, '')) FROM information_schema.columns WHERE table_schema = DATABASE()
-			UNION ALL SELECT DISTINCT CONCAT('index ', table_name, '.', index_name) FROM information_schema.statistics WHERE table_schema = DATABASE() ORDER BY 1`,
+			UNION ALL SELECT CONCAT('index ', table_name, '.', index_name, ' non_unique=', non_unique, ' ', seq_in_index, ':', COALESCE(column_name, ''))
+			FROM information_schema.statistics WHERE table_schema = DATABASE() ORDER BY 1`,
 	}[cfg.Provider]
 	var schema []string
 	require.NoError(t, openTarget(t, cfg).Raw(query).Scan(&schema).Error)
@@ -85,6 +88,9 @@ func testKilledUpgrade(t *testing.T, targets []upgradeTarget) {
 			startOnce(t, cfg)
 			want = schemaOf(t, cfg)
 		}))
+		if want == nil {
+			continue // no such database here: the subtest was skipped, so no start would ever be killed
+		}
 
 		// "after step" is before the record, "after record" is inside the transaction on SQLite and
 		// PostgreSQL, "committed" is after the step.
@@ -181,6 +187,27 @@ func testFailingStep(t *testing.T, targets []upgradeTarget) {
 func TestUpgrade_FailingStep(t *testing.T) { testFailingStep(t, sqliteUpgradeTargets()) }
 
 func TestUpgradeProviders_FailingStep(t *testing.T) { testFailingStep(t, serverUpgradeTargets()) }
+
+// PostgreSQL ends the transaction of a COMMIT that fails, so the next try starts clean on the same
+// connection. MySQL holds no transaction around a step.
+func TestUpgradeProviders_FailedCommit(t *testing.T) {
+	db := openTarget(t, serverUpgradeTargets()[0].open(t))
+	insert := "INSERT INTO probe_unique VALUES (1), (1)"
+	steps := append(upgradeSteps(), probeStep(2, func(db *gorm.DB) error {
+		if err := db.Exec("CREATE TABLE probe_unique (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)").Error; err != nil {
+			return err
+		}
+		return db.Exec(insert).Error // refused only at COMMIT
+	}))
+
+	require.ErrorContains(t, upgradeDatabase(db, testLogger(t), steps, time.Minute), "database upgrade step 2 (probe)")
+	assert.Equal(t, []int{1}, recordedSteps(t, db))
+	assert.False(t, db.Migrator().HasTable("probe"))
+
+	insert = "INSERT INTO probe_unique VALUES (1)"
+	require.NoError(t, upgradeDatabase(db, testLogger(t), steps, time.Minute))
+	assert.Equal(t, []int{1, 2}, recordedSteps(t, db))
+}
 
 // endConnection ends the upgrade's own connection from another one, as a network fault would.
 func endConnection(t *testing.T, conn, other *gorm.DB) {

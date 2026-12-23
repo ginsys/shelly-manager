@@ -1,9 +1,9 @@
 package database
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -166,7 +166,7 @@ func runStep(conn *gorm.DB, logger *logging.Logger, step upgradeStep) error {
 	case "mysql":
 		return run(conn)
 	case "sqlite":
-		return runSQLiteStep(conn, run)
+		return runSQLiteStep(conn, logger, run)
 	default:
 		return conn.Transaction(run)
 	}
@@ -176,7 +176,7 @@ func runStep(conn *gorm.DB, logger *logging.Logger, step upgradeStep) error {
 // anew and dropping the old one, and with foreign keys on that drop can delete child rows. The
 // setting cannot change inside a transaction, so it is switched off before, and the step fails if it
 // left a new broken reference. References that were broken before stay as they are.
-func runSQLiteStep(conn *gorm.DB, run func(*gorm.DB) error) (err error) {
+func runSQLiteStep(conn *gorm.DB, logger *logging.Logger, run func(*gorm.DB) error) (err error) {
 	var enabled int
 	if readErr := conn.Raw("PRAGMA foreign_keys").Scan(&enabled).Error; readErr != nil {
 		return readErr
@@ -185,6 +185,11 @@ func runSQLiteStep(conn *gorm.DB, run func(*gorm.DB) error) (err error) {
 		return offErr
 	}
 	defer func() {
+		// A commit that found the database busy leaves SQLite's transaction open. It is ended here:
+		// inside it the setting below does nothing, and a retry would read the step's own record.
+		if err != nil {
+			_ = conn.Exec("ROLLBACK").Error // fails where no transaction is left
+		}
 		err = errors.Join(err, conn.Exec(fmt.Sprintf("PRAGMA foreign_keys = %d", enabled)).Error)
 	}()
 	return conn.Transaction(func(tx *gorm.DB) error {
@@ -192,19 +197,25 @@ func runSQLiteStep(conn *gorm.DB, run func(*gorm.DB) error) (err error) {
 		if err := tx.Exec("DELETE FROM schema_steps WHERE 1 = 0").Error; err != nil {
 			return err
 		}
-		before, checkErr := brokenReferences(tx)
-		if err := run(tx); err != nil {
-			return err
-		}
-		if checkErr != nil {
-			return nil // the old schema cannot be checked, so there is nothing to compare with
-		}
-		after, err := brokenReferences(tx)
+		before, unchecked, err := brokenReferences(tx)
 		if err != nil {
 			return err
 		}
+		if stepErr := run(tx); stepErr != nil {
+			return stepErr
+		}
+		after, failed, err := brokenReferences(tx)
+		if err != nil {
+			return err
+		}
+		// A table that could not be checked before or after has nothing to compare with.
+		maps.Copy(unchecked, failed)
+		for table, checkErr := range unchecked {
+			logger.WithFields(map[string]any{"table": table, "error": checkErr.Error(), "component": "database"}).
+				Warn("The references of this table were not checked by the database upgrade")
+		}
 		for tables, count := range after {
-			if count > before[tables] {
+			if _, skip := unchecked[tables.child]; !skip && count > before[tables] {
 				return fmt.Errorf("the step broke references from %s to %s", tables.child, tables.parent)
 			}
 		}
@@ -214,20 +225,26 @@ func runSQLiteStep(conn *gorm.DB, run func(*gorm.DB) error) (err error) {
 
 type reference struct{ child, parent string }
 
-func brokenReferences(db *gorm.DB) (map[reference]int, error) {
-	rows, err := db.Raw(`SELECT "table", parent, COUNT(*) FROM pragma_foreign_key_check GROUP BY "table", parent`).Rows()
-	if err != nil {
-		return nil, provider.SealOperationError(err)
+// brokenReferences counts the broken references of each table. SQLite refuses to check a table whose
+// key is wrong, so each table is asked by itself and the refused ones are returned with the reason.
+func brokenReferences(db *gorm.DB) (broken map[reference]int, unchecked map[string]error, err error) {
+	var tables []string
+	if err := db.Raw("SELECT name FROM sqlite_master WHERE type = 'table'").Scan(&tables).Error; err != nil {
+		return nil, nil, err
 	}
-	defer func() { _ = rows.Close() }()
-	broken := map[reference]int{}
-	for rows.Next() {
-		var child, parent sql.NullString
-		var count int
-		if err := rows.Scan(&child, &parent, &count); err != nil {
-			return nil, provider.SealOperationError(err)
+	broken, unchecked = map[reference]int{}, map[string]error{}
+	for _, table := range tables {
+		var rows []struct {
+			Parent string
+			Count  int
 		}
-		broken[reference{child.String, parent.String}] = count
+		if err := db.Raw("SELECT parent, COUNT(*) AS count FROM pragma_foreign_key_check(?) GROUP BY parent", table).Scan(&rows).Error; err != nil {
+			unchecked[table] = err
+			continue
+		}
+		for _, row := range rows {
+			broken[reference{table, row.Parent}] = row.Count
+		}
 	}
-	return broken, provider.SealOperationError(rows.Err())
+	return broken, unchecked, nil
 }
