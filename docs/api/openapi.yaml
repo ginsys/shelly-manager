@@ -3246,14 +3246,21 @@ paths:
 
     delete:
       tags: [Export]
-      summary: Delete backup
+      summary: Delete an export
+      description: |
+        Removes the record and the stored content of an export of any plugin, and its file if this
+        server has it inside the export directory.
       operationId: deleteBackup
       security:
         - BearerAuth: []
         - ApiKeyAuth: []
       responses:
         '204':
-          description: Backup deleted
+          description: Export deleted
+        '404':
+          description: No export with this id
+        '500':
+          description: The file could not be removed; the record is kept
 
   /api/v1/export/backup/{id}/download:
     get:
@@ -3349,8 +3356,8 @@ paths:
       responses:
         '200':
           description: >-
-            Export result. After a server restart it comes from the history record: no checksum,
-            warnings or metadata, only the first error, and the time the record was saved as created_at.
+            Export result, from the history record: no checksum, warnings or metadata, only the first
+            error, and the time the record was saved as created_at.
           content:
             application/json:
               schema:
@@ -3361,12 +3368,16 @@ paths:
                       data:
                         $ref: '#/components/schemas/ExportResult'
         '404':
-          description: No result and no history record for this id
+          description: No history record for this id
 
   /api/v1/export/{id}/download:
     get:
       tags: [Export]
       summary: Download export file
+      description: |
+        Serves the content stored in the database, so any server on it can. An export without stored
+        content (made before the database kept it, or above 32 MiB) is served from its file, only by
+        the server that has it.
       operationId: downloadExport
       security:
         - BearerAuth: []
@@ -3386,6 +3397,10 @@ paths:
               schema:
                 type: string
                 format: binary
+        '403':
+          description: The file of an export without stored content lies outside the export directory
+        '404':
+          description: No such export, or no stored content and no file on this server
 
   /api/v1/export/history:
     get:

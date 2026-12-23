@@ -36,7 +36,14 @@ type upgradeStep struct {
 func upgradeSteps() []upgradeStep {
 	return []upgradeStep{
 		{number: 1, name: "base schema", run: createBaseSchema},
+		{number: 2, name: "export content", run: createExportContent},
 	}
+}
+
+// createExportContent is step 2: the table of its own for what an export produced. Step 1 builds it
+// on a new database.
+func createExportContent(db *gorm.DB, _ *logging.Logger) error {
+	return provider.SealOperationError(db.AutoMigrate(&ExportContent{}))
 }
 
 const createStepsTable = "CREATE TABLE IF NOT EXISTS schema_steps " +
@@ -75,6 +82,7 @@ func baseModels() []any {
 		&Device{},
 		&DiscoveredDevice{},
 		&ExportHistory{},
+		&ExportContent{},
 		&ImportHistory{},
 		&notification.NotificationChannel{},
 		&notification.NotificationRule{},

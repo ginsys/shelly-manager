@@ -62,7 +62,7 @@ Flow D. Import an SMA archive
 4. A dry run or a validate-only request stops here and writes nothing.
 5. A real import writes the devices, templates and discovered devices in one database transaction. If it fails, nothing is written. Records that already exist stay as they are unless the request sets `force_overwrite`. A new or changed device address must pass the rule of the device routes, and an address that another device holds is refused. Network, plugin and system settings in the archive are not restored, and the result says so.
 
-Export runs the other way: `SyncEngine.Export` loads the data, masks secrets unless the request sets `exclude_sensitive` to false, and the plugin writes under the export root. The agent enrolment and notification delivery are not shown here.
+Export runs the other way: `SyncEngine.Export` loads the data, masks secrets unless the request sets `exclude_sensitive` to false, and the plugin writes under the export root. The export routes call `SyncEngine.ExportAndStore`, which also keeps what a file plugin wrote in the database (table `export_contents`), so any server on it can serve and delete the export. The agent enrolment and notification delivery are not shown here.
 
 ## 4. Rules the code keeps
 

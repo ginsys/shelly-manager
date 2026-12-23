@@ -58,7 +58,7 @@ func TestUpgrade_SQLiteForeignKeys(t *testing.T) {
 		"PRAGMA foreign_keys = ON")
 
 	rebuild := func(keep string) upgradeStep {
-		return upgradeStep{number: 2, name: "rebuild", run: func(db *gorm.DB, _ *logging.Logger) error {
+		return upgradeStep{number: nextStep(), name: "rebuild", run: func(db *gorm.DB, _ *logging.Logger) error {
 			for _, statement := range []string{
 				"CREATE TABLE parent_new (id integer PRIMARY KEY)",
 				"INSERT INTO parent_new SELECT id FROM parent " + keep,
@@ -83,11 +83,11 @@ func TestUpgrade_SQLiteForeignKeys(t *testing.T) {
 
 	err := upgradeDatabase(db, testLogger(t), append(upgradeSteps(), rebuild("WHERE 0")), time.Minute)
 	require.ErrorContains(t, err, "broke references from child to parent")
-	assert.Equal(t, []int{1}, recordedSteps(t, db))
+	assert.Equal(t, stepNumbers(), recordedSteps(t, db))
 	assert.Equal(t, 1, foreignKeys())
 
 	require.NoError(t, upgradeDatabase(db, testLogger(t), append(upgradeSteps(), rebuild("")), time.Minute))
-	assert.Equal(t, []int{1, 2}, recordedSteps(t, db))
+	assert.Equal(t, append(stepNumbers(), nextStep()), recordedSteps(t, db))
 	assert.Equal(t, []int{1, 2}, children(), "the rebuild deleted child rows")
 	assert.Equal(t, 1, foreignKeys())
 }
@@ -100,7 +100,7 @@ func TestUpgrade_SQLiteBusyCommit(t *testing.T) {
 	db, other := openTarget(t, cfg), openTarget(t, cfg)
 	require.NoError(t, upgradeDatabase(db, testLogger(t), upgradeSteps(), time.Minute))
 	runs := 0
-	steps := append(upgradeSteps(), probeStep(2, func(*gorm.DB) error { runs++; return nil }))
+	steps := append(upgradeSteps(), probeStep(nextStep(), func(*gorm.DB) error { runs++; return nil }))
 	read := func() *gorm.DB {
 		reader := other.Begin()
 		require.NoError(t, reader.Raw("SELECT number FROM schema_steps").Scan(&[]int{}).Error)
@@ -113,10 +113,10 @@ func TestUpgrade_SQLiteBusyCommit(t *testing.T) {
 
 	reader := read()
 	err := upgradeDatabase(db, testLogger(t), steps, 500*time.Millisecond)
-	require.ErrorContains(t, err, "database upgrade step 2 (probe): gave up after waiting")
+	require.ErrorContains(t, err, fmt.Sprintf("database upgrade step %d (probe): gave up after waiting", nextStep()))
 	require.NoError(t, reader.Rollback().Error)
-	assert.Equal(t, []int{1}, recordedSteps(t, other))
-	assert.Equal(t, []int{1}, recordedSteps(t, db), "the step's transaction stayed open")
+	assert.Equal(t, stepNumbers(), recordedSteps(t, other))
+	assert.Equal(t, stepNumbers(), recordedSteps(t, db), "the step's transaction stayed open")
 	assert.Equal(t, 1, foreignKeys())
 
 	reader = read()
@@ -126,7 +126,7 @@ func TestUpgrade_SQLiteBusyCommit(t *testing.T) {
 	require.NoError(t, upgradeDatabase(db, testLogger(t), steps, time.Minute))
 	require.NoError(t, <-released)
 	assert.Greater(t, runs, 1, "the step was not run again")
-	assert.Equal(t, []int{1, 2}, recordedSteps(t, other))
+	assert.Equal(t, append(stepNumbers(), nextStep()), recordedSteps(t, other))
 	assert.True(t, other.Migrator().HasTable("probe"))
 	assert.Equal(t, 1, foreignKeys())
 }
@@ -143,7 +143,7 @@ func TestUpgrade_SQLiteForeignKeysWithAnUncheckableTable(t *testing.T) {
 		"INSERT INTO parent VALUES (1)",
 		"INSERT INTO child VALUES (1, 1)",
 		"PRAGMA foreign_keys = ON")
-	lose := upgradeStep{number: 2, name: "lose", run: func(db *gorm.DB, _ *logging.Logger) error {
+	lose := upgradeStep{number: nextStep(), name: "lose", run: func(db *gorm.DB, _ *logging.Logger) error {
 		return db.Exec("DELETE FROM parent").Error
 	}}
 	file := filepath.Join(t.TempDir(), "upgrade.log")
@@ -152,11 +152,11 @@ func TestUpgrade_SQLiteForeignKeysWithAnUncheckableTable(t *testing.T) {
 
 	err = upgradeDatabase(db, logger, append(upgradeSteps(), lose), time.Minute)
 	require.ErrorContains(t, err, "broke references from child to parent")
-	assert.Equal(t, []int{1}, recordedSteps(t, db))
+	assert.Equal(t, stepNumbers(), recordedSteps(t, db))
 
 	// The uncheckable table alone stops nothing.
-	require.NoError(t, upgradeDatabase(db, logger, append(upgradeSteps(), probeStep(2, func(*gorm.DB) error { return nil })), time.Minute))
-	assert.Equal(t, []int{1, 2}, recordedSteps(t, db))
+	require.NoError(t, upgradeDatabase(db, logger, append(upgradeSteps(), probeStep(nextStep(), func(*gorm.DB) error { return nil })), time.Minute))
+	assert.Equal(t, append(stepNumbers(), nextStep()), recordedSteps(t, db))
 	logged, err := os.ReadFile(file)
 	require.NoError(t, err)
 	assert.Contains(t, string(logged), "odd_child", "the log does not name the unchecked table")
@@ -181,12 +181,12 @@ func TestUpgrade_SQLiteWaitsForTheOtherProcess(t *testing.T) {
 
 	holder := other.Begin()
 	require.NoError(t, holder.Exec("DELETE FROM schema_steps WHERE 1 = 0").Error)
-	steps := append(upgradeSteps(), probeStep(2, func(*gorm.DB) error { return nil }))
+	steps := append(upgradeSteps(), probeStep(nextStep(), func(*gorm.DB) error { return nil }))
 
 	err := upgradeDatabase(db, testLogger(t), steps, 500*time.Millisecond)
-	require.ErrorContains(t, err, "database upgrade step 2 (probe): gave up after waiting 500ms")
+	require.ErrorContains(t, err, fmt.Sprintf("database upgrade step %d (probe): gave up after waiting 500ms", nextStep()))
 
 	require.NoError(t, holder.Rollback().Error)
 	require.NoError(t, upgradeDatabase(db, testLogger(t), steps, time.Minute))
-	assert.Equal(t, []int{1, 2}, recordedSteps(t, db))
+	assert.Equal(t, append(stepNumbers(), nextStep()), recordedSteps(t, db))
 }

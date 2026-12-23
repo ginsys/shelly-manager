@@ -95,7 +95,22 @@ func assertEveryStepRecordedOnce(t *testing.T, cfg provider.DatabaseConfig) {
 	t.Helper()
 	var numbers []int
 	require.NoError(t, openTarget(t, cfg).Raw("SELECT number FROM schema_steps ORDER BY number").Scan(&numbers).Error)
-	assert.Equal(t, []int{1}, numbers)
+	assert.Equal(t, stepNumbers(), numbers)
+}
+
+// stepNumbers are the numbers of the steps of this build.
+func stepNumbers() []int {
+	var numbers []int
+	for _, step := range upgradeSteps() {
+		numbers = append(numbers, step.number)
+	}
+	return numbers
+}
+
+// nextStep is the first number this build does not use, for the steps a test adds.
+func nextStep() int {
+	numbers := stepNumbers()
+	return numbers[len(numbers)-1] + 1
 }
 
 // A failure anywhere in the upgrade stops the start: here a view holds the name of a table that
@@ -155,7 +170,7 @@ func testOldAndUpToDateDatabase(t *testing.T, targets []upgradeTarget) {
 			makeReleaseDatabase(t, cfg)
 
 			for _, statement := range schemaStatement.FindAllString(startOnce(t, cfg), -1) {
-				assert.Contains(t, statement, "schema_steps", "the first start changes an existing table")
+				assert.Regexp(t, "schema_steps|export_contents", statement, "the first start changes an existing table")
 			}
 			assertReleaseRowsKept(t, cfg)
 			assert.Empty(t, schemaStatement.FindAllString(startOnce(t, cfg), -1), "the second start changes the schema")

@@ -166,22 +166,27 @@ func testFailingStep(t *testing.T, targets []upgradeTarget) {
 		t.Run(target.name, func(t *testing.T) {
 			db := openTarget(t, target.open(t))
 			logger := testLogger(t)
-			failing := append(upgradeSteps(), probeStep(2, func(*gorm.DB) error { return errors.New("no luck") }))
+			failing := append(upgradeSteps(), probeStep(nextStep(), func(*gorm.DB) error { return errors.New("no luck") }))
 
 			err := upgradeDatabase(db, logger, failing, time.Minute)
-			require.ErrorContains(t, err, "database upgrade step 2 (probe): no luck")
-			assert.Equal(t, []int{1}, recordedSteps(t, db))
+			require.ErrorContains(t, err, fmt.Sprintf("database upgrade step %d (probe): no luck", nextStep()))
+			assert.Equal(t, stepNumbers(), recordedSteps(t, db))
 			// MySQL commits the table; the others undo the whole step.
 			assert.Equal(t, target.name == "mysql", db.Migrator().HasTable("probe"))
 
 			var ran []string
 			upgradeHook = func(point string, _ *gorm.DB) { ran = append(ran, point) }
 			t.Cleanup(func() { upgradeHook = nil })
-			fixed := append(upgradeSteps(), probeStep(2, func(*gorm.DB) error { return nil }))
+			fixed := append(upgradeSteps(), probeStep(nextStep(), func(*gorm.DB) error { return nil }))
 			require.NoError(t, upgradeDatabase(db, logger, fixed, time.Minute))
-			assert.Equal(t, []string{"locked", "committed", "before step", "after step", "after record", "committed"}, ran,
-				"only step 2 runs")
-			assert.Equal(t, []int{1, 2}, recordedSteps(t, db))
+			// "committed" follows every step, a recorded one included.
+			want := []string{"locked"}
+			for range upgradeSteps() {
+				want = append(want, "committed")
+			}
+			assert.Equal(t, append(want, "before step", "after step", "after record", "committed"), ran,
+				"only the added step runs")
+			assert.Equal(t, append(stepNumbers(), nextStep()), recordedSteps(t, db))
 
 			// A record from a newer server stops nothing here.
 			require.NoError(t, db.Exec("INSERT INTO schema_steps (number, name, finished_at) VALUES (99, 'later', 0)").Error)
@@ -201,20 +206,21 @@ func TestUpgradeProviders_FailingStep(t *testing.T) { testFailingStep(t, serverU
 func TestUpgradeProviders_FailedCommit(t *testing.T) {
 	db := openTarget(t, serverUpgradeTargets()[0].open(t))
 	insert := "INSERT INTO probe_unique VALUES (1), (1)"
-	steps := append(upgradeSteps(), probeStep(2, func(db *gorm.DB) error {
+	steps := append(upgradeSteps(), probeStep(nextStep(), func(db *gorm.DB) error {
 		if err := db.Exec("CREATE TABLE probe_unique (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)").Error; err != nil {
 			return err
 		}
 		return db.Exec(insert).Error // refused only at COMMIT
 	}))
 
-	require.ErrorContains(t, upgradeDatabase(db, testLogger(t), steps, time.Minute), "database upgrade step 2 (probe)")
-	assert.Equal(t, []int{1}, recordedSteps(t, db))
+	require.ErrorContains(t, upgradeDatabase(db, testLogger(t), steps, time.Minute),
+		fmt.Sprintf("database upgrade step %d (probe)", nextStep()))
+	assert.Equal(t, stepNumbers(), recordedSteps(t, db))
 	assert.False(t, db.Migrator().HasTable("probe"))
 
 	insert = "INSERT INTO probe_unique VALUES (1)"
 	require.NoError(t, upgradeDatabase(db, testLogger(t), steps, time.Minute))
-	assert.Equal(t, []int{1, 2}, recordedSteps(t, db))
+	assert.Equal(t, append(stepNumbers(), nextStep()), recordedSteps(t, db))
 }
 
 // A DSN may switch autocommit off. The record of a step must still be kept: the connection that
@@ -224,7 +230,7 @@ func TestUpgradeProviders_MySQLWithoutAutocommit(t *testing.T) {
 	other := openTarget(t, cfg)
 	cfg.DSN += "&autocommit=0"
 	require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), upgradeSteps(), time.Minute))
-	assert.Equal(t, []int{1}, recordedSteps(t, other))
+	assert.Equal(t, stepNumbers(), recordedSteps(t, other))
 }
 
 // endConnection ends the upgrade's own connection from another one, as a network fault would.
@@ -248,15 +254,16 @@ func TestUpgradeProviders_LostLock(t *testing.T) {
 				cfg := target.open(t)
 				db, other := openTarget(t, cfg), openTarget(t, cfg)
 				logger := testLogger(t)
-				steps := append(upgradeSteps(), probeStep(2, func(conn *gorm.DB) error {
+				base := len(upgradeSteps())
+				steps := append(upgradeSteps(), probeStep(nextStep(), func(conn *gorm.DB) error {
 					if where == "in a step" {
 						endConnection(t, conn, other)
 					}
 					return nil // as a step that did not notice
-				}), probeStep(3, func(*gorm.DB) error { return nil }))
+				}), probeStep(nextStep()+1, func(*gorm.DB) error { return nil }))
 				if where == "between steps" {
 					upgradeHook = func(point string, conn *gorm.DB) {
-						if point == "committed" && len(recordedSteps(t, other)) == 2 {
+						if point == "committed" && len(recordedSteps(t, other)) == base+1 {
 							endConnection(t, conn, other)
 						}
 					}
@@ -264,12 +271,12 @@ func TestUpgradeProviders_LostLock(t *testing.T) {
 				}
 
 				require.Error(t, upgradeDatabase(db, logger, steps, time.Minute))
-				assert.Len(t, recordedSteps(t, other), map[string]int{"in a step": 1, "between steps": 2}[where])
+				assert.Len(t, recordedSteps(t, other), map[string]int{"in a step": base, "between steps": base + 1}[where])
 
 				upgradeHook = nil
-				steps[1] = probeStep(2, func(*gorm.DB) error { return nil })
+				steps[base] = probeStep(nextStep(), func(*gorm.DB) error { return nil })
 				require.NoError(t, upgradeDatabase(db, logger, steps, time.Minute))
-				assert.Equal(t, []int{1, 2, 3}, recordedSteps(t, other))
+				assert.Equal(t, append(stepNumbers(), nextStep(), nextStep()+1), recordedSteps(t, other))
 			})
 		}
 	}
