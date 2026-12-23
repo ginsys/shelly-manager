@@ -50,6 +50,18 @@ describe('Advanced Metrics API', () => {
       expect(api.post).toHaveBeenCalledWith('/metrics/ws-key')
     })
 
+    it('names the API base its request used', async () => {
+      ;(api.post as any).mockResolvedValue({
+        data: { success: true, data: { key: 'k1' } },
+        config: { baseURL: 'https://api.example/api/v1' },
+      })
+
+      await expect(metricsModule.requestWebSocketKey()).resolves.toEqual({
+        key: 'k1',
+        base: 'https://api.example/api/v1',
+      })
+    })
+
     it('rejects a refusal', async () => {
       ;(api.post as any).mockResolvedValue({ data: { success: false, error: { message: 'no' } } })
 

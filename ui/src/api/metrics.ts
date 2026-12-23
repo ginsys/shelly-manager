@@ -40,10 +40,11 @@ export interface WebSocketKey {
   expires_at?: string
 }
 
-export async function requestWebSocketKey(): Promise<WebSocketKey> {
+// base is the API base the request for the key used: the live connection belongs on the same server.
+export async function requestWebSocketKey(): Promise<WebSocketKey & { base?: string }> {
   const res = await api.post<APIResponse<WebSocketKey>>('/metrics/ws-key')
   if (!res.data.success || !res.data.data) throw new Error(res.data.error?.message || 'Failed to get a live connection key')
-  return res.data.data
+  return { ...res.data.data, base: res.config?.baseURL }
 }
 
 // Advanced metrics answers. The dashboard, notification and resolution shapes

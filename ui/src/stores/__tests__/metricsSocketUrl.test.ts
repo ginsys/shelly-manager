@@ -21,8 +21,6 @@ vi.mock('@/composables/useWebSocket', () => ({
     }
   },
 }))
-// The base every request of the page uses, the one for the key included.
-vi.mock('@/api/client', () => ({ api: { defaults: { baseURL: '/api/v1' } } }))
 vi.mock('@/api/metrics', () => ({
   getMetricsStatus: vi.fn(),
   getMetricsHealth: vi.fn(),
@@ -35,7 +33,6 @@ vi.mock('@/api/metrics', () => ({
 import { useMetricsStore } from '../metrics'
 import { requestWebSocketKey } from '@/api/metrics'
 import { setAdminKey, forgetAdminKey } from '@/api/adminKey'
-import { api } from '@/api/client'
 
 describe('metrics socket URL', () => {
   beforeEach(() => {
@@ -83,7 +80,7 @@ describe('metrics socket URL', () => {
     await expect(captured!.url()).rejects.toThrow('refused')
   })
 
-  // The socket goes where the request for its key went, whatever set that base.
+  // The socket goes where the request for its key went: the answer names that base.
   it.each([
     ['/api/v1', 'ws://localhost:3000/metrics/ws?key=k'],
     ['/api/v1/', 'ws://localhost:3000/metrics/ws?key=k'],
@@ -95,15 +92,9 @@ describe('metrics socket URL', () => {
     ['https://api/api/v1', 'wss://api/metrics/ws?key=k'],
     ['https://api/v1', 'wss://api/v1/metrics/ws?key=k'],
   ])('follows the API base %s', async (base, expected) => {
-    const before = api.defaults.baseURL
-    api.defaults.baseURL = base
-    vi.mocked(requestWebSocketKey).mockResolvedValueOnce({ key: 'k' })
+    vi.mocked(requestWebSocketKey).mockResolvedValueOnce({ key: 'k', base })
 
-    try {
-      expect(await captured!.url()).toBe(expected)
-    } finally {
-      api.defaults.baseURL = before
-    }
+    expect(await captured!.url()).toBe(expected)
   })
 
   it('keeps the key out of the console when the socket fails', () => {
