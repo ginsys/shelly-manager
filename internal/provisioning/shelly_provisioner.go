@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -618,9 +620,15 @@ func (sp *ShellyProvisioner) makeDeviceRequest(ctx context.Context, method, url 
 		"url":       url,
 	}).Debug("Making device request")
 
+	// A device can echo what it was sent, passwords included, in a body or a header. So no text it sent
+	// reaches an error: only the status, or a network error of this host.
 	resp, err := sp.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("request failed: %w", err)
+		var netErr *net.OpError
+		if errors.As(err, &netErr) {
+			return fmt.Errorf("request failed: %w", netErr)
+		}
+		return errors.New("request failed: the device sent no usable answer in time")
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
@@ -631,13 +639,7 @@ func (sp *ShellyProvisioner) makeDeviceRequest(ctx context.Context, method, url 
 
 	// Any answer but 2xx is a refusal: a redirect is not followed, so a 3xx is not a success.
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		// A device can echo what it was sent, passwords included, so the answer to a request with a
-		// body is left out of the error.
-		if params != nil {
-			return fmt.Errorf("device returned error %d", resp.StatusCode)
-		}
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
-		return fmt.Errorf("device returned error %d: %s", resp.StatusCode, string(respBody))
+		return fmt.Errorf("device returned error %d", resp.StatusCode)
 	}
 
 	sp.logger.WithFields(map[string]any{

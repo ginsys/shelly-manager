@@ -192,6 +192,12 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 		task, err = s.UpdateTaskStatus(ctx, adminActor, "st-free", "failed", nil, now.Add(time.Second))
 		require.NoError(t, err)
 		assert.Equal(t, "failed", task.Status)
+		// The stored time is the caller's.
+		_, err = s.UpdateTaskStatus(ctx, adminActor, "st-free", "failed", nil, now.Add(time.Hour))
+		require.NoError(t, err)
+		stored, err := s.GetTask(ctx, "st-free")
+		require.NoError(t, err)
+		assert.WithinDuration(t, now.Add(time.Hour), stored.UpdatedAt, time.Second)
 	})
 
 	t.Run("a report upserts devices and completes only its own task", func(t *testing.T) {

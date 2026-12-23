@@ -4541,7 +4541,9 @@ paths:
                     still stored.
                 error:
                   type: string
-                  description: Stored with the task, cut at 1000 characters.
+                  description: >-
+                    Stored with the task, cut at 1000 characters. A report with a result or an error, or with a new
+                    status, replaces both stored values.
       responses:
         '401':
           description: No known agent token, so the agent registers again
