@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -77,13 +78,32 @@ func runRestore(w io.Writer, configPath, backup string) error {
 	if os.IsNotExist(statErr) {
 		say("No database file was there before.")
 	} else if _, err := os.Stat(kept); err == nil {
-		say("The database from before the restore is kept as %s (with its -wal and -journal files).", kept)
+		if already {
+			// It may be from any earlier restore: this run did not touch it.
+			say("The file %s, from an earlier restore, was left as it is.", kept)
+		} else {
+			say("The database from before the restore is kept as %s%s.", kept, keptBeside(kept))
+		}
 	}
 	// An earlier run of this command under the same name is not news; another staged restore is.
 	if staged != nil && staged.BackupID != name {
 		say("The restore of %s that was staged earlier is dropped.", staged.BackupID)
 	}
 	return nil
+}
+
+// keptBeside names the side files that are there beside the kept copy.
+func keptBeside(kept string) string {
+	var there []string
+	for _, side := range []string{"-wal", "-journal"} {
+		if _, err := os.Stat(kept + side); err == nil {
+			there = append(there, kept+side)
+		}
+	}
+	if len(there) == 0 {
+		return ""
+	}
+	return " (with " + strings.Join(there, " and ") + ")"
 }
 
 // checkBackupPath refuses a backup that is not there, and one of the files a restore writes itself.

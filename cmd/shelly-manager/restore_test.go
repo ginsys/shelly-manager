@@ -207,7 +207,8 @@ func TestRestoreCommand(t *testing.T) {
 
 		out := r.restore(t, backup)
 
-		for _, want := range []string{r.live, r.live + ".pre-restore"} {
+		side := " (with " + r.live + ".pre-restore-wal and " + r.live + ".pre-restore-journal)."
+		for _, want := range []string{r.live, "before the restore is kept as " + r.live + ".pre-restore" + side} {
 			if !strings.Contains(out, want) {
 				t.Errorf("want %q in the output:\n%s", want, out)
 			}
@@ -217,8 +218,14 @@ func TestRestoreCommand(t *testing.T) {
 				t.Errorf("not kept: %v", err)
 			}
 		}
-		if out := r.restore(t, backup); !strings.Contains(out, "already") {
-			t.Errorf("a repeated command says the backup is in place:\n%s", out)
+		out = r.restore(t, backup)
+		for _, want := range []string{"already", r.live + ".pre-restore", "was left as it is"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("a repeated command: want %q in the output:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "before the restore") {
+			t.Errorf("a repeated command cannot know what the kept file is from:\n%s", out)
 		}
 		_, stop = r.server(t)
 		stop(syscall.SIGTERM)
