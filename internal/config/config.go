@@ -307,6 +307,9 @@ func (c *Config) ValidateManagedDeployment() error {
 		switch {
 		case strings.TrimSpace(key) == "":
 			return errors.New("security.metrics_api_key holds only blanks: set a key, or leave it unset or empty for none")
+		case key != strings.TrimSpace(key):
+			// A header loses these, so no request could present the key. A key file with CRLF keeps the CR.
+			return errors.New("security.metrics_api_key starts or ends with a blank or a line end, which a request header cannot carry")
 		case key == s.AdminAPIKey:
 			return errors.New("security.metrics_api_key and security.admin_api_key are the same: give the metrics address a key of its own")
 		case key == s.AgentAPIKey:

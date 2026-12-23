@@ -40,7 +40,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { rotateAdminKey } from '@/api/admin'
-import { errorEnvelopeMessage } from '@/api/errorBody'
+import { errorEnvelopeDetails, errorEnvelopeMessage } from '@/api/errorBody'
 
 const newKey = ref('')
 const repeatKey = ref('')
@@ -70,7 +70,9 @@ async function onRotate() {
     repeatKey.value = ''
   } catch (e:any) {
     ok.value = false
-    message.value = (await errorEnvelopeMessage(e?.response?.data)) || e?.message || 'Rotation failed'
+    // A validation refusal has its reason in `details`, the other refusals in `message`.
+    const body = e?.response?.data
+    message.value = (await errorEnvelopeDetails(body)) || (await errorEnvelopeMessage(body)) || e?.message || 'Rotation failed'
   } finally {
     loading.value = false
   }

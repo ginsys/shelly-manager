@@ -136,6 +136,21 @@ describe('AdminSettingsPage', () => {
     expect(byId(w, 'admin-rotate-message').text()).toBe(message)
   })
 
+  // A validation refusal carries its reason in `details`; its message only says that validation failed.
+  it('shows the reason of a validation refusal', async () => {
+    const details = 'new_key must differ from security.metrics_api_key'
+    rotate.mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 400'), {
+        response: { data: { success: false, error: { code: 'VALIDATION_FAILED', message: 'Request validation failed', details } } }
+      })
+    )
+    const w = mount(AdminSettingsPage)
+    await fill(w, 'abc', 'abc')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(byId(w, 'admin-rotate-message').text()).toBe(details)
+  })
+
   it('disables the button while the call runs', async () => {
     let finish!: (v: boolean) => void
     rotate.mockReturnValue(new Promise<boolean>((resolve) => (finish = resolve)))
