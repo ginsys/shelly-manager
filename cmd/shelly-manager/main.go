@@ -562,8 +562,9 @@ func startServer() {
 	defer signal.Stop(signals)
 	go func() {
 		<-signals
-		logger.WithFields(map[string]any{"component": "server"}).Info("Stopping: finishing the running requests; a second signal ends at once")
 		beginStop()
+		// Logged aside: a log nobody reads must not hold up the second signal.
+		go logger.WithFields(map[string]any{"component": "server"}).Info("Stopping: finishing the running requests; a second signal ends at once")
 		second := <-signals
 		os.Exit(128 + int(second.(syscall.Signal))) // the status a shell shows for that signal
 	}()

@@ -123,11 +123,12 @@ func (r *certReloader) load() (seen [sha256.Size]byte, err error) {
 // wholeChain refuses what X509KeyPair passes over: an unfinished PEM block, as a file that is still
 // being written has, and an intermediate that is no certificate.
 func wholeChain(certPEM []byte, chain [][]byte) error {
-	blocks := 0
+	blocks, tail := 0, certPEM
 	for block, rest := pem.Decode(certPEM); block != nil; block, rest = pem.Decode(rest) {
-		blocks++
+		blocks, tail = blocks+1, rest
 	}
-	if blocks != bytes.Count(certPEM, []byte("-----BEGIN ")) {
+	// Dashes behind the last whole block are a next one that was cut off.
+	if blocks != bytes.Count(certPEM, []byte("-----BEGIN ")) || bytes.Contains(tail, []byte("-----")) {
 		return errors.New("a PEM block is unfinished or malformed")
 	}
 	for _, der := range chain {
