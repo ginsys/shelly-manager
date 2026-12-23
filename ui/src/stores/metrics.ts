@@ -106,8 +106,9 @@ export const useMetricsStore = defineStore('metrics', () => {
     const { key } = await requestWebSocketKey()
     // The socket goes to the server that gave the key, so it starts from the same base as that
     // request: a path or a whole address.
-    const base = (api.defaults.baseURL || '/api/v1').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
-    const address = new URL(`${base}/metrics/ws`, window.location.href)
+    // The base is resolved first: cutting its text could cut into a host that is named api.
+    const address = new URL(api.defaults.baseURL || '/api/v1', window.location.href)
+    address.pathname = `${address.pathname.replace(/\/+$/, '').replace(/\/api\/v1$/, '')}/metrics/ws`
     address.protocol = address.protocol === 'https:' ? 'wss:' : 'ws:'
     return `${address.href}${key ? `?key=${encodeURIComponent(key)}` : ''}`
   }

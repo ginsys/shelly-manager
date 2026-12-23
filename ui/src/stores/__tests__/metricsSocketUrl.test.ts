@@ -90,6 +90,10 @@ describe('metrics socket URL', () => {
     ['/shelly/api/v1', 'ws://localhost:3000/shelly/metrics/ws?key=k'],
     ['http://api.example:8080/api/v1', 'ws://api.example:8080/metrics/ws?key=k'],
     ['https://api.example/api/v1/', 'wss://api.example/metrics/ws?key=k'],
+    ['api/v1', 'ws://localhost:3000/metrics/ws?key=k'],
+    // A host named api is not the path /api.
+    ['https://api/api/v1', 'wss://api/metrics/ws?key=k'],
+    ['https://api/v1', 'wss://api/v1/metrics/ws?key=k'],
   ])('follows the API base %s', async (base, expected) => {
     const before = api.defaults.baseURL
     api.defaults.baseURL = base
@@ -104,11 +108,15 @@ describe('metrics socket URL', () => {
 
   it('keeps the key out of the console when the socket fails', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const others = (['warn', 'log', 'info', 'debug'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => {})
+    )
     // A browser's error event leads to its socket, and the socket holds the address.
     captured!.onError({ target: { url: 'ws://host/metrics/ws?key=the-key' } })
 
     // Compared whole: a printed event would hide the address from a search of the arguments.
     expect(logged.mock.calls).toEqual([['WebSocket error']])
-    logged.mockRestore()
+    for (const other of others) expect(other).not.toHaveBeenCalled()
+    for (const spy of [logged, ...others]) spy.mockRestore()
   })
 })
