@@ -172,6 +172,7 @@ func TestUpgradeProviders_ServesWhileAStepAlters(t *testing.T) {
 			}()
 			go func() { written <- old.db.UpdateDeviceSettings(id, device.Settings, device.UpdatedAt) }()
 			requireWaiting(t, db, "ALTER TABLE%", true, 2, "the apply and the settings write")
+			stopReading := old.keepReadingDevice(t, id) // across the commit that adds the column
 			require.NoError(t, holder.Commit().Error)
 
 			assert.Equal(t, "ok", receive(t, applied, "the apply"))
@@ -180,6 +181,7 @@ func TestUpgradeProviders_ServesWhileAStepAlters(t *testing.T) {
 				assert.ErrorIs(t, err, database.ErrDeviceVersionChanged)
 			}
 			require.NoError(t, receive(t, upgraded, "the upgrade"))
+			stopReading()
 			for _, table := range []string{"provisioning_tasks", "notification_rules", "devices"} {
 				assert.True(t, db.Migrator().HasColumn(table, "probe"), table)
 			}
@@ -187,6 +189,35 @@ func TestUpgradeProviders_ServesWhileAStepAlters(t *testing.T) {
 			old.requireServes(t, id, "after")
 		})
 	}
+}
+
+// keepReadingDevice reads one device over and over, several requests at once, until stop is called.
+// The pause and the count keep the whole test below the server's request limit.
+func (s testServer) keepReadingDevice(t *testing.T, id uint) (stop func()) {
+	t.Helper()
+	done := make(chan struct{})
+	var readers sync.WaitGroup
+	var once sync.Once
+	stop = func() { once.Do(func() { close(done); readers.Wait() }) }
+	t.Cleanup(stop)
+	for range 5 {
+		readers.Add(1)
+		go func() {
+			defer readers.Done()
+			for range 50 {
+				status, body := s.call(http.MethodGet, fmt.Sprintf("/api/v1/devices/%d", id), "")
+				if !assert.Equal(t, http.StatusOK, status, body) {
+					return
+				}
+				select {
+				case <-done:
+					return
+				case <-time.After(20 * time.Millisecond):
+				}
+			}
+		}()
+	}
+	return stop
 }
 
 // requireReadsDevice reads one device in many requests at once, so that each connection of the

@@ -13,8 +13,9 @@ import (
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
-// A statement the server never answers ends the start: in a step, in the record of what a step needs,
-// and in the list of older connections. The next start succeeds.
+// A statement the server never answers ends the start: in a step, in the record of the steps, in the
+// record of what a step needs and its commit, and in the list of older connections. The next start
+// succeeds.
 func TestUpgradeProviders_AStepThatHangsEnds(t *testing.T) {
 	noChange := func(*gorm.DB) error { return nil }
 	hangs := map[string]func(t *testing.T, cut func()){
@@ -26,6 +27,18 @@ func TestUpgradeProviders_AStepThatHangsEnds(t *testing.T) {
 		},
 		"the record of what a step needs": func(t *testing.T, cut func()) {
 			database.AtUpgradePoint(t, "before oldest step", cut)
+			database.AddStep(t, database.HighestStep()+1, noChange)
+		},
+		"the creation of the step record": func(t *testing.T, cut func()) {
+			database.AtUpgradePoint(t, "locked", cut)
+			database.AddStep(t, 0, noChange)
+		},
+		"the read of the step record": func(t *testing.T, cut func()) {
+			database.AtUpgradePoint(t, "committed", cut)
+			database.AddStep(t, 0, noChange)
+		},
+		"the commit of what a step needs": func(t *testing.T, cut func()) {
+			database.AtUpgradePoint(t, "inside oldest step", cut)
 			database.AddStep(t, database.HighestStep()+1, noChange)
 		},
 		"the list of older connections": func(t *testing.T, cut func()) {

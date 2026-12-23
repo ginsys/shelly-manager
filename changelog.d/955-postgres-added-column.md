@@ -1,4 +1,4 @@
 Fixed
-- A running server on PostgreSQL no longer fails a read after a newer server adds a column. Each
-  statement now takes one more round trip to the database, unless the DSN sets
-  `default_query_exec_mode`. Refs ginsys/shelly-manager#955.
+- A running server on PostgreSQL no longer fails a read after a newer server adds a column: every
+  read now names its columns. A server of an earlier release still fails one read per connection and
+  statement. Refs ginsys/shelly-manager#955.

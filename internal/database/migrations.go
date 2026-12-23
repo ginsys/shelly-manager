@@ -417,7 +417,7 @@ func backfillConfigTemplateScopes(db *gorm.DB, plan backfillPlan) error {
 		return nil // already migrated
 	}
 
-	return db.Transaction(func(tx *gorm.DB) error {
+	return upgradeTransaction(db, func(tx *gorm.DB) error {
 		if plan.addScopeColumn {
 			if err := tx.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN scope text", configTemplatesTable)).Error; err != nil {
 				return fmt.Errorf("failed to add %s.scope: %w", configTemplatesTable, err)

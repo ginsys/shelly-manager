@@ -21,6 +21,9 @@ func TestDriftScheduleWriteProviders_ARepeatedCreateStoresOneSchedule(t *testing
 			created, err := s.svc.CreateDriftSchedule(ScheduleInput{Name: "n", CronSpec: "*/5 * * * *", Enabled: &off, DeviceIDs: []uint{1}})
 			require.NoError(t, err)
 			assert.Equal(t, 2, commits.Tried())
+			if db.Name() != "sqlite" { // SQLite gives a rolled back id out again
+				assert.EqualValues(t, 2, created.ID, "the repeat used the id of the try that was rolled back")
+			}
 
 			list, err := s.svc.ListDriftSchedules()
 			require.NoError(t, err)

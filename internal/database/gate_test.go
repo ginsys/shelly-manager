@@ -99,6 +99,11 @@ func TestUpgradeProviders_OnlyOlderServersAreEnded(t *testing.T) {
 			startedAndGone(t, cfg)
 			other := cfg
 			if target.name == "mysql" {
+				var folded int
+				require.NoError(t, openTarget(t, cfg).Raw("SELECT @@lower_case_table_names").Scan(&folded).Error)
+				if folded != 0 {
+					t.Skip("this MySQL takes names without their case, so it has no two such databases")
+				}
 				const name = "Shelly_Migration_Test"
 				execAll(t, openTarget(t, cfg), "DROP DATABASE IF EXISTS "+name, "CREATE DATABASE "+name)
 				t.Cleanup(func() { openTarget(t, cfg).Exec("DROP DATABASE IF EXISTS " + name) })

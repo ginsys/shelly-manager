@@ -49,6 +49,34 @@ func bounded(conn *gorm.DB, limit time.Duration, do func(conn *gorm.DB) error) e
 	return err
 }
 
+// asking runs on conn a statement that only asks, or that creates the step record, within
+// upgradeQueryLimit. SQLite is not time limited.
+func asking(conn *gorm.DB, do func(conn *gorm.DB) error) error {
+	if conn.Name() == "sqlite" {
+		return do(conn)
+	}
+	return bounded(conn, upgradeQueryLimit, do)
+}
+
+// upgradeTransaction runs fn in a transaction. On MySQL, on the upgrade's own connection, it is
+// written out as statements: the driver does not watch the time limit during the COMMIT or ROLLBACK
+// of a database/sql transaction, so a server that answers neither would hang the start. fn must not
+// open a transaction of its own there: that would commit this one.
+func upgradeTransaction(db *gorm.DB, fn func(tx *gorm.DB) error, options ...*sql.TxOptions) error {
+	if _, pinned := db.Statement.ConnPool.(*sql.Conn); !pinned || db.Name() != "mysql" {
+		return db.Transaction(fn, options...)
+	}
+	tx := db.Session(&gorm.Session{NewDB: true, SkipDefaultTransaction: true})
+	if err := tx.Exec("START TRANSACTION").Error; err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		_ = tx.Exec("ROLLBACK").Error // a connection that cannot do this is gone, and the upgrade with it
+		return err
+	}
+	return tx.Exec("COMMIT").Error
+}
+
 // upgradeWait counts the time one start spends waiting and says so in the log every 10 seconds.
 type upgradeWait struct {
 	logger         *logging.Logger
@@ -136,7 +164,7 @@ func withUpgradeLock(db *gorm.DB, wait *upgradeWait, do func(conn *gorm.DB) erro
 				return fmt.Errorf("another server still holds the upgrade lock after %s", wait.limit)
 			}
 		}
-		if err := conn.Exec(limit).Error; err != nil {
+		if err := asking(conn, func(conn *gorm.DB) error { return conn.Exec(limit).Error }); err != nil {
 			return fmt.Errorf("failed to limit the wait for table locks: %w", err)
 		}
 		return do(conn)

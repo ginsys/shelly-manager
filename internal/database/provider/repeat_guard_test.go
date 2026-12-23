@@ -16,9 +16,8 @@ import (
 // table ends a transaction on MySQL, and only the helper runs it again. These are the places that
 // open one by themselves, with how many times each does.
 var ownTransactions = map[string]int{
-	"database/gate.go":                         1, // the upgrade, which repeats by itself
+	"database/upgrade_lock.go":                 1, // the upgrade, which repeats by itself
 	"database/upgrade.go":                      2, // the upgrade's steps
-	"database/migrations.go":                   1, // step 1
 	"database/provisioner_store.go":            1, // a savepoint inside a repeated transaction
 	"database/provider/repeat.go":              2, // the helper
 	"database/provider/locktest/locktest.go":   2, // the test double of a commit

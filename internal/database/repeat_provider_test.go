@@ -53,6 +53,12 @@ func TestNotificationRepeatProviders(t *testing.T) {
 			require.Len(t, channels, 1)
 			assert.Equal(t, channel.ID, channels[0].ID)
 			assert.False(t, channels[0].Enabled)
+			assert.EqualValues(t, 2, channel.ID, "the repeat used the id of the try that was rolled back")
+
+			locktest.FailCommits(t, db, 3)
+			failed := notification.NotificationChannel{Name: "f", Type: "webhook", Config: json.RawMessage(`{"url":"http://192.0.2.1/hook"}`)}
+			require.Error(t, mail.CreateChannel(&failed))
+			assert.Zero(t, failed.ID, "a create that failed reported an id")
 			// A rule reads its channel, and PostgreSQL cannot read one back (ginsys/shelly-manager#980).
 			if target.name == "postgresql" {
 				return
