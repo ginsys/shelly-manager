@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,6 +86,35 @@ func TestUpgradeProviders_AnOldServerHoldsBackAStep(t *testing.T) {
 			assert.Equal(t, needs, recordedOldest(t, cfg))
 			assert.NoError(t, execOn(kept, "SELECT 1"), "a connection of a server that is new enough was ended")
 			assert.NoError(t, old.Ready(context.Background()))
+		})
+	}
+}
+
+// The step that shuts out older servers ends only their connections: not those to a MySQL database
+// whose name differs only in case, and not those of a PostgreSQL program whose tag holds no step.
+func TestUpgradeProviders_OnlyOlderServersAreEnded(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		t.Run(target.name, func(t *testing.T) {
+			cfg := target.open(t)
+			startedAndGone(t, cfg)
+			other := cfg
+			if target.name == "mysql" {
+				const name = "Shelly_Migration_Test"
+				execAll(t, openTarget(t, cfg), "DROP DATABASE IF EXISTS "+name, "CREATE DATABASE "+name)
+				t.Cleanup(func() { openTarget(t, cfg).Exec("DROP DATABASE IF EXISTS " + name) })
+				other.DSN = strings.Replace(cfg.DSN, "/shelly_migration_test?", "/"+name+"?", 1)
+				require.NotEqual(t, cfg.DSN, other.DSN, "control: the other database")
+				other = knowing(other, provider.ServerListStep)
+			} else {
+				other.Options = maps.Clone(cfg.Options)
+				other.Options["application_name"] = provider.ServerTagPrefix + "x"
+			}
+			theirs := connection(t, other)
+			require.NoError(t, execOn(theirs, "SELECT 1"))
+
+			AddStep(t, highestStep()+1, createProbeTable)
+			require.NoError(t, upgradeDatabase(openTarget(t, knowing(cfg, highestStep())), testLogger(t), upgradeSteps(), time.Minute))
+			assert.NoError(t, execOn(theirs, "SELECT 1"), "a connection of another database or program was ended")
 		})
 	}
 }

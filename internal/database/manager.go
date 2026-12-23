@@ -148,11 +148,15 @@ func (m *Manager) GetDB() *gorm.DB {
 	return m.provider.GetDB()
 }
 
-// Close stops renewing the row in the server list, which then expires, and closes the database
-// connection.
+// Close takes this server off the server list and closes the database connection. Call it only once
+// the server writes nothing any more.
 func (m *Manager) Close() error {
 	if m.serving != nil {
-		m.serving.stop()
+		if err := m.serving.stop(m.provider.GetDB()); err != nil {
+			m.logger.WithFields(map[string]any{"error": err.Error(), "component": "database"}).
+				Warn("Failed to remove this server from the server list; its row expires by itself")
+		}
+		m.serving = nil
 	}
 	return m.provider.Close()
 }
@@ -427,19 +431,25 @@ func (m *Manager) RecordDeviceSeen(id uint, status string, lastSeen time.Time) e
 // notices too. It returns ErrDeviceVersionChanged when the row exists with another updated_at, and
 // gorm.ErrRecordNotFound when no device has that id.
 func (m *Manager) UpdateDeviceSettings(id uint, settings string, version time.Time) error {
-	result := m.GetDB().Model(&Device{}).Where("id = ? AND updated_at = ?", id, version).
-		UpdateColumns(map[string]any{"settings": settings, "updated_at": NextDeviceVersion(version)})
-	if result.Error != nil {
+	// The save of a login a device already has is tried again: the device cannot be asked for it later.
+	var saved int64
+	err := provider.Repeat(context.Background(), func() error {
+		result := m.GetDB().Model(&Device{}).Where("id = ? AND updated_at = ?", id, version).
+			UpdateColumns(map[string]any{"settings": settings, "updated_at": NextDeviceVersion(version)})
+		saved = result.RowsAffected
+		return result.Error
+	})
+	if err != nil {
 		m.logger.WithFields(map[string]any{
 			"device_id": id,
-			"error":     result.Error.Error(),
+			"error":     err.Error(),
 			"operation": "update-settings",
 			"table":     "devices",
 			"component": "database",
 		}).Error("Database operation failed")
-		return result.Error
+		return err
 	}
-	if result.RowsAffected > 0 {
+	if saved > 0 {
 		return nil
 	}
 	return missingOrChanged(m.GetDB(), id)
@@ -551,7 +561,7 @@ func (m *Manager) DeleteDevice(id uint) error {
 	// The device goes first and its history rows after, in one transaction: a recompute that holds the
 	// device row commits its row before the delete reaches the device, and the delete below takes it.
 	var deleted int64
-	err := m.GetDB().Transaction(func(tx *gorm.DB) error {
+	err := provider.RepeatTransaction(m.GetDB(), func(tx *gorm.DB) error {
 		result := tx.Delete(&Device{}, id)
 		if result.Error != nil {
 			return result.Error

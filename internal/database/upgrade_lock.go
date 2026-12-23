@@ -29,6 +29,26 @@ const (
 	mysqlUpgradeLock = "SELECT GET_LOCK(CONCAT('sm-upgrade:', LEFT(SHA2(DATABASE(), 256), 40)), 0)"
 )
 
+var (
+	// stepLimit bounds one try of a step, and of the record of what a step needs, on PostgreSQL and
+	// MySQL: a statement the server never answers ends the start instead of hanging it.
+	stepLimit = upgradeWaitLimit
+	// upgradeQueryLimit bounds a statement that only asks or ends. Both are variables for the tests.
+	upgradeQueryLimit = 10 * time.Second
+)
+
+// bounded runs do on conn with a time limit. A connection whose statement ran out of time is gone,
+// and with it the upgrade: the start fails.
+func bounded(conn *gorm.DB, limit time.Duration, do func(conn *gorm.DB) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	err := do(conn.WithContext(ctx))
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("not finished after %s: %w", limit, err)
+	}
+	return err
+}
+
 // upgradeWait counts the time one start spends waiting and says so in the log every 10 seconds.
 type upgradeWait struct {
 	logger         *logging.Logger
@@ -103,7 +123,10 @@ func withUpgradeLock(db *gorm.DB, wait *upgradeWait, do func(conn *gorm.DB) erro
 		for {
 			started := time.Now()
 			var locked sql.NullBool
-			if err := pinned.QueryRowContext(context.Background(), try).Scan(&locked); err != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), upgradeQueryLimit)
+			err := pinned.QueryRowContext(ctx, try).Scan(&locked)
+			cancel()
+			if err != nil {
 				return fmt.Errorf("failed to take the upgrade lock: %w", provider.SealOperationError(err))
 			}
 			if locked.Bool {

@@ -149,7 +149,7 @@ func testRunningServersAreListed(t *testing.T, targets []upgradeTarget) {
 			}
 
 			require.NoError(t, west.Close())
-			assert.Eventually(t, func() bool { return len(listedServers(t, cfg)) == 1 }, 2*serverGoneAfter, 100*time.Millisecond)
+			assert.Len(t, listedServers(t, cfg), 1, "a server that stopped cleanly is still listed")
 		})
 	}
 }
@@ -322,6 +322,25 @@ func TestUpgradeProviders_MySQLServerWithoutAutocommit(t *testing.T) {
 		assert.NoError(t, openTarget(t, cfg).WithContext(limited).Exec("UPDATE server_requirement SET oldest_step = 1").Error)
 	})
 
+	// With completion_type CHAIN each commit opens the next transaction, which keeps what it first
+	// read and leaves writes uncommitted.
+	t.Run("completion type chain", func(t *testing.T) {
+		cfg := target.open(t)
+		openServer(t, cfg)
+		chained := cfg
+		chained.DSN += "&completion_type=CHAIN"
+		conn := connection(t, knowing(chained, highestStep()))
+		require.NoError(t, execOn(conn, "BEGIN"))
+		require.NoError(t, execOn(conn, "COMMIT"))
+		read := func() (oldest int) {
+			require.NoError(t, conn.QueryRowContext(context.Background(), "SELECT oldest_step FROM server_requirement").Scan(&oldest))
+			return oldest
+		}
+		require.Equal(t, 0, read())
+		require.NoError(t, openTarget(t, cfg).Exec("UPDATE server_requirement SET oldest_step = 1").Error)
+		assert.Equal(t, 1, read(), "a commit opened the next transaction")
+	})
+
 	t.Run("readiness", func(t *testing.T) {
 		cfg := target.open(t)
 		off := cfg
@@ -424,9 +443,8 @@ func TestUpgradeProviders_TheConnection(t *testing.T) {
 		if target.name != "mysql" {
 			continue
 		}
-		// Every connection of a server has autocommit on, whatever the DSN or the server says (the
-		// first case covers a server that has it off), and the check leaves no transaction open: its
-		// snapshot would hide what is written afterwards.
+		// Every connection of a server has autocommit on, whatever the DSN says, and the check leaves
+		// no transaction open: its snapshot would hide what is written afterwards.
 		for name, parameter := range map[string]string{"server default": "", "off": "&autocommit=0", "off, other case": "&AutoCommit=0"} {
 			t.Run("mysql/autocommit "+name, func(t *testing.T) {
 				cfg := target.open(t)

@@ -20,6 +20,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
@@ -102,8 +103,10 @@ func (s *Service) CreateChannel(channel *NotificationChannel) error {
 // createKeepingEnabled creates a row whose enabled column has a database default of true. gorm replaces
 // a false with that default on create, so the false is written back in the same transaction: a failure
 // of the second write never leaves the row enabled.
-func createKeepingEnabled(db *gorm.DB, row any, enabled bool) error {
-	return db.Transaction(func(tx *gorm.DB) error {
+func createKeepingEnabled[T any](db *gorm.DB, row *T, enabled bool) error {
+	given := *row
+	return provider.RepeatTransaction(db, func(tx *gorm.DB) error {
+		*row = given // the create sets the row's id, which a repeat must not reuse
 		if err := tx.Create(row).Error; err != nil {
 			return err
 		}
@@ -241,7 +244,7 @@ func (s *Service) CreateRule(rule *NotificationRule) error {
 // DeleteRule deletes a rule together with its delivery history, in one transaction. History rows point at
 // the rule (rule_id), and the databases enforce that, so they go first; the channel stays.
 func (s *Service) DeleteRule(ruleID uint) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := provider.RepeatTransaction(s.db, func(tx *gorm.DB) error {
 		var rule NotificationRule
 		if err := tx.First(&rule, ruleID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {

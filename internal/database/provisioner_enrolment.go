@@ -157,7 +157,9 @@ func (s *ProvisionerStore) PreapproveFingerprint(ctx context.Context, fingerprin
 	var out ProvisionerAgent
 	created := false
 	err := s.tx(ctx, func(tx *gorm.DB) error {
-		cur, wrote, err := s.insertThenLock(tx, &row)
+		out, created = ProvisionerAgent{}, false
+		fresh := row // the insert sets the row's id, which a repeat must not reuse
+		cur, wrote, err := s.insertThenLock(tx, &fresh)
 		// No row at the id after the insert: either the row was deleted in between, which a 409 states
 		// honestly, or the insert was a no-op because another id holds this fingerprint (its own unique
 		// index), a state no register produces, since an id is derived from its fingerprint.

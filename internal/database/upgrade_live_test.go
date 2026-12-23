@@ -1,18 +1,15 @@
 package database
 
 import (
-	"context"
-	"database/sql"
-	"errors"
 	"sync"
 	"testing"
 	"time"
 
-	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
@@ -87,9 +84,8 @@ func TestUpgradeProviders_RunningServerIsNotInterrupted(t *testing.T) {
 }
 
 // A transaction of a running server reads a table and writes it while a step waits to alter it.
-// PostgreSQL gives the step up first. MySQL makes the server's write the victim of a deadlock. That
-// is why no step alters a table on MySQL yet; a later change makes the
-// server repeat such a transaction and turns the MySQL case into "no error".
+// PostgreSQL gives the step up first, so the transaction runs once. MySQL ends it with a deadlock
+// error and it is repeated, so the server sees no error on either.
 func TestUpgradeProviders_ReadThenWriteWhileAStepAlters(t *testing.T) {
 	for _, target := range serverUpgradeTargets() {
 		t.Run(target.name, func(t *testing.T) {
@@ -97,44 +93,38 @@ func TestUpgradeProviders_ReadThenWriteWhileAStepAlters(t *testing.T) {
 			makeReleaseDatabase(t, cfg)
 			server, watch := openTarget(t, cfg), openTarget(t, cfg)
 
-			ctx := context.Background()
-			sqlDB, err := server.DB()
-			require.NoError(t, err)
-			tx, err := sqlDB.BeginTx(ctx, &sql.TxOptions{})
-			require.NoError(t, err)
-			defer func() { _ = tx.Rollback() }()
-			var name string
-			require.NoError(t, tx.QueryRowContext(ctx, "SELECT name FROM devices WHERE mac = 'AA0000000001'").Scan(&name))
-
-			done := make(chan error, 1)
-			go func() {
-				done <- upgradeDatabase(openTarget(t, cfg), testLogger(t), append(upgradeSteps(), addColumnStep), time.Minute)
-			}()
-
 			waiting := "SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'ALTER TABLE devices%'"
 			if target.name == "mysql" {
 				waiting = "SELECT COUNT(*) FROM information_schema.processlist WHERE db = DATABASE() AND state = 'Waiting for table metadata lock' AND info LIKE 'ALTER TABLE devices%'"
 			}
-			require.Eventually(t, func() bool {
-				var blocked int64
-				return watch.Raw(waiting).Scan(&blocked).Error == nil && blocked > 0
-			}, 30*time.Second, 5*time.Millisecond, "the step never waited for the table")
-
+			done := make(chan error, 1)
+			runs := 0
 			started := time.Now()
-			_, writeErr := tx.ExecContext(ctx, "UPDATE devices SET name = 'x' WHERE mac = 'AA0000000001'")
-			if writeErr == nil {
-				writeErr = tx.Commit()
-			}
-			t.Logf("MEASURED %s: the server's write returned %v after %s", target.name, writeErr, time.Since(started))
+			err := provider.RepeatTransaction(server, func(tx *gorm.DB) error {
+				runs++
+				var name string
+				if err := tx.Raw("SELECT name FROM devices WHERE mac = 'AA0000000001'").Scan(&name).Error; err != nil {
+					return err
+				}
+				if runs == 1 {
+					go func() {
+						done <- upgradeDatabase(openTarget(t, cfg), testLogger(t), append(upgradeSteps(), addColumnStep), time.Minute)
+					}()
+					require.Eventually(t, func() bool {
+						var blocked int64
+						return watch.Raw(waiting).Scan(&blocked).Error == nil && blocked > 0
+					}, 30*time.Second, 5*time.Millisecond, "the step never waited for the table")
+					started = time.Now()
+				}
+				return tx.Exec("UPDATE devices SET name = 'x' WHERE mac = 'AA0000000001'").Error
+			})
+			require.NoError(t, err)
 			assert.Less(t, time.Since(started), requestBound)
+			want := 1
 			if target.name == "mysql" {
-				var myErr *mysqldriver.MySQLError
-				require.True(t, errors.As(writeErr, &myErr), "got %v", writeErr)
-				assert.EqualValues(t, 1213, myErr.Number)
-			} else {
-				assert.NoError(t, writeErr)
+				want = 2
 			}
-			_ = tx.Rollback()
+			assert.Equal(t, want, runs, "runs of the server's transaction")
 			require.NoError(t, <-done)
 		})
 	}

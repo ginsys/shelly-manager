@@ -268,17 +268,13 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 	return c.data.Write(p)
 }
 
-// inTransaction runs fn in a transaction, and once more when another connection's lock made it fail.
+// inTransaction runs fn in a transaction, and again when another connection's lock made it fail.
 func (e *SyncEngine) inTransaction(ctx context.Context, fn func(tx *gorm.DB) error) error {
 	db := e.dbManager.GetDB()
 	if db == nil {
 		return nil
 	}
-	err := db.WithContext(ctx).Transaction(fn)
-	if provider.IsLockTimeout(err) {
-		err = db.WithContext(ctx).Transaction(fn)
-	}
-	return err
+	return provider.RepeatTransaction(db.WithContext(ctx), fn)
 }
 
 // GetExportContent returns the stored content of an export, or nil when the database holds none.

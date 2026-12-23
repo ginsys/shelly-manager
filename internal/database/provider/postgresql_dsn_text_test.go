@@ -26,6 +26,20 @@ func queryOf(t *testing.T, built string) url.Values {
 	return u.Query()
 }
 
+// A connection describes each statement unless the DSN names another mode: a statement kept from
+// before a column was added fails on PostgreSQL.
+func TestPostgreSQLExecMode(t *testing.T) {
+	for dsn, mode := range map[string]pgx.QueryExecMode{
+		"postgres://user:pw@h:5432/db":                                              pgx.QueryExecModeDescribeExec,
+		"postgres://user:pw@h:5432/db?default_query_exec_mode=cache_statement":      pgx.QueryExecModeCacheStatement,
+		"postgres://user:pw@h:5432/db?sslmode=disable&default_query_exec_mode=exec": pgx.QueryExecModeExec,
+	} {
+		cfg, err := parseConnConfig(dsn)
+		require.NoError(t, err)
+		assert.Equal(t, mode, cfg.DefaultQueryExecMode, dsn)
+	}
+}
+
 // A setting, a host, a database name and a password are values: a word that looks
 // like SQL in one of them is part of the value.
 func TestPostgreSQLBuildDSN_TextInValues(t *testing.T) {

@@ -37,6 +37,25 @@ func ShortServerTimes(t *testing.T) {
 	t.Cleanup(func() { serverRenewEvery, serverGoneAfter = every, after })
 }
 
+// ShortUpgradeLimits makes a statement of the upgrade that is not answered end quickly for one test.
+func ShortUpgradeLimits(t *testing.T) {
+	t.Helper()
+	step, query := stepLimit, upgradeQueryLimit
+	stepLimit, upgradeQueryLimit = 2*time.Second, 2*time.Second
+	t.Cleanup(func() { stepLimit, upgradeQueryLimit = step, query })
+}
+
+// AtUpgradePoint runs do when an upgrade reaches the named point, for one test.
+func AtUpgradePoint(t *testing.T, point string, do func()) {
+	t.Helper()
+	upgradeHook = func(at string, _ *gorm.DB) {
+		if at == point {
+			do()
+		}
+	}
+	t.Cleanup(func() { upgradeHook = nil })
+}
+
 // LastRenewal is when a server row was renewed last, in the database's seconds.
 func LastRenewal(t *testing.T, m *Manager) int64 {
 	t.Helper()
