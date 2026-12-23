@@ -4,7 +4,6 @@ package provisioning
 
 import (
 	"context"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,6 +50,7 @@ case "$*" in
   *"device wifi list"*) printf '` + deviceSSID + `::70:6:2437\n' ;;
   *"connection add"*)
     case "$*" in *connection.uuid*) echo "Error: the UUID cannot be changed" >&2; exit 2 ;; esac
+    if [ -n "$NMCLI_ADD_HOLD" ]; then while [ ! -e "$NMCLI_ADD_HOLD" ]; do :; done; fi
     printf '%s\n' "$NMCLI_ADD_OUTPUT" ;;
   *"-f NAME,UUID connection show") printf '%s\n' "$NMCLI_PROFILES" ;;
   *"-f NAME connection show") printf '` + deviceSSID + `\n' ;;
@@ -57,6 +59,8 @@ case "$*" in
     for binding in $NMCLI_BINDINGS; do
       case "$binding" in "$6="*) printf '%s\n' "${binding#*=}" ;; esac
     done ;;
+  "-g ipv4.route-metric connection show uuid "*)
+    case " $NMCLI_OWNERS_OWN " in *" $6 "*) echo -1 ;; *) echo 20000 ;; esac ;;
 esac
 `
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "nmcli"), []byte(script), 0o755))
@@ -134,6 +138,7 @@ func TestOneCard_ARunChangesTheNamedCardOnly(t *testing.T) {
 		"-t -f SSID,SECURITY,SIGNAL,CHAN,FREQ device wifi list ifname lo",
 		"-t -f NAME,UUID connection show",
 		"-g connection.interface-name connection show uuid " + ownerUUID,
+		"-g ipv4.route-metric connection show uuid " + ownerUUID,
 	}
 	lines := callLines(t, callLog)
 	for _, line := range lines {
@@ -177,7 +182,8 @@ func TestOneCard_TheDeviceNetworkGetsNoDefaultRouteAndNoDNS(t *testing.T) {
 
 	assert.Contains(t, callLines(t, callLog),
 		"connection add save no type wifi ifname lo con-name "+ownName+" ssid "+deviceSSID+
-			" autoconnect no ipv4.never-default yes ipv4.ignore-auto-dns yes ipv4.route-metric 20000 ipv6.method disabled")
+			" autoconnect no ipv4.never-default yes ipv4.ignore-auto-routes yes ipv4.ignore-auto-dns yes"+
+			" ipv4.route-metric 20000 ipv6.method disabled")
 }
 
 // Check 5: after a run, a failed run and a stop, the own profile is deleted and nothing else is.
@@ -215,12 +221,39 @@ func TestOneCard_TheOwnProfileIsRemovedAfterEveryRun(t *testing.T) {
 func TestOneCard_ALeftoverIsRemovedOnlyFromTheNamedCard(t *testing.T) {
 	callLog := oneCardStandIn(t)
 	const onCard, onOther, unbound = "bbbbbbbb-0000-0000-0000-000000000001", "bbbbbbbb-0000-0000-0000-000000000002", "bbbbbbbb-0000-0000-0000-000000000003"
-	t.Setenv("NMCLI_PROFILES", ownName+":"+onCard+"\n"+ownName+":"+onOther+"\n"+ownName+":"+unbound+"\nHomeNet:"+ownerUUID)
-	t.Setenv("NMCLI_BINDINGS", onCard+"=lo "+onOther+"=wlan0 "+ownerUUID+"=lo")
+	// An owner's profile with the own name, on the named card, without the own route metric.
+	const owners = "bbbbbbbb-0000-0000-0000-000000000004"
+	t.Setenv("NMCLI_PROFILES", ownName+":"+owners+"\n"+ownName+":"+onCard+"\n"+ownName+":"+onOther+"\n"+ownName+":"+unbound+"\nHomeNet:"+ownerUUID)
+	t.Setenv("NMCLI_BINDINGS", owners+"=lo "+onCard+"=lo "+onOther+"=wlan0 "+ownerUUID+"=lo")
+	t.Setenv("NMCLI_OWNERS_OWN", owners)
 
 	require.NoError(t, NewLinuxNetworkInterface(quietLogger(t), "lo").DisconnectFromNetwork(context.Background()))
 
 	assert.Equal(t, []string{"connection delete uuid " + onCard}, deletes(callLines(t, callLog)))
+}
+
+// A stop during the add waits for it, so the profile it makes is known and removed.
+func TestOneCard_AStopDuringTheAddStillRemovesTheProfile(t *testing.T) {
+	callLog := oneCardStandIn(t)
+	release := filepath.Join(t.TempDir(), "release")
+	t.Setenv("NMCLI_ADD_HOLD", release)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for {
+			if calls, _ := os.ReadFile(callLog); strings.Contains(string(calls), "connection add") {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+		_ = os.WriteFile(release, nil, 0o600)
+	}()
+
+	err := NewLinuxNetworkInterface(quietLogger(t), "lo").ConnectToNetwork(ctx, deviceSSID)
+
+	require.Error(t, err)
+	assert.Equal(t, []string{"connection delete uuid " + ownUUID}, deletes(callLines(t, callLog)))
 }
 
 // When add succeeds and prints no UUID, or is stopped half way, the run fails and the profile is removed.
@@ -238,7 +271,8 @@ func TestOneCard_AnAddWithoutAUUIDFailsAndCleansUp(t *testing.T) {
 
 	require.Error(t, err)
 	lines := callLines(t, callLog)
-	assert.Contains(t, deletes(lines), "connection delete uuid "+left)
+	// The stand-in keeps listing the profile: one delete before the add, and one after the failed add.
+	assert.Equal(t, []string{"connection delete uuid " + left, "connection delete uuid " + left}, deletes(lines))
 	for _, line := range lines {
 		assert.False(t, strings.HasPrefix(line, "connection up "), "nothing is brought up: %s", line)
 	}
@@ -280,15 +314,15 @@ func TestOneCard_DeviceRequestsUseTheNamedCard(t *testing.T) {
 		wantHit bool
 	}{{"lo", true}, {"no-such-card0", false}} {
 		t.Run(tc.card, func(t *testing.T) {
-			hit := false
-			device := standInDevice(t, func(http.ResponseWriter) { hit = true })
+			var hit atomic.Bool
+			device := standInDevice(t, func(http.ResponseWriter) { hit.Store(true) })
 			sp := NewShellyProvisioner(quietLogger(t), nil, tc.card)
 
 			err := sp.ConfigureWiFi(context.Background(),
 				UnprovisionedDevice{Generation: 1, IP: device.Listener.Addr().String()}, ProvisioningRequest{SSID: "HomeNet"})
 
 			assert.Equal(t, tc.wantHit, err == nil, "error: %v", err)
-			assert.Equal(t, tc.wantHit, hit)
+			assert.Equal(t, tc.wantHit, hit.Load())
 		})
 	}
 }
@@ -311,27 +345,35 @@ func TestOneCard_OtherDialsAreNotBound(t *testing.T) {
 	assert.Equal(t, &net.Dialer{}, netguard.Dialer(context.Background()))
 }
 
-// A device can echo what it was sent, so no answer to a request with a body reaches the error text.
-func TestOneCard_AnErrorCarriesNoPasswordAndNoLongAnswer(t *testing.T) {
+// A device can echo what it was sent, in a body or a header, so nothing it sent reaches the error text.
+func TestOneCard_AnErrorCarriesNothingTheDeviceSent(t *testing.T) {
+	const echoed = "owner-secret"
 	device := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		if r.Method == http.MethodPost {
-			_, _ = io.Copy(w, r.Body)
+		if r.URL.Path == "/reboot" {
+			// An address the HTTP client cannot parse, so its own error quotes it.
+			w.Header().Set("Location", "http://[::1]:"+echoed)
+			w.WriteHeader(http.StatusFound)
 			return
 		}
-		_, _ = w.Write([]byte(strings.Repeat("x", 5000)))
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(echoed))
 	}))
 	defer device.Close()
 	sp := NewShellyProvisioner(quietLogger(t), nil, "lo")
 	target := UnprovisionedDevice{Generation: 1, IP: device.Listener.Addr().String()}
 
-	err := sp.ConfigureWiFi(context.Background(), target, ProvisioningRequest{SSID: "HomeNet", Password: "owner-secret"})
+	err := sp.ConfigureWiFi(context.Background(), target, ProvisioningRequest{SSID: "HomeNet", Password: echoed})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "400")
-	assert.NotContains(t, err.Error(), "owner-secret")
+	assert.NotContains(t, err.Error(), echoed)
 
 	err = sp.RebootDevice(context.Background(), target)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "xxxx")
-	assert.Less(t, len(err.Error()), 300)
+	assert.NotContains(t, err.Error(), echoed)
+
+	// A network error of this host is still named.
+	device.Close()
+	err = sp.RebootDevice(context.Background(), target)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "connect")
 }

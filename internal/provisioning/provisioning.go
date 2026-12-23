@@ -377,6 +377,7 @@ func (pm *ProvisioningManager) executeProvisioningWorkflow(ctx context.Context, 
 	}
 
 	// Execute each step
+	settingsSent := false
 	for _, step := range steps {
 		stepResult := ProvisioningStep{
 			Name:        step.name,
@@ -409,9 +410,13 @@ func (pm *ProvisioningManager) executeProvisioningWorkflow(ctx context.Context, 
 				"duration":   stepResult.Duration,
 			}).Error("Provisioning step failed")
 
+			if settingsSent {
+				return fmt.Errorf("the Wi-Fi settings were sent, then step %s failed: %w", step.name, err)
+			}
 			return fmt.Errorf("step %s failed: %w", step.name, err)
 		}
 
+		settingsSent = settingsSent || step.name == "configure_wifi"
 		stepResult.Status = "success"
 		result.Steps = append(result.Steps, stepResult)
 

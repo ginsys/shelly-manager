@@ -340,8 +340,9 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 		if utf8.RuneCountInString(status) > MaxProvisionerValueLen {
 			return ErrStatusTooLong
 		}
-		if report != nil {
-			if task.Config == nil {
+		// The outcome belongs to the status it came with: a new report or a new status replaces it.
+		if report != nil || status != task.Status {
+			if task.Config == nil && report != nil {
 				task.Config = map[string]interface{}{}
 			}
 			delete(task.Config, "_result")
@@ -349,7 +350,8 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 			maps.Copy(task.Config, report)
 		}
 		task.Status, task.UpdatedAt = status, now
-		return tx.Model(&task).Select("Status", "Config", "UpdatedAt").Updates(&task).Error
+		// UpdateColumns: Updates would replace the caller's time with its own.
+		return tx.Model(&task).Select("Status", "Config", "UpdatedAt").UpdateColumns(&task).Error
 	})
 	return task, err
 }
@@ -453,7 +455,7 @@ func (s *ProvisionerStore) CancelTask(ctx context.Context, taskID string, now ti
 		}
 		task.Config["_error"] = "canceled"
 		task.Status, task.UpdatedAt = "failed", now
-		return tx.Model(&task).Select("Status", "Config", "UpdatedAt").Updates(&task).Error
+		return tx.Model(&task).Select("Status", "Config", "UpdatedAt").UpdateColumns(&task).Error
 	})
 	return task, err
 }

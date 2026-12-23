@@ -268,9 +268,8 @@ api:
   url: http://shelly-api.default.svc.cluster.local:8080
   # No key here: set SHELLY_API_KEY to the manager's agent key
 
-scanner:
-  interval: 60s
-  interface: wlan0
+network:
+  interface: wlan0   # the one Wi-Fi card provisioning may use; the agent does not start without it
 ```
 
 `shelly-provisioner status` checks the host's Wi-Fi device and scanning; what its lines mean is in

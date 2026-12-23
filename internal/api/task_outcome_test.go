@@ -74,7 +74,10 @@ func TestTaskStatus_StoresTheAgentsResultAndError(t *testing.T) {
 	assert.Nil(t, got.Result, "the earlier result does not stay beside the error")
 
 	require.NoError(t, rig.agent.UpdateTaskStatus(rig.taskID, "failed", nil, ""))
-	assert.Equal(t, "no device found", rig.shown(t).Error, "a report that carries neither leaves them")
+	assert.Equal(t, "no device found", rig.shown(t).Error, "a report that carries neither, for the same status, leaves them")
+
+	require.NoError(t, rig.agent.UpdateTaskStatus(rig.taskID, "completed", nil, ""))
+	assert.Empty(t, rig.shown(t).Error, "a new status does not keep the old outcome")
 }
 
 func TestTaskStatus_BoundsWhatItStores(t *testing.T) {
