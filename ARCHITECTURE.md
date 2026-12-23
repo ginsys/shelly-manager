@@ -64,7 +64,7 @@ Flow D. Import an SMA archive
 
 Export runs the other way: `SyncEngine.Export` loads the data, masks secrets unless the request sets `exclude_sensitive` to false, and the plugin writes under the export root. The export routes call `SyncEngine.ExportAndStore`, which also keeps what a file plugin wrote in the database (table `export_contents`), so any server on it can serve and delete the export. The agent enrolment and notification delivery are not shown here.
 
-Flow E. Set up one new device from the web page. The page creates a `provision_named_device` task. An agent claims it on its next poll, configures only the device with the named network, sends the Wi-Fi settings last and reports that the settings were sent.
+Flow E. Set up one new device from the web page. The page creates a `provision_named_device` task. An agent claims it on its next poll, configures only the device with the named network, sends the Wi-Fi settings last, asks the device to restart and reports that the settings were sent.
 
 ## 4. Rules the code keeps
 

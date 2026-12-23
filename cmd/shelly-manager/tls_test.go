@@ -160,6 +160,8 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 	misspelledBegin := filepath.Join(dir, "misspelled-begin")
 	writeFile(t, misspelledBegin, bytes.Join([][]byte{leaf.cert,
 		bytes.Replace(intermediate, []byte("BEGIN"), []byte("BEIGN"), 1), intermediate}, nil))
+	cutAfterWords := filepath.Join(dir, "cut-after-words")
+	writeFile(t, cutAfterWords, bytes.Join([][]byte{leaf.cert, []byte("-----BEGIN\nMIIB\n-----END\n"), intermediate}, nil))
 	notACert := filepath.Join(dir, "not-a-cert")
 	writeFile(t, notACert, append(append([]byte(nil), leaf.cert...),
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("junk")})...))
@@ -180,6 +182,7 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 		"next BEGIN line malformed":  {shortDashes, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"short BEGIN, then a cert":   {shortBeforeValid, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"misspelled BEGIN, a cert":   {misspelledBegin, leafKey, []string{"server.tls.cert_file", "unfinished"}},
+		"both lines cut at the word": {cutAfterWords, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"intermediate that is none":  {notACert, leafKey, []string{"server.tls.cert_file"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -204,7 +207,7 @@ func TestServerTLS_TextBetweenTheBlocksLoads(t *testing.T) {
 	writeFile(t, keyFile, leaf.key)
 	certFile := filepath.Join(dir, "chain")
 	// VENDOR holds the letters END.
-	writeFile(t, certFile, bytes.Join([][]byte{leaf.cert, []byte("---\n--- VENDOR NOTES ---\n"), newPair(t, "intermediate").cert}, nil))
+	writeFile(t, certFile, bytes.Join([][]byte{leaf.cert, []byte("---\n--- VENDOR NOTES ---\nThe marker is -----END CERTIFICATE-----\n"), newPair(t, "intermediate").cert}, nil))
 
 	got, err := serverTLS(certFile, keyFile, func(error) {})
 	if err != nil || got == nil {
