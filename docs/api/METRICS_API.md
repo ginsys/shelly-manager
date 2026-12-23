@@ -79,17 +79,26 @@ ws.onmessage = (event) => {
 
 - When `security.admin_api_key` is configured, the WebSocket requires authentication.
 - Authenticate by:
-  - Header: `Authorization: Bearer <ADMIN_KEY>`, or
-  - Query param: `/metrics/ws?token=<ADMIN_KEY>`
+  - Header: `Authorization: Bearer <ADMIN_KEY>`, for a client that can set headers, or
+  - Query param: `/metrics/ws?key=<CONNECTION_KEY>`, for a browser, which cannot.
+- The admin key is not accepted in the address: gateways often log addresses. `?token=` is not read.
+- A connection key comes from `POST /api/v1/metrics/ws-key` (admin). The answer's `data` holds `key` and
+  `expires_at`; without an admin key on the server, `data` is empty and the connection needs none. The key
+  opens one connection, on any server of the same database, within 30 seconds. Ask for a new one for each
+  connect and reconnect. A change of the admin key ends the keys given before; an open connection stays.
 - Origins are restricted based on server CORS configuration. In a managed deployment an empty list allows
   the server's own page only.
 - The server applies per-IP connection limits; excessive connections receive HTTP 429 before upgrade.
 
-Example (browser) with token query param:
+Example (browser) with a connection key:
 ```
 // Prefer wss:// in production
-const token = "<ADMIN_KEY>";
-const ws = new WebSocket(`wss://manager.example.com/metrics/ws?token=${encodeURIComponent(token)}`);
+const res = await fetch("https://manager.example.com/api/v1/metrics/ws-key", {
+  method: "POST",
+  headers: { Authorization: `Bearer ${adminKey}` },
+});
+const { data } = await res.json();
+const ws = new WebSocket(`wss://manager.example.com/metrics/ws?key=${encodeURIComponent(data.key)}`);
 ws.onopen = () => console.log("connected");
 ws.onmessage = (e) => console.log(JSON.parse(e.data));
 ws.onclose = () => console.log("closed");

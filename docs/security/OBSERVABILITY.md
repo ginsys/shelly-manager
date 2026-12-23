@@ -112,11 +112,17 @@ ws.onclose = (event) => {
 }
 ```
 
-For authenticated connections, pass the admin key as a query parameter:
+With an admin key on the server, a browser first asks for a key that opens one connection, within 30
+seconds, and passes that key in the address. The admin key itself is not accepted there. See
+[Metrics API — Security](../api/METRICS_API.md#security).
 
 ```javascript
-const adminKey = 'your-admin-key'
-const ws = new WebSocket(`ws://localhost:8080/metrics/ws?token=${encodeURIComponent(adminKey)}`)
+const res = await fetch('http://localhost:8080/api/v1/metrics/ws-key', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminKey}` }
+})
+const { data } = await res.json()
+const ws = new WebSocket(`ws://localhost:8080/metrics/ws?key=${encodeURIComponent(data.key)}`)
 ```
 
 ### Message Format
@@ -177,7 +183,7 @@ connection state:
 ### WebSocket Lifecycle
 
 1. **Connection**: Client connects to `/metrics/ws`
-2. **Authentication**: Token validated (if provided)
+2. **Authentication**: With an admin key set, a connection key (`?key=`) or a bearer header is checked
 3. **Streaming**: Server sends periodic metric updates
 4. **Heartbeat**: Implicit via regular messages (30s timeout)
 5. **Disconnection**: Clean close on client disconnect or server shutdown

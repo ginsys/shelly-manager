@@ -30,9 +30,10 @@ func TestAdminKey_ChangesWhileRequestsRun(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer key-a")
 			h.requireAdmin(httptest.NewRecorder(), r)
 		},
-		// A wrong token stops at the key check, before any upgrade is tried.
+		// A wrong bearer key stops at the key check, before any upgrade is tried.
 		"websocket": func() {
-			r := httptest.NewRequest(http.MethodGet, "/ws?token=wrong", nil)
+			r := httptest.NewRequest(http.MethodGet, "/ws", nil)
+			r.Header.Set("Authorization", "Bearer wrong")
 			h.HandleWebSocket(httptest.NewRecorder(), r)
 		},
 	}

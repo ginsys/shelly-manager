@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -25,6 +24,8 @@ type Handler struct {
 	notifier func(ctx context.Context, alertType, severity, message string)
 
 	adminKey apikey.Key
+	// now is the clock of the connection keys, replaced by tests.
+	now func() time.Time
 }
 
 // NewHandler creates a new metrics handler
@@ -34,6 +35,7 @@ func NewHandler(service *Service, logger *logging.Logger) *Handler {
 		service: service,
 		logger:  logger,
 		wsHub:   hub,
+		now:     time.Now,
 	}
 }
 
@@ -56,18 +58,14 @@ func (h *Handler) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if !apikey.Authorized(r, key) {
-		response := map[string]any{
-			"success": false,
-			"error": map[string]string{
-				"code":    "UNAUTHORIZED",
-				"message": "Admin authorization required",
-			},
-			"timestamp": time.Now().UTC(),
-		}
-		writeJSONWithStatus(w, response, http.StatusUnauthorized)
+		writeUnauthorized(w)
 		return false
 	}
 	return true
+}
+
+func writeUnauthorized(w http.ResponseWriter) {
+	writeErrorResponse(w, "UNAUTHORIZED", "Admin authorization required", http.StatusUnauthorized)
 }
 
 // GetWebSocketHub returns the WebSocket hub for external use
@@ -268,32 +266,6 @@ func (h *Handler) GetDashboardMetrics(w http.ResponseWriter, r *http.Request) {
 	h.logger.WithFields(map[string]any{
 		"component": "metrics",
 	}).Debug("Returned dashboard metrics")
-}
-
-// HandleWebSocket handles WebSocket connections for real-time metrics
-func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
-	// Optional admin key enforcement
-	if key := h.adminKey.Get(); key != "" {
-		// A browser cannot set headers on a WebSocket, so the key may also come as ?token=.
-		auth := r.Header.Get("Authorization")
-		ok := apikey.Equal(r.URL.Query().Get("token"), key)
-		if !ok && strings.HasPrefix(auth, "Bearer ") {
-			ok = apikey.Equal(strings.TrimPrefix(auth, "Bearer "), key)
-		}
-		if !ok {
-			response := map[string]any{
-				"success": false,
-				"error": map[string]string{
-					"code":    "UNAUTHORIZED",
-					"message": "Admin authorization required",
-				},
-				"timestamp": time.Now().UTC(),
-			}
-			writeJSONWithStatus(w, response, http.StatusUnauthorized)
-			return
-		}
-	}
-	h.wsHub.HandleWebSocket(w, r)
 }
 
 // SendTestAlert sends a test alert for dashboard testing
