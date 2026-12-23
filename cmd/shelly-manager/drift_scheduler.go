@@ -8,13 +8,14 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/api"
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
-// shutdownTimeout bounds how long a stop waits for requests in flight.
-const shutdownTimeout = 10 * time.Second
+// shutdownTimeout bounds how long a stop waits for requests in flight: longer than the longest of them.
+const shutdownTimeout = api.LongestRequestDeadline + 30*time.Second
 
 // startScheduler starts the drift scheduler when drift.scheduler_enabled is set, and builds nothing
 // when it is not: the scheduler reads devices on a timer, so an operator turns it on.
@@ -29,14 +30,21 @@ func startScheduler(ctx context.Context, cfg *config.Config, db *gorm.DB, svc *c
 	return scheduler, nil
 }
 
-// serve runs the server until it fails or ctx ends. When ctx ends it calls stop (the scheduler: the
-// run in flight stops between devices, waiting at most the scheduler's own configuration.DriftStopWait for a
-// device read already started), then shuts the server down within the timeout; the two together stay
-// under Kubernetes' 30 second grace period. A server closed by that
-// shutdown is a clean end, not a failure.
+// serve runs the server until it fails or ctx ends. When ctx ends the listener closes at once and the
+// requests in flight get the timeout to finish. stop (the scheduler: the run in flight stops between
+// devices, waiting at most configuration.DriftStopWait for a device read already started) runs beside
+// that, and serve waits for both. Only the scheduler's wait fits Kubernetes' default 30 second grace
+// period; a request may take longer. A server closed by that shutdown is a clean end, not a failure.
 func serve(ctx context.Context, server *http.Server, stop func(), timeout time.Duration) error {
 	failed := make(chan error, 1)
-	go func() { failed <- server.ListenAndServe() }()
+	useTLS := server.TLSConfig != nil // read here: serving may set TLSConfig for HTTP/2
+	go func() {
+		if useTLS {
+			failed <- server.ListenAndServeTLS("", "") // the files are TLSConfig's business
+			return
+		}
+		failed <- server.ListenAndServe()
+	}()
 
 	select {
 	case err := <-failed:
@@ -47,7 +55,11 @@ func serve(ctx context.Context, server *http.Server, stop func(), timeout time.D
 	case <-ctx.Done():
 	}
 
-	stop()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		stop()
+	}()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	err := server.Shutdown(shutdownCtx)
@@ -55,5 +67,6 @@ func serve(ctx context.Context, server *http.Server, stop func(), timeout time.D
 	if serveErr := <-failed; err == nil && !errors.Is(serveErr, http.ErrServerClosed) {
 		err = serveErr
 	}
+	<-stopped
 	return err
 }

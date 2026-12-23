@@ -66,10 +66,11 @@ Security middleware also adds fields for rate limiting with `security_event` cla
 
 ## Health Endpoints
 
-- `GET /healthz`: Liveness. Returns `{ "status": "ok" | "degraded" }`. Degraded if DB check fails, but process is up.
+- `GET /livez`: Liveness. Returns `{ "status": "ok" }` while the server runs. It asks no database.
+- `GET /healthz`: Health. Returns `{ "status": "ok" | "degraded" }`. Degraded if DB check fails, but process is up.
 - `GET /readyz`: Readiness. Returns `503` until core dependencies (DB) are reachable. Success body: `{ "ready": true }`.
 
-These endpoints are unauthenticated and lightweight, suitable for Kubernetes liveness/readiness probes.
+These endpoints are unauthenticated and lightweight. For Kubernetes, use `/livez` as the liveness probe and `/readyz` as the readiness probe.
 
 ## Prometheus HTTP Metrics
 
@@ -89,7 +90,7 @@ Shelly Manager provides real-time metrics updates via WebSocket connection for l
 Connect to the WebSocket endpoint:
 
 ```javascript
-const ws = new WebSocket('ws://localhost:8080/api/v1/metrics/ws')
+const ws = new WebSocket('ws://localhost:8080/metrics/ws')
 
 ws.onopen = () => {
   console.log('WebSocket connected')
@@ -115,7 +116,7 @@ For authenticated connections, pass the admin key as a query parameter:
 
 ```javascript
 const adminKey = 'your-admin-key'
-const ws = new WebSocket(`ws://localhost:8080/api/v1/metrics/ws?token=${encodeURIComponent(adminKey)}`)
+const ws = new WebSocket(`ws://localhost:8080/metrics/ws?token=${encodeURIComponent(adminKey)}`)
 ```
 
 ### Message Format
@@ -175,7 +176,7 @@ connection state:
 
 ### WebSocket Lifecycle
 
-1. **Connection**: Client connects to `/api/v1/metrics/ws`
+1. **Connection**: Client connects to `/metrics/ws`
 2. **Authentication**: Token validated (if provided)
 3. **Streaming**: Server sends periodic metric updates
 4. **Heartbeat**: Implicit via regular messages (30s timeout)
@@ -196,13 +197,13 @@ WebSocket close codes:
 For production deployments with TLS:
 
 ```javascript
-const ws = new WebSocket('wss://shelly.example.com/api/v1/metrics/ws')
+const ws = new WebSocket('wss://shelly.example.com/metrics/ws')
 ```
 
 Ensure your reverse proxy (nginx, traefik) supports WebSocket upgrades:
 
 ```nginx
-location /api/v1/metrics/ws {
+location /metrics/ws {
     proxy_pass http://shelly-manager:8080;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;

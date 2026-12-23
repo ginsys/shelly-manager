@@ -23,11 +23,7 @@ import (
 // TestConfig creates a test configuration
 func TestConfig() *config.Config {
 	return &config.Config{
-		Server: struct {
-			Port     int    `mapstructure:"port"`
-			Host     string `mapstructure:"host"`
-			LogLevel string `mapstructure:"log_level"`
-		}{
+		Server: config.ServerConfig{
 			Port:     8080,
 			Host:     "127.0.0.1",
 			LogLevel: "debug",

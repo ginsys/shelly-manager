@@ -209,6 +209,13 @@ kept in the run history (the newest 100 runs per schedule). On SIGINT or SIGTERM
 devices; a device read already started is not interrupted, and a run left unfinished is marked `interrupted` by the
 first poll after its recorded start is more than ten minutes old, and until then its schedule skips due times.
 
+On SIGINT or SIGTERM the server takes no new connection and finishes the running requests, for at most 5 minutes
+30 seconds; a second signal ends it at once. Live metrics connections are cut. `docker stop` kills after 10 seconds
+unless you give it `--time 360`; the Compose file sets `stop_grace_period: 6m`.
+
+The server speaks HTTPS when `server.tls.cert_file` and `server.tls.key_file` are set (see
+`docs/security/TLS-CONFIGURATION.md`, "HTTPS in the server").
+
 The PostgreSQL credentials can stay out of the DSN: set `SHELLY_DATABASE_USERNAME` and
 `SHELLY_DATABASE_PASSWORD` (`database.username` and `database.password`) and give a DSN without them,
 for example `postgresql://db.example:5432/shelly`. The app puts them into the URL with the escaping a

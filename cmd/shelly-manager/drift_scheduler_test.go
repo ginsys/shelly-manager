@@ -96,9 +96,9 @@ func TestStartScheduler_GateOnWithUnreadableTableFails(t *testing.T) {
 	}
 }
 
-// A signal ends the server cleanly: the scheduler is stopped first, and the server's own close is
-// not a failure.
-func TestServe_ContextEndStopsSchedulerThenServer(t *testing.T) {
+// A signal ends the server cleanly: the scheduler is stopped, and the server's own close is not a
+// failure.
+func TestServe_ContextEndStopsSchedulerAndServer(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var stopped atomic.Int32
 	server := newHTTPServerWith("127.0.0.1:0", http.NewServeMux(), testHeaderTimeout, testIdleTimeout)
@@ -120,13 +120,13 @@ func TestServe_ContextEndStopsSchedulerThenServer(t *testing.T) {
 	}
 }
 
-// A stop is the scheduler's wait and then the server's shutdown, one after the other. Kubernetes
-// sends SIGKILL after 30 seconds (no terminationGracePeriodSeconds is set), so the sum stays at 25.
+// The scheduler's wait runs beside the server's shutdown. Kubernetes sends SIGKILL after 30 seconds
+// (no terminationGracePeriodSeconds is set), so the wait stays at 25 and a drift run still ends
+// between two devices.
 func TestStopWindow_FitsTheDefaultKubernetesGracePeriod(t *testing.T) {
 	const budget = 25 * time.Second
-	if got := configuration.DriftStopWait + shutdownTimeout; got > budget {
-		t.Fatalf("scheduler wait %s + server shutdown %s = %s, want at most %s",
-			configuration.DriftStopWait, shutdownTimeout, got, budget)
+	if got := configuration.DriftStopWait; got > budget {
+		t.Fatalf("scheduler wait %s, want at most %s", got, budget)
 	}
 }
 

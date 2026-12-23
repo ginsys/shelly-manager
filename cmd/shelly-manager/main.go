@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -32,6 +33,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/sma"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/yamlexport"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
+	"github.com/ginsys/shelly-manager/internal/security"
 	"github.com/ginsys/shelly-manager/internal/security/secrets"
 	"github.com/ginsys/shelly-manager/internal/service"
 	"github.com/ginsys/shelly-manager/internal/sync"
@@ -369,6 +371,19 @@ func startServer() {
 		})
 	}
 
+	// HTTPS when the certificate files are set. An unusable setting stops the start before anything runs.
+	var tlsConfig *tls.Config
+	if cfg != nil {
+		var err error
+		tlsConfig, err = serverTLS(cfg.Server.TLS.CertFile, cfg.Server.TLS.KeyFile, func(err error) {
+			logger.WithFields(map[string]any{"error": err.Error(), "component": "server"}).Warn("The changed certificate files cannot be used; the previous certificate stays")
+		})
+		if err != nil {
+			logger.WithFields(map[string]any{"error": err.Error(), "component": "server"}).Error("Invalid configuration")
+			log.Fatal("Invalid configuration: ", err)
+		}
+	}
+
 	// Run the stored drift schedules when the operator turned the scheduler on
 	scheduler, err := startScheduler(context.Background(), cfg, dbManager.GetDB(), apiHandler.ConfigService, logger)
 	if err != nil {
@@ -398,6 +413,9 @@ func startServer() {
 
 	// Build security config from application config
 	secCfg := securityConfigFrom(cfg)
+	for _, entry := range security.InvalidTrustedProxies(secCfg.TrustedProxies) {
+		logger.WithFields(map[string]any{"entry": entry, "component": "security"}).Warn("Ignored a security.trusted_proxies entry: it is not an IP address or a CIDR range")
+	}
 	// Setup validation config based on main configuration
 	valCfg := middleware.DefaultValidationConfig()
 	if cfg != nil {
@@ -516,22 +534,33 @@ func startServer() {
 	address := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 	logger.LogAppStart(version.Version, address)
 
-	fmt.Printf("Starting server on %s\n", address)
-	fmt.Printf("Web interface: http://%s\n", address)
-	// Note: Legacy dashboard removed. New SPA is served from Vite (dev) or ui/dist (prod).
-	fmt.Printf("API base URL: http://%s/api/v1\n", address)
-
-	// A signal ends the server cleanly only when the scheduler runs, so that the run in flight stops
-	// between devices; with the scheduler off nothing here changes. A device read already started is
-	// not interrupted (its client timeout bounds it, and Stop waits 15 seconds at most), so a run can
-	// still be left running; the first poll after its recorded start is more than ten minutes old
-	// marks it interrupted.
-	serveCtx := context.Background()
-	if scheduler != nil {
-		var stopSignals context.CancelFunc
-		serveCtx, stopSignals = signal.NotifyContext(serveCtx, os.Interrupt, syscall.SIGTERM)
-		defer stopSignals()
+	scheme := "http"
+	if tlsConfig != nil {
+		scheme = "https"
+		logger.WithFields(map[string]any{
+			"cert_file": cfg.Server.TLS.CertFile,
+			"key_file":  cfg.Server.TLS.KeyFile,
+			"component": "server",
+		}).Info("HTTPS is on")
 	}
+
+	fmt.Printf("Starting server on %s\n", address)
+	fmt.Printf("Web interface: %s://%s\n", scheme, address)
+	// Note: Legacy dashboard removed. New SPA is served from Vite (dev) or ui/dist (prod).
+	fmt.Printf("API base URL: %s://%s/api/v1\n", scheme, address)
+
+	// SIGINT or SIGTERM ends the server cleanly: no new connection is taken, the running requests are
+	// finished, and a drift run stops between devices. A device read already started is not
+	// interrupted (its client timeout bounds it, and Stop waits 15 seconds at most), so a run can
+	// still be left running; the first poll after its recorded start is more than ten minutes old
+	// marks it interrupted. After the first signal the next one has its default effect again and ends
+	// the process at once.
+	serveCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	context.AfterFunc(serveCtx, func() {
+		stopSignals()
+		logger.WithFields(map[string]any{"component": "server"}).Info("Stopping: finishing the running requests; a second signal ends at once")
+	})
 	stopScheduler := func() {
 		if scheduler == nil {
 			return
@@ -540,7 +569,9 @@ func startServer() {
 			logger.WithFields(map[string]any{"error": err.Error(), "component": "drift"}).Warn("Drift scheduler did not stop cleanly")
 		}
 	}
-	if err := serve(serveCtx, newHTTPServer(address, router), stopScheduler, shutdownTimeout); err != nil {
+	server := newHTTPServer(address, router)
+	server.TLSConfig = tlsConfig
+	if err := serve(serveCtx, server, stopScheduler, shutdownTimeout); err != nil {
 		logger.WithFields(map[string]any{
 			"address":   address,
 			"error":     err.Error(),

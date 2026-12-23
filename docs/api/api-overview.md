@@ -10,7 +10,7 @@ The Shelly Manager exposes **112+ REST API endpoints** organized across 6 handle
 
 | Base Path | Purpose |
 |-----------|---------|
-| `/healthz`, `/readyz`, `/version` | Health & status checks (no auth) |
+| `/livez`, `/healthz`, `/readyz`, `/version` | Health & status checks (no auth) |
 | `/api/v1/*` | All protected API endpoints |
 | `/metrics/*` | Metrics and monitoring endpoints |
 
@@ -35,12 +35,13 @@ UI, the device list answers 401 and the UI opens the key dialog.
 
 ## Endpoint Categories
 
-### 1. Health & Version (3 endpoints)
+### 1. Health & Version (4 endpoints)
 
 | Method | Endpoint | Description | Input | Output |
 |--------|----------|-------------|-------|--------|
-| GET | `/healthz` | Liveness probe | - | `{"status": "ok"}` |
-| GET | `/readyz` | Readiness probe | - | `{"status": "ready"}` |
+| GET | `/livez` | Liveness probe, asks no database | - | `{"status": "ok"}` |
+| GET | `/healthz` | Health, database included | - | `{"status": "ok"}` or `{"status": "degraded"}` |
+| GET | `/readyz` | Readiness probe | - | Standard envelope; `data` is `{"ready": true}`, or `503` while the database does not answer |
 | GET | `/version`, `/api/v1/version` | API version info. The UI uses the `/api/v1` path. | - | Standard envelope; `data` holds `version` (the application version the binary was stamped with at build time, `dev` when it was not; a `-dev` build such as `v0.6.0-alpha.1-dev` is not ordered before its release, and the template variable `System.Version` carries the same value), `api_version`, `server_started_at`, `git_sha` (the revision the server was built from, empty when the build has none) and, when known, `database_provider_name` and `database_provider_version` |
 
 ---

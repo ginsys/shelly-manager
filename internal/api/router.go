@@ -90,6 +90,7 @@ func SetupRoutesWithSecurity(handler *Handler, logger *logging.Logger, securityC
 		healthRouter := r.PathPrefix("/").Subrouter()
 		healthRouter.Use(logging.RecoveryMiddleware(logger))
 		healthRouter.Use(logging.HTTPMiddleware(logger))
+		healthRouter.HandleFunc("/livez", handler.Livez).Methods("GET")
 		healthRouter.HandleFunc("/healthz", handler.Healthz).Methods("GET")
 		healthRouter.HandleFunc("/readyz", handler.Readyz).Methods("GET")
 		// Version endpoint used by UI to detect mismatches
@@ -241,6 +242,7 @@ func SetupTestModeRoutes(handler *Handler, logger *logging.Logger) *mux.Router {
 
 	// Health endpoints with ZERO middleware for maximum speed
 	if handler != nil {
+		r.HandleFunc("/livez", handler.Livez).Methods("GET")
 		r.HandleFunc("/healthz", handler.FastHealthz).Methods("GET")
 		r.HandleFunc("/readyz", handler.FastHealthz).Methods("GET")
 		// Version endpoint for UI parity

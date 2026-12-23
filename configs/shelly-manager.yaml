@@ -7,6 +7,10 @@ server:
   port: 8080                 # HTTP server port
   host: "0.0.0.0"           # Bind address (0.0.0.0 = all interfaces)
   log_level: "info"         # Server log level (debug, info, warn, error)
+  # HTTPS: set both files or neither. A renewed pair is picked up without a restart.
+  # tls:
+  #   cert_file: "/etc/shelly-manager/tls/tls.crt"   # SHELLY_SERVER_TLS_CERT_FILE
+  #   key_file: "/etc/shelly-manager/tls/tls.key"    # SHELLY_SERVER_TLS_KEY_FILE
 
 # Application logging configuration
 logging:

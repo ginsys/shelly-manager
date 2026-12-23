@@ -11,13 +11,22 @@ import (
 	"github.com/spf13/viper"
 )
 
+// ServerConfig is the server section: where it listens and whether it speaks HTTPS.
+type ServerConfig struct {
+	Port     int    `mapstructure:"port"`
+	Host     string `mapstructure:"host"`
+	LogLevel string `mapstructure:"log_level"`
+	// TLS makes the server speak HTTPS. Both files or neither; a renewed pair is picked up
+	// without a restart.
+	TLS struct {
+		CertFile string `mapstructure:"cert_file"`
+		KeyFile  string `mapstructure:"key_file"`
+	} `mapstructure:"tls"`
+}
+
 // Config represents the application configuration
 type Config struct {
-	Server struct {
-		Port     int    `mapstructure:"port"`
-		Host     string `mapstructure:"host"`
-		LogLevel string `mapstructure:"log_level"`
-	} `mapstructure:"server"`
+	Server  ServerConfig `mapstructure:"server"`
 	Logging struct {
 		Level  string `mapstructure:"level"`
 		Format string `mapstructure:"format"` // json, text
@@ -302,6 +311,8 @@ func setDefaults() {
 	viper.SetDefault("server.port", 8080)
 	viper.SetDefault("server.host", "0.0.0.0")
 	viper.SetDefault("server.log_level", "info")
+	viper.SetDefault("server.tls.cert_file", "")
+	viper.SetDefault("server.tls.key_file", "")
 
 	// Logging defaults
 	viper.SetDefault("logging.level", "info")

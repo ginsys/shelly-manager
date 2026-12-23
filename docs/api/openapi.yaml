@@ -1246,10 +1246,24 @@ components:
 
 paths:
   # Health Endpoints
-  /healthz:
+  /livez:
     get:
       tags: [Health]
       summary: Liveness probe
+      description: Answers while the server runs. It asks no database.
+      operationId: livez
+      responses:
+        '200':
+          description: Service is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Health probe, database included
       operationId: healthz
       responses:
         '200':

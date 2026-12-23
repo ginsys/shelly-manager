@@ -53,9 +53,12 @@ services:
     networks:
       - shelly-net
     restart: unless-stopped
+    # A stop finishes the running requests, and applying settings to many devices may take 5 minutes.
+    stop_grace_period: 6m
     healthcheck:
-      # $$ keeps compose from substituting the host's variable: the container's own port is read
-      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:$${SHELLY_SERVER_PORT:-8080}/healthz | grep -q '\"status\":\"ok\"'"]
+      # $$ keeps compose from substituting the host's variable: the container's own port is read, and
+      # https when its certificate variable is set
+      test: ["CMD-SHELL", "wget -q --no-check-certificate -O - http$${SHELLY_SERVER_TLS_CERT_FILE:+s}://127.0.0.1:$${SHELLY_SERVER_PORT:-8080}/healthz | grep -q '\"status\":\"ok\"'"]
       interval: 30s
       timeout: 10s
       retries: 3
