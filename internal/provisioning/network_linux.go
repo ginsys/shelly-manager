@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ginsys/shelly-manager/internal/logging"
@@ -31,6 +32,13 @@ type LinuxNetworkInterface struct {
 func nmcliCommand(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "nmcli", args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C.UTF-8")
+	return cmd
+}
+
+// ownProcessGroup keeps a Ctrl-C at the terminal, which signals the whole foreground process group, from
+// ending cmd. Its context still ends it.
+func ownProcessGroup(cmd *exec.Cmd) *exec.Cmd {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd
 }
 
@@ -295,10 +303,11 @@ func (ni *LinuxNetworkInterface) ConnectToNetwork(ctx context.Context, ssid stri
 	// after the cleanup has looked for it. The deferred cleanup removes the profile once the add is done.
 	addCtx, cancelAdd := context.WithTimeout(context.WithoutCancel(ctx), profileCleanupTimeout)
 	defer cancelAdd()
-	output, err := nmcliCommand(addCtx, "connection", "add", "save", "no", "type", "wifi", "ifname", ni.card,
-		"con-name", ni.ownProfileName(), "ssid", ssid, "autoconnect", "no",
+	output, err := ownProcessGroup(nmcliCommand(addCtx, "connection", "add", "save", "no", "type", "wifi",
+		"ifname", ni.card, "con-name", ni.ownProfileName(), "ssid", ssid, "autoconnect", "no",
+		"connection.stable-id", ownStableID,
 		"ipv4.never-default", "yes", "ipv4.ignore-auto-routes", "yes", "ipv4.ignore-auto-dns", "yes",
-		"ipv4.route-metric", ownRouteMetric, "ipv6.method", "disabled").CombinedOutput()
+		"ipv4.route-metric", "20000", "ipv6.method", "disabled")).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("failed to add a profile for network %s: %w (%s)", ssid, err, strings.TrimSpace(string(output)))
 	}
@@ -324,11 +333,11 @@ func (ni *LinuxNetworkInterface) ConnectToNetwork(ctx context.Context, ssid stri
 // profileCleanupTimeout bounds the add and the removal of the own profile, which a stop signal does not end.
 const profileCleanupTimeout = 30 * time.Second
 
-// ownRouteMetric is set on the own profile. It is also one of the marks a left-over profile is known by.
-const ownRouteMetric = "20000"
+// ownStableID is the connection.stable-id of the own profile, one of the marks a left-over is known by.
+const ownStableID = "shelly-provisioner"
 
 // DisconnectFromNetwork deletes the profile this interface added. With none in hand it deletes what a
-// killed run left: a profile with the own name, bound to the named card and with the own route metric.
+// killed run left: a profile with the own name, bound to the named card and with the own stable id.
 // An owner's profile that only shares the name is kept.
 func (ni *LinuxNetworkInterface) DisconnectFromNetwork(ctx context.Context) error {
 	if ni.card == "" {
@@ -366,9 +375,9 @@ func (ni *LinuxNetworkInterface) DisconnectFromNetwork(ctx context.Context) erro
 	return nil
 }
 
-// hasOwnMarks reports whether a profile is bound to the named card and carries the own route metric.
+// hasOwnMarks reports whether a profile is bound to the named card and carries the own stable id.
 func (ni *LinuxNetworkInterface) hasOwnMarks(ctx context.Context, uuid string) (bool, error) {
-	for _, mark := range [][2]string{{"connection.interface-name", ni.card}, {"ipv4.route-metric", ownRouteMetric}} {
+	for _, mark := range [][2]string{{"connection.interface-name", ni.card}, {"connection.stable-id", ownStableID}} {
 		output, err := nmcliCommand(ctx, "-g", mark[0], "connection", "show", "uuid", uuid).Output()
 		if err != nil {
 			return false, fmt.Errorf("failed to read %s of profile %s: %w", mark[0], uuid, err)
@@ -381,7 +390,7 @@ func (ni *LinuxNetworkInterface) hasOwnMarks(ctx context.Context, uuid string) (
 }
 
 func (ni *LinuxNetworkInterface) deleteProfile(ctx context.Context, uuid string) error {
-	output, err := nmcliCommand(ctx, "connection", "delete", "uuid", uuid).CombinedOutput()
+	output, err := ownProcessGroup(nmcliCommand(ctx, "connection", "delete", "uuid", uuid)).CombinedOutput()
 	if err != nil {
 		ni.logger.WithFields(map[string]any{
 			"component": "network_interface",

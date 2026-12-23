@@ -224,6 +224,17 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 		require.NoError(t, err)
 		assert.Equal(t, "completed", mine.Status)
 
+		// A discovery that ends after a cancel completes the task, without the text of the cancel.
+		require.NoError(t, s.CreateTask(ctx, newTask("rp-late", "assigned", "rp-a", 0, now)))
+		_, err = s.CancelTask(ctx, "rp-late", now)
+		require.NoError(t, err)
+		_, _, err = s.ReportDiscovered(ctx, tokenActor("tok-rp-a"), "rp-a", "rp-late", []DiscoveredDevice{device("AA:02", "192.0.2.4")}, now)
+		require.NoError(t, err)
+		late, err := s.GetTask(ctx, "rp-late")
+		require.NoError(t, err)
+		assert.Equal(t, "completed", late.Status)
+		assert.NotContains(t, late.Config, "_error")
+
 		var rows []DiscoveredDevice
 		require.NoError(t, manager.GetDB().Where("agent_id = ?", "rp-a").Order("mac").Find(&rows).Error)
 		byMAC := map[string]string{}
@@ -263,6 +274,12 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 		require.NoError(t, err)
 		assert.Equal(t, "failed", canceled.Status)
 		assert.Equal(t, "canceled", canceled.Config["_error"])
+		require.NoError(t, s.CreateTask(ctx, newTask("cn-3", "pending", "", 0, now)))
+		_, err = s.UpdateTaskStatus(ctx, adminActor, "cn-3", "in_progress", map[string]interface{}{"_result": "half way"}, now)
+		require.NoError(t, err)
+		canceled, err = s.CancelTask(ctx, "cn-3", now)
+		require.NoError(t, err)
+		assert.NotContains(t, canceled.Config, "_result", "a canceled task keeps no earlier result")
 		finished, err := s.CancelTask(ctx, "cn-2", now)
 		require.NoError(t, err)
 		assert.Equal(t, "completed", finished.Status, "a finished task is not canceled")

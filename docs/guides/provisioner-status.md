@@ -28,7 +28,7 @@ For each device the provisioner:
 3. sends your Wi-Fi settings and tells the device to reboot;
 4. deletes the profile. It does this after a failed run and after `Ctrl-C` too. A profile that a killed run left
    is deleted at the next start of the agent or the next connect. Such a profile is known by its name, the
-   card and the route metric 20000; a profile of yours that only shares the name is kept.
+   card and its `connection.stable-id`, `shelly-provisioner`; a profile of yours that only shares the name is kept.
 
 It changes no other profile. A finished run says `Wi-Fi settings sent to the device. Not checked: whether it
 joined your network.` Look for the device on your network yourself.
