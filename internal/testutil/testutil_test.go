@@ -80,13 +80,21 @@ func TestTestDatabase(t *testing.T) {
 		t.Fatal("TestDatabase should return a database manager")
 	}
 
-	// The product asks for NORMAL (1), so 0 shows that the helper switched the disk syncs off.
-	var synchronous int
-	if err := db.GetDB().Raw("PRAGMA synchronous").Scan(&synchronous).Error; err != nil {
-		t.Fatalf("Failed to read PRAGMA synchronous: %v", err)
+	pragma := func(name string) string {
+		t.Helper()
+		var value string
+		if err := db.GetDB().Raw("PRAGMA " + name).Scan(&value).Error; err != nil {
+			t.Fatalf("Failed to read PRAGMA %s: %v", name, err)
+		}
+		return value
 	}
-	if synchronous != 0 {
-		t.Fatalf("Expected PRAGMA synchronous 0 (OFF), got %d", synchronous)
+	// The product's settings, also in the fast test mode, except synchronous: 0 (OFF) means no disk syncs.
+	for name, want := range map[string]string{
+		"synchronous": "0", "journal_mode": "wal", "cache_size": "-64000", "busy_timeout": "5000", "foreign_keys": "1",
+	} {
+		if got := pragma(name); got != want {
+			t.Fatalf("Expected PRAGMA %s %s, got %s", name, want, got)
+		}
 	}
 
 	// Verify database is functional
@@ -119,6 +127,17 @@ func TestTestDatabase(t *testing.T) {
 
 	if devices[0].IP != testDevice.IP {
 		t.Errorf("Expected device IP %s, got %s", testDevice.IP, devices[0].IP)
+	}
+
+	// A new connection gets synchronous=OFF from the DSN only, so this is checked last: it
+	// loses the other settings.
+	sqlDB, err := db.GetDB().DB()
+	if err != nil {
+		t.Fatalf("Failed to get the connection pool: %v", err)
+	}
+	sqlDB.SetMaxIdleConns(0) // closes the open connection, the next query opens a new one
+	if got := pragma("synchronous"); got != "0" {
+		t.Fatalf("Expected PRAGMA synchronous 0 on a new connection, got %s", got)
 	}
 }
 
