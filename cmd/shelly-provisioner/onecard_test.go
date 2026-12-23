@@ -85,9 +85,9 @@ func TestAgentSaysWhyItCannotUseItsCard(t *testing.T) {
 type acceptingProvisioner struct{}
 
 func (acceptingProvisioner) DiscoverUnprovisionedDevices(context.Context) ([]provisioning.UnprovisionedDevice, error) {
-	return nil, nil
+	return []provisioning.UnprovisionedDevice{{MAC: "XX:XX:XX:AA:BB:CC", SSID: "shelly1-AABBCC", Generation: 1, IP: "192.0.2.1"}}, nil
 }
-func (acceptingProvisioner) ConnectToDeviceAP(context.Context, provisioning.UnprovisionedDevice) error {
+func (acceptingProvisioner) ConnectToDeviceAP(context.Context, *provisioning.UnprovisionedDevice) error {
 	return nil
 }
 func (acceptingProvisioner) ConfigureWiFi(context.Context, provisioning.UnprovisionedDevice, provisioning.ProvisioningRequest) error {

@@ -634,7 +634,7 @@ func pollForTasks(ctx context.Context) error {
 
 			// Update task status to completed. A provisioning run says what it could not check.
 			var outcome map[string]interface{}
-			if task.Type == "provision_device" {
+			if task.Type == "provision_device" || task.Type == provisioning.TaskNamedDevice {
 				outcome = provisioning.SettingsSentResult()
 			}
 			if updateErr := apiClient.UpdateTaskStatus(task.ID, "completed", outcome, ""); updateErr != nil {
@@ -669,7 +669,7 @@ func processTask(ctx context.Context, task *provisioning.ProvisioningTask) error
 	}).Info("Processing provisioning task")
 
 	switch task.Type {
-	case "provision_device":
+	case "provision_device", provisioning.TaskNamedDevice:
 		return processDeviceProvisioningTask(ctx, task)
 	case "discover_devices":
 		return processDeviceDiscoveryTask(ctx, task)
@@ -685,18 +685,32 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 	}
 
 	// First discover available devices
-	devices, err := shellyProvisioner.DiscoverUnprovisionedDevices(ctx)
+	devices, err := provisioningManager.DiscoverUnprovisionedDevices(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to discover devices: %w", err)
 	}
 
-	if len(devices) == 0 {
+	named := task.Type == provisioning.TaskNamedDevice
+	if len(devices) == 0 && !named {
 		return fmt.Errorf("no unprovisioned devices found")
 	}
 
 	var targetDevice provisioning.UnprovisionedDevice
 	var found bool
-	if task.DeviceMAC != "" {
+	if named {
+		// The one device with this network name, and never another in its place
+		name, _ := task.Config[provisioning.TaskDeviceSSID].(string)
+		for _, device := range devices {
+			if name != "" && device.SSID == name {
+				targetDevice = device
+				found = true
+				break
+			}
+		}
+		if !found {
+			return fmt.Errorf("no new device with the network name %q is in range", name)
+		}
+	} else if task.DeviceMAC != "" {
 		// Find specific device by MAC
 		for _, device := range devices {
 			if device.MAC == task.DeviceMAC {
@@ -749,6 +763,9 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 	}
 
 	// Generate device name if not provided
+	if request.DeviceName == "" && named {
+		request.DeviceName = targetDevice.SSID
+	}
 	if request.DeviceName == "" {
 		request.DeviceName = fmt.Sprintf("Shelly-%s", targetDevice.MAC[len(targetDevice.MAC)-6:])
 	}

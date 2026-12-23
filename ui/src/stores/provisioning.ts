@@ -4,7 +4,6 @@ import {
   getTask,
   createTask,
   cancelTask,
-  bulkProvision,
   getAgents,
   getAgentStatus,
   approveAgent,
@@ -14,7 +13,7 @@ import {
   type ProvisioningTask,
   type ProvisioningAgent,
   type GetTasksParams,
-  type BulkProvisionRequest
+  type NewDeviceTaskRequest
 } from '@/api/provisioning'
 
 let latestAgentsRead = 0
@@ -88,10 +87,10 @@ export const useProvisioningStore = defineStore('provisioning', {
       }
     },
 
-    // An action (add, cancel, bulk) rethrows its failure and leaves `tasksError` and the list alone:
+    // An action (add, cancel) rethrows its failure and leaves `tasksError` and the list alone:
     // `tasksError` is the failure of the last list load, and the page that acted shows the failure of its
     // own action (ginsys/shelly-manager#701).
-    async addTask(data: Partial<ProvisioningTask>) {
+    async addTask(data: Partial<ProvisioningTask> | NewDeviceTaskRequest) {
       this.tasksLoading = true
       try {
         const newTask = await createTask(data)
@@ -113,17 +112,6 @@ export const useProvisioningStore = defineStore('provisioning', {
         if (this.currentTask?.id === id) {
           this.currentTask.status = 'failed'
         }
-      } finally {
-        this.tasksLoading = false
-      }
-    },
-
-    async createBulkTasks(request: BulkProvisionRequest) {
-      this.tasksLoading = true
-      try {
-        const newTasks = await bulkProvision(request)
-        this.tasks.unshift(...newTasks)
-        return newTasks
       } finally {
         this.tasksLoading = false
       }

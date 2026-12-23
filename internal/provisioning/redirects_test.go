@@ -13,7 +13,7 @@ import (
 
 // A device that answers with a redirect is not followed, and the answer is an error: a 3xx is
 // not a success for the call that asked for a change on the device.
-func TestMakeDeviceRequest_RefusesRedirects(t *testing.T) {
+func TestSend_RefusesRedirects(t *testing.T) {
 	var hits atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
@@ -29,11 +29,11 @@ func TestMakeDeviceRequest_RefusesRedirects(t *testing.T) {
 	sp := NewShellyProvisioner(logging.GetDefault(), nil, "")
 
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		var params interface{}
+		var body string
 		if method == http.MethodPost {
-			params = map[string]string{"ssid": "home", "pass": "secret"}
+			body = "ssid=home&key=secret"
 		}
-		err := sp.makeDeviceRequest(context.Background(), method, redirector.URL+"/settings", params)
+		err := sp.send(context.Background(), method, redirector.URL+"/settings", "application/x-www-form-urlencoded", body, nil)
 		if err == nil {
 			t.Errorf("%s: expected an error for a redirect response, got nil", method)
 		} else if !strings.Contains(err.Error(), "307") {

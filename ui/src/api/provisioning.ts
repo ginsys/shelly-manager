@@ -6,7 +6,7 @@ export interface ProvisioningTask {
   deviceId: string
   deviceName: string
   status: 'pending' | 'running' | 'completed' | 'failed'
-  taskType: 'configure' | 'update' | 'restart'
+  taskType: 'provision_device' | 'discover_devices' | 'provision_named_device'
   config: Record<string, unknown>
   result?: Record<string, unknown>
   error?: string
@@ -52,9 +52,12 @@ export interface GetTasksParams {
   limit?: number
 }
 
-export interface BulkProvisionRequest {
-  deviceIds: string[]
-  config: Record<string, unknown>
+// Sets up the one new device whose own network has this name. No answer holds the password.
+export interface NewDeviceTaskRequest {
+  taskType: 'provision_named_device'
+  deviceNetwork: string
+  targetSsid: string
+  password: string
 }
 
 // Tasks
@@ -76,7 +79,7 @@ export async function getTask(id: string): Promise<ProvisioningTask> {
   return res.data.data
 }
 
-export async function createTask(data: Partial<ProvisioningTask>): Promise<ProvisioningTask> {
+export async function createTask(data: Partial<ProvisioningTask> | NewDeviceTaskRequest): Promise<ProvisioningTask> {
   const res = await api.post<APIResponse<ProvisioningTask>>('/provisioning/tasks', data)
   if (!res.data.success || !res.data.data) {
     const msg = res.data.error?.message || 'Failed to create provisioning task'
@@ -93,16 +96,6 @@ export async function cancelTask(id: string): Promise<void> {
     const msg = res.data.error?.message || 'Failed to cancel provisioning task'
     throw new Error(msg)
   }
-}
-
-// Bulk operations
-export async function bulkProvision(request: BulkProvisionRequest): Promise<ProvisioningTask[]> {
-  const res = await api.post<APIResponse<{ tasks: ProvisioningTask[] }>>('/provisioning/bulk', request)
-  if (!res.data.success || !res.data.data) {
-    const msg = res.data.error?.message || 'Failed to create bulk provisioning tasks'
-    throw new Error(msg)
-  }
-  return res.data.data.tasks || []
 }
 
 // Agents

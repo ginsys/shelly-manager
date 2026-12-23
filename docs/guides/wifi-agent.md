@@ -127,3 +127,25 @@ The lines are explained in [the status guide](provisioner-status.md). This comma
 
 If the log says `The Wi-Fi card cannot be used`, the `problem` field says why. For a card that cannot be read:
 check that NetworkManager runs and that the user of step 1 exists.
+
+## 6. Set up a new device in the web page
+
+1. Power the new device near the machine. Its own network has a name such as `shelly1-AABBCC`; the label or
+   the manual of the device shows it, and a phone shows it in its Wi-Fi list.
+2. On the web page, open **Provisioning** and press **New device**.
+3. Fill in the device's network name exactly as written, your Wi-Fi name and your Wi-Fi password. Leave the
+   password empty for an open network.
+4. Press **Set up device**, then follow the link to the task.
+
+The agent takes the task at its next poll, scans, and works only with the device of that name. It asks the
+device which generation it is, sends the settings and the Wi-Fi settings last, and asks for a restart. The task
+is named after the device's network name, and the device gets that name.
+
+The task reads `completed` with "Wi-Fi settings sent to the device. Not checked: whether it joined your
+network." Look for the device on your network, for example by a discovery. If the task says that the device gave
+no answer to the Wi-Fi settings, **look on your home network first**: the device may already have them and have
+left its own network. Only if it is not there, create the task again.
+
+The server keeps the password only until the task ends, and no answer of the web page or the API shows it. A
+task that ended cannot be made pending again: create a new one. An agent gets a task with a password only when
+its poll carries the agent's own token. Update server and agent together: an older agent refuses this task.

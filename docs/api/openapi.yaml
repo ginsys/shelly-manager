@@ -4508,6 +4508,51 @@ paths:
                         items:
                           $ref: '#/components/schemas/ProvisioningTask'
 
+  /api/v1/provisioning/tasks:
+    post:
+      tags: [Provisioning]
+      summary: Create a provisioning task from the web page
+      operationId: createProvisioningTaskUI
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taskType]
+              properties:
+                taskType:
+                  type: string
+                  enum: [provision_device, discover_devices, provision_named_device]
+                deviceId:
+                  type: string
+                config:
+                  type: object
+                deviceNetwork:
+                  type: string
+                  description: For provision_named_device, the new device's own network name, 1 to 32 bytes.
+                targetSsid:
+                  type: string
+                  description: For provision_named_device, the network the device is to join, 1 to 32 bytes.
+                password:
+                  type: string
+                  format: password
+                  description: >-
+                    8 to 63 characters, or empty for an open network. Kept until the task ends, and in no
+                    answer to the admin.
+      responses:
+        '201':
+          description: Task created; secrets of its config read as a mask
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '400':
+          description: Unknown task type, or a network name or password that is not accepted
+
   /api/v1/provisioner/tasks:
     get:
       tags: [Provisioning]
@@ -4539,6 +4584,10 @@ paths:
     post:
       tags: [Provisioning]
       summary: Create provisioning task
+      description: >-
+        The type is provision_device, discover_devices or provision_named_device. The last takes
+        config.device_ssid, target_ssid and config.password, with the limits of the web route. Any other type
+        answers 400.
       operationId: createProvisioningTask
       security:
         - BearerAuth: []
@@ -4610,6 +4659,8 @@ paths:
           description: No known agent token, so the agent registers again
         '403':
           description: The task is not assigned to the token's agent (an unassigned or unknown task is nobody's)
+        '409':
+          description: The task ended and its password was removed, so it cannot be made pending again
         '200':
           description: Status updated
           content:

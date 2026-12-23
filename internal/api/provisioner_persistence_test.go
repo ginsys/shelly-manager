@@ -115,7 +115,7 @@ func TestProvisionerRegistry_RefusesValuesTheColumnsCannotHold(t *testing.T) {
 	code, body = create(`{"type":"provision","agent_id":"` + long + `"}`)
 	assert.Equal(t, http.StatusBadRequest, code, "a task agent id over the limit: %s", body)
 	code, body = create(`{"type":"` + exact + `"}`)
-	assert.Equal(t, http.StatusCreated, code, body)
+	assert.Contains(t, body, "Unknown task type", "a type of the limit passes the length check: %d", code)
 
 	code, body = idCall(t, srv, "POST", "/api/v1/provisioning/tasks", `{"taskType":"`+long+`"}`, idAdminHdr())
 	assert.Equal(t, http.StatusBadRequest, code, "the UI route has the same limit: %s", body)

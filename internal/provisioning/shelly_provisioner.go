@@ -1,14 +1,15 @@
 package provisioning
 
 import (
-	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -22,6 +23,8 @@ type ShellyProvisioner struct {
 	logger     *logging.Logger
 	httpClient *http.Client
 	netIface   NetworkInterface
+	// login is the login this run has set on a first generation device, which then asks for it.
+	login *url.Userinfo
 }
 
 // NewShellyProvisioner creates a new Shelly device provisioner. Its requests to a device leave through
@@ -237,7 +240,11 @@ func (sp *ShellyProvisioner) identifyShellyDevice(ctx context.Context, network W
 		"expected_len":   6,
 	}).Debug("Extracted MAC suffix from SSID")
 
-	if len(macSuffix) != 6 {
+	// A name ends in the last half of the MAC address or in the whole of it.
+	_, hexErr := hex.DecodeString(macSuffix)
+	wholeMAC := len(macSuffix) == 12 && hexErr == nil
+
+	if len(macSuffix) != 6 && !wholeMAC {
 		sp.logger.WithFields(map[string]any{
 			"component":      "shelly_provisioner",
 			"ssid":           network.SSID,
@@ -252,6 +259,10 @@ func (sp *ShellyProvisioner) identifyShellyDevice(ctx context.Context, network W
 	fullMAC := fmt.Sprintf("%s:%s:%s:%s:%s:%s",
 		macSuffix[0:2], macSuffix[2:4], macSuffix[4:6],
 		"00", "00", "00") // Placeholder - real MAC would be detected during connection
+	if wholeMAC {
+		u := strings.ToUpper(macSuffix)
+		fullMAC = strings.Join([]string{u[0:2], u[2:4], u[4:6], u[6:8], u[8:10], u[10:12]}, ":")
+	}
 
 	// Determine model from SSID prefix
 	model := sp.getModelFromSSID(network.SSID)
@@ -339,7 +350,9 @@ func (sp *ShellyProvisioner) getGenerationFromModel(model string) int {
 }
 
 // ConnectToDeviceAP connects to a Shelly device's AP
-func (sp *ShellyProvisioner) ConnectToDeviceAP(ctx context.Context, device UnprovisionedDevice) error {
+// The device's own answer then sets device.Generation: its name does not tell it for every model.
+func (sp *ShellyProvisioner) ConnectToDeviceAP(ctx context.Context, device *UnprovisionedDevice) error {
+	sp.login = nil
 	if sp.netIface == nil {
 		return fmt.Errorf("network interface not available")
 	}
@@ -359,10 +372,12 @@ func (sp *ShellyProvisioner) ConnectToDeviceAP(ctx context.Context, device Unpro
 	// Wait a moment for connection to stabilize
 	time.Sleep(2 * time.Second)
 
-	// Verify connection by trying to reach the device
-	if err := sp.pingDevice(ctx, device.IP); err != nil {
+	// Verify the connection by asking the device what it is
+	generation, err := sp.askGeneration(ctx, device.IP)
+	if err != nil {
 		return fmt.Errorf("device not reachable after connecting to AP: %w", err)
 	}
+	device.Generation = generation
 
 	sp.logger.WithFields(map[string]any{
 		"component":   "shelly_provisioner",
@@ -391,37 +406,24 @@ func (sp *ShellyProvisioner) ConfigureWiFi(ctx context.Context, device Unprovisi
 // configureGen1WiFi configures WiFi for Gen1 devices
 func (sp *ShellyProvisioner) configureGen1WiFi(ctx context.Context, device UnprovisionedDevice, request ProvisioningRequest) error {
 	// Gen1 devices use /settings/sta endpoint
-	url := fmt.Sprintf("http://%s/settings/sta", device.IP)
-
-	params := map[string]interface{}{
-		"enabled": true,
-		"ssid":    request.SSID,
-		"key":     request.Password,
-	}
-
-	return sp.makeDeviceRequest(ctx, "POST", url, params)
+	return sp.writeGen1(ctx, device, "/settings/sta", url.Values{
+		"enabled": {"1"},
+		"ssid":    {request.SSID},
+		"key":     {request.Password},
+	})
 }
 
 // configureGen2WiFi configures WiFi for Gen2+ devices
 func (sp *ShellyProvisioner) configureGen2WiFi(ctx context.Context, device UnprovisionedDevice, request ProvisioningRequest) error {
-	// Gen2+ devices use RPC-style API
-	url := fmt.Sprintf("http://%s/rpc", device.IP)
-
-	rpcRequest := map[string]interface{}{
-		"id":     1,
-		"method": "WiFi.SetConfig",
-		"params": map[string]interface{}{
-			"config": map[string]interface{}{
-				"sta": map[string]interface{}{
-					"enable": true,
-					"ssid":   request.SSID,
-					"pass":   request.Password,
-				},
+	return sp.callRPC(ctx, device, "WiFi.SetConfig", map[string]interface{}{
+		"config": map[string]interface{}{
+			"sta": map[string]interface{}{
+				"enable": true,
+				"ssid":   request.SSID,
+				"pass":   request.Password,
 			},
 		},
-	}
-
-	return sp.makeDeviceRequest(ctx, "POST", url, rpcRequest)
+	})
 }
 
 // ConfigureDevice applies additional device settings
@@ -464,13 +466,15 @@ func (sp *ShellyProvisioner) ConfigureDevice(ctx context.Context, device Unprovi
 		}
 	}
 
-	// Configure cloud settings
-	if err := sp.configureCloud(ctx, device, request.EnableCloud); err != nil {
-		sp.logger.WithFields(map[string]any{
-			"component":  "shelly_provisioner",
-			"device_mac": device.MAC,
-			"error":      err.Error(),
-		}).Warn("Failed to configure cloud settings")
+	// Switch the cloud on only when asked: a run that does not ask leaves it as it is
+	if request.EnableCloud {
+		if err := sp.configureCloud(ctx, device); err != nil {
+			sp.logger.WithFields(map[string]any{
+				"component":  "shelly_provisioner",
+				"device_mac": device.MAC,
+				"error":      err.Error(),
+			}).Warn("Failed to configure cloud settings")
+		}
 	}
 
 	return nil
@@ -479,71 +483,46 @@ func (sp *ShellyProvisioner) ConfigureDevice(ctx context.Context, device Unprovi
 // setDeviceName sets the device name
 func (sp *ShellyProvisioner) setDeviceName(ctx context.Context, device UnprovisionedDevice, name string) error {
 	if device.Generation == 1 {
-		url := fmt.Sprintf("http://%s/settings", device.IP)
-		params := map[string]interface{}{
-			"name": name,
-		}
-		return sp.makeDeviceRequest(ctx, "POST", url, params)
-	} else {
-		url := fmt.Sprintf("http://%s/rpc", device.IP)
-		rpcRequest := map[string]interface{}{
-			"id":     1,
-			"method": "Sys.SetConfig",
-			"params": map[string]interface{}{
-				"config": map[string]interface{}{
-					"device": map[string]interface{}{
-						"name": name,
-					},
-				},
-			},
-		}
-		return sp.makeDeviceRequest(ctx, "POST", url, rpcRequest)
+		return sp.writeGen1(ctx, device, "/settings", url.Values{"name": {name}})
 	}
+	return sp.callRPC(ctx, device, "Sys.SetConfig", map[string]interface{}{
+		"config": map[string]interface{}{"device": map[string]interface{}{"name": name}},
+	})
 }
 
 // configureAuth configures device authentication
 func (sp *ShellyProvisioner) configureAuth(ctx context.Context, device UnprovisionedDevice, user, password string) error {
-	if device.Generation == 1 {
-		url := fmt.Sprintf("http://%s/settings/login", device.IP)
-		params := map[string]interface{}{
-			"enabled":  true,
-			"username": user,
-			"password": password,
-		}
-		return sp.makeDeviceRequest(ctx, "POST", url, params)
-	} else {
+	if device.Generation != 1 {
 		// Gen2+ authentication configuration would go here
 		return nil // Not implemented for Gen2+ yet
 	}
+	err := sp.writeGen1(ctx, device, "/settings/login", url.Values{
+		"enabled":  {"1"},
+		"username": {user},
+		"password": {password},
+	})
+	if err == nil {
+		sp.login = url.UserPassword(user, password)
+	}
+	return err
 }
 
 // configureMQTT configures MQTT settings
 func (sp *ShellyProvisioner) configureMQTT(ctx context.Context, device UnprovisionedDevice, server string) error {
-	if device.Generation == 1 {
-		url := fmt.Sprintf("http://%s/settings", device.IP)
-		params := map[string]interface{}{
-			"mqtt_server": server,
-			"mqtt_enable": true,
-		}
-		return sp.makeDeviceRequest(ctx, "POST", url, params)
-	} else {
+	if device.Generation != 1 {
 		// Gen2+ MQTT configuration would go here
 		return nil // Not implemented for Gen2+ yet
 	}
+	return sp.writeGen1(ctx, device, "/settings", url.Values{"mqtt_server": {server}, "mqtt_enable": {"1"}})
 }
 
-// configureCloud configures cloud connectivity
-func (sp *ShellyProvisioner) configureCloud(ctx context.Context, device UnprovisionedDevice, enable bool) error {
-	if device.Generation == 1 {
-		url := fmt.Sprintf("http://%s/settings", device.IP)
-		params := map[string]interface{}{
-			"cloud_enabled": enable,
-		}
-		return sp.makeDeviceRequest(ctx, "POST", url, params)
-	} else {
+// configureCloud switches the cloud connection on
+func (sp *ShellyProvisioner) configureCloud(ctx context.Context, device UnprovisionedDevice) error {
+	if device.Generation != 1 {
 		// Gen2+ cloud configuration would go here
 		return nil // Not implemented for Gen2+ yet
 	}
+	return sp.writeGen1(ctx, device, "/settings/cloud", url.Values{"enabled": {"1"}})
 }
 
 // RebootDevice reboots the device to apply new configuration
@@ -554,44 +533,52 @@ func (sp *ShellyProvisioner) RebootDevice(ctx context.Context, device Unprovisio
 	}).Info("Rebooting device to apply configuration")
 
 	if device.Generation == 1 {
-		url := fmt.Sprintf("http://%s/reboot", device.IP)
-		return sp.makeDeviceRequest(ctx, "GET", url, nil)
-	} else {
-		url := fmt.Sprintf("http://%s/rpc", device.IP)
-		rpcRequest := map[string]interface{}{
-			"id":     1,
-			"method": "Shelly.Reboot",
-		}
-		return sp.makeDeviceRequest(ctx, "POST", url, rpcRequest)
+		return sp.send(ctx, "GET", fmt.Sprintf("http://%s/reboot", device.IP), "", "", nil)
 	}
+	return sp.callRPC(ctx, device, "Shelly.Reboot", nil)
 }
 
-// pingDevice checks if a device is reachable
-func (sp *ShellyProvisioner) pingDevice(ctx context.Context, ip string) error {
-	url := fmt.Sprintf("http://%s/shelly", ip)
+// maxDeviceAnswer is the most of a device's answer that is read.
+const maxDeviceAnswer = 64 << 10
 
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+// askGeneration asks the device at ip what it is. Every generation answers GET /shelly: the second and
+// later ones with "gen", the first one with "type" and no "gen".
+func (sp *ShellyProvisioner) askGeneration(ctx context.Context, ip string) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://%s/shelly", ip), nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	resp, err := sp.httpClient.Do(req)
 	if err != nil {
-		return sendError(err)
+		return 0, sendError(err)
 	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			// Log error if possible but continue
-			_ = err
-		}
-	}()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("device returned status %d", resp.StatusCode)
+		return 0, fmt.Errorf("device returned status %d", resp.StatusCode)
 	}
 
-	return nil
+	var about struct {
+		Gen  int    `json:"gen"`
+		Type string `json:"type"`
+	}
+	err = json.NewDecoder(io.LimitReader(resp.Body, maxDeviceAnswer)).Decode(&about)
+	switch {
+	case err == nil && about.Gen >= 2:
+		return about.Gen, nil
+	case err == nil && about.Type != "":
+		return 1, nil
+	}
+	return 0, errors.New("the device does not say which generation it is, so no settings were sent")
 }
+
+// errNoAnswer marks a request that got no answer: the device may or may not have acted on it.
+var errNoAnswer = errors.New("the device gave no answer")
+
+type unanswered struct{ error }
+
+func (u unanswered) Unwrap() []error { return []error{u.error, errNoAnswer} }
 
 // sendError says why a request to a device got no answer. net/http quotes some of what a device sent,
 // a header for one, in its own errors. So only a network error of this host is passed on.
@@ -602,40 +589,71 @@ func sendError(err error) error {
 	}
 	var netErr *net.OpError
 	if errors.As(err, &netErr) {
-		return fmt.Errorf("request failed: %w", netErr)
+		return unanswered{fmt.Errorf("request failed: %w", netErr)}
 	}
-	return errors.New("request failed: the device sent no usable answer in time")
+	return unanswered{errors.New("request failed: the device sent no usable answer in time")}
 }
 
-// makeDeviceRequest makes an HTTP request to a Shelly device
-func (sp *ShellyProvisioner) makeDeviceRequest(ctx context.Context, method, url string, params interface{}) error {
-	var body io.Reader
+// writeGen1 writes settings of a first generation device: a form, with 1 or 0 for a flag.
+func (sp *ShellyProvisioner) writeGen1(ctx context.Context, device UnprovisionedDevice, path string, values url.Values) error {
+	return sp.send(ctx, "POST", "http://"+device.IP+path, "application/x-www-form-urlencoded", values.Encode(), nil)
+}
 
+// callRPC calls a method of a second or later generation device. Such a device refuses in the "error"
+// member of an answer with status 200. Only its number is passed on, never the device's text.
+func (sp *ShellyProvisioner) callRPC(ctx context.Context, device UnprovisionedDevice, method string, params interface{}) error {
+	request := map[string]interface{}{"id": 1, "method": method}
 	if params != nil {
-		jsonData, err := json.Marshal(params)
-		if err != nil {
-			return fmt.Errorf("failed to marshal request data: %w", err)
-		}
-		body = bytes.NewBuffer(jsonData)
+		request["params"] = params
+	}
+	body, err := json.Marshal(request)
+	if err != nil {
+		return fmt.Errorf("failed to marshal request data: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	return sp.send(ctx, "POST", "http://"+device.IP+"/rpc", "application/json", string(body), func(answer io.Reader) error {
+		raw, err := io.ReadAll(io.LimitReader(answer, maxDeviceAnswer))
+		if err != nil {
+			return sendError(err)
+		}
+		var reply struct {
+			Error *struct {
+				Code int `json:"code"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(raw, &reply) != nil {
+			return errors.New("the device sent an answer that cannot be read")
+		}
+		if reply.Error != nil {
+			return fmt.Errorf("device refused the request with error %d", reply.Error.Code)
+		}
+		return nil
+	})
+}
+
+// send makes one request to a Shelly device. read, when given, judges the body of an accepted answer.
+func (sp *ShellyProvisioner) send(ctx context.Context, method, target, contentType, body string, read func(io.Reader) error) error {
+	req, err := http.NewRequestWithContext(ctx, method, target, strings.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
 	}
 
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if sp.login != nil {
+		password, _ := sp.login.Password()
+		req.SetBasicAuth(sp.login.Username(), password)
 	}
 
 	sp.logger.WithFields(map[string]any{
 		"component": "shelly_provisioner",
 		"method":    method,
-		"url":       url,
+		"url":       target,
 	}).Debug("Making device request")
 
 	// A device can echo what it was sent, passwords included, in a body or a header. So no text it sent
-	// reaches an error: only the status, or what sendError passes on.
+	// reaches an error: only the status or an error number, or what sendError passes on.
 	resp, err := sp.httpClient.Do(req)
 	if err != nil {
 		return sendError(err)
@@ -651,11 +669,16 @@ func (sp *ShellyProvisioner) makeDeviceRequest(ctx context.Context, method, url 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return fmt.Errorf("device returned error %d", resp.StatusCode)
 	}
+	if read != nil {
+		if err := read(resp.Body); err != nil {
+			return err
+		}
+	}
 
 	sp.logger.WithFields(map[string]any{
 		"component": "shelly_provisioner",
 		"method":    method,
-		"url":       url,
+		"url":       target,
 		"status":    resp.StatusCode,
 	}).Debug("Device request completed successfully")
 
