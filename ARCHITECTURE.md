@@ -11,7 +11,7 @@ Shelly Manager keeps track of Shelly smart-home devices (Gen1 and Gen2) and sets
 Programs:
 
 - `cmd/shelly-manager`: the API server (the `server` command) and a few command-line commands such as `discover` and `add`. `main.go` builds the services and starts the server.
-- `cmd/shelly-provisioner`: the agent. It registers with the server, polls it for tasks, scans for devices that are not on the network yet, and gives them Wi-Fi settings. It talks to the server only over HTTP.
+- `cmd/shelly-provisioner`: the agent. It registers with the server, polls it for tasks, scans for devices that are not on the network yet, and gives them Wi-Fi settings. It uses one Wi-Fi card, the one named in `network.interface`, through a NetworkManager profile of its own (`internal/provisioning/network_linux.go`). It talks to the server only over HTTP.
 - `cmd/shelly-test`: a small manual tool for one Gen1 device.
 
 Packages in `internal/`:
@@ -24,7 +24,7 @@ Packages in `internal/`:
 - `sync` and `plugins/sync/*`: export and import. The engine runs a plugin (`sma`, `json`, `yaml`, `gitops`, `opnsense`, `backup`). The `opnsense` plugin uses the OPNsense client in `internal/opnsense`.
 - `api`: the HTTP routes (`router_routes.go`), handlers and security middleware. `metrics` and `notification` hold the metrics stream and the notification channels and rules.
 - `redact`, `security`, `agentkey`: shared guards. `redact` is the one rule for which JSON keys are secrets, used by the routes and the exports. `security` compares API keys, reads secrets and decides the client address of a request (`clientip.go`). `agentkey` defines the agent identity and uses the standard library only, so the agent does not link the database drivers.
-- `netguard` and `testutil/dialguard`: the dial function that device clients use, and the test guard that replaces it. Production never replaces it.
+- `netguard` and `testutil/dialguard`: the dial function that device clients use, and the test guard that replaces it. Production never replaces it. `netguard` can tie a connection to one network device, which the provisioner does.
 - `config`, `logging`, `version`: settings, logs and the one version string.
 
 `ui/` is the web UI, a Vue single-page app. It calls the server under `/api/v1` (`ui/src/api/client.ts`).

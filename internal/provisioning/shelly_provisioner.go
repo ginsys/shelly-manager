@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/netguard"
 )
 
 // ShellyProvisioner implements DeviceProvisioner for Shelly devices
@@ -21,13 +22,16 @@ type ShellyProvisioner struct {
 	netIface   NetworkInterface
 }
 
-// NewShellyProvisioner creates a new Shelly device provisioner
+// NewShellyProvisioner creates a new Shelly device provisioner. Its requests to a device leave through
+// the named card only.
 func NewShellyProvisioner(logger *logging.Logger, netIface NetworkInterface, card string) *ShellyProvisioner {
 	return &ShellyProvisioner{
 		logger:   logger,
 		netIface: netIface,
 		httpClient: &http.Client{
 			Timeout: 10 * time.Second,
+			// No proxy, and no connection is kept: every device answers at the same address.
+			Transport: &http.Transport{DialContext: netguard.DialOnDevice(card), DisableKeepAlives: true},
 			// A request goes to the device address it was given and nowhere else: a redirect
 			// is returned as a response, never followed.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -250,7 +254,6 @@ func (sp *ShellyProvisioner) identifyShellyDevice(ctx context.Context, network W
 	// Determine model from SSID prefix
 	model := sp.getModelFromSSID(network.SSID)
 	generation := sp.getGenerationFromModel(model)
-	defaultPassword := sp.getDefaultPassword(model, macSuffix)
 
 	sp.logger.WithFields(map[string]any{
 		"component":      "shelly_provisioner",
@@ -263,7 +266,6 @@ func (sp *ShellyProvisioner) identifyShellyDevice(ctx context.Context, network W
 	device := &UnprovisionedDevice{
 		MAC:        fullMAC,
 		SSID:       network.SSID,
-		Password:   defaultPassword,
 		Model:      model,
 		Generation: generation,
 		IP:         "192.168.33.1", // Standard Shelly AP IP
@@ -272,14 +274,13 @@ func (sp *ShellyProvisioner) identifyShellyDevice(ctx context.Context, network W
 	}
 
 	sp.logger.WithFields(map[string]any{
-		"component":       "shelly_provisioner",
-		"device_mac":      device.MAC,
-		"device_ssid":     device.SSID,
-		"device_model":    device.Model,
-		"device_gen":      device.Generation,
-		"device_ip":       device.IP,
-		"device_signal":   device.Signal,
-		"device_password": "[hidden]",
+		"component":     "shelly_provisioner",
+		"device_mac":    device.MAC,
+		"device_ssid":   device.SSID,
+		"device_model":  device.Model,
+		"device_gen":    device.Generation,
+		"device_ip":     device.IP,
+		"device_signal": device.Signal,
 	}).Debug("Created UnprovisionedDevice object")
 
 	sp.logger.WithFields(map[string]any{
@@ -335,21 +336,6 @@ func (sp *ShellyProvisioner) getGenerationFromModel(model string) int {
 	return 1
 }
 
-// getDefaultPassword returns the default AP password for a Shelly device
-func (sp *ShellyProvisioner) getDefaultPassword(model, macSuffix string) string {
-	// Most Shelly devices use no password or a pattern based on MAC
-	// Gen1 devices typically have no password or "shelly" + MAC suffix
-	// Gen2+ devices may use different patterns
-
-	generation := sp.getGenerationFromModel(model)
-	if generation == 2 {
-		return "" // Gen2+ typically open initially
-	}
-
-	// Gen1 default patterns
-	return "" // Most Gen1 devices start with open AP
-}
-
 // ConnectToDeviceAP connects to a Shelly device's AP
 func (sp *ShellyProvisioner) ConnectToDeviceAP(ctx context.Context, device UnprovisionedDevice) error {
 	if sp.netIface == nil {
@@ -362,17 +348,8 @@ func (sp *ShellyProvisioner) ConnectToDeviceAP(ctx context.Context, device Unpro
 		"device_ssid": device.SSID,
 	}).Info("Connecting to device AP")
 
-	// Check if already connected
-	if connected, _ := sp.netIface.IsConnected(ctx, device.SSID); connected {
-		sp.logger.WithFields(map[string]any{
-			"component":   "shelly_provisioner",
-			"device_ssid": device.SSID,
-		}).Debug("Already connected to device AP")
-		return nil
-	}
-
 	// Connect to the device AP
-	err := sp.netIface.ConnectToNetwork(ctx, device.SSID, device.Password)
+	err := sp.netIface.ConnectToNetwork(ctx, device.SSID)
 	if err != nil {
 		return fmt.Errorf("failed to connect to device AP %s: %w", device.SSID, err)
 	}
@@ -587,44 +564,6 @@ func (sp *ShellyProvisioner) RebootDevice(ctx context.Context, device Unprovisio
 	}
 }
 
-// VerifyProvisioning verifies the device is accessible on the target network
-func (sp *ShellyProvisioner) VerifyProvisioning(ctx context.Context, device UnprovisionedDevice, targetSSID string, timeout time.Duration) (*ProvisioningResult, error) {
-	sp.logger.WithFields(map[string]any{
-		"component":   "shelly_provisioner",
-		"device_mac":  device.MAC,
-		"target_ssid": targetSSID,
-		"timeout":     timeout,
-	}).Info("Verifying device provisioning")
-
-	// Wait for device to reboot and connect to target network
-	time.Sleep(10 * time.Second)
-
-	// Try to reconnect to the target network
-	if sp.netIface != nil {
-		if err := sp.netIface.ConnectToNetwork(ctx, targetSSID, ""); err != nil {
-			sp.logger.WithFields(map[string]any{
-				"component":   "shelly_provisioner",
-				"target_ssid": targetSSID,
-				"error":       err.Error(),
-			}).Warn("Failed to reconnect to target network")
-		}
-	}
-
-	// TODO: Implement device discovery on target network
-	// This would require scanning the target network for the device
-	// For now, return a basic result
-
-	result := &ProvisioningResult{
-		DeviceMAC:  device.MAC,
-		DeviceName: device.Model,
-		Status:     StatusCompleted,
-		StartTime:  time.Now(),
-		EndTime:    time.Now(),
-	}
-
-	return result, nil
-}
-
 // pingDevice checks if a device is reachable
 func (sp *ShellyProvisioner) pingDevice(ctx context.Context, ip string) error {
 	url := fmt.Sprintf("http://%s/shelly", ip)
@@ -692,7 +631,12 @@ func (sp *ShellyProvisioner) makeDeviceRequest(ctx context.Context, method, url 
 
 	// Any answer but 2xx is a refusal: a redirect is not followed, so a 3xx is not a success.
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		respBody, _ := io.ReadAll(resp.Body)
+		// A device can echo what it was sent, passwords included, so the answer to a request with a
+		// body is left out of the error.
+		if params != nil {
+			return fmt.Errorf("device returned error %d", resp.StatusCode)
+		}
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
 		return fmt.Errorf("device returned error %d: %s", resp.StatusCode, string(respBody))
 	}
 

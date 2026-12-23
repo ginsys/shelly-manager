@@ -1,0 +1,337 @@
+//go:build linux
+
+package provisioning
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/config"
+	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/netguard"
+	"github.com/ginsys/shelly-manager/internal/testutil/dialguard"
+)
+
+// The card under test is "lo": a request bound to it reaches a loopback stand-in device and nothing else.
+// wlan0 stands first in the list, so code that takes the first Wi-Fi card takes the wrong one.
+const (
+	deviceSSID  = "shelly1-AABBCC"
+	ownName     = "shelly-provisioner-lo"
+	ownUUID     = "11111111-2222-3333-4444-555555555555"
+	ownerUUID   = "aaaaaaaa-0000-0000-0000-000000000001"
+	twoCards    = "wlan0:wifi:connected\nlo:wifi:connected\neth0:ethernet:connected"
+	createdLine = "Connection '" + ownName + "' (" + ownUUID + ") successfully added."
+)
+
+// oneCardStandIn is a stand-in nmcli that knows several cards and profiles. It uses shell builtins only,
+// because PATH holds nothing else. It returns the call log path.
+func oneCardStandIn(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	callLog := filepath.Join(dir, "calls.log")
+	script := `#!/bin/sh
+echo "$*" >> "$NMCLI_CALL_LOG"
+case "$*" in
+  *"device status") printf '%s\n' "$NMCLI_DEVICE_STATUS" ;;
+  *"device wifi rescan"*) ;;
+  *"device wifi list"*) printf '` + deviceSSID + `::70:6:2437\n' ;;
+  *"connection add"*)
+    case "$*" in *connection.uuid*) echo "Error: the UUID cannot be changed" >&2; exit 2 ;; esac
+    printf '%s\n' "$NMCLI_ADD_OUTPUT" ;;
+  *"-f NAME,UUID connection show") printf '%s\n' "$NMCLI_PROFILES" ;;
+  *"-f NAME connection show") printf '` + deviceSSID + `\n' ;;
+  *"connection show --active") printf '%s\n' "$NMCLI_ACTIVE" ;;
+  "-g connection.interface-name connection show uuid "*)
+    for binding in $NMCLI_BINDINGS; do
+      case "$binding" in "$6="*) printf '%s\n' "${binding#*=}" ;; esac
+    done ;;
+esac
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "nmcli"), []byte(script), 0o755))
+	t.Setenv("PATH", dir)
+	t.Setenv("NMCLI_CALL_LOG", callLog)
+	t.Setenv("NMCLI_DEVICE_STATUS", twoCards)
+	t.Setenv("NMCLI_ADD_OUTPUT", createdLine)
+	t.Setenv("NMCLI_PROFILES", deviceSSID+":"+ownerUUID)
+	t.Setenv("NMCLI_BINDINGS", ownerUUID+"=wlan0")
+	t.Setenv("NMCLI_ACTIVE", deviceSSID+":802-11-wireless:activated")
+	return callLog
+}
+
+func callLines(t *testing.T, callLog string) []string {
+	t.Helper()
+	return strings.Split(strings.TrimSpace(standInCalls(t, callLog)), "\n")
+}
+
+func quietLogger(t *testing.T) *logging.Logger {
+	t.Helper()
+	logger, err := logging.New(logging.Config{Level: "error", Format: "text", Output: "stdout"})
+	require.NoError(t, err)
+	return logger
+}
+
+// standInDevice answers like a Shelly Gen1 in access-point mode. hook runs on the Wi-Fi settings request.
+func standInDevice(t *testing.T, hook func(w http.ResponseWriter)) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/settings/sta" && hook != nil {
+			hook(w)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// runOnCard discovers and provisions one device with the card "lo".
+func runOnCard(t *testing.T, ctx context.Context, device *httptest.Server) (*ProvisioningResult, error) {
+	t.Helper()
+	logger := quietLogger(t)
+	network := NewLinuxNetworkInterface(logger, "lo")
+	sp := NewShellyProvisioner(logger, network, "lo")
+	manager := NewProvisioningManager(&config.Config{}, logger)
+	manager.SetNetworkInterface(network)
+	manager.SetDeviceProvisioner(sp)
+
+	found, err := manager.DiscoverUnprovisionedDevices(ctx)
+	require.NoError(t, err)
+	require.Len(t, found, 1, "control: the stand-in lists one device network")
+	found[0].IP = device.Listener.Addr().String()
+
+	return manager.ProvisionDevice(ctx, found[0], ProvisioningRequest{SSID: "HomeNet", Password: "owner-secret"})
+}
+
+func deletes(lines []string) []string {
+	var out []string
+	for _, line := range lines {
+		if strings.HasPrefix(line, "connection delete ") || strings.HasPrefix(line, "connection down ") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// Check 2: every call is a listed read, or names the card or the agent's own profile.
+func TestOneCard_ARunChangesTheNamedCardOnly(t *testing.T) {
+	callLog := oneCardStandIn(t)
+
+	_, err := runOnCard(t, context.Background(), standInDevice(t, nil))
+	require.NoError(t, err)
+
+	reads := []string{
+		"-t -f DEVICE,TYPE,STATE device status",
+		"-t -f SSID,SECURITY,SIGNAL,CHAN,FREQ device wifi list ifname lo",
+		"-t -f NAME,UUID connection show",
+		"-g connection.interface-name connection show uuid " + ownerUUID,
+	}
+	lines := callLines(t, callLog)
+	for _, line := range lines {
+		words := strings.Fields(line)
+		namesCard := slices.Contains(words, "ifname") && words[slices.Index(words, "ifname")+1] == "lo"
+		if !slices.Contains(reads, line) && !namesCard && !slices.Contains(words, ownName) && !slices.Contains(words, ownUUID) {
+			t.Errorf("a call that names neither the card nor the own profile: nmcli %s", line)
+		}
+		assert.NotContains(t, line, "owner-secret", "the owner's password is never an nmcli argument")
+		assert.NotContains(t, line, "wlan0")
+	}
+	assert.Contains(t, lines, "device wifi rescan ifname lo")
+	assert.Contains(t, lines, "connection up uuid "+ownUUID+" ifname lo")
+}
+
+// Check 3: the owner's profile with the device network's name is left alone.
+func TestOneCard_AnOwnersProfileOfTheSameNameIsNotTouched(t *testing.T) {
+	callLog := oneCardStandIn(t)
+	// The owner's profile is down: code that brings a profile up by the network's name would take it.
+	t.Setenv("NMCLI_ACTIVE", "")
+
+	_, err := runOnCard(t, context.Background(), standInDevice(t, nil))
+	assert.NoError(t, err)
+
+	for _, line := range callLines(t, callLog) {
+		for _, verb := range []string{"connection up ", "connection modify ", "connection delete ", "connection down ", "device wifi connect "} {
+			if strings.HasPrefix(line, verb) {
+				assert.NotContains(t, line, deviceSSID)
+				assert.NotContains(t, line, ownerUUID)
+			}
+		}
+	}
+}
+
+// Check 4: the device network never becomes the default route or the DNS server.
+func TestOneCard_TheDeviceNetworkGetsNoDefaultRouteAndNoDNS(t *testing.T) {
+	callLog := oneCardStandIn(t)
+
+	_, err := runOnCard(t, context.Background(), standInDevice(t, nil))
+	require.NoError(t, err)
+
+	assert.Contains(t, callLines(t, callLog),
+		"connection add save no type wifi ifname lo con-name "+ownName+" ssid "+deviceSSID+
+			" autoconnect no ipv4.never-default yes ipv4.ignore-auto-dns yes ipv4.route-metric 20000 ipv6.method disabled")
+}
+
+// Check 5: after a run, a failed run and a stop, the own profile is deleted and nothing else is.
+func TestOneCard_TheOwnProfileIsRemovedAfterEveryRun(t *testing.T) {
+	cases := []struct {
+		name    string
+		hook    func(cancel context.CancelFunc) func(http.ResponseWriter)
+		wantErr bool
+	}{
+		{"success", func(context.CancelFunc) func(http.ResponseWriter) { return nil }, false},
+		{"failed run", func(context.CancelFunc) func(http.ResponseWriter) {
+			return func(w http.ResponseWriter) { w.WriteHeader(http.StatusInternalServerError) }
+		}, true},
+		{"stop signal", func(cancel context.CancelFunc) func(http.ResponseWriter) {
+			return func(http.ResponseWriter) { cancel() }
+		}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			callLog := oneCardStandIn(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			_, err := runOnCard(t, ctx, standInDevice(t, tc.hook(cancel)))
+			if tc.wantErr && tc.name != "stop signal" {
+				require.Error(t, err)
+			}
+
+			assert.Equal(t, []string{"connection delete uuid " + ownUUID}, deletes(callLines(t, callLog)))
+		})
+	}
+}
+
+// A killed agent's profile is removed by name only where it is bound to the named card.
+func TestOneCard_ALeftoverIsRemovedOnlyFromTheNamedCard(t *testing.T) {
+	callLog := oneCardStandIn(t)
+	const onCard, onOther, unbound = "bbbbbbbb-0000-0000-0000-000000000001", "bbbbbbbb-0000-0000-0000-000000000002", "bbbbbbbb-0000-0000-0000-000000000003"
+	t.Setenv("NMCLI_PROFILES", ownName+":"+onCard+"\n"+ownName+":"+onOther+"\n"+ownName+":"+unbound+"\nHomeNet:"+ownerUUID)
+	t.Setenv("NMCLI_BINDINGS", onCard+"=lo "+onOther+"=wlan0 "+ownerUUID+"=lo")
+
+	require.NoError(t, NewLinuxNetworkInterface(quietLogger(t), "lo").DisconnectFromNetwork(context.Background()))
+
+	assert.Equal(t, []string{"connection delete uuid " + onCard}, deletes(callLines(t, callLog)))
+}
+
+// When add succeeds and prints no UUID, or is stopped half way, the run fails and the profile is removed.
+func TestOneCard_AnAddWithoutAUUIDFailsAndCleansUp(t *testing.T) {
+	callLog := oneCardStandIn(t)
+	const left = "cccccccc-0000-0000-0000-000000000001"
+	t.Setenv("NMCLI_ADD_OUTPUT", "Connection added.")
+	t.Setenv("NMCLI_PROFILES", ownName+":"+left)
+	t.Setenv("NMCLI_BINDINGS", left+"=lo")
+	logger := quietLogger(t)
+	sp := NewShellyProvisioner(logger, NewLinuxNetworkInterface(logger, "lo"), "lo")
+
+	err := sp.ConnectToDeviceAP(context.Background(),
+		UnprovisionedDevice{SSID: deviceSSID, IP: standInDevice(t, nil).Listener.Addr().String()})
+
+	require.Error(t, err)
+	lines := callLines(t, callLog)
+	assert.Contains(t, deletes(lines), "connection delete uuid "+left)
+	for _, line := range lines {
+		assert.False(t, strings.HasPrefix(line, "connection up "), "nothing is brought up: %s", line)
+	}
+}
+
+// Check 7: a name that is missing, or is no Wi-Fi card, is an error that names it.
+func TestOneCard_AWrongCardNameIsAnErrorThatNamesIt(t *testing.T) {
+	for _, card := range []string{"wlan9", "eth0"} {
+		t.Run(card, func(t *testing.T) {
+			callLog := oneCardStandIn(t)
+			network := NewLinuxNetworkInterface(quietLogger(t), card)
+
+			assert.Contains(t, network.GetInterfaceInfo().Problem(), card)
+			_, err := network.GetAvailableNetworks(context.Background())
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), card)
+			assert.NotContains(t, standInCalls(t, callLog), "wifi")
+		})
+	}
+}
+
+// Check 1, the library half: with no card named, nothing picks one.
+func TestOneCard_NoCardNamedIsAProblem(t *testing.T) {
+	callLog := oneCardStandIn(t)
+	network := NewLinuxNetworkInterface(quietLogger(t), "")
+
+	assert.Contains(t, network.GetInterfaceInfo().Problem(), "network.interface")
+	_, err := network.GetAvailableNetworks(context.Background())
+	require.Error(t, err)
+	_, statErr := os.Stat(callLog)
+	assert.True(t, os.IsNotExist(statErr), "nmcli is not called at all")
+}
+
+// Requests to the device leave through the named card, and only through it.
+func TestOneCard_DeviceRequestsUseTheNamedCard(t *testing.T) {
+	for _, tc := range []struct {
+		card    string
+		wantHit bool
+	}{{"lo", true}, {"no-such-card0", false}} {
+		t.Run(tc.card, func(t *testing.T) {
+			hit := false
+			device := standInDevice(t, func(http.ResponseWriter) { hit = true })
+			sp := NewShellyProvisioner(quietLogger(t), nil, tc.card)
+
+			err := sp.ConfigureWiFi(context.Background(),
+				UnprovisionedDevice{Generation: 1, IP: device.Listener.Addr().String()}, ProvisioningRequest{SSID: "HomeNet"})
+
+			assert.Equal(t, tc.wantHit, err == nil, "error: %v", err)
+			assert.Equal(t, tc.wantHit, hit)
+		})
+	}
+}
+
+// The bound transport still dials through the test guard. "lo" cannot leave the host either way.
+func TestOneCard_TheTestGuardStillSeesABoundDial(t *testing.T) {
+	sp := NewShellyProvisioner(quietLogger(t), nil, "lo")
+	captured := dialguard.Capture()
+
+	err := sp.ConfigureWiFi(context.Background(), UnprovisionedDevice{Generation: 1, IP: "192.0.2.1"}, ProvisioningRequest{SSID: "HomeNet"})
+	refusals := captured()
+
+	require.Error(t, err)
+	require.Len(t, refusals, 1)
+	assert.Contains(t, refusals[0], "192.0.2.1:80")
+}
+
+// Every other client dials as before: without a named device the dialer is the zero one.
+func TestOneCard_OtherDialsAreNotBound(t *testing.T) {
+	assert.Equal(t, &net.Dialer{}, netguard.Dialer(context.Background()))
+}
+
+// A device can echo what it was sent, so no answer to a request with a body reaches the error text.
+func TestOneCard_AnErrorCarriesNoPasswordAndNoLongAnswer(t *testing.T) {
+	device := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		if r.Method == http.MethodPost {
+			_, _ = io.Copy(w, r.Body)
+			return
+		}
+		_, _ = w.Write([]byte(strings.Repeat("x", 5000)))
+	}))
+	defer device.Close()
+	sp := NewShellyProvisioner(quietLogger(t), nil, "lo")
+	target := UnprovisionedDevice{Generation: 1, IP: device.Listener.Addr().String()}
+
+	err := sp.ConfigureWiFi(context.Background(), target, ProvisioningRequest{SSID: "HomeNet", Password: "owner-secret"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "400")
+	assert.NotContains(t, err.Error(), "owner-secret")
+
+	err = sp.RebootDevice(context.Background(), target)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "xxxx")
+	assert.Less(t, len(err.Error()), 300)
+}

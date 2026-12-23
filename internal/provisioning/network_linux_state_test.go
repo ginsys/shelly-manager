@@ -28,9 +28,9 @@ func nmcliStandIn(t *testing.T, deviceStatus, rescanError, networkList string) s
 echo "$@" >> "$NMCLI_CALL_LOG"
 case "$*" in
   *"device status") printf '%s\n' "$NMCLI_DEVICE_STATUS" ;;
-  *"device wifi rescan")
+  *"device wifi rescan"*)
     if [ -n "$NMCLI_RESCAN_ERROR" ]; then echo "$NMCLI_RESCAN_ERROR" >&2; exit 1; fi ;;
-  *"device wifi list") printf '%s\n' "$NMCLI_NETWORK_LIST" ;;
+  *"device wifi list"*) printf '%s\n' "$NMCLI_NETWORK_LIST" ;;
 esac
 `
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "nmcli"), []byte(script), 0o755))
@@ -68,7 +68,7 @@ func TestGetAvailableNetworks_RefusesADeviceThatCannotScan(t *testing.T) {
 	}{
 		{"unavailable", "wlo1:wifi:unavailable", "wlo1"},
 		{"unmanaged", "wlo1:wifi:unmanaged", "wlo1"},
-		{"no Wi-Fi device", "eno1:ethernet:connected", "no Wi-Fi device"},
+		{"card not there", "eno1:ethernet:connected", "wlo1 named in network.interface is not there"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -87,7 +87,7 @@ func TestGetAvailableNetworks_RefusesADeviceThatCannotScan(t *testing.T) {
 				assert.Contains(t, err.Error(), "rfkill list")
 				assert.Contains(t, err.Error(), "nmcli radio wifi")
 			}
-			if tc.name != "no Wi-Fi device" {
+			if tc.name != "card not there" {
 				assert.Contains(t, err.Error(), tc.name)
 			}
 
@@ -150,10 +150,9 @@ func TestGetInterfaceInfo_ReadsTheStateInTheCLocale(t *testing.T) {
 	assert.Contains(t, err.Error(), "unavailable")
 }
 
-// dutchNmcli puts a stand-in nmcli on PATH that answers in English when LC_ALL is C or C.UTF-8 and in
-// Dutch otherwise ("geactiveerd", "niet beschikbaar"). Under plain C it also prints a non-ASCII profile
-// name with "?" for each such character, as nmcli does. It logs LC_ALL with the arguments of every call.
-// The parent environment is Dutch. It returns the call log path.
+// dutchNmcli puts a stand-in nmcli on PATH that answers in English when LC_ALL is C.UTF-8 and in Dutch
+// otherwise ("niet beschikbaar"). It logs LC_ALL with the arguments of every call. The parent environment is
+// Dutch. It returns the call log path.
 func dutchNmcli(t *testing.T) string {
 	t.Helper()
 
@@ -161,18 +160,13 @@ func dutchNmcli(t *testing.T) string {
 	callLog := filepath.Join(dir, "calls.log")
 	script := `#!/bin/sh
 echo "LC_ALL=$LC_ALL $*" >> "$NMCLI_CALL_LOG"
-name=${NMCLI_ACTIVE_NAME-HomeNet}
-case "$LC_ALL" in
-  C|C.UTF-8) active=activated; dev=disconnected ;;
-  *) active=geactiveerd; dev='niet beschikbaar' ;;
-esac
-if [ "$LC_ALL" != C.UTF-8 ]; then case "$name" in *é*) name="${name%é*}?${name#*é}" ;; esac; fi
+if [ "$LC_ALL" = C.UTF-8 ]; then dev=disconnected; else dev='niet beschikbaar'; fi
 case "$*" in
   *"device status") printf 'wlo1:wifi:%s\n' "$dev" ;;
-  *"device wifi list") printf 'HomeNet:WPA2:70:6:2437\n' ;;
-  *"-f NAME connection show") printf '%s\n' "${NMCLI_PROFILES-HomeNet}" ;;
-  *"connection show --active") printf '%s:802-11-wireless:%s\n' "$name" "$active" ;;
-  *"connection show HomeNet") printf '802-11-wireless.ssid:HomeNet\n802-11-wireless.security:wpa-psk\n' ;;
+  *"device wifi list"*) printf 'HomeNet:WPA2:70:6:2437\n' ;;
+  *"connection add"*) printf '11111111-2222-3333-4444-555555555555\n' ;;
+  *"-f NAME,UUID connection show") printf 'shelly-provisioner-wlo1:66666666-7777-8888-9999-000000000000\n' ;;
+  *"connection show uuid"*) printf 'wlo1\n' ;;
 esac
 `
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "nmcli"), []byte(script), 0o755))
@@ -180,35 +174,6 @@ esac
 	t.Setenv("NMCLI_CALL_LOG", callLog)
 	t.Setenv("LC_ALL", "nl_BE.UTF-8")
 	return callLog
-}
-
-func TestGetCurrentNetwork_ReadsAnActiveConnectionUnderANonEnglishLocale(t *testing.T) {
-	dutchNmcli(t)
-
-	network, err := newTestLinuxInterface(t).GetCurrentNetwork(context.Background())
-
-	require.NoError(t, err)
-	assert.Equal(t, "HomeNet", network.SSID)
-	assert.Equal(t, "wpa-psk", network.Security)
-}
-
-func TestDisconnectFromNetwork_BringsDownTheActiveConnectionUnderANonEnglishLocale(t *testing.T) {
-	callLog := dutchNmcli(t)
-
-	require.NoError(t, newTestLinuxInterface(t).DisconnectFromNetwork(context.Background()))
-
-	assert.Contains(t, standInCalls(t, callLog), "connection down HomeNet")
-}
-
-// LC_ALL=C makes nmcli print every non-ASCII character of a profile name as "?", so the disconnect would
-// bring down a profile that does not exist and report success. The locale must keep UTF-8.
-func TestDisconnectFromNetwork_BringsDownAProfileWithANonASCIIName(t *testing.T) {
-	callLog := dutchNmcli(t)
-	t.Setenv("NMCLI_ACTIVE_NAME", "Café")
-
-	require.NoError(t, newTestLinuxInterface(t).DisconnectFromNetwork(context.Background()))
-
-	assert.Contains(t, standInCalls(t, callLog), "connection down Café")
 }
 
 // Every nmcli call of the file runs in the C.UTF-8 locale, because the file compares nmcli's words in English.
@@ -220,20 +185,12 @@ func TestEveryNmcliCallRunsInTheCLocale(t *testing.T) {
 
 	ni.GetInterfaceInfo()
 	_, _ = ni.GetAvailableNetworks(ctx)
-	_, _ = ni.GetCurrentNetwork(ctx)
-	_, _ = ni.IsConnected(ctx, "HomeNet")
-	_ = ni.DisconnectFromNetwork(ctx)
-	// All four connect branches: an open or a secured network, with and without a stored profile.
-	for _, profiles := range []string{"HomeNet", "OtherNet"} {
-		t.Setenv("NMCLI_PROFILES", profiles)
-		for _, password := range []string{"", "secret"} {
-			_ = ni.ConnectToNetwork(ctx, "HomeNet", password)
-		}
-	}
+	require.NoError(t, ni.ConnectToNetwork(ctx, "shelly1-AABBCC"))
+	require.NoError(t, ni.DisconnectFromNetwork(ctx))
 
 	calls := standInCalls(t, callLog)
-	// Control: the calls that parse a translated word, and every connect path, all ran.
-	for _, want := range []string{"device status", "device wifi rescan", "device wifi list", "-f NAME connection show", "connection show --active", "802-11-wireless.ssid", "connection down", "connection up HomeNet", "device wifi connect HomeNet\n", "device wifi connect HomeNet password secret"} {
+	// Control: every kind of call ran.
+	for _, want := range []string{"device status", "device wifi rescan", "device wifi list", "-f NAME,UUID connection show", "connection show uuid", "connection add", "connection up", "connection delete"} {
 		assert.Contains(t, calls, want, "control: the case did not reach %q", want)
 	}
 	for _, line := range strings.Split(strings.TrimSpace(calls), "\n") {

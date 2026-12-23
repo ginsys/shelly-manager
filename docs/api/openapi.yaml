@@ -4536,6 +4536,12 @@ paths:
                   enum: [pending, running, completed, failed]
                 result:
                   type: object
+                  description: >-
+                    Stored with the task, up to 4096 bytes as JSON; a larger one is dropped and the status is
+                    still stored.
+                error:
+                  type: string
+                  description: Stored with the task, cut at 1000 characters.
       responses:
         '401':
           description: No known agent token, so the agent registers again

@@ -42,7 +42,7 @@ func checkProvisionerStrict(t *testing.T, manager *Manager) {
 			}
 			_, err := strict.ClaimTasks(ctx, tokenActor(token), id, now)
 			assert.ErrorIs(t, err, ErrUnauthorized, "%s: poll", name)
-			_, err = strict.UpdateTaskStatus(ctx, tokenActor(token), "no-such-task", "running", now)
+			_, err = strict.UpdateTaskStatus(ctx, tokenActor(token), "no-such-task", "running", nil, now)
 			assert.ErrorIs(t, err, ErrUnauthorized, "%s: task status", name)
 			_, _, err = strict.ReportDiscovered(ctx, tokenActor(token), id, "no-such-task", nil, now)
 			assert.ErrorIs(t, err, ErrUnauthorized, "%s: report", name)
@@ -66,7 +66,7 @@ func checkProvisionerStrict(t *testing.T, manager *Manager) {
 			_, err := strict.ClaimTasks(ctx, adminActor, id, now)
 			assert.NoError(t, err, id)
 		}
-		_, err := strict.UpdateTaskStatus(ctx, adminActor, "strict-task", "running", now)
+		_, err := strict.UpdateTaskStatus(ctx, adminActor, "strict-task", "running", nil, now)
 		assert.NoError(t, err)
 	})
 

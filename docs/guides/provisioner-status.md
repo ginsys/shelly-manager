@@ -4,20 +4,53 @@
 what each line means and what the provisioner does when the Wi-Fi device cannot scan. It covers Linux with
 NetworkManager (`nmcli`). On other platforms the provisioner uses a mock interface and reports it as available.
 
+## Name the Wi-Fi card
+
+The provisioner uses one Wi-Fi card, the one you name: `network.interface` in the config file, or
+`SHELLY_NETWORK_INTERFACE`. It never picks a card itself. `agent`, `scan-ap` and `provision` stop with an error
+when no card is named (the same holds for `shelly-manager scan-ap` and `shelly-manager provision`).
+
+Give it a card that nothing else needs:
+
+- A run takes the card off whatever network it is on and joins the device's network. The card's earlier
+  connection is not restored; NetworkManager may reconnect it by itself.
+- Nothing else, a person or another program, should use the card while the agent runs.
+- A device in access-point mode answers on `192.168.33.0/24`. Do not use a host whose other networks use that
+  range.
+
+## What a run does
+
+For each device the provisioner:
+
+1. adds a profile named `shelly-provisioner-<card>`, on the named card only, that is not saved to disk, sets no
+   default route and takes no DNS server from the device;
+2. connects, and sends its requests to the device through that card only (Linux);
+3. sends your Wi-Fi settings and tells the device to reboot;
+4. deletes the profile. It does this after a failed run and after `Ctrl-C` too. A profile that a killed run left
+   is deleted at the next start of the agent or the next connect.
+
+It changes no other profile. A finished run says `Wi-Fi settings sent to the device. Not checked: whether it
+joined your network.` Look for the device on your network yourself.
+
+If the profile cannot be deleted, the log shows the `nmcli` command that removes it.
+
 ## The interface line
 
-The provisioner reads the first Wi-Fi device from `nmcli device status` and prints its name and NetworkManager
-state. Every `nmcli` call of the provisioner runs in the `C.UTF-8` locale, so a translated `nmcli` does not change a verdict, the disconnect, or the current-connection read, and network names with non-ASCII characters stay intact.
+The provisioner reads the state of the named card from `nmcli device status` and prints its name and
+NetworkManager state. Every `nmcli` call of the provisioner runs in the `C.UTF-8` locale, so a translated `nmcli`
+does not change a verdict, and network names with non-ASCII characters stay intact.
 
 | State | Line | Meaning |
 |---|---|---|
 | `connected`, `disconnected` | `✅ Network Interface: wlo1 (disconnected)` | The radio is on. `disconnected` means joined to no network, the normal state of a host that scans. |
 | `unavailable` | `❌ Network Interface: ... is unavailable ...` | The radio may be off or blocked (NetworkManager also reports this state for other causes, such as missing firmware). Check `nmcli radio wifi` and `rfkill list`. |
 | `unmanaged` | `❌ Network Interface: ... is unmanaged ...` | NetworkManager ignores the device. Run `nmcli device set <device> managed yes`. |
-| no Wi-Fi device | `❌ Network Interface: no Wi-Fi device found ...` | The host has no Wi-Fi device in NetworkManager. |
+| no card named | `❌ Network Interface: no Wi-Fi card named ...` | Set `network.interface`. |
+| card not there | `❌ Network Interface: ... is not there ...` | NetworkManager has no device with that name. Check the name with `nmcli device status`. |
+| not a Wi-Fi card | `❌ Network Interface: ... is not a Wi-Fi card` | The name belongs to another kind of device. |
 | `nmcli` fails or takes longer than 10 s | `❌ Network Interface: ... cannot be read ...` | Check that NetworkManager runs. |
 
-The provisioner never turns the radio on and never changes a connection. Any other state (for example
+`status` changes nothing, and the provisioner never turns the radio on. Any other state (for example
 `connecting`) is printed as it is and counts as usable.
 
 ## The scanning line

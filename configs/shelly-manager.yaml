@@ -69,6 +69,10 @@ provisioning:
   auto_provision: false     # Automatically provision discovered devices
   provision_interval: 600   # Auto-provision check interval (seconds)
 
+# The Wi-Fi card that the scan-ap and provision commands may use. The server itself needs none.
+network:
+  interface: ""             # for example wlan1 (also SHELLY_NETWORK_INTERFACE)
+
 # DHCP reservation configuration
 dhcp:
   network: "192.168.1.0/24" # Network for DHCP reservations

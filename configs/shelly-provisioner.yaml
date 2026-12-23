@@ -26,6 +26,6 @@ api:
 
 # Network interface configuration
 network:
-  preferred_interface: ""  # preferred network interface name (auto-detect if empty)
-  scan_timeout: 60        # WiFi scan timeout in seconds
-  connect_timeout: 30     # WiFi connection timeout in seconds
+  # The one Wi-Fi card the agent may use, for example wlan1 (also SHELLY_NETWORK_INTERFACE). Required for
+  # agent, scan-ap and provision. The agent takes this card off whatever network it is on.
+  interface: ""

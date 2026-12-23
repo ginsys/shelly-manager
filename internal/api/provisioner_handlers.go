@@ -509,6 +509,34 @@ func (h *Handler) PollTasks(w http.ResponseWriter, r *http.Request) {
 	h.responseWriter().WriteSuccess(w, r, response)
 }
 
+// What an agent reports about a task is stored with it, within these bounds.
+const (
+	maxTaskErrorLen    = 1000 // characters; a longer error is cut
+	maxTaskResultBytes = 4096 // as JSON; a larger result is not stored
+)
+
+// taskReport is what the task keeps of a status report, or nil when the report carries neither field.
+func (h *Handler) taskReport(taskID string, result map[string]interface{}, message string) map[string]interface{} {
+	if result == nil && message == "" {
+		return nil
+	}
+	report := map[string]interface{}{}
+	if message != "" {
+		report["_error"] = message
+	}
+	if result != nil {
+		if raw, err := json.Marshal(result); err == nil && len(raw) <= maxTaskResultBytes {
+			report["_result"] = result
+		} else {
+			h.logger.WithFields(map[string]any{
+				"task_id": taskID,
+				"bytes":   len(raw),
+			}).Warn("Provisioning task result is too large and is not stored")
+		}
+	}
+	return report
+}
+
 // UpdateTaskStatus handles PUT /api/v1/provisioner/tasks/{id}/status
 func (h *Handler) UpdateTaskStatus(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
@@ -534,7 +562,11 @@ func (h *Handler) UpdateTaskStatus(w http.ResponseWriter, r *http.Request) {
 	// its 401 or 403 and never the 400.
 	// An agent may update only a task assigned to it. An unassigned or unknown task is nobody's, so an agent
 	// gets the same 403 for both and learns nothing about which task ids exist.
-	task, err := h.provisionerStore().UpdateTaskStatus(r.Context(), h.provisionerActor(r), taskID, req.Status, time.Now())
+	if runes := []rune(req.Error); len(runes) > maxTaskErrorLen {
+		req.Error = string(runes[:maxTaskErrorLen])
+	}
+	task, err := h.provisionerStore().UpdateTaskStatus(r.Context(), h.provisionerActor(r), taskID, req.Status,
+		h.taskReport(taskID, req.Result, req.Error), time.Now())
 	if err != nil {
 		h.writeProvisionerError(w, r, err)
 		return

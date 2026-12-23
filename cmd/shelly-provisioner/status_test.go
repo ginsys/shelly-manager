@@ -70,7 +70,7 @@ func TestCheckStatus_ADeviceThatCannotScanIsAFailure(t *testing.T) {
 	}{
 		{"unavailable", wifiInfo("wlo1", "unavailable"), "wlo1 is unavailable"},
 		{"unmanaged", wifiInfo("wlo1", "unmanaged"), "wlo1 is unmanaged"},
-		{"no Wi-Fi device", wifiInfo(provisioning.NoWiFiDevice, "unavailable"), "no Wi-Fi device"},
+		{"card not there", wifiInfo("wlo1", "not found"), "wlo1 named in network.interface is not there"},
 		{"state unreadable", wifiInfo("unknown", "error"), "cannot be read"},
 	}
 	for _, tc := range cases {

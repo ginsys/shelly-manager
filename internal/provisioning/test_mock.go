@@ -79,7 +79,7 @@ func (ni *TestMockNetworkInterface) GetAvailableNetworks(ctx context.Context) ([
 }
 
 // ConnectToNetwork simulates connecting to a WiFi network
-func (ni *TestMockNetworkInterface) ConnectToNetwork(ctx context.Context, ssid, password string) error {
+func (ni *TestMockNetworkInterface) ConnectToNetwork(ctx context.Context, ssid string) error {
 	ni.logger.WithFields(map[string]any{
 		"component": "network_interface",
 		"platform":  "test_mock",
@@ -102,11 +102,6 @@ func (ni *TestMockNetworkInterface) ConnectToNetwork(ctx context.Context, ssid, 
 	// Simulate connection delay
 	time.Sleep(100 * time.Millisecond)
 
-	// Check if password is required
-	if targetNetwork.Security != "" && password == "" {
-		return fmt.Errorf("password required for secured network %s", ssid)
-	}
-
 	// Set as current network
 	ni.currentNetwork = targetNetwork
 
@@ -122,22 +117,4 @@ func (ni *TestMockNetworkInterface) DisconnectFromNetwork(ctx context.Context) e
 
 	ni.currentNetwork = nil
 	return nil
-}
-
-// GetCurrentNetwork returns the currently connected network
-func (ni *TestMockNetworkInterface) GetCurrentNetwork(ctx context.Context) (*WiFiNetwork, error) {
-	if ni.currentNetwork == nil {
-		return nil, fmt.Errorf("no active WiFi connection")
-	}
-
-	return ni.currentNetwork, nil
-}
-
-// IsConnected checks if connected to a specific network
-func (ni *TestMockNetworkInterface) IsConnected(ctx context.Context, ssid string) (bool, error) {
-	if ni.currentNetwork == nil {
-		return false, nil
-	}
-
-	return ni.currentNetwork.SSID == ssid, nil
 }
