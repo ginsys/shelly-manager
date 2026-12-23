@@ -22,7 +22,7 @@ func ClientIPMiddleware(useProxyHeaders bool, trustedProxies []string) func(http
 		for _, entry := range trustedProxies {
 			entry = strings.TrimSpace(entry)
 			if prefix, err := netip.ParsePrefix(entry); err == nil {
-				trusted = append(trusted, prefix)
+				trusted = append(trusted, unmapPrefix(prefix))
 			} else if ip, ok := parseIP(entry); ok {
 				trusted = append(trusted, netip.PrefixFrom(ip, ip.BitLen()))
 			}
@@ -85,6 +85,14 @@ func connectionIP(r *http.Request) string {
 func parseIP(s string) (netip.Addr, bool) {
 	ip, err := netip.ParseAddr(strings.TrimSpace(s))
 	return ip.Unmap().WithZone(""), err == nil
+}
+
+// unmapPrefix writes an IPv4-mapped range as the IPv4 range it names, the form parseIP returns.
+func unmapPrefix(p netip.Prefix) netip.Prefix {
+	if addr := p.Addr(); addr.Is4In6() && p.Bits() >= 96 {
+		return netip.PrefixFrom(addr.Unmap(), p.Bits()-96)
+	}
+	return p
 }
 
 func contains(prefixes []netip.Prefix, ip netip.Addr) bool {

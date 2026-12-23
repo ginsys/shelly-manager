@@ -597,7 +597,7 @@ type testResult struct {
 
 func TestClientIPExtraction(t *testing.T) {
 	// Proxy headers on, with an address, a range, an IPv6 range and two entries that are ignored.
-	trusted := []string{"127.0.0.1", " 10.0.0.0/8 ", "fd00::/8", "", "not-an-address"}
+	trusted := []string{"127.0.0.1", " 10.0.0.0/8 ", "fd00::/8", "::ffff:172.31.0.0/112", "", "not-an-address"}
 	tests := []struct {
 		name       string
 		remoteAddr string
@@ -616,6 +616,10 @@ func TestClientIPExtraction(t *testing.T) {
 			map[string]string{"X-Forwarded-For": "2001:DB8::0001"}, "2001:db8::1"},
 		{"IPv4-mapped proxy", "[::ffff:10.0.0.1]:8080",
 			map[string]string{"X-Forwarded-For": "192.168.1.1"}, "192.168.1.1"},
+		{"IPv4-mapped range", "172.31.0.1:8080",
+			map[string]string{"X-Forwarded-For": "192.168.1.1"}, "192.168.1.1"},
+		{"X-Forwarded-For before X-Real-IP", "127.0.0.1:8080",
+			map[string]string{"X-Forwarded-For": "192.168.1.4", "X-Real-IP": "192.168.1.5"}, "192.168.1.4"},
 		{"X-Real-IP", "127.0.0.1:8080", map[string]string{"X-Real-IP": "192.168.1.2"}, "192.168.1.2"},
 		{"X-Real-IP that is no address", "127.0.0.1:8080", map[string]string{"X-Real-IP": "unknown"}, "127.0.0.1"},
 		{"connection address", "192.168.1.3:8080", map[string]string{"X-Forwarded-For": "192.168.1.1"}, "192.168.1.3"},

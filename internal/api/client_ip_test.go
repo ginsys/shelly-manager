@@ -118,6 +118,8 @@ func TestRequestLimitClientAddress(t *testing.T) {
 			header(xff, "198.51.100.1, 203.0.113.5, 10.0.1.7"), header(xff, "198.51.100.2, 203.0.113.5, 10.0.1.7"), same},
 		{"two header lines are one list", behindProxy(), proxyAddr,
 			header(xff, "198.51.100.1", xff, "203.0.113.5"), header(xff, "198.51.100.2", xff, "203.0.113.5"), same},
+		{"a client named on an earlier header line", behindProxy(), proxyAddr,
+			header(xff, "203.0.113.5", xff, "10.0.1.7"), header(xff, "203.0.113.6", xff, "10.0.1.7"), apart},
 		{"an entry that is no address stops the walk", behindProxy(), proxyAddr,
 			header(xff, "198.51.100.1, unknown", xRealIP, "198.51.100.3"),
 			header(xff, "198.51.100.2, unknown", xRealIP, "198.51.100.4"), same},
