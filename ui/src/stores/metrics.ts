@@ -9,7 +9,6 @@ import {
   requestWebSocketKey,
   type MetricsStatus,
 } from '@/api/metrics'
-import { api } from '@/api/client'
 import { useWebSocket } from '@/composables/useWebSocket'
 import { assertNever } from '@/api/metricsMessages'
 import {
@@ -103,11 +102,11 @@ export const useMetricsStore = defineStore('metrics', () => {
   // WebSocket URL generator. The address carries a key for this one connection, never the admin key
   // (ginsys/shelly-manager#957), so every connect asks for a new one.
   async function getWebSocketUrl(): Promise<string> {
-    const { key } = await requestWebSocketKey()
-    // The socket goes to the server that gave the key, so it starts from the same base as that
-    // request: a path or a whole address.
+    const { key, base } = await requestWebSocketKey()
+    // The socket goes to the server that gave the key, so it starts from the base that request
+    // used: a path or a whole address.
     // The base is resolved first: cutting its text could cut into a host that is named api.
-    const address = new URL(api.defaults.baseURL || '/api/v1', window.location.href)
+    const address = new URL(base || '/api/v1', window.location.href)
     address.pathname = `${address.pathname.replace(/\/+$/, '').replace(/\/api\/v1$/, '')}/metrics/ws`
     address.protocol = address.protocol === 'https:' ? 'wss:' : 'ws:'
     return `${address.href}${key ? `?key=${encodeURIComponent(key)}` : ''}`

@@ -1,7 +1,7 @@
 [
   {
     "file": "ui/src/stores/metrics.ts",
-    "line": 114,
+    "line": 115,
     "kind": "use-websocket",
     "method": "GET",
     "template": "/metrics/ws"
