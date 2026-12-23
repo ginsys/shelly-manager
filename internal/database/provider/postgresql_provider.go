@@ -86,7 +86,10 @@ func (p *PostgreSQLProvider) Connect(config DatabaseConfig) error {
 	// Every connection the pool makes goes through the sealed connector, so a
 	// failure carries a classification and never the driver's text, whether it
 	// is the first connect or a reconnect long after.
-	sqlDB := sql.OpenDB(sealConnector(stdlib.GetConnector(*connConfig)))
+	if config.ServerStep > 0 {
+		connConfig.RuntimeParams["application_name"] = serverTag(config.ServerStep)
+	}
+	sqlDB := sql.OpenDB(sealConnector(checkServerStep(stdlib.GetConnector(*connConfig), config.ServerStep, false)))
 
 	// GORM logs nothing until the probes below are done: an error of an open
 	// connection (a reset on a unix socket, a refused write) quotes the socket

@@ -285,7 +285,7 @@ func (c sealedConnector) Connect(ctx context.Context) (driver.Conn, error) {
 		if errors.Is(err, driver.ErrBadConn) {
 			return nil, driver.ErrBadConn
 		}
-		return nil, classifyConnectError(err)
+		return nil, sealError(err) // a refusal of the server check is sealed already
 	}
 	return conn, nil
 }

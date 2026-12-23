@@ -88,7 +88,7 @@ func TestUpgradeProviders_RunningServerIsNotInterrupted(t *testing.T) {
 
 // A transaction of a running server reads a table and writes it while a step waits to alter it.
 // PostgreSQL gives the step up first. MySQL makes the server's write the victim of a deadlock. That
-// is why no step alters a table on MySQL yet; pull request 2 of ginsys/shelly-manager#955 makes the
+// is why no step alters a table on MySQL yet; a later change makes the
 // server repeat such a transaction and turns the MySQL case into "no error".
 func TestUpgradeProviders_ReadThenWriteWhileAStepAlters(t *testing.T) {
 	for _, target := range serverUpgradeTargets() {

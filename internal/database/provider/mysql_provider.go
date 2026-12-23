@@ -98,7 +98,7 @@ func (m *MySQLProvider) Connect(config DatabaseConfig) error {
 	if err != nil {
 		return fmt.Errorf("failed to parse DSN: %w", errDSNNotParsed)
 	}
-	sqlDB := sql.OpenDB(sealConnector(connector))
+	sqlDB := sql.OpenDB(sealConnector(checkServerStep(connector, config.ServerStep, true)))
 
 	// Open database connection with the GORM MySQL dialector on that pool
 	db, err := openGORM(gormmysql.New(gormmysql.Config{Conn: sqlDB, DSNConfig: driverConfig}), gormConfig)

@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -23,6 +24,9 @@ type Manager struct {
 	provider provider.DatabaseProvider
 	factory  *provider.Factory
 	logger   *logging.Logger
+	// step is the highest upgrade step this program knows; serving is nil for a command.
+	step    int
+	serving *serving
 }
 
 // NewManager creates a new database manager using provider abstraction
@@ -60,9 +64,10 @@ func newManager(config provider.DatabaseConfig, logger *logging.Logger, applyRes
 	// restored database then cannot be opened or migrated, the previous one is put back and opened.
 	livePath, restorable := RestoreTarget(config)
 	applied := applyRestore && restorable && restore.ApplyPending(livePath, logger)
-	m, err := openManager(factory, config, logger)
+	// Only a server start applies a restore, and only a server is entered in the server list.
+	m, err := openManager(factory, config, logger, applyRestore)
 	if err != nil && applied && restore.Rollback(livePath, err, logger) {
-		return openManager(factory, config, logger)
+		return openManager(factory, config, logger, applyRestore)
 	}
 	return m, err
 }
@@ -78,7 +83,10 @@ func RestoreTarget(config provider.DatabaseConfig) (string, bool) {
 }
 
 // openManager creates the provider, connects, and upgrades the database.
-func openManager(factory *provider.Factory, config provider.DatabaseConfig, logger *logging.Logger) (*Manager, error) {
+func openManager(factory *provider.Factory, config provider.DatabaseConfig, logger *logging.Logger, server bool) (m *Manager, err error) {
+	steps := upgradeSteps()
+	config.ServerStep = steps[len(steps)-1].number
+
 	// Create provider instance
 	dbProvider, err := factory.Create(config.Provider)
 	if err != nil {
@@ -86,32 +94,44 @@ func openManager(factory *provider.Factory, config provider.DatabaseConfig, logg
 	}
 
 	// Connect to database
-	if err := dbProvider.Connect(config); err != nil {
+	if err = dbProvider.Connect(config); err != nil {
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
-	// Before anything reads or changes the schema: a refused server is left as it was.
-	if err := requireSupportedMySQL(config.RequireSupportedMySQL, dbProvider.GetDB()); err != nil {
-		if closeErr := dbProvider.Close(); closeErr != nil {
-			logger.WithFields(map[string]any{"closeError": closeErr}).Error("Failed to close database provider after the version check")
+	manager := &Manager{provider: dbProvider, factory: factory, logger: logger, step: config.ServerStep}
+	defer func() {
+		if err != nil {
+			if closeErr := manager.Close(); closeErr != nil {
+				logger.WithFields(map[string]any{"closeError": closeErr}).Error("Failed to close database provider after a failed start")
+			}
 		}
+	}()
+
+	// Before anything changes the database: a refused server is left as it was.
+	if err = requireSupportedMySQL(config.RequireSupportedMySQL, dbProvider.GetDB()); err != nil {
 		return nil, err
 	}
 
-	if err := upgradeDatabase(dbProvider.GetDB(), logger, upgradeSteps(), upgradeWaitLimit); err != nil {
-		if closeErr := dbProvider.Close(); closeErr != nil {
-			logger.WithFields(map[string]any{"closeError": closeErr}).Error("Failed to close database provider after upgrade error")
-		}
+	// PostgreSQL and MySQL check each new connection as well; SQLite is checked here only.
+	if err = checkServerStep(context.Background(), dbProvider.GetDB(), manager.step); err != nil {
 		return nil, err
+	}
+
+	if err = upgradeDatabase(dbProvider.GetDB(), logger, steps, upgradeWaitLimit); err != nil {
+		return nil, err
+	}
+
+	// A server is listed before it writes anything else.
+	if server {
+		if manager.serving, err = startServing(dbProvider.GetDB(), logger, manager.step); err != nil {
+			return nil, err
+		}
 	}
 
 	warnFoldedCollationMySQL(dbProvider.GetDB(), logger)
 
 	// The enrolment columns were added as nullable; rows from before them become legacy.
 	if err := backfillEnrolmentState(dbProvider.GetDB()); err != nil {
-		if closeErr := dbProvider.Close(); closeErr != nil {
-			logger.WithFields(map[string]any{"closeError": closeErr}).Error("Failed to close database provider after provisioner backfill error")
-		}
 		return nil, err
 	}
 
@@ -120,11 +140,7 @@ func openManager(factory *provider.Factory, config provider.DatabaseConfig, logg
 		"version":  dbProvider.Version(),
 	}).Info("Database connection established and schema migrated successfully")
 
-	return &Manager{
-		provider: dbProvider,
-		factory:  factory,
-		logger:   logger,
-	}, nil
+	return manager, nil
 }
 
 // GetDB returns the underlying GORM database instance
@@ -132,14 +148,32 @@ func (m *Manager) GetDB() *gorm.DB {
 	return m.provider.GetDB()
 }
 
-// Close closes the database connection
+// Close stops renewing the row in the server list, which then expires, and closes the database
+// connection.
 func (m *Manager) Close() error {
+	if m.serving != nil {
+		m.serving.stop()
+	}
 	return m.provider.Close()
 }
 
 // Ping checks the database connection
 func (m *Manager) Ping() error {
 	return m.provider.Ping()
+}
+
+// Ready says why this server may not serve from the database, or nil: the database does not
+// answer, or it needs a newer server.
+func (m *Manager) Ready(ctx context.Context) error {
+	return checkServerStep(ctx, m.GetDB(), m.step)
+}
+
+// checkServerStep is provider.CheckServerStep on db, bounded: a locked table ends the check instead
+// of hanging it.
+func checkServerStep(ctx context.Context, db *gorm.DB, step int) error {
+	limited, done := context.WithTimeout(ctx, serverRenewLimit)
+	defer done()
+	return provider.CheckServerStep(step, readInt(db.WithContext(limited)))
 }
 
 // Migrate performs database migration

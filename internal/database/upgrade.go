@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -25,18 +26,23 @@ import (
 //   - A column added later is nullable or has a default: step 1 adds it to a filled database.
 //   - A record with a number this server does not know changes nothing: the start goes on.
 //   - No step alters a table on MySQL yet: MySQL makes a running server's transaction that reads
-//     and then writes the table the victim of a deadlock. Pull request 2 of
-//     ginsys/shelly-manager#955 makes the server repeat such a transaction first.
+//     and then writes the table the victim of a deadlock. A later change makes the server repeat
+//     such a transaction first.
 type upgradeStep struct {
 	number int
 	name   string
 	run    func(db *gorm.DB, logger *logging.Logger) error
+	// needs is the lowest step a server must know to keep working after this step; 0 for a step
+	// that only adds.
+	needs int
 }
 
-func upgradeSteps() []upgradeStep {
+// upgradeSteps is a variable so that a test can add a step.
+var upgradeSteps = func() []upgradeStep {
 	return []upgradeStep{
 		{number: 1, name: "base schema", run: createBaseSchema},
 		{number: 2, name: "export content", run: createExportContent},
+		{number: provider.ServerListStep, name: "server list", run: createServerList},
 	}
 }
 
@@ -48,6 +54,9 @@ func createExportContent(db *gorm.DB, _ *logging.Logger) error {
 
 const createStepsTable = "CREATE TABLE IF NOT EXISTS schema_steps " +
 	"(number integer PRIMARY KEY, name varchar(100) NOT NULL, finished_at bigint NOT NULL)"
+
+// recordReadLimit bounds the first read of the step record. A variable for the tests.
+var recordReadLimit = 5 * time.Second
 
 // upgradeHook is nil outside tests. They use it to stop or disturb an upgrade at a named point.
 var upgradeHook func(point string, db *gorm.DB)
@@ -107,7 +116,11 @@ func baseModels() []any {
 // upgradeDatabase runs every step that has no record. An up-to-date database is only read: it takes
 // no lock and its schema is left alone.
 func upgradeDatabase(db *gorm.DB, logger *logging.Logger, steps []upgradeStep, limit time.Duration) error {
-	if done, err := finishedSteps(db); err == nil && !slices.ContainsFunc(steps, func(s upgradeStep) bool { return !done[s.number] }) {
+	// Bounded: a read that hangs on a locked table goes the way of the lock, which waits and says so.
+	ctx, cancel := context.WithTimeout(context.Background(), recordReadLimit)
+	done, err := finishedSteps(db.WithContext(ctx))
+	cancel()
+	if err == nil && !slices.ContainsFunc(steps, func(s upgradeStep) bool { return !done[s.number] }) {
 		return nil
 	}
 	wait := &upgradeWait{logger: logger, limit: limit}

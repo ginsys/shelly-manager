@@ -226,6 +226,9 @@ func freshProviderDB(t *testing.T, fixture providerFixture) *gorm.DB {
 	db := openProviderDB(t, fixture)
 	require.NoError(t, db.Exec("DROP TABLE IF EXISTS config_templates").Error)
 	require.NoError(t, db.Exec("DROP TABLE IF EXISTS schema_steps").Error)
+	// A left-over need would refuse the connections of other tests.
+	require.NoError(t, db.Exec("DROP TABLE IF EXISTS server_requirement").Error)
+	require.NoError(t, db.Exec("DROP TABLE IF EXISTS running_servers").Error)
 	return db
 }
 
