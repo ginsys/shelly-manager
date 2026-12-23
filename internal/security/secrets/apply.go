@@ -42,7 +42,6 @@ func ApplyToConfig(cfg *config.Config) error {
 		{&cfg.OPNSense.APISecret, "SHELLY_OPNSENSE_API_SECRET"},
 		{&cfg.Security.AdminAPIKey, "SHELLY_SECURITY_ADMIN_API_KEY"},
 		{&cfg.Security.AgentAPIKey, "SHELLY_SECURITY_AGENT_API_KEY"},
-		{&cfg.Security.MetricsAPIKey, "SHELLY_SECURITY_METRICS_API_KEY"},
 		{&cfg.API.Key, "SHELLY_API_KEY"},
 		{&cfg.Provisioning.AgentSeed, "SHELLY_PROVISIONING_AGENT_SEED"},
 	} {
@@ -52,25 +51,32 @@ func ApplyToConfig(cfg *config.Config) error {
 		}
 		*s.target = v
 	}
-	return keepBlankKeyFile(&cfg.Security.MetricsAPIKey, "SHELLY_SECURITY_METRICS_API_KEY")
+	return applyMetricsKey(&cfg.Security.MetricsAPIKey, "SHELLY_SECURITY_METRICS_API_KEY")
 }
 
-// keepBlankKeyFile takes the content of a key file that holds only blanks, also over a key from the config
-// file. Get reads a file of line ends as not set, which for the metrics key could mean an open address:
-// config.ValidateManagedDeployment refuses the blank key instead. An empty file stays no key, and a plain
-// variable with a value hides the file.
-func keepBlankKeyFile(target *string, envKey string) error {
-	fileVar := envKey + "_FILE"
-	path := os.Getenv(fileVar)
-	if os.Getenv(envKey) != "" || path == "" {
+// applyMetricsKey resolves the metrics key from its variable or its file. Unlike Get, it does not read a
+// file of blanks or line ends as not set, which could leave the address open: the content is kept, over a
+// key from the config file too, and config.ValidateManagedDeployment refuses it. The file is read once, so
+// that a change under the reader cannot split the decision. An empty file is no key.
+func applyMetricsKey(target *string, envKey string) error {
+	if v := os.Getenv(envKey); v != "" {
+		*target = v
+		return nil
+	}
+	path := os.Getenv(envKey + "_FILE")
+	if path == "" {
 		return nil
 	}
 	content, err := os.ReadFile(path) // #nosec G304 -- the operator names the file
 	if err != nil {
-		return fmt.Errorf("%s: %w", fileVar, err)
+		return fmt.Errorf("%s_FILE: %w", envKey, err)
 	}
-	if len(content) > 0 && strings.TrimSpace(string(content)) == "" {
-		*target = string(content)
+	key := strings.TrimRight(string(content), "\n") // as Get trims a key file
+	if strings.TrimSpace(key) == "" {
+		key = string(content)
+	}
+	if key != "" {
+		*target = key
 	}
 	return nil
 }

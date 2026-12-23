@@ -3906,7 +3906,7 @@ paths:
                 $ref: '#/components/schemas/APIResponse'
 
   # Metrics Endpoints
-  /metrics/prometheus:
+  /api/v1/metrics/prometheus:
     get:
       tags: [Metrics]
       summary: Prometheus metrics endpoint
@@ -3931,7 +3931,7 @@ paths:
         '403':
           description: Managed deployment with no metrics key (MANAGED_DEPLOYMENT)
 
-  /metrics/status:
+  /api/v1/metrics/status:
     get:
       tags: [Metrics]
       summary: Get metrics collection status
@@ -3947,7 +3947,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIResponse'
 
-  /metrics/enable:
+  /api/v1/metrics/enable:
     post:
       tags: [Metrics]
       summary: Enable metrics collection
@@ -3965,7 +3965,7 @@ paths:
         '403':
           description: Managed deployment, nothing changed (MANAGED_DEPLOYMENT)
 
-  /metrics/disable:
+  /api/v1/metrics/disable:
     post:
       tags: [Metrics]
       summary: Disable metrics collection
@@ -3983,7 +3983,7 @@ paths:
         '403':
           description: Managed deployment, nothing changed (MANAGED_DEPLOYMENT)
 
-  /metrics/dashboard:
+  /api/v1/metrics/dashboard:
     get:
       tags: [Metrics]
       summary: Get dashboard metrics
@@ -4016,7 +4016,7 @@ paths:
         '101':
           description: WebSocket upgrade
 
-  /metrics/health:
+  /api/v1/metrics/health:
     get:
       tags: [Metrics]
       summary: Get metrics system health
@@ -4032,7 +4032,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIResponse'
 
-  /metrics/system:
+  /api/v1/metrics/system:
     get:
       tags: [Metrics]
       summary: Get system metrics
@@ -4048,7 +4048,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIResponse'
 
-  /metrics/devices:
+  /api/v1/metrics/devices:
     get:
       tags: [Metrics]
       summary: Get device metrics
@@ -4064,7 +4064,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIResponse'
 
-  /metrics/drift:
+  /api/v1/metrics/drift:
     get:
       tags: [Metrics]
       summary: Get drift summary

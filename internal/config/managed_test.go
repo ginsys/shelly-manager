@@ -34,6 +34,7 @@ func TestValidateManagedDeployment(t *testing.T) {
 		"blank metrics key, managed":         {config: managedConfig(true, "admin", "", "  "), want: []string{"security.metrics_api_key"}},
 		"metrics key with a carriage return": {config: managedConfig(false, "", "", "k3y-scrape\r"), want: []string{"security.metrics_api_key"}},
 		"metrics key with a leading blank":   {config: managedConfig(false, "", "", " k3y-scrape"), want: []string{"security.metrics_api_key"}},
+		"metrics key of two lines":           {config: managedConfig(false, "", "", "k3y-first\nk3y-second"), want: []string{"security.metrics_api_key"}},
 		"metrics key is the admin key":       {config: managedConfig(false, "k3y-shared", "", "k3y-shared"), want: []string{"security.metrics_api_key", "security.admin_api_key"}},
 		"metrics key is the agent key":       {config: managedConfig(false, "k3y-admin", "k3y-shared", "k3y-shared"), want: []string{"security.metrics_api_key", "security.agent_api_key"}},
 		"no metrics key and no agent key":    {config: managedConfig(false, "admin", "", "")},
