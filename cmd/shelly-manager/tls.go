@@ -127,15 +127,20 @@ func wholeChain(certPEM []byte, chain [][]byte) error {
 	for block, rest := pem.Decode(certPEM); block != nil; block, rest = pem.Decode(rest) {
 		blocks, tail = blocks+1, rest
 	}
+	// Dashes behind the last whole block are a next one that was cut off.
+	end := bytes.TrimSpace(tail)
+	lastLine := end[bytes.LastIndexByte(end, '\n')+1:]
 	unfinished := errors.New("a PEM block is unfinished or malformed")
-	if blocks != bytes.Count(certPEM, []byte("-----BEGIN ")) || bytes.Contains(tail, []byte("-----")) {
+	if blocks != bytes.Count(certPEM, []byte("-----BEGIN ")) || bytes.Contains(tail, []byte("-----")) ||
+		bytes.HasPrefix(lastLine, []byte("-")) {
 		return unfinished
 	}
-	// The decoder skips what it cannot read. A line that starts with a dash and is no whole BEGIN or END
-	// line is a block cut off or mistyped, wherever it stands.
+	// The decoder skips what it cannot read, so a mistyped BEGIN or END line, wherever it stands, is a
+	// block missing from the chain. Other text between the blocks is allowed.
 	for line := range bytes.SplitSeq(certPEM, []byte("\n")) {
 		line = bytes.TrimSpace(line)
-		if !bytes.HasPrefix(line, []byte("-")) {
+		if !bytes.HasPrefix(line, []byte("-")) ||
+			!bytes.Contains(line, []byte("BEGIN")) && !bytes.Contains(line, []byte("END")) {
 			continue
 		}
 		boundary := bytes.HasPrefix(line, []byte("-----BEGIN ")) || bytes.HasPrefix(line, []byte("-----END "))
