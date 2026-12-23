@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -145,6 +146,8 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 	intermediate := newPair(t, "intermediate").cert
 	unfinished := filepath.Join(dir, "unfinished")
 	writeFile(t, unfinished, append(append([]byte(nil), leaf.cert...), intermediate[:len(intermediate)/2]...))
+	cutAtBegin := filepath.Join(dir, "cut-at-begin")
+	writeFile(t, cutAtBegin, append(append([]byte(nil), leaf.cert...), "-----BEG"...))
 	notACert := filepath.Join(dir, "not-a-cert")
 	writeFile(t, notACert, append(append([]byte(nil), leaf.cert...),
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("junk")})...))
@@ -160,6 +163,7 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 		"certificate is not one":     {garbage, keyFile, []string{"server.tls.cert_file", "server.tls.key_file"}},
 		"key of another certificate": {certFile, otherKey, []string{"server.tls.cert_file", "server.tls.key_file"}},
 		"unfinished intermediate":    {unfinished, leafKey, []string{"server.tls.cert_file", "unfinished"}},
+		"cut in the next BEGIN line": {cutAtBegin, leafKey, []string{"server.tls.cert_file", "unfinished"}},
 		"intermediate that is none":  {notACert, leafKey, []string{"server.tls.cert_file"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -282,24 +286,37 @@ func TestCertReloader_ASlowReadHoldsNoOtherHandshake(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 	writeFile(t, certFile, []byte("not a certificate"))
-	first, second := make(chan struct{}), make(chan struct{})
+	releaseRead := sync.OnceFunc(func() { close(release) })
+	defer releaseRead()
+	first := make(chan struct{})
 	go func() {
 		defer close(first)
 		_, _ = reloader.certificate(nil)
 	}()
-	<-blocked
+	select {
+	case <-blocked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the broken file raised no warning")
+	}
+	second := make(chan string, 1)
 	go func() {
-		defer close(second)
-		_, _ = reloader.certificate(nil)
+		pair, err := reloader.certificate(nil)
+		if err != nil || pair == nil {
+			second <- fmt.Sprintf("no certificate: %v", err)
+			return
+		}
+		second <- pair.Leaf.Subject.CommonName
 	}()
 	select {
-	case <-second:
+	case got := <-second:
+		if got != "old" {
+			t.Errorf("a second handshake got %q, want the pair already loaded", got)
+		}
 	case <-time.After(2 * time.Second):
 		t.Error("a second handshake waits for the first one's read")
 	}
-	close(release)
+	releaseRead()
 	<-first
-	<-second
 }
 
 // Many handshakes arrive at once while the files change: run with -race.
