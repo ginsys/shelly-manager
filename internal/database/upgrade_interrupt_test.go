@@ -102,10 +102,10 @@ func testKilledUpgrade(t *testing.T, targets []upgradeTarget) {
 			})
 		}
 
-		// One start takes seconds on MySQL, so CI takes every fifth statement there to stay inside
-		// the job's time limit. A run elsewhere takes all.
+		// One start on a server database takes seconds, so CI takes every fifth statement there to
+		// stay inside the job's time limit. A run elsewhere takes all.
 		stride := 1
-		if target.name == "mysql" && os.Getenv("CI") != "" {
+		if target.name != "sqlite" && os.Getenv("CI") != "" {
 			stride = 5
 		}
 		last := 0
