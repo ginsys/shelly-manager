@@ -35,6 +35,7 @@ type upgradeWait struct {
 	limit, spent   time.Duration
 	reportedAt     time.Duration
 	reportedBefore bool
+	sleep          func(time.Duration) // time.Sleep where nil
 }
 
 // pause sleeps before the next try. It reports false when the limit is used up.
@@ -48,9 +49,14 @@ func (w *upgradeWait) pause(what string, tried, delay time.Duration) bool {
 		w.logger.WithFields(map[string]any{"waited": w.spent.Round(time.Second).String(), "limit": w.limit.String(), "component": "database"}).
 			Info("Database upgrade is waiting for " + what)
 	}
-	delay = min(delay, w.limit-w.spent)
-	time.Sleep(delay)
-	w.spent += delay
+	sleep := w.sleep
+	if sleep == nil {
+		sleep = time.Sleep
+	}
+	// The time the pause really took counts: a stalled process or a paused machine sleeps longer.
+	slept := time.Now()
+	sleep(min(delay, w.limit-w.spent))
+	w.spent += time.Since(slept)
 	return w.spent < w.limit // no try starts after the limit
 }
 

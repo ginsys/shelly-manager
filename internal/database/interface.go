@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"time"
 
 	"gorm.io/gorm"
@@ -12,6 +13,8 @@ type DatabaseInterface interface {
 	// Core operations
 	GetDB() *gorm.DB
 	Close() error
+	// Ready says why this server may not serve from the database, or nil.
+	Ready(ctx context.Context) error
 
 	// Device operations
 	AddDevice(device *Device) error

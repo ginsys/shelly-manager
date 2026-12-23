@@ -313,11 +313,10 @@ func (h *Handler) Version(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, apiresp.Success(resp))
 }
 
-// Readyz returns readiness: dependencies available (currently DB).
+// Readyz returns readiness: the database answers and admits this server.
 func (h *Handler) Readyz(w http.ResponseWriter, r *http.Request) {
-	// Fail if DB not reachable
-	var one int
-	if err := h.DB.GetDB().Raw("SELECT 1").Scan(&one).Error; err != nil || one != 1 {
+	if err := h.DB.Ready(r.Context()); err != nil {
+		h.logger.WithFields(map[string]any{"error": err.Error()}).Warn("Not ready: database")
 		h.responseWriter().WriteError(w, r, http.StatusServiceUnavailable, apiresp.ErrCodeServiceUnavailable, "Dependency not ready (database)", nil)
 		return
 	}

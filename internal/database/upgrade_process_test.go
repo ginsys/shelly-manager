@@ -32,6 +32,8 @@ type upgradeChild struct {
 	// of a step, counted from 1. Both end it as a crash does: no deferred call runs.
 	KillAt    string
 	KillWrite int
+	// Needs adds a step that needs this step of a server, where it is not 0.
+	Needs int
 }
 
 func killSelf() {
@@ -55,7 +57,7 @@ func killAsAsked(t *testing.T, child upgradeChild) {
 		if point == child.KillAt {
 			killSelf()
 		}
-		inStep = point == "before step" || (inStep && point == "after step")
+		inStep = point == "before step" || (inStep && point != "after record" && point != "committed")
 		if child.KillWrite > 0 && inStep && !counting {
 			counting = true
 			callbacks := db.Callback()
@@ -84,6 +86,9 @@ func TestUpgradeChild(t *testing.T) {
 	}
 	if child.KillAt != "" || child.KillWrite > 0 {
 		killAsAsked(t, child)
+	}
+	if child.Needs > 0 {
+		AddStep(t, child.Needs, createProbeTable)
 	}
 	manager, err := NewManagerWithLogger(child.Config, logger)
 	require.NoError(t, err)

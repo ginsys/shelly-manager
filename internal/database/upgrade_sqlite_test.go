@@ -171,6 +171,13 @@ func TestUpgrade_WaitStopsAtTheLimit(t *testing.T) {
 	assert.False(t, wait.pause("a test", 0, time.Second))
 }
 
+// The time a pause really took counts against the limit, not the time that was asked for.
+func TestUpgrade_WaitCountsTheTimeItSlept(t *testing.T) {
+	wait := &upgradeWait{logger: testLogger(t), limit: 100 * time.Millisecond,
+		sleep: func(time.Duration) { time.Sleep(150 * time.Millisecond) }} // a stalled process
+	assert.False(t, wait.pause("a test", 0, time.Millisecond))
+}
+
 // The second of two processes waits for the first one's step and does not run it again. Without a
 // limit left it gives up and names the step.
 func TestUpgrade_SQLiteWaitsForTheOtherProcess(t *testing.T) {

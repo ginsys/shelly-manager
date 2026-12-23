@@ -68,6 +68,9 @@ type DatabaseConfig struct {
 
 	// RequireSupportedMySQL refuses MariaDB and MySQL before 8.0.17 (security.managed_deployment).
 	RequireSupportedMySQL bool `mapstructure:"-"`
+	// ServerStep is the highest upgrade step this program knows. A PostgreSQL or MySQL connection
+	// carries it in its tag and is refused where the database needs a newer server. 0: neither.
+	ServerStep int `mapstructure:"-"`
 }
 
 // String prints the configuration for a log or a %v, so a %v or %+v of the

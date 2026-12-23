@@ -1,0 +1,51 @@
+package database
+
+import (
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/logging"
+)
+
+// What the tests of package database_test need: they use the API and the services, which import
+// this package.
+
+// ServerTarget is one PostgreSQL or MySQL database of the tests.
+type ServerTarget struct {
+	Name string
+	Open func(t *testing.T) provider.DatabaseConfig
+}
+
+// ServerTargets lists them. Open skips the test where the database is not configured.
+func ServerTargets() []ServerTarget {
+	var targets []ServerTarget
+	for _, target := range serverUpgradeTargets() {
+		targets = append(targets, ServerTarget{Name: target.name, Open: target.open})
+	}
+	return targets
+}
+
+// ShortServerTimes makes the server rows renew and expire quickly for one test.
+func ShortServerTimes(t *testing.T) {
+	t.Helper()
+	every, after := serverRenewEvery, serverGoneAfter
+	serverRenewEvery, serverGoneAfter = 200*time.Millisecond, 2*time.Second
+	t.Cleanup(func() { serverRenewEvery, serverGoneAfter = every, after })
+}
+
+// HighestStep is the highest step this program knows, with the steps a test added.
+func HighestStep() int { return highestStep() }
+
+// AddStep appends a step to the list of this program for one test. needs is the lowest step a
+// server must know to keep working after it; 0 for a step that only adds.
+func AddStep(t *testing.T, needs int, run func(db *gorm.DB) error) {
+	t.Helper()
+	known := upgradeSteps
+	t.Cleanup(func() { upgradeSteps = known })
+	step := upgradeStep{number: len(known()) + 1, name: "test step", needs: needs,
+		run: func(db *gorm.DB, _ *logging.Logger) error { return run(db) }}
+	upgradeSteps = func() []upgradeStep { return append(known(), step) }
+}
