@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 )
 
@@ -29,6 +30,13 @@ func TestOpenDatabaseShutsOutARestore(t *testing.T) {
 	m, err = NewManagerFromPath(live)
 	require.NoError(t, err)
 	require.NoError(t, m.Close())
+}
+
+// The factory takes the provider name with blanks around it, so the lock has to as well.
+func TestRestoreTargetTrimsTheProviderName(t *testing.T) {
+	path, ok := RestoreTarget(provider.DatabaseConfig{Provider: " SQLite ", DSN: "data/shelly.db"})
+	assert.True(t, ok)
+	assert.Equal(t, "data/shelly.db", path)
 }
 
 func TestDatabaseOpensWhereNoLockCanBeTaken(t *testing.T) {

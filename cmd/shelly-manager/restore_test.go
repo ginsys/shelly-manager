@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"io"
 	"io/fs"
@@ -15,6 +16,8 @@ import (
 	"time"
 
 	"github.com/glebarez/sqlite"
+
+	"github.com/ginsys/shelly-manager/internal/database/restore"
 
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
@@ -218,8 +221,12 @@ func TestRestoreCommand(t *testing.T) {
 				t.Errorf("not kept: %v", err)
 			}
 		}
+		// Staged under the same name, as a second backup from another directory would be.
+		if err := restore.Stage(context.Background(), r.live, backup, filepath.Base(backup), false); err != nil {
+			t.Fatalf("stage: %v", err)
+		}
 		out = r.restore(t, backup)
-		for _, want := range []string{"already", r.live + ".pre-restore", "was left as it is"} {
+		for _, want := range []string{"already holds this backup: it was not changed", "staged earlier is dropped", r.live + ".pre-restore", "was left as it is"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("a repeated command: want %q in the output:\n%s", want, out)
 			}
@@ -245,7 +252,7 @@ func TestRestoreCommand(t *testing.T) {
 		}
 		defer func() { _ = server.Process.Signal(syscall.SIGCONT) }()
 
-		r.refused(t, backup, "stop it first")
+		r.refused(t, backup, "stop the server")
 	})
 
 	t.Run("a backup that cannot be restored refuses", func(t *testing.T) {
@@ -269,7 +276,45 @@ func TestRestoreCommand(t *testing.T) {
 		r.refused(t, text, "not a SQLite database")
 		r.refused(t, foreign, "devices")
 		r.refused(t, filepath.Join(r.dir, "none.sqlite"), "none.sqlite")
-		r.refused(t, r.live, "copy it elsewhere")
+		r.refused(t, r.live, "is the database itself")
+		// Going back to a kept database is done by hand: its -wal is not read from a backup.
+		if err := os.WriteFile(r.live+".pre-restore", data, 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		r.refused(t, r.live+".pre-restore", "by hand")
+		if err := os.Remove(r.live + ".pre-restore"); err != nil {
+			t.Fatalf("remove: %v", err)
+		}
+		// Any backup with changes beside it would lose them.
+		for _, side := range []string{"-wal", "-journal"} {
+			copied := filepath.Join(r.dir, "copied"+side+".sqlite")
+			for path, content := range map[string][]byte{copied: data, copied + side: []byte("changes")} {
+				if err := os.WriteFile(path, content, 0o600); err != nil {
+					t.Fatalf("write: %v", err)
+				}
+			}
+			r.refused(t, copied, copied+side)
+		}
+
+		// Staging removes its own leftovers, so it must never be given one of them as the backup.
+		if err := os.MkdirAll(restore.Dir(r.live), 0o700); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		for _, name := range []string{"staged.sqlite", "staged.sqlite.tmp"} {
+			leftover := filepath.Join(restore.Dir(r.live), name)
+			if err := os.WriteFile(leftover, data, 0o600); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			r.refused(t, leftover, "copy it elsewhere")
+			if err := os.Remove(leftover); err != nil {
+				t.Fatalf("remove: %v", err)
+			}
+		}
+
+		if err := restore.Stage(context.Background(), r.live, backup, "from-the-web-page", false); err != nil {
+			t.Fatalf("stage: %v", err)
+		}
+		r.refused(t, damaged, "from-the-web-page is still staged")
 	})
 
 	t.Run("PostgreSQL and MySQL refuse", func(t *testing.T) {
