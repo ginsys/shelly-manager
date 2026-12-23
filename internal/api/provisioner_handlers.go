@@ -20,6 +20,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/agentkey"
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/security"
 	"github.com/ginsys/shelly-manager/internal/security/apikey"
 )
 
@@ -131,18 +132,6 @@ func (h *Handler) writeProvisionerError(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-// registerClientIP is the address a register reports for the agent.
-func registerClientIP(r *http.Request) string {
-	clientIP := r.Header.Get("X-Forwarded-For")
-	if clientIP == "" {
-		clientIP = r.Header.Get("X-Real-IP")
-	}
-	if clientIP == "" {
-		clientIP = r.RemoteAddr
-	}
-	return clientIP
-}
-
 // registryPendingCap is the most agents that may wait for the operator at once. A register of a new key at the
 // cap is a 429. The count and the insert are separate statements, so concurrent registers can overshoot it.
 const registryPendingCap = 20
@@ -210,7 +199,7 @@ func (h *Handler) registerKeyed(w http.ResponseWriter, r *http.Request, id, host
 	res, err := h.provisionerStore().RegisterKeyed(r.Context(), database.KeyedRegistration{
 		PublicKey: key, Signature: sig, PendingCap: registryPendingCap,
 		Details: database.ProvisionerAgent{
-			TokenHash: database.HashAgentToken(token), Hostname: hostname, IP: registerClientIP(r), Version: version,
+			TokenHash: database.HashAgentToken(token), Hostname: hostname, IP: security.ClientIP(r), Version: version,
 			Capabilities: capabilities, Metadata: metadata,
 		},
 	}, time.Now())
@@ -299,7 +288,7 @@ func (h *Handler) RegisterAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientIP := registerClientIP(r)
+	clientIP := security.ClientIP(r)
 
 	token, err := newAgentToken()
 	if err != nil {

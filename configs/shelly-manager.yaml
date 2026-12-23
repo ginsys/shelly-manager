@@ -153,8 +153,8 @@ metrics:
 
 # Security middleware & admin RBAC configuration
 security:
-  use_proxy_headers: false          # Trust proxy headers for client IP extraction
-  trusted_proxies: []               # List of trusted proxy CIDRs or IPs
+  use_proxy_headers: false          # Read the client address from X-Forwarded-For / X-Real-IP ...
+  trusted_proxies: []               # ... only on connections from these proxy IPs or CIDRs; empty => never
   cors:
     allowed_origins: []             # Empty => allow all (development). Set explicit origins in production.
     allowed_methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]

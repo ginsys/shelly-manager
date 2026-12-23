@@ -361,28 +361,15 @@ Response: Request refused with 400
 
 ### Header Validation Strategy
 ```go
-// Forbidden headers that could enable attacks
-ForbiddenHeaders: []string{
-    "x-forwarded-proto", "x-forwarded-host", 
-    "x-original-url", "x-rewrite-url"
-}
+// No header is forbidden by default: a reverse proxy sets X-Forwarded-*
+ForbiddenHeaders: []string{}
 
 // Header size limits to prevent buffer overflow
 MaxHeaderSize:  8192,   // 8KB per header
 MaxHeaderCount: 50,     // Maximum 50 headers total
 ```
 
-### Suspicious Header Detection
-```go
-func isSuspiciousHeaderName(name string) bool {
-    suspicious := []string{
-        "x-forwarded-proto", "x-forwarded-host", 
-        "x-original-url", "x-rewrite-url", 
-        "x-real-ip", "client-ip"
-    }
-    // Pattern matching logic...
-}
-```
+The server never reads `X-Forwarded-Proto` or `X-Forwarded-Host`. It reads a client address from a header only from a trusted proxy: see [Client address behind a proxy](../security/SECURITY_TLS_PROXY.md#client-address-behind-a-proxy).
 
 ### Attack Prevention Examples
 
@@ -397,15 +384,6 @@ Transfer-Encoding: chunked
 
 Detection: Header validation + size limits
 Response: Header validation failure
-```
-
-#### Host Header Injection
-```
-Attack: Host: evil.com
-       X-Forwarded-Host: attacker.com
-
-Detection: Forbidden header filtering
-Response: Request rejected
 ```
 
 ## Prototype Pollution Prevention

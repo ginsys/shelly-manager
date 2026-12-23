@@ -10,6 +10,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/security"
 )
 
 // WebSocketHub manages WebSocket connections for real-time metrics
@@ -393,7 +394,7 @@ func (h *WebSocketHub) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	// Enforce per-IP connection limit
-	ip := getClientIP(r)
+	ip := security.ClientIP(r)
 	if h.connLimitPerIP > 0 {
 		h.mu.RLock()
 		current := h.connCounts[ip]
@@ -439,30 +440,6 @@ func (h *WebSocketHub) SetConnectionLimitPerIP(n int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.connLimitPerIP = n
-}
-
-// getClientIP extracts client IP from headers or remote addr
-func getClientIP(r *http.Request) string {
-	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
-		// Use first IP in the list
-		for i := 0; i < len(xf); i++ {
-			if xf[i] == ',' {
-				return xf[:i]
-			}
-		}
-		return xf
-	}
-	if xr := r.Header.Get("X-Real-IP"); xr != "" {
-		return xr
-	}
-	// Fallback to RemoteAddr (host:port)
-	addr := r.RemoteAddr
-	for i := len(addr) - 1; i >= 0; i-- {
-		if addr[i] == ':' {
-			return addr[:i]
-		}
-	}
-	return addr
 }
 
 // readPump pumps messages from the WebSocket connection

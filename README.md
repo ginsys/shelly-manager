@@ -254,7 +254,7 @@ security:
   # No key here: set SHELLY_SECURITY_ADMIN_API_KEY and SHELLY_SECURITY_AGENT_API_KEY (see Environment Variables)
   use_proxy_headers: true
   trusted_proxies:
-    - 10.0.0.0/8
+    - 10.42.0.7   # the address your reverse proxy connects from, not your clients' network
   cors:
     allowed_origins:
       - https://app.example.com

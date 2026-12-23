@@ -12,6 +12,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/security"
 )
 
 // ValidationConfig holds configuration for request validation middleware
@@ -57,10 +58,10 @@ func DefaultValidationConfig() *ValidationConfig {
 			"text/plain":                        true,
 		},
 		StrictContentType:         true,
-		RequiredHeaders:           []string{},                                        // No required headers by default
-		ForbiddenHeaders:          []string{"x-forwarded-proto", "x-forwarded-host"}, // Block potential header injection
-		MaxHeaderSize:             8192,                                              // 8KB per header
-		MaxHeaderCount:            50,                                                // Maximum 50 headers
+		RequiredHeaders:           []string{}, // No required headers by default
+		ForbiddenHeaders:          []string{}, // None: a reverse proxy sets X-Forwarded-*
+		MaxHeaderSize:             8192,       // 8KB per header
+		MaxHeaderCount:            50,         // Maximum 50 headers
 		ValidateJSON:              true,
 		MaxJSONDepth:              10,
 		MaxJSONArraySize:          1000,
@@ -122,7 +123,7 @@ func ValidateContentTypeMiddleware(config *ValidationConfig, logger *logging.Log
 						"method":           r.Method,
 						"path":             r.URL.Path,
 						"content_type":     mediaType,
-						"client_ip":        getClientIP(r),
+						"client_ip":        security.ClientIP(r),
 						"component":        "validation",
 						"validation_error": "unsupported_content_type",
 					}).Warn("Unsupported content type")
@@ -226,7 +227,7 @@ func ValidateHeadersMiddleware(config *ValidationConfig, logger *logging.Logger)
 					logger.WithFields(map[string]any{
 						"method":            r.Method,
 						"path":              r.URL.Path,
-						"client_ip":         getClientIP(r),
+						"client_ip":         security.ClientIP(r),
 						"validation_errors": validationErrors,
 						"component":         "validation",
 						"validation_error":  "header_validation_failed",
@@ -271,7 +272,7 @@ func ValidateJSONMiddleware(config *ValidationConfig, logger *logging.Logger) fu
 					logger.WithFields(map[string]any{
 						"method":           r.Method,
 						"path":             r.URL.Path,
-						"client_ip":        getClientIP(r),
+						"client_ip":        security.ClientIP(r),
 						"error":            err.Error(),
 						"component":        "validation",
 						"validation_error": "body_read_error",
@@ -294,7 +295,7 @@ func ValidateJSONMiddleware(config *ValidationConfig, logger *logging.Logger) fu
 					logger.WithFields(map[string]any{
 						"method":           r.Method,
 						"path":             r.URL.Path,
-						"client_ip":        getClientIP(r),
+						"client_ip":        security.ClientIP(r),
 						"error":            err.Error(),
 						"component":        "validation",
 						"validation_error": "json_syntax_error",
@@ -314,7 +315,7 @@ func ValidateJSONMiddleware(config *ValidationConfig, logger *logging.Logger) fu
 						logger.WithFields(map[string]any{
 							"method":           r.Method,
 							"path":             r.URL.Path,
-							"client_ip":        getClientIP(r),
+							"client_ip":        security.ClientIP(r),
 							"error":            err.Error(),
 							"component":        "validation",
 							"validation_error": "json_structure_error",
@@ -394,7 +395,7 @@ func ValidateQueryParamsMiddleware(config *ValidationConfig, logger *logging.Log
 					logger.WithFields(map[string]any{
 						"method":            r.Method,
 						"path":              r.URL.Path,
-						"client_ip":         getClientIP(r),
+						"client_ip":         security.ClientIP(r),
 						"validation_errors": validationErrors,
 						"component":         "validation",
 						"validation_error":  "query_param_validation_failed",

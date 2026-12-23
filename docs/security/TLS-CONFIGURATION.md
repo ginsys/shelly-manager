@@ -146,6 +146,8 @@ server {
 }
 ```
 
+The `X-Real-IP` and `X-Forwarded-For` headers above count only when `security.use_proxy_headers` is on and `security.trusted_proxies` holds the proxy's own address. Without both, all users count as one client. See [Client address behind a proxy](SECURITY_TLS_PROXY.md#client-address-behind-a-proxy).
+
 ### Rate Limiting (Optional)
 
 Add rate limiting to protect against abuse:
