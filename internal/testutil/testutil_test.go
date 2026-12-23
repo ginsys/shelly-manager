@@ -129,8 +129,8 @@ func TestTestDatabase(t *testing.T) {
 		t.Errorf("Expected device IP %s, got %s", testDevice.IP, devices[0].IP)
 	}
 
-	// A new connection gets synchronous=OFF from the DSN only, so this is checked last: it
-	// loses the other settings.
+	// A new connection gets synchronous=OFF from the DSN only. This is checked last, because the
+	// settings that belong to a connection, such as busy_timeout, are lost with the old one.
 	sqlDB, err := db.GetDB().DB()
 	if err != nil {
 		t.Fatalf("Failed to get the connection pool: %v", err)
