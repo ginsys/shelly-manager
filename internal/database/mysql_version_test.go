@@ -56,7 +56,9 @@ func TestManagedDeployment_AnOldMySQLGetsNoSchema(t *testing.T) {
 		_ = m.Close()
 	}
 	require.ErrorContains(t, err, "8.0.16")
-	assert.False(t, openTarget(t, cfg).Migrator().HasTable("devices"), "the refused server has a table")
+	tables, err := openTarget(t, cfg).Migrator().GetTables()
+	require.NoError(t, err)
+	assert.Empty(t, tables, "the refused server has a table")
 
 	mysqlServerVersion = read
 	m, err = NewManagerWithLogger(cfg, logging.GetDefault())

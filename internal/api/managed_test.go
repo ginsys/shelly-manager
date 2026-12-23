@@ -31,6 +31,8 @@ func managedRouter(t *testing.T, s managedSetup) (*mux.Router, *Handler) {
 	if s.testRouter {
 		return SetupTestModeRoutes(h, logger), h
 	}
+	// `make test` sets test mode, which would hand back the permissive router here.
+	t.Setenv(testModeEnv, "")
 	sec := middleware.DefaultSecurityConfig()
 	sec.ManagedDeployment = s.managed
 	sec.CORSAllowedOrigins = s.origins
@@ -62,6 +64,7 @@ func keyHeader(key string) map[string]string {
 func TestManagedDeployment_RefusesRuntimeChanges(t *testing.T) {
 	r, h := managedRouter(t, managedSetup{managed: true, admin: "admin-secret"})
 	service := h.MetricsHandler
+	require.NotNil(t, service)
 
 	status := func() string {
 		w := call(r, "GET", "/api/v1/metrics/status", "", keyHeader("admin-secret"))
@@ -69,28 +72,43 @@ func TestManagedDeployment_RefusesRuntimeChanges(t *testing.T) {
 		enabled, _, _ := strings.Cut(w.Body.String()[strings.Index(w.Body.String(), `"enabled"`):], ",")
 		return enabled
 	}
-	require.NotNil(t, service)
-	before := status()
+	// Each refusal is checked on its own, so that no later request can restore what an earlier one changed.
+	refused := func(path, body, where string) {
+		t.Helper()
+		before := status()
+		w := call(r, "POST", path, body, keyHeader("admin-secret"))
+		assert.Equal(t, http.StatusForbidden, w.Code, "%s: %s", path, w.Body.String())
+		assert.Contains(t, w.Body.String(), "MANAGED_DEPLOYMENT", path)
+		assert.Contains(t, w.Body.String(), where, path)
+		assert.Equal(t, before, status(), "%s changed metrics", path)
+		assert.Equal(t, "admin-secret", h.AdminAPIKey(), "%s changed the admin key", path)
 
-	for path, c := range map[string]struct{ body, where string }{
-		"/api/v1/admin/rotate-admin-key": {`{"new_key":"other"}`, "SHELLY_SECURITY_ADMIN_API_KEY"},
-		"/api/v1/metrics/enable":         {"", "metrics.enabled"},
-		"/api/v1/metrics/disable":        {"", "metrics.enabled"},
-	} {
-		t.Run(path, func(t *testing.T) {
-			w := call(r, "POST", path, c.body, keyHeader("admin-secret"))
-			assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-			assert.Contains(t, w.Body.String(), "MANAGED_DEPLOYMENT")
-			assert.Contains(t, w.Body.String(), c.where)
-
-			// Without the right key the answer says nothing about the setting.
-			w = call(r, "POST", path, c.body, keyHeader("wrong"))
-			assert.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
-			assert.NotContains(t, w.Body.String(), "MANAGED_DEPLOYMENT")
-		})
+		// Without the right key the answer says nothing about the setting.
+		w = call(r, "POST", path, body, keyHeader("wrong"))
+		assert.Equal(t, http.StatusUnauthorized, w.Code, "%s: %s", path, w.Body.String())
+		assert.NotContains(t, w.Body.String(), "MANAGED_DEPLOYMENT", path)
 	}
-	assert.Equal(t, "admin-secret", h.AdminAPIKey(), "the old key still works")
-	assert.Equal(t, before, status(), "metrics stay as they were")
+
+	refused("/api/v1/admin/rotate-admin-key", `{"new_key":"other"}`, "SHELLY_SECURITY_ADMIN_API_KEY")
+	// Metrics start enabled, so a disable that got through would show.
+	refused("/api/v1/metrics/disable", "", "metrics.enabled")
+}
+
+// The other direction: metrics that are off stay off.
+func TestManagedDeployment_RefusesToEnableMetrics(t *testing.T) {
+	r, h := managedRouter(t, managedSetup{managed: true, admin: "admin-secret"})
+	status := func() string {
+		return call(r, "GET", "/api/v1/metrics/status", "", keyHeader("admin-secret")).Body.String()
+	}
+	off := httptest.NewRequest("POST", "/", nil)
+	off.Header.Set("Authorization", "Bearer admin-secret")
+	h.MetricsHandler.DisableMetrics(httptest.NewRecorder(), off)
+	require.Contains(t, status(), `"enabled":false`)
+
+	w := call(r, "POST", "/api/v1/metrics/enable", "", keyHeader("admin-secret"))
+	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "metrics.enabled")
+	assert.Contains(t, status(), `"enabled":false`)
 }
 
 func TestRotateAdminKey_RefusesTheMetricsKey(t *testing.T) {

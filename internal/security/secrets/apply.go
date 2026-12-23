@@ -3,6 +3,7 @@ package secrets
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/ginsys/shelly-manager/internal/config"
 )
@@ -51,21 +52,25 @@ func ApplyToConfig(cfg *config.Config) error {
 		}
 		*s.target = v
 	}
-	return keepBlankKeyFile(&cfg.Security.MetricsAPIKey, "SHELLY_SECURITY_METRICS_API_KEY_FILE")
+	return keepBlankKeyFile(&cfg.Security.MetricsAPIKey, "SHELLY_SECURITY_METRICS_API_KEY")
 }
 
-// keepBlankKeyFile sets an unset key to the content of a key file that holds only line ends. Such a file
-// reads as no key, and for the metrics key no key means an open address: config.ValidateManagedDeployment
-// refuses the blank key instead. An empty file stays no key.
-func keepBlankKeyFile(target *string, fileVar string) error {
+// keepBlankKeyFile takes the content of a key file that holds only blanks, also over a key from the config
+// file. Get reads a file of line ends as not set, which for the metrics key could mean an open address:
+// config.ValidateManagedDeployment refuses the blank key instead. An empty file stays no key, and a plain
+// variable with a value hides the file.
+func keepBlankKeyFile(target *string, envKey string) error {
+	fileVar := envKey + "_FILE"
 	path := os.Getenv(fileVar)
-	if *target != "" || path == "" {
+	if os.Getenv(envKey) != "" || path == "" {
 		return nil
 	}
 	content, err := os.ReadFile(path) // #nosec G304 -- the operator names the file
 	if err != nil {
 		return fmt.Errorf("%s: %w", fileVar, err)
 	}
-	*target = string(content)
+	if len(content) > 0 && strings.TrimSpace(string(content)) == "" {
+		*target = string(content)
+	}
 	return nil
 }

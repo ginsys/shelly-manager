@@ -137,6 +137,22 @@ func TestApplyToConfig_MetricsKeyFileWithOnlyALineEnd(t *testing.T) {
 	}
 }
 
+// A blank key file also wins over a key from the config file: the operator set the file, and the start
+// stops instead of going on with another key.
+func TestApplyToConfig_BlankMetricsKeyFileOverTheConfigFileKey(t *testing.T) {
+	clearKeyEnv(t)
+	t.Setenv("SHELLY_SECURITY_METRICS_API_KEY", "")
+	t.Setenv("SHELLY_SECURITY_METRICS_API_KEY_FILE", writeKeyFile(t, "\n"))
+
+	cfg := &config.Config{}
+	cfg.Security.MetricsAPIKey = "from-the-config-file"
+	mustApply(t, cfg)
+
+	if cfg.Security.MetricsAPIKey != "\n" {
+		t.Errorf("got the key %q, want the blank file content", cfg.Security.MetricsAPIKey)
+	}
+}
+
 func TestApplyToConfig_AgentKeyPlainVariableWinsOverFile(t *testing.T) {
 	t.Setenv("SHELLY_SECURITY_AGENT_API_KEY", "from-env")
 	t.Setenv("SHELLY_SECURITY_AGENT_API_KEY_FILE", writeKeyFile(t, "from-file\n"))

@@ -32,8 +32,10 @@ func TestValidateManagedDeployment(t *testing.T) {
 			want: []string{"security.managed_deployment", "SHELLY_SECURITY_VALIDATION_TEST_MODE"}},
 		"blank metrics key":                  {config: managedConfig(false, "", "", " \n"), want: []string{"security.metrics_api_key"}},
 		"blank metrics key, managed":         {config: managedConfig(true, "admin", "", "  "), want: []string{"security.metrics_api_key"}},
-		"metrics key is the admin key":       {config: managedConfig(false, "same", "", "same"), want: []string{"security.metrics_api_key", "security.admin_api_key"}},
-		"metrics key is the agent key":       {config: managedConfig(false, "admin", "same", "same"), want: []string{"security.metrics_api_key", "security.agent_api_key"}},
+		"metrics key with a carriage return": {config: managedConfig(false, "", "", "k3y-scrape\r"), want: []string{"security.metrics_api_key"}},
+		"metrics key with a leading blank":   {config: managedConfig(false, "", "", " k3y-scrape"), want: []string{"security.metrics_api_key"}},
+		"metrics key is the admin key":       {config: managedConfig(false, "k3y-shared", "", "k3y-shared"), want: []string{"security.metrics_api_key", "security.admin_api_key"}},
+		"metrics key is the agent key":       {config: managedConfig(false, "k3y-admin", "k3y-shared", "k3y-shared"), want: []string{"security.metrics_api_key", "security.agent_api_key"}},
 		"no metrics key and no agent key":    {config: managedConfig(false, "admin", "", "")},
 		"metrics key without any other key":  {config: managedConfig(false, "", "", "scrape")},
 		"admin equals agent, as it did work": {config: managedConfig(false, "same", "same", "")},
@@ -41,7 +43,7 @@ func TestValidateManagedDeployment(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("SHELLY_SECURITY_VALIDATION_TEST_MODE", c.testMode)
 			err := c.config.ValidateManagedDeployment()
-			checkRefusal(t, err, c.want, "admin\n", "scrape")
+			checkRefusal(t, err, c.want, "k3y-")
 		})
 	}
 }

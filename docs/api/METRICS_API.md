@@ -28,7 +28,8 @@ takes the admin key:
 
 - `POST /metrics/enable` / `POST /metrics/disable` (admin)
   - Enables or disables metrics collection. Returns `{ "status": "enabled|disabled" }`.
-  - In a managed deployment both answer `403` (`MANAGED_DEPLOYMENT`): set `metrics.enabled` and restart.
+  - In a managed deployment both answer `403` (`MANAGED_DEPLOYMENT`): set `metrics.enabled` and restart. With
+    `metrics.enabled: false` the metrics routes are not registered at all, so both answer `404`.
 
 - `POST /metrics/collect` (admin)
   - Triggers a manual collection. Response includes `{ "status": "collected", "duration_ms": n, "collected_at": "..." }`.
