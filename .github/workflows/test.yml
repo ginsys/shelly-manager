@@ -202,6 +202,7 @@ jobs:
         go test ./internal/configuration -run '^(TestApplyLockProviders_|TestDriftSchedulerProviders_|TestDriftScheduleWriteProviders_)' -v
         go test ./internal/database -run '^TestPoolDefaultProviders$' -v
         go test ./internal/database -run '^TestUpgradeProviders_' -timeout 12m -v
+        go test ./internal/metrics -run '^TestMetricsProviders_' -v
 
   vitest:
     name: Frontend Unit Tests
