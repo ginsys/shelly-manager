@@ -25,7 +25,8 @@
 
           <dt>Device</dt>
           <dd>
-            <router-link :to="`/devices/${task.deviceId}`" class="link">{{ task.deviceName }}</router-link>
+            <router-link v-if="task.deviceId" :to="`/devices/${task.deviceId}`" class="link">{{ task.deviceName }}</router-link>
+            <span v-else>{{ task.deviceName }}</span>
           </dd>
 
           <dt>Task Type</dt>
@@ -49,6 +50,7 @@
 
       <section v-if="task.result" class="detail-section">
         <h2>Result</h2>
+        <p v-if="typeof task.result.message === 'string'">{{ task.result.message }}</p>
         <pre class="config-block">{{ JSON.stringify(task.result, null, 2) }}</pre>
       </section>
 

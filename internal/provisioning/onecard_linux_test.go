@@ -104,6 +104,9 @@ func quietLogger(t *testing.T) *logging.Logger {
 func standInDevice(t *testing.T, hook func(w http.ResponseWriter)) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/shelly" {
+			_, _ = w.Write([]byte(`{"type":"SHSW-1"}`))
+		}
 		if r.URL.Path == "/settings/sta" && hook != nil {
 			hook(w)
 		}
@@ -371,7 +374,7 @@ func TestOneCard_AnAddWithoutAUUIDFailsAndCleansUp(t *testing.T) {
 	sp := NewShellyProvisioner(logger, NewLinuxNetworkInterface(logger, "lo"), "lo")
 
 	err := sp.ConnectToDeviceAP(context.Background(),
-		UnprovisionedDevice{SSID: deviceSSID, IP: standInDevice(t, nil).Listener.Addr().String()})
+		&UnprovisionedDevice{SSID: deviceSSID, IP: standInDevice(t, nil).Listener.Addr().String()})
 
 	require.Error(t, err)
 	lines := callLines(t, callLog)
@@ -461,7 +464,7 @@ func TestConnectToDeviceAP_AStoppedRunSaysItWasStopped(t *testing.T) {
 	defer cancel()
 	sp := NewShellyProvisioner(quietLogger(t), stoppingCard{stop: cancel}, "")
 
-	err := sp.ConnectToDeviceAP(ctx, UnprovisionedDevice{SSID: deviceSSID, IP: standInDevice(t, nil).Listener.Addr().String()})
+	err := sp.ConnectToDeviceAP(ctx, &UnprovisionedDevice{SSID: deviceSSID, IP: standInDevice(t, nil).Listener.Addr().String()})
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Contains(t, err.Error(), "the run was stopped")
@@ -502,7 +505,7 @@ func TestOneCard_AnErrorCarriesNothingTheDeviceSent(t *testing.T) {
 	assert.NotContains(t, err.Error(), echoed)
 
 	// The first request of a connect goes another way through the code.
-	err = sp.pingDevice(context.Background(), target.IP)
+	_, err = sp.askGeneration(context.Background(), target.IP)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), echoed)
 

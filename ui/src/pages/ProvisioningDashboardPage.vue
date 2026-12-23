@@ -43,7 +43,7 @@
       </section>
     </div>
 
-    <BulkOperations style="margin-top:24px" />
+    <NewDeviceSetup style="margin-top:24px" />
   </main>
 </template>
 
@@ -52,7 +52,7 @@ import { computed, onMounted } from 'vue'
 import { useProvisioningStore } from '@/stores/provisioning'
 import DataTable from '@/components/DataTable.vue'
 import StatusDashboard from '@/components/provisioning/StatusDashboard.vue'
-import BulkOperations from '@/components/provisioning/BulkOperations.vue'
+import NewDeviceSetup from '@/components/provisioning/NewDeviceSetup.vue'
 
 const store = useProvisioningStore()
 

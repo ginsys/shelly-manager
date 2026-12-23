@@ -80,7 +80,7 @@ func idMustRegister(t *testing.T, srv *httptest.Server, id string) string {
 // idTask has the operator create a task, assigned to agentID when it is not empty, and returns its id.
 func idTask(t *testing.T, srv *httptest.Server, agentID string) string {
 	t.Helper()
-	body := `{"type":"provision","device_mac":"AA:BB:CC:DD:EE:01"`
+	body := `{"type":"provision_device","device_mac":"AA:BB:CC:DD:EE:01"`
 	if agentID != "" {
 		body += `,"agent_id":"` + agentID + `"`
 	}
@@ -350,7 +350,7 @@ func TestAgentIdentity_NoAdminKeyKeepsTheRoutesOpen(t *testing.T) {
 // idTask2 creates an unassigned task on a manager that has no admin key.
 func idTask2(t *testing.T, srv *httptest.Server) string {
 	t.Helper()
-	code, raw := idCall(t, srv, "POST", "/api/v1/provisioner/tasks", `{"type":"provision"}`, nil)
+	code, raw := idCall(t, srv, "POST", "/api/v1/provisioner/tasks", `{"type":"provision_device"}`, nil)
 	require.Equal(t, http.StatusCreated, code, raw)
 	var out struct {
 		Data struct {

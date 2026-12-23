@@ -20,6 +20,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/agentkey"
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/redact"
 	"github.com/ginsys/shelly-manager/internal/security"
 	"github.com/ginsys/shelly-manager/internal/security/apikey"
 )
@@ -125,6 +126,8 @@ func (h *Handler) writeProvisionerError(w http.ResponseWriter, r *http.Request, 
 		h.responseWriter().WriteNotFoundError(w, r, "Agent")
 	case errors.Is(err, database.ErrTaskNotFound):
 		h.responseWriter().WriteNotFoundError(w, r, "Task")
+	case errors.Is(err, database.ErrSecretRemoved):
+		h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "The task ended and its password was removed: create a new task", nil)
 	case errors.Is(err, database.ErrStatusTooLong):
 		h.responseWriter().WriteValidationError(w, r, fmt.Sprintf("Task status must be at most %d characters", maxProvisionerValueLen))
 	default:
@@ -489,7 +492,11 @@ func (h *Handler) PollTasks(w http.ResponseWriter, r *http.Request) {
 
 	// The store authorizes the caller before it records any activity for the agent, so a refused caller
 	// cannot keep an agent id looking online, then claims every pending task that is unassigned or the agent's.
-	availableTasks, err := h.provisionerStore().ClaimTasks(r.Context(), h.provisionerActor(r), agentID, time.Now())
+	store := h.provisionerStore().OnHeldTasks(func(taskIDs []string) {
+		h.logger.WithFields(map[string]any{"agent_id": agentID, "task_ids": taskIDs}).
+			Warn("A task with a password waits: the poll did not carry this agent's token")
+	})
+	availableTasks, err := store.ClaimTasks(r.Context(), h.provisionerActor(r), agentID, time.Now())
 	if err != nil {
 		h.writeProvisionerError(w, r, err)
 		return
@@ -612,6 +619,11 @@ func (h *Handler) CreateProvisioningTask(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if refusal := taskRefusal(req.Type, req.TargetSSID, req.Config); refusal != "" {
+		h.responseWriter().WriteValidationError(w, r, refusal)
+		return
+	}
+
 	now := time.Now()
 	task := &database.ProvisioningTask{
 		TaskID:     fmt.Sprintf("task_%d", now.UnixNano()),
@@ -653,6 +665,9 @@ func (h *Handler) GetProvisioningTasks(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.writeProvisionerError(w, r, err)
 		return
+	}
+	for i := range tasks {
+		redact.Mask(tasks[i].Config, redact.Placeholder)
 	}
 
 	h.responseWriter().WriteSuccess(w, r, map[string]interface{}{

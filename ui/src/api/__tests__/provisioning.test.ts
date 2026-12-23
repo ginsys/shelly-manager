@@ -16,7 +16,6 @@ import {
   getTask,
   createTask,
   cancelTask,
-  bulkProvision,
   getAgents,
   getAgentStatus,
   approveAgent,
@@ -154,61 +153,6 @@ describe('provisioning api', () => {
       })
 
       await expect(getTasks()).rejects.toThrow('Database error')
-    })
-  })
-
-  describe('bulk operations', () => {
-    it('bulkProvision creates multiple tasks', async () => {
-      const request = {
-        deviceIds: ['dev-1', 'dev-2', 'dev-3'],
-        config: { setting: 'value' }
-      }
-
-      const mockTasks: ProvisioningTask[] = [
-        {
-          id: '1',
-          deviceId: 'dev-1',
-          deviceName: 'Device 1',
-          status: 'pending',
-          taskType: 'configure',
-          config: { setting: 'value' },
-          createdAt: '2023-01-01T00:00:00Z',
-          updatedAt: '2023-01-01T00:00:00Z'
-        },
-        {
-          id: '2',
-          deviceId: 'dev-2',
-          deviceName: 'Device 2',
-          status: 'pending',
-          taskType: 'configure',
-          config: { setting: 'value' },
-          createdAt: '2023-01-01T00:00:00Z',
-          updatedAt: '2023-01-01T00:00:00Z'
-        },
-        {
-          id: '3',
-          deviceId: 'dev-3',
-          deviceName: 'Device 3',
-          status: 'pending',
-          taskType: 'configure',
-          config: { setting: 'value' },
-          createdAt: '2023-01-01T00:00:00Z',
-          updatedAt: '2023-01-01T00:00:00Z'
-        }
-      ]
-
-      ;(api.post as any).mockResolvedValue({
-        data: {
-          success: true,
-          data: { tasks: mockTasks },
-          timestamp: new Date().toISOString()
-        }
-      })
-
-      const tasks = await bulkProvision(request)
-      expect(tasks).toHaveLength(3)
-      expect(tasks).toEqual(mockTasks)
-      expect(api.post).toHaveBeenCalledWith('/provisioning/bulk', request)
     })
   })
 

@@ -31,6 +31,9 @@ var (
 	ErrTaskNotFound    = errors.New("task not found")
 	ErrAgentIDRequired = errors.New("agent id required")
 	ErrNoDevices       = errors.New("at least one device is required")
+	// ErrSecretRemoved refuses to make a task pending again after its secrets were removed: an agent would
+	// send the placeholder to a device.
+	ErrSecretRemoved = errors.New("the task's password was removed when it ended")
 	// ErrStatusTooLong is a status longer than the status column holds. It is returned after the caller is
 	// authorized, so a refused caller never learns it from this answer.
 	ErrStatusTooLong = errors.New("task status is too long")
@@ -107,6 +110,8 @@ type ProvisionerStore struct {
 	strict bool
 	// afterLock is a test hook, called once the agent row is locked.
 	afterLock func()
+	// held is told the tasks a poll left waiting for a poll that carries the agent's token.
+	held func(taskIDs []string)
 }
 
 // NewProvisionerStore returns a store over db.
@@ -118,6 +123,13 @@ func NewProvisionerStore(db *gorm.DB) *ProvisionerStore { return &ProvisionerSto
 func (s *ProvisionerStore) WithStrictEnrolment(strict bool) *ProvisionerStore {
 	c := *s
 	c.strict = strict
+	return &c
+}
+
+// OnHeldTasks returns a store over the same database that tells fn which tasks a poll left waiting.
+func (s *ProvisionerStore) OnHeldTasks(fn func(taskIDs []string)) *ProvisionerStore {
+	c := *s
+	c.held = fn
 	return &c
 }
 
@@ -260,9 +272,11 @@ func (s *ProvisionerStore) RegisterAgent(ctx context.Context, actor ProvisionerA
 
 // ClaimTasks marks the agent online and claims every pending task that is unassigned or its own,
 // highest priority first. Each claim is one conditional UPDATE, so two agents polling one unassigned
-// task cannot both get it.
+// task cannot both get it. A task that holds a secret is claimed only by a caller that presents the
+// agent's own token, not by the admin key alone; otherwise it stays pending.
 func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActor, agentID string, now time.Time) ([]ProvisioningTask, error) {
 	claimed := []ProvisioningTask{}
+	var waiting []string
 	err := s.tx(ctx, func(tx *gorm.DB) error {
 		agent, err := s.lockAgent(tx, actor, agentID)
 		if err != nil {
@@ -274,13 +288,19 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 		if err := tx.Model(agent).Updates(map[string]interface{}{"last_seen": now, "status": "online"}).Error; err != nil {
 			return err
 		}
-		var candidates []uint
-		if err := tx.Model(&ProvisioningTask{}).Where("status = ? AND (agent_id = ? OR agent_id = ?)", "pending", "", agentID).
-			Order("priority DESC, created_at, id").Pluck("id", &candidates).Error; err != nil {
+		var candidates []ProvisioningTask
+		if err := tx.Where("status = ? AND (agent_id = ? OR agent_id = ?)", "pending", "", agentID).
+			Order("priority DESC, created_at, id").Find(&candidates).Error; err != nil {
 			return err
 		}
+		ownToken := holdsToken(actor.TokenHash, agent.TokenHash)
 		var won []uint
-		for _, id := range candidates {
+		for _, candidate := range candidates {
+			if held, _ := secretsOf(candidate.Config); held && !ownToken {
+				waiting = append(waiting, candidate.TaskID)
+				continue
+			}
+			id := candidate.ID
 			res := tx.Model(&ProvisioningTask{}).Where("id = ? AND status = ? AND (agent_id = ? OR agent_id = ?)", id, "pending", "", agentID).
 				Updates(map[string]interface{}{"status": "assigned", "agent_id": agentID, "updated_at": now})
 			if res.Error != nil {
@@ -312,6 +332,9 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 	// A rolled-back claim is no claim: the tasks are still pending in the database.
 	if err != nil {
 		return nil, err
+	}
+	if len(waiting) > 0 && s.held != nil {
+		s.held(waiting)
 	}
 	return claimed, nil
 }
@@ -358,6 +381,11 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 		if utf8.RuneCountInString(status) > MaxProvisionerValueLen {
 			return ErrStatusTooLong
 		}
+		if status == "pending" {
+			if _, removed := secretsOf(task.Config); removed {
+				return ErrSecretRemoved
+			}
+		}
 		// The outcome belongs to the status it came with: a new report or a new status replaces it.
 		if report != nil || status != task.Status {
 			if task.Config == nil && report != nil {
@@ -367,6 +395,9 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 			maps.Copy(task.Config, report)
 		}
 		task.Status, task.UpdatedAt = status, now
+		if !taskCanRun(status) {
+			removeSecrets(&task)
+		}
 		// UpdateColumns: Updates would replace the caller's time with its own.
 		return tx.Model(&task).Select("Status", "Config", "UpdatedAt").UpdateColumns(&task).Error
 	})
@@ -393,6 +424,7 @@ func completeTask(tx *gorm.DB, actor ProvisionerActor, agentID, taskID string, n
 		dropOutcome(&task)
 	}
 	task.Status, task.UpdatedAt = "completed", now
+	removeSecrets(&task)
 	return tx.Model(&task).Select("Status", "Config", "UpdatedAt").UpdateColumns(&task).Error
 }
 
@@ -491,6 +523,7 @@ func (s *ProvisionerStore) CancelTask(ctx context.Context, taskID string, now ti
 		}
 		dropOutcome(&task)
 		task.Config["_error"] = "canceled"
+		removeSecrets(&task)
 		task.Status, task.UpdatedAt = "failed", now
 		return tx.Model(&task).Select("Status", "Config", "UpdatedAt").UpdateColumns(&task).Error
 	})
@@ -522,6 +555,7 @@ func failStranded(tx *gorm.DB, agentID, reason string, now time.Time) error {
 		}
 		dropOutcome(task)
 		task.Config["_error"] = reason
+		removeSecrets(task)
 		task.Status, task.UpdatedAt = "failed", now
 		if err := tx.Model(task).Select("Status", "Config", "UpdatedAt").UpdateColumns(task).Error; err != nil {
 			return err

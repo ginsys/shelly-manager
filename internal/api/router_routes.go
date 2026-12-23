@@ -221,7 +221,6 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	api.HandleFunc("/provisioning/tasks", handler.CreateProvisioningTaskUI).Methods("POST")
 	api.HandleFunc("/provisioning/tasks/{id}", handler.GetProvisioningTaskUI).Methods("GET")
 	api.HandleFunc("/provisioning/tasks/{id}/cancel", handler.CancelProvisioningTaskUI).Methods("POST")
-	api.HandleFunc("/provisioning/bulk", handler.BulkProvisionUI).Methods("POST")
 	api.HandleFunc("/provisioning/agents", handler.ListProvisioningAgentsUI).Methods("GET")
 	// An agent id may hold a "/", so the five per-agent routes take the id as everything between the fixed
 	// parts of the path (agentIDVar); each ends in its own literal, so the greedy match stays unambiguous.

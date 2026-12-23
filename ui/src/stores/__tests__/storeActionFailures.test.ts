@@ -21,7 +21,6 @@ vi.mock('@/api/provisioning', async (importOriginal) => {
     getTasks: vi.fn(),
     createTask: vi.fn(),
     cancelTask: vi.fn(),
-    bulkProvision: vi.fn(),
     getAgents: vi.fn(),
     getAgentStatus: vi.fn(),
   }
@@ -131,7 +130,6 @@ describe('provisioning store', () => {
   it.each([
     ['addTask', () => vi.mocked(provisioningApi.createTask), (s: any) => s.addTask({}) ],
     ['cancelProvisioningTask', () => vi.mocked(provisioningApi.cancelTask), (s: any) => s.cancelProvisioningTask('t-1')],
-    ['createBulkTasks', () => vi.mocked(provisioningApi.bulkProvision), (s: any) => s.createBulkTasks({ deviceIds: [1], config: {} })],
   ])('%s that fails keeps the tasks and sets no error', async (_name, api, run) => {
     const store = useProvisioningStore()
     store.tasks = [task]

@@ -64,13 +64,13 @@ func TestProvisionerClient_AgainstTheRealRouter(t *testing.T) {
 			require.Equal(t, http.StatusOK, code)
 			assert.Contains(t, body, "e2e-agent", "the manager lists the agent that registered")
 
-			code, body = adminCall(t, srv, tc.adminKey, "POST", "/api/v1/provisioner/tasks", `{"type":"provision","device_mac":"AA:BB:CC:DD:EE:01"}`)
+			code, body = adminCall(t, srv, tc.adminKey, "POST", "/api/v1/provisioner/tasks", `{"type":"provision_device","device_mac":"AA:BB:CC:DD:EE:01"}`)
 			require.Equal(t, http.StatusCreated, code, body)
 
 			tasks, err := client.PollTasks()
 			require.NoError(t, err)
 			require.Len(t, tasks, 1, "the task the operator created reaches the agent")
-			assert.Equal(t, "provision", tasks[0].Type)
+			assert.Equal(t, "provision_device", tasks[0].Type)
 			assert.Equal(t, "AA:BB:CC:DD:EE:01", tasks[0].DeviceMAC)
 			assert.Equal(t, "assigned", tasks[0].Status)
 
@@ -122,7 +122,7 @@ func TestProvisionerClient_RegistersAgainWhenTheManagerForgetsIt(t *testing.T) {
 	assert.False(t, client.IsRegistered(), "the client noticed")
 
 	require.NoError(t, client.EnsureRegistered("host-1", nil, nil))
-	code, _ := adminCall(t, srv, "admin-secret", "POST", "/api/v1/provisioner/tasks", `{"type":"provision"}`)
+	code, _ := adminCall(t, srv, "admin-secret", "POST", "/api/v1/provisioner/tasks", `{"type":"provision_device"}`)
 	require.Equal(t, http.StatusCreated, code)
 	tasks, err := client.PollTasks()
 	require.NoError(t, err)

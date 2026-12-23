@@ -1,0 +1,200 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/provisioning"
+	"github.com/ginsys/shelly-manager/internal/testutil"
+)
+
+const homePassword = "home-network-password"
+
+// namedTaskBody is what the form of the page sends.
+func namedTaskBody(device, network, password string) string {
+	raw, _ := json.Marshal(map[string]string{
+		"taskType": "provision_named_device", "deviceNetwork": device, "targetSsid": network, "password": password,
+	})
+	return string(raw)
+}
+
+type taskServer struct {
+	t   *testing.T
+	db  *database.Manager
+	srv *httptest.Server
+}
+
+func newTaskServer(t *testing.T) *taskServer {
+	t.Helper()
+	db, cleanup := testutil.TestDatabase(t)
+	t.Cleanup(cleanup)
+	srv := httptest.NewServer(configRoutesRouterOn(t, db, "admin-secret", "agent-secret"))
+	t.Cleanup(srv.Close)
+	return &taskServer{t: t, db: db, srv: srv}
+}
+
+// admin calls a route with the admin key and no agent token.
+func (s *taskServer) admin(method, path, body string) (int, string) {
+	s.t.Helper()
+	return adminCall(s.t, s.srv, "admin-secret", method, path, body)
+}
+
+// create makes a task by the route of the page and returns its id and the answer.
+func (s *taskServer) create(body string) (string, string) {
+	s.t.Helper()
+	code, answer := s.admin(http.MethodPost, "/api/v1/provisioning/tasks", body)
+	require.Equal(s.t, http.StatusCreated, code, answer)
+	var created struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(s.t, json.Unmarshal([]byte(answer), &created))
+	return created.Data.ID, answer
+}
+
+func (s *taskServer) agent(id string) *provisioning.APIClient {
+	s.t.Helper()
+	client := provisioning.NewAPIClient(s.srv.URL, "agent-secret", id, logging.GetDefault())
+	require.NoError(s.t, client.RegisterAgent(id, nil, nil))
+	return client
+}
+
+func (s *taskServer) stored(taskID string) database.ProvisioningTask {
+	s.t.Helper()
+	var task database.ProvisioningTask
+	require.NoError(s.t, s.db.GetDB().Where("task_id = ?", taskID).First(&task).Error)
+	return task
+}
+
+func TestNamedDeviceTask_OnlyTheClaimingAgentGetsThePassword(t *testing.T) {
+	s := newTaskServer(t)
+	s.agent("other")
+	agent := s.agent("office")
+
+	id, answer := s.create(namedTaskBody("shelly1-AABBCC", "HomeNet", homePassword))
+	assert.NotContains(t, answer, homePassword, "the create answer")
+	other, _ := s.create(`{"taskType":"discover_devices"}`)
+
+	// A poll with the admin key and no token of the agent: the task with the password waits, the other goes.
+	code, polled := s.admin(http.MethodGet, "/api/v1/provisioner/agents/office/tasks", "")
+	require.Equal(t, http.StatusOK, code, polled)
+	assert.NotContains(t, polled, homePassword)
+	assert.NotContains(t, polled, id)
+	assert.Contains(t, polled, other)
+	assert.Equal(t, "pending", s.stored(id).Status)
+
+	tasks, err := agent.PollTasks()
+	require.NoError(t, err)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, "HomeNet", tasks[0].TargetSSID)
+	assert.Equal(t, homePassword, tasks[0].Config["password"])
+	assert.Equal(t, "shelly1-AABBCC", tasks[0].Config["device_ssid"])
+
+	for _, path := range []string{"/api/v1/provisioning/tasks", "/api/v1/provisioning/tasks/" + id, "/api/v1/provisioner/tasks"} {
+		code, answer := s.admin(http.MethodGet, path, "")
+		require.Equal(t, http.StatusOK, code, answer)
+		assert.Contains(t, answer, id, path)
+		assert.NotContains(t, answer, homePassword, path)
+	}
+
+	require.NoError(t, agent.UpdateTaskStatus(id, "in_progress", nil, ""))
+	assert.Equal(t, homePassword, s.stored(id).Config["password"], "a task that runs keeps it")
+}
+
+func TestNamedDeviceTask_ThePasswordGoesWhenTheTaskEnds(t *testing.T) {
+	endings := map[string]func(s *taskServer, agent *provisioning.APIClient, id string){
+		"completed": func(s *taskServer, agent *provisioning.APIClient, id string) {
+			require.NoError(s.t, agent.UpdateTaskStatus(id, "completed", nil, ""))
+		},
+		"failed": func(s *taskServer, agent *provisioning.APIClient, id string) {
+			require.NoError(s.t, agent.UpdateTaskStatus(id, "failed", nil, "no such device"))
+		},
+		"completed by a discovery report": func(s *taskServer, agent *provisioning.APIClient, id string) {
+			require.NoError(s.t, agent.ReportDiscoveredDevices(id, []*provisioning.DiscoveredDevice{{MAC: "AA:BB:CC:DD:EE:02", SSID: "shelly1-DDEE02"}}))
+		},
+		"cancelled": func(s *taskServer, _ *provisioning.APIClient, id string) {
+			code, answer := s.admin(http.MethodPost, "/api/v1/provisioning/tasks/"+id+"/cancel", "{}")
+			require.Equal(s.t, http.StatusOK, code, answer)
+			assert.NotContains(s.t, answer, homePassword)
+		},
+		"its agent deleted": func(s *taskServer, _ *provisioning.APIClient, _ string) {
+			code, answer := s.admin(http.MethodDelete, "/api/v1/provisioner/agents/"+url.PathEscape("office"), "")
+			require.Equal(s.t, http.StatusOK, code, answer)
+		},
+	}
+	for name, end := range endings {
+		t.Run(name, func(t *testing.T) {
+			s := newTaskServer(t)
+			agent := s.agent("office")
+			id, _ := s.create(namedTaskBody("shelly1-AABBCC", "HomeNet", homePassword))
+			tasks, err := agent.PollTasks()
+			require.NoError(t, err)
+			require.Len(t, tasks, 1)
+
+			end(s, agent, id)
+
+			task := s.stored(id)
+			assert.Contains(t, []string{"completed", "failed"}, task.Status)
+			assert.Equal(t, "********", task.Config["password"])
+			assert.Equal(t, "shelly1-AABBCC", task.Config["device_ssid"], "the rest stays")
+
+			code, answer := s.admin(http.MethodPut, "/api/v1/provisioner/tasks/"+id+"/status", `{"status":"pending"}`)
+			assert.Equal(t, http.StatusConflict, code, answer)
+			assert.Contains(t, answer, "create a new task")
+		})
+	}
+}
+
+func TestCreateTask_BothRoutesCheckTheTypeAndTheNetworkValues(t *testing.T) {
+	s := newTaskServer(t)
+	long := strings.Repeat("n", 33)
+	cases := []struct {
+		name, device, network, password string
+		ok                              bool
+	}{
+		{"open network", "shelly1-AABBCC", "HomeNet", "", true},
+		{"shortest password", "shelly1-AABBCC", "HomeNet", "12345678", true},
+		{"longest password", "shelly1-AABBCC", "HomeNet", strings.Repeat("p", 63), true},
+		{"longest names", long[:32], long[:32], "", true},
+		{"no device name", " ", "HomeNet", "", false},
+		{"no network name", "shelly1-AABBCC", "", "", false},
+		{"device name too long", long, "HomeNet", "", false},
+		{"network name too long", "shelly1-AABBCC", long, "", false},
+		{"password too short", "shelly1-AABBCC", "HomeNet", "1234567", false},
+		{"password too long", "shelly1-AABBCC", "HomeNet", strings.Repeat("p", 64), false},
+		{"the mask as password", "shelly1-AABBCC", "HomeNet", "********", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			want := http.StatusBadRequest
+			if tc.ok {
+				want = http.StatusCreated
+			}
+			code, answer := s.admin(http.MethodPost, "/api/v1/provisioning/tasks", namedTaskBody(tc.device, tc.network, tc.password))
+			assert.Equal(t, want, code, "page route: %s", answer)
+
+			raw, err := json.Marshal(map[string]any{
+				"type": "provision_named_device", "target_ssid": tc.network,
+				"config": map[string]any{"device_ssid": tc.device, "password": tc.password},
+			})
+			require.NoError(t, err)
+			code, answer = s.admin(http.MethodPost, "/api/v1/provisioner/tasks", string(raw))
+			assert.Equal(t, want, code, "agent route: %s", answer)
+		})
+	}
+
+	code, answer := s.admin(http.MethodPost, "/api/v1/provisioning/tasks", `{"taskType":"configure"}`)
+	assert.Equal(t, http.StatusBadRequest, code, answer)
+	code, answer = s.admin(http.MethodPost, "/api/v1/provisioner/tasks", `{"type":"configure"}`)
+	assert.Equal(t, http.StatusBadRequest, code, answer)
+}

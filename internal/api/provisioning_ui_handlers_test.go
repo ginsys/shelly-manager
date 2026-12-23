@@ -127,7 +127,7 @@ func TestCreateProvisioningTaskUI_ResolvesDeviceMAC(t *testing.T) {
 
 	body := map[string]interface{}{
 		"deviceId": strconv.FormatUint(uint64(dev.ID), 10),
-		"taskType": "configure",
+		"taskType": "provision_device",
 		"config":   map[string]interface{}{"ssid": "Home"},
 	}
 	bodyJSON, _ := json.Marshal(body)
@@ -141,7 +141,7 @@ func TestCreateProvisioningTaskUI_ResolvesDeviceMAC(t *testing.T) {
 		Data uiProvisioningTask `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &env))
-	assert.Equal(t, "configure", env.Data.TaskType)
+	assert.Equal(t, "provision_device", env.Data.TaskType)
 	assert.Equal(t, "pending", env.Data.Status)
 	assert.Equal(t, strconv.FormatUint(uint64(dev.ID), 10), env.Data.DeviceID)
 	assert.Equal(t, "Living Room", env.Data.DeviceName)
@@ -163,7 +163,7 @@ func TestCreateProvisioningTaskUI_ValidationErrors(t *testing.T) {
 	}{
 		{"invalid json", "not-json", http.StatusBadRequest},
 		{"missing taskType", `{"deviceId":"1"}`, http.StatusBadRequest},
-		{"unknown device", `{"deviceId":"9999","taskType":"configure"}`, http.StatusBadRequest},
+		{"unknown device", `{"deviceId":"9999","taskType":"provision_device"}`, http.StatusBadRequest},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -211,47 +211,6 @@ func TestCancelProvisioningTaskUI_NotFound(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.CancelProvisioningTaskUI(w, req)
 	assert.Equal(t, http.StatusNotFound, w.Code)
-}
-
-func TestBulkProvisionUI(t *testing.T) {
-	h, db := newTestHandler(t)
-
-	d1 := seedDevice(t, db, "10.0.0.1", "AA:BB:CC:DD:EE:01", "dev1")
-	d2 := seedDevice(t, db, "10.0.0.2", "AA:BB:CC:DD:EE:02", "dev2")
-
-	body, _ := json.Marshal(map[string]interface{}{
-		"deviceIds": []string{
-			strconv.FormatUint(uint64(d1.ID), 10),
-			strconv.FormatUint(uint64(d2.ID), 10),
-		},
-		"config": map[string]interface{}{"ssid": "HomeNet"},
-	})
-	req := httptest.NewRequest("POST", "/api/v1/provisioning/bulk", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	h.BulkProvisionUI(w, req)
-
-	require.Equal(t, http.StatusCreated, w.Code)
-	var env struct {
-		Data struct {
-			Tasks []uiProvisioningTask `json:"tasks"`
-			Count int                  `json:"count"`
-		} `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &env))
-	assert.Equal(t, 2, env.Data.Count)
-	assert.Len(t, env.Data.Tasks, 2)
-}
-
-func TestBulkProvisionUI_EmptyIDs(t *testing.T) {
-	h, _ := newTestHandler(t)
-
-	req := httptest.NewRequest("POST", "/api/v1/provisioning/bulk",
-		bytes.NewReader([]byte(`{"deviceIds":[]}`)))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	h.BulkProvisionUI(w, req)
-	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
 func TestListProvisioningAgentsUI_FieldTranslation(t *testing.T) {

@@ -33,7 +33,7 @@ func newOutcomeRig(t *testing.T) outcomeRig {
 	t.Cleanup(srv.Close)
 	agent := provisioning.NewAPIClient(srv.URL, "agent-secret", "outcome-agent", logging.GetDefault())
 	require.NoError(t, agent.RegisterAgent("host-1", nil, nil))
-	code, body := adminCall(t, srv, "admin-secret", "POST", "/api/v1/provisioner/tasks", `{"type":"provision"}`)
+	code, body := adminCall(t, srv, "admin-secret", "POST", "/api/v1/provisioner/tasks", `{"type":"provision_device"}`)
 	require.Equal(t, http.StatusCreated, code, body)
 	tasks, err := agent.PollTasks()
 	require.NoError(t, err)

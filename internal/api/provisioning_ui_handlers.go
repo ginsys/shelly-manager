@@ -13,8 +13,9 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/ginsys/shelly-manager/internal/agentkey"
-	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/provisioning"
+	"github.com/ginsys/shelly-manager/internal/redact"
 )
 
 // UI-facing DTOs for the `/api/v1/provisioning/*` endpoints. The backend keeps
@@ -54,11 +55,10 @@ type uiCreateTaskRequest struct {
 	DeviceID      string                 `json:"deviceId"`
 	TaskType      string                 `json:"taskType"`
 	Configuration map[string]interface{} `json:"config,omitempty"`
-}
-
-type uiBulkProvisionRequest struct {
-	DeviceIDs     []string               `json:"deviceIds"`
-	Configuration map[string]interface{} `json:"config,omitempty"`
+	// For provision_named_device: the new device's own network, and the network it is to join.
+	DeviceNetwork string `json:"deviceNetwork,omitempty"`
+	TargetSSID    string `json:"targetSsid,omitempty"`
+	Password      string `json:"password,omitempty"`
 }
 
 // mapInternalToUIStatus collapses internal task statuses into the four
@@ -87,8 +87,10 @@ func agentStatus(agent *database.ProvisionerAgent) string {
 }
 
 // toUITask translates an internal ProvisioningTask to its UI representation.
-// deviceName is resolved by MAC lookup when the task carries DeviceMAC.
+// deviceName is resolved by MAC lookup when the task carries DeviceMAC, and is else the network name of
+// the new device. Secrets of the config are masked in the task itself, which the caller only shows.
 func (h *Handler) toUITask(task *database.ProvisioningTask) uiProvisioningTask {
+	redact.Mask(task.Config, redact.Placeholder)
 	out := uiProvisioningTask{
 		ID:            task.TaskID,
 		Status:        mapInternalToUIStatus(task.Status),
@@ -103,6 +105,10 @@ func (h *Handler) toUITask(task *database.ProvisioningTask) uiProvisioningTask {
 			out.DeviceID = strconv.FormatUint(uint64(dev.ID), 10)
 			out.DeviceName = dev.Name
 		}
+	}
+
+	if name, ok := task.Config[provisioning.TaskDeviceSSID].(string); ok && out.DeviceName == "" {
+		out.DeviceName = name
 	}
 
 	if result, ok := task.Config["_result"].(map[string]interface{}); ok {
@@ -230,7 +236,19 @@ func (h *Handler) CreateProvisioningTaskUI(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	task, err := h.createTask(r.Context(), req.TaskType, mac, req.Configuration)
+	config := req.Configuration
+	if req.TaskType == provisioning.TaskNamedDevice {
+		if config == nil {
+			config = map[string]interface{}{}
+		}
+		config[provisioning.TaskDeviceSSID], config["password"] = req.DeviceNetwork, req.Password
+	}
+	if refusal := taskRefusal(req.TaskType, req.TargetSSID, config); refusal != "" {
+		h.responseWriter().WriteValidationError(w, r, refusal)
+		return
+	}
+
+	task, err := h.createTask(r.Context(), req.TaskType, mac, req.TargetSSID, config)
 	if err != nil {
 		h.writeProvisionerError(w, r, err)
 		return
@@ -238,20 +256,21 @@ func (h *Handler) CreateProvisioningTaskUI(w http.ResponseWriter, r *http.Reques
 	h.responseWriter().WriteCreated(w, r, h.toUITask(task))
 }
 
-// createTask builds and stores a pending task. Separated so BulkProvisionUI can reuse it.
-func (h *Handler) createTask(ctx context.Context, taskType, deviceMAC string, config map[string]interface{}) (*database.ProvisioningTask, error) {
+// createTask builds and stores a pending task.
+func (h *Handler) createTask(ctx context.Context, taskType, deviceMAC, targetSSID string, config map[string]interface{}) (*database.ProvisioningTask, error) {
 	if config == nil {
 		config = map[string]interface{}{}
 	}
 	now := time.Now()
 	task := &database.ProvisioningTask{
-		TaskID:    fmt.Sprintf("task_%d", now.UnixNano()),
-		Type:      taskType,
-		DeviceMAC: deviceMAC,
-		Config:    config,
-		Status:    "pending",
-		CreatedAt: now,
-		UpdatedAt: now,
+		TaskID:     fmt.Sprintf("task_%d", now.UnixNano()),
+		Type:       taskType,
+		DeviceMAC:  deviceMAC,
+		TargetSSID: targetSSID,
+		Config:     config,
+		Status:     "pending",
+		CreatedAt:  now,
+		UpdatedAt:  now,
 	}
 	if err := h.provisionerStore().CreateTask(ctx, task); err != nil {
 		return nil, err
@@ -289,44 +308,6 @@ func (h *Handler) CancelProvisioningTaskUI(w http.ResponseWriter, r *http.Reques
 	}
 
 	h.responseWriter().WriteSuccess(w, r, h.toUITask(&task))
-}
-
-// BulkProvisionUI handles POST /api/v1/provisioning/bulk
-func (h *Handler) BulkProvisionUI(w http.ResponseWriter, r *http.Request) {
-	if !h.requireAdmin(w, r) {
-		return
-	}
-
-	var req uiBulkProvisionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
-		return
-	}
-	if len(req.DeviceIDs) == 0 {
-		h.responseWriter().WriteValidationError(w, r, "deviceIds must contain at least one device id")
-		return
-	}
-
-	uiTasks := make([]uiProvisioningTask, 0, len(req.DeviceIDs))
-	for _, devID := range req.DeviceIDs {
-		mac, err := h.resolveDeviceMAC(devID)
-		if err != nil {
-			h.responseWriter().WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeBadRequest,
-				fmt.Sprintf("device %q: %s", devID, err.Error()), nil)
-			return
-		}
-		task, err := h.createTask(r.Context(), "configure", mac, req.Configuration)
-		if err != nil {
-			h.writeProvisionerError(w, r, err)
-			return
-		}
-		uiTasks = append(uiTasks, h.toUITask(task))
-	}
-
-	h.responseWriter().WriteCreated(w, r, map[string]interface{}{
-		"tasks": uiTasks,
-		"count": len(uiTasks),
-	})
 }
 
 // ListProvisioningAgentsUI handles GET /api/v1/provisioning/agents

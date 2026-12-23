@@ -108,6 +108,13 @@ func RequireCard(card string) error {
 	return nil
 }
 
+// TaskNamedDevice is the task that gives the Wi-Fi settings to the one new device whose own network
+// name the task's config holds under TaskDeviceSSID.
+const (
+	TaskNamedDevice = "provision_named_device"
+	TaskDeviceSSID  = "device_ssid"
+)
+
 // SettingsSentMessage is all that a finished run can claim.
 const SettingsSentMessage = "Wi-Fi settings sent to the device. Not checked: whether it joined your network."
 
@@ -166,7 +173,7 @@ type DeviceProvisioner interface {
 	DiscoverUnprovisionedDevices(ctx context.Context) ([]UnprovisionedDevice, error)
 
 	// ConnectToDeviceAP connects to a Shelly device's AP
-	ConnectToDeviceAP(ctx context.Context, device UnprovisionedDevice) error
+	ConnectToDeviceAP(ctx context.Context, device *UnprovisionedDevice) error
 
 	// ConfigureWiFi configures the device's WiFi settings
 	ConfigureWiFi(ctx context.Context, device UnprovisionedDevice, request ProvisioningRequest) error
@@ -349,7 +356,14 @@ func (pm *ProvisioningManager) executeProvisioningWorkflow(ctx context.Context, 
 			description: fmt.Sprintf("Connect to device AP: %s", device.SSID),
 			execute: func() error {
 				pm.updateStatus(StatusConnecting, result)
-				return pm.provisioner.ConnectToDeviceAP(ctx, device)
+				return pm.provisioner.ConnectToDeviceAP(ctx, &device)
+			},
+		},
+		{
+			name:        "configure_device",
+			description: "Configure device settings",
+			execute: func() error {
+				return pm.provisioner.ConfigureDevice(ctx, device, request)
 			},
 		},
 		{
@@ -358,13 +372,6 @@ func (pm *ProvisioningManager) executeProvisioningWorkflow(ctx context.Context, 
 			execute: func() error {
 				pm.updateStatus(StatusConfiguring, result)
 				return pm.provisioner.ConfigureWiFi(ctx, device, request)
-			},
-		},
-		{
-			name:        "configure_device",
-			description: "Configure device settings",
-			execute: func() error {
-				return pm.provisioner.ConfigureDevice(ctx, device, request)
 			},
 		},
 		{
@@ -393,6 +400,13 @@ func (pm *ProvisioningManager) executeProvisioningWorkflow(ctx context.Context, 
 		}).Debug("Executing provisioning step")
 
 		err := step.execute()
+		// A device that took the settings may be on your network before it answers the reboot.
+		if step.name == "reboot_device" && settingsSent && errors.Is(err, errNoAnswer) {
+			err = nil
+		}
+		if step.name == "configure_wifi" && errors.Is(err, errNoAnswer) {
+			err = fmt.Errorf("%w; the device may already have the settings, so look for it on your network first", err)
+		}
 
 		stepResult.EndTime = time.Now()
 		stepResult.Duration = stepResult.EndTime.Sub(stepResult.StartTime)
