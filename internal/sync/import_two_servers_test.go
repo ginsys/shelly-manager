@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,8 +39,13 @@ func TestImportTwoServersProviders(t *testing.T) {
 			other := service.NewService(dbB, &config.Config{})
 
 			// Right before the import writes the device, server B saves a new login. It either
-			// commits at once or waits for the import's row lock.
+			// commits at once or waits for the import's row lock. The import goes on only once
+			// server B is at its own write, so server B's read is never later than the import's commit.
 			done := make(chan error, 1)
+			atWrite := make(chan struct{})
+			var atWriteOnce sync.Once
+			require.NoError(t, dbB.GetDB().Callback().Update().Before("gorm:update").
+				Register("test:server-b-writes", func(*gorm.DB) { atWriteOnce.Do(func() { close(atWrite) }) }))
 			fired := false
 			require.NoError(t, dbA.GetDB().Callback().Update().Before("gorm:update").
 				Register("test:login-on-server-b", func(tx *gorm.DB) {
@@ -48,6 +54,12 @@ func TestImportTwoServersProviders(t *testing.T) {
 					}
 					fired = true
 					go func() { done <- other.UpdateDeviceAuth(device.ID, "new", "newpw") }()
+					select {
+					case <-atWrite:
+					case <-time.After(time.Minute):
+						t.Error("server B did not reach its write")
+					}
+					// Without a row lock server B's write lands within this time.
 					select {
 					case loginErr := <-done:
 						done <- loginErr

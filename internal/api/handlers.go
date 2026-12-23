@@ -538,6 +538,12 @@ func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A zero last_seen keeps the stored one. It is not written at all: a status read can land right
+	// before the save, and it does not move updated_at.
+	if updatedDevice.LastSeen.IsZero() {
+		sent.LastSeen = false
+	}
+
 	// Settings that the body leaves out are not read, so a stored text that nothing can read does
 	// not refuse the save.
 	keptSettings := updatedDevice.Settings == existingDevice.Settings

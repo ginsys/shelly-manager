@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/database"
 )
@@ -86,6 +87,31 @@ func TestUpdateDevice_WritesOnlyTheSentFields(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A zero last_seen is not written: a status read that lands right before the save stays.
+func TestUpdateDevice_AZeroLastSeenDoesNotUndoAStatusRead(t *testing.T) {
+	handler, db, device := loginDeviceHandler(t)
+	seen := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	fired := false
+	require.NoError(t, db.GetDB().Callback().Update().Before("gorm:update").
+		Register("test:status-read", func(tx *gorm.DB) {
+			if fired || tx.Statement.Table != "devices" {
+				return
+			}
+			fired = true
+			// In the save's own transaction: SQLite has one writer at a time.
+			assert.NoError(t, tx.Session(&gorm.Session{NewDB: true}).
+				Exec("UPDATE devices SET last_seen = ? WHERE id = ?", seen, device.ID).Error)
+		}))
+
+	code, answer := putDevice(t, handler, map[string]any{"name": "Renamed", "last_seen": "0001-01-01T00:00:00Z"})
+
+	require.Equal(t, http.StatusOK, code, answer)
+	require.True(t, fired, "the save did not write the device")
+	got, err := db.GetDevice(device.ID)
+	require.NoError(t, err)
+	assert.True(t, got.LastSeen.Equal(seen), "last_seen is %v, want %v", got.LastSeen, seen)
 }
 
 // Settings that are sent back as they were read are no change, so a setting that another writer

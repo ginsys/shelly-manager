@@ -308,12 +308,12 @@ var ErrDeviceVersionChanged = errors.New("the device row changed since it was re
 // model and needs no entry.
 var deviceConfigColumns = []string{"template_ids", "overrides", "desired_config", "config_applied"}
 
-// nextDeviceVersion is the updated_at that a write of a device stores over the stored one: the clock,
+// NextDeviceVersion is the updated_at that a write of a device stores over the stored one: the clock,
 // but at least a millisecond past stored. MySQL counts changed rows and keeps milliseconds, so a
 // write inside the stored millisecond would count zero rows and look like a conflict, and would leave
 // a PUT that read the older row passing its version check. Every writer that moves the version uses
 // it (ginsys/shelly-manager#580).
-func nextDeviceVersion(stored time.Time) time.Time {
+func NextDeviceVersion(stored time.Time) time.Time {
 	next := time.Now()
 	if min := stored.Add(time.Millisecond); next.Before(min) {
 		return min
@@ -333,7 +333,7 @@ func (m *Manager) UpdateDeviceIfVersion(device *Device, version time.Time, omit 
 		return err
 	}
 	// GORM stamps updated_at from its own clock on an update, so that clock is the one to set.
-	next := nextDeviceVersion(version)
+	next := NextDeviceVersion(version)
 	device.UpdatedAt = next
 	db := m.GetDB().Session(&gorm.Session{NowFunc: func() time.Time { return next }})
 	omitted := append(append([]string{}, deviceConfigColumns...), omit...)
@@ -386,7 +386,7 @@ func (m *Manager) RecordDeviceSeen(id uint, status string, lastSeen time.Time) e
 // gorm.ErrRecordNotFound when no device has that id.
 func (m *Manager) UpdateDeviceSettings(id uint, settings string, version time.Time) error {
 	result := m.GetDB().Model(&Device{}).Where("id = ? AND updated_at = ?", id, version).
-		UpdateColumns(map[string]any{"settings": settings, "updated_at": nextDeviceVersion(version)})
+		UpdateColumns(map[string]any{"settings": settings, "updated_at": NextDeviceVersion(version)})
 	if result.Error != nil {
 		m.logger.WithFields(map[string]any{
 			"device_id": id,
@@ -473,7 +473,7 @@ func writeDeviceColumns(db *gorm.DB, id uint, columns map[string]any, moveVersio
 			if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Select("updated_at").Where("id = ?", id).First(&stored).Error; err != nil {
 				return err
 			}
-			columns["updated_at"] = nextDeviceVersion(stored.UpdatedAt)
+			columns["updated_at"] = NextDeviceVersion(stored.UpdatedAt)
 			query = query.Where("updated_at = ?", stored.UpdatedAt)
 		}
 		result := query.UpdateColumns(columns)
