@@ -282,6 +282,9 @@ jobs:
         go-version-file: '.go-version'
         cache: true
 
+    - name: Check the Wi-Fi agent's container files
+      run: ./scripts/test-wifi-agent-container.sh
+
     - name: Build application
       run: |
         make build

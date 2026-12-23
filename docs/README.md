@@ -45,6 +45,7 @@ docs/
 | [ui-guide.md](guides/ui-guide.md) | Web UI navigation and features guide |
 | [sma-format.md](guides/sma-format.md) | SMA (Shelly Manager Archive) format specification |
 | [provisioner-status.md](guides/provisioner-status.md) | What `shelly-provisioner status` reports for the Wi-Fi device, and how a device that cannot scan fails discovery |
+| [wifi-agent.md](guides/wifi-agent.md) | Running the Wi-Fi provisioning agent in a container on a machine outside the cluster: the user, the polkit rule, the files and the approval |
 | [database-upgrade.md](guides/database-upgrade.md) | Upgrading an existing database: startup schema repair, and how to resolve a refused upgrade |
 | [upgrade-and-rollback.md](guides/upgrade-and-rollback.md) | Moving a running install to the next release and back: the tags a release publishes, where to pin one, the backup, and the order of a rollback |
 

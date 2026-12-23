@@ -1,0 +1,33 @@
+# The Wi-Fi provisioning agent on a Linux machine outside the cluster.
+# Read docs/guides/wifi-agent.md first: the machine needs a user with uid 10001 and one polkit rule.
+services:
+  agent:
+    image: ghcr.io/ginsys/shelly-provisioner:${TAG:-latest}
+    # The Wi-Fi card belongs to the host.
+    network_mode: host
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    environment:
+      SHELLY_API_URL: ${SHELLY_API_URL:?set it to the address of your Shelly Manager server}
+      SHELLY_NETWORK_INTERFACE: ${SHELLY_NETWORK_INTERFACE:?set it to the one Wi-Fi card the agent may use}
+      SHELLY_PROVISIONING_ENROLMENT: strict
+      SHELLY_API_KEY_FILE: /run/secrets/agent-api-key
+      SHELLY_PROVISIONING_AGENT_SEED_FILE: /run/secrets/agent-seed
+      # For a server certificate from a private CA, also uncomment the volume below.
+      # SSL_CERT_FILE: /run/secrets/ca.crt
+    secrets:
+      - agent-api-key
+      - agent-seed
+    volumes:
+      # The host's D-Bus, to reach NetworkManager.
+      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket
+      # - ./ca.crt:/run/secrets/ca.crt:ro
+
+# Both files must be readable by uid 10001.
+secrets:
+  agent-api-key:
+    file: ${AGENT_API_KEY_FILE:-./agent-api-key}
+  agent-seed:
+    file: ${AGENT_SEED_FILE:-./agent-seed}
