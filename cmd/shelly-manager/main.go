@@ -631,6 +631,11 @@ func countSuccessfulSteps(steps []provisioning.ProvisioningStep) int {
 
 // Initialize configuration, database, and services
 func initApp() {
+	// restore replaces the database file, so it must not open it: it loads what it needs itself.
+	sub, _, findErr := rootCmd.Find(os.Args[1:])
+	if findErr == nil && sub == restoreCmd {
+		return
+	}
 	var err error
 
 	// Load configuration
@@ -669,7 +674,7 @@ func initApp() {
 
 	// Initialize database with logger using provider abstraction. Only the server's own start applies a
 	// staged restore: a short-lived command may run while the server owns the database file.
-	if sub, _, findErr := rootCmd.Find(os.Args[1:]); findErr == nil && sub.Name() == "server" {
+	if findErr == nil && sub.Name() == "server" {
 		dbManager, err = database.NewManagerFromConfigWithLogger(cfg, logger)
 	} else {
 		dbManager, err = database.NewManagerKeepingRestore(cfg.GetDatabaseConfig(), logger)
@@ -886,6 +891,7 @@ func init() {
 	rootCmd.AddCommand(scanAPCmd)
 	rootCmd.AddCommand(provisionCmd)
 	rootCmd.AddCommand(serverCmd)
+	rootCmd.AddCommand(restoreCmd)
 }
 
 func main() {

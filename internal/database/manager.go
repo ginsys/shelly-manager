@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -27,6 +28,8 @@ type Manager struct {
 	// step is the highest upgrade step this program knows; serving is nil for a command.
 	step    int
 	serving *serving
+	// unlock releases the lock on a SQLite file; nil where there is none.
+	unlock func()
 }
 
 // NewManager creates a new database manager using provider abstraction
@@ -63,13 +66,41 @@ func newManager(config provider.DatabaseConfig, logger *logging.Logger, applyRes
 	// A restore staged before the last stop is swapped in now, before anything opens the file. If the
 	// restored database then cannot be opened or migrated, the previous one is put back and opened.
 	livePath, restorable := RestoreTarget(config)
+	unlock := func() {}
+	if restorable {
+		var err error
+		if unlock, err = lockDatabase(livePath, logger); err != nil {
+			return nil, err
+		}
+	}
 	applied := applyRestore && restorable && restore.ApplyPending(livePath, logger)
 	// Only a server start applies a restore, and only a server is entered in the server list.
 	m, err := openManager(factory, config, logger, applyRestore)
 	if err != nil && applied && restore.Rollback(livePath, err, logger) {
-		return openManager(factory, config, logger, applyRestore)
+		m, err = openManager(factory, config, logger, applyRestore)
 	}
-	return m, err
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	m.unlock = unlock
+	return m, nil
+}
+
+// lockDatabase holds the lock that shuts out the restore command, for as long as the database is open.
+func lockDatabase(live string, logger *logging.Logger) (func(), error) {
+	// The first start makes the directory later, when it connects; the lock needs it now.
+	_ = os.MkdirAll(filepath.Dir(live), 0o755) // #nosec G301 -- the mode the SQLite provider uses
+	release, err := restore.Lock(live, false)
+	switch {
+	case errors.Is(err, restore.ErrLocked):
+		return nil, errors.New("a restore is running on this database: start again when it has ended")
+	case err != nil:
+		logger.WithFields(map[string]any{"file": restore.LockPath(live), "error": err.Error(), "component": "database"}).
+			Warn("The database lock cannot be taken, so the restore command does not see this program")
+		return func() {}, nil
+	}
+	return release, nil
 }
 
 // RestoreTarget returns the SQLite file a restore replaces for this configuration, or false when the
@@ -158,7 +189,11 @@ func (m *Manager) Close() error {
 		}
 		m.serving = nil
 	}
-	return m.provider.Close()
+	err := m.provider.Close()
+	if m.unlock != nil {
+		m.unlock()
+	}
+	return err
 }
 
 // Ping checks the database connection

@@ -772,6 +772,9 @@ shelly-manager backup create --encrypt --password-file /keys/backup.key --output
 
 ### Restore Commands
 
+These are proposed commands, not the `shelly-manager restore` that exists: that one takes only a
+SQLite backup file (see [the export and import guide](../guides/export-import-system.md#restoring-with-the-server-stopped-sqlite)).
+
 ```bash
 # Full restore (with confirmation)
 shelly-manager restore --archive /backups/full-20240119.sma --confirm

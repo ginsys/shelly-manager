@@ -72,6 +72,12 @@ the order matters:
 4. Start the manager. The previous version applies the staged backup before it opens the database, then
    migrates it.
 
+**If the upgraded manager does not start**, restore with it stopped: run
+`shelly-manager restore <backup file>` with the newer program or image, as
+[the export and import guide](export-import-system.md#restoring-with-the-server-stopped-sqlite)
+describes, then pin the previous tag and start. Stop a manager of a release without this command
+yourself first: the command does not see it.
+
 Two things to know:
 
 - The previous release must be one whose manager applies a staged restore at start. Every release does.
