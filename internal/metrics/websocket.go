@@ -254,7 +254,8 @@ func (h *WebSocketHub) Run(ctx context.Context) {
 			}).Info("WebSocket client disconnected")
 
 		case update := <-h.broadcast:
-			h.mu.RLock()
+			// The write lock: a slow client is taken out of the list here.
+			h.mu.Lock()
 			for client := range h.clients {
 				select {
 				case client.send <- update:
@@ -263,7 +264,7 @@ func (h *WebSocketHub) Run(ctx context.Context) {
 					close(client.send)
 				}
 			}
-			h.mu.RUnlock()
+			h.mu.Unlock()
 
 		case <-ctx.Done():
 			h.logger.WithFields(map[string]any{
@@ -365,10 +366,17 @@ func (h *WebSocketHub) sendInitialMetrics(client *WebSocketClient) {
 
 	update := newDashboardUpdate(MessageTypeInitialMetrics, metrics)
 
+	// The client may have left while the message was built, and then its channel is closed. Run closes a
+	// channel only under the write lock and takes the client out of the list, so a listed one is open.
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if !h.clients[client] {
+		return
+	}
 	select {
 	case client.send <- update:
 	default:
-		// Client channel full or closed
+		// Client channel full
 	}
 }
 
