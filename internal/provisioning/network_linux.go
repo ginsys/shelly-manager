@@ -299,10 +299,10 @@ func (ni *LinuxNetworkInterface) ConnectToNetwork(ctx context.Context, ssid stri
 		"ssid":      ssid,
 	}).Info("Connecting to WiFi network")
 
+	defer sayStopped(ctx, &err)
 	if problem := ni.interfaceInfo(ctx).Problem(); problem != "" {
 		return errors.New(problem)
 	}
-	defer sayStopped(ctx, &err)
 	// A run that was killed leaves its profile behind.
 	if leftoverErr := ni.DisconnectFromNetwork(ctx); leftoverErr != nil {
 		return leftoverErr
