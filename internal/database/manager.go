@@ -477,13 +477,6 @@ func (m *Manager) updateDeviceColumns(id uint, operation string, columns map[str
 	return err
 }
 
-// UpdateDeviceColumnsOn is the versioned column write of updateDeviceColumns, on a connection or a
-// transaction of the caller. A writer outside this package that owns a few columns of a device uses
-// it, so the version moves by the same rule (ginsys/shelly-manager#572).
-func UpdateDeviceColumnsOn(db *gorm.DB, id uint, columns map[string]any) error {
-	return writeDeviceColumns(db, id, columns, true)
-}
-
 func writeDeviceColumns(db *gorm.DB, id uint, columns map[string]any, moveVersion bool) error {
 	for attempt := 0; attempt < deviceColumnsAttempts; attempt++ {
 		query := db.Model(&Device{}).Where("id = ?", id)
