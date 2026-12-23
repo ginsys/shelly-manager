@@ -21,6 +21,7 @@ func TestWebSocketHub_ClientLeavesBeforeItsFirstMessage(t *testing.T) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 	hub := NewWebSocketHub(NewService(db, logger, prometheus.NewRegistry()), logger)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

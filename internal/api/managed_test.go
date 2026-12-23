@@ -1,11 +1,14 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/gorilla/websocket"
@@ -236,6 +239,11 @@ func TestManagedDeployment_LiveConnectionOrigin(t *testing.T) {
 				}
 				assert.Equal(t, want, err == nil, "origin %q: %v", origin, err)
 			}
+			// The hub stops when the test ends. A connection it has not yet let go of would block for good.
+			require.Eventually(t, func() bool {
+				stacks := make([]byte, 1<<20)
+				return !bytes.Contains(stacks[:runtime.Stack(stacks, true)], []byte("(*WebSocketHub).HandleWebSocket"))
+			}, 5*time.Second, 10*time.Millisecond, "a live connection is still being served")
 		})
 	}
 }
