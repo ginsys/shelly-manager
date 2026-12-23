@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"gorm.io/gorm"
@@ -164,7 +165,7 @@ func openUnder(root, path string) (*os.Root, string, error) {
 	if err == nil {
 		parent, err = filepath.EvalSymlinks(filepath.Dir(abs))
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	if isAbsent(err) {
 		return nil, "", nil
 	}
 	if err != nil {
@@ -181,8 +182,14 @@ func openUnder(root, path string) (*os.Root, string, error) {
 	return dir, name, nil
 }
 
+// isAbsent reports that a path names nothing here: it does not exist, or runs through a file.
+func isAbsent(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
+
 // readExport reads what an export wrote below the export directory: a file as it is, a directory as its
-// zip. It returns ErrExportTooLarge without holding more than the limit in memory.
+// zip. A link is followed only while it stays inside that directory. It returns ErrExportTooLarge
+// without holding more than the limit in memory.
 func (e *SyncEngine) readExport(result *ExportResult) (*database.ExportContent, error) {
 	dir, rel, err := openUnder(e.exportBaseDir, result.OutputPath)
 	if err != nil {
@@ -192,7 +199,8 @@ func (e *SyncEngine) readExport(result *ExportResult) (*database.ExportContent, 
 		return nil, errors.New("the export wrote no file below the export directory")
 	}
 	defer func() { _ = dir.Close() }()
-	info, err := dir.Lstat(rel)
+	// Stat follows a relative link inside the directory, as the plugins' writes do, and refuses one out.
+	info, err := dir.Stat(rel)
 	if err != nil {
 		return nil, fmt.Errorf("the export wrote no file: %w", err)
 	}
@@ -321,7 +329,7 @@ func removeExportFile(root, path string) error {
 	if err == nil && info.Mode().IsRegular() {
 		err = dir.Remove(name)
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	if isAbsent(err) {
 		return nil
 	}
 	return err

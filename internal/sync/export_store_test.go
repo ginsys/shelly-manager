@@ -225,21 +225,53 @@ func (p *linkPlugin) Export(context.Context, *ExportData, ExportConfig) (*Export
 
 // Only what lies below the export directory is stored: a link out of it is not followed.
 func TestExportAndStore_ALinkOutOfTheExportDirectoryIsNotStored(t *testing.T) {
-	engine, manager, _ := testEngine(t, &writerPlugin{})
+	engine, manager, root := testEngine(t, &writerPlugin{})
 	target := filepath.Join(t.TempDir(), "other")
 	require.NoError(t, os.WriteFile(target, []byte("not an export"), 0o600))
 	require.NoError(t, engine.RegisterPlugin(&linkPlugin{MockPlugin: MockPlugin{name: "link", formats: []string{"txt"}}, target: target}))
-	engine.SetExportBaseDir(t.TempDir())
-	request := writerRequest("")
+	request := writerRequest(filepath.Join(root, "link.txt"))
 	request.PluginName = "link"
 
 	result, err := engine.ExportAndStore(context.Background(), request, "test")
-	require.Error(t, err)
+	require.ErrorContains(t, err, "path escapes from parent")
 	var stored int64
 	require.NoError(t, manager.GetDB().Model(&database.ExportContent{}).Count(&stored).Error)
 	assert.Zero(t, stored)
 	require.NotNil(t, result)
 	assert.False(t, result.Success)
+}
+
+// The GitOps plugin writes through a relative link that stays inside the export directory.
+func TestExportAndStore_ALinkInsideTheExportDirectoryIsStored(t *testing.T) {
+	engine, _, root := testEngine(t, &writerPlugin{})
+	require.NoError(t, engine.RegisterPlugin(&linkPlugin{MockPlugin: MockPlugin{name: "link", formats: []string{"txt"}}, target: "real"}))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "real"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "real", ExportDirMarker), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "real", "data.txt"), []byte("an export"), 0o600))
+	request := writerRequest(filepath.Join(root, "link.txt"))
+	request.PluginName = "link"
+
+	result, err := engine.ExportAndStore(context.Background(), request, "test")
+	require.NoError(t, err)
+	content, err := engine.GetExportContent(context.Background(), result.ExportID)
+	require.NoError(t, err)
+	require.NotNil(t, content)
+	assert.Equal(t, "link.txt.zip", content.Filename)
+}
+
+// A recorded path that runs through a file names nothing on this server, so there is nothing to remove.
+func TestDeleteExport_APathThroughAFile(t *testing.T) {
+	for name, below := range map[string]string{"the parent": "sub", "a higher directory": "sub/inner"} {
+		t.Run(name, func(t *testing.T) {
+			engine, manager, root := testEngine(t, &writerPlugin{size: 10})
+			id := storedExport(t, engine, filepath.Join(root, below))
+			require.NoError(t, os.RemoveAll(filepath.Join(root, "sub")))
+			require.NoError(t, os.WriteFile(filepath.Join(root, "sub"), nil, 0o600))
+
+			require.NoError(t, engine.DeleteExport(context.Background(), id, func(string) string { return root }))
+			assertCounts(t, manager, id, 0, 0)
+		})
+	}
 }
 
 // A file the server cannot look at may still be there, so its record stays.
