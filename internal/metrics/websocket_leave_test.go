@@ -16,10 +16,17 @@ import (
 func TestWebSocketHub_ClientLeavesBeforeItsFirstMessage(t *testing.T) {
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 	require.NoError(t, err)
-	hub := NewWebSocketHub(NewService(setupTestDB(t), logger, prometheus.NewRegistry()), logger)
+	db := setupTestDB(t)
+	// A second connection to ":memory:" would see no tables, and the collection would fail before the send.
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	hub := NewWebSocketHub(NewService(db, logger, prometheus.NewRegistry()), logger)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go hub.Run(ctx)
+	_, err = hub.collectDashboardMetrics(ctx)
+	require.NoError(t, err, "a failed collection returns before the send this test is about")
 
 	client := &WebSocketClient{hub: hub, send: make(chan *MetricsUpdate, 1)}
 	hub.register <- client
