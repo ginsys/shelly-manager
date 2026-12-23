@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -38,6 +40,44 @@ func TestCommandsThatUseTheCardNeedItsName(t *testing.T) {
 	}
 	for _, cmd := range []*cobra.Command{statusCmd, seedCmd, fingerprintCmd} {
 		assert.Nil(t, cmd.PreRunE, "%s works with no card named", cmd.Name())
+	}
+}
+
+// cardInState is a card that reports the given state and does nothing else.
+type cardInState struct {
+	provisioning.NetworkInterface
+	info provisioning.NetworkInterfaceInfo
+}
+
+func (c cardInState) GetInterfaceInfo() provisioning.NetworkInterfaceInfo { return c.info }
+
+// The agent runs on with a card it cannot use, so it says why when it starts. A card that works says nothing.
+func TestAgentSaysWhyItCannotUseItsCard(t *testing.T) {
+	savedLogger, savedCard := logger, netInterface
+	t.Cleanup(func() { logger, netInterface = savedLogger, savedCard })
+
+	for _, tc := range []struct {
+		state string
+		want  string
+	}{{"error", "cannot be read with nmcli (is NetworkManager running?)"}, {"disconnected", ""}} {
+		t.Run(tc.state, func(t *testing.T) {
+			logFile := filepath.Join(t.TempDir(), "log")
+			testLogger, err := logging.New(logging.Config{Level: "warn", Format: "text", Output: logFile})
+			require.NoError(t, err)
+			defer func() { _ = testLogger.Close() }()
+			logger = testLogger
+			netInterface = cardInState{info: provisioning.NetworkInterfaceInfo{Name: "wlan1", Status: tc.state}}
+
+			logCardProblem()
+
+			written, err := os.ReadFile(logFile)
+			require.NoError(t, err)
+			if tc.want == "" {
+				assert.Empty(t, string(written))
+			} else {
+				assert.Contains(t, string(written), tc.want)
+			}
+		})
 	}
 }
 

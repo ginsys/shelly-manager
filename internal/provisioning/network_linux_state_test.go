@@ -30,7 +30,10 @@ case "$*" in
   *"device status") printf '%s\n' "$NMCLI_DEVICE_STATUS" ;;
   *"device wifi rescan"*)
     if [ -n "$NMCLI_RESCAN_ERROR" ]; then echo "$NMCLI_RESCAN_ERROR" >&2; exit 1; fi ;;
-  *"device wifi list"*) printf '%s\n' "$NMCLI_NETWORK_LIST" ;;
+  *"device wifi list"*)
+    if [ -n "$NMCLI_LIST_WARNING" ]; then echo "$NMCLI_LIST_WARNING" >&2; fi
+    printf '%s\n' "$NMCLI_NETWORK_LIST"
+    if [ -n "$NMCLI_LIST_FAILS" ]; then exit 1; fi ;;
 esac
 `
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "nmcli"), []byte(script), 0o755))
@@ -118,6 +121,31 @@ func TestGetAvailableNetworks_AFailedRescanOnAUsableDeviceStillReadsTheList(t *t
 
 	require.NoError(t, err)
 	require.Len(t, networks, 1)
+}
+
+// A warning that nmcli writes beside the list is no network, whatever it looks like. A client in a
+// container and the host's NetworkManager differ in version, and nmcli says so.
+func TestGetAvailableNetworks_AWarningBesideTheListIsNoNetwork(t *testing.T) {
+	nmcliStandIn(t, "wlo1:wifi:disconnected", "", "HomeNet:WPA2:80:1:2412")
+	t.Setenv("NMCLI_LIST_WARNING", "Warning: versions differ: nmcli:1.58.1:NetworkManager:1.42.4")
+
+	networks, err := newTestLinuxInterface(t).GetAvailableNetworks(context.Background())
+
+	require.NoError(t, err)
+	require.Len(t, networks, 1)
+	assert.Equal(t, "HomeNet", networks[0].SSID)
+}
+
+// A list that fails still says what nmcli wrote about it.
+func TestGetAvailableNetworks_AFailedListNamesWhatNmcliSaid(t *testing.T) {
+	nmcliStandIn(t, "wlo1:wifi:disconnected", "", "")
+	t.Setenv("NMCLI_LIST_WARNING", "Error: the list was refused")
+	t.Setenv("NMCLI_LIST_FAILS", "1")
+
+	_, err := newTestLinuxInterface(t).GetAvailableNetworks(context.Background())
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Error: the list was refused")
 }
 
 // A good scan that sees nothing is an empty list and no error; the caller decides how to say it.

@@ -195,6 +195,16 @@ func isNotEnrolled(err error) bool {
 	return errors.As(err, &notEnrolled)
 }
 
+// logCardProblem logs why the named card cannot be used. The agent runs on: the card can come back.
+func logCardProblem() {
+	if problem := netInterface.GetInterfaceInfo().Problem(); problem != "" {
+		logger.WithFields(map[string]any{
+			"problem":   problem,
+			"component": "agent",
+		}).Warn("The Wi-Fi card cannot be used")
+	}
+}
+
 // runAgent runs the provisioning agent service
 func runAgent() {
 	if apiURL == "" {
@@ -237,6 +247,8 @@ func runAgent() {
 		"poll_interval": pollInterval,
 		"component":     "agent",
 	}).Info("Agent started successfully")
+
+	logCardProblem()
 
 	// A run that was killed may have left its profile on the card.
 	if err := netInterface.DisconnectFromNetwork(ctx); err != nil {

@@ -596,6 +596,10 @@ func (sp *ShellyProvisioner) pingDevice(ctx context.Context, ip string) error {
 // sendError says why a request to a device got no answer. net/http quotes some of what a device sent,
 // a header for one, in its own errors. So only a network error of this host is passed on.
 func sendError(err error) error {
+	// A stop of the run is not the device's silence. A deadline is, and keeps the text below.
+	if errors.Is(err, context.Canceled) {
+		return fmt.Errorf("request failed: the run was stopped: %w", context.Canceled)
+	}
 	var netErr *net.OpError
 	if errors.As(err, &netErr) {
 		return fmt.Errorf("request failed: %w", netErr)
