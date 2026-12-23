@@ -139,11 +139,12 @@ func upgradeDatabase(db *gorm.DB, logger *logging.Logger, steps []upgradeStep, l
 	wait := &upgradeWait{logger: logger, limit: limit}
 	return withUpgradeLock(db, wait, func(conn *gorm.DB) error {
 		reached("locked", conn)
-		if err := wait.retry("the step record", func() error { return conn.Exec(createStepsTable).Error }); err != nil {
+		create := func(conn *gorm.DB) error { return conn.Exec(createStepsTable).Error }
+		if err := wait.retry("the step record", func() error { return asking(conn, create) }); err != nil {
 			return fmt.Errorf("failed to create the step record: %w", err)
 		}
 		for _, step := range steps {
-			if done, err := finishedSteps(conn); step.needs > 0 && (err != nil || !done[step.number]) {
+			if done, err := askFinishedSteps(conn); step.needs > 0 && (err != nil || !done[step.number]) {
 				if err := shutOutOlderServers(conn, wait, step); err != nil {
 					return fmt.Errorf("database upgrade step %d (%s): %w", step.number, step.name, err)
 				}
@@ -175,6 +176,16 @@ func finishedSteps(db *gorm.DB) (map[int]bool, error) {
 	return done, nil
 }
 
+// askFinishedSteps is finishedSteps on the upgrade's connection, outside a step, with the limit of a
+// statement that only asks.
+func askFinishedSteps(conn *gorm.DB) (done map[int]bool, err error) {
+	err = asking(conn, func(conn *gorm.DB) (err error) {
+		done, err = finishedSteps(conn)
+		return err
+	})
+	return done, err
+}
+
 // runStep runs one step and records it. PostgreSQL and SQLite do both in one transaction. MySQL
 // cannot undo a schema statement, so there an interrupted step runs again.
 func runStep(conn *gorm.DB, logger *logging.Logger, step upgradeStep) error {
@@ -198,7 +209,7 @@ func runStep(conn *gorm.DB, logger *logging.Logger, step upgradeStep) error {
 		return nil
 	}
 	// A finished step takes no lock and opens no transaction. run reads the record again under the lock.
-	if done, err := finishedSteps(conn); err == nil && done[step.number] {
+	if done, err := askFinishedSteps(conn); err == nil && done[step.number] {
 		return nil
 	}
 	switch conn.Name() {

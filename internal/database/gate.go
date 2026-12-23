@@ -24,9 +24,10 @@ var errOlderServers = errors.New("servers too old for this step still run")
 // hold. SQLite has no other connections to end.
 func shutOutOlderServers(conn *gorm.DB, wait *upgradeWait, step upgradeStep) error {
 	var oldest int
-	if err := wait.retry("the server list", func() error {
+	read := func(conn *gorm.DB) error {
 		return conn.Raw("SELECT oldest_step FROM server_requirement WHERE id = 1").Scan(&oldest).Error
-	}); err != nil {
+	}
+	if err := wait.retry("the server list", func() error { return asking(conn, read) }); err != nil {
 		return fmt.Errorf("failed to read which servers may use the database: %w", err)
 	}
 	if step.needs > oldest {
@@ -78,11 +79,12 @@ func recordNeed(conn *gorm.DB, wait *upgradeWait, needs int) error {
 			reached("inside oldest step", tx)
 			return nil
 		}
+		transaction := func(conn *gorm.DB) error { return upgradeTransaction(conn, record, options...) }
 		var err error
 		if conn.Name() == "sqlite" {
-			err = conn.Transaction(record)
+			err = transaction(conn)
 		} else {
-			err = bounded(conn, stepLimit, func(conn *gorm.DB) error { return conn.Transaction(record, options...) })
+			err = bounded(conn, stepLimit, transaction)
 		}
 		var what string
 		switch {

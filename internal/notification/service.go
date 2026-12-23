@@ -105,7 +105,7 @@ func (s *Service) CreateChannel(channel *NotificationChannel) error {
 // of the second write never leaves the row enabled.
 func createKeepingEnabled[T any](db *gorm.DB, row *T, enabled bool) error {
 	given := *row
-	return provider.RepeatTransaction(db, func(tx *gorm.DB) error {
+	err := provider.RepeatTransaction(db, func(tx *gorm.DB) error {
 		*row = given // the create sets the row's id, which a repeat must not reuse
 		if err := tx.Create(row).Error; err != nil {
 			return err
@@ -115,6 +115,10 @@ func createKeepingEnabled[T any](db *gorm.DB, row *T, enabled bool) error {
 		}
 		return tx.Model(row).Update("enabled", false).Error
 	})
+	if err != nil {
+		*row = given // a row that was not stored has no id
+	}
+	return err
 }
 
 // GetChannels retrieves all notification channels

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,8 +69,6 @@ func (e *SyncEngine) ApplyImport(ctx context.Context, data *ExportData, opts Imp
 		return nil, ErrImportStoreUnavailable
 	}
 
-	// Asked outside the transaction: a lock error inside would read as "no table".
-	hasConfigs := db.WithContext(ctx).Migrator().HasTable(&configuration.DeviceConfig{})
 	// An import that lost against another connection's lock runs again from the start, so the result
 	// is made in the transaction and data is not changed.
 	var result *ImportApplyResult
@@ -77,6 +76,10 @@ func (e *SyncEngine) ApplyImport(ctx context.Context, data *ExportData, opts Imp
 		result = &ImportApplyResult{Changes: []ImportChange{}}
 		restored := map[uint]bool{}    // devices whose desired configuration the archive wrote
 		overwritten := map[uint]bool{} // templates a forced import replaced
+		hasConfigs, err := hasTable(tx, &configuration.DeviceConfig{})
+		if err != nil {
+			return err
+		}
 		if err := importDevices(tx, data, opts, result, restored, hasConfigs); err != nil {
 			return err
 		}
@@ -529,6 +532,20 @@ func templateScope(deviceType string) string {
 		return "global"
 	}
 	return "device_type"
+}
+
+// hasTable reports whether the database has model's table. Unlike the migrator's HasTable it fails
+// where it cannot ask, so that no failure reads as "no table".
+func hasTable(tx *gorm.DB, model any) (bool, error) {
+	statement := &gorm.Statement{DB: tx}
+	if err := statement.Parse(model); err != nil {
+		return false, err
+	}
+	tables, err := tx.Migrator().GetTables()
+	if err != nil {
+		return false, fmt.Errorf("list the tables: %w", err)
+	}
+	return slices.Contains(tables, statement.Table), nil
 }
 
 // storedDesiredConfig returns the configuration an export of device would have written: the
