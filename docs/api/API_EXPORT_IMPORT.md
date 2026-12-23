@@ -55,6 +55,8 @@ database can serve and delete it. A file is kept as it is, the GitOps directory 
   server (an `output_path`, or the GitOps directory) succeeds, is not stored, and says so in
   `warnings`: only that server can serve it. The web page does not show the warning. An SMA, JSON
   or YAML export without `output_path` answers `400` with the size and the limit.
+- Download an export that is not stored from the server that made it. Another server answers with
+  whatever is at the recorded path on its own disk.
 - MySQL and MariaDB refuse a statement above `max_allowed_packet`. Its default is 64 MiB on MySQL 8,
   16 MiB on MariaDB and 4 MiB on MySQL 5.7. Raise it to at least 34 MiB where it is lower, or an
   export above it fails.

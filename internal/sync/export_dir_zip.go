@@ -24,12 +24,16 @@ func OpenExportDir(path string) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	marker, err := root.Lstat(ExportDirMarker)
-	if err != nil || !marker.Mode().IsRegular() {
+	if !hasExportMarker(root) {
 		_ = root.Close()
 		return nil, errors.New("not an export directory")
 	}
 	return root, nil
+}
+
+func hasExportMarker(root *os.Root) bool {
+	marker, err := root.Lstat(ExportDirMarker)
+	return err == nil && marker.Mode().IsRegular()
 }
 
 // openSameDir opens path as a root and keeps it only if it is the directory seen holds, so a path

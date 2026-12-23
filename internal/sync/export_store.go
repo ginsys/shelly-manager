@@ -140,23 +140,76 @@ func (e *SyncEngine) temporaryExportDir() (string, error) {
 	return filepath.Abs(dir)
 }
 
-// readExport reads what an export wrote: a file as it is, a directory as its zip. It returns
-// ErrExportTooLarge without holding more than the limit in memory.
-func (e *SyncEngine) readExport(result *ExportResult) (*database.ExportContent, error) {
-	info, err := os.Lstat(result.OutputPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("the export wrote no file: %w", err)
+// openUnder opens the directory root and returns path's name below it, as the file system resolves it
+// now. Nothing done through the returned os.Root can leave the directory, whatever is swapped in later.
+// It returns a nil root and no error for a path that leads outside, or whose directory is not there.
+func openUnder(root, path string) (*os.Root, string, error) {
+	if root == "" {
+		root = DefaultExportRoot
 	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return nil, "", err
+	}
+	// A relative path is relative to the working directory, which is where os.Open would take it.
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, "", err
+	}
+	if rel, relErr := filepath.Rel(absRoot, abs); relErr != nil || !filepath.IsLocal(rel) {
+		return nil, "", nil
+	}
+	realRoot, err := filepath.EvalSymlinks(absRoot)
+	parent := ""
+	if err == nil {
+		parent, err = filepath.EvalSymlinks(filepath.Dir(abs))
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	name, err := filepath.Rel(realRoot, filepath.Join(parent, filepath.Base(abs)))
+	if err != nil || !filepath.IsLocal(name) {
+		return nil, "", nil
+	}
+	dir, err := os.OpenRoot(realRoot)
+	if err != nil {
+		return nil, "", err
+	}
+	return dir, name, nil
+}
+
+// readExport reads what an export wrote below the export directory: a file as it is, a directory as its
+// zip. It returns ErrExportTooLarge without holding more than the limit in memory.
+func (e *SyncEngine) readExport(result *ExportResult) (*database.ExportContent, error) {
+	dir, rel, err := openUnder(e.exportBaseDir, result.OutputPath)
 	if err != nil {
 		return nil, err
 	}
+	if dir == nil {
+		return nil, errors.New("the export wrote no file below the export directory")
+	}
+	defer func() { _ = dir.Close() }()
+	info, err := dir.Lstat(rel)
+	if err != nil {
+		return nil, fmt.Errorf("the export wrote no file: %w", err)
+	}
+	changed := errors.New("the export changed while it was read")
 	name := filepath.Base(result.OutputPath)
 	if info.IsDir() {
-		root, openErr := OpenExportDir(result.OutputPath)
+		root, openErr := dir.OpenRoot(rel)
 		if openErr != nil {
 			return nil, openErr
 		}
 		defer func() { _ = root.Close() }()
+		if opened, statErr := root.Stat("."); statErr != nil || !os.SameFile(info, opened) {
+			return nil, changed
+		}
+		if !hasExportMarker(root) {
+			return nil, errors.New("not an export directory")
+		}
 		archive := &cappedBuffer{limit: e.storeLimit}
 		if zipErr := ZipExportDir(archive, root); zipErr != nil {
 			if errors.Is(zipErr, ErrExportTooLarge) {
@@ -170,14 +223,20 @@ func (e *SyncEngine) readExport(result *ExportResult) (*database.ExportContent, 
 	tooLarge := func(size int64) error {
 		return fmt.Errorf("%w: it is %d bytes, above the limit of %d bytes", ErrExportTooLarge, size, e.storeLimit)
 	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("the export is not a regular file")
+	}
 	if info.Size() > e.storeLimit {
 		return nil, tooLarge(info.Size())
 	}
-	file, err := os.Open(result.OutputPath)
+	file, err := dir.Open(rel)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = file.Close() }()
+	if opened, statErr := file.Stat(); statErr != nil || !os.SameFile(info, opened) {
+		return nil, changed
+	}
 	data, err := io.ReadAll(io.LimitReader(file, e.storeLimit+1))
 	if err != nil {
 		return nil, err
@@ -251,19 +310,16 @@ func (e *SyncEngine) DeleteExport(ctx context.Context, exportID string, fileRoot
 }
 
 // removeExportFile removes path if it is a regular file inside root. A file that is not on this
-// server, a directory and a path outside root are left alone.
+// server, a directory and a path outside root are left alone. A path it cannot inspect is an error.
 func removeExportFile(root, path string) error {
-	// A relative path is relative to the working directory, which is where os.Remove would take it.
-	abs, err := filepath.Abs(path)
-	if err != nil {
+	dir, name, err := openUnder(root, path)
+	if dir == nil {
 		return err
 	}
-	if _, outside := ResolveUnderRoot(root, abs); outside != nil {
-		return nil
-	}
-	info, err := os.Lstat(abs)
+	defer func() { _ = dir.Close() }()
+	info, err := dir.Lstat(name)
 	if err == nil && info.Mode().IsRegular() {
-		err = os.Remove(abs)
+		err = dir.Remove(name)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil

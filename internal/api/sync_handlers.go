@@ -689,6 +689,13 @@ func (eh *SyncHandlers) downloadRoot(pluginName string) string {
 // else, for an export without stored content, the file its record names on this server.
 func (eh *SyncHandlers) serveExportByID(w http.ResponseWriter, r *http.Request, id string) {
 	rw := apiresp.NewResponseWriter(eh.logger)
+	// The content is read before the record: a delete removes both at once, so a record read after it
+	// is never one whose content the delete took away, which would be served from a file instead.
+	content, err := eh.syncEngine.GetExportContent(r.Context(), id)
+	if err != nil {
+		rw.WriteInternalError(w, r, err)
+		return
+	}
 	rec, err := eh.syncEngine.GetExportHistory(r.Context(), id)
 	if err != nil {
 		rw.WriteInternalError(w, r, err)
@@ -696,11 +703,6 @@ func (eh *SyncHandlers) serveExportByID(w http.ResponseWriter, r *http.Request, 
 	}
 	if rec == nil {
 		rw.WriteNotFoundError(w, r, "Export result")
-		return
-	}
-	content, err := eh.syncEngine.GetExportContent(r.Context(), id)
-	if err != nil {
-		rw.WriteInternalError(w, r, err)
 		return
 	}
 	if content != nil {
