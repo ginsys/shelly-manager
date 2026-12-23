@@ -437,7 +437,6 @@ components:
           type: integer
         ip:
           type: string
-          format: ipv4
         mac:
           type: string
           pattern: '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'
@@ -470,7 +469,10 @@ components:
       properties:
         ip:
           type: string
-          format: ipv4
+          description: >-
+            IPv4 address, host name or bracketed IPv6 address in colon-hex form, each with an
+            optional :port.
+          example: shelly.lan:8080
         mac:
           type: string
         type:
@@ -482,6 +484,7 @@ components:
         settings:
           type: object
       required:
+        - ip
         - mac
 
     DeviceUpdate:
@@ -489,7 +492,9 @@ components:
       properties:
         ip:
           type: string
-          format: ipv4
+          description: >-
+            As in DeviceCreate. An unchanged value is not checked. A device that has an address
+            refuses a body without ip.
         name:
           type: string
         firmware:
@@ -1341,8 +1346,8 @@ paths:
       tags: [Devices]
       summary: Add a new device
       description: >-
-        ip must be an IPv4 address, a host name or a bracketed IPv6 address, each with an optional
-        :port.
+        ip must be an IPv4 address, a host name or a bracketed IPv6 address in colon-hex form, each
+        with an optional :port.
       operationId: addDevice
       security:
         - BearerAuth: []
@@ -1409,9 +1414,9 @@ paths:
         PUT /api/v1/devices/{id}/templates/new, overrides with PUT or PATCH
         /api/v1/devices/{id}/overrides/new, and config_applied with
         POST /api/v1/devices/{id}/config/new/apply. desired_config is derived from the templates and
-        overrides (read it with GET /api/v1/devices/{id}/desired-config). A body that changes ip, or
-        leaves it out, must carry an address as POST /api/v1/devices takes it; an unchanged ip is
-        not checked.
+        overrides (read it with GET /api/v1/devices/{id}/desired-config). A changed ip must be an
+        address as POST /api/v1/devices takes it, and leaving ip out of a device that has one is
+        refused; an unchanged ip is not checked.
       operationId: updateDevice
       security:
         - BearerAuth: []
@@ -1435,7 +1440,8 @@ paths:
                       data:
                         $ref: '#/components/schemas/Device'
         '400':
-          description: VALIDATION_FAILED, for example when a changed ip is not a device address
+          description: >-
+            VALIDATION_FAILED, for example when a changed ip is not a device address
 
     delete:
       tags: [Devices]
