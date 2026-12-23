@@ -15,14 +15,15 @@ import (
 
 // WebSocketHub manages WebSocket connections for real-time metrics
 type WebSocketHub struct {
-	clients        map[*WebSocketClient]bool
-	register       chan *WebSocketClient
-	unregister     chan *WebSocketClient
-	broadcast      chan *MetricsUpdate
-	service        *Service
-	logger         *logging.Logger
-	mu             sync.RWMutex
-	allowedOrigins []string
+	clients                  map[*WebSocketClient]bool
+	register                 chan *WebSocketClient
+	unregister               chan *WebSocketClient
+	broadcast                chan *MetricsUpdate
+	service                  *Service
+	logger                   *logging.Logger
+	mu                       sync.RWMutex
+	allowedOrigins           []string
+	sameOriginWhenNoneListed bool
 
 	// Connection limiting per client IP
 	connCounts     map[string]int
@@ -393,6 +394,11 @@ func (h *WebSocketHub) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			return false
 		},
 	}
+	// With no check of its own the upgrader takes a request with no Origin, or one whose Origin host is
+	// the request's Host: the server's own page, and no other.
+	if h.sameOriginWhenNoneListed && len(h.allowedOrigins) == 0 {
+		localUpgrader.CheckOrigin = nil
+	}
 	// Enforce per-IP connection limit
 	ip := security.ClientIP(r)
 	if h.connLimitPerIP > 0 {
@@ -433,6 +439,14 @@ func (h *WebSocketHub) SetAllowedOrigins(origins []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.allowedOrigins = origins
+}
+
+// RequireSameOriginWhenNoneListed makes an empty list of allowed origins mean the server's own page only,
+// not every origin (security.managed_deployment). Call it before the server serves.
+func (h *WebSocketHub) RequireSameOriginWhenNoneListed() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.sameOriginWhenNoneListed = true
 }
 
 // SetConnectionLimitPerIP configures the maximum concurrent WebSocket connections per client IP

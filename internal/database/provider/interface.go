@@ -65,6 +65,9 @@ type DatabaseConfig struct {
 	// Performance Settings
 	SlowQueryThreshold time.Duration `mapstructure:"slow_query_threshold"`
 	LogLevel           string        `mapstructure:"log_level"` // "silent", "error", "warn", "info"
+
+	// RequireSupportedMySQL refuses MariaDB and MySQL before 8.0.17 (security.managed_deployment).
+	RequireSupportedMySQL bool `mapstructure:"-"`
 }
 
 // String prints the configuration for a log or a %v, so a %v or %+v of the

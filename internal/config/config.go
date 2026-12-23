@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -169,6 +170,10 @@ type Config struct {
 		// create a keyless agent as before, EnrolmentStrict lets in only an agent the admin key holder approved
 		// by its key. See ValidateAgentEnrolment.
 		AgentEnrolment string `mapstructure:"agent_enrolment"`
+		// ManagedDeployment says the installation is managed from outside: see ValidateManagedDeployment.
+		ManagedDeployment bool `mapstructure:"managed_deployment"`
+		// MetricsAPIKey opens /api/v1/metrics/prometheus and nothing else.
+		MetricsAPIKey string `mapstructure:"metrics_api_key"`
 		// Test mode to bypass security validations (for E2E testing)
 		ValidationTestMode bool `mapstructure:"validation_test_mode"`
 	} `mapstructure:"security"`
@@ -289,6 +294,34 @@ func (c *Config) ValidateAgentEnrolment() error {
 	}
 	if c.Security.AgentEnrolment == EnrolmentStrict && c.Security.AdminAPIKey == "" {
 		return fmt.Errorf("security.agent_enrolment is %q, which needs an admin key (security.admin_api_key): with none, every admin route is open and anybody could approve an agent", EnrolmentStrict)
+	}
+	return nil
+}
+
+// ValidateManagedDeployment stops the start on a setting that would leave the Prometheus address, or a
+// managed installation, open without anybody seeing it. It runs after the secret overrides, which supply
+// the keys. No message quotes a key.
+func (c *Config) ValidateManagedDeployment() error {
+	s := c.Security
+	if key := s.MetricsAPIKey; key != "" {
+		switch {
+		case strings.TrimSpace(key) == "":
+			return errors.New("security.metrics_api_key holds only blanks: set a key, or leave it unset or empty for none")
+		case key == s.AdminAPIKey:
+			return errors.New("security.metrics_api_key and security.admin_api_key are the same: give the metrics address a key of its own")
+		case key == s.AgentAPIKey:
+			return errors.New("security.metrics_api_key and security.agent_api_key are the same: give the metrics address a key of its own")
+		}
+	}
+	if !s.ManagedDeployment {
+		return nil
+	}
+	if strings.TrimSpace(s.AdminAPIKey) == "" {
+		return errors.New("security.managed_deployment is on, which needs an admin key (security.admin_api_key): with none, the whole API is open")
+	}
+	// The exact value that selects the test-mode router and the test database settings.
+	if os.Getenv("SHELLY_SECURITY_VALIDATION_TEST_MODE") == "true" {
+		return errors.New("security.managed_deployment is on and SHELLY_SECURITY_VALIDATION_TEST_MODE is \"true\": test mode drops protections, so unset one of the two")
 	}
 	return nil
 }
@@ -417,13 +450,15 @@ func setDefaults() {
 	// Security defaults
 	viper.SetDefault("security.use_proxy_headers", false)
 	viper.SetDefault("security.trusted_proxies", []string{})
-	viper.SetDefault("security.cors.allowed_origins", []string{}) // empty => *
+	viper.SetDefault("security.cors.allowed_origins", []string{}) // empty => *, or none when managed
 	viper.SetDefault("security.cors.allowed_methods", []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"})
 	viper.SetDefault("security.cors.allowed_headers", []string{"Content-Type", "Authorization", "X-Requested-With"})
 	viper.SetDefault("security.cors.max_age", 86400)
 	// Admin API key disabled by default (empty)
 	viper.SetDefault("security.admin_api_key", "")
 	viper.SetDefault("security.agent_api_key", "")
+	viper.SetDefault("security.managed_deployment", false)
+	viper.SetDefault("security.metrics_api_key", "")
 	viper.SetDefault("security.agent_enrolment", EnrolmentOpen)
 	viper.SetDefault("provisioning.enrolment", EnrolmentOpen)
 	viper.SetDefault("provisioning.agent_seed", "")

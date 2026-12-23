@@ -349,6 +349,8 @@ func startServer() {
 	}
 	if cfg != nil {
 		apiHandler.SetAgentEnrolment(cfg.Security.AgentEnrolment)
+		apiHandler.SetMetricsAPIKey(cfg.Security.MetricsAPIKey)
+		apiHandler.SetManagedDeployment(cfg.Security.ManagedDeployment)
 	}
 	// The status route reports this, so the UI can say a stored schedule is not running here.
 	apiHandler.SetDriftSchedulerEnabled(cfg != nil && cfg.Drift.SchedulerEnabled)
@@ -477,7 +479,7 @@ func startServer() {
 <style>body{font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif;padding:24px;color:#0f172a}a{color:#2563eb;text-decoration:none}a:hover{text-decoration:underline}.note{color:#475569}</style>
 </head><body>
 <h1>Shelly Manager</h1>
-<p>API is running. Explore <a href="/api/v1/version">/api/v1/version</a> or see docs under <code>docs/</code> in the repo. When an admin key is configured, the other API routes need a key, except /api/v1/metrics/prometheus.</p>
+<p>API is running. Explore <a href="/api/v1/version">/api/v1/version</a> or see docs under <code>docs/</code> in the repo. When an admin key is configured, the other API routes need a key, except /api/v1/metrics/prometheus, which has a key of its own.</p>
 <p class="note">UI note: Run the SPA with <code>make ui-dev</code> (Vite) or build with <code>make ui-build</code> to serve <code>ui/dist</code> from the Go server.</p>
 </body></html>`)
 		}).Methods("GET")
@@ -639,6 +641,9 @@ func initApp() {
 		log.Fatalf("Failed to read secrets: %v", err)
 	}
 	if err = cfg.ValidateAgentEnrolment(); err != nil {
+		log.Fatalf("Invalid configuration: %v", err)
+	}
+	if err = cfg.ValidateManagedDeployment(); err != nil {
 		log.Fatalf("Invalid configuration: %v", err)
 	}
 

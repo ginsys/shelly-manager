@@ -38,6 +38,8 @@ func (c *Config) GetDatabaseConfig() provider.DatabaseConfig {
 		Options:  c.Database.Options,
 		Username: c.Database.Username,
 		Password: c.Database.Password,
+
+		RequireSupportedMySQL: c.Security.ManagedDeployment,
 	}
 
 	// Handle backward compatibility - if no provider specified, use legacy path
