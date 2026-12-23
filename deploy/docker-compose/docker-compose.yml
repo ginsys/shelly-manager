@@ -18,7 +18,11 @@ services:
       # Server Configuration
       - SHELLY_SERVER_PORT=${SERVER_PORT:-8080}
       - SHELLY_SERVER_HOST=${SERVER_HOST:-0.0.0.0}
-      
+      # HTTPS: set both or neither, as paths inside the container, and mount the two files there
+      # (for example ./tls:/app/tls:ro), readable by user 10001.
+      - SHELLY_SERVER_TLS_CERT_FILE=${SERVER_TLS_CERT_FILE:-}
+      - SHELLY_SERVER_TLS_KEY_FILE=${SERVER_TLS_KEY_FILE:-}
+
       # Discovery Configuration
       - SHELLY_DISCOVERY_ENABLED=${DISCOVERY_ENABLED:-true}
       - SHELLY_DISCOVERY_NETWORKS=${DISCOVERY_NETWORKS:-192.168.1.0/24}

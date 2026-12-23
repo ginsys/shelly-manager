@@ -12,6 +12,7 @@ import (
 // Liveness asks no database: while the database does not answer, /livez says the server runs and
 // /readyz says it is not ready.
 func TestLivez_AnswersWhileTheDatabaseDoesNot(t *testing.T) {
+	t.Setenv(testModeEnv, "") // make test sets it, and then SetupRoutesWithLogger gives the test router
 	db, cleanup := testutil.TestDatabase(t)
 	defer cleanup()
 	handler := NewHandlerWithLogger(db, nil, nil, nil, logging.GetDefault())

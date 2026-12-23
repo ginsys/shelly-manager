@@ -139,6 +139,15 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 	garbage := filepath.Join(dir, "garbage")
 	writeFile(t, garbage, []byte("not a certificate"))
 	missing := filepath.Join(dir, "missing")
+	leaf := newPair(t, "leaf")
+	leafKey := filepath.Join(dir, "leaf.key")
+	writeFile(t, leafKey, leaf.key)
+	intermediate := newPair(t, "intermediate").cert
+	unfinished := filepath.Join(dir, "unfinished")
+	writeFile(t, unfinished, append(append([]byte(nil), leaf.cert...), intermediate[:len(intermediate)/2]...))
+	notACert := filepath.Join(dir, "not-a-cert")
+	writeFile(t, notACert, append(append([]byte(nil), leaf.cert...),
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("junk")})...))
 
 	for name, c := range map[string]struct {
 		cert, key string
@@ -150,6 +159,8 @@ func TestServerTLS_AnUnusableSettingStopsTheStart(t *testing.T) {
 		"key missing":                {certFile, missing, []string{"server.tls.key_file:"}},
 		"certificate is not one":     {garbage, keyFile, []string{"server.tls.cert_file", "server.tls.key_file"}},
 		"key of another certificate": {certFile, otherKey, []string{"server.tls.cert_file", "server.tls.key_file"}},
+		"unfinished intermediate":    {unfinished, leafKey, []string{"server.tls.cert_file", "unfinished"}},
+		"intermediate that is none":  {notACert, leafKey, []string{"server.tls.cert_file"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := serverTLS(c.cert, c.key, func(error) {})
@@ -234,12 +245,61 @@ func TestCertReloader_KeepsThePreviousPairAndWarnsOncePerChange(t *testing.T) {
 func TestCertReloader_LooksAtTheFilesOncePerInterval(t *testing.T) {
 	dir := testutil.TempDir(t)
 	certFile, keyFile := writePair(t, dir, newPair(t, "old"))
-	addr, _, _, _ := serveWithCert(t, certFile, keyFile, time.Hour, okHandler())
-	_ = servedName(t, addr)
+	reloader, err := newCertReloader(certFile, keyFile, time.Hour, func(err error) { t.Errorf("warning: %v", err) })
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	served := func() string {
+		pair, err := reloader.certificate(nil)
+		if err != nil {
+			t.Fatalf("certificate: %v", err)
+		}
+		return pair.Leaf.Subject.CommonName
+	}
 	writePair(t, dir, newPair(t, "new"))
-	if got := servedName(t, addr); got != "old" {
+	if got := served(); got != "old" {
 		t.Fatalf("served %q within the interval, want the pair already loaded", got)
 	}
+	reloader.mu.Lock()
+	reloader.checked = reloader.checked.Add(-time.Hour)
+	reloader.mu.Unlock()
+	if got := served(); got != "new" {
+		t.Fatalf("served %q after the interval", got)
+	}
+}
+
+// A read that hangs holds up its own handshake; the others get the pair already loaded. The blocked
+// warning stands for the hanging read.
+func TestCertReloader_ASlowReadHoldsNoOtherHandshake(t *testing.T) {
+	dir := testutil.TempDir(t)
+	certFile, keyFile := writePair(t, dir, newPair(t, "old"))
+	blocked, release := make(chan struct{}), make(chan struct{})
+	reloader, err := newCertReloader(certFile, keyFile, 0, func(error) {
+		close(blocked)
+		<-release
+	})
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	writeFile(t, certFile, []byte("not a certificate"))
+	first, second := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(first)
+		_, _ = reloader.certificate(nil)
+	}()
+	<-blocked
+	go func() {
+		defer close(second)
+		_, _ = reloader.certificate(nil)
+	}()
+	select {
+	case <-second:
+	case <-time.After(2 * time.Second):
+		t.Error("a second handshake waits for the first one's read")
+	}
+	close(release)
+	<-first
+	<-second
 }
 
 // Many handshakes arrive at once while the files change: run with -race.
@@ -274,6 +334,8 @@ func TestServeTLS_AStopAnswersTheRunningRequest(t *testing.T) {
 	dir := testutil.TempDir(t)
 	certFile, keyFile := writePair(t, dir, newPair(t, "old"))
 	started, release := make(chan struct{}), make(chan struct{})
+	releaseHandler := sync.OnceFunc(func() { close(release) })
+	defer releaseHandler()
 	addr, _, cancel, done := serveWithCert(t, certFile, keyFile, time.Hour, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		close(started)
 		<-release
@@ -295,10 +357,16 @@ func TestServeTLS_AStopAnswersTheRunningRequest(t *testing.T) {
 		answer <- "HTTP/" + strconv.Itoa(resp.ProtoMajor) + " " + string(body)
 	}()
 
-	<-started
+	select {
+	case <-started:
+	case got := <-answer:
+		t.Fatalf("the request ended before the handler: %s", got)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request never reached the handler")
+	}
 	cancel()
 	waitForListener(t, addr, false, 3*time.Second)
-	close(release)
+	releaseHandler()
 
 	if got := <-answer; got != "HTTP/2 finished" {
 		t.Fatalf("answer %q", got)

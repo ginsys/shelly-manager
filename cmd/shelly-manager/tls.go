@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -42,9 +45,10 @@ type certReloader struct {
 	interval          time.Duration
 	warn              func(error)
 
-	mu              sync.Mutex
-	pair            *tls.Certificate
-	certPEM, keyPEM []byte // the files pair was made from
+	pair atomic.Pointer[tls.Certificate] // what handshakes get
+
+	mu              sync.Mutex // held by the one handshake that reads the files; guards what follows
+	certPEM, keyPEM []byte     // the files pair was made from
 	checked         time.Time
 	reported        [sha256.Size]byte // the fault already reported, zero after a good read
 }
@@ -63,8 +67,16 @@ func (r *certReloader) tlsConfig() *tls.Config {
 }
 
 func (r *certReloader) certificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	// No handshake waits for another one's read: a slow file system holds up one of them only.
+	if r.mu.TryLock() {
+		r.reload()
+		r.mu.Unlock()
+	}
+	return r.pair.Load(), nil
+}
+
+// reload reads the files when the interval has passed. The caller holds mu.
+func (r *certReloader) reload() {
 	if now := time.Now(); now.Sub(r.checked) >= r.interval {
 		r.checked = now
 		seen, err := r.load()
@@ -76,7 +88,6 @@ func (r *certReloader) certificate(*tls.ClientHelloInfo) (*tls.Certificate, erro
 			r.warn(err)
 		}
 	}
-	return r.pair, nil
 }
 
 // load reads both files and takes their pair when they changed. With an error, seen stands for what
@@ -96,11 +107,33 @@ func (r *certReloader) load() (seen [sha256.Size]byte, err error) {
 		return seen, nil
 	}
 	pair, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err == nil {
+		err = wholeChain(certPEM, pair.Certificate)
+	}
 	if err != nil {
 		// The parse error says what is wrong and quotes nothing from the files.
 		err = fmt.Errorf("server.tls.cert_file and server.tls.key_file: %w", err)
 		return sha256.Sum256(bytes.Join([][]byte{certPEM, keyPEM}, []byte{0})), err
 	}
-	r.pair, r.certPEM, r.keyPEM = &pair, certPEM, keyPEM
+	r.pair.Store(&pair)
+	r.certPEM, r.keyPEM = certPEM, keyPEM
 	return seen, nil
+}
+
+// wholeChain refuses what X509KeyPair passes over: an unfinished PEM block, as a file that is still
+// being written has, and an intermediate that is no certificate.
+func wholeChain(certPEM []byte, chain [][]byte) error {
+	blocks := 0
+	for block, rest := pem.Decode(certPEM); block != nil; block, rest = pem.Decode(rest) {
+		blocks++
+	}
+	if blocks != bytes.Count(certPEM, []byte("-----BEGIN ")) {
+		return errors.New("a PEM block is unfinished or malformed")
+	}
+	for _, der := range chain {
+		if _, err := x509.ParseCertificate(der); err != nil {
+			return err
+		}
+	}
+	return nil
 }
