@@ -84,7 +84,7 @@ func newProvisionerRun(t *testing.T) *provisionerRun {
 func (p *provisionerRun) command(ctx context.Context, env []string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, p.binary, args...)
 	cmd.Dir = p.home
-	cmd.Env = append([]string{"HOME=" + p.home, "PATH=" + p.shimDir}, env...)
+	cmd.Env = append([]string{"HOME=" + p.home, "PATH=" + p.shimDir, "SHELLY_NETWORK_INTERFACE=wlan0"}, env...)
 	return cmd
 }
 

@@ -32,7 +32,7 @@ func TestStatusCommand_NeverSaysAvailableForAnUnavailableDevice(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(shimDir, "nmcli"), []byte(shim), 0o755))
 
 	cmd := exec.Command(binary, "--config", config, "status")
-	cmd.Env = []string{"PATH=" + shimDir, "NMCLI_CALL_LOG=" + callLog, "NMCLI_DEVICE_STATUS=wlo1:wifi:unavailable"}
+	cmd.Env = []string{"PATH=" + shimDir, "NMCLI_CALL_LOG=" + callLog, "NMCLI_DEVICE_STATUS=wlo1:wifi:unavailable", "SHELLY_NETWORK_INTERFACE=wlo1"}
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(out))
 

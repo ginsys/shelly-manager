@@ -33,7 +33,9 @@ func TestAgentWithoutAPIURL_StopsAndSaysWhy(t *testing.T) {
 		"SHELLY_PROVISIONER_TEST_CHILD=1",
 		"SHELLY_PROVISIONER_TEST_CONFIG=" + configPath,
 		"HOME=" + t.TempDir(),
-		"PATH=" + os.Getenv("PATH"),
+		// Empty, so that the agent can never reach the host's nmcli.
+		"PATH=" + t.TempDir(),
+		"SHELLY_NETWORK_INTERFACE=wlan0",
 	}
 	out, err := cmd.CombinedOutput()
 
