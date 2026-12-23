@@ -212,12 +212,6 @@ func TestNewService(t *testing.T) {
 	assert.NotNil(t, service)
 	assert.Equal(t, db, service.db)
 	assert.Equal(t, logger, service.logger)
-
-	// Verify tables were migrated
-	var tableCount int64
-	db.Table("config_templates").Count(&tableCount)
-	db.Table("device_configs").Count(&tableCount)
-	db.Table("config_histories").Count(&tableCount)
 }
 
 func TestImportFromDevice_Gen1(t *testing.T) {

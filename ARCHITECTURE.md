@@ -20,7 +20,7 @@ Packages in `internal/`:
 - `discovery`: finds devices by HTTP scan and mDNS. It finds and does not store.
 - `service`: the business layer for devices. It stores discovered devices, builds and caches a client for each device, and keeps the stored login of a device working.
 - `configuration`: the desired configuration of each device, the templates it is built from, apply, verify, drift detection, rollback and the drift scheduler.
-- `database`: models, migrations and one provider for each database (sqlite, postgresql, mysql). `database/restore` swaps in a stored SQLite backup at the next start, never under a running server.
+- `database`: models, the database upgrade and one provider for each database (sqlite, postgresql, mysql). The upgrade (`upgrade.go`, `upgrade_lock.go`) is one list of numbered steps, run at start under one database lock and recorded in `schema_steps`. It is the only code that changes the schema. `database/restore` swaps in a stored SQLite backup at the next start, never under a running server.
 - `sync` and `plugins/sync/*`: export and import. The engine runs a plugin (`sma`, `json`, `yaml`, `gitops`, `opnsense`, `backup`). The `opnsense` plugin uses the OPNsense client in `internal/opnsense`.
 - `api`: the HTTP routes (`router_routes.go`), handlers and security middleware. `metrics` and `notification` hold the metrics stream and the notification channels and rules.
 - `redact`, `security`, `agentkey`: shared guards. `redact` is the one rule for which JSON keys are secrets, used by the routes and the exports. `security` compares API keys, reads secrets and decides the client address of a request (`clientip.go`). `agentkey` defines the agent identity and uses the standard library only, so the agent does not link the database drivers.
@@ -82,6 +82,8 @@ Export runs the other way: `SyncEngine.Export` loads the data, masks secrets unl
 | A package's tests make no call that leaves the host through the default HTTP transport, the default resolver or `netguard`. Raw dials, multicast and database drivers are not covered. | `dialguard.Main` in the package's `TestMain`, and `TestEveryTestPackageCallsMain` in `internal/testutil/dialguard/dialguard_test.go`, which fails when a test package does not call it |
 | TypeScript type errors never go up. | CI job "Frontend Unit Tests": `npm run typecheck:baseline` against `ui/typecheck-baseline.json` |
 | `.go-version` is the one Go version. `go.mod`, `mise.toml` and the Dockerfiles match it at major and minor, and the workflows do not hardcode a version. A different `toolchain` line in `go.mod` only warns. | CI job "Validate Go Version": `scripts/check-go-version.sh` |
+| Only the database upgrade changes the schema. A change to a model needs a new upgrade step. | `TestNewService_ChangesNoSchema` in `internal/configuration/config_templates_owner_test.go`, `TestUpgrade_ModelsMatchTheSteps` in `internal/database/upgrade_sqlite_test.go` |
+| An interrupted upgrade finishes at the next start. | `TestUpgrade_KilledProcessRecovers` and `TestUpgradeProviders_KilledProcessRecovers` in `internal/database/upgrade_interrupt_test.go` |
 | Which package may import which. | By review only. The `depguard` linter is off in `.golangci.yml`. |
 
 ## 5. Boundaries

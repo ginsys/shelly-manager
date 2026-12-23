@@ -45,16 +45,16 @@ Pin the new tag for **both** images, in the place your install keeps it.
 | Helm, Kurel | there is no chart or Kurel package yet: the two README files in `deploy/kubernetes/` describe plans |
 | The provisioner on a host | download the archive of the tag and `SHA256SUMS`, run `sha256sum -c --ignore-missing SHA256SUMS`, unpack the archive and replace the `shelly-provisioner` binary |
 
-Then recreate the manager (on a rolling update, scale it to 0 first: the new pod would start
-while the old pod still has the SQLite file open). At start it repairs and migrates the database, and **a migration cannot be
-undone**: this is why the backup comes first. Read [the database upgrade guide](database-upgrade.md)
-for what the repair does.
+Then stop the old manager and start the new one (on a rolling update, scale it to 0 first). An older manager
+does not take the upgrade lock, and with SQLite it still has the file open. At start the new one upgrades the
+database, and **an upgrade cannot be undone**: this is why the backup comes first. Read
+[the database upgrade guide](database-upgrade.md) for how the upgrade runs and what the repair does.
 
-**If the manager refuses to start,** read its error and the table in
-[When startup refuses](database-upgrade.md#when-startup-refuses). A refusal in the first check (the preflight),
-and a failure in the data step on SQLite or PostgreSQL, leave the database as it was: fix the rows the error
-names, or pin the previous tag against that database. A failure later in the repair leaves the database
-partly repaired and the next start resumes it. This page gives no way back from that state.
+**If the manager refuses to start,** read its error, which names the upgrade step that failed, and the table in
+[When startup refuses](database-upgrade.md#when-startup-refuses). On SQLite and PostgreSQL the failed step leaves
+the database as it was before that step: fix the cause and start again, or, if no step was recorded in the
+`schema_steps` table, pin the previous tag against that database. MySQL keeps the part of the step that was done,
+and the next start repeats the step. This page gives no way back from that state.
 
 ## Roll back
 

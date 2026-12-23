@@ -1,0 +1,231 @@
+package database
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/logging"
+)
+
+// makeOldDatabase builds a filled database with tables step 1 has to repair and widen: the legacy
+// config_templates and a devices table that lacks most columns.
+func makeOldDatabase(t *testing.T, target upgradeTarget) provider.DatabaseConfig {
+	t.Helper()
+	cfg := target.open(t)
+	execAll(t, openTarget(t, cfg), target.legacyDDL,
+		insertLegacyTemplate("wildcard", "all", `{}`),
+		insertLegacyTemplate("concrete", "SHSW-1", `{}`),
+		"CREATE TABLE devices (id integer PRIMARY KEY, ip varchar(191), mac varchar(191) NOT NULL, type text, name text)",
+		"INSERT INTO devices (id, ip, mac, type, name) VALUES (1, '192.0.2.1', 'AA0000000001', 'SHSW-1', 'kitchen')",
+		"INSERT INTO devices (id, ip, mac, type, name) VALUES (2, '192.0.2.2', 'AA0000000002', 'SHPLG-S', 'plug')")
+	return cfg
+}
+
+var oldRows = map[string]string{
+	"SELECT name FROM devices ORDER BY id":             "[kitchen plug]",
+	"SELECT scope FROM config_templates ORDER BY name": "[device_type global]",
+}
+
+// schemaOf lists every column, with whether it takes NULL, and every index.
+func schemaOf(t *testing.T, cfg provider.DatabaseConfig) []string {
+	t.Helper()
+	query := map[string]string{
+		"sqlite": `SELECT m.name || '.' || c.name || ' ' || c."notnull" FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table'
+			UNION ALL SELECT 'index ' || name FROM sqlite_master WHERE type = 'index' ORDER BY 1`,
+		"postgresql": `SELECT table_name || '.' || column_name || ' ' || is_nullable FROM information_schema.columns WHERE table_schema = 'public'
+			UNION ALL SELECT 'index ' || indexname FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1`,
+		"mysql": `SELECT CONCAT(table_name, '.', column_name, ' ', is_nullable, ' ', COALESCE(collation_name, '')) FROM information_schema.columns WHERE table_schema = DATABASE()
+			UNION ALL SELECT DISTINCT CONCAT('index ', table_name, '.', index_name) FROM information_schema.statistics WHERE table_schema = DATABASE() ORDER BY 1`,
+	}[cfg.Provider]
+	var schema []string
+	require.NoError(t, openTarget(t, cfg).Raw(query).Scan(&schema).Error)
+	require.NotEmpty(t, schema)
+	return schema
+}
+
+func assertRecovered(t *testing.T, cfg provider.DatabaseConfig, want []string) {
+	t.Helper()
+	startOnce(t, cfg)
+	db := openTarget(t, cfg)
+	for query, rows := range oldRows {
+		var got []string
+		require.NoError(t, db.Raw(query).Scan(&got).Error)
+		assert.Equal(t, rows, fmt.Sprint(got), query)
+	}
+	assert.Equal(t, want, schemaOf(t, cfg), "a step stayed half done")
+	assertEveryStepRecordedOnce(t, cfg)
+}
+
+// wasKilled starts a server that ends itself as asked. It reports false when the start finished,
+// which means that the upgrade never reached the point.
+func wasKilled(t *testing.T, child upgradeChild) bool {
+	t.Helper()
+	cmd, out := upgradeCommand(t, child)
+	err := cmd.Run()
+	if err == nil {
+		return false
+	}
+	require.Equal(t, -1, cmd.ProcessState.ExitCode(), "the start failed by itself:\n%s", lastLines(out.String()))
+	return true
+}
+
+func testKilledUpgrade(t *testing.T, targets []upgradeTarget) {
+	for _, target := range targets {
+		var want []string
+		require.True(t, t.Run(target.name+"/uninterrupted", func(t *testing.T) {
+			cfg := makeOldDatabase(t, target)
+			startOnce(t, cfg)
+			want = schemaOf(t, cfg)
+		}))
+
+		// "after step" is before the record, "after record" is inside the transaction on SQLite and
+		// PostgreSQL, "committed" is after the step.
+		for _, point := range []string{"locked", "before step", "after step", "after record", "committed"} {
+			t.Run(target.name+"/"+point, func(t *testing.T) {
+				cfg := makeOldDatabase(t, target)
+				require.True(t, wasKilled(t, upgradeChild{Config: cfg, KillAt: point}), "the point was not reached")
+				assertRecovered(t, cfg, want)
+			})
+		}
+
+		// One start takes seconds on MySQL, so CI takes every fifth statement there to stay inside
+		// the job's time limit. A run elsewhere takes all.
+		stride := 1
+		if target.name == "mysql" && os.Getenv("CI") != "" {
+			stride = 5
+		}
+		last := 0
+		for write, killed := 1, true; killed; write += stride {
+			t.Run(fmt.Sprintf("%s/write %d", target.name, write), func(t *testing.T) {
+				cfg := makeOldDatabase(t, target)
+				if killed = wasKilled(t, upgradeChild{Config: cfg, KillWrite: write}); killed {
+					assertRecovered(t, cfg, want)
+				}
+			})
+			if t.Failed() {
+				return
+			}
+			if killed {
+				last = write
+			}
+		}
+		t.Logf("%s: killed before writing statements 1 to %d, step %d", target.name, last, stride)
+		assert.Greater(t, last, 20, "the statements of step 1 were not counted")
+	}
+}
+
+func TestUpgrade_KilledProcessRecovers(t *testing.T) {
+	testKilledUpgrade(t, sqliteUpgradeTargets())
+}
+
+func TestUpgradeProviders_KilledProcessRecovers(t *testing.T) {
+	testKilledUpgrade(t, serverUpgradeTargets())
+}
+
+// probeStep creates a table and then does what the test asks.
+func probeStep(number int, then func(db *gorm.DB) error) upgradeStep {
+	return upgradeStep{number: number, name: "probe", run: func(db *gorm.DB, _ *logging.Logger) error {
+		if err := db.Exec("CREATE TABLE IF NOT EXISTS probe (id integer)").Error; err != nil {
+			return err
+		}
+		return then(db)
+	}}
+}
+
+func recordedSteps(t *testing.T, db *gorm.DB) []int {
+	t.Helper()
+	var numbers []int
+	require.NoError(t, db.Raw("SELECT number FROM schema_steps ORDER BY number").Scan(&numbers).Error)
+	return numbers
+}
+
+func testFailingStep(t *testing.T, targets []upgradeTarget) {
+	for _, target := range targets {
+		t.Run(target.name, func(t *testing.T) {
+			db := openTarget(t, target.open(t))
+			logger := testLogger(t)
+			failing := append(upgradeSteps(), probeStep(2, func(*gorm.DB) error { return errors.New("no luck") }))
+
+			err := upgradeDatabase(db, logger, failing, time.Minute)
+			require.ErrorContains(t, err, "database upgrade step 2 (probe): no luck")
+			assert.Equal(t, []int{1}, recordedSteps(t, db))
+			// MySQL commits the table; the others undo the whole step.
+			assert.Equal(t, target.name == "mysql", db.Migrator().HasTable("probe"))
+
+			var ran []string
+			upgradeHook = func(point string, _ *gorm.DB) { ran = append(ran, point) }
+			t.Cleanup(func() { upgradeHook = nil })
+			fixed := append(upgradeSteps(), probeStep(2, func(*gorm.DB) error { return nil }))
+			require.NoError(t, upgradeDatabase(db, logger, fixed, time.Minute))
+			assert.Equal(t, []string{"locked", "committed", "before step", "after step", "after record", "committed"}, ran,
+				"only step 2 runs")
+			assert.Equal(t, []int{1, 2}, recordedSteps(t, db))
+
+			// A record from a newer server stops nothing here.
+			require.NoError(t, db.Exec("INSERT INTO schema_steps (number, name, finished_at) VALUES (99, 'later', 0)").Error)
+			ran = nil
+			require.NoError(t, upgradeDatabase(db, logger, fixed, time.Minute))
+			assert.Empty(t, ran, "an up-to-date database takes no lock")
+		})
+	}
+}
+
+func TestUpgrade_FailingStep(t *testing.T) { testFailingStep(t, sqliteUpgradeTargets()) }
+
+func TestUpgradeProviders_FailingStep(t *testing.T) { testFailingStep(t, serverUpgradeTargets()) }
+
+// endConnection ends the upgrade's own connection from another one, as a network fault would.
+func endConnection(t *testing.T, conn, other *gorm.DB) {
+	t.Helper()
+	id, end := "SELECT pg_backend_pid()", "SELECT pg_terminate_backend(%d)"
+	if conn.Name() == "mysql" {
+		id, end = "SELECT CONNECTION_ID()", "KILL %d"
+	}
+	var connection int64
+	require.NoError(t, conn.Raw(id).Scan(&connection).Error)
+	require.NoError(t, other.Exec(fmt.Sprintf(end, connection)).Error)
+}
+
+// A server that lost the connection that holds the lock does not go on: not in a step, not between
+// steps. SQLite has no such connection.
+func TestUpgradeProviders_LostLock(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		for _, where := range []string{"in a step", "between steps"} {
+			t.Run(target.name+"/"+where, func(t *testing.T) {
+				cfg := target.open(t)
+				db, other := openTarget(t, cfg), openTarget(t, cfg)
+				logger := testLogger(t)
+				steps := append(upgradeSteps(), probeStep(2, func(conn *gorm.DB) error {
+					if where == "in a step" {
+						endConnection(t, conn, other)
+					}
+					return nil // as a step that did not notice
+				}), probeStep(3, func(*gorm.DB) error { return nil }))
+				if where == "between steps" {
+					upgradeHook = func(point string, conn *gorm.DB) {
+						if point == "committed" && len(recordedSteps(t, other)) == 2 {
+							endConnection(t, conn, other)
+						}
+					}
+					t.Cleanup(func() { upgradeHook = nil })
+				}
+
+				require.Error(t, upgradeDatabase(db, logger, steps, time.Minute))
+				assert.Len(t, recordedSteps(t, other), map[string]int{"in a step": 1, "between steps": 2}[where])
+
+				upgradeHook = nil
+				steps[1] = probeStep(2, func(*gorm.DB) error { return nil })
+				require.NoError(t, upgradeDatabase(db, logger, steps, time.Minute))
+				assert.Equal(t, []int{1, 2, 3}, recordedSteps(t, other))
+			})
+		}
+	}
+}

@@ -12,10 +12,9 @@ import (
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
-// config_templates is migrated in one place, the database Manager's migration, which
-// runs the legacy fixups first and stops startup when it fails. The service and the
-// repository never migrate it, so these two tests fail if either grows its own
-// AutoMigrate for the table again.
+// The schema is changed in one place, the database upgrade, which runs the legacy fixups
+// first and stops startup when a step fails. These two tests fail if the service or the
+// repository grows its own AutoMigrate again.
 
 func bareDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -24,16 +23,16 @@ func bareDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-func TestNewService_DoesNotMigrateConfigTemplates(t *testing.T) {
+func TestNewService_ChangesNoSchema(t *testing.T) {
 	db := bareDB(t)
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 	require.NoError(t, err)
 
 	NewService(db, logger)
 
-	assert.False(t, db.Migrator().HasTable("config_templates"),
-		"NewService must not migrate config_templates; the database Manager owns that")
-	assert.True(t, db.Migrator().HasTable("device_configs"), "the service still migrates its own tables")
+	tables, err := db.Migrator().GetTables()
+	require.NoError(t, err)
+	assert.Empty(t, tables)
 }
 
 func TestNewGormConfigRepository_MigratesNothing(t *testing.T) {

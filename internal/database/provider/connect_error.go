@@ -93,6 +93,7 @@ var postgresStates = map[string]string{
 	"40001": "serialization failure",
 	"40P01": "deadlock detected",
 	"57014": "query canceled",
+	"55P03": "lock not available",
 }
 
 // mysqlErrors names the server error numbers an operator meets most when a

@@ -16,7 +16,6 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/logging"
-	"github.com/ginsys/shelly-manager/internal/notification"
 )
 
 // Manager is the database manager that uses the provider abstraction layer
@@ -78,7 +77,7 @@ func RestoreTarget(config provider.DatabaseConfig) (string, bool) {
 	return "", false
 }
 
-// openManager creates the provider, connects, and migrates the schema.
+// openManager creates the provider, connects, and upgrades the database.
 func openManager(factory *provider.Factory, config provider.DatabaseConfig, logger *logging.Logger) (*Manager, error) {
 	// Create provider instance
 	dbProvider, err := factory.Create(config.Provider)
@@ -91,52 +90,14 @@ func openManager(factory *provider.Factory, config provider.DatabaseConfig, logg
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
-	// Repair legacy schemas before AutoMigrate runs. AutoMigrate cannot add a
-	// NOT NULL column to a populated table, so an unrepaired upgrade aborts
-	// startup outright (#275).
-	if err := runPreMigrationFixups(dbProvider.GetDB(), logger); err != nil {
+	if err := upgradeDatabase(dbProvider.GetDB(), logger, upgradeSteps(), upgradeWaitLimit); err != nil {
 		if closeErr := dbProvider.Close(); closeErr != nil {
-			logger.WithFields(map[string]any{"closeError": closeErr}).Error("Failed to close database provider after pre-migration error")
+			logger.WithFields(map[string]any{"closeError": closeErr}).Error("Failed to close database provider after upgrade error")
 		}
-		return nil, fmt.Errorf("failed to prepare database schema for migration: %w", err)
+		return nil, err
 	}
 
-	// Auto-migrate all models to ensure schema is up-to-date
-	if err := dbProvider.Migrate(
-		&Device{},
-		&DiscoveredDevice{},
-		&ExportHistory{},
-		&ImportHistory{},
-		&notification.NotificationChannel{},
-		&notification.NotificationRule{},
-		&notification.NotificationHistory{},
-		&notification.NotificationTemplate{},
-		&configuration.ResolutionPolicy{},
-		&configuration.ResolutionRequest{},
-		&configuration.ResolutionHistory{},
-		&configuration.ResolutionSchedule{},
-		&configuration.ResolutionMetrics{},
-		&configuration.DriftDetectionSchedule{},
-		&configuration.DriftDetectionRun{},
-		&configuration.DriftScheduleDevice{},
-		&ConfigTemplate{},
-		&configuration.DbDeviceTag{},
-		&configuration.DesiredConfigHistory{},
-		&ProvisionerAgent{},
-		&ProvisioningTask{},
-	); err != nil {
-		if closeErr := dbProvider.Close(); closeErr != nil {
-			logger.WithFields(map[string]any{"closeError": closeErr}).Error("Failed to close database provider after migration error")
-		}
-		return nil, fmt.Errorf("failed to migrate database: %w", err)
-	}
-
-	if err := useBinaryCollationMySQL(dbProvider.GetDB(), logger); err != nil {
-		if closeErr := dbProvider.Close(); closeErr != nil {
-			logger.WithFields(map[string]any{"closeError": closeErr}).Error("Failed to close database provider after provisioner table error")
-		}
-		return nil, fmt.Errorf("failed to prepare the provisioner tables: %w", err)
-	}
+	warnFoldedCollationMySQL(dbProvider.GetDB(), logger)
 
 	// The enrolment columns were added as nullable; rows from before them become legacy.
 	if err := backfillEnrolmentState(dbProvider.GetDB()); err != nil {
