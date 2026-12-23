@@ -10,8 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -45,6 +47,13 @@ func oneCardStandIn(t *testing.T) string {
 	script := `#!/bin/sh
 echo "$*" >> "$NMCLI_CALL_LOG"
 case "$*" in
+  "connection add"*|"connection up"*|"connection delete"*)
+    if [ -n "$NMCLI_GROUP_LOG" ]; then
+      read -r _ _ _ _ group _ < /proc/$$/stat
+      echo "$2 $group" >> "$NMCLI_GROUP_LOG"
+    fi ;;
+esac
+case "$*" in
   *"device status") printf '%s\n' "$NMCLI_DEVICE_STATUS" ;;
   *"device wifi rescan"*) ;;
   *"device wifi list"*) printf '` + deviceSSID + `::70:6:2437\n' ;;
@@ -59,8 +68,8 @@ case "$*" in
     for binding in $NMCLI_BINDINGS; do
       case "$binding" in "$6="*) printf '%s\n' "${binding#*=}" ;; esac
     done ;;
-  "-g ipv4.route-metric connection show uuid "*)
-    case " $NMCLI_OWNERS_OWN " in *" $6 "*) echo -1 ;; *) echo 20000 ;; esac ;;
+  "-g connection.stable-id connection show uuid "*)
+    case " $NMCLI_OWNERS_OWN " in *" $6 "*) echo ;; *) echo shelly-provisioner ;; esac ;;
 esac
 `
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "nmcli"), []byte(script), 0o755))
@@ -138,7 +147,7 @@ func TestOneCard_ARunChangesTheNamedCardOnly(t *testing.T) {
 		"-t -f SSID,SECURITY,SIGNAL,CHAN,FREQ device wifi list ifname lo",
 		"-t -f NAME,UUID connection show",
 		"-g connection.interface-name connection show uuid " + ownerUUID,
-		"-g ipv4.route-metric connection show uuid " + ownerUUID,
+		"-g connection.stable-id connection show uuid " + ownerUUID,
 	}
 	lines := callLines(t, callLog)
 	for _, line := range lines {
@@ -182,7 +191,8 @@ func TestOneCard_TheDeviceNetworkGetsNoDefaultRouteAndNoDNS(t *testing.T) {
 
 	assert.Contains(t, callLines(t, callLog),
 		"connection add save no type wifi ifname lo con-name "+ownName+" ssid "+deviceSSID+
-			" autoconnect no ipv4.never-default yes ipv4.ignore-auto-routes yes ipv4.ignore-auto-dns yes"+
+			" autoconnect no connection.stable-id shelly-provisioner"+
+			" ipv4.never-default yes ipv4.ignore-auto-routes yes ipv4.ignore-auto-dns yes"+
 			" ipv4.route-metric 20000 ipv6.method disabled")
 }
 
@@ -221,7 +231,7 @@ func TestOneCard_TheOwnProfileIsRemovedAfterEveryRun(t *testing.T) {
 func TestOneCard_ALeftoverIsRemovedOnlyFromTheNamedCard(t *testing.T) {
 	callLog := oneCardStandIn(t)
 	const onCard, onOther, unbound = "bbbbbbbb-0000-0000-0000-000000000001", "bbbbbbbb-0000-0000-0000-000000000002", "bbbbbbbb-0000-0000-0000-000000000003"
-	// An owner's profile with the own name, on the named card, without the own route metric.
+	// An owner's profile with the own name, on the named card, without the own stable id.
 	const owners = "bbbbbbbb-0000-0000-0000-000000000004"
 	t.Setenv("NMCLI_PROFILES", ownName+":"+owners+"\n"+ownName+":"+onCard+"\n"+ownName+":"+onOther+"\n"+ownName+":"+unbound+"\nHomeNet:"+ownerUUID)
 	t.Setenv("NMCLI_BINDINGS", owners+"=lo "+onCard+"=lo "+onOther+"=wlan0 "+ownerUUID+"=lo")
@@ -240,13 +250,14 @@ func TestOneCard_AStopDuringTheAddStillRemovesTheProfile(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
-		for {
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 			if calls, _ := os.ReadFile(callLog); strings.Contains(string(calls), "connection add") {
 				break
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 		cancel()
+		// An add that the stop ends is killed well within this time, and then prints no UUID.
+		time.Sleep(500 * time.Millisecond)
 		_ = os.WriteFile(release, nil, 0o600)
 	}()
 
@@ -254,6 +265,30 @@ func TestOneCard_AStopDuringTheAddStillRemovesTheProfile(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, []string{"connection delete uuid " + ownUUID}, deletes(callLines(t, callLog)))
+}
+
+// A Ctrl-C signals the whole process group of the terminal, so the add and the delete run in their own.
+func TestOneCard_AddAndDeleteRunOutsideTheProcessGroup(t *testing.T) {
+	oneCardStandIn(t)
+	groupLog := filepath.Join(t.TempDir(), "groups.log")
+	t.Setenv("NMCLI_GROUP_LOG", groupLog)
+
+	_, err := runOnCard(t, context.Background(), standInDevice(t, nil))
+	require.NoError(t, err)
+
+	logged, err := os.ReadFile(groupLog)
+	require.NoError(t, err)
+	groups := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(logged)), "\n") {
+		verb, group, _ := strings.Cut(line, " ")
+		groups[verb] = group
+	}
+	own := strconv.Itoa(syscall.Getpgrp())
+	assert.Equal(t, own, groups["up"], "control: a call left in the group reads as the test's own group")
+	for _, verb := range []string{"add", "delete"} {
+		assert.NotEmpty(t, groups[verb], verb)
+		assert.NotEqual(t, own, groups[verb], verb)
+	}
 }
 
 // When add succeeds and prints no UUID, or is stopped half way, the run fails and the profile is removed.
@@ -349,7 +384,7 @@ func TestOneCard_OtherDialsAreNotBound(t *testing.T) {
 func TestOneCard_AnErrorCarriesNothingTheDeviceSent(t *testing.T) {
 	const echoed = "owner-secret"
 	device := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/reboot" {
+		if r.URL.Path == "/reboot" || r.URL.Path == "/shelly" {
 			// An address the HTTP client cannot parse, so its own error quotes it.
 			w.Header().Set("Location", "http://[::1]:"+echoed)
 			w.WriteHeader(http.StatusFound)
@@ -368,6 +403,11 @@ func TestOneCard_AnErrorCarriesNothingTheDeviceSent(t *testing.T) {
 	assert.NotContains(t, err.Error(), echoed)
 
 	err = sp.RebootDevice(context.Background(), target)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), echoed)
+
+	// The first request of a connect goes another way through the code.
+	err = sp.pingDevice(context.Background(), target.IP)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), echoed)
 

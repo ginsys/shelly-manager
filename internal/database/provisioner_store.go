@@ -345,8 +345,7 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 			if task.Config == nil && report != nil {
 				task.Config = map[string]interface{}{}
 			}
-			delete(task.Config, "_result")
-			delete(task.Config, "_error")
+			dropOutcome(&task)
 			maps.Copy(task.Config, report)
 		}
 		task.Status, task.UpdatedAt = status, now
@@ -354,6 +353,29 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 		return tx.Model(&task).Select("Status", "Config", "UpdatedAt").UpdateColumns(&task).Error
 	})
 	return task, err
+}
+
+// dropOutcome removes the result and error of an earlier status from a task in memory.
+func dropOutcome(task *ProvisioningTask) {
+	delete(task.Config, "_result")
+	delete(task.Config, "_error")
+}
+
+// completeTask completes the task of that id which the actor may complete; none is no error.
+func completeTask(tx *gorm.DB, actor ProvisionerActor, agentID, taskID string, now time.Time) error {
+	named := tx.Clauses(forUpdate()).Where("task_id = ?", taskID)
+	if !actor.Privileged {
+		named = named.Where("agent_id = ?", agentID)
+	}
+	var task ProvisioningTask
+	if found := named.Limit(1).Find(&task); found.Error != nil || found.RowsAffected == 0 {
+		return found.Error
+	}
+	if task.Status != "completed" {
+		dropOutcome(&task)
+	}
+	task.Status, task.UpdatedAt = "completed", now
+	return tx.Model(&task).Select("Status", "Config", "UpdatedAt").UpdateColumns(&task).Error
 }
 
 // ReportDiscovered records the devices an agent found and completes the task it names, if that task is
@@ -394,11 +416,7 @@ func (s *ProvisionerStore) ReportDiscovered(ctx context.Context, actor Provision
 		if taskID == "" {
 			return nil
 		}
-		done := tx.Model(&ProvisioningTask{}).Where("task_id = ?", taskID)
-		if !actor.Privileged {
-			done = done.Where("agent_id = ?", agentID)
-		}
-		return done.Updates(map[string]interface{}{"status": "completed", "updated_at": now}).Error
+		return completeTask(tx, actor, agentID, taskID, now)
 	})
 	return persisted, failures, err
 }
@@ -453,6 +471,7 @@ func (s *ProvisionerStore) CancelTask(ctx context.Context, taskID string, now ti
 		if task.Config == nil {
 			task.Config = map[string]interface{}{}
 		}
+		dropOutcome(&task)
 		task.Config["_error"] = "canceled"
 		task.Status, task.UpdatedAt = "failed", now
 		return tx.Model(&task).Select("Status", "Config", "UpdatedAt").UpdateColumns(&task).Error
@@ -483,9 +502,10 @@ func failStranded(tx *gorm.DB, agentID, reason string, now time.Time) error {
 		if task.Config == nil {
 			task.Config = map[string]interface{}{}
 		}
+		dropOutcome(task)
 		task.Config["_error"] = reason
 		task.Status, task.UpdatedAt = "failed", now
-		if err := tx.Model(task).Select("Status", "Config", "UpdatedAt").Updates(task).Error; err != nil {
+		if err := tx.Model(task).Select("Status", "Config", "UpdatedAt").UpdateColumns(task).Error; err != nil {
 			return err
 		}
 	}

@@ -577,7 +577,7 @@ func (sp *ShellyProvisioner) pingDevice(ctx context.Context, ip string) error {
 
 	resp, err := sp.httpClient.Do(req)
 	if err != nil {
-		return err
+		return sendError(err)
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
@@ -591,6 +591,16 @@ func (sp *ShellyProvisioner) pingDevice(ctx context.Context, ip string) error {
 	}
 
 	return nil
+}
+
+// sendError says why a request to a device got no answer. net/http quotes some of what a device sent,
+// a header for one, in its own errors. So only a network error of this host is passed on.
+func sendError(err error) error {
+	var netErr *net.OpError
+	if errors.As(err, &netErr) {
+		return fmt.Errorf("request failed: %w", netErr)
+	}
+	return errors.New("request failed: the device sent no usable answer in time")
 }
 
 // makeDeviceRequest makes an HTTP request to a Shelly device
@@ -621,14 +631,10 @@ func (sp *ShellyProvisioner) makeDeviceRequest(ctx context.Context, method, url 
 	}).Debug("Making device request")
 
 	// A device can echo what it was sent, passwords included, in a body or a header. So no text it sent
-	// reaches an error: only the status, or a network error of this host.
+	// reaches an error: only the status, or what sendError passes on.
 	resp, err := sp.httpClient.Do(req)
 	if err != nil {
-		var netErr *net.OpError
-		if errors.As(err, &netErr) {
-			return fmt.Errorf("request failed: %w", netErr)
-		}
-		return errors.New("request failed: the device sent no usable answer in time")
+		return sendError(err)
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {

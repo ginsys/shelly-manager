@@ -166,7 +166,7 @@ case "$*" in
   *"device wifi list"*) printf 'HomeNet:WPA2:70:6:2437\n' ;;
   *"connection add"*) printf '11111111-2222-3333-4444-555555555555\n' ;;
   *"-f NAME,UUID connection show") printf 'shelly-provisioner-wlo1:66666666-7777-8888-9999-000000000000\n' ;;
-  *"ipv4.route-metric connection show uuid"*) printf '20000\n' ;;
+  *"connection.stable-id connection show uuid"*) printf 'shelly-provisioner\n' ;;
   *"connection show uuid"*) printf 'wlo1\n' ;;
 esac
 `
