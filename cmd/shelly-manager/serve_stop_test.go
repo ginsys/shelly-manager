@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -296,6 +295,29 @@ func TestStop_SecondSignalIsNotLost(t *testing.T) {
 	}
 }
 
+// fillPipe writes into the pipe behind log until it takes no more. It writes through a description of
+// its own that does not block, so a full pipe answers EAGAIN, and log, which the server shares, stays
+// blocking.
+func fillPipe(t *testing.T, log *os.File) {
+	t.Helper()
+	fd, err := syscall.Open(fmt.Sprintf("/proc/self/fd/%d", log.Fd()), syscall.O_WRONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Skipf("no second description of a pipe without /proc: %v", err)
+	}
+	defer func() { _ = syscall.Close(fd) }()
+	// Single bytes last, so that no room for a short log line stays.
+	for _, size := range []int{4096, 1} {
+		chunk := bytes.Repeat([]byte{'.'}, size)
+		for {
+			if _, err := syscall.Write(fd, chunk); errors.Is(err, syscall.EAGAIN) {
+				break
+			} else if err != nil {
+				t.Fatalf("fill the pipe: %v", err)
+			}
+		}
+	}
+}
+
 // A log that nobody reads holds up neither the stop nor the second signal.
 func TestStop_ABlockedLogDoesNotHoldTheStop(t *testing.T) {
 	addr := freeAddr(t)
@@ -310,30 +332,16 @@ func TestStop_ABlockedLogDoesNotHoldTheStop(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	var written atomic.Int64
-	filled := make(chan struct{})
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
-		_ = unread.Close() // ends the filling writer
-		<-filled
+		_ = unread.Close()
 		_ = log.Close()
 	})
 	waitForListener(t, addr, true, 30*time.Second)
 	holdRequest(t, addr)
 
-	// Fill the pipe until a write no longer returns: from here on the server's log writes block.
-	go func() {
-		defer close(filled)
-		for {
-			if _, err := log.Write([]byte{'.'}); err != nil {
-				return
-			}
-			written.Add(1)
-		}
-	}()
-	for last := int64(-1); last != written.Load(); time.Sleep(300 * time.Millisecond) {
-		last = written.Load()
-	}
+	// From here on the server's log writes block.
+	fillPipe(t, log)
 
 	signalServer := func() {
 		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
@@ -345,8 +353,9 @@ func TestStop_ABlockedLogDoesNotHoldTheStop(t *testing.T) {
 	signalServer()
 	select {
 	case err := <-done:
-		if err == nil {
-			t.Error("a cut-off stop must not report success")
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 143 {
+			t.Errorf("the server ended with %v, want status 143", err)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the second signal did not end the server")
