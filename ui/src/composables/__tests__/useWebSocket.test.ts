@@ -362,6 +362,133 @@ describe('useWebSocket', () => {
     scope.stop()
   })
 
+  // The address can be on its way: the metrics store asks the server for a one-time key first.
+  describe('with an address that arrives later', () => {
+    function pending() {
+      let resolve!: (url: string) => void
+      let reject!: (e: Error) => void
+      const promise = new Promise<string>((ok, no) => {
+        resolve = ok
+        reject = no
+      })
+      return { promise, resolve, reject }
+    }
+
+    function start(url: () => Promise<string>, extra: Record<string, unknown> = {}) {
+      const scope = effectScope()
+      const ws = scope.run(() => useWebSocket({ url, autoConnect: false, reconnectInterval: 1000, ...extra }))!
+      return { scope, ws }
+    }
+
+    it('opens the socket when the address is there', async () => {
+      const address = pending()
+      const { scope, ws } = start(() => address.promise)
+
+      ws.connect()
+      expect(ws.status.value).toBe('connecting')
+      expect(wsInstances).toHaveLength(0)
+
+      address.resolve('ws://later')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(wsInstances.map((s) => s.url)).toEqual(['ws://later'])
+
+      scope.stop()
+    })
+
+    it('asks for a new address for each connect', async () => {
+      const url = vi.fn().mockResolvedValueOnce('ws://first').mockResolvedValueOnce('ws://second')
+      const { scope, ws } = start(url)
+
+      ws.connect()
+      await vi.advanceTimersByTimeAsync(0)
+      wsInstances[0].simulateOpen()
+      wsInstances[0].close(1006, 'drop')
+      await vi.advanceTimersByTimeAsync(2000)
+
+      expect(url).toHaveBeenCalledTimes(2)
+      expect(wsInstances.map((s) => s.url)).toEqual(['ws://first', 'ws://second'])
+
+      scope.stop()
+    })
+
+    it('asks once while the address is on its way', () => {
+      const url = vi.fn(() => pending().promise)
+      const { scope, ws } = start(url)
+
+      ws.connect()
+      ws.connect()
+
+      expect(url).toHaveBeenCalledTimes(1)
+      scope.stop()
+    })
+
+    it('opens nothing after a disconnect during the wait', async () => {
+      const address = pending()
+      const { scope, ws } = start(() => address.promise)
+
+      ws.connect()
+      ws.disconnect()
+      address.resolve('ws://too-late')
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(wsInstances).toHaveLength(0)
+      expect(ws.status.value).toBe('closed')
+      scope.stop()
+    })
+
+    it('retries a refused request with a growing delay', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.5) // no jitter
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const url = vi.fn().mockRejectedValue(new Error('refused'))
+      const { scope, ws } = start(url)
+
+      ws.connect()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(ws.status.value).toBe('closed')
+      await vi.advanceTimersByTimeAsync(999)
+      expect(url).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(url).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(1999)
+      expect(url).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(url).toHaveBeenCalledTimes(3)
+      expect(wsInstances).toHaveLength(0)
+
+      scope.stop()
+    })
+
+    it('schedules nothing for a request refused after a disconnect', async () => {
+      const address = pending()
+      const url = vi.fn(() => address.promise)
+      const { scope, ws } = start(url)
+
+      ws.connect()
+      ws.disconnect()
+      address.reject(new Error('refused'))
+      await vi.advanceTimersByTimeAsync(60000)
+
+      expect(url).toHaveBeenCalledTimes(1)
+      scope.stop()
+    })
+
+    it('logs no address when the socket cannot be made', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.spyOn(global, 'WebSocket').mockImplementation(function (url: string | URL) {
+        throw new SyntaxError(`bad address ${url}`)
+      })
+      const { scope, ws } = start(() => Promise.resolve('ws://x?key=s3cret'), { reconnect: false })
+
+      ws.connect()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(logged).toHaveBeenCalled()
+      expect(logged.mock.calls.flat().map(String).join(' ')).not.toContain('s3cret')
+      expect(ws.status.value).toBe('closed')
+      scope.stop()
+    })
+  })
+
   it('should cleanup on unmount', async () => {
     const scope = effectScope()
     const ws = scope.run(() => useWebSocket({ url: 'ws://test', autoConnect: false }))!

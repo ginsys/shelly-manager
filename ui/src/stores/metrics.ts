@@ -6,9 +6,9 @@ import {
   getSystemMetrics,
   getDevicesMetrics,
   getDriftSummary,
+  requestWebSocketKey,
   type MetricsStatus,
 } from '@/api/metrics'
-import { getAdminKey } from '@/api/adminKey'
 import { useWebSocket } from '@/composables/useWebSocket'
 import { assertNever } from '@/api/metricsMessages'
 import {
@@ -99,14 +99,15 @@ export const useMetricsStore = defineStore('metrics', () => {
   const _timer = ref<ReturnType<typeof setInterval> | null>(null)
   const _watchdog = ref<ReturnType<typeof setInterval> | null>(null)
 
-  // WebSocket URL generator
-  function getWebSocketUrl(): string {
+  // WebSocket URL generator. The address carries a key for this one connection, never the admin key
+  // (ginsys/shelly-manager#957), so every connect asks for a new one.
+  async function getWebSocketUrl(): Promise<string> {
     const base = (window as unknown as { __API_BASE__?: string }).__API_BASE__ || '/api/v1'
     const loc = window.location
     const proto = loc.protocol === 'https:' ? 'wss' : 'ws'
-    const token = getAdminKey()
+    const { key } = await requestWebSocketKey()
     return `${proto}://${loc.host}${base.replace('/api/v1', '')}/metrics/ws${
-      token ? `?token=${encodeURIComponent(token)}` : ''
+      key ? `?key=${encodeURIComponent(key)}` : ''
     }`
   }
 

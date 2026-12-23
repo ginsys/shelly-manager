@@ -41,6 +41,22 @@ describe('Advanced Metrics API', () => {
     vi.clearAllMocks()
   })
 
+  describe('requestWebSocketKey', () => {
+    it('asks by POST and returns the key with its end time', async () => {
+      const issued = { key: 'k1', expires_at: '2026-12-23T12:00:30Z' }
+      ;(api.post as any).mockResolvedValue({ data: { success: true, data: issued } })
+
+      await expect(metricsModule.requestWebSocketKey()).resolves.toEqual(issued)
+      expect(api.post).toHaveBeenCalledWith('/metrics/ws-key')
+    })
+
+    it('rejects a refusal', async () => {
+      ;(api.post as any).mockResolvedValue({ data: { success: false, error: { message: 'no' } } })
+
+      await expect(metricsModule.requestWebSocketKey()).rejects.toThrow('no')
+    })
+  })
+
   describe('getPrometheusMetrics', () => {
     it('returns Prometheus-formatted metrics', async () => {
       const prometheusData = `# HELP shelly_devices_total Total number of devices
