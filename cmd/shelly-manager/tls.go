@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -120,6 +121,9 @@ func (r *certReloader) load() (seen [sha256.Size]byte, err error) {
 	return seen, nil
 }
 
+// boundaryLine is a line meant to open or close a PEM block: dashes, then at once BEGIN or END.
+var boundaryLine = regexp.MustCompile(`^-+(BEGIN|END)\b`)
+
 // wholeChain refuses what X509KeyPair passes over: an unfinished PEM block, as a file that is still
 // being written has, and an intermediate that is no certificate.
 func wholeChain(certPEM []byte, chain [][]byte) error {
@@ -131,24 +135,29 @@ func wholeChain(certPEM []byte, chain [][]byte) error {
 	end := bytes.TrimSpace(tail)
 	lastLine := end[bytes.LastIndexByte(end, '\n')+1:]
 	unfinished := errors.New("a PEM block is unfinished or malformed")
-	// The decoder skips what it cannot read. A block with one good BEGIN or END line shows in the counts.
-	if blocks != bytes.Count(certPEM, []byte("-----BEGIN ")) || blocks != bytes.Count(certPEM, []byte("-----END ")) ||
-		bytes.Contains(tail, []byte("-----")) || bytes.HasPrefix(lastLine, []byte("-")) {
+	if bytes.Contains(tail, []byte("-----")) || bytes.HasPrefix(lastLine, []byte("-")) {
 		return unfinished
 	}
-	// A line of dashes and then BEGIN or END is meant as a boundary, so it has to be a whole one. Other
-	// text between the blocks is allowed.
+	// The decoder skips what it cannot read. So every line meant as a boundary has to be a whole one,
+	// and each block has one of each. Other text between the blocks is allowed.
+	begins, ends := 0, 0
 	for line := range bytes.SplitSeq(certPEM, []byte("\n")) {
 		line = bytes.TrimSpace(line)
-		word := bytes.TrimLeft(line, "-")
-		if len(word) == len(line) ||
-			!bytes.HasPrefix(word, []byte("BEGIN ")) && !bytes.HasPrefix(word, []byte("END ")) {
+		if !boundaryLine.Match(line) {
 			continue
 		}
-		boundary := bytes.HasPrefix(line, []byte("-----BEGIN ")) || bytes.HasPrefix(line, []byte("-----END "))
-		if !boundary || !bytes.HasSuffix(line, []byte("-----")) {
+		whole := bytes.HasSuffix(line, []byte("-----"))
+		switch {
+		case whole && bytes.HasPrefix(line, []byte("-----BEGIN ")):
+			begins++
+		case whole && bytes.HasPrefix(line, []byte("-----END ")):
+			ends++
+		default:
 			return unfinished
 		}
+	}
+	if begins != blocks || ends != blocks {
+		return unfinished
 	}
 	for _, der := range chain {
 		if _, err := x509.ParseCertificate(der); err != nil {

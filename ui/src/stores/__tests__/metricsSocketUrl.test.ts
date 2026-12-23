@@ -21,6 +21,8 @@ vi.mock('@/composables/useWebSocket', () => ({
     }
   },
 }))
+// The base every request of the page uses, the one for the key included.
+vi.mock('@/api/client', () => ({ api: { defaults: { baseURL: '/api/v1' } } }))
 vi.mock('@/api/metrics', () => ({
   getMetricsStatus: vi.fn(),
   getMetricsHealth: vi.fn(),
@@ -33,6 +35,7 @@ vi.mock('@/api/metrics', () => ({
 import { useMetricsStore } from '../metrics'
 import { requestWebSocketKey } from '@/api/metrics'
 import { setAdminKey, forgetAdminKey } from '@/api/adminKey'
+import { api } from '@/api/client'
 
 describe('metrics socket URL', () => {
   beforeEach(() => {
@@ -80,14 +83,22 @@ describe('metrics socket URL', () => {
     await expect(captured!.url()).rejects.toThrow('refused')
   })
 
-  it('goes to the server of an absolute API base', async () => {
-    ;(window as any).__API_BASE__ = 'http://api.example:8080/api/v1'
+  // The socket goes where the request for its key went, whatever set that base.
+  it.each([
+    ['/api/v1', 'ws://localhost:3000/metrics/ws?key=k'],
+    ['/api/v1/', 'ws://localhost:3000/metrics/ws?key=k'],
+    ['/shelly/api/v1', 'ws://localhost:3000/shelly/metrics/ws?key=k'],
+    ['http://api.example:8080/api/v1', 'ws://api.example:8080/metrics/ws?key=k'],
+    ['https://api.example/api/v1/', 'wss://api.example/metrics/ws?key=k'],
+  ])('follows the API base %s', async (base, expected) => {
+    const before = api.defaults.baseURL
+    api.defaults.baseURL = base
     vi.mocked(requestWebSocketKey).mockResolvedValueOnce({ key: 'k' })
 
     try {
-      expect(await captured!.url()).toBe('ws://api.example:8080/metrics/ws?key=k')
+      expect(await captured!.url()).toBe(expected)
     } finally {
-      delete (window as any).__API_BASE__
+      api.defaults.baseURL = before
     }
   })
 
@@ -96,8 +107,8 @@ describe('metrics socket URL', () => {
     // A browser's error event leads to its socket, and the socket holds the address.
     captured!.onError({ target: { url: 'ws://host/metrics/ws?key=the-key' } })
 
-    expect(logged).toHaveBeenCalled()
-    expect(JSON.stringify(logged.mock.calls)).not.toContain('the-key')
+    // Compared whole: a printed event would hide the address from a search of the arguments.
+    expect(logged.mock.calls).toEqual([['WebSocket error']])
     logged.mockRestore()
   })
 })

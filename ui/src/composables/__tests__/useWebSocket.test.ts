@@ -472,6 +472,21 @@ describe('useWebSocket', () => {
       scope.stop()
     })
 
+    // The event leads to the socket and its address, so only the caller decides what to do with it.
+    it('logs nothing of its own when the socket fails', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const onError = vi.fn()
+      const { scope, ws } = start(() => Promise.resolve('ws://x?key=s3cret'), { reconnect: false, onError })
+
+      ws.connect()
+      await vi.advanceTimersByTimeAsync(0)
+      wsInstances[wsInstances.length - 1].simulateError()
+
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(logged).not.toHaveBeenCalled()
+      scope.stop()
+    })
+
     it('logs no address when the socket cannot be made', async () => {
       const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
       vi.spyOn(global, 'WebSocket').mockImplementation(function (url: string | URL) {
