@@ -14,7 +14,7 @@ services:
       # Database Configuration
       - SHELLY_DATABASE_PATH=${DATABASE_PATH:-/data/shelly.db}
       - SHELLY_DATABASE_PROVIDER=${DATABASE_PROVIDER:-sqlite}
-      
+
       # Server Configuration
       - SHELLY_SERVER_PORT=${SERVER_PORT:-8080}
       - SHELLY_SERVER_HOST=${SERVER_HOST:-0.0.0.0}
@@ -27,7 +27,7 @@ services:
       - SHELLY_DISCOVERY_ENABLED=${DISCOVERY_ENABLED:-true}
       - SHELLY_DISCOVERY_NETWORKS=${DISCOVERY_NETWORKS:-192.168.1.0/24}
       - SHELLY_DISCOVERY_INTERVAL=${DISCOVERY_INTERVAL:-300}
-      
+
       # Provisioning Configuration
       - SHELLY_PROVISIONING_AUTO_PROVISION=${PROVISIONING_AUTO:-false}
       - SHELLY_PROVISIONING_PROVISION_INTERVAL=${PROVISIONING_INTERVAL:-600}
@@ -36,7 +36,7 @@ services:
       - SHELLY_LOGGING_LEVEL=${LOG_LEVEL:-info}
       - SHELLY_LOGGING_FORMAT=${LOG_FORMAT:-json}
       - SHELLY_LOGGING_OUTPUT=${LOG_OUTPUT:-stdout}
-      
+
       # Security & Export (secrets and safe downloads)
       - SHELLY_SECURITY_ADMIN_API_KEY=${ADMIN_API_KEY:-}
       # The key the provisioner agent sends. It opens the five agent routes only.
@@ -68,44 +68,8 @@ services:
       retries: 3
       start_period: 10s
 
-  shelly-provisioner:
-    image: ${REGISTRY:-ghcr.io/ginsys}/shelly-provisioner:${TAG:-latest}
-    build:
-      context: ../..
-      dockerfile: deploy/docker/Dockerfile.provisioner
-    container_name: shelly-provisioner
-    network_mode: host  # Required for WiFi interface access
-    volumes:
-      - ../../configs:/app/configs:ro
-      - /var/run/wpa_supplicant:/var/run/wpa_supplicant:rw  # For WiFi control
-    environment:
-      # API Configuration (connect to manager)
-      - SHELLY_API_URL=${API_URL:-http://localhost:8080}
-      # The manager refuses the agent routes without a key when it has an admin key. The agent sends
-      # AGENT_API_KEY, which opens those routes only. With AGENT_API_KEY unset it falls back to the
-      # admin key, so an older .env keeps working.
-      - SHELLY_API_KEY=${AGENT_API_KEY:-${ADMIN_API_KEY:-}}
-      # Or read from file: SHELLY_API_KEY_FILE=/run/secrets/api_key
-      - SHELLY_API_TIMEOUT=${API_TIMEOUT:-30}
-      
-      # Provisioning Configuration
-      - SHELLY_PROVISIONING_PROVISION_INTERVAL=${PROVISIONING_INTERVAL:-600}
-      - SHELLY_PROVISIONING_AUTO_PROVISION=${PROVISIONING_AUTO:-false}
-      
-      # Logging Configuration
-      - SHELLY_LOGGING_LEVEL=${LOG_LEVEL:-info}
-      - SHELLY_LOGGING_FORMAT=${LOG_FORMAT:-json}
-      - SHELLY_LOGGING_OUTPUT=${LOG_OUTPUT:-stdout}
-    restart: unless-stopped
-    depends_on:
-      - shelly-manager
-    healthcheck:
-      test: ["CMD", "./shelly-provisioner", "status"]
-      interval: 60s
-      timeout: 15s
-      retries: 3
-      start_period: 30s
-    privileged: true  # Required for network interface access
+  # The Wi-Fi provisioning agent is not part of this file: it runs on the machine that holds the
+  # Wi-Fi card, from deploy/docker/agent/compose.yaml. See docs/guides/wifi-agent.md.
 
 networks:
   shelly-net:

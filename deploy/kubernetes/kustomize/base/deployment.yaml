@@ -183,6 +183,11 @@ spec:
           value: "600"
         - name: SHELLY_PROVISIONING_AUTO_PROVISION
           value: "false"
+        # The agent does not start until a Wi-Fi card is named here. This pod has no socket to reach
+        # NetworkManager: to provision devices, run deploy/docker/agent/compose.yaml on a machine with a
+        # card (docs/guides/wifi-agent.md).
+        - name: SHELLY_NETWORK_INTERFACE
+          value: ""
         resources:
           requests:
             memory: "64Mi"

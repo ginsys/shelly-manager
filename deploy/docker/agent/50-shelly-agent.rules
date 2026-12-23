@@ -1,0 +1,13 @@
+// Lets the user of the Shelly Wi-Fi agent (uid 10001 on this machine) do what the agent needs with
+// NetworkManager, and nothing more. Install it as /etc/polkit-1/rules.d/50-shelly-agent.rules.
+// None of these actions can be limited to one Wi-Fi card: see docs/guides/wifi-agent.md.
+polkit.addRule(function (action, subject) {
+  var allowed = [
+    "org.freedesktop.NetworkManager.wifi.scan", // nmcli device wifi rescan
+    "org.freedesktop.NetworkManager.network-control", // nmcli connection up
+    "org.freedesktop.NetworkManager.settings.modify.system" // nmcli connection add, connection delete
+  ];
+  if (subject.user === "shelly-agent" && allowed.indexOf(action.id) !== -1) {
+    return polkit.Result.YES;
+  }
+});

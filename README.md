@@ -150,6 +150,9 @@ cd deploy/docker-compose
 docker-compose up -d
 ```
 
+This starts the server. The Wi-Fi provisioning agent runs on the machine that holds the Wi-Fi card, which can be
+another one: see [Run the Wi-Fi agent in a container](docs/guides/wifi-agent.md).
+
 ## API
 
 REST API with standardized `{success: true/false, data/error}` responses.

@@ -24,13 +24,16 @@ RUN CGO_ENABLED=0 go build \
     -o shelly-provisioner ./cmd/shelly-provisioner
 
 # Final stage
-FROM alpine:latest
+# nmcli is the one network tool the agent runs: it asks the host's NetworkManager over D-Bus. Its version
+# must not be newer than the host's: nmcli 1.46 and later add no profile to an older NetworkManager. Debian 12
+# has 1.42, so test with scripts/test-wifi-agent-container.sh --rule before you move this base.
+FROM debian:bookworm-slim
 
-# Install network tools for WiFi operations and security hardening
-RUN apk --no-cache add ca-certificates tzdata \
-    wireless-tools iw wpa_supplicant \
-    && adduser -D -u 10001 -s /bin/sh shellyuser \
-    && rm -rf /var/cache/apk/*
+# Debian's network-manager package holds nmcli; the daemon in it is not started.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates tzdata network-manager \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --create-home --shell /bin/sh shellyuser
 
 # Set working directory
 WORKDIR /app
@@ -51,9 +54,7 @@ USER shellyuser
 # Create volume for data persistence
 VOLUME ["/data"]
 
-# Health check - provisioner status command
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD ["./shelly-provisioner", "status"] || exit 1
+# No health check: `status` never fails, and each run of it scans with the Wi-Fi card.
 
 # Graceful shutdown signal
 STOPSIGNAL SIGTERM

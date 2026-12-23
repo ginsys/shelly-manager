@@ -21,13 +21,3 @@ services:
       # Add hot-reload volumes for development
       - ../../web:/app/web:ro
       - ../../configs:/app/configs:ro
-
-  shelly-provisioner:
-    build:
-      context: ../..
-      dockerfile: deploy/docker/Dockerfile.provisioner
-    environment:
-      - SHELLY_LOGGING_LEVEL=debug
-      - SHELLY_LOGGING_FORMAT=text
-    volumes:
-      - ../../configs:/app/configs:ro

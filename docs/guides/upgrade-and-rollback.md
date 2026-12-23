@@ -40,7 +40,8 @@ Pin the new tag for **both** images, in the place your install keeps it.
 
 | Install | Where the tag is set |
 |---|---|
-| Docker Compose (`deploy/docker-compose/`) | the `TAG` variable, read by `docker-compose.yml` and `docker-compose.prod.yml` for both images |
+| Docker Compose (`deploy/docker-compose/`) | the `TAG` variable, read by `docker-compose.yml` and `docker-compose.prod.yml` for the server image |
+| Docker Compose, the agent (`deploy/docker/agent/compose.yaml`) | the `TAG` variable, on the machine that runs the agent |
 | Kustomize (`deploy/kubernetes/kustomize/`) | `newTag` under `images:` in the base and in each overlay, or `kustomize edit set image ghcr.io/ginsys/shelly-manager:<tag>` and the same for `ghcr.io/ginsys/shelly-provisioner` |
 | Helm, Kurel | there is no chart or Kurel package yet: the two README files in `deploy/kubernetes/` describe plans |
 | The provisioner on a host | download the archive of the tag and `SHA256SUMS`, run `sha256sum -c --ignore-missing SHA256SUMS`, unpack the archive and replace the `shelly-provisioner` binary |
