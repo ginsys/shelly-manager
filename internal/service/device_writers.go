@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 )
 
@@ -14,9 +16,45 @@ import (
 // cannot put an older login back over one that UpdateDeviceAuth saved after the writer's first read
 // (ginsys/shelly-manager#496). UpdateDeviceKeepingLogin saves the device's own fields, versioned,
 // for the device PUT. The others write only the columns they own (ginsys/shelly-manager#565).
+// clientMu holds for this process only: another server on the same database does not take it. So
+// each write names the updated_at of the row it was built from (ginsys/shelly-manager#957).
 
 // deviceLoginKeys are the Settings keys that hold the login of a device.
 var deviceLoginKeys = []string{"auth_enabled", "auth_user", "auth_pass", "auth"}
+
+// settingsWriteAttempts bounds how often a settings write reads the record again after another
+// writer saved it.
+const settingsWriteAttempts = 5
+
+// writeSettings writes the settings of a device from the record that it reads: decide gets that
+// record and returns the new text, and false where nothing is to be written. The write lands only
+// if the record is still the one that was read. Otherwise another writer, on this server or
+// another, saved it, and the record is read and decided again. After settingsWriteAttempts lost
+// writes it returns database.ErrDeviceVersionChanged. It returns the last record read, with the
+// written text in Settings.
+func (s *ShellyService) writeSettings(id uint, decide func(record *database.Device) (string, bool, error)) (*database.Device, error) {
+	for attempt := 1; ; attempt++ {
+		record, err := s.DB.GetDevice(id)
+		if err != nil {
+			return nil, err
+		}
+		text, write, err := decide(record)
+		if err != nil {
+			return nil, err
+		}
+		if !write {
+			return record, nil
+		}
+		err = s.DB.UpdateDeviceSettings(id, text, record.UpdatedAt)
+		if err == nil {
+			record.Settings = text
+			return record, nil
+		}
+		if !errors.Is(err, database.ErrDeviceVersionChanged) || attempt == settingsWriteAttempts {
+			return nil, err
+		}
+	}
+}
 
 // decodeSettings returns the document in a Settings text. An empty text is an empty document.
 func decodeSettings(text string) (map[string]any, error) {
@@ -93,6 +131,9 @@ func keepStoredLogin(incoming, basis, stored string) (string, error) {
 // saved after the client read it (ginsys/shelly-manager#502).
 var ErrDeviceChanged = errors.New("the device changed after it was read")
 
+// ErrBadDeviceAddress means a save would change the address to one that is not a device address.
+var ErrBadDeviceAddress = errors.New("not a valid device address")
+
 // UpdateDeviceKeepingLogin saves the incoming device row for a plain device PUT. basis is the
 // stored record that the request was read against.
 //
@@ -101,7 +142,11 @@ var ErrDeviceChanged = errors.New("the device changed after it was read")
 // an older client or a script: its save is versioned on the stored row. Where it leaves the login
 // as it was in basis, the row keeps the login that is stored now. A request that changes the login
 // saves it.
-func (s *ShellyService) UpdateDeviceKeepingLogin(basis, incoming *database.Device) error {
+//
+// unsent names the columns that the request did not send: they are not written, so the row keeps
+// what it holds, whoever wrote it (ginsys/shelly-manager#957). A sent address that differs from the
+// stored one must be a device address, else ErrBadDeviceAddress.
+func (s *ShellyService) UpdateDeviceKeepingLogin(basis, incoming *database.Device, unsent ...string) error {
 	s.clientMu.Lock()
 	defer s.clientMu.Unlock()
 
@@ -112,7 +157,12 @@ func (s *ShellyService) UpdateDeviceKeepingLogin(basis, incoming *database.Devic
 	if !incoming.UpdatedAt.IsZero() && !incoming.UpdatedAt.Equal(stored.UpdatedAt) {
 		return ErrDeviceChanged
 	}
-	if stored.Settings != basis.Settings {
+	// Only a changed address is checked, so a row that holds a bad one can still be edited. It is
+	// checked against the row that this save replaces.
+	if !slices.Contains(unsent, "ip") && incoming.IP != stored.IP && !configuration.ValidDeviceAddress(incoming.IP) {
+		return ErrBadDeviceAddress
+	}
+	if !slices.Contains(unsent, "settings") && stored.Settings != basis.Settings {
 		merged, mergeErr := keepStoredLogin(incoming.Settings, basis.Settings, stored.Settings)
 		if mergeErr != nil {
 			return fmt.Errorf("failed to merge device settings: %w", mergeErr)
@@ -124,7 +174,7 @@ func (s *ShellyService) UpdateDeviceKeepingLogin(basis, incoming *database.Devic
 	// gave us (ginsys/shelly-manager#509). A body with no updated_at is saved the same way, against
 	// the stored row (ginsys/shelly-manager#572). The save never writes template_ids, overrides,
 	// desired_config or config_applied: each has its own endpoint.
-	err = s.DB.UpdateDeviceIfVersion(incoming, stored.UpdatedAt)
+	err = s.DB.UpdateDeviceIfVersion(incoming, stored.UpdatedAt, unsent...)
 	if errors.Is(err, database.ErrDeviceVersionChanged) {
 		return ErrDeviceChanged
 	}
@@ -151,47 +201,45 @@ func (s *ShellyService) backfillDiscoverySettings(device *database.Device, model
 	s.clientMu.Lock()
 	defer s.clientMu.Unlock()
 
-	record, err := s.DB.GetDevice(device.ID)
+	wrote := false
+	record, err := s.writeSettings(device.ID, func(record *database.Device) (string, bool, error) {
+		// A settings text that does not parse starts a new document, as it always did here.
+		settings, decodeErr := decodeSettings(record.Settings)
+		if decodeErr != nil {
+			settings = map[string]any{}
+		}
+		// The text as stored, in the form that json.Marshal writes it: a pass that changes no key and
+		// no value writes nothing, so it leaves updated_at, the version of the device PUT, alone
+		// (ginsys/shelly-manager#583). A text that does not parse never equals the new one.
+		var unchanged []byte
+		if decodeErr == nil {
+			unchanged, _ = json.Marshal(settings)
+		}
+		settings["model"] = model
+		settings["gen"] = generation
+		settings["auth_enabled"] = authEnabled
+		if _, ok := settings["auth_user"]; !ok {
+			settings["auth_user"] = ""
+		}
+		if _, ok := settings["auth_pass"]; !ok {
+			settings["auth_pass"] = ""
+		}
+		updated, err := json.Marshal(settings)
+		if err != nil {
+			return "", false, err
+		}
+		wrote = decodeErr != nil || !bytes.Equal(unchanged, updated)
+		return string(updated), wrote, nil
+	})
 	if err != nil {
 		return err
 	}
-	// A settings text that does not parse starts a new document, as it always did here.
-	settings, decodeErr := decodeSettings(record.Settings)
-	if decodeErr != nil {
-		settings = map[string]any{}
+	if wrote {
+		// The save stamps updated_at in the database, so the row comes back from one read.
+		if record, err = s.DB.GetDevice(record.ID); err != nil {
+			return err
+		}
 	}
-	// The text as stored, in the form that json.Marshal writes it: a pass that changes no key and
-	// no value writes nothing, so it leaves updated_at, the version of the device PUT, alone
-	// (ginsys/shelly-manager#583). A text that does not parse never equals the new one.
-	var unchanged []byte
-	if decodeErr == nil {
-		unchanged, _ = json.Marshal(settings)
-	}
-	settings["model"] = model
-	settings["gen"] = generation
-	settings["auth_enabled"] = authEnabled
-	if _, ok := settings["auth_user"]; !ok {
-		settings["auth_user"] = ""
-	}
-	if _, ok := settings["auth_pass"]; !ok {
-		settings["auth_pass"] = ""
-	}
-	updated, err := json.Marshal(settings)
-	if err != nil {
-		return err
-	}
-	if decodeErr == nil && bytes.Equal(unchanged, updated) {
-		*device = *record
-		return nil
-	}
-	if err = s.DB.UpdateDeviceSettings(record.ID, string(updated)); err != nil {
-		return err
-	}
-	// The save stamps updated_at in the database, so the row comes back from one read.
-	saved, err := s.DB.GetDevice(record.ID)
-	if err != nil {
-		return err
-	}
-	*device = *saved
+	*device = *record
 	return nil
 }

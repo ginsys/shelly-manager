@@ -110,7 +110,7 @@ func TestUpdateDevice_ABodyWithoutSettingsLeavesTheStoredTextAlone(t *testing.T)
 			h, cleanup := typedHandler(t)
 			defer cleanup()
 			device := filledDevice(t, h, "192.0.2.11", "AA:BB:CC:DD:EE:01")
-			require.NoError(t, h.DB.UpdateDeviceSettings(device.ID, settings))
+			require.NoError(t, h.DB.UpdateDeviceSettings(device.ID, settings, device.UpdatedAt))
 			device, err := h.DB.GetDevice(device.ID)
 			require.NoError(t, err)
 			body, err := json.Marshal(map[string]any{

@@ -588,33 +588,31 @@ func parseClientSettings(raw string) (clientSettings, error) {
 // was saved on purpose by a writer that does not take clientMu, and the login found here only
 // spares the user from typing one. device.Settings follows the text that was written.
 func (s *ShellyService) saveWorkingLoginLocked(device *database.Device, user, pass string) error {
-	stored, err := s.DB.GetDevice(device.ID)
-	if err != nil {
-		return err
-	}
-	document, err := decodeSettings(stored.Settings)
-	if err != nil {
-		return err
-	}
-	// Only a login that changed since the caller's read is kept. An unchanged pair, complete or
-	// not, is what made the caller fall back to the config login, so the working login replaces it.
 	before, _ := parseClientSettings(device.Settings)
-	current, _ := parseClientSettings(stored.Settings)
-	if current.AuthUser != before.AuthUser || current.AuthPass != before.AuthPass {
-		device.Settings = stored.Settings
-		return nil
-	}
-	document["auth_enabled"] = true
-	document["auth_user"] = user
-	document["auth_pass"] = pass
-	text, err := json.Marshal(document)
+	written, err := s.writeSettings(device.ID, func(stored *database.Device) (string, bool, error) {
+		document, err := decodeSettings(stored.Settings)
+		if err != nil {
+			return "", false, err
+		}
+		// Only a login that changed since the caller's read is kept. An unchanged pair, complete or
+		// not, is what made the caller fall back to the config login, so the working login replaces it.
+		current, _ := parseClientSettings(stored.Settings)
+		if current.AuthUser != before.AuthUser || current.AuthPass != before.AuthPass {
+			return "", false, nil
+		}
+		document["auth_enabled"] = true
+		document["auth_user"] = user
+		document["auth_pass"] = pass
+		text, err := json.Marshal(document)
+		if err != nil {
+			return "", false, err
+		}
+		return string(text), true, nil
+	})
 	if err != nil {
 		return err
 	}
-	if err := s.DB.UpdateDeviceSettings(device.ID, string(text)); err != nil {
-		return err
-	}
-	device.Settings = string(text)
+	device.Settings = written.Settings
 	return nil
 }
 
@@ -844,76 +842,79 @@ func (s *ShellyService) evictClient(ip string, client shelly.Client) {
 }
 
 // clearRejectedLogin removes the saved login from the device record, but only while the record
-// still holds the login that the device rejected. It reloads the record under clientMu, the lock
-// that UpdateDeviceAuth holds for its write, so a login saved after the rejected request is
-// never erased, and it writes the reloaded record, never the caller's older snapshot. It
-// returns true when the caller should retry: the login was cleared, or a different login is
-// stored now. The caller must not hold clientMu.
+// still holds the login that the device rejected. It reads the record under clientMu, the lock
+// that UpdateDeviceAuth holds for its write, and writes only if that record is still the stored
+// one (writeSettings), so a login saved after the rejected request, on this server or another, is
+// never erased, and it writes the record it read, never the caller's older snapshot. It returns
+// true when the caller should retry: the login was cleared, or a different login is stored now.
+// The caller must not hold clientMu.
 func (s *ShellyService) clearRejectedLogin(device *database.Device, rejectedUser, rejectedPass string) bool {
 	s.clientMu.Lock()
 	defer s.clientMu.Unlock()
 
-	record := device
-	if device.ID != 0 {
-		fresh, err := s.DB.GetDevice(device.ID)
+	// kept says that the stored login is not the rejected one, cleared that it was removed.
+	var kept, cleared bool
+	decide := func(record *database.Device) (string, bool, error) {
+		kept, cleared = false, false
+		stored, err := parseClientSettings(record.Settings)
 		if err != nil {
+			return "", false, nil
+		}
+		if stored.AuthUser != rejectedUser || stored.AuthPass != rejectedPass {
+			kept = true
+			return "", false, nil
+		}
+
+		var settings map[string]interface{}
+		if json.Unmarshal([]byte(record.Settings), &settings) != nil {
+			return "", false, nil
+		}
+		// The nested pair counts too: the client builders fall back to it when the flat keys are
+		// gone, so leaving it would retry with the login the device just rejected. A boolean "auth"
+		// from discovery is not a login and stays.
+		_, nestedPair := settings["auth"].(map[string]interface{})
+		if settings["auth_user"] == nil && settings["auth_pass"] == nil && !nestedPair {
+			return "", false, nil
+		}
+		delete(settings, "auth_user")
+		delete(settings, "auth_pass")
+		if nestedPair {
+			delete(settings, "auth")
+		}
+		// The client builders read a legacy pair as auth enabled. Keep that after the pair is gone,
+		// so the retry falls back to the provisioning login and does not go unauthenticated.
+		if stored.AuthEnabled {
+			settings["auth_enabled"] = true
+		}
+		updated, err := json.Marshal(settings)
+		if err != nil {
+			return "", false, nil
+		}
+		cleared = true
+		return string(updated), true, nil
+	}
+
+	record := device
+	if device.ID == 0 {
+		// A device with no record has nothing to write.
+		_, _, _ = decide(device)
+		cleared = false
+	} else {
+		var err error
+		if record, err = s.writeSettings(device.ID, decide); err != nil {
 			s.logger.WithFields(map[string]any{
 				"device_id": device.ID,
 				"error":     err.Error(),
 				"component": "service",
-			}).Error("Failed to reload device before clearing credentials")
+			}).Error("Failed to clear the rejected credentials")
 			return false
 		}
-		record = fresh
 	}
-
-	stored, err := parseClientSettings(record.Settings)
-	if err != nil {
+	if !kept && !cleared {
 		return false
 	}
-	if stored.AuthUser != rejectedUser || stored.AuthPass != rejectedPass {
-		// The stored login is not the rejected one. Keep it. The cached client may carry the
-		// rejected login (a cache hit never refreshes the caller's snapshot), so drop it and
-		// let the caller retry from the stored record.
-		device.Settings = record.Settings
-		s.dropClientLocked(device.IP)
-		return true
-	}
-
-	var settings map[string]interface{}
-	if err = json.Unmarshal([]byte(record.Settings), &settings); err != nil {
-		return false
-	}
-	// The nested pair counts too: the client builders fall back to it when the flat keys are
-	// gone, so leaving it would retry with the login the device just rejected. A boolean "auth"
-	// from discovery is not a login and stays.
-	_, nestedPair := settings["auth"].(map[string]interface{})
-	if settings["auth_user"] == nil && settings["auth_pass"] == nil && !nestedPair {
-		return false
-	}
-	delete(settings, "auth_user")
-	delete(settings, "auth_pass")
-	if nestedPair {
-		delete(settings, "auth")
-	}
-	// The client builders read a legacy pair as auth enabled. Keep that after the pair is gone,
-	// so the retry falls back to the provisioning login and does not go unauthenticated.
-	if stored.AuthEnabled {
-		settings["auth_enabled"] = true
-	}
-	updated, err := json.Marshal(settings)
-	if err != nil {
-		return false
-	}
-	record.Settings = string(updated)
-	if err := s.DB.UpdateDeviceSettings(record.ID, record.Settings); err != nil {
-		s.logger.WithFields(map[string]any{
-			"device_id": device.ID,
-			"error":     err.Error(),
-			"component": "service",
-		}).Error("Failed to update device after clearing credentials")
-		return false
-	}
+	// A cached client may carry the rejected login (a cache hit never refreshes the caller's
+	// snapshot), so it is dropped and the caller retries from the stored record.
 	device.Settings = record.Settings
 	s.dropClientLocked(device.IP)
 	return true
@@ -1305,51 +1306,48 @@ func (s *ShellyService) UpdateDeviceAuth(deviceID uint, username, password strin
 	s.clientMu.Lock()
 	defer s.clientMu.Unlock()
 
-	// Get device
-	device, err := s.DB.GetDevice(deviceID)
-	if err != nil {
-		return fmt.Errorf("device not found: %w", err)
-	}
-
-	// Update device settings with auth info
-	settings := make(map[string]interface{})
-	if device.Settings != "" {
-		if unmarshalErr := json.Unmarshal([]byte(device.Settings), &settings); unmarshalErr != nil {
-			s.logger.WithFields(map[string]any{
-				"device_id": device.ID,
-				"error":     unmarshalErr,
-				"component": "service",
-			}).Warn("Failed to unmarshal device settings, using empty settings")
+	// A writer on another server does not take clientMu: the login the user typed then goes over the
+	// record as that writer left it.
+	device, err := s.writeSettings(deviceID, func(record *database.Device) (string, bool, error) {
+		// Update device settings with auth info
+		settings := make(map[string]interface{})
+		if record.Settings != "" {
+			if unmarshalErr := json.Unmarshal([]byte(record.Settings), &settings); unmarshalErr != nil {
+				s.logger.WithFields(map[string]any{
+					"device_id": record.ID,
+					"error":     unmarshalErr,
+					"component": "service",
+				}).Warn("Failed to unmarshal device settings, using empty settings")
+			}
 		}
-	}
 
-	// Store under the keys the client builders read (auth_enabled, auth_user, auth_pass), and keep
-	// the nested "auth" pair that older versions wrote in step with them. An SMA archive in the
-	// older shape carries only "auth", redacted, and a forced restore takes its value from the
-	// stored "auth"; the builders read that pair when the flat keys are absent
-	// (configuration.LegacyDeviceAuth). Without it, such a restore drops the login.
-	// An empty user disables auth: both client builders need a user and a password.
-	if username == "" {
-		settings["auth_enabled"] = false
-		delete(settings, "auth_user")
-		delete(settings, "auth_pass")
-		delete(settings, "auth")
-	} else {
-		settings["auth_enabled"] = true
-		settings["auth_user"] = username
-		settings["auth_pass"] = password
-		settings["auth"] = map[string]string{"username": username, "password": password}
-	}
+		// Store under the keys the client builders read (auth_enabled, auth_user, auth_pass), and keep
+		// the nested "auth" pair that older versions wrote in step with them. An SMA archive in the
+		// older shape carries only "auth", redacted, and a forced restore takes its value from the
+		// stored "auth"; the builders read that pair when the flat keys are absent
+		// (configuration.LegacyDeviceAuth). Without it, such a restore drops the login.
+		// An empty user disables auth: both client builders need a user and a password.
+		if username == "" {
+			settings["auth_enabled"] = false
+			delete(settings, "auth_user")
+			delete(settings, "auth_pass")
+			delete(settings, "auth")
+		} else {
+			settings["auth_enabled"] = true
+			settings["auth_user"] = username
+			settings["auth_pass"] = password
+			settings["auth"] = map[string]string{"username": username, "password": password}
+		}
 
-	settingsJSON, err := json.Marshal(settings)
+		settingsJSON, err := json.Marshal(settings)
+		if err != nil {
+			return "", false, fmt.Errorf("failed to encode device settings: %w", err)
+		}
+		return string(settingsJSON), true, nil
+	})
 	if err != nil {
-		return fmt.Errorf("failed to encode device settings: %w", err)
-	}
-	device.Settings = string(settingsJSON)
-
-	if err := s.DB.UpdateDeviceSettings(device.ID, device.Settings); err != nil {
 		s.logger.WithFields(map[string]any{
-			"device_id": device.ID,
+			"device_id": deviceID,
 			"error":     err.Error(),
 		}).Error("Failed to update device")
 		return err

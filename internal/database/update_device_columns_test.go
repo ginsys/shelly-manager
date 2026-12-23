@@ -45,7 +45,10 @@ func checkColumnScopedWrites(t *testing.T, manager *Manager) {
 	}
 
 	t.Run("settings", func(t *testing.T) {
-		require.NoError(t, manager.UpdateDeviceSettings(device.ID, `{"a":2}`))
+		// The write names the version of the row as it is now; the writes above may have moved it.
+		current, readErr := manager.GetDevice(device.ID)
+		require.NoError(t, readErr)
+		require.NoError(t, manager.UpdateDeviceSettings(device.ID, `{"a":2}`, current.UpdatedAt))
 		got, getErr := manager.GetDevice(device.ID)
 		require.NoError(t, getErr)
 		assert.Equal(t, `{"a":2}`, got.Settings)
@@ -86,7 +89,7 @@ func checkColumnScopedWrites(t *testing.T, manager *Manager) {
 		for i := 0; i < 5; i++ {
 			before, getErr := manager.GetDevice(device.ID)
 			require.NoError(t, getErr)
-			require.NoError(t, manager.UpdateDeviceSettings(device.ID, fmt.Sprintf(`{"a":%d}`, 10+i)))
+			require.NoError(t, manager.UpdateDeviceSettings(device.ID, fmt.Sprintf(`{"a":%d}`, 10+i), before.UpdatedAt))
 			after, getErr := manager.GetDevice(device.ID)
 			require.NoError(t, getErr)
 			assert.True(t, after.UpdatedAt.After(before.UpdatedAt), "write %d: updated_at stayed at %v", i, before.UpdatedAt)
@@ -99,7 +102,7 @@ func checkColumnScopedWrites(t *testing.T, manager *Manager) {
 	})
 
 	t.Run("missing device", func(t *testing.T) {
-		assert.ErrorIs(t, manager.UpdateDeviceSettings(4242, `{}`), gorm.ErrRecordNotFound)
+		assert.ErrorIs(t, manager.UpdateDeviceSettings(4242, `{}`, time.Now()), gorm.ErrRecordNotFound)
 		assert.ErrorIs(t, manager.UpdateDeviceDiscovery(4242,
 			DiscoveryUpdate{IP: "192.0.2.99", Firmware: "1", Status: "online", LastSeen: time.Now()}), gorm.ErrRecordNotFound)
 	})

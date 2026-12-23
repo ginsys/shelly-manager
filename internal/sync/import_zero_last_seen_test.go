@@ -134,6 +134,23 @@ func TestImportZeroLastSeenProviders(t *testing.T) {
 // providerImportManager opens a manager on a fresh database of the named server.
 func providerImportManager(t *testing.T, name string) *database.Manager {
 	t.Helper()
+	return openImportManager(t, providerImportConfig(t, name))
+}
+
+// openImportManager opens a manager on the database of config.
+func openImportManager(t *testing.T, config provider.DatabaseConfig) *database.Manager {
+	t.Helper()
+	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
+	require.NoError(t, err)
+	manager, err := database.NewManagerWithLogger(config, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = manager.Close() })
+	return manager
+}
+
+// providerImportConfig makes an empty database on the named server and drops it after the test.
+func providerImportConfig(t *testing.T, name string) provider.DatabaseConfig {
+	t.Helper()
 	const dbName = "shelly_import_zero_test"
 	var (
 		config            provider.DatabaseConfig
@@ -179,13 +196,7 @@ func providerImportManager(t *testing.T, name string) *database.Manager {
 	_, err = admin.Exec("CREATE DATABASE " + dbName)
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = admin.Exec("DROP DATABASE IF EXISTS " + dbName) })
-
-	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
-	require.NoError(t, err)
-	manager, err := database.NewManagerWithLogger(config, logger)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = manager.Close() })
-	return manager
+	return config
 }
 
 func envOr(key, fallback string) string {
