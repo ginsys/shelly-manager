@@ -85,6 +85,23 @@ func TestUpdateDevice_TheDetailPageSaveKeepsTheOtherFields(t *testing.T) {
 	}
 }
 
+// The edit window of the web UI's device list sends these members, and no settings.
+func TestUpdateDevice_TheListPageSaveKeepsTheOtherFields(t *testing.T) {
+	h, cleanup := typedHandler(t)
+	defer cleanup()
+	device := filledDevice(t, h, "192.0.2.11", "AA:BB:CC:DD:EE:01")
+	body, err := json.Marshal(map[string]any{
+		"name": "Renamed", "type": device.Type, "ip": device.IP, "mac": device.MAC, "updated_at": device.UpdatedAt,
+	})
+	require.NoError(t, err)
+
+	status, _, answer := putAddress(t, h, device, string(body))
+
+	require.Equal(t, http.StatusOK, status, answer)
+	assertFieldsKept(t, h, device)
+	assert.Equal(t, "SHSW-1", storedSettings(t, h, device.ID)["model"])
+}
+
 func TestUpdateDevice_ABodyWithoutSettingsKeepsTheLogin(t *testing.T) {
 	h, cleanup := typedHandler(t)
 	defer cleanup()
