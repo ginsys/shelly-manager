@@ -622,7 +622,7 @@ func (sp *ShellyProvisioner) callRPC(ctx context.Context, device UnprovisionedDe
 			} `json:"error"`
 		}
 		if json.Unmarshal(raw, &reply) != nil {
-			return errors.New("the device sent an answer that cannot be read")
+			return unanswered{errors.New("the device sent an answer that cannot be read")}
 		}
 		if reply.Error != nil {
 			return fmt.Errorf("device refused the request with error %d", reply.Error.Code)

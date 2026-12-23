@@ -134,6 +134,21 @@ func TestSetUp_ALostAnswerToTheWiFiSettingsSaysTheDeviceMayHaveThem(t *testing.T
 	assert.Contains(t, err.Error(), "may already have the settings")
 }
 
+// An empty answer with status 200 is no acknowledgement: the device may have left with the settings.
+func TestSetUp_AnEmptyAnswerToTheWiFiSettingsSaysTheDeviceMayHaveThem(t *testing.T) {
+	calls := 0
+	d := startDevice(t, gen2About, func(w http.ResponseWriter, _ *http.Request) {
+		if calls++; calls != 2 { // the second call writes the Wi-Fi settings
+			_, _ = w.Write([]byte(`{"id":1,"result":{}}`))
+		}
+	})
+
+	_, err := setUp(t, d, toHomeNet())
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "may already have the settings")
+}
+
 func TestSetUp_CloudIsWrittenOnlyWhenAskedFor(t *testing.T) {
 	d := startDevice(t, gen1About, nil)
 	request := toHomeNet()

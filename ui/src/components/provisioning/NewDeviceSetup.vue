@@ -49,11 +49,13 @@ const password = ref('')
 const isSubmitting = ref(false)
 const error = ref('')
 const taskId = ref('')
+let formNumber = 0 // Cancel starts a new form: the answer to an older one changes nothing in it
 
 async function handleSubmit() {
   error.value = ''
   taskId.value = ''
   isSubmitting.value = true
+  const sentFrom = formNumber
   try {
     const task = await store.addTask({
       taskType: 'provision_named_device',
@@ -61,21 +63,25 @@ async function handleSubmit() {
       targetSsid: targetSsid.value,
       password: password.value,
     })
+    if (sentFrom !== formNumber) return
     taskId.value = task.id
     password.value = ''
   } catch (e) {
     // The server says in `details` which value it refuses.
     const body = (e as { response?: { data?: unknown } }).response?.data
-    error.value = (await errorEnvelopeDetails(body)) || (await errorEnvelopeMessage(body)) || (e as Error).message
+    const reason = (await errorEnvelopeDetails(body)) || (await errorEnvelopeMessage(body)) || (e as Error).message
+    const cancelled = sentFrom !== formNumber
+    if (!cancelled) error.value = reason
     // The store keeps no action failure (ginsys/shelly-manager#701): a form closed with Cancel while the
     // request ran, or a page that was left, says it in the app notice.
-    reportLate(e, { action: 'Create setup task', resource: 'Provisioning task' }, !showForm.value)
+    reportLate(e, { action: 'Create setup task', resource: 'Provisioning task' }, cancelled)
   } finally {
     isSubmitting.value = false
   }
 }
 
 function handleCancel() {
+  formNumber++
   showForm.value = false
   password.value = ''
   error.value = ''

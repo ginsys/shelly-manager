@@ -1177,6 +1177,9 @@ components:
           type: integer
         agent_id:
           type: string
+        target_ssid:
+          type: string
+          description: The Wi-Fi network the device is to join. Required for provision_named_device.
         config:
           type: object
         result:

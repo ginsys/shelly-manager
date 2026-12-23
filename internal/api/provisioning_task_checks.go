@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
 	"github.com/ginsys/shelly-manager/internal/redact"
 )
@@ -11,6 +12,9 @@ import (
 // taskRefusal says why a task may not be created, or returns "". Both routes that create a task use it.
 // It trims the device's network name in config.
 func taskRefusal(taskType, targetSSID string, config map[string]interface{}) string {
+	if database.HoldsPlaceholder(config) {
+		return "A password of the task must not be " + redact.Placeholder + ", the text that hides a removed one"
+	}
 	switch taskType {
 	case "provision_device", "discover_devices":
 		return ""
@@ -31,7 +35,7 @@ func taskRefusal(taskType, targetSSID string, config map[string]interface{}) str
 	if value, present := config["password"]; present {
 		password, isText := value.(string)
 		length := utf8.RuneCountInString(password)
-		if !isText || password == redact.Placeholder || (password != "" && (length < 8 || length > 63)) {
+		if !isText || (password != "" && (length < 8 || length > 63)) {
 			return "The Wi-Fi password must be 8 to 63 characters long, or empty for an open network"
 		}
 	}
