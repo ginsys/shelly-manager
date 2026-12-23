@@ -177,6 +177,24 @@ func TestCoIoTPeerAcceptsEmptyOrHostAndPort(t *testing.T) {
 	}
 }
 
+func TestValidDeviceAddress(t *testing.T) {
+	for _, s := range []string{
+		"192.0.2.10", "192.0.2.10:8080", "shelly.lan", "shelly.lan:80", "[2001:db8::1]", "[2001:db8::1]:8080",
+	} {
+		if !ValidDeviceAddress(s) {
+			t.Errorf("ValidDeviceAddress(%q) = false, want true", s)
+		}
+	}
+	for _, s := range []string{
+		"", "192.0.2.10/x", "192.168.1.300", "2001:db8::1", "[192.0.2.10]", "[2001:db8::1", "[fe80::1%eth0]",
+		"[2001:db8::1]x:80", "[2001:db8::1]:", "[2001:db8::1]:0", "[2001:db8::1]/x",
+	} {
+		if ValidDeviceAddress(s) {
+			t.Errorf("ValidDeviceAddress(%q) = true, want false", s)
+		}
+	}
+}
+
 // The three fields carry the format that the form reads from the schema.
 func TestHostFieldsCarryTheirFormat(t *testing.T) {
 	sections := GetDeviceConfigurationSchema("")["properties"].(map[string]interface{})

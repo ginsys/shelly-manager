@@ -50,9 +50,9 @@ UI, the device list answers 401 and the UI opens the key dialog.
 | Method | Endpoint | Description | Input | Output |
 |--------|----------|-------------|-------|--------|
 | GET | `/api/v1/devices` | List all devices | Query: `page`, `page_size` | Paginated device list |
-| POST | `/api/v1/devices` | Add new device. When `settings` holds no `gen`, the server asks the device at `ip` once (up to 2 s) and stores the generation it reports; a device that does not answer, is not a Shelly, reports a generation below 1, or has an address that is not a valid URL host is stored as Gen 1. `PUT /devices/{id}` keeps the stored `gen` and never adds one | `{ip, mac, type, name, firmware, settings}` | Created device |
+| POST | `/api/v1/devices` | Add new device. `ip` must be an IPv4 address, a host name or a bracketed IPv6 address, each with an optional `:port`; any other value is refused with 400 `VALIDATION_FAILED`. When `settings` holds no `gen`, the server asks the device at `ip` once (up to 2 s) and stores the generation it reports; a device that does not answer, is not a Shelly or reports a generation below 1 is stored as Gen 1. `PUT /devices/{id}` keeps the stored `gen` and never adds one | `{ip, mac, type, name, firmware, settings}` | Created device |
 | GET | `/api/v1/devices/{id}` | Get single device | Path: `id` | Device object |
-| PUT | `/api/v1/devices/{id}` | Update device | Path: `id`, Body: device fields | Updated device |
+| PUT | `/api/v1/devices/{id}` | Update device. A body that changes `ip`, or leaves it out, must carry an address as `POST /api/v1/devices` takes it (400 `VALIDATION_FAILED`); an unchanged `ip` is not checked | Path: `id`, Body: device fields | Updated device |
 | DELETE | `/api/v1/devices/{id}` | Delete device | Path: `id` | Success confirmation |
 | POST | `/api/v1/devices/{id}/control` | Control device; 409 when the device's MAC is not the stored one; 503 `DEVICE_OFFLINE` for a device marked offline unless the optional `force` is true (see the error-code table) | `{action, params, force}` | Action result |
 | GET | `/api/v1/devices/{id}/status` | Get device status | Path: `id` | Status object |
