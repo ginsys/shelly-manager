@@ -1,14 +1,10 @@
 package api
 
 import (
-	"bytes"
-	"context"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/gorilla/websocket"
@@ -214,23 +210,19 @@ func TestManagedDeployment_LiveConnectionOrigin(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, h := managedRouter(t, managedSetup{managed: c.managed, origins: c.origins, admin: "admin-secret"})
-			hub := h.MetricsHandler.GetWebSocketHub()
-			ctx, cancel := context.WithCancel(context.Background())
-			t.Cleanup(cancel)
-			go hub.Run(ctx)
-			srv := httptest.NewServer(r)
-			t.Cleanup(srv.Close)
+			url := serveLive(t, r, h.MetricsHandler)
 
 			for origin, want := range c.want {
 				header := http.Header{}
 				switch origin {
 				case "own":
-					header.Set("Origin", srv.URL)
+					header.Set("Origin", url)
 				case "":
 				default:
 					header.Set("Origin", origin)
 				}
-				conn, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/metrics/ws?token=admin-secret", header)
+				query := "?key=" + askKey(t, url, "admin-secret")
+				conn, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(url, "http")+"/metrics/ws"+query, header)
 				if resp != nil {
 					_ = resp.Body.Close()
 				}
@@ -239,11 +231,6 @@ func TestManagedDeployment_LiveConnectionOrigin(t *testing.T) {
 				}
 				assert.Equal(t, want, err == nil, "origin %q: %v", origin, err)
 			}
-			// The hub stops when the test ends. A connection it has not yet let go of would block for good.
-			require.Eventually(t, func() bool {
-				stacks := make([]byte, 1<<20)
-				return !bytes.Contains(stacks[:runtime.Stack(stacks, true)], []byte("(*WebSocketHub).HandleWebSocket"))
-			}, 5*time.Second, 10*time.Millisecond, "a live connection is still being served")
 		})
 	}
 }

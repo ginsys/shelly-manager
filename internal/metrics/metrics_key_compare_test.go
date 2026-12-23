@@ -12,8 +12,8 @@ import (
 )
 
 // The metrics handler compares the admin key through internal/security/apikey in two places: the
-// requireAdmin guard and the WebSocket check, which also accepts the key as ?token=. Both must still
-// accept the key as before and refuse everything else.
+// requireAdmin guard and the WebSocket check, which takes it as a bearer header only. Both must
+// refuse everything else.
 func TestMetricsAdminKey_BothChecksKeepTheirBehaviour(t *testing.T) {
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 	require.NoError(t, err)
@@ -52,12 +52,13 @@ func TestMetricsAdminKey_BothChecksKeepTheirBehaviour(t *testing.T) {
 		require.Equal(t, http.StatusUnauthorized, status("/metrics/status", header), name)
 	}
 
-	// WebSocket: ?token= or a bearer header opens it (a plain request then fails the upgrade, not the
-	// check); X-API-Key alone never did, and a wrong or empty token is a 401.
-	require.NotEqual(t, http.StatusUnauthorized, socket("/metrics/ws?token=secret", nil), "token")
+	// WebSocket: a bearer header opens it (a plain request then fails the upgrade, not the check).
+	// The admin key in the address does not, and X-API-Key alone never did. The connection keys are
+	// covered in websocket_key_test.go.
 	require.NotEqual(t, http.StatusUnauthorized, socket("/metrics/ws", http.Header{"Authorization": {"Bearer secret"}}), "bearer")
 	require.Equal(t, http.StatusUnauthorized, socket("/metrics/ws", nil), "no credential")
-	require.Equal(t, http.StatusUnauthorized, socket("/metrics/ws?token=nope", nil), "wrong token")
-	require.Equal(t, http.StatusUnauthorized, socket("/metrics/ws?token=", nil), "empty token")
+	require.Equal(t, http.StatusUnauthorized, socket("/metrics/ws?token=secret", nil), "admin key in the address")
+	require.Equal(t, http.StatusUnauthorized, socket("/metrics/ws", http.Header{"Authorization": {"Bearer nope"}}), "wrong bearer")
+	require.Equal(t, http.StatusUnauthorized, socket("/metrics/ws?key=", nil), "empty key")
 	require.Equal(t, http.StatusUnauthorized, socket("/metrics/ws", http.Header{"X-Api-Key": {"secret"}}), "X-API-Key alone")
 }

@@ -1,14 +1,14 @@
 [
   {
     "file": "ui/src/stores/metrics.ts",
-    "line": 113,
+    "line": 114,
     "kind": "use-websocket",
     "method": "GET",
     "template": "/metrics/ws"
   },
   {
     "file": "ui/src/composables/useWebSocket.ts",
-    "line": 125,
+    "line": 151,
     "kind": "new-websocket",
     "generic": true
   }

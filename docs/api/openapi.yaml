@@ -4050,9 +4050,54 @@ paths:
       description: |
         WebSocket endpoint for real-time metrics streaming.
         Connect using a WebSocket client to receive live updates.
+        With an admin key set, pass a connection key from `POST /api/v1/metrics/ws-key` as `key`, or send
+        `Authorization: Bearer <admin key>`. The admin key is not accepted in the address.
+      parameters:
+        - name: key
+          in: query
+          required: false
+          description: Connection key; opens one connection
+          schema:
+            type: string
       responses:
         '101':
           description: WebSocket upgrade
+        '401':
+          description: No bearer admin key, and no connection key that is unused and has not ended
+        '503':
+          description: The connection key could not be checked
+
+  /api/v1/metrics/ws-key:
+    post:
+      tags: [Metrics]
+      summary: Get a key that opens the live metrics connection once
+      operationId: createMetricsWebSocketKey
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: |
+            The key and the time it ends, 30 seconds later. `data` is empty when the server has no admin
+            key; the connection then needs no key.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          key:
+                            type: string
+                          expires_at:
+                            type: string
+                            format: date-time
+        '401':
+          description: Admin authorization required
+        '500':
+          description: No key could be made
 
   /api/v1/metrics/health:
     get:

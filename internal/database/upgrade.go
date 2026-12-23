@@ -45,6 +45,8 @@ var upgradeSteps = func() []upgradeStep {
 		{number: 1, name: "base schema", run: createBaseSchema},
 		{number: 2, name: "export content", run: createExportContent},
 		{number: provider.ServerListStep, name: "server list", run: createServerList},
+		// needs stays 0: an older server only leaves the table alone.
+		{number: 4, name: "websocket keys", run: createWebSocketKeys},
 	}
 }
 
@@ -52,6 +54,12 @@ var upgradeSteps = func() []upgradeStep {
 // on a new database.
 func createExportContent(db *gorm.DB, _ *logging.Logger) error {
 	return provider.SealOperationError(db.AutoMigrate(&ExportContent{}))
+}
+
+// createWebSocketKeys is step 4: the table of the keys that open the live metrics connection. Step 1
+// builds it on a new database.
+func createWebSocketKeys(db *gorm.DB, _ *logging.Logger) error {
+	return provider.SealOperationError(db.AutoMigrate(&WebSocketKey{}))
 }
 
 const createStepsTable = "CREATE TABLE IF NOT EXISTS schema_steps " +
@@ -112,6 +120,7 @@ func baseModels() []any {
 		&configuration.DesiredConfigHistory{},
 		&ProvisionerAgent{},
 		&ProvisioningTask{},
+		&WebSocketKey{},
 	}, configuration.Models()...)
 }
 

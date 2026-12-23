@@ -184,7 +184,7 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 		//     plus /health /system /devices /drift /notifications /resolution /security
 		//   /prometheus: never the admin key. It takes security.metrics_api_key alone; with none set it
 		//     is open, and closed in a managed deployment (metricsKeyOnly).
-		//   The /metrics/ws real-time stream is a separate concern (see #247).
+		//   The /metrics/ws real-time stream opens with a one-time key from /ws-key, gated here.
 
 		// Control endpoints
 		metricsAPI.HandleFunc("/status", handler.MetricsHandler.GetMetricsStatus).Methods("GET")
@@ -196,6 +196,7 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 		// Dashboard endpoints
 		metricsAPI.HandleFunc("/dashboard", handler.MetricsHandler.GetDashboardMetrics).Methods("GET")
 		metricsAPI.HandleFunc("/test-alert", handler.MetricsHandler.SendTestAlert).Methods("POST")
+		metricsAPI.HandleFunc("/ws-key", handler.MetricsHandler.IssueWebSocketKey).Methods("POST")
 
 		// Health and summary endpoints (admin-key protected if configured)
 		metricsAPI.HandleFunc("/health", handler.MetricsHandler.GetHealth).Methods("GET")

@@ -488,6 +488,7 @@ connects to the host first, and it fails with the connection error when they are
 | POST | `/metrics/collect` | Trigger metrics collection |
 | GET | `/metrics/dashboard` | Dashboard metrics summary |
 | GET | `/metrics/ws` | WebSocket real-time stream |
+| POST | `/metrics/ws-key` | Key that opens the WebSocket once, within 30 seconds |
 | POST | `/metrics/test-alert` | Send test alert |
 | GET | `/metrics/health` | Metrics system health |
 | GET | `/metrics/system` | System metrics |
