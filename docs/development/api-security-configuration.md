@@ -160,10 +160,7 @@ func DefaultValidationConfig() *ValidationConfig {
         
         // Header validation
         RequiredHeaders:  []string{},                    // No required headers by default
-        ForbiddenHeaders: []string{
-            "x-forwarded-proto", "x-forwarded-host", 
-            "x-original-url", "x-rewrite-url"
-        },
+        ForbiddenHeaders: []string{},                    // None by default: a reverse proxy sets X-Forwarded-*
         MaxHeaderSize:  8192,    // 8KB per header
         MaxHeaderCount: 50,      // Maximum 50 headers
         

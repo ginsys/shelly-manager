@@ -233,13 +233,29 @@ func TestValidateHeadersMiddleware(t *testing.T) {
 			description:    "Large header values should be rejected",
 		},
 		{
-			name:   "Forbidden Header",
-			config: DefaultValidationConfig(),
+			name: "Forbidden Header",
+			config: func() *ValidationConfig {
+				cfg := DefaultValidationConfig()
+				cfg.ForbiddenHeaders = []string{"x-forbidden"}
+				return cfg
+			}(),
 			setupHeaders: func(r *http.Request) {
-				r.Header.Set("X-Forwarded-Proto", "https")
+				r.Header.Set("User-Agent", "TestAgent/1.0")
+				r.Header.Set("X-Forbidden", "1")
 			},
 			expectedStatus: http.StatusBadRequest,
 			description:    "Forbidden headers should be rejected",
+		},
+		{
+			name:   "Reverse Proxy Headers",
+			config: DefaultValidationConfig(),
+			setupHeaders: func(r *http.Request) {
+				r.Header.Set("User-Agent", "TestAgent/1.0")
+				r.Header.Set("X-Forwarded-Proto", "https")
+				r.Header.Set("X-Forwarded-Host", "manager.example.com")
+			},
+			expectedStatus: http.StatusOK,
+			description:    "A reverse proxy's headers should be accepted",
 		},
 		{
 			name: "Required Header Missing",

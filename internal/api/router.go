@@ -13,6 +13,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/api/middleware"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	imetrics "github.com/ginsys/shelly-manager/internal/metrics"
+	"github.com/ginsys/shelly-manager/internal/security"
 )
 
 // httpMetricsMiddleware registers Prometheus HTTP metrics once. Tests build
@@ -69,6 +70,11 @@ func SetupRoutesWithSecurity(handler *Handler, logger *logging.Logger, securityC
 	}
 
 	r := mux.NewRouter()
+
+	// On the root router, so every route (/metrics/ws included) sees one client address.
+	if securityConfig != nil {
+		r.Use(security.ClientIPMiddleware(securityConfig.UseProxyHeaders, securityConfig.TrustedProxies))
+	}
 
 	// A path with no route skips every middleware, so give its 404 the CORS headers: a page on an
 	// allowed origin reads that answer.

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/security"
 )
 
 // contextKey is a custom type for context keys to avoid collisions
@@ -401,7 +401,7 @@ func RateLimitMiddleware(config *SecurityConfig, logger *logging.Logger) func(ht
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Get client IP
-			clientIP := getClientIP(r)
+			clientIP := security.ClientIP(r)
 
 			// Check rate limit
 			if refusal := rateLimiter.check(clientIP, r.URL.Path); refusal != nil {
@@ -486,7 +486,7 @@ func SecurityLoggingMiddleware(config *SecurityConfig, logger *logging.Logger) f
 			}
 
 			start := time.Now()
-			clientIP := getClientIP(r)
+			clientIP := security.ClientIP(r)
 
 			// Log request details for security monitoring
 			if config.LogAllRequests || config.LogSecurityEvents {
@@ -607,7 +607,7 @@ func TimeoutMiddlewareFor(config *SecurityConfig, logger *logging.Logger, overri
 					logger.WithFields(map[string]any{
 						"method":           r.Method,
 						"path":             r.URL.Path,
-						"client_ip":        getClientIP(r),
+						"client_ip":        security.ClientIP(r),
 						"timeout":          timeout,
 						"response_started": started,
 						"component":        "security_timeout",
@@ -815,82 +815,6 @@ func (w *securityResponseWriter) Write(data []byte) (int, error) {
 	n, err := w.ResponseWriter.Write(data)
 	w.size += n
 	return n, err
-}
-
-// getClientIP extracts the real client IP from request
-func getClientIP(r *http.Request) string {
-	// If proxy headers are trusted, try to extract the client IP considering trusted proxies
-	// We infer the config from context if present; otherwise, use conservative behavior
-	var trusted []string
-	useProxy := false
-	if cfgVal := r.Context().Value(contextKey("security_config")); cfgVal != nil {
-		if cfg, ok := cfgVal.(*SecurityConfig); ok {
-			trusted = cfg.TrustedProxies
-			useProxy = cfg.UseProxyHeaders
-		}
-	}
-
-	if useProxy {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			parts := strings.Split(xff, ",")
-			// Iterate from rightmost to leftmost; pick first not in trusted set
-			for i := len(parts) - 1; i >= 0; i-- {
-				ip := strings.TrimSpace(parts[i])
-				if ip == "" {
-					continue
-				}
-				if !isTrustedProxyIP(ip, trusted) {
-					return ip
-				}
-			}
-		}
-		if xri := r.Header.Get("X-Real-IP"); xri != "" && !isTrustedProxyIP(strings.TrimSpace(xri), trusted) {
-			return strings.TrimSpace(xri)
-		}
-	} else {
-		// Legacy behavior: take first XFF IP if present, else X-Real-IP
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			if idx := strings.Index(xff, ","); idx != -1 {
-				return strings.TrimSpace(xff[:idx])
-			}
-			return strings.TrimSpace(xff)
-		}
-		if xri := r.Header.Get("X-Real-IP"); xri != "" {
-			return strings.TrimSpace(xri)
-		}
-	}
-
-	// Fall back to RemoteAddr
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
-// isTrustedProxyIP checks if an IP string is within the trusted proxies list (IPs or CIDRs)
-func isTrustedProxyIP(ipStr string, trusted []string) bool {
-	ip := net.ParseIP(ipStr)
-	if ip == nil {
-		return false
-	}
-	for _, entry := range trusted {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		if _, ipnet, err := net.ParseCIDR(entry); err == nil {
-			if ipnet.Contains(ip) {
-				return true
-			}
-			continue
-		}
-		// Exact IP match
-		if ip.Equal(net.ParseIP(entry)) {
-			return true
-		}
-	}
-	return false
 }
 
 // generateNonce creates a cryptographically secure nonce for CSP

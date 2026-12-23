@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/security"
 )
 
 func TestSecurityHeadersMiddleware(t *testing.T) {
@@ -595,70 +596,45 @@ type testResult struct {
 }
 
 func TestClientIPExtraction(t *testing.T) {
+	// Proxy headers on, with an address, a range, an IPv6 range and two entries that are ignored.
+	trusted := []string{"127.0.0.1", " 10.0.0.0/8 ", "fd00::/8", "", "not-an-address"}
 	tests := []struct {
-		name        string
-		remoteAddr  string
-		headers     map[string]string
-		expectedIP  string
-		description string
+		name       string
+		remoteAddr string
+		headers    map[string]string
+		expectedIP string
 	}{
-		{
-			name:       "X-Forwarded-For Single IP",
-			remoteAddr: "127.0.0.1:8080",
-			headers: map[string]string{
-				"X-Forwarded-For": "192.168.1.1",
-			},
-			expectedIP:  "192.168.1.1",
-			description: "Should extract IP from X-Forwarded-For header",
-		},
-		{
-			name:       "X-Forwarded-For Chain",
-			remoteAddr: "127.0.0.1:8080",
-			headers: map[string]string{
-				"X-Forwarded-For": "192.168.1.1, 10.0.0.1, 172.16.0.1",
-			},
-			expectedIP:  "192.168.1.1",
-			description: "Should extract first IP from X-Forwarded-For chain",
-		},
-		{
-			name:       "X-Real-IP",
-			remoteAddr: "127.0.0.1:8080",
-			headers: map[string]string{
-				"X-Real-IP": "192.168.1.2",
-			},
-			expectedIP:  "192.168.1.2",
-			description: "Should extract IP from X-Real-IP header",
-		},
-		{
-			name:        "RemoteAddr Fallback",
-			remoteAddr:  "192.168.1.3:8080",
-			headers:     map[string]string{},
-			expectedIP:  "192.168.1.3",
-			description: "Should fallback to RemoteAddr",
-		},
-		{
-			name:       "X-Forwarded-For Priority",
-			remoteAddr: "127.0.0.1:8080",
-			headers: map[string]string{
-				"X-Forwarded-For": "192.168.1.4",
-				"X-Real-IP":       "192.168.1.5",
-			},
-			expectedIP:  "192.168.1.4",
-			description: "Should prioritize X-Forwarded-For over X-Real-IP",
-		},
+		{"single entry", "127.0.0.1:8080", map[string]string{"X-Forwarded-For": "192.168.1.1"}, "192.168.1.1"},
+		{"right-most untrusted entry", "127.0.0.1:8080",
+			map[string]string{"X-Forwarded-For": "192.168.1.1, 172.16.0.1,10.0.0.1"}, "172.16.0.1"},
+		{"every entry trusted", "127.0.0.1:8080", map[string]string{"X-Forwarded-For": "10.0.0.2, 10.0.0.1"}, "127.0.0.1"},
+		{"empty header", "127.0.0.1:8080",
+			map[string]string{"X-Forwarded-For": "", "X-Real-IP": "192.168.1.2"}, "127.0.0.1"},
+		{"trailing comma", "127.0.0.1:8080", map[string]string{"X-Forwarded-For": "192.168.1.1,"}, "127.0.0.1"},
+		{"entry with a port", "127.0.0.1:8080", map[string]string{"X-Forwarded-For": "192.168.1.1:5000"}, "127.0.0.1"},
+		{"IPv6 proxy and client", "[fd00::1]:8080",
+			map[string]string{"X-Forwarded-For": "2001:DB8::0001"}, "2001:db8::1"},
+		{"IPv4-mapped proxy", "[::ffff:10.0.0.1]:8080",
+			map[string]string{"X-Forwarded-For": "192.168.1.1"}, "192.168.1.1"},
+		{"X-Real-IP", "127.0.0.1:8080", map[string]string{"X-Real-IP": "192.168.1.2"}, "192.168.1.2"},
+		{"X-Real-IP that is no address", "127.0.0.1:8080", map[string]string{"X-Real-IP": "unknown"}, "127.0.0.1"},
+		{"connection address", "192.168.1.3:8080", map[string]string{"X-Forwarded-For": "192.168.1.1"}, "192.168.1.3"},
+		{"connection address without a port", "192.168.1.3", nil, "192.168.1.3"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "/api/v1/test", nil)
 			req.RemoteAddr = tt.remoteAddr
-
 			for header, value := range tt.headers {
 				req.Header.Set(header, value)
 			}
 
-			extractedIP := getClientIP(req)
-			assert.Equal(t, tt.expectedIP, extractedIP, tt.description)
+			var extractedIP string
+			security.ClientIPMiddleware(true, trusted)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				extractedIP = security.ClientIP(r)
+			})).ServeHTTP(httptest.NewRecorder(), req)
+			assert.Equal(t, tt.expectedIP, extractedIP)
 		})
 	}
 }

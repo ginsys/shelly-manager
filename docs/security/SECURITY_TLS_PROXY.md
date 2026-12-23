@@ -10,6 +10,26 @@ Important: The application already sets security headers at the app layer. Use y
 - Apply common hardening headers (X‑Frame‑Options, X‑Content‑Type‑Options, Referrer‑Policy, Permissions‑Policy, CSP)
 - Keep large upload limits and timeouts sane for API use
 
+## Client address behind a proxy
+
+The request limit and the limit of 5 live metrics connections count per client address. By default that is the address of the connection, so behind a proxy all users count as one client. To count each user apart, set both:
+
+```yaml
+security:
+  use_proxy_headers: true
+  trusted_proxies:
+    - 10.42.0.7   # the address the proxy connects from
+```
+
+- List only the addresses your proxies connect from (an IP address or a CIDR range). A range that also holds clients lets them choose their own address.
+- With `use_proxy_headers: true` and an empty `trusted_proxies`, no header is read.
+- On a connection from a listed proxy, the client address is the right-most `X-Forwarded-For` entry that is not listed itself. Without any `X-Forwarded-For`, it is `X-Real-IP`.
+- An entry that is not an IP address, such as `ip:port`, is not read: the client then counts as the proxy.
+- The proxy must write these headers itself: it appends to `X-Forwarded-For`, and it overwrites `X-Real-IP` with one address. A proxy that passes on a client's value lets the caller choose the address.
+- The same address is stored for a provisioning agent that registers.
+
+Upgrading: earlier versions took the first `X-Forwarded-For` entry from any caller. An installation behind a proxy now counts all its users as one client until it sets both options.
+
 ## NGINX Ingress (Kubernetes)
 
 Minimal secure Ingress example:
@@ -105,7 +125,7 @@ To redirect HTTP→HTTPS add a `Middleware` with `redirectScheme: https` and att
 
 If terminating TLS at a cloud/load‑balancer layer (Cloudflare, ALB, etc.):
 - Enforce HTTPS redirection and HSTS there.
-- Preserve client IP headers (`X-Forwarded-For`, `X-Real-IP`) and configure `security.use_proxy_headers` and `security.trusted_proxies` in the app.
+- Preserve client IP headers (`X-Forwarded-For`, `X-Real-IP`) and configure the app as in [Client address behind a proxy](#client-address-behind-a-proxy).
 - Keep TLS 1.2+ and modern ciphers; disable legacy protocols.
 
 ## Validation & Testing
