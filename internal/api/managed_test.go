@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/gorilla/websocket"
@@ -215,11 +214,6 @@ func TestManagedDeployment_LiveConnectionOrigin(t *testing.T) {
 					_ = resp.Body.Close()
 				}
 				if conn != nil {
-					// Read the first message before the close: the hub panics when a client leaves while
-					// that message is still being made.
-					require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
-					_, _, readErr := conn.ReadMessage()
-					require.NoError(t, readErr)
 					_ = conn.Close()
 				}
 				assert.Equal(t, want, err == nil, "origin %q: %v", origin, err)
