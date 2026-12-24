@@ -75,16 +75,14 @@ func installations() []installation {
 	})
 	// The ingress route with TLS has no CA ConfigMap, so no ServiceMonitor goes with it.
 	integrations := minimal(map[string]any{
-		"agentKeySecret": "agent", "opnsenseSecret": "opnsense", "smtpSecret": "smtp",
+		"agentKeySecret": "agent", "smtpSecret": "smtp",
 		"settings": map[string]any{
-			"discovery": map[string]any{"interval": 600, "enable_ssdp": false},
-			"logging":   map[string]any{"level": "debug"},
+			"discovery": map[string]any{"timeout": 5},
+			"logging":   map[string]any{"level": "debug", "format": "json"},
 			"drift":     map[string]any{"scheduler_enabled": true},
 			"notifications": map[string]any{
-				"email":      map[string]any{"smtp_host": "mail.example.org", "smtp_port": 587, "smtp_user": "shelly", "from_address": "shelly@example.org", "tls": true},
-				"thresholds": map[string]any{"max_per_hour": 5},
+				"email": map[string]any{"smtp_host": "mail.example.org", "smtp_port": 587, "smtp_user": "shelly", "from_address": "shelly@example.org"},
 			},
-			"opnsense": map[string]any{"enabled": true, "host": "fw.example.org", "port": 443},
 		},
 	})
 	privateCA := map[string]any{"caBundleSecret": "pg-ca"}
@@ -96,7 +94,7 @@ func installations() []installation {
 			"exposure": map[string]any{
 				"type":           "httproute",
 				"gateway":        map[string]any{"name": "internal", "namespace": "gateway", "sectionName": "https"},
-				"trustedProxies": []any{"10.0.0.0/8", "192.0.2.1"},
+				"trustedProxies": []any{"10.0.0.0/8", "192.0.2.1", "255.255.255.255/32", "fd00::/8", "2001:db8::1", "::1", "2001:db8:0:0:0:0:0:1/128"},
 			},
 			"storage": map[string]any{"size": "5Gi", "class": "local"},
 		}), []string{"app", "route", "storage"}, 1, recreate, "claim", false, true},

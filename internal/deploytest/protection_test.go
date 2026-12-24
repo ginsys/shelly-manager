@@ -116,9 +116,15 @@ func TestPodKeepsItsProtection(t *testing.T) {
 			for _, v := range pod["volumes"].([]any) {
 				volume := Object(v.(map[string]any))
 				assert.Nil(t, volume["hostPath"], volume.Get("name"))
-				if secret := volume.Get("secret"); secret != nil {
-					assert.NotEmpty(t, volume.Get("secret", "items"), "volume %s mounts a whole Secret", volume.Get("name"))
-					assert.NotContains(t, secret, "ca.key")
+				if volume.Get("secret") != nil {
+					// Only these files of these Secrets: never a whole Secret, and never a CA's private key.
+					name, _ := volume.Get("name").(string)
+					files := map[string][]string{"database-ca": {"ca.crt"}, "tls": {"tls.crt", "tls.key"}}[name]
+					var want []any
+					for _, f := range files {
+						want = append(want, map[string]any{"key": f, "path": f})
+					}
+					assert.Equal(t, want, volume.Get("secret", "items"), "volume %s", name)
 				}
 			}
 		})

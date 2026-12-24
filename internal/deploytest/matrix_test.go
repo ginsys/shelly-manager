@@ -40,12 +40,45 @@ func TestEveryOptionRenders(t *testing.T) {
 				assert.Nil(t, r.Find("PersistentVolumeClaim", ""))
 			}
 			assert.Equal(t, c.pdb, r.Find("PodDisruptionBudget", "") != nil, "PodDisruptionBudget")
-			assert.Equal(t, c.monitor, r.Find("ServiceMonitor", "") != nil, "ServiceMonitor")
+			monitor := r.Find("ServiceMonitor", "")
+			assert.Equal(t, c.monitor, monitor != nil, "ServiceMonitor")
+			if monitor != nil {
+				assert.Equal(t, []any{scrape(c.params)}, monitor.Get("spec", "endpoints"))
+			}
 
 			// Every pod mounts the settings file the ResourceSet made for this release.
 			settings := settingsMap(t, r)
 			assert.Equal(t, settings.Name(), volume(t, dep, "settings")["configMap"].(map[string]any)["name"])
 		})
+	}
+}
+
+// scrape is how Prometheus must reach the server: with the metrics key, and with a pod certificate over
+// HTTPS that it checks.
+func scrape(params map[string]any) map[string]any {
+	endpoint := map[string]any{
+		"port":          "http",
+		"path":          "/api/v1/metrics/prometheus",
+		"authorization": map[string]any{"credentials": map[string]any{"name": "metrics", "key": "metrics-api-key"}},
+	}
+	if params["internalTLSSecret"] != nil {
+		endpoint["scheme"] = "https"
+		endpoint["tlsConfig"] = map[string]any{
+			"serverName": "shelly-manager." + Namespace + ".svc",
+			"ca":         map[string]any{"configMap": map[string]any{"name": "pod-ca", "key": "ca.crt"}},
+		}
+	}
+	return endpoint
+}
+
+// A namespace whose name YAML reads as another type stays text.
+func TestNamespaceStaysText(t *testing.T) {
+	r := RenderIn(t, "true", minimal(db(inCluster), gatewayRoute))
+	for _, o := range r.Flux {
+		assert.Equal(t, "true", o.Get("metadata", "namespace"), "%s %s", o.Kind(), o.Name())
+		if o.Kind() == "Kustomization" {
+			assert.Equal(t, "true", o.Get("spec", "targetNamespace"), o.Name())
+		}
 	}
 }
 
@@ -98,6 +131,17 @@ func TestStepsAndOrder(t *testing.T) {
 	storage := sqlite.Find("Kustomization", "shelly-manager-storage")
 	require.NotNil(t, storage)
 	assert.Equal(t, false, storage.Get("spec", "wait"), "a volume bound on first use must not block the app")
+	assert.Equal(t, false, storage.Get("spec", "prune"), "Flux must never delete the volume")
+
+	set := Rendered{Flux: plain(t, "install")}.Find("ResourceSet", "")
+	require.NotNil(t, set)
+	assert.Equal(t, true, set.Get("spec", "wait"))
+	steps, _ := set.Get("spec", "steps").([]any)
+	require.Len(t, steps, 2)
+	assert.Equal(t, "install", Object(steps[0].(map[string]any)).Get("name"))
+	assert.Equal(t, "done", Object(steps[1].(map[string]any)).Get("name"))
+	last, _ := Object(steps[1].(map[string]any)).Get("resourcesTemplate").(string)
+	assert.Empty(t, Documents(t, []byte(last)), "the last step makes nothing")
 }
 
 // The version stands in one place, and both downloads are checked for the release workflow's signature.

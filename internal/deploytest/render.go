@@ -139,33 +139,39 @@ func write(t testing.TB, path string, v any) {
 }
 
 // resourceSet renders install/resourceset.yaml with params as the input provider's defaultValues.
-func resourceSet(t testing.TB, params map[string]any) ([]byte, string, error) {
+func resourceSet(t testing.TB, namespace string, params map[string]any) ([]byte, string, error) {
 	t.Helper()
 	provider := filepath.Join(t.TempDir(), "provider.yaml")
 	write(t, provider, map[string]any{
 		"apiVersion": "fluxcd.controlplane.io/v1",
 		"kind":       "ResourceSetInputProvider",
-		"metadata":   map[string]any{"name": "shelly-manager", "namespace": Namespace},
+		"metadata":   map[string]any{"name": "shelly-manager", "namespace": namespace},
 		"spec":       map[string]any{"type": "Static", "defaultValues": params},
 	})
-	return run(t, "flux-operator", "build", "resourceset", "-n", Namespace,
+	return run(t, "flux-operator", "build", "resourceset", "-n", namespace,
 		"-f", filepath.Join(Dir(), "install", "resourceset.yaml"), "--inputs-from-provider", provider)
 }
 
 // Refusal renders params that the ResourceSet must refuse, and returns what it said.
 func Refusal(t testing.TB, params map[string]any) string {
 	t.Helper()
-	out, stderr, err := resourceSet(t, params)
+	out, stderr, err := resourceSet(t, Namespace, params)
 	if err == nil {
 		t.Fatalf("the parameters were accepted:\n%s", out)
 	}
 	return stderr
 }
 
-// Render renders a whole installation.
+// Render renders a whole installation in Namespace.
 func Render(t testing.TB, params map[string]any) Rendered {
 	t.Helper()
-	out, stderr, err := resourceSet(t, params)
+	return RenderIn(t, Namespace, params)
+}
+
+// RenderIn renders a whole installation in the given namespace.
+func RenderIn(t testing.TB, namespace string, params map[string]any) Rendered {
+	t.Helper()
+	out, stderr, err := resourceSet(t, namespace, params)
 	if err != nil {
 		t.Fatalf("flux-operator build: %v\n%s", err, stderr)
 	}

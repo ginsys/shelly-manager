@@ -109,7 +109,7 @@ var kubernetesParams = map[string]any{
 	"discovery":      map[string]any{"networks": []any{"192.168.1.0/24", "10.20.0.0/16"}},
 	"metrics":        map[string]any{"keySecret": "metrics"},
 	"settings": map[string]any{
-		"discovery": map[string]any{"interval": 600},
+		"discovery": map[string]any{"timeout": 7},
 		"logging":   map[string]any{"level": "debug"},
 	},
 }
@@ -126,7 +126,7 @@ func TestKubernetesSettings_ServerStartsAndRefuses(t *testing.T) {
 
 	// As rendered: what the pod gets.
 	assert.Equal(t, []any{"192.168.1.0/24", "10.20.0.0/16"}, section(settings, "discovery")["networks"])
-	assert.Equal(t, 600, section(settings, "discovery")["interval"])
+	assert.Equal(t, 7, section(settings, "discovery")["timeout"])
 	assert.Equal(t, false, section(settings, "discovery")["enable_mdns"])
 	assert.Equal(t, 8080, section(settings, "server")["port"])
 	assert.Equal(t, "/data/shelly.db", section(settings, "database")["dsn"])

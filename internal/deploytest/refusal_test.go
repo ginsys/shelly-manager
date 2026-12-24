@@ -1,6 +1,7 @@
 package deploytest
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -41,12 +42,21 @@ func TestRefusals(t *testing.T) {
 		{minimal(with("settings", map[string]any{"security": map[string]any{"managed_deployment": false}})), "settings.security: unknown parameter"},
 		{minimal(with("settings", map[string]any{"notifications": map[string]any{"webhooks": []any{}}})), "settings.notifications.webhooks: unknown parameter"},
 		{minimal(with("settings", map[string]any{"notifications": map[string]any{"email": map[string]any{"smtp_password": "x"}}})), "settings.notifications.email.smtp_password: unknown parameter"},
-		{minimal(with("settings", map[string]any{"opnsense": map[string]any{"api_key": "x"}})), "settings.opnsense.api_key: unknown parameter"},
+		// keys no server code reads
+		{minimal(with("opnsenseSecret", "opnsense")), "opnsenseSecret: unknown parameter"},
+		{minimal(with("settings", map[string]any{"opnsense": map[string]any{"host": "fw"}})), "settings.opnsense: unknown parameter"},
+		{minimal(with("settings", map[string]any{"discovery": map[string]any{"enabled": false}})), "settings.discovery.enabled: unknown parameter"},
+		{minimal(with("settings", map[string]any{"discovery": map[string]any{"interval": 600}})), "settings.discovery.interval: unknown parameter"},
+		{minimal(with("settings", map[string]any{"discovery": map[string]any{"enable_ssdp": false}})), "settings.discovery.enable_ssdp: unknown parameter"},
+		{minimal(with("settings", map[string]any{"discovery": map[string]any{"concurrent_scans": 1}})), "settings.discovery.concurrent_scans: unknown parameter"},
+		{minimal(with("settings", map[string]any{"notifications": map[string]any{"enabled": false}})), "settings.notifications.enabled: unknown parameter"},
+		{minimal(with("settings", map[string]any{"notifications": map[string]any{"email": map[string]any{"tls": true}}})), "settings.notifications.email.tls: unknown parameter"},
+		{minimal(with("settings", map[string]any{"notifications": map[string]any{"thresholds": map[string]any{"max_per_hour": 5}}})), "settings.notifications.thresholds: unknown parameter"},
 		{minimal(with("resources", map[string]any{"server": map[string]any{"limit": map[string]any{}}})), "resources.server.limit: unknown parameter"},
 		{minimal(with("database", "sqlite")), "database: must be a set of parameters"},
 		// a dotted name written flat would pass as a known name and then be ignored
 		{minimal(with("database.type", "postgresql")), "database.type: write each part of the name as its own level"},
-		{minimal(with("settings", with("discovery.enabled", false))), "settings.discovery.enabled: write each part of the name as its own level"},
+		{minimal(with("settings", with("discovery.timeout", 5))), "settings.discovery.timeout: write each part of the name as its own level"},
 		{minimal(with("resources", with("server.limits", map[string]any{}))), "resources.server.limits: write each part of the name as its own level"},
 
 		// not available yet
@@ -89,7 +99,7 @@ func TestRefusals(t *testing.T) {
 		{gateway(with("type", "route")), "exposure.type: must be none, httproute or ingress"},
 		{minimal(gatewayRoute, with("hostname", "https://shelly.example.org")), "hostname: not a host name"},
 		{minimal(with("adminKeySecret", "a b")), "adminKeySecret: not a valid object name"},
-		{minimal(with("settings", map[string]any{"opnsense": map[string]any{"host": "u:p@fw"}})), "settings.opnsense.host: not a host name"},
+		{minimal(with("settings", map[string]any{"notifications": map[string]any{"email": map[string]any{"smtp_host": "u:p@mail"}}})), "settings.notifications.email.smtp_host: not a host name"},
 		{minimal(with("settings", map[string]any{"logging": map[string]any{"level": "trace"}})), "settings.logging.level: must be debug, info, warn or error"},
 
 		// wrong combinations
@@ -107,6 +117,17 @@ func TestRefusals(t *testing.T) {
 		{minimal(db(mysql), with("storage", map[string]any{"size": "1Gi"})), "storage: only with database.type sqlite"},
 		{minimal(with("caBundleSecret", "ca")), "caBundleSecret: only with an external PostgreSQL"},
 		{minimal(with("internalTLSCAConfigMap", "ca")), "internalTLSCAConfigMap: only with internalTLSSecret"},
+		{minimal(with("internalTLSSecret", "pod-tls"), with("internalTLSCAConfigMap", "pod-ca")), "internalTLSCAConfigMap: only with exposure.type httproute or metrics.serviceMonitor"},
+		{minimal(db(with("provisioning", "external"))), "database.provisioning: not with SQLite"},
+		{minimal(with("images", map[string]any{"postgres": "pg:16"})), "images.postgres: only with provisioning in-cluster"},
+		{minimal(db(externalPG), with("images", map[string]any{"postgres": "pg:16"})), "images.postgres: only with provisioning in-cluster"},
+		// addresses and prefixes the server cannot parse
+		{minimal(with("discovery", map[string]any{"networks": []any{"192.168.1.0/33"}})), "discovery.networks: 192.168.1.0/33 is not a network such as 192.168.1.0/24"},
+		{minimal(with("discovery", map[string]any{"networks": []any{"192.168.300.0/24"}})), "discovery.networks: 192.168.300.0/24 is not a network such as 192.168.1.0/24"},
+		{minimal(with("discovery", map[string]any{"networks": []any{"192.168.01.0/24"}})), "discovery.networks: 192.168.01.0/24 is not a network such as 192.168.1.0/24"},
+		{minimal(with("discovery", map[string]any{"networks": []any{"fd00::/129"}})), "discovery.networks: fd00::/129 is not a network such as 192.168.1.0/24"},
+		{gateway(with("trustedProxies", []any{"999.1.1.1"})), "exposure.trustedProxies: 999.1.1.1 is not an address or a network"},
+		{gateway(with("trustedProxies", []any{"fd00::1::2"})), "exposure.trustedProxies: fd00::1::2 is not an address or a network"},
 		{minimal(with("exposure", map[string]any{"gateway": map[string]any{"name": "g"}})), "exposure.gateway: only with exposure.type httproute"},
 		{minimal(with("exposure", map[string]any{"tlsSecret": "t"})), "exposure.tlsSecret: only with exposure.type ingress"},
 		{gateway(with("ingressClassName", "nginx")), "exposure.ingressClassName: only with exposure.type ingress"},
@@ -119,6 +140,38 @@ func TestRefusals(t *testing.T) {
 			said := strings.TrimSpace(Refusal(t, c.params))
 			assert.True(t, strings.HasSuffix(said, "error calling fail: "+c.want), "got: %s", said)
 		})
+	}
+}
+
+// Every key settings accepts is one the server reads: a registered name is no proof. Each row names the
+// file and the expression that reads the key, so a new key needs a reader here.
+func TestSettingsKeysHaveAReader(t *testing.T) {
+	readers := map[string][2]string{
+		"settings.discovery.timeout":                {"internal/service/service.go", "Config.Discovery.Timeout"},
+		"settings.logging.level":                    {"cmd/shelly-manager/main.go", "cfg.Logging.Level"},
+		"settings.logging.format":                   {"cmd/shelly-manager/main.go", "cfg.Logging.Format"},
+		"settings.drift.scheduler_enabled":          {"cmd/shelly-manager/drift_scheduler.go", "cfg.Drift.SchedulerEnabled"},
+		"settings.notifications.email.smtp_host":    {"cmd/shelly-manager/main.go", "cfg.Notifications.Email.SMTPHost"},
+		"settings.notifications.email.smtp_port":    {"cmd/shelly-manager/main.go", "cfg.Notifications.Email.SMTPPort"},
+		"settings.notifications.email.smtp_user":    {"cmd/shelly-manager/main.go", "cfg.Notifications.Email.SMTPUser"},
+		"settings.notifications.email.from_address": {"cmd/shelly-manager/main.go", "cfg.Notifications.Email.FromAddress"},
+	}
+
+	rs, err := os.ReadFile(filepath.Join(Dir(), "install", "resourceset.yaml"))
+	require.NoError(t, err)
+	m := regexp.MustCompile(`(?s)\$settingKinds := dict(.*?)>>`).FindSubmatch(rs)
+	require.NotNil(t, m, "resourceset.yaml has no $settingKinds dict")
+	var accepted []string
+	for _, pair := range regexp.MustCompile(`"([^"]+)" "[^"]+"`).FindAllStringSubmatch(string(m[1]), -1) {
+		accepted = append(accepted, pair[1])
+	}
+	slices.Sort(accepted)
+	assert.Equal(t, slices.Sorted(maps.Keys(readers)), accepted)
+
+	for key, reader := range readers {
+		source, err := os.ReadFile(filepath.Join(Dir(), "..", "..", filepath.FromSlash(reader[0])))
+		require.NoError(t, err)
+		assert.Contains(t, string(source), reader[1], "%s has lost its reader", key)
 	}
 }
 
