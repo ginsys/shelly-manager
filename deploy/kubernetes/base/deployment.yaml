@@ -41,6 +41,8 @@ spec:
         - name: server
           image: ghcr.io/ginsys/shelly-manager:v0.0.0
           imagePullPolicy: IfNotPresent
+          # The image has no ENTRYPOINT: without this, args would replace its command.
+          command: ["/app/shelly-manager"]
           args: ["server", "--config=/etc/shelly-manager/shelly-manager.yaml"]
           ports:
             - name: http

@@ -241,7 +241,7 @@ else.
 | `database.storage.size`, `class` | `5Gi`, cluster default | `in-cluster`, at creation |
 | `database.backup.objectStore`, `schedule` | none | `in-cluster`, at creation: an existing Barman ObjectStore, and when to back up. Needs CloudNativePG's Barman Cloud plugin |
 | `storage.size`, `class` | `1Gi`, cluster default | The volume, only with SQLite |
-| `discovery.networks` | required | Networks to scan, such as `192.168.1.0/24` |
+| `discovery.networks` | required | IPv4 networks to scan, such as `192.168.1.0/24` |
 | `discovery.mdns` | `false` | Multicast search. It does not cross a normal pod network |
 | `exposure.type` | `none` | `none`, `httproute`, `ingress` |
 | `exposure.gateway.name`, `namespace`, `sectionName` | required for `httproute` | `sectionName` is the HTTPS listener. The package cannot check that it is one |

@@ -83,10 +83,35 @@ spec:
         <<- $serverResources := get $resources "server" | default dict >>
         <<- if not (kindIs "map" $serverResources) >><<- fail "resources.server: must be a set of parameters" >><<- end >>
         <<- template "names" (dict "map" $serverResources "prefix" "resources.server." "params" (list "resources.server.requests" "resources.server.limits")) >>
+        <<- range $key, $value := $serverResources >>
+          <<- if not (kindIs "map" $value) >><<- fail (printf "resources.server.%s: must be a set of values" $key) >><<- end >>
+        <<- end >>
 
         <<- range $key, $value := get $p "agent" | default dict >><<- fail (printf "agent.%s: not available yet" $key) >><<- end >>
         <<- if hasKey $images "agent" >><<- fail "images.agent: not available yet" >><<- end >>
         <<- if hasKey $resources "agent" >><<- fail "resources.agent: not available yet" >><<- end >>
+
+        <<- /* These hold text and nothing else: a number would render as "%!s(int64=1)", "true" as a YAML boolean. */>>
+        <<- range $path := list
+              "adminKeySecret" "hostname" "database.type" "database.provisioning" "database.host" "database.name"
+              "database.user" "database.sslMode" "database.passwordSecret" "database.dsnSecret" "database.storage.size"
+              "database.storage.class" "database.backup.objectStore" "database.backup.schedule" "storage.size"
+              "storage.class" "exposure.type" "exposure.gateway.name" "exposure.gateway.namespace"
+              "exposure.gateway.sectionName" "exposure.ingressClassName" "exposure.tlsSecret" "internalTLSSecret"
+              "internalTLSCAConfigMap" "caBundleSecret" "agentKeySecret" "metrics.keySecret" "smtpSecret"
+              "images.server" "images.postgres" "source.url" "imagePullSecret" >>
+          <<- $node := $p >>
+          <<- $found := true >>
+          <<- range splitList "." $path >>
+            <<- if $found >>
+              <<- if hasKey $node . >><<- $node = get $node . >><<- else >><<- $found = false >><<- end >>
+            <<- end >>
+          <<- end >>
+          <<- if $found >>
+            <<- if not (kindIs "string" $node) >><<- fail (printf "%s: must be text" $path) >><<- end >>
+            <<- if not $node >><<- fail (printf "%s: must not be empty" $path) >><<- end >>
+          <<- end >>
+        <<- end >>
 
         <<- /* Values. */>>
         <<- if not (get $p "adminKeySecret") >><<- fail "adminKeySecret: required" >><<- end >>
@@ -155,7 +180,7 @@ spec:
 
         <<- $networks := get $discovery "networks" >>
         <<- if not (kindIs "slice" $networks) >><<- fail "discovery.networks: must be a list of networks" >><<- end >>
-        <<- /* Only what the server can parse: IPv4 without leading zeros, IPv6 in hexadecimal groups. */>>
+        <<- /* Addresses: IPv4 without leading zeros, IPv6 in hexadecimal groups. The server scans IPv4 networks only. */>>
         <<- $octet := "(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])" >>
         <<- $v4 := printf "(%s\\.){3}%s" $octet $octet >>
         <<- $group := "[0-9A-Fa-f]{1,4}" >>
@@ -164,7 +189,7 @@ spec:
         <<- $v4Bits := "/(3[0-2]|[12]?[0-9])" >>
         <<- $v6Bits := "/(12[0-8]|1[01][0-9]|[1-9]?[0-9])" >>
         <<- range $networks >>
-          <<- if not (regexMatch (printf "^(%s%s|%s%s)$" $v4 $v4Bits $v6 $v6Bits) (toString .)) >><<- fail (printf "discovery.networks: %v is not a network such as 192.168.1.0/24" .) >><<- end >>
+          <<- if not (regexMatch (printf "^%s%s$" $v4 $v4Bits) (toString .)) >><<- fail (printf "discovery.networks: %v is not a network such as 192.168.1.0/24" .) >><<- end >>
         <<- end >>
         <<- $proxies := get $exposure "trustedProxies" | default list >>
         <<- if not (kindIs "slice" $proxies) >><<- fail "exposure.trustedProxies: must be a list of addresses" >><<- end >>
@@ -173,6 +198,9 @@ spec:
         <<- end >>
         <<- $annotations := get $exposure "annotations" | default dict >>
         <<- if not (kindIs "map" $annotations) >><<- fail "exposure.annotations: must be a set of annotations" >><<- end >>
+        <<- range $annotations >>
+          <<- if not (kindIs "string" .) >><<- fail "exposure.annotations: every value must be text" >><<- end >>
+        <<- end >>
 
         <<- range $path, $kind := $settingKinds >>
           <<- $node := $p >>
@@ -188,6 +216,7 @@ spec:
             <<- if and (eq $kind "bool") (not (kindIs "bool" $node)) >><<- fail (printf "%s: must be true or false" $path) >><<- end >>
             <<- if and (eq $kind "int") (not (regexMatch "^[0-9]+$" (toJson $node))) >><<- fail (printf "%s: must be a whole number" $path) >><<- end >>
             <<- if and (eq $kind "string") (not (kindIs "string" $node)) >><<- fail (printf "%s: must be text" $path) >><<- end >>
+            <<- if and (eq $kind "host") (not (kindIs "string" $node)) >><<- fail (printf "%s: must be text" $path) >><<- end >>
             <<- if and (eq $kind "host") (not (regexMatch $hostPattern (toString $node))) >><<- fail (printf "%s: not a host name" $path) >><<- end >>
             <<- if and (eq $kind "level") (not (has (toString $node) (list "debug" "info" "warn" "error"))) >><<- fail (printf "%s: must be debug, info, warn or error" $path) >><<- end >>
             <<- if and (eq $kind "format") (not (has (toString $node) (list "text" "json"))) >><<- fail (printf "%s: must be text or json" $path) >><<- end >>
@@ -213,6 +242,7 @@ spec:
         <<- if and (hasKey $db "backup") (not (and (get $backup "objectStore") (get $backup "schedule"))) >><<- fail "database.backup: give objectStore and schedule, or neither" >><<- end >>
         <<- if and (hasKey $p "storage") (not $sqlite) >><<- fail "storage: only with database.type sqlite" >><<- end >>
         <<- if and (hasKey $p "caBundleSecret") (not $external) >><<- fail "caBundleSecret: only with an external PostgreSQL" >><<- end >>
+        <<- if and (hasKey $p "caBundleSecret") (has $sslMode (list "disable" "allow" "prefer")) >><<- fail (printf "caBundleSecret: not with database.sslMode %s" $sslMode) >><<- end >>
         <<- if and $external (not (get $db "host")) >><<- fail "database.host: required" >><<- end >>
         <<- if and $external (not (get $db "passwordSecret")) >><<- fail "database.passwordSecret: required" >><<- end >>
         <<- if and (eq $type "mysql") (not (get $db "dsnSecret")) >><<- fail "database.dsnSecret: required" >><<- end >>
@@ -371,7 +401,9 @@ spec:
           <<- end >>
           <<- $patches := list (dict "apiVersion" "postgresql.cnpg.io/v1" "kind" "Cluster" "metadata" (dict "name" "shelly-manager-db") "spec" $cluster) $scheduled >>
           <<- $ready := dict "apiVersion" "postgresql.cnpg.io/v1" "kind" "Cluster" "current" "status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')" >>
-          <<- $parts = append $parts (dict "name" "database" "path" "./options/postgres-cloudnativepg" "keep" true "wait" true "timeout" "20m" "patches" $patches "health" (list $ready)) >>
+          <<- /* Named, not waited for: Flux leaves what it skipped, a Cluster that exists, out of "wait". */>>
+          <<- $check := dict "apiVersion" "postgresql.cnpg.io/v1" "kind" "Cluster" "name" "shelly-manager-db" "namespace" $namespace >>
+          <<- $parts = append $parts (dict "name" "database" "path" "./options/postgres-cloudnativepg" "keep" true "wait" false "timeout" "20m" "patches" $patches "checks" (list $check) "health" (list $ready)) >>
         <<- end >>
         <<- $app := dict "name" "app" "path" "./base" "keep" false "wait" true "timeout" "30m" "patches" $appPatches >>
         <<- if $sqlite >><<- $_ := set $app "needs" "storage" >><<- end >>
@@ -383,9 +415,11 @@ spec:
           <<- $policy := dict "apiVersion" "gateway.networking.k8s.io/v1" "kind" "BackendTLSPolicy" "metadata" (dict "name" "shelly-manager")
                 "spec" (dict "validation" (dict "hostname" $serverName "caCertificateRefs" (list (dict "group" "" "kind" "ConfigMap" "name" $p.internalTLSCAConfigMap)))) >>
           <<- $condition := "p.conditions.exists(c, c.type == '%s' && c.status == 'True' && c.observedGeneration == metadata.generation)" >>
-          <<- $current := printf "status.parents.exists(p, %s && %s)" (printf $condition "Accepted") (printf $condition "ResolvedRefs") >>
-          <<- $ready := dict "apiVersion" "gateway.networking.k8s.io/v1" "kind" "HTTPRoute" "current" $current >>
-          <<- $parts = append $parts (dict "name" "route" "path" "./options/exposure-httproute" "keep" false "wait" true "timeout" "20m" "needs" "app" "patches" (list $route $policy) "health" (list $ready)) >>
+          <<- $both := printf "%s && %s" (printf $condition "Accepted") (printf $condition "ResolvedRefs") >>
+          <<- $ready := dict "apiVersion" "gateway.networking.k8s.io/v1" "kind" "HTTPRoute" "current" (printf "status.parents.exists(p, %s)" $both) >>
+          <<- /* A CA the gateway cannot use shows on the policy, and the route stays accepted. */>>
+          <<- $checked := dict "apiVersion" "gateway.networking.k8s.io/v1" "kind" "BackendTLSPolicy" "current" (printf "status.ancestors.exists(p, %s)" $both) >>
+          <<- $parts = append $parts (dict "name" "route" "path" "./options/exposure-httproute" "keep" false "wait" true "timeout" "20m" "needs" "app" "patches" (list $route $policy) "health" (list $ready $checked)) >>
         <<- end >>
         <<- if eq $exposureType "ingress" >>
           <<- $backend := dict "service" (dict "name" "shelly-manager" "port" (dict "name" "http")) >>
@@ -448,6 +482,9 @@ spec:
         <<- if hasKey $part "needs" >>
           dependsOn:
             - name: shelly-manager-<< $part.needs >>
+        <<- end >>
+        <<- if hasKey $part "checks" >>
+          healthChecks: << toJson $part.checks >>
         <<- end >>
         <<- if hasKey $part "health" >>
           healthCheckExprs: << toJson $part.health >>

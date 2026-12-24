@@ -247,9 +247,13 @@ test-coverage:
 	go tool cover -html=coverage.out -o coverage.html
 	@echo "Coverage report generated: coverage.html"
 
+# The pinned schema files the manifest tests read. Tests dial nothing, so they are downloaded here.
+fetch-test-schemas:
+	bash scripts/fetch-test-schemas.sh
+
 # Run tests with coverage for CI (race detection + atomic mode)
 # NOTE: Does NOT use test mode - runs against full security router to test all routes
-test-coverage-ci:
+test-coverage-ci: fetch-test-schemas
 	CGO_ENABLED=1 go test -v -race -short -timeout=20m -coverprofile=coverage.out -covermode=atomic ./...
 	go tool cover -html=coverage.out -o coverage.html
 	@echo "Coverage report generated at coverage.html"

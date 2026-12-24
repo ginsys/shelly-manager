@@ -23,6 +23,7 @@ on:
       - 'ui/**'
       - '.github/workflows/**'
       - 'scripts/check-action-pins.sh'
+      - 'scripts/fetch-test-schemas.sh'
       - '.go-version'
   pull_request:
     branches: [ main ]

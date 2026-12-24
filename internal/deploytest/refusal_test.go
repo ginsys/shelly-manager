@@ -128,6 +128,16 @@ func TestRefusals(t *testing.T) {
 		{minimal(with("discovery", map[string]any{"networks": []any{"fd00::/129"}})), "discovery.networks: fd00::/129 is not a network such as 192.168.1.0/24"},
 		{gateway(with("trustedProxies", []any{"999.1.1.1"})), "exposure.trustedProxies: 999.1.1.1 is not an address or a network"},
 		{gateway(with("trustedProxies", []any{"fd00::1::2"})), "exposure.trustedProxies: fd00::1::2 is not an address or a network"},
+		// the scanner builds its addresses without the brackets IPv6 needs
+		{minimal(with("discovery", map[string]any{"networks": []any{"fd00::/64"}})), "discovery.networks: fd00::/64 is not a network such as 192.168.1.0/24"},
+		// a CA the TLS mode never uses
+		{minimal(db(pg(with("sslMode", "disable"))), with("caBundleSecret", "ca")), "caBundleSecret: not with database.sslMode disable"},
+		{minimal(db(pg(with("sslMode", "allow"))), with("caBundleSecret", "ca")), "caBundleSecret: not with database.sslMode allow"},
+		{minimal(db(pg(with("sslMode", "prefer"))), with("caBundleSecret", "ca")), "caBundleSecret: not with database.sslMode prefer"},
+		// values inside a set
+		{minimal(gatewayRoute, with("exposure", map[string]any{"type": "ingress", "tlsSecret": "t", "annotations": map[string]any{"a": true}})), "exposure.annotations: every value must be text"},
+		{minimal(with("resources", map[string]any{"server": map[string]any{"limits": "1"}})), "resources.server.limits: must be a set of values"},
+		{minimal(with("settings", map[string]any{"notifications": map[string]any{"email": map[string]any{"smtp_host": 123}}})), "settings.notifications.email.smtp_host: must be text"},
 		{minimal(with("exposure", map[string]any{"gateway": map[string]any{"name": "g"}})), "exposure.gateway: only with exposure.type httproute"},
 		{minimal(with("exposure", map[string]any{"tlsSecret": "t"})), "exposure.tlsSecret: only with exposure.type ingress"},
 		{gateway(with("ingressClassName", "nginx")), "exposure.ingressClassName: only with exposure.type ingress"},
@@ -172,6 +182,50 @@ func TestSettingsKeysHaveAReader(t *testing.T) {
 		source, err := os.ReadFile(filepath.Join(Dir(), "..", "..", filepath.FromSlash(reader[0])))
 		require.NoError(t, err)
 		assert.Contains(t, string(source), reader[1], "%s has lost its reader", key)
+	}
+}
+
+// A parameter that holds text takes text only: a number as a host name renders as "%!s(int64=123)", and
+// "true" as a Secret name renders as a YAML boolean. Every name of the design's table is here or listed
+// as holding something else.
+func TestTextParametersTakeTextOnly(t *testing.T) {
+	notText := []string{
+		"replicas", "stopped", "database.port", "database.maxOpenConns", "database.instances", "discovery.networks",
+		"discovery.mdns", "exposure.annotations", "exposure.trustedProxies", "metrics.serviceMonitor", "settings",
+		"source.verify", "resources.server", "resources.agent", "images.agent",
+		"agent.enabled", "agent.nodeSelector", "agent.interface", "agent.seedSecret",
+	}
+	for _, name := range tableNames(t) {
+		if slices.Contains(notText, name) {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			for _, value := range []any{true, 123, []any{"a"}, map[string]any{"a": "b"}, ""} {
+				levels := strings.Split(name, ".")
+				for i := len(levels) - 1; i > 0; i-- {
+					value = map[string]any{levels[i]: value}
+				}
+				want := "must be text"
+				if nested(value) == "" {
+					want = "must not be empty"
+				}
+				said := strings.TrimSpace(Refusal(t, minimal(with(levels[0], value))))
+				assert.True(t, strings.HasSuffix(said, "error calling fail: "+name+": "+want), "%v got: %s", value, said)
+			}
+		})
+	}
+}
+
+// nested is the value at the end of a chain of one-key maps.
+func nested(value any) any {
+	for {
+		m, ok := value.(map[string]any)
+		if !ok || len(m) != 1 {
+			return value
+		}
+		for _, v := range m {
+			value = v
+		}
 	}
 }
 
