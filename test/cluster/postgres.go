@@ -82,9 +82,9 @@ func holdPostgres(ctx context.Context, psql func(ctx context.Context, sql string
 func lockSteps(user, database string) string {
 	// Process 1 of the container, in the postgres image PostgreSQL itself, adopts what the shell leaves behind, and
 	// restarts the database where such a process ends with psql's code 2 for a lost connection. So a second shell
-	// waits for psql and ends with 0.
+	// waits for psql and ends with 0. No file takes the output: a CloudNativePG pod can write almost nowhere.
 	return "nohup sh -c \"psql -v ON_ERROR_STOP=1 -U " + user + " -d " + database +
-		` -c 'BEGIN' -c 'LOCK TABLE schema_steps IN SHARE MODE' -c 'SELECT pg_sleep(1800)'; exit 0" >/tmp/hold.log 2>&1 &`
+		` -c 'BEGIN' -c 'LOCK TABLE schema_steps IN SHARE MODE' -c 'SELECT pg_sleep(1800)'; exit 0" >/dev/null 2>&1 &`
 }
 
 // postgres is an external PostgreSQL, checked with the certificate of the run's CA.
