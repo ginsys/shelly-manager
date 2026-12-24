@@ -1,7 +1,8 @@
 # Upgrade, back up and restore on Kubernetes
 
 For an installation made as [Install Shelly Manager on Kubernetes](kubernetes.md) describes, in the namespace
-`shelly-manager`.
+`shelly-manager`. Without Flux, the steps are on
+[its own page](kubernetes-without-flux.md#upgrade), which uses the backup and database commands of this one.
 
 ## Back up
 

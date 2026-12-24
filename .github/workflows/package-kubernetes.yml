@@ -1,9 +1,10 @@
 name: Package Kubernetes files
 
 # Part of the Release workflow and its dry run: fill deploy/kubernetes with the version and the image
-# digests, check it, and upload it as the artifact `deploy-package`. The name does not start with
-# `release-`, so the publish step does not attach it to the GitHub release. It publishes nothing:
-# the push and the signature are a job of release.yml, so that the signature names that file.
+# digests, check it, and upload it twice. As the artifact `deploy-package` it goes to the job of
+# release.yml that pushes and signs the package: nothing is published here, so that the signature names
+# that file. As the artifact `release-kubernetes` the same files, in one archive, go to the publish step,
+# which attaches every `release-*` artifact to the GitHub release and lists it in SHA256SUMS.
 on:
   workflow_call:
     inputs:
@@ -58,4 +59,19 @@ jobs:
         with:
           name: deploy-package
           path: package
+          if-no-files-found: error
+
+      # The download for an installation without Flux: docs/guides/kubernetes-without-flux.md.
+      - name: Archive the package for the release page
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir archive
+          tar -C package -czf "archive/shelly-manager-kubernetes-${VERSION}.tar.gz" .
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-kubernetes
+          path: archive
           if-no-files-found: error

@@ -1,5 +1,8 @@
 # Install Shelly Manager on Kubernetes
 
+**You do not use Flux?** Then follow
+[Install Shelly Manager on Kubernetes without Flux](kubernetes-without-flux.md). This page needs Flux.
+
 You write one small file with parameters. Flux downloads the release, checks your parameters and installs the
 server with the database and the route you chose.
 

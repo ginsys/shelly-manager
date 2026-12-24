@@ -1,0 +1,38 @@
+# HTTPS between the gateway and the pod, which a route needs, in an installation without Flux:
+# docs/guides/kubernetes-without-flux.md. The certificate is in the Secret shelly-manager-tls; the settings
+# file names its two files.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: shelly-manager
+      spec:
+        template:
+          spec:
+            containers:
+              - name: server
+                volumeMounts:
+                  - name: tls
+                    mountPath: /etc/shelly-tls
+                    readOnly: true
+                startupProbe:
+                  httpGet:
+                    scheme: HTTPS
+                livenessProbe:
+                  httpGet:
+                    scheme: HTTPS
+                readinessProbe:
+                  httpGet:
+                    scheme: HTTPS
+            volumes:
+              - name: tls
+                secret:
+                  secretName: shelly-manager-tls
+                  items:
+                    - key: tls.crt
+                      path: tls.crt
+                    - key: tls.key
+                      path: tls.key

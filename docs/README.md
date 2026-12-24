@@ -52,6 +52,7 @@ docs/
 | [database-upgrade.md](guides/database-upgrade.md) | Upgrading an existing database: startup schema repair, and how to resolve a refused upgrade |
 | [upgrade-and-rollback.md](guides/upgrade-and-rollback.md) | Moving a running install to the next release and back: the tags a release publishes, where to pin one, the backup, and the order of a rollback |
 | [kubernetes.md](guides/kubernetes.md) | Installing on Kubernetes with Flux: what is needed, the three objects, removal |
+| [kubernetes-without-flux.md](guides/kubernetes-without-flux.md) | Installing on Kubernetes with `kubectl` and the release's YAML files: your folder, routes, upgrade, going back, removal |
 | [kubernetes-parameters.md](guides/kubernetes-parameters.md) | Every Kubernetes parameter and the Secrets you create |
 | [kubernetes-upgrade-and-recovery.md](guides/kubernetes-upgrade-and-recovery.md) | Backup, upgrade, going back and restore on Kubernetes |
 
