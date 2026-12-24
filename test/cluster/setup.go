@@ -125,7 +125,9 @@ ca: |-
 	if err = os.WriteFile(patch, []byte(text), 0o600); err != nil {
 		return err
 	}
-	e.remember(ctx, talosImage)
+	if err = e.remember(ctx, talosImage); err != nil {
+		return err
+	}
 	e.cluster = true // from here on there can be something to remove
 	if _, err = e.tool(ctx, talosctlTool, "talosctl", command{args: []string{
 		"cluster", "create", "docker", "--name", e.name, "--state", e.state,
@@ -147,7 +149,9 @@ ca: |-
 
 func (e *environment) startRegistry(ctx context.Context) error {
 	name := e.name + "-registry"
-	e.remember(ctx, registryImage)
+	if err := e.remember(ctx, registryImage); err != nil {
+		return err
+	}
 	if _, err := e.docker(ctx, "run", "--detach", "--name", name, "--network", e.name, "--ip", registryIP,
 		"--publish", "127.0.0.1::5000", "--volume", e.cert+":/certs:ro",
 		"--env", "REGISTRY_HTTP_TLS_CERTIFICATE=/certs/tls.crt", "--env", "REGISTRY_HTTP_TLS_KEY=/certs/tls.key",
@@ -180,13 +184,18 @@ func (e *environment) startRegistry(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		return response.Body.Close()
+		if err = response.Body.Close(); err == nil && response.StatusCode != http.StatusOK {
+			err = fmt.Errorf("the registry answers %s", response.Status)
+		}
+		return err
 	})
 }
 
 // buildImages builds with a builder of this run, so that its cache goes away with it.
 func (e *environment) buildImages(ctx context.Context) error {
-	e.remember(ctx, buildkitImage)
+	if err := e.remember(ctx, buildkitImage); err != nil {
+		return err
+	}
 	e.builder = true
 	if _, err := e.docker(ctx, "buildx", "create", "--name", e.name, "--driver", "docker-container",
 		"--driver-opt", "image="+buildkitImage); err != nil {
@@ -209,7 +218,9 @@ func (e *environment) buildImages(ctx context.Context) error {
 		{e.registry + "/helper:test", "test", "test/cluster/helper/Dockerfile", e.repo},
 	}
 	for _, build := range builds {
-		e.remember(ctx, build.image)
+		if err = e.claim(ctx, build.image); err != nil {
+			return err
+		}
 		if _, err = e.docker(ctx, "buildx", "build", "--builder", e.name, "--load", "--build-arg", "VERSION="+build.version,
 			"--file", build.dockerfile, "--tag", build.image, build.context); err != nil {
 			return err

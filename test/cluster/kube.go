@@ -45,10 +45,23 @@ func (e *environment) guardedKube(ctx context.Context) (*kube, error) {
 	return &kube{e: e}, nil
 }
 
+// own are the flags of every kubectl call: this run's cluster, and a cache in this run's directory.
+func (k *kube) own() []string {
+	return []string{"--kubeconfig", k.e.kubeconfig, "--cache-dir", filepath.Join(k.e.dir, "kube-cache")}
+}
+
+func (k *kube) kubectl(ctx context.Context, c command) (string, error) {
+	c.args, c.env = append(k.own(), c.args...), []string{ownPreferences}
+	return k.e.tool(ctx, kubectlTool, "kubectl", c)
+}
+
 func (k *kube) run(ctx context.Context, stdin []byte, args ...string) (string, error) {
-	return k.e.tool(ctx, kubectlTool, "kubectl", command{
-		args: append([]string{"--kubeconfig", k.e.kubeconfig}, args...), stdin: stdin, env: []string{ownPreferences},
-	})
+	return k.kubectl(ctx, command{args: args, stdin: stdin})
+}
+
+// hidden is run for a call whose input holds a key: a rejected object comes back in the error text.
+func (k *kube) hidden(ctx context.Context, stdin []byte, args ...string) (string, error) {
+	return k.kubectl(ctx, command{args: args, stdin: stdin, secret: true})
 }
 
 // remove deletes objects, each written as "kind/name", and reads them back: exit 0 proves nothing.
@@ -236,8 +249,8 @@ var forwarding = regexp.MustCompile(`Forwarding from 127\.0\.0\.1:(\d+)`)
 func (k *kube) api(ctx context.Context, method, path, key string, body []byte) (int, http.Header, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	forward := exec.CommandContext(ctx, "mise", "exec", kubectlTool, "--", "kubectl", "--kubeconfig", k.e.kubeconfig,
-		"--namespace", namespace, "port-forward", "service/shelly-manager", ":8080")
+	forward := exec.CommandContext(ctx, "mise", slices.Concat([]string{"exec", kubectlTool, "--", "kubectl"}, k.own(),
+		[]string{"--namespace", namespace, "port-forward", "service/shelly-manager", ":8080"})...)
 	forward.Dir = k.e.repo
 	forward.Env = append(os.Environ(), ownPreferences)
 	output, err := forward.StdoutPipe()
