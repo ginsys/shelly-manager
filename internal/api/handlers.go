@@ -678,23 +678,11 @@ func intPtr(i int) *int { return &i }
 func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 	// Parse optional network parameter
 	var req struct {
-		Network      string `json:"network"`
-		ImportConfig bool   `json:"import_config"`
+		Network string `json:"network"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		// Continue with defaults if decode fails
-		req = struct {
-			Network      string `json:"network"`
-			ImportConfig bool   `json:"import_config"`
-		}{
-			Network:      "auto",
-			ImportConfig: true,
-		}
-	}
-
-	// Default to auto-import config for new devices
-	if !req.ImportConfig {
-		req.ImportConfig = true
+		req.Network = "auto"
 	}
 
 	// The discovery answers nobody, so what it would refuse is refused here.
@@ -714,9 +702,8 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		h.logger.WithFields(map[string]any{
-			"network":       network,
-			"import_config": req.ImportConfig,
-			"component":     "api",
+			"network":   network,
+			"component": "api",
 		}).Info("Starting device discovery")
 
 		// Discover devices. The service stores each one, and says whether this pass added it.
@@ -741,9 +728,6 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 		for _, device := range devices {
 			if device.Added {
 				newDevices++
-			}
-			if !req.ImportConfig {
-				continue
 			}
 			if _, err := h.Service.ImportDeviceConfig(device.ID); err == nil {
 				configsImported++
