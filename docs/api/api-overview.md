@@ -503,7 +503,7 @@ connects to the host first, and it fails with the connection error when they are
 
 | Method | Endpoint | Description | Input |
 |--------|----------|-------------|-------|
-| POST | `/api/v1/discover` | Discover devices on network | `{network, import_config}` |
+| POST | `/api/v1/discover` | Discover devices on network | `{network}` |
 | GET | `/api/v1/provisioning/status` | Get provisioning status | - |
 | POST | `/api/v1/provisioning/provision` | Provision discovered devices | Device list |
 
