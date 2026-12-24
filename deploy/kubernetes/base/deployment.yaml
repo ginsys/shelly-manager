@@ -1,0 +1,106 @@
+# The server, as SQLite with one pod. The ResourceSet in ../install patches it for your parameters.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shelly-manager
+  labels:
+    app.kubernetes.io/name: shelly-manager
+spec:
+  replicas: 1
+  # SQLite is one file: the old pod stops before the new one starts.
+  strategy:
+    type: Recreate
+  # Longer than the startup limit (960 s) and the stop of the old pod (360 s) together.
+  progressDeadlineSeconds: 1500
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shelly-manager
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: shelly-manager
+    spec:
+      serviceAccountName: shelly-manager
+      automountServiceAccountToken: false
+      # A request may run 5 minutes.
+      terminationGracePeriodSeconds: 360
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: shelly-manager
+      containers:
+        - name: server
+          image: ghcr.io/ginsys/shelly-manager:v0.0.0
+          imagePullPolicy: IfNotPresent
+          args: ["server", "--config=/etc/shelly-manager/shelly-manager.yaml"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: SHELLY_SECURITY_ADMIN_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: shelly-manager-keys
+                  key: admin-api-key
+          resources:
+            requests:
+              memory: 128Mi
+              cpu: 100m
+            limits:
+              memory: 256Mi
+              cpu: 250m
+          # A new release may wait 15 minutes for another pod to upgrade the database.
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 10
+            failureThreshold: 96
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          lifecycle:
+            # The server closes its port as soon as it is told to stop. Wait until no traffic is sent to it.
+            preStop:
+              exec:
+                command: ["sleep", "10"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: settings
+              mountPath: /etc/shelly-manager
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: settings
+          configMap:
+            name: shelly-manager-settings
+        - name: data
+          persistentVolumeClaim:
+            claimName: shelly-manager-data
+        - name: tmp
+          emptyDir: {}

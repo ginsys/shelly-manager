@@ -1,0 +1,294 @@
+package main
+
+import (
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+
+	"github.com/ginsys/shelly-manager/internal/config"
+	"github.com/ginsys/shelly-manager/internal/deploytest"
+)
+
+// The tests here give the server the settings file and the environment names that deploy/kubernetes
+// renders, so a name or a value the server does not read fails.
+
+const settingsFile = "shelly-manager.yaml"
+
+// renderedSettings is the settings file of a rendered installation, and its container's environment with a
+// stand-in for every Secret value: "test-<secret>-<key>".
+func renderedSettings(t *testing.T, params map[string]any) (map[string]any, []string) {
+	t.Helper()
+	r := deploytest.Render(t, params)
+	cm := r.Find("ConfigMap", "")
+	require.NotNil(t, cm)
+	data, _ := cm.Get("data", settingsFile).(string)
+	var settings map[string]any
+	require.NoError(t, yaml.Unmarshal([]byte(data), &settings))
+
+	dep := r.Find("Deployment", "shelly-manager")
+	require.NotNil(t, dep)
+	args, _ := dep.Get("spec", "template", "spec", "containers", 0, "args").([]any)
+	require.Equal(t, []any{"server", "--config=/etc/shelly-manager/" + settingsFile}, args)
+
+	var env []string
+	entries, _ := dep.Get("spec", "template", "spec", "containers", 0, "env").([]any)
+	for _, e := range entries {
+		entry := deploytest.Object(e.(map[string]any))
+		value, _ := entry.Get("value").(string)
+		if secret, ok := entry.Get("valueFrom", "secretKeyRef", "name").(string); ok {
+			value = "test-" + secret + "-" + entry.Get("valueFrom", "secretKeyRef", "key").(string)
+		}
+		name, _ := entry.Get("name").(string)
+		env = append(env, name+"="+value)
+	}
+	return settings, env
+}
+
+// section returns a top-level section of the settings file, adding it when it is not there.
+func section(settings map[string]any, name string) map[string]any {
+	s, ok := settings[name].(map[string]any)
+	if !ok {
+		s = map[string]any{}
+		settings[name] = s
+	}
+	return s
+}
+
+func writeSettings(t *testing.T, dir string, settings map[string]any) string {
+	t.Helper()
+	data, err := yaml.Marshal(settings)
+	require.NoError(t, err)
+	path := filepath.Join(dir, settingsFile)
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+	return path
+}
+
+// cleanEnv is the caller's environment without its SHELLY_ variables, then env.
+func cleanEnv(env []string) []string {
+	var out []string
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, "SHELLY_") {
+			out = append(out, v)
+		}
+	}
+	return append(out, env...)
+}
+
+func loadRendered(t *testing.T, params map[string]any) *config.Config {
+	t.Helper()
+	settings, env := renderedSettings(t, params)
+	for _, v := range os.Environ() {
+		if name, _, _ := strings.Cut(v, "="); strings.HasPrefix(name, "SHELLY_") {
+			t.Setenv(name, "")
+			require.NoError(t, os.Unsetenv(name))
+		}
+	}
+	for _, v := range env {
+		name, value, _ := strings.Cut(v, "=")
+		t.Setenv(name, value)
+	}
+	loaded, err := config.Load(writeSettings(t, t.TempDir(), settings))
+	require.NoError(t, err)
+	return loaded
+}
+
+var kubernetesParams = map[string]any{
+	"adminKeySecret": "keys",
+	"hostname":       "shelly.example.org",
+	"discovery":      map[string]any{"networks": []any{"192.168.1.0/24", "10.20.0.0/16"}},
+	"metrics":        map[string]any{"keySecret": "metrics"},
+	"settings": map[string]any{
+		"discovery": map[string]any{"interval": 600},
+		"logging":   map[string]any{"level": "debug"},
+	},
+}
+
+const (
+	adminKey   = "test-keys-admin-api-key"
+	metricsKey = "test-metrics-metrics-api-key"
+)
+
+// The server starts with the rendered SQLite settings, takes the values over, and refuses what a
+// managed installation must refuse.
+func TestKubernetesSettings_ServerStartsAndRefuses(t *testing.T) {
+	settings, env := renderedSettings(t, kubernetesParams)
+
+	// As rendered: what the pod gets.
+	assert.Equal(t, []any{"192.168.1.0/24", "10.20.0.0/16"}, section(settings, "discovery")["networks"])
+	assert.Equal(t, 600, section(settings, "discovery")["interval"])
+	assert.Equal(t, false, section(settings, "discovery")["enable_mdns"])
+	assert.Equal(t, 8080, section(settings, "server")["port"])
+	assert.Equal(t, "/data/shelly.db", section(settings, "database")["dsn"])
+	assert.Equal(t, "/data/exports", section(settings, "sync")["export_base_dir"])
+
+	// For a test on this computer: loopback, a temporary directory, and no discovery.
+	dir := t.TempDir()
+	addr := freeAddr(t)
+	_, port, err := net.SplitHostPort(addr)
+	require.NoError(t, err)
+	number, err := strconv.Atoi(port)
+	require.NoError(t, err)
+	section(settings, "server")["host"] = "127.0.0.1"
+	section(settings, "server")["port"] = number
+	section(settings, "database")["dsn"] = filepath.Join(dir, "shelly.db")
+	section(settings, "sync")["export_base_dir"] = filepath.Join(dir, "exports")
+	discovery := section(settings, "discovery")
+	discovery["enabled"], discovery["enable_mdns"], discovery["enable_ssdp"], discovery["networks"] = false, false, false, []any{}
+	path := writeSettings(t, dir, settings)
+	binary := buildTestBinary(t)
+
+	command := func(env []string) (*exec.Cmd, *lockedBuffer) {
+		cmd := exec.Command(binary, "server", "--config="+path)
+		cmd.Dir, cmd.Env = dir, cleanEnv(env)
+		output := &lockedBuffer{}
+		cmd.Stdout, cmd.Stderr = output, output
+		return cmd, output
+	}
+
+	t.Run("no admin key", func(t *testing.T) {
+		var without []string
+		for _, v := range env {
+			if !strings.HasPrefix(v, "SHELLY_SECURITY_ADMIN_API_KEY") {
+				without = append(without, v)
+			}
+		}
+		require.Less(t, len(without), len(env), "the pod gets no admin key variable")
+		cmd, output := command(without)
+		require.NoError(t, cmd.Start())
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case err := <-done:
+			require.Error(t, err)
+		case <-time.After(30 * time.Second):
+			_ = cmd.Process.Kill()
+			t.Fatalf("the server ran without an admin key: %v", <-done)
+		}
+		assert.Contains(t, output.String(), "security.admin_api_key")
+	})
+
+	cmd, output := command(env)
+	require.NoError(t, cmd.Start())
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		<-done
+		if t.Failed() {
+			t.Logf("server output:\n%s", output.String())
+		}
+	})
+	waitForListener(t, addr, true, 30*time.Second)
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	call := func(method, url, key, origin string) (int, string, http.Header) {
+		t.Helper()
+		req, err := http.NewRequest(method, "http://"+addr+url, nil)
+		require.NoError(t, err)
+		req.Header.Set("User-Agent", "Mozilla/5.0")
+		if key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, string(body), resp.Header
+	}
+
+	for _, probe := range []string{"/livez", "/readyz"} {
+		status, body, _ := call("GET", probe, "", "")
+		assert.Equal(t, http.StatusOK, status, "%s: %s", probe, body)
+	}
+
+	status, _, _ := call("GET", "/api/v1/devices", "", "")
+	assert.Equal(t, http.StatusUnauthorized, status, "without the admin key")
+	status, body, _ := call("GET", "/api/v1/devices", adminKey, "")
+	assert.Equal(t, http.StatusOK, status, body)
+
+	for _, url := range []string{"/api/v1/admin/rotate-admin-key", "/api/v1/metrics/disable"} {
+		status, body, _ = call("POST", url, adminKey, "")
+		assert.Equal(t, http.StatusForbidden, status, "%s: %s", url, body)
+		assert.Contains(t, body, "MANAGED_DEPLOYMENT", url)
+	}
+
+	for key, want := range map[string]int{"": http.StatusUnauthorized, adminKey: http.StatusUnauthorized, metricsKey: http.StatusOK} {
+		status, _, _ = call("GET", "/api/v1/metrics/prometheus", key, "")
+		assert.Equal(t, want, status, "Prometheus address with key %q", key)
+	}
+
+	_, _, header := call("GET", "/api/v1/devices", adminKey, "https://shelly.example.org")
+	assert.Equal(t, "https://shelly.example.org", header.Get("Access-Control-Allow-Origin"))
+	_, _, header = call("GET", "/api/v1/devices", adminKey, "https://elsewhere.example.org")
+	assert.Empty(t, header.Get("Access-Control-Allow-Origin"), "a foreign origin")
+
+	assert.Contains(t, output.String(), "level=DEBUG", "logging.level debug was not taken over")
+}
+
+// The PostgreSQL and MySQL settings are read by the server's own configuration code; no database runs.
+func TestKubernetesSettings_Databases(t *testing.T) {
+	params := func(database map[string]any) map[string]any {
+		return map[string]any{
+			"adminKeySecret": "keys",
+			"discovery":      map[string]any{"networks": []any{"192.168.1.0/24"}},
+			"database":       database,
+		}
+	}
+	check := func(t *testing.T, loaded *config.Config) {
+		t.Helper()
+		assert.True(t, loaded.Security.ManagedDeployment)
+		assert.Equal(t, config.EnrolmentStrict, loaded.Security.AgentEnrolment)
+		assert.Equal(t, []string{"192.168.1.0/24"}, loaded.Discovery.Networks)
+		// Load does not apply the secret values, so give the checks the key they need.
+		loaded.Security.AdminAPIKey = adminKey
+		require.NoError(t, loaded.ValidateManagedDeployment())
+		require.NoError(t, loaded.ValidateDatabaseConfig())
+	}
+
+	t.Run("external PostgreSQL", func(t *testing.T) {
+		p := params(map[string]any{"type": "postgresql", "host": "pg.example.org", "passwordSecret": "pg", "maxOpenConns": 4})
+		p["caBundleSecret"] = "pg-ca"
+		loaded := loadRendered(t, p)
+		check(t, loaded)
+		assert.Equal(t, "postgresql", loaded.Database.Provider)
+		assert.Equal(t, "postgresql://pg.example.org:5432/shelly", loaded.Database.DSN)
+		assert.Equal(t, "shelly", loaded.Database.Username)
+		assert.Equal(t, "test-pg-password", loaded.Database.Password)
+		assert.Equal(t, 4, loaded.Database.MaxOpenConns)
+		assert.Equal(t, "verify-full", loaded.Database.Options["sslmode"])
+		assert.Equal(t, "/etc/shelly-database-ca/ca.crt", loaded.Database.Options["sslrootcert"])
+	})
+	t.Run("created PostgreSQL", func(t *testing.T) {
+		loaded := loadRendered(t, params(map[string]any{"type": "postgresql", "provisioning": "in-cluster"}))
+		check(t, loaded)
+		assert.Equal(t, "postgresql://shelly-manager-db-rw:5432/shelly", loaded.Database.DSN)
+		assert.Equal(t, "test-shelly-manager-db-app-username", loaded.Database.Username)
+		assert.Equal(t, "test-shelly-manager-db-app-password", loaded.Database.Password)
+		assert.Equal(t, 8, loaded.Database.MaxOpenConns)
+		assert.Equal(t, "/etc/shelly-database-ca/ca.crt", loaded.Database.Options["sslrootcert"])
+	})
+	t.Run("MySQL", func(t *testing.T) {
+		loaded := loadRendered(t, params(map[string]any{"type": "mysql", "dsnSecret": "mysql"}))
+		check(t, loaded)
+		assert.Equal(t, "mysql", loaded.Database.Provider)
+		assert.Equal(t, "test-mysql-dsn", loaded.Database.DSN)
+	})
+}

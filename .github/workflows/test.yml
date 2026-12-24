@@ -17,6 +17,9 @@ on:
       - 'internal/**'
       - 'configs/**'
       - 'deploy/docker/**'
+      - 'deploy/kubernetes/**'
+      - 'mise.toml'
+      - 'mise.lock'
       - 'ui/**'
       - '.github/workflows/**'
       - 'scripts/check-action-pins.sh'
@@ -66,6 +69,14 @@ jobs:
 
     - name: Install golangci-lint (for make lint)
       run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v${{ steps.gci.outputs.version }}
+
+    # The tests in internal/deploytest render and check deploy/kubernetes; with CI set they fail without these.
+    - name: Install the manifest test tools (versions and checksums from mise.toml and mise.lock)
+      uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+      with:
+        version: 2026.10.25
+        install_args: flux-operator kubeconform kustomize
+        cache_save: ${{ github.ref == 'refs/heads/main' }}
 
     - name: Run complete CI test suite (parity with Makefile)
       run: |

@@ -1,0 +1,12 @@
+# The SQLite volume. Its Flux Kustomization never deletes it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: shelly-manager-data
+  labels:
+    app.kubernetes.io/name: shelly-manager
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi

@@ -96,7 +96,7 @@ the Kubernetes API. The paths it writes to are set explicitly: the volume with S
 
 | Check | Path | Effect |
 |---|---|---|
-| Startup | liveness path, up to 15 minutes | Leaves time for a database upgrade |
+| Startup | liveness path, up to 16 minutes | Leaves time for a database upgrade |
 | Liveness | new path without a database query | Restarts a server that hangs, and not one whose database is away |
 | Readiness | `/readyz` | Sends no traffic until the database answers and its version fits |
 
@@ -500,7 +500,7 @@ step 4 adds `kubernetes.md`, `kubernetes-parameters.md` and `kubernetes-upgrade-
   directory is stored as a zip; after each export, stored exports older than 30 days or beyond the newest 50 go.
 - Step 3: the delay between "not ready" and stopping, so that the gateway notices first.
 - Step 4: the exact rights for Flux; a volume that is only made when a pod uses it must not block the other parts; the
-  time limits of each part, all longer than the 15 minutes for startup; long-lived connections through the gateway;
+  time limits of each part, all longer than the 16 minutes for startup; long-lived connections through the gateway;
   an old pod that restarts halfway through an upgrade;
   lists of networks in one environment value; the check that a gateway
   accepted the route.

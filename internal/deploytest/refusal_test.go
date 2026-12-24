@@ -1,0 +1,182 @@
+package deploytest
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func with(key string, value any) map[string]any { return map[string]any{key: value} }
+
+// without drops a top-level parameter.
+func without(params map[string]any, key string) map[string]any {
+	delete(params, key)
+	return params
+}
+
+// Every refusal of a wrong value, a wrong combination, a missing value or a misspelled name, with the
+// message the administrator reads.
+func TestRefusals(t *testing.T) {
+	pg := func(extra map[string]any) map[string]any {
+		return merge(externalPG, extra)
+	}
+	gateway := func(extra map[string]any) map[string]any {
+		return minimal(gatewayRoute, with("exposure", merge(gatewayRoute["exposure"].(map[string]any), extra)))
+	}
+	cases := []struct {
+		params map[string]any
+		want   string
+	}{
+		// misspelled names, at each level
+		{minimal(with("replicass", 2)), "replicass: unknown parameter"},
+		{minimal(db(map[string]any{"tpye": "sqlite"})), "database.tpye: unknown parameter"},
+		{minimal(db(merge(inCluster, with("backup", map[string]any{"objectstore": "x"})))), "database.backup.objectstore: unknown parameter"},
+		{gateway(with("gateway", map[string]any{"name": "g", "namespace": "g", "sectionname": "https"})), "exposure.gateway.sectionname: unknown parameter"},
+		{minimal(with("settings", map[string]any{"security": map[string]any{"managed_deployment": false}})), "settings.security: unknown parameter"},
+		{minimal(with("settings", map[string]any{"notifications": map[string]any{"webhooks": []any{}}})), "settings.notifications.webhooks: unknown parameter"},
+		{minimal(with("settings", map[string]any{"notifications": map[string]any{"email": map[string]any{"smtp_password": "x"}}})), "settings.notifications.email.smtp_password: unknown parameter"},
+		{minimal(with("settings", map[string]any{"opnsense": map[string]any{"api_key": "x"}})), "settings.opnsense.api_key: unknown parameter"},
+		{minimal(with("resources", map[string]any{"server": map[string]any{"limit": map[string]any{}}})), "resources.server.limit: unknown parameter"},
+		{minimal(with("database", "sqlite")), "database: must be a set of parameters"},
+		// a dotted name written flat would pass as a known name and then be ignored
+		{minimal(with("database.type", "postgresql")), "database.type: write each part of the name as its own level"},
+		{minimal(with("settings", with("discovery.enabled", false))), "settings.discovery.enabled: write each part of the name as its own level"},
+		{minimal(with("resources", with("server.limits", map[string]any{}))), "resources.server.limits: write each part of the name as its own level"},
+
+		// not available yet
+		{minimal(with("agent", map[string]any{"enabled": false})), "agent.enabled: not available yet"},
+		{minimal(with("agent", map[string]any{"seedSecret": "seed"})), "agent.seedSecret: not available yet"},
+		{minimal(with("images", map[string]any{"agent": "x:1"})), "images.agent: not available yet"},
+		{minimal(with("resources", map[string]any{"agent": map[string]any{}})), "resources.agent: not available yet"},
+
+		// missing
+		{without(minimal(), "adminKeySecret"), "adminKeySecret: required"},
+		{without(minimal(), "discovery"), "discovery.networks: required"},
+		{minimal(db(map[string]any{"type": "postgresql", "passwordSecret": "pg"})), "database.host: required"},
+		{minimal(db(map[string]any{"type": "postgresql", "host": "pg"})), "database.passwordSecret: required"},
+		{minimal(db(map[string]any{"type": "mysql"})), "database.dsnSecret: required"},
+		{without(minimal(gatewayRoute), "hostname"), "hostname: required with a route"},
+		{without(minimal(gatewayRoute), "internalTLSSecret"), "internalTLSSecret: required with a route"},
+		{without(minimal(gatewayRoute), "internalTLSCAConfigMap"), "internalTLSCAConfigMap: required with exposure.type httproute"},
+		{gateway(with("gateway", map[string]any{"namespace": "g", "sectionName": "s"})), "exposure.gateway.name: required with exposure.type httproute"},
+		{gateway(with("gateway", map[string]any{"name": "g", "sectionName": "s"})), "exposure.gateway.namespace: required with exposure.type httproute"},
+		{gateway(with("gateway", map[string]any{"name": "g", "namespace": "g"})), "exposure.gateway.sectionName: required with exposure.type httproute"},
+		{minimal(ingressRoute, with("exposure", map[string]any{"type": "ingress"})), "exposure.tlsSecret: required with exposure.type ingress"},
+		{minimal(with("hostname", "shelly.example.org"), with("exposure", map[string]any{"type": "ingress", "tlsSecret": "t"})), "internalTLSSecret: required with a route"},
+
+		// wrong values
+		{minimal(with("replicas", 0)), "replicas: must be a whole number of 1 or more"},
+		{minimal(with("replicas", "two")), "replicas: must be a whole number of 1 or more"},
+		{minimal(with("stopped", "yes")), "stopped: must be true or false"},
+		{minimal(db(map[string]any{"type": "mariadb"})), "database.type: must be sqlite, postgresql or mysql"},
+		{minimal(db(map[string]any{"type": "postgresql", "provisioning": "create"})), "database.provisioning: must be external or in-cluster"},
+		{minimal(db(pg(with("sslMode", "on")))), "database.sslMode: must be disable, allow, prefer, require, verify-ca or verify-full"},
+		{minimal(db(pg(with("host", "user:pw@pg")))), "database.host: not a host name"},
+		{minimal(db(pg(with("name", "a/b")))), "database.name: may hold letters, digits, _ and - only"},
+		{minimal(db(pg(with("port", 70000)))), "database.port: not a port"},
+		{minimal(db(pg(with("maxOpenConns", 1)))), "database.maxOpenConns: must be a whole number of 2 or more"},
+		{minimal(db(merge(inCluster, with("instances", 0)))), "database.instances: must be a whole number of 1 or more"},
+		{minimal(db(merge(inCluster, with("backup", map[string]any{"objectStore": "o", "schedule": "0 2 * * *"})))), "database.backup.schedule: must have six fields, seconds first"},
+		{minimal(with("discovery", map[string]any{"networks": []any{"192.168.1.0/24,10.0.0.0/8"}})), "discovery.networks: 192.168.1.0/24,10.0.0.0/8 is not a network such as 192.168.1.0/24"},
+		{minimal(with("discovery", map[string]any{"networks": "192.168.1.0/24"})), "discovery.networks: must be a list of networks"},
+		{gateway(with("trustedProxies", []any{"gateway.local"})), "exposure.trustedProxies: gateway.local is not an address or a network"},
+		{gateway(with("type", "route")), "exposure.type: must be none, httproute or ingress"},
+		{minimal(gatewayRoute, with("hostname", "https://shelly.example.org")), "hostname: not a host name"},
+		{minimal(with("adminKeySecret", "a b")), "adminKeySecret: not a valid object name"},
+		{minimal(with("settings", map[string]any{"opnsense": map[string]any{"host": "u:p@fw"}})), "settings.opnsense.host: not a host name"},
+		{minimal(with("settings", map[string]any{"logging": map[string]any{"level": "trace"}})), "settings.logging.level: must be debug, info, warn or error"},
+
+		// wrong combinations
+		{minimal(with("replicas", 2)), "replicas: SQLite supports exactly 1"},
+		{minimal(db(map[string]any{"host": "pg"})), "database.host: only with database.type postgresql and provisioning external"},
+		{minimal(db(merge(inCluster, with("host", "pg")))), "database.host: only with database.type postgresql and provisioning external"},
+		{minimal(db(merge(mysql, with("passwordSecret", "p")))), "database.passwordSecret: only with database.type postgresql and provisioning external"},
+		{minimal(db(merge(mysql, with("provisioning", "in-cluster")))), "database.provisioning: MySQL must be external"},
+		{minimal(db(map[string]any{"provisioning": "in-cluster"})), "database.provisioning: not with SQLite"},
+		{minimal(db(pg(with("dsnSecret", "d")))), "database.dsnSecret: only with database.type mysql"},
+		{minimal(db(map[string]any{"maxOpenConns": 4})), "database.maxOpenConns: not with SQLite"},
+		{minimal(db(pg(with("instances", 3)))), "database.instances: only with provisioning in-cluster"},
+		{minimal(db(pg(with("backup", map[string]any{"objectStore": "o", "schedule": "0 0 2 * * *"})))), "database.backup: only with provisioning in-cluster"},
+		{minimal(db(merge(inCluster, with("backup", map[string]any{"objectStore": "o"})))), "database.backup: give objectStore and schedule, or neither"},
+		{minimal(db(mysql), with("storage", map[string]any{"size": "1Gi"})), "storage: only with database.type sqlite"},
+		{minimal(with("caBundleSecret", "ca")), "caBundleSecret: only with an external PostgreSQL"},
+		{minimal(with("internalTLSCAConfigMap", "ca")), "internalTLSCAConfigMap: only with internalTLSSecret"},
+		{minimal(with("exposure", map[string]any{"gateway": map[string]any{"name": "g"}})), "exposure.gateway: only with exposure.type httproute"},
+		{minimal(with("exposure", map[string]any{"tlsSecret": "t"})), "exposure.tlsSecret: only with exposure.type ingress"},
+		{gateway(with("ingressClassName", "nginx")), "exposure.ingressClassName: only with exposure.type ingress"},
+		{minimal(with("exposure", map[string]any{"trustedProxies": []any{"10.0.0.1"}})), "exposure.trustedProxies: only with a route"},
+		{minimal(with("metrics", map[string]any{"serviceMonitor": true})), "metrics.serviceMonitor: needs metrics.keySecret"},
+		{minimal(ingressRoute, metricsOn), "metrics.serviceMonitor: with internalTLSSecret it needs internalTLSCAConfigMap"},
+	}
+	for _, c := range cases {
+		t.Run(c.want, func(t *testing.T) {
+			said := strings.TrimSpace(Refusal(t, c.params))
+			assert.True(t, strings.HasSuffix(said, "error calling fail: "+c.want), "got: %s", said)
+		})
+	}
+}
+
+func merge(base, extra map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, m := range []map[string]any{base, extra} {
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+var code = regexp.MustCompile("`([^`]+)`")
+
+// tableNames are the parameter names of the design's section 5.1 table. A name without a dot after a
+// dotted one in the same cell shares its prefix: "`database.host`, `port`".
+func tableNames(t *testing.T) []string {
+	t.Helper()
+	doc, err := os.ReadFile(filepath.Join(Dir(), "..", "..", "docs", "development", "KUBERNETES_DEPLOYMENT_DESIGN.md"))
+	require.NoError(t, err)
+	_, section, found := strings.Cut(string(doc), "### 5.1 All parameters")
+	require.True(t, found)
+	section, _, found = strings.Cut(section, "### 5.2")
+	require.True(t, found)
+	var names []string
+	for _, line := range strings.Split(section, "\n") {
+		cells := strings.Split(line, "|")
+		if len(cells) < 4 {
+			continue
+		}
+		prefix := ""
+		for i, m := range code.FindAllStringSubmatch(cells[1], -1) {
+			name := m[1]
+			if dot := strings.LastIndex(name, "."); i == 0 && dot >= 0 {
+				prefix = name[:dot+1]
+			} else if dot < 0 {
+				name = prefix + name
+			}
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// The template holds the list of names, because Flux has none; it must be the design's table.
+func TestParameterNamesAreTheDesignTable(t *testing.T) {
+	rs, err := os.ReadFile(filepath.Join(Dir(), "install", "resourceset.yaml"))
+	require.NoError(t, err)
+	m := regexp.MustCompile(`(?s)\$params := list(.*?)>>`).FindSubmatch(rs)
+	require.NotNil(t, m, "resourceset.yaml has no $params list")
+	var listed []string
+	for _, name := range regexp.MustCompile(`"([^"]+)"`).FindAllStringSubmatch(string(m[1]), -1) {
+		listed = append(listed, name[1])
+	}
+	want := tableNames(t)
+	require.Greater(t, len(want), 40, "read too few names from the table; the reader is broken")
+	slices.Sort(listed)
+	slices.Sort(want)
+	assert.Equal(t, want, listed)
+}

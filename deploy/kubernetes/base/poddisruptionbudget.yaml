@@ -1,0 +1,12 @@
+# Only with two or more pods; the ResourceSet removes it otherwise.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: shelly-manager
+  labels:
+    app.kubernetes.io/name: shelly-manager
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shelly-manager

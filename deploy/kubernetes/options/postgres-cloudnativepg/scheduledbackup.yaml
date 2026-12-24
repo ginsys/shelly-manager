@@ -1,0 +1,16 @@
+# Only with database.backup; the ResourceSet removes it otherwise and sets the schedule.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: shelly-manager-db
+  labels:
+    app.kubernetes.io/name: shelly-manager
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+spec:
+  cluster:
+    name: shelly-manager-db
+  schedule: "0 0 0 * * *"
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

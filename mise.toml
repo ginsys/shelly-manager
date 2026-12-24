@@ -4,3 +4,7 @@ lockfile = true
 go = "1.27.4"
 golangci-lint = "2.15.0"
 node = "24"
+# The manifest tests in internal/deploytest render and check deploy/kubernetes with these.
+flux-operator = "0.65.0"
+kubeconform = "0.8.0"
+kustomize = "5.8.3"

@@ -1,0 +1,18 @@
+# The gateway speaks TLS to the pod and checks its certificate. The ResourceSet names your CA.
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: shelly-manager
+  labels:
+    app.kubernetes.io/name: shelly-manager
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: shelly-manager
+  validation:
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: shelly-manager-ca
+    hostname: shelly-manager.shelly-manager.svc
