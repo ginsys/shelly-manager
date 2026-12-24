@@ -97,11 +97,11 @@ func Dir(live string) string { return live + ".restore" }
 // LivePath returns the database file a SQLite DSN names, or false when the DSN is not a plain file
 // path (in-memory, a file: URI, empty). The path is the part before "?", as the provider reads it.
 func LivePath(dsn string) (string, bool) {
-	if dsn == "" || dsn == ":memory:" || strings.HasPrefix(dsn, "file:") {
+	if strings.HasPrefix(dsn, "file:") {
 		return "", false
 	}
 	path, _, _ := strings.Cut(dsn, "?")
-	if path == "" {
+	if path == "" || path == ":memory:" {
 		return "", false
 	}
 	return path, true

@@ -549,6 +549,7 @@ func TestLivePath(t *testing.T) {
 		"plain path":            {"data/shelly.db", "data/shelly.db", true},
 		"path with parameters":  {"/data/shelly.db?_pragma=busy_timeout(5000)", "/data/shelly.db", true},
 		"memory":                {":memory:", "", false},
+		"memory with options":   {":memory:?cache=shared", "", false},
 		"file uri":              {"file:/data/shelly.db", "", false},
 		"empty":                 {"", "", false},
 		"parameters only":       {"?cache=shared", "", false},

@@ -90,7 +90,7 @@ their writers back.
 
 Where the configured database path is a symbolic link, neither this route nor the command below
 restores: set the path of the real file in the configuration first. The command below also refuses
-a path that goes through a linked directory and then `..`.
+a path with a linked directory followed by `..`, where the cleaned path names another directory.
 
 1. `POST /api/v1/import/restore` with `{"backup_id": "..."}` checks the stored backup and
    stages a copy. The server unpacks a `.sqlite.gz` or `.sqlite.zip` backup into
@@ -171,7 +171,9 @@ drops a restore that was staged on the web page.
 
 The command knows that a server runs from a lock on `<database file>.lock`, which the
 shelly-manager programs hold while they have the database open by a plain path, not by a `file:`
-address. For a linked path the lock lies beside the file the link points to. A server does not start while a restore holds that lock. A mount whose locks stay local
+address. For a linked path the lock lies beside the file the link points to, except after a server
+made the database through a link: that server locks the link's own name until it is started again.
+A server does not start while a restore holds that lock. A mount whose locks stay local
 (for example NFS with `local_lock`) does not show a server on another machine. Where the lock
 cannot be taken for another reason, the server warns and runs, and the command refuses while that
 lasts. Stop such a server yourself: it stays unseen when the lock works again.
