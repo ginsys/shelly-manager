@@ -2572,6 +2572,12 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/ConfigTemplate'
+        '409':
+          description: Another template has this name (CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
 
   /api/v1/config/templates/{id}:
     parameters:
@@ -2608,6 +2614,12 @@ paths:
                         $ref: '#/components/schemas/ConfigTemplate'
         '404':
           description: No template has this id
+        '409':
+          description: Another template has this name (CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
 
     delete:
       tags: [Templates]

@@ -1251,6 +1251,10 @@ func (h *Handler) CreateConfigTemplate(w http.ResponseWriter, r *http.Request) {
 		if h.writeTemplateScopeError(w, r, err) {
 			return
 		}
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "Template with this name already exists", nil)
+			return
+		}
 		h.logger.WithFields(map[string]any{
 			"error": err.Error(),
 		}).Error("Failed to create config template")
@@ -1282,6 +1286,10 @@ func (h *Handler) UpdateConfigTemplate(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, configuration.ErrTemplateNotFound) {
 			h.responseWriter().WriteNotFoundError(w, r, "Template")
+			return
+		}
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "Template with this name already exists", nil)
 			return
 		}
 		h.logger.WithFields(map[string]any{
