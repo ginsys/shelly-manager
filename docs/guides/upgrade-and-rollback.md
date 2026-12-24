@@ -9,6 +9,7 @@ listed on the project's GitHub releases page, and the version of what you run is
 |---|---|
 | A tag, `vX.Y.Z` or `vX.Y.Z-alpha.N`, `-beta.N`, `-rc.N` | the GitHub releases page; every release is marked pre-release for now |
 | Two images with that tag | `ghcr.io/ginsys/shelly-manager:<tag>` and `ghcr.io/ginsys/shelly-provisioner:<tag>` |
+| The Kubernetes package, signed with cosign | `oci://ghcr.io/ginsys/shelly-manager/deploy:<tag>` |
 | The provisioner as a program for a host | the release's `shelly-provisioner_<tag>_linux_amd64.tar.gz` and `..._linux_arm64.tar.gz`, with `SHA256SUMS` |
 | The notes | the changelog section of that tag |
 
