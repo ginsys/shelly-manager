@@ -179,7 +179,7 @@ func (h *Handler) CreateNewConfigTemplate(w http.ResponseWriter, r *http.Request
 			rw.WriteValidationError(w, r, err.Error())
 			return
 		}
-		if h.writeTemplateNameConflict(w, r, err) {
+		if h.writeTemplateNameConflict(w, r, err, req.Name, 0) {
 			return
 		}
 		h.logger.WithFields(map[string]any{
@@ -315,7 +315,7 @@ func (h *Handler) UpdateNewConfigTemplate(w http.ResponseWriter, r *http.Request
 			rw.WriteNotFoundError(w, r, "Template")
 			return
 		}
-		if h.writeTemplateNameConflict(w, r, err) {
+		if h.writeTemplateNameConflict(w, r, err, existing.Name, existing.ID) {
 			return
 		}
 		h.logger.WithFields(map[string]any{

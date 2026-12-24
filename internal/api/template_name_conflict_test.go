@@ -142,12 +142,42 @@ func TestTemplateNameProviders_Conflict(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = db.Close() })
 
-			checkTemplateNameConflict(t, &Handler{
+			handler := &Handler{
 				DB:            db,
 				Service:       testShellyService(t, db),
 				logger:        logger,
 				ConfigService: configuration.NewService(db.GetDB(), logger),
-			})
+			}
+			checkTemplateNameConflict(t, handler)
+
+			switch name {
+			case "mysql":
+				// MySQL compares names without regard to case, as its unique index does.
+				assertNameConflict(t, serve(handler.CreateConfigTemplate, "POST", "/api/v1/config/templates", "",
+					`{"name":"TAKEN-0","scope":"global","config":{}}`))
+			case "postgresql":
+				checkTemplateIDCollision(t, handler)
+			}
 		})
+	}
+}
+
+// A row stored under an id of the caller's choice leaves the PostgreSQL sequence behind, so a later
+// create collides on the id. The name is free, and the answer must not say otherwise.
+func checkTemplateIDCollision(t *testing.T, handler *Handler) {
+	t.Helper()
+	store := func(template configuration.ConfigTemplate) uint {
+		template.Scope, template.Config = "global", json.RawMessage(`{}`)
+		require.NoError(t, handler.DB.GetDB().Create(&template).Error)
+		return template.ID
+	}
+	for i, create := range []http.HandlerFunc{handler.CreateConfigTemplate, handler.CreateNewConfigTemplate} {
+		n := strconv.Itoa(i)
+		last := store(configuration.ConfigTemplate{Name: "before-" + n})
+		store(configuration.ConfigTemplate{ID: last + 1, Name: "holds-the-next-id-" + n})
+
+		w := serve(create, "POST", "/api/v1/config/templates", "", `{"name":"free-`+n+`","scope":"global","config":{}}`)
+
+		assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
 	}
 }
