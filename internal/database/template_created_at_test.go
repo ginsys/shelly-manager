@@ -129,6 +129,13 @@ func testTemplateCreatedAt(t *testing.T, targets []upgradeTarget) {
 					Config: json.RawMessage(`{"a":1}`), CreatedAt: created}
 				require.NoError(t, db.Create(stamped).Error)
 				deletedBeforeSave(stamped.ID)
+
+				// Save inserts for a zero id, also when a row has that id. MySQL gives this row another
+				// id, so it has no such row.
+				require.NoError(t, db.Exec("INSERT INTO config_templates (id, name, scope, config) "+
+					"VALUES (0, 'zero', 'global', '{}')").Error)
+				refused(0)
+				assert.EqualValues(t, 1, count())
 			})
 		}
 	}

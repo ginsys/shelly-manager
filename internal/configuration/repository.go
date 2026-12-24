@@ -159,6 +159,9 @@ func (r *GormConfigRepository) UpdateTemplate(template *ServiceConfigTemplate) e
 // and the zero time would replace the stored one, or fail on MySQL. createdAt is the field of template
 // that holds it. A row with none keeps none. It never inserts: an id with no row is ErrTemplateNotFound.
 func saveTemplate(db *gorm.DB, id uint, createdAt *time.Time, template any) error {
+	if id == 0 { // Save inserts for a zero id, whatever is selected
+		return ErrTemplateNotFound
+	}
 	stored, err := templateCreatedAt(db, id)
 	if err != nil {
 		return err
