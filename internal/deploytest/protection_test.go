@@ -207,21 +207,20 @@ func TestReconcilerRights(t *testing.T) {
 	)
 	assert.Equal(t, map[string]string{
 		"/configmaps": full, "/services": full, "/serviceaccounts": full, "/pods": read,
-		"/persistentvolumeclaims":                          keep,
-		"apps/deployments":                                 full,
-		"apps/replicasets":                                 read,
-		"policy/poddisruptionbudgets":                      full,
-		"networking.k8s.io/ingresses":                      full,
-		"gateway.networking.k8s.io/httproutes":             full,
-		"gateway.networking.k8s.io/backendtlspolicies":     full,
-		"monitoring.coreos.com/servicemonitors":            full,
-		"source.toolkit.fluxcd.io/ocirepositories":         full,
-		"kustomize.toolkit.fluxcd.io/kustomizations":       full,
-		"fluxcd.controlplane.io/resourcesets":              full,
-		"fluxcd.controlplane.io/resourcesetinputproviders": read,
-		"postgresql.cnpg.io/clusters":                      keep,
-		"postgresql.cnpg.io/scheduledbackups":              keep,
-	}, got)
+		"/persistentvolumeclaims":                      keep,
+		"apps/deployments":                             full,
+		"apps/replicasets":                             read,
+		"policy/poddisruptionbudgets":                  full,
+		"networking.k8s.io/ingresses":                  full,
+		"gateway.networking.k8s.io/httproutes":         full,
+		"gateway.networking.k8s.io/backendtlspolicies": full,
+		"monitoring.coreos.com/servicemonitors":        full,
+		"source.toolkit.fluxcd.io/ocirepositories":     full,
+		"kustomize.toolkit.fluxcd.io/kustomizations":   full,
+		"fluxcd.controlplane.io/resourcesets":          full,
+		"postgresql.cnpg.io/clusters":                  keep,
+		"postgresql.cnpg.io/scheduledbackups":          keep,
+	}, got, "the input provider is not here: the Flux Operator reads it with its own account")
 
 	// Every kind an installation renders is one of them.
 	resources := map[string]string{

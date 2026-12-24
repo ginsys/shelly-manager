@@ -6,14 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,35 +18,18 @@ import (
 )
 
 // Every rendered object fits its schema, unknown fields refused. testdata/schemas.sha256 names each schema
-// file by a URL at a fixed commit or release tag and by its sha256. The files are too large to commit: the
-// test downloads them once and keeps them by sha256.
+// file by a URL at a fixed commit or release tag and by its sha256. The files are too large to commit:
+// "make fetch-test-schemas" downloads them into a cache, and the test reads only that cache.
 
-// fetch returns the file with this sha256, from the cache or from url.
-func fetch(t *testing.T, url, sum string) []byte {
+// cachedSchema returns the file with this sha256 from the cache.
+func cachedSchema(t *testing.T, url, sum string) []byte {
 	t.Helper()
-	dir := filepath.Join(os.TempDir(), "shelly-manager-schemas")
-	require.NoError(t, os.MkdirAll(dir, 0o700))
-	cached := filepath.Join(dir, sum)
-	if data, err := os.ReadFile(cached); err == nil && digest(data) == sum { // #nosec G304 -- the test's own cache
-		return data
-	}
-	client := &http.Client{Timeout: time.Minute}
-	resp, err := client.Get(url)
+	cached := filepath.Join(os.TempDir(), "shelly-manager-schemas", sum)
+	data, err := os.ReadFile(cached) // #nosec G304 -- the test's own cache
 	if err != nil {
-		Unavailable(t, "download %s: %v", url, err)
+		Unavailable(t, "%s is not downloaded: run make fetch-test-schemas", path.Base(url))
 	}
-	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(resp.Body)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		Unavailable(t, "download %s: status %d, %v", url, resp.StatusCode, err)
-	}
-	require.Equal(t, sum, digest(data), "%s is not the pinned file", url)
-	tmp, err := os.CreateTemp(dir, "download-*")
-	require.NoError(t, err)
-	_, err = tmp.Write(data)
-	require.NoError(t, err)
-	require.NoError(t, tmp.Close())
-	require.NoError(t, os.Rename(tmp.Name(), cached))
+	require.Equal(t, sum, digest(data), "%s is not the pinned file: delete it and run make fetch-test-schemas", cached)
 	return data
 }
 
@@ -128,7 +108,7 @@ func schemas(t *testing.T) string {
 		}
 		fields := strings.Fields(line)
 		require.Len(t, fields, 2, "schemas.sha256: %q", line)
-		data := fetch(t, fields[1], fields[0])
+		data := cachedSchema(t, fields[1], fields[0])
 		if strings.HasSuffix(fields[1], ".json") {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, path.Base(fields[1])), data, 0o600))
 		} else {
