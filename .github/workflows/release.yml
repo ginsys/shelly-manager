@@ -122,7 +122,7 @@ jobs:
           path: ${{ runner.temp }}/package
 
       - name: Install flux and cosign (versions and checksums from mise.toml and mise.lock)
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.10.25
           install_args: flux2 cosign
