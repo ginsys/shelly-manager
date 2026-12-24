@@ -403,9 +403,9 @@ func startServer() {
 	}
 	apiHandler.ExportHandlers = syncHandlers
 	importHandlers := api.NewImportHandlers(syncEngine, logger)
-	// The backup check opens only backups under the same directory
-	if cfg != nil && cfg.Export.OutputDirectory != "" {
-		importHandlers.SetExportBaseDir(cfg.Export.OutputDirectory)
+	// The backup check and the restore open only backups under the same directory
+	if cfg != nil && cfg.ExportRoot() != "" {
+		importHandlers.SetExportBaseDir(cfg.ExportRoot())
 	}
 	// A restore replaces the SQLite file at the next start; other databases answer 501
 	if cfg != nil {

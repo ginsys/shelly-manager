@@ -28,7 +28,7 @@ type ImportHandlers struct {
 
 	adminKey apikey.Key
 	// exportBaseDir, when set, is the directory stored backups must lie in. It is the same
-	// directory export downloads are confined to (export.output_directory).
+	// directory export downloads are confined to (config.ExportRoot).
 	exportBaseDir string
 	// restoreLive is the SQLite file a restore replaces at the next start. Empty for any other
 	// database, which answers 501.
