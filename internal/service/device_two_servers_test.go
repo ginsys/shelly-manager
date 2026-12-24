@@ -277,7 +277,8 @@ func sharedServerConfig(t *testing.T, name string) provider.DatabaseConfig {
 		}
 		at := fmt.Sprintf("%s:%s@tcp(%s:%s)", env("MYSQL_TEST_USER", "root"), env("MYSQL_TEST_PASSWORD", "root"), host, env("MYSQL_TEST_PORT", "3306"))
 		driver, adminDSN = "mysql", at+"/"
-		config = provider.DatabaseConfig{Provider: "mysql", DSN: at + "/" + dbName + "?parseTime=true", Options: map[string]string{"tls": "false"}}
+		// No parseTime in the DSN, as the documents write it: the provider adds it.
+		config = provider.DatabaseConfig{Provider: "mysql", DSN: at + "/" + dbName, Options: map[string]string{"tls": "false"}}
 	}
 	config.MaxOpenConns, config.MaxIdleConns, config.LogLevel = 5, 2, "error"
 

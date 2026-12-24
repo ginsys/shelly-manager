@@ -415,11 +415,12 @@ func (m *MySQLProvider) buildDSN(baseDSN string, options map[string]string) (str
 	dsn := baseDSN
 
 	// A default is added when the DSN does not give the key: TLS preferred, so a
-	// server that offers TLS gets it, bounded timeouts, and utf8mb4 for full Unicode.
+	// server that offers TLS gets it, bounded timeouts, utf8mb4 for full Unicode, and
+	// parseTime, without which no time column can be read.
 	// An option of the same name replaces the default.
 	for _, setting := range []struct{ key, fallback string }{
 		{"tls", "preferred"}, {"timeout", "10s"}, {"readTimeout", "30s"},
-		{"writeTimeout", "30s"}, {"charset", "utf8mb4"},
+		{"writeTimeout", "30s"}, {"charset", "utf8mb4"}, {"parseTime", "true"},
 	} {
 		if dsnGivesKey(dsn, setting.key) {
 			continue

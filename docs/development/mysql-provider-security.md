@@ -208,6 +208,11 @@ Security-focused timeout configuration prevents resource exhaustion and hanging 
 option of the same name replaces the default; the option must be a duration, and any
 other value is refused with a message that names the option. An explicit value in the DSN, including `readTimeout=0`, is kept as written.
 
+### Time Columns
+
+`buildDSN` also adds `parseTime=true` when the DSN does not give the key: without it the driver returns
+time columns as bytes, and the server cannot read them. A `parseTime` in the DSN is kept as written.
+
 ### Connection Pool Security
 
 MySQL-specific security settings for connection pooling:

@@ -128,6 +128,12 @@ func TestMySQLBuildDSN_CharsetListStaysAList(t *testing.T) {
 	assert.Contains(t, driverParams(parseMySQLDSN(t, built)), "charset=utf8mb4,latin1")
 }
 
+// Time columns are only readable with parseTime, so a DSN that does not give it gets it.
+func TestMySQLBuildDSN_ParseTime(t *testing.T) {
+	assert.True(t, parseMySQLDSN(t, buildMySQLDSN(t, "user:pw@tcp(h:3306)/db", nil)).ParseTime)
+	assert.False(t, parseMySQLDSN(t, buildMySQLDSN(t, "user:pw@tcp(h:3306)/db?parseTime=false", nil)).ParseTime, "what the DSN gives stays")
+}
+
 // A default is decided from the parameters of the DSN, never from a word of the
 // whole text: a password that holds the name of a key does not stop the default.
 func TestMySQLBuildDSN_DefaultsFromKeys(t *testing.T) {
