@@ -579,7 +579,10 @@ func (s *sqliteRun) interruptedUpgrade(ctx context.Context) (string, error) {
 	if _, err = s.k.ns(ctx, "get", "configmap", before.settings); err != nil {
 		return "", fmt.Errorf("the old settings file went before the new server was healthy: %w", err)
 	}
-	if err = s.k.remove(ctx, []string{"pod/" + victim}, "--grace-period=0", "--force"); err != nil {
+	// Not forced: a forced delete returns while the container still runs, and then it can take the released lock
+	// and finish the upgrade. Without it the pod stays listed until the container is dead. The server handles no
+	// stop signal before it serves, so the upgrade is cut off where it waits.
+	if err = s.k.remove(ctx, []string{"pod/" + victim}, "--grace-period=1"); err != nil {
 		return "", err
 	}
 	if err = s.k.remove(ctx, []string{"pod/hold"}); err != nil {
