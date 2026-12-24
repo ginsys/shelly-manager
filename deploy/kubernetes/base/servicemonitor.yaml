@@ -1,0 +1,14 @@
+# Only with metrics.serviceMonitor; the ResourceSet removes it otherwise, and names the key's Secret.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: shelly-manager
+  labels:
+    app.kubernetes.io/name: shelly-manager
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shelly-manager
+  endpoints:
+    - port: http
+      path: /api/v1/metrics/prometheus

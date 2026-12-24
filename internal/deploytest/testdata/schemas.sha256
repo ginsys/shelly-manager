@@ -1,0 +1,19 @@
+# sha256  url: the schema files the manifest tests download and check. See schema_test.go.
+e0eaddebd677c08aa092b2da2264d86ac4fc34eed112b9fac2945b3f00c1e9b1  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/configmap-v1.json
+92b7a333a49124f5300095d3e7786ca2038b7d6e602c309f73e90631377e4b0a  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/deployment-apps-v1.json
+4e0f63ad84c2bf22565e489d1f4b885ddaa9f6bf7cff1ddd562553760afe4d79  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/ingress-networking-v1.json
+5ec592cb5f004c0e24fa080dd84f48b9339cd0c82248a78d37b6a3e1b4d7ab34  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/persistentvolumeclaim-v1.json
+da73f50ad0264d73f668eecaa9959da65afe2846602a7a5c8fd51f7799d6a258  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/poddisruptionbudget-policy-v1.json
+dfe8fb03b1642f985b57b12edd1727b6867c13ed4b6761ef81bdd51b1d236711  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/role-rbac-v1.json
+87ab620d0adddcd2803b92357fce2854af752326df8c5408a7588aae98b3031d  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/rolebinding-rbac-v1.json
+8bf019854daed511e7c174896a898173fa65d88ec5937c687a37303d4cc9351b  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/service-v1.json
+8193d6c3561475c6d3d5c44e1faedb1df53905373d904bc17015694326d659cf  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/serviceaccount-v1.json
+267cc8dfd821d0179e8cd7c080c0183f17201a2c9773babe65a1b35d7f8eaffb  https://raw.githubusercontent.com/controlplaneio-fluxcd/flux-operator/v0.65.0/config/crd/bases/fluxcd.controlplane.io_resourcesets.yaml
+65929e24bb5f40ae1f8b94c9684ea59413c9c320f07ba3c24053744ba7644442  https://raw.githubusercontent.com/controlplaneio-fluxcd/flux-operator/v0.65.0/config/crd/bases/fluxcd.controlplane.io_resourcesetinputproviders.yaml
+dcb7198a1c747ad96b8ca5218d2780896800306098497159fa77ecd7aba9a886  https://raw.githubusercontent.com/fluxcd/source-controller/v1.10.3/config/crd/bases/source.toolkit.fluxcd.io_ocirepositories.yaml
+dec77e391bff9307e47898d2d7448c5083a49b85700f6f870c7849449e11aad0  https://raw.githubusercontent.com/fluxcd/kustomize-controller/v1.10.3/config/crd/bases/kustomize.toolkit.fluxcd.io_kustomizations.yaml
+c52d637d96fde0a1b5169b7da322b01fdf2e1530c9446b64c601a579c4a36fce  https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.31.0/config/crd/bases/postgresql.cnpg.io_clusters.yaml
+4613bd236e1087f499e6f01a98740998d28e025a074ccac3db9b4a3911c1e768  https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.31.0/config/crd/bases/postgresql.cnpg.io_scheduledbackups.yaml
+2aea983654494e1e83a61c8550dfe73d8c02c8e30d4a263f31ba2005f2d9c50f  https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.7.1/config/crd/standard/gateway.networking.k8s.io_httproutes.yaml
+27dd981c137669da8b56a0ecff28eadc71a05f79c4a57f422d0fede1cf3d867c  https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.7.1/config/crd/standard/gateway.networking.k8s.io_backendtlspolicies.yaml
+df0799848d7fcb2beb7c58fbb9443f532a472f55ea12935344c5af8737a3ca75  https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.96.0/example/prometheus-operator-crd/monitoring.coreos.com_servicemonitors.yaml

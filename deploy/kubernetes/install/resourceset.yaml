@@ -1,0 +1,465 @@
+# Checks your parameters, then creates the installation: a second source fixed to this version, the settings
+# file of this release, and one Flux Kustomization per part. It reads the ResourceSetInputProvider
+# "shelly-manager". A refused parameter stops it with a message, and nothing is changed.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: shelly-manager
+spec:
+  serviceAccountName: shelly-manager-reconciler
+  inputsFrom:
+    - kind: ResourceSetInputProvider
+      name: shelly-manager
+  wait: true
+  # Old objects, the earlier settings file among them, go only after the first step is healthy: a ResourceSet
+  # removes them before it checks its last step, so the last step is empty.
+  steps:
+    - name: install
+      timeout: 75m
+      resourcesTemplate: |
+        <<- /* The release run replaces these three lines (ginsys/shelly-manager#960). */>>
+        <<- $version := "v0.0.0" >>
+        <<- $serverImage := "ghcr.io/ginsys/shelly-manager:v0.0.0" >>
+        <<- $agentImage := "ghcr.io/ginsys/shelly-provisioner:v0.0.0" >>
+        <<- $postgresImage := "ghcr.io/cloudnative-pg/postgresql:16@sha256:34cd4159d07b3410a1b29da35072e2e927a0905e717a61afa3814624a2e8859a" >>
+
+        <<- /* Every name an administrator can write: the table in section 5.1 of the design. */>>
+        <<- $params := list
+              "adminKeySecret" "hostname" "replicas" "stopped"
+              "database.type" "database.provisioning" "database.host" "database.port" "database.name" "database.user"
+              "database.sslMode" "database.passwordSecret" "database.dsnSecret" "database.maxOpenConns"
+              "database.instances" "database.storage.size" "database.storage.class"
+              "database.backup.objectStore" "database.backup.schedule"
+              "storage.size" "storage.class" "discovery.networks" "discovery.mdns"
+              "exposure.type" "exposure.gateway.name" "exposure.gateway.namespace" "exposure.gateway.sectionName"
+              "exposure.ingressClassName" "exposure.tlsSecret" "exposure.annotations" "exposure.trustedProxies"
+              "internalTLSSecret" "internalTLSCAConfigMap" "caBundleSecret"
+              "agent.enabled" "agent.nodeSelector" "agent.interface" "agent.seedSecret" "agentKeySecret"
+              "metrics.keySecret" "metrics.serviceMonitor" "opnsenseSecret" "smtpSecret" "settings"
+              "images.server" "images.agent" "images.postgres" "source.url" "source.verify" "imagePullSecret"
+              "resources.server" "resources.agent" >>
+        <<- /* What settings accepts, and the kind of each value. Nothing here holds a secret or changes protection. */>>
+        <<- $settingKinds := dict
+              "settings.discovery.enabled" "bool" "settings.discovery.interval" "int"
+              "settings.discovery.timeout" "int" "settings.discovery.enable_ssdp" "bool"
+              "settings.discovery.concurrent_scans" "int"
+              "settings.logging.level" "level" "settings.logging.format" "format"
+              "settings.drift.scheduler_enabled" "bool"
+              "settings.notifications.enabled" "bool"
+              "settings.notifications.email.smtp_host" "host" "settings.notifications.email.smtp_port" "int"
+              "settings.notifications.email.smtp_user" "string" "settings.notifications.email.from_address" "string"
+              "settings.notifications.email.tls" "bool"
+              "settings.notifications.thresholds.critical_drift_count" "int"
+              "settings.notifications.thresholds.warning_drift_count" "int"
+              "settings.notifications.thresholds.max_per_hour" "int"
+              "settings.opnsense.enabled" "bool" "settings.opnsense.host" "host" "settings.opnsense.port" "int"
+              "settings.opnsense.auto_apply" "bool" >>
+
+        <<- define "names" >>
+          <<- range $key, $value := .map >>
+            <<- $name := printf "%s%s" $.prefix $key >>
+            <<- if contains "." $key >><<- fail (printf "%s: write each part of the name as its own level" $name) >><<- end >>
+            <<- if not (has $name $.params) >>
+              <<- $group := false >>
+              <<- range $.params >><<- if hasPrefix (printf "%s." $name) . >><<- $group = true >><<- end >><<- end >>
+              <<- if not $group >><<- fail (printf "%s: unknown parameter" $name) >><<- end >>
+              <<- if not (kindIs "map" $value) >><<- fail (printf "%s: must be a set of parameters" $name) >><<- end >>
+              <<- template "names" (dict "map" $value "prefix" (printf "%s." $name) "params" $.params) >>
+            <<- end >>
+          <<- end >>
+        <<- end >>
+
+        <<- $p := omit inputs "provider" "id" >>
+        <<- template "names" (dict "map" $p "prefix" "" "params" $params) >>
+        <<- if hasKey $p "settings" >>
+          <<- if not (kindIs "map" $p.settings) >><<- fail "settings: must be a set of parameters" >><<- end >>
+          <<- template "names" (dict "map" $p.settings "prefix" "settings." "params" (keys $settingKinds)) >>
+        <<- end >>
+
+        <<- $db := get $p "database" | default dict >>
+        <<- $backup := get $db "backup" | default dict >>
+        <<- $dbStorage := get $db "storage" | default dict >>
+        <<- $storage := get $p "storage" | default dict >>
+        <<- $discovery := get $p "discovery" | default dict >>
+        <<- $exposure := get $p "exposure" | default dict >>
+        <<- $gateway := get $exposure "gateway" | default dict >>
+        <<- $metrics := get $p "metrics" | default dict >>
+        <<- $images := get $p "images" | default dict >>
+        <<- $source := get $p "source" | default dict >>
+        <<- $resources := get $p "resources" | default dict >>
+        <<- $settings := get $p "settings" | default dict >>
+        <<- $serverResources := get $resources "server" | default dict >>
+        <<- if not (kindIs "map" $serverResources) >><<- fail "resources.server: must be a set of parameters" >><<- end >>
+        <<- template "names" (dict "map" $serverResources "prefix" "resources.server." "params" (list "resources.server.requests" "resources.server.limits")) >>
+
+        <<- range $key, $value := get $p "agent" | default dict >><<- fail (printf "agent.%s: not available yet" $key) >><<- end >>
+        <<- if hasKey $images "agent" >><<- fail "images.agent: not available yet" >><<- end >>
+        <<- if hasKey $resources "agent" >><<- fail "resources.agent: not available yet" >><<- end >>
+
+        <<- /* Values. */>>
+        <<- if not (get $p "adminKeySecret") >><<- fail "adminKeySecret: required" >><<- end >>
+        <<- if not (get $discovery "networks") >><<- fail "discovery.networks: required" >><<- end >>
+
+        <<- $replicas := ternary (get $p "replicas") 1 (hasKey $p "replicas") >>
+        <<- if not (and (regexMatch "^[0-9]+$" (toJson $replicas)) (ge (int $replicas) 1)) >><<- fail "replicas: must be a whole number of 1 or more" >><<- end >>
+        <<- $maxOpenConns := ternary (get $db "maxOpenConns") 8 (hasKey $db "maxOpenConns") >>
+        <<- if not (and (regexMatch "^[0-9]+$" (toJson $maxOpenConns)) (ge (int $maxOpenConns) 2)) >><<- fail "database.maxOpenConns: must be a whole number of 2 or more" >><<- end >>
+        <<- $instances := ternary (get $db "instances") 1 (hasKey $db "instances") >>
+        <<- if not (and (regexMatch "^[0-9]+$" (toJson $instances)) (ge (int $instances) 1)) >><<- fail "database.instances: must be a whole number of 1 or more" >><<- end >>
+        <<- $port := ternary (get $db "port") 5432 (hasKey $db "port") >>
+        <<- if not (and (regexMatch "^[0-9]+$" (toJson $port)) (ge (int $port) 1) (le (int $port) 65535)) >><<- fail "database.port: not a port" >><<- end >>
+
+        <<- range $name, $value := dict "stopped" $p "discovery.mdns" $discovery "metrics.serviceMonitor" $metrics "source.verify" $source >>
+          <<- $key := splitList "." $name | last >>
+          <<- if and (hasKey $value $key) (not (kindIs "bool" (get $value $key))) >><<- fail (printf "%s: must be true or false" $name) >><<- end >>
+        <<- end >>
+        <<- $stopped := get $p "stopped" | default false >>
+        <<- $verify := ternary (get $source "verify") true (hasKey $source "verify") >>
+        <<- $mdns := get $discovery "mdns" | default false >>
+        <<- $monitor := get $metrics "serviceMonitor" | default false >>
+
+        <<- $type := get $db "type" | default "sqlite" >>
+        <<- if not (has $type (list "sqlite" "postgresql" "mysql")) >><<- fail "database.type: must be sqlite, postgresql or mysql" >><<- end >>
+        <<- $provisioning := get $db "provisioning" | default "external" >>
+        <<- if not (has $provisioning (list "external" "in-cluster")) >><<- fail "database.provisioning: must be external or in-cluster" >><<- end >>
+        <<- $sslMode := get $db "sslMode" | default "verify-full" >>
+        <<- if not (has $sslMode (list "disable" "allow" "prefer" "require" "verify-ca" "verify-full")) >><<- fail "database.sslMode: must be disable, allow, prefer, require, verify-ca or verify-full" >><<- end >>
+        <<- $exposureType := get $exposure "type" | default "none" >>
+        <<- if not (has $exposureType (list "none" "httproute" "ingress")) >><<- fail "exposure.type: must be none, httproute or ingress" >><<- end >>
+
+        <<- $hostPattern := "^([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]+\\])$" >>
+        <<- $objectName := "^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$" >>
+        <<- if and (hasKey $db "host") (not (regexMatch $hostPattern (toString $db.host))) >><<- fail "database.host: not a host name" >><<- end >>
+        <<- range $key := list "name" "user" >>
+          <<- if and (hasKey $db $key) (not (regexMatch "^[A-Za-z0-9_-]+$" (toString (get $db $key)))) >><<- fail (printf "database.%s: may hold letters, digits, _ and - only" $key) >><<- end >>
+        <<- end >>
+        <<- $hostname := get $p "hostname" | default "" >>
+        <<- if and (hasKey $p "hostname") (not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" (toString $p.hostname))) >><<- fail "hostname: not a host name" >><<- end >>
+
+        <<- $names := dict
+              "adminKeySecret" (get $p "adminKeySecret") "internalTLSSecret" (get $p "internalTLSSecret")
+              "internalTLSCAConfigMap" (get $p "internalTLSCAConfigMap") "caBundleSecret" (get $p "caBundleSecret")
+              "agentKeySecret" (get $p "agentKeySecret") "opnsenseSecret" (get $p "opnsenseSecret")
+              "smtpSecret" (get $p "smtpSecret") "imagePullSecret" (get $p "imagePullSecret")
+              "database.passwordSecret" (get $db "passwordSecret") "database.dsnSecret" (get $db "dsnSecret")
+              "database.backup.objectStore" (get $backup "objectStore") "database.storage.class" (get $dbStorage "class")
+              "storage.class" (get $storage "class") "metrics.keySecret" (get $metrics "keySecret")
+              "exposure.tlsSecret" (get $exposure "tlsSecret") "exposure.ingressClassName" (get $exposure "ingressClassName")
+              "exposure.gateway.name" (get $gateway "name") "exposure.gateway.namespace" (get $gateway "namespace")
+              "exposure.gateway.sectionName" (get $gateway "sectionName") >>
+        <<- range $name, $value := $names >>
+          <<- if and $value (not (regexMatch $objectName (toString $value))) >><<- fail (printf "%s: not a valid object name" $name) >><<- end >>
+        <<- end >>
+        <<- range $name, $map := dict "database.storage.size" $dbStorage "storage.size" $storage >>
+          <<- if and (hasKey $map "size") (not (regexMatch "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|K|M|G|T)?$" (toString $map.size))) >><<- fail (printf "%s: not a size such as 5Gi" $name) >><<- end >>
+        <<- end >>
+        <<- range $name, $map := dict "images.server" (get $images "server") "images.postgres" (get $images "postgres") >>
+          <<- if and $map (not (regexMatch "^[A-Za-z0-9._:/@-]+$" (toString $map))) >><<- fail (printf "%s: not an image reference" $name) >><<- end >>
+        <<- end >>
+        <<- $sourceURL := get $source "url" | default "oci://ghcr.io/ginsys/shelly-manager/deploy" >>
+        <<- if not (regexMatch "^oci://[A-Za-z0-9._:/-]+$" (toString $sourceURL)) >><<- fail "source.url: not an oci:// address" >><<- end >>
+
+        <<- if and (hasKey $backup "schedule") (ne (len (splitList " " (trim (toString $backup.schedule)))) 6) >><<- fail "database.backup.schedule: must have six fields, seconds first" >><<- end >>
+
+        <<- $networks := get $discovery "networks" >>
+        <<- if not (kindIs "slice" $networks) >><<- fail "discovery.networks: must be a list of networks" >><<- end >>
+        <<- $address := "([0-9]{1,3}(\\.[0-9]{1,3}){3}|[0-9A-Fa-f]*:[0-9A-Fa-f:.]*)" >>
+        <<- range $networks >>
+          <<- if not (regexMatch (printf "^%s/[0-9]{1,3}$" $address) (toString .)) >><<- fail (printf "discovery.networks: %v is not a network such as 192.168.1.0/24" .) >><<- end >>
+        <<- end >>
+        <<- $proxies := get $exposure "trustedProxies" | default list >>
+        <<- if not (kindIs "slice" $proxies) >><<- fail "exposure.trustedProxies: must be a list of addresses" >><<- end >>
+        <<- range $proxies >>
+          <<- if not (regexMatch (printf "^%s(/[0-9]{1,3})?$" $address) (toString .)) >><<- fail (printf "exposure.trustedProxies: %v is not an address or a network" .) >><<- end >>
+        <<- end >>
+        <<- $annotations := get $exposure "annotations" | default dict >>
+        <<- if not (kindIs "map" $annotations) >><<- fail "exposure.annotations: must be a set of annotations" >><<- end >>
+
+        <<- range $path, $kind := $settingKinds >>
+          <<- $node := $p >>
+          <<- $found := true >>
+          <<- range splitList "." $path >>
+            <<- if $found >>
+              <<- if kindIs "map" $node >>
+                <<- if hasKey $node . >><<- $node = get $node . >><<- else >><<- $found = false >><<- end >>
+              <<- else >><<- $found = false >><<- end >>
+            <<- end >>
+          <<- end >>
+          <<- if $found >>
+            <<- if and (eq $kind "bool") (not (kindIs "bool" $node)) >><<- fail (printf "%s: must be true or false" $path) >><<- end >>
+            <<- if and (eq $kind "int") (not (regexMatch "^[0-9]+$" (toJson $node))) >><<- fail (printf "%s: must be a whole number" $path) >><<- end >>
+            <<- if and (eq $kind "string") (not (kindIs "string" $node)) >><<- fail (printf "%s: must be text" $path) >><<- end >>
+            <<- if and (eq $kind "host") (not (regexMatch $hostPattern (toString $node))) >><<- fail (printf "%s: not a host name" $path) >><<- end >>
+            <<- if and (eq $kind "level") (not (has (toString $node) (list "debug" "info" "warn" "error"))) >><<- fail (printf "%s: must be debug, info, warn or error" $path) >><<- end >>
+            <<- if and (eq $kind "format") (not (has (toString $node) (list "text" "json"))) >><<- fail (printf "%s: must be text or json" $path) >><<- end >>
+          <<- end >>
+        <<- end >>
+
+        <<- /* Combinations. */>>
+        <<- $sqlite := eq $type "sqlite" >>
+        <<- $created := and (eq $type "postgresql") (eq $provisioning "in-cluster") >>
+        <<- $external := and (eq $type "postgresql") (eq $provisioning "external") >>
+        <<- if and $sqlite (gt (int $replicas) 1) >><<- fail "replicas: SQLite supports exactly 1" >><<- end >>
+        <<- if and $sqlite (hasKey $db "provisioning") (eq $provisioning "in-cluster") >><<- fail "database.provisioning: not with SQLite" >><<- end >>
+        <<- if and (eq $type "mysql") (eq $provisioning "in-cluster") >><<- fail "database.provisioning: MySQL must be external" >><<- end >>
+        <<- range $key := list "host" "port" "name" "user" "sslMode" "passwordSecret" >>
+          <<- if and (hasKey $db $key) (not $external) >><<- fail (printf "database.%s: only with database.type postgresql and provisioning external" $key) >><<- end >>
+        <<- end >>
+        <<- if and (hasKey $db "dsnSecret") (ne $type "mysql") >><<- fail "database.dsnSecret: only with database.type mysql" >><<- end >>
+        <<- if and (hasKey $db "maxOpenConns") $sqlite >><<- fail "database.maxOpenConns: not with SQLite" >><<- end >>
+        <<- range $key := list "instances" "storage" "backup" >>
+          <<- if and (hasKey $db $key) (not $created) >><<- fail (printf "database.%s: only with provisioning in-cluster" $key) >><<- end >>
+        <<- end >>
+        <<- if and (hasKey $db "backup") (not (and (get $backup "objectStore") (get $backup "schedule"))) >><<- fail "database.backup: give objectStore and schedule, or neither" >><<- end >>
+        <<- if and (hasKey $p "storage") (not $sqlite) >><<- fail "storage: only with database.type sqlite" >><<- end >>
+        <<- if and (hasKey $p "caBundleSecret") (not $external) >><<- fail "caBundleSecret: only with an external PostgreSQL" >><<- end >>
+        <<- if and $external (not (get $db "host")) >><<- fail "database.host: required" >><<- end >>
+        <<- if and $external (not (get $db "passwordSecret")) >><<- fail "database.passwordSecret: required" >><<- end >>
+        <<- if and (eq $type "mysql") (not (get $db "dsnSecret")) >><<- fail "database.dsnSecret: required" >><<- end >>
+
+        <<- if and (hasKey $exposure "gateway") (ne $exposureType "httproute") >><<- fail "exposure.gateway: only with exposure.type httproute" >><<- end >>
+        <<- range $key := list "tlsSecret" "ingressClassName" "annotations" >>
+          <<- if and (hasKey $exposure $key) (ne $exposureType "ingress") >><<- fail (printf "exposure.%s: only with exposure.type ingress" $key) >><<- end >>
+        <<- end >>
+        <<- if and (hasKey $exposure "trustedProxies") (eq $exposureType "none") >><<- fail "exposure.trustedProxies: only with a route" >><<- end >>
+        <<- if ne $exposureType "none" >>
+          <<- if not $hostname >><<- fail "hostname: required with a route" >><<- end >>
+          <<- if not (get $p "internalTLSSecret") >><<- fail "internalTLSSecret: required with a route" >><<- end >>
+        <<- end >>
+        <<- if eq $exposureType "httproute" >>
+          <<- if not (get $p "internalTLSCAConfigMap") >><<- fail "internalTLSCAConfigMap: required with exposure.type httproute" >><<- end >>
+          <<- range $key := list "name" "namespace" "sectionName" >>
+            <<- if not (get $gateway $key) >><<- fail (printf "exposure.gateway.%s: required with exposure.type httproute" $key) >><<- end >>
+          <<- end >>
+        <<- end >>
+        <<- if and (eq $exposureType "ingress") (not (get $exposure "tlsSecret")) >><<- fail "exposure.tlsSecret: required with exposure.type ingress" >><<- end >>
+        <<- if and (hasKey $p "internalTLSCAConfigMap") (not (get $p "internalTLSSecret")) >><<- fail "internalTLSCAConfigMap: only with internalTLSSecret" >><<- end >>
+        <<- if $monitor >>
+          <<- if not (get $metrics "keySecret") >><<- fail "metrics.serviceMonitor: needs metrics.keySecret" >><<- end >>
+          <<- if and (get $p "internalTLSSecret") (not (get $p "internalTLSCAConfigMap")) >><<- fail "metrics.serviceMonitor: with internalTLSSecret it needs internalTLSCAConfigMap" >><<- end >>
+        <<- end >>
+
+        <<- /* The settings file of this release. */>>
+        <<- $namespace := inputs.provider.namespace >>
+        <<- $serverName := printf "shelly-manager.%s.svc" $namespace >>
+        <<- $tls := get $p "internalTLSSecret" | default "" >>
+        <<- $server := dict "host" "0.0.0.0" "port" 8080 >>
+        <<- if $tls >><<- $_ := set $server "tls" (dict "cert_file" "/etc/shelly-tls/tls.crt" "key_file" "/etc/shelly-tls/tls.key") >><<- end >>
+
+        <<- $database := dict "provider" $type >>
+        <<- if $sqlite >>
+          <<- $_ := set $database "dsn" "/data/shelly.db" >>
+        <<- else >>
+          <<- $_ := set $database "max_open_conns" (int $maxOpenConns) >>
+        <<- end >>
+        <<- if $external >>
+          <<- $_ := set $database "dsn" (printf "postgresql://%s:%d/%s" $db.host (int $port) (get $db "name" | default "shelly")) >>
+          <<- $_ := set $database "username" (get $db "user" | default "shelly") >>
+          <<- $options := dict "sslmode" $sslMode >>
+          <<- if get $p "caBundleSecret" >><<- $_ := set $options "sslrootcert" "/etc/shelly-database-ca/ca.crt" >><<- end >>
+          <<- $_ := set $database "options" $options >>
+        <<- end >>
+        <<- if $created >>
+          <<- $_ := set $database "dsn" "postgresql://shelly-manager-db-rw:5432/shelly" >>
+          <<- $_ := set $database "options" (dict "sslmode" "verify-full" "sslrootcert" "/etc/shelly-database-ca/ca.crt") >>
+        <<- end >>
+
+        <<- $logging := dict "level" "info" "format" "text" "output" "stdout" >>
+        <<- range $key, $value := get $settings "logging" | default dict >><<- $_ := set $logging $key $value >><<- end >>
+        <<- $scan := dict "enabled" true "networks" $networks "enable_mdns" $mdns >>
+        <<- range $key, $value := get $settings "discovery" | default dict >><<- $_ := set $scan $key $value >><<- end >>
+
+        <<- $security := dict "managed_deployment" true "agent_enrolment" "strict" >>
+        <<- if $hostname >><<- $_ := set $security "cors" (dict "allowed_origins" (list (printf "https://%s" $hostname))) >><<- end >>
+        <<- if $proxies >>
+          <<- $_ := set $security "use_proxy_headers" true >>
+          <<- $_ := set $security "trusted_proxies" $proxies >>
+        <<- end >>
+
+        <<- $config := dict "server" $server "logging" $logging "database" $database "discovery" $scan "security" $security "sync" (dict "export_base_dir" "/data/exports") >>
+        <<- range $key := list "drift" "notifications" "opnsense" >>
+          <<- if hasKey $settings $key >><<- $_ := set $config $key (get $settings $key) >><<- end >>
+        <<- end >>
+        <<- $file := toYaml $config >>
+        <<- $settingsName := printf "shelly-manager-settings-%s-%s" $version (sha256sum $file | trunc 10) >>
+
+        <<- /* The server: patches on base/. */>>
+        <<- $env := list >>
+        <<- $secretEnv := list
+              (list "SHELLY_SECURITY_ADMIN_API_KEY" $p.adminKeySecret "admin-api-key")
+              (list "SHELLY_SECURITY_AGENT_API_KEY" (get $p "agentKeySecret") "agent-api-key")
+              (list "SHELLY_SECURITY_METRICS_API_KEY" (get $metrics "keySecret") "metrics-api-key")
+              (list "SHELLY_DATABASE_PASSWORD" (get $db "passwordSecret") "password")
+              (list "SHELLY_DATABASE_DSN" (get $db "dsnSecret") "dsn")
+              (list "SHELLY_DATABASE_USERNAME" (ternary "shelly-manager-db-app" "" $created) "username")
+              (list "SHELLY_DATABASE_PASSWORD" (ternary "shelly-manager-db-app" "" $created) "password")
+              (list "SHELLY_OPNSENSE_API_KEY" (get $p "opnsenseSecret") "api-key")
+              (list "SHELLY_OPNSENSE_API_SECRET" (get $p "opnsenseSecret") "api-secret")
+              (list "SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD" (get $p "smtpSecret") "password") >>
+        <<- range $secretEnv >>
+          <<- if index . 1 >>
+            <<- $env = append $env (dict "name" (index . 0) "valueFrom" (dict "secretKeyRef" (dict "name" (index . 1) "key" (index . 2)))) >>
+          <<- end >>
+        <<- end >>
+
+        <<- $volumes := list (dict "name" "settings" "configMap" (dict "name" $settingsName)) >>
+        <<- $mounts := list >>
+        <<- if not $sqlite >><<- $volumes = append $volumes (dict "name" "data" "persistentVolumeClaim" nil "emptyDir" dict) >><<- end >>
+        <<- $caSecret := ternary "shelly-manager-db-ca" (get $p "caBundleSecret" | default "") $created >>
+        <<- if $caSecret >>
+          <<- $volumes = append $volumes (dict "name" "database-ca" "secret" (dict "secretName" $caSecret "items" (list (dict "key" "ca.crt" "path" "ca.crt")))) >>
+          <<- $mounts = append $mounts (dict "name" "database-ca" "mountPath" "/etc/shelly-database-ca" "readOnly" true) >>
+        <<- end >>
+        <<- if $tls >>
+          <<- $volumes = append $volumes (dict "name" "tls" "secret" (dict "secretName" $tls "items" (list (dict "key" "tls.crt" "path" "tls.crt") (dict "key" "tls.key" "path" "tls.key")))) >>
+          <<- $mounts = append $mounts (dict "name" "tls" "mountPath" "/etc/shelly-tls" "readOnly" true) >>
+        <<- end >>
+
+        <<- $container := dict "name" "server" "image" (get $images "server" | default $serverImage) "env" $env >>
+        <<- if $mounts >><<- $_ := set $container "volumeMounts" $mounts >><<- end >>
+        <<- if $serverResources >><<- $_ := set $container "resources" $serverResources >><<- end >>
+        <<- if $tls >>
+          <<- range $probe := list "startupProbe" "livenessProbe" "readinessProbe" >>
+            <<- $_ := set $container $probe (dict "httpGet" (dict "scheme" "HTTPS")) >>
+          <<- end >>
+        <<- end >>
+        <<- $pod := dict "containers" (list $container) "volumes" $volumes >>
+        <<- if get $p "imagePullSecret" >><<- $_ := set $pod "imagePullSecrets" (list (dict "name" $p.imagePullSecret)) >><<- end >>
+        <<- $spec := dict "replicas" (ternary 0 (int $replicas) $stopped) "template" (dict "spec" $pod) >>
+        <<- if not $sqlite >><<- $_ := set $spec "strategy" (dict "type" "RollingUpdate" "rollingUpdate" (dict "maxSurge" 1 "maxUnavailable" 0)) >><<- end >>
+
+        <<- $appPatches := list (dict "apiVersion" "apps/v1" "kind" "Deployment" "metadata" (dict "name" "shelly-manager") "spec" $spec) >>
+        <<- if not (and (gt (int $replicas) 1) (not $stopped)) >>
+          <<- $appPatches = append $appPatches (dict "apiVersion" "policy/v1" "kind" "PodDisruptionBudget" "metadata" (dict "name" "shelly-manager") "$patch" "delete") >>
+        <<- end >>
+        <<- $serviceMonitor := dict "apiVersion" "monitoring.coreos.com/v1" "kind" "ServiceMonitor" "metadata" (dict "name" "shelly-manager") >>
+        <<- if $monitor >>
+          <<- $endpoint := dict "port" "http" "path" "/api/v1/metrics/prometheus" "authorization" (dict "credentials" (dict "name" $metrics.keySecret "key" "metrics-api-key")) >>
+          <<- if $tls >>
+            <<- $_ := set $endpoint "scheme" "https" >>
+            <<- $_ := set $endpoint "tlsConfig" (dict "serverName" $serverName "ca" (dict "configMap" (dict "name" $p.internalTLSCAConfigMap "key" "ca.crt"))) >>
+          <<- end >>
+          <<- $_ := set $serviceMonitor "spec" (dict "endpoints" (list $endpoint)) >>
+        <<- else >>
+          <<- $_ := set $serviceMonitor "$patch" "delete" >>
+        <<- end >>
+        <<- $appPatches = append $appPatches $serviceMonitor >>
+
+        <<- /* The other parts. */>>
+        <<- $parts := list >>
+        <<- if $sqlite >>
+          <<- $claim := dict >>
+          <<- if get $storage "size" >><<- $_ := set $claim "resources" (dict "requests" (dict "storage" $storage.size)) >><<- end >>
+          <<- if get $storage "class" >><<- $_ := set $claim "storageClassName" $storage.class >><<- end >>
+          <<- $patches := list >>
+          <<- if $claim >><<- $patches = list (dict "apiVersion" "v1" "kind" "PersistentVolumeClaim" "metadata" (dict "name" "shelly-manager-data") "spec" $claim) >><<- end >>
+          <<- /* wait off: a volume bound on first use stays pending until the server pod exists. */>>
+          <<- $parts = append $parts (dict "name" "storage" "path" "./options/storage" "keep" true "wait" false "timeout" "20m" "patches" $patches) >>
+        <<- end >>
+        <<- if $created >>
+          <<- $cluster := dict "instances" (int $instances) "imageName" (get $images "postgres" | default $postgresImage) >>
+          <<- $disk := dict >>
+          <<- if get $dbStorage "size" >><<- $_ := set $disk "size" $dbStorage.size >><<- end >>
+          <<- if get $dbStorage "class" >><<- $_ := set $disk "storageClass" $dbStorage.class >><<- end >>
+          <<- if $disk >><<- $_ := set $cluster "storage" $disk >><<- end >>
+          <<- if get $p "imagePullSecret" >><<- $_ := set $cluster "imagePullSecrets" (list (dict "name" $p.imagePullSecret)) >><<- end >>
+          <<- $scheduled := dict "apiVersion" "postgresql.cnpg.io/v1" "kind" "ScheduledBackup" "metadata" (dict "name" "shelly-manager-db") >>
+          <<- if $backup >>
+            <<- $_ := set $cluster "plugins" (list (dict "name" "barman-cloud.cloudnative-pg.io" "isWALArchiver" true "parameters" (dict "barmanObjectName" $backup.objectStore))) >>
+            <<- $_ := set $scheduled "spec" (dict "schedule" $backup.schedule) >>
+          <<- else >>
+            <<- $_ := set $scheduled "$patch" "delete" >>
+          <<- end >>
+          <<- $patches := list (dict "apiVersion" "postgresql.cnpg.io/v1" "kind" "Cluster" "metadata" (dict "name" "shelly-manager-db") "spec" $cluster) $scheduled >>
+          <<- $ready := dict "apiVersion" "postgresql.cnpg.io/v1" "kind" "Cluster" "current" "status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')" >>
+          <<- $parts = append $parts (dict "name" "database" "path" "./options/postgres-cloudnativepg" "keep" true "wait" true "timeout" "20m" "patches" $patches "health" (list $ready)) >>
+        <<- end >>
+        <<- $app := dict "name" "app" "path" "./base" "keep" false "wait" true "timeout" "30m" "patches" $appPatches >>
+        <<- if $sqlite >><<- $_ := set $app "needs" "storage" >><<- end >>
+        <<- if $created >><<- $_ := set $app "needs" "database" >><<- end >>
+        <<- $parts = append $parts $app >>
+        <<- if eq $exposureType "httproute" >>
+          <<- $route := dict "apiVersion" "gateway.networking.k8s.io/v1" "kind" "HTTPRoute" "metadata" (dict "name" "shelly-manager")
+                "spec" (dict "parentRefs" (list (dict "name" $gateway.name "namespace" $gateway.namespace "sectionName" $gateway.sectionName)) "hostnames" (list $hostname)) >>
+          <<- $policy := dict "apiVersion" "gateway.networking.k8s.io/v1" "kind" "BackendTLSPolicy" "metadata" (dict "name" "shelly-manager")
+                "spec" (dict "validation" (dict "hostname" $serverName "caCertificateRefs" (list (dict "group" "" "kind" "ConfigMap" "name" $p.internalTLSCAConfigMap)))) >>
+          <<- $condition := "p.conditions.exists(c, c.type == '%s' && c.status == 'True' && c.observedGeneration == metadata.generation)" >>
+          <<- $current := printf "status.parents.exists(p, %s && %s)" (printf $condition "Accepted") (printf $condition "ResolvedRefs") >>
+          <<- $ready := dict "apiVersion" "gateway.networking.k8s.io/v1" "kind" "HTTPRoute" "current" $current >>
+          <<- $parts = append $parts (dict "name" "route" "path" "./options/exposure-httproute" "keep" false "wait" true "timeout" "20m" "needs" "app" "patches" (list $route $policy) "health" (list $ready)) >>
+        <<- end >>
+        <<- if eq $exposureType "ingress" >>
+          <<- $backend := dict "service" (dict "name" "shelly-manager" "port" (dict "name" "http")) >>
+          <<- $rule := dict "host" $hostname "http" (dict "paths" (list (dict "path" "/" "pathType" "Prefix" "backend" $backend))) >>
+          <<- $ingress := dict "tls" (list (dict "hosts" (list $hostname) "secretName" $exposure.tlsSecret)) "rules" (list $rule) >>
+          <<- if get $exposure "ingressClassName" >><<- $_ := set $ingress "ingressClassName" $exposure.ingressClassName >><<- end >>
+          <<- $meta := dict "name" "shelly-manager" >>
+          <<- if $annotations >><<- $_ := set $meta "annotations" $annotations >><<- end >>
+          <<- $patches := list (dict "apiVersion" "networking.k8s.io/v1" "kind" "Ingress" "metadata" $meta "spec" $ingress) >>
+          <<- $parts = append $parts (dict "name" "route" "path" "./options/exposure-ingress" "keep" false "wait" true "timeout" "20m" "needs" "app" "patches" $patches) >>
+        <<- end >>
+        ---
+        apiVersion: source.toolkit.fluxcd.io/v1
+        kind: OCIRepository
+        metadata:
+          name: shelly-manager-<< $version >>
+          namespace: << $namespace >>
+        spec:
+          interval: 10m
+          url: << toJson $sourceURL >>
+          ref:
+            tag: << $version >>
+        <<- if get $p "imagePullSecret" >>
+          secretRef:
+            name: << toJson $p.imagePullSecret >>
+        <<- end >>
+        <<- if $verify >>
+          verify:
+            provider: cosign
+            matchOIDCIdentity:
+              - issuer: '^https://token\.actions\.githubusercontent\.com$'
+                subject: '^https://github\.com/ginsys/shelly-manager/\.github/workflows/release\.yml@refs/heads/main$'
+        <<- end >>
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: << $settingsName >>
+          namespace: << $namespace >>
+        data:
+          shelly-manager.yaml: << toJson $file >>
+        <<- range $part := $parts >>
+        ---
+        apiVersion: kustomize.toolkit.fluxcd.io/v1
+        kind: Kustomization
+        metadata:
+          name: shelly-manager-<< $part.name >>
+          namespace: << $namespace >>
+        spec:
+          interval: 10m
+          sourceRef:
+            kind: OCIRepository
+            name: shelly-manager-<< $version >>
+          path: << $part.path >>
+          targetNamespace: << $namespace >>
+          serviceAccountName: shelly-manager-reconciler
+          prune: << not $part.keep >>
+          wait: << $part.wait >>
+          timeout: << $part.timeout >>
+        <<- if hasKey $part "needs" >>
+          dependsOn:
+            - name: shelly-manager-<< $part.needs >>
+        <<- end >>
+        <<- if hasKey $part "health" >>
+          healthCheckExprs: << toJson $part.health >>
+        <<- end >>
+        <<- if $part.patches >>
+          patches:
+          <<- range $patch := $part.patches >>
+            - patch: << $patch | toJson | toJson >>
+          <<- end >>
+        <<- end >>
+        <<- end >>
+    - name: done
+      resourcesTemplate: |
+        # Nothing: this step only makes the one before it be checked before old objects are removed.

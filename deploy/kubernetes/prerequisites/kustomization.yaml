@@ -1,0 +1,5 @@
+# Apply these yourself, in the namespace of the installation: they limit what Flux may do there.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - reconciler.yaml

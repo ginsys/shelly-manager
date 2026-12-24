@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: shelly-manager
+  labels:
+    app.kubernetes.io/name: shelly-manager
+spec:
+  selector:
+    app.kubernetes.io/name: shelly-manager
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
