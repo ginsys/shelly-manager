@@ -23,6 +23,7 @@ var databases = map[string]func(*installation) database{
 }
 
 type options struct {
+	route      string
 	database   string
 	dir        string
 	keep       bool
@@ -39,6 +40,7 @@ type proof struct {
 
 func main() {
 	var o options
+	flag.StringVar(&o.route, "route", "flux", "how to install: flux, or kubectl as docs/guides/kubernetes-without-flux.md says (sqlite or postgres)")
 	flag.StringVar(&o.database, "db", "sqlite", "database to test: sqlite, postgres (external), cnpg (PostgreSQL that the installation creates) or mysql")
 	flag.StringVar(&o.dir, "dir", "", "directory for this run's files (default: a new temporary directory)")
 	flag.BoolVar(&o.keep, "keep", false, "leave the cluster running when the run ends")
@@ -47,6 +49,10 @@ func main() {
 	flag.Parse()
 	if databases[o.database] == nil {
 		fmt.Fprintln(os.Stderr, "--db: sqlite, postgres, cnpg or mysql")
+		os.Exit(2)
+	}
+	if err := checkRoute(o); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
 	if err := run(o); err != nil {
@@ -79,6 +85,9 @@ func run(o options) (err error) {
 	s := &installation{e: e}
 	s.db = databases[o.database](s)
 	proofs := append(e.setupSteps(), s.db.proofs()...)
+	if o.route == "kubectl" {
+		proofs = s.kubectlProofs()
+	}
 	for i, p := range proofs {
 		started := time.Now()
 		step, done := context.WithTimeout(ctx, p.limit)

@@ -14,6 +14,34 @@ go run ./test/cluster --db mysql
 No CI job runs it. Run it when you change `deploy/kubernetes`, the database
 upgrade or the restore command.
 
+## Without Flux
+
+`--route kubectl` follows [Install on Kubernetes without Flux](../guides/kubernetes-without-flux.md) on a
+cluster that has a StorageClass and no Flux, with `--db sqlite` (one pod) or `--db postgres` (external, two
+pods, a certificate of the run's CA):
+
+```sh
+go run ./test/cluster --route kubectl --db sqlite
+go run ./test/cluster --route kubectl --db postgres
+```
+
+The reader's folder comes from the YAML blocks of the page, the download commands from its first shell block,
+and every `kubectl` command the run types has to be on the page. No release holds the two versions of a run,
+so the files that the page downloads are made from the working tree with the script of the release.
+
+| Proof | What it checks |
+| --- | --- |
+| install | the page's folder gives a ready server; its address answers with the web page and the device list |
+| change a setting | `apply -k` replaces the pods, and they read the new file |
+| restart after a changed Secret | the old key stops working |
+| stop, and start with apply | `apply -k` starts a server that was scaled to 0 |
+| upgrade | the newer files upgrade the database; with PostgreSQL no request fails under load |
+| a wrong setting (`sqlite`) | no server, the page's log command says why, and the corrected file brings it back |
+| go back from a backup | the restore of the page and the older files bring the earlier data back |
+| remove and install again | `delete -k mine` keeps the volume and the Secret; `delete -k mine/storage` removes the volume |
+
+A route, an agent and MySQL are checked by rendering only (`internal/deploytest`).
+
 ## You need
 
 - Docker with `buildx`, and `mise`. The run gets its own `talosctl`, `kubectl`
