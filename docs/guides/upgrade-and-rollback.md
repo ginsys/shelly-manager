@@ -41,7 +41,8 @@ Pin the new tag for **both** images, in the place your install keeps it.
 
 | Install | Where the tag is set |
 |---|---|
-| Docker Compose (`deploy/docker-compose/`) | the `TAG` variable, read by `docker-compose.yml` and `docker-compose.prod.yml` for the server image |
+| Docker Compose, the server | `TAG` in the `.env` beside `compose.yaml`; follow [the Docker guide](docker.md#upgrade) |
+| The repository's `deploy/docker-compose/`, for working on the code | the `TAG` variable, read by `docker-compose.yml` and `docker-compose.prod.yml` for the server image |
 | Docker Compose, the agent (`deploy/docker/agent/compose.yaml`) | the `TAG` variable, on the machine that runs the agent |
 | Kubernetes | the tag of your OCIRepository, as [the Kubernetes guide](kubernetes-upgrade-and-recovery.md) describes; follow that page for a Kubernetes install |
 | The provisioner on a host | download the archive of the tag and `SHA256SUMS`, run `sha256sum -c --ignore-missing SHA256SUMS`, unpack the archive and replace the `shelly-provisioner` binary |
