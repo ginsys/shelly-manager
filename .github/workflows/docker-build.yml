@@ -18,6 +18,13 @@ on:
         required: false
         type: string
         default: ''
+    outputs:
+      manager-digest:
+        description: 'Digest of the pushed manager image'
+        value: ${{ jobs.build-and-push.outputs.manager-digest }}
+      provisioner-digest:
+        description: 'Digest of the pushed provisioner image'
+        value: ${{ jobs.build-and-push.outputs.provisioner-digest }}
 
 # Security: Explicitly declare minimum required permissions
 # CodeQL: actions/missing-workflow-permissions - fixed
@@ -101,6 +108,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      manager-digest: ${{ steps.push-manager.outputs.digest }}
+      provisioner-digest: ${{ steps.push-provisioner.outputs.digest }}
 
     steps:
       - name: Check the release version
@@ -207,6 +217,7 @@ jobs:
             org.opencontainers.image.created=${{ steps.version.outputs.date }}
             
       - name: Build and push Manager image
+        id: push-manager
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
@@ -224,6 +235,7 @@ jobs:
             GOOS=linux
             
       - name: Build and push Provisioner image
+        id: push-provisioner
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .

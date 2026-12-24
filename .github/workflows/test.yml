@@ -24,6 +24,7 @@ on:
       - '.github/workflows/**'
       - 'scripts/check-action-pins.sh'
       - 'scripts/fetch-test-schemas.sh'
+      - 'scripts/release/**'
       - '.go-version'
   pull_request:
     branches: [ main ]

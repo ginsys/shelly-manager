@@ -19,6 +19,21 @@ must exist first:
 
 A dry run needs none of this. It reads no secret.
 
+## After the first real run
+
+The first run publishes the Kubernetes package `shelly-manager/deploy` for the first time. GitHub makes a
+new organisation package private. So the owner does this once: open the package in the organisation's
+Packages list, then Package settings, then Change visibility, and select Public. A public package cannot be
+made private again.
+
+Then check the signature of that release. It is the first one that was ever made with the workflow's own
+identity. The run checks it too, before it makes the GitHub release. From a checkout of the tag, with
+`cosign` from `mise install`:
+
+```bash
+bash scripts/release/verify-package.sh ghcr.io/ginsys/shelly-manager/deploy:<tag>
+```
+
 ## Start a run
 
 Open Actions, then Release, then Run workflow. Pick the branch `main`. Two inputs:
@@ -33,10 +48,12 @@ The file `VERSION` holds the next version: `vX.Y.Z-alpha.N`, `-beta.N` or `-rc.N
 preview shows the version, the tag and the changelog section.
 
 A pull request that changes `.github/workflows/release.yml`, `.github/workflows/release-dry-run.yml`,
-`.github/workflows/check-provisioner-binary.yml`, `.goreleaser.yaml`, `VERSION` or `CHANGELOG.md` runs a
-dry run in `release-dry-run.yml`. It runs the guard, the provisioner build, the check of the binary and
-the preview of the release. That file has no dispatch, a fixed dry run and no image job, so it never makes
-a release or pushes an image, and it skips the release pull request itself.
+`.github/workflows/check-provisioner-binary.yml`, `.github/workflows/package-kubernetes.yml`,
+`deploy/kubernetes/`, `scripts/release/`, `.goreleaser.yaml`, `VERSION` or `CHANGELOG.md` runs a dry run
+in `release-dry-run.yml`. It runs the guard, the provisioner build, the check of the binary, the Kubernetes
+package with stand-in digests and the preview of the release. That file has no dispatch, a fixed dry run,
+no image job and no publish job for the package, so it never makes a release or pushes anything, and it
+skips the release pull request itself.
 
 ## What a run does
 
@@ -51,7 +68,13 @@ A real run that makes a tag (`release` and the three `release-as-*`):
    that follow are jobs of the same run.
 5. The run builds the provisioner for linux amd64 and arm64 (`.goreleaser.yaml`), runs the amd64 binary
    and fails unless it reports the tag, and builds and pushes both images.
-6. The run makes the GitHub pre-release (never Latest) with the archives, `SHA256SUMS` and the notes.
+6. The run fills `deploy/kubernetes` of the tag commit with the version and the digests of the two images,
+   and checks that no placeholder is left (`scripts/release/package-kubernetes.sh`).
+7. The run pushes that package as `oci://ghcr.io/ginsys/shelly-manager/deploy:<tag>`, signs its digest with
+   cosign without a stored key, and checks the signature against the signer that the installation asks
+   for.
+8. The run makes the GitHub pre-release (never Latest) with the archives, `SHA256SUMS` and the notes. The
+   notes name the package and the commit it was built from.
 
 If `main` moves during the wait, the workflow closes the pull request, deletes its branch and makes no
 tag. Nothing reached `main`. Run the release again.
@@ -72,5 +95,8 @@ back, is in [upgrade-and-rollback.md](../guides/upgrade-and-rollback.md).
   permanent. Never move or delete it. Read the failed job. If it was an outside fault, re-run the failed
   jobs of the same run: the publish step refuses a tag that already has a release, so it cannot publish
   twice. If the tag cannot be used, run `skip-prerelease-number`, then release again.
+- **The package job is red:** re-run the failed jobs only. A package that is already there with the same
+  files is not pushed again, and is signed. Do not re-run all jobs: that builds the images again, their
+  digests change, and the run refuses to replace the published version.
 - A refused step on the first real run may mean the App or the environment is not set up as above.
   Report it on ginsys/shelly-manager#846.

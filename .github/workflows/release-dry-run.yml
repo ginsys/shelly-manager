@@ -1,9 +1,9 @@
 name: Release dry run
 
 # Proves the release workflow before a change to it merges: a dry run of the shared release workflow,
-# the provisioner build and the publish step on the pull request, with no secret. The dry run is
-# literal (`dry_run: true`) and this file has no dispatch and no image job, so it can never make a
-# release or push an image. It is not a required check: a pull request from a fork has a read-only
+# the provisioner build, the Kubernetes package and the publish step on the pull request, with no secret.
+# The dry run is literal (`dry_run: true`) and this file has no dispatch and no image job, so it can
+# never make a release or push an image. It is not a required check: a pull request from a fork has a read-only
 # token, so the called workflow, which asks for `contents: write`, does not start there.
 # The real release is release.yml.
 
@@ -14,6 +14,9 @@ on:
       - '.github/workflows/release.yml'
       - '.github/workflows/release-dry-run.yml'
       - '.github/workflows/check-provisioner-binary.yml'
+      - '.github/workflows/package-kubernetes.yml'
+      - 'deploy/kubernetes/**'
+      - 'scripts/release/**'
       - '.goreleaser.yaml'
       - 'VERSION'
       - 'CHANGELOG.md'
@@ -54,9 +57,61 @@ jobs:
     with:
       tag: ${{ needs.release.outputs.tag }}
 
+  package:
+    needs: release
+    if: ${{ needs.release.outputs.tag != '' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package-kubernetes.yml
+    with:
+      version: ${{ needs.release.outputs.tag }}
+      sha: ${{ needs.release.outputs.sha }}
+      server-digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000'
+      agent-digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000'
+      dry_run: true
+
+  # TEMPORARY (ginsys/shelly-manager#960), removed before the final head: what ghcr.io answers the job's
+  # own token for a package that does not exist and for a missing tag. It reads only.
+  probe-ghcr:
+    name: Temporary probe of ghcr.io answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: read
+    steps:
+      - name: Install flux
+        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+        with:
+          version: 2026.10.25
+          install_args: flux2@2.10.2
+          cache: false
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Ask for a missing package and a missing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          for ref in ginsys/shelly-manager/deploy ginsys/shelly-manager; do
+            echo "== pull oci://ghcr.io/$ref:v0.0.0-probe"
+            mise exec flux2@2.10.2 -- flux pull artifact "oci://ghcr.io/$ref:v0.0.0-probe" --output "$(mktemp -d)"
+            echo "-> exit $?"
+          done
+          for name in shelly-manager%2Fdeploy shelly-manager; do
+            echo "== packages API $name"
+            gh api "orgs/ginsys/packages/container/$name" --jq '.name + " " + .visibility'
+            echo "-> exit $?"
+          done
+
   publish:
-    needs: [release, build, check-binary]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.check-binary.result == 'success' }}
+    needs: [release, build, check-binary, package]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.check-binary.result == 'success' && needs.package.result == 'success' }}
     # A dry run reads and previews only, so it needs no write grant.
     permissions:
       contents: read
@@ -65,4 +120,4 @@ jobs:
       tag: ${{ needs.release.outputs.tag }}
       sha: ${{ needs.release.outputs.sha }}
       dry_run: true
-      notes-footer: 'Back up the database before you upgrade. To roll back, restore that backup and pin the previous tag.'
+      notes-footer: ${{ format('Back up the database before you upgrade. To roll back, restore that backup and pin the previous tag. Kubernetes package `oci://ghcr.io/ginsys/shelly-manager/deploy:{0}`, built from commit {1}.', needs.release.outputs.tag, needs.release.outputs.sha) }}
