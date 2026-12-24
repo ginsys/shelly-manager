@@ -128,6 +128,8 @@ func TestRefusals(t *testing.T) {
 		{minimal(with("discovery", map[string]any{"networks": []any{"fd00::/129"}})), "discovery.networks: fd00::/129 is not a network such as 192.168.1.0/24"},
 		{gateway(with("trustedProxies", []any{"999.1.1.1"})), "exposure.trustedProxies: 999.1.1.1 is not an address or a network"},
 		{gateway(with("trustedProxies", []any{"fd00::1::2"})), "exposure.trustedProxies: fd00::1::2 is not an address or a network"},
+		{gateway(with("trustedProxies", []any{"1:2:3:4::5:6:7:8"})), "exposure.trustedProxies: 1:2:3:4::5:6:7:8 is not an address or a network"},
+		{gateway(with("trustedProxies", []any{"1:2:3::4:5:6:7:8/64"})), "exposure.trustedProxies: 1:2:3::4:5:6:7:8/64 is not an address or a network"},
 		// the scanner builds its addresses without the brackets IPv6 needs
 		{minimal(with("discovery", map[string]any{"networks": []any{"fd00::/64"}})), "discovery.networks: fd00::/64 is not a network such as 192.168.1.0/24"},
 		// a CA the TLS mode never uses
@@ -214,6 +216,42 @@ func TestTextParametersTakeTextOnly(t *testing.T) {
 			}
 		})
 	}
+}
+
+// These have a default, which must not stand in for a wrong value. An empty YAML value reads as not set.
+func TestWrongValuesAreNotTakenAsNotSet(t *testing.T) {
+	cases := []struct {
+		name, want string
+		params     func(value any) map[string]any
+	}{
+		{"exposure.trustedProxies", "must be a list of addresses", func(v any) map[string]any {
+			return ingressWith("trustedProxies", v)
+		}},
+		{"exposure.annotations", "must be a set of annotations", func(v any) map[string]any {
+			return ingressWith("annotations", v)
+		}},
+		{"resources.server", "must be a set of parameters", func(v any) map[string]any {
+			return minimal(with("resources", map[string]any{"server": v}))
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			for _, value := range []any{false, 0, ""} {
+				said := strings.TrimSpace(Refusal(t, c.params(value)))
+				assert.True(t, strings.HasSuffix(said, "error calling fail: "+c.name+": "+c.want), "%#v got: %s", value, said)
+			}
+			Render(t, c.params(nil))
+		})
+	}
+}
+
+// ingressWith is a smallest installation behind an Ingress, with one more exposure parameter.
+func ingressWith(key string, value any) map[string]any {
+	return minimal(map[string]any{
+		"hostname":          "shelly.example.org",
+		"internalTLSSecret": "pod-tls",
+		"exposure":          map[string]any{"type": "ingress", "tlsSecret": "tls", key: value},
+	})
 }
 
 // nested is the value at the end of a chain of one-key maps.

@@ -94,7 +94,7 @@ func installations() []installation {
 			"exposure": map[string]any{
 				"type":           "httproute",
 				"gateway":        map[string]any{"name": "internal", "namespace": "gateway", "sectionName": "https"},
-				"trustedProxies": []any{"10.0.0.0/8", "192.0.2.1", "255.255.255.255/32", "fd00::/8", "2001:db8::1", "::1", "2001:db8:0:0:0:0:0:1/128"},
+				"trustedProxies": []any{"10.0.0.0/8", "192.0.2.1", "255.255.255.255/32", "fd00::/8", "2001:db8::1", "::1", "2001:db8:0:0:0:0:0:1/128", "1:2:3:4:5:6:7::"},
 			},
 			"storage": map[string]any{"size": "5Gi", "class": "local"},
 		}), []string{"app", "route", "storage"}, 1, recreate, "claim", false, true},

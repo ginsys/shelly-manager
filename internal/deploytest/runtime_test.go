@@ -41,21 +41,28 @@ func TestDatabaseIsReadyOnlyWhenItsClusterIs(t *testing.T) {
 	assert.Equal(t, []any{map[string]any{
 		"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "name": "shelly-manager-db", "namespace": Namespace,
 	}}, database.Get("spec", "healthChecks"))
-	assert.Equal(t, "Cluster", database.Get("spec", "healthCheckExprs", 0, "kind"))
+	assert.Equal(t, []any{map[string]any{
+		"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+		"current": "status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')",
+	}}, database.Get("spec", "healthCheckExprs"))
 }
 
 // A gateway that cannot check the pod's certificate says so on the BackendTLSPolicy, not on the route.
 func TestRouteWaitsForTheBackendTLSPolicy(t *testing.T) {
 	route := Render(t, minimal(gatewayRoute)).Find("Kustomization", "shelly-manager-route")
 	require.NotNil(t, route)
-	ready := func(list string) string {
+	ready := func(list, which string) string {
 		condition := func(kind string) string {
 			return "p.conditions.exists(c, c.type == '" + kind + "' && c.status == 'True' && c.observedGeneration == metadata.generation)"
 		}
-		return "status." + list + ".exists(p, " + condition("Accepted") + " && " + condition("ResolvedRefs") + ")"
+		return "status." + list + ".exists(p, " + which + condition("Accepted") + " && " + condition("ResolvedRefs") + ")"
 	}
+	// Only the configured Gateway's answer counts: a policy may still hold the previous one's. The status
+	// may leave the namespace out, which then means the policy's own.
+	gateway := "p.ancestorRef.name == 'internal' && " +
+		"(has(p.ancestorRef.namespace) ? p.ancestorRef.namespace : metadata.namespace) == 'gateway' && "
 	assert.Equal(t, []any{
-		map[string]any{"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute", "current": ready("parents")},
-		map[string]any{"apiVersion": "gateway.networking.k8s.io/v1", "kind": "BackendTLSPolicy", "current": ready("ancestors")},
+		map[string]any{"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute", "current": ready("parents", "")},
+		map[string]any{"apiVersion": "gateway.networking.k8s.io/v1", "kind": "BackendTLSPolicy", "current": ready("ancestors", gateway)},
 	}, route.Get("spec", "healthCheckExprs"))
 }

@@ -121,6 +121,8 @@ func TestStepsAndOrder(t *testing.T) {
 		assert.Equal(t, Namespace, o.Get("spec", "targetNamespace"), o.Name())
 		kept := o.Name() == "shelly-manager-storage" || o.Name() == "shelly-manager-database"
 		assert.Equal(t, !kept, o.Get("spec", "prune"), "%s: prune", o.Name())
+		// The kept parts are not waited for: the volume binds late, and the Cluster is named instead.
+		assert.Equal(t, !kept, o.Get("spec", "wait"), "%s: wait", o.Name())
 	}
 	assert.Equal(t, map[string][]string{
 		"shelly-manager-app":   {"shelly-manager-database"},
