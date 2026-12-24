@@ -21,10 +21,12 @@ import (
 )
 
 // fakeShelly is a Gen1 device on its own network. It keeps every request it gets, as "METHOD path body".
+// answer, when set, answers the requests after /shelly.
 type fakeShelly struct {
 	server   *httptest.Server
 	mu       sync.Mutex
 	requests []string
+	answer   http.HandlerFunc
 }
 
 func newFakeShelly(t *testing.T) *fakeShelly {
@@ -37,6 +39,10 @@ func newFakeShelly(t *testing.T) *fakeShelly {
 		d.mu.Unlock()
 		if r.URL.Path == "/shelly" {
 			_, _ = w.Write([]byte(`{"type":"SHDM-1"}`))
+			return
+		}
+		if d.answer != nil {
+			d.answer(w, r)
 		}
 	}))
 	t.Cleanup(d.server.Close)
@@ -66,10 +72,11 @@ func (p atFakeDevices) DiscoverUnprovisionedDevices(ctx context.Context) ([]prov
 	return found, err
 }
 
-// A person names one new device on the web page: the agent gives that device, and no other, the Wi-Fi
-// settings, and the page reads what was and was not checked.
-func TestTheNamedDeviceOfAWebTaskGetsTheWiFiSettings(t *testing.T) {
-	const adminKey, agentKey, password = "admin-key", "agent-key", "home-network-password"
+// agentAtFakes starts a manager and makes this program its agent "office", with devices in the place of
+// the new devices. It returns a request with the admin key: the answer's data and whole body.
+func agentAtFakes(t *testing.T, devices map[string]*fakeShelly) func(method, path, body string) (map[string]any, string) {
+	t.Helper()
+	const adminKey, agentKey = "admin-key", "agent-key"
 
 	testLogger, err := logging.New(logging.Config{Level: "error", Format: "text", Output: "stdout"})
 	require.NoError(t, err)
@@ -80,13 +87,6 @@ func TestTheNamedDeviceOfAWebTaskGetsTheWiFiSettings(t *testing.T) {
 	handler.SetAgentAPIKey(agentKey)
 	manager := httptest.NewServer(api.SetupRoutesWithLogger(handler, testLogger))
 	t.Cleanup(manager.Close)
-
-	// The mock scan lists three device networks. The named one is not the first.
-	devices := map[string]*fakeShelly{
-		"shelly1-AABBCC":      newFakeShelly(t),
-		"shellyplus1-DDEEFF":  newFakeShelly(t),
-		"shellydimmer-112233": newFakeShelly(t),
-	}
 
 	savedClient, savedLogger, savedManager, savedShelly := apiClient, logger, provisioningManager, shellyProvisioner
 	t.Cleanup(func() {
@@ -100,8 +100,9 @@ func TestTheNamedDeviceOfAWebTaskGetsTheWiFiSettings(t *testing.T) {
 	provisioningManager.SetNetworkInterface(network)
 	provisioningManager.SetDeviceProvisioner(atFakeDevices{shellyProvisioner, devices})
 
-	// web is a request of the page: the admin key, and the answer's data and whole body.
-	web := func(method, path, body string) (map[string]any, string) {
+	require.NoError(t, apiClient.RegisterAgent("office", nil, nil))
+
+	return func(method, path, body string) (map[string]any, string) {
 		t.Helper()
 		req, err := http.NewRequest(method, manager.URL+path, strings.NewReader(body))
 		require.NoError(t, err)
@@ -119,6 +120,21 @@ func TestTheNamedDeviceOfAWebTaskGetsTheWiFiSettings(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &answer))
 		return answer.Data, string(raw)
 	}
+}
+
+// A person names one new device on the web page: the agent gives that device, and no other, the Wi-Fi
+// settings, and the page reads what was and was not checked.
+func TestTheNamedDeviceOfAWebTaskGetsTheWiFiSettings(t *testing.T) {
+	const password = "home-network-password"
+
+	// The mock scan lists three device networks. The named one is not the first.
+	devices := map[string]*fakeShelly{
+		"shelly1-AABBCC":      newFakeShelly(t),
+		"shellyplus1-DDEEFF":  newFakeShelly(t),
+		"shellydimmer-112233": newFakeShelly(t),
+	}
+	web := agentAtFakes(t, devices)
+
 	// run creates the task the form creates, lets the agent poll once, and returns the task as the page
 	// reads it afterwards.
 	run := func(deviceNetwork string) (map[string]any, string) {
@@ -132,7 +148,6 @@ func TestTheNamedDeviceOfAWebTaskGetsTheWiFiSettings(t *testing.T) {
 		require.NotEmpty(t, id)
 		return web(http.MethodGet, "/api/v1/provisioning/tasks/"+id, "")
 	}
-	require.NoError(t, apiClient.RegisterAgent("office", nil, nil))
 
 	task, answer := run("shellydimmer-112233")
 	assert.Equal(t, "completed", task["status"], "%v", task["error"])

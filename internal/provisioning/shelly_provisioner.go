@@ -426,58 +426,80 @@ func (sp *ShellyProvisioner) configureGen2WiFi(ctx context.Context, device Unpro
 	})
 }
 
-// ConfigureDevice applies additional device settings
-func (sp *ShellyProvisioner) ConfigureDevice(ctx context.Context, device UnprovisionedDevice, request ProvisioningRequest) error {
+// ConfigureDevice applies the settings beside the Wi-Fi ones and returns one entry for each that the
+// device did not take. A login that was asked for and not confirmed is an error instead: the run ends
+// before the Wi-Fi settings, so the device does not join your network without it.
+func (sp *ShellyProvisioner) ConfigureDevice(ctx context.Context, device UnprovisionedDevice, request ProvisioningRequest) ([]string, error) {
 	sp.logger.WithFields(map[string]any{
 		"component":  "shelly_provisioner",
 		"device_mac": device.MAC,
 	}).Info("Configuring additional device settings")
 
+	var notTaken []string
+	note := func(setting string, err error) {
+		if err == nil {
+			return
+		}
+		notTaken = append(notTaken, setting+" ("+whyNotTaken(err)+")")
+		sp.logger.WithFields(map[string]any{
+			"component":  "shelly_provisioner",
+			"device_mac": device.MAC,
+			"setting":    setting,
+			"error":      err.Error(),
+		}).Warn("The device did not take a setting")
+	}
+
 	// Set device name if provided
 	if request.DeviceName != "" {
-		if err := sp.setDeviceName(ctx, device, request.DeviceName); err != nil {
-			sp.logger.WithFields(map[string]any{
-				"component":  "shelly_provisioner",
-				"device_mac": device.MAC,
-				"error":      err.Error(),
-			}).Warn("Failed to set device name")
-		}
+		note("device name", sp.setDeviceName(ctx, device, request.DeviceName))
 	}
 
 	// Configure authentication if requested
 	if request.EnableAuth {
 		if err := sp.configureAuth(ctx, device, request.AuthUser, request.AuthPassword); err != nil {
-			sp.logger.WithFields(map[string]any{
-				"component":  "shelly_provisioner",
-				"device_mac": device.MAC,
-				"error":      err.Error(),
-			}).Warn("Failed to configure authentication")
+			return notTaken, loginError(err)
 		}
 	}
 
 	// Configure MQTT if requested
 	if request.EnableMQTT && request.MQTTServer != "" {
-		if err := sp.configureMQTT(ctx, device, request.MQTTServer); err != nil {
-			sp.logger.WithFields(map[string]any{
-				"component":  "shelly_provisioner",
-				"device_mac": device.MAC,
-				"error":      err.Error(),
-			}).Warn("Failed to configure MQTT")
-		}
+		note("MQTT", sp.configureMQTT(ctx, device, request.MQTTServer))
 	}
 
 	// Switch the cloud on only when asked: a run that does not ask leaves it as it is
 	if request.EnableCloud {
-		if err := sp.configureCloud(ctx, device); err != nil {
-			sp.logger.WithFields(map[string]any{
-				"component":  "shelly_provisioner",
-				"device_mac": device.MAC,
-				"error":      err.Error(),
-			}).Warn("Failed to configure cloud settings")
-		}
+		note("cloud", sp.configureCloud(ctx, device))
 	}
 
-	return nil
+	return notTaken, nil
+}
+
+// errNotSupported marks a setting that this program cannot write to a device of that generation.
+var errNotSupported = errors.New("not supported on this device generation")
+
+// whyNotTaken says why a setting did not reach a device. A stopped run is like no answer: the request may
+// have arrived.
+func whyNotTaken(err error) string {
+	switch {
+	case errors.Is(err, errNotSupported):
+		return errNotSupported.Error()
+	case errors.Is(err, errNoAnswer), errors.Is(err, context.Canceled):
+		return "no answer, it may be set"
+	}
+	return "the device refused it"
+}
+
+// loginError says what a login that was not confirmed means for the device.
+func loginError(err error) error {
+	const kept = "no Wi-Fi settings were sent, so the device still has its own network"
+	switch {
+	case errors.Is(err, errNotSupported):
+		return fmt.Errorf("a login cannot be set on a second or later generation device yet; %s", kept)
+	case errors.Is(err, errNoAnswer), errors.Is(err, context.Canceled):
+		return fmt.Errorf("the device did not confirm the login; it may have taken it, so reset the device "+
+			"before trying again; %s: %w", kept, err)
+	}
+	return fmt.Errorf("the device refused the login; %s: %w", kept, err)
 }
 
 // setDeviceName sets the device name
@@ -493,8 +515,7 @@ func (sp *ShellyProvisioner) setDeviceName(ctx context.Context, device Unprovisi
 // configureAuth configures device authentication
 func (sp *ShellyProvisioner) configureAuth(ctx context.Context, device UnprovisionedDevice, user, password string) error {
 	if device.Generation != 1 {
-		// Gen2+ authentication configuration would go here
-		return nil // Not implemented for Gen2+ yet
+		return errNotSupported
 	}
 	err := sp.writeGen1(ctx, device, "/settings/login", url.Values{
 		"enabled":  {"1"},
@@ -510,8 +531,7 @@ func (sp *ShellyProvisioner) configureAuth(ctx context.Context, device Unprovisi
 // configureMQTT configures MQTT settings
 func (sp *ShellyProvisioner) configureMQTT(ctx context.Context, device UnprovisionedDevice, server string) error {
 	if device.Generation != 1 {
-		// Gen2+ MQTT configuration would go here
-		return nil // Not implemented for Gen2+ yet
+		return errNotSupported
 	}
 	return sp.writeGen1(ctx, device, "/settings", url.Values{"mqtt_server": {server}, "mqtt_enable": {"1"}})
 }
@@ -519,8 +539,7 @@ func (sp *ShellyProvisioner) configureMQTT(ctx context.Context, device Unprovisi
 // configureCloud switches the cloud connection on
 func (sp *ShellyProvisioner) configureCloud(ctx context.Context, device UnprovisionedDevice) error {
 	if device.Generation != 1 {
-		// Gen2+ cloud configuration would go here
-		return nil // Not implemented for Gen2+ yet
+		return errNotSupported
 	}
 	return sp.writeGen1(ctx, device, "/settings/cloud", url.Values{"enabled": {"1"}})
 }

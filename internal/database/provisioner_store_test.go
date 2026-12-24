@@ -224,7 +224,7 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 		require.NoError(t, err)
 		assert.Equal(t, "completed", mine.Status)
 
-		// A discovery that ends after a cancel completes the task, without the text of the cancel.
+		// A discovery that ends after a cancel leaves the task canceled.
 		require.NoError(t, s.CreateTask(ctx, newTask("rp-late", "assigned", "rp-a", 0, now)))
 		_, err = s.CancelTask(ctx, "rp-late", now)
 		require.NoError(t, err)
@@ -232,8 +232,23 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 		require.NoError(t, err)
 		late, err := s.GetTask(ctx, "rp-late")
 		require.NoError(t, err)
-		assert.Equal(t, "completed", late.Status)
-		assert.NotContains(t, late.Config, "_error")
+		assert.Equal(t, "failed", late.Status)
+		assert.Equal(t, "canceled", late.Config["_error"])
+
+		// A discovery report completes no setup task, the admin key's neither.
+		for id, kind := range map[string]string{"rp-setup": "provision_device", "rp-named": "provision_named_device"} {
+			task := newTask(id, "assigned", "rp-a", 0, now)
+			task.Type, task.Config = kind, map[string]interface{}{"password": "home-network-password"}
+			require.NoError(t, s.CreateTask(ctx, task))
+			for _, actor := range []ProvisionerActor{tokenActor("tok-rp-a"), adminActor} {
+				_, _, err = s.ReportDiscovered(ctx, actor, "rp-a", id, []DiscoveredDevice{device("AA:02", "192.0.2.4")}, now)
+				require.NoError(t, err)
+			}
+			stored, getErr := s.GetTask(ctx, id)
+			require.NoError(t, getErr)
+			assert.Equal(t, "assigned", stored.Status, id)
+			assert.Equal(t, "home-network-password", stored.Config["password"], id)
+		}
 
 		var rows []DiscoveredDevice
 		require.NoError(t, manager.GetDB().Where("agent_id = ?", "rp-a").Order("mac").Find(&rows).Error)
@@ -287,6 +302,49 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 			assert.Equal(t, "yes", task.Config["kept"], name)
 			assert.Equal(t, "assigned", task.Status, name)
 		}
+	})
+
+	t.Run("a canceled task stays canceled", func(t *testing.T) {
+		register(t, s, adminActor, "lc-a", "tok-lc-a", now)
+		for i, late := range []struct {
+			actor  ProvisionerActor
+			status string
+			report map[string]interface{}
+			want   map[string]interface{}
+		}{
+			{tokenActor("tok-lc-a"), "completed",
+				map[string]interface{}{"_result": map[string]interface{}{"wifi_settings_sent": true, "message": "Wi-Fi settings sent."}},
+				map[string]interface{}{"wifi_settings_sent": true, "late_status": "completed",
+					"message": "The task was canceled. The agent reported afterwards: completed. Wi-Fi settings sent."}},
+			{tokenActor("tok-lc-a"), "failed", map[string]interface{}{"_error": "device provisioning failed"},
+				map[string]interface{}{"error": "device provisioning failed", "late_status": "failed",
+					"message": "The task was canceled. The agent reported afterwards: failed. device provisioning failed"}},
+			{adminActor, "completed", nil, map[string]interface{}{"late_status": "completed",
+				"message": "The task was canceled. The agent reported afterwards: completed."}},
+		} {
+			id := fmt.Sprintf("lc-%d", i)
+			require.NoError(t, s.CreateTask(ctx, newTask(id, "assigned", "lc-a", 0, now)))
+			_, err := s.CancelTask(ctx, id, now)
+			require.NoError(t, err)
+
+			// A second report replaces the first.
+			for range 2 {
+				_, err = s.UpdateTaskStatus(ctx, late.actor, id, late.status, late.report, now)
+				require.NoError(t, err)
+			}
+
+			stored, err := s.GetTask(ctx, id)
+			require.NoError(t, err)
+			assert.Equal(t, "failed", stored.Status, id)
+			assert.Equal(t, "canceled", stored.Config["_error"], id)
+			assert.Equal(t, late.want, stored.Config["_result"], id)
+		}
+
+		again, err := s.UpdateTaskStatus(ctx, adminActor, "lc-0", "pending", nil, now)
+		require.NoError(t, err)
+		assert.Equal(t, "pending", again.Status, "the admin key sets a canceled task to run again")
+		assert.NotContains(t, again.Config, "_error")
+		assert.NotContains(t, again.Config, "_result")
 	})
 
 	t.Run("cancel, list and count", func(t *testing.T) {

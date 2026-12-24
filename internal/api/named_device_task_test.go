@@ -119,9 +119,6 @@ func TestNamedDeviceTask_ThePasswordGoesWhenTheTaskEnds(t *testing.T) {
 		"failed": func(s *taskServer, agent *provisioning.APIClient, id string) {
 			require.NoError(s.t, agent.UpdateTaskStatus(id, "failed", nil, "no such device"))
 		},
-		"completed by a discovery report": func(s *taskServer, agent *provisioning.APIClient, id string) {
-			require.NoError(s.t, agent.ReportDiscoveredDevices(id, []*provisioning.DiscoveredDevice{{MAC: "AA:BB:CC:DD:EE:02", SSID: "shelly1-DDEE02"}}))
-		},
 		"cancelled": func(s *taskServer, _ *provisioning.APIClient, id string) {
 			code, answer := s.admin(http.MethodPost, "/api/v1/provisioning/tasks/"+id+"/cancel", "{}")
 			require.Equal(s.t, http.StatusOK, code, answer)
@@ -163,6 +160,21 @@ func TestNamedDeviceTask_ThePasswordGoesWhenTheTaskEnds(t *testing.T) {
 			assert.Contains(t, answer, "create a new task")
 		})
 	}
+}
+
+// A discovery report cannot have set a device up, so it does not end the task that would.
+func TestNamedDeviceTask_ADiscoveryReportDoesNotCompleteIt(t *testing.T) {
+	s := newTaskServer(t)
+	agent := s.agent("office")
+	id, _ := s.create(namedTaskBody("shelly1-AABBCC", "HomeNet", homePassword))
+	_, err := agent.PollTasks()
+	require.NoError(t, err)
+
+	require.NoError(t, agent.ReportDiscoveredDevices(id, []*provisioning.DiscoveredDevice{{MAC: "AA:BB:CC:DD:EE:02", SSID: "shelly1-DDEE02"}}))
+
+	task := s.stored(id)
+	assert.Equal(t, "assigned", task.Status)
+	assert.Equal(t, homePassword, task.Config["password"])
 }
 
 func TestCreateTask_BothRoutesCheckTheTypeAndTheNetworkValues(t *testing.T) {

@@ -94,21 +94,54 @@ func TestTaskStatus_BoundsWhatItStores(t *testing.T) {
 	assert.Empty(t, got.Error, "and the report still replaces the earlier error")
 }
 
-// An agent that reports after the operator cancelled overwrites the cancel, its text included.
-func TestTaskStatus_ALateReportReplacesTheCancel(t *testing.T) {
+// An agent that reports after the operator cancelled leaves the cancel; what it said is kept beside it.
+func TestTaskStatus_ALateReportKeepsTheCancel(t *testing.T) {
+	const said = "The task was canceled. The agent reported afterwards: "
+
 	succeeded := newOutcomeRig(t)
 	succeeded.cancel(t)
 	require.Equal(t, "canceled", succeeded.shown(t).Error)
 	require.NoError(t, succeeded.agent.UpdateTaskStatus(succeeded.taskID, "completed", map[string]interface{}{"ok": true}, ""))
 	got := succeeded.shown(t)
-	assert.Equal(t, "completed", got.Status)
+	assert.Equal(t, "failed", got.Status)
+	assert.Equal(t, "canceled", got.Error)
 	assert.Equal(t, true, got.Result["ok"])
-	assert.Empty(t, got.Error)
+	assert.Equal(t, said+"completed.", got.Result["message"])
 
 	failed := newOutcomeRig(t)
 	failed.cancel(t)
 	require.NoError(t, failed.agent.UpdateTaskStatus(failed.taskID, "failed", nil, "device not reachable"))
 	got = failed.shown(t)
-	assert.Equal(t, "device not reachable", got.Error)
-	assert.Nil(t, got.Result)
+	assert.Equal(t, "canceled", got.Error)
+	assert.Equal(t, "device not reachable", got.Result["error"])
+	assert.Equal(t, said+"failed. device not reachable", got.Result["message"])
+}
+
+// The kept late report stays inside the bounds of a report.
+func TestTaskStatus_ALateReportOverTheBoundsStillKeepsTheCancel(t *testing.T) {
+	const said = "The task was canceled. The agent reported afterwards: completed."
+	for name, size := range map[string]int{
+		"a result that is not stored":                     5000,
+		"a result that leaves no room beside the message": 4080,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newOutcomeRig(t)
+			rig.cancel(t)
+
+			require.NoError(t, rig.agent.UpdateTaskStatus(rig.taskID, "completed",
+				map[string]interface{}{"blob": strings.Repeat("x", size)}, ""))
+
+			got := rig.shown(t)
+			assert.Equal(t, "failed", got.Status)
+			assert.Equal(t, "canceled", got.Error)
+			assert.Equal(t, map[string]interface{}{"late_status": "completed", "message": said}, got.Result)
+		})
+	}
+
+	long := newOutcomeRig(t)
+	long.cancel(t)
+	require.NoError(t, long.agent.UpdateTaskStatus(long.taskID, "failed", nil, strings.Repeat("e", 1500)))
+	got := long.shown(t)
+	assert.Len(t, got.Result["error"], 1000)
+	assert.Len(t, got.Result["message"], 1000)
 }

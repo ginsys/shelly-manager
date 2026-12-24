@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ginsys/shelly-manager/internal/config"
@@ -47,6 +49,13 @@ type ProvisioningResult struct {
 	EndTime    time.Time          `json:"end_time"`
 	Duration   time.Duration      `json:"duration"`
 	Steps      []ProvisioningStep `json:"steps"`
+	// NotTaken names each setting beside Wi-Fi and login that was asked for and did not reach the device.
+	NotTaken []string `json:"not_taken,omitempty"`
+}
+
+// NameTaken says whether the device has DeviceName: false when NotTaken lists the name.
+func (r *ProvisioningResult) NameTaken() bool {
+	return !slices.ContainsFunc(r.NotTaken, func(entry string) bool { return strings.HasPrefix(entry, "device name (") })
 }
 
 // ProvisioningStep represents a single step in the provisioning process
@@ -118,13 +127,23 @@ const (
 // SettingsSentMessage is all that a finished run can claim.
 const SettingsSentMessage = "Wi-Fi settings sent to the device. Not checked: whether it joined your network."
 
-// SettingsSentResult is the result the agent reports for a finished provisioning task.
-func SettingsSentResult() map[string]interface{} {
-	return map[string]interface{}{
+// SettingsSentResult is the result the agent reports for a finished provisioning task. notTaken is the
+// run's ProvisioningResult.NotTaken.
+func SettingsSentResult(notTaken []string) map[string]interface{} {
+	result := map[string]interface{}{
 		"wifi_settings_sent":   true,
 		"seen_on_your_network": "not checked",
 		"message":              SettingsSentMessage,
 	}
+	if len(notTaken) > 0 {
+		result["not_taken"] = notTaken
+		result["message"] = SettingsSentMessage + " " + notSetText(notTaken) + "."
+	}
+	return result
+}
+
+func notSetText(notTaken []string) string {
+	return "Not set on the device: " + strings.Join(notTaken, ", ")
 }
 
 // Problem says why the interface cannot scan, or returns "" when nothing stops it. The states that stop
@@ -178,8 +197,9 @@ type DeviceProvisioner interface {
 	// ConfigureWiFi configures the device's WiFi settings
 	ConfigureWiFi(ctx context.Context, device UnprovisionedDevice, request ProvisioningRequest) error
 
-	// ConfigureDevice applies additional device settings (auth, MQTT, etc.)
-	ConfigureDevice(ctx context.Context, device UnprovisionedDevice, request ProvisioningRequest) error
+	// ConfigureDevice applies additional device settings (auth, MQTT, etc.) and names those the device did
+	// not take. An error ends the run before the Wi-Fi settings.
+	ConfigureDevice(ctx context.Context, device UnprovisionedDevice, request ProvisioningRequest) ([]string, error)
 
 	// RebootDevice reboots the device to apply new configuration
 	RebootDevice(ctx context.Context, device UnprovisionedDevice) error
@@ -304,6 +324,9 @@ func (pm *ProvisioningManager) ProvisionDevice(ctx context.Context, device Unpro
 
 	// Execute provisioning steps
 	err := pm.executeProvisioningWorkflow(ctx, device, request, result)
+	if err != nil && len(result.NotTaken) > 0 {
+		err = fmt.Errorf("%w. %s", err, notSetText(result.NotTaken))
+	}
 
 	// The card leaves the device network after every run, a stopped one included.
 	if cleanupErr := pm.netIface.DisconnectFromNetwork(context.WithoutCancel(ctx)); cleanupErr != nil {
@@ -362,8 +385,9 @@ func (pm *ProvisioningManager) executeProvisioningWorkflow(ctx context.Context, 
 		{
 			name:        "configure_device",
 			description: "Configure device settings",
-			execute: func() error {
-				return pm.provisioner.ConfigureDevice(ctx, device, request)
+			execute: func() (err error) {
+				result.NotTaken, err = pm.provisioner.ConfigureDevice(ctx, device, request)
+				return err
 			},
 		},
 		{

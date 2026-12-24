@@ -139,13 +139,25 @@ check that NetworkManager runs and that the user of step 1 exists.
 
 The agent takes the task at its next poll, scans, and works only with the device of that name. It asks the
 device which generation it is, sends the settings and the Wi-Fi settings last, and asks for a restart. The task
-is named after the device's network name, and the agent asks the device to take that name. A device that
-refuses the name still gets the Wi-Fi settings; the agent's log says so.
+is named after the device's network name, and the agent asks the device to take that name.
 
 The task reads `completed` with "Wi-Fi settings sent to the device. Not checked: whether it joined your
 network." Look for the device on your network, for example by a discovery. If the task says that the device gave
 no answer to the Wi-Fi settings, **look on your home network first**: the device may already have them and have
 left its own network. Only if it is not there, create the task again.
+
+What the task says when the device did not take something:
+
+- **A setting other than the login** (the device name, for example): the Wi-Fi settings are still sent. The
+  message goes on with "Not set on the device:" and names each one, with the reason: the device refused it, it
+  gave no answer (it may be set), or its generation is not supported.
+- **The login** (the web page asks for none; a task created through the API, and the `provision` command, can):
+  if the device refuses it, or is of the second generation or later, the task reads `failed`, no Wi-Fi settings
+  are sent and the device keeps its own network. If the device gave no answer to the login, it may have taken
+  it: reset the device before you try again.
+
+A task that you cancel stays canceled. An agent that already has it finishes its run, and what it reports is
+shown in the task's result.
 
 The server keeps the password only until the task ends, and no answer of the web page or the API shows it. A
 task whose password was removed cannot be made pending again: create a new one. An agent gets a task with a password only when
