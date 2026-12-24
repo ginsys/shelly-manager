@@ -1,8 +1,10 @@
 # Kubernetes deployment
 
 Status: the owner validated this design on 23 December 2026 for ginsys/shelly-manager#951, with two conditions: a database
-upgrade never interrupts a compatible running server, and recovery from an interrupted upgrade is tested. Nothing in it
-is built yet. An installation on a real cluster and a test with a real device each need the owner's separate approval.
+upgrade never interrupts a compatible running server, and recovery from an interrupted upgrade is tested. The manifests,
+the ResourceSet, the restore Job and the guides are built; the Wi-Fi agent in the cluster (ginsys/shelly-manager#958) and
+the publishing of the package (ginsys/shelly-manager#960) are not. An installation on a real cluster and a test with a
+real device each need the owner's separate approval.
 
 Facts about today's code were read at commit 62e7e64e. "You" is the person who installs Shelly Manager.
 
@@ -74,9 +76,9 @@ tasks. They use the database.
 
 ## 3. The manifests
 
-Plain Kubernetes files, with no template language in them. They replace the present `deploy/kubernetes/kustomize`,
-whose production variant would not work: it starts three pods without the lock on a volume for one node, and its
-monitoring asks port 9090, where nothing listens.
+Plain Kubernetes files, with no template language in them. They replaced `deploy/kubernetes/kustomize`,
+whose production variant would not work: it started three pods without the lock on a volume for one node, and its
+monitoring asked port 9090, where nothing listens.
 
 ```text
 deploy/kubernetes/
@@ -88,6 +90,7 @@ deploy/kubernetes/
   options/agent/                     agent Deployment
   prerequisites/                     the rights Flux needs (you apply these)
   install/                           ResourceSet
+  restore-job.yaml                   puts a SQLite backup back (you apply it)
 deploy/docker/agent/                 compose.yaml for an agent outside Kubernetes
 ```
 
@@ -224,67 +227,19 @@ else.
 
 ### 5.1 All parameters
 
-| Name | Default | What it sets |
-|---|---|---|
-| `adminKeySecret` | required | Secret with the admin key |
-| `hostname` | required with a route | Host name of the route, and the only web origin the server accepts |
-| `replicas` | `1` | Number of server pods |
-| `stopped` | `false` | `true` runs no server pod, for a restore or an upgrade that needs a stop |
-| `database.type` | `sqlite` | `sqlite`, `postgresql`, `mysql` |
-| `database.provisioning` | `external` | For PostgreSQL: `external` or `in-cluster`. MySQL is always external |
-| `database.host`, `port`, `name`, `user` | host required; `5432`; `shelly`; `shelly` | External PostgreSQL |
-| `database.sslMode` | `verify-full` | External PostgreSQL |
-| `database.passwordSecret` | required for external PostgreSQL | See section 5.2 |
-| `database.dsnSecret` | required for MySQL | See section 5.2 |
-| `database.maxOpenConns` | `8` | PostgreSQL and MySQL: connections per pod, at least 2. (Pods + 1) x this number must stay below what the database has free |
-| `database.instances` | `1` | `in-cluster`, at creation. 3 survives the loss of a node |
-| `database.storage.size`, `class` | `5Gi`, cluster default | `in-cluster`, at creation |
-| `database.backup.objectStore`, `schedule` | none | `in-cluster`, at creation: an existing Barman ObjectStore, and when to back up. Needs CloudNativePG's Barman Cloud plugin |
-| `storage.size`, `class` | `1Gi`, cluster default | The volume, only with SQLite |
-| `discovery.networks` | required | IPv4 networks to scan, such as `192.168.1.0/24` |
-| `discovery.mdns` | `false` | Multicast search. It does not cross a normal pod network |
-| `exposure.type` | `none` | `none`, `httproute`, `ingress` |
-| `exposure.gateway.name`, `namespace`, `sectionName` | required for `httproute` | `sectionName` is the HTTPS listener. The package cannot check that it is one |
-| `exposure.ingressClassName`, `tlsSecret`, `annotations` | cluster default; required; none | For `ingress`. Most controllers need an annotation to speak HTTPS to the pod |
-| `exposure.trustedProxies` | none | Addresses of the gateway, so that request limits count the real client. Without it, all users behind the gateway share one limit |
-| `internalTLSSecret` | required with a route | Certificate of the pod, for the traffic from the gateway. It covers `shelly-manager.<namespace>.svc` |
-| `internalTLSCAConfigMap` | required for `httproute` | The CA that signed it, as `ca.crt`. The Gateway API reads it only from a ConfigMap |
-| `caBundleSecret` | none | Private CA of an external PostgreSQL |
-| `agent.enabled` | `false` | One Wi-Fi agent in the cluster (section 7) |
-| `agent.nodeSelector`, `interface`, `seedSecret` | required when enabled | The node, its Wi-Fi card, and the agent's identity |
-| `agentKeySecret` | required for any agent | Secret with the agent key, also for an agent outside the cluster |
-| `metrics.keySecret` | none | Opens the Prometheus address for this key |
-| `metrics.serviceMonitor` | `false` | Creates a Prometheus ServiceMonitor. Needs `metrics.keySecret` and the Prometheus Operator |
-| `smtpSecret` | none | Password for mail |
-| `settings` | none | Other server settings, only from a fixed list of keys that the server reads and that hold no secret: `discovery.timeout`; `logging.level` and `format`; `drift.scheduler_enabled`; `notifications.email.smtp_host`, `smtp_port`, `smtp_user` and `from_address` |
-| `images.server`, `images.agent`, `images.postgres`, `source.url` | from the package | For a private registry. `images.postgres` is read at creation |
-| `source.verify` | `true` | Signature check of the second download |
-| `imagePullSecret` | none | For a private registry. Your OCIRepository needs its own reference to it |
-| `resources.server`, `resources.agent` | today's values | CPU and memory |
+The list is in the guide: [All parameters](../guides/kubernetes-parameters.md#all-parameters). A test keeps the
+ResourceSet's list of names equal to it.
 
 ### 5.2 Secrets you create
 
-| Parameter | Keys in the Secret |
-|---|---|
-| `adminKeySecret` | `admin-api-key` |
-| `internalTLSSecret` | `tls.crt`, `tls.key` |
-| `database.passwordSecret` | `password` |
-| `database.dsnSecret` | `dsn`: the whole MySQL connection text, with user, password and TLS option |
-| `caBundleSecret` | `ca.crt` |
-| `agentKeySecret` | `agent-api-key` |
-| `agent.seedSecret` | `agent-seed`: one per agent, never shared |
-| `metrics.keySecret` | `metrics-api-key` |
-| `smtpSecret` | `password` |
-
-MySQL differs because the server accepts its user and password only inside the connection text. No parameter holds a
-secret value, and `settings` accepts no setting that could hold one or that changes the protection of the server. How
-the Secrets reach the cluster is your choice.
+The list is in the guide: [Secrets you create](../guides/kubernetes-parameters.md#secrets-you-create). MySQL takes one
+Secret with the whole connection text, because the server accepts its user and password only there. No parameter holds a
+secret value, and `settings` accepts no setting that could hold one or that changes the protection of the server.
 
 ### 5.3 How parameters are checked
 
 - **Wrong value or combination:** the ResourceSet stops with a message, such as `replicas: SQLite supports exactly 1`.
-- **Misspelled name:** also refused. Flux itself has no list of valid names, so the template holds one, and a test
-  keeps that list equal to the table above.
+- **Misspelled name:** also refused. Flux itself has no list of valid names, so the template holds one (5.1).
 - **Changed parameter:** the server pods are replaced.
 - **Changed Secret:** the pods are not replaced. Restart the server with
   `kubectl rollout restart deployment/shelly-manager`. While the pods are replaced, some accept the old key and some

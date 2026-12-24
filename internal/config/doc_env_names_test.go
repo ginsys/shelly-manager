@@ -9,13 +9,15 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/spf13/viper"
 )
 
 // The deploy files, scripts and docs once named environment variables the app
 // never reads (GIN_MODE, DATABASE_PROVIDER, SHELLY_PROVISIONING_AUTO, ...), and
-// they configured nothing for whoever copied them. TestDeployEnvNames holds the
-// kustomize tree to the names the app reads; this test holds everything else a
-// person copies from (compose files, Dockerfiles, scripts, docs) to the same rule.
+// they configured nothing for whoever copied them. This test holds everything a
+// person copies from (compose files, Dockerfiles, scripts, docs) to the names the
+// app reads. internal/deploytest holds the Kubernetes manifests to them.
 
 // docEnvScope is every file or directory a reader copies variable names from.
 // The .env files are not read here: agents cannot open them, and they are fixed by hand.
@@ -25,8 +27,20 @@ var docEnvScope = []string{
 	"../../scripts",
 	"../../deploy/docker",
 	"../../deploy/docker-compose",
-	"../../deploy/kubernetes/kustomize/README.md",
-	"../../deploy/kubernetes/helm/README.md",
+}
+
+// readableEnvNames is every environment name the app reads: SHELLY_ + each key
+// viper knows after Load, with "." as "_".
+func readableEnvNames(t *testing.T) map[string]bool {
+	t.Helper()
+	if _, err := Load("../../configs/shelly-manager.yaml"); err != nil {
+		t.Fatalf("Load example config: %v", err)
+	}
+	names := map[string]bool{}
+	for _, key := range viper.AllKeys() {
+		names["SHELLY_"+strings.ToUpper(strings.ReplaceAll(key, ".", "_"))] = true
+	}
+	return names
 }
 
 var (

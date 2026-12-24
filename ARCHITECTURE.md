@@ -109,7 +109,8 @@ Flow E. Set up one new device from the web page. The page creates a `provision_n
 - Databases: `internal/database/provider/factory.go` chooses sqlite, postgresql or mysql.
 - Export and import formats: the plugins in `internal/plugins/sync/`. The SMA archive is written by `sma/generation.go` and read by `sma/importer.go`.
 - Metrics stream: `internal/metrics/websocket.go` and `ui/src/api/metricsMessages.ts`.
-- Container images: `deploy/docker/Dockerfile.manager` (server and built UI) and `deploy/docker/Dockerfile.provisioner` (agent). The agent's container reaches the host's NetworkManager over D-Bus: of its Wi-Fi tools the agent runs only `nmcli`, and no NetworkManager daemon is started in it. Its final stage is Debian 12, because an `nmcli` newer than the host's NetworkManager cannot add a profile; its Compose file and polkit rule are in `deploy/docker/agent/`. Other Compose, Helm and Kubernetes files are under `deploy/`.
+- Container images: `deploy/docker/Dockerfile.manager` (server and built UI) and `deploy/docker/Dockerfile.provisioner` (agent). The agent's container reaches the host's NetworkManager over D-Bus: of its Wi-Fi tools the agent runs only `nmcli`, and no NetworkManager daemon is started in it. Its final stage is Debian 12, because an `nmcli` newer than the host's NetworkManager cannot add a profile; its Compose file and polkit rule are in `deploy/docker/agent/`. Other Compose files are under `deploy/`.
+- Kubernetes: `deploy/kubernetes/` holds plain manifests (`base/`, `options/`, `prerequisites/`) and a Flux Operator ResourceSet (`install/`) that checks the parameters, writes each release's settings file and patches the manifests. `restore-job.yaml` there is applied by hand and runs `shelly-manager restore` on the SQLite volume. `internal/deploytest` renders all of it offline and checks it. The administrator's guide is `docs/guides/kubernetes.md`.
 
 ## 6. Where to start reading
 

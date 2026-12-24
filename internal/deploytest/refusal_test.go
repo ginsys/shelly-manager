@@ -279,15 +279,13 @@ func merge(base, extra map[string]any) map[string]any {
 
 var code = regexp.MustCompile("`([^`]+)`")
 
-// tableNames are the parameter names of the design's section 5.1 table. A name without a dot after a
+// tableNames are the parameter names of the table in the parameter guide. A name without a dot after a
 // dotted one in the same cell shares its prefix: "`database.host`, `port`".
 func tableNames(t *testing.T) []string {
 	t.Helper()
-	doc, err := os.ReadFile(filepath.Join(Dir(), "..", "..", "docs", "development", "KUBERNETES_DEPLOYMENT_DESIGN.md"))
-	require.NoError(t, err)
-	_, section, found := strings.Cut(string(doc), "### 5.1 All parameters")
+	_, section, found := strings.Cut(guide(t, "kubernetes-parameters.md"), "\n## All parameters\n")
 	require.True(t, found)
-	section, _, found = strings.Cut(section, "### 5.2")
+	section, _, found = strings.Cut(section, "\n## ")
 	require.True(t, found)
 	var names []string
 	for _, line := range strings.Split(section, "\n") {
@@ -309,8 +307,8 @@ func tableNames(t *testing.T) []string {
 	return names
 }
 
-// The template holds the list of names, because Flux has none; it must be the design's table.
-func TestParameterNamesAreTheDesignTable(t *testing.T) {
+// The template holds the list of names, because Flux has none; it must be the parameter guide's table.
+func TestParameterNamesAreTheGuideTable(t *testing.T) {
 	rs, err := os.ReadFile(filepath.Join(Dir(), "install", "resourceset.yaml"))
 	require.NoError(t, err)
 	m := regexp.MustCompile(`(?s)\$params := list(.*?)>>`).FindSubmatch(rs)

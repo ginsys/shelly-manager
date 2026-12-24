@@ -97,7 +97,7 @@ a path with a linked directory followed by `..`, where the cleaned path names an
    `<database file>.restore/`, beside the database, checks the SQLite header, runs
    `PRAGMA integrity_check` and looks for the `devices` table. It answers `202` and changes
    nothing else. `"dry_run": true` runs the checks and stages nothing.
-2. Stop the server, then start it. In Kubernetes, restart the Deployment: the base manifest uses
+2. Stop the server, then start it. In Kubernetes, restart the Deployment: with SQLite it uses
    the `Recreate` strategy, so the old pod stops before the new one starts. A Deployment with a
    rolling update starts the new pod while the old one still has the file open, and a restore
    must never be applied under a running server; scale such a Deployment to 0 and back to 1.

@@ -42,8 +42,7 @@ Pin the new tag for **both** images, in the place your install keeps it.
 |---|---|
 | Docker Compose (`deploy/docker-compose/`) | the `TAG` variable, read by `docker-compose.yml` and `docker-compose.prod.yml` for the server image |
 | Docker Compose, the agent (`deploy/docker/agent/compose.yaml`) | the `TAG` variable, on the machine that runs the agent |
-| Kustomize (`deploy/kubernetes/kustomize/`) | `newTag` under `images:` in the base and in each overlay, or `kustomize edit set image ghcr.io/ginsys/shelly-manager:<tag>` and the same for `ghcr.io/ginsys/shelly-provisioner` |
-| Helm, Kurel | there is no chart or Kurel package yet: the two README files in `deploy/kubernetes/` describe plans |
+| Kubernetes | the tag of your OCIRepository, as [the Kubernetes guide](kubernetes-upgrade-and-recovery.md) describes; follow that page for a Kubernetes install |
 | The provisioner on a host | download the archive of the tag and `SHA256SUMS`, run `sha256sum -c --ignore-missing SHA256SUMS`, unpack the archive and replace the `shelly-provisioner` binary |
 
 Then stop the old manager and start the new one (on a rolling update, scale it to 0 first). An older manager
@@ -66,8 +65,8 @@ the order matters:
    **Stage restore**; through the API it is `POST /api/v1/import/restore` with the backup's id. The
    [export and import guide](export-import-system.md#restoring-a-backup-sqlite) has the checks and the
    space it needs.
-2. Stop the manager. In Kubernetes the base manifest uses the `Recreate` strategy; for a rolling update,
-   scale to 0 first.
+2. Stop the manager. For a rolling update, scale to 0 first. On Kubernetes follow
+   [Go back](kubernetes-upgrade-and-recovery.md#go-back) instead of these steps.
 3. Pin the previous tag for both images, as above.
 4. Start the manager. The previous version applies the staged backup before it opens the database, then
    migrates it.

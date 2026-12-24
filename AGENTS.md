@@ -4,7 +4,7 @@
 - `cmd/shelly-manager`, `cmd/shelly-provisioner`: CLI entry points and main binaries.
 - `internal/...`: application packages (API, configuration, database, discovery, metrics, notification, opnsense, plugins, service, shelly, sync, testutil).
 - `configs/*.yaml`: runtime configuration examples; `.env.example` for environment variables.
-- `deploy/`: Docker, Docker Compose, Helm, and Kubernetes manifests.
+- `deploy/`: Docker, Docker Compose, and Kubernetes manifests.
 - `ui/`: New SPA (Vue 3 + Quasar) replacing the legacy UI.
 - `bin/`: build output; `data/`: local data like `shelly.db` (ignored).
 - `ARCHITECTURE.md`: the code map, the main flows, the rules the code keeps and its boundaries. Keep ARCHITECTURE.md current: a PR that changes the map, a flow, a rule or a boundary updates it.
