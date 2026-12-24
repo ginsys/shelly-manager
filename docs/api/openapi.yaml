@@ -4178,14 +4178,16 @@ paths:
         - BearerAuth: []
         - ApiKeyAuth: []
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/DiscoverRequest'
       responses:
         '200':
-          description: Discovery results
+          description: >-
+            The discovery has started and runs in the background. The answer does not hold the devices
+            it finds. data.status is "discovery_started" and data.message says so in words.
           content:
             application/json:
               schema:
@@ -4193,7 +4195,7 @@ paths:
         '400':
           description: >-
             The network named is IPv6, or, with none named or "auto", a configured one is (discovery scans
-            IPv4 only). A body that cannot be decoded is not refused: the configured networks are scanned.
+            IPv4 only). A body that cannot be decoded is read as naming no network.
           content:
             application/json:
               schema:
