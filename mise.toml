@@ -8,3 +8,6 @@ node = "24"
 flux-operator = "0.65.0"
 kubeconform = "0.8.0"
 kustomize = "5.8.3"
+# The release run publishes the package with flux and signs it with cosign (release.yml).
+cosign = "3.1.4"
+flux2 = "2.10.2"

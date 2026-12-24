@@ -82,9 +82,90 @@ jobs:
     with:
       version: ${{ needs.release.outputs.tag }}
 
+  # The Kubernetes package: deploy/kubernetes of the release commit, with the version and the digests of
+  # the two images. A dry run has no images, so it fills in all-zero stand-ins and publishes nothing.
+  package:
+    needs: [release, images]
+    if: ${{ !cancelled() && needs.release.outputs.tag != '' && (needs.images.result == 'success' || (inputs.dry_run && needs.images.result == 'skipped')) }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package-kubernetes.yml
+    with:
+      version: ${{ needs.release.outputs.tag }}
+      sha: ${{ needs.release.outputs.sha }}
+      server-digest: ${{ needs.images.outputs.manager-digest || (inputs.dry_run && 'sha256:0000000000000000000000000000000000000000000000000000000000000000') }}
+      agent-digest: ${{ needs.images.outputs.provisioner-digest || (inputs.dry_run && 'sha256:0000000000000000000000000000000000000000000000000000000000000000') }}
+      dry_run: ${{ inputs.dry_run }}
+
+  # Push the package and sign it. This stays a job of this file and never of a called workflow: the
+  # ResourceSet accepts only a signature whose subject names release.yml on main.
+  publish-package:
+    needs: [release, check-binary, package]
+    if: ${{ !inputs.dry_run && needs.package.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: deploy-package
+          path: ${{ runner.temp }}/package
+
+      - name: Install flux and cosign (versions and checksums from mise.toml and mise.lock)
+        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+        with:
+          version: 2026.10.25
+          install_args: flux2 cosign
+          cache: false
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the package
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.tag }}
+          SHA: ${{ needs.release.outputs.sha }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          reference=$(bash scripts/release/publish-package.sh "$RUNNER_TEMP/package" \
+            oci://ghcr.io/ginsys/shelly-manager/deploy "$VERSION" "$SHA" "$SOURCE")
+          echo "reference=$reference" >>"$GITHUB_OUTPUT"
+
+      # --use-signing-config=false keeps the Rekor log that Flux 2.8 verifies, whatever Sigstore's
+      # distributed signing config says later.
+      - name: Sign the digest
+        env:
+          REFERENCE: ${{ steps.push.outputs.reference }}
+        run: cosign sign --yes --use-signing-config=false "$REFERENCE"
+
+      - name: Verify the signature as the ResourceSet asks for it
+        env:
+          REFERENCE: ${{ steps.push.outputs.reference }}
+        run: |
+          bash scripts/release/verify-package.sh "$REFERENCE"
+          echo "Kubernetes package: \`$REFERENCE\`" >>"$GITHUB_STEP_SUMMARY"
+
+  # The GitHub release comes last, so that it never names a package that does not exist.
   publish:
-    needs: [release, build, check-binary, images]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.check-binary.result == 'success' && (needs.images.result == 'success' || needs.images.result == 'skipped') }}
+    needs: [release, build, check-binary, images, package, publish-package]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.check-binary.result == 'success' && (needs.images.result == 'success' || needs.images.result == 'skipped') && needs.package.result == 'success' && (needs.publish-package.result == 'success' || (inputs.dry_run && needs.publish-package.result == 'skipped')) }}
     permissions:
       contents: write
     uses: ginsys/.github/.github/workflows/publish-github.yml@70de051b078cd89baef547bb7510421f0553d90d # 2026-11-24
@@ -92,4 +173,4 @@ jobs:
       tag: ${{ needs.release.outputs.tag }}
       sha: ${{ needs.release.outputs.sha }}
       dry_run: ${{ inputs.dry_run }}
-      notes-footer: 'Back up the database before you upgrade. To roll back, restore that backup and pin the previous tag.'
+      notes-footer: ${{ format('Back up the database before you upgrade. To roll back, restore that backup and pin the previous tag. Kubernetes package `oci://ghcr.io/ginsys/shelly-manager/deploy:{0}`, built from commit {1}.', needs.release.outputs.tag, needs.release.outputs.sha) }}

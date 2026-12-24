@@ -141,6 +141,12 @@ func write(t testing.TB, path string, v any) {
 // resourceSet renders install/resourceset.yaml with params as the input provider's defaultValues.
 func resourceSet(t testing.TB, namespace string, params map[string]any) ([]byte, string, error) {
 	t.Helper()
+	return resourceSetIn(t, Dir(), namespace, params)
+}
+
+// resourceSetIn is resourceSet for the package in dir.
+func resourceSetIn(t testing.TB, dir, namespace string, params map[string]any) ([]byte, string, error) {
+	t.Helper()
 	provider := filepath.Join(t.TempDir(), "provider.yaml")
 	write(t, provider, map[string]any{
 		"apiVersion": "fluxcd.controlplane.io/v1",
@@ -149,7 +155,7 @@ func resourceSet(t testing.TB, namespace string, params map[string]any) ([]byte,
 		"spec":       map[string]any{"type": "Static", "defaultValues": params},
 	})
 	return run(t, "flux-operator", "build", "resourceset", "-n", namespace,
-		"-f", filepath.Join(Dir(), "install", "resourceset.yaml"), "--inputs-from-provider", provider)
+		"-f", filepath.Join(dir, "install", "resourceset.yaml"), "--inputs-from-provider", provider)
 }
 
 // Refusal renders params that the ResourceSet must refuse, and returns what it said.
@@ -171,14 +177,20 @@ func Render(t testing.TB, params map[string]any) Rendered {
 // RenderIn renders a whole installation in the given namespace.
 func RenderIn(t testing.TB, namespace string, params map[string]any) Rendered {
 	t.Helper()
-	out, stderr, err := resourceSet(t, namespace, params)
+	return renderPackage(t, Dir(), namespace, params)
+}
+
+// renderPackage renders a whole installation from the package in dir.
+func renderPackage(t testing.TB, dir, namespace string, params map[string]any) Rendered {
+	t.Helper()
+	out, stderr, err := resourceSetIn(t, dir, namespace, params)
 	if err != nil {
 		t.Fatalf("flux-operator build: %v\n%s", err, stderr)
 	}
 	r := Rendered{Flux: Documents(t, out), Parts: map[string][]Object{}}
 
 	tmp := t.TempDir()
-	if err := os.CopyFS(filepath.Join(tmp, "kubernetes"), os.DirFS(Dir())); err != nil {
+	if err := os.CopyFS(filepath.Join(tmp, "kubernetes"), os.DirFS(dir)); err != nil {
 		t.Fatal(err)
 	}
 	for _, o := range r.Flux {

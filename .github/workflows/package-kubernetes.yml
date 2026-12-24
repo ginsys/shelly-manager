@@ -1,0 +1,64 @@
+name: Package Kubernetes files
+
+# Part of the Release workflow and its dry run: fill deploy/kubernetes with the version and the image
+# digests, check it, and upload it as the artifact `deploy-package`. The name does not start with
+# `release-`, so the publish step does not attach it to the GitHub release. It publishes nothing:
+# the push and the signature are a job of release.yml, so that the signature names that file.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'The release tag, as the Release workflow outputs it'
+        required: true
+        type: string
+      sha:
+        description: 'The commit whose files the package holds'
+        required: true
+        type: string
+      server-digest:
+        description: 'Digest of the server image; a dry run passes all zeros'
+        required: true
+        type: string
+      agent-digest:
+        description: 'Digest of the agent image; a dry run passes all zeros'
+        required: true
+        type: string
+      dry_run:
+        description: 'Accept the all-zero stand-in digests'
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Fill and check the package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Fill and check the package
+        env:
+          VERSION: ${{ inputs.version }}
+          SERVER_DIGEST: ${{ inputs.server-digest }}
+          AGENT_DIGEST: ${{ inputs.agent-digest }}
+          PACKAGE_STAND_IN: ${{ inputs.dry_run && '1' || '' }}
+        run: |
+          bash scripts/release/package-kubernetes.sh deploy/kubernetes package "$VERSION" \
+            "ghcr.io/ginsys/shelly-manager:${VERSION}@${SERVER_DIGEST}" \
+            "ghcr.io/ginsys/shelly-provisioner:${VERSION}@${AGENT_DIGEST}"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deploy-package
+          path: package
+          if-no-files-found: error
