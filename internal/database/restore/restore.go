@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -100,8 +101,10 @@ func LivePath(dsn string) (string, bool) {
 	if strings.HasPrefix(dsn, "file:") {
 		return "", false
 	}
-	path, _, _ := strings.Cut(dsn, "?")
-	if path == "" || path == ":memory:" {
+	path, query, _ := strings.Cut(dsn, "?")
+	// The driver hands the vfs option to SQLite, and its memdb VFS keeps the database in memory.
+	options, _ := url.ParseQuery(query)
+	if path == "" || path == ":memory:" || slices.Contains(options["vfs"], "memdb") {
 		return "", false
 	}
 	return path, true
