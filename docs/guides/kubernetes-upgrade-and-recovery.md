@@ -86,12 +86,17 @@ the backup, keeps the present file as `/data/shelly.db.pre-restore`, and refuses
 
 2. In `shelly-manager-deploy/restore-job.yaml`, replace `BACKUP-FILE-NAME` with the name of your backup. With a
    private registry, also change the image and add your `imagePullSecrets`.
-3. Run it, and read what it did:
+3. Run it, and watch its pod:
 
    ```sh
    kubectl -n shelly-manager delete job shelly-manager-restore --ignore-not-found
    kubectl -n shelly-manager apply -f shelly-manager-deploy/restore-job.yaml
-   kubectl -n shelly-manager wait --for=condition=complete job/shelly-manager-restore --timeout=10m
+   kubectl -n shelly-manager get pods -l job-name=shelly-manager-restore --watch
+   ```
+
+   Stop watching with Ctrl-C when the pod says `Completed` or `Error`, then read what it did:
+
+   ```sh
    kubectl -n shelly-manager logs job/shelly-manager-restore
    ```
 
