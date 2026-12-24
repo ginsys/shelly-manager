@@ -544,5 +544,3 @@ SHELLY_LOGGING_OUTPUT=stdout    # Log output destination
 ## See Also
 
 - [Observability Guide](./OBSERVABILITY.md) - Metrics and monitoring
-- [Security Guide](./SECURITY.md) - Security best practices
-- [Operations Guide](../guides/OPERATIONS.md) - Operational procedures
