@@ -11,8 +11,7 @@ spec:
   # Never two: they would share the card. A StatefulSet makes a new pod only when the old one is gone, also after
   # somebody deleted it, which a Deployment does not. A forced delete skips that wait.
   replicas: 1
-  # So that a corrected template replaces a pod that never became ready. Where the Kubernetes feature
-  # MaxUnavailableStatefulSet is on, it does not: delete the pod then.
+  # So that a corrected template replaces a pod that never became ready. If the pod stays all the same, delete it.
   podManagementPolicy: Parallel
   selector:
     matchLabels:
