@@ -80,7 +80,13 @@ func idMustRegister(t *testing.T, srv *httptest.Server, id string) string {
 // idTask has the operator create a task, assigned to agentID when it is not empty, and returns its id.
 func idTask(t *testing.T, srv *httptest.Server, agentID string) string {
 	t.Helper()
-	body := `{"type":"provision_device","device_mac":"AA:BB:CC:DD:EE:01"`
+	return idTaskOfType(t, srv, "provision_device", agentID)
+}
+
+// idTaskOfType is idTask with the task's type.
+func idTaskOfType(t *testing.T, srv *httptest.Server, taskType, agentID string) string {
+	t.Helper()
+	body := `{"type":"` + taskType + `","device_mac":"AA:BB:CC:DD:EE:01"`
 	if agentID != "" {
 		body += `,"agent_id":"` + agentID + `"`
 	}
@@ -185,7 +191,8 @@ func TestAgentIdentity_ReportIsFiledUnderTheCallersOwnId(t *testing.T) {
 	srv, db := idServer(t)
 	tokenA := idMustRegister(t, srv, "agent-a")
 	tokenB := idMustRegister(t, srv, "agent-b")
-	taskA := idTask(t, srv, "agent-a")
+	// A report completes a discovery task; it completes no setup task.
+	taskA := idTaskOfType(t, srv, "discover_devices", "agent-a")
 	report := func(agent, task string, h map[string]string) int {
 		code, _ := idCall(t, srv, "POST", "/api/v1/provisioner/discovered-devices", idReportBodyFor(agent, task), h)
 		return code
