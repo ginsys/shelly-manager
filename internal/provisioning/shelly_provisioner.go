@@ -435,6 +435,11 @@ func (sp *ShellyProvisioner) ConfigureDevice(ctx context.Context, device Unprovi
 		"device_mac": device.MAC,
 	}).Info("Configuring additional device settings")
 
+	// A login without a user or a password would leave the device open: refused before the first write.
+	if request.EnableAuth && (request.AuthUser == "" || request.AuthPassword == "") {
+		return nil, errors.New("a login needs a user and a password; no Wi-Fi settings were sent")
+	}
+
 	var notTaken []string
 	note := func(setting string, err error) {
 		if err == nil {

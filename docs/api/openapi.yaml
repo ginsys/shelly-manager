@@ -4672,9 +4672,8 @@ paths:
       tags: [Provisioning]
       summary: Update task status
       description: >-
-        A canceled task stays `failed` with the error `canceled`, and the report is kept in its result. An
-        agent's own token cannot set it to `pending` again; the operator can (with the admin key, where one is
-        set).
+        A canceled task stays `failed` with the error `canceled`, and the report is kept in its result. Where
+        an admin key is configured, only that key sets it to `pending` again.
       operationId: updateTaskStatus
       security:
         - BearerAuth: []
@@ -4755,7 +4754,7 @@ paths:
               properties:
                 agent_id:
                   type: string
-                  description: Must be the token's agent. A named `task_id` is completed only if assigned to it.
+                  description: Must be the token's agent. A named `task_id` is completed only if assigned to it; the admin key may complete any.
                 devices:
                   type: array
                   items:

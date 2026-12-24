@@ -252,6 +252,29 @@ func TestSetUp_ALoginThatWasNotTakenSendsNoWiFiSettings(t *testing.T) {
 	}
 }
 
+// A login without a user or a password would leave the device open, so the run changes nothing on it.
+func TestSetUp_AnEmptyLoginChangesNothingOnTheDevice(t *testing.T) {
+	for name, empty := range map[string]func(*ProvisioningRequest){
+		"no user":     func(r *ProvisioningRequest) { r.AuthUser = "" },
+		"no password": func(r *ProvisioningRequest) { r.AuthPassword = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := startDevice(t, gen1About, nil)
+			request := withLogin()
+			empty(&request)
+
+			_, err := setUp(t, d, request)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "a login needs a user and a password; no Wi-Fi settings were sent")
+			assert.NotContains(t, err.Error(), loginPassword)
+			for _, sent := range d.got() {
+				assert.True(t, strings.HasPrefix(sent, "GET /shelly"), "only the generation question: %s", sent)
+			}
+		})
+	}
+}
+
 // A setting other than the login does not stop the run; the result names what the device did not take.
 func TestSetUp_TheResultNamesWhatTheDeviceDidNotTake(t *testing.T) {
 	refuse := func(w http.ResponseWriter) {
