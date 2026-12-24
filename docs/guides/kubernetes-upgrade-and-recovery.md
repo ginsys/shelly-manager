@@ -68,6 +68,8 @@ kubectl -n shelly-manager get deployment shelly-manager -o wide
 kubectl -n shelly-manager rollout status deployment/shelly-manager
 ```
 
+These checks do not cover the agent: with one in the cluster, [check the agent](kubernetes.md#the-wi-fi-agent) too.
+
 If the upgrade fails, the ResourceSet shows the fault. See [Go back](#go-back).
 
 ## Stop, change, start
@@ -229,7 +231,8 @@ kubectl -n shelly-manager rollout restart deployment/shelly-manager --field-mana
 
 Without `--field-manager=flux-client-side-apply` Flux undoes the restart, and the pods are replaced twice.
 While the pods are replaced, some accept the old key and some the new one. If a key leaked, set `stopped: true`
-and then `false` instead, so that the old key is dead at once.
+instead, wait until no server pod is left, as in [Stop, change, start](#stop-change-start), and only then set
+`false`. So no pod accepts the old key once the server is back.
 
 The agent in the cluster needs its own restart after a change of its key, its seed or the CA:
 

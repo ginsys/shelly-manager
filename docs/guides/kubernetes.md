@@ -229,8 +229,9 @@ Correct the parameter and commit: the pod is replaced. If the old pod stays, del
 `kubectl -n shelly-manager delete pod shelly-agent-0`.
 
 **Never two agents,** unless you force it. Kubernetes makes a new agent pod only when the old one is gone. So a
-node that is lost keeps its pod, and no other starts. A forced delete does not wait for the old agent to stop: only
-once you are sure that the node is off, remove the pod with
+node that is lost keeps its pod, and no other starts. Power a node off before you remove it from the cluster: with the
+node, Kubernetes removes the pod, and a new agent can start while the old one still runs. A forced delete does not
+wait for the old agent to stop either: only once you are sure that the node is off, remove the pod with
 `kubectl -n shelly-manager delete pod shelly-agent-0 --force --grace-period=0`.
 
 `agent.enabled: false` removes the agent and changes nothing else.
@@ -249,7 +250,7 @@ converted. To move a SQLite installation: back it up, install anew, and restore.
    kubectl -n shelly-manager cp <file> <server pod>:/data/exports/data/backups/<file>
    ```
 
-5. [Restore it](kubernetes-upgrade-and-recovery.md#restore-sqlite).
+5. [Restore it](kubernetes-upgrade-and-recovery.md#restore).
 
 With PostgreSQL, dump the old database and load the dump into the new one with the commands under
 [Restore](kubernetes-upgrade-and-recovery.md#restore).

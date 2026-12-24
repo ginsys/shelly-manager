@@ -119,12 +119,15 @@ func TestAgentPodTakesYourImageAndSizes(t *testing.T) {
 	r := RenderIn(t, "home", minimal(agentOn, map[string]any{
 		"imagePullSecret": "registry",
 		"images":          map[string]any{"agent": "registry.local/agent:1"},
-		"resources":       map[string]any{"agent": map[string]any{"limits": map[string]any{"memory": "512Mi"}}},
+		"resources": map[string]any{"agent": map[string]any{
+			"limits": map[string]any{"memory": "512Mi"}, "requests": map[string]any{"cpu": "20m"},
+		}},
 	}))
 	_, pod, container := agentPod(t, r)
 	assert.Equal(t, "registry.local/agent:1", container["image"])
 	assert.Equal(t, []any{map[string]any{"name": "registry"}}, pod["imagePullSecrets"])
 	assert.Equal(t, "512Mi", container.Get("resources", "limits", "memory"))
+	assert.Equal(t, "20m", container.Get("resources", "requests", "cpu"))
 	assert.Equal(t, "128Mi", container.Get("resources", "requests", "memory"))
 	assert.Equal(t, "https://shelly-manager.home.svc:8080", environment(t, container)["SHELLY_API_URL"])
 }
