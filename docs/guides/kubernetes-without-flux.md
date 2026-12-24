@@ -393,6 +393,9 @@ kubectl -n shelly-manager logs <pod>
 Restore only when that log says `the database needs a newer version of shelly-manager`. For any other reason,
 such as an image that cannot be fetched, do not restore: correct that reason instead.
 
+If no new pod appears at all, there is no log to read: `kubectl -n shelly-manager get events` says why, for
+example a quota of your namespace.
+
 For that restore, get the files of the newer version again, and go back with the backup you made before the
 upgrade. Everything written after the backup is lost.
 

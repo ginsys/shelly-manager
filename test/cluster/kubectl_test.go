@@ -104,32 +104,46 @@ func TestDownloadStopsWithoutAGoodDownload(t *testing.T) {
 	}
 }
 
-// A reader follows one section, not the page: each shows its own commands, in this order.
+// A reader follows one section, not the page: each shows its own commands, in this order, in its shell blocks and
+// in its text. The "&&" that stops a block at a failed command counts.
 func TestGuideSectionsShowTheirCommands(t *testing.T) {
 	page, err := os.ReadFile("../../" + kubectlGuide)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for heading, want := range map[string][]string{
-		"Install":          {applyStorage, applyMine, rolloutStatus, forwardPort},
-		"Change a setting": {applyMine, rolloutStatus},
-		"Upgrade":          {applyMine, rolloutStatus},
-		"Go back":          {listServers, podLog, stopServer, listServers},
-		"Remove":           {removeMine},
+	const and = " &&"
+	for heading, want := range map[string]struct{ blocks, inline []string }{
+		"Install": {blocks: []string{applyStorage + and, applyMine + and, rolloutStatus, forwardPort}},
+		"Change a setting": {
+			blocks: []string{applyMine + and, rolloutStatus},
+			inline: []string{serverLog, restartServer, applyMine},
+		},
+		"Upgrade": {blocks: []string{applyMine + and, rolloutStatus}},
+		"Go back": {
+			blocks: []string{listServers, podLog, stopServer + and, listServers},
+			inline: []string{applyMine, listEvents, applyMine},
+		},
+		"Restore": {inline: []string{applyMine}},
+		"Remove":  {blocks: []string{removeMine}, inline: []string{applyMine, removeStorage, "kubectl apply -k"}},
 	} {
 		section := regexp.MustCompile(`(?s)\n## ` + heading + `\n(.*?)\n## `).FindStringSubmatch(string(page))
 		if section == nil {
 			t.Errorf("the page has no section %q", heading)
 			continue
 		}
-		var got []string
+		var blocks, inline []string
 		for _, block := range shellBlock.FindAllStringSubmatch(section[1], -1) {
 			for _, line := range strings.Split(strings.TrimSpace(block[1]), "\n") {
-				got = append(got, strings.TrimSuffix(strings.TrimSpace(line), " &&"))
+				blocks = append(blocks, strings.TrimSpace(line))
 			}
 		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%q shows the commands %q, not %q", heading, got, want)
+		for _, span := range inlineCode.FindAllStringSubmatch(codeBlock.ReplaceAllString(section[1], ""), -1) {
+			if command := strings.Join(strings.Fields(span[1]), " "); strings.HasPrefix(command, "kubectl ") {
+				inline = append(inline, command)
+			}
+		}
+		if !slices.Equal(blocks, want.blocks) || !slices.Equal(inline, want.inline) {
+			t.Errorf("%q shows the commands %q and %q, not %q and %q", heading, blocks, inline, want.blocks, want.inline)
 		}
 	}
 }
