@@ -349,13 +349,24 @@ func addDSNParam(dsn, key, value string) string {
 	return dsn + separator + key + "=" + value
 }
 
+// mysqlOption reads the option of a name without regard to case: the configuration loader lowercases the keys
+// of database.options.
+func mysqlOption(options map[string]string, name string) (string, bool) {
+	for key, value := range options {
+		if strings.EqualFold(key, name) {
+			return value, true
+		}
+	}
+	return "", false
+}
+
 // validateTimeoutOptions refuses a timeout option that is not a duration, the way
 // validateSSLConfig refuses a TLS mode: the driver reads the same string with the
 // same function, so every spelling it reads keeps working. The message names the
 // option and not its value.
 func validateTimeoutOptions(options map[string]string) error {
 	for _, key := range []string{"timeout", "readTimeout", "writeTimeout"} {
-		if value, ok := options[key]; ok {
+		if value, ok := mysqlOption(options, key); ok {
 			if _, err := time.ParseDuration(value); err != nil {
 				return fmt.Errorf("invalid %s option: not a duration such as 10s or 1m", key)
 			}
@@ -426,7 +437,7 @@ func (m *MySQLProvider) buildDSN(baseDSN string, options map[string]string) (str
 			continue
 		}
 		value := setting.fallback
-		if option, ok := options[setting.key]; ok {
+		if option, ok := mysqlOption(options, setting.key); ok {
 			value = option
 		}
 		dsn = addDSNParam(dsn, setting.key, escapeOption(setting.key, value))
@@ -434,7 +445,7 @@ func (m *MySQLProvider) buildDSN(baseDSN string, options map[string]string) (str
 
 	// The options that only name a setting are added when the DSN does not give it.
 	for _, key := range []string{"collation", "loc", "maxAllowedPacket"} {
-		if value, ok := options[key]; ok && !dsnGivesKey(dsn, key) {
+		if value, ok := mysqlOption(options, key); ok && !dsnGivesKey(dsn, key) {
 			dsn = addDSNParam(dsn, key, escapeOption(key, value))
 		}
 	}
@@ -546,12 +557,12 @@ func (m *MySQLProvider) updateStats() {
 // refuses, so those options are refused here with a message that says what to use.
 func (m *MySQLProvider) validateSSLConfig(options map[string]string) error {
 	for _, name := range []string{"ca", "cert", "key", "serverName"} {
-		if _, ok := options[name]; ok {
+		if _, ok := mysqlOption(options, name); ok {
 			return fmt.Errorf("custom TLS files are not supported; use tls=preferred|true|skip-verify (option %q)", name)
 		}
 	}
 
-	tlsMode, hasTlsMode := options["tls"]
+	tlsMode, hasTlsMode := mysqlOption(options, "tls")
 	if !hasTlsMode {
 		return nil // Default TLS mode will be applied
 	}

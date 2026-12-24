@@ -146,6 +146,8 @@ only.
   `readTimeout`, `writeTimeout`, `charset`) and the options that name a setting
   (`collation`, `loc`, `maxAllowedPacket`). A default counts as given when the
   parameter section holds its key, never when a word of the whole text matches.
+- An option name is read without regard to case, because the configuration loader
+  lowercases the keys of `database.options`.
 - The `timeout`, `readTimeout` and `writeTimeout` options are read as durations with
   `time.ParseDuration`, the function the driver uses, and any other value is refused
   with a message that names the option and not its value. Every duration the driver
