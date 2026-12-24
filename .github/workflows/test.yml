@@ -72,42 +72,6 @@ jobs:
         set -o pipefail
         make test-ci 2>&1 | tee ci-test.log
 
-    - name: Run per-package JSON tests (structured logs)
-      run: |
-        set -o pipefail
-        mkdir -p test-reports
-        PKGS=$(go list ./...)
-        for pkg in $PKGS; do
-          safe=$(echo "$pkg" | tr '/.' '__')
-          echo "::group::Testing $pkg (JSON)"
-          go test -json -race -short -timeout=20m "$pkg" | tee "test-reports/${safe}.jsonl" || true
-          echo "::endgroup::"
-        done
-
-    - name: Upload JSON test reports
-      if: always()
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-      with:
-        name: test-json-reports
-        path: test-reports/
-
-    - name: Install gotestsum (JUnit converter)
-      if: always()
-      run: go install gotest.tools/gotestsum@v1.13.0
-
-    - name: Generate JUnit report
-      if: always()
-      run: |
-        set -o pipefail
-        gotestsum --format standard-verbose --junitfile junit.xml -- -race -short -timeout=20m ./... || true
-
-    - name: Upload JUnit report
-      if: always()
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-      with:
-        name: junit-report
-        path: junit.xml
-
     - name: Upload coverage reports to Codecov
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
       with:
