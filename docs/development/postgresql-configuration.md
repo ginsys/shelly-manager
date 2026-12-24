@@ -97,6 +97,11 @@ chmod 600 /path/to/ca.crt
 chown shelly-manager:shelly-manager /path/to/ca.crt
 ```
 
+A renewed CA is used for new connections without a restart: the server reads the file that
+`sslrootcert` names again for each of them. While the file cannot be used, the server keeps the
+previous CA and logs a warning. A CA named only by `PGSSLROOTCERT`, `~/.postgresql/root.crt` or a
+service file is read at start only.
+
 **Client Certificate** (`sslcert`):
 ```bash
 # Client certificate for mutual TLS
