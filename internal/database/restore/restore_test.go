@@ -501,6 +501,45 @@ func TestRollbackPutsThePreRestoreCopyBack(t *testing.T) {
 	assert.False(t, Rollback(filepath.Join(t.TempDir(), "none.db"), errors.New("x"), testLogger(t)), "no pre-restore copy, nothing to put back")
 }
 
+// A killed repeat leaves such a pending restore, and whoever applies it must not put the backup
+// over the original.
+func TestApplyOfWhatIsAlreadyThereKeepsTheOriginal(t *testing.T) {
+	r := newRig(t)
+	b := r.backup(t, "b.sqlite", "new-1")
+	require.NoError(t, Stage(context.Background(), r.live, b, "export-1", false))
+	require.True(t, ApplyPending(r.live, testLogger(t)))
+
+	require.NoError(t, Stage(context.Background(), r.live, b, "export-1", false))
+	assert.False(t, ApplyPending(r.live, testLogger(t)), "nothing was swapped, so nothing may be rolled back")
+
+	assert.Equal(t, []string{"new-1"}, readNames(t, r.live))
+	assert.Equal(t, []string{"old-1", "old-2"}, readNames(t, r.live+".pre-restore"))
+	assert.False(t, exists(filepath.Join(Dir(r.live), "staged.sqlite")))
+	p, err := Pending(r.live)
+	require.NoError(t, err)
+	assert.Nil(t, p)
+	res, err := LastResult(r.live)
+	require.NoError(t, err)
+	require.NotNil(t, res)
+	assert.Equal(t, StatusApplied, res.Status)
+}
+
+// SQLite keeps the -wal beside the file a link points to, where a restore does not look.
+func TestStageRefusesALinkedDatabase(t *testing.T) {
+	r := newRig(t)
+	b := r.backup(t, "b.sqlite", "new-1")
+	target := r.live + ".real"
+	require.NoError(t, os.Rename(r.live, target))
+	require.NoError(t, os.Symlink(target, r.live))
+
+	for _, dryRun := range []bool{true, false} {
+		var refused *CheckError
+		require.ErrorAs(t, Stage(context.Background(), r.live, b, "export-1", dryRun), &refused)
+		assert.Contains(t, refused.Reason, "is a link")
+	}
+	assert.False(t, exists(Dir(r.live)))
+}
+
 func TestLivePath(t *testing.T) {
 	cases := map[string]struct {
 		dsn  string
