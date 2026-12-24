@@ -229,6 +229,40 @@ func TestCreateTask_BothRoutesCheckTheTypeAndTheNetworkValues(t *testing.T) {
 	code, answer = s.admin(http.MethodPost, "/api/v1/provisioner/tasks",
 		`{"type":"provision_named_device","target_ssid":"HomeNet","config":{"device_ssid":"shelly1-AABBCC","password":"********","auth_password":"set"}}`)
 	assert.Equal(t, http.StatusBadRequest, code, "the mask beside another secret: %s", answer)
+
+	// A login the agent would drop, or would send empty, leaves the device open. No answer repeats the value.
+	const sent = "value-that-was-sent"
+	logins := map[string]struct {
+		login string
+		ok    bool
+	}{
+		"no login":                {`"enable_auth":false`, true},
+		"a login":                 {`"enable_auth":true,"auth_user":"admin","auth_password":"` + sent + `"`, true},
+		"switch as text":          {`"enable_auth":"true","auth_user":"admin","auth_password":"` + sent + `"`, false},
+		"user not text":           {`"enable_auth":true,"auth_user":7,"auth_password":"` + sent + `"`, false},
+		"password not text":       {`"auth_password":["` + sent + `"]`, false},
+		"no user":                 {`"enable_auth":true,"auth_password":"` + sent + `"`, false},
+		"empty user":              {`"enable_auth":true,"auth_user":"","auth_password":"` + sent + `"`, false},
+		"misspelled password key": {`"enable_auth":true,"auth_user":"admin","auth_pasword":"` + sent + `"`, false},
+		"empty password":          {`"enable_auth":true,"auth_user":"admin","auth_password":""`, false},
+	}
+	for name, tc := range logins {
+		t.Run(name, func(t *testing.T) {
+			want := http.StatusBadRequest
+			if tc.ok {
+				want = http.StatusCreated
+			}
+			for path, typeKey := range map[string]string{"/api/v1/provisioning/tasks": "taskType", "/api/v1/provisioner/tasks": "type"} {
+				config := `{"device_ssid":"shelly1-AABBCC",` + tc.login + `}`
+				body := `{"` + typeKey + `":"provision_named_device","target_ssid":"HomeNet","targetSsid":"HomeNet","deviceNetwork":"shelly1-AABBCC","config":` + config + `}`
+				code, answer := s.admin(http.MethodPost, path, body)
+				assert.Equal(t, want, code, "%s: %s", path, answer)
+				if !tc.ok {
+					assert.NotContains(t, answer, sent, path)
+				}
+			}
+		})
+	}
 }
 
 // A named task sets up the device of its network name, so the page names that one and no stored device.

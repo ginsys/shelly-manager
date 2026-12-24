@@ -16,6 +16,9 @@ func taskRefusal(taskType, targetSSID string, config map[string]interface{}) str
 			return "A password of the task must not be " + redact.Placeholder + ", the text that hides a removed one"
 		}
 	}
+	if refusal := loginRefusal(config); refusal != "" {
+		return refusal
+	}
 	switch taskType {
 	case "provision_device", "discover_devices":
 		return ""
@@ -38,6 +41,26 @@ func taskRefusal(taskType, targetSSID string, config map[string]interface{}) str
 		length := utf8.RuneCountInString(password)
 		if !isText || (password != "" && (length < 8 || length > 63)) {
 			return "The Wi-Fi password must be 8 to 63 characters long, or empty for an open network"
+		}
+	}
+	return ""
+}
+
+// loginRefusal refuses a login the agent would drop for its type, or would send empty. Either leaves the
+// device open. No text repeats a value that was sent.
+func loginRefusal(config map[string]interface{}) string {
+	enable, present := config["enable_auth"]
+	if _, isBool := enable.(bool); present && !isBool {
+		return "enable_auth must be true or false"
+	}
+	for _, key := range []string{"auth_user", "auth_password"} {
+		value, present := config[key]
+		text, isText := value.(string)
+		if present && !isText {
+			return key + " must be text"
+		}
+		if enable == true && text == "" {
+			return "A login needs both auth_user and auth_password"
 		}
 	}
 	return ""

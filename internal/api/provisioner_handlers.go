@@ -574,10 +574,11 @@ func (h *Handler) UpdateTaskStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.logger.WithFields(map[string]any{
-		"task_id":  taskID,
-		"agent_id": task.AgentID,
-		"status":   req.Status,
-		"error":    req.Error,
+		"task_id":         taskID,
+		"agent_id":        task.AgentID,
+		"status":          task.Status,
+		"reported_status": req.Status,
+		"error":           req.Error,
 	}).Info("Provisioning task status updated")
 
 	response := map[string]interface{}{
@@ -732,8 +733,9 @@ func (h *Handler) ReportDiscoveredDevices(w http.ResponseWriter, r *http.Request
 	}
 
 	// Identity first: a refused caller learns nothing from the validation answers. The store then records
-	// the devices, marks the agent seen, and completes the task if one is named and it is assigned to the
-	// reporting agent: the report route must not become a way to complete another agent's task.
+	// the devices, marks the agent seen, and completes the task if one is named, it is assigned to the
+	// reporting agent and it is neither a setup task nor canceled: the report route must not become a way to
+	// complete another agent's task.
 	devicesPersisted, failures, err := h.provisionerStore().ReportDiscovered(r.Context(), h.provisionerActor(r), req.AgentID, req.TaskID, devices, time.Now())
 	switch {
 	case errors.Is(err, database.ErrAgentIDRequired):
