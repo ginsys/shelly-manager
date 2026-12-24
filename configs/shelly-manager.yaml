@@ -82,7 +82,7 @@ api:
 notifications:
   email:
     smtp_host: ""           # SMTP server host
-    smtp_port: 587          # SMTP server port
+    smtp_port: 587          # SMTP server port; 587 is the usual one. It is 0 if neither this file nor the environment sets it
     smtp_user: ""           # SMTP username; empty sends without a login
     smtp_password: ""       # SMTP password (SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD or _FILE; a _FILE that cannot be read stops start-up)
     from_address: ""        # From email address
