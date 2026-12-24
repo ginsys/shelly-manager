@@ -138,6 +138,9 @@ func checkBackupPath(live, backup, source string) error {
 			return fmt.Errorf("%s is the copy a restore keeps: to go back to it, %s", live+suffix, byHand)
 		}
 	}
+	if other, err := os.Stat(live + ".pre-restore.tmp"); err == nil && os.SameFile(fi, other) {
+		return fmt.Errorf("a restore writes %s itself: copy it elsewhere first", backup)
+	}
 	// Staging removes its own leftovers there, so none of them can be the backup.
 	if parent, err := os.Stat(filepath.Dir(source)); err == nil {
 		if dir, err := os.Stat(restore.Dir(live)); err == nil && os.SameFile(parent, dir) {

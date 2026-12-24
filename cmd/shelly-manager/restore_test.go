@@ -341,10 +341,29 @@ func TestRestoreCommand(t *testing.T) {
 			t.Fatalf("remove: %v", err)
 		}
 
+		// The keep step writes this file, and would write over a backup of that name.
+		unfinished := r.live + ".pre-restore.tmp"
+		if err := os.WriteFile(unfinished, data, 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		r.refused(t, unfinished, "copy it elsewhere")
+		if err := os.Remove(unfinished); err != nil {
+			t.Fatalf("remove: %v", err)
+		}
+
 		if err := restore.Stage(context.Background(), r.live, backup, "from-the-web-page", false); err != nil {
 			t.Fatalf("stage: %v", err)
 		}
 		r.refused(t, damaged, "from-the-web-page is still staged")
+
+		// The database path itself as a link, set up last: nothing after it can restore.
+		if err := os.Rename(r.live, r.live+".real"); err != nil {
+			t.Fatalf("rename: %v", err)
+		}
+		if err := os.Symlink(r.live+".real", r.live); err != nil {
+			t.Fatalf("link: %v", err)
+		}
+		r.refused(t, backup, "is a link")
 	})
 
 	t.Run("PostgreSQL and MySQL refuse", func(t *testing.T) {

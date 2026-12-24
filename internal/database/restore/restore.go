@@ -117,6 +117,12 @@ func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool) 
 	mu.Lock()
 	defer mu.Unlock()
 
+	// SQLite keeps the -wal beside the file a link points to, and a restore reads, keeps and replaces
+	// by this path. A linked directory does no harm: the -wal is then in that directory.
+	if fi, err := os.Lstat(live); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return refuse("The database path is a link: set the path of the real file in the configuration, then restore")
+	}
+
 	dir := Dir(live)
 	staged := filepath.Join(dir, stagedName)
 	tmp := filepath.Join(dir, stagedName+".tmp")
@@ -273,6 +279,13 @@ func ApplyPending(live string, logger *logging.Logger) bool {
 	if sum != p.SHA256 {
 		return failKept("The staged file changed after it was checked", nil)
 	}
+	// Nothing to replace, so the kept copy stays: a killed repeat must not put the backup over the
+	// original. False, because nothing was swapped that a failed start could roll back.
+	if !p.Kept && inPlace(live) {
+		done()
+		_ = os.Remove(staged)
+		return false
+	}
 	if !p.Kept || !exists(pre) {
 		if err := keepPreRestore(live); err != nil {
 			return fail("The live database could not be copied, so nothing was replaced", err)
@@ -317,22 +330,27 @@ func Now(ctx context.Context, live, backupPath, backupID string, logger *logging
 	return false, errors.New("the restore was not applied")
 }
 
-// dropIfInPlace forgets the staged restore when the live file already holds it and no side file
-// could change what it holds. So a repeated command leaves the kept copy of the first one alone.
+// inPlace reports whether the live file already holds the staged one and no side file could change
+// what it holds.
+func inPlace(live string) bool {
+	for _, side := range keptSides {
+		if exists(live + side) {
+			return false
+		}
+	}
+	return sameBytes(live, filepath.Join(Dir(live), stagedName))
+}
+
+// dropIfInPlace forgets the staged restore when the live file already holds it. So a repeated command
+// leaves the kept copy of the first one alone.
 func dropIfInPlace(live string) (bool, error) {
 	mu.Lock()
 	defer mu.Unlock()
 
-	for _, side := range keptSides {
-		if exists(live + side) {
-			return false, nil
-		}
-	}
-	dir := Dir(live)
-	if !sameBytes(live, filepath.Join(dir, stagedName)) {
+	if !inPlace(live) {
 		return false, nil
 	}
-	return true, clearPending(dir)
+	return true, clearPending(Dir(live))
 }
 
 // sameBytes reports whether both files can be read and hold the same bytes.

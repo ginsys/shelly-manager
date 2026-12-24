@@ -88,6 +88,9 @@ A backup is restored in two steps, because the server never replaces its databas
 while it runs: services hold the database handle they took at start, and nothing holds
 their writers back.
 
+Where the configured database path is a symbolic link, neither this route nor the command below
+restores: set the path of the real file in the configuration first.
+
 1. `POST /api/v1/import/restore` with `{"backup_id": "..."}` checks the stored backup and
    stages a copy. The server unpacks a `.sqlite.gz` or `.sqlite.zip` backup into
    `<database file>.restore/`, beside the database, checks the SQLite header, runs
