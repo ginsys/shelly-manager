@@ -4199,7 +4199,8 @@ paths:
         '400':
           description: >-
             The network named is IPv6, or, with none named or "auto", a configured one is (discovery scans
-            IPv4 only). A body that cannot be decoded is read as naming no network.
+            IPv4 only). A body sent as application/json that is not valid JSON is refused too. Valid JSON
+            that does not fit the schema is read as naming no network.
           content:
             application/json:
               schema:
