@@ -191,7 +191,7 @@ func (r *GormConfigRepository) LockDeviceApply(ctx context.Context, deviceID uin
 	conn, err := sqlDB.Conn(ctx)
 	if err != nil {
 		releaseSlot()
-		return nil, fmt.Errorf("could not take the apply lock: %w", provider.SealOperationError(err))
+		return nil, fmt.Errorf("could not take the apply lock: %w", provider.SealOperationError(endedOr(ctx, err)))
 	}
 	lock := &sessionLock{conn: conn, releaseSlot: releaseSlot}
 	fail := func(err error) (applyLock, error) {
@@ -200,7 +200,7 @@ func (r *GormConfigRepository) LockDeviceApply(ctx context.Context, deviceID uin
 		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		_ = conn.Close()
 		releaseSlot()
-		return nil, fmt.Errorf("could not take the apply lock: %w", provider.SealOperationError(err))
+		return nil, fmt.Errorf("could not take the apply lock: %w", provider.SealOperationError(endedOr(ctx, err)))
 	}
 
 	switch dialect {
@@ -239,6 +239,15 @@ func (r *GormConfigRepository) LockDeviceApply(ctx context.Context, deviceID uin
 		case <-time.After(applyLockPoll):
 		}
 	}
+}
+
+// endedOr returns the context's error once the context has ended, and err before that. A driver can
+// report a query that the deadline cut off as a lost connection, as MySQL does.
+func endedOr(ctx context.Context, err error) error {
+	if ended := ctx.Err(); ended != nil {
+		return ended
+	}
+	return err
 }
 
 // takeLockSlot admits one more pinned lock connection. Each running apply pins one connection and
