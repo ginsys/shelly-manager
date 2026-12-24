@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -87,6 +88,8 @@ func (e *environment) named(ctx context.Context) error {
 	var problems []error
 	for _, check := range [][]string{
 		{"ps", "--all", "--quiet", "--filter", "name=" + e.name},
+		// talosctl removes by this label, whatever the container is called.
+		{"ps", "--all", "--quiet", "--filter", "label=talos.cluster.name=" + e.name},
 		{"network", "ls", "--quiet", "--filter", "name=" + e.name},
 		{"volume", "ls", "--quiet", "--filter", "name=" + e.name},
 	} {
@@ -106,7 +109,15 @@ func (e *environment) named(ctx context.Context) error {
 // preflight changes nothing. It refuses a full disk and a test network that would hide a real one. It also
 // refuses a name that is taken, so that everything under it at the end is of this run.
 func (e *environment) preflight(ctx context.Context) error {
-	if err := e.named(ctx); err != nil {
+	// talosctl takes DOCKER_HOST or the default socket, never the Docker context: both must mean one daemon.
+	daemon, err := e.docker(ctx, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+	if err != nil {
+		return err
+	}
+	if talos := cmp.Or(os.Getenv("DOCKER_HOST"), "unix:///var/run/docker.sock"); daemon != talos {
+		return fmt.Errorf("docker uses %s and talosctl would use %s: set DOCKER_HOST and unset DOCKER_CONTEXT", daemon, talos)
+	}
+	if err = e.named(ctx); err != nil {
 		return fmt.Errorf("the name of this run is taken: %w", err)
 	}
 	dockerRoot, err := e.docker(ctx, "info", "--format", "{{.DockerRootDir}}")
@@ -175,17 +186,31 @@ func (e *environment) usedNetworks(ctx context.Context) ([]netip.Prefix, error) 
 
 // absent says that no image has this name. A question that fails is an error, never "absent".
 func (e *environment) absent(ctx context.Context, image string) (bool, error) {
+	// "docker image ls" prints nothing for a name written with docker.io/, present or not.
+	if strings.HasPrefix(image, "docker.io/") {
+		return false, fmt.Errorf("image %s: write the name without docker.io/", image)
+	}
 	id, err := e.docker(ctx, "image", "ls", "--quiet", image)
 	return err == nil && id == "", err
 }
 
 // remember notes that an image was not there before the run pulls it, so that the removal takes it away.
+// Removing a tag can take a reference by digest of the same repository with it: where one is, the image stays.
 func (e *environment) remember(ctx context.Context, image string) error {
 	gone, err := e.absent(ctx, image)
-	if gone {
-		e.newImages = append(e.newImages, image)
+	if !gone {
+		return err
 	}
-	return err
+	tags, err := e.docker(ctx, "image", "ls", "--format", "{{.Tag}}", image[:strings.LastIndex(image, ":")])
+	if err != nil {
+		return err
+	}
+	if slices.Contains(strings.Fields(tags), "<none>") {
+		fmt.Printf("stays: image %s, its repository is here by digest\n", image)
+		return nil
+	}
+	e.newImages = append(e.newImages, image)
+	return nil
 }
 
 // claim is remember for an image the run builds: it never builds over one that is there.
