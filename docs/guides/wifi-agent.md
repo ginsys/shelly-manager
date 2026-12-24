@@ -2,7 +2,8 @@
 
 A new Shelly device is its own Wi-Fi access point. To give it your Wi-Fi settings, a machine with a Wi-Fi card
 must be near it. The Shelly Manager server can run anywhere, for example in a cluster; the provisioning agent
-runs on that machine, in a container.
+runs on that machine, in a container. This page runs it with Docker Compose; where that machine is a node of your
+cluster, the Kubernetes package [can run it as a pod](kubernetes.md#the-wi-fi-agent) instead.
 
 The agent does not configure Wi-Fi itself. It asks the machine's NetworkManager, over D-Bus, to scan, to join
 the device's network and to leave it. What the agent then does is in
@@ -154,13 +155,14 @@ What the task says when the device did not take something:
 - **The login** (the web page asks for none; a task created through the API, and the `provision` command, can):
   if the device refuses it, or is of the second generation or later, the task reads `failed`, no Wi-Fi settings
   are sent and the device keeps its own network. If the device gave no answer to the login, it may have taken
-  it: reset the device before you try again. A task with `enable_auth` needs `auth_user` and `auth_password` as
+  it: reset the device before you try again. A task with `enable_auth: true` needs `auth_user` and `auth_password` as
   text; the API refuses any other form with `400`. A run with an empty user or password, such as `provision
   --enable-auth` without `--auth-password`, ends before anything is written to the device.
 
 A task that you cancel stays canceled. An agent that already has it finishes its run, and what it reports is
 shown in the task's result.
 
-The server keeps the password only until the task ends, and no answer of the web page or the API shows it. A
+The server keeps the password only until the task ends, and no answer to you, in the web page or through the
+API, shows it. A
 task whose password was removed cannot be made pending again: create a new one. An agent gets a task with a password only when
 its poll carries the agent's own token. Update server and agent together: an older agent refuses this task.

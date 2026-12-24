@@ -30,6 +30,14 @@ func TestRefusals(t *testing.T) {
 	gateway := func(extra map[string]any) map[string]any {
 		return minimal(gatewayRoute, with("exposure", merge(gatewayRoute["exposure"].(map[string]any), extra)))
 	}
+	// agent is an installation with the agent, one of its values replaced; nil leaves the value out.
+	agent := func(key string, value any) map[string]any {
+		values := merge(agentOn["agent"].(map[string]any), with(key, value))
+		if value == nil {
+			delete(values, key)
+		}
+		return minimal(agentOn, with("agent", values))
+	}
 	cases := []struct {
 		params map[string]any
 		want   string
@@ -59,11 +67,26 @@ func TestRefusals(t *testing.T) {
 		{minimal(with("settings", with("discovery.timeout", 5))), "settings.discovery.timeout: write each part of the name as its own level"},
 		{minimal(with("resources", with("server.limits", map[string]any{}))), "resources.server.limits: write each part of the name as its own level"},
 
-		// not available yet
-		{minimal(with("agent", map[string]any{"enabled": false})), "agent.enabled: not available yet"},
-		{minimal(with("agent", map[string]any{"seedSecret": "seed"})), "agent.seedSecret: not available yet"},
-		{minimal(with("images", map[string]any{"agent": "x:1"})), "images.agent: not available yet"},
-		{minimal(with("resources", map[string]any{"agent": map[string]any{}})), "resources.agent: not available yet"},
+		// the Wi-Fi agent: what it needs, and what it takes
+		{without(minimal(agentOn), "agentKeySecret"), "agentKeySecret: required with agent.enabled"},
+		{without(minimal(agentOn), "internalTLSSecret"), "agent.enabled: needs internalTLSSecret"},
+		{without(minimal(agentOn), "internalTLSCAConfigMap"), "agent.enabled: needs internalTLSCAConfigMap"},
+		{agent("nodeSelector", nil), "agent.nodeSelector: required with agent.enabled"},
+		{agent("nodeSelector", map[string]any{}), "agent.nodeSelector: required with agent.enabled"},
+		{agent("nodeSelector", "pi"), "agent.nodeSelector: must be a set of node labels"},
+		{agent("nodeSelector", map[string]any{"wifi": true}), "agent.nodeSelector: every value must be text"},
+		{agent("interface", nil), "agent.interface: required with agent.enabled"},
+		{agent("interface", "-a"), "agent.interface: not a network interface name"},
+		{agent("interface", "wlan 1"), "agent.interface: not a network interface name"},
+		{agent("interface", "a234567890123456"), "agent.interface: not a network interface name"},
+		{agent("seedSecret", nil), "agent.seedSecret: required with agent.enabled"},
+		{agent("seedSecret", "a b"), "agent.seedSecret: not a valid object name"},
+		{agent("enabled", "yes"), "agent.enabled: must be true or false"},
+		{agent("interfce", "wlan1"), "agent.interfce: unknown parameter"},
+		{minimal(agentOn, with("images", map[string]any{"agent": "a b"})), "images.agent: not an image reference"},
+		{minimal(agentOn, with("resources", map[string]any{"agent": "1"})), "resources.agent: must be a set of parameters"},
+		{minimal(agentOn, with("resources", map[string]any{"agent": map[string]any{"limit": map[string]any{}}})), "resources.agent.limit: unknown parameter"},
+		{minimal(agentOn, with("resources", map[string]any{"agent": map[string]any{"limits": "1"}})), "resources.agent.limits: must be a set of values"},
 
 		// missing
 		{without(minimal(), "adminKeySecret"), "adminKeySecret: required"},
@@ -117,7 +140,7 @@ func TestRefusals(t *testing.T) {
 		{minimal(db(mysql), with("storage", map[string]any{"size": "1Gi"})), "storage: only with database.type sqlite"},
 		{minimal(with("caBundleSecret", "ca")), "caBundleSecret: only with an external PostgreSQL"},
 		{minimal(with("internalTLSCAConfigMap", "ca")), "internalTLSCAConfigMap: only with internalTLSSecret"},
-		{minimal(with("internalTLSSecret", "pod-tls"), with("internalTLSCAConfigMap", "pod-ca")), "internalTLSCAConfigMap: only with exposure.type httproute or metrics.serviceMonitor"},
+		{minimal(with("internalTLSSecret", "pod-tls"), with("internalTLSCAConfigMap", "pod-ca")), "internalTLSCAConfigMap: only with exposure.type httproute, metrics.serviceMonitor or agent"},
 		{minimal(db(with("provisioning", "external"))), "database.provisioning: not with SQLite"},
 		{minimal(with("images", map[string]any{"postgres": "pg:16"})), "images.postgres: only with provisioning in-cluster"},
 		{minimal(db(externalPG), with("images", map[string]any{"postgres": "pg:16"})), "images.postgres: only with provisioning in-cluster"},
@@ -194,8 +217,8 @@ func TestTextParametersTakeTextOnly(t *testing.T) {
 	notText := []string{
 		"replicas", "stopped", "database.port", "database.maxOpenConns", "database.instances", "discovery.networks",
 		"discovery.mdns", "exposure.annotations", "exposure.trustedProxies", "metrics.serviceMonitor", "settings",
-		"source.verify", "resources.server", "resources.agent", "images.agent",
-		"agent.enabled", "agent.nodeSelector", "agent.interface", "agent.seedSecret",
+		"source.verify", "resources.server", "resources.agent",
+		"agent.enabled", "agent.nodeSelector",
 	}
 	for _, name := range tableNames(t) {
 		if slices.Contains(notText, name) {
@@ -232,6 +255,12 @@ func TestWrongValuesAreNotTakenAsNotSet(t *testing.T) {
 		}},
 		{"resources.server", "must be a set of parameters", func(v any) map[string]any {
 			return minimal(with("resources", map[string]any{"server": v}))
+		}},
+		{"resources.agent", "must be a set of parameters", func(v any) map[string]any {
+			return minimal(with("resources", map[string]any{"agent": v}))
+		}},
+		{"agent.nodeSelector", "must be a set of node labels", func(v any) map[string]any {
+			return minimal(with("agent", map[string]any{"nodeSelector": v}))
 		}},
 	}
 	for _, c := range cases {

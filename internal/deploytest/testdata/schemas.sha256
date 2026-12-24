@@ -9,6 +9,7 @@ dfe8fb03b1642f985b57b12edd1727b6867c13ed4b6761ef81bdd51b1d236711  https://raw.gi
 87ab620d0adddcd2803b92357fce2854af752326df8c5408a7588aae98b3031d  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/rolebinding-rbac-v1.json
 8bf019854daed511e7c174896a898173fa65d88ec5937c687a37303d4cc9351b  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/service-v1.json
 8193d6c3561475c6d3d5c44e1faedb1df53905373d904bc17015694326d659cf  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/serviceaccount-v1.json
+e095a9d88776fbb2e9c9312baac322c992a9f5188f81ae690bb7dc00fc3915fa  https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.34.0-standalone-strict/statefulset-apps-v1.json
 267cc8dfd821d0179e8cd7c080c0183f17201a2c9773babe65a1b35d7f8eaffb  https://raw.githubusercontent.com/controlplaneio-fluxcd/flux-operator/v0.65.0/config/crd/bases/fluxcd.controlplane.io_resourcesets.yaml
 65929e24bb5f40ae1f8b94c9684ea59413c9c320f07ba3c24053744ba7644442  https://raw.githubusercontent.com/controlplaneio-fluxcd/flux-operator/v0.65.0/config/crd/bases/fluxcd.controlplane.io_resourcesetinputproviders.yaml
 dcb7198a1c747ad96b8ca5218d2780896800306098497159fa77ecd7aba9a886  https://raw.githubusercontent.com/fluxcd/source-controller/v1.10.3/config/crd/bases/source.toolkit.fluxcd.io_ocirepositories.yaml

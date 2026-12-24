@@ -214,6 +214,7 @@ func TestReconcilerRights(t *testing.T) {
 		"/configmaps": full, "/services": full, "/serviceaccounts": full, "/pods": read,
 		"/persistentvolumeclaims":                      keep,
 		"apps/deployments":                             full,
+		"apps/statefulsets":                            full,
 		"apps/replicasets":                             read,
 		"policy/poddisruptionbudgets":                  full,
 		"networking.k8s.io/ingresses":                  full,
@@ -234,7 +235,7 @@ func TestReconcilerRights(t *testing.T) {
 		"PodDisruptionBudget": "poddisruptionbudgets", "Ingress": "ingresses", "HTTPRoute": "httproutes",
 		"BackendTLSPolicy": "backendtlspolicies", "ServiceMonitor": "servicemonitors",
 		"OCIRepository": "ocirepositories", "Kustomization": "kustomizations", "Cluster": "clusters",
-		"ScheduledBackup": "scheduledbackups",
+		"ScheduledBackup": "scheduledbackups", "StatefulSet": "statefulsets",
 	}
 	for _, c := range installations() {
 		for _, o := range Render(t, c.params).All() {
