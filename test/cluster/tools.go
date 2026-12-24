@@ -80,10 +80,16 @@ func (e *environment) docker(ctx context.Context, args ...string) (string, error
 	return strings.TrimSpace(out), err
 }
 
+// pinned are the arguments of mise that run a pinned program on this run's files and daemon. A mise
+// configuration can set these three itself, so "env" sets them after mise.
+func (e *environment) pinned(tool, program string, args []string) []string {
+	return append([]string{"exec", tool, "--", "env", "KUBECONFIG=" + e.kubeconfig, "TALOSCONFIG=" + e.talosconfig,
+		"DOCKER_HOST=" + e.daemon, program}, args...)
+}
+
 // tool runs a pinned program through mise.
 func (e *environment) tool(ctx context.Context, tool, program string, c command) (string, error) {
-	c.name = "mise"
-	c.args = append([]string{"exec", tool, "--", program}, c.args...)
+	c.name, c.args = "mise", e.pinned(tool, program, c.args)
 	return e.execute(ctx, c)
 }
 
