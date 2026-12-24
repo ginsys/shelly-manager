@@ -119,14 +119,34 @@ func TestAgentPodTakesYourImageAndSizes(t *testing.T) {
 	r := RenderIn(t, "home", minimal(agentOn, map[string]any{
 		"imagePullSecret": "registry",
 		"images":          map[string]any{"agent": "registry.local/agent:1"},
-		"resources":       map[string]any{"agent": map[string]any{"limits": map[string]any{"memory": "64Mi"}}},
+		"resources":       map[string]any{"agent": map[string]any{"limits": map[string]any{"memory": "512Mi"}}},
 	}))
 	_, pod, container := agentPod(t, r)
 	assert.Equal(t, "registry.local/agent:1", container["image"])
 	assert.Equal(t, []any{map[string]any{"name": "registry"}}, pod["imagePullSecrets"])
-	assert.Equal(t, "64Mi", container.Get("resources", "limits", "memory"))
+	assert.Equal(t, "512Mi", container.Get("resources", "limits", "memory"))
 	assert.Equal(t, "128Mi", container.Get("resources", "requests", "memory"))
 	assert.Equal(t, "https://shelly-manager.home.svc:8080", environment(t, container)["SHELLY_API_URL"])
+}
+
+func TestAgentPodTakesYourNodeCardAndSeed(t *testing.T) {
+	r := Render(t, minimal(agentOn, map[string]any{"agent": map[string]any{
+		"enabled": true, "nodeSelector": map[string]any{"wifi": "yes"}, "interface": "wlp2s0", "seedSecret": "other-seed",
+	}}))
+	_, pod, container := agentPod(t, r)
+	assert.Equal(t, map[string]any{"wifi": "yes"}, pod["nodeSelector"])
+	assert.Equal(t, "wlp2s0", environment(t, container)["SHELLY_NETWORK_INTERFACE"])
+	var seeds []any
+	volumes, _ := pod["volumes"].([]any)
+	for _, v := range volumes {
+		sources, _ := Object(v.(map[string]any)).Get("projected", "sources").([]any)
+		for _, s := range sources {
+			if source := Object(s.(map[string]any)); source.Get("secret", "items", 0, "key") == "agent-seed" {
+				seeds = append(seeds, source.Get("secret", "name"))
+			}
+		}
+	}
+	assert.Equal(t, []any{"other-seed"}, seeds)
 }
 
 // Switching the agent off is one value: the other agent values may stay, and nothing but the agent changes.
