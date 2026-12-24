@@ -166,10 +166,16 @@ func (s *sqliteRun) records(ctx context.Context, there, gone []string) error {
 	return nil
 }
 
-// secret writes the Secret of the admin key; the key goes to kubectl on its standard input.
-func (s *sqliteRun) secret(ctx context.Context) error {
-	manifest, err := s.k.run(ctx, []byte(s.key), "--namespace", namespace, "create", "secret", "generic", keysSecret,
-		"--from-file=admin-api-key=/dev/stdin", "--dry-run=client", "--output", "yaml")
+// createSecret runs the command of the guide that creates the Secret of the admin key; the key goes to kubectl
+// on its standard input.
+func (s *sqliteRun) createSecret(ctx context.Context, more ...string) (string, error) {
+	return s.k.run(ctx, []byte(s.key), slices.Concat([]string{"--namespace", namespace, "create", "secret", "generic",
+		keysSecret, "--from-file=admin-api-key=/dev/stdin"}, more)...)
+}
+
+// changeSecret replaces the key in the Secret that is there.
+func (s *sqliteRun) changeSecret(ctx context.Context) error {
+	manifest, err := s.createSecret(ctx, "--dry-run=client", "--output", "yaml")
 	if err != nil {
 		return err
 	}
@@ -198,7 +204,7 @@ func (s *sqliteRun) install(ctx context.Context) (string, error) {
 	if _, err = s.k.ns(ctx, "apply", "--kustomize", filepath.Join(dir, "prerequisites")); err != nil {
 		return "", err
 	}
-	if err = s.secret(ctx); err != nil {
+	if _, err = s.createSecret(ctx); err != nil {
 		return "", err
 	}
 	stored, err := s.k.ns(ctx, "get", "secret", keysSecret, "--output", "jsonpath={.data.admin-api-key}")
@@ -209,6 +215,10 @@ func (s *sqliteRun) install(ctx context.Context) (string, error) {
 		return "", errors.New("the key read back from the Secret is not the one written")
 	}
 	if err = s.applyObjects(ctx); err != nil {
+		return "", err
+	}
+	// The wait of the guide. It needs the object to be there, which it is after the apply.
+	if _, err = s.k.ns(ctx, "wait", "--for=condition=Ready", "kustomization/shelly-manager-install", "--timeout=45m"); err != nil {
 		return "", err
 	}
 	if _, err = s.waitRunning(ctx, s.tag); err != nil {
@@ -339,7 +349,7 @@ func (s *sqliteRun) changedSecret(ctx context.Context) (string, error) {
 	if s.key, err = newKey(); err != nil {
 		return "", err
 	}
-	if err = s.secret(ctx); err != nil {
+	if err = s.changeSecret(ctx); err != nil {
 		return "", err
 	}
 	// A changed Secret replaces no pod: the old key still works until the restart.
@@ -578,6 +588,10 @@ func (s *sqliteRun) interruptedUpgrade(ctx context.Context) (string, error) {
 	if _, err = s.waitRunning(ctx, s.tag); err != nil {
 		return "", err
 	}
+	// The check of the guide after an upgrade.
+	if _, err = s.k.ns(ctx, "rollout", "status", "deployment/shelly-manager", "--timeout=5m"); err != nil {
+		return "", err
+	}
 	pods, err := s.k.pods(ctx)
 	if err != nil || len(pods) != 1 || pods[0].Metadata.Name == victim {
 		return "", fmt.Errorf("expected one new pod in place of %s: %v %w", victim, pods, err)
@@ -598,7 +612,8 @@ func (s *sqliteRun) interruptedUpgrade(ctx context.Context) (string, error) {
 
 // restore runs restore-job.yaml on the volume for one backup file, as the guide says.
 func (s *sqliteRun) restore(ctx context.Context, packageDir, file string) error {
-	job, err := os.ReadFile(filepath.Join(packageDir, "restore-job.yaml"))
+	path := filepath.Join(packageDir, "restore-job.yaml")
+	job, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
@@ -608,10 +623,14 @@ func (s *sqliteRun) restore(ctx context.Context, packageDir, file string) error 
 	if !strings.Contains(manifest, serverImage(inCluster, s.tag)) || !strings.Contains(manifest, "/"+file) {
 		return errors.New("restore-job.yaml has no image or file name to replace")
 	}
-	if err = s.k.remove(ctx, []string{"job/shelly-manager-restore"}, "--ignore-not-found"); err != nil {
+	if err = os.WriteFile(path, []byte(manifest), 0o600); err != nil {
 		return err
 	}
-	if err = s.k.apply(ctx, manifest); err != nil {
+	restoreJob := []string{"job", "shelly-manager-restore"}
+	if err = s.k.remove(ctx, restoreJob, "--ignore-not-found"); err != nil {
+		return err
+	}
+	if _, err = s.k.ns(ctx, "apply", "--filename", path); err != nil {
 		return err
 	}
 	_, waitErr := s.k.ns(ctx, "wait", "--for=condition=Complete", "--timeout=5m", "job/shelly-manager-restore")
@@ -619,7 +638,7 @@ func (s *sqliteRun) restore(ctx context.Context, packageDir, file string) error 
 	if waitErr != nil || err != nil || !strings.Contains(log, "Restored") {
 		return fmt.Errorf("the restore did not succeed: %w: %s", errors.Join(waitErr, err), log)
 	}
-	return s.k.remove(ctx, []string{"job/shelly-manager-restore"})
+	return s.k.remove(ctx, restoreJob)
 }
 
 // goBack follows "Go back" of docs/guides/kubernetes-upgrade-and-recovery.md. The restored file first goes
