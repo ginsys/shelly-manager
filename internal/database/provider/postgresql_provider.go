@@ -21,6 +21,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"github.com/ginsys/shelly-manager/internal/database/rawtext"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
@@ -108,6 +109,10 @@ func (p *PostgreSQLProvider) Connect(config DatabaseConfig) error {
 		sealed := sealError(err)
 		p.logger.WithFields(map[string]any{"error": sealed.Error()}).Error("Failed to connect to PostgreSQL database")
 		return fmt.Errorf("failed to connect to PostgreSQL database: %w", sealed)
+	}
+	if err := rawtext.SendStrings(db); err != nil {
+		_ = sqlDB.Close()
+		return fmt.Errorf("failed to set up raw JSON columns: %w", err)
 	}
 
 	p.db = db

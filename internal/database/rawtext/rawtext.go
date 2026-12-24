@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 )
 
@@ -51,12 +52,25 @@ func (rawTextSerializer) Scan(ctx context.Context, field *schema.Field, dst refl
 	return field.Set(ctx, dst, raw)
 }
 
+type stringKey struct{}
+
+// SendStrings makes the creates and updates of db hand the driver a string. PostgreSQL needs it: in its
+// exec and simple_protocol modes pgx takes the type from the Go value, so bytes would be stored as the
+// hex of a bytea.
+func SendStrings(db *gorm.DB) error {
+	mark := func(tx *gorm.DB) { tx.Statement.Context = context.WithValue(tx.Statement.Context, stringKey{}, true) }
+	if err := db.Callback().Create().Before("gorm:create").Register("rawtext:strings", mark); err != nil {
+		return err
+	}
+	return db.Callback().Update().Before("gorm:update").Register("rawtext:strings", mark)
+}
+
 // Value stores nil and empty as NULL. It refuses a value that is not valid JSON, and the one an
 // unreadable value reads as, so that saving a row again never replaces the stored text unnoticed.
 //
-// The driver gets bytes, not a string: SQLite keeps the type it is given, and a release without this
-// serializer cannot read a text value from it.
-func (rawTextSerializer) Value(_ context.Context, _ *schema.Field, _ reflect.Value, fieldValue any) (any, error) {
+// The driver gets bytes unless SendStrings was called for it: SQLite keeps the type it is given, and a
+// release without this serializer cannot read a text value from it.
+func (rawTextSerializer) Value(ctx context.Context, _ *schema.Field, _ reflect.Value, fieldValue any) (any, error) {
 	var raw []byte
 	switch v := fieldValue.(type) {
 	case json.RawMessage:
@@ -76,6 +90,9 @@ func (rawTextSerializer) Value(_ context.Context, _ *schema.Field, _ reflect.Val
 		return nil, errors.New("the value is not valid JSON")
 	case string(raw) == unreadable:
 		return nil, errors.New("the stored value could not be read; give the field a new value")
+	}
+	if asString, _ := ctx.Value(stringKey{}).(bool); asString {
+		return string(raw), nil
 	}
 	return raw, nil
 }

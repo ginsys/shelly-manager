@@ -19,23 +19,25 @@ func TestTemplateCreatedAt_SQLite(t *testing.T) {
 func TestTemplateCreatedAtProviders(t *testing.T) { testTemplateCreatedAt(t, serverUpgradeTargets()) }
 
 // templateUpdate is one of the two ways a template is updated. update is given no creation time, as
-// the callers of both have none to give.
+// the callers of both have none to give. It returns the creation time the caller would answer with,
+// where the answer is built from the updated struct.
 type templateUpdate struct {
 	name   string
-	update func(t *testing.T, db *gorm.DB, id uint, description string) error
+	update func(t *testing.T, db *gorm.DB, id uint, description string) (*time.Time, error)
 }
 
 func templateUpdates() []templateUpdate {
 	return []templateUpdate{
-		{"repository", func(t *testing.T, db *gorm.DB, id uint, description string) error {
-			return configuration.NewGormConfigRepository(db, testLogger(t)).UpdateTemplate(
+		{"repository", func(t *testing.T, db *gorm.DB, id uint, description string) (*time.Time, error) {
+			return nil, configuration.NewGormConfigRepository(db, testLogger(t)).UpdateTemplate(
 				&configuration.ServiceConfigTemplate{ID: id, Name: "kept", Scope: "global",
 					Description: description, Config: json.RawMessage(`{"a":2}`)})
 		}},
-		{"service", func(t *testing.T, db *gorm.DB, id uint, description string) error {
-			return configuration.NewService(db, testLogger(t)).UpdateTemplate(
-				&configuration.ConfigTemplate{ID: id, Name: "kept", Scope: "global",
-					Description: description, Config: json.RawMessage(`{"a":2}`)})
+		{"service", func(t *testing.T, db *gorm.DB, id uint, description string) (*time.Time, error) {
+			template := &configuration.ConfigTemplate{ID: id, Name: "kept", Scope: "global",
+				Description: description, Config: json.RawMessage(`{"a":2}`)}
+			err := configuration.NewService(db, testLogger(t)).UpdateTemplate(template)
+			return &template.CreatedAt, err
 		}},
 	}
 }
@@ -66,17 +68,35 @@ func testTemplateCreatedAt(t *testing.T, targets []upgradeTarget) {
 				// as no row.
 				now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 				still := db.Session(&gorm.Session{NowFunc: func() time.Time { return now }})
-				require.NoError(t, way.update(t, still, template.ID, "changed"))
+				update := func(id uint, description string) *time.Time {
+					t.Helper()
+					answered, err := way.update(t, still, id, description)
+					require.NoError(t, err)
+					return answered
+				}
+				answered := update(template.ID, "changed")
 				check(template.ID, "changed")
-				require.NoError(t, way.update(t, still, template.ID, "changed"))
+				if answered != nil {
+					assert.True(t, answered.Equal(created), "the answer says created_at is %s", answered)
+				}
+				update(template.ID, "changed")
 				check(template.ID, "changed")
 				var rows int64
 				require.NoError(t, db.Model(&ConfigTemplate{}).Count(&rows).Error)
 				assert.EqualValues(t, 1, rows)
 
+				// A row with no creation time keeps none: the zero time would store year 1, and MySQL
+				// refuses it.
+				require.NoError(t, db.Exec("UPDATE config_templates SET created_at = NULL WHERE id = ?", template.ID).Error)
+				update(template.ID, "no time")
+				var without int64
+				require.NoError(t, db.Raw("SELECT COUNT(*) FROM config_templates WHERE id = ? AND created_at IS NULL "+
+					"AND description = 'no time'", template.ID).Row().Scan(&without))
+				assert.EqualValues(t, 1, without)
+
 				// An id with no row is inserted, as before, with a creation time of its own.
 				require.NoError(t, db.Delete(&ConfigTemplate{}, template.ID).Error)
-				require.NoError(t, way.update(t, still, template.ID+100, "new"))
+				update(template.ID+100, "new")
 				var inserted ConfigTemplate
 				require.NoError(t, db.First(&inserted, template.ID+100).Error)
 				assert.Equal(t, "new", inserted.Description)
