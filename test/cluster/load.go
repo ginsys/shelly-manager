@@ -46,7 +46,7 @@ spec:
   containers:
     - name: load
       image: ` + inCluster + `/helper:test
-      args: ["load", "http://shelly-manager:8080", "` + mode + `"]
+      args: ["load", "http://shelly-manager:8080", "` + mode + `", "` + installed + `"]
       env:
         - name: API_KEY
           valueFrom: {secretKeyRef: {name: ` + keysSecret + `, key: admin-api-key}}
@@ -190,14 +190,19 @@ func (s *installation) upgrade(ctx context.Context) (string, error) {
 	if err := s.applyObjects(ctx); err != nil {
 		return "", err
 	}
-	if _, err := s.waitRunning(ctx, s.tag); err != nil {
+	got, err := s.waitRunning(ctx, s.tag)
+	if err != nil {
 		return "", err
 	}
-	if _, err := s.k.ns(ctx, "rollout", "status", "deployment/shelly-manager", "--timeout=5m"); err != nil {
+	// With fewer pods asked for, the ones that are ending would make up the number below.
+	if got.want != s.replicas() {
+		return "", fmt.Errorf("%d pods wanted after the upgrade, not %d", got.want, s.replicas())
+	}
+	if _, err = s.k.ns(ctx, "rollout", "status", "deployment/shelly-manager", "--timeout=5m"); err != nil {
 		return "", err
 	}
 	// The old pods serve until they end.
-	err := waitFor(ctx, 8*time.Minute, "the old pods are gone", func(ctx context.Context) error {
+	err = waitFor(ctx, 8*time.Minute, "the old pods are gone", func(ctx context.Context) error {
 		list, listErr := s.k.pods(ctx)
 		if listErr == nil && len(list) != s.replicas() {
 			listErr = fmt.Errorf("%d pods", len(list))
@@ -252,10 +257,23 @@ func (s *installation) scale(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err = s.k.ns(ctx, "get", "poddisruptionbudget", "shelly-manager"); err != nil {
-		return "", fmt.Errorf("three pods have no PodDisruptionBudget: %w", err)
+	// A budget whose selector matches none of the pods protects nothing.
+	err = waitFor(ctx, 3*time.Minute, "the PodDisruptionBudget counts the three pods", func(ctx context.Context) error {
+		var budget struct {
+			Status struct{ CurrentHealthy, DesiredHealthy int }
+		}
+		if getErr := s.k.get(ctx, &budget, "poddisruptionbudget", "shelly-manager"); getErr != nil {
+			return getErr
+		}
+		if b := budget.Status; b.CurrentHealthy != 3 || b.DesiredHealthy != 1 {
+			return fmt.Errorf("it counts %d healthy pods and keeps %d", b.CurrentHealthy, b.DesiredHealthy)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
 	}
-	return "3 pods ready, PodDisruptionBudget there", s.records(ctx, []string{installed}, nil)
+	return "3 pods ready, the PodDisruptionBudget counts them and keeps 1", s.records(ctx, []string{installed}, nil)
 }
 
 // serverProofs are those of a database that several pods share. more come before the first upgrade.

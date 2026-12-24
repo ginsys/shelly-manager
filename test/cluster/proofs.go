@@ -524,7 +524,8 @@ func (s *installation) stop(ctx context.Context) error {
 }
 
 func (s *installation) start(ctx context.Context) error {
-	delete(s.parameters, "stopped")
+	// As the guide says: false, not the parameter taken away.
+	s.parameters["stopped"] = false
 	if err := s.applyObjects(ctx); err != nil {
 		return err
 	}
@@ -751,6 +752,8 @@ func (s *installation) removeAndInstall(ctx context.Context) (string, error) {
 		if listErr != nil {
 			return listErr
 		}
+		// A created database stays, and with it the Services that its operator keeps for it.
+		left = slices.DeleteFunc(left, func(name string) bool { return strings.HasPrefix(name, "service/"+cluster+"-") })
 		// The settings file of the installation goes too; the namespace's own ConfigMaps stay.
 		files, listErr := s.k.names(ctx, "configmaps")
 		for _, name := range files {

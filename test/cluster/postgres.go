@@ -337,5 +337,12 @@ func (d *cnpg) editStays(ctx context.Context) (string, error) {
 	if err = s.reconcile(ctx, "kustomization/shelly-manager-database"); err != nil {
 		return "", err
 	}
+	// Flux notes the request also where applying failed, and then the edit stays for the wrong reason.
+	err = waitFor(ctx, 3*time.Minute, "the database part is applied", func(ctx context.Context) error {
+		return s.k.readyCondition(ctx, "kustomization", "shelly-manager-database")
+	})
+	if err != nil {
+		return "", err
+	}
 	return "2 instances still there after a parameter change and a reconcile", d.instances(ctx, 2)
 }
