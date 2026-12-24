@@ -36,12 +36,11 @@ func runRestore(w io.Writer, configPath, backup string) error {
 		return err
 	}
 	dbConfig := loaded.GetDatabaseConfig()
-	path, ok := database.RestoreTarget(dbConfig)
+	live, ok := database.RestoreTarget(dbConfig)
 	if !ok {
 		return fmt.Errorf("restore needs a SQLite database in a plain file; the database provider here is %q", dbConfig.Provider)
 	}
-	live, err := databaseFile(path)
-	if err != nil {
+	if err = prepareDatabaseDir(live); err != nil {
 		return err
 	}
 	// For the checks: a -wal lies beside the target of a link, and staging can remove the target. The
@@ -101,23 +100,26 @@ func runRestore(w io.Writer, configPath, backup string) error {
 	return nil
 }
 
-// databaseFile is the configured path with the links of its directory followed, which names the file
-// that the server opens. The path must not be cleaned first: after a linked directory, ".." is the
-// parent of the link's target. The file itself is not followed, so that staging can refuse a link.
-// A missing directory is made, as a server start does, so that an empty volume can be restored into.
-func databaseFile(path string) (string, error) {
-	dir, file := filepath.Split(path)
+// prepareDatabaseDir makes the database's directory, as a server start does, so that an empty volume
+// can be restored into. It refuses a path whose directory is another one once it is cleaned, as with
+// ".." after a linked directory: the server opens the database behind the link, but the restore's own
+// files are named with filepath.Join, which cleans.
+func prepareDatabaseDir(path string) error {
+	dir, _ := filepath.Split(path)
 	if dir == "" {
 		dir = "."
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- the server's mode
-		return "", fmt.Errorf("create the database directory: %w", err)
+		return fmt.Errorf("create the database directory: %w", err)
 	}
-	resolved, err := filepath.EvalSymlinks(dir)
+	opened, err := os.Stat(dir)
 	if err != nil {
-		return "", fmt.Errorf("find the database directory: %w", err)
+		return fmt.Errorf("find the database directory: %w", err)
 	}
-	return filepath.Join(resolved, file), nil
+	if cleaned, err := os.Stat(filepath.Clean(dir)); err != nil || !os.SameFile(opened, cleaned) {
+		return fmt.Errorf("the database path %s goes through a linked directory and '..', so its files cannot be found reliably: set the path of the real file in the configuration, then restore", path)
+	}
+	return nil
 }
 
 func exists(path string) bool {
