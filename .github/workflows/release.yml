@@ -71,7 +71,7 @@ jobs:
 
   # docker-build.yml pushes the images and has no dry-run mode, so a dry run skips it. It builds the
   # dispatched commit, the one before the two release commits: the tree is the same apart from
-  # CHANGELOG.md and VERSION, and the release run refuses a main that moved.
+  # CHANGELOG.md, VERSION and changelog.d/, and the release run refuses a main that moved.
   images:
     needs: release
     if: ${{ needs.release.outputs.tag != '' && !inputs.dry_run }}

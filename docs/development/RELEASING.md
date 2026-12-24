@@ -19,16 +19,11 @@ must exist first:
 
 A dry run needs none of this. It reads no secret.
 
-## After the first real run
+## Check the package signature
 
-The first run publishes the Kubernetes package `shelly-manager/deploy` for the first time. GitHub makes a
-new organisation package private. So the owner does this once: open the package in the organisation's
-Packages list, then Package settings, then Change visibility, and select Public. A public package cannot be
-made private again.
-
-Then check the signature of that release. It is the first one that was ever made with the workflow's own
-identity. The run checks it too, before it makes the GitHub release. From a checkout of the tag, with
-`cosign` from `mise install`:
+The run checks the signature of the Kubernetes package `shelly-manager/deploy` before it makes the GitHub
+release. To check the signature of a release yourself, from a checkout of the tag, with `cosign` from
+`mise install`:
 
 ```bash
 bash scripts/release/verify-package.sh ghcr.io/ginsys/shelly-manager/deploy:<tag>
@@ -81,7 +76,7 @@ tag. Nothing reached `main`. Run the release again.
 
 The images and the package are made from the commit the run started on, which is the one before the
 release commit. The image revision label names that commit, and its files match the tag apart from
-`CHANGELOG.md` and `VERSION`. The package's revision names the release commit.
+`CHANGELOG.md`, `VERSION` and the fragments in `changelog.d/`. The package's revision names the release commit.
 
 What an operator does with the result, the tags and files a release publishes and how to upgrade and roll
 back, is in [upgrade-and-rollback.md](../guides/upgrade-and-rollback.md).
