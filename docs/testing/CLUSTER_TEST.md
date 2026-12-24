@@ -47,6 +47,10 @@ upgrade or the restore command.
 | `--limit` | time limit of setup and proofs (default 1 hour); diagnosis and removal then have up to 13 minutes |
 | `--min-free-mib` | start no run with less free space |
 
+A full run took about 11 minutes with SQLite, 13 with an external PostgreSQL,
+14 with MySQL and 18 with CloudNativePG, image builds included, on one developer
+machine that had other work.
+
 The run prints one line per step and proof: `PASS`, `FAIL` or `NOT RUN`, with
 the time it took. It stops at the first failure. Its directory keeps `run.log`,
 the `kubeconfig` and `talosconfig` of the removed cluster, `talos-patch.yaml` and,
