@@ -41,7 +41,6 @@ func setupSimpleTestService(t *testing.T) (*Service, *gorm.DB, func()) {
 		Username: "test@example.com",
 		Password: "password",
 		From:     "noreply@example.com",
-		TLS:      true,
 	}
 
 	service := NewService(db, logger, emailConfig)

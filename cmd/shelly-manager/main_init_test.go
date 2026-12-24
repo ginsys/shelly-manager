@@ -25,7 +25,6 @@ func TestApplicationInitialization(t *testing.T) {
 	configContent := `server:
   port: 8080
   host: localhost
-  log_level: error
 
 logging:
   level: error
@@ -36,56 +35,17 @@ database:
   path: ` + dbPath + `
 
 discovery:
-  enabled: true
   networks:
     - 192.168.1.0/24
   timeout: 5
-  concurrent_scans: 2
 
 provisioning:
   auth_enabled: false
-  cloud_enabled: false
-  mqtt_enabled: false
-  auto_provision: false
   provision_interval: 300
-
-dhcp:
-  network: 192.168.1.0/24
-  start_ip: 192.168.1.100
-  end_ip: 192.168.1.200
-  auto_reserve: false
-
-opnsense:
-  enabled: false
-  host: 192.168.1.1
-  port: 443
-  auto_apply: false
-
-main_app:
-  enabled: false
-
-notifications:
-  enabled: false
-  thresholds:
-    critical_drift_count: 10
-    warning_drift_count: 5
-    max_per_hour: 100
-
-resolution:
-  auto_fix_enabled: false
-  safe_mode: true
-  approval_required: true
-  auto_fix_categories: []
-  excluded_paths: []
 
 metrics:
   enabled: false
-  prometheus_enabled: false
-  prometheus_port: 9090
   collection_interval: 60
-  retention_days: 30
-  enable_http_metrics: false
-  enable_detailed_timing: false
 `
 
 	err := os.WriteFile(configPath, []byte(configContent), 0644)

@@ -509,7 +509,6 @@ func checkStatus() {
 
 	if cfg != nil {
 		fmt.Printf("  Poll Interval: %ds\n", cfg.Provisioning.ProvisionInterval)
-		fmt.Printf("  Auto Provision: %t\n", cfg.Provisioning.AutoProvision)
 	}
 
 	logger.WithFields(map[string]any{

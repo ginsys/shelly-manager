@@ -85,7 +85,6 @@ func TestShellyService_ConfigHandling(t *testing.T) {
 			name: "Empty networks",
 			setupConfig: func() *config.Config {
 				cfg := &config.Config{}
-				cfg.Discovery.Enabled = true
 				cfg.Discovery.Networks = []string{}
 				cfg.Discovery.Timeout = 1
 				return cfg
@@ -95,19 +94,8 @@ func TestShellyService_ConfigHandling(t *testing.T) {
 			name: "Zero timeout",
 			setupConfig: func() *config.Config {
 				cfg := &config.Config{}
-				cfg.Discovery.Enabled = true
 				cfg.Discovery.Networks = []string{"127.0.0.0/30"}
 				cfg.Discovery.Timeout = 0
-				return cfg
-			},
-		},
-		{
-			name: "Disabled discovery",
-			setupConfig: func() *config.Config {
-				cfg := &config.Config{}
-				cfg.Discovery.Enabled = false
-				cfg.Discovery.Networks = []string{"127.0.0.0/30"}
-				cfg.Discovery.Timeout = 5
 				return cfg
 			},
 		},
@@ -436,13 +424,11 @@ func TestShellyService_InitializationEdgeCases(t *testing.T) {
 
 	// Test with extreme config values
 	extremeConfig := &config.Config{}
-	extremeConfig.Discovery.Enabled = true
 	extremeConfig.Discovery.Networks = make([]string, 1000) // Very large network list
 	for i := range extremeConfig.Discovery.Networks {
 		extremeConfig.Discovery.Networks[i] = "127.0.0.0/30"
 	}
-	extremeConfig.Discovery.Timeout = -1           // Negative timeout
-	extremeConfig.Discovery.ConcurrentScans = -100 // Negative concurrency
+	extremeConfig.Discovery.Timeout = -1 // Negative timeout
 
 	service2 := NewService(db, extremeConfig)
 	if service2 == nil {

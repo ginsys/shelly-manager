@@ -307,7 +307,7 @@ spec:
 
         <<- $logging := dict "level" "info" "format" "text" "output" "stdout" >>
         <<- range $key, $value := get $settings "logging" | default dict >><<- $_ := set $logging $key $value >><<- end >>
-        <<- $scan := dict "enabled" true "networks" $networks "enable_mdns" $mdns >>
+        <<- $scan := dict "networks" $networks "enable_mdns" $mdns >>
         <<- range $key, $value := get $settings "discovery" | default dict >><<- $_ := set $scan $key $value >><<- end >>
 
         <<- $security := dict "managed_deployment" true "agent_enrolment" "strict" >>

@@ -29,15 +29,10 @@ func createTestEnvironment(t *testing.T) (*database.Manager, *service.ShellyServ
 
 	testCfg := &config.Config{
 		Discovery: struct {
-			Enabled         bool     `mapstructure:"enabled"`
-			Networks        []string `mapstructure:"networks"`
-			Interval        int      `mapstructure:"interval"`
-			Timeout         int      `mapstructure:"timeout"`
-			EnableMDNS      bool     `mapstructure:"enable_mdns"`
-			EnableSSDP      bool     `mapstructure:"enable_ssdp"`
-			ConcurrentScans int      `mapstructure:"concurrent_scans"`
+			Networks   []string `mapstructure:"networks"`
+			Timeout    int      `mapstructure:"timeout"`
+			EnableMDNS bool     `mapstructure:"enable_mdns"`
 		}{
-			Enabled:  true,
 			Networks: []string{"192.168.1.0/24"},
 			Timeout:  5,
 		},
@@ -210,9 +205,8 @@ func TestServerCommand_Setup(t *testing.T) {
 	// Create test config
 	cfg = &config.Config{
 		Server: config.ServerConfig{
-			Port:     8080,
-			Host:     "localhost",
-			LogLevel: "info",
+			Port: 8080,
+			Host: "localhost",
 		},
 		Database: struct {
 			Path            string            `mapstructure:"path"`

@@ -15,7 +15,6 @@ func TestLoad_ValidConfig(t *testing.T) {
 	configContent := `server:
   port: 9090
   host: 0.0.0.0
-  log_level: "debug"
 
 logging:
   level: "info"
@@ -26,45 +25,17 @@ database:
   path: "/tmp/test.db"
 
 discovery:
-  enabled: true
   networks:
     - 192.168.1.0/24
     - 10.0.0.0/8
-  interval: 600
   timeout: 10
   enable_mdns: false
-  enable_ssdp: true
-  concurrent_scans: 50
 
 provisioning:
   auth_enabled: true
   auth_user: "testuser"
   auth_password: "testpass"
-  cloud_enabled: true
-  mqtt_enabled: true
-  mqtt_server: "mqtt.example.com"
-  device_name_pattern: "device_{mac}"
-  auto_provision: true
   provision_interval: 300
-
-dhcp:
-  network: 10.0.0.0/24
-  start_ip: 10.0.0.100
-  end_ip: 10.0.0.200
-  auto_reserve: true
-
-opnsense:
-  enabled: true
-  host: 192.168.1.1
-  port: 8443
-  api_key: "testkey"
-  api_secret: "testsecret"
-  auto_apply: true
-
-main_app:
-  url: "http://example.com:8080"
-  api_key: "appkey"
-  enabled: false
 `
 
 	err := os.WriteFile(configPath, []byte(configContent), 0644)
@@ -85,10 +56,6 @@ main_app:
 	if config.Server.Host != "0.0.0.0" {
 		t.Errorf("Expected host 0.0.0.0, got %s", config.Server.Host)
 	}
-	if config.Server.LogLevel != "debug" {
-		t.Errorf("Expected log level debug, got %s", config.Server.LogLevel)
-	}
-
 	// Verify logging config
 	if config.Logging.Level != "info" {
 		t.Errorf("Expected logging level info, got %s", config.Logging.Level)
@@ -106,9 +73,6 @@ main_app:
 	}
 
 	// Verify discovery config
-	if !config.Discovery.Enabled {
-		t.Error("Expected discovery to be enabled")
-	}
 	expectedNetworks := []string{"192.168.1.0/24", "10.0.0.0/8"}
 	if len(config.Discovery.Networks) != len(expectedNetworks) {
 		t.Errorf("Expected %d networks, got %d", len(expectedNetworks), len(config.Discovery.Networks))
@@ -118,20 +82,11 @@ main_app:
 			t.Errorf("Expected network %s, got %s", network, config.Discovery.Networks[i])
 		}
 	}
-	if config.Discovery.Interval != 600 {
-		t.Errorf("Expected discovery interval 600, got %d", config.Discovery.Interval)
-	}
 	if config.Discovery.Timeout != 10 {
 		t.Errorf("Expected discovery timeout 10, got %d", config.Discovery.Timeout)
 	}
 	if config.Discovery.EnableMDNS {
 		t.Error("Expected mDNS to be disabled")
-	}
-	if !config.Discovery.EnableSSDP {
-		t.Error("Expected SSDP to be enabled")
-	}
-	if config.Discovery.ConcurrentScans != 50 {
-		t.Errorf("Expected concurrent scans 50, got %d", config.Discovery.ConcurrentScans)
 	}
 
 	// Verify provisioning config
@@ -144,68 +99,8 @@ main_app:
 	if config.Provisioning.AuthPassword != "testpass" {
 		t.Errorf("Expected auth password testpass, got %s", config.Provisioning.AuthPassword)
 	}
-	if !config.Provisioning.CloudEnabled {
-		t.Error("Expected cloud to be enabled")
-	}
-	if !config.Provisioning.MQTTEnabled {
-		t.Error("Expected MQTT to be enabled")
-	}
-	if config.Provisioning.MQTTServer != "mqtt.example.com" {
-		t.Errorf("Expected MQTT server mqtt.example.com, got %s", config.Provisioning.MQTTServer)
-	}
-	if config.Provisioning.DeviceNamePattern != "device_{mac}" {
-		t.Errorf("Expected device name pattern device_{mac}, got %s", config.Provisioning.DeviceNamePattern)
-	}
-	if !config.Provisioning.AutoProvision {
-		t.Error("Expected auto provision to be enabled")
-	}
 	if config.Provisioning.ProvisionInterval != 300 {
 		t.Errorf("Expected provision interval 300, got %d", config.Provisioning.ProvisionInterval)
-	}
-
-	// Verify DHCP config
-	if config.DHCP.Network != "10.0.0.0/24" {
-		t.Errorf("Expected DHCP network 10.0.0.0/24, got %s", config.DHCP.Network)
-	}
-	if config.DHCP.StartIP != "10.0.0.100" {
-		t.Errorf("Expected DHCP start IP 10.0.0.100, got %s", config.DHCP.StartIP)
-	}
-	if config.DHCP.EndIP != "10.0.0.200" {
-		t.Errorf("Expected DHCP end IP 10.0.0.200, got %s", config.DHCP.EndIP)
-	}
-	if !config.DHCP.AutoReserve {
-		t.Error("Expected DHCP auto reserve to be enabled")
-	}
-
-	// Verify OPNSense config
-	if !config.OPNSense.Enabled {
-		t.Error("Expected OPNSense to be enabled")
-	}
-	if config.OPNSense.Host != "192.168.1.1" {
-		t.Errorf("Expected OPNSense host 192.168.1.1, got %s", config.OPNSense.Host)
-	}
-	if config.OPNSense.Port != 8443 {
-		t.Errorf("Expected OPNSense port 8443, got %d", config.OPNSense.Port)
-	}
-	if config.OPNSense.APIKey != "testkey" {
-		t.Errorf("Expected OPNSense API key testkey, got %s", config.OPNSense.APIKey)
-	}
-	if config.OPNSense.APISecret != "testsecret" {
-		t.Errorf("Expected OPNSense API secret testsecret, got %s", config.OPNSense.APISecret)
-	}
-	if !config.OPNSense.AutoApply {
-		t.Error("Expected OPNSense auto apply to be enabled")
-	}
-
-	// Verify main app config
-	if config.MainApp.URL != "http://example.com:8080" {
-		t.Errorf("Expected main app URL http://example.com:8080, got %s", config.MainApp.URL)
-	}
-	if config.MainApp.APIKey != "appkey" {
-		t.Errorf("Expected main app API key appkey, got %s", config.MainApp.APIKey)
-	}
-	if config.MainApp.Enabled {
-		t.Error("Expected main app to be disabled")
 	}
 }
 
@@ -216,7 +111,6 @@ func TestEnvOverrides_PrecedenceAndMapping(t *testing.T) {
 
 	configContent := `server:
   port: 8080
-  log_level: "info"
 database:
   provider: "sqlite"
   dsn: "data/shelly.db"
@@ -227,7 +121,6 @@ database:
 
 	// Set environment variable overrides using SHELLY_ prefix and underscore mapping
 	t.Setenv("SHELLY_SERVER_PORT", "9091")
-	t.Setenv("SHELLY_SERVER_LOG_LEVEL", "debug")
 	t.Setenv("SHELLY_DATABASE_PROVIDER", "postgresql")
 	t.Setenv("SHELLY_DATABASE_DSN", "host=localhost user=app dbname=shelly sslmode=disable")
 
@@ -238,9 +131,6 @@ database:
 
 	if cfg.Server.Port != 9091 {
 		t.Errorf("Expected env override for server.port = 9091, got %d", cfg.Server.Port)
-	}
-	if cfg.Server.LogLevel != "debug" {
-		t.Errorf("Expected env override for server.log_level = debug, got %s", cfg.Server.LogLevel)
 	}
 	if cfg.Database.Provider != "postgresql" {
 		t.Errorf("Expected env override for database.provider = postgresql, got %s", cfg.Database.Provider)
@@ -305,10 +195,6 @@ server:
 	if config.Server.Host != "0.0.0.0" {
 		t.Errorf("Expected default host 0.0.0.0, got %s", config.Server.Host)
 	}
-	if config.Server.LogLevel != "info" {
-		t.Errorf("Expected default log level info, got %s", config.Server.LogLevel)
-	}
-
 	// Verify logging defaults
 	if config.Logging.Level != "info" {
 		t.Errorf("Expected default logging level info, got %s", config.Logging.Level)
@@ -326,9 +212,6 @@ server:
 	}
 
 	// Verify discovery defaults
-	if !config.Discovery.Enabled {
-		t.Error("Expected discovery to be enabled by default")
-	}
 	expectedDefaultNetworks := []string{"192.168.1.0/24"}
 	if len(config.Discovery.Networks) != len(expectedDefaultNetworks) {
 		t.Errorf("Expected %d default networks, got %d", len(expectedDefaultNetworks), len(config.Discovery.Networks))
@@ -336,20 +219,11 @@ server:
 	if config.Discovery.Networks[0] != expectedDefaultNetworks[0] {
 		t.Errorf("Expected default network %s, got %s", expectedDefaultNetworks[0], config.Discovery.Networks[0])
 	}
-	if config.Discovery.Interval != 300 {
-		t.Errorf("Expected default discovery interval 300, got %d", config.Discovery.Interval)
-	}
 	if config.Discovery.Timeout != 5 {
 		t.Errorf("Expected default discovery timeout 5, got %d", config.Discovery.Timeout)
 	}
 	if !config.Discovery.EnableMDNS {
 		t.Error("Expected mDNS to be enabled by default")
-	}
-	if !config.Discovery.EnableSSDP {
-		t.Error("Expected SSDP to be enabled by default")
-	}
-	if config.Discovery.ConcurrentScans != 20 {
-		t.Errorf("Expected default concurrent scans 20, got %d", config.Discovery.ConcurrentScans)
 	}
 }
 
@@ -499,11 +373,8 @@ discovery:
 	if config.Server.Port != 8080 {
 		t.Errorf("Expected default port 8080, got %d", config.Server.Port)
 	}
-	if config.Discovery.Interval != 300 {
-		t.Errorf("Expected default discovery interval 300, got %d", config.Discovery.Interval)
-	}
-	if !config.Discovery.Enabled {
-		t.Error("Expected discovery to be enabled by default")
+	if !config.Discovery.EnableMDNS {
+		t.Error("Expected mDNS to be enabled by default")
 	}
 }
 
@@ -533,7 +404,6 @@ func TestSetDefaults(t *testing.T) {
 	}{
 		{"server.port", config.Server.Port, 8080},
 		{"server.host", config.Server.Host, "0.0.0.0"},
-		{"server.log_level", config.Server.LogLevel, "info"},
 		{"logging.level", config.Logging.Level, "info"},
 		{"logging.format", config.Logging.Format, "text"},
 		{"logging.output", config.Logging.Output, "stdout"},
@@ -544,28 +414,11 @@ func TestSetDefaults(t *testing.T) {
 		// 0 means "the provider's own pool" (GetDatabaseConfig); the key is still registered for env overrides
 		{"database.max_open_conns", config.Database.MaxOpenConns, 0},
 		{"database.max_idle_conns", config.Database.MaxIdleConns, 0},
-		{"discovery.enabled", config.Discovery.Enabled, true},
-		{"discovery.interval", config.Discovery.Interval, 300},
 		{"discovery.timeout", config.Discovery.Timeout, 5},
 		{"discovery.enable_mdns", config.Discovery.EnableMDNS, true},
-		{"discovery.enable_ssdp", config.Discovery.EnableSSDP, true},
-		{"discovery.concurrent_scans", config.Discovery.ConcurrentScans, 20},
 		{"provisioning.auth_enabled", config.Provisioning.AuthEnabled, false},
 		{"provisioning.auth_user", config.Provisioning.AuthUser, "admin"},
-		{"provisioning.cloud_enabled", config.Provisioning.CloudEnabled, false},
-		{"provisioning.mqtt_enabled", config.Provisioning.MQTTEnabled, false},
-		{"provisioning.device_name_pattern", config.Provisioning.DeviceNamePattern, "shelly_{type}_{mac}"},
-		{"provisioning.auto_provision", config.Provisioning.AutoProvision, false},
 		{"provisioning.provision_interval", config.Provisioning.ProvisionInterval, 600},
-		{"dhcp.network", config.DHCP.Network, "192.168.1.0/24"},
-		{"dhcp.start_ip", config.DHCP.StartIP, "192.168.1.100"},
-		{"dhcp.end_ip", config.DHCP.EndIP, "192.168.1.199"},
-		{"dhcp.auto_reserve", config.DHCP.AutoReserve, false},
-		{"opnsense.enabled", config.OPNSense.Enabled, false},
-		{"opnsense.port", config.OPNSense.Port, 443},
-		{"opnsense.auto_apply", config.OPNSense.AutoApply, false},
-		{"main_app.url", config.MainApp.URL, "http://localhost:8080"},
-		{"main_app.enabled", config.MainApp.Enabled, true},
 	}
 
 	for _, test := range tests {

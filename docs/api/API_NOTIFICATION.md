@@ -9,6 +9,11 @@ All endpoints return the standard API wrapper with `success|error`, `data`, opti
 admin key configured the routes are open. Even with the key, a read never returns a credential stored in a
 channel's config (see "Secrets in a channel's config").
 
+**Mail server.** Email channels use `notifications.email` from the server's configuration. With `smtp_user`
+empty no login is sent; with a user name set, the server must offer AUTH. The mail is encrypted when the server
+offers STARTTLS, and its certificate is checked then; otherwise it goes unencrypted. A password is sent only over
+TLS or to `localhost`, `127.0.0.1` or `::1`, else the send fails. Implicit TLS (port 465) is not supported.
+
 ## Endpoints
 
 - Channels

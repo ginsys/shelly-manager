@@ -274,7 +274,7 @@ database:
 discovery:
   networks:
     - 192.168.1.0/24
-  timeout: 5s
+  timeout: 5
 
 security:
   # No key here: set SHELLY_SECURITY_ADMIN_API_KEY and SHELLY_SECURITY_AGENT_API_KEY (see Environment Variables)

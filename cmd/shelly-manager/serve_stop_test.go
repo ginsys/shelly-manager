@@ -95,7 +95,7 @@ func serverCommand(t *testing.T, binary, addr, extra string) (*exec.Cmd, *locked
 	config := "server:\n  host: 127.0.0.1\n  port: " + port + "\n" +
 		"logging:\n  level: info\n  format: text\n  output: stderr\n" +
 		"database:\n  path: " + strconv.Quote(filepath.Join(dir, "server.db")) + "\n" +
-		"discovery:\n  enabled: false\n  enable_mdns: false\n  enable_ssdp: false\n  networks: []\n" +
+		"discovery:\n  enable_mdns: false\n  networks: []\n" +
 		extra
 	path := filepath.Join(dir, "config.yaml")
 	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {

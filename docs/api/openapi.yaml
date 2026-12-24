@@ -4187,6 +4187,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIResponse'
+        '400':
+          description: The body is not valid, or the network named or a configured one is IPv6 (discovery scans IPv4 only)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
 
   /api/v1/provisioning/status:
     get:

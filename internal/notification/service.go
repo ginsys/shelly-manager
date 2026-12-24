@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/smtp"
 	"net/url"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,7 +52,6 @@ type EmailSMTPConfig struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 	From     string `json:"from"`
-	TLS      bool   `json:"tls"`
 }
 
 // NewService creates a new notification service
@@ -806,11 +807,14 @@ func (s *Service) sendEmail(ctx context.Context, channel *NotificationChannel, h
 	for _, recipient := range config.Recipients {
 		msg := fmt.Sprintf("To: %s\r\nSubject: %s\r\n\r\n%s", recipient, subject, body)
 
-		// SMTP authentication
-		auth := smtp.PlainAuth("", smtpConfig.Username, smtpConfig.Password, smtpConfig.Host)
+		// Log in only with a user name: a server without AUTH takes mail from nobody who tries to.
+		var auth smtp.Auth
+		if smtpConfig.Username != "" {
+			auth = smtp.PlainAuth("", smtpConfig.Username, smtpConfig.Password, smtpConfig.Host)
+		}
 
 		// Send email
-		addr := fmt.Sprintf("%s:%d", smtpConfig.Host, smtpConfig.Port)
+		addr := net.JoinHostPort(smtpConfig.Host, strconv.Itoa(smtpConfig.Port))
 		if err := smtp.SendMail(addr, auth, smtpConfig.From, []string{recipient}, []byte(msg)); err != nil {
 			return fmt.Errorf("failed to send email to %s: %w", recipient, err)
 		}

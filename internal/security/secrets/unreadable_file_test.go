@@ -10,14 +10,12 @@ import (
 	"github.com/ginsys/shelly-manager/internal/config"
 )
 
-// secretVariables are the seven variables ApplyToConfig reads, each with the config field it fills.
+// secretVariables are the five variables besides the metrics key that ApplyToConfig reads, each with the config field it fills.
 var secretVariables = []struct {
 	name string
 	get  func(*config.Config) *string
 }{
 	{"SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD", func(c *config.Config) *string { return &c.Notifications.Email.SMTPPassword }},
-	{"SHELLY_OPNSENSE_API_KEY", func(c *config.Config) *string { return &c.OPNSense.APIKey }},
-	{"SHELLY_OPNSENSE_API_SECRET", func(c *config.Config) *string { return &c.OPNSense.APISecret }},
 	{"SHELLY_SECURITY_ADMIN_API_KEY", func(c *config.Config) *string { return &c.Security.AdminAPIKey }},
 	{"SHELLY_SECURITY_AGENT_API_KEY", func(c *config.Config) *string { return &c.Security.AgentAPIKey }},
 	{"SHELLY_API_KEY", func(c *config.Config) *string { return &c.API.Key }},

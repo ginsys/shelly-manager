@@ -24,9 +24,8 @@ import (
 func TestConfig() *config.Config {
 	return &config.Config{
 		Server: config.ServerConfig{
-			Port:     8080,
-			Host:     "127.0.0.1",
-			LogLevel: "debug",
+			Port: 8080,
+			Host: "127.0.0.1",
 		},
 		Database: struct {
 			Path            string            `mapstructure:"path"`
@@ -45,23 +44,15 @@ func TestConfig() *config.Config {
 			Path: ":memory:", // Use in-memory SQLite for tests
 		},
 		Discovery: struct {
-			Enabled         bool     `mapstructure:"enabled"`
-			Networks        []string `mapstructure:"networks"`
-			Interval        int      `mapstructure:"interval"`
-			Timeout         int      `mapstructure:"timeout"`
-			EnableMDNS      bool     `mapstructure:"enable_mdns"`
-			EnableSSDP      bool     `mapstructure:"enable_ssdp"`
-			ConcurrentScans int      `mapstructure:"concurrent_scans"`
+			Networks   []string `mapstructure:"networks"`
+			Timeout    int      `mapstructure:"timeout"`
+			EnableMDNS bool     `mapstructure:"enable_mdns"`
 		}{
-			Enabled: true,
 			// A test config scans the loopback and sends no mDNS query, so a test that
 			// reaches discovery by mistake stays on this host.
-			Networks:        []string{"127.0.0.0/30"},
-			Interval:        300,
-			Timeout:         2,
-			EnableMDNS:      false,
-			EnableSSDP:      true,
-			ConcurrentScans: 10,
+			Networks:   []string{"127.0.0.0/30"},
+			Timeout:    2,
+			EnableMDNS: false,
 		},
 	}
 }
@@ -321,20 +312,15 @@ func CreateTestConfigFile(t *testing.T, cfg *config.Config) string {
 	content := `server:
   port: 8080
   host: 127.0.0.1
-  log_level: "debug"
 
 database:
   path: ":memory:"
 
 discovery:
-  enabled: true
   networks:
     - 127.0.0.0/30
-  interval: 300
   timeout: 2
   enable_mdns: false
-  enable_ssdp: true
-  concurrent_scans: 10
 `
 
 	if err := os.WriteFile(configFile, []byte(content), 0644); err != nil {

@@ -24,12 +24,9 @@ services:
       - SHELLY_SERVER_TLS_KEY_FILE=${SERVER_TLS_KEY_FILE:-}
 
       # Discovery Configuration
-      - SHELLY_DISCOVERY_ENABLED=${DISCOVERY_ENABLED:-true}
       - SHELLY_DISCOVERY_NETWORKS=${DISCOVERY_NETWORKS:-192.168.1.0/24}
-      - SHELLY_DISCOVERY_INTERVAL=${DISCOVERY_INTERVAL:-300}
 
       # Provisioning Configuration
-      - SHELLY_PROVISIONING_AUTO_PROVISION=${PROVISIONING_AUTO:-false}
       - SHELLY_PROVISIONING_PROVISION_INTERVAL=${PROVISIONING_INTERVAL:-600}
 
       # Logging Configuration
@@ -42,18 +39,14 @@ services:
       # The key the provisioner agent sends. It opens the five agent routes only.
       - SHELLY_SECURITY_AGENT_API_KEY=${AGENT_API_KEY:-}
       - SHELLY_EXPORT_OUTPUT_DIRECTORY=${EXPORT_OUTPUT_DIR:-}
-      # SMTP / OPNSense secrets (prefer *_FILE mounted from Docker secrets)
+      # SMTP password (prefer the _FILE form, mounted from Docker secrets)
       # - SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD=${SMTP_PASSWORD:-}
-      # - SHELLY_OPNSENSE_API_KEY=${OPNSENSE_API_KEY:-}
-      # - SHELLY_OPNSENSE_API_SECRET=${OPNSENSE_API_SECRET:-}
       # Or file-based:
       # - SHELLY_SECURITY_ADMIN_API_KEY_FILE=/run/secrets/admin_key
       # - SHELLY_SECURITY_AGENT_API_KEY_FILE=/run/secrets/agent_api_key
       #   For these two keys the file line can stay beside the plain line above: an empty plain variable
       #   falls through to its _FILE form, and a plain variable with a value wins over it.
       # - SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD_FILE=/run/secrets/smtp_password
-      # - SHELLY_OPNSENSE_API_KEY_FILE=/run/secrets/opnsense_key
-      # - SHELLY_OPNSENSE_API_SECRET_FILE=/run/secrets/opnsense_secret
     networks:
       - shelly-net
     restart: unless-stopped

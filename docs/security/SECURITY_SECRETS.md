@@ -11,8 +11,6 @@ Supported secret keys (value or `_FILE`):
 - SHELLY_SECURITY_AGENT_API_KEY (the manager's agent key)
 - SHELLY_SECURITY_METRICS_API_KEY (opens the Prometheus address, nothing else)
 - SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD
-- SHELLY_OPNSENSE_API_KEY
-- SHELLY_OPNSENSE_API_SECRET
 - SHELLY_API_KEY (provisioner agent: send it the agent key, never the admin key)
 - SHELLY_PROVISIONING_AGENT_SEED (provisioner agent: the seed that makes its signing key; 64 hexadecimal characters. `shelly-provisioner seed` prints a new one, so its output belongs in the secret store and nowhere else. The agent never logs, prints or sends it, and it has no flag. The manager reads the variable too, because both programs share one table, and uses it nowhere.)
 
@@ -56,9 +54,6 @@ environment:
   - SHELLY_EXPORT_OUTPUT_DIRECTORY=${EXPORT_OUTPUT_DIR}
   # SMTP (prefer using *_FILE mounted from Docker secrets)
   - SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD=${SMTP_PASSWORD:-}
-  # OPNSense
-  - SHELLY_OPNSENSE_API_KEY=${OPNSENSE_API_KEY:-}
-  - SHELLY_OPNSENSE_API_SECRET=${OPNSENSE_API_SECRET:-}
   # Provisioner agent: sends the agent key (the admin key if AGENT_API_KEY is unset)
   - SHELLY_API_KEY=${AGENT_API_KEY:-${ADMIN_API_KEY:-}}
 ```
@@ -70,8 +65,6 @@ For Docker/Compose or Kubernetes mounts, point `*_FILE` env vars to file paths:
 ```
 environment:
   - SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD_FILE=/run/secrets/smtp_password
-  - SHELLY_OPNSENSE_API_KEY_FILE=/run/secrets/opnsense_key
-  - SHELLY_OPNSENSE_API_SECRET_FILE=/run/secrets/opnsense_secret
   - SHELLY_SECURITY_ADMIN_API_KEY_FILE=/run/secrets/admin_key
   - SHELLY_SECURITY_AGENT_API_KEY_FILE=/run/secrets/agent_api_key
 volumes:
@@ -109,16 +102,6 @@ env:
       secretKeyRef:
         name: shelly-manager-secrets
         key: SMTP_PASSWORD
-  - name: SHELLY_OPNSENSE_API_KEY
-    valueFrom:
-      secretKeyRef:
-        name: shelly-manager-secrets
-        key: OPNSENSE_API_KEY
-  - name: SHELLY_OPNSENSE_API_SECRET
-    valueFrom:
-      secretKeyRef:
-        name: shelly-manager-secrets
-        key: OPNSENSE_API_SECRET
 ```
 
 Note: You can also mount secrets as files and use the `*_FILE` variant, but `secretKeyRef` to env is simplest in Kubernetes.
@@ -137,10 +120,6 @@ export:
 notifications:
   email:
     smtp_password: ""
-
-opnsense:
-  api_key: ""
-  api_secret: ""
 ```
 
 ## Security Tips

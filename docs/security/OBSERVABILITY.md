@@ -79,7 +79,7 @@ The server exposes baseline HTTP metrics via the `/metrics/prometheus` handler. 
 - `shelly_http_request_duration_seconds{method, path}`
 - `shelly_http_response_size_bytes{method, path}`
 
-Use `metrics.prometheus_enabled: true` in config and scrape `/metrics/prometheus`.
+Scrape `GET /api/v1/metrics/prometheus`. `metrics.enabled: false` removes it; `security.metrics_api_key` limits who reads it (see [Secrets](SECURITY_SECRETS.md)).
 
 ## Real-Time Metrics via WebSocket
 
