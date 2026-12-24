@@ -76,6 +76,8 @@ VOLUME ["/data"]
 
 # Set environment variables
 ENV SHELLY_DATABASE_PATH=/data/shelly.db
+# Backups and exports go on the volume too: the default is a folder under /app, which a new container loses.
+ENV SHELLY_EXPORT_OUTPUT_DIRECTORY=/data/exports
 
 # Health check: ask the server (the body, because /healthz answers 200 when the database check
 # fails). The port is the one compose sets; a port set only in a mounted config file is not seen.

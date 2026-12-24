@@ -1,0 +1,39 @@
+# The Shelly Manager server, for people who install it with Docker. It needs no copy of the repository.
+# Read docs/guides/docker.md first: the .env file beside this one holds the version and the admin key.
+services:
+  shelly-manager:
+    image: ghcr.io/ginsys/shelly-manager:${TAG:?set TAG in .env to the release you install, for example vX.Y.Z}
+    # Every line of .env reaches the server, so any SHELLY_ setting can stand there. The file is not
+    # required here, so that a missing one is answered by the message that names what is missing.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SHELLY_SECURITY_ADMIN_API_KEY: ${SHELLY_SECURITY_ADMIN_API_KEY:?set SHELLY_SECURITY_ADMIN_API_KEY in .env to a long random key}
+      # The server refuses to start without the key, and nothing changes it while it runs.
+      SHELLY_SECURITY_MANAGED_DEPLOYMENT: "true"
+      # The port inside the container. PUBLISH_PORT moves the one on your computer.
+      SHELLY_SERVER_PORT: "8080"
+      # On the volume, so that backups and exports survive a new container.
+      SHELLY_EXPORT_OUTPUT_DIRECTORY: /data/exports
+    ports:
+      - "${PUBLISH_ADDRESS:-0.0.0.0}:${PUBLISH_PORT:-8080}:8080"
+    volumes:
+      - data:/data
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    # A stop finishes the running requests, and applying settings to many devices may take 5 minutes.
+    stop_grace_period: 6m
+    healthcheck:
+      # $$ keeps Compose from filling in the variable: the container reads its own, and uses https when
+      # the certificate variable is set.
+      test: ["CMD-SHELL", "wget -q --no-check-certificate -O - http$${SHELLY_SERVER_TLS_CERT_FILE:+s}://127.0.0.1:8080/healthz | grep -q '\"status\":\"ok\"'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  data:
