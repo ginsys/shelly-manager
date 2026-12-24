@@ -19,6 +19,12 @@ is.
 - **Table locks are waited for briefly** (500 ms on PostgreSQL, 1 s on MySQL), so that requests of a
   running server do not queue behind the upgrade. The step is then undone or repeated later. The log
   says every 10 seconds what the start waits for. After 15 minutes of waiting in total the start fails.
+- **A statement that gets no answer ends the start** on PostgreSQL and MySQL; the error says
+  `not finished after` and the limit. One try of a step, and the record of which servers may use the
+  database, has 15 minutes. The statements that take the upgrade lock, create or read the step record,
+  list the servers or end a connection have 10 seconds. Look for what holds the statement up, for
+  example an open transaction or a database server that no longer answers, then start again: a step
+  that has no record runs again.
 - **SQLite** switches foreign key enforcement off for the duration of a step and fails the step if it
   left a new broken reference. References that were broken before stay as they are. A table whose
   references SQLite cannot check (its key is wrong) is not checked; the log names it.
@@ -30,7 +36,8 @@ not take the upgrade lock and changes the schema at its own start.
 
 Every running server has a row in the `running_servers` table with the highest step it knows. It
 renews the row every 5 seconds; the row counts for 60 seconds after the last renewal. The database's
-clock measures both.
+clock measures both. A server that stops cleanly removes its row, so a newer server does not wait
+for it.
 
 A step that an older server cannot work with does this:
 
@@ -38,8 +45,8 @@ A step that an older server cannot work with does this:
    keep running and keep the database as it was. After 15 minutes of waiting the start fails.
 2. It records the need in `server_requirement`. From then on an older server is refused: it does not
    start, its `/readyz` answers 503, and on PostgreSQL and MySQL it gets no new connection.
-3. It ends the connections that older servers still hold, for example of a server that lost the
-   network and returns later. Then the step runs.
+3. It ends the connections that older servers still hold to this database, for example of a server
+   that lost the network and returns later. Then the step runs.
 
 A step that only adds does none of this, and older servers go on.
 
