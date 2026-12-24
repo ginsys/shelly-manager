@@ -4,6 +4,43 @@ All notable changes to this project are documented here. The project follows Con
 
 ## [Unreleased]
 
+## [0.7.0-beta.2] - 2026-12-24
+
+### Added
+- The cluster test for developers also runs with PostgreSQL, external or created
+  by CloudNativePG, and with MySQL, and upgrades them under load
+  (`go run ./test/cluster --db postgres|cnpg|mysql`). Refs ginsys/shelly-manager#959.
+- The documentation is published as a site at https://ginsys.github.io/shelly-manager/, built from
+  `main`. `make site` runs the same build on your computer. Refs ginsys/shelly-manager#997.
+- A guide and a Compose file for installing the server with Docker, without a copy of the repository,
+  with a chosen version and an admin key. Refs ginsys/shelly-manager#1006.
+- Shelly Manager installs on Kubernetes without Flux: a new guide, `kubectl apply -k` on the release's own
+  files, and those files as a download with a checksum on the release page, from the next release on. Refs
+  ginsys/shelly-manager#1006.
+
+### Removed
+- `POST /api/v1/discover` no longer offers `import_config`. It had no effect: discovery
+  tries to import the configuration of every device it finds and stores, and a request that still
+  sends the setting as true or false is answered as before. Refs ginsys/shelly-manager#986.
+
+### Fixed
+- The MySQL settings `readTimeout`, `writeTimeout`, `maxAllowedPacket`, `parseTime` and `serverName` in the `database.options` of the configuration file now have an effect. They were ignored until now: the server now uses the value you wrote, unless the DSN gives the same parameter, and refuses to start with a value that cannot be read or with `serverName`, which is not supported. Remove `parseTime: "false"` if you have it: the server cannot read time columns with it. Refs ginsys/shelly-manager#959.
+- A MySQL DSN without `parseTime`, as the documents write it, no longer makes
+  the server fail to read time columns: `parseTime=true` is now a default.
+  Refs ginsys/shelly-manager#959.
+- Saving a template under a name that is in use now says that a template with this
+  name already exists, instead of reporting a server error. Fixes ginsys/shelly-manager#1005.
+- With Docker, backups and exports are kept on the data volume and survive a new container: the image
+  and the Compose files put them in `/data/exports`. A new container does not have what an older one
+  holds, so before you upgrade from v0.7.0-beta.1 or older, bring your backup over as the section
+  "From v0.7.0-beta.1 or older" of `docs/guides/docker.md` says. The image setting wins over
+  `export.output_directory` in a configuration file that you mount; `sync.export_base_dir` still wins
+  over both, and a restore from the web page now looks in that folder too. Refs
+  ginsys/shelly-manager#1006.
+- A renewed CA certificate of the PostgreSQL database is used for new connections without a restart
+  of the server. A wrong certificate is now reported as such, also where another address of the same
+  host name refuses the connection. Fixes ginsys/shelly-manager#1007.
+
 ## [0.7.0-beta.1] - 2026-12-24
 
 ### Added
