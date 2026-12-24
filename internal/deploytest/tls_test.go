@@ -52,6 +52,14 @@ func TestPodCertificate(t *testing.T) {
 				}
 			}
 			require.NotEmpty(t, mounted, "the certificate is not mounted")
+			var secret any
+			volumes, _ := r.Find("Deployment", "shelly-manager").Get("spec", "template", "spec", "volumes").([]any)
+			for _, v := range volumes {
+				if volume := Object(v.(map[string]any)); volume.Get("name") == "tls" {
+					secret = volume.Get("secret", "secretName")
+				}
+			}
+			assert.Equal(t, c.params["internalTLSSecret"], secret, "the certificate comes from another Secret")
 			assert.Equal(t, path.Join(mounted, "tls.crt"), settings.Server.TLS.CertFile)
 			assert.Equal(t, path.Join(mounted, "tls.key"), settings.Server.TLS.KeyFile)
 		})

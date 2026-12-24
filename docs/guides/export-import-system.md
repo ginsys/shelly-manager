@@ -130,10 +130,12 @@ of the live database and its `-wal` and `-journal`, all beside the database file
 backup that does not fit, with the numbers. The `.pre-restore` copy stays until the next
 restore replaces it, or a rollback uses it. PostgreSQL and MySQL answer `501`: restore is for SQLite only.
 
-Not detected: a backup made by a newer version. The schema has no version number; extra
-columns in a newer backup are ignored and missing ones are added at start. A backup made
-while the database had uncheckpointed writes can miss them, because the backup copies the
-file as it is.
+Not detected at restore: a backup made by a newer version. The next start decides. Where
+the database in the backup records that it needs a newer server, the server does not start
+and says so; after a staged restore it puts the previous database back and starts on that.
+Otherwise the server starts, runs the upgrade steps the backup has no record of, and leaves
+columns it does not know alone. Release v0.7.0-beta.0 and earlier do not check this. A
+backup holds every write committed before it was made.
 
 A killed apply is safe to repeat: the next start, or the next run of the command below, goes on
 with it and does not make the `.pre-restore` copy a second time.
