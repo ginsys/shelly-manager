@@ -86,6 +86,7 @@ func TestReleasePackageRefusals(t *testing.T) {
 		{"placeholder left", left, releaseVersion, releaseServer, "options/left.yaml:1:tag: v0.0.0"},
 		{"placeholder twice", twice, releaseVersion, releaseServer, "2 times, not once"},
 		{"version", Dir(), "1.2.3", releaseServer, "version must be"},
+		{"tag alone", Dir(), releaseVersion, "ghcr.io/ginsys/shelly-manager:v1.2.3", "no digest"},
 		{"empty digest", Dir(), releaseVersion, "ghcr.io/ginsys/shelly-manager:v1.2.3@", "not a whole sha256 digest"},
 		{"false for a digest", Dir(), releaseVersion, "ghcr.io/ginsys/shelly-manager:v1.2.3@false", "not a whole sha256 digest"},
 		{"stand-in", Dir(), releaseVersion, standIn, "stand-in digest outside a dry run"},
@@ -100,10 +101,12 @@ func TestReleasePackageRefusals(t *testing.T) {
 		})
 	}
 
-	out := filepath.Join(t.TempDir(), "package")
-	output, err := releaseScript(t, "package-kubernetes.sh", []string{"PACKAGE_STAND_IN=1"},
-		Dir(), out, releaseVersion, standIn, releaseAgent)
-	require.NoError(t, err, output)
+	for _, server := range []string{standIn, "registry.local:5000/shelly-manager:v1.2.3"} {
+		out := filepath.Join(t.TempDir(), "package")
+		output, err := releaseScript(t, "package-kubernetes.sh", []string{"PACKAGE_STAND_IN=1"},
+			Dir(), out, releaseVersion, server, releaseAgent)
+		require.NoError(t, err, output)
+	}
 }
 
 // Stand-ins for flux and gh: the decision to push is what is tested, without a registry.

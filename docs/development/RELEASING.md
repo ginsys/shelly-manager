@@ -96,7 +96,7 @@ back, is in [upgrade-and-rollback.md](../guides/upgrade-and-rollback.md).
   jobs of the same run: the publish step refuses a tag that already has a release, so it cannot publish
   twice. If the tag cannot be used, run `skip-prerelease-number`, then release again.
 - **The package job is red:** re-run the failed jobs only. A package that is already there with the same
-  files is not pushed again, and is signed. Do not re-run all jobs: that builds the images again, their
-  digests change, and the run refuses to replace the published version.
+  files is not pushed again, and is signed. Re-running all jobs does not work: the release job refuses a
+  tag that exists.
 - A refused step on the first real run may mean the App or the environment is not set up as above.
   Report it on ginsys/shelly-manager#846.
