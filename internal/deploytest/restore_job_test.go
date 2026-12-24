@@ -33,6 +33,7 @@ func TestRestoreJob(t *testing.T) {
 		require.NotNil(t, server[key], key)
 		assert.Equal(t, server[key], pod[key], key)
 	}
+	assert.Equal(t, "RuntimeDefault", pod.Get("securityContext", "seccompProfile", "type"), "as under Docker")
 	for _, key := range []string{"hostNetwork", "hostPID", "hostIPC", "initContainers"} {
 		assert.Nil(t, pod[key], key)
 	}

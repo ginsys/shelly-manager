@@ -20,6 +20,8 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: restore
           # With a private registry, change this and add your imagePullSecrets above.

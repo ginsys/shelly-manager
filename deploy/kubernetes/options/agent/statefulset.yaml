@@ -34,6 +34,9 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         fsGroup: 10001
+        # As under Docker: without it a pod runs with no seccomp profile.
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: agent
           image: ghcr.io/ginsys/shelly-provisioner
