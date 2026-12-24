@@ -148,9 +148,11 @@ server serves it at `/`, so no separate frontend build is needed to run the imag
 ### Kubernetes
 
 A Flux Operator ResourceSet installs the server with SQLite, PostgreSQL or MySQL, and with a Gateway or Ingress
-route if you want one. It works from the first release that publishes the package.
+route if you want one. It works from the first release that publishes the package. Without Flux, apply the
+release's YAML files with `kubectl`.
 
 - [Install on Kubernetes](docs/guides/kubernetes.md)
+- [Install on Kubernetes without Flux](docs/guides/kubernetes-without-flux.md)
 - [All parameters](docs/guides/kubernetes-parameters.md)
 - [Upgrade, back up and restore](docs/guides/kubernetes-upgrade-and-recovery.md)
 

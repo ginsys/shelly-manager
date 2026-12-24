@@ -25,7 +25,8 @@ nav:
   - Home: index.md
   - Installation:
       - Docker: guides/docker.md
-      - Kubernetes: guides/kubernetes.md
+      - Kubernetes with Flux: guides/kubernetes.md
+      - Kubernetes without Flux: guides/kubernetes-without-flux.md
       - Kubernetes parameters: guides/kubernetes-parameters.md
       - Wi-Fi agent: guides/wifi-agent.md
   - User guides:

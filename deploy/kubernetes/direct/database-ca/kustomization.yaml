@@ -1,0 +1,27 @@
+# For an external PostgreSQL whose certificate your own CA signed, in an installation without Flux:
+# docs/guides/kubernetes-without-flux.md. The CA is the key "ca.crt" of the Secret
+# shelly-manager-database-ca; the settings file names it as sslrootcert.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: shelly-manager
+      spec:
+        template:
+          spec:
+            containers:
+              - name: server
+                volumeMounts:
+                  - name: database-ca
+                    mountPath: /etc/shelly-database-ca
+                    readOnly: true
+            volumes:
+              - name: database-ca
+                secret:
+                  secretName: shelly-manager-database-ca
+                  items:
+                    - key: ca.crt
+                      path: ca.crt

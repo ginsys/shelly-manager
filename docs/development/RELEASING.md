@@ -68,8 +68,9 @@ A real run that makes a tag (`release` and the three `release-as-*`):
 7. The run pushes that package as `oci://ghcr.io/ginsys/shelly-manager/deploy:<tag>`, signs its digest with
    cosign without a stored key, and checks the signature against the signer that the installation asks
    for.
-8. The run makes the GitHub pre-release (never Latest) with the archives, `SHA256SUMS` and the notes. The
-   notes name the package and the commit it was built from.
+8. The run makes the GitHub pre-release (never Latest) with the archives, `SHA256SUMS` and the notes. One of
+   the archives, `shelly-manager-kubernetes-<tag>.tar.gz`, holds the files of the package, for an installation
+   without Flux. The notes name the package and the commit it was built from.
 
 If `main` moves during the wait, the workflow closes the pull request, deletes its branch and makes no
 tag. Nothing reached `main`. Run the release again.
