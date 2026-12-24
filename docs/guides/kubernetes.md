@@ -47,9 +47,9 @@ So give nobody else write access to your parameter file, and use the namespace f
 2. Apply the prerequisites yourself.
 
    ```sh
-   mkdir shelly-manager-deploy
-   flux pull artifact oci://ghcr.io/ginsys/shelly-manager/deploy:vX.Y.Z --output shelly-manager-deploy
-   kubectl -n shelly-manager apply -k shelly-manager-deploy/prerequisites
+   mkdir -p shelly-manager-deploy
+   flux pull artifact oci://ghcr.io/ginsys/shelly-manager/deploy:vX.Y.Z --output shelly-manager-deploy &&
+     kubectl -n shelly-manager apply -k shelly-manager-deploy/prerequisites
    ```
 
 3. Create the Secrets your parameters name. Each needs the keys listed under
@@ -219,7 +219,7 @@ shows the same one as pending: compare them and approve it. What it looks like w
 | You see | Cause, and where to read it |
 |---|---|
 | no pod | `kubectl -n shelly-manager describe statefulset shelly-agent`: its events say why, for example Pod Security |
-| no StatefulSet | The ResourceSet shows a refused parameter. Or `kubectl -n shelly-manager describe kustomization shelly-manager-agent` shows what Kubernetes refused, such as a wrong node label or a request above its limit |
+| no StatefulSet, or a change that does not arrive | The ResourceSet shows a refused parameter. Or `kubectl -n shelly-manager describe kustomization shelly-manager-agent` shows what Kubernetes refused, such as a wrong node label or a request above its limit |
 | `Pending` | No node fits `agent.nodeSelector`: `kubectl -n shelly-manager describe pod shelly-agent-0` |
 | `ContainerCreating` that stays | In the same `describe`: the node has no D-Bus socket, or a Secret, the ConfigMap or one of their keys is missing |
 | `The Wi-Fi card cannot be used` in the log | The `problem` field says why: the card's name, NetworkManager, or the user of step 1 |

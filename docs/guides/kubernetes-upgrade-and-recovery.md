@@ -43,8 +43,8 @@ time and before you change the tag:
 
 ```sh
 mkdir -p shelly-manager-deploy
-flux pull artifact oci://ghcr.io/ginsys/shelly-manager/deploy:vX.Y.Z --output shelly-manager-deploy
-kubectl -n shelly-manager apply -k shelly-manager-deploy/prerequisites
+flux pull artifact oci://ghcr.io/ginsys/shelly-manager/deploy:vX.Y.Z --output shelly-manager-deploy &&
+  kubectl -n shelly-manager apply -k shelly-manager-deploy/prerequisites
 ```
 
 Then change the tag of your OCIRepository. If you set `images.server` or `images.agent`, change it to the same
@@ -120,9 +120,9 @@ as the server is back.
    ```
 
    Outside the cluster, run `docker compose stop agent` on the agent's machine.
-2. Start the server. Cancel the old tasks on the Provisioning Tasks page, and on the Provisioning Agents page remove
-   or reject the agents that you do not want. The agents are as they were at the backup: one you removed or rejected
-   since is back.
+2. Restore the database, as below. Then start the server. Cancel the old tasks on the Provisioning Tasks page, and
+   on the Provisioning Agents page reject the agents that you do not want. The agents are as they were at the backup:
+   one you rejected since is back.
 3. Only then start the agent again. One that you approved after the backup asks for approval again.
 
 ### Restore SQLite
@@ -237,6 +237,6 @@ The agent in the cluster needs its own restart after a change of its key, its se
 kubectl -n shelly-manager rollout restart statefulset/shelly-agent --field-manager=flux-client-side-apply
 ```
 
-A new seed is a new identity, which you approve again. Remove or reject the old one on the Provisioning Agents
-page: it stays approved otherwise, also when you changed the seed because it leaked. For the agent key, an agent
+A new seed is a new identity, which you approve again. Reject the old one on the Provisioning Agents page: it
+stays approved otherwise, also when you changed the seed because it leaked. For the agent key, an agent
 outside the cluster needs the new key on its machine and a restart.
