@@ -320,7 +320,7 @@ func (eh *SyncHandlers) CreateBackup(w http.ResponseWriter, r *http.Request) {
 			if requestBody.Format != "" {
 				return requestBody.Format
 			}
-			return "sma"
+			return "sqlite"
 		}(),
 		Config:  requestBody.Config,
 		Filters: requestBody.Filters,
