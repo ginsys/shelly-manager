@@ -145,12 +145,12 @@ server serves it at `/`, so no separate frontend build is needed to run the imag
 
 ### Kubernetes
 
-```bash
-make docker-build
-kubectl apply -k deploy/kubernetes/kustomize/overlays/production/
-```
+A Flux Operator ResourceSet installs the server with SQLite, PostgreSQL or MySQL, and with a Gateway or Ingress
+route if you want one. It works from the first release that publishes the package.
 
-See [deploy/kubernetes/README.md](deploy/kubernetes/README.md) for Kustomize, Helm, and other deployment options.
+- [Install on Kubernetes](docs/guides/kubernetes.md)
+- [All parameters](docs/guides/kubernetes-parameters.md)
+- [Upgrade, back up and restore](docs/guides/kubernetes-upgrade-and-recovery.md)
 
 ### Docker Compose
 

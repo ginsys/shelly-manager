@@ -1,0 +1,60 @@
+# Puts a backup back into the SQLite database. Apply it by hand, with no server pod running, and only after
+# you replaced BACKUP-FILE-NAME below. The steps are in docs/guides/kubernetes-upgrade-and-recovery.md.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: shelly-manager-restore
+  labels:
+    app.kubernetes.io/name: shelly-manager-restore
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: shelly-manager-restore
+    spec:
+      restartPolicy: Never
+      serviceAccountName: shelly-manager
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: restore
+          # With a private registry, change this and add your imagePullSecrets above.
+          image: ghcr.io/ginsys/shelly-manager:v0.0.0
+          imagePullPolicy: IfNotPresent
+          command: ["/app/shelly-manager"]
+          args:
+            - restore
+            - --config=/app/configs/shelly-manager.yaml
+            - /data/exports/BACKUP-FILE-NAME
+          env:
+            - name: SHELLY_DATABASE_PROVIDER
+              value: sqlite
+            - name: SHELLY_DATABASE_DSN
+              value: /data/shelly.db
+          resources:
+            requests:
+              memory: 128Mi
+              cpu: 100m
+            limits:
+              memory: 256Mi
+              cpu: 250m
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: shelly-manager-data
+        - name: tmp
+          emptyDir: {}

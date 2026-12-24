@@ -23,7 +23,7 @@ spec:
         <<- $agentImage := "ghcr.io/ginsys/shelly-provisioner:v0.0.0" >>
         <<- $postgresImage := "ghcr.io/cloudnative-pg/postgresql:16@sha256:34cd4159d07b3410a1b29da35072e2e927a0905e717a61afa3814624a2e8859a" >>
 
-        <<- /* Every name an administrator can write: the table in section 5.1 of the design. */>>
+        <<- /* Every name an administrator can write: the table in docs/guides/kubernetes-parameters.md. */>>
         <<- $params := list
               "adminKeySecret" "hostname" "replicas" "stopped"
               "database.type" "database.provisioning" "database.host" "database.port" "database.name" "database.user"
