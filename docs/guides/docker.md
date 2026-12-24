@@ -60,8 +60,8 @@ The commands use `vX.Y.Z` for the version you install. The releases are listed o
 A value that holds a `$` goes in single quotes, else Compose reads `$name` as a variable
 ([Docker's rules](https://docs.docker.com/reference/compose-file/container-spec/#env_file-format)).
 
-For `TAG`, the admin key, `PUBLISH_ADDRESS` and `PUBLISH_PORT`, a variable of the same name in your shell wins
-over `.env` ([Docker's rules](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)).
+For `TAG`, the admin key, `PUBLISH_ADDRESS` and `PUBLISH_PORT`, a variable of the same name exported in your
+shell wins over `.env` ([Docker's rules](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)).
 `docker compose config --images` shows the version that would run.
 
 ## Settings
@@ -185,7 +185,7 @@ A new container keeps the volume. Losing the volume loses all of it, so keep cop
 1. [Back up](#back-up).
 2. Download the Compose file of the new version, as in [Make the folder](#make-the-folder) step 2.
 3. Set `TAG` in `.env` to the new version, and look at what Compose would run. It must name that version: a
-   `TAG` that your shell holds wins over `.env`.
+   `TAG` exported in your shell wins over `.env`.
 
    ```sh
    docker compose config --images
@@ -203,15 +203,39 @@ A new container keeps the volume. Losing the volume loses all of it, so keep cop
 ### From v0.7.0-beta.1 or older
 
 Those images keep backups and exports inside the container, and a new container does not have them. If you
-ran one in another way than on this page, copy them out before you replace it:
+ran one in another way than on this page, these steps bring its devices and settings into this installation,
+with a backup. This works with SQLite. Keep the old container until the new server shows your devices.
 
-```sh
-docker cp <container>:/app/data ./shelly-old-data
-```
+1. [Make the folder](#make-the-folder) and run the commands below in it.
+2. On the old web page, create a backup.
+3. Copy it out of the old container, then stop that container, which frees its port. `<container>` is the old
+   container's name.
 
-With no backup made, the copy holds only empty folders. The web page cannot restore a copied backup;
-`shelly-manager restore <file>` can, [with the server stopped](export-import-system.md#restoring-with-the-server-stopped-sqlite).
-This page does not move such an installation to this `compose.yaml`: it starts with an empty volume.
+   ```sh
+   docker cp <container>:/app/data ./shelly-old-data
+   docker stop <container>
+   ls shelly-old-data/backups
+   ```
+
+4. Start the new server once, which makes the volume, and stop it.
+
+   ```sh
+   docker compose up -d --wait
+   docker compose stop
+   ```
+
+5. Copy your backup in and restore it, with its name from step 3 in place of `<file>`.
+
+   ```sh
+   docker compose cp shelly-old-data/backups/<file> shelly-manager:/data/exports/
+   docker compose run --rm shelly-manager ./shelly-manager restore /data/exports/<file>
+   ```
+
+6. Start the server.
+
+   ```sh
+   docker compose up -d --wait
+   ```
 
 ## Go back
 
