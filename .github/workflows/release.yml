@@ -82,8 +82,9 @@ jobs:
     with:
       version: ${{ needs.release.outputs.tag }}
 
-  # The Kubernetes package: deploy/kubernetes of the release commit, with the version and the digests of
-  # the two images. A dry run has no images, so it fills in all-zero stand-ins and publishes nothing.
+  # The Kubernetes package: deploy/kubernetes of the dispatched commit, as for the images, with the
+  # version and their digests. A dry run has no images, so it fills in all-zero stand-ins and publishes
+  # nothing.
   package:
     needs: [release, images]
     if: ${{ !cancelled() && needs.release.outputs.tag != '' && (needs.images.result == 'success' || (inputs.dry_run && needs.images.result == 'skipped')) }}
@@ -92,7 +93,6 @@ jobs:
     uses: ./.github/workflows/package-kubernetes.yml
     with:
       version: ${{ needs.release.outputs.tag }}
-      sha: ${{ needs.release.outputs.sha }}
       server-digest: ${{ needs.images.outputs.manager-digest || (inputs.dry_run && 'sha256:0000000000000000000000000000000000000000000000000000000000000000') }}
       agent-digest: ${{ needs.images.outputs.provisioner-digest || (inputs.dry_run && 'sha256:0000000000000000000000000000000000000000000000000000000000000000') }}
       dry_run: ${{ inputs.dry_run }}
@@ -138,7 +138,6 @@ jobs:
       - name: Publish the package
         id: push
         env:
-          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.release.outputs.tag }}
           SHA: ${{ needs.release.outputs.sha }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}

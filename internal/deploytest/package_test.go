@@ -109,7 +109,7 @@ func TestReleasePackageRefusals(t *testing.T) {
 	}
 }
 
-// Stand-ins for flux and gh: the decision to push is what is tested, without a registry.
+// A stand-in for flux: the decision to push is what is tested, without a registry.
 const fakeFlux = `#!/usr/bin/env bash
 echo "flux $1" >>"$CALLS"
 if [ "$1" = push ]; then
@@ -123,17 +123,10 @@ else
 fi
 `
 
-const fakeGH = `#!/usr/bin/env bash
-echo "gh $2" >>"$CALLS"
-echo "$GH_ANSWER"
-exit "$GH_STATUS"
-`
-
 func TestPublishPushesOnlyAMissingVersion(t *testing.T) {
 	Tool(t, "jq")
 	bin := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "flux"), []byte(fakeFlux), 0o700)) // #nosec G306 -- a test program
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGH), 0o700))     // #nosec G306 -- a test program
 
 	dir, same, other := t.TempDir(), t.TempDir(), t.TempDir()
 	for path, content := range map[string]string{dir: "a: 1\n", same: "a: 1\n", other: "a: 2\n"} {
@@ -143,13 +136,11 @@ func TestPublishPushesOnlyAMissingVersion(t *testing.T) {
 	kept := "ghcr.io/o/r/deploy@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 	for _, c := range []struct {
-		name, published, pullError, ghAnswer, ghStatus, reference, refusal string
+		name, published, pullError, reference, refusal string
 	}{
 		{name: "missing tag", pullError: "MANIFEST_UNKNOWN: manifest unknown", reference: pushed},
 		{name: "missing repository", pullError: "NAME_UNKNOWN: repository name not known", reference: pushed},
-		{name: "denied and no such package", pullError: "DENIED: denied", ghAnswer: "gh: Not Found (HTTP 404)", ghStatus: "1", reference: pushed},
-		{name: "denied for a package that exists", pullError: "DENIED: denied", ghAnswer: "{}", ghStatus: "0", refusal: "nothing is pushed"},
-		{name: "denied and no answer", pullError: "DENIED: denied", ghAnswer: "gh: Forbidden (HTTP 403)", ghStatus: "1", refusal: "nothing is pushed"},
+		{name: "denied", pullError: "DENIED: denied", refusal: "nothing is pushed"},
 		{name: "network fault", pullError: "connection reset by peer", refusal: "nothing is pushed"},
 		{name: "same files", published: same, reference: kept},
 		{name: "other files", published: other, refusal: "never replaced"},
@@ -159,7 +150,6 @@ func TestPublishPushesOnlyAMissingVersion(t *testing.T) {
 			output, err := releaseScript(t, "publish-package.sh", []string{
 				"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 				"CALLS=" + calls, "PUBLISHED=" + c.published, "PULL_ERROR=" + c.pullError,
-				"GH_ANSWER=" + c.ghAnswer, "GH_STATUS=" + c.ghStatus,
 			}, dir, "oci://ghcr.io/o/r/deploy", releaseVersion, "0123abc", "https://example.org/r")
 			made, readErr := os.ReadFile(calls)
 			require.NoError(t, readErr, output)

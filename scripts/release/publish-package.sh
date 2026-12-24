@@ -19,20 +19,6 @@ dir=$1 repository=$2 version=$3 commit=$4 source_url=$5
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# absent: the failed pull says that the version is not there. Any doubt means no push.
-absent() {
-  local log=$1 answer
-  grep -qE 'MANIFEST_UNKNOWN|NAME_UNKNOWN' "$log" && return 0
-  # ghcr.io can answer DENIED for a package that does not exist. That is believed only when the
-  # packages API answers 404 for it too.
-  grep -q 'DENIED' "$log" || return 1
-  [[ $repository =~ ^oci://ghcr\.io/([^/]+)/(.+)$ ]] || return 1
-  if answer=$(gh api "orgs/${BASH_REMATCH[1]}/packages/container/${BASH_REMATCH[2]//\//%2F}" 2>&1); then
-    return 1
-  fi
-  [[ $answer == *'(HTTP 404)'* ]]
-}
-
 mkdir "$tmp/existing"
 status=0
 flux pull artifact "$repository:$version" --output "$tmp/existing" >"$tmp/pull.log" 2>&1 || status=$?
@@ -43,7 +29,10 @@ if [ "$status" -eq 0 ]; then
   echo "publish-package: $version is already there with the same files" >&2
 else
   cat "$tmp/pull.log" >&2
-  absent "$tmp/pull.log" || die "cannot tell whether $version is already published, so nothing is pushed"
+  # Only an answer that says the version is not there leads to a push. ghcr.io gives the job's token
+  # MANIFEST_UNKNOWN for a missing package and for a missing tag; DENIED is a doubt like any other.
+  grep -qE 'MANIFEST_UNKNOWN|NAME_UNKNOWN' "$tmp/pull.log" ||
+    die "cannot tell whether $version is already published, so nothing is pushed"
   flux push artifact "$repository:$version" --path "$dir" --reproducible \
     --source "$source_url" --revision "$version@sha1:$commit" --output json >"$tmp/push.json"
   digest=$(jq -er .digest "$tmp/push.json")
