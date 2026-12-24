@@ -39,6 +39,28 @@ func TestSampleConfigurationNamesEverySetting(t *testing.T) {
 	}
 }
 
+// Every setting has a registered default. One without it is not read from the environment when the
+// file does not name it.
+func TestEverySettingHasADefault(t *testing.T) {
+	viper.Reset()
+	defer viper.Reset()
+	setDefaults()
+
+	assert.NoError(t, viper.Unmarshal(&Config{}, func(c *mapstructure.DecoderConfig) {
+		c.ErrorUnset = true
+	}))
+}
+
+func TestMailSettingFromTheEnvironmentAlone(t *testing.T) {
+	empty := filepath.Join(t.TempDir(), "empty.yaml")
+	require.NoError(t, os.WriteFile(empty, nil, 0o600))
+	t.Setenv("SHELLY_NOTIFICATIONS_EMAIL_SMTP_USER", "mailer")
+
+	cfg, err := Load(empty)
+	require.NoError(t, err)
+	assert.Equal(t, "mailer", cfg.Notifications.Email.SMTPUser)
+}
+
 // The sample changes nothing: with it the programs run as with no file, except where named here.
 func TestSampleConfigurationIsTheDefaults(t *testing.T) {
 	empty := filepath.Join(t.TempDir(), "empty.yaml")

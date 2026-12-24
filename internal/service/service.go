@@ -336,6 +336,10 @@ func (s *ShellyService) storeDiscovered(sd discovery.ShellyDevice, initialName s
 // because it answers for every device on the network whatever address was asked for. name is the
 // name of the device when this call adds it, and the discovered id when name is empty.
 func (s *ShellyService) DiscoverHost(ip, name string) (*DiscoveredDevice, error) {
+	if err := checkIPv4(ip); err != nil {
+		return nil, err
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 

@@ -78,7 +78,7 @@ api:
 # Notification email. Channels, rules and webhooks are set up in the web UI or the API.
 # The mail is encrypted when the server offers STARTTLS, and its certificate is checked then; otherwise it
 # goes unencrypted. A password is sent only over TLS or to localhost, 127.0.0.1 or ::1, else the send fails.
-# Implicit TLS (port 465) is not supported. With a user name set, the server must offer AUTH.
+# Implicit TLS (port 465) is not supported. With a user name set, an ESMTP server must offer AUTH.
 notifications:
   email:
     smtp_host: ""           # SMTP server host

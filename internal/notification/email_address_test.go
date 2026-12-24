@@ -110,6 +110,15 @@ func TestSendEmail_ServerAddressAndLogin(t *testing.T) {
 		require.ErrorContains(t, err, "AUTH")
 	})
 
+	// An IPv6 literal is often written in brackets. Bracketed IPv4 shows the login on a host with no
+	// IPv6 loopback.
+	t.Run("a host in brackets", func(t *testing.T) {
+		server, port := startFakeMailServer(t, true)
+		require.NoError(t, send(EmailSMTPConfig{Host: "[127.0.0.1]", Port: port, Username: "u", Password: "p"}))
+		assert.Contains(t, server.seen(), "AUTH PLAIN")
+		require.ErrorContains(t, send(EmailSMTPConfig{Host: "[::1]", Port: 1}), "dial tcp [::1]:1")
+	})
+
 	// Nothing listens on port 1, and a host may have no IPv6 loopback: the error still shows whether
 	// the address was built as one.
 	t.Run("a bare IPv6 host", func(t *testing.T) {

@@ -59,19 +59,10 @@ jobs:
           database:
             provider: sqlite
             path: /tmp/shelly_comprehensive.db
-          discovery:
-            enabled: false
           logging:
             level: warn
           metrics:
             enabled: true
-            port: 9090
-          security:
-            rate_limit:
-              enabled: false
-            cors:
-              enabled: true
-              allow_origins: ["*"]
           EOF
 
           # Start backend with logging

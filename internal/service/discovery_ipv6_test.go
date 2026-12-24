@@ -11,6 +11,20 @@ import (
 	"github.com/ginsys/shelly-manager/internal/discovery"
 )
 
+// The add command probes one address: an IPv6 one is refused before the probe.
+func TestDiscoverHostRefusesIPv6(t *testing.T) {
+	service := NewService(createTestDB(t), createTestConfig())
+	probed := 0
+	service.probe = func(context.Context, string, time.Duration) (*discovery.ShellyDevice, error) {
+		probed++
+		return nil, nil
+	}
+
+	_, err := service.DiscoverHost("2001:db8::1", "")
+	require.ErrorContains(t, err, "discovery scans IPv4 only")
+	assert.Zero(t, probed)
+}
+
 // Discovery scans IPv4 only: an IPv6 entry is refused with a reason before anything is scanned.
 func TestDiscoveryRefusesIPv6(t *testing.T) {
 	db := createTestDB(t)

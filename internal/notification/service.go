@@ -803,6 +803,9 @@ func (s *Service) sendEmail(ctx context.Context, channel *NotificationChannel, h
 		body = strings.ReplaceAll(body, "{{.AlertLevel}}", history.AlertLevel)
 	}
 
+	// An IPv6 literal may be written in brackets. The login and the address both take it bare.
+	host := strings.Trim(smtpConfig.Host, "[]")
+
 	// Send to each recipient
 	for _, recipient := range config.Recipients {
 		msg := fmt.Sprintf("To: %s\r\nSubject: %s\r\n\r\n%s", recipient, subject, body)
@@ -810,11 +813,11 @@ func (s *Service) sendEmail(ctx context.Context, channel *NotificationChannel, h
 		// Log in only with a user name: a server without AUTH takes mail from nobody who tries to.
 		var auth smtp.Auth
 		if smtpConfig.Username != "" {
-			auth = smtp.PlainAuth("", smtpConfig.Username, smtpConfig.Password, smtpConfig.Host)
+			auth = smtp.PlainAuth("", smtpConfig.Username, smtpConfig.Password, host)
 		}
 
 		// Send email
-		addr := net.JoinHostPort(smtpConfig.Host, strconv.Itoa(smtpConfig.Port))
+		addr := net.JoinHostPort(host, strconv.Itoa(smtpConfig.Port))
 		if err := smtp.SendMail(addr, auth, smtpConfig.From, []string{recipient}, []byte(msg)); err != nil {
 			return fmt.Errorf("failed to send email to %s: %w", recipient, err)
 		}
