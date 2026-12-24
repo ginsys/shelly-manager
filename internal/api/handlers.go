@@ -697,6 +697,12 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 		req.ImportConfig = true
 	}
 
+	// The discovery answers nobody, so what it would refuse is refused here.
+	if _, err := h.Service.DiscoveryNetworks(req.Network); err != nil {
+		h.responseWriter().WriteValidationError(w, r, err.Error())
+		return
+	}
+
 	// Run discovery in background. WaitBackground waits for it, so a caller that closes the
 	// database never leaves a discovery running.
 	h.background.Add(1)

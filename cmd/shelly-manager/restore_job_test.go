@@ -59,7 +59,7 @@ func TestKubernetesRestoreJob(t *testing.T) {
 	section(settings, "database")["dsn"] = live
 	section(settings, "sync")["export_base_dir"] = filepath.Join(data, "exports")
 	discovery := section(settings, "discovery")
-	discovery["enabled"], discovery["enable_mdns"], discovery["enable_ssdp"], discovery["networks"] = false, false, false, []any{}
+	discovery["enable_mdns"], discovery["networks"] = false, []any{}
 
 	server := exec.Command(binary, "server", "--config="+writeSettings(t, root, settings)) // #nosec G204 -- this test's binary
 	server.Dir, server.Env = root, cleanEnv(env)

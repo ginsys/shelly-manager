@@ -18,8 +18,6 @@ import (
 //
 // Supported keys (env or env_FILE):
 // - SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD
-// - SHELLY_OPNSENSE_API_KEY
-// - SHELLY_OPNSENSE_API_SECRET
 // - SHELLY_SECURITY_ADMIN_API_KEY (protects sensitive endpoints and WS)
 // - SHELLY_SECURITY_AGENT_API_KEY (the manager's key for the provisioner agent routes)
 // - SHELLY_SECURITY_METRICS_API_KEY (opens the Prometheus address, nothing else)
@@ -38,8 +36,6 @@ func ApplyToConfig(cfg *config.Config) error {
 		key    string
 	}{
 		{&cfg.Notifications.Email.SMTPPassword, "SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD"},
-		{&cfg.OPNSense.APIKey, "SHELLY_OPNSENSE_API_KEY"},
-		{&cfg.OPNSense.APISecret, "SHELLY_OPNSENSE_API_SECRET"},
 		{&cfg.Security.AdminAPIKey, "SHELLY_SECURITY_ADMIN_API_KEY"},
 		{&cfg.Security.AgentAPIKey, "SHELLY_SECURITY_AGENT_API_KEY"},
 		{&cfg.API.Key, "SHELLY_API_KEY"},

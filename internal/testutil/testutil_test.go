@@ -29,20 +29,12 @@ func TestTestConfig(t *testing.T) {
 		t.Errorf("Expected server host 127.0.0.1, got %s", cfg.Server.Host)
 	}
 
-	if cfg.Server.LogLevel != "debug" {
-		t.Errorf("Expected log level debug, got %s", cfg.Server.LogLevel)
-	}
-
 	// Verify database configuration
 	if cfg.Database.Path != ":memory:" {
 		t.Errorf("Expected database path :memory:, got %s", cfg.Database.Path)
 	}
 
 	// Verify discovery configuration
-	if !cfg.Discovery.Enabled {
-		t.Error("Expected discovery to be enabled")
-	}
-
 	if len(cfg.Discovery.Networks) == 0 {
 		t.Error("Expected discovery networks to be configured")
 	}
@@ -51,24 +43,12 @@ func TestTestConfig(t *testing.T) {
 		t.Errorf("Expected first network 127.0.0.0/30, got %s", cfg.Discovery.Networks[0])
 	}
 
-	if cfg.Discovery.Interval != 300 {
-		t.Errorf("Expected discovery interval 300, got %d", cfg.Discovery.Interval)
-	}
-
 	if cfg.Discovery.Timeout != 2 {
 		t.Errorf("Expected discovery timeout 2, got %d", cfg.Discovery.Timeout)
 	}
 
 	if cfg.Discovery.EnableMDNS {
 		t.Error("Expected mDNS to be disabled: a test config sends no multicast")
-	}
-
-	if !cfg.Discovery.EnableSSDP {
-		t.Error("Expected SSDP to be enabled")
-	}
-
-	if cfg.Discovery.ConcurrentScans != 10 {
-		t.Errorf("Expected concurrent scans 10, got %d", cfg.Discovery.ConcurrentScans)
 	}
 }
 
@@ -401,18 +381,13 @@ func TestCreateTestConfigFile(t *testing.T) {
 		"server:",
 		"port: 8080",
 		"host: 127.0.0.1",
-		"log_level: \"debug\"",
 		"database:",
 		"path: \":memory:\"",
 		"discovery:",
-		"enabled: true",
 		"networks:",
 		"- 127.0.0.0/30",
-		"interval: 300",
 		"timeout: 2",
 		"enable_mdns: false",
-		"enable_ssdp: true",
-		"concurrent_scans: 10",
 	}
 
 	for _, expected := range expectedStrings {

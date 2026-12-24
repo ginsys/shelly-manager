@@ -6,11 +6,10 @@
 server:
   port: 8080                 # HTTP server port
   host: "0.0.0.0"           # Bind address (0.0.0.0 = all interfaces)
-  log_level: "info"         # Server log level (debug, info, warn, error)
   # HTTPS: set both files or neither. A renewed pair is picked up without a restart.
-  # tls:
-  #   cert_file: "/etc/shelly-manager/tls/tls.crt"   # SHELLY_SERVER_TLS_CERT_FILE
-  #   key_file: "/etc/shelly-manager/tls/tls.key"    # SHELLY_SERVER_TLS_KEY_FILE
+  tls:
+    cert_file: ""           # for example /etc/shelly-manager/tls/tls.crt (SHELLY_SERVER_TLS_CERT_FILE)
+    key_file: ""            # for example /etc/shelly-manager/tls/tls.key (SHELLY_SERVER_TLS_KEY_FILE)
 
 # Application logging configuration
 logging:
@@ -26,19 +25,19 @@ database:
   # Provider-based configuration
   provider: "sqlite"        # Database provider: "sqlite", "postgresql", "mysql"
   # Connection string; overrides path when set. Required for postgresql/mysql.
-  # dsn: "data/shelly.db"
+  dsn: ""                   # for example "data/shelly.db"
   # PostgreSQL only: credentials kept out of the DSN (environment:
   # SHELLY_DATABASE_USERNAME, SHELLY_DATABASE_PASSWORD). The app adds them to a
   # DSN that has none, escaped; a DSN with credentials and these keys is refused.
-  # username: "app"
-  # password: ""
-  # Connection pool. Leave both unset to get the provider's own pool: SQLite 1,
+  username: ""
+  password: ""
+  # Connection pool. Leave both at 0 to get the provider's own pool: SQLite 1,
   # PostgreSQL and MySQL 25 open / 5 idle. A pool of 1 on PostgreSQL or MySQL
   # cannot take the cross-replica apply lock. Environment: SHELLY_DATABASE_MAX_OPEN_CONNS,
   # SHELLY_DATABASE_MAX_IDLE_CONNS. Keep replicas x max_open_conns below the
   # server's max_connections.
-  # max_open_conns: 25      # Maximum open connections
-  # max_idle_conns: 5       # Maximum idle connections
+  max_open_conns: 0         # Maximum open connections
+  max_idle_conns: 0         # Maximum idle connections
   conn_max_lifetime: 300    # Connection max lifetime (seconds)
   conn_max_idle_time: 600   # Connection max idle time (seconds)
   slow_query_time: 500      # Slow query threshold (milliseconds)
@@ -52,115 +51,56 @@ database:
 
 # Device discovery configuration
 discovery:
-  enabled: true             # Enable device discovery
-  networks:                 # Networks to scan for devices
+  networks:                 # Networks to scan for devices, IPv4 only
     - "192.168.1.0/24"
-  interval: 300             # Discovery interval (seconds)
   timeout: 5                # Discovery timeout per device (seconds)
   enable_mdns: true         # Send an mDNS multicast query during discovery; false keeps discovery to the HTTP scan of the networks
-  enable_ssdp: true         # Enable SSDP discovery
-  concurrent_scans: 20      # Maximum concurrent device scans
 
 # Device provisioning configuration
 provisioning:
   auth_enabled: false       # Enable authentication on devices
   auth_user: "admin"        # Default admin username
   auth_password: ""         # Default admin password (if auth enabled)
-  cloud_enabled: false      # Enable Shelly Cloud integration
-  mqtt_enabled: false       # Enable MQTT on devices
-  mqtt_server: ""           # MQTT server address
-  device_name_pattern: "shelly_{type}_{mac}"  # Device naming pattern
-  auto_provision: false     # Automatically provision discovered devices
-  provision_interval: 600   # Auto-provision check interval (seconds)
+  provision_interval: 600   # How often the provisioner agent polls for tasks (seconds)
+  # The agent's signing seed. A secret: set SHELLY_PROVISIONING_AGENT_SEED (or its _FILE form) instead of writing it here.
+  agent_seed: ""
+  enrolment: "open"         # "open" (an agent with no seed registers as before) or "strict" (the agent refuses to start without a seed)
 
 # The Wi-Fi card that the scan-ap and provision commands may use. The server itself needs none.
 network:
   interface: ""             # for example wlan1 (also SHELLY_NETWORK_INTERFACE)
 
-# DHCP reservation configuration
-dhcp:
-  network: "192.168.1.0/24" # Network for DHCP reservations
-  start_ip: "192.168.1.100" # Start of IP range for reservations
-  end_ip: "192.168.1.199"   # End of IP range for reservations
-  auto_reserve: false       # Automatically create DHCP reservations
-
-# OPNSense firewall integration
-opnsense:
-  enabled: false            # Enable OPNSense integration
-  host: ""                  # OPNSense host/IP
-  port: 443                 # OPNSense API port
-  api_key: ""              # OPNSense API key (prefer env/Sec: SHELLY_OPNSENSE_API_KEY or _FILE; a _FILE that cannot be read stops start-up)
-  api_secret: ""           # OPNSense API secret (SHELLY_OPNSENSE_API_SECRET or _FILE; a _FILE that cannot be read stops start-up)
-  auto_apply: false        # Automatically apply firewall changes
-
-# Main application settings (for agent mode)
-main_app:
-  url: "http://localhost:8080"  # Main application URL
-  api_key: ""               # API key for authentication
-  enabled: true             # Enable main app integration
-
 # API client settings (for provisioner agent mode)
 api:
   url: ""                   # the manager's base URL, e.g. http://manager:8080; read only by the provisioner agent (flag --api-url, or SHELLY_API_URL)
   key: ""                   # API authentication key
-  timeout: 30               # Not read by anything yet: the provisioner's client uses a fixed 30 s, and this is not a server limit
-  retry_attempts: 3         # Number of retry attempts
-  retry_delay: 5            # Delay between retries (seconds)
 
-# Notification system configuration
+# Notification email. Channels, rules and webhooks are set up in the web UI or the API.
+# The mail is encrypted when the server offers STARTTLS, and its certificate is checked then; otherwise it
+# goes unencrypted. A password is sent only over TLS or to localhost, 127.0.0.1 or ::1, else the send fails.
+# Implicit TLS (port 465) is not supported. With a user name set, the server must offer AUTH.
 notifications:
-  enabled: true             # Enable notifications
-
-  # Email notifications
   email:
     smtp_host: ""           # SMTP server host
     smtp_port: 587          # SMTP server port
-    smtp_user: ""           # SMTP username
+    smtp_user: ""           # SMTP username; empty sends without a login
     smtp_password: ""       # SMTP password (SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD or _FILE; a _FILE that cannot be read stops start-up)
     from_address: ""        # From email address
-    tls: true              # Use TLS encryption
-
-  # Webhook notifications
-  webhooks:
-    - url: ""               # Webhook URL
-      secret: ""            # Webhook secret for signing
-      headers:              # Additional HTTP headers
-        Content-Type: "application/json"
-
-  # Notification thresholds
-  thresholds:
-    critical_drift_count: 5     # Critical config drift threshold
-    warning_drift_count: 10     # Warning config drift threshold
-    max_per_hour: 20           # Maximum notifications per hour
-
-# Auto-resolution configuration
-resolution:
-  auto_fix_enabled: false   # Enable automatic issue resolution
-  safe_mode: true          # Safe mode (prevent destructive changes)
-  approval_required: true   # Require approval for auto-fixes
-  auto_fix_categories:      # Categories eligible for auto-fix
-    - "network"
-    - "time"
-  excluded_paths:           # Paths excluded from auto-resolution
-    - "/debug"
-    - "/test"
 
 # Drift detection scheduler
 drift:
   scheduler_enabled: false  # Run stored drift schedules (reads devices on a timer; env SHELLY_DRIFT_SCHEDULER_ENABLED)
 
 # Metrics and monitoring configuration
+# The Prometheus address is GET /api/v1/metrics/prometheus on the server's port. enabled: false removes it with
+# every other metrics route; security.metrics_api_key limits who reads it. No other setting does either.
 metrics:
   enabled: true                     # Enable metrics collection
-  prometheus_enabled: true          # Enable Prometheus metrics
-  prometheus_port: 9090            # Prometheus metrics port
   collection_interval: 300         # Metrics collection interval (seconds)
-  retention_days: 30               # Metrics retention period (days)
-  enable_http_metrics: true        # Enable HTTP request metrics
-  enable_detailed_timing: false    # Enable detailed timing metrics
 
 # Security middleware & admin RBAC configuration
 security:
+  validation_test_mode: false       # For the end-to-end tests only: true relaxes request validation
   use_proxy_headers: false          # Read the client address from X-Forwarded-For / X-Real-IP ...
   trusted_proxies: []               # ... only on connections from these proxy IPs or CIDRs; empty => never
   cors:

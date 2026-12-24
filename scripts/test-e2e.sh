@@ -28,8 +28,6 @@ echo "Starting OPTIMIZED backend server..."
 SHELLY_DATABASE_PROVIDER=sqlite \
 SHELLY_DATABASE_PATH=":memory:" \
 SHELLY_LOGGING_LEVEL=error \
-SHELLY_DISCOVERY_ENABLED=false \
-SHELLY_PROVISIONING_AUTO_PROVISION=false \
 SHELLY_SECURITY_VALIDATION_TEST_MODE=true \
 ./bin/shelly-manager server > /dev/null 2>&1 &
 

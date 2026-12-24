@@ -674,6 +674,11 @@ func initApp() {
 	// Log configuration load
 	logger.LogConfigLoad(configFile, nil)
 
+	// A warning, not a refused start: the server has run with such an entry until now.
+	if refused := service.CheckConfiguredNetworks(cfg.Discovery.Networks); refused != nil {
+		logger.WithFields(map[string]any{"component": "discovery"}).Warn(refused.Error())
+	}
+
 	// Initialize database with logger using provider abstraction. Only the server's own start applies a
 	// staged restore: a short-lived command may run while the server owns the database file.
 	if findErr == nil && sub.Name() == "server" {
@@ -700,7 +705,6 @@ func initApp() {
 		Username: cfg.Notifications.Email.SMTPUser,
 		Password: cfg.Notifications.Email.SMTPPassword,
 		From:     cfg.Notifications.Email.FromAddress,
-		TLS:      cfg.Notifications.Email.TLS,
 	}
 	notificationService := notification.NewService(dbManager.GetDB(), logger, emailConfig)
 	notificationHandler = notification.NewHandler(notificationService, logger)
@@ -752,7 +756,6 @@ func initApp() {
 		// (moved to startServer where apiHandler is available)
 
 		logger.WithFields(map[string]any{
-			"prometheus_enabled":  cfg.Metrics.PrometheusEnabled,
 			"collection_interval": cfg.Metrics.CollectionInterval,
 			"component":           "metrics",
 		}).Info("Metrics service initialized")

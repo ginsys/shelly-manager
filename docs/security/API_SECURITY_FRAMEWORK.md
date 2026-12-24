@@ -169,8 +169,6 @@ The middleware above runs only after a request header has been read, so the serv
 
 There is no `ReadTimeout` or `WriteTimeout`: each is one limit for a whole request, so a value short enough to matter would cut a slow upload (the body limit is 10 MiB), a download or the 5 minute bulk-apply answer. This means a client that sends its body slowly after a complete header still holds its connection, and so does a client that stops reading a large answer: the request deadline of the router (30 seconds, 5 minutes on `bulk-apply`) cannot act on a handler that is blocked in a network write, because the timeout writer holds its lock for the duration of that write and the deadline handling needs that lock. The number of connections is not limited either.
 
-The `api.timeout` setting is not one of these limits: it is read by nothing today.
-
 ## Usage Examples
 
 ### Migrating Existing Handlers

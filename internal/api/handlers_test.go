@@ -55,7 +55,6 @@ func testNotificationHandler(t *testing.T, db *database.Manager) *notification.H
 		Username: "test",
 		Password: "test",
 		From:     "test@example.com",
-		TLS:      false,
 	}
 	notificationService := notification.NewService(db.GetDB(), logger, emailConfig)
 	return notification.NewHandler(notificationService, logger)

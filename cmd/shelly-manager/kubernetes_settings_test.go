@@ -147,7 +147,7 @@ func TestKubernetesSettings_ServerStartsAndRefuses(t *testing.T) {
 	section(settings, "database")["dsn"] = filepath.Join(dir, "shelly.db")
 	section(settings, "sync")["export_base_dir"] = filepath.Join(dir, "exports")
 	discovery := section(settings, "discovery")
-	discovery["enabled"], discovery["enable_mdns"], discovery["enable_ssdp"], discovery["networks"] = false, false, false, []any{}
+	discovery["enable_mdns"], discovery["networks"] = false, []any{}
 	path := writeSettings(t, dir, settings)
 	binary := buildTestBinary(t)
 

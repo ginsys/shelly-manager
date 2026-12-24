@@ -549,17 +549,12 @@ func TestShellyService_ConcurrentAccess(t *testing.T) {
 func createTestConfigBusiness() *config.Config {
 	return &config.Config{
 		Discovery: struct {
-			Enabled         bool     `mapstructure:"enabled"`
-			Networks        []string `mapstructure:"networks"`
-			Interval        int      `mapstructure:"interval"`
-			Timeout         int      `mapstructure:"timeout"`
-			EnableMDNS      bool     `mapstructure:"enable_mdns"`
-			EnableSSDP      bool     `mapstructure:"enable_ssdp"`
-			ConcurrentScans int      `mapstructure:"concurrent_scans"`
+			Networks   []string `mapstructure:"networks"`
+			Timeout    int      `mapstructure:"timeout"`
+			EnableMDNS bool     `mapstructure:"enable_mdns"`
 		}{
 			Networks: []string{"192.168.1.0/24"},
 			Timeout:  5,
-			Enabled:  true,
 		},
 	}
 }

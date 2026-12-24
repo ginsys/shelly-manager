@@ -61,8 +61,6 @@ echo "Starting backend server for smoke tests..."
 SHELLY_DATABASE_PROVIDER=sqlite \
 SHELLY_DATABASE_PATH="/tmp/shelly_test_smoke.db" \
 SHELLY_LOGGING_LEVEL=error \
-SHELLY_DISCOVERY_ENABLED=false \
-SHELLY_PROVISIONING_AUTO_PROVISION=false \
 SHELLY_SERVER_PORT=8080 \
 ./bin/shelly-manager server > backend.log 2>&1 &
 

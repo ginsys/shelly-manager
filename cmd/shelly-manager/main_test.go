@@ -44,12 +44,10 @@ database:
   path: ` + strconv.Quote(dbPath) + `
 
 discovery:
-  enabled: true
   enable_mdns: false
   networks:
     - 127.0.0.0/30
   timeout: 1
-  concurrent_scans: 2
 `
 
 	err := os.WriteFile(configPath, []byte(configContent), 0644)

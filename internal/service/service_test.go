@@ -71,13 +71,9 @@ func createTestDBNoCleanup(t *testing.T) *database.Manager {
 // Helper function to create test config
 func createTestConfig() *config.Config {
 	cfg := &config.Config{}
-	cfg.Discovery.Enabled = true
 	cfg.Discovery.Networks = []string{"127.0.0.0/30"} // loopback: a scan reaches no other host
-	cfg.Discovery.Interval = 60
-	cfg.Discovery.Timeout = 1 // Short timeout for tests
+	cfg.Discovery.Timeout = 1                         // Short timeout for tests
 	cfg.Discovery.EnableMDNS = false
-	cfg.Discovery.EnableSSDP = false
-	cfg.Discovery.ConcurrentScans = 2
 	cfg.Database.Path = ":memory:"
 	return cfg
 }
@@ -307,13 +303,9 @@ func TestShellyService_DiscoverDevices_NoConfigNetworks(t *testing.T) {
 
 	// Create config with no discovery networks
 	cfg := &config.Config{}
-	cfg.Discovery.Enabled = true
 	cfg.Discovery.Networks = []string{} // Empty networks
-	cfg.Discovery.Interval = 60
 	cfg.Discovery.Timeout = 1
 	cfg.Discovery.EnableMDNS = false
-	cfg.Discovery.EnableSSDP = false
-	cfg.Discovery.ConcurrentScans = 2
 	cfg.Database.Path = ":memory:"
 
 	logger := createTestLogger(t)
@@ -344,13 +336,9 @@ func TestShellyService_DiscoverDevices_ZeroTimeout(t *testing.T) {
 
 	// Create config with zero timeout (should use default)
 	cfg := &config.Config{}
-	cfg.Discovery.Enabled = true
 	cfg.Discovery.Networks = []string{"127.0.0.0/30"} // loopback
-	cfg.Discovery.Interval = 60
-	cfg.Discovery.Timeout = 0 // Zero timeout - should use default
+	cfg.Discovery.Timeout = 0                         // Zero timeout - should use default
 	cfg.Discovery.EnableMDNS = false
-	cfg.Discovery.EnableSSDP = false
-	cfg.Discovery.ConcurrentScans = 2
 	cfg.Database.Path = ":memory:"
 
 	logger := createTestLogger(t)

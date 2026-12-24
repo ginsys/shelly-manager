@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -199,6 +200,34 @@ func (s *ShellyService) DiscoverDevices(network string) ([]database.Device, erro
 	return devices, nil
 }
 
+// CheckConfiguredNetworks reports the first entry of discovery.networks that cannot be scanned.
+func CheckConfiguredNetworks(networks []string) error {
+	for _, network := range networks {
+		if err := checkIPv4(network); err != nil {
+			return fmt.Errorf("%w: remove it from the setting discovery.networks", err)
+		}
+	}
+	return nil
+}
+
+// checkIPv4 refuses an IPv6 address or network: the scan builds its URLs for IPv4 only.
+func checkIPv4(network string) error {
+	if strings.Contains(network, ":") {
+		return fmt.Errorf("discovery scans IPv4 only, and %q is IPv6", network)
+	}
+	return nil
+}
+
+// DiscoveryNetworks gives the networks a discovery of network scans: that one, or with "" or "auto"
+// the configured ones. It refuses IPv6, so that a caller can answer before it starts the discovery.
+func (s *ShellyService) DiscoveryNetworks(network string) ([]string, error) {
+	if network != "" && network != "auto" {
+		return []string{network}, checkIPv4(network)
+	}
+	networks := s.Config.Discovery.Networks
+	return networks, CheckConfiguredNetworks(networks)
+}
+
 // DiscoverDevicesReport performs the discovery of DiscoverDevices and also reports, for each
 // device, whether this pass added it.
 func (s *ShellyService) DiscoverDevicesReport(network string) ([]DiscoveredDevice, error) {
@@ -210,12 +239,9 @@ func (s *ShellyService) DiscoverDevicesReport(network string) ([]DiscoveredDevic
 		"component": "service",
 	}).Info("Starting device discovery")
 
-	// Determine networks to scan
-	var networks []string
-	if network != "" && network != "auto" {
-		networks = []string{network}
-	} else if len(s.Config.Discovery.Networks) > 0 {
-		networks = s.Config.Discovery.Networks
+	networks, err := s.DiscoveryNetworks(network)
+	if err != nil {
+		return nil, err
 	}
 
 	s.logger.WithFields(map[string]any{

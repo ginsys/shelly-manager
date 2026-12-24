@@ -15,15 +15,10 @@ logging:
   output: stdout
 
 discovery:
-  enabled: false
   networks: []
-
-provisioning:
-  auto: false
 
 metrics:
   enabled: true
-  prometheus_enabled: true
   collection_interval: 60
 
 notifications:
@@ -33,7 +28,6 @@ notifications:
     smtp_user: ""
     smtp_password: ""
     from_address: "noreply@localhost"
-    tls: true
 
 security:
   # Relaxed validation for development
@@ -49,7 +43,3 @@ security:
 
 export:
   output_directory: ./data/exports
-
-import:
-  upload_directory: ./data/imports
-  max_file_size: 104857600  # 100MB
