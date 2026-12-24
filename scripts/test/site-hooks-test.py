@@ -55,10 +55,16 @@ class RewriteTest(unittest.TestCase):
             self.check(path, 'README.md', 'index.md', GITHUB + 'blob/main/' + path)
 
     def test_left_alone(self):
-        for destination in ('https://example.com/x', '#local', 'missing.md'):
+        for destination in ('https://example.com/x', '#local'):
             self.check(destination, 'README.md', 'index.md', destination)
         self.check('../../../outside.md', 'docs/api/api-overview.md', 'api/api-overview.md',
                    '../../../outside.md')
+
+    def test_missing_target_warns(self):
+        # The second is broken on GitHub, yet exists beside the mounted page on the site.
+        for destination in (GITHUB + 'blob/main/docs/no-such-page.md', 'guides/sma-format.md', 'missing.md'):
+            with self.assertLogs('mkdocs.hooks.site', 'WARNING'):
+                self.check(destination, 'README.md', 'index.md', destination)
 
 
 class RenderTest(unittest.TestCase):
