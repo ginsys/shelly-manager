@@ -1045,7 +1045,8 @@ components:
           type: string
         format:
           type: string
-          default: sma
+          default: sqlite
+          description: Backup format. May be left out; sqlite is used then, the one format the backup plugin supports.
         devices:
           type: array
           items:
