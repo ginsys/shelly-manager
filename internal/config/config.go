@@ -344,7 +344,16 @@ func setDefaults() {
 	// Provisioning defaults
 	viper.SetDefault("provisioning.auth_enabled", false)
 	viper.SetDefault("provisioning.auth_user", "admin")
+	viper.SetDefault("provisioning.auth_password", "")
 	viper.SetDefault("provisioning.provision_interval", 600)
+
+	// Mail: all empty. A key needs a default for its SHELLY_ variable to be read when the file
+	// does not name it.
+	viper.SetDefault("notifications.email.smtp_host", "")
+	viper.SetDefault("notifications.email.smtp_port", 0)
+	viper.SetDefault("notifications.email.smtp_user", "")
+	viper.SetDefault("notifications.email.smtp_password", "")
+	viper.SetDefault("notifications.email.from_address", "")
 
 	// API defaults (for provisioner agent mode). Only the provisioner reads api.url, and it needs the
 	// manager's real address, so there is no default: agent mode stops when none is set.

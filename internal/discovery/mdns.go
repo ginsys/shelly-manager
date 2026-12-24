@@ -117,19 +117,10 @@ func (m *MDNSScanner) isShellyDevice(entry *mdns.ServiceEntry) bool {
 	return false
 }
 
-// getBestIP returns the best IP address from an mDNS entry
+// getBestIP returns the IPv4 address of an mDNS entry, or "". Discovery probes IPv4 only.
 func (m *MDNSScanner) getBestIP(entry *mdns.ServiceEntry) string {
-	// Prefer IPv4 addresses
 	if entry.AddrV4 != nil {
 		return entry.AddrV4.String()
-	}
-
-	// Fall back to IPv6 if available
-	if entry.AddrV6 != nil {
-		// Check if it's a link-local address and skip if so
-		if !entry.AddrV6.IsLinkLocalUnicast() {
-			return entry.AddrV6.String()
-		}
 	}
 
 	// Try to resolve hostname if no direct IP

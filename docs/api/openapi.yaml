@@ -608,6 +608,10 @@ components:
           type: string
         description:
           type: string
+        scope:
+          type: string
+          enum: [global, group, device_type]
+          description: A device_type template also needs device_type.
         device_type:
           type: string
         generation:
@@ -620,6 +624,7 @@ components:
           type: boolean
       required:
         - name
+        - scope
         - config
 
     ApplyTemplateRequest:
@@ -4188,7 +4193,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIResponse'
         '400':
-          description: The body is not valid, or the network named or a configured one is IPv6 (discovery scans IPv4 only)
+          description: >-
+            The network named is IPv6, or, with none named or "auto", a configured one is (discovery scans
+            IPv4 only). A body that cannot be decoded is not refused: the configured networks are scanned.
           content:
             application/json:
               schema:
