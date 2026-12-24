@@ -24,7 +24,9 @@ exclude_docs: |
 nav:
   - Home: index.md
   - Installation:
+      - Choose how to install: guides/install.md
       - Docker: guides/docker.md
+      - Program on Linux: guides/linux.md
       - Kubernetes with Flux: guides/kubernetes.md
       - Kubernetes without Flux: guides/kubernetes-without-flux.md
       - Kubernetes parameters: guides/kubernetes-parameters.md

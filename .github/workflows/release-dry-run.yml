@@ -1,7 +1,7 @@
 name: Release dry run
 
 # Proves the release workflow before a change to it merges: a dry run of the shared release workflow,
-# the provisioner build, the Kubernetes package and the publish step on the pull request, with no secret.
+# the program builds, the Kubernetes package and the publish step on the pull request, with no secret.
 # The dry run is literal (`dry_run: true`) and this file has no dispatch and no image job, so it can
 # never make a release or push an image. It is not a required check: a pull request from a fork has a read-only
 # token, so the called workflow, which asks for `contents: write`, does not start there.
@@ -16,6 +16,7 @@ on:
       - '.github/workflows/check-provisioner-binary.yml'
       - '.github/workflows/package-kubernetes.yml'
       - 'deploy/kubernetes/**'
+      - 'deploy/systemd/**'
       - 'scripts/release/**'
       - '.goreleaser.yaml'
       - 'VERSION'
@@ -47,6 +48,9 @@ jobs:
       tag: ${{ needs.release.outputs.tag }}
       sha: ${{ needs.release.outputs.sha }}
       go-version-file: .go-version
+      # The server archive holds the web pages, so they are built before GoReleaser.
+      node-version-file: mise.toml
+      pre-build: cd ui && npm ci && npm run build
 
   check-binary:
     needs: [release, build]

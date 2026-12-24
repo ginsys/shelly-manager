@@ -1,9 +1,10 @@
-# GoReleaser builds and archives the provisioner for the shared Go build workflow of ginsys/.github
-# (build-go.yml, docs/release.md there), in snapshot mode: it publishes nothing, and the Release
-# workflow publishes the archives. RELEASE_VERSION is the release tag with its leading v.
+# GoReleaser builds and archives the server and the provisioner for the shared Go build workflow of
+# ginsys/.github (build-go.yml, docs/release.md there), in snapshot mode: it publishes nothing, and
+# the Release workflow publishes the archives. RELEASE_VERSION is the release tag with its leading v.
+# The server archive holds the web pages: the release workflow builds ui/dist before GoReleaser.
 version: 2
 
-project_name: shelly-provisioner
+project_name: shelly-manager
 dist: dist
 
 # The shared publish workflow makes the release, the notes and SHA256SUMS.
@@ -18,6 +19,20 @@ snapshot:
   version_template: "{{ .Env.RELEASE_VERSION }}"
 
 builds:
+  - id: shelly-manager
+    main: ./cmd/shelly-manager
+    binary: shelly-manager
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/ginsys/shelly-manager/internal/version.Version={{ .Env.RELEASE_VERSION }}
   - id: shelly-provisioner
     main: ./cmd/shelly-provisioner
     binary: shelly-provisioner
@@ -33,10 +48,28 @@ builds:
     ldflags:
       - -s -w -X github.com/ginsys/shelly-manager/internal/version.Version={{ .Env.RELEASE_VERSION }}
 
-# One archive for each platform, named as the release assets always were
-# (shelly-provisioner_<tag>_linux_<arch>.tar.gz, with the LICENSE beside the binary).
+# One archive for each program and platform. `ids` keeps each program in its own archive.
+# The provisioner: shelly-provisioner_<tag>_linux_<arch>.tar.gz, with the LICENSE beside the binary.
+# The server: shelly-manager_<tag>_linux_<arch>.tar.gz. It starts in its unpacked folder, so the web
+# pages stay under ui/dist and the default settings under configs.
 archives:
+  - id: shelly-manager
+    ids:
+      - shelly-manager
+    formats:
+      - tar.gz
+    name_template: "shelly-manager_{{ .Env.RELEASE_VERSION }}_{{ .Os }}_{{ .Arch }}"
+    wrap_in_directory: true
+    files:
+      - LICENSE
+      - configs/shelly-manager.yaml
+      - src: deploy/systemd/shelly-manager.service
+        strip_parent: true
+      # The whole folder: a `**/*` glob leaves out the files at its top, index.html among them.
+      - ui/dist
   - id: shelly-provisioner
+    ids:
+      - shelly-provisioner
     formats:
       - tar.gz
     name_template: "shelly-provisioner_{{ .Env.RELEASE_VERSION }}_{{ .Os }}_{{ .Arch }}"

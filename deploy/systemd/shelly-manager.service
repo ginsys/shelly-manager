@@ -1,0 +1,38 @@
+# Runs the server from a release archive. docs/guides/linux.md says how to install it: the archives
+# unpacked below /opt/shelly-manager, the link `current` to the version in use, a system user
+# shelly-manager and the settings in /etc/shelly-manager/environment.
+[Unit]
+Description=Shelly Manager
+Documentation=https://ginsys.github.io/shelly-manager/guides/linux/
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=shelly-manager
+Group=shelly-manager
+# The server reads its web pages (ui/dist) and its default settings (configs) from the start folder.
+WorkingDirectory=/opt/shelly-manager/current
+# The data lives outside the program's folder, so a new version finds it. A line for one of these in
+# the environment file wins over the line here.
+Environment=SHELLY_DATABASE_PATH=/var/lib/shelly-manager/shelly.db
+Environment=SHELLY_EXPORT_OUTPUT_DIRECTORY=/var/lib/shelly-manager/exports
+# No start without an admin key, and no change of it from the web page.
+Environment=SHELLY_SECURITY_MANAGED_DEPLOYMENT=true
+EnvironmentFile=/etc/shelly-manager/environment
+ExecStart=/opt/shelly-manager/current/shelly-manager server
+# /var/lib/shelly-manager, made for the user above.
+StateDirectory=shelly-manager
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=5s
+# A stop finishes the running requests, and applying settings to many devices may take 5 minutes.
+TimeoutStopSec=6min
+# The server writes only to its data folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

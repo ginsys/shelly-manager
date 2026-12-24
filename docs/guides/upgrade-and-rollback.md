@@ -11,6 +11,7 @@ listed on the project's GitHub releases page, and the version of what you run is
 | Two images with that tag | `ghcr.io/ginsys/shelly-manager:<tag>` and `ghcr.io/ginsys/shelly-provisioner:<tag>` |
 | The Kubernetes package, signed with cosign | `oci://ghcr.io/ginsys/shelly-manager/deploy:<tag>` |
 | The Kubernetes files, to apply [without Flux](kubernetes-without-flux.md), from the first release after v0.7.0-beta.1 | the release's `shelly-manager-kubernetes-<tag>.tar.gz`, with `SHA256SUMS` |
+| The server as a program for Linux, from the first release after v0.7.0-beta.2 | the release's `shelly-manager_<tag>_linux_amd64.tar.gz` and `..._linux_arm64.tar.gz`, with `SHA256SUMS` |
 | The provisioner as a program for a host | the release's `shelly-provisioner_<tag>_linux_amd64.tar.gz` and `..._linux_arm64.tar.gz`, with `SHA256SUMS` |
 | The notes | the changelog section of that tag |
 
@@ -43,6 +44,7 @@ Pin the new tag for **both** images, in the place your install keeps it.
 | Install | Where the tag is set |
 |---|---|
 | Docker Compose, the server | `TAG` in the `.env` beside `compose.yaml`; follow [the Docker guide](docker.md#upgrade) |
+| The program on Linux | the folder that the link `/opt/shelly-manager/current` points at; follow [the Linux guide](linux.md#upgrade) |
 | The repository's `deploy/docker-compose/`, for working on the code | the `TAG` variable, read by `docker-compose.yml` and `docker-compose.prod.yml` for the server image |
 | Docker Compose, the agent (`deploy/docker/agent/compose.yaml`) | the `TAG` variable, on the machine that runs the agent |
 | Kubernetes with Flux | the tag of your OCIRepository, as [the Kubernetes guide](kubernetes-upgrade-and-recovery.md) describes; follow that page for this install |

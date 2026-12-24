@@ -164,6 +164,11 @@ repository. The files in `deploy/docker-compose/` are for working on the code.
 The Wi-Fi provisioning agent runs on the machine that holds the Wi-Fi card, which can be
 another one: see [Run the Wi-Fi agent in a container](docs/guides/wifi-agent.md).
 
+### Linux, without Docker
+
+[Install as a program on Linux](docs/guides/linux.md) runs the server from a release archive as a systemd
+service. [Choose how to install](docs/guides/install.md) compares the four ways.
+
 ## API
 
 REST API with standardized `{success: true/false, data/error}` responses.
