@@ -17,7 +17,7 @@ import (
 
 // secretNames are the settings the server takes a secret in. None may stand in the settings file.
 var secretNames = []string{
-	"SHELLY_DATABASE_PASSWORD", "SHELLY_DATABASE_USERNAME", "SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD",
+	"SHELLY_DATABASE_DSN", "SHELLY_DATABASE_PASSWORD", "SHELLY_DATABASE_USERNAME", "SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD",
 	"SHELLY_OPNSENSE_API_KEY", "SHELLY_OPNSENSE_API_SECRET", "SHELLY_SECURITY_ADMIN_API_KEY",
 	"SHELLY_SECURITY_AGENT_API_KEY", "SHELLY_SECURITY_METRICS_API_KEY", "SHELLY_API_KEY",
 	"SHELLY_PROVISIONING_AGENT_SEED",
@@ -63,7 +63,12 @@ func TestNoSecretValues(t *testing.T) {
 			known := append(slices.Clone(readable), "SHELLY_DATABASE_OPTIONS_SSLMODE", "SHELLY_DATABASE_OPTIONS_SSLROOTCERT")
 			for name, value := range flat {
 				assert.Contains(t, known, name, "a setting the server does not read")
-				if name != "SHELLY_DATABASE_USERNAME" {
+				switch name {
+				case "SHELLY_DATABASE_USERNAME":
+				case "SHELLY_DATABASE_DSN":
+					// The MySQL connection text holds the password. The others name no user.
+					assert.NotEqual(t, "mysql", flat["SHELLY_DATABASE_PROVIDER"], "a MySQL connection text")
+				default:
 					assert.NotContains(t, secretNames, name)
 				}
 				if s, ok := value.(string); ok && strings.Contains(s, "://") {

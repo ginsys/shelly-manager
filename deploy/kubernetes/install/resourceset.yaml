@@ -80,7 +80,14 @@ spec:
         <<- $source := get $p "source" | default dict >>
         <<- $resources := get $p "resources" | default dict >>
         <<- $settings := get $p "settings" | default dict >>
-        <<- $serverResources := get $resources "server" | default dict >>
+        <<- /* For these three a default must not stand in for a wrong value, such as false: only a key that is not
+               there takes it. An empty YAML value reads as not there. */>>
+        <<- range $entry := list (list $exposure "trustedProxies") (list $exposure "annotations") (list $resources "server") >>
+          <<- $map := index $entry 0 >>
+          <<- $key := index $entry 1 >>
+          <<- if and (hasKey $map $key) (kindIs "invalid" (get $map $key)) >><<- $_ := unset $map $key >><<- end >>
+        <<- end >>
+        <<- $serverResources := ternary (get $resources "server") dict (hasKey $resources "server") >>
         <<- if not (kindIs "map" $serverResources) >><<- fail "resources.server: must be a set of parameters" >><<- end >>
         <<- template "names" (dict "map" $serverResources "prefix" "resources.server." "params" (list "resources.server.requests" "resources.server.limits")) >>
         <<- range $key, $value := $serverResources >>
@@ -191,12 +198,15 @@ spec:
         <<- range $networks >>
           <<- if not (regexMatch (printf "^%s%s$" $v4 $v4Bits) (toString .)) >><<- fail (printf "discovery.networks: %v is not a network such as 192.168.1.0/24" .) >><<- end >>
         <<- end >>
-        <<- $proxies := get $exposure "trustedProxies" | default list >>
+        <<- $proxies := ternary (get $exposure "trustedProxies") list (hasKey $exposure "trustedProxies") >>
         <<- if not (kindIs "slice" $proxies) >><<- fail "exposure.trustedProxies: must be a list of addresses" >><<- end >>
         <<- range $proxies >>
-          <<- if not (regexMatch (printf "^(%s(%s)?|%s(%s)?)$" $v4 $v4Bits $v6 $v6Bits) (toString .)) >><<- fail (printf "exposure.trustedProxies: %v is not an address or a network" .) >><<- end >>
+          <<- /* "::" stands for one group at least, so at most 7 may be written beside it. */>>
+          <<- $address := splitList "/" (toString .) | first >>
+          <<- $crowded := and (contains "::" $address) (gt (len (compact (splitList ":" $address))) 7) >>
+          <<- if or $crowded (not (regexMatch (printf "^(%s(%s)?|%s(%s)?)$" $v4 $v4Bits $v6 $v6Bits) (toString .))) >><<- fail (printf "exposure.trustedProxies: %v is not an address or a network" .) >><<- end >>
         <<- end >>
-        <<- $annotations := get $exposure "annotations" | default dict >>
+        <<- $annotations := ternary (get $exposure "annotations") dict (hasKey $exposure "annotations") >>
         <<- if not (kindIs "map" $annotations) >><<- fail "exposure.annotations: must be a set of annotations" >><<- end >>
         <<- range $annotations >>
           <<- if not (kindIs "string" .) >><<- fail "exposure.annotations: every value must be text" >><<- end >>
@@ -417,8 +427,10 @@ spec:
           <<- $condition := "p.conditions.exists(c, c.type == '%s' && c.status == 'True' && c.observedGeneration == metadata.generation)" >>
           <<- $both := printf "%s && %s" (printf $condition "Accepted") (printf $condition "ResolvedRefs") >>
           <<- $ready := dict "apiVersion" "gateway.networking.k8s.io/v1" "kind" "HTTPRoute" "current" (printf "status.parents.exists(p, %s)" $both) >>
-          <<- /* A CA the gateway cannot use shows on the policy, and the route stays accepted. */>>
-          <<- $checked := dict "apiVersion" "gateway.networking.k8s.io/v1" "kind" "BackendTLSPolicy" "current" (printf "status.ancestors.exists(p, %s)" $both) >>
+          <<- /* A CA the gateway cannot use shows on the policy, and the route stays accepted. Only the configured
+                 Gateway's answer counts: after a change the policy may still hold the previous one's. */>>
+          <<- $ours := printf "p.ancestorRef.name == '%s' && (has(p.ancestorRef.namespace) ? p.ancestorRef.namespace : metadata.namespace) == '%s'" $gateway.name $gateway.namespace >>
+          <<- $checked := dict "apiVersion" "gateway.networking.k8s.io/v1" "kind" "BackendTLSPolicy" "current" (printf "status.ancestors.exists(p, %s && %s)" $ours $both) >>
           <<- $parts = append $parts (dict "name" "route" "path" "./options/exposure-httproute" "keep" false "wait" true "timeout" "20m" "needs" "app" "patches" (list $route $policy) "health" (list $ready $checked)) >>
         <<- end >>
         <<- if eq $exposureType "ingress" >>
