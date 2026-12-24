@@ -321,6 +321,11 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 					"message": "The task was canceled. The agent reported afterwards: failed. device provisioning failed"}},
 			{adminActor, "completed", nil, map[string]interface{}{"late_status": "completed",
 				"message": "The task was canceled. The agent reported afterwards: completed."}},
+			// A secret in a late result is removed like every secret of a task that cannot run.
+			{tokenActor("tok-lc-a"), "completed",
+				map[string]interface{}{"_result": map[string]interface{}{"password": "home-network-password"}},
+				map[string]interface{}{"password": "********", "late_status": "completed",
+					"message": "The task was canceled. The agent reported afterwards: completed."}},
 		} {
 			id := fmt.Sprintf("lc-%d", i)
 			require.NoError(t, s.CreateTask(ctx, newTask(id, "assigned", "lc-a", 0, now)))

@@ -414,9 +414,9 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 				maps.Copy(task.Config, report)
 			}
 			task.Status = status
-			if !taskCanRun(status) {
-				removeSecrets(&task)
-			}
+		}
+		if !taskCanRun(task.Status) {
+			removeSecrets(&task)
 		}
 		task.UpdatedAt = now
 		// UpdateColumns: Updates would replace the caller's time with its own.
@@ -485,8 +485,9 @@ func completeTask(tx *gorm.DB, actor ProvisionerActor, agentID, taskID string, n
 }
 
 // ReportDiscovered records the devices an agent found and completes the task it names, if that task is
-// assigned to the reporting agent (the admin key may complete any). It returns how many devices were
-// stored and why the others were not; a device that fails is rolled back alone.
+// assigned to the reporting agent (the admin key may complete any) and is neither a setup task nor
+// canceled. It returns how many devices were stored and why the others were not; a device that fails is
+// rolled back alone.
 func (s *ProvisionerStore) ReportDiscovered(ctx context.Context, actor ProvisionerActor, agentID, taskID string, devices []DiscoveredDevice, now time.Time) (int, []error, error) {
 	persisted := 0
 	var failures []error
