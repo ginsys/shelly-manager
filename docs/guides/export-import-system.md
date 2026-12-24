@@ -89,7 +89,8 @@ while it runs: services hold the database handle they took at start, and nothing
 their writers back.
 
 Where the configured database path is a symbolic link, neither this route nor the command below
-restores: set the path of the real file in the configuration first.
+restores: set the path of the real file in the configuration first. The command below also refuses
+a path that goes through a linked directory and then `..`.
 
 1. `POST /api/v1/import/restore` with `{"backup_id": "..."}` checks the stored backup and
    stages a copy. The server unpacks a `.sqlite.gz` or `.sqlite.zip` backup into

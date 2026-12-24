@@ -85,7 +85,7 @@ Flow E. Set up one new device from the web page. The page creates a `provision_n
 | Every call the UI makes has a registered route. | `TestRouteContract` in `internal/api/route_contract_test.go` |
 | WebSocket message types are the same in Go and TypeScript. | `TestMessageTypeManifestParity` in `internal/metrics/contract_test.go` |
 | A backup cannot be restored through the generic import routes. | `TestImportOfABackupIsRefusedOnBothRoutes` in `internal/api/backup_import_refused_test.go` |
-| `shelly-manager restore` does not run while a server or command has the SQLite database open. | `TestOpenDatabaseShutsOutARestore` in `internal/database/lock_test.go` |
+| `shelly-manager restore` does not run while another shelly-manager program holds the lock file of the SQLite database. | `TestOpenDatabaseShutsOutARestore` in `internal/database/lock_test.go` |
 | A package's tests make no call that leaves the host through the default HTTP transport, the default resolver or `netguard`. Raw dials, multicast and database drivers are not covered. | `dialguard.Main` in the package's `TestMain`, and `TestEveryTestPackageCallsMain` in `internal/testutil/dialguard/dialguard_test.go`, which fails when a test package does not call it |
 | TypeScript type errors never go up. | CI job "Frontend Unit Tests": `npm run typecheck:baseline` against `ui/typecheck-baseline.json` |
 | `.go-version` is the one Go version. `go.mod`, `mise.toml` and the Dockerfiles match it at major and minor, and the workflows do not hardcode a version. A different `toolchain` line in `go.mod` only warns. | CI job "Validate Go Version": `scripts/check-go-version.sh` |

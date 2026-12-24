@@ -150,6 +150,10 @@ func (r *restoreRig) snapshot(t *testing.T) map[string]string {
 			files[path+"/"] = ""
 			return nil
 		}
+		if fi, statErr := os.Stat(path); statErr == nil && fi.IsDir() {
+			files[path] = "a linked directory"
+			return nil
+		}
 		data, err := os.ReadFile(path) // #nosec G304 -- a file of this test
 		files[path] = string(data)
 		return err
@@ -467,7 +471,7 @@ func TestRestoreCommand(t *testing.T) {
 		r.restore(t, link)
 	})
 
-	t.Run("a path through a linked directory and .. means what the server means", func(t *testing.T) {
+	t.Run("a path through a linked directory and .. is refused", func(t *testing.T) {
 		r := newRestoreRig(t, binary)
 		sub := filepath.Join(r.dir, "other", "sub")
 		if err := os.MkdirAll(sub, 0o700); err != nil {
@@ -479,15 +483,39 @@ func TestRestoreCommand(t *testing.T) {
 		// link/.. is the parent of the link's target, "other". Not filepath.Join, which would drop it.
 		r.move(t, r.dir+"/link/../server.db")
 		backup := r.backedUp(t)
+		// A kept copy, and what an earlier layout left at the cleaned path.
+		left := filepath.Join(r.dir, "server.db.restore")
+		if err := os.Mkdir(left, 0o700); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		for _, path := range []string{r.live + ".pre-restore", filepath.Join(left, "pending.json")} {
+			if err := os.WriteFile(path, []byte("kept"), 0o600); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+		}
 
-		// The same file by an absolute and by a relative path, from the program's directory.
-		for i, path := range []string{r.live, "link/../server.db"} {
+		for _, path := range []string{r.live, "link/../server.db"} {
+			r.move(t, path)
+			r.refused(t, backup, "goes through a linked directory")
+		}
+	})
+
+	t.Run("a linked directory, and a path that starts with .., still restore", func(t *testing.T) {
+		r := newRestoreRig(t, binary)
+		data := filepath.Join(r.dir, "data")
+		if err := os.Mkdir(data, 0o700); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.Symlink(data, filepath.Join(r.dir, "alias")); err != nil {
+			t.Fatalf("link: %v", err)
+		}
+		r.move(t, filepath.Join(r.dir, "alias", "server.db"))
+		backup := r.backedUp(t)
+
+		for i, path := range []string{r.live, "../" + filepath.Base(r.dir) + "/data/server.db"} {
 			r.move(t, path)
 			_, stop := r.server(t)
 			r.addDevice(t, "after-backup", 2+i)
-			if out, err := r.run(t, nil, "restore", backup); err == nil || !strings.Contains(out, "stop the server") {
-				t.Errorf("%s with a server running: %v\n%s", path, err, out)
-			}
 			stop(syscall.SIGTERM)
 
 			r.restore(t, backup)
@@ -495,9 +523,6 @@ func TestRestoreCommand(t *testing.T) {
 			if list := r.devices(t); !strings.Contains(list, "before-backup") || strings.Contains(list, "after-backup") {
 				t.Errorf("%s: want the backup's devices only:\n%s", path, list)
 			}
-		}
-		if _, err := os.Stat(filepath.Join(r.dir, "server.db")); !os.IsNotExist(err) {
-			t.Errorf("a database appeared beside the link: %v", err)
 		}
 	})
 
