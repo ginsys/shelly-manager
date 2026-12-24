@@ -56,7 +56,8 @@ type stringKey struct{}
 
 // SendStrings makes the creates and updates of db hand the driver a string. PostgreSQL needs it: in its
 // exec and simple_protocol modes pgx takes the type from the Go value, so bytes would be stored as the
-// hex of a bytea.
+// hex of a bytea. It does not reach the values gorm builds before those callbacks run, as
+// FirstOrCreate does from Assign.
 func SendStrings(db *gorm.DB) error {
 	mark := func(tx *gorm.DB) { tx.Statement.Context = context.WithValue(tx.Statement.Context, stringKey{}, true) }
 	if err := db.Callback().Create().Before("gorm:create").Register("rawtext:strings", mark); err != nil {

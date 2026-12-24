@@ -150,6 +150,7 @@ func (r *GormConfigRepository) UpdateTemplate(template *ServiceConfigTemplate) e
 		return fmt.Errorf("failed to update template: %w", err)
 	}
 
+	template.CreatedAt = dbTemplate.CreatedAt
 	template.UpdatedAt = dbTemplate.UpdatedAt
 	return nil
 }
@@ -164,10 +165,9 @@ func saveTemplate(db *gorm.DB, id uint, createdAt *time.Time, template any) erro
 		return err
 	}
 	if len(stored) > 0 {
-		if stored[0].CreatedAt.IsZero() {
+		*createdAt = stored[0].CreatedAt
+		if createdAt.IsZero() {
 			db = db.Omit("CreatedAt")
-		} else {
-			*createdAt = stored[0].CreatedAt
 		}
 	}
 	return db.Save(template).Error
