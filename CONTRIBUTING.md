@@ -2,6 +2,39 @@
 
 Thanks for your interest in contributing! This document summarizes the local workflow, quality gates, and commit hygiene used in this repository.
 
+## Contributing from outside the project
+
+### Before you open a pull request
+
+- Pick an issue that is open and that nobody works on. For anything bigger than a small repair, ask in the issue first.
+- Keep one pull request open at a time.
+- Run `make test-ci` and give the result in the pull request. If you cannot run it, say why.
+- By opening a pull request you state that you may give us this work under the project's licence, Apache 2.0
+  ([LICENSE](LICENSE)).
+
+### Changes written with AI
+
+You may use AI tools. We use them too. We ask three things:
+
+1. Name the tool, and say what you checked yourself.
+2. Make sure that you understand the change. We ask one question about it, and we expect an answer in your own words.
+3. Do not send changes to the build, CI, dependencies, logins or permissions. Open an issue instead. We write such a
+   change ourselves and give you credit for the idea.
+
+We ask the same when a change looks automated and does not say so. If we get no answer in 14 days, we close the pull
+request. You can open it again when you have time.
+
+### How we review
+
+A maintainer reads every change from outside: first its security, then whether it fits the design, is correct and
+tested, keeps existing users working, and can be maintained by us. The checks start only after a maintainer allows
+them. A new push needs a new look. We may ask for changes, or make the repair ourselves with credit to you.
+
+### How an accepted change lands
+
+GitHub cannot merge a pull request from a fork here: `main` requires a Code Quality result, and GitHub makes none for a
+fork. We put your commit on a branch of ours, with your name on it, and close your pull request with a link to ours.
+
 ## Local Dev & Tests
 
 - Install tool versions pinned by `mise.toml` (Go, golangci-lint and Node 24; optional but recommended):
@@ -44,6 +77,9 @@ Use the format `<type>/<issue>-<short-description>`:
 Types: `fix/`, `feat/`, `docs/`, `refactor/`, `test/`, `chore/`
 
 ### Workflow
+
+From outside the project you cannot push a branch here. Fork the repository, push to your fork and open the pull request
+from there.
 
 1. Create a branch from `main`:
    ```bash
@@ -117,7 +153,7 @@ Common scopes
 - Describe the change and the rationale (what/why)
 - Include tests for new behavior
 - Update docs when touching APIs/architecture (docs/), and add a changelog fragment
-- Pass `make test-ci` locally
+- Pass `make test-ci` locally. From outside the project, if you cannot run it, say why
 - Keep changes focused; unrelated refactors go into separate PRs
 
 ### Changelog fragments
@@ -144,5 +180,6 @@ never conflict on it. The format is in `changelog.d/README.md`. A release assemb
 
 ## Questions
 
-Open a draft PR or discussion if you need feedback on direction before investing heavily.
+If you need feedback on direction, ask in the issue before investing heavily. If there is no issue yet, open one or
+start a discussion.
 

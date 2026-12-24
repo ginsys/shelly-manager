@@ -334,7 +334,7 @@ make deps
 make build
 ```
 
-See [AGENTS.md](AGENTS.md) for contributor guidelines and [GitHub Issues](https://github.com/ginsys/shelly-manager/issues) for current work.
+See [CONTRIBUTING.md](CONTRIBUTING.md) before you contribute, [AGENTS.md](AGENTS.md) for coding rules and [GitHub Issues](https://github.com/ginsys/shelly-manager/issues) for current work.
 
 ## Resources
 
@@ -343,4 +343,4 @@ See [AGENTS.md](AGENTS.md) for contributor guidelines and [GitHub Issues](https:
 
 ## License
 
-MIT License - See [LICENSE](LICENSE)
+Apache License 2.0 - See [LICENSE](LICENSE)

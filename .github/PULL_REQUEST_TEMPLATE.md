@@ -1,6 +1,10 @@
+- Issue: #
+- Tests I ran, and the result:
+- AI tools used, and what I checked myself (write "none" if none):
+
 ## Summary
 
-Describe what this PR changes and why. Link related GitHub Issues.
+Describe what this PR changes and why.
 
 ## Checklist
 
