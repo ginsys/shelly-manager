@@ -1224,15 +1224,28 @@ func (h *Handler) writeTemplateScopeError(w http.ResponseWriter, r *http.Request
 	return true
 }
 
+// writeTemplateNameConflict maps a template name that is in use to a 409. The name is the one unique
+// column a caller chooses, and the database seals driver text, so the violation is read by type.
+// Reports whether the error was handled.
+func (h *Handler) writeTemplateNameConflict(w http.ResponseWriter, r *http.Request, err error) bool {
+	if !errors.Is(err, gorm.ErrDuplicatedKey) {
+		return false
+	}
+	h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "Template with this name already exists", nil)
+	return true
+}
+
 func (h *Handler) CreateConfigTemplate(w http.ResponseWriter, r *http.Request) {
 	var template configuration.ConfigTemplate
 	if err := json.NewDecoder(r.Body).Decode(&template); err != nil {
 		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
 		return
 	}
+	// The server gives the id. A sent one that is in use would read as a name in use.
+	template.ID = 0
 
 	if err := h.Service.ConfigSvc.CreateTemplate(&template); err != nil {
-		if h.writeTemplateScopeError(w, r, err) {
+		if h.writeTemplateScopeError(w, r, err) || h.writeTemplateNameConflict(w, r, err) {
 			return
 		}
 		h.logger.WithFields(map[string]any{
@@ -1261,7 +1274,7 @@ func (h *Handler) UpdateConfigTemplate(w http.ResponseWriter, r *http.Request) {
 
 	template.ID = uint(id)
 	if err := h.Service.ConfigSvc.UpdateTemplate(&template); err != nil {
-		if h.writeTemplateScopeError(w, r, err) {
+		if h.writeTemplateScopeError(w, r, err) || h.writeTemplateNameConflict(w, r, err) {
 			return
 		}
 		if errors.Is(err, configuration.ErrTemplateNotFound) {

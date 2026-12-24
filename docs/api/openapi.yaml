@@ -2570,6 +2570,8 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/ConfigTemplate'
+        '409':
+          description: A template with this name already exists
 
   /api/v1/config/templates/{id}:
     parameters:
@@ -2606,6 +2608,8 @@ paths:
                         $ref: '#/components/schemas/ConfigTemplate'
         '404':
           description: No template has this id
+        '409':
+          description: Another template has this name
 
     delete:
       tags: [Templates]
