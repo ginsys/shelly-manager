@@ -44,8 +44,8 @@ func runRestore(w io.Writer, configPath, backup string) error {
 	if err != nil {
 		return err
 	}
-	// Resolved once, so that the file that is checked is the file that is read. A -wal lies beside the
-	// target of a link, and staging can remove the target.
+	// For the checks: a -wal lies beside the target of a link, and staging can remove the target. The
+	// backup is read by the name given, which says how it is packed.
 	source, err := filepath.EvalSymlinks(backup)
 	if err != nil {
 		return fmt.Errorf("cannot read the backup: %w", err)
@@ -70,7 +70,7 @@ func runRestore(w io.Writer, configPath, backup string) error {
 	_, statErr := os.Stat(live)
 	staged, _ := restore.Pending(live)
 	name, kept := filepath.Base(backup), live+".pre-restore"
-	already, err := restore.Now(context.Background(), live, source, name, quiet)
+	already, err := restore.Now(context.Background(), live, backup, name, quiet)
 	if err != nil {
 		return restoreFailure(live, err)
 	}
@@ -144,9 +144,12 @@ func checkBackupPath(live, backup, source string) error {
 			return fmt.Errorf("a restore uses the directory of %s itself: copy it elsewhere first", backup)
 		}
 	}
-	for _, side := range []string{"-wal", "-journal"} {
-		if other, err := os.Stat(source + side); err == nil && other.Size() > 0 {
-			return fmt.Errorf("%s holds changes that a restore of %s would lose: %s", source+side, backup, byHand)
+	// SQLite puts them beside the target of a link; a copy made by hand can have them beside the link.
+	for _, path := range []string{backup, source} {
+		for _, side := range []string{"-wal", "-journal"} {
+			if other, err := os.Stat(path + side); err == nil && other.Size() > 0 {
+				return fmt.Errorf("%s holds changes that a restore of %s would lose: %s", path+side, backup, byHand)
+			}
 		}
 	}
 	return nil

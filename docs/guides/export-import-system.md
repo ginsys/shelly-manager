@@ -112,14 +112,14 @@ To put a database copy back by hand, to undo a restore with `.pre-restore` or to
 that has its own `-wal` or `-journal`:
 
 1. Stop the server.
-2. Check that the copy is there. Without it, remove nothing.
-3. Remove the `<database file>.restore` directory. A restore that is still staged there would
-   replace your copy at the next start.
-4. Remove the database file's own `-wal`, `-journal` and `-shm` files. SQLite would use the old
-   `-wal` and `-journal` with the file you put back, and it builds `-shm` again.
-5. Copy the copy over the database file, and its `-wal` and `-journal`, where they exist, to the
-   database file's names. For `.pre-restore` these are `.pre-restore-wal` and
-   `.pre-restore-journal`.
+2. Check that the copy is there and is not inside `<database file>.restore`. If it is, copy it
+   elsewhere first.
+3. Move the database file, its `-wal`, `-journal` and `-shm` files and the
+   `<database file>.restore` directory into a new directory. Left in place, the old `-wal` and
+   `-journal` would be used with your copy, and a staged restore would replace it at the next start.
+4. Copy your copy to the database file's name, and its `-wal` and `-journal`, where they exist, to
+   the matching names. For `.pre-restore` these are `.pre-restore-wal` and `.pre-restore-journal`.
+5. Start the server. Delete the new directory once it runs well.
 
 Space: staging needs room for the unpacked backup, and the apply needs room for one copy
 of the live database and its `-wal` and `-journal`, all beside the database file. The check refuses a
