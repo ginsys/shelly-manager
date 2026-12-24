@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -90,7 +89,7 @@ func (p *PostgreSQLProvider) Connect(config DatabaseConfig) error {
 	if config.ServerStep > 0 {
 		connConfig.RuntimeParams["application_name"] = serverTag(config.ServerStep)
 	}
-	sqlDB := sql.OpenDB(sealConnector(checkServerStep(stdlib.GetConnector(*connConfig), config.ServerStep, false)))
+	sqlDB := sql.OpenDB(p.connector(dsn, connConfig, config.ServerStep))
 
 	// GORM logs nothing until the probes below are done: an error of an open
 	// connection (a reset on a unix socket, a refused write) quotes the socket
