@@ -19,11 +19,18 @@ The commands below use the namespace `shelly-manager`, and `vX.Y.Z` for the vers
 **The first release after v0.7.0-beta.1 is the first one with this download.** v0.7.0-beta.1 and older
 releases have no such file, so for them the first `curl` command below fails.
 
+Make one folder for Shelly Manager, and run every command of this page in it:
+
 ```sh
 mkdir -p shelly && cd shelly
-curl -fLO https://github.com/ginsys/shelly-manager/releases/download/vX.Y.Z/shelly-manager-kubernetes-vX.Y.Z.tar.gz
-curl -fLO https://github.com/ginsys/shelly-manager/releases/download/vX.Y.Z/SHA256SUMS
-sha256sum --ignore-missing -c SHA256SUMS &&
+```
+
+Then, for each release:
+
+```sh
+curl -fLO https://github.com/ginsys/shelly-manager/releases/download/vX.Y.Z/shelly-manager-kubernetes-vX.Y.Z.tar.gz &&
+  curl -fLO https://github.com/ginsys/shelly-manager/releases/download/vX.Y.Z/SHA256SUMS &&
+  grep ' shelly-manager-kubernetes-vX.Y.Z.tar.gz$' SHA256SUMS | sha256sum -c - &&
   rm -rf release && mkdir release && tar -xzf shelly-manager-kubernetes-vX.Y.Z.tar.gz -C release
 ```
 
@@ -35,7 +42,7 @@ Make `mine` beside `release`. An upgrade replaces `release` and never `mine`.
 
 ```text
 shelly/
-  release/                      the files of one release: do not edit them
+  release/                      the files of one release: an upgrade replaces them
   mine/
     kustomization.yaml          what to install
     shelly-manager.yaml         your settings
@@ -84,9 +91,10 @@ security: {managed_deployment: true, agent_enrolment: strict}   # keep both
 sync: {export_base_dir: /data/exports}
 ```
 
-Keep `managed_deployment: true` and `agent_enrolment: strict`. Without the first the server starts even with no
-admin key, which leaves the whole API open, any website may call it from a browser, and the Prometheus address
-is open. Without the second an agent can register with no key of its own that you approved.
+Keep `managed_deployment: true` and `agent_enrolment: strict`. Each of them stops the start when there is no
+admin key, which would leave the whole API open. Without the first, any website may also call the API from a
+browser, and the Prometheus address is open. Without the second, an agent can register with no key of its own
+that you approved.
 
 `mine/storage/kustomization.yaml`
 
@@ -107,10 +115,13 @@ Your folder holds no secret. Create the Secrets in the cluster, with these names
 |---|---|---|
 | `shelly-manager-keys` | `admin-api-key` | always |
 | `shelly-manager-database` | `password` (PostgreSQL) or `dsn` (MySQL, the whole connection text) | external database |
-| `shelly-manager-database-ca` | `ca.crt` | a database certificate of your own CA |
+| `shelly-manager-database-ca` | `ca.crt` | a PostgreSQL certificate of your own CA |
 | `shelly-manager-tls` | `tls.crt`, `tls.key` | a route |
 | `shelly-manager-public-tls` | `tls.crt`, `tls.key` | a route by Ingress |
 | `shelly-agent-key` | `agent-api-key` | an agent outside the cluster |
+
+The `dsn` of MySQL reads like `user:password@tcp(db.example.org:3306)/shelly?tls=true`. Without `tls=true` the
+server connects in plain text when the database offers no TLS. A CA of your own cannot be given for MySQL.
 
 ## Install
 
@@ -119,9 +130,9 @@ Your folder holds no secret. Create the Secrets in the cluster, with these names
 2. Apply the volume, then the server. With an external database, leave out the first command.
 
    ```sh
-   kubectl apply -k mine/storage
-   kubectl apply -k mine
-   kubectl -n shelly-manager rollout status deployment/shelly-manager
+   kubectl apply -k mine/storage &&
+     kubectl apply -k mine &&
+     kubectl -n shelly-manager rollout status deployment/shelly-manager
    ```
 
 3. Open `http://localhost:8080` while this runs, and give the admin key:
@@ -130,13 +141,15 @@ Your folder holds no secret. Create the Secrets in the cluster, with these names
    kubectl -n shelly-manager port-forward service/shelly-manager 8080
    ```
 
+   With [a route](#a-route) the pod speaks HTTPS only: open the address of your route instead.
+
 ## Change a setting
 
 Edit `mine/shelly-manager.yaml`, then:
 
 ```sh
-kubectl apply -k mine
-kubectl -n shelly-manager rollout status deployment/shelly-manager
+kubectl apply -k mine &&
+  kubectl -n shelly-manager rollout status deployment/shelly-manager
 ```
 
 The pods are replaced. **Nothing checks your values before they are applied.** With SQLite, a setting that the
@@ -147,7 +160,8 @@ A changed Secret does not replace the pods. Restart the server with
 `kubectl -n shelly-manager rollout restart deployment/shelly-manager`. If a key leaked, stop the server first,
 as under [Go back](#go-back), and start it again with `kubectl apply -k mine`.
 
-A renewed CA of your database in `shelly-manager-database-ca` needs no restart: new connections use it.
+Two renewals need no restart: a new certificate in `shelly-manager-tls`, and a new CA of your PostgreSQL in
+`shelly-manager-database-ca`. The server reads both again by itself.
 
 ## An external PostgreSQL or MySQL
 
@@ -355,8 +369,8 @@ be undone.**
 2. Apply, and wait:
 
    ```sh
-   kubectl apply -k mine
-   kubectl -n shelly-manager rollout status deployment/shelly-manager
+   kubectl apply -k mine &&
+     kubectl -n shelly-manager rollout status deployment/shelly-manager
    ```
 
 With SQLite the old pod stops before the new one starts, so there is a short stop. With PostgreSQL or MySQL a
@@ -368,8 +382,12 @@ server first (step 1 of [Go back](#go-back)) and then apply.
 First get the files of the older version and `kubectl apply -k mine`. The older server checks by itself whether
 it may use the database. If it may, it becomes ready, and you are done.
 
-If it does not become ready, get the files of the newer version again, and go back with the backup you made
-before the upgrade. Everything written after the backup is lost.
+If it does not become ready, look why: `kubectl -n shelly-manager logs deployment/shelly-manager`. Restore
+only when the log says `the database needs a newer version of shelly-manager`. Any other reason, such as an
+image that cannot be fetched, leaves your database as it is: correct that reason instead.
+
+For that restore, get the files of the newer version again, and go back with the backup you made before the
+upgrade. Everything written after the backup is lost.
 
 1. Stop the server, and wait until the second command shows no pod:
 
@@ -387,11 +405,18 @@ Stop the server first (step 1 of [Go back](#go-back)). Stop an agent too, and af
 tasks: [why](kubernetes-upgrade-and-recovery.md#restore).
 
 - **SQLite:** follow steps 2 to 4 of [Restore SQLite](kubernetes-upgrade-and-recovery.md#restore-sqlite), with
-  `release/restore-job.yaml` where they say `shelly-manager-deploy/restore-job.yaml`.
+  `release/restore-job.yaml` where they say `shelly-manager-deploy/restore-job.yaml`. The Job reads the backup
+  from the volume. These steps do not copy a file from your machine onto a new volume.
 - **External PostgreSQL or MySQL:**
   [the same commands as with Flux](kubernetes-upgrade-and-recovery.md#restore-an-external-postgresql-or-mysql).
+  Where they and the backup commands name values of the Flux route, take [yours](#your-database-values).
 
-To start the server afterwards with the same version: `kubectl apply -k mine`.
+To start the server afterwards with the same version: `kubectl apply -k mine`. Not when you
+[go back](#go-back): continue with step 3 there, or the newer server upgrades the restored database again.
+
+<a id="your-database-values"></a>**Your database values.** For PostgreSQL, `<host>`, `<port>` and `<database>`
+are in `database.dsn`, and `<user>` is `database.username`, both in `mine/shelly-manager.yaml`; a CA of your own
+is the `ca.crt` of `shelly-manager-database-ca`. For MySQL all four are in the `dsn` of your Secret.
 
 ## Remove
 
@@ -400,8 +425,9 @@ kubectl delete -k mine
 ```
 
 The SQLite volume, your Secrets and older settings ConfigMaps stay. `kubectl apply -k mine` installs again and
-reads the same volume. To delete the data too: `kubectl delete -k mine/storage`. Deleting the namespace deletes
-the volume.
+reads the same volume. To delete the data too: `kubectl delete -k mine/storage`, which deletes the claim of the
+volume; deleting the namespace does the same. Where the reclaim policy of your StorageClass is `Retain`, the
+volume and its data stay even then.
 
 `kubectl apply -k` removes nothing. When you take a line out of your folder, such as a route, delete its objects
 yourself.

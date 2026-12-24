@@ -127,7 +127,8 @@ func TestDirectFolders(t *testing.T) {
 
 // comparable is an installation by "Kind/name", and its settings file as data. Two differences are left
 // out: the settings ConfigMap's name, which each route derives from the content in its own way, and the
-// order of lists whose entries have names.
+// order of lists whose entries have names. Of that ConfigMap the namespace is compared too: a pod mounts one of
+// its own namespace only.
 func comparable(t *testing.T, objects []Object) (map[string]any, map[string]any) {
 	t.Helper()
 	byName, settings, settingsName := map[string]any{}, map[string]any{}, ""
@@ -136,6 +137,7 @@ func comparable(t *testing.T, objects []Object) (map[string]any, map[string]any)
 			file, _ := o.Get("data", "shelly-manager.yaml").(string)
 			require.NoError(t, yaml.Unmarshal([]byte(file), &settings))
 			settingsName = o.Name()
+			byName["ConfigMap/the settings"] = o.Get("metadata", "namespace")
 		}
 	}
 	require.NotEmpty(t, settingsName, "no settings ConfigMap")

@@ -25,9 +25,10 @@ go run ./test/cluster --route kubectl --db sqlite
 go run ./test/cluster --route kubectl --db postgres
 ```
 
-The reader's folder comes from the YAML blocks of the page, the download commands from its first shell block,
-and every `kubectl` command the run types has to be on the page. No release holds the two versions of a run,
-so the files that the page downloads are made from the working tree with the script of the release.
+The reader's folder comes from the YAML blocks of the page, and every `kubectl` command the run types has to be
+on the page. The page's download commands run as they are, except `curl`: no release holds the two versions of a
+run, so the files are made from the working tree with the script of the release, and a stand-in for `curl`
+takes them, for an address of that release only.
 
 | Proof | What it checks |
 | --- | --- |
@@ -39,7 +40,7 @@ so the files that the page downloads are made from the working tree with the scr
 | go back to the older files, no restore | the older server becomes ready on the upgraded database, and the newer files work again |
 | a wrong setting (`sqlite`) | no server, the page's log command says why, and the corrected file brings it back |
 | go back from a backup | the restore of the page and the older files bring the earlier data back |
-| remove and install again | `delete -k mine` keeps the volume and the Secret; `delete -k mine/storage` removes the volume |
+| remove and install again | `delete -k mine` keeps the volume and the Secret; `delete -k mine/storage` removes the claim |
 
 A route, an agent and MySQL are checked by rendering only (`internal/deploytest`).
 

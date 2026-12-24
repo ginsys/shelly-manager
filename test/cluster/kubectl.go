@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -39,7 +38,15 @@ var guideCommands = []string{
 	applyStorage, applyMine, rolloutStatus, restartServer, serverLog, stopServer, listServers, removeMine, removeStorage,
 }
 
-var downloadBlock = regexp.MustCompile("(?s)## Get the files of a release.*?```sh\n(.*?)```")
+var (
+	releaseSection = regexp.MustCompile(`(?s)## Get the files of a release\n(.*?)\n## `)
+	shellBlock     = regexp.MustCompile("(?s)```sh\n(.*?)```")
+	codeBlock      = regexp.MustCompile("(?s)```.*?```")
+	inlineCode     = regexp.MustCompile("`([^`]+)`")
+)
+
+// makeFolder is the first block of the page, which the reader runs once.
+const makeFolder = "mkdir -p shelly && cd shelly"
 
 // checkRoute refuses a choice of --route and --db that this command cannot run.
 func checkRoute(o options) error {
@@ -61,12 +68,22 @@ type direct struct {
 	page string
 }
 
-// onPage reports an error unless the page shows the command, whose lines the page may wrap.
+// onPage reports an error unless the page shows exactly this command: as a line of a shell block, without the
+// "&&" that joins it to the next, or as inline code, whose lines the page may wrap.
 func onPage(page, line string) error {
-	if !strings.Contains(strings.Join(strings.Fields(page), " "), line) {
-		return fmt.Errorf("the page does not show %q", line)
+	for _, block := range shellBlock.FindAllStringSubmatch(page, -1) {
+		for _, shown := range strings.Split(block[1], "\n") {
+			if strings.TrimSuffix(strings.TrimSpace(shown), " &&") == line {
+				return nil
+			}
+		}
 	}
-	return nil
+	for _, span := range inlineCode.FindAllStringSubmatch(codeBlock.ReplaceAllString(page, ""), -1) {
+		if strings.Join(strings.Fields(span[1]), " ") == line {
+			return nil
+		}
+	}
+	return fmt.Errorf("the page does not show %q", line)
 }
 
 // typed runs a command of the page in the reader's folder.
@@ -138,39 +155,36 @@ func (e *environment) releases(ctx context.Context) error {
 	return nil
 }
 
-// downloadSteps splits the page's download block into the files its curl lines fetch and the script of the rest.
-func downloadSteps(page, version string) (files []string, script string, err error) {
-	found := downloadBlock.FindStringSubmatch(page)
-	if found == nil {
-		return nil, "", errors.New("the page has no download commands")
+// downloadScript is the page's download commands, run as they are. No release holds this version, so curl is a
+// function that takes the file from assets, and only for an address of that release.
+func downloadScript(page, version, assets string) (string, error) {
+	section := releaseSection.FindStringSubmatch(page)
+	if section == nil {
+		return "", errors.New("the page has no download commands")
 	}
-	var rest []string
-	for _, line := range strings.Split(strings.ReplaceAll(found[1], "vX.Y.Z", version), "\n") {
-		switch {
-		case strings.HasPrefix(line, "curl "):
-			files = append(files, path.Base(line))
-		case !strings.HasPrefix(line, "mkdir -p shelly "):
-			rest = append(rest, line)
-		}
+	blocks := shellBlock.FindAllStringSubmatch(section[1], -1)
+	if len(blocks) != 2 || strings.TrimSpace(blocks[0][1]) != makeFolder {
+		return "", fmt.Errorf("the page does not show %q and then one download block", makeFolder)
 	}
-	return files, strings.Join(rest, "\n"), nil
+	curl := `curl() {
+  case "$2" in
+    "https://github.com/ginsys/shelly-manager/releases/download/` + version + `/"*) cp '` + assets + `'/"${2##*/}" . ;;
+    *) echo "no file of this release: $2" >&2; return 22 ;;
+  esac
+}
+`
+	return curl + strings.ReplaceAll(blocks[1][1], "vX.Y.Z", version), nil
 }
 
-// get is "Get the files of a release". No release holds this version, so the two files curl would fetch come from
-// releases.
+// get is "Get the files of a release".
 func (r *direct) get(ctx context.Context, version string) error {
-	files, script, err := downloadSteps(r.page, version)
+	assets, err := filepath.Abs(filepath.Join(r.s.e.dir, "packages", "download", version))
 	if err != nil {
 		return err
 	}
-	for _, name := range files {
-		content, readErr := os.ReadFile(filepath.Join(r.s.e.dir, "packages", "download", version, name))
-		if readErr != nil {
-			return fmt.Errorf("the page downloads %s: %w", name, readErr)
-		}
-		if err = os.WriteFile(filepath.Join(r.dir, name), content, 0o600); err != nil {
-			return err
-		}
+	script, err := downloadScript(r.page, version, assets)
+	if err != nil {
+		return err
 	}
 	_, err = r.s.e.execute(ctx, command{name: "sh", args: []string{"-c", script}, dir: r.dir})
 	return err
@@ -550,7 +564,7 @@ func (r *direct) removeAndInstall(ctx context.Context) (string, error) {
 	if _, err := r.typed(ctx, removeStorage); err != nil {
 		return "", err
 	}
-	return note + "; delete -k mine/storage removed the volume", r.gone(ctx, "persistentvolumeclaims")
+	return note + "; delete -k mine/storage removed the claim", r.gone(ctx, "persistentvolumeclaims")
 }
 
 // storage installs a default StorageClass: all a cluster needs here. Talos has none of its own, and no Flux is
