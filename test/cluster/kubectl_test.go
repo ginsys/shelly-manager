@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -52,39 +54,83 @@ func TestKubectlRouteMakesTheReadersFolder(t *testing.T) {
 	}
 }
 
-// The directory still holds the archive and the checksums of the version before. A download whose checksums cannot
-// be fetched must not replace the release folder with files that nothing checked.
-func TestDownloadStopsWithoutTheChecksums(t *testing.T) {
+// The directory still holds the archive and the checksums of the version before. A download that cannot be checked,
+// or whose check fails, must not replace the release folder; nor does a download command that writes no file.
+func TestDownloadStopsWithoutAGoodDownload(t *testing.T) {
 	page, err := os.ReadFile("../../" + kubectlGuide)
 	if err != nil {
 		t.Fatal(err)
 	}
-	log, err := os.Create(filepath.Join(t.TempDir(), "run.log"))
+	for name, spoil := range map[string]func(r *direct, assets string) error{
+		"no checksums": func(_ *direct, assets string) error { return os.Remove(filepath.Join(assets, "SHA256SUMS")) },
+		"wrong checksum": func(_ *direct, assets string) error {
+			line := strings.Repeat("0", 64) + "  shelly-manager-kubernetes-" + next + ".tar.gz\n"
+			return os.WriteFile(filepath.Join(assets, "SHA256SUMS"), []byte(line), 0o600)
+		},
+		"curl without -O": func(r *direct, _ string) error {
+			r.page = strings.Replace(r.page, "curl -fLO", "curl -fL", 1)
+			return nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log, err := os.Create(filepath.Join(t.TempDir(), "run.log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = log.Close() })
+			e := &environment{repo: "../..", dir: t.TempDir(), log: log}
+			r := &direct{s: &installation{e: e}, dir: filepath.Join(e.dir, "shelly"), page: string(page)}
+			err = errors.Join(os.Mkdir(filepath.Join(e.dir, "packages"), 0o700), os.Mkdir(r.dir, 0o700), e.releases(t.Context()),
+				r.get(t.Context(), previous), spoil(r, filepath.Join(e.dir, "packages", "download", next)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			deployment := filepath.Join(r.dir, "release/base/deployment.yaml")
+			before, err := os.ReadFile(deployment)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = r.get(t.Context(), next); err == nil {
+				t.Error("the download did not fail")
+			}
+			after, err := os.ReadFile(deployment)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(before) {
+				t.Error("the release folder was replaced")
+			}
+		})
+	}
+}
+
+// A reader follows one section, not the page: each shows its own commands, in this order.
+func TestGuideSectionsShowTheirCommands(t *testing.T) {
+	page, err := os.ReadFile("../../" + kubectlGuide)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = log.Close() })
-	e := &environment{repo: "../..", dir: t.TempDir(), log: log}
-	r := &direct{s: &installation{e: e}, dir: filepath.Join(e.dir, "shelly"), page: string(page)}
-	err = errors.Join(os.Mkdir(filepath.Join(e.dir, "packages"), 0o700), os.Mkdir(r.dir, 0o700), e.releases(t.Context()),
-		r.get(t.Context(), previous), os.Remove(filepath.Join(e.dir, "packages", "download", next, "SHA256SUMS")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	deployment := filepath.Join(r.dir, "release/base/deployment.yaml")
-	before, err := os.ReadFile(deployment)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = r.get(t.Context(), next); err == nil {
-		t.Error("the download without checksums did not fail")
-	}
-	after, err := os.ReadFile(deployment)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(after) != string(before) {
-		t.Error("the release folder was replaced by unchecked files")
+	for heading, want := range map[string][]string{
+		"Install":          {applyStorage, applyMine, rolloutStatus, forwardPort},
+		"Change a setting": {applyMine, rolloutStatus},
+		"Upgrade":          {applyMine, rolloutStatus},
+		"Go back":          {listServers, podLog, stopServer, listServers},
+		"Remove":           {removeMine},
+	} {
+		section := regexp.MustCompile(`(?s)\n## ` + heading + `\n(.*?)\n## `).FindStringSubmatch(string(page))
+		if section == nil {
+			t.Errorf("the page has no section %q", heading)
+			continue
+		}
+		var got []string
+		for _, block := range shellBlock.FindAllStringSubmatch(section[1], -1) {
+			for _, line := range strings.Split(strings.TrimSpace(block[1]), "\n") {
+				got = append(got, strings.TrimSuffix(strings.TrimSpace(line), " &&"))
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q shows the commands %q, not %q", heading, got, want)
+		}
 	}
 }
 

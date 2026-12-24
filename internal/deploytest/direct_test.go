@@ -134,7 +134,9 @@ func comparable(t *testing.T, objects []Object) (map[string]any, map[string]any)
 	byName, settings, settingsName := map[string]any{}, map[string]any{}, ""
 	for _, o := range objects {
 		if o.Kind() == "ConfigMap" {
+			require.Empty(t, settingsName, "more than one ConfigMap")
 			file, _ := o.Get("data", "shelly-manager.yaml").(string)
+			require.NotEmpty(t, file, "the ConfigMap holds no settings file")
 			require.NoError(t, yaml.Unmarshal([]byte(file), &settings))
 			settingsName = o.Name()
 			byName["ConfigMap/the settings"] = o.Get("metadata", "namespace")

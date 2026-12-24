@@ -32,6 +32,9 @@ const (
 	listServers   = "kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-manager"
 	removeMine    = "kubectl delete -k mine"
 	removeStorage = "kubectl delete -k mine/storage"
+	// Shown to the reader; the run has no pod to name and forwards a port of its own.
+	podLog      = "kubectl -n shelly-manager logs <pod>"
+	forwardPort = "kubectl -n shelly-manager port-forward service/shelly-manager 8080"
 )
 
 var guideCommands = []string{
@@ -166,10 +169,12 @@ func downloadScript(page, version, assets string) (string, error) {
 	if len(blocks) != 2 || strings.TrimSpace(blocks[0][1]) != makeFolder {
 		return "", fmt.Errorf("the page does not show %q and then one download block", makeFolder)
 	}
+	base := "https://github.com/ginsys/shelly-manager/releases/download/" + version + "/"
 	curl := `curl() {
-  case "$2" in
-    "https://github.com/ginsys/shelly-manager/releases/download/` + version + `/"*) cp '` + assets + `'/"${2##*/}" . ;;
-    *) echo "no file of this release: $2" >&2; return 22 ;;
+  case "$*" in
+    "-fLO ` + base + `shelly-manager-kubernetes-` + version + `.tar.gz" | "-fLO ` + base + `SHA256SUMS")
+      cp '` + assets + `'/"${2##*/}" . ;;
+    *) echo "no file of this release: $*" >&2; return 22 ;;
   esac
 }
 `
