@@ -18,6 +18,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/deploytest"
+	"github.com/ginsys/shelly-manager/internal/security/secrets"
 )
 
 // The tests here give the server the settings file and the environment names that deploy/kubernetes
@@ -100,6 +101,8 @@ func loadRendered(t *testing.T, params map[string]any) *config.Config {
 	}
 	loaded, err := config.Load(writeSettings(t, t.TempDir(), settings))
 	require.NoError(t, err)
+	// As the server does after loading (initApp).
+	require.NoError(t, secrets.ApplyToConfig(loaded))
 	return loaded
 }
 
@@ -243,6 +246,21 @@ func TestKubernetesSettings_ServerStartsAndRefuses(t *testing.T) {
 	assert.Contains(t, output.String(), "level=DEBUG", "logging.level debug was not taken over")
 }
 
+// Every Secret the pod gets as a variable reaches the setting it is for.
+func TestKubernetesSettings_SecretsReachTheServer(t *testing.T) {
+	loaded := loadRendered(t, map[string]any{
+		"adminKeySecret": "keys",
+		"agentKeySecret": "agents",
+		"smtpSecret":     "mail",
+		"metrics":        map[string]any{"keySecret": "metrics"},
+		"discovery":      map[string]any{"networks": []any{"192.168.1.0/24"}},
+	})
+	assert.Equal(t, adminKey, loaded.Security.AdminAPIKey)
+	assert.Equal(t, "test-agents-agent-api-key", loaded.Security.AgentAPIKey)
+	assert.Equal(t, metricsKey, loaded.Security.MetricsAPIKey)
+	assert.Equal(t, "test-mail-password", loaded.Notifications.Email.SMTPPassword)
+}
+
 // The PostgreSQL and MySQL settings are read by the server's own configuration code; no database runs.
 func TestKubernetesSettings_Databases(t *testing.T) {
 	params := func(database map[string]any) map[string]any {
@@ -257,8 +275,6 @@ func TestKubernetesSettings_Databases(t *testing.T) {
 		assert.True(t, loaded.Security.ManagedDeployment)
 		assert.Equal(t, config.EnrolmentStrict, loaded.Security.AgentEnrolment)
 		assert.Equal(t, []string{"192.168.1.0/24"}, loaded.Discovery.Networks)
-		// Load does not apply the secret values, so give the checks the key they need.
-		loaded.Security.AdminAPIKey = adminKey
 		require.NoError(t, loaded.ValidateManagedDeployment())
 		require.NoError(t, loaded.ValidateDatabaseConfig())
 	}
