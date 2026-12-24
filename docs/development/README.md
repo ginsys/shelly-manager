@@ -6,7 +6,7 @@ This directory contains comprehensive documentation for the database provider im
 
 ## Supported Database Providers
 
-### 🐘 [PostgreSQL Provider](./database/)
+### 🐘 [PostgreSQL Provider](./postgresql-README.md)
 **Enterprise-grade relational database with advanced features**
 - Complete PostgreSQL documentation suite (6 comprehensive guides)
 - SSL/TLS security with certificate validation
@@ -15,13 +15,13 @@ This directory contains comprehensive documentation for the database provider im
 - Zero-downtime migration from SQLite
 
 **Documentation:**
-- [Technical Architecture](./database/postgresql-architecture.md)
-- [Configuration Guide](./database/postgresql-configuration.md)
-- [Security Guide](./database/postgresql-security.md)
-- [Performance Guide](./database/postgresql-performance.md)
-- [Migration Guide](./database/postgresql-migration-guide.md)
-- [Troubleshooting Guide](./database/postgresql-troubleshooting.md)
-- [API Reference](./database/postgresql-api-reference.md)
+- [Technical Architecture](./postgresql-architecture.md)
+- [Configuration Guide](./postgresql-configuration.md)
+- [Security Guide](./postgresql-security.md)
+- [Performance Guide](./postgresql-performance.md)
+- [Migration Guide](./postgresql-migration-guide.md)
+- [Troubleshooting Guide](./postgresql-troubleshooting.md)
+- [API Reference](./postgresql-api-reference.md)
 
 ### 🐬 MySQL Provider
 **Scalable relational database optimized for performance**
@@ -368,23 +368,23 @@ go test ./internal/database/provider -v -run SSL
 1. **Start Here**: Choose your database provider based on requirements
 2. **SQLite**: Simple file-based database for development
 3. **MySQL**: [Usage Guide](./mysql-provider-usage.md) for production deployments
-4. **PostgreSQL**: [Database Documentation](./database/) for advanced features
+4. **PostgreSQL**: [Database Documentation](./postgresql-README.md) for advanced features
 
 ### For Security Requirements
 1. **MySQL**: [Security Guide](./mysql-provider-security.md) - SSL/TLS, credentials and how the DSN is read
-2. **PostgreSQL**: [Security Guide](./database/postgresql-security.md) - Advanced security features
+2. **PostgreSQL**: [Security Guide](./postgresql-security.md) - Advanced security features
 
 ### For Performance Optimization
 1. **MySQL**: [Usage Guide](./mysql-provider-usage.md#performance-tuning) - Connection pool optimization
-2. **PostgreSQL**: [Performance Guide](./database/postgresql-performance.md) - Advanced performance tuning
+2. **PostgreSQL**: [Performance Guide](./postgresql-performance.md) - Advanced performance tuning
 
 ### For Production Deployment
 1. **MySQL**: [Usage Guide](./mysql-provider-usage.md#deployment-scenarios) - Docker and Kubernetes
-2. **PostgreSQL**: [Configuration Guide](./database/postgresql-configuration.md) - Production settings
+2. **PostgreSQL**: [Configuration Guide](./postgresql-configuration.md) - Production settings
 
 ### For Troubleshooting
 1. **MySQL**: [Usage Guide](./mysql-provider-usage.md#troubleshooting) - Common issues and solutions
-2. **PostgreSQL**: [Troubleshooting Guide](./database/postgresql-troubleshooting.md) - Comprehensive problem resolution
+2. **PostgreSQL**: [Troubleshooting Guide](./postgresql-troubleshooting.md) - Comprehensive problem resolution
 
 ## Contributing
 

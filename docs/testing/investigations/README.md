@@ -42,6 +42,6 @@ This archive preserves:
 
 ## Related Documentation
 
-- [Testing Documentation](../README.md)
+- [Testing Documentation](../TESTING.md)
 - [GitHub Issues](https://github.com/ginsys/shelly-manager/issues)
 - [API Documentation](../../api/api-overview.md)

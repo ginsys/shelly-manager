@@ -171,8 +171,8 @@ To write a device's desired configuration to a Gen1 device, or the system, MQTT,
 See documentation:
 - [API overview](docs/api/api-overview.md)
 - [Export/Import API](docs/api/API_EXPORT_IMPORT.md)
-- [Notification API](docs/API_NOTIFICATION.md)
-- [Metrics API](docs/METRICS_API.md)
+- [Notification API](docs/api/API_NOTIFICATION.md)
+- [Metrics API](docs/api/METRICS_API.md)
 - [SMA Format](docs/guides/sma-format.md)
 
 ## Configuration
