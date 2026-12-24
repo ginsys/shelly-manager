@@ -30,8 +30,9 @@ MAIN_DOCUMENT = f'{REPOSITORY}/blob/main/'
 _log = logging.getLogger('mkdocs.hooks.site')
 
 
-def _github_unique(id, ids):
+def _github_unique(id, ids, counters=None):
     """GitHub's anchor for a repeated heading: `x`, then `x-1`, `x-2`, ..."""
+    # `counters` is the toc extension's optional cache for skipping taken suffixes: not needed here.
     candidate = id
     suffix = 0
     while candidate in ids or not candidate:
