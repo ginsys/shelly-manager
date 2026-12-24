@@ -396,15 +396,15 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 		if utf8.RuneCountInString(status) > MaxProvisionerValueLen {
 			return ErrStatusTooLong
 		}
-		if status == "pending" {
-			if _, removed := secretsOf(task.Config); removed {
-				return ErrSecretRemoved
-			}
-		}
 		switch {
 		case canceled(task) && (!actor.Privileged || status != "pending"):
 			keepLateReport(&task, status, report)
 		default:
+			if status == "pending" {
+				if _, removed := secretsOf(task.Config); removed {
+					return ErrSecretRemoved
+				}
+			}
 			// The outcome belongs to the status it came with: a new report or a new status replaces it.
 			if report != nil || status != task.Status {
 				if task.Config == nil && report != nil {

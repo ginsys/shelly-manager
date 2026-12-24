@@ -326,9 +326,16 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 				map[string]interface{}{"_result": map[string]interface{}{"password": "home-network-password"}},
 				map[string]interface{}{"password": "********", "late_status": "completed",
 					"message": "The task was canceled. The agent reported afterwards: completed."}},
+			{tokenActor("tok-lc-a"), "pending", nil, map[string]interface{}{"late_status": "pending",
+				"message": "The task was canceled. The agent reported afterwards: pending."}},
 		} {
 			id := fmt.Sprintf("lc-%d", i)
-			require.NoError(t, s.CreateTask(ctx, newTask(id, "assigned", "lc-a", 0, now)))
+			task := newTask(id, "assigned", "lc-a", 0, now)
+			if late.status == "pending" {
+				// The cancel removes this one, and a late report asks for no run.
+				task.Config = map[string]interface{}{"password": "home-network-password"}
+			}
+			require.NoError(t, s.CreateTask(ctx, task))
 			_, err := s.CancelTask(ctx, id, now)
 			require.NoError(t, err)
 
