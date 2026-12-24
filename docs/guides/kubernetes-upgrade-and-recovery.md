@@ -120,9 +120,9 @@ as the server is back.
    ```
 
    Outside the cluster, run `docker compose stop agent` on the agent's machine.
-2. Restore the database, as below. Then start the server. Cancel the old tasks on the Provisioning Tasks page, and
-   on the Provisioning Agents page reject the agents that you do not want. The agents are as they were at the backup:
-   one you rejected since is back.
+2. Restore the database, as below. Then start the server; when you [go back](#go-back), only as its step 3 says.
+   Cancel the old tasks on the Provisioning Tasks page, and on the Provisioning Agents page reject the agents that you
+   do not want. The agents are as they were at the backup: one you rejected since is back.
 3. Only then start the agent again. One that you approved after the backup asks for approval again.
 
 ### Restore SQLite
