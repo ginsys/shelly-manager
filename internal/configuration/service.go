@@ -600,7 +600,7 @@ func (s *Service) UpdateTemplate(template *ConfigTemplate) error {
 	if err := ValidateTemplateScope(template.Scope, template.DeviceType); err != nil {
 		return err
 	}
-	return saveTemplate(s.db, template.ID, template)
+	return saveTemplate(s.db, template.ID, &template.CreatedAt, template)
 }
 
 // DeleteTemplate deletes a template

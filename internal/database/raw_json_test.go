@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/notification"
 )
 
@@ -74,6 +75,49 @@ func testRawJSON(t *testing.T, targets []upgradeTarget) {
 			t.Run("stored values", func(t *testing.T) { testRawStoredValues(t, open(t)) })
 			t.Run("template repository", func(t *testing.T) { testRawTemplateRepository(t, open(t)) })
 			t.Run("notification delivery", func(t *testing.T) { testRawNotification(t, open(t)) })
+			if target.name == "postgresql" {
+				t.Run("exec modes", func(t *testing.T) { testRawExecModes(t, target.open(t)) })
+			}
+		})
+	}
+}
+
+// pgx has five ways to send a statement. In two of them it takes a value's type from its Go type, and a
+// bare []byte is bytea there, so the stored text is read back with SQL and not through the serializer.
+func testRawExecModes(t *testing.T, cfg provider.DatabaseConfig) {
+	require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), upgradeSteps(), time.Minute))
+	for _, mode := range []string{"cache_statement", "cache_describe", "describe_exec", "exec", "simple_protocol"} {
+		t.Run(mode, func(t *testing.T) {
+			options := map[string]string{"default_query_exec_mode": mode}
+			for key, value := range cfg.Options {
+				options[key] = value
+			}
+			withMode := cfg
+			withMode.Options = options
+			db := openTarget(t, withMode)
+			channel := func(name string) notification.NotificationChannel {
+				return notification.NotificationChannel{Name: mode + name, Type: "webhook", Config: json.RawMessage(`{}`)}
+			}
+			check := func(name, want string) {
+				t.Helper()
+				var text string
+				require.NoError(t, db.Raw("SELECT config FROM notification_channels WHERE name = ?", mode+name).Row().Scan(&text))
+				assert.Equal(t, want, text, "stored by %s", name)
+			}
+
+			one := channel("create")
+			require.NoError(t, db.Create(&one).Error)
+			check("create", `{}`)
+			bulk := []notification.NotificationChannel{channel("bulk-1"), channel("bulk-2")}
+			require.NoError(t, db.Create(&bulk).Error)
+			check("bulk-1", `{}`)
+			check("bulk-2", `{}`)
+			one.Config = json.RawMessage(`{"saved":true}`)
+			require.NoError(t, db.Save(&one).Error)
+			check("create", `{"saved":true}`)
+			require.NoError(t, db.Model(&one).
+				Updates(notification.NotificationChannel{Config: json.RawMessage(`{"updated":true}`)}).Error)
+			check("create", `{"updated":true}`)
 		})
 	}
 }

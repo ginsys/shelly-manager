@@ -145,7 +145,7 @@ func (r *GormConfigRepository) UpdateTemplate(template *ServiceConfigTemplate) e
 		Config:      template.Config,
 	}
 
-	if err := saveTemplate(r.db, template.ID, dbTemplate); err != nil {
+	if err := saveTemplate(r.db, template.ID, &dbTemplate.CreatedAt, dbTemplate); err != nil {
 		return fmt.Errorf("failed to update template: %w", err)
 	}
 
@@ -153,16 +153,21 @@ func (r *GormConfigRepository) UpdateTemplate(template *ServiceConfigTemplate) e
 	return nil
 }
 
-// saveTemplate stores an update of a template without writing created_at: a caller has none to send,
-// and the zero time would replace the stored one, or fail on MySQL. With no row for the id, Save
-// inserts as it always did and gorm sets the time.
-func saveTemplate(db *gorm.DB, id uint, template any) error {
-	var stored int64
-	if err := db.Model(&DbConfigTemplate{}).Where("id = ?", id).Count(&stored).Error; err != nil {
+// saveTemplate stores an update of a template and keeps its creation time: a caller has none to send,
+// and the zero time would replace the stored one, or fail on MySQL. createdAt is the field of template
+// that holds it. A row with none keeps none. With no row for the id, Save inserts as it always did and
+// gorm sets the time.
+func saveTemplate(db *gorm.DB, id uint, createdAt *time.Time, template any) error {
+	var stored []DbConfigTemplate
+	if err := db.Select("created_at").Where("id = ?", id).Limit(1).Find(&stored).Error; err != nil {
 		return err
 	}
-	if stored > 0 {
-		db = db.Omit("CreatedAt")
+	if len(stored) > 0 {
+		if stored[0].CreatedAt.IsZero() {
+			db = db.Omit("CreatedAt")
+		} else {
+			*createdAt = stored[0].CreatedAt
+		}
 	}
 	return db.Save(template).Error
 }
