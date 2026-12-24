@@ -40,7 +40,7 @@ func runRestore(w io.Writer, configPath, backup string) error {
 	if !ok {
 		return fmt.Errorf("restore needs a SQLite database in a plain file; the database provider here is %q", dbConfig.Provider)
 	}
-	live, err := filepath.Abs(path)
+	live, err := databaseFile(path)
 	if err != nil {
 		return err
 	}
@@ -99,6 +99,25 @@ func runRestore(w io.Writer, configPath, backup string) error {
 		say("The restore of %s that was staged earlier is dropped.", staged.BackupID)
 	}
 	return nil
+}
+
+// databaseFile is the configured path with the links of its directory followed, which names the file
+// that the server opens. The path must not be cleaned first: after a linked directory, ".." is the
+// parent of the link's target. The file itself is not followed, so that staging can refuse a link.
+// A missing directory is made, as a server start does, so that an empty volume can be restored into.
+func databaseFile(path string) (string, error) {
+	dir, file := filepath.Split(path)
+	if dir == "" {
+		dir = "."
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- the server's mode
+		return "", fmt.Errorf("create the database directory: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("find the database directory: %w", err)
+	}
+	return filepath.Join(resolved, file), nil
 }
 
 func exists(path string) bool {
