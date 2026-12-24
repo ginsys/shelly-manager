@@ -1,0 +1,11 @@
+# Markdown outside docs/ that the site publishes as a page (scripts/site/hooks.py).
+# `target` is the page's place under docs/.
+mounts:
+  - source: README.md
+    target: index.md
+  - source: ARCHITECTURE.md
+    target: architecture.md
+  - source: DEVELOPMENT.md
+    target: development.md
+  - source: CONTRIBUTING.md
+    target: contributing.md

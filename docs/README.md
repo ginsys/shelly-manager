@@ -2,6 +2,8 @@
 
 For how the code is built, start with [ARCHITECTURE.md](../ARCHITECTURE.md).
 
+These documents are published as a site: <https://ginsys.github.io/shelly-manager/>.
+
 ## Directory Structure
 
 ```

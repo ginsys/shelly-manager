@@ -87,5 +87,10 @@ node_modules/
 # Playwright MCP scratch artifacts
 .playwright-mcp/
 
+# Documentation site (`make site`). Anchored: a bare `site/` would also ignore scripts/site/.
+/.venv-site/
+/site/
+__pycache__/
+
 # Claude Code local settings (machine-specific, never tracked)
 .claude/settings.local.json

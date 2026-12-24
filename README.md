@@ -5,6 +5,8 @@
 
 A Golang application for managing Shelly smart home devices. **In development.**
 
+Documentation: <https://ginsys.github.io/shelly-manager/>
+
 ## Architecture
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, the main flows and the rules the code keeps.
