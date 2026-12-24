@@ -105,7 +105,7 @@ func settingsMap(t *testing.T, r Rendered) Object {
 // The ResourceSet waits for the whole installation before it removes old objects: everything is in the
 // first step, and the last step renders nothing. The parts wait for each other.
 func TestStepsAndOrder(t *testing.T) {
-	r := Render(t, minimal(db(inCluster), gatewayRoute))
+	r := Render(t, minimal(db(inCluster), gatewayRoute, agentOn))
 
 	needs := map[string][]string{}
 	for _, o := range r.Flux {
@@ -121,10 +121,12 @@ func TestStepsAndOrder(t *testing.T) {
 		assert.Equal(t, Namespace, o.Get("spec", "targetNamespace"), o.Name())
 		kept := o.Name() == "shelly-manager-storage" || o.Name() == "shelly-manager-database"
 		assert.Equal(t, !kept, o.Get("spec", "prune"), "%s: prune", o.Name())
-		// The kept parts are not waited for: the volume binds late, and the Cluster is named instead.
-		assert.Equal(t, !kept, o.Get("spec", "wait"), "%s: wait", o.Name())
+		// The kept parts are not waited for: the volume binds late, and the Cluster is named instead. Nor is the
+		// agent: its node may be without what it needs.
+		assert.Equal(t, !kept && o.Name() != "shelly-manager-agent", o.Get("spec", "wait"), "%s: wait", o.Name())
 	}
 	assert.Equal(t, map[string][]string{
+		"shelly-manager-agent": {"shelly-manager-app"},
 		"shelly-manager-app":   {"shelly-manager-database"},
 		"shelly-manager-route": {"shelly-manager-app"},
 	}, needs)

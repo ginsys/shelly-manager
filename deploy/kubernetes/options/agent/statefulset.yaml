@@ -1,0 +1,75 @@
+# The Wi-Fi provisioning agent, one pod on the node you name. The ResourceSet in ../../install adds your node,
+# card, image and Secrets. Read docs/guides/wifi-agent.md first: the node needs a user with uid 10001 and one
+# polkit rule.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: shelly-agent
+  labels:
+    app.kubernetes.io/name: shelly-agent
+spec:
+  # Never two: they would share the card. A StatefulSet makes a new pod only when the old one is gone, also after
+  # somebody deleted it, which a Deployment does not.
+  replicas: 1
+  # So that a corrected template replaces a pod that never became ready.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shelly-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: shelly-agent
+    spec:
+      automountServiceAccountToken: false
+      # The Wi-Fi card belongs to the node.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      # The node's D-Bus answers uid 10001, so the node has to see that uid.
+      hostUsers: true
+      # A stop during a run waits while the agent removes its Wi-Fi profile: killed before that, the card stays on
+      # the device's network.
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: agent
+          image: ghcr.io/ginsys/shelly-provisioner
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: SHELLY_PROVISIONING_ENROLMENT
+              value: strict
+            - name: SHELLY_API_KEY_FILE
+              value: /run/secrets/agent-api-key
+            - name: SHELLY_PROVISIONING_AGENT_SEED_FILE
+              value: /run/secrets/agent-seed
+            # The CA of the server's pod certificate.
+            - name: SSL_CERT_FILE
+              value: /run/secrets/ca.crt
+          resources:
+            requests:
+              memory: 128Mi
+              cpu: 100m
+            limits:
+              memory: 256Mi
+              cpu: 250m
+          # No probe: each "status" call scans with the card.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # The node's D-Bus, to reach NetworkManager.
+            - name: dbus
+              mountPath: /run/dbus/system_bus_socket
+            - name: secrets
+              mountPath: /run/secrets
+              readOnly: true
+      volumes:
+        - name: dbus
+          hostPath:
+            path: /run/dbus/system_bus_socket
+            type: Socket

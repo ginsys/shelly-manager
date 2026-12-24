@@ -32,20 +32,20 @@ combination, and a misspelled name, stop the ResourceSet with a message, such as
 | `exposure.gateway.name`, `namespace`, `sectionName` | required for `httproute` | `sectionName` is the HTTPS listener. The package cannot check that it is one |
 | `exposure.ingressClassName`, `tlsSecret`, `annotations` | cluster default; required; none | For `ingress`. Most controllers need an annotation to speak HTTPS to the pod |
 | `exposure.trustedProxies` | none | Addresses of the gateway, so that request limits count the real client. Without it, all users behind the gateway share one limit |
-| `internalTLSSecret` | required with a route | Certificate of the pod, for the traffic from the gateway. It covers `shelly-manager.<namespace>.svc` |
-| `internalTLSCAConfigMap` | required for `httproute` | The CA that signed it, as `ca.crt`. The Gateway API reads it only from a ConfigMap |
+| `internalTLSSecret` | required with a route or `agent.enabled` | Certificate of the pod, for the traffic from the gateway and from the agent. It covers `shelly-manager.<namespace>.svc` |
+| `internalTLSCAConfigMap` | required for `httproute` and `agent.enabled` | The CA that signed it, as `ca.crt`. The Gateway API and the agent read it from a ConfigMap |
 | `caBundleSecret` | none | Private CA of an external PostgreSQL |
-| `agent.enabled` | | Not available yet |
-| `agent.nodeSelector`, `interface`, `seedSecret` | | Not available yet |
-| `agentKeySecret` | none | Secret with the agent key, for an agent outside the cluster |
+| `agent.enabled` | `false` | Runs one [Wi-Fi agent](kubernetes.md#the-wi-fi-agent) in the cluster. A task carries your Wi-Fi password, so the agent reaches the server over HTTPS only |
+| `agent.nodeSelector`, `interface`, `seedSecret` | required with `agent.enabled` | Labels of the node; the one Wi-Fi card of that node the agent may use, such as `wlan1`; the Secret with the agent's seed. With the agent off they do nothing |
+| `agentKeySecret` | required with `agent.enabled` | Secret with the agent key, for an agent in the cluster or outside it |
 | `metrics.keySecret` | none | Opens the Prometheus address `/api/v1/metrics/prometheus` for this key |
 | `metrics.serviceMonitor` | `false` | Creates a Prometheus ServiceMonitor. Needs `metrics.keySecret`, and with `internalTLSSecret` also `internalTLSCAConfigMap` |
 | `smtpSecret` | none | Password for mail |
 | `settings` | none | Other server settings, from the list below |
-| `images.server`, `images.agent`, `images.postgres`, `source.url` | from the package | For a private registry. `images.postgres` is read at creation; `images.agent` is not available yet |
+| `images.server`, `images.agent`, `images.postgres`, `source.url` | from the package | For a private registry. `images.postgres` is read at creation |
 | `source.verify` | `true` | Signature check of the second download. Switch it off for a registry that does not copy signatures |
 | `imagePullSecret` | none | For a private registry. Your OCIRepository needs its own reference to it |
-| `resources.server`, `resources.agent` | requests 100m CPU and 128Mi; limits 250m and 256Mi | `requests` and `limits` of the server pod; `resources.agent` is not available yet |
+| `resources.server`, `resources.agent` | requests 100m CPU and 128Mi; limits 250m and 256Mi | `requests` and `limits` of the server pod and of the agent pod |
 
 ## Secrets you create
 
@@ -58,6 +58,7 @@ combination, and a misspelled name, stop the ResourceSet with a message, such as
 | `database.dsnSecret` | `dsn`: the whole MySQL connection text, with user, password and TLS option |
 | `caBundleSecret` | `ca.crt` |
 | `agentKeySecret` | `agent-api-key` |
+| `agent.seedSecret` | `agent-seed`: made with `shelly-provisioner seed` |
 | `metrics.keySecret` | `metrics-api-key` |
 | `smtpSecret` | `password` |
 

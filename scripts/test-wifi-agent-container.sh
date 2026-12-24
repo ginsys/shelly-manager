@@ -51,7 +51,7 @@ if compose SHELLY_API_URL=https://manager.invalid 2>/dev/null; then fail "the Co
 
 echo "== the image"
 docker build -q -f "$root/deploy/docker/Dockerfile.provisioner" -t "$image" "$root" >/dev/null
-alone=(--network none --cap-drop ALL)
+alone=(--network none --cap-drop ALL --read-only) # as the Compose file and the package's pod run it
 out=$(docker run --rm "${alone[@]}" "$image" sh -c 'id -u && nmcli --version')
 echo "$out"
 [[ ${out%%$'\n'*} == 10001 ]] || fail "the image's user is not uid 10001: $out"

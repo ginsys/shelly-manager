@@ -2,9 +2,9 @@
 
 Status: the owner validated this design on 23 December 2026 for ginsys/shelly-manager#951, with two conditions: a database
 upgrade never interrupts a compatible running server, and recovery from an interrupted upgrade is tested. The manifests,
-the ResourceSet, the restore Job and the guides are built; the Wi-Fi agent in the cluster (ginsys/shelly-manager#958) and
-the publishing of the package (ginsys/shelly-manager#960) are not. An installation on a real cluster and a test with a
-real device each need the owner's separate approval.
+the ResourceSet, the restore Job, the Wi-Fi agent in the cluster and the guides are built; the publishing of the package
+(ginsys/shelly-manager#960) is not. An installation on a real cluster and a test with a real device each need the owner's
+separate approval.
 
 Facts about today's code were read at commit 62e7e64e. "You" is the person who installs Shelly Manager.
 
@@ -36,7 +36,7 @@ Each part waits for the part before it.
 | Database | `sqlite`; `postgresql`, existing or created for you; `mysql`, existing | `sqlite` |
 | Number of server pods | 1 with SQLite; 1 or more with PostgreSQL or MySQL | 1 |
 | Access from outside | `none`, `httproute` (Gateway API), `ingress` | `none` |
-| Wi-Fi agent | off, or on for the nodes you name | off |
+| Wi-Fi agent | off, or one on the node you name | off |
 | Agent outside the cluster | a Docker Compose file, for a machine outside the cluster | separate file |
 
 **Databases.** These three are the ones Shelly Manager supports today. There is no plan for a fourth in the code or
@@ -87,7 +87,7 @@ deploy/kubernetes/
   options/postgres-cloudnativepg/    CloudNativePG Cluster
   options/exposure-httproute/        HTTPRoute, BackendTLSPolicy
   options/exposure-ingress/          Ingress
-  options/agent/                     agent Deployment
+  options/agent/                     agent StatefulSet, one pod
   prerequisites/                     the rights Flux needs (you apply these)
   install/                           ResourceSet
   restore-job.yaml                   puts a SQLite backup back (you apply it)
@@ -370,8 +370,12 @@ card, such as a Raspberry Pi, that does nothing else. It runs the same `compose.
 watched. It may not be interrupted once. This test needs the owner's approval first, because it changes a device.
 
 **In the cluster, optional.** Exactly one pod, on the node you name, with the same socket, the same rule and the host's
-network. The old pod stops before a new one starts, so that two never share a card. The namespace must allow such pods, and then it
-allows them for the server too.
+network. It is a StatefulSet with one replica: a new pod is made only when the old one is gone, also after somebody
+deleted it, so that two never share a card. A Deployment with `Recreate` promises that for an upgrade only. The price: a
+lost node keeps its pod until you remove it. It reaches the server over HTTPS inside the cluster, so it needs the pod
+certificate and its CA. The install does not wait for it, so that a node cannot fail an install or an upgrade. The
+namespace must allow such pods, and then it allows them for the server too. `stopped` does not stop the agent: before a
+restored database serves, you stop it yourself and cancel the old tasks.
 **Talos nodes cannot do this:** Talos has no Wi-Fi support
 ([siderolabs/talos#14224](https://github.com/siderolabs/talos/issues/14224) is an open request).
 

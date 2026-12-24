@@ -21,6 +21,8 @@ The commands below use the namespace `shelly-manager`, and `vX.Y.Z` for the vers
   namespace, with an HTTPS listener whose certificate covers your host name, and a DNS name that points to it.
 - For a PostgreSQL created for you: the **CloudNativePG** operator, and its Barman Cloud plugin for backups.
 - For `metrics.serviceMonitor`: the **Prometheus Operator**.
+- A private registry with a certificate of your own CA works only when Flux's source-controller and your nodes
+  already trust that CA: the package has no setting for it.
 
 ## Who can do what in the namespace
 
@@ -157,8 +159,76 @@ when you no longer need them. Your Secrets and the prerequisites stay too.
 
 ## The Wi-Fi agent
 
-A Wi-Fi agent in the cluster is not available yet. Run it on a machine near your new devices, as
-[Run the Wi-Fi agent in a container](wifi-agent.md) describes.
+The agent gives a new device its first settings over Wi-Fi, as [Run the Wi-Fi agent in a container](wifi-agent.md)
+describes. The package can run one agent in the cluster, on a node near your new devices. An agent outside the
+cluster works as well, and needs only `agentKeySecret` here.
+
+Before you choose the cluster:
+
+- The pod uses the node's network and its D-Bus socket. A namespace with Pod Security has to be `privileged` for
+  that, and then it allows such pods for the server too. If you do not want that, run the agent outside the cluster.
+- The node needs what [the agent guide](wifi-agent.md#what-the-machine-needs) names, without Docker: NetworkManager
+  with polkit, and one Wi-Fi card that nothing else needs. Talos Linux has no Wi-Fi support, so a Talos node cannot
+  do this.
+- The polkit rule cannot name one card: whoever controls the pod can change every network connection of the node,
+  the one you reach it by too.
+- The pod's settings were tried in a container without a Wi-Fi card. The pod has not run in a cluster.
+
+To set it up:
+
+1. On the node, make the agent's user and add the polkit rule: steps [1](wifi-agent.md#1-make-the-agents-user) and
+   [2](wifi-agent.md#2-allow-that-user-to-use-networkmanager) of the agent guide.
+2. Create the agent's key and its seed. The seed is the agent's identity, a secret.
+
+   ```sh
+   openssl rand -hex 32 | tr -d '\n' |
+     kubectl -n shelly-manager create secret generic shelly-agent-key --from-file=agent-api-key=/dev/stdin
+   docker run --rm --network none ghcr.io/ginsys/shelly-provisioner:vX.Y.Z ./shelly-provisioner seed |
+     kubectl -n shelly-manager create secret generic shelly-agent-seed --from-file=agent-seed=/dev/stdin
+   ```
+
+3. Create the certificate of the pod and the ConfigMap with its CA, as in step 4 of [Install](#install), also when
+   you have no route. The server then speaks only HTTPS, over `port-forward` too.
+4. Add to your parameters. Name one node: with labels that fit several, the pod can move to another card.
+
+   ```yaml
+   internalTLSSecret: shelly-manager-tls
+   internalTLSCAConfigMap: shelly-manager-ca
+   agentKeySecret: shelly-agent-key
+   agent:
+     enabled: true
+     nodeSelector: {kubernetes.io/hostname: worker-2}
+     interface: wlan1                  # nmcli device status on the node lists the names
+     seedSecret: shelly-agent-seed
+   ```
+
+**Then check the agent yourself.** The installation reads ready also when the agent does not run, so that a node
+cannot stop an install or an upgrade.
+
+```sh
+kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-agent
+kubectl -n shelly-manager logs shelly-agent-0
+```
+
+The pod `shelly-agent-0` reads `Running`, and its log shows a fingerprint. The web page's Provisioning Agents page
+shows the same one as pending: compare them and approve it. What it looks like when something is wrong:
+
+| You see | Cause, and where to read it |
+|---|---|
+| no pod | `kubectl -n shelly-manager describe statefulset shelly-agent`: Pod Security refuses it. With no StatefulSet, the ResourceSet shows a refused parameter |
+| `Pending` | No node fits `agent.nodeSelector`: `kubectl -n shelly-manager describe pod shelly-agent-0` |
+| `ContainerCreating` that stays | In the same `describe`: the node has no D-Bus socket, or a Secret, the ConfigMap or one of their keys is missing |
+| `The Wi-Fi card cannot be used` in the log | The `problem` field says why: the card's name, NetworkManager, or the user of step 1 |
+| `Failed to register with API server` in the log | The error says why, for example a certificate that does not cover the server's name, or another CA |
+
+Correct the parameter and commit: the pod is replaced. If the old pod stays, delete it with
+`kubectl -n shelly-manager delete pod shelly-agent-0`.
+
+**Never two agents.** Kubernetes makes a new agent pod only when the old one is gone. So a node that is lost keeps
+its pod, and no other starts: once you are sure that the node is off, remove the pod with
+`kubectl -n shelly-manager delete pod shelly-agent-0 --force --grace-period=0`.
+
+`agent.enabled: false` removes the agent and changes nothing else.
 
 ## Coming from the old Kustomize files
 

@@ -39,6 +39,16 @@ var (
 		},
 	}
 	metricsOn = map[string]any{"metrics": map[string]any{"keySecret": "metrics", "serviceMonitor": true}}
+	// agentOn is what the Wi-Fi agent in the cluster needs.
+	agentOn = map[string]any{
+		"internalTLSSecret":      "pod-tls",
+		"internalTLSCAConfigMap": "pod-ca",
+		"agentKeySecret":         "agent-key",
+		"agent": map[string]any{
+			"enabled": true, "nodeSelector": map[string]any{"kubernetes.io/hostname": "pi"},
+			"interface": "wlan1", "seedSecret": "agent-seed",
+		},
+	}
 )
 
 // installation is one accepted set of parameters and what it must render.
@@ -106,5 +116,7 @@ func installations() []installation {
 		{"mysql, 1 pod", minimal(db(mysql)), []string{"app"}, 1, rolling, "temporary", false, false},
 		{"mysql, 3 pods, stopped", minimal(db(mysql), map[string]any{"replicas": 3, "stopped": true}), []string{"app"}, 0, rolling, "temporary", false, false},
 		{"agent key and integrations", integrations, []string{"app", "storage"}, 1, recreate, "claim", false, false},
+		{"sqlite, an agent", minimal(agentOn), []string{"agent", "app", "storage"}, 1, recreate, "claim", false, false},
+		{"postgresql, stopped, gateway and an agent", minimal(db(externalPG), gatewayRoute, agentOn, map[string]any{"stopped": true}), []string{"agent", "app", "route"}, 0, rolling, "temporary", false, false},
 	}
 }

@@ -80,23 +80,29 @@ spec:
         <<- $source := get $p "source" | default dict >>
         <<- $resources := get $p "resources" | default dict >>
         <<- $settings := get $p "settings" | default dict >>
-        <<- /* For these three a default must not stand in for a wrong value, such as false: only a key that is not
-               there takes it. An empty YAML value reads as not there. */>>
-        <<- range $entry := list (list $exposure "trustedProxies") (list $exposure "annotations") (list $resources "server") >>
+        <<- $agent := get $p "agent" | default dict >>
+        <<- /* For these a default must not stand in for a wrong value, such as false: only a key that is not there
+               takes it. An empty YAML value reads as not there. */>>
+        <<- range $entry := list (list $exposure "trustedProxies") (list $exposure "annotations") (list $resources "server") (list $resources "agent") (list $agent "nodeSelector") >>
           <<- $map := index $entry 0 >>
           <<- $key := index $entry 1 >>
           <<- if and (hasKey $map $key) (kindIs "invalid" (get $map $key)) >><<- $_ := unset $map $key >><<- end >>
         <<- end >>
-        <<- $serverResources := ternary (get $resources "server") dict (hasKey $resources "server") >>
-        <<- if not (kindIs "map" $serverResources) >><<- fail "resources.server: must be a set of parameters" >><<- end >>
-        <<- template "names" (dict "map" $serverResources "prefix" "resources.server." "params" (list "resources.server.requests" "resources.server.limits")) >>
-        <<- range $key, $value := $serverResources >>
-          <<- if not (kindIs "map" $value) >><<- fail (printf "resources.server.%s: must be a set of values" $key) >><<- end >>
+        <<- range $pod := list "server" "agent" >>
+          <<- $set := ternary (get $resources $pod) dict (hasKey $resources $pod) >>
+          <<- if not (kindIs "map" $set) >><<- fail (printf "resources.%s: must be a set of parameters" $pod) >><<- end >>
+          <<- template "names" (dict "map" $set "prefix" (printf "resources.%s." $pod) "params" (list (printf "resources.%s.requests" $pod) (printf "resources.%s.limits" $pod))) >>
+          <<- range $key, $value := $set >>
+            <<- if not (kindIs "map" $value) >><<- fail (printf "resources.%s.%s: must be a set of values" $pod $key) >><<- end >>
+          <<- end >>
         <<- end >>
-
-        <<- range $key, $value := get $p "agent" | default dict >><<- fail (printf "agent.%s: not available yet" $key) >><<- end >>
-        <<- if hasKey $images "agent" >><<- fail "images.agent: not available yet" >><<- end >>
-        <<- if hasKey $resources "agent" >><<- fail "resources.agent: not available yet" >><<- end >>
+        <<- $serverResources := get $resources "server" | default dict >>
+        <<- $agentResources := get $resources "agent" | default dict >>
+        <<- $nodeSelector := ternary (get $agent "nodeSelector") dict (hasKey $agent "nodeSelector") >>
+        <<- if not (kindIs "map" $nodeSelector) >><<- fail "agent.nodeSelector: must be a set of node labels" >><<- end >>
+        <<- range $nodeSelector >>
+          <<- if not (kindIs "string" .) >><<- fail "agent.nodeSelector: every value must be text" >><<- end >>
+        <<- end >>
 
         <<- /* These hold text and nothing else: a number would render as "%!s(int64=1)", "true" as a YAML boolean. */>>
         <<- range $path := list
@@ -106,7 +112,7 @@ spec:
               "storage.class" "exposure.type" "exposure.gateway.name" "exposure.gateway.namespace"
               "exposure.gateway.sectionName" "exposure.ingressClassName" "exposure.tlsSecret" "internalTLSSecret"
               "internalTLSCAConfigMap" "caBundleSecret" "agentKeySecret" "metrics.keySecret" "smtpSecret"
-              "images.server" "images.postgres" "source.url" "imagePullSecret" >>
+              "images.server" "images.agent" "images.postgres" "source.url" "imagePullSecret" "agent.interface" "agent.seedSecret" >>
           <<- $node := $p >>
           <<- $found := true >>
           <<- range splitList "." $path >>
@@ -133,7 +139,7 @@ spec:
         <<- $port := ternary (get $db "port") 5432 (hasKey $db "port") >>
         <<- if not (and (regexMatch "^[0-9]+$" (toJson $port)) (ge (int $port) 1) (le (int $port) 65535)) >><<- fail "database.port: not a port" >><<- end >>
 
-        <<- range $name, $value := dict "stopped" $p "discovery.mdns" $discovery "metrics.serviceMonitor" $metrics "source.verify" $source >>
+        <<- range $name, $value := dict "stopped" $p "discovery.mdns" $discovery "metrics.serviceMonitor" $metrics "source.verify" $source "agent.enabled" $agent >>
           <<- $key := splitList "." $name | last >>
           <<- if and (hasKey $value $key) (not (kindIs "bool" (get $value $key))) >><<- fail (printf "%s: must be true or false" $name) >><<- end >>
         <<- end >>
@@ -141,6 +147,7 @@ spec:
         <<- $verify := ternary (get $source "verify") true (hasKey $source "verify") >>
         <<- $mdns := get $discovery "mdns" | default false >>
         <<- $monitor := get $metrics "serviceMonitor" | default false >>
+        <<- $agentOn := get $agent "enabled" | default false >>
 
         <<- $type := get $db "type" | default "sqlite" >>
         <<- if not (has $type (list "sqlite" "postgresql" "mysql")) >><<- fail "database.type: must be sqlite, postgresql or mysql" >><<- end >>
@@ -170,16 +177,17 @@ spec:
               "storage.class" (get $storage "class") "metrics.keySecret" (get $metrics "keySecret")
               "exposure.tlsSecret" (get $exposure "tlsSecret") "exposure.ingressClassName" (get $exposure "ingressClassName")
               "exposure.gateway.name" (get $gateway "name") "exposure.gateway.namespace" (get $gateway "namespace")
-              "exposure.gateway.sectionName" (get $gateway "sectionName") >>
+              "exposure.gateway.sectionName" (get $gateway "sectionName") "agent.seedSecret" (get $agent "seedSecret") >>
         <<- range $name, $value := $names >>
           <<- if and $value (not (regexMatch $objectName (toString $value))) >><<- fail (printf "%s: not a valid object name" $name) >><<- end >>
         <<- end >>
         <<- range $name, $map := dict "database.storage.size" $dbStorage "storage.size" $storage >>
           <<- if and (hasKey $map "size") (not (regexMatch "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|K|M|G|T)?$" (toString $map.size))) >><<- fail (printf "%s: not a size such as 5Gi" $name) >><<- end >>
         <<- end >>
-        <<- range $name, $map := dict "images.server" (get $images "server") "images.postgres" (get $images "postgres") >>
+        <<- range $name, $map := dict "images.server" (get $images "server") "images.agent" (get $images "agent") "images.postgres" (get $images "postgres") >>
           <<- if and $map (not (regexMatch "^[A-Za-z0-9._:/@-]+$" (toString $map))) >><<- fail (printf "%s: not an image reference" $name) >><<- end >>
         <<- end >>
+        <<- if and (hasKey $agent "interface") (not (regexMatch "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$" (toString $agent.interface))) >><<- fail "agent.interface: not a network interface name" >><<- end >>
         <<- $sourceURL := get $source "url" | default "oci://ghcr.io/ginsys/shelly-manager/deploy" >>
         <<- if not (regexMatch "^oci://[A-Za-z0-9._:/-]+$" (toString $sourceURL)) >><<- fail "source.url: not an oci:// address" >><<- end >>
 
@@ -273,8 +281,19 @@ spec:
           <<- end >>
         <<- end >>
         <<- if and (eq $exposureType "ingress") (not (get $exposure "tlsSecret")) >><<- fail "exposure.tlsSecret: required with exposure.type ingress" >><<- end >>
+        <<- /* The agent's task carries the Wi-Fi password, so it reaches the server over HTTPS only. */>>
+        <<- if $agentOn >>
+          <<- range $key := list "internalTLSSecret" "internalTLSCAConfigMap" >>
+            <<- if not (get $p $key) >><<- fail (printf "agent.enabled: needs %s" $key) >><<- end >>
+          <<- end >>
+          <<- if not (get $p "agentKeySecret") >><<- fail "agentKeySecret: required with agent.enabled" >><<- end >>
+          <<- range $key := list "nodeSelector" "interface" "seedSecret" >>
+            <<- if not (get $agent $key) >><<- fail (printf "agent.%s: required with agent.enabled" $key) >><<- end >>
+          <<- end >>
+        <<- end >>
         <<- if and (hasKey $p "internalTLSCAConfigMap") (not (get $p "internalTLSSecret")) >><<- fail "internalTLSCAConfigMap: only with internalTLSSecret" >><<- end >>
-        <<- if and (hasKey $p "internalTLSCAConfigMap") (ne $exposureType "httproute") (not $monitor) >><<- fail "internalTLSCAConfigMap: only with exposure.type httproute or metrics.serviceMonitor" >><<- end >>
+        <<- /* Also with the agent switched off, so that switching it off is one value. */>>
+        <<- if and (hasKey $p "internalTLSCAConfigMap") (ne $exposureType "httproute") (not $monitor) (not (hasKey $p "agent")) >><<- fail "internalTLSCAConfigMap: only with exposure.type httproute, metrics.serviceMonitor or agent" >><<- end >>
         <<- if $monitor >>
           <<- if not (get $metrics "keySecret") >><<- fail "metrics.serviceMonitor: needs metrics.keySecret" >><<- end >>
           <<- if and (get $p "internalTLSSecret") (not (get $p "internalTLSCAConfigMap")) >><<- fail "metrics.serviceMonitor: with internalTLSSecret it needs internalTLSCAConfigMap" >><<- end >>
@@ -442,6 +461,23 @@ spec:
           <<- if $annotations >><<- $_ := set $meta "annotations" $annotations >><<- end >>
           <<- $patches := list (dict "apiVersion" "networking.k8s.io/v1" "kind" "Ingress" "metadata" $meta "spec" $ingress) >>
           <<- $parts = append $parts (dict "name" "route" "path" "./options/exposure-ingress" "keep" false "wait" true "timeout" "20m" "needs" "app" "patches" $patches) >>
+        <<- end >>
+        <<- if $agentOn >>
+          <<- $agentEnv := list
+                (dict "name" "SHELLY_API_URL" "value" (printf "https://%s:8080" $serverName))
+                (dict "name" "SHELLY_NETWORK_INTERFACE" "value" $agent.interface) >>
+          <<- $agentContainer := dict "name" "agent" "image" (get $images "agent" | default $agentImage) "env" $agentEnv >>
+          <<- if $agentResources >><<- $_ := set $agentContainer "resources" $agentResources >><<- end >>
+          <<- $sources := list
+                (dict "secret" (dict "name" $p.agentKeySecret "items" (list (dict "key" "agent-api-key" "path" "agent-api-key"))))
+                (dict "secret" (dict "name" $agent.seedSecret "items" (list (dict "key" "agent-seed" "path" "agent-seed"))))
+                (dict "configMap" (dict "name" $p.internalTLSCAConfigMap "items" (list (dict "key" "ca.crt" "path" "ca.crt")))) >>
+          <<- $agentPod := dict "nodeSelector" $nodeSelector "containers" (list $agentContainer)
+                "volumes" (list (dict "name" "secrets" "projected" (dict "defaultMode" 0440 "sources" $sources))) >>
+          <<- if get $p "imagePullSecret" >><<- $_ := set $agentPod "imagePullSecrets" (list (dict "name" $p.imagePullSecret)) >><<- end >>
+          <<- $patches := list (dict "apiVersion" "apps/v1" "kind" "StatefulSet" "metadata" (dict "name" "shelly-agent") "spec" (dict "template" (dict "spec" $agentPod))) >>
+          <<- /* Not waited for: a node without what the agent needs must not fail an installation or an upgrade. */>>
+          <<- $parts = append $parts (dict "name" "agent" "path" "./options/agent" "keep" false "wait" false "timeout" "20m" "needs" "app" "patches" $patches) >>
         <<- end >>
         ---
         apiVersion: source.toolkit.fluxcd.io/v1
