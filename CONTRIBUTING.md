@@ -19,7 +19,7 @@ The documents are published from `main` at <https://ginsys.github.io/shelly-mana
 Markdown that reads well on GitHub.
 
 - `make site` tests the site hooks and builds the site into `site/`; `make site-serve` serves it locally. Both need
-  `python3` 3.11 or newer with `venv`, and install the pinned tools into `.venv-site/`.
+  `python3` 3.11.5 or newer with `venv`, and install the pinned tools into `.venv-site/`.
 - The menu is the `nav` list in `mkdocs.yml`. A new page under `docs/` goes into it, or under `exclude_docs` when it
   is not for the site. A Markdown file outside `docs/` becomes a page through `docs-map.yaml`.
 - The build fails on a page that is not in the menu, a link to a file the repository does not have and a broken
