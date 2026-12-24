@@ -295,21 +295,68 @@ func TestPostgreSQLCARenewal(t *testing.T) {
 		assert.Equal(t, "client-2", server.lastClient())
 	})
 
-	t.Run("a service file that moves the server changes nothing", func(t *testing.T) {
-		dir := t.TempDir()
-		caFile, serviceFile := filepath.Join(dir, "ca.crt"), filepath.Join(dir, "pg_service.conf")
+	// A service file can change any setting between two reads, so with a service
+	// in use the files are read at the start only.
+	for _, from := range []string{"the DSN", "PGSERVICE"} {
+		t.Run("a service named by "+from+" means no renewal", func(t *testing.T) {
+			dir := t.TempDir()
+			caFile, serviceFile := filepath.Join(dir, "ca.crt"), filepath.Join(dir, "pg_service.conf")
+			replaceFile(t, caFile, caA.cert)
+			server := newTLSPostgres(t, serverA)
+			replaceFile(t, serviceFile, fmt.Appendf(nil, "[shelly]\nhost=127.0.0.1\nport=%s\n", server.port))
+			dsn := fmt.Sprintf("postgres:///shelly?user=%s&servicefile=%s&sslmode=verify-full&sslrootcert=%s",
+				certTestUser, serviceFile, caFile)
+			if from == "PGSERVICE" {
+				t.Setenv("PGSERVICE", "shelly")
+			} else {
+				dsn += "&service=shelly"
+			}
+			connect, log := newConnect(t, dsn)
+			require.NoError(t, connect())
+
+			replaceFile(t, caFile, caB.cert)
+			require.NoError(t, connect(), "the CA of the start is still in use")
+			server.serve(t, serverB)
+			require.Error(t, connect())
+			assert.NotContains(t, log(), certTestWarning)
+		})
+	}
+
+	t.Run("the last of a repeated sslrootcert is the one read again", func(t *testing.T) {
+		caFile := filepath.Join(t.TempDir(), "ca.crt")
 		replaceFile(t, caFile, caA.cert)
 		server := newTLSPostgres(t, serverA)
-		service := "[shelly]\nhost=127.0.0.1\nport=%s\n"
-		replaceFile(t, serviceFile, fmt.Appendf(nil, service, server.port))
-		dsn := fmt.Sprintf("postgres:///shelly?user=%s&servicefile=%s&service=shelly&sslmode=verify-full&sslrootcert=%s",
-			certTestUser, serviceFile, caFile)
-		connect, log := newConnect(t, dsn)
+		dsn := fmt.Sprintf("postgres://%s@localhost:%s/shelly?sslmode=verify-full&sslrootcert=system&sslrootcert=%s",
+			certTestUser, server.port, caFile)
+		connect, _ := newConnect(t, dsn)
 		require.NoError(t, connect())
 
-		replaceFile(t, serviceFile, fmt.Appendf(nil, service, "1"))
+		replaceFile(t, caFile, caB.cert)
+		server.serve(t, serverB)
 		require.NoError(t, connect())
+	})
+
+	t.Run("each fault of the client files is logged, naming the file", func(t *testing.T) {
+		dir := t.TempDir()
+		caFile, certFile, keyFile := filepath.Join(dir, "ca.crt"), filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
+		client, other := newTestCert(t, "client-1", &caA), newTestCert(t, "client-2", &caA)
+		replaceFile(t, caFile, caA.cert)
+		replaceFile(t, certFile, client.cert)
+		replaceFile(t, keyFile, client.key)
+		server := newTLSPostgres(t, serverA)
+		connect, log := newConnect(t, server.dsn("verify-full", caFile)+"&sslcert="+certFile+"&sslkey="+keyFile)
+		require.NoError(t, connect())
+
+		require.NoError(t, os.Remove(keyFile))
+		require.Error(t, connect(), "the driver reads the client files at each connection")
+		require.Error(t, connect())
 		assert.Equal(t, 1, strings.Count(log(), certTestWarning))
+		assert.Contains(t, log(), "the client key file does not exist")
+
+		replaceFile(t, keyFile, other.key)
+		require.Error(t, connect())
+		assert.Equal(t, 2, strings.Count(log(), certTestWarning))
+		assertNothingOfTheDSN(t, log())
 	})
 
 	t.Run("connections opened at once while the file changes", func(t *testing.T) {
