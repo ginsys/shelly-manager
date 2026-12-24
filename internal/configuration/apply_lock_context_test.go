@@ -6,7 +6,6 @@ import (
 	"database/sql/driver"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,24 +15,26 @@ import (
 )
 
 // cutServer stands for a MySQL server with no network: it fails a connect or a query the way a test
-// case asks. With waitForEnd it fails only after the caller's context has ended, as a driver does
-// whose connection the deadline cut.
+// case asks. Where end is set it ends the caller's context first, from inside the driver call, as
+// when the end of the wait cuts the connection. No timer takes part.
 type cutServer struct {
 	connectErr error
 	queryErr   error
-	waitForEnd bool
+	end        context.CancelFunc
+	failed     bool // a connect or a query of this server ran and failed
 }
 
-func (s *cutServer) fail(ctx context.Context, err error) error {
-	if s.waitForEnd {
-		<-ctx.Done()
+func (s *cutServer) fail(err error) error {
+	s.failed = true
+	if s.end != nil {
+		s.end()
 	}
 	return err
 }
 
-func (s *cutServer) Connect(ctx context.Context) (driver.Conn, error) {
+func (s *cutServer) Connect(context.Context) (driver.Conn, error) {
 	if s.connectErr != nil {
-		return nil, s.fail(ctx, s.connectErr)
+		return nil, s.fail(s.connectErr)
 	}
 	return cutConn{s}, nil
 }
@@ -46,8 +47,8 @@ func (c cutConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("
 func (c cutConn) Close() error                        { return nil }
 func (c cutConn) Begin() (driver.Tx, error)           { return nil, errors.New("not used") }
 
-func (c cutConn) QueryContext(ctx context.Context, _ string, _ []driver.NamedValue) (driver.Rows, error) {
-	return nil, c.server.fail(ctx, c.server.queryErr)
+func (c cutConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
+	return nil, c.server.fail(c.server.queryErr)
 }
 
 // cutRepository is the repository on such a server. Its pool keeps no idle connection, so that each
@@ -68,19 +69,21 @@ func cutRepository(t *testing.T, server *cutServer) applyLocker {
 func TestApplyLock_AnEndedWaitReturnsTheContextError(t *testing.T) {
 	cut := errors.New("connection cut")
 	cases := map[string]*cutServer{
-		"query":   {queryErr: driver.ErrBadConn, waitForEnd: true},
-		"connect": {connectErr: cut, waitForEnd: true},
+		"query":   {queryErr: driver.ErrBadConn},
+		"connect": {connectErr: cut},
 	}
 	for name, server := range cases {
 		t.Run(name, func(t *testing.T) {
 			repo := cutRepository(t, server)
-			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			server.end = cancel
 
 			lock, err := repo.LockDeviceApply(ctx, 1)
 
 			assert.Nil(t, lock)
-			require.ErrorIs(t, err, context.DeadlineExceeded)
+			assert.True(t, server.failed, "the driver was not reached")
+			require.ErrorIs(t, err, context.Canceled)
 		})
 	}
 }
@@ -98,6 +101,7 @@ func TestApplyLock_AFaultDuringTheWaitIsNotTheContextError(t *testing.T) {
 			lock, err := repo.LockDeviceApply(lockProbeContext(t), 1)
 
 			assert.Nil(t, lock)
+			assert.True(t, server.failed, "the driver was not reached")
 			require.Error(t, err)
 			assert.NotErrorIs(t, err, context.DeadlineExceeded)
 			assert.NotErrorIs(t, err, context.Canceled)
