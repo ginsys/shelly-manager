@@ -100,8 +100,8 @@ the backup, keeps the present file as `/data/shelly.db.pre-restore`, and refuses
    kubectl -n shelly-manager logs job/shelly-manager-restore
    ```
 
-   It says `Restored <name> into /data/shelly.db`. A Job that failed says why in the same log, and left the
-   database as it was.
+   It says `Restored <name> into /data/shelly.db`. A restore that was refused says why in the same log, and left
+   the database as it was. If the Job was killed before it finished, run it again.
 4. Delete the Job, then start the server.
 
    ```sh
