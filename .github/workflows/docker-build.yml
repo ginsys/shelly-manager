@@ -30,7 +30,6 @@ on:
 # CodeQL: actions/missing-workflow-permissions - fixed
 permissions:
   contents: read
-  packages: write
 
 env:
   REGISTRY: ghcr.io
@@ -40,6 +39,10 @@ jobs:
   filter-changes:
     name: Check relevant file changes
     runs-on: ubuntu-latest
+    # packages: read: the last-build lookup below reads the package versions.
+    permissions:
+      contents: read
+      packages: read
     outputs:
       build_needed: ${{ steps.last_build.outputs.sha == '' && 'true' || steps.filter.outputs.docker_relevant }}
     steps:

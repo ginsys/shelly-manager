@@ -65,49 +65,9 @@ jobs:
     uses: ./.github/workflows/package-kubernetes.yml
     with:
       version: ${{ needs.release.outputs.tag }}
-      sha: ${{ needs.release.outputs.sha }}
       server-digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000'
       agent-digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000'
       dry_run: true
-
-  # TEMPORARY (ginsys/shelly-manager#960), removed before the final head: what ghcr.io answers the job's
-  # own token for a package that does not exist and for a missing tag. It reads only.
-  probe-ghcr:
-    name: Temporary probe of ghcr.io answers
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      packages: read
-    steps:
-      - name: Install flux
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
-        with:
-          version: 2026.10.25
-          install_args: flux2@2.10.2
-          cache: false
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Ask for a missing package and a missing tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set +e
-          for ref in ginsys/shelly-manager/deploy ginsys/shelly-manager; do
-            echo "== pull oci://ghcr.io/$ref:v0.0.0-probe"
-            mise exec flux2@2.10.2 -- flux pull artifact "oci://ghcr.io/$ref:v0.0.0-probe" --output "$(mktemp -d)"
-            echo "-> exit $?"
-          done
-          for name in shelly-manager%2Fdeploy shelly-manager; do
-            echo "== packages API $name"
-            gh api "orgs/ginsys/packages/container/$name" --jq '.name + " " + .visibility'
-            echo "-> exit $?"
-          done
 
   publish:
     needs: [release, build, check-binary, package]

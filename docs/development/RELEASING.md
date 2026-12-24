@@ -68,7 +68,7 @@ A real run that makes a tag (`release` and the three `release-as-*`):
    that follow are jobs of the same run.
 5. The run builds the provisioner for linux amd64 and arm64 (`.goreleaser.yaml`), runs the amd64 binary
    and fails unless it reports the tag, and builds and pushes both images.
-6. The run fills `deploy/kubernetes` of the tag commit with the version and the digests of the two images,
+6. The run fills `deploy/kubernetes` of the commit it started on with the version and the digests of the two images,
    and checks that no placeholder is left (`scripts/release/package-kubernetes.sh`).
 7. The run pushes that package as `oci://ghcr.io/ginsys/shelly-manager/deploy:<tag>`, signs its digest with
    cosign without a stored key, and checks the signature against the signer that the installation asks
@@ -79,9 +79,9 @@ A real run that makes a tag (`release` and the three `release-as-*`):
 If `main` moves during the wait, the workflow closes the pull request, deletes its branch and makes no
 tag. Nothing reached `main`. Run the release again.
 
-The images are built from the commit the run started on, which is the one before the release commit. The
-image revision label names that commit, and its files match the tag apart from `CHANGELOG.md` and
-`VERSION`.
+The images and the package are made from the commit the run started on, which is the one before the
+release commit. The image revision label names that commit, and its files match the tag apart from
+`CHANGELOG.md` and `VERSION`. The package's revision names the release commit.
 
 What an operator does with the result, the tags and files a release publishes and how to upgrade and roll
 back, is in [upgrade-and-rollback.md](../guides/upgrade-and-rollback.md).

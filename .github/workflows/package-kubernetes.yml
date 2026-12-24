@@ -11,10 +11,6 @@ on:
         description: 'The release tag, as the Release workflow outputs it'
         required: true
         type: string
-      sha:
-        description: 'The commit whose files the package holds'
-        required: true
-        type: string
       server-digest:
         description: 'Digest of the server image; a dry run passes all zeros'
         required: true
@@ -39,10 +35,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Check out the release commit
+      # The commit the run was started on, as for the images: the release commit differs from it only
+      # in CHANGELOG.md and VERSION, which the package does not hold.
+      - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.sha }}
           persist-credentials: false
 
       - name: Fill and check the package
