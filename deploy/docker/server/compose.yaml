@@ -1,5 +1,9 @@
 # The Shelly Manager server, for people who install it with Docker. It needs no copy of the repository.
 # Read docs/guides/docker.md first: the .env file beside this one holds the version and the admin key.
+
+# A fixed name, so that the data volume is shelly-manager_data whatever the folder is called.
+name: shelly-manager
+
 services:
   shelly-manager:
     image: ghcr.io/ginsys/shelly-manager:${TAG:?set TAG in .env to the release you install, for example vX.Y.Z}
