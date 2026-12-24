@@ -49,7 +49,7 @@ type ProvisioningResult struct {
 	EndTime    time.Time          `json:"end_time"`
 	Duration   time.Duration      `json:"duration"`
 	Steps      []ProvisioningStep `json:"steps"`
-	// NotTaken names each setting beside Wi-Fi and login that was asked for and did not reach the device.
+	// NotTaken names each setting beside Wi-Fi and login that was asked for and the device did not confirm.
 	NotTaken []string `json:"not_taken,omitempty"`
 }
 

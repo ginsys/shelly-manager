@@ -352,6 +352,23 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 			assert.Equal(t, late.want, stored.Config["_result"], id)
 		}
 
+		// The bound holds for the result as stored: the mask that hides a secret is longer than a short one.
+		require.NoError(t, s.CreateTask(ctx, newTask("lc-long", "assigned", "lc-a", 0, now)))
+		_, err := s.CancelTask(ctx, "lc-long", now)
+		require.NoError(t, err)
+		long, err := s.UpdateTaskStatus(ctx, adminActor, "lc-long", "completed", map[string]interface{}{
+			"_result": map[string]interface{}{"password": "x", "blob": strings.Repeat("b", 3966)}}, now)
+		require.NoError(t, err)
+		raw, err := json.Marshal(long.Config["_result"])
+		require.NoError(t, err)
+		assert.LessOrEqual(t, len(raw), MaxTaskResultBytes)
+
+		// lc-3 keeps a masked field in its late result. The reset drops that result, so it blocks nothing.
+		for _, id := range []string{"lc-3", "lc-long"} {
+			_, err = s.UpdateTaskStatus(ctx, adminActor, id, "pending", nil, now)
+			require.NoError(t, err, id)
+		}
+
 		again, err := s.UpdateTaskStatus(ctx, adminActor, "lc-0", "pending", nil, now)
 		require.NoError(t, err)
 		assert.Equal(t, "pending", again.Status, "the admin key sets a canceled task to run again")

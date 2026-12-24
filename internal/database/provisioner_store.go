@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/redact"
 )
 
 // Errors a handler maps to a response. None of them carries a token or a hash.
@@ -400,17 +401,20 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 		case canceled(task) && (!actor.Privileged || status != "pending"):
 			keepLateReport(&task, status, report)
 		default:
+			// The outcome belongs to the status it came with: a new report or a new status replaces it. It
+			// goes before the check below, so that a secret of the outcome blocks no rerun.
+			if report != nil || status != task.Status {
+				dropOutcome(&task)
+			}
 			if status == "pending" {
 				if _, removed := secretsOf(task.Config); removed {
 					return ErrSecretRemoved
 				}
 			}
-			// The outcome belongs to the status it came with: a new report or a new status replaces it.
-			if report != nil || status != task.Status {
-				if task.Config == nil && report != nil {
+			if report != nil {
+				if task.Config == nil {
 					task.Config = map[string]interface{}{}
 				}
-				dropOutcome(&task)
 				maps.Copy(task.Config, report)
 			}
 			task.Status = status
@@ -456,6 +460,8 @@ func keepLateReport(task *ProvisioningTask, status string, report map[string]int
 		message = string(runes[:MaxTaskErrorLen])
 	}
 	late["late_status"], late["message"] = status, message
+	// Masked before it is measured: the mask can be longer than what it hides.
+	redact.Mask(late, redact.Placeholder)
 	if raw, err := json.Marshal(late); err != nil || len(raw) > MaxTaskResultBytes {
 		late = map[string]interface{}{"late_status": status, "message": said}
 	}
