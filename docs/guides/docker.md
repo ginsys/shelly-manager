@@ -24,7 +24,7 @@ The commands use `vX.Y.Z` for the version you install. The releases are listed o
 
 ## Make the folder
 
-1. Make a folder and go into it. Keep its name: Docker names the data volume after it.
+1. Make a folder and go into it.
 
    ```sh
    mkdir shelly && cd shelly
@@ -140,7 +140,9 @@ SHELLY_SERVER_TLS_KEY_FILE=/app/tls/tls.key
 
 ## Where your data is
 
-The volume `shelly_data` (the folder's name, then `_data`) is `/data` in the container:
+The volume `shelly-manager_data` is `/data` in the container. Its name comes from `compose.yaml`, not from
+your folder, so a second server on the same computer needs `COMPOSE_PROJECT_NAME=<another name>` in its
+`.env` ([Docker's rules](https://docs.docker.com/compose/how-tos/project-name/)).
 
 | Path | What it holds |
 |---|---|

@@ -30,17 +30,19 @@ func TestDockerExportFolderIsOnTheVolume(t *testing.T) {
 	}
 }
 
-// The Compose file for people who install needs no copy of the repository, and starts with no version
-// or admin key that nobody chose.
+// The Compose file for people who install needs no copy of the repository, starts with no version or
+// admin key that nobody chose, and names its project, so that a renamed folder keeps the data volume.
 func TestDockerServerCompose(t *testing.T) {
 	text := repoFile(t, "deploy/docker/server/compose.yaml")
 	assert.NotContains(t, text, "latest")
 	assert.NotContains(t, text, "../")
 
 	var file struct {
+		Name     string                    `yaml:"name"`
 		Services map[string]map[string]any `yaml:"services"`
 	}
 	require.NoError(t, yaml.Unmarshal([]byte(text), &file))
+	assert.Equal(t, "shelly-manager", file.Name)
 	require.Len(t, file.Services, 1)
 	server := file.Services["shelly-manager"]
 

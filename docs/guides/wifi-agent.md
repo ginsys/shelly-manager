@@ -109,9 +109,10 @@ SHELLY_SECURITY_AGENT_API_KEY=a-second-long-random-key
 SHELLY_SECURITY_AGENT_ENROLMENT=strict
 ```
 
-On the agent's machine, read the agent's log:
+On the agent's machine, start the agent and read its log:
 
 ```sh
+docker compose up -d
 docker compose logs agent
 ```
 
