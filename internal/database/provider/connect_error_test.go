@@ -99,6 +99,23 @@ func TestClassifyConnectError(t *testing.T) {
 			want: "database connection failed: TLS handshake failed",
 		},
 		{
+			// One address of the name refuses, the other shows a wrong certificate.
+			name: "a failed certificate check beside a refused address",
+			err: errors.Join(
+				leak("dial %s: %w", leakWord, syscall.ECONNREFUSED),
+				leak("failed to connect to %s: %w", leakWord, &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}),
+			),
+			want: "database connection failed: TLS certificate verification failed",
+		},
+		{
+			name: "a TLS alert beside an unreachable address",
+			err: errors.Join(
+				leak("dial %s: %w", leakWord, syscall.ENETUNREACH),
+				leak("failed to connect to %s: %w", leakWord, tls.AlertError(40)),
+			),
+			want: "database connection failed: TLS handshake failed",
+		},
+		{
 			name: "an error of no known type",
 			err:  errors.New("something about " + leakWord),
 			want: "database connection failed: connection failed",
