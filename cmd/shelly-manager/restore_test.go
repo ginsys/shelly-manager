@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"database/sql"
 	"io"
@@ -314,17 +316,25 @@ func TestRestoreCommand(t *testing.T) {
 		// A link says where the database is: the leftovers and the side files are beside the target.
 		snapshot := filepath.Join(r.dir, "snapshot.sqlite")
 		leftover := filepath.Join(restore.Dir(r.live), "staged.sqlite.tmp")
-		for path, content := range map[string][]byte{snapshot: data, snapshot + "-wal": []byte("changes"), leftover: data} {
+		plain, linked := filepath.Join(r.dir, "plain.sqlite"), filepath.Join(r.dir, "linked.sqlite")
+		for path, content := range map[string][]byte{
+			snapshot: data, snapshot + "-wal": []byte("changes"), leftover: data,
+			plain: data, linked + "-wal": []byte("changes"),
+		} {
 			if err := os.WriteFile(path, content, 0o600); err != nil {
 				t.Fatalf("write: %v", err)
 			}
 		}
-		for link, target := range map[string]string{"latest.sqlite": snapshot, "staged-link.sqlite": leftover} {
+		for link, target := range map[string]string{
+			"latest.sqlite": snapshot, "staged-link.sqlite": leftover, "linked.sqlite": plain,
+		} {
 			if err := os.Symlink(target, filepath.Join(r.dir, link)); err != nil {
 				t.Fatalf("link: %v", err)
 			}
 		}
 		r.refused(t, filepath.Join(r.dir, "latest.sqlite"), snapshot+"-wal")
+		// Changes saved beside the link count as well.
+		r.refused(t, linked, linked+"-wal")
 		r.refused(t, filepath.Join(r.dir, "staged-link.sqlite"), "copy it elsewhere")
 		// Staging below removes the target of the second one.
 		if err := os.Remove(filepath.Join(r.dir, "staged-link.sqlite")); err != nil {
@@ -398,6 +408,31 @@ func TestRestoreCommand(t *testing.T) {
 		if !strings.Contains(out, "The copy that an interrupted restore made is kept as "+r.live+".pre-restore") {
 			t.Errorf("output:\n%s", out)
 		}
+	})
+
+	t.Run("a link's own name says how the backup is packed", func(t *testing.T) {
+		r := newRestoreRig(t, binary)
+		data, err := os.ReadFile(r.backedUp(t))
+		if err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		var packed bytes.Buffer
+		gz := gzip.NewWriter(&packed)
+		if _, err = gz.Write(data); err != nil {
+			t.Fatalf("pack: %v", err)
+		}
+		if err = gz.Close(); err != nil {
+			t.Fatalf("pack: %v", err)
+		}
+		blob, link := filepath.Join(r.dir, "blob"), filepath.Join(r.dir, "latest.sqlite.gz")
+		if err = os.WriteFile(blob, packed.Bytes(), 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		if err = os.Symlink(blob, link); err != nil {
+			t.Fatalf("link: %v", err)
+		}
+
+		r.restore(t, link)
 	})
 
 	t.Run("no database file yet", func(t *testing.T) {
