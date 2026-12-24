@@ -8,9 +8,10 @@ The markdown is written for GitHub. The site changes nothing on disk:
   mounted source) becomes a relative site link, anchor kept, so `mkdocs build --strict` validates
   it. Any other repository file (code, an excluded file, a directory) becomes its GitHub URL on
   main. External URLs are left alone, and so is link syntax in code: it never becomes a link
-  element.
+  element. A link to a file the repository does not have fails the strict build.
 """
 
+import logging
 import posixpath
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -25,6 +26,8 @@ from mkdocs.structure.files import File
 ROOT = Path(__file__).resolve().parent.parent.parent
 REPOSITORY = 'https://github.com/ginsys/shelly-manager'
 MAIN_DOCUMENT = f'{REPOSITORY}/blob/main/'
+# MkDocs counts the warnings of its `mkdocs.` loggers for `--strict`.
+_log = logging.getLogger('mkdocs.hooks.site')
 
 
 def _github_unique(id, ids):
@@ -103,8 +106,13 @@ def _rewrite(destination, source, page, image=False):
     target = None if parts.query else _site_path(path)
     if target is not None:
         return quote(posixpath.relpath(target, posixpath.dirname(page) or '.')) + fragment
-    if absolute or not (ROOT / path).exists():
-        return destination  # a missing file: left for the strict build to report
+    if not (ROOT / path).exists():
+        # MkDocs never checks a GitHub URL, and resolves a relative link from where the page is
+        # served, so only this sees every missing target. `--strict` fails on the warning.
+        _log.warning(f"'{source}' links to '{destination}', which is not in the repository")
+        return destination
+    if absolute:
+        return destination
     # A blob page is HTML; an image outside the site needs the raw file.
     kind = 'tree' if (ROOT / path).is_dir() else 'raw' if image else 'blob'
     query = f'?{parts.query}' if parts.query else ''
