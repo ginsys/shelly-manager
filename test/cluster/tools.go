@@ -31,6 +31,12 @@ const (
 	localPathSum    = "6e588dc255fea9799e13e5d34336fbd84fe1d9a9700acf61c6dd6138cc754103"
 	fluxOperatorURL = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.65.0/install.yaml"
 	fluxOperatorSum = "91b4e9ea07ebc2f515938b85a9118db49ef955235d6ac08d89a51bd2067dd613"
+	cnpgURL         = "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.31.0/cnpg-1.31.0.yaml"
+	cnpgSum         = "8c21ba315125dc9b32f7c7e91dd25afd417b13865d5d4b1fd924b3387a404520"
+
+	// The external databases. The image of a created PostgreSQL is the one the package names.
+	postgresServerImage = "docker.io/library/postgres:16.16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084"
+	mysqlServerImage    = "docker.io/library/mysql:8.4.13@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea"
 )
 
 // command is one program call. Its standard input is never logged: it can hold a key.

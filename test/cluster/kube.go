@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -214,9 +216,68 @@ type pod struct {
 		Phase             string
 		ContainerStatuses []struct {
 			RestartCount int
-			State        struct{ Running *struct{} }
+			State        struct {
+				Running    *struct{}
+				Terminated *struct{ ExitCode int }
+			}
 		}
 	}
+}
+
+// terminated reads what "kubectl get pod --watch --output json" printed, one object after another, and reports
+// the exit code of the container. An object that is not whole yet ends the reading.
+func terminated(watched string) (int, error) {
+	decoder := json.NewDecoder(strings.NewReader(watched))
+	for {
+		var p pod
+		if decoder.Decode(&p) != nil {
+			return 0, errors.New("the container has not been seen to end")
+		}
+		if c := p.Status.ContainerStatuses; len(c) == 1 && c[0].State.Terminated != nil {
+			return c[0].State.Terminated.ExitCode, nil
+		}
+	}
+}
+
+// followed is a kubectl call that goes on printing until it is stopped.
+type followed struct {
+	mu      sync.Mutex
+	printed bytes.Buffer
+	stop    func()
+}
+
+func (f *followed) Write(p []byte) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.printed.Write(p)
+}
+
+func (f *followed) text() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.printed.String()
+}
+
+// follow starts kubectl in the namespace of the installation and keeps what it prints.
+func (k *kube) follow(ctx context.Context, args ...string) (*followed, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	cmd := exec.CommandContext(ctx, "mise", k.e.pinned(kubectlTool, "kubectl",
+		append(k.own(), append([]string{"--namespace", namespace}, args...)...))...)
+	cmd.Dir = k.e.repo
+	cmd.Env = append(os.Environ(), ownPreferences)
+	f := &followed{}
+	cmd.Stdout, cmd.Stderr = f, k.e.log
+	cmd.WaitDelay = 5 * time.Second
+	_, _ = fmt.Fprintf(k.e.log, "%s + kubectl %s\n", time.Now().Format(time.TimeOnly), strings.Join(args, " "))
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, err
+	}
+	f.stop = sync.OnceFunc(func() {
+		cancel()
+		_ = cmd.Wait()
+	})
+	return f, nil
 }
 
 func (k *kube) pods(ctx context.Context) ([]pod, error) {
@@ -319,13 +380,15 @@ func (e *environment) diagnose() {
 	show("get", "--namespace", namespace, "resourcesets,kustomizations,ocirepositories,deployments,configmaps,pvc,jobs", "--output", "yaml")
 	show("get", "--namespace", namespace, "pods", "--output", "wide")
 	show("get", "--all-namespaces", "events", "--sort-by=.lastTimestamp")
-	for _, ns := range []string{namespace, "flux-system"} {
+	// The last namespace holds an external database, where there is one.
+	for _, ns := range []string{namespace, "flux-system", databaseNamespace} {
 		pods, err := e.kube.ctl(ctx, "get", "--namespace", ns, "pods", "--output", "name")
 		if err != nil {
 			fmt.Fprintf(&all, "%v\n", err)
 		}
 		for _, name := range strings.Fields(pods) {
-			show("logs", "--namespace", ns, name, "--tail=300")
+			// The server logs every request, and under load that is soon more than a few hundred lines.
+			show("logs", "--namespace", ns, name, "--tail=3000")
 		}
 	}
 	path := filepath.Join(e.dir, "diagnosis.txt")
