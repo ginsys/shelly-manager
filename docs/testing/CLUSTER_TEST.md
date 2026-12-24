@@ -1,0 +1,72 @@
+# Test the Kubernetes deployment on a temporary cluster
+
+One command makes a Talos cluster in Docker, installs Shelly Manager on it as
+an administrator does, checks what the design promises, and removes the cluster:
+
+```sh
+go run ./test/cluster --db sqlite
+```
+
+No CI job runs it. Run it when you change `deploy/kubernetes`, the database
+upgrade or the restore command.
+
+## You need
+
+- Docker with `buildx`, and `mise`. The run gets its own `talosctl`, `kubectl`
+  and `flux` through `mise exec`, in the versions that `test/cluster/tools.go` names.
+- Internet access, for images and two pinned manifests.
+- 15 GB of free space and about 10 GB of free memory.
+- The network `10.59.0.0/24` must not be in use. The run stops before it starts
+  if a route or a Docker network of your computer covers any of it.
+
+## What it touches
+
+- It writes to the cluster that it made, and to no other: before the first write
+  it checks that the kubeconfig leads to the control plane container of this run.
+  It does not read `~/.kube` or `~/.talos`.
+- Its files are in a new temporary directory, or in `--dir`.
+- It removes its containers, network, volumes, image builder and the images that
+  were not there before. It says what stays.
+- The server in the cluster scans only `10.59.0.248/29`, which holds nothing.
+  No real device is reached.
+
+## Options
+
+| Option | Effect |
+| --- | --- |
+| `--db` | the database; `sqlite` is the only one so far |
+| `--dir` | where the run's files go |
+| `--keep` | leave the cluster running; the run prints where its kubeconfig is |
+| `--limit` | time limit of the whole run (default 1 hour) |
+| `--min-free-mib` | start no run with less free space |
+
+The run prints one line per step and proof: `PASS`, `FAIL` or `NOT RUN`, with
+the time it took. It stops at the first failure and writes `diagnosis.txt`
+(objects, events and logs, no Secret) and `run.log` to its directory.
+
+## What it proves
+
+The server versions are the working tree and the last commit before database
+upgrade step 4. The packages are made from `deploy/kubernetes` of the working
+tree, without signatures.
+
+| Proof | What it checks |
+| --- | --- |
+| install | the three objects give a ready server; Flux applies as `shelly-manager-reconciler` |
+| change a parameter | new settings file, new pods, the old file removed afterwards |
+| refused parameter | the ResourceSet says why; no pod changes |
+| restart after a changed Secret | the old key stops working; Flux does not undo the restart |
+| stop and start | no pod while stopped; the data is there afterwards |
+| refused upgrade | a release that refuses the parameters changes nothing |
+| interrupted upgrade | a server killed while it waits to upgrade is replaced and finishes |
+| go back from a backup | `restore-job.yaml` and the older version bring the earlier data back |
+| remove and install again | the volume stays, and the new installation reads it |
+
+## What it does not prove
+
+- The interrupted upgrade kills the server **while it waits for the database
+  lock**, not in the middle of a step. A step cut off in the middle is covered by
+  the code test `TestUpgrade_KilledProcessRecovers`.
+- No device settings are applied during the upgrade.
+- One worker node, `amd64` only.
+- PostgreSQL, MySQL, more than one replica and a gateway are not built yet.

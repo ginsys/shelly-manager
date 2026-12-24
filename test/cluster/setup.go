@@ -1,0 +1,410 @@
+package main
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"fmt"
+	"io/fs"
+	"math/big"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// The three packages of a run. All have the manifests of the working tree; they differ in the server image.
+const (
+	previous = "v0.0.1" // the server of previousCommit: its database has no upgrade step 4
+	next     = "v0.0.2" // the server of the working tree
+	refusing = "v0.0.3" // next, with a ResourceSet that refuses every parameter file
+)
+
+// previousCommit is the last commit before upgrade step 4 (websocket keys).
+const previousCommit = "f7d836785b4bf4093e32cc5c9930c9b1804cc03e"
+
+func serverImage(registry, version string) string {
+	if version == refusing {
+		version = next
+	}
+	return registry + "/shelly-manager:" + version
+}
+
+func (e *environment) setupSteps() []proof {
+	step := func(name string, limit time.Duration, do func(context.Context) error) proof {
+		return proof{name: "setup: " + name, limit: limit, run: func(ctx context.Context) (string, error) {
+			return "", do(ctx)
+		}}
+	}
+	return []proof{
+		step("cluster", 15*time.Minute, e.createCluster),
+		step("registry", 5*time.Minute, e.startRegistry),
+		step("images", 30*time.Minute, e.buildImages),
+		step("platform", 15*time.Minute, e.installPlatform),
+		step("packages", 5*time.Minute, e.pushPackages),
+	}
+}
+
+// certificates makes the CA of this run and the registry's certificate.
+func (e *environment) certificates() error {
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return err
+	}
+	ca := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: e.name + " test CA"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, ca, ca, &caKey.PublicKey, caKey)
+	if err != nil {
+		return err
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return err
+	}
+	leaf := &x509.Certificate{
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "registry"},
+		NotBefore: ca.NotBefore, NotAfter: ca.NotAfter,
+		IPAddresses: []net.IP{net.ParseIP(registryIP), net.ParseIP("127.0.0.1")},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, KeyUsage: x509.KeyUsageDigitalSignature,
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, ca, &key.PublicKey, caKey)
+	if err != nil {
+		return err
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(e.cert, 0o700); err != nil {
+		return err
+	}
+	for name, block := range map[string]*pem.Block{
+		"ca.crt":  {Type: "CERTIFICATE", Bytes: caDER},
+		"tls.crt": {Type: "CERTIFICATE", Bytes: leafDER},
+		"tls.key": {Type: "EC PRIVATE KEY", Bytes: keyDER},
+	} {
+		if err = os.WriteFile(filepath.Join(e.cert, name), pem.EncodeToMemory(block), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// createCluster makes one control plane and one worker, and allows no write before the guard passed.
+func (e *environment) createCluster(ctx context.Context) error {
+	if err := e.certificates(); err != nil {
+		return err
+	}
+	ca, err := os.ReadFile(filepath.Join(e.cert, "ca.crt"))
+	if err != nil {
+		return err
+	}
+	patch := filepath.Join(e.dir, "talos-patch.yaml")
+	// The directory volume is where local-path keeps its volumes: /var/mnt/local-path-provisioner, which the
+	// kubelet may write.
+	text := `apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: local-path-provisioner
+volumeType: directory
+---
+apiVersion: v1alpha1
+kind: RegistryTLSConfig
+name: ` + inCluster + `
+ca: |-
+  ` + strings.ReplaceAll(strings.TrimSpace(string(ca)), "\n", "\n  ") + "\n"
+	if err = os.WriteFile(patch, []byte(text), 0o600); err != nil {
+		return err
+	}
+	e.remember(ctx, talosImage)
+	e.cluster = true // from here on there can be something to remove
+	if _, err = e.tool(ctx, talosctlTool, "talosctl", command{args: []string{
+		"cluster", "create", "docker", "--name", e.name, "--state", e.state,
+		"--talosconfig-destination", e.talosconfig, "--image", talosImage, "--kubernetes-version", kubernetesVersion,
+		"--subnet", subnet, "--host-ip", "127.0.0.1", "--workers", "1",
+		"--memory-controlplanes", "2GiB", "--memory-workers", "6GiB", "--cpus-workers", "4",
+		"--config-patch", "@" + patch,
+	}}); err != nil {
+		return err
+	}
+	for _, node := range []string{e.name + "-controlplane-1", e.name + "-worker-1"} {
+		if err = e.recordVolumes(ctx, node); err != nil {
+			return err
+		}
+	}
+	e.kube, err = e.guardedKube(ctx)
+	return err
+}
+
+func (e *environment) startRegistry(ctx context.Context) error {
+	name := e.name + "-registry"
+	e.remember(ctx, registryImage)
+	if _, err := e.docker(ctx, "run", "--detach", "--name", name, "--network", e.name, "--ip", registryIP,
+		"--publish", "127.0.0.1::5000", "--volume", e.cert+":/certs:ro",
+		"--env", "REGISTRY_HTTP_TLS_CERTIFICATE=/certs/tls.crt", "--env", "REGISTRY_HTTP_TLS_KEY=/certs/tls.key",
+		registryImage); err != nil {
+		return err
+	}
+	if err := e.recordVolumes(ctx, name); err != nil {
+		return err
+	}
+	published, err := e.docker(ctx, "port", name, "5000/tcp")
+	if err != nil {
+		return err
+	}
+	e.registry = published
+	ca, err := os.ReadFile(filepath.Join(e.cert, "ca.crt"))
+	if err != nil {
+		return err
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		return fmt.Errorf("the CA of the run is not readable")
+	}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
+	return waitFor(ctx, time.Minute, "the registry answers", func(ctx context.Context) error {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+e.registry+"/v2/", http.NoBody)
+		if err != nil {
+			return err
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			return err
+		}
+		return response.Body.Close()
+	})
+}
+
+// buildImages builds with a builder of this run, so that its cache goes away with it.
+func (e *environment) buildImages(ctx context.Context) error {
+	e.remember(ctx, buildkitImage)
+	e.builder = true
+	if _, err := e.docker(ctx, "buildx", "create", "--name", e.name, "--driver", "docker-container",
+		"--driver-opt", "image="+buildkitImage); err != nil {
+		return err
+	}
+	old := filepath.Join(e.dir, "previous")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		return err
+	}
+	archive, err := e.execute(ctx, command{name: "git", args: []string{"archive", "--format=tar", previousCommit}})
+	if err != nil {
+		return err
+	}
+	if _, err = e.execute(ctx, command{name: "tar", args: []string{"-x", "-C", old}, stdin: []byte(archive)}); err != nil {
+		return err
+	}
+	builds := []struct{ image, version, dockerfile, context string }{
+		{serverImage(e.registry, previous), previous, filepath.Join(old, "deploy/docker/Dockerfile.manager"), old},
+		{serverImage(e.registry, next), next, "deploy/docker/Dockerfile.manager", e.repo},
+		{e.registry + "/helper:test", "test", "test/cluster/helper/Dockerfile", e.repo},
+	}
+	for _, build := range builds {
+		e.remember(ctx, build.image)
+		if _, err = e.docker(ctx, "buildx", "build", "--builder", e.name, "--load", "--build-arg", "VERSION="+build.version,
+			"--file", build.dockerfile, "--tag", build.image, build.context); err != nil {
+			return err
+		}
+		if _, err = e.docker(ctx, "push", build.image); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// installPlatform installs what an administrator has before Shelly Manager: storage, Flux and the Flux
+// Operator. Talos has no storage class of its own.
+func (e *environment) installPlatform(ctx context.Context) error {
+	dir := filepath.Join(e.dir, "platform")
+	for _, sub := range []string{"local-path", "flux"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
+			return err
+		}
+	}
+	if _, err := download(ctx, localPathURL, localPathSum, filepath.Join(dir, "local-path")); err != nil {
+		return err
+	}
+	operator, err := download(ctx, fluxOperatorURL, fluxOperatorSum, dir)
+	if err != nil {
+		return err
+	}
+	flux, err := e.tool(ctx, fluxTool, "flux", command{args: []string{
+		"install", "--components=source-controller,kustomize-controller", "--export",
+	}})
+	if err != nil {
+		return err
+	}
+	ca, err := os.ReadFile(filepath.Join(e.cert, "ca.crt"))
+	if err != nil {
+		return err
+	}
+	files := map[string]string{
+		"local-path/kustomization.yaml": strings.ReplaceAll(localPathKustomization, "BUSYBOX", busyboxImage),
+		"flux/kustomization.yaml":       fluxKustomization,
+		"flux/flux.yaml":                flux,
+		"flux/ca.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: test-registry-ca\n  namespace: flux-system\ndata:\n  ca.crt: |\n    " +
+			strings.ReplaceAll(strings.TrimSpace(string(ca)), "\n", "\n    ") + "\n",
+	}
+	for name, content := range files {
+		if err = os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			return err
+		}
+	}
+	for _, args := range [][]string{
+		{"apply", "--kustomize", filepath.Join(dir, "local-path")},
+		{"apply", "--kustomize", filepath.Join(dir, "flux")},
+		{"apply", "--server-side", "--filename", operator},
+		{"wait", "--for=condition=Available", "--timeout=8m", "--namespace", "local-path-storage", "deployment", "--all"},
+		{"wait", "--for=condition=Available", "--timeout=8m", "--namespace", "flux-system", "deployment", "--all"},
+	} {
+		if _, err = e.kube.ctl(ctx, args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pushPackages renders and pushes the three packages, the way the release run will: it replaces the version
+// and the image in the ResourceSet (ginsys/shelly-manager#960).
+func (e *environment) pushPackages(ctx context.Context) error {
+	for _, version := range []string{previous, next, refusing} {
+		dir := filepath.Join(e.dir, "packages", version)
+		if err := copyTree(filepath.Join(e.repo, "deploy/kubernetes"), dir); err != nil {
+			return err
+		}
+		resourceSet := filepath.Join(dir, "install/resourceset.yaml")
+		image := `<<- $serverImage := "` + serverImage(inCluster, version) + `" >>`
+		if version == refusing {
+			image += "\n        <<- fail \"test: this release refuses your parameters\" >>"
+		}
+		if err := replaceOnce(resourceSet, `<<- $version := "v0.0.0" >>`, `<<- $version := "`+version+`" >>`); err != nil {
+			return err
+		}
+		if err := replaceOnce(resourceSet, `<<- $serverImage := "ghcr.io/ginsys/shelly-manager:v0.0.0" >>`, image); err != nil {
+			return err
+		}
+		if _, err := e.flux(ctx, "push", "artifact", "oci://"+e.registry+"/shelly-manager/deploy:"+version,
+			"--path", dir, "--source", "test", "--revision", version); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// flux runs the Flux CLI, which trusts the test registry through the CA of this run.
+func (e *environment) flux(ctx context.Context, args ...string) (string, error) {
+	return e.tool(ctx, fluxTool, "flux", command{args: args, env: []string{"SSL_CERT_FILE=" + filepath.Join(e.cert, "ca.crt")}})
+}
+
+// pull is the guide's "flux pull artifact".
+func (e *environment) pull(ctx context.Context, version string) (string, error) {
+	dir := filepath.Join(e.dir, "pulled", version)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	_, err := e.flux(ctx, "pull", "artifact", "oci://"+e.registry+"/shelly-manager/deploy:"+version, "--output", dir)
+	return dir, err
+}
+
+func copyTree(from, to string) error {
+	return filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(from, path)
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return os.MkdirAll(filepath.Join(to, relative), 0o700)
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(to, relative), content, 0o600)
+	})
+}
+
+// replaceOnce fails where the text is not there exactly once: a package that was not changed would prove
+// nothing.
+func replaceOnce(path, old, replacement string) error {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if count := strings.Count(string(content), old); count != 1 {
+		return fmt.Errorf("%s holds %q %d times, not once", path, old, count)
+	}
+	return os.WriteFile(path, []byte(strings.Replace(string(content), old, replacement, 1)), 0o600)
+}
+
+const localPathKustomization = `resources:
+  - local-path-storage.yaml
+patches:
+  - patch: |-
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: local-path-storage
+        labels:
+          pod-security.kubernetes.io/enforce: privileged
+  - patch: |-
+      apiVersion: storage.k8s.io/v1
+      kind: StorageClass
+      metadata:
+        name: local-path
+        annotations:
+          storageclass.kubernetes.io/is-default-class: "true"
+  - target: {kind: ConfigMap, name: local-path-config}
+    patch: |-
+      - op: replace
+        path: /data/config.json
+        value: '{"nodePathMap":[{"node":"DEFAULT_PATH_FOR_NON_LISTED_NODES","paths":["/var/mnt/local-path-provisioner"]}]}'
+      - op: replace
+        path: /data/helperPod.yaml
+        value: |
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: helper-pod
+          spec:
+            priorityClassName: system-node-critical
+            containers:
+              - name: helper-pod
+                image: BUSYBOX
+                imagePullPolicy: IfNotPresent
+`
+
+// The feature gate is what the guide asks for. The CA lets source-controller read the test registry: the
+// second OCIRepository of the ResourceSet has no field for one.
+const fluxKustomization = `resources:
+  - flux.yaml
+  - ca.yaml
+patches:
+  - target: {kind: Deployment, name: kustomize-controller}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --feature-gates=CancelHealthCheckOnNewRevision=true
+  - target: {kind: Deployment, name: source-controller}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: SSL_CERT_DIR, value: /etc/test-ca}
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value: {name: test-ca, configMap: {name: test-registry-ca}}
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value: {name: test-ca, mountPath: /etc/test-ca, readOnly: true}
+`
