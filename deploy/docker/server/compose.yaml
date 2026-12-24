@@ -7,8 +7,9 @@ name: shelly-manager
 services:
   shelly-manager:
     image: ghcr.io/ginsys/shelly-manager:${TAG:?set TAG in .env to the release you install, for example vX.Y.Z}
-    # Every line of .env reaches the server, so any SHELLY_ setting can stand there. The file is not
-    # required here, so that a missing one is answered by the message that names what is missing.
+    # Every line of .env reaches the server, so any SHELLY_ setting can stand there; what environment
+    # below sets wins over it. The file is not required here, so that a missing one is answered by the
+    # message that names what is missing.
     env_file:
       - path: .env
         required: false
