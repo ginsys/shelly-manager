@@ -32,8 +32,9 @@ const (
 	listServers   = "kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-manager"
 	removeMine    = "kubectl delete -k mine"
 	removeStorage = "kubectl delete -k mine/storage"
-	// Shown to the reader; the run has no pod to name and forwards a port of its own.
+	// Shown to the reader; the run has no pod to name, no rollout that stays stuck, and forwards a port of its own.
 	podLog      = "kubectl -n shelly-manager logs <pod>"
+	listEvents  = "kubectl -n shelly-manager get events"
 	forwardPort = "kubectl -n shelly-manager port-forward service/shelly-manager 8080"
 )
 
@@ -151,6 +152,8 @@ func (e *environment) releases(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		// A release lists more files than the page downloads, so the page's check must take its own line only.
+		sums += strings.Repeat("0", 64) + "  a-file-the-page-does-not-download.tar.gz\n"
 		if err = os.WriteFile(filepath.Join(assets, "SHA256SUMS"), []byte(sums), 0o600); err != nil {
 			return err
 		}

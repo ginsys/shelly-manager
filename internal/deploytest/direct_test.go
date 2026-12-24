@@ -107,7 +107,12 @@ func TestDirectFolders(t *testing.T) {
 			for _, part := range rendered.Parts {
 				flux = append(flux, part...)
 			}
-			want, wantSettings := comparable(t, append(flux, rendered.Find("ConfigMap", "")))
+			for _, o := range rendered.Flux {
+				if o.Kind() == "ConfigMap" {
+					flux = append(flux, o)
+				}
+			}
+			want, wantSettings := comparable(t, flux)
 			got, gotSettings := comparable(t, direct)
 			assert.Equal(t, want, got)
 			assert.Equal(t, wantSettings, gotSettings)
