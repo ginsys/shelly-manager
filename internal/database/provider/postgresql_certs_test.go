@@ -297,7 +297,7 @@ func TestPostgreSQLCARenewal(t *testing.T) {
 
 	// A service file can change any setting between two reads, so with a service
 	// in use the files are read at the start only.
-	for _, from := range []string{"the DSN", "PGSERVICE"} {
+	for _, from := range []string{"the DSN", "a DSN key with a blank", "PGSERVICE"} {
 		t.Run("a service named by "+from+" means no renewal", func(t *testing.T) {
 			dir := t.TempDir()
 			caFile, serviceFile := filepath.Join(dir, "ca.crt"), filepath.Join(dir, "pg_service.conf")
@@ -306,9 +306,12 @@ func TestPostgreSQLCARenewal(t *testing.T) {
 			replaceFile(t, serviceFile, fmt.Appendf(nil, "[shelly]\nhost=127.0.0.1\nport=%s\n", server.port))
 			dsn := fmt.Sprintf("postgres:///shelly?user=%s&servicefile=%s&sslmode=verify-full&sslrootcert=%s",
 				certTestUser, serviceFile, caFile)
-			if from == "PGSERVICE" {
+			switch from {
+			case "PGSERVICE":
 				t.Setenv("PGSERVICE", "shelly")
-			} else {
+			case "a DSN key with a blank":
+				dsn += "&service =shelly" // the driver skips the blank
+			default:
 				dsn += "&service=shelly"
 			}
 			connect, log := newConnect(t, dsn)
@@ -334,6 +337,36 @@ func TestPostgreSQLCARenewal(t *testing.T) {
 		replaceFile(t, caFile, caB.cert)
 		server.serve(t, serverB)
 		require.NoError(t, connect())
+	})
+
+	t.Run("a CA path holding a semicolon or a plus is read again", func(t *testing.T) {
+		caFile := filepath.Join(t.TempDir(), "ca;1+2.crt")
+		replaceFile(t, caFile, caA.cert)
+		server := newTLSPostgres(t, serverA)
+		connect, _ := newConnect(t, server.dsn("verify-full", caFile))
+		require.NoError(t, connect())
+
+		replaceFile(t, caFile, caB.cert)
+		server.serve(t, serverB)
+		require.NoError(t, connect())
+	})
+
+	t.Run("a missing client file named by the environment is named", func(t *testing.T) {
+		dir := t.TempDir()
+		caFile, certFile, keyFile := filepath.Join(dir, "ca.crt"), filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
+		client := newTestCert(t, "client-1", &caA)
+		replaceFile(t, caFile, caA.cert)
+		replaceFile(t, certFile, client.cert)
+		replaceFile(t, keyFile, client.key)
+		t.Setenv("PGSSLCERT", certFile)
+		t.Setenv("PGSSLKEY", keyFile)
+		server := newTLSPostgres(t, serverA)
+		connect, log := newConnect(t, server.dsn("verify-full", caFile))
+		require.NoError(t, connect())
+
+		require.NoError(t, os.Remove(certFile))
+		require.Error(t, connect())
+		assert.Contains(t, log(), "the client certificate file does not exist")
 	})
 
 	t.Run("each fault of the client files is logged, naming the file", func(t *testing.T) {

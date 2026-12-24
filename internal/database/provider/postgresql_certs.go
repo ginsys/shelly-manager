@@ -1,12 +1,14 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
 	"database/sql/driver"
 	"errors"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/jackc/pgx/v5"
@@ -22,30 +24,39 @@ import (
 // change any setting between two reads.
 func (p *PostgreSQLProvider) connector(dsn string, connConfig *pgx.ConnConfig, serverStep int) driver.Connector {
 	var options []stdlib.OptionOpenDB
-	if parsed, err := url.Parse(dsn); err == nil {
-		query := parsed.Query()
-		caFile := lastValue(query, "sslrootcert") // the driver takes the last, too
-		service := query.Has("service") || os.Getenv("PGSERVICE") != ""
-		if caFile != "" && caFile != "system" && !service {
-			files := &certificateFiles{
-				dsn:      dsn,
-				caFile:   caFile,
-				certFile: lastValue(query, "sslcert"),
-				keyFile:  lastValue(query, "sslkey"),
-				logger:   p.logger,
-				good:     connConfig.Config.Copy(),
-			}
-			options = append(options, stdlib.OptionBeforeConnect(files.apply))
+	query := dsnQuery(dsn)
+	caFile := query["sslrootcert"]
+	_, service := query["service"]
+	if caFile != "" && caFile != "system" && !service && os.Getenv("PGSERVICE") == "" {
+		files := &certificateFiles{
+			dsn:      dsn,
+			caFile:   caFile,
+			certFile: cmp.Or(query["sslcert"], os.Getenv("PGSSLCERT")),
+			keyFile:  cmp.Or(query["sslkey"], os.Getenv("PGSSLKEY")),
+			logger:   p.logger,
+			good:     connConfig.Config.Copy(),
 		}
+		options = append(options, stdlib.OptionBeforeConnect(files.apply))
 	}
 	return sealConnector(checkServerStep(stdlib.GetConnector(*connConfig, options...), serverStep, false))
 }
 
-func lastValue(query url.Values, key string) string {
-	if values := query[key]; len(values) > 0 {
-		return values[len(values)-1]
+// dsnQuery reads the query of the DSN as the driver does, the last of a repeated
+// key winning. Not net/url: it keeps the blanks around a key, drops a pair that
+// holds ";" and reads "+" as a blank.
+func dsnQuery(dsn string) map[string]string {
+	decode := func(raw string) string {
+		// A broken escape yields "": pgx.ParseConfig has refused such a DSN before.
+		text, _ := url.PathUnescape(strings.Trim(raw, " "))
+		return text
 	}
-	return ""
+	_, query, _ := strings.Cut(dsn, "?")
+	values := map[string]string{}
+	for _, pair := range strings.Split(query, "&") {
+		key, value, _ := strings.Cut(pair, "=")
+		values[decode(key)] = decode(value)
+	}
+	return values
 }
 
 // certificateFiles keeps the settings of the last read of the certificate files
