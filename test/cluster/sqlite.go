@@ -169,7 +169,7 @@ func (s *sqliteRun) records(ctx context.Context, there, gone []string) error {
 // createSecret runs the command of the guide that creates the Secret of the admin key; the key goes to kubectl
 // on its standard input.
 func (s *sqliteRun) createSecret(ctx context.Context, more ...string) (string, error) {
-	return s.k.run(ctx, []byte(s.key), slices.Concat([]string{"--namespace", namespace, "create", "secret", "generic",
+	return s.k.hidden(ctx, []byte(s.key), slices.Concat([]string{"--namespace", namespace, "create", "secret", "generic",
 		keysSecret, "--from-file=admin-api-key=/dev/stdin"}, more)...)
 }
 
@@ -179,7 +179,32 @@ func (s *sqliteRun) changeSecret(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.k.apply(ctx, manifest)
+	_, err = s.k.hidden(ctx, []byte(manifest), "--namespace", namespace, "apply", "--filename", "-")
+	return err
+}
+
+// reconciler reports an error unless the package's own objects run as the limited account.
+func (s *sqliteRun) reconciler(ctx context.Context) error {
+	var list struct {
+		Items []struct {
+			Kind     string
+			Metadata struct{ Name string }
+			Spec     struct{ ServiceAccountName string }
+		}
+	}
+	if err := s.k.get(ctx, &list, "kustomizations,resourcesets"); err != nil {
+		return err
+	}
+	// The administrator's own Kustomization, the ResourceSet and at least one Kustomization it made.
+	if len(list.Items) < 3 {
+		return fmt.Errorf("expected at least three Flux objects, not %d", len(list.Items))
+	}
+	for _, o := range list.Items {
+		if o.Spec.ServiceAccountName != "shelly-manager-reconciler" {
+			return fmt.Errorf("%s %s runs as %q", o.Kind, o.Metadata.Name, o.Spec.ServiceAccountName)
+		}
+	}
+	return nil
 }
 
 // install follows docs/guides/kubernetes.md.
@@ -225,6 +250,9 @@ func (s *sqliteRun) install(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if _, err = s.status(ctx, http.MethodGet, "/readyz", "", nil, http.StatusOK); err != nil {
+		return "", err
+	}
+	if err = s.reconciler(ctx); err != nil {
 		return "", err
 	}
 	if err = s.record(ctx, "written-at-install"); err != nil {
@@ -384,6 +412,10 @@ func (s *sqliteRun) changedSecret(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// A pod that was replaced for another reason reads the new key too: the restart made a new ReplicaSet.
+	if renewed == original {
+		return "", fmt.Errorf("the restart made no new ReplicaSet, it is still %s", original)
+	}
 	if err = s.reconcile(ctx); err != nil {
 		return "", err
 	}
@@ -406,7 +438,15 @@ func (s *sqliteRun) stop(ctx context.Context) error {
 	if err := s.applyObjects(ctx); err != nil {
 		return err
 	}
+	// The Deployment asks for none too: a pod that is only being replaced is also gone for a moment.
 	return waitFor(ctx, 8*time.Minute, "no server pod is left", func(ctx context.Context) error {
+		got, err := s.running(ctx, s.tag)
+		if err != nil {
+			return err
+		}
+		if got.want != 0 {
+			return fmt.Errorf("%d pods wanted", got.want)
+		}
 		pods, err := s.k.pods(ctx)
 		if err == nil && len(pods) > 0 {
 			err = fmt.Errorf("%d pods", len(pods))
@@ -636,10 +676,30 @@ func (s *sqliteRun) restore(ctx context.Context, packageDir, file string) error 
 	if _, err = s.k.ns(ctx, "apply", "--filename", path); err != nil {
 		return err
 	}
-	_, waitErr := s.k.ns(ctx, "wait", "--for=condition=Complete", "--timeout=5m", "job/shelly-manager-restore")
+	// The guide watches the pods of the Job until one says Completed or Error.
+	phase := ""
+	err = waitFor(ctx, 5*time.Minute, "the restore pod ends", func(ctx context.Context) error {
+		var list struct{ Items []pod }
+		if getErr := s.k.get(ctx, &list, "pods", "--selector", "job-name=shelly-manager-restore"); getErr != nil {
+			return getErr
+		}
+		for _, p := range list.Items {
+			if p.Status.Phase == "Succeeded" || p.Status.Phase == "Failed" {
+				phase = p.Status.Phase
+				return nil
+			}
+		}
+		return fmt.Errorf("no pod of the Job has ended, %d there", len(list.Items))
+	})
+	if err != nil {
+		return err
+	}
 	log, err := s.k.ns(ctx, "logs", "job/shelly-manager-restore")
-	if waitErr != nil || err != nil || !strings.Contains(log, "Restored") {
-		return fmt.Errorf("the restore did not succeed: %w: %s", errors.Join(waitErr, err), log)
+	if err != nil {
+		return err
+	}
+	if phase != "Succeeded" || !strings.Contains(log, "Restored") {
+		return fmt.Errorf("the restore did not succeed, its pod is %s: %s", phase, log)
 	}
 	return s.k.remove(ctx, restoreJob)
 }
@@ -648,6 +708,10 @@ func (s *sqliteRun) restore(ctx context.Context, packageDir, file string) error 
 // onto the volume with "kubectl cp", as for a backup that is only on your machine.
 func (s *sqliteRun) goBack(ctx context.Context) (string, error) {
 	if err := s.record(ctx, "written-after-upgrade"); err != nil {
+		return "", err
+	}
+	// Both rows are there now; only the earlier one may be there at the end.
+	if err := s.records(ctx, []string{"written-at-install", "written-after-upgrade"}, nil); err != nil {
 		return "", err
 	}
 	copied := "copied-" + s.backup

@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -56,9 +57,11 @@ func newEnvironment(ctx context.Context, o options) (*environment, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = os.MkdirAll(dir, 0o700); err != nil {
+	// The run's own directory is new: the removal deletes parts of it.
+	if err = errors.Join(os.MkdirAll(filepath.Dir(dir), 0o700), os.Mkdir(dir, 0o700)); err != nil {
 		return nil, err
 	}
+	fmt.Printf("run %s, files in %s\n", e.name, dir)
 	e.dir = dir
 	e.kubeconfig = filepath.Join(dir, "kubeconfig")
 	e.talosconfig = filepath.Join(dir, "talosconfig")
@@ -79,8 +82,33 @@ func newEnvironment(ctx context.Context, o options) (*environment, error) {
 	return e, e.preflight(ctx)
 }
 
-// preflight changes nothing. It refuses a full disk and a test network that would hide a real one.
+// named reports an error if Docker holds anything under the name of this run.
+func (e *environment) named(ctx context.Context) error {
+	var problems []error
+	for _, check := range [][]string{
+		{"ps", "--all", "--quiet", "--filter", "name=" + e.name},
+		{"network", "ls", "--quiet", "--filter", "name=" + e.name},
+		{"volume", "ls", "--quiet", "--filter", "name=" + e.name},
+	} {
+		found, err := e.docker(ctx, check...)
+		if err == nil && found != "" {
+			err = fmt.Errorf("docker %s: %q", strings.Join(check, " "), found)
+		}
+		problems = append(problems, err)
+	}
+	builders, err := e.docker(ctx, "buildx", "ls", "--format", "{{.Name}}")
+	if err == nil && slices.Contains(strings.Fields(builders), e.name) {
+		err = fmt.Errorf("a builder %s is there", e.name)
+	}
+	return errors.Join(append(problems, err)...)
+}
+
+// preflight changes nothing. It refuses a full disk and a test network that would hide a real one. It also
+// refuses a name that is taken, so that everything under it at the end is of this run.
 func (e *environment) preflight(ctx context.Context) error {
+	if err := e.named(ctx); err != nil {
+		return fmt.Errorf("the name of this run is taken: %w", err)
+	}
 	dockerRoot, err := e.docker(ctx, "info", "--format", "{{.DockerRootDir}}")
 	if err != nil {
 		return err
@@ -145,11 +173,31 @@ func (e *environment) usedNetworks(ctx context.Context) ([]netip.Prefix, error) 
 	return used, nil
 }
 
-// remember notes that an image was not there before the run uses its name, so that the removal takes it away.
-func (e *environment) remember(ctx context.Context, image string) {
-	if _, err := e.docker(ctx, "image", "inspect", "--format", "{{.Id}}", image); err != nil {
+// absent says that no image has this name. A question that fails is an error, never "absent".
+func (e *environment) absent(ctx context.Context, image string) (bool, error) {
+	id, err := e.docker(ctx, "image", "ls", "--quiet", image)
+	return err == nil && id == "", err
+}
+
+// remember notes that an image was not there before the run pulls it, so that the removal takes it away.
+func (e *environment) remember(ctx context.Context, image string) error {
+	gone, err := e.absent(ctx, image)
+	if gone {
 		e.newImages = append(e.newImages, image)
 	}
+	return err
+}
+
+// claim is remember for an image the run builds: it never builds over one that is there.
+func (e *environment) claim(ctx context.Context, image string) error {
+	gone, err := e.absent(ctx, image)
+	if err == nil && !gone {
+		err = fmt.Errorf("an image %s is there", image)
+	}
+	if err == nil {
+		e.newImages = append(e.newImages, image)
+	}
+	return err
 }
 
 // remove takes away what this run made, and then looks whether it is gone. What stays is reported.
@@ -170,26 +218,21 @@ func (e *environment) remove(ctx context.Context) error {
 		note(e.docker(ctx, "buildx", "rm", e.name))
 	}
 	for _, image := range e.newImages {
-		if _, err := e.docker(ctx, "image", "inspect", "--format", "{{.Id}}", image); err != nil {
-			continue // never arrived
-		}
-		if _, err := e.docker(ctx, "image", "rm", image); err != nil {
-			fmt.Printf("stays: image %s (%v)\n", image, err)
+		gone, err := e.absent(ctx, image)
+		if err != nil {
+			problems = append(problems, err)
+		} else if !gone {
+			if _, err = e.docker(ctx, "image", "rm", image); err != nil {
+				fmt.Printf("stays: image %s (%v)\n", image, err)
+			}
 		}
 	}
-	for _, dir := range []string{"previous", "packages", "pulled", "certs", "state", "platform"} {
+	for _, dir := range []string{"previous", "packages", "pulled", "certs", "state", "platform", "kube-cache"} {
 		problems = append(problems, os.RemoveAll(filepath.Join(e.dir, dir)))
 	}
 
-	for _, check := range [][]string{
-		{"ps", "--all", "--quiet", "--filter", "name=" + e.name},
-		{"network", "ls", "--quiet", "--filter", "name=" + e.name},
-		{"volume", "ls", "--quiet", "--filter", "name=buildx_buildkit_" + e.name},
-	} {
-		left, err := e.docker(ctx, check...)
-		if err != nil || left != "" {
-			problems = append(problems, fmt.Errorf("left behind: docker %s: %q %w", strings.Join(check, " "), left, err))
-		}
+	if err := e.named(ctx); err != nil {
+		problems = append(problems, fmt.Errorf("left behind: %w", err))
 	}
 	for _, volume := range e.volumes {
 		if _, err := e.docker(ctx, "volume", "inspect", "--format", "{{.Name}}", volume); err == nil {

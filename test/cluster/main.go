@@ -34,7 +34,7 @@ func main() {
 	flag.StringVar(&o.database, "db", "sqlite", "database to test: sqlite")
 	flag.StringVar(&o.dir, "dir", "", "directory for this run's files (default: a new temporary directory)")
 	flag.BoolVar(&o.keep, "keep", false, "leave the cluster running when the run ends")
-	flag.DurationVar(&o.limit, "limit", time.Hour, "time limit of the whole run")
+	flag.DurationVar(&o.limit, "limit", time.Hour, "time limit of setup and proofs; diagnosis and removal then have up to 13 minutes")
 	flag.Uint64Var(&o.minFreeMiB, "min-free-mib", 15000, "start no run with less free space")
 	flag.Parse()
 	if o.database != "sqlite" {
@@ -57,7 +57,6 @@ func run(o options) (err error) {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("run %s, files in %s\n", e.name, e.dir)
 	// The removal has its own time limit: it runs after a failure, a time limit and a signal too.
 	defer func() {
 		if o.keep {

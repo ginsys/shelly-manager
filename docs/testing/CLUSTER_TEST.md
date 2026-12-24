@@ -24,7 +24,9 @@ upgrade or the restore command.
 - It writes to the cluster that it made, and to no other: before the first write
   it checks that the kubeconfig leads to the control plane container of this run.
   It does not read `~/.kube` or `~/.talos`.
-- Its files are in a new temporary directory, or in `--dir`.
+- Its files are in a new temporary directory, or in a new directory under
+  `--dir`; `kubectl` keeps its cache there too. `mise` keeps the programs it
+  installed, and Go its build cache.
 - It removes its containers, network, volumes, image builder and the images that
   were not there before. It says what stays.
 - The server in the cluster scans only `10.59.0.248/29`, which holds nothing.
@@ -37,7 +39,7 @@ upgrade or the restore command.
 | `--db` | the database; `sqlite` is the only one so far |
 | `--dir` | where the run's files go |
 | `--keep` | leave the cluster running; the run prints where its kubeconfig is |
-| `--limit` | time limit of the whole run (default 1 hour) |
+| `--limit` | time limit of setup and proofs (default 1 hour); diagnosis and removal then have up to 13 minutes |
 | `--min-free-mib` | start no run with less free space |
 
 The run prints one line per step and proof: `PASS`, `FAIL` or `NOT RUN`, with
@@ -53,7 +55,7 @@ tree, without signatures.
 | Proof | What it checks |
 | --- | --- |
 | install | the three objects give a ready server; Flux applies as `shelly-manager-reconciler` |
-| change a parameter | new settings file, new pods, the old file removed afterwards |
+| change a parameter | new settings file, new pods; the old file is gone in the end |
 | refused parameter | the ResourceSet says why; no pod changes |
 | restart after a changed Secret | the old key stops working; Flux does not undo the restart |
 | stop and start | no pod while stopped; the data is there afterwards |

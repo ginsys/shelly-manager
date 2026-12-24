@@ -35,11 +35,12 @@ const (
 
 // command is one program call. Its standard input is never logged: it can hold a key.
 type command struct {
-	name  string
-	args  []string
-	stdin []byte
-	env   []string
-	dir   string
+	name   string
+	args   []string
+	stdin  []byte
+	env    []string
+	dir    string
+	secret bool // the input holds a key, which an error text can repeat: keep no standard error
 }
 
 // execute runs a program and returns its standard output. The call and what it wrote to standard error go to
@@ -57,6 +58,9 @@ func (e *environment) execute(ctx context.Context, c command) (string, error) {
 	cmd.WaitDelay = 10 * time.Second
 	_, _ = fmt.Fprintf(e.log, "%s + %s %s\n", time.Now().Format(time.TimeOnly), c.name, strings.Join(c.args, " "))
 	err := cmd.Run()
+	if c.secret {
+		stderr.Reset()
+	}
 	_, _ = e.log.Write(stderr.Bytes())
 	if err != nil {
 		tail := strings.TrimSpace(stderr.String())
