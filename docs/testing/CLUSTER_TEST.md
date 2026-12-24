@@ -53,10 +53,12 @@ the `kubeconfig` and `talosconfig` of the removed cluster, `talos-patch.yaml` an
 with `sqlite` and `cnpg`, the backup it took. A failure after the cluster
 answered also writes `diagnosis.txt` (objects, events and logs, no Secret); read
 it before you share it. A failed proof under load also writes the log of every
-server pod, `server-<pod>.log`.
+server pod that it saw, `server-<pod>.log`; a pod that lived only a few seconds
+can be missing.
 
 An external database is one pod in its own namespace of the test cluster.
-PostgreSQL has a certificate that the server checks (`sslMode: verify-full`).
+PostgreSQL serves TLS with a certificate of the run's CA, and the installation
+gets that CA (`caBundleSecret`).
 The external PostgreSQL is version 17, and the one the installation creates is
 the version the package names, 16, so the two cover both.
 
@@ -106,7 +108,7 @@ With `postgres`, `cnpg` and `mysql` also:
 | --- | --- |
 | upgrade under load | no request fails while the new version replaces the old one |
 | interrupted upgrade under load | no request fails while the new server is killed and replaced |
-| scale to 3, upgrade with 3 pods under load | three pods with a PodDisruptionBudget; no request fails |
+| scale to 3, upgrade with 3 pods under load | three pods, counted by their PodDisruptionBudget; no request fails |
 
 With `cnpg` also: an edit of the `Cluster` object stays after a parameter change
 and a reconcile.
@@ -119,7 +121,8 @@ reads and writes.
 templates. Two keep their connections, two open one per request. Each sends two
 requests a second and at most 900, because the server refuses more than 1000
 requests an hour from one address. A run fails when a pod has sent all 900 before
-the change ended, and when one request fails, a `429` included. The result line
+the change ended, and when one request fails, a `429` included; a list without
+the device written at the installation is a failed request. The result line
 gives the number of requests and how many the HTTP client sent again by itself.
 
 ## What it does not prove
@@ -129,6 +132,7 @@ gives the number of requests and how many the HTTP client sent again by itself.
   the code test `TestUpgrade_KilledProcessRecovers`.
 - No device settings are applied during the upgrade.
 - No load above the server's rate limit.
+- That the server refuses a database certificate that it should not trust.
 - No failover of the database, and no backup of a created PostgreSQL to an object
   store.
 - One worker node, `amd64` only.

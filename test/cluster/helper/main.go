@@ -1,11 +1,14 @@
 // Command helper runs in the cluster of the test in ../, as a pod of its own.
 //
 //	helper hold-sqlite <file>          keeps the write lock of a SQLite database until it is stopped
-//	helper load <url> keep|fresh       reads and writes through the API, on kept or on new connections,
-//	                                   until it is stopped; the admin key is in API_KEY
+//	helper load <url> keep|fresh <name>
+//	                                   reads and writes through the API, on kept or on new connections, until
+//	                                   it is stopped; every list of the devices has to hold the device <name>;
+//	                                   the admin key is in API_KEY
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -35,10 +38,10 @@ func main() {
 	switch {
 	case len(os.Args) == 3 && os.Args[1] == "hold-sqlite":
 		err = hold(ctx, os.Args[2])
-	case len(os.Args) == 4 && os.Args[1] == "load" && (os.Args[3] == "keep" || os.Args[3] == "fresh"):
-		err = load(ctx, os.Args[2], os.Args[3] == "keep")
+	case len(os.Args) == 5 && os.Args[1] == "load" && (os.Args[3] == "keep" || os.Args[3] == "fresh"):
+		err = load(ctx, os.Args[2], os.Args[3] == "keep", os.Args[4])
 	default:
-		fmt.Fprintln(os.Stderr, "usage: helper hold-sqlite <file> | helper load <url> keep|fresh")
+		fmt.Fprintln(os.Stderr, "usage: helper hold-sqlite <file> | helper load <url> keep|fresh <name>")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -70,9 +73,9 @@ type loader struct {
 	requests, failed, repeated int
 }
 
-// send sends one request and reports the body of an answer with the wanted status. Every request prints the
-// totals so far, so that the last line of the log holds them.
-func (l *loader) send(ctx context.Context, method, path, body string, want int) ([]byte, bool) {
+// send sends one request and reports the body of an answer with the wanted status, which for holds is JSON that
+// names it. Every request prints the totals so far, so that the last line of the log holds them.
+func (l *loader) send(ctx context.Context, method, path, body string, want int, holds string) ([]byte, bool) {
 	connections := 0
 	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connections++ }}
 	// A request that was sent is finished, also when the program is told to stop.
@@ -95,6 +98,8 @@ func (l *loader) send(ctx context.Context, method, path, body string, want int) 
 			err = fmt.Errorf("429: the server's rate limit refused the request")
 		case response.StatusCode != want:
 			err = fmt.Errorf("answered %d, not %d: %.200s", response.StatusCode, want, content)
+		case holds != "" && (!json.Valid(content) || !bytes.Contains(content, []byte(`"`+holds+`"`))):
+			err = fmt.Errorf("answered %d without %q: %.200s", response.StatusCode, holds, content)
 		}
 	}
 	// The client sends a request again by itself when a kept connection turns out to be closed.
@@ -109,7 +114,7 @@ func (l *loader) send(ctx context.Context, method, path, body string, want int) 
 
 // load lists the devices, writes a configuration template and deletes it, again and again. After the last
 // request it may send, it waits to be stopped.
-func load(ctx context.Context, url string, keep bool) error {
+func load(ctx context.Context, url string, keep bool, holds string) error {
 	host, err := os.Hostname()
 	if err != nil {
 		return err
@@ -133,12 +138,12 @@ func load(ctx context.Context, url string, keep bool) error {
 	// A pod of the same name ran before, and a dump taken under load holds templates that were not removed yet.
 	started := time.Now().Unix()
 	for n := 0; next(); n++ {
-		l.send(ctx, http.MethodGet, "/api/v1/devices", "", http.StatusOK)
+		l.send(ctx, http.MethodGet, "/api/v1/devices", "", http.StatusOK, holds)
 		if !next() {
 			break
 		}
 		content, ok := l.send(ctx, http.MethodPost, "/api/v1/config/templates",
-			fmt.Sprintf(`{"name":"load-%s-%d-%d","scope":"global","config":{}}`, host, started, n), http.StatusCreated)
+			fmt.Sprintf(`{"name":"load-%s-%d-%d","scope":"global","config":{}}`, host, started, n), http.StatusCreated, "")
 		if !ok {
 			continue
 		}
@@ -149,7 +154,7 @@ func load(ctx context.Context, url string, keep bool) error {
 		if !next() {
 			break
 		}
-		l.send(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/config/templates/%d", created.Data.ID), "", http.StatusNoContent)
+		l.send(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/config/templates/%d", created.Data.ID), "", http.StatusNoContent, "")
 	}
 	fmt.Println("stopped")
 	<-ctx.Done()
