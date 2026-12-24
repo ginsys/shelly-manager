@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -33,7 +34,17 @@ func TestKubernetesRestoreJob(t *testing.T) {
 	// The image holds this file, and no other configuration.
 	require.NoError(t, os.WriteFile(filepath.Join(app, "configs", "shelly-manager.yaml"), example, 0o600))
 	require.NoError(t, os.Mkdir(data, 0o700))
-	inImage := strings.NewReplacer("=/app/", "="+app+"/", "/data/", data+"/")
+	// A path of the image starts a value, or follows "=" in a flag.
+	imagePath := regexp.MustCompile(`(^|=)/(app|data)/`)
+	inImage := func(value string) string {
+		return imagePath.ReplaceAllStringFunc(value, func(found string) string {
+			flag, path, _ := strings.Cut(found, "/")
+			if path == "data/" {
+				return flag + data + "/"
+			}
+			return flag + app + "/"
+		})
+	}
 
 	binary := buildTestBinary(t)
 	addr := freeAddr(t)
@@ -86,13 +97,15 @@ func TestKubernetesRestoreJob(t *testing.T) {
 		return text, resp.Header
 	}
 
-	// The guides tell the administrator to back up, to download the file, and to note its name.
+	// The guides tell the administrator to back up on the Backup Management page, to download the file, and
+	// to note its name. The request is the page's, with the directory its form proposes.
 	var made struct {
 		Data struct {
 			ExportID string `json:"export_id"`
 		}
 	}
-	text, _ := call("POST", "/api/v1/export/backup", `{"format":"sqlite","config":{"compression":true}}`)
+	text, _ := call("POST", "/api/v1/export/backup",
+		`{"format":"sqlite","config":{"output_path":"./data/backups","compression":true,"compression_algo":"gzip"}}`)
 	require.NoError(t, json.Unmarshal(text, &made))
 	require.NotEmpty(t, made.Data.ExportID, "%s", text)
 	var record struct {
@@ -103,7 +116,7 @@ func TestKubernetesRestoreJob(t *testing.T) {
 	text, _ = call("GET", "/api/v1/export/history/"+made.Data.ExportID, "")
 	require.NoError(t, json.Unmarshal(text, &record))
 	name := filepath.Base(record.Data.FilePath)
-	require.Equal(t, filepath.Join(data, "exports", name), record.Data.FilePath)
+	require.Equal(t, filepath.Join(data, "exports", "data", "backups", name), record.Data.FilePath)
 	downloaded, header := call("GET", "/api/v1/export/backup/"+made.Data.ExportID+"/download", "")
 	_, disposition, err := mime.ParseMediaType(header.Get("Content-Disposition"))
 	require.NoError(t, err)
@@ -142,13 +155,13 @@ func TestKubernetesRestoreJob(t *testing.T) {
 		entry := deploytest.Object(e.(map[string]any))
 		key, _ := entry.Get("name").(string)
 		value, _ := entry.Get("value").(string)
-		jobEnv = append(jobEnv, key+"="+inImage.Replace(value))
+		jobEnv = append(jobEnv, key+"="+inImage(value))
 	}
 	run := func(file string) (string, error) {
 		var args []string
 		list, _ := container.Get("args").([]any)
 		for _, a := range list {
-			args = append(args, inImage.Replace(strings.ReplaceAll(a.(string), "BACKUP-FILE-NAME", file)))
+			args = append(args, inImage(strings.ReplaceAll(a.(string), "BACKUP-FILE-NAME", file)))
 		}
 		cmd := exec.Command(binary, args...) // #nosec G204 -- this test's binary
 		cmd.Dir, cmd.Env = app, cleanEnv(jobEnv)

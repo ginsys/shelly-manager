@@ -53,6 +53,7 @@ combination, and a misspelled name, stop the ResourceSet with a message, such as
 |---|---|
 | `adminKeySecret` | `admin-api-key` |
 | `internalTLSSecret` | `tls.crt`, `tls.key` |
+| `exposure.tlsSecret` | `tls.crt`, `tls.key`: the certificate that browsers see, for `hostname` |
 | `database.passwordSecret` | `password` |
 | `database.dsnSecret` | `dsn`: the whole MySQL connection text, with user, password and TLS option |
 | `caBundleSecret` | `ca.crt` |

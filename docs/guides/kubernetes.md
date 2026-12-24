@@ -54,8 +54,8 @@ So give nobody else write access to your parameter file, and use the namespace f
    [Secrets you create](kubernetes-parameters.md#secrets-you-create). The smallest installation needs one:
 
    ```sh
-   kubectl -n shelly-manager create secret generic shelly-manager-keys \
-     --from-literal=admin-api-key="$(openssl rand -hex 32)"
+   openssl rand -hex 32 | tr -d '\n' |
+     kubectl -n shelly-manager create secret generic shelly-manager-keys --from-file=admin-api-key=/dev/stdin
    ```
 
    The web page asks for this key. Read it back with:
@@ -66,7 +66,8 @@ So give nobody else write access to your parameter file, and use the namespace f
 
 4. With a route, create the certificate of the pod in a Secret, for example with cert-manager. It covers
    `shelly-manager.shelly-manager.svc`. For `httproute`, also put the CA that signed it into a ConfigMap as
-   `ca.crt`.
+   `ca.crt`. For `ingress`, also create the certificate that browsers see, for your host name, in the Secret that
+   `exposure.tlsSecret` names.
 
 5. Commit these three objects to the Git repository that Flux applies. This example uses a PostgreSQL created
    for you, two pods and a Gateway:
@@ -170,7 +171,7 @@ converted. To move a SQLite installation: back it up, install anew, and restore.
 4. Copy your file there, under the name it was downloaded with.
 
    ```sh
-   kubectl -n shelly-manager cp <file> <server pod>:/data/exports/<file>
+   kubectl -n shelly-manager cp <file> <server pod>:/data/exports/data/backups/<file>
    ```
 
 5. [Restore it](kubernetes-upgrade-and-recovery.md#restore-sqlite).

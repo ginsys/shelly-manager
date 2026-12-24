@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -29,8 +30,8 @@ func TestGuideExamples(t *testing.T) {
 	for _, name := range []string{"kubernetes.md", "kubernetes-parameters.md", "kubernetes-upgrade-and-recovery.md"} {
 		text := guide(t, name)
 		for _, block := range yamlBlock.FindAllStringSubmatch(text, -1) {
-			body := regexp.MustCompile(`(?m)^`+block[1]).ReplaceAllString(block[2], "")
-			for _, doc := range Documents(t, []byte(body)) {
+			body := unindent(block)
+			for _, doc := range Documents(t, body) {
 				params := map[string]any(nil)
 				switch {
 				case doc.Kind() == "ResourceSetInputProvider":
@@ -52,4 +53,21 @@ func TestGuideExamples(t *testing.T) {
 		}
 	}
 	assert.GreaterOrEqual(t, rendered, 3, "examples with parameters in the guides")
+}
+
+// The smallest installation is accepted as printed, with nothing added.
+func TestGuideSmallestInstallation(t *testing.T) {
+	_, after, found := strings.Cut(guide(t, "kubernetes.md"), "Its parameters are these, and nothing else:")
+	require.True(t, found, "the guide no longer names its smallest installation")
+	block := yamlBlock.FindStringSubmatch(after)
+	require.NotNil(t, block)
+	docs := Documents(t, unindent(block))
+	require.Len(t, docs, 1)
+	_, stderr, err := resourceSet(t, Namespace, docs[0])
+	assert.NoError(t, err, stderr)
+}
+
+// unindent is the text of a yamlBlock match without the indentation of its fence.
+func unindent(block []string) []byte {
+	return []byte(regexp.MustCompile(`(?m)^`+block[1]).ReplaceAllString(block[2], ""))
 }

@@ -7,8 +7,10 @@ For an installation made as [Install Shelly Manager on Kubernetes](kubernetes.md
 
 **Back up before every upgrade: an upgrade of the database cannot be undone.**
 
-- **SQLite:** create a database backup on the Backup Management page and download it. The file has the same name
-  on the volume as the download: note it, a restore needs it.
+- **SQLite:** create a database backup on the Backup Management page and download it. Keep the Output Directory
+  that the form proposes, `./data/backups`: the file is then in `/data/exports/data/backups` on the volume, under
+  the same name as the download. Note the name, a restore needs it. With an empty Output Directory no file stays
+  on the volume.
 - **PostgreSQL created for you:** find the primary pod, and dump the database to a file on your machine.
 
   ```sh
@@ -16,8 +18,13 @@ For an installation made as [Install Shelly Manager on Kubernetes](kubernetes.md
   kubectl -n shelly-manager exec <primary pod> -c postgres -- pg_dump -Fc -d shelly > shelly.dump
   ```
 
-- **External PostgreSQL:** `pg_dump -Fc -h <host> -U shelly -d shelly -f shelly.dump`
-- **MySQL:** `mysqldump --single-transaction --no-tablespaces -h <host> -u shelly -p shelly > shelly.sql`
+- **External PostgreSQL:** `pg_dump -Fc -h <host> -p <port> -U <user> -d <database> -f shelly.dump`
+- **MySQL:** `mysqldump --single-transaction --no-tablespaces -h <host> -P <port> -u <user> -p <database> > shelly.sql`
+
+<a id="your-database"></a>`<host>`, `<port>`, `<user>` and `<database>` are those of your installation: for
+PostgreSQL `database.host`, `port`, `user` and `name`, for MySQL those in the DSN of your Secret. Take them from
+there every time: with other values a command can read, and later drop, another database. Connect with the TLS
+setting your installation uses (`PGSSLMODE` for PostgreSQL, `--ssl-mode` for MySQL).
 
 The scheduled backups of `database.backup` are for the loss of the whole database. CloudNativePG restores them
 into a new cluster, which you then connect as an `external` one.
@@ -31,10 +38,15 @@ Back up, then change the tag of your OCIRepository. Upgrade one release at a tim
   the old ones serve. If the change would break a server that still runs, it changes nothing and does not become
   ready.
 
-Then check:
+Then check. Flux needs some time to fetch the new tag, and until then the old Deployment reads as healthy. Repeat
+the first two commands until the ResourceSet is ready and the `IMAGES` column names the new version:
 
 ```sh
 kubectl -n shelly-manager get resourceset shelly-manager
+kubectl -n shelly-manager get deployment shelly-manager -o wide
+```
+
+```sh
 kubectl -n shelly-manager rollout status deployment/shelly-manager
 ```
 
@@ -72,6 +84,9 @@ Everything written after it is lost.
 
 Restore only after `stopped: true` has taken effect and no server pod is left.
 
+A restore does not check which version made the backup. A server that is too old for the restored database does
+not start and says so: set the newer tag again.
+
 ### Restore SQLite
 
 The package holds `restore-job.yaml`. The Job runs `shelly-manager restore` on the volume. The command checks
@@ -102,23 +117,31 @@ the backup, keeps the present file as `/data/shelly.db.pre-restore`, and refuses
 
    It says `Restored <name> into /data/shelly.db`. A restore that was refused says why in the same log, and left
    the database as it was. If the Job was killed before it finished, run it again.
-4. Delete the Job, then start the server.
+4. Delete the Job.
 
    ```sh
    kubectl -n shelly-manager delete job shelly-manager-restore
    ```
 
-**If you do not know the file name,** run the same Job with `command: ["ls", "-l", "/data/exports"]` and without
-`args`, and read its log.
+5. Set `stopped: false`. **Not when you [go back](#go-back):** there you set the older tag first, or the newer
+   server upgrades the restored database again.
+
+**If you do not know the file name,** run the same Job with `command: ["ls", "-l", "/data/exports/data/backups"]`
+and without `args`, and read its log. A backup you made with another Output Directory is in that directory under
+`/data/exports`: change the path in the Job.
 
 ### Restore a PostgreSQL created for you
 
-The second command checks that the whole dump can be read. Go on only if it succeeds: `dropdb` destroys the
-data.
+First check that the whole dump can be read:
 
 ```sh
 kubectl -n shelly-manager get pods -l cnpg.io/cluster=shelly-manager-db,cnpg.io/instanceRole=primary
 kubectl -n shelly-manager exec -i <primary pod> -c postgres -- pg_restore --file=/dev/null < shelly.dump
+```
+
+Go on only if that ended without an error, because `dropdb` destroys the data:
+
+```sh
 kubectl -n shelly-manager exec <primary pod> -c postgres -- dropdb shelly
 kubectl -n shelly-manager exec <primary pod> -c postgres -- createdb -O shelly shelly
 kubectl -n shelly-manager exec -i <primary pod> -c postgres -- pg_restore --exit-on-error -d shelly < shelly.dump
@@ -126,26 +149,34 @@ kubectl -n shelly-manager exec -i <primary pod> -c postgres -- pg_restore --exit
 
 ### Restore an external PostgreSQL or MySQL
 
-Check the dump first, then empty the database, then load the dump. The first command of each block is the
-check: go on only if it succeeds, because the next one destroys the data. Your database may need another user
-for the commands that drop and create it.
+Check the dump first. Only then empty the database, the one [your installation names](#your-database), and load
+the dump. Your database may need another user for the commands that drop and create it.
 
-PostgreSQL:
+PostgreSQL. The check:
 
 ```sh
 pg_restore --file=/dev/null shelly.dump
-dropdb -h <host> -U shelly shelly
-createdb -h <host> -U shelly -O shelly shelly
-pg_restore --exit-on-error -h <host> -U shelly -d shelly shelly.dump
 ```
 
-MySQL. A complete dump ends with a line that starts with `-- Dump completed`. The check is that the first
-command prints that line; a cut-off dump prints something else:
+Go on only if it ended without an error, because `dropdb` destroys the data:
 
 ```sh
-tail -n 1 shelly.sql
-mysql -h <host> -u shelly -p -e "DROP DATABASE shelly; CREATE DATABASE shelly"
-mysql -h <host> -u shelly -p shelly < shelly.sql
+dropdb -h <host> -p <port> -U <user> <database>
+createdb -h <host> -p <port> -U <user> -O <user> <database>
+pg_restore --exit-on-error -h <host> -p <port> -U <user> -d <database> shelly.dump
+```
+
+MySQL. A complete dump ends with a line that starts with `-- Dump completed`. The check prints that line:
+
+```sh
+tail -n 1 shelly.sql | grep '^-- Dump completed'
+```
+
+Go on only if it printed the line, because `DROP DATABASE` destroys the data:
+
+```sh
+mysql -h <host> -P <port> -u <user> -p -e "DROP DATABASE <database>; CREATE DATABASE <database>"
+mysql -h <host> -P <port> -u <user> -p <database> < shelly.sql
 ```
 
 ## Changed Secret
