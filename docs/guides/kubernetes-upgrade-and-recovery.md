@@ -19,12 +19,15 @@ For an installation made as [Install Shelly Manager on Kubernetes](kubernetes.md
   ```
 
 - **External PostgreSQL:** `pg_dump -Fc -h <host> -p <port> -U <user> -d <database> -f shelly.dump`
-- **MySQL:** `mysqldump --single-transaction --no-tablespaces -h <host> -P <port> -u <user> -p <database> > shelly.sql`
+- **MySQL:**
+  `mysqldump --protocol=TCP --single-transaction --no-tablespaces -h <host> -P <port> -u <user> -p <database> > shelly.sql`
 
 <a id="your-database"></a>`<host>`, `<port>`, `<user>` and `<database>` are those of your installation: for
 PostgreSQL `database.host`, `port`, `user` and `name`, for MySQL those in the DSN of your Secret. Take them from
-there every time: with other values a command can read, and later drop, another database. Connect with the TLS
-setting your installation uses (`PGSSLMODE` for PostgreSQL, `--ssl-mode` for MySQL).
+there every time: with other values a command can read, and later drop, another database. Keep `--protocol=TCP`
+for MySQL, or `localhost` means the local socket whatever `-P` says. Connect with the TLS setting your
+installation uses: `PGSSLMODE` for PostgreSQL, and with a `caBundleSecret` also `PGSSLROOTCERT`, the path of a
+copy of its `ca.crt`; `--ssl-mode` for MySQL.
 
 The scheduled backups of `database.backup` are for the loss of the whole database. CloudNativePG restores them
 into a new cluster, which you then connect as an `external` one.
@@ -35,8 +38,8 @@ Back up, then change the tag of your OCIRepository. Upgrade one release at a tim
 
 - With SQLite the old pod stops before the new one starts, so there is a short stop.
 - With PostgreSQL or MySQL a new pod starts before an old one stops. The new server upgrades the database while
-  the old ones serve. If the change would break a server that still runs, it changes nothing and does not become
-  ready.
+  the old ones serve. A change that would break a server that still runs is not made while it runs: the new server
+  does not become ready. Then use [Stop, change, start](#stop-change-start).
 
 Then check. Flux needs some time to fetch the new tag, and until then the old Deployment reads as healthy. Repeat
 the first two commands until the ResourceSet is ready and the `IMAGES` column names the new version:
@@ -78,7 +81,9 @@ Everything written after it is lost.
 
 1. [Stop](#stop-change-start). The server does not need to work for this.
 2. [Restore](#restore).
-3. Set the older tag, and remove parameters that only the newer version knows. Wait, then start.
+3. Set the older tag, and remove parameters that only the newer version knows. Keep `stopped: true` until the
+   ResourceSet is ready and the Deployment names the older image, as in [Upgrade](#upgrade). Only then set
+   `stopped: false`.
 
 ## Restore
 
@@ -175,8 +180,8 @@ tail -n 1 shelly.sql | grep '^-- Dump completed'
 Go on only if it printed the line, because `DROP DATABASE` destroys the data:
 
 ```sh
-mysql -h <host> -P <port> -u <user> -p -e "DROP DATABASE <database>; CREATE DATABASE <database>"
-mysql -h <host> -P <port> -u <user> -p <database> < shelly.sql
+mysql --protocol=TCP -h <host> -P <port> -u <user> -p -e 'DROP DATABASE `<database>`; CREATE DATABASE `<database>`'
+mysql --protocol=TCP -h <host> -P <port> -u <user> -p <database> < shelly.sql
 ```
 
 ## Changed Secret
