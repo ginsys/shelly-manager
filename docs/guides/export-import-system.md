@@ -132,8 +132,8 @@ restore replaces it, or a rollback uses it. PostgreSQL and MySQL answer `501`: r
 
 Not detected at restore: a backup made by a newer version. The next start decides. Where
 the database in the backup records that it needs a newer server, the server does not start
-and says so; after a staged restore it puts the previous database back and starts on that.
-Otherwise the server starts, runs the upgrade steps the backup has no record of, and leaves
+and says so; after a staged restore it tries to put the previous database back and to start
+on that. Otherwise the start goes on, runs the upgrade steps the backup has no record of, and leaves
 columns it does not know alone. Release v0.7.0-beta.0 and earlier do not check this. A
 backup holds every write committed before it was made.
 
