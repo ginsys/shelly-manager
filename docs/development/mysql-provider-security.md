@@ -212,8 +212,10 @@ other value is refused with a message that names the option. An explicit value i
 
 ### Time Columns
 
-`buildDSN` also adds `parseTime=true` when the DSN does not give the key: without it the driver returns
-time columns as bytes, and the server cannot read them. A `parseTime` in the DSN is kept as written.
+`buildDSN` also adds `parseTime=true` when the DSN does not give the key and no option of that name is
+set: without it the driver returns time columns as bytes, and the server cannot read them. A `parseTime`
+in the DSN or in the options is kept as written, so `parseTime: "false"` stops the server from reading
+its time columns: leave it out. A parameter in the DSN wins over an option of the same name.
 
 ### Connection Pool Security
 
