@@ -55,7 +55,8 @@ func TestAgentPod(t *testing.T) {
 	assert.Equal(t, true, pod["hostUsers"], "the node's D-Bus must see uid 10001")
 	assert.Equal(t, false, pod["automountServiceAccountToken"])
 	assert.Equal(t, map[string]any{"kubernetes.io/hostname": "pi"}, pod["nodeSelector"])
-	assert.Equal(t, map[string]any{"runAsNonRoot": true, "runAsUser": 10001, "fsGroup": 10001}, pod["securityContext"])
+	assert.Equal(t, map[string]any{"runAsNonRoot": true, "runAsUser": 10001, "fsGroup": 10001,
+		"seccompProfile": map[string]any{"type": "RuntimeDefault"}}, pod["securityContext"])
 	for _, key := range []string{"hostPID", "hostIPC", "initContainers", "serviceAccountName", "imagePullSecrets"} {
 		assert.Nil(t, pod[key], key)
 	}

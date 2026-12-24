@@ -106,7 +106,8 @@ func TestPodKeepsItsProtection(t *testing.T) {
 			pod := Object(dep.Get("spec", "template", "spec").(map[string]any))
 			assert.Equal(t, false, pod["automountServiceAccountToken"])
 			assert.Equal(t, "shelly-manager", pod["serviceAccountName"])
-			assert.Equal(t, map[string]any{"runAsNonRoot": true, "runAsUser": 10001, "fsGroup": 10001}, pod["securityContext"])
+			assert.Equal(t, map[string]any{"runAsNonRoot": true, "runAsUser": 10001, "fsGroup": 10001,
+				"seccompProfile": map[string]any{"type": "RuntimeDefault"}}, pod["securityContext"])
 			for _, key := range []string{"hostNetwork", "hostPID", "hostIPC", "initContainers"} {
 				assert.Nil(t, pod[key], key)
 			}
