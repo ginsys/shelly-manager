@@ -3,8 +3,8 @@
 # The release run and test/cluster make their packages with this one script (ginsys/shelly-manager#960).
 #
 # Usage: package-kubernetes.sh <source-dir> <out-dir> <version> <server-image> <agent-image>
-# <out-dir> must not exist. An image reference with a digest must hold a whole sha256 digest; the
-# all-zero stand-in of a dry run is refused unless PACKAGE_STAND_IN=1.
+# <out-dir> must not exist. Each image reference must hold a whole sha256 digest. PACKAGE_STAND_IN=1, for a
+# dry run or a test, also accepts the all-zero stand-in digest and a reference with no digest.
 set -euo pipefail
 
 die() {
@@ -21,7 +21,10 @@ number='(0|[1-9][0-9]*)'
 zero="sha256:$(printf '0%.0s' {1..64})"
 for image in "$server" "$agent"; do
   [[ $image =~ ^[A-Za-z0-9._:/@-]+$ ]] || die "not an image reference: '$image'"
-  [[ $image == *@* ]] || continue
+  if [[ $image != *@* ]]; then
+    [[ ${PACKAGE_STAND_IN:-} == 1 ]] || die "no digest: '$image'"
+    continue
+  fi
   [[ $image =~ @sha256:[0-9a-f]{64}$ ]] || die "not a whole sha256 digest: '$image'"
   [[ $image != *"@$zero" || ${PACKAGE_STAND_IN:-} == 1 ]] || die "stand-in digest outside a dry run: '$image'"
 done
