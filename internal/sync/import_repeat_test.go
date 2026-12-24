@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	syncpkg "sync"
 	"testing"
@@ -22,17 +23,24 @@ import (
 	"github.com/ginsys/shelly-manager/internal/service"
 )
 
-// repeatImport is two servers on one database of the named kind, with devices stored.
-func repeatImport(t *testing.T, name string, macs ...string) (a, b *database.Manager, engine *SyncEngine, ids []uint, cfg provider.DatabaseConfig) {
+// PostgreSQL looks for a deadlock after one second (deadlock_timeout). A lock limit no longer than
+// that ends one side of a deadlock while the check ends the other, so neither goes on.
+const (
+	shortLockWait    = 1000  // milliseconds
+	outlastsDeadlock = 10000 // milliseconds, for the case that must end in a deadlock check
+)
+
+// repeatImport is two servers on one database of the named kind, with devices stored. On PostgreSQL
+// server B waits lockWait milliseconds for a row lock, on MySQL one second.
+func repeatImport(t *testing.T, name string, lockWait int, macs ...string) (a, b *database.Manager, engine *SyncEngine, ids []uint, cfg provider.DatabaseConfig) {
 	t.Helper()
 	cfg = providerImportConfig(t, name)
 	a = openImportManager(t, cfg)
-	// Server B waits one second for a row lock.
 	short := cfg
 	if name == "mysql" {
 		short.DSN += "&innodb_lock_wait_timeout=1"
 	} else {
-		short.DSN += "?lock_timeout=1000"
+		short.DSN += fmt.Sprintf("?lock_timeout=%d", lockWait)
 	}
 	b = openImportManager(t, short)
 	require.NoError(t, a.GetDB().AutoMigrate(&configuration.DeviceConfig{}))
@@ -78,7 +86,7 @@ func TestImportRepeatProviders(t *testing.T) {
 	for _, name := range []string{"postgresql", "mysql"} {
 		t.Run(name, func(t *testing.T) {
 			t.Run("a repeated import starts from nothing", func(t *testing.T) {
-				a, b, engine, ids, _ := repeatImport(t, name, "aabbccdd0001")
+				a, b, engine, ids, _ := repeatImport(t, name, shortLockWait, "aabbccdd0001")
 				other := service.NewService(b, &config.Config{})
 				data := &ExportData{Devices: []DeviceData{archived("aabbccdd0001", "192.0.2.21")}}
 				commits := locktest.FailCommits(t, a.GetDB(), 1)
@@ -95,7 +103,7 @@ func TestImportRepeatProviders(t *testing.T) {
 			})
 
 			t.Run("two forced imports in opposite order", func(t *testing.T) {
-				a, b, engine, ids, _ := repeatImport(t, name, "aabbccdd0001", "aabbccdd0002")
+				a, b, engine, ids, _ := repeatImport(t, name, outlastsDeadlock, "aabbccdd0001", "aabbccdd0002")
 				logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 				require.NoError(t, err)
 				// Each import waits, holding its first device, until the other holds its own.
@@ -145,7 +153,7 @@ func TestImportRepeatProviders(t *testing.T) {
 			})
 
 			t.Run("a login saved during a forced import", func(t *testing.T) {
-				a, b, engine, ids, _ := repeatImport(t, name, "aabbccdd0001")
+				a, b, engine, ids, _ := repeatImport(t, name, shortLockWait, "aabbccdd0001")
 				other := service.NewService(b, &config.Config{})
 				lost, saved := make(chan struct{}), make(chan error, 1)
 				var lostOnce, startOnce syncpkg.Once
@@ -185,7 +193,7 @@ func TestImportRepeatProviders(t *testing.T) {
 			})
 
 			t.Run("a lock error while reading the old configuration repeats the import", func(t *testing.T) {
-				a, _, engine, _, _ := repeatImport(t, name, "aabbccdd0001")
+				a, _, engine, _, _ := repeatImport(t, name, shortLockWait, "aabbccdd0001")
 				failed := false
 				require.NoError(t, a.GetDB().Callback().Query().Before("gorm:query").Register("test:deadlock", func(d *gorm.DB) {
 					if d.Statement.Table == "device_configs" && !failed {
