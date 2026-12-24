@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -274,8 +276,9 @@ func (s *sqliteRun) changeParameter(ctx context.Context) (string, error) {
 	if err = s.applyObjects(ctx); err != nil {
 		return "", err
 	}
-	err = waitFor(ctx, 8*time.Minute, "pods with the new settings file", func(ctx context.Context) error {
-		got, runErr := s.running(ctx, s.tag)
+	var got server
+	err = waitFor(ctx, 8*time.Minute, "pods with the new settings file", func(ctx context.Context) (runErr error) {
+		got, runErr = s.running(ctx, s.tag)
 		if runErr != nil {
 			return runErr
 		}
@@ -290,6 +293,17 @@ func (s *sqliteRun) changeParameter(ctx context.Context) (string, error) {
 	})
 	if err != nil {
 		return "", err
+	}
+	var file struct{ Data map[string]string }
+	if err = s.k.get(ctx, &file, "configmap", got.settings); err != nil {
+		return "", err
+	}
+	var settings struct{ Logging struct{ Level string } }
+	if err = yaml.Unmarshal([]byte(file.Data["shelly-manager.yaml"]), &settings); err != nil {
+		return "", err
+	}
+	if settings.Logging.Level != "debug" {
+		return "", fmt.Errorf("the settings file of the new pods has the log level %q, not debug", settings.Logging.Level)
 	}
 	err = waitFor(ctx, 3*time.Minute, "the old settings file is removed", func(ctx context.Context) error {
 		names, listErr := s.k.names(ctx, "configmaps")
@@ -619,6 +633,14 @@ func (s *sqliteRun) interruptedUpgrade(ctx context.Context) (string, error) {
 	if _, err = s.k.ns(ctx, "get", "configmap", before.settings); err != nil {
 		return "", fmt.Errorf("the old settings file went before the new server was healthy: %w", err)
 	}
+	// A server that said it waits and then ended by itself was not killed while it waited.
+	var waits pod
+	if err = s.k.get(ctx, &waits, "pod", victim); err != nil {
+		return "", err
+	}
+	if c := waits.Status.ContainerStatuses; len(c) != 1 || c[0].State.Running == nil || c[0].RestartCount != 0 {
+		return "", fmt.Errorf("the server that waited has ended or restarted: %s", waits.Status.Phase)
+	}
 	// Not forced: a forced delete returns while the container still runs, and then it can take the released lock
 	// and finish the upgrade. Without it the pod stays listed until the container is dead. The server handles no
 	// stop signal before it serves, so the upgrade is cut off where it waits.
@@ -761,6 +783,16 @@ func (s *sqliteRun) removeAndInstall(ctx context.Context) (string, error) {
 	}
 	err := waitFor(ctx, 5*time.Minute, "the installation is gone", func(ctx context.Context) error {
 		left, listErr := s.k.names(ctx, "deployments,resourcesets,kustomizations,ocirepositories,services")
+		if listErr != nil {
+			return listErr
+		}
+		// The settings file of the installation goes too; the namespace's own ConfigMaps stay.
+		files, listErr := s.k.names(ctx, "configmaps")
+		for _, name := range files {
+			if strings.HasPrefix(name, "configmap/shelly-manager-settings-") {
+				left = append(left, name)
+			}
+		}
 		if listErr == nil && len(left) > 0 {
 			listErr = fmt.Errorf("still there: %s", strings.Join(left, " "))
 		}

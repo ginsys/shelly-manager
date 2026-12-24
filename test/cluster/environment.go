@@ -32,6 +32,7 @@ type environment struct {
 	name, repo, dir                      string
 	kubeconfig, talosconfig, state, cert string
 	registry                             string // the test registry as this computer reaches it
+	daemon                               string // the Docker daemon the preflight checked
 	log                                  io.WriteCloser
 	kube                                 *kube
 
@@ -92,6 +93,7 @@ func (e *environment) named(ctx context.Context) error {
 		// talosctl removes by this label, whatever the container is called.
 		{"ps", "--all", "--quiet", "--filter", "label=talos.cluster.name=" + e.name},
 		{"network", "ls", "--quiet", "--filter", "name=" + e.name},
+		{"network", "ls", "--quiet", "--filter", "label=talos.cluster.name=" + e.name},
 		{"volume", "ls", "--quiet", "--filter", "name=" + e.name},
 	} {
 		found, err := e.docker(ctx, check...)
@@ -118,6 +120,7 @@ func (e *environment) preflight(ctx context.Context) error {
 	if talos := cmp.Or(os.Getenv("DOCKER_HOST"), "unix:///var/run/docker.sock"); daemon != talos {
 		return fmt.Errorf("docker uses %s and talosctl would use %s: set DOCKER_HOST and unset DOCKER_CONTEXT", daemon, talos)
 	}
+	e.daemon = daemon
 	if err = e.named(ctx); err != nil {
 		return fmt.Errorf("the name of this run is taken: %w", err)
 	}

@@ -210,7 +210,13 @@ type pod struct {
 	Spec struct {
 		Containers []struct{ Image string }
 	}
-	Status struct{ Phase string }
+	Status struct {
+		Phase             string
+		ContainerStatuses []struct {
+			RestartCount int
+			State        struct{ Running *struct{} }
+		}
+	}
 }
 
 func (k *kube) pods(ctx context.Context) ([]pod, error) {
@@ -249,8 +255,8 @@ var forwarding = regexp.MustCompile(`Forwarding from 127\.0\.0\.1:(\d+)`)
 func (k *kube) api(ctx context.Context, method, path, key string, body []byte) (int, http.Header, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	forward := exec.CommandContext(ctx, "mise", slices.Concat([]string{"exec", kubectlTool, "--", "kubectl"}, k.own(),
-		[]string{"--namespace", namespace, "port-forward", "service/shelly-manager", ":8080"})...)
+	forward := exec.CommandContext(ctx, "mise", k.e.pinned(kubectlTool, "kubectl",
+		append(k.own(), "--namespace", namespace, "port-forward", "service/shelly-manager", ":8080"))...)
 	forward.Dir = k.e.repo
 	forward.Env = append(os.Environ(), ownPreferences)
 	output, err := forward.StdoutPipe()

@@ -44,8 +44,15 @@ upgrade or the restore command.
 | `--min-free-mib` | start no run with less free space |
 
 The run prints one line per step and proof: `PASS`, `FAIL` or `NOT RUN`, with
-the time it took. It stops at the first failure and writes `diagnosis.txt`
-(objects, events and logs, no Secret) and `run.log` to its directory.
+the time it took. It stops at the first failure. Its directory keeps `run.log`,
+the `kubeconfig` and `talosconfig` of the removed cluster, `talos-patch.yaml` and
+the backup it took. A failure after the cluster answered also writes
+`diagnosis.txt` (objects, events and logs, no Secret); read it before you share
+it.
+
+Two commands of the guides are adapted to run without a person: the port forward
+takes a free local port instead of `8080`, and the restore polls the pods of the
+Job instead of watching them.
 
 ## What it proves
 
