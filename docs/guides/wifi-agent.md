@@ -101,16 +101,17 @@ in only after you approve that key. Set the server to `strict` too, so that the 
 The server then needs `SHELLY_SECURITY_AGENT_ENROLMENT=strict` and an admin key
 (`SHELLY_SECURITY_ADMIN_API_KEY`), and does not start without the admin key.
 
-With the server's Compose file in `deploy/docker-compose/`, set `ADMIN_API_KEY` and `AGENT_API_KEY` in its
-`.env`. That file passes no enrolment setting on, so also add this line to the `environment` list of its
-`shelly-manager` service:
+With a server [installed with Docker](docker.md), add these lines to its `.env`, then run
+`docker compose up -d` in its folder:
 
-```yaml
-      - SHELLY_SECURITY_AGENT_ENROLMENT=strict
+```text
+SHELLY_SECURITY_AGENT_API_KEY=a-second-long-random-key
+SHELLY_SECURITY_AGENT_ENROLMENT=strict
 ```
 
+On the agent's machine, read the agent's log:
+
 ```sh
-docker compose up -d
 docker compose logs agent
 ```
 

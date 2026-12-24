@@ -154,14 +154,12 @@ route if you want one. It works from the first release that publishes the packag
 - [All parameters](docs/guides/kubernetes-parameters.md)
 - [Upgrade, back up and restore](docs/guides/kubernetes-upgrade-and-recovery.md)
 
-### Docker Compose
+### Docker
 
-```bash
-cd deploy/docker-compose
-docker-compose up -d
-```
+[Install with Docker](docs/guides/docker.md) starts the server with Docker Compose, without a copy of the
+repository. The files in `deploy/docker-compose/` are for working on the code.
 
-This starts the server. The Wi-Fi provisioning agent runs on the machine that holds the Wi-Fi card, which can be
+The Wi-Fi provisioning agent runs on the machine that holds the Wi-Fi card, which can be
 another one: see [Run the Wi-Fi agent in a container](docs/guides/wifi-agent.md).
 
 ## API
