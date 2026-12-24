@@ -74,7 +74,7 @@ jobs:
 
     # The tests in internal/deploytest render and check deploy/kubernetes; with CI set they fail without these.
     - name: Install the manifest test tools (versions and checksums from mise.toml and mise.lock)
-      uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+      uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       with:
         version: 2026.10.25
         install_args: flux-operator kubeconform kustomize
@@ -256,7 +256,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
     - name: Set up Python
-      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: "3.12"
     - name: Build the documentation site
