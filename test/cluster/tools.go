@@ -34,8 +34,9 @@ const (
 	cnpgURL         = "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.31.0/cnpg-1.31.0.yaml"
 	cnpgSum         = "8c21ba315125dc9b32f7c7e91dd25afd417b13865d5d4b1fd924b3387a404520"
 
-	// The external databases. The image of a created PostgreSQL is the one the package names.
-	postgresServerImage = "docker.io/library/postgres:16.16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084"
+	// The external databases. The image of a created PostgreSQL is the one the package names, so the external one
+	// is of the next major version and the two runs cover both.
+	postgresServerImage = "docker.io/library/postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"
 	mysqlServerImage    = "docker.io/library/mysql:8.4.13@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea"
 )
 

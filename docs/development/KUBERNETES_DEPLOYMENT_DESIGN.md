@@ -251,7 +251,8 @@ secret value, and `settings` accepts no setting that could hold one or that chan
 
 **SQLite.** One file on the volume. Backups from the web page sit on the same volume, so copy them elsewhere.
 
-**PostgreSQL, existing.** You give host, name, user and Secret. The tests run on PostgreSQL 16.
+**PostgreSQL, existing.** You give host, name, user and Secret. CI tests on PostgreSQL 16, and the cluster test runs
+an existing server of PostgreSQL 17.
 
 **PostgreSQL, created for you.** One CloudNativePG cluster. The password and certificate are made and connected for
 you. **It is created once and then it is yours:** a later Shelly Manager release does not change or restart it. Change
