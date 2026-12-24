@@ -174,7 +174,7 @@ jobs:
         go test ./internal/database -run '^(TestConfigTemplateScopeMigrationProviders|TestUpdateDeviceIfVersionProviders|TestUpdateDeviceZeroTimesKeptProviders|TestUpdateDeviceColumnsProviders|TestRemoveLegacyDeliveryErrorsProviders|TestProvisionerStoreProviders|TestDriftTablesMigrationProviders|TestDesiredHistoryProviders|TestProvisionerRepeatProviders|TestNotificationRepeatProviders)$' -v
         go test ./internal/sync -run '^(TestImportZeroLastSeenProviders$|TestImportTwoServersProviders$|TestImportRepeatProviders$|TestExportStoreProviders_)' -v
         go test ./internal/api -run '^(TestExportStoreProviders_|TestWebSocketKeyProviders_)' -v
-        go test ./internal/api -run '^TestDeviceAddProviders_' -v
+        go test ./internal/api -run '^(TestDeviceAddProviders_|TestTemplateNameProviders_)' -v
         go test ./internal/service -run '^TestDeviceWriteProviders_' -v
         go test ./internal/configuration -run '^(TestApplyLockProviders_|TestDriftSchedulerProviders_|TestDriftScheduleWriteProviders_)' -v
         go test ./internal/database -run '^TestPoolDefaultProviders$' -v
