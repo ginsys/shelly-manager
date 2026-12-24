@@ -4,6 +4,169 @@ All notable changes to this project are documented here. The project follows Con
 
 ## [Unreleased]
 
+## [0.7.0-beta.1] - 2026-12-24
+
+### Added
+- `shelly-manager restore <backup file>` puts a backup into a SQLite database while the server is
+  stopped, also when it cannot start. It keeps the present file as `.pre-restore` and refuses while a
+  server or command of this release has the database open by a plain path, which they show with a
+  lock on `<database file>.lock`; a program on a `file:` address takes no lock, and one that made the
+  database through a link locks the link's own name. A restore that is killed and run again no longer
+  loses the kept copy, for the staged restore too. A database path that is a symbolic link is now
+  refused by the staged restore as well. Refs ginsys/shelly-manager#955.
+- A setting `security.managed_deployment` for installations that are set up from outside: the server then
+  needs an admin key, refuses run-time changes of that key and of metrics, allows no other web origin with
+  an empty list, and needs MySQL 8.0.17 or later. A key of its own, `security.metrics_api_key`, for the
+  Prometheus address. The web page shows why the server refused an action. Refs ginsys/shelly-manager#957.
+- The server can speak HTTPS from `server.tls.cert_file` and `server.tls.key_file` and picks up a renewed
+  pair without a restart; `/livez` answers without asking the database. A stop now always takes no new
+  connection and finishes the running requests (at most 5 minutes 30 seconds; a second signal ends at
+  once), and a wrong `security.trusted_proxies` entry is named in a warning at start. Refs
+  ginsys/shelly-manager#957.
+- The Kubernetes package can run one Wi-Fi agent in the cluster, on the node you name
+  (`agent.enabled`). Refs ginsys/shelly-manager#958.
+- Kubernetes manifests under `deploy/kubernetes` and a Flux Operator ResourceSet that installs the
+  server from them: SQLite, PostgreSQL (external or CloudNativePG) or MySQL, exposure by HTTPRoute or
+  Ingress, TLS inside the cluster and metrics. Refs ginsys/shelly-manager#958.
+- A test for developers that installs the Kubernetes deployment on a temporary
+  cluster and checks install, upgrade, restore and removal with SQLite
+  (`go run ./test/cluster`). Refs ginsys/shelly-manager#959.
+- A release publishes the Kubernetes files as the package
+  `oci://ghcr.io/ginsys/shelly-manager/deploy:<version>`, with the version and the image digests filled
+  in and signed with cosign. Refs ginsys/shelly-manager#960.
+- The provisioning page sets up one new Shelly device: give its own network name, your Wi-Fi name and your
+  Wi-Fi password, and the agent works with that device only. The password is kept only until the task ends and no
+  answer shows it. Refs ginsys/shelly-manager#961.
+
+### Changed
+- The database records which servers run on it. A later upgrade step that an older server cannot work
+  with waits for that server to stop, and then refuses it: it does not start, is not ready and gets no
+  database connection. Use one database user for all servers; on MySQL this is required during an
+  upgrade. On MySQL and MariaDB every connection now runs with autocommit on, whatever the DSN or the
+  server says. Refs ginsys/shelly-manager#955.
+- The database upgrade is one list of numbered steps, recorded in the `schema_steps` table and run
+  under one database lock. Several servers can start together, an interrupted upgrade continues at the
+  next start, and a failed step stops the start. Stop the old server before the first upgrade to this
+  release. Refs ginsys/shelly-manager#955.
+- A database upgrade on PostgreSQL or MySQL no longer waits without a limit: a step ends after 15
+  minutes, and a server that stops cleanly leaves the list of running servers, so a newer server does
+  not wait for it. Refs ginsys/shelly-manager#955.
+- Exports are kept in the database (up to 32 MiB each, 30 days, the newest 50), so every server on
+  it can download and delete them. An SMA, JSON or YAML export leaves a file on the server only if
+  `output_path` is set, a later read of an export or an import comes from its history record (the
+  change list of an import is only in the answer to the import), and deleting an unknown export
+  answers 404. Fixes ginsys/shelly-manager#956.
+- The Wi-Fi provisioning agent runs in a container on a machine outside the cluster, with its own Compose file and polkit rule under `deploy/docker/agent/` (see `docs/guides/wifi-agent.md`); the server's Compose files no longer start it, and the image is now based on Debian 12, has `nmcli` and has no health check. Refs ginsys/shelly-manager#961.
+- The provisioning agent, and the server's `scan-ap` and `provision` commands, use only the Wi-Fi card named in
+  `network.interface` (`SHELLY_NETWORK_INTERFACE`), so **an agent with no named card no longer starts**. A run
+  joins the device's network with a temporary NetworkManager profile of its own, deletes it afterwards, touches
+  no other profile, and takes no route or DNS server that the device hands out. A finished run no longer claims
+  that the device joined your network: it says the Wi-Fi settings were sent and that this was not checked. The
+  server now stores the result and error an agent reports; update server and agent together. The unused settings
+  `network.preferred_interface`, `scan_timeout` and `connect_timeout` are gone from the sample config.
+  Refs ginsys/shelly-manager#961.
+- **`POST /api/v1/provisioning/bulk` is removed, and a task of an unknown type is refused with `400`.** Update
+  server and agent together: an older agent refuses the new task. The agent asks a device which generation it is,
+  sends the Wi-Fi settings last, sends a first generation device form requests, and switches its cloud on only
+  when asked. Refs ginsys/shelly-manager#961.
+
+### Removed
+- The Kustomize files under `deploy/kubernetes/kustomize/` and the Helm and Kurel READMEs are gone. An
+  installation made with them keeps running and is not converted; new installations use the Flux ResourceSet,
+  as `docs/guides/kubernetes.md` describes, with its parameters, upgrade, backup and a restore Job for
+  SQLite. Refs ginsys/shelly-manager#958.
+- Settings that nothing read are gone from the code, the samples and the documentation:
+  `server.log_level`, `discovery.{enabled,interval,enable_ssdp,concurrent_scans}`,
+  `provisioning.{cloud_enabled,mqtt_enabled,mqtt_server,device_name_pattern,auto_provision}`, `dhcp.*`,
+  `opnsense.*` (with `SHELLY_OPNSENSE_API_KEY`, `SHELLY_OPNSENSE_API_SECRET` and their `_FILE` forms),
+  `main_app.*`, `api.{timeout,retry_attempts,retry_delay}`, `notifications.{enabled,webhooks,thresholds}`,
+  `notifications.email.tls`, `resolution.*` and
+  `metrics.{prometheus_enabled,prometheus_port,retention_days,enable_http_metrics,enable_detailed_timing}`.
+  A file or environment that still has them is ignored, so an unreadable `_FILE` of a removed setting no
+  longer stops the start. Three of them looked like off switches and never
+  switched anything off: with `metrics.prometheus_enabled: false` the Prometheus address
+  `/api/v1/metrics/prometheus` stayed served (`metrics.enabled: false` removes it, and
+  `security.metrics_api_key` limits who reads it); `discovery.enabled: false` did not stop a discovery
+  (one runs only when asked through the API or the `discover` command); `notifications.enabled: false` did
+  not stop mail or webhooks (disable or delete the notification rules). Discovery now refuses IPv6, over
+  which it never found a device: the API answers 400, the `discover` and `add` commands fail, and a server
+  with such an entry in `discovery.networks` starts and warns. A mail server without a login now works with
+  `smtp_user` empty, and an IPv6 `smtp_host` can be written bare or in brackets.
+  `SHELLY_NOTIFICATIONS_EMAIL_SMTP_HOST`, `_SMTP_PORT`, `_SMTP_USER`, `_FROM_ADDRESS` and
+  `SHELLY_PROVISIONING_AUTH_PASSWORD` now work when the configuration file does not name the setting.
+  Refs ginsys/shelly-manager#986.
+
+### Fixed
+- `POST /api/v1/devices` and `PUT /api/v1/devices/{id}` refuse a new device address that is not an
+  IPv4 address, a host name or a bracketed IPv6 address in colon-hex form, each with an optional
+  `:port`. Fixes ginsys/shelly-manager#950.
+- Both edit windows of the web UI erased stored data on save; v0.7.0-beta.0 has this fault. A save on
+  the device detail page erased the address, MAC address, type, firmware version and status. A save
+  in the device list erased firmware version and status and replaced the settings with defaults,
+  so the stored login and model were lost. An update now keeps every field that the request leaves
+  out. A network scan does not refill a device whose MAC address was erased: it adds a second one.
+  Enter the address and MAC address on the old entry first, and enter a lost login again. Refs
+  ginsys/shelly-manager#950.
+- `POST` and `PUT /api/v1/devices` answer 400 to the settings text `null`; before, the request
+  crashed. Refs ginsys/shelly-manager#950.
+- An SMA import no longer stores a new or changed device address that the device routes would
+  refuse, and answers an address that another device holds with a message that names both devices
+  instead of an internal error. A forced import with an empty address keeps the stored one. Fixes
+  ginsys/shelly-manager#952.
+- A restore into a SQLite database in memory, such as `:memory:?cache=shared`, is now refused.
+  Before, the restore on the web page was accepted for it, although such a database has no file to
+  restore. Refs ginsys/shelly-manager#955.
+- A running server on PostgreSQL no longer fails a read after a newer server adds a column: every
+  read now names its columns. A server of an earlier release still fails one read per connection and
+  statement. Refs ginsys/shelly-manager#955.
+- A transaction that PostgreSQL or MySQL ends because of a lock, for example while a newer server
+  upgrades the database, is tried again instead of failing at once, and so is the save of a device's
+  login. A device update with `PUT /api/v1/devices/{id}` that changes the login is not tried again.
+  Refs ginsys/shelly-manager#955.
+- A GitOps export into a directory that was made a git repository after the first export no longer
+  deletes its `.git`. Refs ginsys/shelly-manager#956.
+- The server does not start with a certificate file that holds a mistyped `BEGIN` or `END` line, also
+  when a valid block follows it, or a block that is neither a certificate, a private key nor
+  `EC PARAMETERS`. Refs ginsys/shelly-manager#957.
+- With two servers on one database, one server could write an older device record over a newer one
+  and lose a saved login, a corrected address or a newer status. A device update now writes only the
+  fields that the request sends, and a forced import keeps a login saved while it runs. Adding a
+  device without last_seen now works on MySQL. Refs ginsys/shelly-manager#957.
+- The server could stop when a page with live metrics was closed right after it opened. Refs
+  ginsys/shelly-manager#957.
+- The web page opens the live metrics connection on the API's own server when its API base is a whole
+  address, not only a path. Refs ginsys/shelly-manager#957.
+- **A device setup task says what the device really took.** A task whose login the device refuses, does not
+  confirm or cannot take now fails, and no Wi-Fi settings are sent. A setting that the device does not take is
+  named in the result (`not_taken`). A report on a canceled task no longer changes its status, and a discovery
+  report no longer completes a setup task. A task with a wrongly typed or empty login is refused with `400`, and
+  `provision --enable-auth` without a password now fails.
+  Refs ginsys/shelly-manager#961.
+- Live metrics on PostgreSQL and MySQL showed zero drift and zero notifications. A count that fails
+  now answers with an error and a log line, not with zero. Fixes ginsys/shelly-manager#977.
+- On PostgreSQL, records that hold raw JSON (notification channels and rules, templates, device
+  configurations, drift reports and more) could be stored but not read back. A stored value that is not
+  valid JSON now reads as `"unreadable stored value"`, and saving it back unchanged is refused.
+  Fixes ginsys/shelly-manager#980.
+- Updating a configuration template replaced its creation time with year 1, and failed on MySQL. The
+  creation time now stays as it is. Fixes ginsys/shelly-manager#980.
+- Updating a configuration template that does not exist answered 200 and created it, and on MySQL could
+  change another template with the same name. It now answers 404 and stores nothing. Fixes
+  ginsys/shelly-manager#982.
+
+### Security
+- The server works behind a reverse proxy: requests with `X-Forwarded-Proto` or `X-Forwarded-Host`
+  are no longer refused. A client can no longer choose its own address: `X-Forwarded-For` and
+  `X-Real-IP` count only when `security.use_proxy_headers` is on and the connection comes from a
+  `security.trusted_proxies` address. Behind a proxy, set both, or all users share one request limit
+  and the 5 live metrics connections. A provisioning agent's stored address no longer holds the
+  connection port. Fixes ginsys/shelly-manager#954.
+- The live metrics connection (`/metrics/ws`) no longer takes the admin key as `?token=`, so the key is
+  not part of an address that a gateway can log. A browser asks `POST /api/v1/metrics/ws-key` for a key
+  that opens one connection within 30 seconds and passes it as `?key=`; a client that can set headers
+  still sends `Authorization: Bearer <admin key>`. The database upgrade adds one table. Refs
+  ginsys/shelly-manager#957.
+
 ## [0.7.0-beta.0] - 2026-11-24
 
 ### Added
