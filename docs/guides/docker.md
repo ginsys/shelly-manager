@@ -42,7 +42,14 @@ The commands use `vX.Y.Z` for the version you install. The releases are listed o
    openssl rand -hex 32
    ```
 
-4. Write a file `.env` beside `compose.yaml`, with your version, the key and your networks:
+4. Make the file `.env` beside `compose.yaml`, readable by you alone.
+
+   ```sh
+   touch .env
+   chmod 600 .env
+   ```
+
+5. Open it in an editor and write your version, the key and your networks:
 
    ```text
    TAG=vX.Y.Z
@@ -50,18 +57,14 @@ The commands use `vX.Y.Z` for the version you install. The releases are listed o
    SHELLY_DISCOVERY_NETWORKS=192.168.1.0/24
    ```
 
-5. Let only you read it.
-
-   ```sh
-   chmod 600 .env
-   ```
-
 A value that holds a `$` goes in single quotes, else Compose reads `$name` as a variable
 ([Docker's rules](https://docs.docker.com/reference/compose-file/container-spec/#env_file-format)).
 
 ## Settings
 
-Every `SHELLY_` line in `.env` reaches the server. These are the ones you are likely to need:
+A `SHELLY_` line in `.env` reaches the server. The Compose file sets three itself, and a line for one of them
+in `.env` changes nothing: `SHELLY_SERVER_PORT` (8080 inside the container), `SHELLY_EXPORT_OUTPUT_DIRECTORY`
+(`/data/exports`) and `SHELLY_SECURITY_MANAGED_DEPLOYMENT` (`true`). These are the ones you are likely to need:
 
 | Line in `.env` | What it does |
 |---|---|
@@ -90,12 +93,17 @@ does not start without an admin key, and you change the key in `.env`, not on th
 
 ## Sign in
 
-Open `http://<your computer>:8080`. The page asks for the admin key. It keeps the key for that browser tab.
+**Decide this before you type the key.** With the settings above, the page is open to your network over plain
+HTTP, so the key crosses that network unencrypted. Docker also opens a published port past a host firewall
+such as ufw ([Docker's page](https://docs.docker.com/engine/network/packet-filtering-firewalls/)).
 
-With the settings above, the page is open to your network over plain HTTP, so the key crosses that network
-unencrypted. Docker also opens a published port past a host firewall such as ufw
-([Docker's page](https://docs.docker.com/engine/network/packet-filtering-firewalls/)). To answer on this
-computer only, add `PUBLISH_ADDRESS=127.0.0.1` to `.env` and run `docker compose up -d --wait`.
+- To encrypt the connection, set up [HTTPS](#https) first.
+- To answer on this computer only, add `PUBLISH_ADDRESS=127.0.0.1` to `.env` and run
+  `docker compose up -d --wait`. With Docker Engine older than 28.0.0, computers on the same network segment
+  can still reach it ([Docker's page](https://docs.docker.com/engine/network/port-publishing/)).
+
+Then open `http://<your computer>:8080`, or `http://localhost:8080` on the computer itself. The page asks for
+the admin key. It keeps the key for that browser tab.
 
 ## Find your devices
 
@@ -137,6 +145,8 @@ SHELLY_SERVER_TLS_KEY_FILE=/app/tls/tls.key
 ```
 
 [HTTPS in the server](../security/TLS-CONFIGURATION.md#https-in-the-server) says what the files must hold.
+The `curl` commands on this page then take `https://`, a name that your certificate covers and, for your own
+certificate authority, `--cacert`.
 
 ## Where your data is
 
@@ -166,7 +176,13 @@ A new container keeps the volume. Losing the volume loses all of it, so keep cop
 
 1. [Back up](#back-up).
 2. Download the Compose file of the new version, as in [Make the folder](#make-the-folder) step 2.
-3. Set `TAG` in `.env` to the new version.
+3. Set `TAG` in `.env` to the new version, and look at what Compose would run. It must name that version: a
+   `TAG` that your shell holds wins over `.env`.
+
+   ```sh
+   docker compose config --images
+   ```
+
 4. Get the image and start it.
 
    ```sh
@@ -202,11 +218,27 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
    ```
 
 3. Set `TAG` in `.env` back to the old version. Where that release has its own `compose.yaml`, download it.
+   Then check the version, as in [Upgrade](#upgrade) step 3.
+
+   ```sh
+   docker compose config --images
+   ```
+
 4. Start it.
 
    ```sh
    docker compose up -d --wait
    ```
+
+5. Check that the server runs on your backup, with your admin key in place of `<key>`. A healthy server does
+   not show that: where the restored database cannot be opened, the server puts the upgraded one back.
+
+   ```sh
+   curl -H "Authorization: Bearer <key>" http://localhost:8080/api/v1/import/restore
+   ```
+
+   `last_result` must say `applied`, with the time of this start. With anything else, do not use the server:
+   [restore with the server stopped](#if-the-upgraded-server-does-not-start), with the same backup.
 
 ### If the upgraded server does not start
 
@@ -228,7 +260,8 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
    docker compose run --rm shelly-manager ./shelly-manager restore /data/exports/<file>
    ```
 
-4. Set `TAG` in `.env` back to the old version, then `docker compose up -d --wait`.
+4. Set `TAG` in `.env` back to the old version, check it with `docker compose config --images`, then
+   `docker compose up -d --wait`.
 
 For a backup that lies outside the volume, copy it in first: `docker compose cp <file> shelly-manager:/data/exports/`.
 The server's user (10001) must be able to read the file.
