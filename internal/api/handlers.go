@@ -1224,11 +1224,17 @@ func (h *Handler) writeTemplateScopeError(w http.ResponseWriter, r *http.Request
 	return true
 }
 
-// writeTemplateNameConflict maps a template name that is in use to a 409. The name is the one unique
-// column a caller chooses, and the database seals driver text, so the violation is read by type.
+// writeTemplateNameConflict maps a template name that is in use to a 409. A duplicated key can also be
+// the id, and the database seals the driver text that would tell the two apart, so the database is asked
+// whether a template other than id has the name. It compares as its unique index does.
 // Reports whether the error was handled.
-func (h *Handler) writeTemplateNameConflict(w http.ResponseWriter, r *http.Request, err error) bool {
+func (h *Handler) writeTemplateNameConflict(w http.ResponseWriter, r *http.Request, err error, name string, id uint) bool {
 	if !errors.Is(err, gorm.ErrDuplicatedKey) {
+		return false
+	}
+	var others int64
+	lookup := h.DB.GetDB().Model(&configuration.ConfigTemplate{}).Where("name = ? AND id <> ?", name, id).Count(&others)
+	if lookup.Error != nil || others == 0 {
 		return false
 	}
 	h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "Template with this name already exists", nil)
@@ -1245,7 +1251,7 @@ func (h *Handler) CreateConfigTemplate(w http.ResponseWriter, r *http.Request) {
 	template.ID = 0
 
 	if err := h.Service.ConfigSvc.CreateTemplate(&template); err != nil {
-		if h.writeTemplateScopeError(w, r, err) || h.writeTemplateNameConflict(w, r, err) {
+		if h.writeTemplateScopeError(w, r, err) || h.writeTemplateNameConflict(w, r, err, template.Name, 0) {
 			return
 		}
 		h.logger.WithFields(map[string]any{
@@ -1274,7 +1280,7 @@ func (h *Handler) UpdateConfigTemplate(w http.ResponseWriter, r *http.Request) {
 
 	template.ID = uint(id)
 	if err := h.Service.ConfigSvc.UpdateTemplate(&template); err != nil {
-		if h.writeTemplateScopeError(w, r, err) || h.writeTemplateNameConflict(w, r, err) {
+		if h.writeTemplateScopeError(w, r, err) || h.writeTemplateNameConflict(w, r, err, template.Name, template.ID) {
 			return
 		}
 		if errors.Is(err, configuration.ErrTemplateNotFound) {
