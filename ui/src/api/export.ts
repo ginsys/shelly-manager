@@ -144,7 +144,7 @@ export interface BackupRequest {
   name: string
   description?: string
   devices?: number[] // Selected device IDs, empty/null for all
-  format: string // 'json', 'sma', etc.
+  format?: string // 'sqlite', the only backup format; used when left out
   include_settings?: boolean
   include_schedules?: boolean
   include_metrics?: boolean

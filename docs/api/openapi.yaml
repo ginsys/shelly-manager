@@ -3253,6 +3253,18 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/ExportResult'
+        '400':
+          description: The request body is not valid JSON, or the format or the configuration is refused (VALIDATION_FAILED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '501':
+          description: The database cannot make backups, because it is not SQLite (NOT_IMPLEMENTED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
 
   /api/v1/export/backup/{id}:
     parameters:
