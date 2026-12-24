@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -53,6 +52,42 @@ func TestKubectlRouteMakesTheReadersFolder(t *testing.T) {
 	}
 }
 
+// The directory still holds the archive and the checksums of the version before. A download whose checksums cannot
+// be fetched must not replace the release folder with files that nothing checked.
+func TestDownloadStopsWithoutTheChecksums(t *testing.T) {
+	page, err := os.ReadFile("../../" + kubectlGuide)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.Create(filepath.Join(t.TempDir(), "run.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = log.Close() })
+	e := &environment{repo: "../..", dir: t.TempDir(), log: log}
+	r := &direct{s: &installation{e: e}, dir: filepath.Join(e.dir, "shelly"), page: string(page)}
+	err = errors.Join(os.Mkdir(filepath.Join(e.dir, "packages"), 0o700), os.Mkdir(r.dir, 0o700), e.releases(t.Context()),
+		r.get(t.Context(), previous), os.Remove(filepath.Join(e.dir, "packages", "download", next, "SHA256SUMS")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployment := filepath.Join(r.dir, "release/base/deployment.yaml")
+	before, err := os.ReadFile(deployment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = r.get(t.Context(), next); err == nil {
+		t.Error("the download without checksums did not fail")
+	}
+	after, err := os.ReadFile(deployment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Error("the release folder was replaced by unchecked files")
+	}
+}
+
 // The cluster run types these; a page that no longer shows one fails here, without a cluster.
 func TestGuideShowsTheCommandsOfTheKubectlRoute(t *testing.T) {
 	content, err := os.ReadFile("../../" + kubectlGuide)
@@ -65,16 +100,8 @@ func TestGuideShowsTheCommandsOfTheKubectlRoute(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	files, script, err := downloadSteps(page, "v1.2.3")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"shelly-manager-kubernetes-v1.2.3.tar.gz", "SHA256SUMS"}; !slices.Equal(files, want) {
-		t.Errorf("the page downloads %v, not %v", files, want)
-	}
-	for _, part := range []string{"sha256sum --ignore-missing -c SHA256SUMS", "tar -xzf shelly-manager-kubernetes-v1.2.3.tar.gz -C release"} {
-		if !strings.Contains(script, part) {
-			t.Errorf("the download commands lack %q:\n%s", part, script)
-		}
+	// A longer command is not the shorter one.
+	if onPage("```sh\nkubectl apply -k mine/storage\n```\nAnd `kubectl apply -k mine/storage`.", applyMine) == nil {
+		t.Errorf("%q counts as shown where only the command for mine/storage is", applyMine)
 	}
 }
