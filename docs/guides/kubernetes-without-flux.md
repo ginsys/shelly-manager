@@ -147,6 +147,8 @@ A changed Secret does not replace the pods. Restart the server with
 `kubectl -n shelly-manager rollout restart deployment/shelly-manager`. If a key leaked, stop the server first,
 as under [Go back](#go-back), and start it again with `kubectl apply -k mine`.
 
+A renewed CA of your database in `shelly-manager-database-ca` needs no restart: new connections use it.
+
 ## An external PostgreSQL or MySQL
 
 Use this `mine/kustomization.yaml` for two pods. You need no `mine/storage`.
@@ -363,10 +365,11 @@ server first (step 1 of [Go back](#go-back)) and then apply.
 
 ## Go back
 
-Where the older version may still use the database, get its files and `kubectl apply -k mine`: nothing more.
-The older server checks this itself, and does not become ready where it may not. Then get the files of the
-newer version again, and go back with the backup you made before the upgrade. Everything written after it is
-lost.
+First get the files of the older version and `kubectl apply -k mine`. The older server checks by itself whether
+it may use the database. If it may, it becomes ready, and you are done.
+
+If it does not become ready, get the files of the newer version again, and go back with the backup you made
+before the upgrade. Everything written after the backup is lost.
 
 1. Stop the server, and wait until the second command shows no pod:
 

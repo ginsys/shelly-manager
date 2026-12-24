@@ -36,6 +36,7 @@ so the files that the page downloads are made from the working tree with the scr
 | restart after a changed Secret | the old key stops working |
 | stop, and start with apply | `apply -k` starts a server that was scaled to 0 |
 | upgrade | the newer files upgrade the database; with PostgreSQL no request fails under load |
+| go back to the older files, no restore | the older server becomes ready on the upgraded database, and the newer files work again |
 | a wrong setting (`sqlite`) | no server, the page's log command says why, and the corrected file brings it back |
 | go back from a backup | the restore of the page and the older files bring the earlier data back |
 | remove and install again | `delete -k mine` keeps the volume and the Secret; `delete -k mine/storage` removes the volume |

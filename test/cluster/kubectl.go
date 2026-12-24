@@ -398,6 +398,27 @@ func (r *direct) upgrade(ctx context.Context) (string, error) {
 	return r.newVersion(ctx)
 }
 
+// olderFiles is the start of "Go back": the older files and no restore. Upgrade step 4 shuts no older server
+// out, so this older one becomes ready. Then the newer files again, for the proofs that follow.
+func (r *direct) olderFiles(ctx context.Context) (string, error) {
+	for _, version := range []string{previous, next} {
+		r.s.tag = version
+		if err := r.get(ctx, version); err != nil {
+			return "", err
+		}
+		if err := r.apply(ctx); err != nil {
+			return "", err
+		}
+		if err := r.running(ctx); err != nil {
+			return "", err
+		}
+		if err := r.s.records(ctx, []string{installed}, nil); err != nil {
+			return "", err
+		}
+	}
+	return "the older server became ready on the upgraded database, then the newer files again", nil
+}
+
 // wrongSetting is the warning under "Change a setting": no server, and the page's log command says why.
 func (r *direct) wrongSetting(ctx context.Context) (string, error) {
 	const good, bad = "agent_enrolment: strict}", "agent_enrolment: strikt}"
@@ -583,6 +604,7 @@ func (s *installation) kubectlProofs() []proof {
 		{"restart after a changed Secret", 10 * time.Minute, r.changedSecret},
 		{"stop, and start with apply", 10 * time.Minute, r.stopAndStart},
 		{"upgrade", 15 * time.Minute, r.upgrade},
+		{"go back to the older files, no restore", 10 * time.Minute, r.olderFiles},
 	}
 	if e.database == "sqlite" {
 		proofs = append(proofs, proof{"a wrong setting", 10 * time.Minute, r.wrongSetting})
