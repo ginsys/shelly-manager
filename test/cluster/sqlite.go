@@ -683,13 +683,13 @@ func (s *sqliteRun) restore(ctx context.Context, packageDir, file string) error 
 		if getErr := s.k.get(ctx, &list, "pods", "--selector", "job-name=shelly-manager-restore"); getErr != nil {
 			return getErr
 		}
-		for _, p := range list.Items {
-			if p.Status.Phase == "Succeeded" || p.Status.Phase == "Failed" {
-				phase = p.Status.Phase
+		// One pod, so that the guide's "logs job/..." below reads the pod whose end is read here.
+		if len(list.Items) == 1 {
+			if phase = list.Items[0].Status.Phase; phase == "Succeeded" || phase == "Failed" {
 				return nil
 			}
 		}
-		return fmt.Errorf("no pod of the Job has ended, %d there", len(list.Items))
+		return fmt.Errorf("the Job has not ended with one pod, %d there", len(list.Items))
 	})
 	if err != nil {
 		return err

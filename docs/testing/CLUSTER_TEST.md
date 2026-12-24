@@ -28,7 +28,8 @@ upgrade or the restore command.
   `--dir`; `kubectl` keeps its cache there too. `mise` keeps the programs it
   installed, and Go its build cache.
 - It removes its containers, network, volumes, image builder and the images that
-  were not there before. It says what stays.
+  were not there before. It says what stays. The builder pulls its pinned
+  BuildKit tag even when you have it, so your copy of that tag can change.
 - The server in the cluster scans only `10.59.0.248/29`, which holds nothing.
   No real device is reached.
 
