@@ -35,25 +35,17 @@ spec:
               "exposure.ingressClassName" "exposure.tlsSecret" "exposure.annotations" "exposure.trustedProxies"
               "internalTLSSecret" "internalTLSCAConfigMap" "caBundleSecret"
               "agent.enabled" "agent.nodeSelector" "agent.interface" "agent.seedSecret" "agentKeySecret"
-              "metrics.keySecret" "metrics.serviceMonitor" "opnsenseSecret" "smtpSecret" "settings"
+              "metrics.keySecret" "metrics.serviceMonitor" "smtpSecret" "settings"
               "images.server" "images.agent" "images.postgres" "source.url" "source.verify" "imagePullSecret"
               "resources.server" "resources.agent" >>
-        <<- /* What settings accepts, and the kind of each value. Nothing here holds a secret or changes protection. */>>
+        <<- /* What settings accepts, and the kind of each value: only keys the server reads, and nothing that holds
+               a secret or changes protection. */>>
         <<- $settingKinds := dict
-              "settings.discovery.enabled" "bool" "settings.discovery.interval" "int"
-              "settings.discovery.timeout" "int" "settings.discovery.enable_ssdp" "bool"
-              "settings.discovery.concurrent_scans" "int"
+              "settings.discovery.timeout" "int"
               "settings.logging.level" "level" "settings.logging.format" "format"
               "settings.drift.scheduler_enabled" "bool"
-              "settings.notifications.enabled" "bool"
               "settings.notifications.email.smtp_host" "host" "settings.notifications.email.smtp_port" "int"
-              "settings.notifications.email.smtp_user" "string" "settings.notifications.email.from_address" "string"
-              "settings.notifications.email.tls" "bool"
-              "settings.notifications.thresholds.critical_drift_count" "int"
-              "settings.notifications.thresholds.warning_drift_count" "int"
-              "settings.notifications.thresholds.max_per_hour" "int"
-              "settings.opnsense.enabled" "bool" "settings.opnsense.host" "host" "settings.opnsense.port" "int"
-              "settings.opnsense.auto_apply" "bool" >>
+              "settings.notifications.email.smtp_user" "string" "settings.notifications.email.from_address" "string" >>
 
         <<- define "names" >>
           <<- range $key, $value := .map >>
@@ -139,7 +131,7 @@ spec:
         <<- $names := dict
               "adminKeySecret" (get $p "adminKeySecret") "internalTLSSecret" (get $p "internalTLSSecret")
               "internalTLSCAConfigMap" (get $p "internalTLSCAConfigMap") "caBundleSecret" (get $p "caBundleSecret")
-              "agentKeySecret" (get $p "agentKeySecret") "opnsenseSecret" (get $p "opnsenseSecret")
+              "agentKeySecret" (get $p "agentKeySecret")
               "smtpSecret" (get $p "smtpSecret") "imagePullSecret" (get $p "imagePullSecret")
               "database.passwordSecret" (get $db "passwordSecret") "database.dsnSecret" (get $db "dsnSecret")
               "database.backup.objectStore" (get $backup "objectStore") "database.storage.class" (get $dbStorage "class")
@@ -163,14 +155,21 @@ spec:
 
         <<- $networks := get $discovery "networks" >>
         <<- if not (kindIs "slice" $networks) >><<- fail "discovery.networks: must be a list of networks" >><<- end >>
-        <<- $address := "([0-9]{1,3}(\\.[0-9]{1,3}){3}|[0-9A-Fa-f]*:[0-9A-Fa-f:.]*)" >>
+        <<- /* Only what the server can parse: IPv4 without leading zeros, IPv6 in hexadecimal groups. */>>
+        <<- $octet := "(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])" >>
+        <<- $v4 := printf "(%s\\.){3}%s" $octet $octet >>
+        <<- $group := "[0-9A-Fa-f]{1,4}" >>
+        <<- $groups := printf "((%s:){0,6}%s)?" $group $group >>
+        <<- $v6 := printf "((%s:){7}%s|%s::%s)" $group $group $groups $groups >>
+        <<- $v4Bits := "/(3[0-2]|[12]?[0-9])" >>
+        <<- $v6Bits := "/(12[0-8]|1[01][0-9]|[1-9]?[0-9])" >>
         <<- range $networks >>
-          <<- if not (regexMatch (printf "^%s/[0-9]{1,3}$" $address) (toString .)) >><<- fail (printf "discovery.networks: %v is not a network such as 192.168.1.0/24" .) >><<- end >>
+          <<- if not (regexMatch (printf "^(%s%s|%s%s)$" $v4 $v4Bits $v6 $v6Bits) (toString .)) >><<- fail (printf "discovery.networks: %v is not a network such as 192.168.1.0/24" .) >><<- end >>
         <<- end >>
         <<- $proxies := get $exposure "trustedProxies" | default list >>
         <<- if not (kindIs "slice" $proxies) >><<- fail "exposure.trustedProxies: must be a list of addresses" >><<- end >>
         <<- range $proxies >>
-          <<- if not (regexMatch (printf "^%s(/[0-9]{1,3})?$" $address) (toString .)) >><<- fail (printf "exposure.trustedProxies: %v is not an address or a network" .) >><<- end >>
+          <<- if not (regexMatch (printf "^(%s(%s)?|%s(%s)?)$" $v4 $v4Bits $v6 $v6Bits) (toString .)) >><<- fail (printf "exposure.trustedProxies: %v is not an address or a network" .) >><<- end >>
         <<- end >>
         <<- $annotations := get $exposure "annotations" | default dict >>
         <<- if not (kindIs "map" $annotations) >><<- fail "exposure.annotations: must be a set of annotations" >><<- end >>
@@ -200,7 +199,8 @@ spec:
         <<- $created := and (eq $type "postgresql") (eq $provisioning "in-cluster") >>
         <<- $external := and (eq $type "postgresql") (eq $provisioning "external") >>
         <<- if and $sqlite (gt (int $replicas) 1) >><<- fail "replicas: SQLite supports exactly 1" >><<- end >>
-        <<- if and $sqlite (hasKey $db "provisioning") (eq $provisioning "in-cluster") >><<- fail "database.provisioning: not with SQLite" >><<- end >>
+        <<- if and $sqlite (hasKey $db "provisioning") >><<- fail "database.provisioning: not with SQLite" >><<- end >>
+        <<- if and (hasKey $images "postgres") (not $created) >><<- fail "images.postgres: only with provisioning in-cluster" >><<- end >>
         <<- if and (eq $type "mysql") (eq $provisioning "in-cluster") >><<- fail "database.provisioning: MySQL must be external" >><<- end >>
         <<- range $key := list "host" "port" "name" "user" "sslMode" "passwordSecret" >>
           <<- if and (hasKey $db $key) (not $external) >><<- fail (printf "database.%s: only with database.type postgresql and provisioning external" $key) >><<- end >>
@@ -234,6 +234,7 @@ spec:
         <<- end >>
         <<- if and (eq $exposureType "ingress") (not (get $exposure "tlsSecret")) >><<- fail "exposure.tlsSecret: required with exposure.type ingress" >><<- end >>
         <<- if and (hasKey $p "internalTLSCAConfigMap") (not (get $p "internalTLSSecret")) >><<- fail "internalTLSCAConfigMap: only with internalTLSSecret" >><<- end >>
+        <<- if and (hasKey $p "internalTLSCAConfigMap") (ne $exposureType "httproute") (not $monitor) >><<- fail "internalTLSCAConfigMap: only with exposure.type httproute or metrics.serviceMonitor" >><<- end >>
         <<- if $monitor >>
           <<- if not (get $metrics "keySecret") >><<- fail "metrics.serviceMonitor: needs metrics.keySecret" >><<- end >>
           <<- if and (get $p "internalTLSSecret") (not (get $p "internalTLSCAConfigMap")) >><<- fail "metrics.serviceMonitor: with internalTLSSecret it needs internalTLSCAConfigMap" >><<- end >>
@@ -277,7 +278,7 @@ spec:
         <<- end >>
 
         <<- $config := dict "server" $server "logging" $logging "database" $database "discovery" $scan "security" $security "sync" (dict "export_base_dir" "/data/exports") >>
-        <<- range $key := list "drift" "notifications" "opnsense" >>
+        <<- range $key := list "drift" "notifications" >>
           <<- if hasKey $settings $key >><<- $_ := set $config $key (get $settings $key) >><<- end >>
         <<- end >>
         <<- $file := toYaml $config >>
@@ -293,8 +294,6 @@ spec:
               (list "SHELLY_DATABASE_DSN" (get $db "dsnSecret") "dsn")
               (list "SHELLY_DATABASE_USERNAME" (ternary "shelly-manager-db-app" "" $created) "username")
               (list "SHELLY_DATABASE_PASSWORD" (ternary "shelly-manager-db-app" "" $created) "password")
-              (list "SHELLY_OPNSENSE_API_KEY" (get $p "opnsenseSecret") "api-key")
-              (list "SHELLY_OPNSENSE_API_SECRET" (get $p "opnsenseSecret") "api-secret")
               (list "SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD" (get $p "smtpSecret") "password") >>
         <<- range $secretEnv >>
           <<- if index . 1 >>
@@ -403,7 +402,7 @@ spec:
         kind: OCIRepository
         metadata:
           name: shelly-manager-<< $version >>
-          namespace: << $namespace >>
+          namespace: << toJson $namespace >>
         spec:
           interval: 10m
           url: << toJson $sourceURL >>
@@ -425,7 +424,7 @@ spec:
         kind: ConfigMap
         metadata:
           name: << $settingsName >>
-          namespace: << $namespace >>
+          namespace: << toJson $namespace >>
         data:
           shelly-manager.yaml: << toJson $file >>
         <<- range $part := $parts >>
@@ -434,14 +433,14 @@ spec:
         kind: Kustomization
         metadata:
           name: shelly-manager-<< $part.name >>
-          namespace: << $namespace >>
+          namespace: << toJson $namespace >>
         spec:
           interval: 10m
           sourceRef:
             kind: OCIRepository
             name: shelly-manager-<< $version >>
           path: << $part.path >>
-          targetNamespace: << $namespace >>
+          targetNamespace: << toJson $namespace >>
           serviceAccountName: shelly-manager-reconciler
           prune: << not $part.keep >>
           wait: << $part.wait >>

@@ -255,8 +255,8 @@ else.
 | `agentKeySecret` | required for any agent | Secret with the agent key, also for an agent outside the cluster |
 | `metrics.keySecret` | none | Opens the Prometheus address for this key |
 | `metrics.serviceMonitor` | `false` | Creates a Prometheus ServiceMonitor. Needs `metrics.keySecret` and the Prometheus Operator |
-| `opnsenseSecret`, `smtpSecret` | none | Passwords for these two integrations |
-| `settings` | none | Other server settings, only from a fixed list without secrets: discovery, logging, drift, notifications, and the address and user for mail and OPNsense |
+| `smtpSecret` | none | Password for mail |
+| `settings` | none | Other server settings, only from a fixed list of keys that the server reads and that hold no secret: `discovery.timeout`; `logging.level` and `format`; `drift.scheduler_enabled`; `notifications.email.smtp_host`, `smtp_port`, `smtp_user` and `from_address` |
 | `images.server`, `images.agent`, `images.postgres`, `source.url` | from the package | For a private registry. `images.postgres` is read at creation |
 | `source.verify` | `true` | Signature check of the second download |
 | `imagePullSecret` | none | For a private registry. Your OCIRepository needs its own reference to it |
@@ -274,7 +274,6 @@ else.
 | `agentKeySecret` | `agent-api-key` |
 | `agent.seedSecret` | `agent-seed`: one per agent, never shared |
 | `metrics.keySecret` | `metrics-api-key` |
-| `opnsenseSecret` | `api-key`, `api-secret` |
 | `smtpSecret` | `password` |
 
 MySQL differs because the server accepts its user and password only inside the connection text. No parameter holds a
