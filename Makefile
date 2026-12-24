@@ -5,7 +5,8 @@
 	test-ci check-go-version upgrade-go-version check-action-pins \
 	ui-deps ui-deps-check typecheck-check \
 	ui-dev ui-build ui-preview test-e2e test-e2e-dev test-e2e-dev-ui test-smoke validate-integration \
-	benchmark example-list example-discover example-provision example-provisioner-status example-provisioner-scan example-provisioner-provision
+	benchmark example-list example-discover example-provision example-provisioner-status example-provisioner-scan example-provisioner-provision \
+	site site-serve
 
 BINARY_NAME=shelly-manager
 PROVISIONER_BINARY=shelly-provisioner
@@ -51,6 +52,10 @@ help:
 	@echo "  $(WHITE)run$(NC)                 Run the manager server (dev mode)"
 	@echo "  $(WHITE)start$(NC)               Build UI if needed, then run server $(YELLOW)→ ui-build?, run$(NC)"
 	@echo "  $(WHITE)run-provisioner$(NC)     Run the provisioner status command"
+	@echo ""
+	@echo "$(CYAN)DOCUMENTATION SITE$(NC)"
+	@echo "  $(WHITE)site$(NC)                Test the site hooks and build the site (strict) into site/"
+	@echo "  $(WHITE)site-serve$(NC)          Serve the site on http://127.0.0.1:8000/shelly-manager/"
 	@echo ""
 	@echo "$(CYAN)GO VERSION MANAGEMENT$(NC)"
 	@echo "  $(WHITE)check-go-version$(NC)    Validate Go version consistency across project"
@@ -211,6 +216,26 @@ upgrade-go-version:
 		exit 1; \
 	fi
 	@./scripts/upgrade-go-version.sh $(VERSION)
+
+# ==============================================================================
+# DOCUMENTATION SITE
+# ==============================================================================
+
+# The pinned site tools in a virtual environment of their own, never the system Python. CI, the
+# publish workflow and a person run the same `make site`.
+SITE_VENV=.venv-site
+
+$(SITE_VENV)/.installed: requirements-site.txt
+	python3 -m venv --clear $(SITE_VENV)
+	$(SITE_VENV)/bin/pip install --quiet --disable-pip-version-check -r requirements-site.txt
+	touch $@
+
+site: $(SITE_VENV)/.installed
+	$(SITE_VENV)/bin/python scripts/test/site-hooks-test.py
+	NO_MKDOCS_2_WARNING=true $(SITE_VENV)/bin/mkdocs build --strict
+
+site-serve: $(SITE_VENV)/.installed
+	NO_MKDOCS_2_WARNING=true $(SITE_VENV)/bin/mkdocs serve
 
 # ==============================================================================
 # BASIC TEST COMMANDS

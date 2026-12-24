@@ -1,0 +1,180 @@
+# The documentation site: https://ginsys.github.io/shelly-manager/, built from main by
+# .github/workflows/pages.yml and checked on every PR by test.yml's `site` job. The markdown stays
+# written for GitHub; scripts/site/hooks.py mounts the pages that live outside docs/ (docs-map.yaml)
+# and points repository links at site pages or GitHub. See "Documentation site" in CONTRIBUTING.md.
+site_name: Shelly Manager
+site_url: https://ginsys.github.io/shelly-manager/
+site_description: >-
+  Keep track of Shelly smart-home devices (Gen1 and Gen2) and set their configuration from one place.
+repo_url: https://github.com/ginsys/shelly-manager
+repo_name: ginsys/shelly-manager
+# The hook replaces this with the real source path for mounted pages.
+edit_uri: edit/main/docs/
+
+docs_dir: docs
+
+# Read as .gitignore patterns: without the leading slash, `README.md` would drop every README.
+# A link to one of these from a page goes to the file on GitHub.
+exclude_docs: |
+  /README.md
+  /testing/investigations/
+  /api/openapi.yaml
+
+# A page under docs/ that is not listed here fails the strict build.
+nav:
+  - Home: index.md
+  - Installation:
+      - Kubernetes: guides/kubernetes.md
+      - Kubernetes parameters: guides/kubernetes-parameters.md
+      - Wi-Fi agent: guides/wifi-agent.md
+  - User guides:
+      - Web UI: guides/ui-guide.md
+      - Export and import: guides/export-import-system.md
+      - SMA format: guides/sma-format.md
+      - Provisioner status: guides/provisioner-status.md
+  - Upgrade and recovery:
+      - Upgrade and rollback: guides/upgrade-and-rollback.md
+      - Database upgrade: guides/database-upgrade.md
+      - Kubernetes backup and restore: guides/kubernetes-upgrade-and-recovery.md
+  - API:
+      - Overview: api/api-overview.md
+      - Export and import: api/API_EXPORT_IMPORT.md
+      - Notifications: api/API_NOTIFICATION.md
+      - Metrics: api/METRICS_API.md
+      - OpenAPI file (GitHub): https://github.com/ginsys/shelly-manager/blob/main/docs/api/openapi.yaml
+  - Security:
+      - Secrets: security/SECURITY_SECRETS.md
+      - TLS configuration: security/TLS-CONFIGURATION.md
+      - TLS and proxy hardening: security/SECURITY_TLS_PROXY.md
+      - Security framework: security/API_SECURITY_FRAMEWORK.md
+      - Logging: security/LOGGING.md
+      - Observability: security/OBSERVABILITY.md
+  - Architecture:
+      - Code map: architecture.md
+      - Database: features/DATABASE_ARCHITECTURE.md
+      - Device configuration: features/DEVICE_CONFIGURATION_ARCHITECTURE.md
+      - Plugin architecture: features/PLUGIN_ARCHITECTURE_IMPLEMENTATION.md
+      - Sync plugin contract: features/EXPORT_PLUGIN_SPECIFICATION.md
+      - Backup format: features/BACKUP_FORMAT_SPECIFICATION.md
+  - Development:
+      - Development setup: development.md
+      - Contributing: contributing.md
+      - Releasing: development/RELEASING.md
+      - Testing:
+          - Testing guide: testing/TESTING.md
+          - Testing strategy: testing/testing-strategy.md
+          - Cluster test: testing/CLUSTER_TEST.md
+          - E2E configuration: testing/E2E_DEVELOPMENT_CONFIG.md
+      - Frontend review: frontend/frontend-review.md
+      - API internals:
+          - Response format: development/api-response-standardization.md
+          - Security architecture: development/api-security-architecture.md
+          - Security configuration: development/api-security-configuration.md
+          - Security features: development/api-security-features.md
+      - Database providers:
+          - development/README.md
+          - PostgreSQL:
+              - Overview: development/postgresql-README.md
+              - Configuration: development/postgresql-configuration.md
+              - Architecture: development/postgresql-architecture.md
+              - API reference: development/postgresql-api-reference.md
+              - Migration: development/postgresql-migration-guide.md
+              - Performance: development/postgresql-performance.md
+              - Security: development/postgresql-security.md
+              - Troubleshooting: development/postgresql-troubleshooting.md
+          - MySQL:
+              - Usage: development/mysql-provider-usage.md
+              - Architecture: development/mysql-provider-architecture.md
+              - Security: development/mysql-provider-security.md
+              - Testing: development/mysql-provider-testing.md
+      - Designs:
+          - Kubernetes deployment: development/KUBERNETES_DEPLOYMENT_DESIGN.md
+          - Provisioner registry: development/PROVISIONER_REGISTRY_DESIGN.md
+          - Plugin configuration: development/PLUGIN_CONFIG_DESIGN.md
+          - Bulk apply and download: development/BULK_APPLY_AND_DOWNLOAD_DESIGN.md
+          - Desired configuration rollback: development/DESIRED_CONFIG_ROLLBACK_DESIGN.md
+      # Old plans and finished reports, kept as they were written.
+      - History:
+          - Web UI plan (phase 8): development/PHASE_8_WEB_UI_PLAN.md
+          - Release workflow design (superseded): development/RELEASE_WORKFLOW_DESIGN.md
+          - E2E optimisation plan: testing/E2E_TEST_OPTIMIZATION_PLAN.md
+          - Test coverage report: testing/TEST_COVERAGE_IMPROVEMENT.md
+
+hooks:
+  - scripts/site/hooks.py
+
+# `mkdocs serve` rebuilds on changes to the mounted sources too.
+watch:
+  - README.md
+  - ARCHITECTURE.md
+  - DEVELOPMENT.md
+  - CONTRIBUTING.md
+  - docs-map.yaml
+  - scripts/site
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    - content.action.view
+    - toc.follow
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      # GitHub's anchors: lower case, punctuation dropped, each space a hyphen (never collapsed),
+      # so an anchor resolves on the site as it does on GitHub.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.details
+  # ```mermaid fences render as diagrams, as on GitHub (Material loads Mermaid in the page).
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search
+
+# There is no 'error' level: `mkdocs build --strict` (make site, CI) turns every warning into a
+# failure, so a broken page link or anchor fails the build.
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn

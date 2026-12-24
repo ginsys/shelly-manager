@@ -13,6 +13,19 @@ Thanks for your interest in contributing! This document summarizes the local wor
   - `make typecheck-check` — frontend `vue-tsc` baseline ratchet (`ui/typecheck-baseline.json`); lock in fixes with `cd ui && npm run typecheck:update-baseline`
   - `make ui-dev` / `make ui-build` — SPA dev/build (see `ui/README.md`)
 
+## Documentation site
+
+The documents are published from `main` at <https://ginsys.github.io/shelly-manager/>. The source stays ordinary
+Markdown that reads well on GitHub.
+
+- `make site` tests the site hooks and builds the site into `site/`; `make site-serve` serves it locally. Both need
+  `python3` with `venv`, and install the pinned tools into `.venv-site/`.
+- The menu is the `nav` list in `mkdocs.yml`. A new page under `docs/` goes into it, or under `exclude_docs` when it
+  is not for the site. A Markdown file outside `docs/` becomes a page through `docs-map.yaml`.
+- The build fails on a page that is not in the menu, a broken link to a page and a broken anchor. A link to any other
+  file in the repository points at GitHub on the site.
+- CI builds the site on every pull request (job `site`), and `Build Binary` fails with it.
+
 ## Branching & Pull Requests
 
 All changes go through feature branches and pull requests against `main`.

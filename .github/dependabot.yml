@@ -121,6 +121,30 @@ updates:
       prefix: "deps"
       include: "scope"
 
+  # The documentation site tools (requirements-site.txt).
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:00"
+    groups:
+      site:
+        patterns:
+          - "*"
+    # MkDocs 2.0 removes the plugin and hook system the site relies on (scripts/site/hooks.py):
+    # moving off 1.x is a migration, not a bump.
+    ignore:
+      - dependency-name: "mkdocs"
+        versions: [">=2"]
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "python"
+    commit-message:
+      prefix: "deps"
+      include: "scope"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
