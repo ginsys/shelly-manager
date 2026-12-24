@@ -52,10 +52,13 @@ the time it took. It stops at the first failure. Its directory keeps `run.log`,
 the `kubeconfig` and `talosconfig` of the removed cluster, `talos-patch.yaml` and,
 with `sqlite` and `cnpg`, the backup it took. A failure after the cluster
 answered also writes `diagnosis.txt` (objects, events and logs, no Secret); read
-it before you share it.
+it before you share it. A failed proof under load also writes the log of every
+server pod, `server-<pod>.log`.
 
 An external database is one pod in its own namespace of the test cluster.
 PostgreSQL has a certificate that the server checks (`sslMode: verify-full`).
+The external PostgreSQL is version 17, and the one the installation creates is
+the version the package names, 16, so the two cover both.
 
 To show what the database kept, the proofs write configuration templates with
 `sqlite`, and devices with the other databases, because the previous version
