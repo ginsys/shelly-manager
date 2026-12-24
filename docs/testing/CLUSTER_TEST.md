@@ -1,10 +1,14 @@
 # Test the Kubernetes deployment on a temporary cluster
 
 One command makes a Talos cluster in Docker, installs Shelly Manager on it as
-an administrator does, checks what the design promises, and removes the cluster:
+an administrator does, checks what the design promises, and removes the cluster.
+It takes one database per run:
 
 ```sh
 go run ./test/cluster --db sqlite
+go run ./test/cluster --db postgres
+go run ./test/cluster --db cnpg
+go run ./test/cluster --db mysql
 ```
 
 No CI job runs it. Run it when you change `deploy/kubernetes`, the database
@@ -14,7 +18,7 @@ upgrade or the restore command.
 
 - Docker with `buildx`, and `mise`. The run gets its own `talosctl`, `kubectl`
   and `flux` through `mise exec`, in the versions that `test/cluster/tools.go` names.
-- Internet access, for images and two pinned manifests.
+- Internet access, for images and pinned manifests.
 - 15 GB of free space and about 10 GB of free memory.
 - The network `10.59.0.0/24` must not be in use. The run stops before it starts
   if a route or a Docker network of your computer covers any of it.
@@ -37,7 +41,7 @@ upgrade or the restore command.
 
 | Option | Effect |
 | --- | --- |
-| `--db` | the database; `sqlite` is the only one so far |
+| `--db` | the database: `sqlite` (default), `postgres` (external), `cnpg` (PostgreSQL that the installation creates with CloudNativePG) or `mysql` (external) |
 | `--dir` | where the run's files go |
 | `--keep` | leave the cluster running; the run prints where its kubeconfig is |
 | `--limit` | time limit of setup and proofs (default 1 hour); diagnosis and removal then have up to 13 minutes |
@@ -45,14 +49,28 @@ upgrade or the restore command.
 
 The run prints one line per step and proof: `PASS`, `FAIL` or `NOT RUN`, with
 the time it took. It stops at the first failure. Its directory keeps `run.log`,
-the `kubeconfig` and `talosconfig` of the removed cluster, `talos-patch.yaml` and
-the backup it took. A failure after the cluster answered also writes
-`diagnosis.txt` (objects, events and logs, no Secret); read it before you share
-it.
+the `kubeconfig` and `talosconfig` of the removed cluster, `talos-patch.yaml` and,
+with `sqlite` and `cnpg`, the backup it took. A failure after the cluster
+answered also writes `diagnosis.txt` (objects, events and logs, no Secret); read
+it before you share it.
 
-Two commands of the guides are adapted to run without a person: the port forward
-takes a free local port instead of `8080`, and the restore polls the pods of the
-Job instead of watching them.
+An external database is one pod in its own namespace of the test cluster.
+PostgreSQL has a certificate that the server checks (`sslMode: verify-full`).
+
+To show what the database kept, the proofs write configuration templates with
+`sqlite`, and devices with the other databases, because the previous version
+cannot list a template on PostgreSQL. The devices have addresses in the range
+that holds nothing.
+
+The MySQL connection text has `parseTime=true` from the installation on,
+because the previous version does not add it and cannot read a time column
+without it.
+
+Some commands of the guides are adapted to run without a person: the port forward
+takes a free local port instead of `8080`, the restore of SQLite polls the pods
+of the Job instead of watching them, the commands for an external database run in
+its pod, and MySQL takes its password from `MYSQL_PWD` instead of the prompt
+of `-p`.
 
 ## What it proves
 
@@ -60,17 +78,46 @@ The server versions are the working tree and the last commit before database
 upgrade step 4. The packages are made from `deploy/kubernetes` of the working
 tree, without signatures.
 
+With every database:
+
 | Proof | What it checks |
 | --- | --- |
 | install | the three objects give a ready server; Flux applies as `shelly-manager-reconciler` |
-| change a parameter | new settings file, new pods; the old file is gone in the end |
-| refused parameter | the ResourceSet says why; no pod changes |
+| change a parameter | new settings file, new pods; the pods read the new file |
 | restart after a changed Secret | the old key stops working; Flux does not undo the restart |
 | stop and start | no pod while stopped; the data is there afterwards |
-| refused upgrade | a release that refuses the parameters changes nothing |
 | interrupted upgrade | a server killed while it waits to upgrade is replaced and finishes |
-| go back from a backup | `restore-job.yaml` and the older version bring the earlier data back |
-| remove and install again | the volume stays, and the new installation reads it |
+| go back | the guide's restore commands and the older version bring the earlier data back |
+| remove and install again | the data stays, and the new installation reads it |
+
+With `sqlite` also:
+
+| Proof | What it checks |
+| --- | --- |
+| refused parameter | the ResourceSet says why; no pod changes |
+| refused upgrade | a release that refuses the parameters changes nothing |
+
+With `postgres`, `cnpg` and `mysql` also:
+
+| Proof | What it checks |
+| --- | --- |
+| upgrade under load | no request fails while the new version replaces the old one |
+| interrupted upgrade under load | no request fails while the new server is killed and replaced |
+| scale to 3, upgrade with 3 pods under load | three pods with a PodDisruptionBudget; no request fails |
+
+With `cnpg` also: an edit of the `Cluster` object stays after a parameter change
+and a reconcile.
+
+With `mysql` also: after the last upgrade the connection text in the Secret
+loses `parseTime`, as the server's documents write it, and the restarted server
+reads and writes.
+
+**The load** is four pods that list devices and create and delete configuration
+templates. Two keep their connections, two open one per request. Each sends two
+requests a second and at most 900, because the server refuses more than 1000
+requests an hour from one address. A run fails when a pod has sent all 900 before
+the change ended, and when one request fails, a `429` included. The result line
+gives the number of requests and how many the HTTP client sent again by itself.
 
 ## What it does not prove
 
@@ -78,5 +125,8 @@ tree, without signatures.
   lock**, not in the middle of a step. A step cut off in the middle is covered by
   the code test `TestUpgrade_KilledProcessRecovers`.
 - No device settings are applied during the upgrade.
+- No load above the server's rate limit.
+- No failover of the database, and no backup of a created PostgreSQL to an object
+  store.
 - One worker node, `amd64` only.
-- PostgreSQL, MySQL, more than one replica and a gateway are not built yet.
+- A gateway and the Wi-Fi agent in the cluster are not built yet.

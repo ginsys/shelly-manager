@@ -14,6 +14,14 @@ import (
 	"time"
 )
 
+// databases are the values of --db.
+var databases = map[string]func(*installation) database{
+	"sqlite":   func(s *installation) database { return &sqlite{s: s} },
+	"postgres": func(s *installation) database { return &postgres{s: s} },
+	"cnpg":     func(s *installation) database { return &cnpg{s: s} },
+	"mysql":    func(s *installation) database { return &mysql{s: s} },
+}
+
 type options struct {
 	database   string
 	dir        string
@@ -31,14 +39,14 @@ type proof struct {
 
 func main() {
 	var o options
-	flag.StringVar(&o.database, "db", "sqlite", "database to test: sqlite")
+	flag.StringVar(&o.database, "db", "sqlite", "database to test: sqlite, postgres (external), cnpg (PostgreSQL that the installation creates) or mysql")
 	flag.StringVar(&o.dir, "dir", "", "directory for this run's files (default: a new temporary directory)")
 	flag.BoolVar(&o.keep, "keep", false, "leave the cluster running when the run ends")
 	flag.DurationVar(&o.limit, "limit", time.Hour, "time limit of setup and proofs; diagnosis and removal then have up to 13 minutes")
 	flag.Uint64Var(&o.minFreeMiB, "min-free-mib", 15000, "start no run with less free space")
 	flag.Parse()
-	if o.database != "sqlite" {
-		fmt.Fprintln(os.Stderr, "--db: only sqlite is built")
+	if databases[o.database] == nil {
+		fmt.Fprintln(os.Stderr, "--db: sqlite, postgres, cnpg or mysql")
 		os.Exit(2)
 	}
 	if err := run(o); err != nil {
@@ -68,8 +76,9 @@ func run(o options) (err error) {
 		err = errors.Join(err, e.remove(removal))
 	}()
 
-	s := &sqliteRun{e: e}
-	proofs := append(e.setupSteps(), s.proofs()...)
+	s := &installation{e: e}
+	s.db = databases[o.database](s)
+	proofs := append(e.setupSteps(), s.db.proofs()...)
 	for i, p := range proofs {
 		started := time.Now()
 		step, done := context.WithTimeout(ctx, p.limit)

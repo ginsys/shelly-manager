@@ -35,6 +35,7 @@ type environment struct {
 	daemon                               string // the Docker daemon the preflight checked
 	log                                  io.WriteCloser
 	kube                                 *kube
+	ca                                   *authority
 
 	cluster, builder bool
 	volumes          []string

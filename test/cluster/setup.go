@@ -10,7 +10,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
-	"io/fs"
 	"math/big"
 	"net"
 	"net/http"
@@ -52,48 +51,68 @@ func (e *environment) setupSteps() []proof {
 	}
 }
 
-// certificates makes the CA of this run and the registry's certificate.
-func (e *environment) certificates() error {
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+// authority is the CA of one run.
+type authority struct {
+	certificate *x509.Certificate
+	key         *ecdsa.PrivateKey
+	pem         []byte
+}
+
+func newAuthority(name string) (*authority, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ca := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: e.name + " test CA"},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name + " test CA"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
 	}
-	caDER, err := x509.CreateCertificate(rand.Reader, ca, ca, &caKey.PublicKey, caKey)
+	der, err := x509.CreateCertificate(rand.Reader, ca, ca, &key.PublicKey, key)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	return &authority{certificate: ca, key: key, pem: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})}, nil
+}
+
+// issue makes the certificate and the key of one server.
+func (a *authority) issue(name string, dns []string, ips []net.IP) (certificate, key []byte, err error) {
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	leaf := &x509.Certificate{
-		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "registry"},
-		NotBefore: ca.NotBefore, NotAfter: ca.NotAfter,
-		IPAddresses: []net.IP{net.ParseIP(registryIP), net.ParseIP("127.0.0.1")},
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: name},
+		NotBefore: a.certificate.NotBefore, NotAfter: a.certificate.NotAfter, DNSNames: dns, IPAddresses: ips,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, KeyUsage: x509.KeyUsageDigitalSignature,
 	}
-	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, ca, &key.PublicKey, caKey)
+	der, err := x509.CreateCertificate(rand.Reader, leaf, a.certificate, &private.PublicKey, a.key)
 	if err != nil {
+		return nil, nil, err
+	}
+	encoded, err := x509.MarshalECPrivateKey(private)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: encoded}), nil
+}
+
+// certificates makes the CA of this run and the registry's certificate.
+func (e *environment) certificates() error {
+	var err error
+	if e.ca, err = newAuthority(e.name); err != nil {
 		return err
 	}
-	keyDER, err := x509.MarshalECPrivateKey(key)
+	certificate, key, err := e.ca.issue("registry", nil, []net.IP{net.ParseIP(registryIP), net.ParseIP("127.0.0.1")})
 	if err != nil {
 		return err
 	}
 	if err = os.MkdirAll(e.cert, 0o700); err != nil {
 		return err
 	}
-	for name, block := range map[string]*pem.Block{
-		"ca.crt":  {Type: "CERTIFICATE", Bytes: caDER},
-		"tls.crt": {Type: "CERTIFICATE", Bytes: leafDER},
-		"tls.key": {Type: "EC PRIVATE KEY", Bytes: keyDER},
-	} {
-		if err = os.WriteFile(filepath.Join(e.cert, name), pem.EncodeToMemory(block), 0o600); err != nil {
+	for name, content := range map[string][]byte{"ca.crt": e.ca.pem, "tls.crt": certificate, "tls.key": key} {
+		if err = os.WriteFile(filepath.Join(e.cert, name), content, 0o600); err != nil {
 			return err
 		}
 	}
@@ -284,24 +303,25 @@ func (e *environment) installPlatform(ctx context.Context) error {
 	return nil
 }
 
-// pushPackages renders and pushes the three packages, the way the release run will: it replaces the version
-// and the image in the ResourceSet (ginsys/shelly-manager#960).
+// pushPackages makes and pushes the three packages with the script the release run uses. The images have no
+// digest, which the script takes for a test. No proof starts the Wi-Fi agent, so its image is never pulled.
 func (e *environment) pushPackages(ctx context.Context) error {
+	if err := os.MkdirAll(filepath.Join(e.dir, "packages"), 0o700); err != nil {
+		return err
+	}
 	for _, version := range []string{previous, next, refusing} {
 		dir := filepath.Join(e.dir, "packages", version)
-		if err := copyTree(filepath.Join(e.repo, "deploy/kubernetes"), dir); err != nil {
+		image := serverImage(inCluster, version)
+		if _, err := e.execute(ctx, command{name: "scripts/release/package-kubernetes.sh", env: []string{"PACKAGE_STAND_IN=1"},
+			args: []string{"deploy/kubernetes", dir, version, image, inCluster + "/shelly-provisioner:not-built"}}); err != nil {
 			return err
 		}
-		resourceSet := filepath.Join(dir, "install/resourceset.yaml")
-		image := `<<- $serverImage := "` + serverImage(inCluster, version) + `" >>`
 		if version == refusing {
-			image += "\n        <<- fail \"test: this release refuses your parameters\" >>"
-		}
-		if err := replaceOnce(resourceSet, `<<- $version := "v0.0.0" >>`, `<<- $version := "`+version+`" >>`); err != nil {
-			return err
-		}
-		if err := replaceOnce(resourceSet, `<<- $serverImage := "ghcr.io/ginsys/shelly-manager:v0.0.0" >>`, image); err != nil {
-			return err
+			line := `<<- $serverImage := "` + image + `" >>`
+			if err := replaceOnce(filepath.Join(dir, "install/resourceset.yaml"), line,
+				line+"\n        <<- fail \"test: this release refuses your parameters\" >>"); err != nil {
+				return err
+			}
 		}
 		if _, err := e.flux(ctx, "push", "artifact", "oci://"+e.registry+"/shelly-manager/deploy:"+version,
 			"--path", dir, "--source", "test", "--revision", version); err != nil {
@@ -324,26 +344,6 @@ func (e *environment) pull(ctx context.Context, version string) (string, error) 
 	}
 	_, err := e.flux(ctx, "pull", "artifact", "oci://"+e.registry+"/shelly-manager/deploy:"+version, "--output", dir)
 	return dir, err
-}
-
-func copyTree(from, to string) error {
-	return filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		relative, err := filepath.Rel(from, path)
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			return os.MkdirAll(filepath.Join(to, relative), 0o700)
-		}
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(to, relative), content, 0o600)
-	})
 }
 
 // replaceOnce fails where the text is not there exactly once: a package that was not changed would prove
