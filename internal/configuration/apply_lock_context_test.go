@@ -88,23 +88,25 @@ func TestApplyLock_AnEndedWaitReturnsTheContextError(t *testing.T) {
 	}
 }
 
-// A fault while the context still runs stays what it was.
+// A fault while the context still runs stays what it was. Driver text is sealed; the lost
+// connection keeps its identity.
 func TestApplyLock_AFaultDuringTheWaitIsNotTheContextError(t *testing.T) {
-	cases := map[string]*cutServer{
-		"query":   {queryErr: driver.ErrBadConn},
-		"connect": {connectErr: errors.New("connection cut")},
+	cases := map[string]struct {
+		server *cutServer
+		want   string
+	}{
+		"query":   {&cutServer{queryErr: driver.ErrBadConn}, driver.ErrBadConn.Error()},
+		"connect": {&cutServer{connectErr: errors.New("connection cut")}, "database operation failed: unclassified error"},
 	}
-	for name, server := range cases {
+	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			repo := cutRepository(t, server)
+			repo := cutRepository(t, tc.server)
 
-			lock, err := repo.LockDeviceApply(lockProbeContext(t), 1)
+			lock, err := repo.LockDeviceApply(context.Background(), 1)
 
 			assert.Nil(t, lock)
-			assert.True(t, server.failed, "the driver was not reached")
-			require.Error(t, err)
-			assert.NotErrorIs(t, err, context.DeadlineExceeded)
-			assert.NotErrorIs(t, err, context.Canceled)
+			assert.True(t, tc.server.failed, "the driver was not reached")
+			require.EqualError(t, err, "could not take the apply lock: "+tc.want)
 		})
 	}
 }

@@ -52,6 +52,7 @@ func TestDiscoverHandler_HasNoImportSetting(t *testing.T) {
 			logFile := filepath.Join(t.TempDir(), "api.log")
 			logger, err := logging.New(logging.Config{Level: "info", Format: "json", Output: logFile})
 			require.NoError(t, err)
+			defer func() { _ = logger.Close() }()
 			handler := NewHandlerWithLogger(db, svc, testNotificationHandler(t, db), nil, logger)
 
 			w := httptest.NewRecorder()
