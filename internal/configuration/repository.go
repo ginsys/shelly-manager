@@ -157,20 +157,35 @@ func (r *GormConfigRepository) UpdateTemplate(template *ServiceConfigTemplate) e
 
 // saveTemplate stores an update of a template and keeps its creation time: a caller has none to send,
 // and the zero time would replace the stored one, or fail on MySQL. createdAt is the field of template
-// that holds it. A row with none keeps none. With no row for the id, Save inserts as it always did and
-// gorm sets the time.
+// that holds it. A row with none keeps none. It never inserts: an id with no row is ErrTemplateNotFound.
 func saveTemplate(db *gorm.DB, id uint, createdAt *time.Time, template any) error {
-	var stored []DbConfigTemplate
-	if err := db.Select("created_at").Where("id = ?", id).Limit(1).Find(&stored).Error; err != nil {
+	stored, err := templateCreatedAt(db, id)
+	if err != nil {
 		return err
 	}
-	if len(stored) > 0 {
-		*createdAt = stored[0].CreatedAt
-		if createdAt.IsZero() {
-			db = db.Omit("CreatedAt")
-		}
+	*createdAt = stored
+	update := db.Select("*") // with a Select, Save only updates
+	if stored.IsZero() {
+		update = update.Omit("CreatedAt")
 	}
-	return db.Save(template).Error
+	saved := update.Save(template)
+	if saved.Error != nil || saved.RowsAffected > 0 {
+		return saved.Error
+	}
+	// No row changed: it was deleted meanwhile, or MySQL already had these values.
+	_, err = templateCreatedAt(db, id)
+	return err
+}
+
+func templateCreatedAt(db *gorm.DB, id uint) (time.Time, error) {
+	var stored []DbConfigTemplate
+	if err := db.Select("created_at").Where("id = ?", id).Limit(1).Find(&stored).Error; err != nil {
+		return time.Time{}, err
+	}
+	if len(stored) == 0 {
+		return time.Time{}, ErrTemplateNotFound
+	}
+	return stored[0].CreatedAt, nil
 }
 
 func (r *GormConfigRepository) DeleteTemplate(id uint) error {

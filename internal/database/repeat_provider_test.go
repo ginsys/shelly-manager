@@ -59,10 +59,6 @@ func TestNotificationRepeatProviders(t *testing.T) {
 			failed := notification.NotificationChannel{Name: "f", Type: "webhook", Config: json.RawMessage(`{"url":"http://192.0.2.1/hook"}`)}
 			require.Error(t, mail.CreateChannel(&failed))
 			assert.Zero(t, failed.ID, "a create that failed reported an id")
-			// A rule reads its channel, and PostgreSQL cannot read one back (ginsys/shelly-manager#980).
-			if target.name == "postgresql" {
-				return
-			}
 
 			locktest.FailCommits(t, db, 1)
 			rule := notification.NotificationRule{Name: "r", ChannelID: channel.ID}

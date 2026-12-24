@@ -93,14 +93,42 @@ func testTemplateCreatedAt(t *testing.T, targets []upgradeTarget) {
 					"AND description = 'no time'", template.ID).Row().Scan(&without))
 				assert.EqualValues(t, 1, without)
 
-				// An id with no row is inserted, as before, with a creation time of its own.
-				require.NoError(t, db.Delete(&ConfigTemplate{}, template.ID).Error)
-				answered = update(template.ID+100, "new", time.Time{})
-				assert.False(t, answered.IsZero(), "the answer to an insert has no creation time")
-				var inserted ConfigTemplate
-				require.NoError(t, db.First(&inserted, template.ID+100).Error)
-				assert.Equal(t, "new", inserted.Description)
-				assert.False(t, inserted.CreatedAt.IsZero(), "an inserted row has no creation time")
+				count := func() (n int64) {
+					t.Helper()
+					require.NoError(t, db.Model(&ConfigTemplate{}).Count(&n).Error)
+					return n
+				}
+				// An id with no row stores nothing, also when the request has the name of another
+				// template: MySQL applied the insert to that row.
+				refused := func(id uint) {
+					t.Helper()
+					_, err := way.update(t, still, id, "unwanted", time.Time{})
+					assert.ErrorIs(t, err, configuration.ErrTemplateNotFound)
+				}
+				refused(template.ID + 100)
+				assert.EqualValues(t, 1, count())
+				var kept ConfigTemplate
+				require.NoError(t, db.First(&kept, template.ID).Error)
+				assert.Equal(t, "no time", kept.Description)
+
+				// A row that is deleted between the read and the save stays deleted, with and without a
+				// creation time.
+				deletedBeforeSave := func(id uint) {
+					t.Helper()
+					require.NoError(t, still.Callback().Update().Before("gorm:update").Register("test:delete",
+						func(d *gorm.DB) {
+							assert.NoError(t, d.Session(&gorm.Session{NewDB: true}).
+								Exec("DELETE FROM config_templates WHERE id = ?", id).Error)
+						}))
+					defer func() { require.NoError(t, still.Callback().Update().Remove("test:delete")) }()
+					refused(id)
+					assert.Zero(t, count())
+				}
+				deletedBeforeSave(template.ID)
+				stamped := &ConfigTemplate{Name: "kept", Scope: "global",
+					Config: json.RawMessage(`{"a":1}`), CreatedAt: created}
+				require.NoError(t, db.Create(stamped).Error)
+				deletedBeforeSave(stamped.ID)
 			})
 		}
 	}
