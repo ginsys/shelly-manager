@@ -171,12 +171,15 @@ A new container keeps the volume. Losing the volume loses all of it, so keep cop
 
 ## Back up
 
-1. On the web page, open **Export & Import**, then **Backup Management**, and create a backup.
+1. On the web page, open **Export & Import**, then **Backup Management**, and create a backup. Keep the Output
+   Directory that the form proposes, `./data/backups`.
 2. Copy the backups to the folder `backups` beside `compose.yaml`.
 
    ```sh
    docker compose cp shelly-manager:/data/exports/. ./backups
    ```
+
+   A backup made on the web page is then in `backups/data/backups`.
 
 ## Upgrade
 
@@ -204,17 +207,15 @@ A new container keeps the volume. Losing the volume loses all of it, so keep cop
 
 Those images keep backups and exports inside the container, and a new container does not have them. If you
 ran one in another way than on this page, these steps bring its devices and settings into this installation,
-with a backup. This works with SQLite. Keep the old container until the new server shows your devices.
+with a backup. This works with SQLite. Keep the downloaded file until the new server shows your devices.
 
 1. [Make the folder](#make-the-folder) and run the commands below in it.
-2. On the old web page, create a backup.
-3. Copy it out of the old container, then stop that container, which frees its port. `<container>` is the old
-   container's name.
+2. On the old web page, open **Export & Import**, then **Backup Management**. Create a backup, download it, and
+   put the file into that folder.
+3. Stop the old container, which frees its port. `<container>` is its name.
 
    ```sh
-   docker cp <container>:/app/data ./shelly-old-data
    docker stop <container>
-   ls shelly-old-data/backups
    ```
 
 4. Start the new server once, which makes the volume, and stop it.
@@ -224,10 +225,12 @@ with a backup. This works with SQLite. Keep the old container until the new serv
    docker compose stop
    ```
 
-5. Copy your backup in and restore it, with its name from step 3 in place of `<file>`.
+5. Copy your backup in and restore it, with the name of the downloaded file in place of `<file>`. The `chmod`
+   lets the server's user read it.
 
    ```sh
-   docker compose cp shelly-old-data/backups/<file> shelly-manager:/data/exports/
+   chmod 644 <file>
+   docker compose cp <file> shelly-manager:/data/exports/
    docker compose run --rm shelly-manager ./shelly-manager restore /data/exports/<file>
    ```
 
@@ -282,16 +285,16 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
    docker compose stop
    ```
 
-2. Find the backup.
+2. Find the backup. The web page's form proposes a folder below `/data/exports`, so search the whole of it.
 
    ```sh
-   docker compose run --rm shelly-manager ls /data/exports
+   docker compose run --rm shelly-manager find /data/exports -name '*.sqlite*'
    ```
 
-3. Restore it, with its name in place of `<file>`.
+3. Restore it, with its full path from step 2 in place of `<path>`.
 
    ```sh
-   docker compose run --rm shelly-manager ./shelly-manager restore /data/exports/<file>
+   docker compose run --rm shelly-manager ./shelly-manager restore <path>
    ```
 
 4. Set `TAG` in `.env` back to the old version, check it with `docker compose config --images`, then
