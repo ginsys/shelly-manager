@@ -16,7 +16,8 @@ The commands below use the namespace `shelly-manager`, and `vX.Y.Z` for the vers
 
 ## Get the files of a release
 
-Releases up to v0.7.0-beta.1 do not have this download.
+**The first release after v0.7.0-beta.1 is the first one with this download.** v0.7.0-beta.1 and older
+releases have no such file, so for them the first `curl` command below fails.
 
 ```sh
 mkdir -p shelly && cd shelly
