@@ -9,9 +9,10 @@ metadata:
     app.kubernetes.io/name: shelly-agent
 spec:
   # Never two: they would share the card. A StatefulSet makes a new pod only when the old one is gone, also after
-  # somebody deleted it, which a Deployment does not.
+  # somebody deleted it, which a Deployment does not. A forced delete skips that wait.
   replicas: 1
-  # So that a corrected template replaces a pod that never became ready.
+  # So that a corrected template replaces a pod that never became ready. Not with the Kubernetes feature
+  # MaxUnavailableStatefulSet on (off by default): delete the pod then.
   podManagementPolicy: Parallel
   selector:
     matchLabels:

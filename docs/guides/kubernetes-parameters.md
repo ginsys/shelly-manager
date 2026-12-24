@@ -35,7 +35,7 @@ combination, and a misspelled name, stop the ResourceSet with a message, such as
 | `internalTLSSecret` | required with a route or `agent.enabled` | Certificate of the pod, for the traffic from the gateway and from the agent. It covers `shelly-manager.<namespace>.svc` |
 | `internalTLSCAConfigMap` | required for `httproute` and `agent.enabled` | The CA that signed it, as `ca.crt`. The Gateway API and the agent read it from a ConfigMap |
 | `caBundleSecret` | none | Private CA of an external PostgreSQL |
-| `agent.enabled` | `false` | Runs one [Wi-Fi agent](kubernetes.md#the-wi-fi-agent) in the cluster. A task carries your Wi-Fi password, so the agent reaches the server over HTTPS only |
+| `agent.enabled` | `false` | Runs one [Wi-Fi agent](kubernetes.md#the-wi-fi-agent) in the cluster. A task carries your Wi-Fi password, so the package gives the agent an `https://` address of the server |
 | `agent.nodeSelector`, `interface`, `seedSecret` | required with `agent.enabled` | Labels of the node; the one Wi-Fi card of that node the agent may use, such as `wlan1`; the Secret with the agent's seed. With the agent off they do nothing |
 | `agentKeySecret` | required with `agent.enabled` | Secret with the agent key, for an agent in the cluster or outside it |
 | `metrics.keySecret` | none | Opens the Prometheus address `/api/v1/metrics/prometheus` for this key |

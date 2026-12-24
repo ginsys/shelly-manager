@@ -28,19 +28,28 @@ For an installation made as [Install Shelly Manager on Kubernetes](kubernetes.md
 <a id="your-database"></a>`<host>`, `<port>`, `<user>` and `<database>` are those of your installation: for
 PostgreSQL `database.host`, `port`, `user` and `name`, for MySQL those in the DSN of your Secret. Take them from
 there every time: with other values a command can read, and later drop, another database. Keep the single quotes:
-they keep a name with a space in one piece. These commands do not cover a name that itself holds a quote or a
-backtick, and MySQL's commands do not take a database name that starts with a dash. Keep `--protocol=TCP` for MySQL, or `localhost` means the local socket whatever `-P` says. Connect with the TLS setting your
-installation uses: `PGSSLMODE` for PostgreSQL, and with a `caBundleSecret` also `PGSSLROOTCERT`, the path of a
-copy of its `ca.crt`; `--ssl-mode` for MySQL.
+they keep a name with a space in one piece. These commands do not cover a name that holds a quote or a backtick, or
+that starts with a dash. Keep `--protocol=TCP` for MySQL, or `localhost` means the local socket whatever `-P` says.
+Connect with the TLS setting your installation uses: `PGSSLMODE` for PostgreSQL, and with a `caBundleSecret` also
+`PGSSLROOTCERT`, the path of a copy of its `ca.crt`; `--ssl-mode` for MySQL.
 
 The scheduled backups of `database.backup` are for the loss of the whole database. CloudNativePG restores them
 into a new cluster, which you then connect as an `external` one.
 
 ## Upgrade
 
-Back up, then change the tag of your OCIRepository. Upgrade one release at a time. If you set `images.server` or
-`images.agent`, change it to the same version together with the tag, or the old image stays. The agent in the
-cluster is replaced after the server is ready. Update an agent outside the cluster together with the server.
+Upgrade one release at a time. Back up, then get the package of the new version and apply its prerequisites, every
+time and before you change the tag:
+
+```sh
+mkdir -p shelly-manager-deploy
+flux pull artifact oci://ghcr.io/ginsys/shelly-manager/deploy:vX.Y.Z --output shelly-manager-deploy
+kubectl -n shelly-manager apply -k shelly-manager-deploy/prerequisites
+```
+
+Then change the tag of your OCIRepository. If you set `images.server` or `images.agent`, change it to the same
+version together with the tag, or the old image stays. The agent in the cluster is replaced after the server is
+ready. Update an agent outside the cluster together with the server.
 
 - With SQLite the old pod stops before the new one starts, so there is a short stop.
 - With PostgreSQL or MySQL a new pod starts before an old one stops. The new server upgrades the database while
@@ -73,8 +82,8 @@ separately, so the old version could start again in between.
    kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-manager
    ```
 
-2. Change the tag or the parameters. Wait until the ResourceSet is ready and the Deployment names the image you
-   expect.
+2. Change the tag or the parameters. Before a newer tag, apply the prerequisites of that version, as in
+   [Upgrade](#upgrade). Wait until the ResourceSet is ready and the Deployment names the image you expect.
 3. Set `stopped: false`.
 
 Changing to another database moves no data.
@@ -82,9 +91,9 @@ Changing to another database moves no data.
 ## Go back
 
 If the older version may still use the database, set the older tag, together with `images.server` and
-`images.agent` if you set them. The older server checks this itself: where it may not use the database, it does
-not become ready. Then restore the backup you made before the upgrade.
-Everything written after it is lost.
+`images.agent` if you set them, and remove parameters that only the newer version knows. The older server checks
+this itself: where it may not use the database, it does not become ready. Then restore the backup you made before
+the upgrade. Everything written after it is lost.
 
 1. [Stop](#stop-change-start). The server does not need to work for this.
 2. [Restore](#restore).
@@ -103,11 +112,18 @@ not start and says so: set the newer tag again.
 again the tasks that waited when you made the backup, with their Wi-Fi passwords, and an agent runs them as soon
 as the server is back.
 
-1. Before the server starts on the restored database, stop the agent: in the cluster set `agent.enabled: false`,
-   outside it run `docker compose stop agent` on its machine.
-2. Start the server and cancel the old tasks on the Provisioning Tasks page.
-3. Start the agent again, and look at the Provisioning Agents page. The agents are as they were at the backup: one
-   you removed or rejected since is back, and one you approved since asks for approval again.
+1. Before the server starts on the restored database, stop the agent. In the cluster set `agent.enabled: false`,
+   and wait until this shows no pod:
+
+   ```sh
+   kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-agent
+   ```
+
+   Outside the cluster, run `docker compose stop agent` on the agent's machine.
+2. Start the server. Cancel the old tasks on the Provisioning Tasks page, and on the Provisioning Agents page remove
+   or reject the agents that you do not want. The agents are as they were at the backup: one you removed or rejected
+   since is back.
+3. Only then start the agent again. One that you approved after the backup asks for approval again.
 
 ### Restore SQLite
 
@@ -117,7 +133,7 @@ the backup, keeps the present file as `/data/shelly.db.pre-restore`, and refuses
 1. Get the file of the version you run now:
 
    ```sh
-   mkdir shelly-manager-deploy
+   mkdir -p shelly-manager-deploy
    flux pull artifact oci://ghcr.io/ginsys/shelly-manager/deploy:vX.Y.Z --output shelly-manager-deploy
    ```
 
@@ -221,5 +237,6 @@ The agent in the cluster needs its own restart after a change of its key, its se
 kubectl -n shelly-manager rollout restart statefulset/shelly-agent --field-manager=flux-client-side-apply
 ```
 
-A new seed is a new identity, which you approve again. For the agent key, an agent outside the cluster needs the
-new key on its machine and a restart.
+A new seed is a new identity, which you approve again. Remove or reject the old one on the Provisioning Agents
+page: it stays approved otherwise, also when you changed the seed because it leaked. For the agent key, an agent
+outside the cluster needs the new key on its machine and a restart.

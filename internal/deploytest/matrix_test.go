@@ -30,6 +30,10 @@ func TestEveryOptionRenders(t *testing.T) {
 				want["rollingUpdate"] = map[string]any{"maxSurge": 1, "maxUnavailable": 0}
 			}
 			assert.Equal(t, want, dep.Get("spec", "strategy"))
+			// "stopped" stops the server only: an agent keeps its one pod.
+			if agent := r.Find("StatefulSet", "shelly-agent"); agent != nil {
+				assert.Equal(t, 1, agent.Get("spec", "replicas"))
+			}
 
 			data := volume(t, dep, "data")
 			if c.volume == "claim" {

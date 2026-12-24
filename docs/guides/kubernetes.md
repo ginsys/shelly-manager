@@ -31,8 +31,8 @@ two ways:
 
 - It may create Kustomizations and ResourceSets. One without a `serviceAccountName` runs as the controller's
   own account, unless Flux and the Flux Operator run with `--default-service-account`.
-- It may create Deployments. A pod can mount any Secret and use any ServiceAccount of the namespace, and can be
-  privileged unless Pod Security forbids it.
+- It may create Deployments and StatefulSets. Their pods can mount any Secret and use any ServiceAccount of the
+  namespace, and can be privileged unless Pod Security forbids it.
 
 So give nobody else write access to your parameter file, and use the namespace for nothing else.
 
@@ -147,7 +147,7 @@ Without a route, reach the server from your machine with
 
 ## Change
 
-Edit the parameters and commit. The server pods are replaced. A new parameter file that is refused changes
+Edit the parameters and commit. The pods that the change reaches are replaced. A new parameter file that is refused changes
 nothing: the pods keep running and the ResourceSet shows the reason. For a new version or another database, read
 [Upgrade, back up and restore](kubernetes-upgrade-and-recovery.md) first.
 
@@ -183,8 +183,10 @@ To set it up:
    ```sh
    openssl rand -hex 32 | tr -d '\n' |
      kubectl -n shelly-manager create secret generic shelly-agent-key --from-file=agent-api-key=/dev/stdin
-   docker run --rm --network none ghcr.io/ginsys/shelly-provisioner:vX.Y.Z ./shelly-provisioner seed |
+   seed=$(docker run --rm --network none ghcr.io/ginsys/shelly-provisioner:vX.Y.Z ./shelly-provisioner seed) &&
+     printf '%s' "$seed" |
      kubectl -n shelly-manager create secret generic shelly-agent-seed --from-file=agent-seed=/dev/stdin
+   unset seed
    ```
 
 3. Create the certificate of the pod and the ConfigMap with its CA, as in step 4 of [Install](#install), also when
@@ -202,8 +204,9 @@ To set it up:
      seedSecret: shelly-agent-seed
    ```
 
-**Then check the agent yourself.** The installation reads ready also when the agent does not run, so that a node
-cannot stop an install or an upgrade.
+**Then check the agent yourself.** The installation reads ready also when the agent does not run on its node, so
+that a node cannot stop an install or an upgrade. An object that Kubernetes refuses is different: then the
+installation is not ready.
 
 ```sh
 kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-agent
@@ -215,7 +218,8 @@ shows the same one as pending: compare them and approve it. What it looks like w
 
 | You see | Cause, and where to read it |
 |---|---|
-| no pod | `kubectl -n shelly-manager describe statefulset shelly-agent`: Pod Security refuses it. With no StatefulSet, the ResourceSet shows a refused parameter |
+| no pod | `kubectl -n shelly-manager describe statefulset shelly-agent`: its events say why, for example Pod Security |
+| no StatefulSet | The ResourceSet shows a refused parameter. Or `kubectl -n shelly-manager describe kustomization shelly-manager-agent` shows what Kubernetes refused, such as a wrong node label or a request above its limit |
 | `Pending` | No node fits `agent.nodeSelector`: `kubectl -n shelly-manager describe pod shelly-agent-0` |
 | `ContainerCreating` that stays | In the same `describe`: the node has no D-Bus socket, or a Secret, the ConfigMap or one of their keys is missing |
 | `The Wi-Fi card cannot be used` in the log | The `problem` field says why: the card's name, NetworkManager, or the user of step 1 |
@@ -224,8 +228,9 @@ shows the same one as pending: compare them and approve it. What it looks like w
 Correct the parameter and commit: the pod is replaced. If the old pod stays, delete it with
 `kubectl -n shelly-manager delete pod shelly-agent-0`.
 
-**Never two agents.** Kubernetes makes a new agent pod only when the old one is gone. So a node that is lost keeps
-its pod, and no other starts: once you are sure that the node is off, remove the pod with
+**Never two agents,** unless you force it. Kubernetes makes a new agent pod only when the old one is gone. So a
+node that is lost keeps its pod, and no other starts. A forced delete does not wait for the old agent to stop: only
+once you are sure that the node is off, remove the pod with
 `kubectl -n shelly-manager delete pod shelly-agent-0 --force --grace-period=0`.
 
 `agent.enabled: false` removes the agent and changes nothing else.
