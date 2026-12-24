@@ -49,7 +49,8 @@ Pin the new tag for **both** images, in the place your install keeps it.
 | Kubernetes without Flux | the release's files that you download; follow [Upgrade](kubernetes-without-flux.md#upgrade) of that guide for this install |
 | The provisioner on a host | download the archive of the tag and `SHA256SUMS`, run `sha256sum -c --ignore-missing SHA256SUMS`, unpack the archive and replace the `shelly-provisioner` binary |
 
-Then stop the old manager and start the new one (on a rolling update, scale it to 0 first). An older manager
+Then stop the old manager and start the new one (on a rolling update, scale it to 0 first). This is not for
+Kubernetes, where your guide says when to stop the server. An older manager
 does not take the upgrade lock, and with SQLite it still has the file open. At start the new one upgrades the
 database, and **an upgrade cannot be undone**: this is why the backup comes first. Read
 [the database upgrade guide](database-upgrade.md) for how the upgrade runs and what the repair does.
@@ -62,6 +63,10 @@ and the next start repeats the step. This page gives no way back from that state
 
 ## Roll back
 
+**On Kubernetes, do not follow the steps below.** Follow Go back of your install:
+[with Flux](kubernetes-upgrade-and-recovery.md#go-back) or
+[without Flux](kubernetes-without-flux.md#go-back).
+
 A restore is staged on a **running** manager and applied at the **next start** of the manager, so
 the order matters:
 
@@ -69,9 +74,7 @@ the order matters:
    **Stage restore**; through the API it is `POST /api/v1/import/restore` with the backup's id. The
    [export and import guide](export-import-system.md#restoring-a-backup-sqlite) has the checks and the
    space it needs.
-2. Stop the manager. For a rolling update, scale to 0 first. On Kubernetes follow Go back of your install
-   instead of these steps: [with Flux](kubernetes-upgrade-and-recovery.md#go-back) or
-   [without Flux](kubernetes-without-flux.md#go-back).
+2. Stop the manager. For a rolling update, scale to 0 first.
 3. Pin the previous tag for both images, as above.
 4. Start the manager. The previous version applies the staged backup before it opens the database, then
    migrates it.

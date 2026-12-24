@@ -8,7 +8,7 @@ The commands below use the namespace `shelly-manager`, and `vX.Y.Z` for the vers
 
 ## What you need first
 
-- **kubectl 1.21 or later.** Your folder uses Components.
+- **kubectl 1.27 or later.** An older one may not render your folder.
 - A cluster with a default StorageClass, for SQLite.
 - Pods that can reach your Shelly devices over HTTP.
 - For a route: an Ingress controller, or **Gateway API 1.4 or later** with a Gateway that admits routes from
@@ -374,8 +374,13 @@ be undone.**
    ```
 
 With SQLite the old pod stops before the new one starts, so there is a short stop. With PostgreSQL or MySQL a
-new pod starts before an old one stops. If the new server does not become ready, or you skip a release, stop the
-server first (step 1 of [Go back](#go-back)) and then apply.
+new pod starts before an old one stops.
+
+When you skip a release, stop the server first (step 1 of [Go back](#go-back)) and then apply.
+
+If the new server does not become ready, look why, as under [Go back](#go-back). Stop the server and apply again
+only when the log of the new pod says `Database upgrade is waiting for these servers to stop`. For any other
+reason, such as an image that cannot be fetched, correct that reason instead.
 
 ## Go back
 
