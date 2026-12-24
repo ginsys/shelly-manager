@@ -3,14 +3,21 @@ package restore
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
 // ErrLocked means another program holds the lock in a way that shuts this one out.
 var ErrLocked = errors.New("the database is locked by another shelly-manager program")
 
-// LockPath is the file that a server and the restore command lock.
-func LockPath(live string) string { return live + ".lock" }
+// LockPath is the file that a server and the restore command lock. It lies beside the database file,
+// also where live is a link to it, so that the link and the file's own path meet on one lock.
+func LockPath(live string) string {
+	if file, err := filepath.EvalSymlinks(live); err == nil {
+		live = file
+	}
+	return live + ".lock"
+}
 
 // Lock locks the database for this program until release is called or the process ends. A program that
 // opens the database takes it shared; the restore command takes it exclusive. It does not wait:

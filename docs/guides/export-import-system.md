@@ -171,7 +171,7 @@ drops a restore that was staged on the web page.
 
 The command knows that a server runs from a lock on `<database file>.lock`, which the
 shelly-manager programs hold while they have the database open by a plain path, not by a `file:`
-address. A server does not start while a restore holds that lock. A mount whose locks stay local
+address. For a linked path the lock lies beside the file the link points to. A server does not start while a restore holds that lock. A mount whose locks stay local
 (for example NFS with `local_lock`) does not show a server on another machine. Where the lock
 cannot be taken for another reason, the server warns and runs, and the command refuses while that
 lasts. Stop such a server yourself: it stays unseen when the lock works again.

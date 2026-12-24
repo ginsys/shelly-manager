@@ -274,6 +274,24 @@ func TestRestoreCommand(t *testing.T) {
 		r.refused(t, backup, "stop the server")
 	})
 
+	t.Run("a server on a linked path shuts out the command on the real path", func(t *testing.T) {
+		r := newRestoreRig(t, binary)
+		backup := r.backedUp(t)
+		file, link := r.live, filepath.Join(r.dir, "link.db")
+		if err := os.Symlink(file, link); err != nil {
+			t.Fatalf("link: %v", err)
+		}
+		r.move(t, link)
+		server, _ := r.server(t)
+		if err := server.Process.Signal(syscall.SIGSTOP); err != nil {
+			t.Fatalf("stop: %v", err)
+		}
+		defer func() { _ = server.Process.Signal(syscall.SIGCONT) }()
+		r.move(t, file)
+
+		r.refused(t, backup, "stop the server")
+	})
+
 	t.Run("a backup that cannot be restored refuses", func(t *testing.T) {
 		r := newRestoreRig(t, binary)
 		backup := r.backedUp(t)
@@ -379,6 +397,10 @@ func TestRestoreCommand(t *testing.T) {
 		}
 		if err := os.Symlink(r.live+".real", r.live); err != nil {
 			t.Fatalf("link: %v", err)
+		}
+		// A server on the link leaves its lock file beside the target; the one above ran before the link.
+		if err := os.WriteFile(r.live+".real.lock", nil, 0o600); err != nil {
+			t.Fatalf("write: %v", err)
 		}
 		r.refused(t, backup, "is a link")
 	})
