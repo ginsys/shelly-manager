@@ -148,6 +148,14 @@ func classifyConnectError(err error) *connectFailure {
 		}
 	case errors.Is(err, context.Canceled):
 		failure.kind = kindCanceled
+	// The driver joins the errors of all addresses it tried. An address that
+	// answers with a wrong certificate says more than one that does not answer,
+	// so the TLS kinds come before the network ones.
+	case errors.As(err, &verifyErr), errors.As(err, &unknownAuthority),
+		errors.As(err, &hostnameErr), errors.As(err, &invalidCert):
+		failure.kind = kindTLSVerify
+	case errors.As(err, &alertErr), errors.As(err, &recordErr):
+		failure.kind = kindTLSHandshke
 	case errors.Is(err, context.DeadlineExceeded), pgconn.Timeout(err),
 		errors.As(err, &netErr) && netErr.Timeout(), errors.Is(err, syscall.ETIMEDOUT):
 		failure.kind = kindTimeout
@@ -159,11 +167,6 @@ func classifyConnectError(err error) *connectFailure {
 		failure.kind = kindReset
 	case errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH):
 		failure.kind = kindUnreachable
-	case errors.As(err, &verifyErr), errors.As(err, &unknownAuthority),
-		errors.As(err, &hostnameErr), errors.As(err, &invalidCert):
-		failure.kind = kindTLSVerify
-	case errors.As(err, &alertErr), errors.As(err, &recordErr):
-		failure.kind = kindTLSHandshke
 	case errors.As(err, &coded):
 		// The SQLite driver's error: its result code is a number, its text
 		// quotes the SQL's identifiers.
