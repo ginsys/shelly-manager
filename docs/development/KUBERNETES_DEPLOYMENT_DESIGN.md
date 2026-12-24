@@ -242,7 +242,8 @@ secret value, and `settings` accepts no setting that could hold one or that chan
 - **Misspelled name:** also refused. Flux itself has no list of valid names, so the template holds one (5.1).
 - **Changed parameter:** the server pods are replaced.
 - **Changed Secret:** the pods are not replaced. Restart the server with
-  `kubectl rollout restart deployment/shelly-manager`. While the pods are replaced, some accept the old key and some
+  `kubectl rollout restart deployment/shelly-manager --field-manager=flux-client-side-apply` (without that option
+  Flux undoes the restart). While the pods are replaced, some accept the old key and some
   the new one. If a key leaked, use `stopped: true` instead, so that the old key is dead at once. For the agent key,
   change it in the agent too and restart the agent.
 
