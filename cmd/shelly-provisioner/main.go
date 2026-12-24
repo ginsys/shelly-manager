@@ -429,15 +429,18 @@ func provisionDevices(cmd *cobra.Command, targetSSID, targetPassword string) {
 			continue
 		}
 
+		message := fmt.Sprint(provisioning.SettingsSentResult(result.NotTaken)["message"])
 		logger.WithFields(map[string]any{
 			"device_mac":  device.MAC,
 			"device_name": result.DeviceName,
 			"duration":    result.Duration,
 			"component":   "provision",
-		}).Info(provisioning.SettingsSentMessage)
+		}).Info(message)
 
-		fmt.Printf("✅ %s\n", provisioning.SettingsSentMessage)
-		fmt.Printf("   Device Name: %s\n", result.DeviceName)
+		fmt.Printf("✅ %s\n", message)
+		if result.NameTaken() {
+			fmt.Printf("   Device Name: %s\n", result.DeviceName)
+		}
 		fmt.Printf("   Duration: %s\n", result.Duration.String())
 		fmt.Printf("   Steps: %d/%d successful\n",
 			countSuccessfulSteps(result.Steps), len(result.Steps))
@@ -609,7 +612,7 @@ func pollForTasks(ctx context.Context) error {
 
 	// Process each task
 	for _, task := range tasks {
-		if err := processTask(ctx, task); err != nil {
+		if outcome, err := processTask(ctx, task); err != nil {
 			logger.WithFields(map[string]any{
 				"task_id":   task.ID,
 				"task_type": task.Type,
@@ -633,10 +636,6 @@ func pollForTasks(ctx context.Context) error {
 			}).Info("Task completed successfully")
 
 			// Update task status to completed. A provisioning run says what it could not check.
-			var outcome map[string]interface{}
-			if task.Type == "provision_device" || task.Type == provisioning.TaskNamedDevice {
-				outcome = provisioning.SettingsSentResult()
-			}
 			if updateErr := apiClient.UpdateTaskStatus(task.ID, "completed", outcome, ""); updateErr != nil {
 				logger.WithFields(map[string]any{
 					"task_id":   task.ID,
@@ -658,8 +657,9 @@ func testAPIConnectivity() error {
 	return apiClient.TestConnectivity()
 }
 
-// processTask processes a single provisioning task from the API server
-func processTask(ctx context.Context, task *provisioning.ProvisioningTask) error {
+// processTask processes a single provisioning task from the API server and returns what to report as its
+// result, nil for a task that reports none.
+func processTask(ctx context.Context, task *provisioning.ProvisioningTask) (map[string]interface{}, error) {
 	logger.WithFields(map[string]any{
 		"task_id":     task.ID,
 		"task_type":   task.Type,
@@ -672,27 +672,27 @@ func processTask(ctx context.Context, task *provisioning.ProvisioningTask) error
 	case "provision_device", provisioning.TaskNamedDevice:
 		return processDeviceProvisioningTask(ctx, task)
 	case "discover_devices":
-		return processDeviceDiscoveryTask(ctx, task)
+		return nil, processDeviceDiscoveryTask(ctx, task)
 	default:
-		return fmt.Errorf("unknown task type: %s", task.Type)
+		return nil, fmt.Errorf("unknown task type: %s", task.Type)
 	}
 }
 
 // processDeviceProvisioningTask handles device provisioning tasks
-func processDeviceProvisioningTask(ctx context.Context, task *provisioning.ProvisioningTask) error {
+func processDeviceProvisioningTask(ctx context.Context, task *provisioning.ProvisioningTask) (map[string]interface{}, error) {
 	if task.TargetSSID == "" {
-		return fmt.Errorf("target SSID is required for provisioning task")
+		return nil, fmt.Errorf("target SSID is required for provisioning task")
 	}
 
 	// First discover available devices
 	devices, err := provisioningManager.DiscoverUnprovisionedDevices(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to discover devices: %w", err)
+		return nil, fmt.Errorf("failed to discover devices: %w", err)
 	}
 
 	named := task.Type == provisioning.TaskNamedDevice
 	if len(devices) == 0 && !named {
-		return fmt.Errorf("no unprovisioned devices found")
+		return nil, fmt.Errorf("no unprovisioned devices found")
 	}
 
 	var targetDevice provisioning.UnprovisionedDevice
@@ -708,7 +708,7 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 			}
 		}
 		if !found {
-			return fmt.Errorf("no new device with the network name %q is in range", name)
+			return nil, fmt.Errorf("no new device with the network name %q is in range", name)
 		}
 	} else if task.DeviceMAC != "" {
 		// Find specific device by MAC
@@ -720,7 +720,7 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 			}
 		}
 		if !found {
-			return fmt.Errorf("device with MAC %s not found", task.DeviceMAC)
+			return nil, fmt.Errorf("device with MAC %s not found", task.DeviceMAC)
 		}
 	} else {
 		// Use the first available device
@@ -731,7 +731,7 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 	}
 
 	if !found {
-		return fmt.Errorf("no suitable device found")
+		return nil, fmt.Errorf("no suitable device found")
 	}
 
 	// Create provisioning request from task config
@@ -773,18 +773,19 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 	// Execute provisioning
 	result, err := provisioningManager.ProvisionDevice(ctx, targetDevice, request)
 	if err != nil {
-		return fmt.Errorf("device provisioning failed: %w", err)
+		return nil, fmt.Errorf("device provisioning failed: %w", err)
 	}
 
+	outcome := provisioning.SettingsSentResult(result.NotTaken)
 	logger.WithFields(map[string]any{
 		"task_id":     task.ID,
 		"device_mac":  targetDevice.MAC,
 		"device_name": result.DeviceName,
 		"duration":    result.Duration,
 		"component":   "agent",
-	}).Info(provisioning.SettingsSentMessage)
+	}).Info(fmt.Sprint(outcome["message"]))
 
-	return nil
+	return outcome, nil
 }
 
 // processDeviceDiscoveryTask handles device discovery tasks

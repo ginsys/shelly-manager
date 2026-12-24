@@ -308,8 +308,10 @@ var provisionCmd = &cobra.Command{
 				continue
 			}
 
-			fmt.Printf("✅ %s\n", provisioning.SettingsSentMessage)
-			fmt.Printf("   Device Name: %s\n", result.DeviceName)
+			fmt.Printf("✅ %s\n", provisioning.SettingsSentResult(result.NotTaken)["message"])
+			if result.NameTaken() {
+				fmt.Printf("   Device Name: %s\n", result.DeviceName)
+			}
 			fmt.Printf("   Duration: %s\n", result.Duration.String())
 			fmt.Printf("   Steps: %d/%d successful\n",
 				countSuccessfulSteps(result.Steps), len(result.Steps))

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"maps"
 	"strings"
@@ -47,6 +48,12 @@ var (
 
 // MaxProvisionerValueLen is the longest id, type or status, in characters, that the registry columns hold.
 const MaxProvisionerValueLen = 191
+
+// What an agent reports about a task is stored with it, within these bounds.
+const (
+	MaxTaskErrorLen    = 1000 // characters; a longer error is cut
+	MaxTaskResultBytes = 4096 // as JSON; a larger result is not stored
+)
 
 // legacyAgentIDPrefix starts the id the shipped agent derives from its hostname, which may hold any byte.
 const legacyAgentIDPrefix = "provisioner-"
@@ -348,7 +355,8 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 // UpdateTaskStatus sets a task's status. An agent may update only a task assigned to it: an unassigned
 // or unknown task is nobody's, so an agent gets ErrForbidden for both and learns nothing about which
 // ids exist. The admin key gets ErrTaskNotFound for an unknown task. A non-nil report replaces what an
-// earlier one left in config["_result"] and config["_error"]; a nil one leaves both.
+// earlier one left in config["_result"] and config["_error"]; a nil one leaves both. A canceled task stays
+// canceled, with the report kept beside the cancel, unless the admin key sets it to pending.
 func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor ProvisionerActor, taskID, status string, report map[string]interface{}, now time.Time) (ProvisioningTask, error) {
 	var task ProvisioningTask
 	err := s.tx(ctx, func(tx *gorm.DB) error {
@@ -393,18 +401,24 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 				return ErrSecretRemoved
 			}
 		}
-		// The outcome belongs to the status it came with: a new report or a new status replaces it.
-		if report != nil || status != task.Status {
-			if task.Config == nil && report != nil {
-				task.Config = map[string]interface{}{}
+		switch {
+		case canceled(task) && (!actor.Privileged || status != "pending"):
+			keepLateReport(&task, status, report)
+		default:
+			// The outcome belongs to the status it came with: a new report or a new status replaces it.
+			if report != nil || status != task.Status {
+				if task.Config == nil && report != nil {
+					task.Config = map[string]interface{}{}
+				}
+				dropOutcome(&task)
+				maps.Copy(task.Config, report)
 			}
-			dropOutcome(&task)
-			maps.Copy(task.Config, report)
+			task.Status = status
+			if !taskCanRun(status) {
+				removeSecrets(&task)
+			}
 		}
-		task.Status, task.UpdatedAt = status, now
-		if !taskCanRun(status) {
-			removeSecrets(&task)
-		}
+		task.UpdatedAt = now
 		// UpdateColumns: Updates would replace the caller's time with its own.
 		return tx.Model(&task).Select("Status", "Config", "UpdatedAt").UpdateColumns(&task).Error
 	})
@@ -417,7 +431,39 @@ func dropOutcome(task *ProvisioningTask) {
 	delete(task.Config, "_error")
 }
 
-// completeTask completes the task of that id which the actor may complete; none is no error.
+// canceled says whether CancelTask ended the task.
+func canceled(task ProvisioningTask) bool {
+	return task.Status == "failed" && task.Config["_error"] == "canceled"
+}
+
+// keepLateReport puts a report on a canceled task in config["_result"] and leaves the cancel as it is. A
+// later report replaces it. It stays within the bounds of a report: where the agent's result and text do not
+// fit, only what it reported is kept.
+func keepLateReport(task *ProvisioningTask, status string, report map[string]interface{}) {
+	said := "The task was canceled. The agent reported afterwards: " + status + "."
+	message := said
+	late := map[string]interface{}{}
+	result, _ := report["_result"].(map[string]interface{})
+	maps.Copy(late, result)
+	if text, ok := result["message"].(string); ok {
+		message += " " + text
+	}
+	if text, ok := report["_error"].(string); ok {
+		late["error"] = text
+		message += " " + text
+	}
+	if runes := []rune(message); len(runes) > MaxTaskErrorLen {
+		message = string(runes[:MaxTaskErrorLen])
+	}
+	late["late_status"], late["message"] = status, message
+	if raw, err := json.Marshal(late); err != nil || len(raw) > MaxTaskResultBytes {
+		late = map[string]interface{}{"late_status": status, "message": said}
+	}
+	task.Config["_result"] = late
+}
+
+// completeTask completes the task of that id which the actor may complete; none is no error. A setup task
+// and a canceled one stay as they are: a discovery report cannot have done them.
 func completeTask(tx *gorm.DB, actor ProvisionerActor, agentID, taskID string, now time.Time) error {
 	named := tx.Clauses(forUpdate()).Where("task_id = ?", taskID)
 	if !actor.Privileged {
@@ -426,6 +472,9 @@ func completeTask(tx *gorm.DB, actor ProvisionerActor, agentID, taskID string, n
 	var task ProvisioningTask
 	if found := named.Limit(1).Find(&task); found.Error != nil || found.RowsAffected == 0 {
 		return found.Error
+	}
+	if task.Type == "provision_device" || task.Type == "provision_named_device" || canceled(task) {
+		return nil
 	}
 	if task.Status != "completed" {
 		dropOutcome(&task)

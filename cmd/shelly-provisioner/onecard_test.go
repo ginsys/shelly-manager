@@ -93,8 +93,8 @@ func (acceptingProvisioner) ConnectToDeviceAP(context.Context, *provisioning.Unp
 func (acceptingProvisioner) ConfigureWiFi(context.Context, provisioning.UnprovisionedDevice, provisioning.ProvisioningRequest) error {
 	return nil
 }
-func (acceptingProvisioner) ConfigureDevice(context.Context, provisioning.UnprovisionedDevice, provisioning.ProvisioningRequest) error {
-	return nil
+func (acceptingProvisioner) ConfigureDevice(context.Context, provisioning.UnprovisionedDevice, provisioning.ProvisioningRequest) ([]string, error) {
+	return nil, nil
 }
 func (acceptingProvisioner) RebootDevice(context.Context, provisioning.UnprovisionedDevice) error {
 	return nil

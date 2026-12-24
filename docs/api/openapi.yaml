@@ -4671,6 +4671,9 @@ paths:
     put:
       tags: [Provisioning]
       summary: Update task status
+      description: >-
+        A canceled task stays `failed` with the error `canceled`, and the report is kept in its result. Only the
+        admin key sets it to `pending` again.
       operationId: updateTaskStatus
       security:
         - BearerAuth: []
@@ -4735,6 +4738,7 @@ paths:
     post:
       tags: [Provisioning]
       summary: Report discovered devices
+      description: The report completes the task it names, except a device setup task and a canceled task.
       operationId: reportDiscoveredDevices
       security:
         - BearerAuth: []

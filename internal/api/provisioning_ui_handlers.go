@@ -290,9 +290,8 @@ func (h *Handler) createTask(ctx context.Context, taskType, deviceMAC, targetSSI
 // CancelProvisioningTaskUI handles POST /api/v1/provisioning/tasks/{id}/cancel
 //
 // For unassigned tasks this is a clean flip to "failed" with error="canceled".
-// Tasks already picked up by an agent are cancelled best-effort — the agent
-// will push its final status on completion and overwrite ours. Changing that
-// behaviour would require extending the agent protocol (out of scope here).
+// An agent that already holds the task is not stopped: it finishes its run. The task
+// stays canceled, and the agent's report is kept in its result.
 func (h *Handler) CancelProvisioningTaskUI(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
