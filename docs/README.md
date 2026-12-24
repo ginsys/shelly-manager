@@ -83,6 +83,7 @@ docs/
 |----------|-------------|
 | [TESTING.md](testing/TESTING.md) | Test commands, coverage, and CI/CD integration |
 | [testing-strategy.md](testing/testing-strategy.md) | Network test isolation and safety patterns |
+| [CLUSTER_TEST.md](testing/CLUSTER_TEST.md) | Check the Kubernetes deployment on a temporary cluster |
 | [E2E_DEVELOPMENT_CONFIG.md](testing/E2E_DEVELOPMENT_CONFIG.md) | Optimized E2E test configuration |
 | [E2E_TEST_OPTIMIZATION_PLAN.md](testing/E2E_TEST_OPTIMIZATION_PLAN.md) | E2E performance optimization strategy |
 | [TEST_COVERAGE_IMPROVEMENT.md](testing/TEST_COVERAGE_IMPROVEMENT.md) | Test coverage achievements and metrics |

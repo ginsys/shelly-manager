@@ -38,6 +38,7 @@ type environment struct {
 	cluster, builder bool
 	volumes          []string
 	newImages        []string // images this run added, by the name it used
+	byDigest         []string // ids of images of their repositories that were here by digest only
 }
 
 func newEnvironment(ctx context.Context, o options) (*environment, error) {
@@ -195,19 +196,22 @@ func (e *environment) absent(ctx context.Context, image string) (bool, error) {
 }
 
 // remember notes that an image was not there before the run pulls it, so that the removal takes it away.
-// Removing a tag can take a reference by digest of the same repository with it: where one is, the image stays.
+// The pulled image can be one that is here by digest already, without this tag. Removing the tag would take that
+// reference too, so the removal keeps such an image.
 func (e *environment) remember(ctx context.Context, image string) error {
 	gone, err := e.absent(ctx, image)
 	if !gone {
 		return err
 	}
-	tags, err := e.docker(ctx, "image", "ls", "--format", "{{.Tag}}", image[:strings.LastIndex(image, ":")])
+	list, err := e.docker(ctx, "image", "ls", "--no-trunc", "--format", "{{.Tag}} {{.ID}}",
+		image[:strings.LastIndex(image, ":")])
 	if err != nil {
 		return err
 	}
-	if slices.Contains(strings.Fields(tags), "<none>") {
-		fmt.Printf("stays: image %s, its repository is here by digest\n", image)
-		return nil
+	for _, line := range strings.Split(list, "\n") {
+		if id, ok := strings.CutPrefix(line, "<none> "); ok {
+			e.byDigest = append(e.byDigest, id)
+		}
 	}
 	e.newImages = append(e.newImages, image)
 	return nil
@@ -243,10 +247,14 @@ func (e *environment) remove(ctx context.Context) error {
 		note(e.docker(ctx, "buildx", "rm", e.name))
 	}
 	for _, image := range e.newImages {
-		gone, err := e.absent(ctx, image)
-		if err != nil {
+		id, err := e.docker(ctx, "image", "ls", "--quiet", "--no-trunc", image)
+		switch {
+		case err != nil:
 			problems = append(problems, err)
-		} else if !gone {
+		case id == "": // never arrived
+		case slices.Contains(e.byDigest, id):
+			fmt.Printf("stays: image %s, you had it by digest before\n", image)
+		default:
 			if _, err = e.docker(ctx, "image", "rm", image); err != nil {
 				fmt.Printf("stays: image %s (%v)\n", image, err)
 			}
