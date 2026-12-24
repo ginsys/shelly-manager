@@ -60,6 +60,10 @@ The commands use `vX.Y.Z` for the version you install. The releases are listed o
 A value that holds a `$` goes in single quotes, else Compose reads `$name` as a variable
 ([Docker's rules](https://docs.docker.com/reference/compose-file/container-spec/#env_file-format)).
 
+For `TAG`, the admin key, `PUBLISH_ADDRESS` and `PUBLISH_PORT`, a variable of the same name in your shell wins
+over `.env` ([Docker's rules](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)).
+`docker compose config --images` shows the version that would run.
+
 ## Settings
 
 A `SHELLY_` line in `.env` reaches the server. The Compose file sets three itself, and a line for one of them
@@ -76,6 +80,8 @@ in `.env` changes nothing: `SHELLY_SERVER_PORT` (8080 inside the container), `SH
 
 The file runs the server as a [managed deployment](../security/SECURITY_SECRETS.md#managed-deployment): it
 does not start without an admin key, and you change the key in `.env`, not on the web page.
+
+After a change to `.env` on a running server, run `docker compose up -d --wait`.
 
 ## Start it
 
@@ -102,8 +108,9 @@ such as ufw ([Docker's page](https://docs.docker.com/engine/network/packet-filte
   `docker compose up -d --wait`. With Docker Engine older than 28.0.0, computers on the same network segment
   can still reach it ([Docker's page](https://docs.docker.com/engine/network/port-publishing/)).
 
-Then open `http://<your computer>:8080`, or `http://localhost:8080` on the computer itself. The page asks for
-the admin key. It keeps the key for that browser tab.
+Then open `http://<your computer>:8080`, or `http://localhost:8080` on the computer itself. With HTTPS, open
+the `https://` address that your certificate or your proxy covers instead. The page asks for the admin key. It
+keeps the key for that browser tab.
 
 ## Find your devices
 
@@ -125,7 +132,8 @@ Put a reverse proxy in front, or let the server speak HTTPS itself.
 
 **A reverse proxy** on the same computer: set `PUBLISH_ADDRESS=127.0.0.1` and point the proxy at port 8080.
 The proxy must pass WebSocket connections on. If it changes the `Host` header, add the address you open in the
-browser: `SHELLY_SECURITY_CORS_ALLOWED_ORIGINS=https://shelly.example.org`.
+browser: `SHELLY_SECURITY_CORS_ALLOWED_ORIGINS=https://shelly.example.org`. Then run
+`docker compose up -d --wait`: until then the port stays open as before.
 
 **HTTPS in the server:** make a folder `tls` with `tls.crt` and `tls.key`, readable by user 10001. Add a file
 `compose.override.yaml`, which an upgrade does not replace:
@@ -202,8 +210,8 @@ docker cp <container>:/app/data ./shelly-old-data
 ```
 
 With no backup made, the copy holds only empty folders. The web page cannot restore a copied backup;
-[restore it with the server stopped](#if-the-upgraded-server-does-not-start). This page does not move such an
-installation to this `compose.yaml`: it starts with an empty volume.
+`shelly-manager restore <file>` can, [with the server stopped](export-import-system.md#restoring-with-the-server-stopped-sqlite).
+This page does not move such an installation to this `compose.yaml`: it starts with an empty volume.
 
 ## Go back
 
@@ -237,7 +245,9 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
    curl -H "Authorization: Bearer <key>" http://localhost:8080/api/v1/import/restore
    ```
 
-   `last_result` must say `applied`, with the time of this start. With anything else, do not use the server:
+   `last_result` must say `applied`, with the time of this start. An error instead of that answer, such as for
+   a mistyped key, says nothing about the restore: correct the command and ask again. Only where the answer
+   comes and does not say so, do not use the server:
    [restore with the server stopped](#if-the-upgraded-server-does-not-start), with the same backup.
 
 ### If the upgraded server does not start
