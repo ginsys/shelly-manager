@@ -51,6 +51,19 @@ func (r *restoreRig) run(t *testing.T, env []string, args ...string) (string, er
 	return string(out), err
 }
 
+// move sets the configured database path to path.
+func (r *restoreRig) move(t *testing.T, path string) {
+	t.Helper()
+	config, err := os.ReadFile(r.config)
+	if err != nil || !strings.Contains(string(config), r.live) {
+		t.Fatalf("no database path in the configuration: %v\n%s", err, config)
+	}
+	if err := os.WriteFile(r.config, []byte(strings.ReplaceAll(string(config), r.live, path)), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	r.live = path
+}
+
 func (r *restoreRig) restore(t *testing.T, backup string) string {
 	t.Helper()
 	out, err := r.run(t, nil, "restore", backup)
@@ -452,6 +465,52 @@ func TestRestoreCommand(t *testing.T) {
 		}
 
 		r.restore(t, link)
+	})
+
+	t.Run("a path through a linked directory and .. means what the server means", func(t *testing.T) {
+		r := newRestoreRig(t, binary)
+		sub := filepath.Join(r.dir, "other", "sub")
+		if err := os.MkdirAll(sub, 0o700); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.Symlink(sub, filepath.Join(r.dir, "link")); err != nil {
+			t.Fatalf("link: %v", err)
+		}
+		// link/.. is the parent of the link's target, "other". Not filepath.Join, which would drop it.
+		r.move(t, r.dir+"/link/../server.db")
+		backup := r.backedUp(t)
+
+		// The same file by an absolute and by a relative path, from the program's directory.
+		for i, path := range []string{r.live, "link/../server.db"} {
+			r.move(t, path)
+			_, stop := r.server(t)
+			r.addDevice(t, "after-backup", 2+i)
+			if out, err := r.run(t, nil, "restore", backup); err == nil || !strings.Contains(out, "stop the server") {
+				t.Errorf("%s with a server running: %v\n%s", path, err, out)
+			}
+			stop(syscall.SIGTERM)
+
+			r.restore(t, backup)
+
+			if list := r.devices(t); !strings.Contains(list, "before-backup") || strings.Contains(list, "after-backup") {
+				t.Errorf("%s: want the backup's devices only:\n%s", path, list)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(r.dir, "server.db")); !os.IsNotExist(err) {
+			t.Errorf("a database appeared beside the link: %v", err)
+		}
+	})
+
+	t.Run("a database directory that is not there yet", func(t *testing.T) {
+		r := newRestoreRig(t, binary)
+		backup := r.backedUp(t)
+		r.move(t, filepath.Join(r.dir, "new", "volume", "server.db"))
+
+		r.restore(t, backup)
+
+		if list := r.devices(t); !strings.Contains(list, "before-backup") {
+			t.Errorf("want the backup's devices:\n%s", list)
+		}
 	})
 
 	t.Run("no database file yet", func(t *testing.T) {
