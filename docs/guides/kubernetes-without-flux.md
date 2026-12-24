@@ -382,9 +382,16 @@ server first (step 1 of [Go back](#go-back)) and then apply.
 First get the files of the older version and `kubectl apply -k mine`. The older server checks by itself whether
 it may use the database. If it may, it becomes ready, and you are done.
 
-If it does not become ready, look why: `kubectl -n shelly-manager logs deployment/shelly-manager`. Restore
-only when the log says `the database needs a newer version of shelly-manager`. Any other reason, such as an
-image that cannot be fetched, leaves your database as it is: correct that reason instead.
+If it does not become ready, look why. List the pods, and read the log of the one that is not ready, with its
+name for `<pod>`:
+
+```sh
+kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-manager
+kubectl -n shelly-manager logs <pod>
+```
+
+Restore only when that log says `the database needs a newer version of shelly-manager`. For any other reason,
+such as an image that cannot be fetched, do not restore: correct that reason instead.
 
 For that restore, get the files of the newer version again, and go back with the backup you made before the
 upgrade. Everything written after the backup is lost.
@@ -392,8 +399,8 @@ upgrade. Everything written after the backup is lost.
 1. Stop the server, and wait until the second command shows no pod:
 
    ```sh
-   kubectl -n shelly-manager scale deployment/shelly-manager --replicas=0
-   kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-manager
+   kubectl -n shelly-manager scale deployment/shelly-manager --replicas=0 &&
+     kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-manager
    ```
 
 2. [Restore](#restore), with the `release` folder of the version you ran last.
