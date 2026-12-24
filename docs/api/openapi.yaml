@@ -2601,6 +2601,8 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/ConfigTemplate'
+        '404':
+          description: No template has this id
 
     delete:
       tags: [Templates]

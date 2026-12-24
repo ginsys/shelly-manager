@@ -11,6 +11,7 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/logging"
@@ -144,4 +145,43 @@ func TestUpdateConfigTemplate_RejectsInvalidScope(t *testing.T) {
 	var stored configuration.ConfigTemplate
 	require.NoError(t, handler.DB.GetDB().First(&stored, existing.ID).Error)
 	assert.Equal(t, "SHSW-1", stored.DeviceType, "rejected update must not modify the stored row")
+}
+
+func putTemplate(handle http.HandlerFunc, id uint, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/config/templates/%d", id),
+		bytes.NewReader([]byte(body)))
+	req = mux.SetURLVars(req, map[string]string{"id": fmt.Sprintf("%d", id)})
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	handle(w, req)
+	return w
+}
+
+func TestUpdateConfigTemplate_UnknownID(t *testing.T) {
+	handler, cleanup := setupTemplateScopeHandler(t)
+	defer cleanup()
+
+	w := putTemplate(handler.UpdateConfigTemplate, 4711, `{"name":"nobody","scope":"global","config":{}}`)
+
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+	assert.Zero(t, countTemplates(t, handler))
+}
+
+// The template is deleted after the handler read it and before the save.
+func TestUpdateNewConfigTemplate_DeletedMeanwhile(t *testing.T) {
+	handler, cleanup := setupTemplateScopeHandler(t)
+	defer cleanup()
+
+	existing := &configuration.ConfigTemplate{Name: "gone", Scope: "global", Config: json.RawMessage(`{}`)}
+	require.NoError(t, handler.Service.ConfigSvc.CreateTemplate(existing))
+	require.NoError(t, handler.DB.GetDB().Callback().Update().Before("gorm:update").Register("test:delete",
+		func(d *gorm.DB) {
+			assert.NoError(t, d.Session(&gorm.Session{NewDB: true}).
+				Exec("DELETE FROM config_templates WHERE id = ?", existing.ID).Error)
+		}))
+
+	w := putTemplate(handler.UpdateNewConfigTemplate, existing.ID, `{"description":"changed"}`)
+
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+	assert.Zero(t, countTemplates(t, handler))
 }

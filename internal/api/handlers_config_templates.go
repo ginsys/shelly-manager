@@ -308,6 +308,10 @@ func (h *Handler) UpdateNewConfigTemplate(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := h.ConfigService.ConfigurationSvc.UpdateTemplate(existing); err != nil {
+		if errors.Is(err, configuration.ErrTemplateNotFound) {
+			rw.WriteNotFoundError(w, r, "Template")
+			return
+		}
 		h.logger.WithFields(map[string]any{
 			"error":       err.Error(),
 			"template_id": id,

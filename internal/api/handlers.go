@@ -1274,6 +1274,10 @@ func (h *Handler) UpdateConfigTemplate(w http.ResponseWriter, r *http.Request) {
 		if h.writeTemplateScopeError(w, r, err) {
 			return
 		}
+		if errors.Is(err, configuration.ErrTemplateNotFound) {
+			h.responseWriter().WriteNotFoundError(w, r, "Template")
+			return
+		}
 		h.logger.WithFields(map[string]any{
 			"template_id": id,
 			"error":       err.Error(),
