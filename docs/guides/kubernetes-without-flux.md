@@ -365,6 +365,8 @@ Upgrade one release at a time, and read its release notes.
 **[Back up](kubernetes-upgrade-and-recovery.md#back-up) before every upgrade: an upgrade of the database cannot
 be undone.**
 
+When you skip a release, stop the server first (step 1 of [Go back](#go-back)), and then do these steps.
+
 1. [Get the files](#get-the-files-of-a-release) of the new version. This replaces `release`.
 2. Apply, and wait:
 
@@ -376,11 +378,10 @@ be undone.**
 With SQLite the old pod stops before the new one starts, so there is a short stop. With PostgreSQL or MySQL a
 new pod starts before an old one stops.
 
-When you skip a release, stop the server first (step 1 of [Go back](#go-back)) and then apply.
-
 If the new server does not become ready, look why, as under [Go back](#go-back). Stop the server and apply again
 only when the log of the new pod says `Database upgrade is waiting for these servers to stop`. For any other
-reason, such as an image that cannot be fetched, correct that reason instead.
+reason, such as an image that cannot be fetched, correct that reason instead. The server writes that line at
+log level `info`: with the level `warn` or `error` it does not appear, so set `info` to see it.
 
 ## Go back
 

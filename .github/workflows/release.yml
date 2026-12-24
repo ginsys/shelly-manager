@@ -2,7 +2,7 @@ name: Release
 
 # The release runs in the shared workflows of ginsys/.github (docs/release.md there): pick an action and
 # whether it is a dry run (the default). A real run cuts a release pull request, waits for its merge,
-# makes the tag, then builds the provisioner archives and the images and publishes the GitHub
+# makes the tag, then builds the server and provisioner archives and the images and publishes the GitHub
 # pre-release, all in this one run. How to run it: docs/development/RELEASING.md.
 #
 # This file has one trigger, a dispatch, because it can make a real release. The dry run that proves a
@@ -59,6 +59,9 @@ jobs:
       tag: ${{ needs.release.outputs.tag }}
       sha: ${{ needs.release.outputs.sha }}
       go-version-file: .go-version
+      # The server archive holds the web pages, so they are built before GoReleaser.
+      node-version-file: mise.toml
+      pre-build: cd ui && npm ci && npm run build
 
   check-binary:
     needs: [release, build]

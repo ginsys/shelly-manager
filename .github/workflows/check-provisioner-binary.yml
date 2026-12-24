@@ -1,8 +1,9 @@
-name: Check provisioner binary
+name: Check release binaries
 
 # Part of the Release workflow and its dry run: after the shared Go build uploads the archives as the
-# artifact `release-go`, run the linux amd64 provisioner and fail unless it reports the release tag.
-# A build that does not stamp the tag would otherwise ship a binary that says another version.
+# artifact `release-go`, run the linux amd64 provisioner and server and fail unless each reports the
+# release tag, and unless the server archive holds the web pages. A build that does not stamp the tag
+# would otherwise ship a binary that says another version, and a server without pages shows none.
 # It uploads nothing, so it adds no `release-*` artifact for the publish step.
 on:
   workflow_call:
@@ -17,7 +18,7 @@ permissions:
 
 jobs:
   check-binary:
-    name: Check that the binary reports the tag
+    name: Check the release binaries
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -28,7 +29,7 @@ jobs:
         with:
           name: release-go
           path: dist
-      - name: Run the linux amd64 binary and read its version
+      - name: Run the linux amd64 provisioner and read its version
         env:
           TAG: ${{ inputs.tag }}
         run: |
@@ -48,3 +49,30 @@ jobs:
             echo "::error::the binary reports '$reported', not '$expected'"
             exit 1
           fi
+      - name: Run the linux amd64 server, read its version and find its web pages
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          archives=(dist/shelly-manager_*_linux_amd64.tar.gz)
+          if [ "${#archives[@]}" -ne 1 ] || [ ! -f "${archives[0]}" ]; then
+            echo "::error::expected one linux amd64 server archive in dist, found: ${archives[*]}"
+            exit 1
+          fi
+          mkdir unpacked-server
+          tar -xzf "${archives[0]}" -C unpacked-server
+          binary=$(find unpacked-server -type f -name shelly-manager)
+          output=$("$binary" --version)
+          reported=${output%%$'\n'*}
+          echo "$reported"
+          expected="shelly-manager version $TAG"
+          if [ "$reported" != "$expected" ]; then
+            echo "::error::the server reports '$reported', not '$expected'"
+            exit 1
+          fi
+          pages="$(dirname "$binary")/ui/dist/index.html"
+          if [ ! -f "$pages" ]; then
+            echo "::error::the server archive has no web pages: ui/dist/index.html is missing"
+            exit 1
+          fi
+          echo "found $pages"

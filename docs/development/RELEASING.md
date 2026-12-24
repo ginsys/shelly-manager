@@ -44,10 +44,10 @@ preview shows the version, the tag and the changelog section.
 
 A pull request that changes `.github/workflows/release.yml`, `.github/workflows/release-dry-run.yml`,
 `.github/workflows/check-provisioner-binary.yml`, `.github/workflows/package-kubernetes.yml`,
-`deploy/kubernetes/`, `scripts/release/`, `.goreleaser.yaml`, `VERSION` or `CHANGELOG.md` runs a dry run
-in `release-dry-run.yml`. It runs the guard, the provisioner build, the check of the binary, the Kubernetes
-package with stand-in digests and the preview of the release. That file has no dispatch, a fixed dry run,
-no image job and no publish job for the package, so it never makes a release or pushes anything, and it
+`deploy/kubernetes/`, `deploy/systemd/`, `scripts/release/`, `.goreleaser.yaml`, `VERSION` or `CHANGELOG.md`
+runs a dry run in `release-dry-run.yml`. It runs the guard, the program builds, the check of the binaries,
+the Kubernetes package with stand-in digests and the preview of the release. That file has no dispatch, a fixed
+dry run, no image job and no publish job for the package, so it never makes a release or pushes anything, and it
 skips the release pull request itself.
 
 ## What a run does
@@ -61,8 +61,9 @@ A real run that makes a tag (`release` and the three `release-as-*`):
 4. The workflow makes the tag on the release commit through the GitHub API. It waits at most 50 minutes
    for the merge. The tag is lightweight, and a tag made this way starts no other workflow, so the steps
    that follow are jobs of the same run.
-5. The run builds the provisioner for linux amd64 and arm64 (`.goreleaser.yaml`), runs the amd64 binary
-   and fails unless it reports the tag, and builds and pushes both images.
+5. The run builds the web pages, then the server and the provisioner for linux amd64 and arm64
+   (`.goreleaser.yaml`). It runs both amd64 binaries and fails unless each reports the tag and the server's
+   archive holds `ui/dist/index.html`. It builds and pushes both images.
 6. The run fills `deploy/kubernetes` of the commit it started on with the version and the digests of the two images,
    and checks that no placeholder is left (`scripts/release/package-kubernetes.sh`).
 7. The run pushes that package as `oci://ghcr.io/ginsys/shelly-manager/deploy:<tag>`, signs its digest with
