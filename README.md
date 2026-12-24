@@ -132,7 +132,7 @@ and so does one built with `APP_VERSION=` empty.
 ./bin/shelly-manager import --format sma --file backup.sma --dry-run
 
 # Put a SQLite backup back; stop the server first
-./bin/shelly-manager restore backup.sqlite.gz
+./bin/shelly-manager restore --config /etc/shelly/config.yaml backup.sqlite.gz
 
 # Start server
 ./bin/shelly-manager server --config /etc/shelly/config.yaml

@@ -261,6 +261,13 @@ func TestRestoreCommand(t *testing.T) {
 		}
 	})
 
+	t.Run("a database in memory with options refuses", func(t *testing.T) {
+		r := newRestoreRig(t, binary)
+		backup := r.backedUp(t)
+		r.move(t, ":memory:?cache=shared")
+		r.refused(t, backup, "plain file")
+	})
+
 	t.Run("a running server refuses", func(t *testing.T) {
 		r := newRestoreRig(t, binary)
 		backup := r.backedUp(t)

@@ -23,10 +23,10 @@ is.
   `not finished after` and the limit, except for the statement that takes the upgrade lock, where it
   says `failed to take the upgrade lock`. One try of a step, and the record of which servers may use
   the database, has 15 minutes. The statements that take the upgrade lock, create or read the step
-  record, list the servers or end a connection have 10 seconds. Look for what holds the statement up,
-  for example an open transaction or a database server that no longer answers, then start again: a
-  step that has no record runs again. The first read of the step record is the exception: after 5
-  seconds without an answer the start goes on to the upgrade lock.
+  record, list the connections of older servers or end a connection have 10 seconds. Look for what
+  holds the statement up, for example an open transaction or a database server that no longer
+  answers, then start again: a step that has no record runs again. The first read of the step record
+  is the exception: after 5 seconds without an answer the start goes on to the upgrade lock.
 - **SQLite** switches foreign key enforcement off for the duration of a step and fails the step if it
   left a new broken reference. References that were broken before stay as they are. A table whose
   references SQLite cannot check (its key is wrong) is not checked; the log names it.

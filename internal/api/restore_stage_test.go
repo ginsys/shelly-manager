@@ -190,23 +190,33 @@ func TestCancelRestoreRemovesAPendingRestore(t *testing.T) {
 // Only SQLite restores: with any other database, or none set, all three routes answer a named 501.
 func TestRestoreRoutesAnswer501ForOtherDatabases(t *testing.T) {
 	for name, cfg := range map[string]*provider.DatabaseConfig{
-		"not configured": nil,
-		"postgresql":     {Provider: "postgresql", DSN: "host=db"},
-		"mysql":          {Provider: "mysql", DSN: "user@tcp(db)/x"},
-		"in memory":      {Provider: "sqlite", DSN: ":memory:"},
+		"not configured":         nil,
+		"postgresql":             {Provider: "postgresql", DSN: "host=db"},
+		"mysql":                  {Provider: "mysql", DSN: "user@tcp(db)/x"},
+		"in memory":              {Provider: "sqlite", DSN: ":memory:"},
+		"in memory with options": {Provider: "sqlite", DSN: ":memory:?cache=shared"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rg := newRestoreRig(t, true)
+			// A relative database path would be written here.
+			cwd := t.TempDir()
+			t.Chdir(cwd)
 			if cfg != nil {
 				rg.imp.SetRestoreDatabase(*cfg)
 			}
-			rg.record(t, "ok-1", "backup", rg.file(t, goodBackupName), true)
+			// A backup that passes every check, so only the database path can refuse it.
+			backup := filepath.Join(rg.dir, goodBackupName)
+			sqliteFile(t, backup, "backup-1")
+			rg.record(t, "ok-1", "backup", backup, true)
 			for _, c := range []struct{ method, body string }{
 				{http.MethodPost, `{"backup_id":"ok-1"}`},
 				{http.MethodGet, ""},
 				{http.MethodDelete, ""},
 			} {
 				rr := rg.do(t, c.method, restorePath, c.body)
+				written, err := os.ReadDir(cwd)
+				require.NoError(t, err)
+				assert.Empty(t, written, "%s wrote into the working directory", c.method)
 				require.Equal(t, http.StatusNotImplemented, rr.Code, "%s: %s", c.method, rr.Body.String())
 				assert.Contains(t, rr.Body.String(), "SQLite")
 			}
