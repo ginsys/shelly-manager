@@ -72,7 +72,8 @@ the newest 50. An SMA, JSON or YAML export leaves a file on the server only with
   preview and write nothing. `POST /api/v1/import` without a preview option
   restores devices, templates and discovered devices into the database in one
   transaction. A backup is not imported this way: `POST /api/v1/import/restore`
-  stages a stored SQLite backup and the server applies it at its next start (see
+  stages a stored SQLite backup and the server applies it at its next start, or
+  `shelly-manager restore <backup file>` applies one at once with the server stopped (see
   [export and import](docs/guides/export-import-system.md)), and
   `POST /api/v1/import/restore-preview` only checks that a stored backup file can be opened. See [SMA format](docs/guides/sma-format.md) for matching,
   `force_overwrite` and the limits
@@ -129,6 +130,9 @@ and so does one built with `APP_VERSION=` empty.
 # Export/import
 ./bin/shelly-manager export --format sma --output /backups/
 ./bin/shelly-manager import --format sma --file backup.sma --dry-run
+
+# Put a SQLite backup back; stop the server first
+./bin/shelly-manager restore backup.sqlite.gz
 
 # Start server
 ./bin/shelly-manager server --config /etc/shelly/config.yaml
