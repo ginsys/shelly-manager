@@ -75,8 +75,15 @@ jobs:
             echo "::error::the server archive has no web pages: ui/dist/index.html is missing"
             exit 1
           fi
-          if ! compgen -G "$(dirname "$pages")/assets/*.js" >/dev/null; then
-            echo "::error::the server archive has no web page scripts: ui/dist/assets holds no .js file"
+          names=$(grep -oE '(src|href)="/assets/[^"]+"' "$pages" | cut -d'"' -f2) || true
+          if ! grep -q '\.js$' <<<"$names"; then
+            echo "::error::ui/dist/index.html in the server archive names no script under /assets"
             exit 1
           fi
-          echo "found $pages and its scripts"
+          for name in $names; do
+            if [ ! -f "$(dirname "$pages")$name" ]; then
+              echo "::error::the server archive has no ui/dist$name, which index.html names"
+              exit 1
+            fi
+          done
+          echo "found $pages and the files it names"

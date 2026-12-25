@@ -68,6 +68,7 @@ The commands use `vX.Y.Z` for the version you install, and `amd64` for the proce
    ```sh
    sudo install -d -m 755 /etc/shelly-manager
    sudo touch /etc/shelly-manager/environment
+   sudo chown root:root /etc/shelly-manager/environment
    sudo chmod 600 /etc/shelly-manager/environment
    ```
 
