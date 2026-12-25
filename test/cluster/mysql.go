@@ -15,6 +15,8 @@ const mysqlHost = "mysql." + databaseNamespace + ".svc"
 type mysql struct {
 	s        *installation
 	password string
+	// database is the one that the connection text names. A restore moves the installation to a new one.
+	database string
 }
 
 // proofs adds one before the removal: the last upgrade is done, so only the current version runs.
@@ -26,7 +28,9 @@ func (d *mysql) proofs() []proof {
 func (d *mysql) rows() rows { return deviceRows }
 
 // dsn is the connection text in the form that the server's documents show.
-func (d *mysql) dsn() string { return "shelly:" + d.password + "@tcp(" + mysqlHost + ":3306)/shelly" }
+func (d *mysql) dsn() string {
+	return "shelly:" + d.password + "@tcp(" + mysqlHost + ":3306)/" + d.database
+}
 
 // secretDSN writes the Secret that the installation reads the connection text from.
 func (d *mysql) secretDSN(ctx context.Context, dsn string) error {
@@ -56,6 +60,7 @@ func (d *mysql) parameters() map[string]any {
 func (d *mysql) prepare(ctx context.Context) error {
 	s := d.s
 	var err error
+	d.database = "shelly"
 	if d.password, err = newKey(); err != nil {
 		return err
 	}
@@ -96,7 +101,8 @@ func (d *mysql) client(ctx context.Context, line string) (string, error) {
 const mysqlOptions = " --protocol=TCP --ssl-mode=PREFERRED -h '" + mysqlHost + "' -P 3306 -u 'shelly'"
 
 func (d *mysql) backup(ctx context.Context) error {
-	_, err := d.client(ctx, "mysqldump"+mysqlOptions+" --single-transaction --no-tablespaces 'shelly' > shelly.sql")
+	_, err := d.client(ctx, "mysqldump"+mysqlOptions+
+		" --single-transaction --no-tablespaces --set-gtid-purged=OFF '"+d.database+"' > shelly.sql")
 	return err
 }
 
@@ -104,18 +110,25 @@ func (d *mysql) stopAndRestore(ctx context.Context) (string, error) {
 	if err := d.s.stop(ctx); err != nil {
 		return "", err
 	}
-	// Both checks come before the drop, as the guide says.
+	restored := d.database + "_new"
+	// The second line is the administrator's step of the guide: root makes the database and grants it.
 	for _, line := range []string{
 		"tail -n 1 shelly.sql | grep '^-- Dump completed'",
-		"mysql" + mysqlOptions + " 'shelly' -e 'SELECT DATABASE()'",
-		"mysql" + mysqlOptions + " -e 'DROP DATABASE `shelly`; CREATE DATABASE `shelly`'",
-		"mysql" + mysqlOptions + " 'shelly' < shelly.sql",
+		`MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP -h '` + mysqlHost + "' -u root -e 'CREATE DATABASE `" +
+			restored + "`; GRANT ALL PRIVILEGES ON `" + restored + "`.* TO \"shelly\"@\"%\"'",
+		"mysql" + mysqlOptions + " -e 'SHOW GRANTS'",
+		"mysql" + mysqlOptions + " '" + restored + "' < shelly.sql",
 	} {
 		if _, err := d.client(ctx, line); err != nil {
 			return "", err
 		}
 	}
-	return "restored the dump with the guide's commands for MySQL", nil
+	d.database = restored
+	// The previous version runs next, so the connection text keeps parseTime.
+	if err := d.secretDSN(ctx, d.dsn()+"?parseTime=true"); err != nil {
+		return "", err
+	}
+	return "restored the dump with the guide's commands for MySQL, into " + restored, nil
 }
 
 // hold locks the step record for writing, so that the record of step 4 cannot be written.
@@ -123,10 +136,11 @@ func (d *mysql) hold(ctx context.Context) (func(context.Context) error, error) {
 	// The statement that sleeps runs after the one that locks, in the same session.
 	const sleeping = "SELECT ID FROM information_schema.processlist WHERE INFO = 'SELECT SLEEP(1800)'"
 	sql := func(ctx context.Context, statement string) (string, error) {
-		out, err := d.client(ctx, `mysql -u shelly -N -B shelly -e "`+statement+`"`)
+		out, err := d.client(ctx, `mysql -u shelly -N -B `+d.database+` -e "`+statement+`"`)
 		return strings.TrimSpace(out), err
 	}
-	_, err := d.client(ctx, "nohup mysql -u shelly shelly -e 'LOCK TABLES schema_steps READ; SELECT SLEEP(1800)' >hold.log 2>&1 &")
+	_, err := d.client(ctx, "nohup mysql -u shelly "+d.database+
+		" -e 'LOCK TABLES schema_steps READ; SELECT SLEEP(1800)' >hold.log 2>&1 &")
 	if err != nil {
 		return nil, err
 	}

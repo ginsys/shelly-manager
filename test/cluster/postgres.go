@@ -156,16 +156,24 @@ func (d *postgres) backup(ctx context.Context) error {
 	return err
 }
 
+// The guide's swap of the names: the loaded database takes the place of the old one, in both or in neither.
+const swapNames = `ALTER DATABASE "shelly" RENAME TO "shelly_old"; ALTER DATABASE "shelly_new" RENAME TO "shelly"`
+
 func (d *postgres) stopAndRestore(ctx context.Context) (string, error) {
 	if err := d.s.stop(ctx); err != nil {
 		return "", err
 	}
-	// The check comes before the drop, as the guide says.
+	return d.restore(ctx)
+}
+
+// restore loads the dump into a new database and swaps the names, with the guide's commands. The old database is
+// removed at once, so that a second restore finds neither name taken.
+func (d *postgres) restore(ctx context.Context) (string, error) {
 	for _, line := range []string{
-		"pg_restore --file=/dev/null shelly.dump",
-		"dropdb" + external + " 'shelly'",
-		"createdb" + external + " -O 'shelly' 'shelly'",
-		"pg_restore --exit-on-error" + external + " -d 'shelly' shelly.dump",
+		"createdb" + external + " -O 'shelly' 'shelly_new'",
+		"pg_restore --exit-on-error" + external + " -d 'shelly_new' shelly.dump",
+		"psql" + external + " -d postgres -v ON_ERROR_STOP=1 -c '" + swapNames + "'",
+		"dropdb" + external + " 'shelly_old'",
 	} {
 		if _, err := d.client(ctx, line); err != nil {
 			return "", err
@@ -257,15 +265,16 @@ func (d *cnpg) stopAndRestore(ctx context.Context) (string, error) {
 	if err = d.s.stop(ctx); err != nil {
 		return "", err
 	}
-	// The check comes before the drop, as the guide says.
+	// The guide's commands, while CloudNativePG runs: load into a new database, then swap the names.
 	for _, step := range []struct {
 		stdin   []byte
 		command []string
 	}{
-		{dump, []string{"pg_restore", "--file=/dev/null"}},
-		{nil, []string{"dropdb", "shelly"}},
-		{nil, []string{"createdb", "-O", "shelly", "shelly"}},
-		{dump, []string{"pg_restore", "--exit-on-error", "-d", "shelly"}},
+		{nil, []string{"createdb", "-O", "shelly", "shelly_new"}},
+		{dump, []string{"pg_restore", "--exit-on-error", "-d", "shelly_new"}},
+		{nil, []string{"psql", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c",
+			"ALTER DATABASE shelly RENAME TO shelly_old; ALTER DATABASE shelly_new RENAME TO shelly"}},
+		{nil, []string{"dropdb", "shelly_old"}},
 	} {
 		if _, err = d.exec(ctx, step.stdin, step.command...); err != nil {
 			return "", err
