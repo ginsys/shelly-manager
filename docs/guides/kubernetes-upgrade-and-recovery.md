@@ -31,8 +31,9 @@ For an installation made as [Install Shelly Manager on Kubernetes](kubernetes.md
 <a id="your-database"></a>`<host>`, `<port>`, `<user>` and `<database>` are those of your installation: for
 PostgreSQL `database.host`, `port`, `user` and `name`, for MySQL those in the DSN of your Secret. Take them from
 there every time: with other values a command can read, and later drop, another database. Keep the single quotes:
-they keep a name with a space in one piece. These commands do not cover a name that holds a quote or a backtick, or
-that starts with a dash. Keep `--protocol=TCP` for MySQL, or `localhost` means the local socket whatever `-P` says.
+they keep a name with a space in one piece. These commands do not cover a name that holds a quote, a backtick or an
+equals sign, or that starts with a dash. Keep `--protocol=TCP` for MySQL, or `localhost` means the local socket
+whatever `-P` says.
 Connect with the TLS setting your installation uses: `PGSSLMODE` for PostgreSQL, and with a `caBundleSecret` also
 `PGSSLROOTCERT`, the path of a copy of its `ca.crt`; `--ssl-mode` for MySQL. With `verify-full` and a certificate
 of a public CA, set `PGSSLROOTCERT=system`, which needs the PostgreSQL tools of version 16 or newer.
@@ -192,7 +193,8 @@ commands: remove it the same way, if you do not need it.
 
 Until then the volume of the `Cluster` object `shelly-manager-db` holds the database twice, and a full volume stops
 that PostgreSQL. If it lacks the room, first raise `spec.storage.size` in that object: the parameter
-`database.storage.size` counts only at creation.
+`database.storage.size` counts only at creation. Then go on only when `kubectl -n shelly-manager get pvc` shows the
+new size.
 
 ### Restore an external PostgreSQL or MySQL
 
@@ -200,11 +202,13 @@ The dump goes into a new database, so a load that fails leaves the one [your ins
 as it was. Run each command only if the one before it ended without an error. The database server needs room for
 the database twice until you remove the old one.
 
-PostgreSQL. Creating and renaming a database need a superuser, or the owner of the database with `CREATEDB`. This
-prints `t` if `<user>` has one of the two:
+PostgreSQL. **With a `<database>` longer than 59 characters, write two shorter names** in place of `<database>_new`
+and `<database>_old`: PostgreSQL cuts a name after 63 bytes, and a `dropdb` of the long name can then remove
+`<database>` itself. Creating and renaming a database need a superuser, or the owner of the database with `CREATEDB`.
+This prints `t` if `<user>` is one of the two:
 
 ```sh
-psql -h '<host>' -p <port> -U '<user>' -d '<database>' -tAc 'SELECT rolsuper OR rolcreatedb FROM pg_roles WHERE rolname = current_user'
+psql -h '<host>' -p <port> -U '<user>' -d '<database>' -tAc "SELECT rolsuper OR rolcreatedb AND pg_has_role(datdba, 'USAGE') FROM pg_roles, pg_database WHERE rolname = current_user AND datname = current_database()"
 ```
 
 With `f`, give your database administrator's name in `-U` of `createdb`, `psql` and, later, `dropdb`:
@@ -215,9 +219,10 @@ pg_restore --exit-on-error -h '<host>' -p <port> -U '<user>' -d '<database>_new'
 psql -h '<host>' -p <port> -U '<user>' -d postgres -v ON_ERROR_STOP=1 -c 'ALTER DATABASE "<database>" RENAME TO "<database>_old"; ALTER DATABASE "<database>_new" RENAME TO "<database>"'
 ```
 
-The last command renames both or neither. The old database stays as `<database>_old`: once the server works, remove
-it with `dropdb`. A `<database>_new` or `<database>_old` left from an earlier try stops these commands: remove it, if
-you do not need it.
+`psql` must connect to a database that it does not rename: if `<database>` is `postgres`, write `-d template1` in
+place of `-d postgres`. The last command renames both or neither. The old database stays as `<database>_old`: once the
+server works, remove it with `dropdb`. A `<database>_new` or `<database>_old` left from an earlier try stops these
+commands: remove it, if you do not need it.
 
 MySQL cannot rename a database, so your installation moves to the new one. A complete dump ends with a line that
 starts with `-- Dump completed`, and this prints it:
