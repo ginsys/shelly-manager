@@ -425,7 +425,7 @@ func (o *OPNSensePlugin) convertToDeviceMappings(data *sync.ExportData, config m
 			pseudoDevice := sync.DeviceData{
 				MAC:  device.MAC,
 				IP:   device.IP,
-				Name: fmt.Sprintf("%s-%s", device.Model, device.MAC[len(device.MAC)-4:]),
+				Name: fmt.Sprintf("%s-%s", device.Model, o.getLastFourMAC(device.MAC)),
 				Type: device.Model,
 			}
 

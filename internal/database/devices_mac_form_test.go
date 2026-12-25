@@ -2,6 +2,8 @@ package database
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -28,11 +30,20 @@ func testMACSavedMeanwhile(t *testing.T, targets []upgradeTarget) {
 					require.NoError(t, tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE devices SET mac = ? WHERE id = 1", saved).Error)
 				}))
 
-				require.NoError(t, storeMACsInOneForm(db, logging.GetDefault()))
+				logFile := filepath.Join(t.TempDir(), "upgrade.log")
+				logger, err := logging.New(logging.Config{Output: logFile})
+				require.NoError(t, err)
+
+				require.NoError(t, storeMACsInOneForm(db, logger))
 
 				var mac string
 				require.NoError(t, db.Raw("SELECT mac FROM devices WHERE id = 1").Scan(&mac).Error)
 				assert.Equal(t, saved, mac)
+				log, err := os.ReadFile(logFile)
+				require.NoError(t, err)
+				assert.Regexp(t, macNotRewritten+`.*device_id\W+1\b`, string(log))
+				assert.NotContains(t, string(log), saved, "the line names a MAC address")
+				assert.NotContains(t, string(log), "ee:01", "the line names a MAC address")
 			})
 		}
 	}
@@ -46,12 +57,34 @@ func TestUpgradeProviders_StoredMACFormKeepsAMACSavedMeanwhile(t *testing.T) {
 	testMACSavedMeanwhile(t, serverUpgradeTargets())
 }
 
+// Step 5 keeps the character set of the column, which need not be the connection's: MySQL then holds
+// other bytes for the same text.
+func TestUpgradeProviders_StoredMACFormUTF16Column(t *testing.T) {
+	cfg := serverUpgradeTargets()[1].open(t) // MySQL
+	startOnce(t, cfg)
+	db := openTarget(t, cfg)
+	require.NoError(t, db.Exec("ALTER TABLE devices MODIFY mac varchar(191) CHARACTER SET utf16 COLLATE utf16_general_ci NULL").Error)
+	for i, mac := range []string{"aa:bb:cc:dd:ee:01", "AABBCCDDEE02", "aa:bb:cc:dd:ee:02"} {
+		require.NoError(t, db.Exec(typedDevice(i+1, mac)).Error)
+	}
+
+	require.NoError(t, storeMACsInOneForm(db, logging.GetDefault()))
+
+	var macs []string
+	require.NoError(t, db.Raw("SELECT mac FROM devices ORDER BY id").Scan(&macs).Error)
+	// The third row is the second device in another form, so it stays as it is.
+	assert.Equal(t, []string{"AABBCCDDEE01", "AABBCCDDEE02", "aa:bb:cc:dd:ee:02"}, macs)
+}
+
 // typedDevice is a device row whose MAC is stored as a person typed it.
 func typedDevice(id int, mac string) string {
 	return fmt.Sprintf("INSERT INTO devices (id, ip, mac, type, name, status, settings, template_ids, overrides, desired_config, config_applied, created_at, updated_at) VALUES (%d, '192.0.2.%d', '%s', 'SHSW-1', 'by hand', 'unknown', '{}', '[]', '{}', '{}', FALSE, '2026-01-01 00:00:00', '2026-01-01 00:00:00')", id, id, mac)
 }
 
-const oneMACTwice = "Two devices have one MAC address"
+const (
+	oneMACTwice     = "Two devices have one MAC address"
+	macNotRewritten = "The MAC address of a device was not rewritten"
+)
 
 // The upgrade writes every typed MAC in the stored form (ginsys/shelly-manager#1025). Two rows that
 // turn out to be one device both stay, and the log names them.
@@ -107,6 +140,7 @@ func testMACFormUpgrade(t *testing.T, targets []upgradeTarget) {
 			assert.Equal(t, before, countDevices(t, cfg))
 			assert.True(t, logged(log, 7, 8), "no line for devices 7 and 8:\n%s", lastLines(log))
 			assert.True(t, logged(log, 10, 9), "no line for devices 10 and 9:\n%s", lastLines(log))
+			assert.NotContains(t, log, macNotRewritten)
 			assert.Empty(t, schemaStatement.FindAllString(startOnce(t, cfg), -1), "the second start changes the schema")
 			assert.Equal(t, rows, eachDevice(t, cfg))
 			assertEveryStepRecordedOnce(t, cfg)

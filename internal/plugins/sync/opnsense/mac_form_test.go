@@ -16,6 +16,21 @@ import (
 	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
+// The text a provisioning agent reports is stored unchecked, so a discovered MAC can be shorter than
+// the four characters that a hostname takes from it. The agent's own form has colons.
+func TestConvertToDeviceMappings_DiscoveredMACSuffix(t *testing.T) {
+	mappings := (&OPNSensePlugin{}).convertToDeviceMappings(&sync.ExportData{
+		DiscoveredDevices: []sync.DiscoveredDeviceData{
+			{MAC: "ab", IP: "192.0.2.27", Model: "SHSW-1"},
+			{MAC: "68:C6:3A:00:10:26", IP: "192.0.2.28", Model: "SHSW-1"},
+		},
+	}, map[string]interface{}{"include_discovered": true, "hostname_template": "{{.Name}}"})
+
+	require.Len(t, mappings, 2)
+	assert.Equal(t, "shsw-1-ab", mappings[0].OPNSenseHostname)
+	assert.Equal(t, "shsw-1-1026", mappings[1].OPNSenseHostname)
+}
+
 // OPNsense gets a MAC with colons, whatever form the database holds (ginsys/shelly-manager#1025).
 func TestExport_SendsTheMACWithColons(t *testing.T) {
 	var sent []string
