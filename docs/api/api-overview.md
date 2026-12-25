@@ -57,7 +57,7 @@ UI, the device list answers 401 and the UI opens the key dialog.
 | DELETE | `/api/v1/devices/{id}` | Delete device | Path: `id` | Success confirmation |
 | POST | `/api/v1/devices/{id}/control` | Control device; 409 when the device's MAC is not the stored one; 503 `DEVICE_OFFLINE` for a device marked offline unless the optional `force` is true (see the error-code table) | `{action, params, force}` | Action result |
 | GET | `/api/v1/devices/{id}/status` | Get device status | Path: `id` | Status object |
-| GET | `/api/v1/devices/{id}/energy` | Get energy metrics | Path: `id` | Energy data |
+| GET | `/api/v1/devices/{id}/energy` | Get energy metrics | Path: `id`; query: `channel` (default 0) | Energy data, only the values the device reports; `404` when it gives no power reading |
 
 **Read-only fields in a device `PUT`:** `template_ids`, `overrides`, `desired_config` and `config_applied` each have an owner, and a `PUT /devices/{id}` never writes them: a body that carries them changes none of them, and the answer shows the stored values. Set the templates with `PUT /devices/{id}/templates/new`, the overrides with `PUT` or `PATCH /devices/{id}/overrides/new` and the applied flag with `POST /devices/{id}/config/new/apply`. `desired_config` is derived from the templates and the overrides, and `GET /devices/{id}/desired-config` returns it. Before this change a `PUT` wrote these four columns from the body.
 

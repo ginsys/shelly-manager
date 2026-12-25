@@ -8,10 +8,11 @@ import {
   controlDevice,
   getDeviceStatus,
   getDeviceEnergy,
+  type DeviceEnergy,
 } from '../devices'
 import api from '../client'
 import { DEVICE_CALL_TIMEOUT_MS } from '../deviceCallTimeout'
-import type { Device, DeviceStatus, DeviceEnergy } from '../types'
+import type { Device, DeviceStatus } from '../types'
 
 // Mock the API client
 vi.mock('../client', () => ({

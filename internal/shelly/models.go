@@ -274,13 +274,22 @@ type DeviceMetrics struct {
 	ResponseTime int64     `json:"response_time_ms"` // API response time in milliseconds
 }
 
-// EnergyData represents energy consumption data
+// EnergyData represents energy consumption data. A value the device does not report is nil.
 type EnergyData struct {
 	Timestamp     time.Time `json:"timestamp"`
-	Power         float64   `json:"power"`          // Current power in Watts
-	Total         float64   `json:"total"`          // Total energy in kWh
-	TotalReturned float64   `json:"total_returned"` // Total returned energy in kWh
-	Voltage       float64   `json:"voltage"`
-	Current       float64   `json:"current"`
-	PowerFactor   float64   `json:"pf,omitempty"` // Power factor
+	Power         *float64  `json:"power,omitempty"`          // Current power in Watts
+	Total         *float64  `json:"total,omitempty"`          // Total energy in kWh
+	TotalReturned *float64  `json:"total_returned,omitempty"` // Total returned energy in kWh
+	Voltage       *float64  `json:"voltage,omitempty"`
+	Current       *float64  `json:"current,omitempty"`
+	PowerFactor   *float64  `json:"pf,omitempty"`
+}
+
+// Divided returns a reported value divided by unit, and nil for a value that was not reported.
+func Divided(value *float64, unit float64) *float64 {
+	if value == nil {
+		return nil
+	}
+	result := *value / unit
+	return &result
 }

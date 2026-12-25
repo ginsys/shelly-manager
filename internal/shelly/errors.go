@@ -57,6 +57,7 @@ type DeviceError struct {
 	Generation int
 	Operation  string
 	StatusCode int
+	RPCCode    int // the code of a Gen2+ device's RPC error, 0 for any other failure
 	Message    string
 	Err        error
 }

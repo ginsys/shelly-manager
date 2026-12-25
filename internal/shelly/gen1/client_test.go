@@ -148,16 +148,13 @@ func mockGen1Server(t *testing.T) *httptest.Server {
 			}
 
 		case "/meter/0", "/meter/1":
-			// Meter endpoint
+			// Meter endpoint: the fields the API reference names, total in Watt-minutes
 			if err := json.NewEncoder(w).Encode(map[string]interface{}{
 				"power":     15.32,
 				"is_valid":  true,
 				"timestamp": time.Now().Unix(),
 				"counters":  []float64{0, 0, 0},
-				"total":     1234,
-				"voltage":   230.5,
-				"current":   0.067,
-				"pf":        0.99,
+				"total":     74040,
 			}); err != nil {
 				t.Logf("Failed to encode JSON response: %v", err)
 			}
@@ -377,16 +374,13 @@ func TestGen1Client_GetEnergyData(t *testing.T) {
 		t.Fatalf("GetEnergyData failed: %v", err)
 	}
 
-	if energy.Power != 15.32 {
-		t.Errorf("Expected power 15.32W, got %f", energy.Power)
+	sent := sentOn(t, energy)
+	if sent["power"] != 15.32 {
+		t.Errorf("Expected power 15.32W, got %v", sent["power"])
 	}
 
-	if energy.Voltage != 230.5 {
-		t.Errorf("Expected voltage 230.5V, got %f", energy.Voltage)
-	}
-
-	if energy.Total != 1.234 { // 1234 Wh = 1.234 kWh
-		t.Errorf("Expected total 1.234 kWh, got %f", energy.Total)
+	if sent["total"] != 1.234 { // 74040 Watt-minutes = 1.234 kWh
+		t.Errorf("Expected total 1.234 kWh, got %v", sent["total"])
 	}
 }
 

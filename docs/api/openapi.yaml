@@ -1701,9 +1701,25 @@ paths:
           required: true
           schema:
             type: integer
+        - name: channel
+          in: query
+          required: false
+          description: The meter channel of the device.
+          schema:
+            type: integer
+            default: 0
       responses:
         '200':
-          description: Energy metrics
+          description: >-
+            Energy metrics: power (W), total and total_returned (kWh), voltage (V), current (A),
+            pf and timestamp. A value the device does not report is absent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '404':
+          description: >-
+            The device gives no power reading on this channel (error code NOT_FOUND).
           content:
             application/json:
               schema:

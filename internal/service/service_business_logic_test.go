@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -99,7 +100,7 @@ func createMockShellyServer() *httptest.Server {
 			"is_valid": true,
 			"timestamp": 1640995440,
 			"counters": [0.123, 0.000, 0.000],
-			"total": 12345
+			"total": 740700
 		}`)
 	})
 
@@ -266,13 +267,22 @@ func TestShellyService_GetDeviceEnergy(t *testing.T) {
 		t.Fatal("Energy data should not be nil")
 	}
 
-	// Verify energy data fields
-	if energy.Power != 25.5 {
-		t.Errorf("Expected power 25.5, got %f", energy.Power)
+	// Verify energy data fields, as the API sends them
+	raw, err := json.Marshal(energy)
+	if err != nil {
+		t.Fatalf("energy data does not marshal: %v", err)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		t.Fatalf("energy data does not unmarshal: %v", err)
 	}
 
-	if energy.Total != 12.345 { // Should be converted from Wh to kWh
-		t.Errorf("Expected total 12.345 kWh, got %f", energy.Total)
+	if sent["power"] != 25.5 {
+		t.Errorf("Expected power 25.5, got %v", sent["power"])
+	}
+
+	if sent["total"] != 12.345 { // 740700 Watt-minutes are 12.345 kWh
+		t.Errorf("Expected total 12.345 kWh, got %v", sent["total"])
 	}
 }
 
