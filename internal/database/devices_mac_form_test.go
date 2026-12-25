@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -86,6 +87,116 @@ const (
 	macNotRewritten = "The MAC address of a device was not rewritten"
 )
 
+// loggedOneDeviceTwice reports whether one line of log names these two devices as one.
+func loggedOneDeviceTwice(t *testing.T, log string, first, second int) bool {
+	t.Helper()
+	for _, line := range strings.Split(log, "\n") {
+		if strings.Contains(line, oneMACTwice) &&
+			regexp.MustCompile(fmt.Sprintf(`device_id\W+%d\b`, first)).MatchString(line) &&
+			regexp.MustCompile(fmt.Sprintf(`other_id\W+%d\b`, second)).MatchString(line) {
+			assert.NotContains(t, line, "192.0.2.", "the line names an address")
+			return true
+		}
+	}
+	return false
+}
+
+// An older server may add the device that step 6 is about to write, after the step asked for it
+// (ginsys/shelly-manager#1027), and the unique index then refuses the write. The whole start runs
+// here, so the step runs as it does on a real start.
+func TestUpgradeProviders_StoredMACFormDeviceAddedMeanwhile(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		for name, deletedAgain := range map[string]bool{"kept": false, "deleted again": true} {
+			t.Run(target.name+"/"+name, func(t *testing.T) {
+				cfg := target.open(t)
+				makeStepFourDatabase(t, cfg, typedDevice(3, "aa:bb:cc:dd:ee:01"), typedDevice(4, "AA-BB-CC-DD-EE-02"))
+				older := openTarget(t, cfg)
+
+				registered, added, refused := false, false, false
+				upgradeHook = func(_ string, db *gorm.DB) {
+					if registered {
+						return
+					}
+					registered = true
+					require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:older_server", func(tx *gorm.DB) {
+						if dest, ok := tx.Statement.Dest.(map[string]any); ok && dest["mac"] == "AABBCCDDEE01" {
+							added = true
+							require.NoError(t, older.Exec(typedDevice(11, "AABBCCDDEE01")).Error)
+						}
+					}))
+					require.NoError(t, db.Callback().Update().After("gorm:update").Register("test:refused", func(tx *gorm.DB) {
+						refused = refused || errors.Is(tx.Error, gorm.ErrDuplicatedKey)
+					}))
+					// The next question comes after the refused write is undone, so no lock is in the way.
+					require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:older_server", func(*gorm.DB) {
+						if deletedAgain && refused {
+							refused = false
+							require.NoError(t, older.Exec("DELETE FROM devices WHERE id = 11").Error)
+						}
+					}))
+				}
+				t.Cleanup(func() { upgradeHook = nil })
+
+				logFile := filepath.Join(t.TempDir(), "upgrade.log")
+				logger, err := logging.New(logging.Config{Output: logFile})
+				require.NoError(t, err)
+
+				manager, err := NewManagerWithLogger(cfg, logger)
+				require.True(t, added, "the other server did not write")
+				if deletedAgain {
+					// Nothing holds the address any more, so there is nothing to name.
+					require.ErrorContains(t, err, "failed to rewrite the MAC address of device 3")
+					return
+				}
+				require.NoError(t, err)
+				require.NoError(t, manager.Close())
+				upgradeHook = nil
+
+				rows := eachDevice(t, cfg)
+				macs := map[uint]string{}
+				for _, row := range rows {
+					macs[row.ID] = row.MAC
+				}
+				assert.Equal(t, map[uint]string{1: "AA0000000001", 2: "AA0000000002",
+					3: "aa:bb:cc:dd:ee:01", 4: "AABBCCDDEE02", 11: "AABBCCDDEE01"}, macs)
+				log, err := os.ReadFile(logFile)
+				require.NoError(t, err)
+				assert.True(t, loggedOneDeviceTwice(t, string(log), 3, 11), "no line for devices 3 and 11:\n%s", lastLines(string(log)))
+				assert.NotContains(t, string(log), "AABBCCDDEE01", "the log names a MAC address")
+				assert.NotContains(t, string(log), "ee:01", "the log names a MAC address")
+				assertEveryStepRecordedOnce(t, cfg)
+				assert.Empty(t, schemaStatement.FindAllString(startOnce(t, cfg), -1), "the second start changes the schema")
+				assert.Equal(t, rows, eachDevice(t, cfg))
+			})
+		}
+	}
+}
+
+// Every other failure of the rewrite stops the start.
+func testMACRewriteError(t *testing.T, targets []upgradeTarget) {
+	for _, target := range targets {
+		t.Run(target.name, func(t *testing.T) {
+			cfg := target.open(t)
+			startOnce(t, cfg)
+			db := openTarget(t, cfg)
+			require.NoError(t, db.Exec(typedDevice(1, "aa:bb:cc:dd:ee:01")).Error)
+			require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:fails", func(tx *gorm.DB) {
+				_ = tx.AddError(errors.New("no luck"))
+			}))
+
+			require.ErrorContains(t, storeMACsInOneForm(db, logging.GetDefault()), "failed to rewrite the MAC address of device 1")
+		})
+	}
+}
+
+func TestUpgrade_StoredMACFormRewriteError(t *testing.T) {
+	testMACRewriteError(t, sqliteUpgradeTargets())
+}
+
+func TestUpgradeProviders_StoredMACFormRewriteError(t *testing.T) {
+	testMACRewriteError(t, serverUpgradeTargets())
+}
+
 // The upgrade writes every typed MAC in the stored form (ginsys/shelly-manager#1025). Two rows that
 // turn out to be one device both stay, and the log names them.
 func testMACFormUpgrade(t *testing.T, targets []upgradeTarget) {
@@ -113,17 +224,6 @@ func testMACFormUpgrade(t *testing.T, targets []upgradeTarget) {
 		}
 		assert.Equal(t, upgraded, got)
 	}
-	logged := func(log string, first, second int) bool {
-		for _, line := range strings.Split(log, "\n") {
-			if strings.Contains(line, oneMACTwice) &&
-				regexp.MustCompile(fmt.Sprintf(`device_id\W+%d\b`, first)).MatchString(line) &&
-				regexp.MustCompile(fmt.Sprintf(`other_id\W+%d\b`, second)).MatchString(line) {
-				assert.NotContains(t, line, "192.0.2.", "the line names an address")
-				return true
-			}
-		}
-		return false
-	}
 
 	for _, target := range targets {
 		configured := false
@@ -138,8 +238,8 @@ func testMACFormUpgrade(t *testing.T, targets []upgradeTarget) {
 			rows := eachDevice(t, cfg)
 			check(t, rows)
 			assert.Equal(t, before, countDevices(t, cfg))
-			assert.True(t, logged(log, 7, 8), "no line for devices 7 and 8:\n%s", lastLines(log))
-			assert.True(t, logged(log, 10, 9), "no line for devices 10 and 9:\n%s", lastLines(log))
+			assert.True(t, loggedOneDeviceTwice(t, log, 7, 8), "no line for devices 7 and 8:\n%s", lastLines(log))
+			assert.True(t, loggedOneDeviceTwice(t, log, 10, 9), "no line for devices 10 and 9:\n%s", lastLines(log))
 			assert.NotContains(t, log, macNotRewritten)
 			assert.Empty(t, schemaStatement.FindAllString(startOnce(t, cfg), -1), "the second start changes the schema")
 			assert.Equal(t, rows, eachDevice(t, cfg))

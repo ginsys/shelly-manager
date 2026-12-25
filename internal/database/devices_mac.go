@@ -106,29 +106,42 @@ func storeMACsInOneForm(db *gorm.DB, logger *logging.Logger) error {
 		if stored == row.MAC {
 			continue
 		}
-		// Asked first: a refused write would end a PostgreSQL transaction. MySQL compares without
-		// regard to case, so the row itself is left out.
+		// Asked first, so the ordinary case needs no refused write. MySQL compares without regard to
+		// case, so the row itself is left out.
 		var other struct{ ID uint }
-		err := db.Model(&Device{}).Select("id").Where("mac = ? AND id <> ?", stored, row.ID).Take(&other).Error
-		switch {
-		case err == nil:
-			logger.WithFields(map[string]any{
-				"device_id": row.ID,
-				"other_id":  other.ID,
-				"component": "database",
-			}).Warn("Two devices have one MAC address. Both are kept; delete one of them")
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			result := db.Model(&Device{}).Where(unchanged, row.ID, row.MAC).UpdateColumn("mac", stored)
-			if result.Error != nil {
-				return fmt.Errorf("failed to rewrite the MAC address of device %d: %w", row.ID, result.Error)
+		find := func() error {
+			return db.Model(&Device{}).Select("id").Where("mac = ? AND id <> ?", stored, row.ID).Take(&other).Error
+		}
+		err := find()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			var written int64
+			// In a transaction of its own. Where the step runs in one (not on MySQL) it is a savepoint,
+			// so a refused write leaves the step's transaction usable: PostgreSQL would end it.
+			err = upgradeTransaction(db, func(tx *gorm.DB) error {
+				result := tx.Model(&Device{}).Where(unchanged, row.ID, row.MAC).UpdateColumn("mac", stored)
+				written = result.RowsAffected
+				return result.Error
+			})
+			if err == nil {
+				if written == 0 {
+					logger.WithFields(map[string]any{"device_id": row.ID, "component": "database"}).
+						Warn("The MAC address of a device was not rewritten")
+				}
+				continue
 			}
-			if result.RowsAffected == 0 {
-				logger.WithFields(map[string]any{"device_id": row.ID, "component": "database"}).
-					Warn("The MAC address of a device was not rewritten")
+			// An older server may have added the device since the question (ginsys/shelly-manager#1027).
+			// A refusal without such a row stays an error.
+			if !errors.Is(err, gorm.ErrDuplicatedKey) || find() != nil {
+				return fmt.Errorf("failed to rewrite the MAC address of device %d: %w", row.ID, err)
 			}
-		default:
+		} else if err != nil {
 			return fmt.Errorf("failed to look for another device with the MAC address of device %d: %w", row.ID, err)
 		}
+		logger.WithFields(map[string]any{
+			"device_id": row.ID,
+			"other_id":  other.ID,
+			"component": "database",
+		}).Warn("Two devices have one MAC address. Both are kept; delete one of them")
 	}
 	return nil
 }
