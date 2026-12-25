@@ -518,8 +518,8 @@ func TestShellyService_getClient_RejectedSavedLoginDoesNotDeadlock(t *testing.T)
 		if err != nil {
 			t.Fatalf("getClientWithRetry failed: %v", err)
 		}
-	case <-time.After(2 * time.Minute): // long enough for a busy disk
-		t.Fatal("getClientWithRetry deadlocked on a rejected saved login")
+	case <-time.After(2 * time.Minute):
+		t.Fatal("getClientWithRetry did not return in 2 minutes after a rejected saved login")
 	}
 
 	// The cache lock must be free again.

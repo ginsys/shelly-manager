@@ -16,8 +16,8 @@ import (
 )
 
 // Every store test runs under a context with a deadline. On SQLite the pool has one connection, so a
-// store call made while a store transaction is open waits for ever; the deadline turns that into a
-// failure of the test after 2 minutes, with a message (ProvisionerStore doc comment).
+// store call made while a store transaction is open waits for ever; the deadline, 2 minutes after the
+// context is made, turns that into a failure with a message (ProvisionerStore doc comment).
 func provisionerCtx(t *testing.T) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
