@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 )
 
@@ -25,7 +26,7 @@ func filledDevice(t *testing.T, h *Handler, ip, mac string) *database.Device {
 	devices, err := h.DB.GetDevices()
 	require.NoError(t, err)
 	for i := range devices {
-		if devices[i].MAC == mac {
+		if devices[i].MAC == configuration.StoredMAC(mac) {
 			return &devices[i]
 		}
 	}

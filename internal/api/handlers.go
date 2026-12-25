@@ -612,6 +612,12 @@ func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A MAC that comes back as it is stored is not written either. A row that the upgrade left in a
+	// typed form would otherwise take the form that another row holds, and be refused.
+	if updatedDevice.MAC == existingDevice.MAC {
+		sent.MAC = false
+	}
+
 	// Update existing device with new data
 	updatedDevice.ID = existingDevice.ID
 	// The write keeps a login that was saved after the read above, unless the request changes it.

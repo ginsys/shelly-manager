@@ -33,12 +33,12 @@ func checkImportZeroLastSeen(t *testing.T, db *database.Manager) {
 
 	archive := func(lastSeen time.Time) *ExportData {
 		return &ExportData{Devices: []DeviceData{{
-			MAC: "aabbccdd0518", IP: "192.0.2.18", Type: "switch", Name: "archived", LastSeen: lastSeen,
+			MAC: "AABBCCDD0518", IP: "192.0.2.18", Type: "switch", Name: "archived", LastSeen: lastSeen,
 		}}}
 	}
 	stored := func() time.Time {
 		var device database.Device
-		require.NoError(t, db.GetDB().Where("mac = ?", "aabbccdd0518").First(&device).Error)
+		require.NoError(t, db.GetDB().Where("mac = ?", "AABBCCDD0518").First(&device).Error)
 		return device.LastSeen
 	}
 
@@ -52,7 +52,7 @@ func checkImportZeroLastSeen(t *testing.T, db *database.Manager) {
 		t.Helper()
 		reset(t)
 		require.NoError(t, db.AddDevice(&database.Device{
-			IP: "192.0.2.19", MAC: "aabbccdd0518", Type: "switch", Name: "stored", LastSeen: lastSeen,
+			IP: "192.0.2.19", MAC: "AABBCCDD0518", Type: "switch", Name: "stored", LastSeen: lastSeen,
 		}))
 	}
 	past := func(age time.Duration) time.Time { return time.Now().UTC().Add(-age).Truncate(time.Second) }

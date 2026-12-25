@@ -213,6 +213,23 @@ describe('Devices API', () => {
       await expect(updateDevice(1, request)).rejects.toThrow('The device changed after you read it')
       expect(mockApi.put).toHaveBeenCalledWith('/devices/1', request)
     })
+
+    it.each([
+      ['create', () => createDevice({ name: 'x' })],
+      ['update', () => updateDevice(1, { name: 'x' })],
+    ])('should show the server reason when a %s is refused', async (_, call) => {
+      const refused = Object.assign(new Error('Request failed with status code 400'), {
+        response: { status: 400, data: { error: { message: 'Validation failed', details: 'ip is not a valid device address' } } },
+      })
+      mockApi.post.mockRejectedValue(refused)
+      mockApi.put.mockRejectedValue(refused)
+
+      // The error keeps its response, which the error panel of the detail page reads.
+      await expect(call()).rejects.toMatchObject({
+        message: 'Validation failed: ip is not a valid device address',
+        response: { status: 400 },
+      })
+    })
   })
 
   describe('deleteDevice', () => {

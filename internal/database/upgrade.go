@@ -52,6 +52,9 @@ var upgradeSteps = func() []upgradeStep {
 		// needs stays 0: an older server reads NULL as "". It can store one "" of its own, which is the
 		// limit it always had.
 		{number: 5, name: "devices without a MAC", run: allowDevicesWithoutMAC},
+		// needs stays 0: an older server reads the rewritten text. One that it stores as typed is
+		// found by that text only.
+		{number: 6, name: "one form of a MAC address", run: storeMACsInOneForm},
 	}
 }
 

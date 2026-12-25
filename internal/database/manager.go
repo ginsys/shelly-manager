@@ -650,19 +650,19 @@ func (m *Manager) GetDeviceByMAC(mac string) (*Device, error) {
 	}
 	var device Device
 	start := time.Now()
-	result := m.GetDB().Where("mac = ?", mac).First(&device)
+	err := FirstDeviceByMAC(m.GetDB(), &device, mac)
 	duration := time.Since(start)
 
-	if result.Error != nil {
+	if err != nil {
 		m.logger.WithFields(map[string]any{
 			"mac":       mac,
-			"error":     result.Error.Error(),
+			"error":     err.Error(),
 			"duration":  duration,
 			"operation": "select",
 			"table":     "devices",
 			"component": "database",
 		}).Error("Database operation failed")
-		return nil, result.Error
+		return nil, err
 	}
 
 	m.logger.WithFields(map[string]any{
@@ -714,7 +714,7 @@ func (m *Manager) UpsertDeviceFromDiscovery(mac string, update DiscoveryUpdate, 
 // changed what it had looked up before it could write.
 func (m *Manager) upsertDiscovered(db *gorm.DB, mac string, update DiscoveryUpdate, initialName string) (device *Device, created, again bool, err error) {
 	var stored Device
-	err = db.Where("mac = ?", mac).First(&stored).Error
+	err = FirstDeviceByMAC(db, &stored, mac)
 	if err == nil {
 		// Update existing device: the discovery columns and no other, so a column that another
 		// writer committed after the read above is not written back (ginsys/shelly-manager#572).
@@ -775,7 +775,8 @@ func (m *Manager) upsertDiscovered(db *gorm.DB, mac string, update DiscoveryUpda
 // gorm.ErrRecordNotFound when the device has a MAC or another address by now.
 func fillInDevice(db *gorm.DB, id uint, mac string, update DiscoveryUpdate) error {
 	columns := map[string]any{
-		"mac": mac, "status": update.Status, "last_seen": update.LastSeen, "firmware": update.Firmware,
+		// A column write runs no hook, so the stored form is given here.
+		"mac": configuration.StoredMAC(mac), "status": update.Status, "last_seen": update.LastSeen, "firmware": update.Firmware,
 	}
 	if update.Type != "" {
 		columns["type"] = update.Type

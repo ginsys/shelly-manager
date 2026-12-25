@@ -328,8 +328,8 @@ func TestOPNSenseExporter_ConvertToDeviceMappings(t *testing.T) {
 
 	// Check first device
 	firstMapping := mappings[0]
-	if firstMapping.ShellyMAC != "aa:bb:cc:dd:ee:ff" {
-		t.Errorf("Expected MAC 'aa:bb:cc:dd:ee:ff', got %s", firstMapping.ShellyMAC)
+	if firstMapping.ShellyMAC != "AA:BB:CC:DD:EE:FF" {
+		t.Errorf("Expected MAC 'AA:BB:CC:DD:EE:FF', got %s", firstMapping.ShellyMAC)
 	}
 
 	if firstMapping.ShellyIP != "192.168.1.100" {

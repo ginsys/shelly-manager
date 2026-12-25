@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
@@ -67,6 +69,56 @@ func allowDevicesWithoutMAC(db *gorm.DB, _ *logging.Logger) error {
 		return db.Exec("UPDATE devices SET mac = NULL WHERE mac = ''").Error
 	}
 	return nil // a table without the column gets it from AutoMigrate, nullable
+}
+
+// FirstDeviceByMAC reads into device the row that holds mac. A MAC address is stored in one form
+// (configuration.StoredMAC), so that form finds it however mac is written. The text itself is looked
+// up first, because a row can still hold a typed form: the upgrade leaves the second of two rows of
+// one device as it is, and so does a server of an earlier step that stores one.
+func FirstDeviceByMAC(db *gorm.DB, device *Device, mac string) error {
+	err := db.Where("mac = ?", mac).First(device).Error
+	if stored := configuration.StoredMAC(mac); errors.Is(err, gorm.ErrRecordNotFound) && stored != mac {
+		err = db.Where("mac = ?", stored).First(device).Error
+	}
+	return err
+}
+
+// storeMACsInOneForm is step 6: every MAC address takes its stored form, whichever way it was typed
+// (ginsys/shelly-manager#1025). Where another row holds that form already, the two rows are one
+// device: both stay as they are, and the log names them.
+func storeMACsInOneForm(db *gorm.DB, logger *logging.Logger) error {
+	var rows []struct {
+		ID  uint
+		MAC string
+	}
+	if err := db.Model(&Device{}).Select("id, mac").Order("id").Scan(&rows).Error; err != nil {
+		return fmt.Errorf("failed to read the MAC addresses of the devices: %w", err)
+	}
+	for _, row := range rows {
+		stored := configuration.StoredMAC(row.MAC)
+		if stored == row.MAC {
+			continue
+		}
+		// Asked first: a refused write would end a PostgreSQL transaction. MySQL compares without
+		// regard to case, so the row itself is left out.
+		var other struct{ ID uint }
+		err := db.Model(&Device{}).Select("id").Where("mac = ? AND id <> ?", stored, row.ID).Take(&other).Error
+		switch {
+		case err == nil:
+			logger.WithFields(map[string]any{
+				"device_id": row.ID,
+				"other_id":  other.ID,
+				"component": "database",
+			}).Warn("Two devices have one MAC address. Both are kept; delete one of them")
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			if err = db.Model(&Device{}).Where("id = ?", row.ID).UpdateColumn("mac", stored).Error; err != nil {
+				return fmt.Errorf("failed to rewrite the MAC address of device %d: %w", row.ID, err)
+			}
+		default:
+			return fmt.Errorf("failed to look for another device with the MAC address of device %d: %w", row.ID, err)
+		}
+	}
+	return nil
 }
 
 // dropDeviceMACNotNull changes nothing but the nullability of devices.mac.

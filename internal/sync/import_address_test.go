@@ -63,8 +63,8 @@ func TestImportRefusesANewBadAddress(t *testing.T) {
 			f := newAddressFixture(t)
 			data := &ExportData{
 				Devices: []DeviceData{
-					archivedDevice("aabbccdd0001", "192.0.2.10"),
-					archivedDevice("aabbccdd0002", address),
+					archivedDevice("AABBCCDD0001", "192.0.2.10"),
+					archivedDevice("AABBCCDD0002", address),
 				},
 				Templates: []TemplateData{{Name: "beside", Config: map[string]interface{}{}}},
 			}
@@ -72,7 +72,7 @@ func TestImportRefusesANewBadAddress(t *testing.T) {
 			_, err := f.engine.ApplyImport(context.Background(), data, ImportOptions{})
 
 			require.ErrorIs(t, err, ErrInvalidImportData)
-			assert.Contains(t, err.Error(), "device aabbccdd0002: ip ")
+			assert.Contains(t, err.Error(), "device AABBCCDD0002: ip ")
 			assert.Contains(t, err.Error(), "docs/guides/sma-format.md")
 			assert.NotContains(t, err.Error(), "192.0.2.1")
 			assert.Empty(t, f.addresses(t))
@@ -85,24 +85,24 @@ func TestImportRefusesANewBadAddress(t *testing.T) {
 
 func TestForcedImportRefusesAChangeToABadAddress(t *testing.T) {
 	f := newAddressFixture(t)
-	f.store(t, "aabbccdd0001", "192.0.2.10")
+	f.store(t, "AABBCCDD0001", "192.0.2.10")
 
-	_, err := f.apply(true, archivedDevice("aabbccdd0001", "192.0.2.1/x"))
+	_, err := f.apply(true, archivedDevice("AABBCCDD0001", "192.0.2.1/x"))
 
 	require.ErrorIs(t, err, ErrInvalidImportData)
-	assert.Equal(t, map[string]string{"aabbccdd0001": "192.0.2.10"}, f.addresses(t))
+	assert.Equal(t, map[string]string{"AABBCCDD0001": "192.0.2.10"}, f.addresses(t))
 }
 
 // An address that the archive does not change is no reason to refuse, as on the device routes.
 func TestForcedImportAcceptsAnUnchangedBadAddress(t *testing.T) {
 	f := newAddressFixture(t)
-	f.store(t, "aabbccdd0001", "192.0.2.1/x")
+	f.store(t, "AABBCCDD0001", "192.0.2.1/x")
 
-	result, err := f.apply(true, archivedDevice("aabbccdd0001", "192.0.2.1/x"))
+	result, err := f.apply(true, archivedDevice("AABBCCDD0001", "192.0.2.1/x"))
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, result.Imported)
-	assert.Equal(t, map[string]string{"aabbccdd0001": "192.0.2.1/x"}, f.addresses(t))
+	assert.Equal(t, map[string]string{"AABBCCDD0001": "192.0.2.1/x"}, f.addresses(t))
 }
 
 // The way out of a refused archive: add the device with the MAC as it is printed, then import
@@ -116,32 +116,32 @@ func TestImportSkipsADeviceAddedForARefusedRecord(t *testing.T) {
 
 	result, err := f.apply(false,
 		archivedDevice("68C63A123456", "http://192.0.2.1"),
-		archivedDevice("aabbccdd0002", "192.0.2.10"))
+		archivedDevice("AABBCCDD0002", "192.0.2.10"))
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, result.Skipped)
-	assert.Equal(t, map[string]string{"68C63A123456": "192.0.2.40", "aabbccdd0002": "192.0.2.10"}, f.addresses(t))
+	assert.Equal(t, map[string]string{"68C63A123456": "192.0.2.40", "AABBCCDD0002": "192.0.2.10"}, f.addresses(t))
 }
 
 func TestImportRestoresOneEmptyAddress(t *testing.T) {
 	f := newAddressFixture(t)
 
-	_, err := f.apply(false, archivedDevice("aabbccdd0001", ""))
+	_, err := f.apply(false, archivedDevice("AABBCCDD0001", ""))
 
 	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"aabbccdd0001": ""}, f.addresses(t))
+	assert.Equal(t, map[string]string{"AABBCCDD0001": ""}, f.addresses(t))
 }
 
 func TestImportRefusesASecondEmptyAddress(t *testing.T) {
 	f := newAddressFixture(t)
-	f.store(t, "aabbccdd0001", "")
+	f.store(t, "AABBCCDD0001", "")
 
-	_, err := f.apply(false, archivedDevice("aabbccdd0002", ""))
+	_, err := f.apply(false, archivedDevice("AABBCCDD0002", ""))
 
 	require.ErrorIs(t, err, ErrInvalidImportData)
-	assert.Contains(t, err.Error(), "device aabbccdd0002: ip is empty")
-	assert.Contains(t, err.Error(), "aabbccdd0001")
-	assert.Equal(t, map[string]string{"aabbccdd0001": ""}, f.addresses(t))
+	assert.Contains(t, err.Error(), "device AABBCCDD0002: ip is empty")
+	assert.Contains(t, err.Error(), "AABBCCDD0001")
+	assert.Equal(t, map[string]string{"AABBCCDD0001": ""}, f.addresses(t))
 }
 
 func TestImportRefusesAnAddressAnotherDeviceHolds(t *testing.T) {
@@ -149,46 +149,46 @@ func TestImportRefusesAnAddressAnotherDeviceHolds(t *testing.T) {
 		f := newAddressFixture(t)
 
 		_, err := f.apply(false,
-			archivedDevice("aabbccdd0001", "192.0.2.10"),
-			archivedDevice("aabbccdd0002", "192.0.2.10"))
+			archivedDevice("AABBCCDD0001", "192.0.2.10"),
+			archivedDevice("AABBCCDD0002", "192.0.2.10"))
 
 		require.ErrorIs(t, err, ErrInvalidImportData)
-		assert.Contains(t, err.Error(), "device aabbccdd0002: ip is already used by device aabbccdd0001")
+		assert.Contains(t, err.Error(), "device AABBCCDD0002: ip is already used by device AABBCCDD0001")
 		assert.Empty(t, f.addresses(t))
 	})
 	t.Run("an overwrite", func(t *testing.T) {
 		f := newAddressFixture(t)
-		f.store(t, "aabbccdd0001", "192.0.2.10")
-		f.store(t, "aabbccdd0009", "192.0.2.30")
+		f.store(t, "AABBCCDD0001", "192.0.2.10")
+		f.store(t, "AABBCCDD0009", "192.0.2.30")
 
-		_, err := f.apply(true, archivedDevice("aabbccdd0001", "192.0.2.30"))
+		_, err := f.apply(true, archivedDevice("AABBCCDD0001", "192.0.2.30"))
 
 		require.ErrorIs(t, err, ErrInvalidImportData)
-		assert.Equal(t, map[string]string{"aabbccdd0001": "192.0.2.10", "aabbccdd0009": "192.0.2.30"}, f.addresses(t))
+		assert.Equal(t, map[string]string{"AABBCCDD0001": "192.0.2.10", "AABBCCDD0009": "192.0.2.30"}, f.addresses(t))
 	})
 }
 
 // An empty archived address means that none is known, so an overwrite keeps the stored one.
 func TestForcedImportWithNoAddressKeepsTheStoredOne(t *testing.T) {
 	f := newAddressFixture(t)
-	f.store(t, "aabbccdd0001", "192.0.2.10")
+	f.store(t, "AABBCCDD0001", "192.0.2.10")
 
-	result, err := f.apply(true, archivedDevice("aabbccdd0001", ""))
+	result, err := f.apply(true, archivedDevice("AABBCCDD0001", ""))
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, result.Imported)
-	assert.Equal(t, map[string]string{"aabbccdd0001": "192.0.2.10"}, f.addresses(t))
+	assert.Equal(t, map[string]string{"AABBCCDD0001": "192.0.2.10"}, f.addresses(t))
 }
 
 func TestForcedImportRefusesAnAddressThatAKeptOneHolds(t *testing.T) {
 	f := newAddressFixture(t)
-	f.store(t, "aabbccdd0001", "192.0.2.10")
-	f.store(t, "aabbccdd0002", "192.0.2.20")
+	f.store(t, "AABBCCDD0001", "192.0.2.10")
+	f.store(t, "AABBCCDD0002", "192.0.2.20")
 
 	_, err := f.apply(true,
-		archivedDevice("aabbccdd0001", ""),
-		archivedDevice("aabbccdd0002", "192.0.2.10"))
+		archivedDevice("AABBCCDD0001", ""),
+		archivedDevice("AABBCCDD0002", "192.0.2.10"))
 
 	require.ErrorIs(t, err, ErrInvalidImportData)
-	assert.Equal(t, map[string]string{"aabbccdd0001": "192.0.2.10", "aabbccdd0002": "192.0.2.20"}, f.addresses(t))
+	assert.Equal(t, map[string]string{"AABBCCDD0001": "192.0.2.10", "AABBCCDD0002": "192.0.2.20"}, f.addresses(t))
 }

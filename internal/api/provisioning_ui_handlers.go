@@ -13,6 +13,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/ginsys/shelly-manager/internal/agentkey"
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
 	"github.com/ginsys/shelly-manager/internal/redact"
@@ -157,7 +158,8 @@ func (h *Handler) resolveDeviceMAC(deviceID string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("device not found")
 	}
-	return dev.MAC, nil
+	// The agent compares this text with the MAC that it writes with colons.
+	return configuration.ColonMAC(dev.MAC), nil
 }
 
 // ListProvisioningTasksUI handles GET /api/v1/provisioning/tasks

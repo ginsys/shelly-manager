@@ -134,7 +134,8 @@ A real import restores devices, templates and discovered devices in one
 database transaction: either every record is written or none is, and a failure
 returns an error that says no changes were made. Records are matched like this:
 
-- A device is matched by MAC address. Its stored desired configuration travels
+- A device is matched by MAC address, however the archive writes it (colons,
+  dashes, dots or none). Its stored desired configuration travels
   with it. A restored configuration is marked not applied, because it has not
   reached the device.
 - A template is matched by name.

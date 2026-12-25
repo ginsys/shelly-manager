@@ -13,6 +13,7 @@ import (
 
 	"github.com/Masterminds/sprig/v3"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
@@ -490,7 +491,7 @@ func generateDHCPConfig(devices []interface{}) string {
 	var config strings.Builder
 	for _, device := range devices {
 		if deviceMap, ok := device.(map[string]interface{}); ok {
-			mac := getString(deviceMap, "mac")
+			mac := configuration.ColonMAC(getString(deviceMap, "mac")) // dhcpd takes colons only
 			ip := getString(deviceMap, "ip")
 			hostname := getString(deviceMap, "hostname")
 

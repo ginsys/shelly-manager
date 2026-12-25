@@ -38,13 +38,27 @@ export async function getDevice(id: number | string, signal?: AbortSignal): Prom
   return res.data.data
 }
 
-export async function createDevice(data: Partial<Device>): Promise<Device> {
-  const res = await api.post<APIResponse<Device>>('/devices', data)
-  if (!res.data.success || !res.data.data) {
-    const msg = res.data.error?.message || 'Failed to create device'
-    throw new Error(msg)
+// A refused save carries the server's reason in the body; show it rather than the status line. The
+// error stays the same object, with the response that an error panel reads.
+function withServerReason(e: any): unknown {
+  const error = e?.response?.data?.error
+  if (error?.message) {
+    e.message = typeof error.details === 'string' ? `${error.message}: ${error.details}` : error.message
   }
-  return res.data.data
+  return e
+}
+
+export async function createDevice(data: Partial<Device>): Promise<Device> {
+  try {
+    const res = await api.post<APIResponse<Device>>('/devices', data)
+    if (!res.data.success || !res.data.data) {
+      const msg = res.data.error?.message || 'Failed to create device'
+      throw new Error(msg)
+    }
+    return res.data.data
+  } catch (e: any) {
+    throw withServerReason(e)
+  }
 }
 
 // Send the updated_at that the device was read with. The server refuses the save with a 409 when
@@ -58,10 +72,7 @@ export async function updateDevice(id: number | string, data: Partial<Device>): 
     }
     return res.data.data
   } catch (e: any) {
-    // A 409 carries the server's reason in the body; show it rather than the status line.
-    const message = e?.response?.status === 409 ? e?.response?.data?.error?.message : undefined
-    if (message) throw new Error(message)
-    throw e
+    throw withServerReason(e)
   }
 }
 

@@ -150,7 +150,7 @@ func TestCreateProvisioningTaskUI_ResolvesDeviceMAC(t *testing.T) {
 	tasks, err := database.NewProvisionerStore(db.GetDB()).ListTasks(registryDeadline(t))
 	require.NoError(t, err)
 	require.Len(t, tasks, 1)
-	assert.Equal(t, dev.MAC, tasks[0].DeviceMAC)
+	assert.Equal(t, "AA:BB:CC:DD:EE:01", tasks[0].DeviceMAC, "the agent takes colons")
 }
 
 func TestCreateProvisioningTaskUI_ValidationErrors(t *testing.T) {

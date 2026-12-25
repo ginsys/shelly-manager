@@ -279,6 +279,11 @@ page imports still counts. The Playwright spec is what proves the links are rend
   staged restore at its next start. The page shows the staged restore with Cancel (`DELETE`) and the
   last result (`GET /import/restore`); a 501 on a database that is not SQLite keeps the check and
   withholds staging (ginsys/shelly-manager#748). Export to the device was retired in favour of apply (ginsys/shelly-manager#604).
+- **The add and edit form of the devices page** takes what the device routes take: any type (the
+  names a search gives are suggestions), an address as the server judges it, and a MAC address of
+  12 hexadecimal digits with or without separators. An edit sends only the changed fields, so a
+  stored value that was not touched never blocks a save. A refused save shows the server's reason.
+  The list search finds a MAC address with or without separators (ginsys/shelly-manager#1025).
 - **Bulk operations** work from the devices page: a select column, a select-all for the visible rows
   and a Bulk Operations button that opens the dialog for exactly the picked ids
   (ginsys/shelly-manager#136). The selection is kept by device id across page changes. Opening the

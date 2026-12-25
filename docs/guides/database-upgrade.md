@@ -91,6 +91,22 @@ An older server goes on working on the upgraded database, and it can edit the de
 address. As before this release, it stores only one empty MAC address of its own: after one add
 without a MAC address, or one save that sends an empty `mac`, the next one answers 409.
 
+## One form for a MAC address
+
+Step 6 writes every stored MAC address as 12 hexadecimal digits in upper case, however it was typed.
+A text that is not a MAC address stays as it is. Where two rows turn out to be one device, both stay
+as they were, and the start logs `Two devices have one MAC address. Both are kept; delete one of them`
+with their ids (`device_id` and `other_id`).
+
+An older server goes on working on the upgraded database. It finds a rewritten row by the new text
+only, so its import of an archive that holds a typed form no longer finds that device. A MAC address
+that it stores as typed after the upgrade is found by that exact text only. Step 6 keeps no copy of
+the typed text: to go back to it, restore a backup.
+
+A custom export template that prints the stored address, such as `{{.Device.MAC}}`, now gets it
+without separators where it had colons. For a fixed form use `macColon`, `macDash` or `macNone`, for
+example `{{.Device.MAC | macColon}}`.
+
 ## The repair of legacy schemas
 
 Step 1 repairs legacy schemas before GORM's AutoMigrate runs.

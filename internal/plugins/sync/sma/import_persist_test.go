@@ -54,7 +54,7 @@ func (f *persistFixture) seed(t *testing.T) {
 	t.Helper()
 	now := time.Now().UTC().Truncate(time.Second)
 	require.NoError(t, f.db.AddDevice(&database.Device{
-		IP: "192.0.2.10", MAC: "aabbccddeeff", Type: "Smart Plug", Name: "tv-office",
+		IP: "192.0.2.10", MAC: "AABBCCDDEEFF", Type: "Smart Plug", Name: "tv-office",
 		Firmware: "1.0", Status: "online", LastSeen: now, Settings: persistSettings,
 		DesiredConfig: persistDesiredConfig,
 	}))
@@ -112,7 +112,7 @@ func TestImportRestoresWhatExportWrote(t *testing.T) {
 	assert.Len(t, result.Changes, 3)
 
 	var device database.Device
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&device).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&device).Error)
 	assert.Equal(t, "tv-office", device.Name)
 	assert.Equal(t, "192.0.2.10", device.IP)
 	assert.JSONEq(t, persistSettings, device.Settings)
@@ -138,7 +138,7 @@ func TestImportSkipsExistingRecordsUnlessForced(t *testing.T) {
 	archive := f.export(t)
 
 	// Change a record after the export, then import over it.
-	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "aabbccddeeff").Update("name", "renamed").Error)
+	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "AABBCCDDEEFF").Update("name", "renamed").Error)
 
 	result, err := f.importFile(t, archive, sync.ImportOptions{})
 	require.NoError(t, err)
@@ -146,7 +146,7 @@ func TestImportSkipsExistingRecordsUnlessForced(t *testing.T) {
 	assert.Equal(t, 3, result.RecordsSkipped)
 	assert.NotEmpty(t, result.Warnings, "skips must be reported, not silent")
 	var kept database.Device
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&kept).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&kept).Error)
 	assert.Equal(t, "renamed", kept.Name)
 
 	forced, err := f.importFile(t, archive, sync.ImportOptions{ForceOverwrite: true})
@@ -154,7 +154,7 @@ func TestImportSkipsExistingRecordsUnlessForced(t *testing.T) {
 	assert.Equal(t, 3, forced.RecordsImported)
 	assert.Equal(t, 0, forced.RecordsSkipped)
 	var restored database.Device
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&restored).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&restored).Error)
 	assert.Equal(t, "tv-office", restored.Name)
 }
 
@@ -165,7 +165,7 @@ const persistSecretConfig = `{"mqtt":{"enable":true,"server":"broker.local","pas
 func TestImportNeverStoresRedactionPlaceholders(t *testing.T) {
 	f := newPersistFixture(t)
 	f.seed(t)
-	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "aabbccddeeff").
+	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "AABBCCDDEEFF").
 		Update("desired_config", persistSecretConfig).Error)
 	archive := f.export(t)
 
@@ -174,17 +174,17 @@ func TestImportNeverStoresRedactionPlaceholders(t *testing.T) {
 	fresh, err := f.importFile(t, archive, sync.ImportOptions{})
 	require.NoError(t, err)
 	var device database.Device
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&device).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&device).Error)
 	assert.JSONEq(t, `{"mqtt":{"enable":true,"server":"broker.local"}}`, device.DesiredConfig)
 	assert.NotContains(t, device.DesiredConfig, sync.RedactedValue)
 	assert.Contains(t, fresh.Warnings[0], "1 redacted values", "the caller must be told what was left out")
 
 	// An existing record keeps its stored secret when it is replaced.
-	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "aabbccddeeff").
+	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "AABBCCDDEEFF").
 		Update("desired_config", persistSecretConfig).Error)
 	_, err = f.importFile(t, archive, sync.ImportOptions{ForceOverwrite: true})
 	require.NoError(t, err)
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&device).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&device).Error)
 	assert.JSONEq(t, persistSecretConfig, device.DesiredConfig)
 }
 
@@ -195,14 +195,14 @@ func TestForcedImportKeepsSecretsInsideArrays(t *testing.T) {
 		`"groups":[[{"name":"c","password":"s3"}]]}`
 	f := newPersistFixture(t)
 	f.seed(t)
-	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "aabbccddeeff").
+	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "AABBCCDDEEFF").
 		Update("desired_config", listed).Error)
 	archive := f.export(t)
 
 	var device database.Device
 	_, err := f.importFile(t, archive, sync.ImportOptions{ForceOverwrite: true})
 	require.NoError(t, err)
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&device).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&device).Error)
 	assert.JSONEq(t, listed, device.DesiredConfig, "a replacement keeps the stored secret of each list element")
 
 	// A new record has nothing to keep: the placeholder is left out, at any depth, and counted.
@@ -210,7 +210,7 @@ func TestForcedImportKeepsSecretsInsideArrays(t *testing.T) {
 	result, err := f.importFile(t, archive, sync.ImportOptions{})
 	require.NoError(t, err)
 	var fresh database.Device
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&fresh).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&fresh).Error)
 	assert.NotContains(t, fresh.DesiredConfig, sync.RedactedValue)
 	assert.JSONEq(t, `{"connections":[{"name":"a"},{"name":"b"}],"groups":[[{"name":"c"}]]}`, fresh.DesiredConfig)
 	assert.Contains(t, result.Warnings[0], "3 redacted values")
@@ -221,14 +221,14 @@ func TestForcedImportDoesNotRestoreAStoredPlaceholder(t *testing.T) {
 	const stored = `{"connections":[{"name":"a","password":"[REDACTED]"}],"mqtt":{"enable":true,"password":"[REDACTED]"}}`
 	f := newPersistFixture(t)
 	f.seed(t)
-	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "aabbccddeeff").
+	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "AABBCCDDEEFF").
 		Update("desired_config", stored).Error)
 	archive := f.export(t)
 
 	_, err := f.importFile(t, archive, sync.ImportOptions{ForceOverwrite: true})
 	require.NoError(t, err)
 	var device database.Device
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&device).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&device).Error)
 	assert.NotContains(t, device.DesiredConfig, sync.RedactedValue)
 	assert.JSONEq(t, `{"connections":[{"name":"a"}],"mqtt":{"enable":true}}`, device.DesiredConfig)
 }
@@ -240,7 +240,7 @@ func TestForcedImportKeepsSecretsFromTheLegacyConfigurationRow(t *testing.T) {
 	f := newPersistFixture(t)
 	f.seed(t)
 	var device database.Device
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&device).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&device).Error)
 	require.NoError(t, f.db.GetDB().Model(&device).Update("desired_config", "{}").Error)
 	require.NoError(t, f.db.GetDB().Create(&configuration.DeviceConfig{
 		DeviceID: device.ID, Config: json.RawMessage(legacy), SyncStatus: "pending",
@@ -249,7 +249,7 @@ func TestForcedImportKeepsSecretsFromTheLegacyConfigurationRow(t *testing.T) {
 
 	_, err := f.importFile(t, archive, sync.ImportOptions{ForceOverwrite: true})
 	require.NoError(t, err)
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&device).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&device).Error)
 	assert.JSONEq(t, legacy, device.DesiredConfig, "the legacy row's password must survive the replacement")
 }
 
@@ -260,7 +260,7 @@ func TestForcedImportUpdatesTheConfigurationRowAndKeepsItsTemplate(t *testing.T)
 	f.seed(t)
 	archive := f.export(t)
 	var device database.Device
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&device).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&device).Error)
 	templateID := uint(7)
 	require.NoError(t, f.db.GetDB().Create(&configuration.DeviceConfig{
 		DeviceID: device.ID, TemplateID: &templateID, Config: json.RawMessage(`{"old":true}`), SyncStatus: "synced",
@@ -284,7 +284,7 @@ func TestForcedImportKeepsTemplateScopeAndReportsOldValues(t *testing.T) {
 	archive := f.export(t)
 	require.NoError(t, f.db.GetDB().Model(&configuration.ConfigTemplate{}).Where("name = ?", "plug-defaults").
 		Update("scope", "group").Error)
-	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "aabbccddeeff").
+	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "AABBCCDDEEFF").
 		Update("name", "renamed").Error)
 
 	result, err := f.importFile(t, archive, sync.ImportOptions{ForceOverwrite: true})
@@ -421,8 +421,8 @@ func TestImportIsAllOrNothing(t *testing.T) {
 
 	data := validExportData()
 	data.Devices = []sync.DeviceData{
-		{ID: 1, MAC: "aabbccddeeff", IP: "192.0.2.50", Type: "switch", Name: "fine"},
-		{ID: 2, MAC: "aabbccddee00", IP: "192.0.2.99", Type: "switch", Name: "collides"},
+		{ID: 1, MAC: "AABBCCDDEEFF", IP: "192.0.2.50", Type: "switch", Name: "fine"},
+		{ID: 2, MAC: "AABBCCDDEE00", IP: "192.0.2.99", Type: "switch", Name: "collides"},
 	}
 	data.Templates = []sync.TemplateData{{Name: "t1", DeviceType: "all", Config: map[string]interface{}{"a": 1.0}}}
 	exporter := initializedPlugin(t)
@@ -438,7 +438,7 @@ func TestImportIsAllOrNothing(t *testing.T) {
 	assert.False(t, result.Success)
 	assert.Contains(t, err.Error(), "no changes were made")
 	var count int64
-	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "aabbccddeeff").Count(&count).Error)
+	require.NoError(t, f.db.GetDB().Model(&database.Device{}).Where("mac = ?", "AABBCCDDEEFF").Count(&count).Error)
 	assert.Equal(t, int64(0), count, "the device written before the failure must be rolled back")
 	require.NoError(t, f.db.GetDB().Model(&configuration.ConfigTemplate{}).Where("name = ?", "t1").Count(&count).Error)
 	assert.Equal(t, int64(0), count)
@@ -580,16 +580,16 @@ func TestForcedImportAssignsAddressesThatDevicesSwapped(t *testing.T) {
 		archive map[string]string // MAC to IP in the archive
 	}{
 		"two devices swap": {
-			stored:  map[string]string{"aabbccdd0001": "192.0.2.20", "aabbccdd0002": "192.0.2.10"},
-			archive: map[string]string{"aabbccdd0001": "192.0.2.10", "aabbccdd0002": "192.0.2.20"},
+			stored:  map[string]string{"AABBCCDD0001": "192.0.2.20", "AABBCCDD0002": "192.0.2.10"},
+			archive: map[string]string{"AABBCCDD0001": "192.0.2.10", "AABBCCDD0002": "192.0.2.20"},
 		},
 		"three devices rotate": {
-			stored:  map[string]string{"aabbccdd0001": "192.0.2.10", "aabbccdd0002": "192.0.2.20", "aabbccdd0003": "192.0.2.30"},
-			archive: map[string]string{"aabbccdd0001": "192.0.2.20", "aabbccdd0002": "192.0.2.30", "aabbccdd0003": "192.0.2.10"},
+			stored:  map[string]string{"AABBCCDD0001": "192.0.2.10", "AABBCCDD0002": "192.0.2.20", "AABBCCDD0003": "192.0.2.30"},
+			archive: map[string]string{"AABBCCDD0001": "192.0.2.20", "AABBCCDD0002": "192.0.2.30", "AABBCCDD0003": "192.0.2.10"},
 		},
 		"one device moves to a free address while another stays": {
-			stored:  map[string]string{"aabbccdd0001": "192.0.2.10", "aabbccdd0002": "192.0.2.20"},
-			archive: map[string]string{"aabbccdd0001": "192.0.2.11", "aabbccdd0002": "192.0.2.20"},
+			stored:  map[string]string{"AABBCCDD0001": "192.0.2.10", "AABBCCDD0002": "192.0.2.20"},
+			archive: map[string]string{"AABBCCDD0001": "192.0.2.11", "AABBCCDD0002": "192.0.2.20"},
 		},
 	}
 	for name, tc := range cases {
@@ -616,58 +616,58 @@ func TestForcedImportAssignsAddressesThatDevicesSwapped(t *testing.T) {
 func TestForcedImportStillRefusesAnAddressAnotherDeviceKeeps(t *testing.T) {
 	f := newPersistFixture(t)
 	// The holder is not in the archive, so its address is not released.
-	require.NoError(t, f.db.AddDevice(&database.Device{IP: "192.0.2.30", MAC: "aabbccdd0009", Name: "holder", Type: "switch"}))
-	require.NoError(t, f.db.AddDevice(&database.Device{IP: "192.0.2.10", MAC: "aabbccdd0001", Name: "mover", Type: "switch"}))
-	path := f.exportArchive(t, []sync.DeviceData{{ID: 1, MAC: "aabbccdd0001", IP: "192.0.2.30", Name: "mover", Type: "switch"}})
+	require.NoError(t, f.db.AddDevice(&database.Device{IP: "192.0.2.30", MAC: "AABBCCDD0009", Name: "holder", Type: "switch"}))
+	require.NoError(t, f.db.AddDevice(&database.Device{IP: "192.0.2.10", MAC: "AABBCCDD0001", Name: "mover", Type: "switch"}))
+	path := f.exportArchive(t, []sync.DeviceData{{ID: 1, MAC: "AABBCCDD0001", IP: "192.0.2.30", Name: "mover", Type: "switch"}})
 
 	result, err := f.importFile(t, path, sync.ImportOptions{ForceOverwrite: true})
 
 	require.Error(t, err)
 	assert.False(t, result.Success)
-	assert.Equal(t, map[string]string{"aabbccdd0009": "192.0.2.30", "aabbccdd0001": "192.0.2.10"}, f.deviceIPs(t),
+	assert.Equal(t, map[string]string{"AABBCCDD0009": "192.0.2.30", "AABBCCDD0001": "192.0.2.10"}, f.deviceIPs(t),
 		"nothing may change, and no released address may stay behind")
 }
 
 func TestForcedImportPlaceholdersNeverCollideWithRealAddresses(t *testing.T) {
 	t.Run("a stored device already holds the placeholder text", func(t *testing.T) {
 		f := newPersistFixture(t)
-		require.NoError(t, f.db.AddDevice(&database.Device{IP: "192.0.2.10", MAC: "aabbccdd0001", Name: "mover", Type: "switch"}))
-		require.NoError(t, f.db.AddDevice(&database.Device{IP: "import-hold-1", MAC: "aabbccdd0002", Name: "bystander", Type: "switch"}))
-		path := f.exportArchive(t, []sync.DeviceData{{ID: 1, MAC: "aabbccdd0001", IP: "192.0.2.11", Name: "mover", Type: "switch"}})
+		require.NoError(t, f.db.AddDevice(&database.Device{IP: "192.0.2.10", MAC: "AABBCCDD0001", Name: "mover", Type: "switch"}))
+		require.NoError(t, f.db.AddDevice(&database.Device{IP: "import-hold-1", MAC: "AABBCCDD0002", Name: "bystander", Type: "switch"}))
+		path := f.exportArchive(t, []sync.DeviceData{{ID: 1, MAC: "AABBCCDD0001", IP: "192.0.2.11", Name: "mover", Type: "switch"}})
 
 		_, err := f.importFile(t, path, sync.ImportOptions{ForceOverwrite: true})
 
 		require.NoError(t, err)
-		assert.Equal(t, map[string]string{"aabbccdd0001": "192.0.2.11", "aabbccdd0002": "import-hold-1"}, f.deviceIPs(t))
+		assert.Equal(t, map[string]string{"AABBCCDD0001": "192.0.2.11", "AABBCCDD0002": "import-hold-1"}, f.deviceIPs(t))
 	})
 	t.Run("the archive asks for an address that looks like a placeholder", func(t *testing.T) {
 		f := newPersistFixture(t)
-		require.NoError(t, f.db.AddDevice(&database.Device{IP: "192.0.2.10", MAC: "aabbccdd0001", Name: "first", Type: "switch"}))
-		require.NoError(t, f.db.AddDevice(&database.Device{IP: "192.0.2.20", MAC: "aabbccdd0002", Name: "second", Type: "switch"}))
+		require.NoError(t, f.db.AddDevice(&database.Device{IP: "192.0.2.10", MAC: "AABBCCDD0001", Name: "first", Type: "switch"}))
+		require.NoError(t, f.db.AddDevice(&database.Device{IP: "192.0.2.20", MAC: "AABBCCDD0002", Name: "second", Type: "switch"}))
 		path := f.exportArchive(t, []sync.DeviceData{
-			{ID: 1, MAC: "aabbccdd0001", IP: "import-hold-2", Name: "first", Type: "switch"},
-			{ID: 2, MAC: "aabbccdd0002", IP: "192.0.2.21", Name: "second", Type: "switch"},
+			{ID: 1, MAC: "AABBCCDD0001", IP: "import-hold-2", Name: "first", Type: "switch"},
+			{ID: 2, MAC: "AABBCCDD0002", IP: "192.0.2.21", Name: "second", Type: "switch"},
 		})
 
 		_, err := f.importFile(t, path, sync.ImportOptions{ForceOverwrite: true})
 
 		require.NoError(t, err)
-		assert.Equal(t, map[string]string{"aabbccdd0001": "import-hold-2", "aabbccdd0002": "192.0.2.21"}, f.deviceIPs(t))
+		assert.Equal(t, map[string]string{"AABBCCDD0001": "import-hold-2", "AABBCCDD0002": "192.0.2.21"}, f.deviceIPs(t))
 	})
 }
 
 func TestForcedImportReleasesAMatchedDeviceOnlyOnce(t *testing.T) {
 	f := newPersistFixture(t)
-	require.NoError(t, f.db.AddDevice(&database.Device{IP: "192.0.2.10", MAC: "aabbccdd0001", Name: "mover", Type: "switch"}))
+	require.NoError(t, f.db.AddDevice(&database.Device{IP: "192.0.2.10", MAC: "AABBCCDD0001", Name: "mover", Type: "switch"}))
 	data := &sync.ExportData{}
 	for i := 0; i < 200; i++ {
-		data.Devices = append(data.Devices, sync.DeviceData{ID: uint(i + 1), MAC: "aabbccdd0001", IP: "192.0.2.11", Name: "mover", Type: "switch"})
+		data.Devices = append(data.Devices, sync.DeviceData{ID: uint(i + 1), MAC: "AABBCCDD0001", IP: "192.0.2.11", Name: "mover", Type: "switch"})
 	}
 
 	_, err := f.engine.ApplyImport(context.Background(), data, sync.ImportOptions{ForceOverwrite: true})
 
 	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"aabbccdd0001": "192.0.2.11"}, f.deviceIPs(t))
+	assert.Equal(t, map[string]string{"AABBCCDD0001": "192.0.2.11"}, f.deviceIPs(t))
 }
 
 // replayClient answers the device calls a drift check makes (identity, generation, address, configuration) with a
@@ -679,7 +679,7 @@ type replayClient struct {
 }
 
 func (c replayClient) GetInfo(context.Context) (*shelly.DeviceInfo, error) {
-	return &shelly.DeviceInfo{MAC: "aabbccddeeff", Generation: 1, Model: "SHPLG-S"}, nil
+	return &shelly.DeviceInfo{MAC: "AABBCCDDEEFF", Generation: 1, Model: "SHPLG-S"}, nil
 }
 
 func (c replayClient) GetGeneration() int { return 1 }
@@ -708,7 +708,7 @@ func TestRestoredDeviceConfigurationIsReadableAndDriftCheckable(t *testing.T) {
 	require.NoError(t, err)
 
 	var device database.Device
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&device).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&device).Error)
 	service := f.configService(t)
 
 	stored, err := service.GetDeviceConfig(device.ID)

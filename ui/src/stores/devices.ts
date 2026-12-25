@@ -96,11 +96,16 @@ export const useDevicesStore = defineStore('devices', {
     filteredItems(state): Device[] {
       if (!state.search) return state.items
       const s = state.search.toLowerCase()
+      // A MAC is stored without separators and typed with them, so both sides are also compared
+      // without. Only for a search that can be a MAC.
+      const bare = (text: string) => text.replace(/[:\- ]/g, '')
+      const mac = /^[0-9a-f:\- ]+$/.test(s) ? bare(s) : ''
       return state.items.filter(d => {
         return (
           d.name?.toLowerCase().includes(s) ||
           d.ip?.toLowerCase().includes(s) ||
           d.mac?.toLowerCase().includes(s) ||
+          (mac !== '' && bare(d.mac?.toLowerCase() ?? '').includes(mac)) ||
           d.type?.toLowerCase().includes(s)
         )
       })

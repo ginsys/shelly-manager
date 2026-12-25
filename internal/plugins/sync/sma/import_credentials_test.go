@@ -21,13 +21,13 @@ import (
 func TestForcedImportOfALegacyArchiveKeepsASavedLogin(t *testing.T) {
 	f := newPersistFixture(t)
 	require.NoError(t, f.db.AddDevice(&database.Device{
-		IP: "192.0.2.30", MAC: "a1b2c3d4e5f6", Type: "Smart Plug", Name: "legacy-login",
+		IP: "192.0.2.30", MAC: "A1B2C3D4E5F6", Type: "Smart Plug", Name: "legacy-login",
 		Status: "online", Settings: `{"gen":1,"auth":{"username":"admin","password":"old"}}`,
 	}))
 	archive := f.export(t)
 
 	var device database.Device
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "a1b2c3d4e5f6").First(&device).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "A1B2C3D4E5F6").First(&device).Error)
 	svc := service.NewService(f.db, &config.Config{})
 	t.Cleanup(svc.Stop)
 	require.NoError(t, svc.UpdateDeviceAuth(device.ID, "admin", "new"))
@@ -36,7 +36,7 @@ func TestForcedImportOfALegacyArchiveKeepsASavedLogin(t *testing.T) {
 	require.NoError(t, err)
 
 	var restored database.Device
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "a1b2c3d4e5f6").First(&restored).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "A1B2C3D4E5F6").First(&restored).Error)
 	user, pass, ok := configuration.LegacyDeviceAuth(restored.Settings)
 	require.True(t, ok, "the restored settings must still carry a login: %s", restored.Settings)
 	assert.Equal(t, "admin", user)

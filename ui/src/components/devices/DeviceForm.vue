@@ -7,36 +7,38 @@
         v-model="formData.name"
         type="text"
         class="form-input"
-        required
+        :required="isRequired('name')"
         placeholder="Living Room Light"
       />
     </div>
 
     <div class="form-group">
       <label for="type">Device Type *</label>
-      <select id="type" v-model="formData.type" class="form-input" required>
-        <option value="">Select type...</option>
-        <option value="shelly1">Shelly 1</option>
-        <option value="shelly1pm">Shelly 1PM</option>
-        <option value="shelly25">Shelly 2.5</option>
-        <option value="shellyplug">Shelly Plug</option>
-        <option value="shellyem">Shelly EM</option>
-        <option value="shelly3em">Shelly 3EM</option>
-        <option value="shellydimmer">Shelly Dimmer</option>
-        <option value="shellyrgbw2">Shelly RGBW2</option>
-      </select>
+      <!-- Free text: the server takes any type, and a search stores names of its own. -->
+      <input
+        id="type"
+        v-model="formData.type"
+        type="text"
+        class="form-input"
+        list="device-form-types"
+        :required="isRequired('type')"
+        placeholder="Smart Plug"
+      />
+      <datalist id="device-form-types">
+        <option v-for="type in deviceTypes" :key="type" :value="type" />
+      </datalist>
     </div>
 
     <div class="form-group">
       <label for="ip">IP Address *</label>
+      <!-- No pattern: the server takes a host name and a port too, and says why it refuses one. -->
       <input
         id="ip"
         v-model="formData.ip"
         type="text"
         class="form-input"
-        required
+        :required="isRequired('ip')"
         placeholder="192.168.1.100"
-        pattern="^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$"
       />
     </div>
 
@@ -48,7 +50,6 @@
         type="text"
         class="form-input"
         placeholder="AA:BB:CC:DD:EE:FF"
-        pattern="^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$"
       />
     </div>
 
@@ -84,12 +85,35 @@ const emit = defineEmits<{
   cancel: []
 }>()
 
+// The names a search gives a device (GetDeviceType in internal/discovery), offered as suggestions.
+const deviceTypes = [
+  '3-Input Controller', 'Button Controller', 'Dimmer', 'Door/Window Sensor', 'Dual Relay/Roller',
+  'Energy Meter', 'Flood Sensor', 'Gas Detector', 'Gas Sensor', 'Humidity/Temperature', 'Motion Sensor',
+  'Plus Device', 'Plus Sensor', 'Plus Smart Home', 'Plus Switch', 'Power Meter Device',
+  'Power Meter Switch', 'Pro Device', 'RGBW Controller', 'RGBW Light', 'Relay Switch', 'Roller Shutter',
+  'Shelly Device', 'Smart Bulb', 'Smart Plug', 'Smoke Detector', 'TRV Controller', 'Universal Module',
+  'Valve Controller'
+]
+
 const formData = reactive({
   name: '',
   type: '',
   ip: '',
   mac: ''
 })
+
+type Field = keyof typeof formData
+
+const fields: Field[] = ['name', 'type', 'ip', 'mac']
+
+function storedValue(field: Field): string {
+  return (props.isEdit && props.device?.[field]) || ''
+}
+
+// A new device needs the field. An edit never asks for what the stored device does not have.
+function isRequired(field: Field): boolean {
+  return !props.isEdit || storedValue(field) !== ''
+}
 
 const isSubmitting = ref(false)
 const error = ref('')
@@ -106,18 +130,19 @@ watch(() => props.device, (device) => {
 
 function handleSubmit() {
   error.value = ''
+
+  // Only what was changed goes out, so a stored value that was not touched is never judged again.
+  const data: Partial<Device> = {}
+  for (const field of fields) {
+    if (formData[field] !== storedValue(field)) data[field] = formData[field]
+  }
+
+  if (data.mac && !/^[0-9a-f]{12}$/i.test(data.mac.replace(/[:.-]/g, ''))) {
+    error.value = 'The MAC address needs 12 hexadecimal digits, for example AA:BB:CC:DD:EE:FF.'
+    return
+  }
+
   isSubmitting.value = true
-
-  const data: Partial<Device> = {
-    name: formData.name,
-    type: formData.type,
-    ip: formData.ip
-  }
-
-  if (formData.mac) {
-    data.mac = formData.mac
-  }
-
   emit('submit', data)
 }
 
