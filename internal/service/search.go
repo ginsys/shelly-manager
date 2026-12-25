@@ -196,10 +196,7 @@ func (s *ShellyService) readFoundDevice(id uint, logins []deviceLogin) string {
 		refused, notKept = s.tryLogins(device, settings.Gen, logins)
 	}
 
-	client, err := s.getClientWithRetry(device, false)
-	if err == nil {
-		_, err = s.ConfigSvc.ImportFromDevice(id, client)
-	}
+	err = s.importWithStoredLogin(id)
 	switch {
 	case err == nil:
 		return ""
@@ -215,6 +212,31 @@ func (s *ShellyService) readFoundDevice(id uint, logins []deviceLogin) string {
 		return s.searchProblem(id, database.ProblemNoAnswer)
 	}
 	return s.searchProblem(id, database.ProblemReadFailed)
+}
+
+// importWithStoredLogin imports the settings with the login that the record holds now, or with none.
+// It does not take getClientWithRetry, which adds the configured login without the checks of
+// tryLogins.
+func (s *ShellyService) importWithStoredLogin(id uint) error {
+	device, err := s.DB.GetDevice(id)
+	if err != nil {
+		return err
+	}
+	settings, err := parseClientSettings(device.Settings)
+	if err != nil {
+		return err
+	}
+	var login deviceLogin
+	if settings.AuthEnabled {
+		login = deviceLogin{settings.AuthUser, settings.AuthPass}
+	}
+	client, err := newDeviceClient(settings.Gen, device.IP, login.user, login.pass)
+	if err != nil {
+		return err
+	}
+	defer closeIdle(client)
+	_, err = s.ConfigSvc.ImportFromDevice(id, client)
+	return err
 }
 
 // searchProblem logs the reason and not the error: a device writes part of the error's text, and it
@@ -249,6 +271,11 @@ func (s *ShellyService) tryLogins(device *database.Device, gen int, logins []dev
 		case err != nil:
 			return false, false
 		default:
+			// A device that asks for no login takes any, and neither generation says whether it
+			// checked this one. So it is asked once more without one.
+			if err := probeStatus(gen, device.IP, deviceLogin{}); !shelly.IsAuthError(err) {
+				return false, true
+			}
 			s.clientMu.Lock()
 			saved := s.keepWorkingLoginLocked(device, login.user, login.pass, true, nil)
 			s.clientMu.Unlock()
@@ -264,13 +291,18 @@ func probeStatus(gen int, ip string, login deviceLogin) error {
 	if err != nil {
 		return err
 	}
-	if idle, ok := client.(interface{ CloseIdleConnections() }); ok {
-		defer idle.CloseIdleConnections()
-	}
+	defer closeIdle(client)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_, err = client.GetStatus(ctx)
 	return err
+}
+
+// closeIdle ends the connections of a client that is used once.
+func closeIdle(client shelly.Client) {
+	if idle, ok := client.(interface{ CloseIdleConnections() }); ok {
+		idle.CloseIdleConnections()
+	}
 }
 
 // keepWorkingLoginLocked saves a login that the device took, but only for the stored device:
@@ -279,7 +311,8 @@ func probeStatus(gen int, ip string, login deviceLogin) error {
 func (s *ShellyService) keepWorkingLoginLocked(device *database.Device, user, pass string, identityRead bool, identityErr error) bool {
 	fields := map[string]any{"device_id": device.ID, "device_ip": device.IP, "component": "service"}
 	if !identityRead || identityErr != nil {
-		fields["identity_read"], fields["error"] = identityRead, errorText(identityErr)
+		// Not the error: the device writes part of its text, and it has just been sent a login.
+		fields["identity_read"] = identityRead
 		s.logger.WithFields(fields).
 			Warn("Not saving the login: the device at this address is not shown to be the stored device")
 		return false
@@ -296,13 +329,6 @@ func (s *ShellyService) keepWorkingLoginLocked(device *database.Device, user, pa
 	}
 	s.logger.WithFields(fields).Info("Saved working credentials to device")
 	return true
-}
-
-func errorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }
 
 // scanAndStore scans the networks of network and stores every device found. notSaved holds those

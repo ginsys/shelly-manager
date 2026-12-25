@@ -190,6 +190,38 @@ describe('Devices page: search for devices', () => {
     expect(text(w)).toContain('Network Error')
   })
 
+  it('reloads the list for a search that ended before the lost answer to its start', async () => {
+    const w = await mountPage()
+    await w.get('[data-testid="search-devices-btn"]').trigger('click')
+    vi.mocked(api.post).mockRejectedValue(new Error('Network Error'))
+    // The read after the failed start fails too, and the next one finds the search done.
+    vi.mocked(api.get).mockRejectedValue(new Error('Network Error'))
+    await w.get('[data-testid="search-dialog"]').trigger('submit')
+    await flushPromises()
+    const before = vi.mocked(listDevices).mock.calls.length
+    vi.mocked(api.get).mockResolvedValue(answer(search({ status: 'done' })))
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(vi.mocked(listDevices).mock.calls.length).toBe(before + 1)
+  })
+
+  it('drops the unused-login line when a new search is submitted', async () => {
+    const w = await mountPage()
+    const submit = async () => {
+      await w.get('[data-testid="search-devices-btn"]').trigger('click')
+      await w.get('[data-testid="search-password"]').setValue(MARKER)
+      await w.get('[data-testid="search-dialog"]').trigger('submit')
+      await flushPromises()
+    }
+    vi.mocked(api.post).mockResolvedValue(answer({ already_running: true }))
+    vi.mocked(api.get).mockResolvedValue(answer(search({ status: 'done' })))
+    await submit()
+    expect(text(w)).toContain('The login you entered was not used.')
+    vi.mocked(api.post).mockRejectedValue(new Error('Network Error'))
+    await submit()
+    expect(text(w)).not.toContain('The login you entered was not used.')
+  })
+
   it('lists a found device that could not be saved, without a link', async () => {
     const problems = ['10.0.0.8', '10.0.0.9'].map((ip) => ({ device_id: 0, name: 'plug', ip, reason: 'not_saved' as const }))
     vi.mocked(api.get).mockResolvedValue(answer(search({ status: 'done', found: 3, read: 3, problems })))
