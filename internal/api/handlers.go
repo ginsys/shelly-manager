@@ -893,7 +893,7 @@ func (h *Handler) writeDeviceLoginRefused(w http.ResponseWriter, r *http.Request
 		return false
 	}
 	h.responseWriter().WriteError(w, r, http.StatusBadGateway, apiresp.ErrCodeExternalServiceError,
-		"The device rejected the stored credentials; update them with PUT /devices/{id}/config/auth", nil)
+		"The device rejected the stored credentials; change them in the Device Login card on the device's page, or with PUT /api/v1/devices/{id}/config/auth", nil)
 	return true
 }
 

@@ -1110,6 +1110,7 @@ func (s *ShellyService) GetDeviceStatus(deviceID uint) (map[string]interface{}, 
 					return map[string]interface{}{
 						"device_id":   deviceID,
 						"ip":          device.IP,
+						"online":      true,
 						"temperature": status.Temperature,
 						"uptime":      status.Uptime,
 						"wifi":        status.WiFiStatus,
@@ -1137,10 +1138,11 @@ func (s *ShellyService) GetDeviceStatus(deviceID uint) (map[string]interface{}, 
 		return nil, unansweredOr(device, fmt.Errorf("failed to get status: %w", err))
 	}
 
-	// Convert to map for JSON response
+	// Convert to map for JSON response. An answer is given only after the device answered.
 	result := map[string]interface{}{
 		"device_id":   deviceID,
 		"ip":          device.IP,
+		"online":      true,
 		"temperature": status.Temperature,
 		"uptime":      status.Uptime,
 		"wifi":        status.WiFiStatus,
