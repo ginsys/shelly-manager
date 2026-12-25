@@ -24,8 +24,9 @@ const (
 	talosImage        = "ghcr.io/siderolabs/talos:v1.14.9"
 	kubernetesVersion = "1.37.1"
 	registryImage     = "registry:2.8.3"
-	buildkitImage     = "moby/buildkit:v0.16.0"
-	busyboxImage      = "docker.io/library/busybox:1.37.0"
+	// v0.16.0, by digest: a pull by tag would move the tag on the developer's computer.
+	buildkitImage = "moby/buildkit@sha256:bc1fe18224dbcb92599139db0c745696c48ba9fd4ac24038d1fa81fdd7dcac27"
+	busyboxImage  = "docker.io/library/busybox:1.37.0"
 
 	localPathURL    = "https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.39/deploy/local-path-storage.yaml"
 	localPathSum    = "6e588dc255fea9799e13e5d34336fbd84fe1d9a9700acf61c6dd6138cc754103"

@@ -33,6 +33,8 @@ func (d *sqlite) proofs() []proof {
 		{"interrupted upgrade", 20 * time.Minute, s.interruptedUpgrade},
 		{"go back from a backup", 20 * time.Minute, s.goBack},
 		{"remove and install again", 15 * time.Minute, s.removeAndInstall},
+		// Last: it turns on TLS in the pod, and the proofs before it call the server over HTTP.
+		{"the Wi-Fi agent's pod", 15 * time.Minute, s.agent},
 	}
 }
 

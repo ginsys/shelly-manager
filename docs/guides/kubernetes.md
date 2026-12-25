@@ -133,6 +133,9 @@ So give nobody else write access to your parameter file, and use the namespace f
      networks: ["192.168.1.0/24"]
    ```
 
+   A digest on your OCIRepository pins the prerequisites and the installer only: the installer downloads the release
+   again, by its version tag.
+
 6. Wait, then open the web page once. Ready means that the database and the server work, and with `httproute`
    that the gateway accepted the route. DNS and the public certificate are outside what Flux can see.
 
@@ -172,10 +175,10 @@ Before you choose the cluster:
   that, and then it allows such pods for the server too. If you do not want that, run the agent outside the cluster.
 - The node needs what [the agent guide](wifi-agent.md#what-the-machine-needs) names, without Docker: NetworkManager
   with polkit, and one Wi-Fi card that nothing else needs. Talos Linux has no Wi-Fi support, so a Talos node cannot
-  do this.
+  do this: the pod runs there, and its log says `The Wi-Fi card cannot be used`.
 - The polkit rule cannot name one card: whoever controls the pod can change every network connection of the node,
   the one you reach it by too.
-- The pod's settings were tried in a container without a Wi-Fi card. The pod has not run in a cluster.
+- The pod's settings were tried in a container, and the pod has run in a test cluster, both without a Wi-Fi card.
 
 To set it up:
 
@@ -193,7 +196,8 @@ To set it up:
    ```
 
 3. Create the certificate of the pod and the ConfigMap with its CA, as in step 4 of [Install](#install), also when
-   you have no route. The server then speaks only HTTPS, over `port-forward` too.
+   you have no route. The server then speaks only HTTPS, over `port-forward` too. Without a route, add `localhost`
+   to the names of the certificate, or your browser warns at `https://localhost:8080`, where you approve the agent.
 4. Add to your parameters. Name one node: with labels that fit several, the pod can move to another card.
 
    ```yaml
@@ -213,11 +217,13 @@ installation is not ready.
 
 ```sh
 kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-agent
+kubectl -n shelly-manager get pod shelly-agent-0 -o jsonpath='{.spec.containers[0].image}'
 kubectl -n shelly-manager logs shelly-agent-0
 ```
 
-The pod `shelly-agent-0` reads `Running`, and its log shows a fingerprint. The web page's Provisioning Agents page
-shows the same one as pending: compare them and approve it. What it looks like when something is wrong:
+After an upgrade, the image names the new version: until then you read the old pod. The pod `shelly-agent-0` reads
+`Running`, and its log shows a fingerprint. The web page's Provisioning Agents page shows the same one as pending:
+compare them and approve it. What it looks like when something is wrong:
 
 | You see | Cause, and where to read it |
 |---|---|
@@ -228,8 +234,8 @@ shows the same one as pending: compare them and approve it. What it looks like w
 | `The Wi-Fi card cannot be used` in the log | The `problem` field says why: the card's name, NetworkManager, or the user of step 1 |
 | `Failed to register with API server` in the log | The error says why, for example a certificate that does not cover the server's name, or another CA |
 
-Correct the parameter and commit: the pod is replaced. If the old pod stays, delete it with
-`kubectl -n shelly-manager delete pod shelly-agent-0`.
+Correct the parameter and commit: the pod is replaced, also one that waits as `Pending`. If the old pod stays, delete
+it with `kubectl -n shelly-manager delete pod shelly-agent-0`.
 
 **Never two agents,** unless you force it. Kubernetes makes a new agent pod only when the old one is gone. So a
 node that is lost keeps its pod, and no other starts. Power a node off before you remove it from the cluster: with the
@@ -245,7 +251,8 @@ Releases before this package shipped Kustomize files. An installation made with 
 converted. To move a SQLite installation: back it up, install anew, and restore.
 
 1. In the old installation, create a database backup on the Backup Management page and download it.
-2. Stop the old server, and install as above in a new namespace, so that the old volume stays as it is.
+2. Stop the old server, and install as above in a new namespace, so that the old volume stays as it is. From here
+   on, and in the restore, write that namespace wherever a command says `-n shelly-manager`.
 3. In the new installation, create one backup. That makes the directory for backups on the new volume.
 4. Copy your file there, under the name it was downloaded with.
 

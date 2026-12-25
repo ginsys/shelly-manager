@@ -8,7 +8,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -73,8 +72,24 @@ type loader struct {
 	requests, failed, repeated int
 }
 
-// send sends one request and reports the body of an answer with the wanted status, which for holds is JSON that
-// names it. Every request prints the totals so far, so that the last line of the log holds them.
+// listed reports whether the answer is a list of devices that has one of this name.
+func listed(content []byte, name string) bool {
+	var answer struct {
+		Data struct{ Devices []struct{ Name string } }
+	}
+	if json.Unmarshal(content, &answer) != nil {
+		return false
+	}
+	for _, device := range answer.Data.Devices {
+		if device.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// send sends one request and reports the body of an answer with the wanted status, which for holds is a device
+// list that has it. Every request prints the totals so far, so that the last line of the log holds them.
 func (l *loader) send(ctx context.Context, method, path, body string, want int, holds string) ([]byte, bool) {
 	connections := 0
 	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connections++ }}
@@ -98,7 +113,7 @@ func (l *loader) send(ctx context.Context, method, path, body string, want int, 
 			err = fmt.Errorf("429: the server's rate limit refused the request")
 		case response.StatusCode != want:
 			err = fmt.Errorf("answered %d, not %d: %.200s", response.StatusCode, want, content)
-		case holds != "" && (!json.Valid(content) || !bytes.Contains(content, []byte(`"`+holds+`"`))):
+		case holds != "" && !listed(content, holds):
 			err = fmt.Errorf("answered %d without %q: %.200s", response.StatusCode, holds, content)
 		}
 	}

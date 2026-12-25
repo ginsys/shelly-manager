@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,6 +68,10 @@ var templateRows = rows{"/api/v1/config/templates", func(name string) string {
 // given, so no device is asked for it.
 var deviceRows = rows{"/api/v1/devices", func(name string) string {
 	host := map[string]int{installed: 249, upgraded: 250, documentedRow: 251}[name]
+	if n, ok := strings.CutPrefix(name, beforeBackup); ok {
+		number, _ := strconv.Atoi(n)
+		host = 251 + number // a run backs up three times at most
+	}
 	return fmt.Sprintf(`{"ip":"10.59.0.%d","mac":"02:00:00:00:00:%02X","type":"SHSW-1","name":%q,"settings":"{\"gen\":2}"}`,
 		host, host, name)
 }}
@@ -79,6 +84,8 @@ type installation struct {
 	key        string
 	tag        string
 	parameters map[string]any
+	backups    int
+	dumped     string // the row written before the last backup
 }
 
 func newKey() (string, error) {
@@ -191,6 +198,11 @@ func (s *installation) records(ctx context.Context, there, gone []string) error 
 	if err != nil {
 		return err
 	}
+	return holds(content, there, gone)
+}
+
+// holds reports an error unless the list has the rows of there and none of gone.
+func holds(content []byte, there, gone []string) error {
 	for _, name := range there {
 		if !bytes.Contains(content, []byte(`"`+name+`"`)) {
 			return fmt.Errorf("the record %q is not there: %.300s", name, content)
@@ -575,11 +587,15 @@ func finishedStep4(log string) bool {
 
 // killedWhileWaiting reports an error unless the container was killed while it still waited. The server handles
 // no stop signal before it serves, so a kill leaves 137 (SIGKILL), 143 (SIGTERM) or 2 (SIGTERM as the first
-// process of a container). A Go panic leaves 2 as well, and a start that gave up leaves 1: the log tells them
-// apart from a kill.
-func killedWhileWaiting(exitCode int, log string) error {
-	if !slices.Contains([]int{137, 143, 2}, exitCode) {
-		return fmt.Errorf("the server that waited ended with exit code %d, which is no kill", exitCode)
+// process of a container), with the reason "Error". A server that ran out of memory leaves 137 too, with
+// another reason. A Go panic leaves 2 as well, and a start that gave up leaves 1: the log tells them apart
+// from a kill.
+func killedWhileWaiting(end ending, log string) error {
+	if !slices.Contains([]int{137, 143, 2}, end.ExitCode) {
+		return fmt.Errorf("the server that waited ended with exit code %d, which is no kill", end.ExitCode)
+	}
+	if end.Reason != "Error" {
+		return fmt.Errorf("the server that waited ended with the reason %q, which is no kill", end.Reason)
 	}
 	if !strings.Contains(log, waiting) {
 		return errors.New("the log of the killed server does not hold the line that it waits")
@@ -596,15 +612,15 @@ func killedWhileWaiting(exitCode int, log string) error {
 }
 
 // kill deletes the pod that waits and reports how its container ended.
-func (s *installation) kill(ctx context.Context, name string) (int, error) {
+func (s *installation) kill(ctx context.Context, name string) (end ending, err error) {
 	watched, err := s.k.follow(ctx, "get", "pod", name, "--watch", "--output", "json")
 	if err != nil {
-		return 0, err
+		return end, err
 	}
 	defer watched.stop()
 	logged, err := s.k.follow(ctx, "logs", "--follow", name)
 	if err != nil {
-		return 0, err
+		return end, err
 	}
 	defer logged.stop()
 	// Both see the pod before it is deleted.
@@ -615,26 +631,25 @@ func (s *installation) kill(ctx context.Context, name string) (int, error) {
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return end, err
 	}
 	// Not forced: a forced delete returns while the container still runs, and then it can take the released lock
 	// and finish the upgrade. Without it the pod stays listed until the container is dead.
 	if err = s.k.remove(ctx, []string{"pod/" + name}, "--grace-period=1"); err != nil {
-		return 0, err
+		return end, err
 	}
-	var exitCode int
 	err = waitFor(ctx, time.Minute, "the end of the container is seen", func(context.Context) (err error) {
-		exitCode, err = terminated(watched.text())
+		end, err = terminated(watched.text())
 		return err
 	})
 	if err != nil {
-		return 0, err
+		return end, err
 	}
-	return exitCode, killedWhileWaiting(exitCode, logged.text())
+	return end, killedWhileWaiting(end, logged.text())
 }
 
 func (s *installation) interruptedUpgrade(ctx context.Context) (string, error) {
-	if err := s.db.backup(ctx); err != nil {
+	if err := s.backup(ctx); err != nil {
 		return "", err
 	}
 	before, err := s.running(ctx, s.tag)
@@ -672,7 +687,7 @@ func (s *installation) interruptedUpgrade(ctx context.Context) (string, error) {
 	if c := waits.Status.ContainerStatuses; len(c) != 1 || c[0].State.Running == nil || c[0].RestartCount != 0 {
 		return "", fmt.Errorf("the server that waited has ended or restarted: %s", waits.Status.Phase)
 	}
-	exitCode, err := s.kill(ctx, victim)
+	end, err := s.kill(ctx, victim)
 	if err != nil {
 		return "", err
 	}
@@ -704,7 +719,7 @@ func (s *installation) interruptedUpgrade(ctx context.Context) (string, error) {
 	if !finished {
 		return "", errors.New("no new pod says it finished step 4 (websocket keys)")
 	}
-	return fmt.Sprintf("killed while it waited for the lock (exit code %d); the next pod finished step 4", exitCode),
+	return fmt.Sprintf("killed while it waited for the lock (exit code %d); the next pod finished step 4", end.ExitCode),
 		s.records(ctx, []string{installed}, nil)
 }
 
@@ -713,8 +728,8 @@ func (s *installation) goBack(ctx context.Context) (string, error) {
 	if err := s.record(ctx, upgraded); err != nil {
 		return "", err
 	}
-	// Both rows are there now; only the earlier one may be there at the end.
-	if err := s.records(ctx, []string{installed, upgraded}, nil); err != nil {
+	// All rows are there now; the one written after the upgrade may not be there at the end.
+	if err := s.records(ctx, []string{installed, s.dumped, upgraded}, nil); err != nil {
 		return "", err
 	}
 	how, err := s.db.stopAndRestore(ctx)
@@ -739,7 +754,35 @@ func (s *installation) goBack(ctx context.Context) (string, error) {
 	if err = s.start(ctx); err != nil {
 		return "", err
 	}
-	return how + ", older tag running", s.records(ctx, []string{installed}, []string{upgraded})
+	there, gone := s.restored()
+	return how + ", older tag running", s.records(ctx, there, gone)
+}
+
+// beforeBackup begins the name of the row that each backup gets of its own.
+const beforeBackup = "before-backup-"
+
+// backup writes a row and then backs up, so that the restore of an earlier backup shows.
+func (s *installation) backup(ctx context.Context) error {
+	s.backups++
+	s.dumped = fmt.Sprintf("%s%d", beforeBackup, s.backups)
+	if err := s.record(ctx, s.dumped); err != nil {
+		return err
+	}
+	return s.db.backup(ctx)
+}
+
+// restored are the rows a restore of the last backup brings back, and the one it leaves out.
+func (s *installation) restored() (there, gone []string) {
+	return []string{installed, s.dumped}, []string{upgraded}
+}
+
+// leftBehind is what a removal should not have left. A created database stays, and with it the three Services
+// that its operator keeps for it.
+func leftBehind(names []string, created bool) []string {
+	return slices.DeleteFunc(names, func(name string) bool {
+		kept, found := strings.CutPrefix(name, "service/"+cluster+"-")
+		return created && found && slices.Contains([]string{"r", "ro", "rw"}, kept)
+	})
 }
 
 func (s *installation) removeAndInstall(ctx context.Context) (string, error) {
@@ -752,8 +795,8 @@ func (s *installation) removeAndInstall(ctx context.Context) (string, error) {
 		if listErr != nil {
 			return listErr
 		}
-		// A created database stays, and with it the Services that its operator keeps for it.
-		left = slices.DeleteFunc(left, func(name string) bool { return strings.HasPrefix(name, "service/"+cluster+"-") })
+		_, created := s.db.(*cnpg)
+		left = leftBehind(left, created)
 		// The settings file of the installation goes too; the namespace's own ConfigMaps stay.
 		files, listErr := s.k.names(ctx, "configmaps")
 		for _, name := range files {

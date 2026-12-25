@@ -231,7 +231,7 @@ func (s *installation) upgrade(ctx context.Context) (string, error) {
 }
 
 func (s *installation) upgradeUnderLoad(ctx context.Context) (string, error) {
-	if err := s.db.backup(ctx); err != nil {
+	if err := s.backup(ctx); err != nil {
 		return "", err
 	}
 	return s.underLoad(ctx, s.upgrade)

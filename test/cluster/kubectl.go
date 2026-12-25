@@ -411,7 +411,7 @@ func (r *direct) newVersion(ctx context.Context) (string, error) {
 }
 
 func (r *direct) upgrade(ctx context.Context) (string, error) {
-	if err := r.s.db.backup(ctx); err != nil {
+	if err := r.s.backup(ctx); err != nil {
 		return "", err
 	}
 	if r.s.replicas() > 1 {
@@ -492,7 +492,7 @@ func (r *direct) goBack(ctx context.Context) (string, error) {
 	if err := s.record(ctx, upgraded); err != nil {
 		return "", err
 	}
-	if err := s.records(ctx, []string{installed, upgraded}, nil); err != nil {
+	if err := s.records(ctx, []string{installed, s.dumped, upgraded}, nil); err != nil {
 		return "", err
 	}
 	if err := r.stop(ctx); err != nil {
@@ -513,7 +513,8 @@ func (r *direct) goBack(ctx context.Context) (string, error) {
 	if err = r.running(ctx); err != nil {
 		return "", err
 	}
-	return how + ", older version running", s.records(ctx, []string{installed}, []string{upgraded})
+	there, gone := s.restored()
+	return how + ", older version running", s.records(ctx, there, gone)
 }
 
 // gone waits until none of the kinds is left in the namespace.

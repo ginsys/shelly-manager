@@ -98,9 +98,10 @@ func TestAgentPod(t *testing.T) {
 		}}},
 	}, pod["volumes"])
 
-	for _, o := range r.Parts["shelly-manager-agent"] {
-		assert.Equal(t, "StatefulSet", o.Kind(), "the agent part holds its pod and nothing else")
-	}
+	parts := r.Parts["shelly-manager-agent"]
+	require.Len(t, parts, 1, "the agent part holds its pod and nothing else")
+	assert.Equal(t, "StatefulSet", parts[0].Kind())
+	assert.Equal(t, "shelly-agent", parts[0].Name())
 	// Not waited for: a node without NetworkManager must not fail an installation or block an upgrade.
 	part := r.Find("Kustomization", "shelly-manager-agent")
 	require.NotNil(t, part)
@@ -126,9 +127,11 @@ func TestAgentPodTakesYourImageAndSizes(t *testing.T) {
 	_, pod, container := agentPod(t, r)
 	assert.Equal(t, "registry.local/agent:1", container["image"])
 	assert.Equal(t, []any{map[string]any{"name": "registry"}}, pod["imagePullSecrets"])
-	assert.Equal(t, "512Mi", container.Get("resources", "limits", "memory"))
-	assert.Equal(t, "20m", container.Get("resources", "requests", "cpu"))
-	assert.Equal(t, "128Mi", container.Get("resources", "requests", "memory"))
+	// What you set replaces that one value; the others stay as the package has them.
+	assert.Equal(t, map[string]any{
+		"requests": map[string]any{"memory": "128Mi", "cpu": "20m"},
+		"limits":   map[string]any{"memory": "512Mi", "cpu": "250m"},
+	}, container["resources"])
 	assert.Equal(t, "https://shelly-manager.home.svc:8080", environment(t, container)["SHELLY_API_URL"])
 }
 

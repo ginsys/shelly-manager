@@ -62,10 +62,12 @@ A route, an agent and MySQL are checked by rendering only (`internal/deploytest`
   `--dir`; `kubectl` keeps its cache there too. `mise` keeps the programs it
   installed, and Go its build cache.
 - It removes its containers, network, volumes, image builder and the images that
-  were not there before. It says what stays. The builder pulls its pinned
-  BuildKit tag even when you have it, so your copy of that tag can change.
+  were not there before. It says what stays. The builder's BuildKit image is
+  pinned by its digest, so the run moves no tag of yours.
 - The server in the cluster scans only `10.59.0.248/29`, which holds nothing.
   No real device is reached.
+- The Wi-Fi agent talks to the D-Bus of its node, which is a container. Before
+  the run starts it, it checks that no node has the `/run` of your computer.
 
 ## Options
 
@@ -135,6 +137,7 @@ With `sqlite` also:
 | --- | --- |
 | refused parameter | the ResourceSet says why; no pod changes |
 | refused upgrade | a release that refuses the parameters changes nothing |
+| the Wi-Fi agent's pod | on nodes without a Wi-Fi card: it is `Pending` while no node fits, and the installation reads ready; with the selector corrected a new pod runs, says that the card cannot be used and waits for approval; `agent.enabled: false` removes it, and the server's pods stay |
 
 With `postgres`, `cnpg` and `mysql` also:
 
@@ -170,4 +173,8 @@ gives the number of requests and how many the HTTP client sent again by itself.
 - No failover of the database, and no backup of a created PostgreSQL to an object
   store.
 - One worker node, `amd64` only.
-- A gateway and the Wi-Fi agent in the cluster are not built yet.
+- The agent with a Wi-Fi card: Talos Linux has no Wi-Fi support, so nothing
+  here uses a card or NetworkManager, and no agent is approved.
+- A gateway route, and the signed package of a real release. Both run on an
+  installation of the project's owner since v0.7.0-beta.1; a gateway here would
+  test the gateway more than this project.
