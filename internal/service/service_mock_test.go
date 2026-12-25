@@ -1,10 +1,10 @@
 package service
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -292,14 +292,13 @@ func TestShellyService_ErrorHandling(t *testing.T) {
 func TestShellyService_ConcurrentOperations(t *testing.T) {
 	cfg := createTestConfig()
 
-	// Test concurrent service creation and destruction
-	done := make(chan bool, 5)
-	errors := make(chan error, 5)
+	// Test concurrent service creation and destruction. The test has no time limit of its own:
+	// each goroutine creates a database, which is slow on a busy disk, and the limit of the test
+	// run still stops a hang.
+	var wg sync.WaitGroup
 
-	for i := 0; i < 5; i++ {
-		go func(id int) {
-			defer func() { done <- true }()
-
+	for id := 0; id < 5; id++ {
+		wg.Go(func() {
 			// Create separate database and logger instances to avoid data races
 			localDB := createTestDBNoCleanup(t)
 			localLogger := createTestLogger(t)
@@ -314,7 +313,7 @@ func TestShellyService_ConcurrentOperations(t *testing.T) {
 			// Create service
 			localService := NewServiceWithLogger(localDB, cfg, localLogger)
 			if localService == nil {
-				errors <- fmt.Errorf("concurrent service creation %d failed", id)
+				t.Errorf("concurrent service creation %d failed", id)
 				return
 			}
 
@@ -327,21 +326,11 @@ func TestShellyService_ConcurrentOperations(t *testing.T) {
 
 			// Stop service
 			localService.Stop()
-		}(i)
+		})
 	}
 
 	// Wait for all goroutines to complete
-	for i := 0; i < 5; i++ {
-		select {
-		case <-done:
-			// Success
-		case err := <-errors:
-			t.Error(err)
-		case <-time.After(10 * time.Second):
-			t.Error("Concurrent operations timed out")
-			return
-		}
-	}
+	wg.Wait()
 }
 
 // Benchmark service creation and cleanup

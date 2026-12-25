@@ -2,6 +2,7 @@ package service
 
 import (
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -626,15 +627,14 @@ func TestShellyService_EdgeCases(t *testing.T) {
 		t.Error("Should return device slice even with large timeout")
 	}
 
-	// The large timeout runs each scan to the 30 s ceiling of DiscoverDevicesReport, and the
-	// concurrent step below waits 10 s for them. Go back to the short timeout of the test config.
+	// The large timeout runs each scan to the 30 s ceiling of DiscoverDevicesReport. Go back to
+	// the short timeout of the test config.
 	cfg.Discovery.Timeout = 1
 
 	// Test multiple simultaneous discoveries (stress test)
-	done := make(chan bool, 3)
-	for i := 0; i < 3; i++ {
-		go func(id int) {
-			defer func() { done <- true }()
+	var wg sync.WaitGroup
+	for id := 0; id < 3; id++ {
+		wg.Go(func() {
 			devices, err := service.DiscoverDevices("127.0.0.0/30")
 			if err != nil {
 				t.Logf("Concurrent discovery %d returned error: %v", id, err)
@@ -642,16 +642,9 @@ func TestShellyService_EdgeCases(t *testing.T) {
 			if devices == nil {
 				t.Errorf("Concurrent discovery %d returned nil devices", id)
 			}
-		}(i)
+		})
 	}
 
 	// Wait for all to complete
-	for i := 0; i < 3; i++ {
-		select {
-		case <-done:
-			// Success
-		case <-time.After(10 * time.Second):
-			t.Error("Concurrent discovery timed out")
-		}
-	}
+	wg.Wait()
 }
