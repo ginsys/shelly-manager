@@ -133,12 +133,21 @@ func TestAgentTakesARenewedCA(t *testing.T) {
 }
 
 func TestAgentKeepsTheLastGoodCA(t *testing.T) {
-	broken := map[string]func(t *testing.T, caFile string){
-		"missing": func(t *testing.T, caFile string) { require.NoError(t, os.Remove(caFile)) },
-		"empty":   func(t *testing.T, caFile string) { replaceFile(t, caFile, nil) },
-		"cut off": func(t *testing.T, caFile string) { replaceFile(t, caFile, []byte("-----BEGIN CERTIFICATE-----\nMIIB")) },
+	broken := map[string]struct {
+		reason string
+		apply  func(t *testing.T, caFile string)
+	}{
+		"missing": {"does not exist", func(t *testing.T, caFile string) { require.NoError(t, os.Remove(caFile)) }},
+		"a directory": {"cannot be read", func(t *testing.T, caFile string) {
+			require.NoError(t, os.Remove(caFile))
+			require.NoError(t, os.Mkdir(caFile, 0o700))
+		}},
+		"empty": {"holds no certificate", func(t *testing.T, caFile string) { replaceFile(t, caFile, nil) }},
+		"cut off": {"holds no certificate", func(t *testing.T, caFile string) {
+			replaceFile(t, caFile, []byte("-----BEGIN CERTIFICATE-----\nMIIB"))
+		}},
 	}
-	for name, breakFile := range broken {
+	for name, fault := range broken {
 		t.Run(name, func(t *testing.T) {
 			first, second, third := newTestCA(t), newTestCA(t), newTestCA(t)
 			caFile := filepath.Join(t.TempDir(), "ca.crt")
@@ -150,19 +159,21 @@ func TestAgentKeepsTheLastGoodCA(t *testing.T) {
 			server.use(t, second)
 			require.NoError(t, client.TestConnectivity())
 
-			breakFile(t, caFile)
+			fault.apply(t, caFile)
 			for range 2 {
 				server.CloseClientConnections()
 				require.NoError(t, client.TestConnectivity(), "the CA of the last good read is kept")
 			}
 			assert.Equal(t, 1, strings.Count(log(), caFileWarning))
 			assert.Contains(t, log(), caFile)
+			assert.Contains(t, log(), fault.reason)
 
+			require.NoError(t, os.RemoveAll(caFile))
 			replaceFile(t, caFile, third.pem)
 			server.use(t, third)
 			require.NoError(t, client.TestConnectivity(), "a good file is taken")
 
-			breakFile(t, caFile)
+			fault.apply(t, caFile)
 			server.CloseClientConnections()
 			require.NoError(t, client.TestConnectivity())
 			assert.Equal(t, 2, strings.Count(log(), caFileWarning), "a new fault after a good read is logged")

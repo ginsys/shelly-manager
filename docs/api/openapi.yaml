@@ -4787,7 +4787,7 @@ paths:
       description: >-
         The report completes the task it names, except a device setup task and a canceled task. A report with an
         agent token also leaves a `pending` task as it is. In those cases the devices are stored too. A device
-        that cannot be stored is left out, and the report still answers success.
+        that cannot be stored for a fault of its own is left out, and the report still answers success.
       operationId: reportDiscoveredDevices
       security:
         - BearerAuth: []
