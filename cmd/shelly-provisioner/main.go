@@ -818,9 +818,10 @@ func processDeviceDiscoveryTask(ctx context.Context, task *provisioning.Provisio
 		discoveredDevices = append(discoveredDevices, discoveredDevice)
 	}
 
-	// Nothing is kept to send later, so a task whose devices the manager does not have must not read as done.
+	// Nothing is kept to send later, so a task whose devices the manager did not confirm must not read as done.
 	if err := apiClient.ReportDiscoveredDevices(task.ID, discoveredDevices); err != nil {
-		return fmt.Errorf("devices were found but could not be sent, so start the task again: %w", err)
+		return fmt.Errorf("devices were found, and the manager did not confirm that it has them: "+
+			"look at the discovered devices, or start the task again: %w", err)
 	}
 	logger.WithFields(map[string]any{
 		"task_id":      task.ID,

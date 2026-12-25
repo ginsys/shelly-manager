@@ -4784,7 +4784,9 @@ paths:
     post:
       tags: [Provisioning]
       summary: Report discovered devices
-      description: The report completes the task it names, except a device setup task and a canceled task.
+      description: >-
+        The report completes the task it names, except a device setup task and a canceled task. A report with an
+        agent token also leaves a `pending` task as it is. The devices are stored in every case.
       operationId: reportDiscoveredDevices
       security:
         - BearerAuth: []
