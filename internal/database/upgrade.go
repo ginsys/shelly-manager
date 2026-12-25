@@ -55,7 +55,15 @@ var upgradeSteps = func() []upgradeStep {
 		// needs stays 0: an older server reads the rewritten text. One that it stores as typed is
 		// found by that text only.
 		{number: 6, name: "one form of a MAC address", run: storeMACsInOneForm},
+		// needs stays 0: an older server only leaves the table alone.
+		{number: 7, name: "last device search", run: createDeviceSearch},
 	}
+}
+
+// createDeviceSearch is step 7: the row of the last search for devices. Step 1 builds its table on
+// a new database.
+func createDeviceSearch(db *gorm.DB, _ *logging.Logger) error {
+	return provider.SealOperationError(db.AutoMigrate(&DeviceSearch{}))
 }
 
 // createExportContent is step 2: the table of its own for what an export produced. Step 1 builds it
@@ -129,6 +137,7 @@ func baseModels() []any {
 		&ProvisionerAgent{},
 		&ProvisioningTask{},
 		&WebSocketKey{},
+		&DeviceSearch{},
 	}, configuration.Models()...)
 }
 

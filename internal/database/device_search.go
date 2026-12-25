@@ -1,0 +1,127 @@
+package database
+
+import (
+	"errors"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+)
+
+// Why a search could not read the settings of a device.
+const (
+	ProblemLoginNeeded        = "login_needed"
+	ProblemLoginRefused       = "login_refused"
+	ProblemStoredLoginRefused = "stored_login_refused"
+	ProblemNoAnswer           = "no_answer"
+	ProblemReadFailed         = "read_failed"
+)
+
+// What a running search is doing.
+const (
+	SearchScanning = "scanning"
+	SearchReading  = "reading"
+)
+
+// What a search reads as.
+const (
+	SearchNever   = "never"
+	SearchRunning = "running"
+	SearchDone    = "done"
+	SearchStopped = "stopped"
+	SearchFailed  = "failed"
+)
+
+// SearchStaleAfter is how long a running search may give no sign of life before it reads as
+// stopped, and another one may take its place.
+const SearchStaleAfter = 30 * time.Second
+
+// deviceSearchID is the id of the one row.
+const deviceSearchID = 1
+
+// SearchProblem is a found device whose settings a search could not read.
+type SearchProblem struct {
+	DeviceID uint   `json:"device_id"`
+	Name     string `json:"name"`
+	IP       string `json:"ip"`
+	Reason   string `json:"reason"`
+}
+
+// DeviceSearch is the last search for devices. It is one row, so that every server on the database
+// answers alike and runs one search at a time (ginsys/shelly-manager#1030). It holds no login.
+// The times are Unix milliseconds; EndedAt is 0 while the search has not ended.
+type DeviceSearch struct {
+	ID         int    `gorm:"primaryKey;autoIncrement:false"`
+	RunID      string `gorm:"size:64"`
+	StartedAt  int64
+	AliveAt    int64
+	EndedAt    int64
+	Phase      string   `gorm:"size:16"`
+	Networks   []string `gorm:"serializer:json;type:text"`
+	Found      int
+	NewDevices int
+	ReadDone   int
+	TimedOut   bool
+	Failed     bool
+	Problems   []SearchProblem `gorm:"serializer:json;type:text"`
+}
+
+// Status says what the search reads as at now.
+func (d *DeviceSearch) Status(now time.Time) string {
+	switch {
+	case d.RunID == "":
+		return SearchNever
+	case d.EndedAt == 0 && now.UnixMilli()-d.AliveAt > SearchStaleAfter.Milliseconds():
+		return SearchStopped
+	case d.EndedAt == 0:
+		return SearchRunning
+	case d.Failed:
+		return SearchFailed
+	}
+	return SearchDone
+}
+
+// touch gives the search a sign of life that differs from the last one, so that a write of it
+// always changes the row: MySQL counts changed rows.
+func (d *DeviceSearch) touch(now time.Time) {
+	d.AliveAt = max(now.UnixMilli(), d.AliveAt+1)
+}
+
+// ClaimDeviceSearch stores search as the one that runs from now, and reports false, writing
+// nothing, when another one runs. The check and the write are one statement, so two servers that
+// claim together get one winner.
+func ClaimDeviceSearch(db *gorm.DB, search *DeviceSearch, now time.Time) (bool, error) {
+	// The row is made once, as an ended search that never ran.
+	none := &DeviceSearch{ID: deviceSearchID, EndedAt: 1}
+	if err := ownStatement(db).Clauses(clause.OnConflict{DoNothing: true}).Create(none).Error; err != nil {
+		return false, provider.SealOperationError(err)
+	}
+	search.ID, search.StartedAt, search.EndedAt = deviceSearchID, now.UnixMilli(), 0
+	search.touch(now)
+	result := ownStatement(db).Model(&DeviceSearch{}).
+		Where("id = ? AND (ended_at > 0 OR alive_at < ?)", deviceSearchID, now.Add(-SearchStaleAfter).UnixMilli()).
+		Select("*").Updates(search)
+	return result.RowsAffected == 1, provider.SealOperationError(result.Error)
+}
+
+// SaveDeviceSearch writes the state of a running search, with a new sign of life. It reports
+// false, writing nothing, when the row is another search's by now.
+func SaveDeviceSearch(db *gorm.DB, search *DeviceSearch, now time.Time) (bool, error) {
+	search.touch(now)
+	result := ownStatement(db).Model(&DeviceSearch{}).
+		Where("id = ? AND run_id = ? AND ended_at = 0", deviceSearchID, search.RunID).
+		Select("*").Updates(search)
+	return result.RowsAffected == 1, provider.SealOperationError(result.Error)
+}
+
+// LastDeviceSearch returns the last search, and one that reads as never run before the first.
+func LastDeviceSearch(db *gorm.DB) (*DeviceSearch, error) {
+	var search DeviceSearch
+	err := ownStatement(db).Where("id = ?", deviceSearchID).Take(&search).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return &DeviceSearch{}, nil
+	}
+	return &search, provider.SealOperationError(err)
+}

@@ -1,0 +1,197 @@
+<template>
+  <div v-if="shown" class="search-state" role="status" data-testid="search-state">
+    <p v-if="unread" data-testid="search-unread">The state of the search could not be read.</p>
+    <p v-if="notUsed !== null" data-testid="search-already-running">
+      A search was already running.<template v-if="notUsed"> The login you entered was not used.</template>
+    </p>
+
+    <template v-if="state?.status === 'running'">
+      <p data-testid="search-running">
+        Searching for devices<template v-if="state.networks.length"> on {{ state.networks.join(', ') }}</template>…
+      </p>
+      <p v-if="state.phase === 'reading'">Reading device settings: {{ state.read }} of {{ state.found }}.</p>
+    </template>
+
+    <template v-else-if="state?.status === 'done'">
+      <p data-testid="search-result">
+        Last search finished {{ finished }}:
+        <template v-if="state.found === 0">no devices found.</template>
+        <template v-else>{{ devices(state.found) }} found, {{ state.new }} new.</template>
+      </p>
+      <!-- An ended search has tried every found device, so the others are those without a problem. -->
+      <p v-if="state.found > 0" data-testid="search-read">
+        Settings were read for {{ devices(state.found - state.problems.length) }}.
+      </p>
+      <p v-if="state.timed_out" data-testid="search-timed-out">
+        The search ran out of time. Some addresses were not searched.
+      </p>
+      <template v-if="state.problems.length">
+        <p>Settings could not be read for {{ devices(state.problems.length) }}:</p>
+        <ul data-testid="search-problems">
+          <li v-for="p in state.problems" :key="p.device_id">
+            <router-link v-if="p.reason === 'stored_login_refused'" :to="`/devices/${p.device_id}`">
+              {{ p.name }} ({{ p.ip }})
+            </router-link>
+            <template v-else>{{ p.name }} ({{ p.ip }})</template>:
+            {{ reasons[p.reason] }}
+          </li>
+        </ul>
+      </template>
+      <p v-if="needLogin > 0" data-testid="search-need-login">
+        {{ devices(needLogin) }} still {{ needLogin === 1 ? 'needs' : 'need' }} a login. Search again with
+        {{ needLogin === 1 ? 'its' : 'their' }} password.
+      </p>
+    </template>
+
+    <p v-else-if="state?.status === 'stopped'">The last search stopped before it finished. Start it again.</p>
+    <p v-else-if="state?.status === 'failed'">The last search failed. See the server log.</p>
+  </div>
+
+  <div v-if="dialog" class="modal-overlay" @click.self="close">
+    <form class="dialog-card" data-testid="search-dialog" @submit.prevent="start" @keydown.esc="close">
+      <h2>Search for devices</h2>
+      <p v-if="state && state.configured_networks.length">
+        Shelly Manager searches these networks: {{ state.configured_networks.join(', ') }}.
+      </p>
+      <p v-else-if="state">No network is set in discovery.networks.</p>
+      <p>If a device asks for a login, enter it here. It is saved for each device that accepts it.</p>
+      <label>
+        Username
+        <input v-model="username" type="text" autocomplete="off" data-testid="search-username" />
+      </label>
+      <label>
+        Password
+        <input v-model="password" type="password" autocomplete="new-password" data-testid="search-password" />
+      </label>
+      <p class="small">A Gen1 device receives the login unencrypted.</p>
+      <p v-if="startError" class="error" role="alert">{{ startError }}</p>
+      <div class="buttons">
+        <button type="button" class="btn" @click="close">Cancel</button>
+        <button type="submit" class="primary-button" :disabled="starting" data-testid="search-start">
+          Start search
+        </button>
+      </div>
+    </form>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { getDeviceSearch, startDeviceSearch, type DeviceSearch, type SearchProblemReason } from '../../api/discovery'
+
+const emit = defineEmits<{ finished: [] }>()
+
+const reasons: Record<SearchProblemReason, string> = {
+  login_needed: 'a login is needed',
+  login_refused: 'the login was refused',
+  stored_login_refused: "the saved login was refused. Change it on the device's page.",
+  no_answer: 'no answer',
+  read_failed: 'could not be read',
+}
+
+const state = ref<DeviceSearch | null>(null)
+const unread = ref(false)
+// Set when a start met a running search: true when a password was entered, and so not used.
+const notUsed = ref<boolean | null>(null)
+const dialog = ref(false)
+const starting = ref(false)
+const startError = ref('')
+const username = ref('admin')
+const password = ref('')
+
+const running = computed(() => state.value?.status === 'running')
+const shown = computed(
+  () => unread.value || notUsed.value !== null || (state.value !== null && state.value.status !== 'never'),
+)
+const finished = computed(() => (state.value?.ended_at ? new Date(state.value.ended_at).toLocaleString() : ''))
+const needLogin = computed(
+  () => (state.value?.problems ?? []).filter((p) => p.reason === 'login_needed' || p.reason === 'login_refused').length,
+)
+
+const devices = (n: number) => `${n} ${n === 1 ? 'device' : 'devices'}`
+
+let timer: ReturnType<typeof setTimeout> | undefined
+let gone = false
+// Only the answer of the latest read counts.
+let reads = 0
+// A search this page saw running, or started: its end reloads the list.
+let awaited = false
+
+async function read() {
+  clearTimeout(timer)
+  const mine = ++reads
+  try {
+    const next = await getDeviceSearch()
+    if (gone || mine !== reads) return
+    state.value = next
+    unread.value = false
+    if (next.status === 'running') {
+      awaited = true
+    } else if (awaited) {
+      awaited = false
+      notUsed.value = null
+      emit('finished')
+    }
+  } catch {
+    if (gone || mine !== reads) return
+    unread.value = true
+  }
+  // Poll only while a search runs, or one that was awaited could not be read.
+  if (running.value || awaited) timer = setTimeout(read, 2000)
+}
+
+function open() {
+  username.value = 'admin'
+  password.value = ''
+  startError.value = ''
+  dialog.value = true
+}
+
+function close() {
+  password.value = ''
+  dialog.value = false
+}
+
+async function start() {
+  if (starting.value) return
+  starting.value = true
+  startError.value = ''
+  const typed = password.value
+  try {
+    const already = await startDeviceSearch(username.value, typed)
+    notUsed.value = already ? typed !== '' : null
+    awaited = true
+    close()
+    await read()
+  } catch (e: any) {
+    startError.value = e?.message || 'The search could not be started'
+  } finally {
+    starting.value = false
+  }
+}
+
+onMounted(read)
+onBeforeUnmount(() => {
+  gone = true
+  clearTimeout(timer)
+})
+
+defineExpose({ open, running })
+</script>
+
+<style scoped>
+.search-state { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 16px; }
+.search-state p { margin: 4px 0; }
+.search-state ul { margin: 4px 0; padding-left: 20px; }
+.modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.dialog-card { background: white; padding: 24px; border-radius: 8px; max-width: 480px; width: 90%; max-height: 90vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.dialog-card h2, .dialog-card p { margin: 0; }
+.dialog-card label { display: flex; flex-direction: column; gap: 4px; }
+.dialog-card input { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
+.small { font-size: 12px; color: #475569; }
+.error { color: #b91c1c; }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.btn { padding: 6px 10px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; }
+.primary-button { padding: 8px 16px; background: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; }
+.primary-button:disabled { opacity: 0.5; cursor: not-allowed; }
+</style>

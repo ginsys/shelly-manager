@@ -1,0 +1,185 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import DevicesPage from '../DevicesPage.vue'
+import { listDevices } from '@/api/devices'
+import api from '@/api/client'
+import { startDeviceSearch, type DeviceSearch } from '@/api/discovery'
+import type { Device } from '@/api/types'
+
+vi.mock('@/api/devices', () => ({
+  listDevices: vi.fn(),
+  createDevice: vi.fn(),
+  updateDevice: vi.fn(),
+  deleteDevice: vi.fn(),
+  controlDevice: vi.fn(),
+  isAbortError: () => false
+}))
+vi.mock('@/api/client', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
+
+const MARKER = 'marker-password-1030'
+
+function device(id: number, name: string): Device {
+  return {
+    id,
+    name,
+    ip: `10.0.0.${id}`,
+    mac: `AA:BB:CC:DD:EE:0${id}`,
+    type: 'SHSW-1',
+    firmware: '1.0.0',
+    status: 'online',
+    last_seen: '2026-11-18T20:00:00Z'
+  }
+}
+
+const list = (items: Device[]) => ({ items, meta: { pagination: { total_pages: 1, has_next: false } } }) as any
+const answer = (data: unknown) => ({ data: { success: true, data } }) as any
+
+function search(over: Partial<DeviceSearch> = {}): DeviceSearch {
+  return {
+    status: 'never',
+    networks: ['192.0.2.0/24'],
+    configured_networks: ['192.0.2.0/24'],
+    found: 0,
+    new: 0,
+    read: 0,
+    timed_out: false,
+    problems: [],
+    ...over
+  }
+}
+
+const Nothing = defineComponent({ setup: () => () => null })
+const RouterLinkStub = defineComponent({
+  setup(_, { slots }) {
+    return () => h('span', slots.default?.())
+  }
+})
+
+let mounted: VueWrapper | null = null
+
+async function mountPage() {
+  mounted = mount(DevicesPage, {
+    global: { stubs: { BulkOperationsDialog: Nothing, SortIcon: Nothing, RouterLink: RouterLinkStub } }
+  })
+  await flushPromises()
+  return mounted
+}
+
+const text = (w: VueWrapper) => w.text().replace(/\s+/g, ' ')
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.useFakeTimers()
+  vi.mocked(listDevices).mockReset().mockResolvedValue(list([device(1, 'Alpha')]))
+  vi.mocked(api.get).mockReset().mockResolvedValue(answer(search()))
+  vi.mocked(api.post).mockReset().mockResolvedValue(answer({ already_running: false }))
+})
+
+afterEach(() => {
+  mounted?.unmount()
+  mounted = null
+  vi.useRealTimers()
+})
+
+describe('Devices page: search for devices', () => {
+  it('runs a search and shows the new device without a reload', async () => {
+    const w = await mountPage()
+    await w.get('[data-testid="search-devices-btn"]').trigger('click')
+    expect(text(w)).toContain('Shelly Manager searches these networks: 192.0.2.0/24.')
+
+    vi.mocked(api.get).mockResolvedValue(answer(search({ status: 'running', phase: 'reading', found: 2, read: 1 })))
+    await w.get('[data-testid="search-password"]').setValue(MARKER)
+    await w.get('[data-testid="search-dialog"]').trigger('submit')
+    await flushPromises()
+
+    expect(api.post).toHaveBeenCalledWith('/discover', { username: 'admin', password: MARKER })
+    expect(w.find('[data-testid="search-dialog"]').exists()).toBe(false)
+    expect(text(w)).toContain('Searching for devices on 192.0.2.0/24…')
+    expect(text(w)).toContain('Reading device settings: 1 of 2.')
+    expect(w.get('[data-testid="search-devices-btn"]').attributes('disabled')).toBeDefined()
+
+    vi.mocked(listDevices).mockResolvedValue(list([device(1, 'Alpha'), device(2, 'Bravo')]))
+    vi.mocked(api.get).mockResolvedValue(
+      answer(
+        search({
+          status: 'done',
+          ended_at: '2026-12-25T12:00:00Z',
+          found: 2,
+          new: 1,
+          read: 2,
+          timed_out: true,
+          problems: [{ device_id: 2, name: 'Bravo', ip: '10.0.0.2', reason: 'login_refused' }]
+        })
+      )
+    )
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+
+    expect(text(w)).toContain('2 devices found, 1 new.')
+    expect(text(w)).toContain('Settings were read for 1 device.')
+    expect(text(w)).toContain('Settings could not be read for 1 device:')
+    expect(text(w)).toContain('Bravo (10.0.0.2): the login was refused')
+    expect(text(w)).toContain('1 device still needs a login. Search again with its password.')
+    expect(text(w)).toContain('The search ran out of time. Some addresses were not searched.')
+    expect(w.findAll('[data-testid="device-row"]')).toHaveLength(2)
+
+    // Nothing runs: the page stops asking.
+    const asked = vi.mocked(api.get).mock.calls.length
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(vi.mocked(api.get).mock.calls.length).toBe(asked)
+
+    // The password stays nowhere in the browser.
+    await w.get('[data-testid="search-devices-btn"]').trigger('click')
+    expect((w.get('[data-testid="search-password"]').element as HTMLInputElement).value).toBe('')
+    expect(JSON.stringify({ ...localStorage })).not.toContain(MARKER)
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain(MARKER)
+    expect(window.location.href).not.toContain(MARKER)
+    expect(w.html()).not.toContain(MARKER)
+  })
+
+  it('shows a running search and its end to somebody who comes back', async () => {
+    vi.mocked(api.get).mockResolvedValue(answer(search({ status: 'running', phase: 'scanning' })))
+    const w = await mountPage()
+    expect(text(w)).toContain('Searching for devices on 192.0.2.0/24…')
+
+    vi.mocked(api.get).mockResolvedValue(answer(search({ status: 'stopped' })))
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(text(w)).toContain('The last search stopped before it finished. Start it again.')
+  })
+
+  it.each([
+    ['every read failed', 1, 'Settings were read for 0 devices.'],
+    ['nothing was found', 0, null]
+  ])('says what was read when %s', async (_, found, line) => {
+    const problems = found ? [{ device_id: 1, name: 'Alpha', ip: '10.0.0.1', reason: 'no_answer' as const }] : []
+    vi.mocked(api.get).mockResolvedValue(answer(search({ status: 'done', found, read: found, problems })))
+    const w = await mountPage()
+    if (line) expect(text(w)).toContain(line)
+    else expect(w.find('[data-testid="search-read"]').exists()).toBe(false)
+  })
+
+  it('says that the login was not used when a search already ran', async () => {
+    const w = await mountPage()
+    await w.get('[data-testid="search-devices-btn"]').trigger('click')
+    vi.mocked(api.post).mockResolvedValue(answer({ already_running: true }))
+    vi.mocked(api.get).mockResolvedValue(answer(search({ status: 'running', phase: 'scanning' })))
+    await w.get('[data-testid="search-password"]').setValue(MARKER)
+    await w.get('[data-testid="search-dialog"]').trigger('submit')
+    await flushPromises()
+    expect(text(w)).toContain('A search was already running. The login you entered was not used.')
+  })
+
+  it('keeps the password out of the error of a failed start', async () => {
+    vi.mocked(api.post).mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 500'), {
+        config: { data: JSON.stringify({ password: MARKER }) }
+      })
+    )
+    const error = await startDeviceSearch('admin', MARKER).catch((e) => e)
+    expect(error.message).toBe('Request failed with status code 500')
+    expect(JSON.stringify({ ...error })).not.toContain(MARKER)
+  })
+})

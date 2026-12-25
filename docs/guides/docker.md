@@ -116,6 +116,8 @@ keeps the key for that browser tab.
 
 The server finds devices by scanning the networks in `SHELLY_DISCOVERY_NETWORKS`, and only when you ask.
 
+On the web page, open **Devices** and press **Search for devices**. To search from a shell instead:
+
 1. Start a search, with your admin key in place of `<key>`.
 
    ```sh

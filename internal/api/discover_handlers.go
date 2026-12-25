@@ -1,0 +1,117 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"github.com/ginsys/shelly-manager/internal/database"
+)
+
+// DiscoverHandler handles POST /api/v1/discover: it starts a search for devices in the background,
+// unless one already runs. username and password are the login to try on devices that ask for one.
+// The password is not logged, not answered and not stored with the search.
+func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
+	type request struct {
+		Network  string `json:"network"`
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	var req request
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		// Continue with defaults if decode fails
+		req = request{}
+	}
+	network := req.Network
+	if network == "" {
+		network = "auto"
+	}
+
+	// The discovery answers nobody, so what it would refuse is refused here.
+	if _, err := h.Service.DiscoveryNetworks(network); err != nil {
+		h.responseWriter().WriteValidationError(w, r, err.Error())
+		return
+	}
+
+	search, err := h.Service.StartDeviceSearch(network, req.Username, req.Password)
+	if err != nil {
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
+	}
+	message := "Device discovery has been initiated in background"
+	if search == nil {
+		message = "A search for devices is already running. This request started nothing."
+	} else {
+		// WaitBackground waits for it, so a caller that closes the database never leaves a
+		// discovery running.
+		h.background.Add(1)
+		go func() {
+			defer h.background.Done()
+			h.logger.WithFields(map[string]any{"network": network, "component": "api"}).
+				Info("Starting device discovery")
+			last := search()
+			h.logger.WithFields(map[string]any{
+				"total_devices":    last.Found,
+				"new_devices":      last.NewDevices,
+				"configs_imported": last.ReadDone - len(last.Problems),
+				"component":        "api",
+			}).Info("Discovery processing completed")
+		}()
+	}
+
+	h.responseWriter().WriteSuccess(w, r, map[string]interface{}{
+		"status":          "discovery_started",
+		"message":         message,
+		"already_running": search == nil,
+	})
+}
+
+// deviceSearchState is what GET /api/v1/discover answers.
+type deviceSearchState struct {
+	Status             string                   `json:"status"`
+	Phase              string                   `json:"phase,omitempty"`
+	StartedAt          *time.Time               `json:"started_at,omitempty"`
+	AliveAt            *time.Time               `json:"alive_at,omitempty"`
+	EndedAt            *time.Time               `json:"ended_at,omitempty"`
+	Networks           []string                 `json:"networks"`
+	ConfiguredNetworks []string                 `json:"configured_networks"`
+	Found              int                      `json:"found"`
+	New                int                      `json:"new"`
+	Read               int                      `json:"read"`
+	TimedOut           bool                     `json:"timed_out"`
+	Problems           []database.SearchProblem `json:"problems"`
+}
+
+// GetDeviceSearch handles GET /api/v1/discover: the last search for devices, of any server on the
+// database.
+func (h *Handler) GetDeviceSearch(w http.ResponseWriter, r *http.Request) {
+	search, err := h.Service.LastDeviceSearch()
+	if err != nil {
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
+	}
+	at := func(millis int64) *time.Time {
+		if millis == 0 {
+			return nil
+		}
+		t := time.UnixMilli(millis).UTC()
+		return &t
+	}
+	state := deviceSearchState{
+		Status:             search.Status(time.Now()),
+		Networks:           append([]string{}, search.Networks...),
+		ConfiguredNetworks: append([]string{}, h.Service.Config.Discovery.Networks...),
+		Found:              search.Found,
+		New:                search.NewDevices,
+		Read:               search.ReadDone,
+		TimedOut:           search.TimedOut,
+		Problems:           append([]database.SearchProblem{}, search.Problems...),
+	}
+	if state.Status != database.SearchNever {
+		state.StartedAt, state.AliveAt, state.EndedAt = at(search.StartedAt), at(search.AliveAt), at(search.EndedAt)
+	}
+	if state.Status == database.SearchRunning {
+		state.Phase = search.Phase
+	}
+	h.responseWriter().WriteSuccess(w, r, state)
+}

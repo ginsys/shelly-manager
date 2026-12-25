@@ -1228,6 +1228,72 @@ components:
       properties:
         network:
           type: string
+        username:
+          type: string
+          description: Used with password. Empty means admin.
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          description: >-
+            Tried on each found device that asks for a login and has none stored, and saved for a
+            device that accepts it. A stored login is not replaced. A Gen1 device receives it
+            unencrypted.
+
+    DeviceSearch:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [never, running, done, stopped, failed]
+          description: stopped means that a running search gave no sign of life for 30 seconds.
+        phase:
+          type: string
+          enum: [scanning, reading]
+          description: Only while the search runs.
+        started_at:
+          type: string
+          format: date-time
+        alive_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        networks:
+          type: array
+          items:
+            type: string
+          description: The networks of this search.
+        configured_networks:
+          type: array
+          items:
+            type: string
+          description: The networks in discovery.networks now.
+        found:
+          type: integer
+        new:
+          type: integer
+        read:
+          type: integer
+          description: The found devices whose settings the search has tried to read.
+        timed_out:
+          type: boolean
+          description: The scan ran out of time, so some addresses were not searched.
+        problems:
+          type: array
+          items:
+            type: object
+            properties:
+              device_id:
+                type: integer
+              name:
+                type: string
+              ip:
+                type: string
+              reason:
+                type: string
+                enum: [login_needed, login_refused, stored_login_refused, no_answer, read_failed]
 
     # Metrics Models
     DashboardMetrics:
@@ -4194,6 +4260,27 @@ paths:
 
   # Provisioning Endpoints
   /api/v1/discover:
+    get:
+      tags: [Provisioning]
+      summary: Read the last search for devices
+      description: >-
+        The same answer from every server on one database. data is a DeviceSearch.
+      operationId: getDeviceSearch
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: The last search, or status "never" before the first one.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/DeviceSearch'
     post:
       tags: [Provisioning]
       summary: Discover devices on network
@@ -4211,7 +4298,9 @@ paths:
         '200':
           description: >-
             The discovery has started and runs in the background. The answer does not hold the devices
-            it finds. data.status is "discovery_started" and data.message says so in words.
+            it finds. data.status is "discovery_started" and data.message says so in words. One search
+            runs at a time: when data.already_running is true, this request started nothing and its
+            login was not used. GET on the same path says how the search goes.
           content:
             application/json:
               schema:

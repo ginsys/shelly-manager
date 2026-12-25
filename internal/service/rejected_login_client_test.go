@@ -1,15 +1,43 @@
 package service
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/shelly/gen1"
 )
 
-// cacheClientWithOtherLogin caches a client that carries login B (bee/beepw) while the stored
-// login stays A (old/oldpw). A writer that takes no clientMu does that: it puts login A back
-// without dropping the cache. The device accepts only A.
+// storedAfterFirstRead stores settings right after the first read of a device, as another server
+// on the same database does between a caller's read and the use of its cached client.
+type storedAfterFirstRead struct {
+	database.DatabaseInterface
+	t        *testing.T
+	settings string
+	once     sync.Once
+}
+
+func (s *storedAfterFirstRead) GetDevice(id uint) (*database.Device, error) {
+	device, err := s.DatabaseInterface.GetDevice(id)
+	s.once.Do(func() {
+		later, readErr := s.DatabaseInterface.GetDevice(id)
+		if readErr != nil {
+			s.t.Error(readErr)
+			return
+		}
+		later.Settings = s.settings
+		if saveErr := saveDevice(s.DatabaseInterface, later); saveErr != nil {
+			s.t.Error(saveErr)
+		}
+	})
+	return device, err
+}
+
+const loginB = `{"gen":1,"auth_enabled":true,"auth_user":"bee","auth_pass":"beepw","note":"keep"}`
+
+// cacheClientWithOtherLogin caches a client that carries login B (bee/beepw). The next call reads
+// a record with login A (old/oldpw), and B is stored again before the cached client is used, so
+// the client is current while the caller's record is not. The device accepts only A.
 func cacheClientWithOtherLogin(t *testing.T, service *ShellyService, device *database.Device) {
 	t.Helper()
 	saved := device.Settings
@@ -31,6 +59,7 @@ func cacheClientWithOtherLogin(t *testing.T, service *ShellyService, device *dat
 	if err := saveDevice(service.DB, restore); err != nil {
 		t.Fatal(err)
 	}
+	service.DB = &storedAfterFirstRead{DatabaseInterface: service.DB, t: t, settings: loginB}
 }
 
 // loginGoesAToBToA moves the saved login from A to B and back to A, as a request is rejected.
@@ -38,10 +67,7 @@ func cacheClientWithOtherLogin(t *testing.T, service *ShellyService, device *dat
 // drop the cached client, and then the test would not read the login from the cache entry.
 func loginGoesAToBToA(t *testing.T, service *ShellyService, id uint, saved string) func() {
 	return func() {
-		for _, settings := range []string{
-			`{"gen":1,"auth_enabled":true,"auth_user":"bee","auth_pass":"beepw","note":"keep"}`,
-			saved,
-		} {
+		for _, settings := range []string{loginB, saved} {
 			stored, err := service.DB.GetDevice(id)
 			if err != nil {
 				t.Errorf("GetDevice failed: %v", err)
@@ -75,6 +101,16 @@ func TestGetClientWithAuthRetry_401RetriesWhenTheCachedClientHadNoSavedLogin(t *
 	gate := &gatedDevice{accept: map[string]bool{":": true}, byPair: true, gateGET: true}
 	service, device := retryFixture(t, gate)
 
+	// The stored record has no login when the cached client is used; the caller's still holds A.
+	bare, err := service.DB.GetDevice(device.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bare.Settings = `{"gen":1,"auth_enabled":true,"note":"keep"}`
+	if err := saveDevice(service.DB, bare); err != nil {
+		t.Fatal(err)
+	}
+
 	// Cache a client without a login. The first request that the device serves flips the device
 	// to B only and stores B, as a lock-free writer does.
 	service.clientMu.Lock()
@@ -90,7 +126,7 @@ func TestGetClientWithAuthRetry_401RetriesWhenTheCachedClientHadNoSavedLogin(t *
 			t.Errorf("GetDevice failed: %v", err)
 			return
 		}
-		stored.Settings = `{"gen":1,"auth_enabled":true,"auth_user":"bee","auth_pass":"beepw","note":"keep"}`
+		stored.Settings = loginB
 		if err := saveDevice(service.DB, stored); err != nil {
 			t.Errorf("saveDevice failed: %v", err)
 		}

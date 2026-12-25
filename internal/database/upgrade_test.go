@@ -175,7 +175,7 @@ func testOldAndUpToDateDatabase(t *testing.T, targets []upgradeTarget) {
 			makeReleaseDatabase(t, cfg)
 
 			for _, statement := range schemaStatement.FindAllString(startOnce(t, cfg), -1) {
-				assert.Regexp(t, "schema_steps|export_contents|server_requirement|running_servers|websocket_keys|"+macColumnStatements,
+				assert.Regexp(t, "schema_steps|export_contents|server_requirement|running_servers|websocket_keys|device_searches|"+macColumnStatements,
 					statement, "the first start changes an existing table")
 			}
 			assertReleaseRowsKept(t, cfg)
