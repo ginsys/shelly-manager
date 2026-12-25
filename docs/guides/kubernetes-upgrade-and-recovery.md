@@ -202,10 +202,10 @@ The dump goes into a new database, so a load that fails leaves the one [your ins
 as it was. Run each command only if the one before it ended without an error. The database server needs room for
 the database twice until you remove the old one.
 
-PostgreSQL. **With a `<database>` longer than 59 characters, write two shorter names** in place of `<database>_new`
-and `<database>_old`: PostgreSQL cuts a name after 63 bytes, and a `dropdb` of the long name can then remove
-`<database>` itself. Creating and renaming a database need a superuser, or the owner of the database with `CREATEDB`.
-This prints `t` if `<user>` is one of the two:
+PostgreSQL. **With a `<database>` longer than 59 bytes, choose two other names of at most 63 bytes that no database
+has**, in place of `<database>_new` and `<database>_old`: PostgreSQL cuts a name after 63 bytes, and a `dropdb` of
+the long name can then remove `<database>` itself. Creating and renaming a database need a superuser, or the owner of
+the database with `CREATEDB`. This prints `t` if `<user>` is one of the two:
 
 ```sh
 psql -h '<host>' -p <port> -U '<user>' -d '<database>' -tAc "SELECT rolsuper OR rolcreatedb AND pg_has_role(datdba, 'USAGE') FROM pg_roles, pg_database WHERE rolname = current_user AND datname = current_database()"
