@@ -94,6 +94,12 @@ func storeMACsInOneForm(db *gorm.DB, logger *logging.Logger) error {
 	if err := db.Model(&Device{}).Select("id, mac").Order("id").Scan(&rows).Error; err != nil {
 		return fmt.Errorf("failed to read the MAC addresses of the devices: %w", err)
 	}
+	// A rewrite goes only over the text that was read, byte by byte: an older server may have saved
+	// another one since, and MySQL's collation takes some other texts for the same.
+	unchanged := "id = ? AND mac = ?"
+	if db.Name() == "mysql" {
+		unchanged = "id = ? AND CAST(mac AS BINARY) = CAST(? AS BINARY)"
+	}
 	for _, row := range rows {
 		stored := configuration.StoredMAC(row.MAC)
 		if stored == row.MAC {
@@ -111,8 +117,7 @@ func storeMACsInOneForm(db *gorm.DB, logger *logging.Logger) error {
 				"component": "database",
 			}).Warn("Two devices have one MAC address. Both are kept; delete one of them")
 		case errors.Is(err, gorm.ErrRecordNotFound):
-			// Only over the text that was read: an older server may have saved another MAC since.
-			if err = db.Model(&Device{}).Where("id = ? AND mac = ?", row.ID, row.MAC).UpdateColumn("mac", stored).Error; err != nil {
+			if err = db.Model(&Device{}).Where(unchanged, row.ID, row.MAC).UpdateColumn("mac", stored).Error; err != nil {
 				return fmt.Errorf("failed to rewrite the MAC address of device %d: %w", row.ID, err)
 			}
 		default:
