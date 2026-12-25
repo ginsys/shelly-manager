@@ -78,6 +78,10 @@ func checkReportedMAC(storedMAC, reportedMAC string) error {
 	case reported == "":
 		return fmt.Errorf("%w: the device did not report a MAC address", ErrDeviceIdentity)
 	case stored != reported:
+		// The reported text is the device's own, so only a MAC address is repeated.
+		if _, err := hex.DecodeString(reported); err != nil || len(reported) != 12 {
+			reported = "(not a MAC address)"
+		}
 		return fmt.Errorf("%w: the device at this address answers with MAC %s but the stored MAC is %s; "+
 			"run discovery (POST /api/v1/discover) to move the record to the device's current address",
 			ErrDeviceIdentity, reported, stored)

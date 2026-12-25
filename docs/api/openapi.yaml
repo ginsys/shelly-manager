@@ -401,7 +401,7 @@ components:
         message:
           type: string
         details:
-          type: object
+          description: What the route adds to the message. An object, or a text such as the reason of a failed read.
 
     Metadata:
       type: object

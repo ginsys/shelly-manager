@@ -15,7 +15,7 @@ vi.mock('../../api/devices', () => ({
 vi.mock('../../api/deviceConfig', () => ({ detectConfigDrift: vi.fn(), readDeviceSettings: vi.fn() }))
 vi.mock('../../api/typedConfig', () => ({ getDeviceCapabilities: vi.fn() }))
 
-import { getDevice, getDeviceStatus, getDeviceEnergy } from '../../api/devices'
+import { getDevice, getDeviceStatus, getDeviceEnergy, updateDevice } from '../../api/devices'
 import { detectConfigDrift, readDeviceSettings } from '../../api/deviceConfig'
 import { getDeviceCapabilities } from '../../api/typedConfig'
 
@@ -59,7 +59,45 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
   })
 
-  it('reads once while a read runs, says so, and then re-reads the device and its drift', async () => {
+  it('keeps what is typed in the edit dialog, and saves it over the record it was opened on', async () => {
+    let finish!: () => void
+    vi.mocked(readDeviceSettings).mockReturnValue(new Promise<void>((resolve) => { finish = resolve }))
+    vi.mocked(getDevice).mockResolvedValueOnce({ ...device, updated_at: 'before' })
+      .mockResolvedValue({ ...device, updated_at: 'after' })
+    const wrapper = await openPage()
+
+    await wrapper.get('[data-testid="read-settings"]').trigger('click')
+    await wrapper.get('button[title="Edit Device"]').trigger('click')
+    await wrapper.get('.modal-overlay input').setValue('Kitchen')
+    finish()
+    await flushPromises()
+
+    expect((wrapper.get('.modal-overlay input').element as HTMLInputElement).value).toBe('Kitchen')
+    await wrapper.get('.modal-overlay .btn-primary').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(updateDevice)).toHaveBeenCalledWith('7', { name: 'Kitchen', settings: '{}', updated_at: 'before' })
+  })
+
+  it('keeps one device reading while the read of another ends', async () => {
+    const finish: Record<number, () => void> = {}
+    vi.mocked(readDeviceSettings).mockImplementation((id) => new Promise<void>((resolve) => { finish[Number(id)] = resolve }))
+    vi.mocked(getDevice).mockImplementation(async (id) => ({ ...device, id: Number(id) }))
+    const wrapper = await openPage()
+    const button = () => wrapper.get('[data-testid="read-settings"]')
+    await button().trigger('click')
+
+    await wrapper.vm.$router.push('/devices/8')
+    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+    await button().trigger('click')
+    finish[7]()
+    await flushPromises()
+
+    expect(button().attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="read-settings-result"]').text()).toBe('Reading the settings from the device…')
+  })
+
+  it('reads once while a read runs, says so, and then re-reads the device', async () => {
     let finish!: () => void
     vi.mocked(readDeviceSettings).mockReturnValue(new Promise<void>((resolve) => { finish = resolve }))
     const wrapper = await openPage()
@@ -77,7 +115,6 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     expect(wrapper.get('[data-testid="read-settings-result"]').text()).toBe('Settings were read from the device.')
     expect(button.attributes('disabled')).toBeUndefined()
     expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(detectConfigDrift)).toHaveBeenCalledTimes(2)
   })
 
   it.each([
@@ -92,9 +129,10 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     ['a failure without a reason', new Error('network'), `${could}.`],
     ['another device or no MAC', failed(409, 'read_failed'),
       `${could}: this record has no MAC address, or another device answers at its address. ` +
-      'If this device is still on the network, "Search for devices" on the Devices page corrects the record.'],
+      'Without a MAC address, first check that the record\'s address is still this device\'s. ' +
+      'Then "Search for devices" on the Devices page corrects the record.'],
     ['the request deadline passed', failed(408),
-      'Reading the settings took too long. It can still finish. Press the button again to check.'],
+      'Reading the settings took too long. It can still finish. Wait a little before you press the button again.'],
   ])('says why: %s', async (_name, failure, sentence) => {
     vi.mocked(readDeviceSettings).mockRejectedValue(failure)
     const wrapper = await openPage()

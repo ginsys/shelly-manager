@@ -113,17 +113,18 @@ the last result.
 #### Read settings from a device
 
 **Read settings from device**, on the page of one device (`/devices/:id`, card **Configuration**), reads the settings
-of that device into the manager. It writes nothing to the device. Drift is measured against the settings that were
-read, so the card checks it again. **Save Login** on the same page stores the login and reads nothing.
+of that device into the manager. It writes nothing to the device. **Save Login** on the same page stores the login
+and reads nothing.
 
 While the read runs, the button is disabled. The page then says that the settings were read, or why not:
 
 - A login is needed, or the saved login or the configured one was refused: enter the device's login in the
   **Device Login** card and press the button again. A refused login stays stored.
 - No answer: the device did not answer in time.
-- The record has no MAC address, or another device answers at its address: nothing is read. If the device is still on
-  the network, **Search for devices** on the Devices page corrects the record.
-- The read took too long: it can still finish. Press the button again to check.
+- The record has no MAC address, or another device answers at its address: nothing is read. **Search for devices** on
+  the Devices page corrects the record. For a record without a MAC address, first check that its address is still this
+  device's: the search gives the record the MAC address of whatever answers there.
+- The read took too long: it can still finish. Wait a little before you press the button again.
 - The settings could not be read: any other failure. See the server log.
 
 **Bulk Import**, under **Bulk Operations** on the Devices page, reads each selected device the same way.

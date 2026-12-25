@@ -4,7 +4,7 @@
       <router-link class="btn" to="/">← Back</router-link>
       <h1 class="title">Device Details</h1>
       <div class="spacer" />
-      <button class="btn" @click="openEditDialog" title="Edit Device">✏️ Edit</button>
+      <button class="btn" :disabled="loading" @click="openEditDialog" title="Edit Device">✏️ Edit</button>
       <button class="control-btn on" @click="handleControl('on')" title="Turn On">ON</button>
       <button class="control-btn off" @click="handleControl('off')" title="Turn Off">OFF</button>
       <button class="control-btn" @click="handleControl('restart')" title="Restart">↻</button>
@@ -150,7 +150,7 @@
           </div>
           <div role="status" class="read-result">
             <div
-              v-if="settingsRead?.id === d.id"
+              v-if="settingsRead"
               :class="['status-text', { 'read-failed': settingsRead.failed }]"
               data-testid="read-settings-result"
             >{{ settingsRead.text }}</div>
@@ -316,9 +316,6 @@ async function fetchDevice() {
     const fetched = await getDevice(id, abortController.signal)
     if (seq !== deviceReadSeq) return
     d.value = fetched
-    // Populate edit form
-    editForm.value.name = d.value.name || ''
-    editForm.value.settings = d.value.settings || ''
   } catch (e: any) {
     if (isAbortError(e)) return
     console.error('Failed to load device:', e)
@@ -349,20 +346,23 @@ async function fetchDrift() {
   }
 }
 
-// The read of the settings into the manager that the button started, and what the page says of it.
-const settingsRead = ref<{ id: number; text: string; busy?: boolean; failed?: boolean } | null>(null)
-const readingSettings = computed(() => settingsRead.value?.id === d.value.id && !!settingsRead.value.busy)
+// The reads of the settings into the manager that the button started, by device, and what the page
+// says of each.
+const settingsReads = ref<Record<number, { text: string; busy?: boolean; failed?: boolean }>>({})
+const settingsRead = computed(() => settingsReads.value[d.value.id])
+const readingSettings = computed(() => !!settingsRead.value?.busy)
 
 // The server puts the reason of a failed read in the error's details.
 async function settingsReadFailure(e: any): Promise<string> {
   const status = e?.response?.status
   if (status === 408) {
-    return 'Reading the settings took too long. It can still finish. Press the button again to check.'
+    return 'Reading the settings took too long. It can still finish. Wait a little before you press the button again.'
   }
   const could = 'The settings could not be read'
   if (status === 409) {
     return `${could}: this record has no MAC address, or another device answers at its address. ` +
-      'If this device is still on the network, "Search for devices" on the Devices page corrects the record.'
+      'Without a MAC address, first check that the record\'s address is still this device\'s. ' +
+      'Then "Search for devices" on the Devices page corrects the record.'
   }
   switch (await errorEnvelopeDetails(e?.response?.data)) {
     case 'login_needed':
@@ -381,16 +381,16 @@ async function settingsReadFailure(e: any): Promise<string> {
 async function readSettings() {
   if (readingSettings.value) return
   const id = d.value.id
-  settingsRead.value = { id, busy: true, text: 'Reading the settings from the device…' }
+  settingsReads.value[id] = { busy: true, text: 'Reading the settings from the device…' }
   try {
     await readDeviceSettings(id)
   } catch (e: any) {
-    settingsRead.value = { id, failed: true, text: await settingsReadFailure(e) }
+    settingsReads.value[id] = { failed: true, text: await settingsReadFailure(e) }
     return
   }
-  settingsRead.value = { id, text: 'Settings were read from the device.' }
-  // The read replaced the stored settings, which drift compares with, and may have saved a login.
-  if (d.value.id === id) await Promise.all([fetchDevice(), fetchDrift()])
+  settingsReads.value[id] = { text: 'Settings were read from the device.' }
+  // The read may have saved a login, which the Device Login card shows.
+  if (d.value.id === id) await fetchDevice()
 }
 
 // As with the device read, only the newest status or energy read may change its card: a slow
@@ -502,8 +502,14 @@ async function handleControl(action: string) {
   }
 }
 
+// The dialog holds the record it was opened on: a later read of the device leaves the typed text
+// alone, and a save over a newer record is refused by its updated_at.
+let editedRevision: string | undefined
+
 function openEditDialog() {
   clearSaveError()
+  editForm.value = { name: d.value.name || '', settings: d.value.settings || '' }
+  editedRevision = d.value.updated_at
   showEditDialog.value = true
 }
 
@@ -514,7 +520,7 @@ async function handleSaveDevice() {
     await updateDevice(id, {
       name: editForm.value.name,
       settings: editForm.value.settings,
-      updated_at: d.value?.updated_at
+      updated_at: editedRevision
     })
     showEditDialog.value = false
     await fetchDevice()

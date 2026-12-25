@@ -254,7 +254,6 @@ func (s *ShellyService) readDeviceSettings(id uint, logins []deviceLogin) (*conf
 	}
 
 	config, sent, err := s.importWithStoredLogin(id)
-	stored = stored || sent // a login that this read saved is a stored one too
 	reason := database.ProblemReadFailed
 	var identity identityReadError
 	switch {
@@ -262,7 +261,7 @@ func (s *ShellyService) readDeviceSettings(id uint, logins []deviceLogin) (*conf
 		return config, "", nil
 	case errors.As(err, &identity) && shelly.IsAuthError(err):
 		// No login was sent, so none was refused (ginsys/shelly-manager#1036).
-	case shelly.IsAuthError(err) && stored:
+	case shelly.IsAuthError(err) && sent: // the record's login, one that this read saved too
 		reason = database.ProblemStoredLoginRefused
 	case shelly.IsAuthError(err) && notKept:
 		// The device took a login that could not be saved.
