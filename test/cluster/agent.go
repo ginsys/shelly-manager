@@ -26,11 +26,14 @@ func (e *environment) startsAgent() bool { return e.route == "flux" && e.databas
 // mount is one mount of a container, as "docker inspect" reports it.
 type mount struct{ Type, Source, Destination string }
 
-// reachesRun reports whether a mount gives a container the /run of this computer.
+// reachesRun reports whether a mount can give a container the /run of this computer. Of what is mounted at or
+// under /run, only a tmpfs is surely the container's own: a volume can be a directory of this computer.
 func reachesRun(m mount) bool {
 	under := func(path, dir string) bool { return path == dir || strings.HasPrefix(path, dir+"/") }
-	return m.Type == "bind" &&
-		(m.Source == "/" || under(m.Source, "/run") || under(m.Source, "/var/run") || under(m.Destination, "/run"))
+	if m.Type == "bind" && (m.Source == "/" || under(m.Source, "/run") || under(m.Source, "/var/run")) {
+		return true
+	}
+	return m.Type != "tmpfs" && under(m.Destination, "/run")
 }
 
 // ownRun reports an error unless every node has a /run of its own. The agent talks to the NetworkManager behind
@@ -107,13 +110,29 @@ func (s *installation) agent(ctx context.Context) (string, error) {
 	s.parameters["agentKeySecret"] = "shelly-agent-key"
 	// The CA parameter is taken only with a route, a monitor or an "agent" map.
 	s.parameters["agent"] = map[string]any{"enabled": false}
-	if err := s.applyObjects(ctx); err != nil {
+	before, err := s.k.uids(ctx)
+	if err != nil {
 		return "", err
 	}
-	if _, err := s.waitRunning(ctx, s.tag); err != nil {
+	if err = s.applyObjects(ctx); err != nil {
 		return "", err
 	}
-	servers, err := s.k.uids(ctx)
+	// The installation still reads ready from before, so wait for the pod that TLS and the agent's key replace.
+	var servers string
+	err = waitFor(ctx, 12*time.Minute, "a new server pod serves TLS", func(ctx context.Context) (err error) {
+		if _, err = s.running(ctx, s.tag); err != nil {
+			return err
+		}
+		pods, err := s.k.pods(ctx)
+		if err != nil {
+			return err
+		}
+		if len(pods) != 1 || pods[0].Metadata.UID == before {
+			return fmt.Errorf("the server's pod is not replaced: %d pods", len(pods))
+		}
+		servers = pods[0].Metadata.UID
+		return nil
+	})
 	if err != nil {
 		return "", err
 	}
@@ -122,14 +141,19 @@ func (s *installation) agent(ctx context.Context) (string, error) {
 	if err = s.agentOn(ctx, true, "no-such-node"); err != nil {
 		return "", err
 	}
-	var waits pod
-	err = waitFor(ctx, 3*time.Minute, "the agent's pod waits for a node", func(ctx context.Context) (err error) {
-		if err = s.k.get(ctx, &waits, "pod", agentPod); err != nil {
+	unschedulable := func(c condition) bool {
+		return c.Type == "PodScheduled" && c.Status == "False" && c.Reason == "Unschedulable"
+	}
+	var waits string // the UID of the waiting pod
+	err = waitFor(ctx, 3*time.Minute, "the scheduler finds no node for the agent's pod", func(ctx context.Context) (err error) {
+		var p pod
+		if err = s.k.get(ctx, &p, "pod", agentPod); err != nil {
 			return err
 		}
-		if waits.Status.Phase != "Pending" || waits.Spec.NodeName != "" {
-			return fmt.Errorf("the pod is %s on %q", waits.Status.Phase, waits.Spec.NodeName)
+		if p.Status.Phase != "Pending" || !slices.ContainsFunc(p.Status.Conditions, unschedulable) {
+			return fmt.Errorf("the pod is %s: %+v", p.Status.Phase, p.Status.Conditions)
 		}
+		waits = p.Metadata.UID
 		_, err = s.running(ctx, s.tag)
 		return err
 	})
@@ -146,7 +170,7 @@ func (s *installation) agent(ctx context.Context) (string, error) {
 		if err = s.k.get(ctx, &p, "pod", agentPod); err != nil {
 			return err
 		}
-		if p.Metadata.UID == waits.Metadata.UID || p.Spec.NodeName != worker {
+		if p.Metadata.UID == waits || p.Spec.NodeName != worker {
 			return fmt.Errorf("the waiting pod is still there, or the new one is on %q", p.Spec.NodeName)
 		}
 		log, err := s.k.ns(ctx, "logs", agentPod)
@@ -158,11 +182,14 @@ func (s *installation) agent(ctx context.Context) (string, error) {
 				return fmt.Errorf("the log does not say %q", line)
 			}
 		}
-		// Read again, after the log: the agent has not ended over the card.
-		if err = s.k.get(ctx, &p, "pod", agentPod); err != nil {
+		// Read again, after the log: the agent has not ended over the card. A new value, so nothing of the first
+		// read stays.
+		var later pod
+		if err = s.k.get(ctx, &later, "pod", agentPod); err != nil {
 			return err
 		}
-		if c := p.Status.ContainerStatuses; len(c) != 1 || c[0].State.Running == nil || c[0].RestartCount != 0 {
+		if c := later.Status.ContainerStatuses; later.Metadata.UID != p.Metadata.UID ||
+			len(c) != 1 || c[0].State.Running == nil || c[0].RestartCount != 0 {
 			return fmt.Errorf("the agent does not stay running: %+v", c)
 		}
 		return nil

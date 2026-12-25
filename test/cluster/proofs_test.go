@@ -56,6 +56,8 @@ func TestReachesRun(t *testing.T) {
 		{"bind", "/run/dbus/system_bus_socket", "/socket"},
 		{"bind", "/var/run/dbus", "/dbus"},
 		{"bind", "/home/x/node-run", "/run"},
+		{"volume", "/var/lib/docker/volumes/a/_data", "/run"},
+		{"volume", "/var/lib/docker/volumes/a/_data", "/run/dbus"},
 	} {
 		assert.True(t, reachesRun(m), "%+v", m)
 	}
