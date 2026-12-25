@@ -140,6 +140,9 @@ and so does one built with `APP_VERSION=` empty.
 ./bin/shelly-manager server --config /etc/shelly/config.yaml
 ```
 
+The web page searches too: **Search for devices** on the Devices page. A password typed there is saved for each
+device that accepts it. See the [UI guide](docs/guides/ui-guide.md#search-for-devices).
+
 ## Deployment
 
 The manager image (`deploy/docker/Dockerfile.manager`) includes the web UI: the image build compiles `ui/` and the

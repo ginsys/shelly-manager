@@ -128,6 +128,19 @@ func TestDeviceSearch_SaysThatItRanOutOfTime(t *testing.T) {
 	}
 }
 
+// A search of a small network, or by mDNS alone, gets no less time than a search had before:
+// devices found by mDNS are asked one after the other, which the sum of timeouts does not count.
+func TestScanTime_IsNeverShorterThanASearchHad(t *testing.T) {
+	service := NewService(createTestDB(t), createTestConfig())
+	service.Config.Discovery.EnableMDNS = true
+
+	for name, networks := range map[string][]string{"mDNS only": nil, "one /30": {"192.0.2.0/30"}} {
+		if got := service.scanTime(networks, 5*time.Second); got < 30*time.Second {
+			t.Errorf("%s: the search gets %s, want at least 30s", name, got)
+		}
+	}
+}
+
 // A search without a password says that a login is needed; a second one with the password saves it
 // for the device and reads its settings, with the same service and its cached client.
 func TestDeviceSearch_SavesTheLoginThatTheDeviceAccepts(t *testing.T) {
