@@ -94,6 +94,11 @@ For a server with a certificate from your own certificate authority, put its cer
 uncomment the two lines for it in `compose.yaml`. The agent must be able to read that file, which is no secret:
 `chmod 0644 ca.crt`.
 
+When you renew the CA, write the new certificate into the same file, for example with `cp new-ca.crt ca.crt`:
+the running agent takes it at its next request. A file that you move over `ca.crt` does not reach the container;
+run `docker compose up -d --force-recreate` then. The agent keeps trusting the old certificate until it
+restarts, so after the key of your CA leaked, run `docker compose up -d --force-recreate` as well.
+
 ## 4. Start it and approve it
 
 The Compose file starts the agent in `strict` enrolment: it signs in with its own key, and the server lets it

@@ -264,11 +264,14 @@ While the pods are replaced, some accept the old key and some the new one. If a 
 instead, wait until no server pod is left, as in [Stop, change, start](#stop-change-start), and only then set
 `false`. So no pod accepts the old key once the server is back.
 
-The agent in the cluster needs its own restart after a change of its key, its seed or the CA:
+The agent in the cluster needs its own restart after a change of its key or its seed:
 
 ```sh
 kubectl -n shelly-manager rollout restart statefulset/shelly-agent --field-manager=flux-client-side-apply
 ```
+
+A renewed CA needs no restart of the agent: it reads the new certificate by itself. It keeps trusting the old
+certificate until it restarts, so restart it too after the key of your CA leaked.
 
 A new seed is a new identity, which you approve again. Reject the old one on the Provisioning Agents page: it
 stays approved otherwise, also when you changed the seed because it leaked. For the agent key, an agent

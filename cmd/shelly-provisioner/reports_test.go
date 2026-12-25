@@ -350,6 +350,7 @@ func TestADiscoveryWhoseDevicesAreNotReportedFails(t *testing.T) {
 		got := manager.of("scan-empty")
 		require.Len(t, got, 1)
 		assert.Equal(t, "completed", got[0].Status)
+		assert.Zero(t, manager.uploads, "a search that finds nothing uploads nothing")
 	})
 }
 

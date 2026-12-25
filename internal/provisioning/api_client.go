@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"regexp"
 	"time"
 
@@ -152,12 +153,14 @@ type DeviceDiscoveryResponse struct {
 
 // NewAPIClient creates a new API client for provisioner communication
 func NewAPIClient(baseURL, apiKey, agentID string, logger *logging.Logger) *APIClient {
+	client := &http.Client{Timeout: 30 * time.Second}
+	if caFile := os.Getenv("SSL_CERT_FILE"); caFile != "" {
+		client.Transport = newCATransport(caFile, logger)
+	}
 	return &APIClient{
-		baseURL: baseURL,
-		apiKey:  apiKey,
-		client: &http.Client{
-			Timeout: 30 * time.Second,
-		},
+		baseURL:    baseURL,
+		apiKey:     apiKey,
+		client:     client,
 		logger:     logger,
 		agentID:    agentID,
 		registered: false,
