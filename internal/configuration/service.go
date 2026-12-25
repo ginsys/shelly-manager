@@ -844,25 +844,6 @@ func (s *Service) validateAndSanitizeConfig(configData json.RawMessage, deviceID
 	return configData, nil
 }
 
-// isSensitiveField checks if a configuration field contains sensitive data
-func isSensitiveField(key string) bool {
-	sensitiveFields := []string{
-		"password", "passwd", "pass", "pwd",
-		"key", "secret", "token", "auth",
-		"wifi_password", "wifi_pass", "wifi_key",
-		"mqtt_password", "mqtt_pass",
-		"username", "user", // Some consider usernames sensitive too
-	}
-
-	keyLower := strings.ToLower(key)
-	for _, sensitive := range sensitiveFields {
-		if strings.Contains(keyLower, sensitive) {
-			return true
-		}
-	}
-	return false
-}
-
 // createHistory creates a configuration history entry
 func (s *Service) createHistory(deviceID, configID uint, action string, oldConfig, newConfig json.RawMessage, changedBy string) {
 	// A stored value that could not be read is no version to keep, and writing it is refused.

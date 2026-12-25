@@ -395,9 +395,3 @@ func TestApplyActions_AClientWithoutTheSurfaceFails(t *testing.T) {
 	require.Len(t, result.Failures, 1)
 	assert.Equal(t, "actions", result.Failures[0].Path)
 }
-
-// Every masking rule in the manager matches a key by its name, and the typed key of an action's URL
-// list must be one all of them match (the other rules are tested in their own packages).
-func TestActionConfig_TheTypedKeyIsASensitiveField(t *testing.T) {
-	assert.True(t, isSensitiveField("secret_urls"), "the configuration service would show the URLs")
-}
