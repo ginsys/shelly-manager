@@ -40,7 +40,8 @@ func runPreMigrationFixups(db *gorm.DB, logger *logging.Logger) error {
 		logger = logging.GetDefault()
 	}
 
-	if _, err := fixupConfigTemplateScope(db, logger); err != nil || !db.Migrator().HasTable(&Device{}) {
+	// A devices table without the column gets it from AutoMigrate, nullable.
+	if _, err := fixupConfigTemplateScope(db, logger); err != nil || !db.Migrator().HasColumn(&Device{}, "mac") {
 		return err
 	}
 	return allowDevicesWithoutMAC(db, logger)

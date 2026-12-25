@@ -439,8 +439,9 @@ components:
           type: string
         mac:
           type: string
-          pattern: '^$|^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'
-          description: Empty while the MAC address is not known.
+          description: >-
+            As stored: the text that a client sent, or 12 hexadecimal digits without separators
+            from a search. Empty while the MAC address is not known.
         type:
           type: string
           example: SHSW-1
