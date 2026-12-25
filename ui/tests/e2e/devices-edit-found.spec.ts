@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test'
 
 // A device as a network search stores it: the MAC without separators and a type name that no list
-// of the form holds (ginsys/shelly-manager#1025). 192.0.2.x is a documentation range, so no device
-// is contacted.
+// of the form holds (ginsys/shelly-manager#1025). The fixture gives the generation, so the server
+// does not ask the address for it, and no device is contacted.
 test('a device that a search found can be renamed', async ({ page, request }) => {
   const found = { name: 'Shelly-001025', ip: '192.0.2.25', mac: '68C63A001025', type: 'Smart Plug' }
-  const created = await request.post('/api/v1/devices', { data: found })
+  const created = await request.post('/api/v1/devices', {
+    data: { ...found, settings: JSON.stringify({ gen: 1 }) },
+  })
   expect(created.status()).toBe(201)
   const id = (await created.json()).data.id
 

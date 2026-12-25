@@ -61,7 +61,7 @@ describe('DeviceForm', () => {
     expect(await submit(wrapper)).toEqual({ mac: '' })
   })
 
-  it.each(['68:C6:3A:00:10:26', '68-c6-3a-00-10-26', '68c6.3a00.1026', '68C63A001026'])(
+  it.each(['68:C6:3A:00:10:26', '68-c6-3a-00-10-26', '68c6.3a00.1026', '68C63A001026', '68 C6 3A 00 10 26'])(
     'takes the typed MAC %s',
     async mac => {
       const wrapper = editing()

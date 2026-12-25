@@ -7,7 +7,29 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/logging"
 )
+
+// An older server may save another MAC while step 6 runs: PostgreSQL and MySQL take no lock on the
+// rows the step reads. The step must not put the one that it read back over it.
+func TestUpgrade_StoredMACFormKeepsAMACSavedMeanwhile(t *testing.T) {
+	cfg := sqliteUpgradeTargets()[0].open(t)
+	startOnce(t, cfg)
+	db := openTarget(t, cfg)
+	require.NoError(t, db.Exec(typedDevice(1, "aa:bb:cc:dd:ee:01")).Error)
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:older_server", func(tx *gorm.DB) {
+		require.NoError(t, tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE devices SET mac = '11:22:33:44:55:66' WHERE id = 1").Error)
+	}))
+
+	require.NoError(t, storeMACsInOneForm(db, logging.GetDefault()))
+
+	var mac string
+	require.NoError(t, db.Raw("SELECT mac FROM devices WHERE id = 1").Scan(&mac).Error)
+	assert.Equal(t, "11:22:33:44:55:66", mac)
+}
 
 // typedDevice is a device row whose MAC is stored as a person typed it.
 func typedDevice(id int, mac string) string {
