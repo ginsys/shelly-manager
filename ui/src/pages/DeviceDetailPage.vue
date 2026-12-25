@@ -357,10 +357,14 @@ if (!settingsReads.value[openedId]?.busy) delete settingsReads.value[openedId]
 // is read again when its read ends, whichever visit started it. The address names the device here, because
 // a page that was just opened may not have its record yet.
 // It waits for the page's own first read: a newer read would drop that one's answer, and the page would
-// stop loading with no record.
+// stop loading with no record. A Refresh pressed in the meantime reads the newer record itself.
 let storedRead: Promise<void> = Promise.resolve()
 watch(() => !!settingsReads.value[Number(route.params.id)]?.busy, (busy) => {
-  if (!busy) storedRead.then(fetchDevice)
+  if (busy) return
+  const waited = storedRead
+  waited.then(() => {
+    if (waited === storedRead && !abortController.signal.aborted) fetchDevice()
+  })
 })
 
 // The server puts the reason of a failed read in the error's details.
@@ -488,7 +492,7 @@ async function fetchData() {
   loading.value = !d.value.id
   storedRead = fetchDevice().finally(() => { loading.value = false })
   try {
-    await Promise.all([storedRead,fetchStatus(), fetchEnergy(), fetchDrift(), fetchCapabilities()])
+    await Promise.all([storedRead, fetchStatus(), fetchEnergy(), fetchDrift(), fetchCapabilities()])
   } catch (e: any) {
     error.value = e?.message || 'Failed to load device'
   }

@@ -203,6 +203,48 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(2)
   })
 
+  // A return visit whose first read is held, after the settings read has ended.
+  async function returnBeforeTheFirstRead() {
+    let finish!: () => void
+    vi.mocked(readDeviceSettings).mockReturnValue(new Promise<void>((resolve) => { finish = resolve }))
+    const wrapper = await openPage()
+    await wrapper.get('[data-testid="read-settings"]').trigger('click')
+    await wrapper.vm.$router.push('/devices')
+
+    const answers: (() => void)[] = []
+    const held = () => new Promise<typeof device>((resolve) => { answers.push(() => resolve({ ...device })) })
+    vi.mocked(getDevice)
+      .mockReset()
+      .mockImplementationOnce(held)
+      .mockImplementationOnce(held)
+      .mockRejectedValue(new Error('down'))
+    await wrapper.vm.$router.push('/devices/7')
+    finish()
+    await flushPromises()
+    return { wrapper, answers }
+  }
+
+  it('leaves the record to a Refresh pressed before the first read answered', async () => {
+    const { wrapper, answers } = await returnBeforeTheFirstRead()
+    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    answers[0]()
+    await flushPromises()
+    answers[1]()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="read-settings"]').attributes('disabled')).toBeUndefined()
+    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads nothing more for a page left before its first read answered', async () => {
+    const { wrapper, answers } = await returnBeforeTheFirstRead()
+    await wrapper.vm.$router.push('/devices')
+    answers[0]()
+    await flushPromises()
+
+    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(1)
+  })
+
   it('shows no result of an earlier visit', async () => {
     vi.mocked(readDeviceSettings).mockResolvedValue()
     const wrapper = await openPage()
