@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ginsys/shelly-manager/internal/config"
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/discovery"
 )
@@ -225,6 +227,100 @@ func TestDeviceSearch_SendsNoLoginToAnotherDevice(t *testing.T) {
 	}
 	if got := sent.Load(); got != 0 {
 		t.Errorf("%d requests carried the login to another device", got)
+	}
+}
+
+// Another device at the address, which asks for no login: its settings do not replace the ones
+// stored for this record, and the record's own login is not sent to it.
+func TestDeviceSearch_ImportsNothingFromAnotherDevice(t *testing.T) {
+	for name, settings := range map[string]string{
+		"no stored login": `{"gen":1,"auth_enabled":false}`,
+		"a stored login":  `{"gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":"pw"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := createTestDB(t)
+			service := NewService(db, createTestConfig())
+			var sent atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "" {
+					sent.Add(1)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprint(w, `{"type":"SHPLG-S","mac":"68C63A123456","auth":false,"fw":"1.14.0"}`)
+			}))
+			t.Cleanup(server.Close)
+			address := server.URL[len("http://"):]
+			device := createTestDevice(t, db, "192.0.2.9")
+			device.MAC, device.Settings = "DCAA2E000000", settings
+			if err := saveDevice(db, device); err != nil {
+				t.Fatal(err)
+			}
+			const own = `{"name":"mine"}`
+			if err := db.GetDB().Create(&configuration.DeviceConfig{DeviceID: device.ID, Config: []byte(own)}).Error; err != nil {
+				t.Fatal(err)
+			}
+			service.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
+				return []discovery.ShellyDevice{{
+					ID: "plug", IP: address, MAC: "DCAA2E000000", Model: "SHPLG-S",
+					Generation: 1, AuthEn: strings.Contains(settings, `"auth_enabled":true`), Discovered: time.Now(),
+				}}, nil
+			})
+
+			if got := reasons(search(t, service, "", "")); !slices.Equal(got, []string{database.ProblemReadFailed}) {
+				t.Errorf("problems: %v, want read_failed", got)
+			}
+			kept, err := service.ConfigSvc.GetDeviceConfig(device.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(kept.Config) != own {
+				t.Errorf("the stored settings became %s", kept.Config)
+			}
+			if got := sent.Load(); got != 0 {
+				t.Errorf("%d requests carried the login to another device", got)
+			}
+		})
+	}
+}
+
+// A found device that no longer answers when its settings are read is listed as such.
+func TestDeviceSearch_ListsADeviceThatStoppedAnswering(t *testing.T) {
+	db := createTestDB(t)
+	service := NewService(db, createTestConfig())
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	t.Cleanup(server.Close)
+	address := server.URL[len("http://"):]
+	lockedDevice(t, db, address)
+	scanFinds(service, address)
+
+	if got := reasons(search(t, service, "", "")); !slices.Equal(got, []string{database.ProblemNoAnswer}) {
+		t.Errorf("problems: %v, want no_answer", got)
+	}
+}
+
+// A login that this search saved and that the read of the settings refuses is a refused saved login:
+// another search cannot replace it.
+func TestDeviceSearch_SaysThatTheLoginItSavedWasRefused(t *testing.T) {
+	db := createTestDB(t)
+	service := NewService(db, createTestConfig())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, pass, _ := r.BasicAuth()
+		if r.URL.Path == "/settings" || r.URL.Path != "/shelly" && pass != "pw" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"type":"SHPLG-S","mac":"68C63A123456","auth":true,"fw":"1.14.0"}`)
+	}))
+	t.Cleanup(server.Close)
+	address := server.URL[len("http://"):]
+	lockedDevice(t, db, address)
+	scanFinds(service, address)
+
+	if got := reasons(search(t, service, "", "pw")); !slices.Equal(got, []string{database.ProblemStoredLoginRefused}) {
+		t.Errorf("problems: %v, want stored_login_refused", got)
 	}
 }
 
