@@ -129,7 +129,9 @@ func TestGetClient_UpdateBetweenReloadAndPublishRemovesTheOldClient(t *testing.T
 	service, device, rec := credentialCacheFixture(t)
 
 	updated := make(chan error, 1)
+	hookRan := false
 	service.beforeClientPublish = func() {
+		hookRan = true
 		go func() { updated <- service.UpdateDeviceAuth(device.ID, "new", "newpw") }()
 		// The update cannot finish while this read holds the lock. Give it time to try.
 		select {
@@ -147,6 +149,9 @@ func TestGetClient_UpdateBetweenReloadAndPublishRemovesTheOldClient(t *testing.T
 		t.Fatalf("the read sent login %q, want old: it reloaded before the update", got)
 	}
 	service.beforeClientPublish = nil
+	if !hookRan {
+		t.Fatal("the read did not build a client, so no update was started")
+	}
 	if err := <-updated; err != nil {
 		t.Fatalf("UpdateDeviceAuth failed: %v", err)
 	}

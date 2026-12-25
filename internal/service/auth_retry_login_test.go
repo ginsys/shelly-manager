@@ -348,7 +348,7 @@ func TestAuthRetryPaths_ConcurrentUpdatesNeitherDeadlockNorLoseALogin(t *testing
 	select {
 	case <-done:
 	case <-time.After(2 * time.Minute):
-		t.Fatal("readers and updates did not finish in 2 minutes: deadlock")
+		t.Fatal("readers and updates did not finish in 2 minutes")
 	}
 
 	if user, _ := storedLogin(t, service, device.ID); user != lastUpdate {
