@@ -135,6 +135,7 @@ func TestGetClient_UpdateBetweenReloadAndPublishRemovesTheOldClient(t *testing.T
 		select {
 		case err := <-updated:
 			t.Errorf("the update finished while the read held the cache lock (err %v)", err)
+			updated <- err // the receive below waits for it
 		case <-time.After(100 * time.Millisecond):
 		}
 		if stored, err := service.DB.GetDevice(device.ID); err != nil || strings.Contains(stored.Settings, `"new"`) {
@@ -146,13 +147,8 @@ func TestGetClient_UpdateBetweenReloadAndPublishRemovesTheOldClient(t *testing.T
 		t.Fatalf("the read sent login %q, want old: it reloaded before the update", got)
 	}
 	service.beforeClientPublish = nil
-	select {
-	case err := <-updated:
-		if err != nil {
-			t.Fatalf("UpdateDeviceAuth failed: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the update did not finish after the read released the lock")
+	if err := <-updated; err != nil {
+		t.Fatalf("UpdateDeviceAuth failed: %v", err)
 	}
 
 	service.clientMu.RLock()

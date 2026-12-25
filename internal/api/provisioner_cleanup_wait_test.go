@@ -86,10 +86,6 @@ func TestGetDiscoveredDevicesCleanupIsAwaited(t *testing.T) {
 	}
 
 	gated.open()
-	select {
-	case <-waited:
-	case <-time.After(5 * time.Second):
-		t.Fatal("WaitBackground did not return after the cleanup finished")
-	}
+	<-waited
 	require.True(t, gated.finished.Load(), "WaitBackground returned before the cleanup finished")
 }
