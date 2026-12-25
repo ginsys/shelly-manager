@@ -101,7 +101,7 @@
     </nav>
     
     <main class="content" data-testid="main-content">
-      <router-view />
+      <router-view :key="$route.path" />
     </main>
 
     <AppNotice />
