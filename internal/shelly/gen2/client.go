@@ -687,7 +687,8 @@ func (c *Client) GetEnergyData(ctx context.Context, channel int) (*shelly.Energy
 	type counter struct {
 		Total *float64 `json:"total"` // Watt-hours
 	}
-	var result struct {
+	// A pointer, so that a reply without a result is told apart from a status without a meter.
+	var result *struct {
 		Power    *float64 `json:"apower"`
 		Voltage  *float64 `json:"voltage"`
 		Current  *float64 `json:"current"`
@@ -711,6 +712,14 @@ func (c *Client) GetEnergyData(ctx context.Context, channel int) (*shelly.Energy
 		}
 		return nil, err
 	}
+	if result == nil {
+		return nil, &shelly.DeviceError{
+			IP:         c.ip,
+			Generation: c.generation,
+			Operation:  "Switch.GetStatus",
+			Message:    "the reply has no result",
+		}
+	}
 
 	energy := &shelly.EnergyData{
 		Timestamp:     time.Now(),
@@ -721,7 +730,7 @@ func (c *Client) GetEnergyData(ctx context.Context, channel int) (*shelly.Energy
 		Current:       result.Current,
 		PowerFactor:   result.PF,
 	}
-	if *energy == (shelly.EnergyData{Timestamp: energy.Timestamp}) {
+	if !energy.HasReading() {
 		return nil, shelly.ErrOperationNotSupported
 	}
 	return energy, nil

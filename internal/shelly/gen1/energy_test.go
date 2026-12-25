@@ -75,6 +75,14 @@ func TestGetEnergyData_NoMeterAtTheAddress(t *testing.T) {
 	assert.True(t, errors.Is(err, shelly.ErrOperationNotSupported), "got %v", err)
 }
 
+func TestGetEnergyData_AnswerWithoutAReading(t *testing.T) {
+	client := meterDevice(t, map[string]string{"/meter/0": `{"is_valid":false}`})
+
+	_, err := client.GetEnergyData(context.Background(), 0)
+
+	assert.True(t, errors.Is(err, shelly.ErrOperationNotSupported), "got %v", err)
+}
+
 func TestGetEnergyData_AnotherStatusStaysAFault(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)

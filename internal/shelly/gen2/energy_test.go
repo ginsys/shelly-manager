@@ -94,6 +94,19 @@ func TestGetEnergyData_OtherFailuresStayFaults(t *testing.T) {
 		require.Error(t, err)
 		assert.False(t, errors.Is(err, shelly.ErrOperationNotSupported), "got %v", err)
 	})
+	for name, answer := range map[string][2]string{
+		"a null result": {"result", `null`},
+		"no result":     {"src", `"shellyplus1"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := rpcDevice(t, answer[0], answer[1])
+
+			_, err := client.GetEnergyData(context.Background(), 0)
+
+			require.Error(t, err)
+			assert.False(t, errors.Is(err, shelly.ErrOperationNotSupported), "got %v", err)
+		})
+	}
 	for _, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
