@@ -90,17 +90,6 @@ export interface DeviceStatus {
   meters?: MeterStatus[]
 }
 
-// Device Energy Types
-export interface DeviceEnergy {
-  timestamp: string
-  power: number
-  total: number
-  total_returned: number
-  voltage: number
-  current: number
-  pf?: number
-}
-
 // Device Control Types
 export interface ControlDeviceRequest {
   action: 'on' | 'off' | 'toggle' | 'reboot'

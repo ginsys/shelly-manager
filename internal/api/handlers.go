@@ -826,6 +826,17 @@ func (h *Handler) GetDeviceEnergy(w http.ResponseWriter, r *http.Request) {
 			h.responseWriter().WriteError(w, r, http.StatusServiceUnavailable, apiresp.ErrCodeDeviceOffline, "Device is offline", nil)
 			return
 		}
+		if errors.Is(err, shelly.ErrOperationNotSupported) {
+			// A normal answer of a device without a meter, so it is no error of the manager.
+			h.logger.WithFields(map[string]any{
+				"device_id": id,
+				"channel":   channel,
+				"error":     err.Error(),
+			}).Debug("Device gives no power reading")
+			h.responseWriter().WriteExpectedError(w, r, http.StatusNotFound, apiresp.ErrCodeNotFound,
+				fmt.Sprintf("The device gives no power reading on channel %d.", channel), nil)
+			return
+		}
 		h.logger.WithFields(map[string]any{
 			"device_id": id,
 			"channel":   channel,

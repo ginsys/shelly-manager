@@ -229,7 +229,7 @@ describe('devices api - extended operations', () => {
         voltage: 230.2,
         current: 0.65,
         total: 1234.56,
-        totalReturned: 0
+        total_returned: 0
       }
 
       ;(api.get as any).mockResolvedValue({

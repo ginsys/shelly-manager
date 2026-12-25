@@ -231,8 +231,9 @@ func (rw *ResponseWriter) WriteSuccessWithMeta(w http.ResponseWriter, r *http.Re
 	rw.writeJSONResponse(w, http.StatusOK, response)
 }
 
-// WriteError writes an error response
-func (rw *ResponseWriter) WriteError(w http.ResponseWriter, r *http.Request, statusCode int, code, message string, details interface{}) {
+// WriteExpectedError writes an error response and logs nothing. It is for an answer that is normal
+// for the caller and that the route logs itself; every other error goes through WriteError.
+func (rw *ResponseWriter) WriteExpectedError(w http.ResponseWriter, r *http.Request, statusCode int, code, message string, details interface{}) {
 	builder := NewResponseBuilder(rw.logger)
 	if requestID := getRequestIDFromContext(r); requestID != "" {
 		builder.WithRequestID(requestID)
@@ -246,6 +247,11 @@ func (rw *ResponseWriter) WriteError(w http.ResponseWriter, r *http.Request, sta
 		response.Meta.Version = "v1"
 	}
 	rw.writeJSONResponse(w, statusCode, response)
+}
+
+// WriteError writes an error response and logs it
+func (rw *ResponseWriter) WriteError(w http.ResponseWriter, r *http.Request, statusCode int, code, message string, details interface{}) {
+	rw.WriteExpectedError(w, r, statusCode, code, message, details)
 
 	// Log error for monitoring
 	if rw.logger != nil {
@@ -255,7 +261,7 @@ func (rw *ResponseWriter) WriteError(w http.ResponseWriter, r *http.Request, sta
 			"status_code": statusCode,
 			"error_code":  code,
 			"error_msg":   message,
-			"request_id":  builder.requestID,
+			"request_id":  getRequestIDFromContext(r),
 			"component":   "api_response",
 		}).Error("API error response")
 	}

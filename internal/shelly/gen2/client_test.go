@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
@@ -258,7 +260,7 @@ func mockGen2Server() *httptest.Server {
 			}
 		case "Switch.GetStatus":
 			result = map[string]interface{}{
-				"total":   12345.0,
+				"aenergy": map[string]interface{}{"total": 12345.0},
 				"current": 0.11,
 				"voltage": 230.0,
 				"apower":  25.5,
@@ -715,10 +717,11 @@ func TestClient_GetEnergyData(t *testing.T) {
 	assertNoError(t, err)
 	assertNotNil(t, energyData)
 
-	assertEqual(t, 25.5, energyData.Power)
-	assertEqual(t, 12.345, energyData.Total) // Converted from Wh to kWh
-	assertEqual(t, 230.0, energyData.Voltage)
-	assertEqual(t, 0.11, energyData.Current)
+	sent := sentOn(t, energyData)
+	assert.Equal(t, 25.5, sent["power"])
+	assert.Equal(t, 12.345, sent["total"]) // Converted from Wh to kWh
+	assert.Equal(t, 230.0, sent["voltage"])
+	assert.Equal(t, 0.11, sent["current"])
 }
 
 // Test error cases

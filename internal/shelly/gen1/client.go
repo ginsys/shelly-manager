@@ -223,7 +223,7 @@ func (c *Client) GetStatus(ctx context.Context) (*shelly.DeviceStatus, error) {
 					m.Power = power
 				}
 				if total, ok := meterData["total"].(float64); ok {
-					m.Total = total
+					m.Total = total / 60 // Watt-minutes to Watt-hours
 				}
 				if isValid, ok := meterData["is_valid"].(bool); ok {
 					m.IsValid = isValid
@@ -492,27 +492,29 @@ func (c *Client) GetEnergyData(ctx context.Context, channel int) (*shelly.Energy
 	url := fmt.Sprintf("http://%s/meter/%d", c.ip, channel)
 
 	var result struct {
-		Power         float64 `json:"power"`
-		IsValid       bool    `json:"is_valid"`
-		Total         float64 `json:"total"`
-		TotalReturned float64 `json:"total_returned"`
-		Voltage       float64 `json:"voltage"`
-		Current       float64 `json:"current"`
-		PF            float64 `json:"pf"`
+		Power   *float64 `json:"power"`
+		Total   *float64 `json:"total"` // Watt-minutes
+		Voltage *float64 `json:"voltage"`
+		Current *float64 `json:"current"`
+		PF      *float64 `json:"pf"`
 	}
 
 	if err := c.getJSON(ctx, url, &result); err != nil {
+		// A device with no meter at this address has no such page.
+		var refused *shelly.DeviceError
+		if errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("%w: %w", shelly.ErrOperationNotSupported, err)
+		}
 		return nil, err
 	}
 
 	return &shelly.EnergyData{
-		Timestamp:     time.Now(),
-		Power:         result.Power,
-		Total:         result.Total / 1000,         // Convert Wh to kWh
-		TotalReturned: result.TotalReturned / 1000, // Convert Wh to kWh
-		Voltage:       result.Voltage,
-		Current:       result.Current,
-		PowerFactor:   result.PF,
+		Timestamp:   time.Now(),
+		Power:       result.Power,
+		Total:       shelly.Divided(result.Total, 60000), // Watt-minutes to kWh
+		Voltage:     result.Voltage,
+		Current:     result.Current,
+		PowerFactor: result.PF,
 	}, nil
 }
 

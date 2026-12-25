@@ -139,12 +139,15 @@ export async function getDeviceStatus(id: number | string, signal?: AbortSignal)
   return res.data.data
 }
 
+// A value the device does not report is absent.
 export interface DeviceEnergy {
+  timestamp?: string
   power?: number
   voltage?: number
   current?: number
   total?: number
-  totalReturned?: number
+  total_returned?: number
+  pf?: number
 }
 
 export async function getDeviceEnergy(id: number | string, channel: number = 0, signal?: AbortSignal): Promise<DeviceEnergy> {

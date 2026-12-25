@@ -145,13 +145,12 @@ func main() {
 			}
 		} else {
 			fmt.Println("\n=== Energy Data ===")
-			fmt.Printf("Current Power: %.2f W\n", energy.Power)
-			fmt.Printf("Total Energy: %.3f kWh\n", energy.Total)
-			fmt.Printf("Voltage: %.1f V\n", energy.Voltage)
-			fmt.Printf("Current: %.3f A\n", energy.Current)
-			if energy.PowerFactor > 0 {
-				fmt.Printf("Power Factor: %.2f\n", energy.PowerFactor)
-			}
+			// Only what the device reports
+			printReading("Current Power: %.2f W\n", energy.Power)
+			printReading("Total Energy: %.3f kWh\n", energy.Total)
+			printReading("Voltage: %.1f V\n", energy.Voltage)
+			printReading("Current: %.3f A\n", energy.Current)
+			printReading("Power Factor: %.2f\n", energy.PowerFactor)
 		}
 
 	case "config":
@@ -178,5 +177,12 @@ func main() {
 		fmt.Printf("Unknown action: %s\n", *action)
 		fmt.Println("Valid actions: status, on, off, toggle, info, power, config")
 		os.Exit(1)
+	}
+}
+
+// printReading prints a value of the energy read, and nothing for one the device does not report.
+func printReading(format string, value *float64) {
+	if value != nil {
+		fmt.Printf(format, *value)
 	}
 }

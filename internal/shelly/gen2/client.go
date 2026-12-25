@@ -555,6 +555,7 @@ func (c *Client) rpcCallRetrying(ctx context.Context, retries int, method string
 				IP:         c.ip,
 				Generation: c.generation,
 				Operation:  method,
+				RPCCode:    rpcResp.Error.Code,
 				Message:    rpcResp.Error.Message,
 			}
 		}
@@ -679,13 +680,20 @@ func (c *Client) GetMetrics(ctx context.Context) (*shelly.DeviceMetrics, error) 
 	return metrics, nil
 }
 
-// GetEnergyData retrieves energy consumption data for a channel
+// GetEnergyData reads the power meter of a switch channel with Switch.GetStatus. A channel that
+// gives no reading (no such switch or method, or a switch without any power field) is
+// shelly.ErrOperationNotSupported.
 func (c *Client) GetEnergyData(ctx context.Context, channel int) (*shelly.EnergyData, error) {
+	type counter struct {
+		Total *float64 `json:"total"` // Watt-hours
+	}
 	var result struct {
-		Total   float64 `json:"total"`
-		Current float64 `json:"current"`
-		Voltage float64 `json:"voltage"`
-		Power   float64 `json:"apower"`
+		Power    *float64 `json:"apower"`
+		Voltage  *float64 `json:"voltage"`
+		Current  *float64 `json:"current"`
+		PF       *float64 `json:"pf"`
+		Energy   counter  `json:"aenergy"`
+		Returned counter  `json:"ret_aenergy"`
 	}
 
 	params := map[string]interface{}{
@@ -693,15 +701,30 @@ func (c *Client) GetEnergyData(ctx context.Context, channel int) (*shelly.Energy
 	}
 
 	if err := c.rpcCall(ctx, "Switch.GetStatus", params, &result); err != nil {
+		var refused *shelly.DeviceError
+		if errors.As(err, &refused) {
+			switch refused.RPCCode {
+			// 404 as an RPC code; an HTTP 404 on /rpc leaves RPCCode 0 and stays a fault.
+			case shelly.RPCErrorNotFound, shelly.RPCErrorMethodNotFound, http.StatusNotFound:
+				return nil, fmt.Errorf("%w: %w", shelly.ErrOperationNotSupported, err)
+			}
+		}
 		return nil, err
 	}
 
-	return &shelly.EnergyData{
-		Power:   result.Power,
-		Total:   result.Total / 1000, // Convert Wh to kWh
-		Voltage: result.Voltage,
-		Current: result.Current,
-	}, nil
+	energy := &shelly.EnergyData{
+		Timestamp:     time.Now(),
+		Power:         result.Power,
+		Total:         shelly.Divided(result.Energy.Total, 1000), // Wh to kWh
+		TotalReturned: shelly.Divided(result.Returned.Total, 1000),
+		Voltage:       result.Voltage,
+		Current:       result.Current,
+		PowerFactor:   result.PF,
+	}
+	if *energy == (shelly.EnergyData{Timestamp: energy.Timestamp}) {
+		return nil, shelly.ErrOperationNotSupported
+	}
+	return energy, nil
 }
 
 // Roller Shutter Operations for Gen2+ devices

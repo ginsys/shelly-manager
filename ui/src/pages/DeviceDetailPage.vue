@@ -107,9 +107,9 @@
             <div class="energy-label">Total Consumed</div>
             <div class="energy-value">{{ energy.total.toFixed(2) }} kWh</div>
           </div>
-          <div class="energy-item" v-if="energy.totalReturned !== undefined">
+          <div class="energy-item" v-if="energy.total_returned !== undefined">
             <div class="energy-label">Total Returned</div>
-            <div class="energy-value">{{ energy.totalReturned.toFixed(2) }} kWh</div>
+            <div class="energy-value">{{ energy.total_returned.toFixed(2) }} kWh</div>
           </div>
         </div>
       </div>
@@ -262,7 +262,8 @@ const hasEnergyData = computed(() => {
   return energy.value.power !== undefined ||
          energy.value.voltage !== undefined ||
          energy.value.current !== undefined ||
-         energy.value.total !== undefined
+         energy.value.total !== undefined ||
+         energy.value.total_returned !== undefined
 })
 
 // How the names GET /devices/{id}/capabilities returns are shown. A name the page does not know
@@ -444,10 +445,15 @@ async function fetchCapabilities() {
   }
 }
 
+// The device that answered that it gives no power reading (404). The periodic refresh does not ask
+// it again; "Refresh" does.
+let noReadingFor: string | null = null
+
 async function fetchEnergy() {
   const seq = ++energyReadSeq
+  const id = route.params.id as string
+  noReadingFor = null
   try {
-    const id = route.params.id as string
     const fetched = await getDeviceEnergy(id, 0, abortController.signal)
     if (seq !== energyReadSeq) return
     energy.value = fetched
@@ -456,6 +462,7 @@ async function fetchEnergy() {
     if (isAbortError(e) || seq !== energyReadSeq) return
     // Energy metrics are not available for all devices
     console.warn('Failed to load energy metrics:', e)
+    if (e?.response?.status === 404) noReadingFor = id
     // Only a device that did not answer (504) is shown: no meter is an ordinary failure.
     const message = e?.response?.status === 504 ? await describeReadFailure(e, 'the energy metrics') : undefined
     if (seq !== energyReadSeq) return
@@ -538,7 +545,7 @@ onMounted(() => {
   // A read that is still running is left to end (at the latest at the browser's timeout).
   refreshInterval = setInterval(() => {
     if (statusSettledSeq === statusReadSeq) fetchStatus()
-    if (energySettledSeq === energyReadSeq) fetchEnergy()
+    if (energySettledSeq === energyReadSeq && noReadingFor !== route.params.id) fetchEnergy()
   }, 30000)
 })
 
