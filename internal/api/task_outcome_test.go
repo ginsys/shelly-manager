@@ -10,8 +10,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
+	"github.com/ginsys/shelly-manager/internal/testutil"
 )
 
 type storedOutcome struct {
@@ -25,11 +27,14 @@ type outcomeRig struct {
 	srv    *httptest.Server
 	agent  *provisioning.APIClient
 	taskID string
+	db     *database.Manager
 }
 
 func newOutcomeRig(t *testing.T) outcomeRig {
 	t.Helper()
-	srv := httptest.NewServer(configRoutesRouterKeys(t, "admin-secret", "agent-secret"))
+	db, cleanup := testutil.TestDatabase(t)
+	t.Cleanup(cleanup)
+	srv := httptest.NewServer(configRoutesRouterOn(t, db, "admin-secret", "agent-secret"))
 	t.Cleanup(srv.Close)
 	agent := provisioning.NewAPIClient(srv.URL, "agent-secret", "outcome-agent", logging.GetDefault())
 	require.NoError(t, agent.RegisterAgent("host-1", nil, nil))
@@ -38,7 +43,7 @@ func newOutcomeRig(t *testing.T) outcomeRig {
 	tasks, err := agent.PollTasks()
 	require.NoError(t, err)
 	require.Len(t, tasks, 1)
-	return outcomeRig{srv: srv, agent: agent, taskID: tasks[0].ID}
+	return outcomeRig{srv: srv, agent: agent, taskID: tasks[0].ID, db: db}
 }
 
 // shown is the task as the web page reads it.
@@ -92,6 +97,42 @@ func TestTaskStatus_BoundsWhatItStores(t *testing.T) {
 	assert.Equal(t, "completed", got.Status, "the status is stored")
 	assert.Nil(t, got.Result, "a result over the bound is not")
 	assert.Empty(t, got.Error, "and the report still replaces the earlier error")
+}
+
+// A result is masked before it is measured and stored, also while the task can still run.
+func TestTaskStatus_MasksAResultBeforeItIsMeasuredAndStored(t *testing.T) {
+	rig := newOutcomeRig(t)
+
+	require.NoError(t, rig.agent.UpdateTaskStatus(rig.taskID, "running",
+		map[string]interface{}{"password": "home-network-password"}, ""))
+	code, body := adminCall(t, rig.srv, "admin-secret", "GET", "/api/v1/provisioner/tasks", "")
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Contains(t, body, `"password":"********"`)
+	var stored database.ProvisioningTask
+	require.NoError(t, rig.db.GetDB().Where("task_id = ?", rig.taskID).First(&stored).Error)
+	assert.Equal(t, map[string]interface{}{"password": "********"}, stored.Config["_result"])
+
+	// 4096 bytes as sent; the mask is 7 bytes longer than what it hides.
+	long := map[string]interface{}{"password": "x", "blob": strings.Repeat("b", 4096-len(`{"blob":"","password":"x"}`))}
+	require.NoError(t, rig.agent.UpdateTaskStatus(rig.taskID, "completed", long, ""))
+	got := rig.shown(t)
+	assert.Equal(t, "completed", got.Status)
+	assert.Nil(t, got.Result, "over the bound once masked")
+}
+
+// A report on a task that the operator set to run again is a conflict, which the agent does not send again.
+func TestTaskStatus_AReportOnAWaitingTaskIsAConflict(t *testing.T) {
+	rig := newOutcomeRig(t)
+	code, body := adminCall(t, rig.srv, "admin-secret", "PUT", "/api/v1/provisioner/tasks/"+rig.taskID+"/status",
+		`{"status":"pending"}`)
+	require.Equal(t, http.StatusOK, code, body)
+
+	err := rig.agent.UpdateTaskStatus(rig.taskID, "completed", nil, "")
+
+	var refused *provisioning.HTTPError
+	require.ErrorAs(t, err, &refused)
+	assert.Equal(t, http.StatusConflict, refused.StatusCode)
+	assert.Equal(t, "pending", rig.shown(t).Status)
 }
 
 // An agent that reports after the operator cancelled leaves the cancel; what it said is kept beside it.

@@ -158,11 +158,18 @@ What the task says when the device did not take something:
   if the device refuses it, or is of the second generation or later, the task reads `failed`, no Wi-Fi settings
   are sent and the device keeps its own network. If the device gave no answer to the login, it may have taken
   it: reset the device before you try again. A task with `enable_auth: true` needs `auth_user` and `auth_password` as
-  text; the API refuses any other form with `400`. A run with an empty user or password, such as `provision
+  text; the API refuses any other form with `400`, and the agent fails a task that has another form of
+  `enable_auth` before it sends anything to the device. A run with an empty user or password, such as `provision
   --enable-auth` without `--auth-password`, ends before anything is written to the device.
 
 A task that you cancel stays canceled. An agent that already has it finishes its run, and what it reports is
 shown in the task's result.
+
+**A result can come late.** While the agent cannot send it, the task reads as still running (`assigned` in the
+API), also when the device is set up. The agent keeps the result and sends it at a later poll, and the task then
+reads `completed` or `failed`. An agent that is restarted before that loses the result: look for the device, then
+cancel the task. If you set a task to `pending` again before its old result arrives, the server refuses the old
+result and the agent runs the task again.
 
 The server keeps the password only until the task ends, and no answer to you, in the web page or through the
 API, shows it. A

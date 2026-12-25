@@ -304,6 +304,32 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 		}
 	})
 
+	// An agent sends a result again when the first send got no answer. By then the operator may have set the
+	// task to run again, and the old result must not end that run.
+	t.Run("a report with an agent token does not end a task that waits", func(t *testing.T) {
+		register(t, s, adminActor, "old", "tok-old", now)
+		require.NoError(t, s.CreateTask(ctx, newTask("old-1", "assigned", "old", 0, now)))
+		_, err := s.UpdateTaskStatus(ctx, adminActor, "old-1", "pending", nil, now)
+		require.NoError(t, err)
+
+		withToken := ProvisionerActor{Privileged: true, TokenHash: HashAgentToken("tok-old")}
+		for name, actor := range map[string]ProvisionerActor{"agent": tokenActor("tok-old"), "no admin key": withToken} {
+			for _, status := range []string{"completed", "failed"} {
+				_, err = s.UpdateTaskStatus(ctx, actor, "old-1", status, map[string]interface{}{"_error": "old"}, now)
+				assert.ErrorContains(t, err, "waits to be claimed", "%s %s", name, status)
+			}
+		}
+		waiting, err := s.GetTask(ctx, "old-1")
+		require.NoError(t, err)
+		assert.Equal(t, "pending", waiting.Status)
+		assert.NotContains(t, waiting.Config, "_error")
+
+		// The operator, who sends no agent token, may still end it.
+		ended, err := s.UpdateTaskStatus(ctx, adminActor, "old-1", "failed", nil, now)
+		require.NoError(t, err)
+		assert.Equal(t, "failed", ended.Status)
+	})
+
 	t.Run("a canceled task stays canceled", func(t *testing.T) {
 		register(t, s, adminActor, "lc-a", "tok-lc-a", now)
 		for i, late := range []struct {

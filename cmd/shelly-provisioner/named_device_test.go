@@ -73,8 +73,11 @@ func (p atFakeDevices) DiscoverUnprovisionedDevices(ctx context.Context) ([]prov
 }
 
 // agentAtFakes starts a manager and makes this program its agent "office", with devices in the place of
-// the new devices. It returns a request with the admin key: the answer's data and whole body.
-func agentAtFakes(t *testing.T, devices map[string]*fakeShelly) func(method, path, body string) (map[string]any, string) {
+// the new devices. It returns a request with the admin key: the answer's data and whole body. wrap, when given,
+// stands between the agent and the manager.
+func agentAtFakes(t *testing.T, devices map[string]*fakeShelly,
+	wrap ...func(http.Handler) http.Handler,
+) func(method, path, body string) (map[string]any, string) {
 	t.Helper()
 	const adminKey, agentKey = "admin-key", "agent-key"
 
@@ -85,7 +88,11 @@ func agentAtFakes(t *testing.T, devices map[string]*fakeShelly) func(method, pat
 	handler := api.NewHandlerWithLogger(db, nil, nil, nil, testLogger)
 	handler.SetAdminAPIKey(adminKey)
 	handler.SetAgentAPIKey(agentKey)
-	manager := httptest.NewServer(api.SetupRoutesWithLogger(handler, testLogger))
+	var routes http.Handler = api.SetupRoutesWithLogger(handler, testLogger)
+	for _, around := range wrap {
+		routes = around(routes)
+	}
+	manager := httptest.NewServer(routes)
 	t.Cleanup(manager.Close)
 
 	savedClient, savedLogger, savedManager, savedShelly := apiClient, logger, provisioningManager, shellyProvisioner

@@ -182,6 +182,8 @@ func TestAgentIdentity_StatusOnlyOnTheCallersOwnTasks(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, put(taskA, idAgentHdr("")), "the shared key alone")
 	assert.Equal(t, http.StatusForbidden, put(unassigned, idAgentHdr(tokenA)), "a task nobody was assigned")
 	assert.Equal(t, "pending", idTaskStatus(t, db, unassigned))
+	code, body := idCall(t, srv, "GET", "/api/v1/provisioner/agents/agent-a/tasks", "", idAgentHdr(tokenA))
+	require.Equal(t, http.StatusOK, code, body)
 	assert.Equal(t, http.StatusOK, put(taskA, idAgentHdr(tokenA)), "A marks its own task")
 	assert.Equal(t, "completed", idTaskStatus(t, db, taskA))
 	assert.Equal(t, http.StatusOK, put(unassigned, idAdminHdr()), "the admin key still marks any task")

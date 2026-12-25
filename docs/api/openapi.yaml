@@ -4220,7 +4220,8 @@ paths:
           description: >-
             The network named is IPv6, or, with none named or "auto", a configured one is (discovery scans
             IPv4 only). A body sent as application/json that is not valid JSON is refused too. Valid JSON
-            that does not fit the schema is read as naming no network.
+            that does not fit the schema is read as naming no network. A body over the request limits (size,
+            depth, number of elements) is refused with 400 before the schema is read.
           content:
             application/json:
               schema:
@@ -4713,7 +4714,9 @@ paths:
       summary: Update task status
       description: >-
         A canceled task stays `failed` with the error `canceled`, and the report is kept in its result. Where
-        an admin key is configured, only that key sets it to `pending` again.
+        an admin key is configured, only that key sets it to `pending` again. A `pending` task takes no other
+        status from a request with an agent token. Secret values in `result`, found by their key name, are
+        replaced before it is stored.
       operationId: updateTaskStatus
       security:
         - BearerAuth: []
@@ -4751,7 +4754,9 @@ paths:
         '403':
           description: The task is not assigned to the token's agent (an unassigned or unknown task is nobody's)
         '409':
-          description: The task ended and its password was removed, so it cannot be made pending again
+          description: >-
+            The task ended and its password was removed, so it cannot be made pending again; or the task is
+            `pending` and the request carries an agent token, so there is no run to report
         '200':
           description: Status updated
           content:
