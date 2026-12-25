@@ -153,8 +153,27 @@ func retryAfterALaterLogin(t *testing.T, callerHoldsNone bool) {
 	}
 }
 
-// A cached client carries login B. The caller's record holds login A, and a cache hit does not
-// refresh it. The device rejects B. During the request the saved login goes A to B to A. The
+// The clear hands the retry the address and MAC address of the record it read, with its settings: a
+// retry that finds the record gone must not send its login to an older address.
+func TestClearRejectedLogin_TakesTheAddressWithTheSettings(t *testing.T) {
+	service, device := retryFixture(t, &gatedDevice{})
+	older := *device
+	device.IP, device.MAC = "192.0.2.7", "112233445566"
+	if err := saveDevice(service.DB, device); err != nil {
+		t.Fatal(err)
+	}
+
+	if !service.clearRejectedLogin(&older, "old", "oldpw") {
+		t.Fatal("the rejected login was not cleared")
+	}
+
+	if older.IP != device.IP || older.MAC != device.MAC {
+		t.Errorf("the caller's record is at %s/%s, want %s/%s", older.IP, older.MAC, device.IP, device.MAC)
+	}
+}
+
+// A cached client carries login B. The caller first read a record with login A, and B is stored
+// again before the client lookup. The device rejects B. During the request the saved login goes A to B to A. The
 // clear must compare the stored login with B, the login that the device rejected, and keep A.
 // A compare against the caller's record reads A against A and clears a login that nobody
 // rejected (ginsys/shelly-manager#487).
