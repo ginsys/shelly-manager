@@ -319,7 +319,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   the page. A list answer that a newer load has overtaken is dropped
   (ginsys/shelly-manager#80, ginsys/shelly-manager#618).
 - **Device login:** the device page has a Device Login card for the device's own credentials
-  (`PUT /devices/{id}/config/auth`).
+  (`PUT /devices/{id}/config/auth`). Its **Read settings from device** button reads that device's
+  settings into the manager (`POST /devices/{id}/config/import`); the words for a failed read are in
+  `components/devices/searchReasons.ts`, shared with the search result.
 - **Metrics** use a WebSocket stream with a REST fallback; the message contract is typed in
   `ui/src/api/metricsContract.ts`. The REST client reuses those types for the dashboard,
   notification and resolution answers; `ui/src/api/metrics.ts` types the test-alert answer from its

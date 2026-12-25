@@ -93,7 +93,7 @@ UI, the device list answers 401 and the UI opens the key dialog.
 | GET | `/api/v1/devices/{id}/config/current` | Get live config from device (stores nothing; drift keeps its baseline) |
 | GET | `/api/v1/devices/{id}/config/current/normalized` | Get normalized live config (stores nothing) |
 | GET | `/api/v1/devices/{id}/config/typed/normalized` | Get typed normalized config. `data.configuration` holds the normalized configuration, as on `/config/current/normalized`. Wherever the typed configuration holds a top-level `location` (a stored Gen2 import does, and so can a Gen1 one), the time zone and position come from it, and it wins field by field over `system.location` when both are set. For a Gen2 device `raw.additional` lists only the top-level keys that nothing is read from, such as `ble`, `modbus`, `script:N` and `ws`. A setting under a key that is read in part, such as `sys.cfg_rev`, is not listed here and stays in the `raw` part of `GET /devices/{id}/config/typed` |
-| POST | `/api/v1/devices/{id}/config/import` | Import config to device |
+| POST | `/api/v1/devices/{id}/config/import` | Read the device's settings into the manager. Never writes to the device; a failure names its reason in `error.details` |
 | GET | `/api/v1/devices/{id}/config/status` | Get import status: the state that an import or restore last stored (`synced` or `pending`), not drift. Use `/config/drift` for drift |
 | GET | `/api/v1/devices/{id}/config/drift` | Detect configuration drift |
 | POST | `/api/v1/devices/{id}/config/apply-template` | Apply template to device |

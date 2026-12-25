@@ -33,7 +33,7 @@
               {{ p.name }} ({{ p.ip }})
             </router-link>
             <template v-else>{{ p.name }} ({{ p.ip }})</template>:
-            {{ reasons[p.reason] }}
+            {{ reasons[p.reason] }}<template v-if="p.reason === 'stored_login_refused'">. Change it on the device's page.</template>
           </li>
         </ul>
       </template>
@@ -77,18 +77,10 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { getDeviceSearch, startDeviceSearch, type DeviceSearch, type SearchProblemReason } from '../../api/discovery'
+import { getDeviceSearch, startDeviceSearch, type DeviceSearch } from '../../api/discovery'
+import { reasons } from './searchReasons'
 
 const emit = defineEmits<{ finished: [] }>()
-
-const reasons: Record<SearchProblemReason, string> = {
-  login_needed: 'a login is needed',
-  login_refused: 'the login was refused',
-  stored_login_refused: "the saved login was refused. Change it on the device's page.",
-  no_answer: 'no answer',
-  read_failed: 'could not be read',
-  not_saved: 'could not be saved. See the server log.',
-}
 
 const state = ref<DeviceSearch | null>(null)
 const unread = ref(false)
