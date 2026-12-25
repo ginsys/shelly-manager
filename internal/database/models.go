@@ -16,7 +16,7 @@ import (
 type Device struct {
 	ID        uint      `json:"id" gorm:"primaryKey"`
 	IP        string    `json:"ip" gorm:"size:191;uniqueIndex"`
-	MAC       string    `json:"mac" gorm:"size:191;uniqueIndex;not null"`
+	MAC       string    `json:"mac" gorm:"size:191;uniqueIndex;serializer:emptyasnull"` // "" is stored as NULL (devices_mac.go)
 	Type      string    `json:"type"`
 	Name      string    `json:"name"`
 	Firmware  string    `json:"firmware"`

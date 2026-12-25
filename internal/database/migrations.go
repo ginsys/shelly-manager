@@ -40,8 +40,10 @@ func runPreMigrationFixups(db *gorm.DB, logger *logging.Logger) error {
 		logger = logging.GetDefault()
 	}
 
-	_, err := fixupConfigTemplateScope(db, logger)
-	return err
+	if _, err := fixupConfigTemplateScope(db, logger); err != nil || !db.Migrator().HasTable(&Device{}) {
+		return err
+	}
+	return allowDevicesWithoutMAC(db, logger)
 }
 
 // mysqlBinaryCollation compares strings byte for byte: no case folding, no accent folding.

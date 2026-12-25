@@ -49,6 +49,9 @@ var upgradeSteps = func() []upgradeStep {
 		{number: provider.ServerListStep, name: "server list", run: createServerList},
 		// needs stays 0: an older server only leaves the table alone.
 		{number: 4, name: "websocket keys", run: createWebSocketKeys},
+		// needs stays 0: an older server reads NULL as "". It can store one "" of its own, which is the
+		// limit it always had.
+		{number: 5, name: "devices without a MAC", run: allowDevicesWithoutMAC},
 	}
 }
 
