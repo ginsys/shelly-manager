@@ -110,25 +110,27 @@ func (s *installation) agent(ctx context.Context) (string, error) {
 	s.parameters["agentKeySecret"] = "shelly-agent-key"
 	// The CA parameter is taken only with a route, a monitor or an "agent" map.
 	s.parameters["agent"] = map[string]any{"enabled": false}
-	before, err := s.k.uids(ctx)
+	old, err := s.running(ctx, s.tag)
 	if err != nil {
 		return "", err
 	}
 	if err = s.applyObjects(ctx); err != nil {
 		return "", err
 	}
-	// The installation still reads ready from before, so wait for the pod that TLS and the agent's key replace.
+	// The installation still reads ready from before. TLS is in the settings file, so wait for the new file's
+	// name, and for the old pod to be gone.
 	var servers string
 	err = waitFor(ctx, 12*time.Minute, "a new server pod serves TLS", func(ctx context.Context) (err error) {
-		if _, err = s.running(ctx, s.tag); err != nil {
+		now, err := s.running(ctx, s.tag)
+		if err != nil {
 			return err
 		}
 		pods, err := s.k.pods(ctx)
 		if err != nil {
 			return err
 		}
-		if len(pods) != 1 || pods[0].Metadata.UID == before {
-			return fmt.Errorf("the server's pod is not replaced: %d pods", len(pods))
+		if now.settings == old.settings || len(pods) != 1 {
+			return fmt.Errorf("still %s, or the old pod is there: %d pods", now.settings, len(pods))
 		}
 		servers = pods[0].Metadata.UID
 		return nil
