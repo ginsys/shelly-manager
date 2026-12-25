@@ -63,7 +63,7 @@ A real run that makes a tag (`release` and the three `release-as-*`):
    that follow are jobs of the same run.
 5. The run builds the web pages, then the server and the provisioner for linux amd64 and arm64
    (`.goreleaser.yaml`). It runs both amd64 binaries and fails unless each reports the tag and the server's
-   archive holds `ui/dist/index.html`. It builds and pushes both images.
+   archive holds `ui/dist/index.html` and its scripts. It builds and pushes both images.
 6. The run fills `deploy/kubernetes` of the commit it started on with the version and the digests of the two images,
    and checks that no placeholder is left (`scripts/release/package-kubernetes.sh`).
 7. The run pushes that package as `oci://ghcr.io/ginsys/shelly-manager/deploy:<tag>`, signs its digest with
