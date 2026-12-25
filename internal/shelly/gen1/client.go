@@ -508,14 +508,18 @@ func (c *Client) GetEnergyData(ctx context.Context, channel int) (*shelly.Energy
 		return nil, err
 	}
 
-	return &shelly.EnergyData{
+	energy := &shelly.EnergyData{
 		Timestamp:   time.Now(),
 		Power:       result.Power,
 		Total:       shelly.Divided(result.Total, 60000), // Watt-minutes to kWh
 		Voltage:     result.Voltage,
 		Current:     result.Current,
 		PowerFactor: result.PF,
-	}, nil
+	}
+	if !energy.HasReading() {
+		return nil, shelly.ErrOperationNotSupported
+	}
+	return energy, nil
 }
 
 // SetRelaySettings updates relay-specific settings

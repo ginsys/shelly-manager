@@ -445,8 +445,8 @@ async function fetchCapabilities() {
   }
 }
 
-// The device that answered that it gives no power reading (404). The periodic refresh does not ask
-// it again; "Refresh" does.
+// The device the manager answered for that it gives no power reading (404 NOT_FOUND). The periodic
+// refresh does not ask it again; "Refresh" does. A 404 from elsewhere is an ordinary failure.
 let noReadingFor: string | null = null
 
 async function fetchEnergy() {
@@ -462,7 +462,7 @@ async function fetchEnergy() {
     if (isAbortError(e) || seq !== energyReadSeq) return
     // Energy metrics are not available for all devices
     console.warn('Failed to load energy metrics:', e)
-    if (e?.response?.status === 404) noReadingFor = id
+    if (e?.response?.status === 404 && e.response.data?.error?.code === 'NOT_FOUND') noReadingFor = id
     // Only a device that did not answer (504) is shown: no meter is an ordinary failure.
     const message = e?.response?.status === 504 ? await describeReadFailure(e, 'the energy metrics') : undefined
     if (seq !== energyReadSeq) return

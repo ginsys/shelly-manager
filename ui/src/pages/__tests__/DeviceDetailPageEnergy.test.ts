@@ -34,7 +34,11 @@ const deviceWith = (id: number) => ({
   settings: '{}',
 })
 
-const refused = (status: number) => ({ isAxiosError: true, response: { status, data: { success: false } } })
+const refused = (status: number, code?: string) => ({
+  isAxiosError: true,
+  response: { status, data: code ? { success: false, error: { code } } : '404 page not found' },
+})
+const noReading = () => refused(404, 'NOT_FOUND')
 
 let router: ReturnType<typeof createRouter>
 
@@ -71,7 +75,7 @@ describe('DeviceDetailPage energy card', () => {
   })
 
   it('asks a device with no reading once, and again on Refresh', async () => {
-    vi.mocked(getDeviceEnergy).mockRejectedValue(refused(404))
+    vi.mocked(getDeviceEnergy).mockRejectedValue(noReading())
     const wrapper = await openPage()
 
     await nextPeriod()
@@ -84,8 +88,16 @@ describe('DeviceDetailPage energy card', () => {
     expect(asked()).toEqual(['7', '7'])
   })
 
-  it('asks another device that the page then shows', async () => {
+  it('keeps asking after a 404 that is not the answer of the manager', async () => {
     vi.mocked(getDeviceEnergy).mockRejectedValue(refused(404))
+    await openPage()
+
+    await nextPeriod()
+    expect(asked()).toEqual(['7', '7'])
+  })
+
+  it('asks another device that the page then shows', async () => {
+    vi.mocked(getDeviceEnergy).mockRejectedValue(noReading())
     await openPage()
 
     await router.push('/devices/8')

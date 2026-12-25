@@ -285,6 +285,12 @@ type EnergyData struct {
 	PowerFactor   *float64  `json:"pf,omitempty"`
 }
 
+// HasReading reports whether the device reported any value besides the time of the read.
+func (d EnergyData) HasReading() bool {
+	d.Timestamp = time.Time{}
+	return d != EnergyData{}
+}
+
 // Divided returns a reported value divided by unit, and nil for a value that was not reported.
 func Divided(value *float64, unit float64) *float64 {
 	if value == nil {
