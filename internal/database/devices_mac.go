@@ -66,7 +66,7 @@ func allowDevicesWithoutMAC(db *gorm.DB, _ *logging.Logger) error {
 		}
 		return db.Exec("UPDATE devices SET mac = NULL WHERE mac = ''").Error
 	}
-	return fmt.Errorf("column devices.mac not found")
+	return nil // a table without the column gets it from AutoMigrate, nullable
 }
 
 // dropDeviceMACNotNull changes nothing but the nullability of devices.mac.
