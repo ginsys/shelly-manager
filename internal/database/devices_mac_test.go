@@ -59,14 +59,14 @@ type deviceRows struct {
 	Configs, Tags, History int
 }
 
-// eachDevice says for every device which MAC it has and how many rows point to it. An empty MAC and
-// NULL read the same.
+// eachDevice says for every device which MAC it has and which rows point to it (the sum of their
+// ids, so rows that move between devices show). An empty MAC and NULL read the same.
 func eachDevice(t *testing.T, cfg provider.DatabaseConfig) (rows []deviceRows) {
 	t.Helper()
 	require.NoError(t, openTarget(t, cfg).Raw("SELECT d.id, COALESCE(d.mac, '') AS mac, "+
-		"(SELECT COUNT(*) FROM device_configs c WHERE c.device_id = d.id) AS configs, "+
-		"(SELECT COUNT(*) FROM device_tags c WHERE c.device_id = d.id) AS tags, "+
-		"(SELECT COUNT(*) FROM desired_config_history c WHERE c.device_id = d.id) AS history "+
+		"(SELECT COALESCE(SUM(c.id), 0) FROM device_configs c WHERE c.device_id = d.id) AS configs, "+
+		"(SELECT COALESCE(SUM(c.id), 0) FROM device_tags c WHERE c.device_id = d.id) AS tags, "+
+		"(SELECT COALESCE(SUM(c.id), 0) FROM desired_config_history c WHERE c.device_id = d.id) AS history "+
 		"FROM devices d ORDER BY d.id").Scan(&rows).Error)
 	require.NotEmpty(t, rows)
 	return rows
@@ -151,7 +151,8 @@ func testDevicesWithoutMACUpgrade(t *testing.T, targets []upgradeTarget) {
 		// A devices table that lacks the column gets it from the base schema.
 		t.Run(target.name+"/devices table without a mac column", func(t *testing.T) {
 			cfg := target.open(t)
-			execAll(t, openTarget(t, cfg), "CREATE TABLE devices (id integer PRIMARY KEY)")
+			// wifi_mac: SQLite's HasColumn takes it for mac.
+			execAll(t, openTarget(t, cfg), "CREATE TABLE devices (id integer PRIMARY KEY, wifi_mac text)")
 			startOnce(t, cfg)
 
 			db := openTarget(t, cfg)
