@@ -348,7 +348,9 @@ func (s *ShellyService) ClearClientCache(deviceIP string) {
 
 	if deviceIP == "" {
 		// Clear all cached clients
-		s.clients = make(map[string]cachedClient)
+		for ip := range s.clients {
+			s.dropClientLocked(ip)
+		}
 		s.clientOwner = make(map[string]uint)
 		s.clientAddr = make(map[uint]string)
 		s.logger.WithFields(map[string]any{
@@ -779,7 +781,6 @@ func (s *ShellyService) getClientWithRetry(device *database.Device, allowRetry b
 				"device_id":    device.ID,
 				"device_ip":    device.IP,
 				"using_config": true,
-				"config_user":  authUser,
 				"has_password": authPass != "",
 				"component":    "service",
 			}).Debug("Using config credentials")
