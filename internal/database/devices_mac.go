@@ -114,15 +114,10 @@ func storeMACsInOneForm(db *gorm.DB, logger *logging.Logger) error {
 		}
 		err := find()
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			var written int64
-			// In a transaction of its own. Where the step runs in one (not on MySQL) it is a savepoint,
-			// so a refused write leaves the step's transaction usable: PostgreSQL would end it.
-			err = upgradeTransaction(db, func(tx *gorm.DB) error {
-				result := tx.Model(&Device{}).Where(unchanged, row.ID, row.MAC).UpdateColumn("mac", stored)
-				written = result.RowsAffected
-				return result.Error
+			written, refused := keepingTransaction(db, func() *gorm.DB {
+				return db.Model(&Device{}).Where(unchanged, row.ID, row.MAC).UpdateColumn("mac", stored)
 			})
-			if err == nil {
+			if refused == nil {
 				if written == 0 {
 					logger.WithFields(map[string]any{"device_id": row.ID, "component": "database"}).
 						Warn("The MAC address of a device was not rewritten")
@@ -131,10 +126,14 @@ func storeMACsInOneForm(db *gorm.DB, logger *logging.Logger) error {
 			}
 			// An older server may have added the device since the question (ginsys/shelly-manager#1027).
 			// A refusal without such a row stays an error.
-			if !errors.Is(err, gorm.ErrDuplicatedKey) || find() != nil {
-				return fmt.Errorf("failed to rewrite the MAC address of device %d: %w", row.ID, err)
+			if errors.Is(refused, gorm.ErrDuplicatedKey) {
+				err = find()
 			}
-		} else if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return fmt.Errorf("failed to rewrite the MAC address of device %d: %w", row.ID, refused)
+			}
+		}
+		if err != nil {
 			return fmt.Errorf("failed to look for another device with the MAC address of device %d: %w", row.ID, err)
 		}
 		logger.WithFields(map[string]any{
@@ -144,6 +143,30 @@ func storeMACsInOneForm(db *gorm.DB, logger *logging.Logger) error {
 		}).Warn("Two devices have one MAC address. Both are kept; delete one of them")
 	}
 	return nil
+}
+
+// keepingTransaction runs one write of step 6 and returns how many rows it wrote. PostgreSQL ends a
+// transaction on a refused write, so inside one the write gets a savepoint there. The savepoint is
+// released either way: a kept one holds a lock until the transaction ends.
+func keepingTransaction(db *gorm.DB, write func() *gorm.DB) (int64, error) {
+	_, inTransaction := db.Statement.ConnPool.(gorm.TxCommitter)
+	if !inTransaction || db.Name() != "postgres" {
+		result := write()
+		return result.RowsAffected, result.Error
+	}
+	if err := db.Exec("SAVEPOINT stored_mac").Error; err != nil {
+		return 0, err
+	}
+	result := write()
+	if result.Error != nil {
+		if err := db.Exec("ROLLBACK TO SAVEPOINT stored_mac").Error; err != nil {
+			return 0, err
+		}
+	}
+	if err := db.Exec("RELEASE SAVEPOINT stored_mac").Error; err != nil {
+		return 0, err
+	}
+	return result.RowsAffected, result.Error
 }
 
 // dropDeviceMACNotNull changes nothing but the nullability of devices.mac.
