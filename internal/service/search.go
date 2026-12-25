@@ -17,14 +17,17 @@ import (
 const (
 	// scanWorkers is how many addresses the scan asks at once (discovery.CombinedDiscoveryWith).
 	scanWorkers = 50
-	// maxScanTime ends a scan of networks too large to finish.
+	// minScanTime is what a search had before its limit grew with the networks, and maxScanTime ends
+	// a scan of networks too large to finish.
+	minScanTime = 30 * time.Second
 	maxScanTime = 10 * time.Minute
 	// searchSignOfLife is well under database.SearchStaleAfter.
 	searchSignOfLife = 5 * time.Second
 )
 
 // scanTime is how long a scan of networks may take: one timeout for each group of addresses that
-// is asked together, one for mDNS, and a margin.
+// is asked together, one for mDNS, and a margin. It is never less than minScanTime: the devices that
+// mDNS finds are asked one after the other after its query, and the sum does not count them.
 func (s *ShellyService) scanTime(networks []string, timeout time.Duration) time.Duration {
 	total := 10 * time.Second
 	if s.Config.Discovery.EnableMDNS {
@@ -38,7 +41,7 @@ func (s *ShellyService) scanTime(networks []string, timeout time.Duration) time.
 		groups := (addresses + scanWorkers - 1) / scanWorkers
 		total = min(total+time.Duration(groups)*timeout, s.scanCeiling)
 	}
-	return min(total, s.scanCeiling)
+	return min(max(total, minScanTime), s.scanCeiling)
 }
 
 // LastDeviceSearch returns the last search for devices, of any server on the database.
