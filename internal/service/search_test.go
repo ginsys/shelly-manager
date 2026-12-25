@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/discovery"
 )
@@ -189,10 +190,18 @@ func TestDeviceSearch_KeepsTheStoredLogin(t *testing.T) {
 	}
 }
 
-// A device at the address that is not the stored one gets no login, sent or saved.
+// configuredLogin is a configuration with a provisioning login, which the search tries too.
+func configuredLogin() *config.Config {
+	cfg := createTestConfig()
+	cfg.Provisioning.AuthEnabled, cfg.Provisioning.AuthUser, cfg.Provisioning.AuthPassword = true, "admin", "pw"
+	return cfg
+}
+
+// A device at the address that is not the stored one gets no login, typed or configured, sent or
+// saved.
 func TestDeviceSearch_SendsNoLoginToAnotherDevice(t *testing.T) {
 	db := createTestDB(t)
-	service := NewService(db, createTestConfig())
+	service := NewService(db, configuredLogin())
 	var sent atomic.Int32
 	address := lockedGen1(t, "pw", &sent) // answers with the MAC 68C63A123456
 	device := createTestDevice(t, db, "192.0.2.9")
@@ -223,7 +232,7 @@ func TestDeviceSearch_SendsNoLoginToAnotherDevice(t *testing.T) {
 // not sent, and none is saved that nothing checked.
 func TestDeviceSearch_SavesNoLoginThatTheDeviceDidNotAskFor(t *testing.T) {
 	db := createTestDB(t)
-	service := NewService(db, createTestConfig())
+	service := NewService(db, configuredLogin())
 	var sent atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
@@ -243,6 +252,31 @@ func TestDeviceSearch_SavesNoLoginThatTheDeviceDidNotAskFor(t *testing.T) {
 	}
 	if got := sent.Load(); got != 0 {
 		t.Errorf("%d requests carried a login that the device did not ask for", got)
+	}
+}
+
+// A device that stops asking for a login right after it refused a request without one takes any
+// login: none is saved.
+func TestDeviceSearch_SavesNoLoginWhenTheDeviceStopsAsking(t *testing.T) {
+	db := createTestDB(t)
+	service := NewService(db, createTestConfig())
+	var refused atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/status" && r.Header.Get("Authorization") == "" && !refused.Swap(true) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"type":"SHPLG-S","mac":"68C63A123456","auth":true,"fw":"1.14.0"}`)
+	}))
+	t.Cleanup(server.Close)
+	address := server.URL[len("http://"):]
+	device := lockedDevice(t, db, address)
+	scanFinds(service, address)
+
+	search(t, service, "", "not checked")
+	if user, settings := storedLogin(t, service, device.ID); user != "" {
+		t.Errorf("a login that nothing checked was saved: %q/%v", user, settings["auth_pass"])
 	}
 }
 

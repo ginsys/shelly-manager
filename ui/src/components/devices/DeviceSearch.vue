@@ -156,6 +156,7 @@ async function start() {
   if (starting.value) return
   starting.value = true
   startError.value = ''
+  notUsed.value = null
   const typed = password.value
   try {
     const already = await startDeviceSearch(username.value, typed)
@@ -165,7 +166,9 @@ async function start() {
     await read()
   } catch (e: any) {
     startError.value = e?.message || 'The search could not be started'
-    // The answer can be lost after the server started the search, so ask what runs.
+    // The answer can be lost after the server started the search, so ask what runs. One that has
+    // ended already reloads the list too.
+    awaited = true
     await read()
   } finally {
     starting.value = false
