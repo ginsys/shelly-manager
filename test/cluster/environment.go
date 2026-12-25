@@ -199,6 +199,14 @@ func (e *environment) absent(ctx context.Context, image string) (bool, error) {
 	return err == nil && id == "", err
 }
 
+// repository is an image's name without its tag or digest.
+func repository(image string) string {
+	if name, _, pinned := strings.Cut(image, "@"); pinned {
+		return name
+	}
+	return image[:strings.LastIndex(image, ":")]
+}
+
 // remember notes that an image was not there before the run pulls it, so that the removal takes it away.
 // The pulled image can be one that is here by digest already, without this tag. Removing the tag would take that
 // reference too, so the removal keeps such an image.
@@ -208,7 +216,7 @@ func (e *environment) remember(ctx context.Context, image string) error {
 		return err
 	}
 	list, err := e.docker(ctx, "image", "ls", "--no-trunc", "--format", "{{.Tag}} {{.ID}}",
-		image[:strings.LastIndex(image, ":")])
+		repository(image))
 	if err != nil {
 		return err
 	}

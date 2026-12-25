@@ -210,6 +210,7 @@ type pod struct {
 		DeletionTimestamp *string
 	}
 	Spec struct {
+		NodeName   string
 		Containers []struct{ Image string }
 	}
 	Status struct {
@@ -218,23 +219,29 @@ type pod struct {
 			RestartCount int
 			State        struct {
 				Running    *struct{}
-				Terminated *struct{ ExitCode int }
+				Terminated *ending
 			}
 		}
 	}
 }
 
+// ending is how a container ended, as Kubernetes reports it.
+type ending struct {
+	ExitCode int
+	Reason   string
+}
+
 // terminated reads what "kubectl get pod --watch --output json" printed, one object after another, and reports
-// the exit code of the container. An object that is not whole yet ends the reading.
-func terminated(watched string) (int, error) {
+// how the container ended. An object that is not whole yet ends the reading.
+func terminated(watched string) (ending, error) {
 	decoder := json.NewDecoder(strings.NewReader(watched))
 	for {
 		var p pod
 		if decoder.Decode(&p) != nil {
-			return 0, errors.New("the container has not been seen to end")
+			return ending{}, errors.New("the container has not been seen to end")
 		}
 		if c := p.Status.ContainerStatuses; len(c) == 1 && c[0].State.Terminated != nil {
-			return c[0].State.Terminated.ExitCode, nil
+			return *c[0].State.Terminated, nil
 		}
 	}
 }

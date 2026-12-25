@@ -126,7 +126,9 @@ as the server is back.
    kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-agent
    ```
 
-   Outside the cluster, run `docker compose stop agent` on the agent's machine.
+   In an installation that is not healthy, the agent stays: set `stopped: true` in the same change.
+
+   Outside the cluster, run `docker compose stop agent` on the agent's machine, in the folder of its `compose.yaml`.
 2. Restore the database, as below. Then start the server; when you [go back](#go-back), only as its step 3 says.
    Cancel the old tasks on the Provisioning Tasks page, and on the Provisioning Agents page reject the agents that you
    do not want. The agents are as they were at the backup: one you rejected since is back.
@@ -136,6 +138,9 @@ as the server is back.
 
 The package holds `restore-job.yaml`. The Job runs `shelly-manager restore` on the volume. The command checks
 the backup, keeps the present file as `/data/shelly.db.pre-restore`, and refuses while a server runs.
+
+A backup you downloaded has to be on the volume first: on a new volume, follow steps 3 and 4 of
+[Coming from the old Kustomize files](kubernetes.md#coming-from-the-old-kustomize-files) before `stopped: true`.
 
 1. Get the file of the version you run now:
 

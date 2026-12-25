@@ -236,6 +236,10 @@ func (e *environment) buildImages(ctx context.Context) error {
 		{serverImage(e.registry, next), next, "deploy/docker/Dockerfile.manager", e.repo},
 		{e.registry + "/helper:test", "test", "test/cluster/helper/Dockerfile", e.repo},
 	}
+	if e.startsAgent() {
+		builds = append(builds, struct{ image, version, dockerfile, context string }{
+			e.registry + agentImage, next, "deploy/docker/Dockerfile.provisioner", e.repo})
+	}
 	for _, build := range builds {
 		if err = e.claim(ctx, build.image); err != nil {
 			return err
@@ -304,7 +308,7 @@ func (e *environment) installPlatform(ctx context.Context) error {
 }
 
 // pushPackages makes and pushes the three packages with the script the release run uses. The images have no
-// digest, which the script takes for a test. No proof starts the Wi-Fi agent, so its image is never pulled.
+// digest, which the script takes for a test. Only the run that starts the Wi-Fi agent builds its image.
 func (e *environment) pushPackages(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Join(e.dir, "packages"), 0o700); err != nil {
 		return err
@@ -313,7 +317,7 @@ func (e *environment) pushPackages(ctx context.Context) error {
 		dir := filepath.Join(e.dir, "packages", version)
 		image := serverImage(inCluster, version)
 		if _, err := e.execute(ctx, command{name: "scripts/release/package-kubernetes.sh", env: []string{"PACKAGE_STAND_IN=1"},
-			args: []string{"deploy/kubernetes", dir, version, image, inCluster + "/shelly-provisioner:not-built"}}); err != nil {
+			args: []string{"deploy/kubernetes", dir, version, image, inCluster + agentImage}}); err != nil {
 			return err
 		}
 		if version == refusing {
