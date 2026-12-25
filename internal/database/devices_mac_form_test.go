@@ -14,21 +14,36 @@ import (
 )
 
 // An older server may save another MAC while step 6 runs: PostgreSQL and MySQL take no lock on the
-// rows the step reads. The step must not put the one that it read back over it.
+// rows the step reads. The step must not put the one that it read back over it, also where the two
+// differ only in what MySQL's collation passes over.
+func testMACSavedMeanwhile(t *testing.T, targets []upgradeTarget) {
+	for _, target := range targets {
+		for name, saved := range map[string]string{"another MAC": "11:22:33:44:55:66", "an accent": "áa:bb:cc:dd:ee:01"} {
+			t.Run(target.name+"/"+name, func(t *testing.T) {
+				cfg := target.open(t)
+				startOnce(t, cfg)
+				db := openTarget(t, cfg)
+				require.NoError(t, db.Exec(typedDevice(1, "aa:bb:cc:dd:ee:01")).Error)
+				require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:older_server", func(tx *gorm.DB) {
+					require.NoError(t, tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE devices SET mac = ? WHERE id = 1", saved).Error)
+				}))
+
+				require.NoError(t, storeMACsInOneForm(db, logging.GetDefault()))
+
+				var mac string
+				require.NoError(t, db.Raw("SELECT mac FROM devices WHERE id = 1").Scan(&mac).Error)
+				assert.Equal(t, saved, mac)
+			})
+		}
+	}
+}
+
 func TestUpgrade_StoredMACFormKeepsAMACSavedMeanwhile(t *testing.T) {
-	cfg := sqliteUpgradeTargets()[0].open(t)
-	startOnce(t, cfg)
-	db := openTarget(t, cfg)
-	require.NoError(t, db.Exec(typedDevice(1, "aa:bb:cc:dd:ee:01")).Error)
-	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:older_server", func(tx *gorm.DB) {
-		require.NoError(t, tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE devices SET mac = '11:22:33:44:55:66' WHERE id = 1").Error)
-	}))
+	testMACSavedMeanwhile(t, sqliteUpgradeTargets())
+}
 
-	require.NoError(t, storeMACsInOneForm(db, logging.GetDefault()))
-
-	var mac string
-	require.NoError(t, db.Raw("SELECT mac FROM devices WHERE id = 1").Scan(&mac).Error)
-	assert.Equal(t, "11:22:33:44:55:66", mac)
+func TestUpgradeProviders_StoredMACFormKeepsAMACSavedMeanwhile(t *testing.T) {
+	testMACSavedMeanwhile(t, serverUpgradeTargets())
 }
 
 // typedDevice is a device row whose MAC is stored as a person typed it.
