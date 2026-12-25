@@ -208,7 +208,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, computed } from 'vue'
+import { onMounted, onUnmounted, ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getDevice, getDeviceStatus, getDeviceEnergy, controlDevice, updateDevice, isAbortError } from '../api/devices'
 import { detectConfigDrift, readDeviceSettings } from '../api/deviceConfig'
@@ -216,6 +216,7 @@ import { errorEnvelopeDetails } from '../api/errorBody'
 import { getDeviceCapabilities } from '../api/typedConfig'
 import DeviceLoginCard from '../components/devices/DeviceLoginCard.vue'
 import { reasons } from '../components/devices/searchReasons'
+import { settingsReads } from '../components/devices/settingsReads'
 import ErrorDisplay from '../components/shared/ErrorDisplay.vue'
 import { usePageError } from '../composables/useNotice'
 import { shownDeviceStatus } from '../utils/deviceStatus'
@@ -347,11 +348,17 @@ async function fetchDrift() {
   }
 }
 
-// The reads of the settings into the manager that the button started, by device, and what the page
-// says of each.
-const settingsReads = ref<Record<number, { text: string; busy?: boolean; failed?: boolean }>>({})
 const settingsRead = computed(() => settingsReads.value[d.value.id])
 const readingSettings = computed(() => !!settingsRead.value?.busy)
+// The result of a read that ended on an earlier visit is not shown again.
+const openedId = Number(route.params.id)
+if (!settingsReads.value[openedId]?.busy) delete settingsReads.value[openedId]
+// The read may have saved a login, also when it failed, and the Device Login card shows it. So the device
+// is read again when its read ends, whichever visit started it. The address names the device here, because
+// a page that was just opened may not have its record yet.
+watch(() => !!settingsReads.value[Number(route.params.id)]?.busy, (busy) => {
+  if (!busy) fetchDevice()
+})
 
 // The server puts the reason of a failed read in the error's details.
 async function settingsReadFailure(e: any): Promise<string> {
@@ -389,8 +396,6 @@ async function readSettings() {
   } catch (e: any) {
     settingsReads.value[id] = { failed: true, text: await settingsReadFailure(e) }
   }
-  // The read may have saved a login, also when it failed, and the Device Login card shows it.
-  if (d.value.id === id) await fetchDevice()
 }
 
 // As with the device read, only the newest status or energy read may change its card: a slow

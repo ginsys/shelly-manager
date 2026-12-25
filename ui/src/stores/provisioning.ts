@@ -16,6 +16,7 @@ import {
   type NewDeviceTaskRequest
 } from '@/api/provisioning'
 
+let latestTaskRead = 0
 let latestAgentsRead = 0
 
 export const useProvisioningStore = defineStore('provisioning', {
@@ -25,6 +26,9 @@ export const useProvisioningStore = defineStore('provisioning', {
     currentTask: null as ProvisioningTask | null,
     tasksLoading: false,
     tasksError: '' as string,
+    // The read of the one task a detail page shows, apart from the list's.
+    taskLoading: false,
+    taskError: '' as string,
     tasksPage: 1,
     tasksLimit: 50,
     tasksStatusFilter: '' as string,
@@ -75,15 +79,20 @@ export const useProvisioningStore = defineStore('provisioning', {
       }
     },
 
+    // Only the newest read may set the task, its error and its loading state: a read for a page that was
+    // left must not put that task on the next page (ginsys/shelly-manager#1044).
     async fetchTask(id: string) {
-      this.tasksLoading = true
-      this.tasksError = ''
+      const read = ++latestTaskRead
+      if (this.currentTask?.id !== id) this.currentTask = null
+      this.taskLoading = true
+      this.taskError = ''
       try {
-        this.currentTask = await getTask(id)
+        const task = await getTask(id)
+        if (read === latestTaskRead) this.currentTask = task
       } catch (e: any) {
-        this.tasksError = e?.message || 'Failed to load task'
+        if (read === latestTaskRead) this.taskError = e?.message || 'Failed to load task'
       } finally {
-        this.tasksLoading = false
+        if (read === latestTaskRead) this.taskLoading = false
       }
     },
 

@@ -19,6 +19,8 @@ import {
   type GetHistoryParams
 } from '@/api/notification'
 
+let latestChannelRead = 0
+
 export const useNotificationsStore = defineStore('notifications', {
   state: () => ({
     // Channels
@@ -26,6 +28,9 @@ export const useNotificationsStore = defineStore('notifications', {
     currentChannel: null as NotificationChannel | null,
     channelsLoading: false,
     channelsError: '' as string,
+    // The read of the one channel a detail page shows, apart from the list's.
+    channelLoading: false,
+    channelError: '' as string,
 
     // Rules
     rules: [] as NotificationRule[],
@@ -70,15 +75,20 @@ export const useNotificationsStore = defineStore('notifications', {
       }
     },
 
+    // Only the newest read may set the channel, its error and its loading state: a read for a page that was
+    // left must not put that channel on the next page, which would then save to it (ginsys/shelly-manager#1044).
     async fetchChannel(id: string) {
-      this.channelsLoading = true
-      this.channelsError = ''
+      const read = ++latestChannelRead
+      if (this.currentChannel?.id !== id) this.currentChannel = null
+      this.channelLoading = true
+      this.channelError = ''
       try {
-        this.currentChannel = await getChannel(id)
+        const channel = await getChannel(id)
+        if (read === latestChannelRead) this.currentChannel = channel
       } catch (e: any) {
-        this.channelsError = e?.message || 'Failed to load channel'
+        if (read === latestChannelRead) this.channelError = e?.message || 'Failed to load channel'
       } finally {
-        this.channelsLoading = false
+        if (read === latestChannelRead) this.channelLoading = false
       }
     },
 
