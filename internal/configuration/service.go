@@ -833,25 +833,12 @@ func (s *Service) validateAndSanitizeConfig(configData json.RawMessage, deviceID
 		return nil, fmt.Errorf("configuration cannot be empty")
 	}
 
-	// Sanitize sensitive data before logging (but keep in actual config)
-	sanitizedConfig := make(map[string]interface{})
-	for key, value := range config {
-		// Copy non-sensitive data for logging
-		if !isSensitiveField(key) {
-			sanitizedConfig[key] = value
-		} else {
-			sanitizedConfig[key] = "[REDACTED]"
-		}
-	}
-
-	// Log sanitized config size and basic structure
-	sanitizedJSON, _ := json.Marshal(sanitizedConfig)
+	// The size only: the settings hold secrets, nested ones too.
 	s.logger.WithFields(map[string]any{
-		"device_id":        deviceID,
-		"config_keys":      len(config),
-		"config_size":      len(configData),
-		"sample_structure": string(sanitizedJSON[:min(len(sanitizedJSON), 200)]) + "...",
-		"component":        "configuration",
+		"device_id":   deviceID,
+		"config_keys": len(config),
+		"config_size": len(configData),
+		"component":   "configuration",
 	}).Debug("Configuration validation successful")
 
 	return configData, nil
@@ -874,14 +861,6 @@ func isSensitiveField(key string) bool {
 		}
 	}
 	return false
-}
-
-// min returns the minimum of two integers
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 // createHistory creates a configuration history entry

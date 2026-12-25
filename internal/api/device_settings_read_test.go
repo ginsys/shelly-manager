@@ -89,6 +89,32 @@ func addStandIn(t *testing.T, h *Handler, address, mac, password string) *databa
 	return device
 }
 
+// A record that says the device asks for no login sends none, so a refusal is none of the saved one.
+func TestImportDeviceConfig_NamesNoSavedLoginThatWasNotSent(t *testing.T) {
+	h := settingsReadHandler(t, "")
+	device := addStandIn(t, h, standInGen1(t), standInMAC, "pw")
+	require.NoError(t, h.DB.GetDB().Model(device).
+		Update("settings", `{"gen":1,"auth_enabled":false,"auth_user":"admin","auth_pass":"pw"}`).Error)
+
+	_, answer := importSettings(t, h, device)
+	assert.Equal(t, "login_needed", answer.Error.Details)
+	requireStoredPassword(t, h, device, "pw")
+}
+
+// The refusal of another device names both MAC addresses. A text that is no MAC address is the
+// device's own and is not repeated.
+func TestImportDeviceConfig_RepeatsNoDeviceWrittenTextAsAMAC(t *testing.T) {
+	h := settingsReadHandler(t, "")
+	address := standIn(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"type":"SHPLG-S","mac":"device written words","fw":"1.14.0"}`))
+	})
+	device := addStandIn(t, h, address, standInMAC, "")
+
+	code, answer := importSettings(t, h, device)
+	assert.Equal(t, http.StatusConflict, code)
+	assert.NotContains(t, strings.ToUpper(answer.Error.Message), "WORDS")
+}
+
 type settingsReadAnswer struct {
 	Success bool `json:"success"`
 	Error   struct {
