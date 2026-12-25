@@ -231,6 +231,24 @@ func TestGen1Client_GetInfo(t *testing.T) {
 	}
 }
 
+// A status whose Wi-Fi part has no "connected", or another type there, is read without a panic: the
+// search for devices reads it outside a request handler, where a panic ends the server.
+func TestGen1Client_GetStatus_WiFiWithoutConnected(t *testing.T) {
+	for _, body := range []string{`{"wifi_sta":{}}`, `{"wifi_sta":{"connected":"yes","ssid":"net"}}`} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		}))
+		status, err := NewClient(server.URL[len("http://"):]).GetStatus(context.Background())
+		server.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		if status.WiFiStatus == nil || status.WiFiStatus.Connected {
+			t.Errorf("%s: Wi-Fi status %+v, want not connected", body, status.WiFiStatus)
+		}
+	}
+}
+
 func TestGen1Client_GetStatus(t *testing.T) {
 	server := mockGen1Server(t)
 	defer server.Close()

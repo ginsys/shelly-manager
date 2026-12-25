@@ -170,6 +170,34 @@ describe('Devices page: search for devices', () => {
     await w.get('[data-testid="search-dialog"]').trigger('submit')
     await flushPromises()
     expect(text(w)).toContain('A search was already running. The login you entered was not used.')
+
+    // The notice stays when that search ends.
+    vi.mocked(api.get).mockResolvedValue(answer(search({ status: 'done' })))
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(text(w)).toContain('no devices found.')
+    expect(text(w)).toContain('The login you entered was not used.')
+  })
+
+  it('shows the search that runs after the answer to its start was lost', async () => {
+    const w = await mountPage()
+    await w.get('[data-testid="search-devices-btn"]').trigger('click')
+    vi.mocked(api.post).mockRejectedValue(new Error('Network Error'))
+    vi.mocked(api.get).mockResolvedValue(answer(search({ status: 'running', phase: 'scanning' })))
+    await w.get('[data-testid="search-dialog"]').trigger('submit')
+    await flushPromises()
+    expect(text(w)).toContain('Searching for devices on 192.0.2.0/24…')
+    expect(text(w)).toContain('Network Error')
+  })
+
+  it('lists a found device that could not be saved, without a link', async () => {
+    const problems = ['10.0.0.8', '10.0.0.9'].map((ip) => ({ device_id: 0, name: 'plug', ip, reason: 'not_saved' as const }))
+    vi.mocked(api.get).mockResolvedValue(answer(search({ status: 'done', found: 3, read: 3, problems })))
+    const w = await mountPage()
+    expect(text(w)).toContain('Settings were read for 1 device.')
+    expect(text(w)).toContain('plug (10.0.0.8): could not be saved. See the server log.')
+    expect(text(w)).toContain('plug (10.0.0.9): could not be saved. See the server log.')
+    expect(w.get('[data-testid="search-problems"]').findComponent(RouterLinkStub).exists()).toBe(false)
   })
 
   it('keeps the password out of the error of a failed start', async () => {

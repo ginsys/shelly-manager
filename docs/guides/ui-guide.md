@@ -105,8 +105,10 @@ device receives the login unencrypted.
 
 The page shows the search while it runs, and the list reloads when it ends. The result says how many devices were
 found and how many are new, for how many the settings were read, and each device for which they were not, with the
-reason. For a device that still needs a login, search again with its password. One search runs at a time, and
-somebody who leaves the page and comes back sees the running search or the last result.
+reason. A device that was found but could not be saved, for example because another record holds its address, is
+listed with "could not be saved. See the server log." For a device that still needs a login, search again with its
+password. One search runs at a time, and somebody who leaves the page and comes back sees the running search or
+the last result.
 
 #### Templates from a device import
 

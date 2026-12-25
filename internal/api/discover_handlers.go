@@ -90,6 +90,11 @@ func (h *Handler) GetDeviceSearch(w http.ResponseWriter, r *http.Request) {
 		h.responseWriter().WriteInternalError(w, r, err)
 		return
 	}
+	now, err := database.DatabaseTime(h.Service.DB.GetDB())
+	if err != nil {
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
+	}
 	at := func(millis int64) *time.Time {
 		if millis == 0 {
 			return nil
@@ -98,7 +103,7 @@ func (h *Handler) GetDeviceSearch(w http.ResponseWriter, r *http.Request) {
 		return &t
 	}
 	state := deviceSearchState{
-		Status:             search.Status(time.Now()),
+		Status:             search.Status(now),
 		Networks:           append([]string{}, search.Networks...),
 		ConfiguredNetworks: append([]string{}, h.Service.Config.Discovery.Networks...),
 		Found:              search.Found,

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,11 +15,17 @@ import (
 )
 
 // lockedGen1 starts a Gen1 device that answers /shelly without a login, as a Shelly does, and
-// everything else only to admin with password. The MAC is the one of createTestDevice.
-func lockedGen1(t *testing.T, password string) string {
+// everything else only to admin with password. The MAC is the one of createTestDevice. Each request
+// that carries a login is counted in sent.
+func lockedGen1(t *testing.T, password string, sent ...*atomic.Int32) string {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Authorization") != "" {
+			for _, count := range sent {
+				count.Add(1)
+			}
+		}
 		if r.URL.Path != "/shelly" {
 			if user, pass, _ := r.BasicAuth(); user != "admin" || pass != password {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -182,11 +189,12 @@ func TestDeviceSearch_KeepsTheStoredLogin(t *testing.T) {
 	}
 }
 
-// A device at the address that is not the stored one gets no login saved.
-func TestDeviceSearch_SavesNoLoginForAnotherDevice(t *testing.T) {
+// A device at the address that is not the stored one gets no login, sent or saved.
+func TestDeviceSearch_SendsNoLoginToAnotherDevice(t *testing.T) {
 	db := createTestDB(t)
 	service := NewService(db, createTestConfig())
-	address := lockedGen1(t, "pw") // answers with the MAC 68C63A123456
+	var sent atomic.Int32
+	address := lockedGen1(t, "pw", &sent) // answers with the MAC 68C63A123456
 	device := createTestDevice(t, db, "192.0.2.9")
 	device.MAC, device.Settings = "DCAA2E000000", `{"gen":1,"auth_enabled":true}`
 	if err := saveDevice(db, device); err != nil {
@@ -205,6 +213,99 @@ func TestDeviceSearch_SavesNoLoginForAnotherDevice(t *testing.T) {
 	user, settings := storedLogin(t, service, device.ID)
 	if pass, _ := settings["auth_pass"].(string); user != "" || pass != "" {
 		t.Errorf("a login was saved for another device: %q/%q", user, pass)
+	}
+	if got := sent.Load(); got != 0 {
+		t.Errorf("%d requests carried the login to another device", got)
+	}
+}
+
+// A record that still says a device asks for a login, while the device no longer does: the login is
+// not sent, and none is saved that nothing checked.
+func TestDeviceSearch_SavesNoLoginThatTheDeviceDidNotAskFor(t *testing.T) {
+	db := createTestDB(t)
+	service := NewService(db, createTestConfig())
+	var sent atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			sent.Add(1)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"type":"SHPLG-S","mac":"68C63A123456","auth":false,"fw":"1.14.0"}`)
+	}))
+	t.Cleanup(server.Close)
+	address := server.URL[len("http://"):]
+	device := lockedDevice(t, db, address)
+	scanFinds(service, address)
+
+	search(t, service, "", "pw")
+	if user, settings := storedLogin(t, service, device.ID); user != "" {
+		t.Errorf("a login that the device never checked was saved: %q/%v", user, settings["auth_pass"])
+	}
+	if got := sent.Load(); got != 0 {
+		t.Errorf("%d requests carried a login that the device did not ask for", got)
+	}
+}
+
+// Another server gave the record another MAC after the check: the login is not written to it.
+func TestDeviceSearch_SavesNoLoginOnARecordThatChangedItsMAC(t *testing.T) {
+	db := createTestDB(t)
+	service := NewService(db, createTestConfig())
+	device := lockedDevice(t, db, "192.0.2.9")
+	checked := *device
+	device.MAC = "DCAA2E000000"
+	if err := saveDevice(db, device); err != nil {
+		t.Fatal(err)
+	}
+
+	service.clientMu.Lock()
+	kept := service.keepWorkingLoginLocked(&checked, "admin", "pw", true, nil)
+	service.clientMu.Unlock()
+	if user, _ := storedLogin(t, service, device.ID); kept || user != "" {
+		t.Errorf("the login was written for another MAC: kept %v, user %q", kept, user)
+	}
+}
+
+// A found device that cannot be stored, here because another record holds its address, is counted
+// and listed, not dropped.
+func TestDeviceSearch_ListsAFoundDeviceThatCannotBeSaved(t *testing.T) {
+	db := createTestDB(t)
+	service := NewService(db, createTestConfig())
+	createTestDevice(t, db, "192.0.2.9")
+	service.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
+		return []discovery.ShellyDevice{{
+			ID: "plug", IP: "192.0.2.9", MAC: "DCAA2E000000", Model: "SHPLG-S",
+			Generation: 1, Discovered: time.Now(),
+		}}, nil
+	})
+
+	last := search(t, service, "", "")
+	want := []database.SearchProblem{{Name: "plug", IP: "192.0.2.9", Reason: database.ProblemNotSaved}}
+	if !slices.Equal(last.Problems, want) {
+		t.Errorf("problems: %+v, want %+v", last.Problems, want)
+	}
+	if last.Found != 1 || last.ReadDone != 1 || last.NewDevices != 0 {
+		t.Errorf("found %d, read %d, new %d; want 1, 1, 0", last.Found, last.ReadDone, last.NewDevices)
+	}
+}
+
+// The login check is about one client: another one that took its place in the cache does not pass for
+// it.
+func TestBuiltWithLocked_IsAboutTheClientThatWasRead(t *testing.T) {
+	service := NewService(createTestDB(t), createTestConfig())
+	older, errOlder := newDeviceClient(1, "192.0.2.9", "", "")
+	newer, errNewer := newDeviceClient(1, "192.0.2.9", "admin", "pw")
+	if errOlder != nil || errNewer != nil {
+		t.Fatal(errOlder, errNewer)
+	}
+	settings := `{"gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":"pw"}`
+	service.clientMu.Lock()
+	defer service.clientMu.Unlock()
+	service.storeClientLocked(&database.Device{IP: "192.0.2.9", Settings: settings}, newer, "admin", "pw")
+	if service.builtWithLocked("192.0.2.9", older, settings) {
+		t.Error("a replaced client passes for the cached one")
+	}
+	if !service.builtWithLocked("192.0.2.9", newer, settings) {
+		t.Error("the cached client does not pass")
 	}
 }
 

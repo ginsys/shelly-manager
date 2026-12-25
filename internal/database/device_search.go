@@ -17,6 +17,8 @@ const (
 	ProblemStoredLoginRefused = "stored_login_refused"
 	ProblemNoAnswer           = "no_answer"
 	ProblemReadFailed         = "read_failed"
+	// The found device could not be stored, so there is no record to read settings for.
+	ProblemNotSaved = "not_saved"
 )
 
 // What a running search is doing.
@@ -51,21 +53,30 @@ type SearchProblem struct {
 
 // DeviceSearch is the last search for devices. It is one row, so that every server on the database
 // answers alike and runs one search at a time (ginsys/shelly-manager#1030). It holds no login.
-// The times are Unix milliseconds; EndedAt is 0 while the search has not ended.
+// The times are Unix milliseconds on the database's clock (DatabaseTime), so the clocks of the
+// servers do not count; EndedAt is 0 while the search has not ended.
 type DeviceSearch struct {
-	ID         int    `gorm:"primaryKey;autoIncrement:false"`
-	RunID      string `gorm:"size:64"`
-	StartedAt  int64
-	AliveAt    int64
-	EndedAt    int64
-	Phase      string   `gorm:"size:16"`
-	Networks   []string `gorm:"serializer:json;type:text"`
+	ID        int    `gorm:"primaryKey;autoIncrement:false"`
+	RunID     string `gorm:"size:64"`
+	StartedAt int64
+	AliveAt   int64
+	EndedAt   int64
+	Phase     string `gorm:"size:16"`
+	// Without a size MySQL gets a column that holds more than the 65535 bytes of TEXT.
+	Networks   []string `gorm:"serializer:json"`
 	Found      int
 	NewDevices int
 	ReadDone   int
 	TimedOut   bool
 	Failed     bool
-	Problems   []SearchProblem `gorm:"serializer:json;type:text"`
+	Problems   []SearchProblem `gorm:"serializer:json"`
+}
+
+// DatabaseTime is the database's clock, in whole seconds.
+func DatabaseTime(db *gorm.DB) (time.Time, error) {
+	var seconds int64
+	err := ownStatement(db).Raw("SELECT " + databaseNow(db)).Scan(&seconds).Error
+	return time.Unix(seconds, 0), provider.SealOperationError(err)
 }
 
 // Status says what the search reads as at now.
