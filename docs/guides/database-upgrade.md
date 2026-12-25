@@ -98,6 +98,13 @@ A text that is not a MAC address stays as it is. Where two rows turn out to be o
 as they were, and the start logs `Two devices have one MAC address. Both are kept; delete one of them`
 with their ids (`device_id` and `other_id`).
 
+Where step 6 could not rewrite a row, for example because an older server changed it in that moment,
+the start logs `The MAC address of a device was not rewritten` with its `device_id`. A search does not
+match a MAC address in a typed form, so it can add that device a second time. Open the device; where
+its MAC address is not 12 hexadecimal digits in upper case without separators, type it that way and
+save. Saving it unchanged writes nothing. Where a search has already added the second record, this
+save answers 409: delete one of the two first.
+
 An older server goes on working on the upgraded database. It finds a rewritten row by the new text
 only, so its import of an archive that holds a typed form no longer finds that device. A MAC address
 that it stores as typed after the upgrade is found by that exact text only. Step 6 keeps no copy of
