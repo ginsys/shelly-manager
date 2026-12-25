@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/discovery"
 	"github.com/ginsys/shelly-manager/internal/shelly"
@@ -75,6 +76,16 @@ func (s *ShellyService) StartDeviceSearch(network, username, password string) (f
 		return nil, err
 	}
 
+	logins := s.loginsToTry(username, password)
+	return func() *database.DeviceSearch {
+		s.runDeviceSearch(search, network, logins)
+		return search
+	}, nil
+}
+
+// loginsToTry is the logins for a device that asks for one and has none stored: the one typed, when
+// there is a password, then the configured one. An empty username means admin.
+func (s *ShellyService) loginsToTry(username, password string) []deviceLogin {
 	var logins []deviceLogin
 	if password != "" {
 		if username == "" {
@@ -87,11 +98,7 @@ func (s *ShellyService) StartDeviceSearch(network, username, password string) (f
 			logins = append(logins, configured)
 		}
 	}
-
-	return func() *database.DeviceSearch {
-		s.runDeviceSearch(search, network, logins)
-		return search
-	}, nil
+	return logins
 }
 
 // runDeviceSearch scans, stores what it finds, reads the settings of each found device and records
@@ -180,17 +187,64 @@ func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network s
 	}
 }
 
-// readFoundDevice imports the settings of a found device, after it tried the logins on one that
-// asks for a login and has none stored. It returns why the settings could not be read, or "". It
-// never takes getClientWithAuthRetry, which removes a stored login that the device refuses.
+// SettingsReadError says why the settings of a device could not be read into the manager. Reason is
+// one of the reasons of a search. Its text is the words for that reason and never the error's text,
+// which a device writes in part; a device that is not the stored one gets the text of that check,
+// which names the fix.
+type SettingsReadError struct {
+	Reason string
+	Err    error
+}
+
+var readReasons = map[string]string{
+	database.ProblemLoginNeeded:        "a login is needed",
+	database.ProblemLoginRefused:       "the login was refused",
+	database.ProblemStoredLoginRefused: "the saved login was refused; change it on the device's page",
+	database.ProblemNoAnswer:           "no answer",
+	database.ProblemReadFailed:         "could not be read",
+}
+
+// Error returns the words for the reason.
+func (e *SettingsReadError) Error() string {
+	if errors.Is(e.Err, configuration.ErrDeviceIdentity) {
+		return e.Err.Error()
+	}
+	return readReasons[e.Reason]
+}
+
+// Unwrap returns the failure behind the reason.
+func (e *SettingsReadError) Unwrap() error { return e.Err }
+
+// identityReadError marks a failure of the identity read, which carries no login.
+type identityReadError struct{ error }
+
+func (e identityReadError) Unwrap() error { return e.error }
+
+// readFoundDevice reads the settings of a found device and returns why they could not be read, or "".
 func (s *ShellyService) readFoundDevice(id uint, logins []deviceLogin) string {
+	switch _, reason, err := s.readDeviceSettings(id, logins); {
+	case err == nil:
+		return ""
+	case reason == "":
+		return s.searchProblem(id, database.ProblemReadFailed)
+	default:
+		return s.searchProblem(id, reason)
+	}
+}
+
+// readDeviceSettings is the one read of a device's settings into the manager: of a search, of the
+// page of one device and of Bulk Import. It tries the logins on a device that asks for a login and
+// has none stored. It returns the stored configuration, or the reason it could not be read with the
+// failure behind it; a failure without a reason is the manager's own, met before the device was
+// asked. It never takes getClientWithAuthRetry, which removes a stored login that the device refuses.
+func (s *ShellyService) readDeviceSettings(id uint, logins []deviceLogin) (*configuration.DeviceConfig, string, error) {
 	device, err := s.DB.GetDevice(id)
 	if err != nil {
-		return s.searchProblem(id, database.ProblemReadFailed)
+		return nil, "", fmt.Errorf("device not found: %w", err)
 	}
 	settings, err := parseClientSettings(device.Settings)
 	if err != nil {
-		return s.searchProblem(id, database.ProblemReadFailed)
+		return nil, "", err
 	}
 	stored := settings.AuthUser != "" && settings.AuthPass != ""
 
@@ -199,40 +253,44 @@ func (s *ShellyService) readFoundDevice(id uint, logins []deviceLogin) string {
 		refused, notKept = s.tryLogins(device, settings.Gen, logins)
 	}
 
-	sent, err := s.importWithStoredLogin(id)
-	stored = stored || sent // a login that this search saved is a stored one too
+	config, sent, err := s.importWithStoredLogin(id)
+	stored = stored || sent // a login that this read saved is a stored one too
+	reason := database.ProblemReadFailed
+	var identity identityReadError
 	switch {
 	case err == nil:
-		return ""
+		return config, "", nil
+	case errors.As(err, &identity) && shelly.IsAuthError(err):
+		// No login was sent, so none was refused (ginsys/shelly-manager#1036).
 	case shelly.IsAuthError(err) && stored:
-		return s.searchProblem(id, database.ProblemStoredLoginRefused)
+		reason = database.ProblemStoredLoginRefused
 	case shelly.IsAuthError(err) && notKept:
-		return s.searchProblem(id, database.ProblemReadFailed)
+		// The device took a login that could not be saved.
 	case shelly.IsAuthError(err) && refused:
-		return s.searchProblem(id, database.ProblemLoginRefused)
+		reason = database.ProblemLoginRefused
 	case shelly.IsAuthError(err):
-		return s.searchProblem(id, database.ProblemLoginNeeded)
+		reason = database.ProblemLoginNeeded
 	case shelly.IsUnanswered(err):
-		return s.searchProblem(id, database.ProblemNoAnswer)
+		reason = database.ProblemNoAnswer
 	}
-	return s.searchProblem(id, database.ProblemReadFailed)
+	return nil, reason, err
 }
 
 // importWithStoredLogin imports the settings with the login that the record holds now, or with none,
 // from the stored device only: another device at the address gets no login, and its settings do not
 // replace the stored ones. It does not take getClientWithRetry, which adds the configured login
 // without the checks of tryLogins. sent says that the read carried a login.
-func (s *ShellyService) importWithStoredLogin(id uint) (sent bool, err error) {
+func (s *ShellyService) importWithStoredLogin(id uint) (config *configuration.DeviceConfig, sent bool, err error) {
 	device, err := s.DB.GetDevice(id)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	settings, err := parseClientSettings(device.Settings)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	if err = s.checkStoredIdentity(device); err != nil {
-		return false, err
+		return nil, false, identityReadError{err}
 	}
 	var login deviceLogin
 	if settings.AuthEnabled {
@@ -240,11 +298,11 @@ func (s *ShellyService) importWithStoredLogin(id uint) (sent bool, err error) {
 	}
 	client, err := newDeviceClient(settings.Gen, device.IP, login.user, login.pass)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	defer closeIdle(client)
-	_, err = s.ConfigSvc.ImportFromDevice(id, client)
-	return login.user != "" && login.pass != "", err
+	config, err = s.ConfigSvc.ImportFromDevice(id, client)
+	return config, login.user != "" && login.pass != "", err
 }
 
 // searchProblem logs the reason and not the error: a device writes part of the error's text, and it

@@ -919,6 +919,27 @@ func (h *Handler) writeDeviceReadError(w http.ResponseWriter, r *http.Request, e
 	h.responseWriter().WriteInternalError(w, r, err)
 }
 
+// writeSettingsReadError reports a failed read of a device's settings into the manager, with the
+// reason in the error's details, so a client reads one field and never the text. The codes are those
+// of writeDeviceReadError. A failure that is no SettingsReadError is the manager's own.
+func (h *Handler) writeSettingsReadError(w http.ResponseWriter, r *http.Request, err error) {
+	var read *service.SettingsReadError
+	if !errors.As(err, &read) {
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
+	}
+	status, code := http.StatusInternalServerError, apiresp.ErrCodeInternalServer
+	switch {
+	case errors.Is(err, configuration.ErrDeviceIdentity):
+		status, code = http.StatusConflict, apiresp.ErrCodeConflict
+	case read.Reason == database.ProblemNoAnswer:
+		status, code = http.StatusGatewayTimeout, apiresp.ErrCodeDeviceUnreachable
+	case read.Reason != database.ProblemReadFailed:
+		status, code = http.StatusBadGateway, apiresp.ErrCodeExternalServiceError
+	}
+	h.responseWriter().WriteError(w, r, status, code, read.Error(), read.Reason)
+}
+
 // GetCurrentDeviceConfig handles GET /api/v1/devices/{id}/config/current
 // Returns the current live device configuration directly from the device
 func (h *Handler) GetCurrentDeviceConfig(w http.ResponseWriter, r *http.Request) {
@@ -1000,7 +1021,7 @@ func (h *Handler) ImportDeviceConfig(w http.ResponseWriter, r *http.Request) {
 			"device_id": id,
 			"error":     err.Error(),
 		}).Error("Failed to import device config")
-		h.responseWriter().WriteInternalError(w, r, err)
+		h.writeSettingsReadError(w, r, err)
 		return
 	}
 

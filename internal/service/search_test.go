@@ -337,6 +337,28 @@ func TestDeviceSearch_SaysThatTheLoginItSavedWasRefused(t *testing.T) {
 	}
 }
 
+// ginsys/shelly-manager#1036: the identity read sends no login, so a device that refuses it has not
+// refused the saved one.
+func TestDeviceSearch_ARefusedIdentityReadIsNoRefusedLogin(t *testing.T) {
+	db := createTestDB(t)
+	service := NewService(db, createTestConfig())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(server.Close)
+	address := server.URL[len("http://"):]
+	device := lockedDevice(t, db, address)
+	device.Settings = `{"gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":"pw"}`
+	if err := saveDevice(db, device); err != nil {
+		t.Fatal(err)
+	}
+	scanFinds(service, address)
+
+	if got := reasons(search(t, service, "", "")); !slices.Equal(got, []string{database.ProblemReadFailed}) {
+		t.Errorf("problems: %v, want read_failed", got)
+	}
+}
+
 // A record that still says a device asks for a login, while the device no longer does: the login is
 // not sent, and none is saved that nothing checked.
 func TestDeviceSearch_SavesNoLoginThatTheDeviceDidNotAskFor(t *testing.T) {

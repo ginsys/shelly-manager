@@ -139,7 +139,21 @@
           </div>
           <div class="config-actions">
             <router-link :to="`/devices/${d.id}/config`" class="btn-secondary">Edit Configuration</router-link>
+            <button
+              type="button"
+              class="btn-secondary"
+              :disabled="readingSettings"
+              data-testid="read-settings"
+              @click="readSettings"
+            >Read settings from device</button>
             <router-link :to="`/devices/${d.id}/config#history-card`" class="btn-secondary">View History</router-link>
+          </div>
+          <div role="status" class="read-result">
+            <div
+              v-if="settingsRead?.id === d.id"
+              :class="['status-text', { 'read-failed': settingsRead.failed }]"
+              data-testid="read-settings-result"
+            >{{ settingsRead.text }}</div>
           </div>
         </div>
       </div>
@@ -197,9 +211,11 @@
 import { onMounted, onUnmounted, ref, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { getDevice, getDeviceStatus, getDeviceEnergy, controlDevice, updateDevice, isAbortError } from '../api/devices'
-import { detectConfigDrift } from '../api/deviceConfig'
+import { detectConfigDrift, readDeviceSettings } from '../api/deviceConfig'
+import { errorEnvelopeDetails } from '../api/errorBody'
 import { getDeviceCapabilities } from '../api/typedConfig'
 import DeviceLoginCard from '../components/devices/DeviceLoginCard.vue'
+import { reasons } from '../components/devices/searchReasons'
 import ErrorDisplay from '../components/shared/ErrorDisplay.vue'
 import { usePageError } from '../composables/useNotice'
 import { shownDeviceStatus } from '../utils/deviceStatus'
@@ -331,6 +347,50 @@ async function fetchDrift() {
   } finally {
     if (seq === driftReadSeq) driftLoading.value = false
   }
+}
+
+// The read of the settings into the manager that the button started, and what the page says of it.
+const settingsRead = ref<{ id: number; text: string; busy?: boolean; failed?: boolean } | null>(null)
+const readingSettings = computed(() => settingsRead.value?.id === d.value.id && !!settingsRead.value.busy)
+
+// The server puts the reason of a failed read in the error's details.
+async function settingsReadFailure(e: any): Promise<string> {
+  const status = e?.response?.status
+  if (status === 408) {
+    return 'Reading the settings took too long. It can still finish. Press the button again to check.'
+  }
+  const could = 'The settings could not be read'
+  if (status === 409) {
+    return `${could}: this record has no MAC address, or another device answers at its address. ` +
+      'If this device is still on the network, "Search for devices" on the Devices page corrects the record.'
+  }
+  switch (await errorEnvelopeDetails(e?.response?.data)) {
+    case 'login_needed':
+      return `${could}: ${reasons.login_needed}. Enter it in the Device Login card below.`
+    case 'login_refused':
+      return `${could}: ${reasons.login_refused}. Enter this device's own login in the Device Login card below.`
+    case 'stored_login_refused':
+      return `${could}: ${reasons.stored_login_refused}. Change it in the Device Login card below.`
+    case 'no_answer':
+      return `${could}: ${reasons.no_answer}.`
+    default:
+      return `${could}.`
+  }
+}
+
+async function readSettings() {
+  if (readingSettings.value) return
+  const id = d.value.id
+  settingsRead.value = { id, busy: true, text: 'Reading the settings from the device…' }
+  try {
+    await readDeviceSettings(id)
+  } catch (e: any) {
+    settingsRead.value = { id, failed: true, text: await settingsReadFailure(e) }
+    return
+  }
+  settingsRead.value = { id, text: 'Settings were read from the device.' }
+  // The read replaced the stored settings, which drift compares with, and may have saved a login.
+  if (d.value.id === id) await Promise.all([fetchDevice(), fetchDrift()])
 }
 
 // As with the device read, only the newest status or energy read may change its card: a slow
@@ -532,6 +592,11 @@ onUnmounted(() => {
 .config-actions { display: flex; gap: 8px; }
 .btn-secondary { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; font-size: 14px; }
 .btn-secondary:hover { background: #f8fafc; }
+button.btn-secondary { font-family: inherit; }
+.btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+/* Empty until a read starts; it stays in the page so that its first text is announced. */
+.read-result:empty { margin-top: -16px; }
+.status-text.read-failed { color: #b91c1c; }
 
 .capabilities-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .capability-item { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; }

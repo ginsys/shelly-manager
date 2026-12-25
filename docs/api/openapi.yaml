@@ -1903,6 +1903,86 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIResponse'
 
+  /api/v1/devices/{id}/config/import:
+    post:
+      tags: [Configuration]
+      summary: Read the settings of a device into the manager
+      description: >-
+        Reads the live configuration of the device and stores it as the stored
+        configuration. It writes nothing to the device and removes no stored login.
+        A device that asks for a login and has none stored is tried with the
+        configured login, which is saved when the device takes it.
+        POST /api/v1/config/bulk-import does the same for each device it names.
+      operationId: importDeviceConfig
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: >-
+            The stored configuration as `data`, with each saved secret shown as
+            `********`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '400':
+          description: The `id` is not a number (BAD_REQUEST)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '408':
+          description: >-
+            The request deadline passed (REQUEST_TIMEOUT). The read goes on and can
+            still store the settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '409':
+          description: >-
+            The device at the stored address is not the stored device (CONFLICT;
+            `details` is `read_failed`). Its MAC differs, it reports none, or the
+            record has none.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '500':
+          description: >-
+            The settings could not be read (INTERNAL_SERVER_ERROR). `details` is
+            `read_failed` when the read of the device failed, and absent when the
+            manager failed before it asked the device, as for an unknown `id`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '502':
+          description: >-
+            The device wants a login (EXTERNAL_SERVICE_ERROR). `details` is
+            `login_needed` (none is stored or configured), `login_refused` (it
+            refused the configured one) or `stored_login_refused`. Store the right
+            login with PUT /api/v1/devices/{id}/config/auth.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '504':
+          description: >-
+            The device did not answer in time (DEVICE_UNREACHABLE; `details` is
+            `no_answer`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+
   /api/v1/devices/{id}/config/auth:
     put:
       tags: [Configuration]

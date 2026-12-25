@@ -1190,40 +1190,15 @@ func (s *ShellyService) GetDeviceEnergy(deviceID uint, channel int) (*shelly.Ene
 	return energy, nil
 }
 
-// ImportDeviceConfig imports configuration from a physical device
+// ImportDeviceConfig reads the settings of the device into the manager. It writes nothing to the
+// device and removes no stored login; a device that asks for a login and has none stored is tried
+// with the configured one, as a search does. A failed read of the device is a *SettingsReadError.
 func (s *ShellyService) ImportDeviceConfig(deviceID uint) (*configuration.DeviceConfig, error) {
-	// Get device from database
-	device, err := s.DB.GetDevice(deviceID)
-	if err != nil {
-		return nil, fmt.Errorf("device not found: %w", err)
+	config, reason, err := s.readDeviceSettings(deviceID, s.loginsToTry("", ""))
+	if reason != "" {
+		return nil, &SettingsReadError{Reason: reason, Err: err}
 	}
-
-	// Get or create client with auth retry
-	s.logger.WithFields(map[string]any{
-		"device_id": device.ID,
-		"device_ip": device.IP,
-		"component": "service",
-	}).Debug("ImportDeviceConfig: Getting client with auth retry")
-
-	client, err := s.getClientWithAuthRetry(device)
-	if err != nil {
-		s.logger.WithFields(map[string]any{
-			"device_id": device.ID,
-			"device_ip": device.IP,
-			"error":     err.Error(),
-			"component": "service",
-		}).Error("ImportDeviceConfig: Failed to get client")
-		return nil, fmt.Errorf("failed to create client: %w", err)
-	}
-
-	s.logger.WithFields(map[string]any{
-		"device_id": device.ID,
-		"device_ip": device.IP,
-		"component": "service",
-	}).Debug("ImportDeviceConfig: Got client, proceeding to import")
-
-	// Import configuration
-	return s.ConfigSvc.ImportFromDevice(deviceID, client)
+	return config, err
 }
 
 // ReadDeviceConfig reads the device's live configuration and stores nothing:
