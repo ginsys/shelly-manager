@@ -141,7 +141,16 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="read-settings-result"]').text()).toBe(sentence)
-    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(1)
+    // A failed read may have saved a login too, so the record is read again.
+    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(2)
     expect(vi.mocked(detectConfigDrift)).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers no edit and no read of a record that could not be loaded', async () => {
+    vi.mocked(getDevice).mockRejectedValue(new Error('down'))
+    const wrapper = await openPage()
+
+    expect(wrapper.get('button[title="Edit Device"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="read-settings"]').attributes('disabled')).toBeDefined()
   })
 })
