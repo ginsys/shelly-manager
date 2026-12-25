@@ -23,8 +23,10 @@ For an installation made as [Install Shelly Manager on Kubernetes](kubernetes.md
 - **MySQL:**
 
   ```sh
-  mysqldump --protocol=TCP --single-transaction --no-tablespaces -h '<host>' -P <port> -u '<user>' -p '<database>' > shelly.sql
+  mysqldump --protocol=TCP --single-transaction --no-tablespaces --set-gtid-purged=OFF -h '<host>' -P <port> -u '<user>' -p '<database>' > shelly.sql
   ```
+
+  MariaDB's `mysqldump` does not know `--set-gtid-purged`: leave it out there.
 
 <a id="your-database"></a>`<host>`, `<port>`, `<user>` and `<database>` are those of your installation: for
 PostgreSQL `database.host`, `port`, `user` and `name`, for MySQL those in the DSN of your Secret. Take them from
@@ -32,7 +34,8 @@ there every time: with other values a command can read, and later drop, another 
 they keep a name with a space in one piece. These commands do not cover a name that holds a quote or a backtick, or
 that starts with a dash. Keep `--protocol=TCP` for MySQL, or `localhost` means the local socket whatever `-P` says.
 Connect with the TLS setting your installation uses: `PGSSLMODE` for PostgreSQL, and with a `caBundleSecret` also
-`PGSSLROOTCERT`, the path of a copy of its `ca.crt`; `--ssl-mode` for MySQL.
+`PGSSLROOTCERT`, the path of a copy of its `ca.crt`; `--ssl-mode` for MySQL. With `verify-full` and a certificate
+of a public CA, set `PGSSLROOTCERT=system`, which needs the PostgreSQL tools of version 16 or newer.
 
 The scheduled backups of `database.backup` are for the loss of the whole database. CloudNativePG restores them
 into a new cluster, which you then connect as an `external` one.
@@ -173,54 +176,75 @@ and without `args`, and read its log. A backup you made with another Output Dire
 
 ### Restore a PostgreSQL created for you
 
-First check that the whole dump can be read:
+The dump goes into a new database, `shelly_new`, and only a load that worked takes the place of the old one. Run
+each command only if the one before it ended without an error:
 
 ```sh
 kubectl -n shelly-manager get pods -l cnpg.io/cluster=shelly-manager-db,cnpg.io/instanceRole=primary
-kubectl -n shelly-manager exec -i <primary pod> -c postgres -- pg_restore --file=/dev/null < shelly.dump
+kubectl -n shelly-manager exec <primary pod> -c postgres -- createdb -O shelly shelly_new
+kubectl -n shelly-manager exec -i <primary pod> -c postgres -- pg_restore --exit-on-error -d shelly_new < shelly.dump
+kubectl -n shelly-manager exec <primary pod> -c postgres -- psql -d postgres -v ON_ERROR_STOP=1 -c 'ALTER DATABASE shelly RENAME TO shelly_old; ALTER DATABASE shelly_new RENAME TO shelly'
 ```
 
-Go on only if that ended without an error, because `dropdb` destroys the data:
+The last command renames both or neither. The old database stays as `shelly_old`: once the server works, remove it
+with `dropdb shelly_old`, run the same way. A `shelly_new` or `shelly_old` left from an earlier try stops these
+commands: remove it the same way, if you do not need it.
 
-```sh
-kubectl -n shelly-manager exec <primary pod> -c postgres -- dropdb shelly
-kubectl -n shelly-manager exec <primary pod> -c postgres -- createdb -O shelly shelly
-kubectl -n shelly-manager exec -i <primary pod> -c postgres -- pg_restore --exit-on-error -d shelly < shelly.dump
-```
+Until then the volume of the `Cluster` object `shelly-manager-db` holds the database twice, and a full volume stops
+that PostgreSQL. If it lacks the room, first raise `spec.storage.size` in that object: the parameter
+`database.storage.size` counts only at creation.
 
 ### Restore an external PostgreSQL or MySQL
 
-Check the dump first. Only then empty the database, the one [your installation names](#your-database), and load
-the dump. Your database may need another user for the commands that drop and create it.
+The dump goes into a new database, so a load that fails leaves the one [your installation names](#your-database)
+as it was. Run each command only if the one before it ended without an error. The database server needs room for
+the database twice until you remove the old one.
 
-PostgreSQL. The check:
-
-```sh
-pg_restore --file=/dev/null shelly.dump
-```
-
-Go on only if it ended without an error, because `dropdb` destroys the data:
+PostgreSQL. Creating and renaming a database need a superuser, or the owner of the database with `CREATEDB`. This
+prints `t` if `<user>` has one of the two:
 
 ```sh
-dropdb -h '<host>' -p <port> -U '<user>' '<database>'
-createdb -h '<host>' -p <port> -U '<user>' -O '<user>' '<database>'
-pg_restore --exit-on-error -h '<host>' -p <port> -U '<user>' -d '<database>' shelly.dump
+psql -h '<host>' -p <port> -U '<user>' -d '<database>' -tAc 'SELECT rolsuper OR rolcreatedb FROM pg_roles WHERE rolname = current_user'
 ```
 
-MySQL. A complete dump ends with a line that starts with `-- Dump completed`. The check prints that line, then
-connects as the load will and prints the name of your database:
+With `f`, give your database administrator's name in `-U` of `createdb`, `psql` and, later, `dropdb`:
+
+```sh
+createdb -h '<host>' -p <port> -U '<user>' -O '<user>' '<database>_new'
+pg_restore --exit-on-error -h '<host>' -p <port> -U '<user>' -d '<database>_new' shelly.dump
+psql -h '<host>' -p <port> -U '<user>' -d postgres -v ON_ERROR_STOP=1 -c 'ALTER DATABASE "<database>" RENAME TO "<database>_old"; ALTER DATABASE "<database>_new" RENAME TO "<database>"'
+```
+
+The last command renames both or neither. The old database stays as `<database>_old`: once the server works, remove
+it with `dropdb`. A `<database>_new` or `<database>_old` left from an earlier try stops these commands: remove it, if
+you do not need it.
+
+MySQL cannot rename a database, so your installation moves to the new one. A complete dump ends with a line that
+starts with `-- Dump completed`, and this prints it:
 
 ```sh
 tail -n 1 shelly.sql | grep '^-- Dump completed'
-mysql --protocol=TCP -h '<host>' -P <port> -u '<user>' -p '<database>' -e 'SELECT DATABASE()'
 ```
 
-Go on only if both did, because `DROP DATABASE` destroys the data:
+A user of one database may not create another. Ask your database administrator for a new, empty database, here
+`<database>_new`, with the rights for `<user>` that this shows for `<database>`:
 
 ```sh
-mysql --protocol=TCP -h '<host>' -P <port> -u '<user>' -p -e 'DROP DATABASE `<database>`; CREATE DATABASE `<database>`'
-mysql --protocol=TCP -h '<host>' -P <port> -u '<user>' -p '<database>' < shelly.sql
+mysql --protocol=TCP -h '<host>' -P <port> -u '<user>' -p -e 'SHOW GRANTS'
 ```
+
+Load the dump into it:
+
+```sh
+mysql --protocol=TCP -h '<host>' -P <port> -u '<user>' -p '<database>_new' < shelly.sql
+```
+
+Only if that ended without an error, put `<database>_new` in place of `<database>` in the DSN of your Secret. The
+old database stays until you remove it.
+
+If the load stops at a `SET` line of a dump made without `--set-gtid-purged=OFF`, delete the
+`SET @@GLOBAL.GTID_PURGED` statement, which can span lines, and the `SET @@SESSION.SQL_LOG_BIN` lines from the file,
+and load it again.
 
 ## Changed Secret
 

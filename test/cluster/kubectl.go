@@ -482,17 +482,7 @@ func (r *direct) restore(ctx context.Context) (string, error) {
 	case *sqlite:
 		return "restored " + d.copied + " with restore-job.yaml", d.restore(ctx, filepath.Join(r.dir, "release"), d.copied)
 	case *postgres:
-		for _, line := range []string{
-			"pg_restore --file=/dev/null shelly.dump",
-			"dropdb" + external + " 'shelly'",
-			"createdb" + external + " -O 'shelly' 'shelly'",
-			"pg_restore --exit-on-error" + external + " -d 'shelly' shelly.dump",
-		} {
-			if _, err := d.client(ctx, line); err != nil {
-				return "", err
-			}
-		}
-		return "restored the dump with the guide's commands for an external PostgreSQL", nil
+		return d.restore(ctx)
 	}
 	return "", errors.New("no restore for this database")
 }
