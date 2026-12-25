@@ -92,16 +92,21 @@ func requireLoginAKept(t *testing.T, service *ShellyService, id uint, gate *gate
 	}
 }
 
-// The caller's record holds login A. The cached client was built without a saved login. A writer
-// that takes no clientMu stores login B and leaves that client cached, and the device now
-// accepts B only. The client's rejection must still start the retry: it clears nothing, keeps
-// B and rebuilds from the stored record. A gate that reads only the cached client's login
-// would return the auth error.
+// The cached client was built without a saved login. A writer that takes no clientMu stores login
+// B and leaves that client cached, and the device now accepts B only. The client's rejection must
+// still start the retry, whatever the caller's record holds: it clears nothing, keeps B and
+// rebuilds from the stored record. A gate that reads only the cached client's login would return
+// the auth error.
 func TestGetClientWithAuthRetry_401RetriesWhenTheCachedClientHadNoSavedLogin(t *testing.T) {
+	t.Run("the caller's record holds login A", func(t *testing.T) { retryAfterALaterLogin(t, false) })
+	t.Run("the caller's record holds no login", func(t *testing.T) { retryAfterALaterLogin(t, true) })
+}
+
+func retryAfterALaterLogin(t *testing.T, callerHoldsNone bool) {
 	gate := &gatedDevice{accept: map[string]bool{":": true}, byPair: true, gateGET: true}
 	service, device := retryFixture(t, gate)
 
-	// The stored record has no login when the cached client is used; the caller's still holds A.
+	// The stored record has no login when the cached client is used.
 	bare, err := service.DB.GetDevice(device.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -109,6 +114,9 @@ func TestGetClientWithAuthRetry_401RetriesWhenTheCachedClientHadNoSavedLogin(t *
 	bare.Settings = `{"gen":1,"auth_enabled":true,"note":"keep"}`
 	if err := saveDevice(service.DB, bare); err != nil {
 		t.Fatal(err)
+	}
+	if callerHoldsNone {
+		device.Settings = bare.Settings
 	}
 
 	// Cache a client without a login. The first request that the device serves flips the device
