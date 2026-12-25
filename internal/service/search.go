@@ -196,7 +196,8 @@ func (s *ShellyService) readFoundDevice(id uint, logins []deviceLogin) string {
 		refused, notKept = s.tryLogins(device, settings.Gen, logins)
 	}
 
-	err = s.importWithStoredLogin(id)
+	sent, err := s.importWithStoredLogin(id)
+	stored = stored || sent // a login that this search saved is a stored one too
 	switch {
 	case err == nil:
 		return ""
@@ -214,17 +215,21 @@ func (s *ShellyService) readFoundDevice(id uint, logins []deviceLogin) string {
 	return s.searchProblem(id, database.ProblemReadFailed)
 }
 
-// importWithStoredLogin imports the settings with the login that the record holds now, or with none.
-// It does not take getClientWithRetry, which adds the configured login without the checks of
-// tryLogins.
-func (s *ShellyService) importWithStoredLogin(id uint) error {
+// importWithStoredLogin imports the settings with the login that the record holds now, or with none,
+// from the stored device only: another device at the address gets no login, and its settings do not
+// replace the stored ones. It does not take getClientWithRetry, which adds the configured login
+// without the checks of tryLogins. sent says that the read carried a login.
+func (s *ShellyService) importWithStoredLogin(id uint) (sent bool, err error) {
 	device, err := s.DB.GetDevice(id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	settings, err := parseClientSettings(device.Settings)
 	if err != nil {
-		return err
+		return false, err
+	}
+	if err = s.checkStoredIdentity(device); err != nil {
+		return false, err
 	}
 	var login deviceLogin
 	if settings.AuthEnabled {
@@ -232,11 +237,11 @@ func (s *ShellyService) importWithStoredLogin(id uint) error {
 	}
 	client, err := newDeviceClient(settings.Gen, device.IP, login.user, login.pass)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer closeIdle(client)
 	_, err = s.ConfigSvc.ImportFromDevice(id, client)
-	return err
+	return login.user != "" && login.pass != "", err
 }
 
 // searchProblem logs the reason and not the error: a device writes part of the error's text, and it
