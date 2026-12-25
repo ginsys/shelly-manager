@@ -22,6 +22,21 @@ describe('the device list search', () => {
     expect(found(search)).toEqual(['Plug'])
   })
 
+  it.each(['68c6.3a00.1025', '68C6.3a'])('finds a stored MAC by %s', search => {
+    expect(found(search)).toEqual(['Plug'])
+  })
+
+  // No group of an IP address has four characters, so its dots are not taken out.
+  it('does not compare an IP address with a MAC', () => {
+    const store = useDevicesStore()
+    store.items = [
+      { id: 1, name: 'Plug', ip: '192.168.1.7', mac: '68C63A001025', type: 'Smart Plug' },
+      { id: 2, name: 'Relay', ip: '192.0.2.26', mac: '001921681000', type: 'SHSW-1' },
+    ] as Device[]
+    store.search = '192.168.1'
+    expect(store.filteredItems.map(d => d.name)).toEqual(['Plug'])
+  })
+
   it('finds a MAC that is stored with colons without them', () => {
     expect(found('aabbccddee02')).toEqual(['Relay'])
   })

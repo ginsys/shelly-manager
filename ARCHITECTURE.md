@@ -35,7 +35,7 @@ Flow A. Discover devices and read their configuration
 
 1. A user starts discovery in the UI, or runs `shelly-manager discover`. The handler or the command calls `service.DiscoverDevicesReport`.
 2. `discovery.CombinedDiscoveryWith` scans the configured networks over HTTP, and over mDNS when `EnableMDNS` is on.
-3. `service.storeDiscovered` writes each device to the database, or updates its row. A found device is matched by its MAC address. With no match, it fills in the stored device that has the same address text and no MAC address, and that device keeps its name and login. With no such device either, it is stored as a new one, which fails when another device holds that address. Several devices can be stored without a MAC address: the database holds NULL for each.
+3. `service.storeDiscovered` writes each device to the database, or updates its row. A found device is matched by its MAC address. With no match, it fills in the stored device that has the same address text and no MAC address, and that device keeps its name and login. With no such device either, it is stored as a new one, which fails when another device holds that address. Several devices can be stored without a MAC address: the database holds NULL for each. It holds a MAC address in one form, 12 hexadecimal digits in upper case, however it was typed. A text that is no MAC address stays as it is, and so does the second of two rows of one device.
 4. The handler calls `ImportDeviceConfig` for each device it found. That reads the live configuration and stores it. A request cannot turn this off.
 5. The agent reports devices it found with `POST /api/v1/provisioner/discovered-devices`.
 

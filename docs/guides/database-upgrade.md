@@ -102,8 +102,8 @@ Where step 6 could not rewrite a row, for example because an older server change
 the start logs `The MAC address of a device was not rewritten` with its `device_id`. A search does not
 match a MAC address in a typed form, so it can add that device a second time. Open the device; where
 its MAC address is not 12 hexadecimal digits in upper case without separators, type it that way and
-save. Saving it unchanged writes nothing. Where a search has already added the second record, this
-save answers 409: delete one of the two first.
+save. Saving it unchanged does not change the MAC address. Where a search has already added the
+second record, this save answers 409: delete one of the two first.
 
 An older server goes on working on the upgraded database. It finds a rewritten row by the new text
 only, so its import of an archive that holds a typed form no longer finds that device. A MAC address
