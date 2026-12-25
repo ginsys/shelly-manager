@@ -27,6 +27,7 @@ type sentReport struct {
 	Task   string
 	Status string
 	Error  string
+	Result map[string]interface{}
 	Code   int
 }
 
@@ -37,6 +38,8 @@ type reportManager struct {
 	polls   int
 	reports []sentReport
 	answer  func(task string, attempt int) int
+	// upload answers the report of discovered devices.
+	upload int
 }
 
 func (m *reportManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -54,6 +57,9 @@ func (m *reportManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		m.polls++
 		_, _ = fmt.Fprintf(w, `{"success":true,"data":{"agent_id":"a","tasks":[%s]}}`, tasks)
+	case r.URL.Path == "/api/v1/provisioner/discovered-devices":
+		w.WriteHeader(m.upload)
+		_, _ = w.Write([]byte(`{"success":false}`))
 	case strings.HasSuffix(r.URL.Path, "/status"):
 		sent := sentReport{Task: strings.Split(r.URL.Path, "/")[5], Code: http.StatusOK}
 		body, _ := io.ReadAll(r.Body)
@@ -159,11 +165,13 @@ func TestAResultWithNoAnswerGoesAtALaterPoll(t *testing.T) {
 	down = false
 	require.NoError(t, pollForTasks(context.Background()))
 	assert.Equal(t, 2, manager.polled())
+	require.NotEmpty(t, manager.of("cut-done")[0].Result, "a provisioning run has a result to lose")
 	for task, want := range map[string]sentReport{
 		"cut-done":   {Task: "cut-done", Status: "completed", Code: http.StatusOK},
 		"cut-failed": {Task: "cut-failed", Status: "failed", Error: "unknown task type: other", Code: http.StatusOK},
 	} {
 		got := manager.of(task)
+		want.Result = got[0].Result
 		assert.Equal(t, want, got[len(got)-1])
 	}
 
@@ -281,6 +289,60 @@ func TestAResultWhoseAnswerWasLostIsSentTwice(t *testing.T) {
 	got, err := json.Marshal(again)
 	require.NoError(t, err)
 	assert.JSONEq(t, string(want), string(got))
+}
+
+// emptyAir is a Wi-Fi scan that sees no network.
+type emptyAir struct {
+	*provisioning.TestMockNetworkInterface
+}
+
+func (emptyAir) GetAvailableNetworks(context.Context) ([]provisioning.WiFiNetwork, error) {
+	return nil, nil
+}
+
+// A discovery whose devices the manager does not have must not read as done: nothing is kept to send later.
+func TestADiscoveryWhoseDevicesAreNotReportedFails(t *testing.T) {
+	const notSent = "found but could not be sent"
+
+	t.Run("the upload is refused", func(t *testing.T) {
+		manager := &reportManager{batches: []string{fails("scan-refused", "discover_devices")}, upload: http.StatusInternalServerError}
+		agentOf(t, manager)
+
+		require.NoError(t, pollForTasks(context.Background()))
+		got := manager.of("scan-refused")
+		require.Len(t, got, 1)
+		assert.Equal(t, "failed", got[0].Status)
+		assert.Contains(t, got[0].Error, notSent)
+	})
+
+	t.Run("the agent is no longer registered", func(t *testing.T) {
+		manager := &reportManager{batches: []string{completes("scan-before") + "," + fails("scan-unknown", "discover_devices")}}
+		manager.answer = func(task string, attempt int) int {
+			if task == "scan-before" && attempt == 1 {
+				return http.StatusUnauthorized
+			}
+			return http.StatusOK
+		}
+		agentOf(t, manager)
+
+		require.NoError(t, pollForTasks(context.Background()))
+		require.NoError(t, pollForTasks(context.Background()))
+		got := manager.of("scan-unknown")
+		require.Len(t, got, 1)
+		assert.Equal(t, "failed", got[0].Status)
+		assert.Contains(t, got[0].Error, notSent)
+	})
+
+	t.Run("nothing is found", func(t *testing.T) {
+		manager := &reportManager{batches: []string{fails("scan-empty", "discover_devices")}}
+		agentOf(t, manager)
+		shellyProvisioner = provisioning.NewShellyProvisioner(logger, emptyAir{provisioning.NewTestMockNetworkInterface(logger)}, "")
+
+		require.NoError(t, pollForTasks(context.Background()))
+		got := manager.of("scan-empty")
+		require.Len(t, got, 1)
+		assert.Equal(t, "completed", got[0].Status)
+	})
 }
 
 // A task from before the API refused this form: without this the device is set up with no login.

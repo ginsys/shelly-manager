@@ -4220,8 +4220,9 @@ paths:
           description: >-
             The network named is IPv6, or, with none named or "auto", a configured one is (discovery scans
             IPv4 only). A body sent as application/json that is not valid JSON is refused too. Valid JSON
-            that does not fit the schema is read as naming no network. A body over the request limits (size,
-            depth, number of elements) is refused with 400 before the schema is read.
+            that does not fit the schema is read as naming no network. JSON nested too deep or with an array
+            that is too long is refused too, and a body over the size limit is refused before the schema is
+            read: with 413 when its declared length says so.
           content:
             application/json:
               schema:

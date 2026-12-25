@@ -250,6 +250,16 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 			assert.Equal(t, "home-network-password", stored.Config["password"], id)
 		}
 
+		// A task that was made pending again waits for its next run: the earlier scan does not complete it.
+		require.NoError(t, s.CreateTask(ctx, newTask("rp-waiting", "pending", "rp-a", 0, now)))
+		for _, actor := range []ProvisionerActor{tokenActor("tok-rp-a"), {Privileged: true, TokenHash: HashAgentToken("tok-rp-a")}} {
+			_, _, err = s.ReportDiscovered(ctx, actor, "rp-a", "rp-waiting", []DiscoveredDevice{device("AA:02", "192.0.2.4")}, now)
+			require.NoError(t, err)
+			waiting, getErr := s.GetTask(ctx, "rp-waiting")
+			require.NoError(t, getErr)
+			assert.Equal(t, "pending", waiting.Status)
+		}
+
 		var rows []DiscoveredDevice
 		require.NoError(t, manager.GetDB().Where("agent_id = ?", "rp-a").Order("mac").Find(&rows).Error)
 		byMAC := map[string]string{}
