@@ -215,6 +215,7 @@ type pod struct {
 	}
 	Status struct {
 		Phase             string
+		Conditions        []condition
 		ContainerStatuses []struct {
 			RestartCount int
 			State        struct {

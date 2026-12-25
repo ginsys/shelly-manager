@@ -133,8 +133,8 @@ So give nobody else write access to your parameter file, and use the namespace f
      networks: ["192.168.1.0/24"]
    ```
 
-   A digest on your OCIRepository pins the prerequisites and the installer only: the installer downloads the release
-   again, by its version tag.
+   A digest on your OCIRepository pins the installer only: step 2 and the installer download the release by its
+   version tag.
 
 6. Wait, then open the web page once. Ready means that the database and the server work, and with `httproute`
    that the gateway accepted the route. DNS and the public certificate are outside what Flux can see.
@@ -221,9 +221,9 @@ kubectl -n shelly-manager get pod shelly-agent-0 -o jsonpath='{.spec.containers[
 kubectl -n shelly-manager logs shelly-agent-0
 ```
 
-After an upgrade, the image names the new version: until then you read the old pod. The pod `shelly-agent-0` reads
-`Running`, and its log shows a fingerprint. The web page's Provisioning Agents page shows the same one as pending:
-compare them and approve it. What it looks like when something is wrong:
+After an upgrade, the package's own image names the new version: until then you read the old pod. The pod
+`shelly-agent-0` reads `Running`, and its log shows a fingerprint. The web page's Provisioning Agents page shows the
+same one as pending: compare them and approve it. What it looks like when something is wrong:
 
 | You see | Cause, and where to read it |
 |---|---|
