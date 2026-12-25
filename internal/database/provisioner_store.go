@@ -41,6 +41,8 @@ var (
 	// ErrStatusTooLong is a status longer than the status column holds. It is returned after the caller is
 	// authorized, so a refused caller never learns it from this answer.
 	ErrStatusTooLong = errors.New("task status is too long")
+	// ErrTaskNotClaimed refuses an agent's report on a task that waits: nothing runs it.
+	ErrTaskNotClaimed = errors.New("the task waits to be claimed")
 	// ErrAgentIDUnroutable is a keyless register that would create a row for an id that a per-agent route
 	// cannot reach cleanly, or that the request validator refuses in the agent_id query value of the
 	// discovered-devices route.
@@ -357,7 +359,9 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 // or unknown task is nobody's, so an agent gets ErrForbidden for both and learns nothing about which
 // ids exist. The admin key gets ErrTaskNotFound for an unknown task. A non-nil report replaces what an
 // earlier one left in config["_result"] and config["_error"]; a nil one leaves both. A canceled task stays
-// canceled, with the report kept beside the cancel, unless the admin key sets it to pending.
+// canceled, with the report kept beside the cancel, unless the admin key sets it to pending. A pending task
+// takes no other status from a request that carries an agent token (ErrTaskNotClaimed): it is the report of
+// an earlier run, which must not end the next one.
 func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor ProvisionerActor, taskID, status string, report map[string]interface{}, now time.Time) (ProvisioningTask, error) {
 	var task ProvisioningTask
 	err := s.tx(ctx, func(tx *gorm.DB) error {
@@ -400,6 +404,9 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 		switch {
 		case canceled(task) && (!actor.Privileged || status != "pending"):
 			keepLateReport(&task, status, report)
+		// The token and not Privileged says that an agent reports: with no admin key every caller is privileged.
+		case actor.TokenHash != "" && task.Status == "pending" && status != "pending":
+			return ErrTaskNotClaimed
 		default:
 			// The outcome belongs to the status it came with: a new report or a new status replaces it. It
 			// goes before the check below, so that a secret of the outcome blocks no rerun.

@@ -107,6 +107,9 @@ func TestApplyLock_AFaultDuringTheWaitIsNotTheContextError(t *testing.T) {
 			assert.Nil(t, lock)
 			assert.True(t, tc.server.failed, "the driver was not reached")
 			require.EqualError(t, err, "could not take the apply lock: "+tc.want)
+			if name == "query" {
+				require.ErrorIs(t, err, driver.ErrBadConn)
+			}
 		})
 	}
 }

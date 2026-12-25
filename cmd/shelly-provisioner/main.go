@@ -594,6 +594,10 @@ func pollForTasks(ctx context.Context) error {
 	if err := apiClient.EnsureRegistered(registrationDetails()); err != nil {
 		return err
 	}
+	// Results that an earlier poll could not send go first.
+	if err := sendReports(); err != nil {
+		return err
+	}
 
 	tasks, err := apiClient.PollTasks()
 	if err != nil {
@@ -609,7 +613,12 @@ func pollForTasks(ctx context.Context) error {
 		"component":  "agent",
 	}).Info("Received provisioning tasks from API server")
 
-	// Process each task
+	// A task that is handed out again was started again: the result of its earlier run must not end this one.
+	for _, task := range tasks {
+		delete(unsent, task.ID)
+	}
+
+	// Every task runs, also when a result cannot be sent: a claimed task is not handed out again.
 	for _, task := range tasks {
 		if outcome, err := processTask(ctx, task); err != nil {
 			logger.WithFields(map[string]any{
@@ -619,14 +628,7 @@ func pollForTasks(ctx context.Context) error {
 				"component": "agent",
 			}).Error("Failed to process task")
 
-			// Update task status to failed
-			if updateErr := apiClient.UpdateTaskStatus(task.ID, "failed", nil, err.Error()); updateErr != nil {
-				logger.WithFields(map[string]any{
-					"task_id":   task.ID,
-					"error":     updateErr.Error(),
-					"component": "agent",
-				}).Error("Failed to update task status to failed")
-			}
+			unsent[task.ID] = report{status: "failed", failure: err.Error()}
 		} else {
 			logger.WithFields(map[string]any{
 				"task_id":   task.ID,
@@ -634,15 +636,10 @@ func pollForTasks(ctx context.Context) error {
 				"component": "agent",
 			}).Info("Task completed successfully")
 
-			// Update task status to completed. A provisioning run says what it could not check.
-			if updateErr := apiClient.UpdateTaskStatus(task.ID, "completed", outcome, ""); updateErr != nil {
-				logger.WithFields(map[string]any{
-					"task_id":   task.ID,
-					"error":     updateErr.Error(),
-					"component": "agent",
-				}).Error("Failed to update task status to completed")
-			}
+			// A provisioning run says what it could not check.
+			unsent[task.ID] = report{status: "completed", result: outcome}
 		}
+		_ = sendReport(task.ID) // one that waits is held and logged
 	}
 
 	return nil
@@ -681,6 +678,12 @@ func processTask(ctx context.Context, task *provisioning.ProvisioningTask) (map[
 func processDeviceProvisioningTask(ctx context.Context, task *provisioning.ProvisioningTask) (map[string]interface{}, error) {
 	if task.TargetSSID == "" {
 		return nil, fmt.Errorf("target SSID is required for provisioning task")
+	}
+	// A task from before the API refused this form. Read as "no login" it would leave the device open.
+	if enable, present := task.Config["enable_auth"]; present {
+		if _, isBool := enable.(bool); !isBool {
+			return nil, errors.New("enable_auth must be true or false; nothing was sent to the device")
+		}
 	}
 
 	// First discover available devices

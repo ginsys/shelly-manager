@@ -129,6 +129,8 @@ func (h *Handler) writeProvisionerError(w http.ResponseWriter, r *http.Request, 
 		h.responseWriter().WriteNotFoundError(w, r, "Task")
 	case errors.Is(err, database.ErrSecretRemoved):
 		h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "The task ended and its password was removed: create a new task", nil)
+	case errors.Is(err, database.ErrTaskNotClaimed):
+		h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "The task waits to be claimed: there is no run to report", nil)
 	case errors.Is(err, database.ErrStatusTooLong):
 		h.responseWriter().WriteValidationError(w, r, fmt.Sprintf("Task status must be at most %d characters", maxProvisionerValueLen))
 	default:
@@ -527,6 +529,8 @@ func (h *Handler) taskReport(taskID string, result map[string]interface{}, messa
 		report["_error"] = message
 	}
 	if result != nil {
+		// Masked before it is measured: the mask can be longer than what it hides.
+		redact.Mask(result, redact.Placeholder)
 		if raw, err := json.Marshal(result); err == nil && len(raw) <= database.MaxTaskResultBytes {
 			report["_result"] = result
 		} else {
