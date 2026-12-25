@@ -68,9 +68,7 @@ async function mockAndWatch(page: Page, errors: string[]) {
   })
   page.on('pageerror', err => errors.push(`${new URL(page.url()).pathname}: ${err.message}`))
   page.on('console', msg => {
-    // Chrome logs this for every request the API client sends (it sets User-Agent); it says nothing
-    // about a page.
-    if (msg.type() === 'error' && !msg.text().includes('unsafe header "User-Agent"')) errors.push(`${new URL(page.url()).pathname}: console: ${msg.text()}`)
+    if (msg.type() === 'error') errors.push(`${new URL(page.url()).pathname}: console: ${msg.text()}`)
   })
 }
 
