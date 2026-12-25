@@ -1967,7 +1967,7 @@ paths:
         '502':
           description: >-
             The device wants a login (EXTERNAL_SERVICE_ERROR). `details` is
-            `login_needed` (none is stored or configured), `login_refused` (it
+            `login_needed` (the read sent none), `login_refused` (it
             refused the configured one) or `stored_login_refused`. Store the right
             login with PUT /api/v1/devices/{id}/config/auth.
           content:

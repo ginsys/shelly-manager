@@ -4,7 +4,7 @@
       <router-link class="btn" to="/">← Back</router-link>
       <h1 class="title">Device Details</h1>
       <div class="spacer" />
-      <button class="btn" :disabled="loading" @click="openEditDialog" title="Edit Device">✏️ Edit</button>
+      <button class="btn" :disabled="!d.id" @click="openEditDialog" title="Edit Device">✏️ Edit</button>
       <button class="control-btn on" @click="handleControl('on')" title="Turn On">ON</button>
       <button class="control-btn off" @click="handleControl('off')" title="Turn Off">OFF</button>
       <button class="control-btn" @click="handleControl('restart')" title="Restart">↻</button>
@@ -142,7 +142,7 @@
             <button
               type="button"
               class="btn-secondary"
-              :disabled="readingSettings"
+              :disabled="!d.id || readingSettings"
               data-testid="read-settings"
               @click="readSettings"
             >Read settings from device</button>
@@ -384,12 +384,11 @@ async function readSettings() {
   settingsReads.value[id] = { busy: true, text: 'Reading the settings from the device…' }
   try {
     await readDeviceSettings(id)
+    settingsReads.value[id] = { text: 'Settings were read from the device.' }
   } catch (e: any) {
     settingsReads.value[id] = { failed: true, text: await settingsReadFailure(e) }
-    return
   }
-  settingsReads.value[id] = { text: 'Settings were read from the device.' }
-  // The read may have saved a login, which the Device Login card shows.
+  // The read may have saved a login, also when it failed, and the Device Login card shows it.
   if (d.value.id === id) await fetchDevice()
 }
 
