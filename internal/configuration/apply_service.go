@@ -555,6 +555,12 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 			if reconnectErr != nil {
 				return nil, fmt.Errorf("the new login was stored but the client for it could not be built: %w", reconnectErr)
 			}
+			// This client is built from a new read of the record, which can point elsewhere by now, and
+			// another device gets no restart. A read with no answer is left to the restart and the
+			// read-back, as before.
+			if idErr := CheckDeviceIdentity(ctx, rebuilt, device.MAC); errors.Is(idErr, ErrDeviceIdentity) {
+				return nil, fmt.Errorf("the new login was stored, but the device was not restarted or checked: %w", idErr)
+			}
 			return rebuilt, nil
 		})
 	}

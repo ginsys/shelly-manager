@@ -327,14 +327,15 @@ func (s *ShellyService) tryLogins(device *database.Device, gen int, logins []dev
 		return false, true
 	}
 	if err := probeStatus(gen, device.IP, deviceLogin{}); !shelly.IsAuthError(err) {
-		return false, false
+		// No answer is not a refusal: nothing says that a login is needed.
+		return false, err != nil
 	}
 	for _, login := range logins {
 		switch err := probeStatus(gen, device.IP, login); {
 		case shelly.IsAuthError(err):
 			refused = true
 		case err != nil:
-			return false, false
+			return false, true
 		default:
 			// A device that asks for no login takes any, and neither generation says whether it
 			// checked this one. So it is asked once more without one.

@@ -185,6 +185,75 @@ func TestApplyDesiredConfig_AMismatchStoresNoLoginAndWritesNone(t *testing.T) {
 	assert.False(t, dev.loginOn)
 }
 
+// movedDevice is what answers the client built after a login change; reads counts its
+// configuration reads.
+type movedDevice struct {
+	*fakeGen1Device
+	reads int
+}
+
+func (d *movedDevice) GetConfig(ctx context.Context) (*shelly.DeviceConfig, error) {
+	d.reads++
+	return d.fakeGen1Device.GetConfig(ctx)
+}
+
+// movedLoginHooks builds the client for another device once a login is stored, as for a record
+// whose address moved meanwhile.
+type movedLoginHooks struct {
+	*fakeLoginHooks
+	other *movedDevice
+}
+
+func (h movedLoginHooks) Client(ctx context.Context, id uint) (ShellyClient, error) {
+	client, err := h.fakeLoginHooks.Client(ctx, id)
+	if len(h.stored) > 0 {
+		return h.other, err
+	}
+	return client, err
+}
+
+// movedApply applies a login, with a reboot owed, and answers the rebuilt client with other.
+func movedApply(t *testing.T, other *movedDevice) (*mockRepository, movedLoginHooks, error) {
+	t.Helper()
+	svc, repo := newServiceWithDesiredName(t, "tv-office")
+	repo.devices[1].PendingReboot = true
+	setDesired(t, repo, loginDesired(BoolPtr(true), StringPtr("admin"), StringPtr(testLoginPassword)))
+	dev := newFakeGen1Device()
+	hooks := movedLoginHooks{fakeLoginHooks: &fakeLoginHooks{dev: dev}, other: other}
+	svc.SetLoginHooks(hooks)
+
+	_, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHPLG-S")
+	return repo, hooks, err
+}
+
+// The client built after a login change is checked again: another device gets no reboot and is not
+// read back.
+func TestApplyDesiredConfig_ADeviceThatMovesAtTheLoginChangeIsNotRestarted(t *testing.T) {
+	other := &movedDevice{fakeGen1Device: newFakeGen1Device()}
+	other.mac = "112233445566"
+
+	repo, hooks, err := movedApply(t, other)
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrDeviceIdentity)
+	assert.Contains(t, err.Error(), "the new login was stored")
+	assert.Len(t, hooks.stored, 1)
+	assert.Equal(t, 0, other.reboots, "no restart command")
+	assert.Equal(t, 0, other.reads, "no configuration read")
+	assert.True(t, repo.devices[1].PendingReboot, "the reboot stays owed")
+}
+
+// No answer to that identity read says nothing about another device: the apply goes on.
+func TestApplyDesiredConfig_NoAnswerToTheIdentityReadAfterALoginChangeIsNoRefusal(t *testing.T) {
+	silent := &movedDevice{fakeGen1Device: newFakeGen1Device()}
+	silent.infoErr = errors.New("connect: no route to host")
+
+	_, _, err := movedApply(t, silent)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, silent.reboots)
+}
+
 // The client is built before the applied flag is cleared, so a client that cannot be built writes
 // nothing and leaves the flag as it was (it used to leave it cleared).
 func TestApplyDesiredConfig_AClientThatCannotBeBuiltLeavesTheFlagAlone(t *testing.T) {
