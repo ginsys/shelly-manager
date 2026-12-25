@@ -98,16 +98,25 @@ func TestDeviceAddProviders_MACForms(t *testing.T) {
 	}
 }
 
-// A client of the provisioner API that names a device by its stored MAC reaches the same agent.
+// A client of the provisioner API that names a device by its stored MAC reaches the same agent. A
+// text with a colon goes through as sent: the agent compares it exactly, small letters included.
 func TestCreateProvisioningTask_SendsTheMACWithColons(t *testing.T) {
-	h, db := newTestHandler(t)
+	for sent, want := range map[string]string{
+		"68c63a001027":      "68:C6:3A:00:10:27",
+		"68-c6-3a-00-10-27": "68:C6:3A:00:10:27",
+		"aa:bb:cc:00:00:00": "aa:bb:cc:00:00:00",
+	} {
+		t.Run(sent, func(t *testing.T) {
+			h, db := newTestHandler(t)
 
-	w := serve(h.CreateProvisioningTask, "POST", "/api/v1/provisioner/tasks", "",
-		`{"type":"provision_device","device_mac":"68c63a001027","config":{"ssid":"Home"}}`)
+			w := serve(h.CreateProvisioningTask, "POST", "/api/v1/provisioner/tasks", "",
+				`{"type":"provision_device","device_mac":"`+sent+`","config":{"ssid":"Home"}}`)
 
-	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-	tasks, err := database.NewProvisionerStore(db.GetDB()).ListTasks(registryDeadline(t))
-	require.NoError(t, err)
-	require.Len(t, tasks, 1)
-	assert.Equal(t, "68:C6:3A:00:10:27", tasks[0].DeviceMAC)
+			require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+			tasks, err := database.NewProvisionerStore(db.GetDB()).ListTasks(registryDeadline(t))
+			require.NoError(t, err)
+			require.Len(t, tasks, 1)
+			assert.Equal(t, want, tasks[0].DeviceMAC)
+		})
+	}
 }

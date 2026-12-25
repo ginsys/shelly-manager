@@ -620,11 +620,18 @@ func (h *Handler) CreateProvisioningTask(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// The agent compares the address exactly. A text with a colon goes through as sent, small letters
+	// included; any other, as the database keeps it, gets colons.
+	mac := req.DeviceMAC
+	if !strings.Contains(mac, ":") {
+		mac = configuration.ColonMAC(mac)
+	}
+
 	now := time.Now()
 	task := &database.ProvisioningTask{
 		TaskID:     fmt.Sprintf("task_%d", now.UnixNano()),
 		Type:       req.Type,
-		DeviceMAC:  configuration.ColonMAC(req.DeviceMAC), // the form the agent compares
+		DeviceMAC:  mac,
 		TargetSSID: req.TargetSSID,
 		Config:     req.Config,
 		Status:     "pending",
