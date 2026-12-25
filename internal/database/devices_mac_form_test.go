@@ -112,7 +112,7 @@ func TestUpgradeProviders_StoredMACFormDeviceAddedMeanwhile(t *testing.T) {
 				makeStepFourDatabase(t, cfg, typedDevice(3, "aa:bb:cc:dd:ee:01"), typedDevice(4, "AA-BB-CC-DD-EE-02"))
 				older := openTarget(t, cfg)
 
-				registered, added, refused := false, false, false
+				registered, added, refused, deleted := false, false, false, false
 				upgradeHook = func(_ string, db *gorm.DB) {
 					if registered {
 						return
@@ -130,7 +130,7 @@ func TestUpgradeProviders_StoredMACFormDeviceAddedMeanwhile(t *testing.T) {
 					// The next question comes after the refused write is undone, so no lock is in the way.
 					require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:older_server", func(*gorm.DB) {
 						if deletedAgain && refused {
-							refused = false
+							refused, deleted = false, true
 							require.NoError(t, older.Exec("DELETE FROM devices WHERE id = 11").Error)
 						}
 					}))
@@ -145,6 +145,8 @@ func TestUpgradeProviders_StoredMACFormDeviceAddedMeanwhile(t *testing.T) {
 				require.True(t, added, "the other server did not write")
 				if deletedAgain {
 					// Nothing holds the address any more, so there is nothing to name.
+					require.True(t, deleted, "the step did not ask again after the refused write")
+					require.ErrorIs(t, err, gorm.ErrDuplicatedKey)
 					require.ErrorContains(t, err, "failed to rewrite the MAC address of device 3")
 					return
 				}
@@ -180,11 +182,18 @@ func testMACRewriteError(t *testing.T, targets []upgradeTarget) {
 			startOnce(t, cfg)
 			db := openTarget(t, cfg)
 			require.NoError(t, db.Exec(typedDevice(1, "aa:bb:cc:dd:ee:01")).Error)
+			failed, askedAgain := false, false
 			require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:fails", func(tx *gorm.DB) {
+				failed = true
 				_ = tx.AddError(errors.New("no luck"))
+			}))
+			require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:asked", func(*gorm.DB) {
+				askedAgain = askedAgain || failed
 			}))
 
 			require.ErrorContains(t, storeMACsInOneForm(db, logging.GetDefault()), "failed to rewrite the MAC address of device 1")
+			// Only a refusal of the unique index is a reason to look for the other device again.
+			assert.False(t, askedAgain)
 		})
 	}
 }
