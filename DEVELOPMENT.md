@@ -216,7 +216,7 @@ rm data/shelly-dev.db
 
 If you still see this, ensure you're using the latest code:
 - Backend: `internal/api/middleware/validation.go` has been updated
-- Frontend: `ui/src/api/client.ts` sets User-Agent header
+- Frontend: the browser sends its own User-Agent header; `ui/src/api/client.ts` sets none
 
 ### "UNAUTHORIZED" Error on Export/Import
 This means the admin API key is not configured correctly.
