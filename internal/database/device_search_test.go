@@ -1,6 +1,7 @@
 package database
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -39,11 +40,17 @@ func checkDeviceSearch(t *testing.T, targets []upgradeTarget) {
 			require.False(t, claimed, "a second search must not start beside a running one")
 
 			one.Phase, one.Found, one.NewDevices, one.ReadDone, one.TimedOut = SearchReading, 3, 2, 1, true
-			one.Problems = []SearchProblem{{DeviceID: 7, Name: "plug", IP: "192.0.2.7", Reason: ProblemNoAnswer}}
+			// Longer than a MySQL TEXT column holds.
+			long := strings.Repeat("x", 70000)
+			one.Problems = []SearchProblem{{DeviceID: 7, Name: long, IP: "192.0.2.7", Reason: ProblemNoAnswer}}
+			clock, err := DatabaseTime(second)
+			require.NoError(t, err)
+			assert.WithinDuration(t, time.Now(), clock, time.Minute)
 			saved, err := SaveDeviceSearch(first, one, now.Add(2*time.Second))
 			require.NoError(t, err)
 			require.True(t, saved)
-			// The same state in the same millisecond is still a write of the row.
+			// The database clock counts whole seconds: two saves at one time both change the row, so
+			// both report that the row is still the search's own, on MySQL too.
 			saved, err = SaveDeviceSearch(first, one, now.Add(2*time.Second))
 			require.NoError(t, err)
 			require.True(t, saved)

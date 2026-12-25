@@ -1276,7 +1276,9 @@ components:
           type: integer
         read:
           type: integer
-          description: The found devices whose settings the search has tried to read.
+          description: >-
+            The found devices the search is done with: it has tried to read their settings, or could
+            not save them.
         timed_out:
           type: boolean
           description: The scan ran out of time, so some addresses were not searched.
@@ -1287,13 +1289,17 @@ components:
             properties:
               device_id:
                 type: integer
+                description: 0 for not_saved, which has no stored device.
               name:
                 type: string
               ip:
                 type: string
               reason:
                 type: string
-                enum: [login_needed, login_refused, stored_login_refused, no_answer, read_failed]
+                enum: [login_needed, login_refused, stored_login_refused, no_answer, read_failed, not_saved]
+                description: >-
+                  not_saved means that the found device could not be stored, for example because another
+                  record holds its address. The server log says why.
 
     # Metrics Models
     DashboardMetrics:

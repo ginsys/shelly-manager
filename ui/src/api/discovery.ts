@@ -7,8 +7,10 @@ export type SearchProblemReason =
   | 'stored_login_refused'
   | 'no_answer'
   | 'read_failed'
+  | 'not_saved'
 
 export interface SearchProblem {
+  // 0 for a found device that could not be saved: it has no record.
   device_id: number
   name: string
   ip: string

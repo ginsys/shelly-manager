@@ -235,7 +235,7 @@ func (s *ShellyService) DiscoveryNetworks(network string) ([]string, error) {
 // DiscoverDevicesReport performs the discovery of DiscoverDevices and also reports, for each
 // device, whether this pass added it.
 func (s *ShellyService) DiscoverDevicesReport(network string) ([]DiscoveredDevice, error) {
-	devices, _, err := s.scanAndStore(context.Background(), network)
+	devices, _, _, err := s.scanAndStore(context.Background(), network)
 	if err != nil {
 		return nil, err
 	}
@@ -417,17 +417,18 @@ func (s *ShellyService) storedSettings(device *database.Device) (string, error) 
 	return "", fmt.Errorf("failed to reload device %d: %w", device.ID, err)
 }
 
-// builtWithLocked reports whether the cached client at ip was built with the login that settings
-// holds. The connection test reads a path that a Shelly answers without a login, so it passes for a
-// client that lacks the login saved since, on this server or another (ginsys/shelly-manager#1030).
-// The caller holds clientMu.
-func (s *ShellyService) builtWithLocked(ip, settings string) bool {
+// builtWithLocked reports whether client is still the cached one at ip and was built with the login
+// that settings holds. The connection test reads a path that a Shelly answers without a login, so it
+// passes for a client that lacks the login saved since, on this server or another
+// (ginsys/shelly-manager#1030). The caller holds clientMu.
+func (s *ShellyService) builtWithLocked(ip string, client shelly.Client, settings string) bool {
 	stored, err := parseClientSettings(settings)
 	if err != nil {
 		return false
 	}
 	entry := s.clients[ip]
-	return entry.auth == stored.AuthEnabled && entry.user == stored.AuthUser && entry.pass == stored.AuthPass
+	return entry.client == client && entry.auth == stored.AuthEnabled &&
+		entry.user == stored.AuthUser && entry.pass == stored.AuthPass
 }
 
 // rejectedLogin returns the saved login that the cached client was built with. ok is false when
@@ -624,8 +625,9 @@ func (s *ShellyService) saveWorkingLoginLocked(device *database.Device, user, pa
 		}
 		// Only a login that changed since the caller's read is kept. An unchanged pair, complete or
 		// not, is what made the caller fall back to the config login, so the working login replaces it.
+		// A record that another server gave another MAC is not the device that was shown to take it.
 		current, _ := parseClientSettings(stored.Settings)
-		if current.AuthUser != before.AuthUser || current.AuthPass != before.AuthPass {
+		if stored.MAC != device.MAC || current.AuthUser != before.AuthUser || current.AuthPass != before.AuthPass {
 			return "", false, nil
 		}
 		document["auth_enabled"] = true
@@ -677,7 +679,7 @@ func (s *ShellyService) getClientWithRetry(device *database.Device, allowRetry b
 			return nil, err
 		}
 		s.clientMu.RLock()
-		current := s.builtWithLocked(device.IP, stored)
+		current := s.builtWithLocked(device.IP, client, stored)
 		s.clientMu.RUnlock()
 		if current {
 			// Test if existing client still works
@@ -724,7 +726,7 @@ func (s *ShellyService) getClientWithRetry(device *database.Device, allowRetry b
 	device.Settings = stored
 
 	// Check again in case another goroutine created it
-	if client, exists = s.cachedClientLocked(device); exists && s.builtWithLocked(device.IP, device.Settings) {
+	if client, exists = s.cachedClientLocked(device); exists && s.builtWithLocked(device.IP, client, device.Settings) {
 		s.clientMu.Unlock()
 		return client, nil
 	}

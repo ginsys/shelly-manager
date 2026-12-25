@@ -179,8 +179,9 @@ func (c *Client) GetStatus(ctx context.Context) (*shelly.DeviceStatus, error) {
 
 	// Parse WiFi status
 	if wifiData, ok := rawStatus["wifi_sta"].(map[string]interface{}); ok {
-		status.WiFiStatus = &shelly.WiFiStatus{
-			Connected: wifiData["connected"].(bool),
+		status.WiFiStatus = &shelly.WiFiStatus{}
+		if connected, ok := wifiData["connected"].(bool); ok {
+			status.WiFiStatus.Connected = connected
 		}
 		if ssid, ok := wifiData["ssid"].(string); ok {
 			status.WiFiStatus.SSID = ssid

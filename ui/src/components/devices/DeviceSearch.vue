@@ -28,7 +28,7 @@
       <template v-if="state.problems.length">
         <p>Settings could not be read for {{ devices(state.problems.length) }}:</p>
         <ul data-testid="search-problems">
-          <li v-for="p in state.problems" :key="p.device_id">
+          <li v-for="(p, i) in state.problems" :key="i">
             <router-link v-if="p.reason === 'stored_login_refused'" :to="`/devices/${p.device_id}`">
               {{ p.name }} ({{ p.ip }})
             </router-link>
@@ -87,6 +87,7 @@ const reasons: Record<SearchProblemReason, string> = {
   stored_login_refused: "the saved login was refused. Change it on the device's page.",
   no_answer: 'no answer',
   read_failed: 'could not be read',
+  not_saved: 'could not be saved. See the server log.',
 }
 
 const state = ref<DeviceSearch | null>(null)
@@ -129,7 +130,6 @@ async function read() {
       awaited = true
     } else if (awaited) {
       awaited = false
-      notUsed.value = null
       emit('finished')
     }
   } catch {
@@ -165,6 +165,8 @@ async function start() {
     await read()
   } catch (e: any) {
     startError.value = e?.message || 'The search could not be started'
+    // The answer can be lost after the server started the search, so ask what runs.
+    await read()
   } finally {
     starting.value = false
   }

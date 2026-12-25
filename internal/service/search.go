@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/discovery"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
@@ -62,7 +63,11 @@ func (s *ShellyService) StartDeviceSearch(network, username, password string) (f
 		return nil, err
 	}
 	search := &database.DeviceSearch{RunID: rand.Text(), Phase: database.SearchScanning, Networks: networks}
-	claimed, err := database.ClaimDeviceSearch(s.DB.GetDB(), search, time.Now())
+	now, err := database.DatabaseTime(s.DB.GetDB())
+	if err != nil {
+		return nil, err
+	}
+	claimed, err := database.ClaimDeviceSearch(s.DB.GetDB(), search, now)
 	if err != nil || !claimed {
 		return nil, err
 	}
@@ -93,11 +98,15 @@ func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network s
 	defer cancel()
 
 	var mu sync.Mutex // guards search
-	record := func(change func()) {
+	record := func(change func(now time.Time)) {
 		mu.Lock()
 		defer mu.Unlock()
-		change()
-		own, err := database.SaveDeviceSearch(s.DB.GetDB(), search, time.Now())
+		now, err := database.DatabaseTime(s.DB.GetDB())
+		change(now)
+		own := false
+		if err == nil {
+			own, err = database.SaveDeviceSearch(s.DB.GetDB(), search, now)
+		}
 		switch {
 		case err != nil:
 			s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).
@@ -119,25 +128,32 @@ func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network s
 			case <-done:
 				return
 			case <-ticker.C:
-				record(func() {})
+				record(func(time.Time) {})
 			}
 		}
 	}()
 	defer func() {
 		close(done)
 		signs.Wait()
-		record(func() { search.EndedAt = time.Now().UnixMilli() })
+		record(func(now time.Time) { search.EndedAt = now.UnixMilli() })
 	}()
 
-	devices, timedOut, err := s.scanAndStore(ctx, network)
+	devices, notSaved, timedOut, err := s.scanAndStore(ctx, network)
 	if err != nil {
 		s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).
 			Error("Discovery failed")
-		record(func() { search.Failed = true })
+		record(func(time.Time) { search.Failed = true })
 		return
 	}
-	record(func() {
-		search.Phase, search.Found, search.TimedOut = database.SearchReading, len(devices), timedOut
+	record(func(time.Time) {
+		search.Phase, search.TimedOut = database.SearchReading, timedOut
+		search.Found = len(devices) + len(notSaved)
+		// A device that could not be stored is done with: there are no settings to read.
+		search.ReadDone = len(notSaved)
+		for _, sd := range notSaved {
+			search.Problems = append(search.Problems,
+				database.SearchProblem{Name: sd.ID, IP: sd.IP, Reason: database.ProblemNotSaved})
+		}
 		for _, device := range devices {
 			if device.Added {
 				search.NewDevices++
@@ -150,7 +166,7 @@ func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network s
 			return
 		}
 		reason := s.readFoundDevice(device.ID, logins)
-		record(func() {
+		record(func(time.Time) {
 			search.ReadDone++
 			if reason != "" {
 				search.Problems = append(search.Problems, database.SearchProblem{
@@ -167,11 +183,11 @@ func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network s
 func (s *ShellyService) readFoundDevice(id uint, logins []deviceLogin) string {
 	device, err := s.DB.GetDevice(id)
 	if err != nil {
-		return s.searchProblem(id, database.ProblemReadFailed, err)
+		return s.searchProblem(id, database.ProblemReadFailed)
 	}
 	settings, err := parseClientSettings(device.Settings)
 	if err != nil {
-		return s.searchProblem(id, database.ProblemReadFailed, err)
+		return s.searchProblem(id, database.ProblemReadFailed)
 	}
 	stored := settings.AuthUser != "" && settings.AuthPass != ""
 
@@ -188,52 +204,73 @@ func (s *ShellyService) readFoundDevice(id uint, logins []deviceLogin) string {
 	case err == nil:
 		return ""
 	case shelly.IsAuthError(err) && stored:
-		return s.searchProblem(id, database.ProblemStoredLoginRefused, err)
+		return s.searchProblem(id, database.ProblemStoredLoginRefused)
 	case shelly.IsAuthError(err) && notKept:
-		return s.searchProblem(id, database.ProblemReadFailed, err)
+		return s.searchProblem(id, database.ProblemReadFailed)
 	case shelly.IsAuthError(err) && refused:
-		return s.searchProblem(id, database.ProblemLoginRefused, err)
+		return s.searchProblem(id, database.ProblemLoginRefused)
 	case shelly.IsAuthError(err):
-		return s.searchProblem(id, database.ProblemLoginNeeded, err)
+		return s.searchProblem(id, database.ProblemLoginNeeded)
 	case shelly.IsUnanswered(err):
-		return s.searchProblem(id, database.ProblemNoAnswer, err)
+		return s.searchProblem(id, database.ProblemNoAnswer)
 	}
-	return s.searchProblem(id, database.ProblemReadFailed, err)
+	return s.searchProblem(id, database.ProblemReadFailed)
 }
 
-func (s *ShellyService) searchProblem(id uint, reason string, err error) string {
-	s.logger.WithFields(map[string]any{
-		"device_id": id, "reason": reason, "error": err.Error(), "component": "service",
-	}).Warn("Device search could not read the settings of a device")
+// searchProblem logs the reason and not the error: a device writes part of the error's text, and it
+// has just been sent a login.
+func (s *ShellyService) searchProblem(id uint, reason string) string {
+	s.logger.WithFields(map[string]any{"device_id": id, "reason": reason, "component": "service"}).
+		Warn("Device search could not read the settings of a device")
 	return reason
 }
 
-// tryLogins tries each login on the device and saves the first one it takes. refused says that the
-// device refused every login tried; notKept that it took one which was not saved, because the
-// device at the address is not shown to be the stored one.
+// tryLogins tries each login on the device and saves the first one it takes. A login is sent only
+// when the device at the address is the stored one and refuses a request without it, so that no
+// other device receives it and a login that nothing checked is not saved. refused says that the
+// device refused every login tried; notKept that no login is stored for a reason that is not a
+// refusal.
 func (s *ShellyService) tryLogins(device *database.Device, gen int, logins []deviceLogin) (refused, notKept bool) {
+	if len(logins) == 0 {
+		return false, false
+	}
+	if err := s.checkStoredIdentity(device); err != nil {
+		s.logger.WithFields(map[string]any{"device_id": device.ID, "device_ip": device.IP, "component": "service"}).
+			Warn("Not trying a login: the device at this address is not shown to be the stored device")
+		return false, true
+	}
+	if err := probeStatus(gen, device.IP, deviceLogin{}); !shelly.IsAuthError(err) {
+		return false, false
+	}
 	for _, login := range logins {
-		client, err := newDeviceClient(gen, device.IP, login.user, login.pass)
-		if err != nil {
-			return false, false
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		_, err = client.GetStatus(ctx)
-		cancel()
-		switch {
+		switch err := probeStatus(gen, device.IP, login); {
 		case shelly.IsAuthError(err):
 			refused = true
 		case err != nil:
 			return false, false
 		default:
-			identityErr := s.checkStoredIdentity(device)
 			s.clientMu.Lock()
-			saved := s.keepWorkingLoginLocked(device, login.user, login.pass, true, identityErr)
+			saved := s.keepWorkingLoginLocked(device, login.user, login.pass, true, nil)
 			s.clientMu.Unlock()
 			return false, !saved
 		}
 	}
 	return refused, false
+}
+
+// probeStatus reads the status of a device with one login, or with none, on a client of its own.
+func probeStatus(gen int, ip string, login deviceLogin) error {
+	client, err := newDeviceClient(gen, ip, login.user, login.pass)
+	if err != nil {
+		return err
+	}
+	if idle, ok := client.(interface{ CloseIdleConnections() }); ok {
+		defer idle.CloseIdleConnections()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, err = client.GetStatus(ctx)
+	return err
 }
 
 // keepWorkingLoginLocked saves a login that the device took, but only for the stored device:
@@ -268,15 +305,16 @@ func errorText(err error) string {
 	return err.Error()
 }
 
-// scanAndStore scans the networks of network and stores every device found. timedOut says that the
-// scan ran out of time, so some addresses were not asked.
-func (s *ShellyService) scanAndStore(ctx context.Context, network string) (devices []DiscoveredDevice, timedOut bool, err error) {
+// scanAndStore scans the networks of network and stores every device found. notSaved holds those
+// found that could not be stored; timedOut says that the scan ran out of time, so some addresses
+// were not asked.
+func (s *ShellyService) scanAndStore(ctx context.Context, network string) (devices []DiscoveredDevice, notSaved []discovery.ShellyDevice, timedOut bool, err error) {
 	s.logger.WithFields(map[string]any{"network": network, "component": "service"}).
 		Info("Starting device discovery")
 
 	networks, err := s.DiscoveryNetworks(network)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 
 	// Use timeout from config or default
@@ -292,7 +330,7 @@ func (s *ShellyService) scanAndStore(ctx context.Context, network string) (devic
 	defer cancel()
 	found, err := s.scan(ctx, networks, timeout)
 	if err != nil {
-		return nil, false, fmt.Errorf("discovery failed: %w", err)
+		return nil, nil, false, fmt.Errorf("discovery failed: %w", err)
 	}
 	if timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded); timedOut {
 		s.logger.WithFields(map[string]any{"networks": networks, "component": "service"}).
@@ -303,10 +341,12 @@ func (s *ShellyService) scanAndStore(ctx context.Context, network string) (devic
 	for _, sd := range found {
 		if device := s.storeDiscovered(sd, sd.ID); device != nil {
 			devices = append(devices, *device)
+		} else {
+			notSaved = append(notSaved, sd)
 		}
 	}
 
 	s.logger.WithFields(map[string]any{"devices_found": len(devices), "component": "service"}).
 		Info("Discovery complete")
-	return devices, timedOut, nil
+	return devices, notSaved, timedOut, nil
 }
