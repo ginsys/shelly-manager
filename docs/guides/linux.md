@@ -63,11 +63,12 @@ The commands use `vX.Y.Z` for the version you install, and `amd64` for the proce
    sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin shelly-manager
    ```
 
-2. Make the settings file, readable by root alone.
+2. Make the settings file, readable by root alone. A file that is there already keeps its lines.
 
    ```sh
    sudo install -d -m 755 /etc/shelly-manager
-   sudo install -m 600 /dev/null /etc/shelly-manager/environment
+   sudo touch /etc/shelly-manager/environment
+   sudo chmod 600 /etc/shelly-manager/environment
    ```
 
 3. Make an admin key. The command prints it.
@@ -116,6 +117,9 @@ brings a new one. A file `/etc/shelly-manager/shelly-manager.yaml` is never read
 one in `configs` first.
 
 After a change to your file on a running server, run `sudo systemctl restart shelly-manager`.
+
+The `curl` commands on this page use `localhost:8080`. If you set `SHELLY_SERVER_HOST` or `SHELLY_SERVER_PORT`,
+use your address and port there.
 
 ## Start it
 
