@@ -198,6 +198,53 @@ func testMACRewriteError(t *testing.T, targets []upgradeTarget) {
 	}
 }
 
+// The question after a refused write can fail too, for example on a lock. That error is passed on,
+// so the upgrade handles it as every other.
+func TestUpgradeProviders_StoredMACFormSecondQuestionFails(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		t.Run(target.name, func(t *testing.T) {
+			cfg := target.open(t)
+			startOnce(t, cfg)
+			db := openTarget(t, cfg)
+			require.NoError(t, db.Exec(typedDevice(1, "aa:bb:cc:dd:ee:01")).Error)
+			refused := false
+			require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:refused", func(tx *gorm.DB) {
+				refused = true
+				_ = tx.AddError(gorm.ErrDuplicatedKey)
+			}))
+			require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:fails", func(tx *gorm.DB) {
+				if refused {
+					_ = tx.AddError(errors.New("no luck"))
+				}
+			}))
+
+			err := storeMACsInOneForm(db, logging.GetDefault())
+
+			require.ErrorContains(t, err, "failed to look for another device with the MAC address of device 1")
+		})
+	}
+}
+
+// A savepoint that is kept keeps a lock until the step commits, and PostgreSQL's table of locks has
+// an end.
+func TestUpgradeProviders_StoredMACFormKeepsNoLockPerRow(t *testing.T) {
+	cfg := serverUpgradeTargets()[0].open(t) // PostgreSQL
+	startOnce(t, cfg)
+	db := openTarget(t, cfg)
+	for i := 1; i <= 20; i++ {
+		require.NoError(t, db.Exec(typedDevice(i, fmt.Sprintf("aa:bb:cc:dd:ee:%02x", i))).Error)
+	}
+
+	var locks int64
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { // as the step runs
+		if err := storeMACsInOneForm(tx, logging.GetDefault()); err != nil {
+			return err
+		}
+		return tx.Raw("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'transactionid' AND pid = pg_backend_pid()").Scan(&locks).Error
+	}))
+	assert.EqualValues(t, 1, locks, "the transaction holds more locks than its own")
+}
+
 func TestUpgrade_StoredMACFormRewriteError(t *testing.T) {
 	testMACRewriteError(t, sqliteUpgradeTargets())
 }
