@@ -12,8 +12,8 @@
       @dismiss="clearActionError"
     />
 
-    <div v-if="store.tasksLoading" style="color:#6b7280">Loading...</div>
-    <div v-else-if="store.tasksError" class="error">{{ store.tasksError }}</div>
+    <div v-if="store.taskLoading || store.tasksLoading" style="color:#6b7280">Loading...</div>
+    <div v-else-if="store.taskError" class="error">{{ store.taskError }}</div>
     <div v-else-if="!task" class="error">Task not found</div>
 
     <div v-else class="card">

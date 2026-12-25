@@ -13,8 +13,8 @@
       @dismiss="clearActionError"
     />
 
-    <div v-if="store.channelsLoading">Loading...</div>
-    <div v-else-if="store.channelsError" class="error">{{ store.channelsError }}</div>
+    <div v-if="store.channelLoading || store.channelsLoading">Loading...</div>
+    <div v-else-if="store.channelError" class="error">{{ store.channelError }}</div>
     <div v-else-if="store.currentChannel" class="details">
       <div class="detail-row">
         <span class="label">ID:</span>

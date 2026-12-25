@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
 import DeviceDetailPage from '../DeviceDetailPage.vue'
+import { settingsReads } from '../../components/devices/settingsReads'
 
 vi.mock('../../api/devices', () => ({
   getDevice: vi.fn(),
@@ -34,7 +35,10 @@ const device = {
 async function openPage() {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/devices/:id', component: DeviceDetailPage }],
+    routes: [
+      { path: '/devices', component: { render: () => null } },
+      { path: '/devices/:id', component: DeviceDetailPage },
+    ],
   })
   router.push('/devices/7')
   await router.isReady()
@@ -49,8 +53,12 @@ const failed = (status: number, details?: string) => ({
 
 const could = 'The settings could not be read'
 
+// The running reads are kept outside the page, so they live on from one test to the next.
+enableAutoUnmount(afterEach)
+
 describe('DeviceDetailPage "Read settings from device"', () => {
   beforeEach(() => {
+    settingsReads.value = {}
     vi.resetAllMocks()
     vi.mocked(getDevice).mockImplementation(async () => ({ ...device }))
     vi.mocked(getDeviceStatus).mockRejectedValue(new Error('offline'))
@@ -144,6 +152,45 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     // A failed read may have saved a login too, so the record is read again.
     expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(2)
     expect(vi.mocked(detectConfigDrift)).toHaveBeenCalledTimes(1)
+  })
+
+  // ginsys/shelly-manager#1044: that a read runs is known outside the page.
+  it('stays off for a person who comes back during the read, and reads the device when it ends', async () => {
+    let finish!: () => void
+    vi.mocked(readDeviceSettings).mockReturnValue(new Promise<void>((resolve) => { finish = resolve }))
+    const wrapper = await openPage()
+    await wrapper.get('[data-testid="read-settings"]').trigger('click')
+
+    vi.mocked(getDevice).mockClear()
+    await wrapper.vm.$router.push('/devices')
+    await flushPromises()
+    expect(vi.mocked(getDevice)).not.toHaveBeenCalled()
+    await wrapper.vm.$router.push('/devices/7')
+    await flushPromises()
+    const button = wrapper.get('[data-testid="read-settings"]')
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+    expect(vi.mocked(readDeviceSettings)).toHaveBeenCalledTimes(1)
+
+    vi.mocked(getDevice).mockClear()
+    finish()
+    await flushPromises()
+    expect(button.attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[data-testid="read-settings-result"]').text()).toBe('Settings were read from the device.')
+    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows no result of an earlier visit', async () => {
+    vi.mocked(readDeviceSettings).mockResolvedValue()
+    const wrapper = await openPage()
+    await wrapper.get('[data-testid="read-settings"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.vm.$router.push('/devices')
+    await wrapper.vm.$router.push('/devices/7')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="read-settings-result"]').exists()).toBe(false)
   })
 
   it('offers no edit and no read of a record that could not be loaded', async () => {
