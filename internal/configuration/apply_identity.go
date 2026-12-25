@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -23,6 +24,26 @@ type IdentityReader interface {
 // aa-bb-cc-dd-ee-ff and AABBCCDDEEFF compare equal.
 func normalizeMAC(mac string) string {
 	return strings.ToUpper(strings.NewReplacer(":", "", "-", "", ".", "", " ", "", "\t", "").Replace(mac))
+}
+
+// StoredMAC is the form the database keeps a MAC address in: twelve hex digits in upper case, as a
+// search finds it. A text that is not a MAC address stays as it is.
+func StoredMAC(mac string) string {
+	digits := normalizeMAC(mac)
+	if _, err := hex.DecodeString(digits); err != nil || len(digits) != 12 {
+		return mac
+	}
+	return digits
+}
+
+// ColonMAC writes a MAC address as AA:BB:CC:DD:EE:FF, the form that the provisioning agent,
+// OPNsense and dhcpd read. A text that is not a MAC address stays as it is.
+func ColonMAC(mac string) string {
+	stored := StoredMAC(mac)
+	if _, err := hex.DecodeString(stored); err != nil || len(stored) != 12 {
+		return mac
+	}
+	return formatMACColon(stored)
 }
 
 // CheckDeviceIdentity reads the device's identity through client and refuses unless it is the

@@ -162,12 +162,12 @@ func releaseOverwrittenAddresses(tx *gorm.DB, data *ExportData) error {
 	released := make(map[uint]bool, len(data.Devices))
 	for _, in := range data.Devices {
 		var existing database.Device
-		lookup := tx.Where("mac = ?", in.MAC).First(&existing)
-		if errors.Is(lookup.Error, gorm.ErrRecordNotFound) {
+		err := database.FirstDeviceByMAC(tx, &existing, in.MAC)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			continue
 		}
-		if lookup.Error != nil {
-			return fmt.Errorf("look up device %s: %w", in.MAC, lookup.Error)
+		if err != nil {
+			return fmt.Errorf("look up device %s: %w", in.MAC, err)
 		}
 		if in.IP == "" || existing.IP == in.IP || released[existing.ID] {
 			continue
@@ -176,7 +176,7 @@ func releaseOverwrittenAddresses(tx *gorm.DB, data *ExportData) error {
 		hold := releasePlaceholder(existing.ID)
 		// The MAC is part of the condition: another server may have given the row another one since
 		// the lookup, and then it is not the archived device (ginsys/shelly-manager#957).
-		if err := tx.Model(&database.Device{}).Where("id = ? AND mac = ?", existing.ID, in.MAC).UpdateColumn("ip", hold).Error; err != nil {
+		if err := tx.Model(&database.Device{}).Where("id = ? AND mac = ?", existing.ID, existing.MAC).UpdateColumn("ip", hold).Error; err != nil {
 			return fmt.Errorf("release the address of device %s: %w", in.MAC, err)
 		}
 	}
@@ -233,20 +233,20 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 		}
 
 		var existing database.Device
-		lookup := tx.Where("mac = ?", in.MAC).First(&existing)
+		lookupErr := database.FirstDeviceByMAC(tx, &existing, in.MAC)
 		// A forced import writes over the record and fills its masked values from it. So it reads the
 		// row again under a row lock, by primary key, and takes the stored values, the address and the
 		// old desired_config from that read: a write of another server waits for this transaction
 		// (ginsys/shelly-manager#957). A row that has another MAC by now is another device, so the
 		// archived one is not found. SQLite drops the lock and serialises writers anyway.
-		if lookup.Error == nil && opts.ForceOverwrite {
-			id := existing.ID
+		if lookupErr == nil && opts.ForceOverwrite {
+			id, mac := existing.ID, existing.MAC
 			existing = database.Device{}
-			lookup = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("mac = ?", in.MAC).Take(&existing, id)
+			lookupErr = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("mac = ?", mac).Take(&existing, id).Error
 		}
 		// A record that does not exist yet has no stored values to keep in place of a redaction.
 		var storedSettings, storedDesired string
-		if lookup.Error == nil {
+		if lookupErr == nil {
 			storedSettings = existing.Settings
 			var err error
 			if storedDesired, err = storedDesiredConfig(tx, existing, hasConfigs); err != nil {
@@ -265,7 +265,7 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 		}
 
 		switch {
-		case errors.Is(lookup.Error, gorm.ErrRecordNotFound):
+		case errors.Is(lookupErr, gorm.ErrRecordNotFound):
 			// MySQL cannot store a zero time, so a device the archive never saw is dated by the import.
 			lastSeen := in.LastSeen
 			if lastSeen.IsZero() {
@@ -297,8 +297,8 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 				Type: "create", Resource: "device", ResourceID: in.MAC,
 				NewValue: fmt.Sprintf("Device: %s (%s)", in.Name, in.Type),
 			})
-		case lookup.Error != nil:
-			return fmt.Errorf("look up device %s: %w", in.MAC, lookup.Error)
+		case lookupErr != nil:
+			return fmt.Errorf("look up device %s: %w", in.MAC, lookupErr)
 		case !opts.ForceOverwrite:
 			result.Skipped++
 		default:

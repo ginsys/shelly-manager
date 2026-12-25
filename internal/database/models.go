@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/configuration"
 )
 
 // Indexed string columns carry `size:191`. Without an explicit size GORM maps a
@@ -42,10 +44,12 @@ type Device struct {
 	PendingReboot bool `json:"-" gorm:"default:false;->"`
 }
 
-// BeforeSave seeds the JSON text columns so an unset field is stored as an
-// empty document rather than an empty string. This replaces the column
-// defaults these fields used to carry, and applies on every provider.
+// BeforeSave writes the MAC address in its stored form (devices_mac.go). It also
+// seeds the JSON text columns so an unset field is stored as an empty document
+// rather than an empty string. This replaces the column defaults these fields
+// used to carry, and applies on every provider.
 func (d *Device) BeforeSave(*gorm.DB) error {
+	d.MAC = configuration.StoredMAC(d.MAC)
 	if d.TemplateIDs == "" {
 		d.TemplateIDs = "[]"
 	}

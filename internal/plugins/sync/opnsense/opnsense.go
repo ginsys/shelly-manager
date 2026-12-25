@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/opnsense"
 	"github.com/ginsys/shelly-manager/internal/sync"
@@ -403,7 +404,7 @@ func (o *OPNSensePlugin) convertToDeviceMappings(data *sync.ExportData, config m
 
 		hostname := o.generateHostname(device, hostnameTemplate)
 		mapping := opnsense.DeviceMapping{
-			ShellyMAC:        device.MAC,
+			ShellyMAC:        configuration.ColonMAC(device.MAC), // OPNsense's form
 			ShellyIP:         device.IP,
 			ShellyName:       device.Name,
 			OPNSenseHostname: hostname,
@@ -430,7 +431,7 @@ func (o *OPNSensePlugin) convertToDeviceMappings(data *sync.ExportData, config m
 
 			hostname := o.generateHostname(pseudoDevice, hostnameTemplate)
 			mapping := opnsense.DeviceMapping{
-				ShellyMAC:        device.MAC,
+				ShellyMAC:        configuration.ColonMAC(device.MAC),
 				ShellyIP:         device.IP,
 				ShellyName:       fmt.Sprintf("Discovered %s", device.Model),
 				OPNSenseHostname: hostname,

@@ -19,6 +19,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/agentkey"
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/redact"
 	"github.com/ginsys/shelly-manager/internal/security"
@@ -623,7 +624,7 @@ func (h *Handler) CreateProvisioningTask(w http.ResponseWriter, r *http.Request)
 	task := &database.ProvisioningTask{
 		TaskID:     fmt.Sprintf("task_%d", now.UnixNano()),
 		Type:       req.Type,
-		DeviceMAC:  req.DeviceMAC,
+		DeviceMAC:  configuration.ColonMAC(req.DeviceMAC), // the form the agent compares
 		TargetSSID: req.TargetSSID,
 		Config:     req.Config,
 		Status:     "pending",

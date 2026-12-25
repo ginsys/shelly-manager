@@ -106,7 +106,7 @@ func TestForcedImportSynchronizesTheConfigRowOfARecomputedDevice(t *testing.T) {
 func TestForcedImportKeepsTheDesiredConfigOfADeviceItRestores(t *testing.T) {
 	f := newRecomputeFixture(t)
 	var inArchive database.Device
-	require.NoError(t, f.db.GetDB().Where("mac = ?", "aabbccddeeff").First(&inArchive).Error)
+	require.NoError(t, f.db.GetDB().Where("mac = ?", "AABBCCDDEEFF").First(&inArchive).Error)
 	require.NoError(t, f.db.GetDB().Model(&inArchive).Update("template_ids", "["+itoa(f.templateID)+"]").Error)
 
 	_, err := f.importFile(t, f.archive, sync.ImportOptions{ForceOverwrite: true})

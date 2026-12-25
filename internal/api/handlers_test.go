@@ -185,7 +185,7 @@ func TestAddDevice(t *testing.T) {
 	var returnedDevice database.Device
 	err = json.Unmarshal(dataJSON, &returnedDevice)
 	testutil.AssertNoError(t, err)
-	testutil.AssertEqual(t, device.MAC, returnedDevice.MAC)
+	testutil.AssertEqual(t, "A4CF12345678", returnedDevice.MAC) // the stored form
 	testutil.AssertEqual(t, device.Name, returnedDevice.Name)
 
 	// Verify device was actually added to database

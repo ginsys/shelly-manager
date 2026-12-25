@@ -22,7 +22,7 @@ func importHistoryRows(t *testing.T, db *database.Manager, deviceID uint) []conf
 }
 
 func desiredArchive(config map[string]interface{}) *ExportData {
-	data := &ExportData{Devices: []DeviceData{{MAC: "aabbccdd0775", IP: "192.0.2.75", Type: "switch", Name: "archived"}}}
+	data := &ExportData{Devices: []DeviceData{{MAC: "AABBCCDD0775", IP: "192.0.2.75", Type: "switch", Name: "archived"}}}
 	if config != nil {
 		data.Devices[0].Configuration = &ConfigurationData{Config: config}
 	}
@@ -41,7 +41,7 @@ func TestApplyImport_WritesDesiredHistory(t *testing.T) {
 
 	storedID := func() uint {
 		var device database.Device
-		require.NoError(t, db.GetDB().Where("mac = ?", "aabbccdd0775").First(&device).Error)
+		require.NoError(t, db.GetDB().Where("mac = ?", "AABBCCDD0775").First(&device).Error)
 		return device.ID
 	}
 
@@ -113,7 +113,7 @@ func TestApplyImport_TemplateRecomputeWritesHistory(t *testing.T) {
 	}
 	require.NoError(t, db.GetDB().Create(&template).Error)
 	device := database.Device{
-		MAC: "aabbccdd0776", IP: "192.0.2.76", Type: "switch", Name: "fed",
+		MAC: "AABBCCDD0776", IP: "192.0.2.76", Type: "switch", Name: "fed",
 		TemplateIDs: fmt.Sprintf("[%d]", template.ID), Overrides: "{}", DesiredConfig: "{}",
 	}
 	require.NoError(t, db.AddDevice(&device))

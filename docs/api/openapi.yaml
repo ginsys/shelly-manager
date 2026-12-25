@@ -440,8 +440,9 @@ components:
         mac:
           type: string
           description: >-
-            As stored: the text that a client sent, or 12 hexadecimal digits without separators
-            from a search. Empty while the MAC address is not known.
+            As stored: 12 hexadecimal digits in upper case, without separators. A text that is not a
+            MAC address is stored as it was sent, and so is the second of two records of one device
+            that an upgrade found. Empty while the MAC address is not known.
         type:
           type: string
           example: SHSW-1
@@ -478,7 +479,9 @@ components:
           example: shelly.lan:8080
         mac:
           type: string
-          description: May be left out or empty. Several devices can have none.
+          description: >-
+            May be left out or empty. Several devices can have none. Colons, dashes, dots and small
+            letters are accepted; one address in two forms answers 409.
         type:
           type: string
         name:
@@ -503,6 +506,8 @@ components:
             address.
         mac:
           type: [string, 'null']
+          description: >-
+            As in DeviceCreate. A value sent back as it is stored is not written.
         type:
           type: [string, 'null']
         name:
