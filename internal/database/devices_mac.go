@@ -111,7 +111,8 @@ func storeMACsInOneForm(db *gorm.DB, logger *logging.Logger) error {
 				"component": "database",
 			}).Warn("Two devices have one MAC address. Both are kept; delete one of them")
 		case errors.Is(err, gorm.ErrRecordNotFound):
-			if err = db.Model(&Device{}).Where("id = ?", row.ID).UpdateColumn("mac", stored).Error; err != nil {
+			// Only over the text that was read: an older server may have saved another MAC since.
+			if err = db.Model(&Device{}).Where("id = ? AND mac = ?", row.ID, row.MAC).UpdateColumn("mac", stored).Error; err != nil {
 				return fmt.Errorf("failed to rewrite the MAC address of device %d: %w", row.ID, err)
 			}
 		default:

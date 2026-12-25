@@ -137,7 +137,8 @@ function handleSubmit() {
     if (formData[field] !== storedValue(field)) data[field] = formData[field]
   }
 
-  if (data.mac && !/^[0-9a-f]{12}$/i.test(data.mac.replace(/[:.-]/g, ''))) {
+  // The separators that the server takes out of a MAC.
+  if (data.mac && !/^[0-9a-f]{12}$/i.test(data.mac.replace(/[:.\- \t]/g, ''))) {
     error.value = 'The MAC address needs 12 hexadecimal digits, for example AA:BB:CC:DD:EE:FF.'
     return
   }
