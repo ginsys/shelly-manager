@@ -80,8 +80,13 @@ func checkStalePUTAfterFillIn(t *testing.T, handler *Handler) {
 	t.Helper()
 	devices, err := handler.DB.GetDevices()
 	require.NoError(t, err)
-	stale := devices[0]
-	time.Sleep(5 * time.Millisecond) // MySQL keeps milliseconds
+	// The stored version is ahead of the clock: the fill-in has to move past it, not to the clock.
+	db := handler.DB.(*database.Manager).GetDB()
+	require.NoError(t, db.Model(&database.Device{}).Where("id = ?", devices[0].ID).
+		UpdateColumn("updated_at", time.Now().Add(time.Hour).Truncate(time.Millisecond)).Error)
+	read, err := handler.DB.GetDevice(devices[0].ID)
+	require.NoError(t, err)
+	stale := *read
 
 	_, created, err := handler.DB.UpsertDeviceFromDiscovery("68C63A001023", database.DiscoveryUpdate{
 		IP: stale.IP, Type: stale.Type, Firmware: stale.Firmware, Status: "online", LastSeen: time.Now(),
@@ -95,6 +100,7 @@ func checkStalePUTAfterFillIn(t *testing.T, handler *Handler) {
 	stored, err := handler.DB.GetDevice(stale.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "68C63A001023", stored.MAC)
+	assert.True(t, stored.UpdatedAt.After(stale.UpdatedAt), "the version did not move forward")
 }
 
 func checkDevicesWithoutMAC(t *testing.T, handler *Handler) {

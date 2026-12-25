@@ -2,7 +2,6 @@ package database
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +51,25 @@ func makeStepFourDatabase(t *testing.T, cfg provider.DatabaseConfig, extra ...st
 
 type devicesCount struct {
 	devices, configs, tags, history, withoutMAC, emptyMAC int64
+}
+
+type deviceRows struct {
+	ID                     uint
+	MAC                    string `gorm:"column:mac"`
+	Configs, Tags, History int
+}
+
+// eachDevice says for every device which MAC it has and how many rows point to it. An empty MAC and
+// NULL read the same.
+func eachDevice(t *testing.T, cfg provider.DatabaseConfig) (rows []deviceRows) {
+	t.Helper()
+	require.NoError(t, openTarget(t, cfg).Raw("SELECT d.id, COALESCE(d.mac, '') AS mac, "+
+		"(SELECT COUNT(*) FROM device_configs c WHERE c.device_id = d.id) AS configs, "+
+		"(SELECT COUNT(*) FROM device_tags c WHERE c.device_id = d.id) AS tags, "+
+		"(SELECT COUNT(*) FROM desired_config_history c WHERE c.device_id = d.id) AS history "+
+		"FROM devices d ORDER BY d.id").Scan(&rows).Error)
+	require.NotEmpty(t, rows)
+	return rows
 }
 
 func countDevices(t *testing.T, cfg provider.DatabaseConfig) (count devicesCount) {
@@ -110,7 +128,9 @@ func testDevicesWithoutMACUpgrade(t *testing.T, targets []upgradeTarget) {
 			makeStepFourDatabase(t, cfg, emptyMACDevice...)
 			before := countDevices(t, cfg)
 			require.Equal(t, devicesCount{devices: 3, configs: 2, tags: 1, history: 1, emptyMAC: 1}, before)
+			rows := eachDevice(t, cfg)
 			startOnce(t, cfg)
+			assert.Equal(t, rows, eachDevice(t, cfg))
 
 			want4 := before
 			want4.withoutMAC, want4.emptyMAC = 1, 0
@@ -119,7 +139,8 @@ func testDevicesWithoutMACUpgrade(t *testing.T, targets []upgradeTarget) {
 			assert.Empty(t, schemaStatement.FindAllString(startOnce(t, cfg), -1), "the second start changes the schema")
 			assert.Equal(t, want4, countDevices(t, cfg))
 
-			// An older server writes "" again when it saves the device. It reads the same here.
+			// An older server stores "" for a device that it adds without a MAC, or saves with an empty
+			// one. It reads the same here.
 			db := openTarget(t, cfg)
 			require.NoError(t, db.Exec("UPDATE devices SET mac = '' WHERE id = 3").Error)
 			var device Device
@@ -127,21 +148,32 @@ func testDevicesWithoutMACUpgrade(t *testing.T, targets []upgradeTarget) {
 			assert.Empty(t, device.MAC)
 		})
 
+		// A devices table that lacks the column gets it from the base schema.
+		t.Run(target.name+"/devices table without a mac column", func(t *testing.T) {
+			cfg := target.open(t)
+			execAll(t, openTarget(t, cfg), "CREATE TABLE devices (id integer PRIMARY KEY)")
+			startOnce(t, cfg)
+
+			db := openTarget(t, cfg)
+			// The ids are given: the table above numbers no row on PostgreSQL.
+			for id, ip := range map[uint]string{1: "192.0.2.1", 2: "192.0.2.2"} {
+				require.NoError(t, db.Create(&Device{ID: id, IP: ip, LastSeen: time.Now()}).Error)
+			}
+		})
+
 		// The step is cut before each statement that writes, and the next start finishes it.
-		stride := 1
-		if target.name != "sqlite" && os.Getenv("CI") != "" {
-			stride = 2
-		}
 		last := 0
-		for write, killed := 1, true; killed; write += stride {
+		for write, killed := 1, true; killed; write++ {
 			t.Run(fmt.Sprintf("%s/killed before write %d", target.name, write), func(t *testing.T) {
 				cfg := target.open(t)
 				makeStepFourDatabase(t, cfg, emptyMACDevice...)
+				rows := eachDevice(t, cfg)
 				if killed = wasKilled(t, upgradeChild{Config: cfg, KillWrite: write}); !killed {
 					return
 				}
 				startOnce(t, cfg)
 
+				assert.Equal(t, rows, eachDevice(t, cfg))
 				assert.Equal(t, want, devicesSchema(t, cfg))
 				assert.Equal(t, devicesCount{devices: 3, configs: 2, tags: 1, history: 1, withoutMAC: 1}, countDevices(t, cfg))
 				assertEveryStepRecordedOnce(t, cfg)
@@ -153,7 +185,7 @@ func testDevicesWithoutMACUpgrade(t *testing.T, targets []upgradeTarget) {
 				last = write
 			}
 		}
-		t.Logf("%s: killed before writing statements 1 to %d, step %d", target.name, last, stride)
+		t.Logf("%s: killed before writing statements 1 to %d", target.name, last)
 		assert.Greater(t, last, 1, "the statements of step 5 were not counted")
 	}
 }
