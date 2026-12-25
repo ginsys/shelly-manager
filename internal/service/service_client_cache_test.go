@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
 const cacheTestSettings = `{"model":"SHSW-25","gen":1,"auth_enabled":false}`
@@ -110,6 +111,28 @@ func TestShellyService_getClient_SameDeviceReusesClient(t *testing.T) {
 	}
 	if first != second {
 		t.Error("an unchanged device must reuse its cached client")
+	}
+}
+
+// countedClose counts the calls that close a client's connections.
+type countedClose struct {
+	shelly.Client
+	closed *int
+}
+
+func (c countedClose) CloseIdleConnections() { *c.closed++ }
+
+// A dropped client keeps its connection open, so clearing the whole cache closes every one.
+func TestShellyService_ClearClientCache_ClosesEveryConnection(t *testing.T) {
+	service := NewService(createTestDB(t), createTestConfig())
+	var closed int
+	service.clients["192.0.2.1"] = cachedClient{client: countedClose{closed: &closed}}
+	service.clients["192.0.2.2"] = cachedClient{client: countedClose{closed: &closed}}
+
+	service.ClearClientCache("")
+
+	if closed != 2 || len(service.clients) != 0 {
+		t.Errorf("closed %d of 2 clients, %d still cached", closed, len(service.clients))
 	}
 }
 

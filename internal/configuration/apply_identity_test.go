@@ -243,15 +243,18 @@ func TestApplyDesiredConfig_ADeviceThatMovesAtTheLoginChangeIsNotRestarted(t *te
 	assert.True(t, repo.devices[1].PendingReboot, "the reboot stays owed")
 }
 
-// No answer to that identity read says nothing about another device: the apply goes on.
-func TestApplyDesiredConfig_NoAnswerToTheIdentityReadAfterALoginChangeIsNoRefusal(t *testing.T) {
+// No answer to that identity read shows nothing about who is there, so nothing more is sent.
+func TestApplyDesiredConfig_NoAnswerToTheIdentityReadAfterALoginChangeSendsNothingMore(t *testing.T) {
 	silent := &movedDevice{fakeGen1Device: newFakeGen1Device()}
 	silent.infoErr = errors.New("connect: no route to host")
 
-	_, _, err := movedApply(t, silent)
+	repo, _, err := movedApply(t, silent)
 
-	require.NoError(t, err)
-	assert.Equal(t, 1, silent.reboots)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "the new login was stored")
+	assert.Equal(t, 0, silent.reboots, "no restart command")
+	assert.Equal(t, 0, silent.reads, "no configuration read")
+	assert.True(t, repo.devices[1].PendingReboot, "the reboot stays owed")
 }
 
 // The client is built before the applied flag is cleared, so a client that cannot be built writes
