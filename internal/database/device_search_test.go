@@ -1,0 +1,93 @@
+package database
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// ginsys/shelly-manager#1030: a database from before the search's step gets its table, one search
+// runs at a time across the connections of two servers, and a search without a sign of life reads
+// as stopped and gives way.
+func checkDeviceSearch(t *testing.T, targets []upgradeTarget) {
+	for _, target := range targets {
+		t.Run(target.name, func(t *testing.T) {
+			cfg := target.open(t)
+			before := upgradeSteps()[:len(upgradeSteps())-1]
+			require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), before, time.Minute))
+			// Step 1 builds the current models, so the table is taken away again.
+			first := openTarget(t, cfg)
+			require.NoError(t, first.Migrator().DropTable(&DeviceSearch{}))
+			require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), upgradeSteps(), time.Minute))
+			assertEveryStepRecordedOnce(t, cfg)
+			second := openTarget(t, cfg)
+
+			now := time.UnixMilli(1_800_000_000_000)
+			never, err := LastDeviceSearch(second)
+			require.NoError(t, err)
+			assert.Equal(t, SearchNever, never.Status(now))
+
+			one := &DeviceSearch{RunID: "one", Phase: SearchScanning, Networks: []string{"192.0.2.0/24"}}
+			claimed, err := ClaimDeviceSearch(first, one, now)
+			require.NoError(t, err)
+			require.True(t, claimed)
+
+			claimed, err = ClaimDeviceSearch(second, &DeviceSearch{RunID: "two"}, now.Add(time.Second))
+			require.NoError(t, err)
+			require.False(t, claimed, "a second search must not start beside a running one")
+
+			one.Phase, one.Found, one.NewDevices, one.ReadDone, one.TimedOut = SearchReading, 3, 2, 1, true
+			one.Problems = []SearchProblem{{DeviceID: 7, Name: "plug", IP: "192.0.2.7", Reason: ProblemNoAnswer}}
+			saved, err := SaveDeviceSearch(first, one, now.Add(2*time.Second))
+			require.NoError(t, err)
+			require.True(t, saved)
+			// The same state in the same millisecond is still a write of the row.
+			saved, err = SaveDeviceSearch(first, one, now.Add(2*time.Second))
+			require.NoError(t, err)
+			require.True(t, saved)
+
+			read, err := LastDeviceSearch(second)
+			require.NoError(t, err)
+			assert.Equal(t, SearchRunning, read.Status(now.Add(3*time.Second)))
+			assert.Equal(t, one, read)
+
+			late := now.Add(2*time.Second + SearchStaleAfter + time.Second)
+			assert.Equal(t, SearchStopped, read.Status(late))
+			claimed, err = ClaimDeviceSearch(second, &DeviceSearch{RunID: "two", Phase: SearchScanning}, late)
+			require.NoError(t, err)
+			require.True(t, claimed, "a search without a sign of life must give way")
+
+			saved, err = SaveDeviceSearch(first, one, late)
+			require.NoError(t, err)
+			require.False(t, saved, "the search that was taken over must write nothing")
+			read, err = LastDeviceSearch(first)
+			require.NoError(t, err)
+			assert.Equal(t, "two", read.RunID)
+			assert.Zero(t, read.Found, "a new search starts from nothing")
+			assert.Empty(t, read.Problems)
+
+			read.EndedAt = late.UnixMilli()
+			saved, err = SaveDeviceSearch(second, read, late)
+			require.NoError(t, err)
+			require.True(t, saved)
+			read, err = LastDeviceSearch(first)
+			require.NoError(t, err)
+			assert.Equal(t, SearchDone, read.Status(late.Add(time.Hour)), "an ended search stays done")
+			claimed, err = ClaimDeviceSearch(first, &DeviceSearch{RunID: "three"}, late.Add(time.Second))
+			require.NoError(t, err)
+			require.True(t, claimed, "an ended search gives way at once")
+		})
+	}
+}
+
+func TestUpgrade_DeviceSearch(t *testing.T) {
+	// `make test` sets the test mode, which locks a SQLite file to one server.
+	t.Setenv("SHELLY_SECURITY_VALIDATION_TEST_MODE", "")
+	checkDeviceSearch(t, sqliteUpgradeTargets())
+}
+
+func TestUpgradeProviders_DeviceSearch(t *testing.T) {
+	checkDeviceSearch(t, serverUpgradeTargets())
+}

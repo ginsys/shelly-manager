@@ -67,7 +67,6 @@ func TestDiscoverHandler_HasNoImportSetting(t *testing.T) {
 			started := apiLogLine(t, logFile, "Starting device discovery")
 			assert.NotContains(t, started, "import_config")
 			assert.Positive(t, reads.Load(), "no import was tried")
-			apiLogLine(t, logFile, "Failed to import config for new device")
 		})
 	}
 }

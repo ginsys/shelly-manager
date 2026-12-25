@@ -32,6 +32,14 @@
       </button>
       <!-- A greyed button gives no hover or focus, so the reason is visible text beside it. -->
       <span v-if="bulkHint" id="bulk-hint" class="small" data-testid="bulk-hint">{{ bulkHint }}</span>
+      <button
+        class="primary-button"
+        :disabled="deviceSearch?.running"
+        data-testid="search-devices-btn"
+        @click="deviceSearch?.open()"
+      >
+        Search for devices
+      </button>
       <button class="primary-button" @click="showCreateDialog = true" data-testid="add-device-btn">
         + Add Device
       </button>
@@ -57,6 +65,8 @@
       @dismiss="clearActionError"
     />
 
+    <DeviceSearch ref="deviceSearch" @finished="store.fetchDevices()" />
+
     <div class="card" data-testid="device-list">
       <!-- A refresh keeps the rows on screen until the new answer lands; only a page with nothing yet says Loading. -->
       <div v-if="store.loading && store.items.length === 0" class="state" data-testid="loading-state">Loading...</div>
@@ -72,10 +82,13 @@
       <EmptyState
         v-else-if="store.sortedItems.length === 0"
         title="No Devices Found"
-        message="Get started by adding your first Shelly device"
+        message="Search your network, or add a device by hand."
         icon="🔌"
       >
         <template #action>
+          <button class="primary-button" :disabled="deviceSearch?.running" @click="deviceSearch?.open()">
+            Search for devices
+          </button>
           <button class="primary-button" @click="showCreateDialog = true">
             + Add Device
           </button>
@@ -190,6 +203,7 @@ import { createDevice, updateDevice, deleteDevice, controlDevice, isAbortError }
 import type { Device } from '../api/types'
 import { useDevicesStore } from '../stores/devices'
 import DeviceForm from '../components/devices/DeviceForm.vue'
+import DeviceSearch from '../components/devices/DeviceSearch.vue'
 import ErrorState from '../components/shared/ErrorState.vue'
 import ErrorDisplay from '../components/shared/ErrorDisplay.vue'
 import EmptyState from '../components/shared/EmptyState.vue'
@@ -199,6 +213,7 @@ import { usePageError } from '../composables/useNotice'
 import { shownDeviceStatus } from '../utils/deviceStatus'
 
 const store = useDevicesStore()
+const deviceSearch = ref<InstanceType<typeof DeviceSearch> | null>(null)
 // A failed delete or control command. The list load keeps its own ErrorState above.
 const showBulkDialog = ref(false)
 const showCreateDialog = ref(false)
@@ -399,7 +414,7 @@ export default {
 
 <style scoped>
 .page { display: flex; flex-direction: column; gap: 12px; }
-.toolbar { display: flex; align-items: center; gap: 8px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .title { font-size: 20px; margin: 0; }
 .spacer { flex: 1; }
 .search { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; min-width: 260px; }
@@ -424,7 +439,8 @@ export default {
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .rowlink { color: #2563eb; text-decoration: none; }
 .rowlink:hover { text-decoration: underline; }
-.primary-button { padding: 8px 16px; background: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; }
+.primary-button { padding: 8px 16px; background: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; white-space: nowrap; }
+.primary-button:disabled { opacity: 0.5; cursor: not-allowed; }
 .actions { display: flex; gap: 4px; }
 .action-btn { padding: 4px 8px; font-size: 12px; background: #e5e7eb; border: none; border-radius: 4px; cursor: pointer; }
 .action-btn.danger { background: #fee2e2; color: #991b1b; }

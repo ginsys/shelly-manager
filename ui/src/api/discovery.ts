@@ -1,0 +1,56 @@
+import api from './client'
+import type { APIResponse } from './types'
+
+export type SearchProblemReason =
+  | 'login_needed'
+  | 'login_refused'
+  | 'stored_login_refused'
+  | 'no_answer'
+  | 'read_failed'
+
+export interface SearchProblem {
+  device_id: number
+  name: string
+  ip: string
+  reason: SearchProblemReason
+}
+
+// The last search for devices, of any server on the database.
+export interface DeviceSearch {
+  status: 'never' | 'running' | 'done' | 'stopped' | 'failed'
+  phase?: 'scanning' | 'reading'
+  ended_at?: string
+  networks: string[]
+  configured_networks: string[]
+  found: number
+  new: number
+  read: number
+  timed_out: boolean
+  problems: SearchProblem[]
+}
+
+export async function getDeviceSearch(): Promise<DeviceSearch> {
+  const res = await api.get<APIResponse<DeviceSearch>>('/discover')
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error?.message || 'The state of the search could not be read')
+  }
+  return res.data.data
+}
+
+// startDeviceSearch starts a search, with the login to try on devices that ask for one. It answers
+// true when a search was already running, so that nothing new started.
+export async function startDeviceSearch(username: string, password: string): Promise<boolean> {
+  try {
+    const res = await api.post<APIResponse<{ already_running?: boolean }>>(
+      '/discover',
+      password ? { username, password } : {},
+    )
+    if (!res.data.success) {
+      throw new Error(res.data.error?.message || 'The search could not be started')
+    }
+    return res.data.data?.already_running === true
+  } catch (e: any) {
+    // An axios error holds the request, and the request holds the password: pass on the text only.
+    throw new Error(e?.response?.data?.error?.message || e?.message || 'The search could not be started')
+  }
+}

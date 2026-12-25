@@ -96,6 +96,18 @@ Top bar:
 The menus are listed in `ui/src/layouts/MainLayout.vue` and drawn by `ui/src/components/NavMenu.vue`.
 A new page needs an entry there, or a link from a page that has one.
 
+#### Search for devices
+
+**Search for devices** on the Devices page (`/`) opens a dialog that names the networks in `discovery.networks`.
+A username (`admin` is filled in) and password are optional: they are tried on each found device that asks for a
+login and has none stored, and saved for each device that accepts them. A stored login is never replaced. A Gen1
+device receives the login unencrypted.
+
+The page shows the search while it runs, and the list reloads when it ends. The result says how many devices were
+found and how many are new, for how many the settings were read, and each device for which they were not, with the
+reason. For a device that still needs a login, search again with its password. One search runs at a time, and
+somebody who leaves the page and comes back sees the running search or the last result.
+
 #### Templates from a device import
 
 The device configuration page (`/devices/:id/config`) shows the last imported configuration. **Create template

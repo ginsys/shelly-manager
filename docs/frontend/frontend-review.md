@@ -199,6 +199,11 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
 ## 5. Features whose state is not obvious
 
+- **Search for devices is on the Devices page** (`components/devices/DeviceSearch.vue`, `api/discovery.ts`).
+  `POST /api/v1/discover` starts it, and the page reads `GET /api/v1/discover` every 2 seconds only while one
+  runs. The state is one database row, so every server answers alike. The password goes in the request and is not
+  kept by the page. A search started by `shelly-manager discover` is not recorded and does not show.
+
 - **Drift schedules run only when the scheduler is on, and the page now says whether it is.** The
   scheduler is off by default (`drift.scheduler_enabled`). The create, update, toggle and run-list
   routes work (ginsys/shelly-manager#279). The page reads `GET /api/v1/config/drift-scheduler` and,
