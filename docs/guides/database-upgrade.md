@@ -81,6 +81,16 @@ ALTER TABLE provisioner_agents CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_
 ALTER TABLE provisioning_tasks CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin;
 ```
 
+## Devices without a MAC address
+
+Step 5 lets several devices be stored without a MAC address. It changes only the `mac` column of
+`devices` and its index; on SQLite the column moves to the end of the table. On SQLite an index or
+view that you added on that column makes the step fail: drop it, start the server, and create it again.
+
+An older server goes on working on the upgraded database, and it can edit the devices without a MAC
+address. As before this release, it stores only one empty MAC address of its own: after one add
+without a MAC address, or one save that sends an empty `mac`, the next one answers 409.
+
 ## The repair of legacy schemas
 
 Step 1 repairs legacy schemas before GORM's AutoMigrate runs.

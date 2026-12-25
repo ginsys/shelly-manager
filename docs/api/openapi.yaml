@@ -439,7 +439,8 @@ components:
           type: string
         mac:
           type: string
-          pattern: '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'
+          pattern: '^$|^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'
+          description: Empty while the MAC address is not known.
         type:
           type: string
           example: SHSW-1
@@ -476,6 +477,7 @@ components:
           example: shelly.lan:8080
         mac:
           type: string
+          description: May be left out or empty. Several devices can have none.
         type:
           type: string
         name:
@@ -486,7 +488,6 @@ components:
           type: object
       required:
         - ip
-        - mac
 
     DeviceUpdate:
       type: object

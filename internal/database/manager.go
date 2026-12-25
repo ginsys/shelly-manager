@@ -642,8 +642,12 @@ func (m *Manager) DeleteDevice(id uint) error {
 	return nil
 }
 
-// GetDeviceByMAC retrieves a device by MAC address (legacy compatibility)
+// GetDeviceByMAC retrieves a device by MAC address (legacy compatibility). An empty MAC names no
+// device: several may have none.
 func (m *Manager) GetDeviceByMAC(mac string) (*Device, error) {
+	if mac == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
 	var device Device
 	start := time.Now()
 	result := m.GetDB().Where("mac = ?", mac).First(&device)
@@ -677,76 +681,108 @@ func (m *Manager) GetDeviceByMAC(mac string) (*Device, error) {
 // created is true when this call stored a new row and false when the device was already known.
 func (m *Manager) UpsertDeviceFromDiscovery(mac string, update DiscoveryUpdate, initialName string) (*Device, bool, error) {
 	start := time.Now()
-	var device Device
-	created := false
 
 	db := m.GetDB()
 	if db == nil {
 		return nil, false, fmt.Errorf("database connection is nil")
 	}
 
-	err := db.Where("mac = ?", mac).First(&device).Error
-
-	if err == gorm.ErrRecordNotFound {
-		// Create new device
-		device = Device{
-			MAC:      mac,
-			IP:       update.IP,
-			Type:     update.Type,
-			Name:     initialName,
-			Firmware: update.Firmware,
-			Status:   update.Status,
-			LastSeen: update.LastSeen,
-			Settings: "{}",
-		}
-		err = db.Create(&device).Error
-		created = err == nil
-		m.logger.WithFields(map[string]any{
-			"mac":       mac,
-			"ip":        update.IP,
-			"operation": "create",
-			"duration":  time.Since(start),
-			"component": "database",
-		}).Info("Created new device from discovery")
-	} else if err != nil {
-		// Database error
-		duration := time.Since(start)
-		m.logger.WithFields(map[string]any{
-			"mac":       mac,
-			"error":     err.Error(),
-			"duration":  duration,
-			"operation": "upsert",
-			"table":     "devices",
-			"component": "database",
-		}).Error("Database operation failed")
-		return nil, false, err
-	} else {
-		// Update existing device: the discovery columns and no other, so a column that another
-		// writer committed after the read above is not written back (ginsys/shelly-manager#572).
-		// The row that is returned is read again, so it carries the stored values.
-		err = m.UpdateDeviceDiscovery(device.ID, update)
-		if err == nil {
-			err = db.First(&device, device.ID).Error
-		}
-		m.logger.WithFields(map[string]any{
-			"mac":       mac,
-			"ip":        update.IP,
-			"operation": "update",
-			"duration":  time.Since(start),
-			"component": "database",
-		}).Info("Updated existing device from discovery")
+	device, created, again, err := m.upsertDiscovered(db, mac, update, initialName)
+	if again {
+		// Another writer came first, so what it stored is looked up.
+		device, created, _, err = m.upsertDiscovered(db, mac, update, initialName)
 	}
 
-	duration := time.Since(start)
-	m.logger.WithFields(map[string]any{
+	fields := map[string]any{
 		"mac":       mac,
-		"duration":  duration,
+		"ip":        update.IP,
+		"duration":  time.Since(start),
 		"operation": "upsert",
 		"table":     "devices",
 		"component": "database",
-	}).Debug("Device upsert from discovery completed")
+	}
+	if err != nil {
+		fields["error"] = err.Error()
+		m.logger.WithFields(fields).Error("Database operation failed")
+		return nil, false, err
+	}
+	m.logger.WithFields(fields).Debug("Device upsert from discovery completed")
+	return device, created, nil
+}
 
-	return &device, created, err
+// upsertDiscovered is one try of UpsertDeviceFromDiscovery. again is true when another writer
+// changed what it had looked up before it could write.
+func (m *Manager) upsertDiscovered(db *gorm.DB, mac string, update DiscoveryUpdate, initialName string) (device *Device, created, again bool, err error) {
+	var stored Device
+	err = db.Where("mac = ?", mac).First(&stored).Error
+	if err == nil {
+		// Update existing device: the discovery columns and no other, so a column that another
+		// writer committed after the read above is not written back (ginsys/shelly-manager#572).
+		// The row that is returned is read again, so it carries the stored values.
+		if err = m.UpdateDeviceDiscovery(stored.ID, update); err == nil {
+			err = db.First(&stored, stored.ID).Error
+		}
+		return &stored, false, false, err
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false, false, err
+	}
+
+	// A device added by hand without a MAC at this address is the one that was found
+	// (ginsys/shelly-manager#1023).
+	err = db.Select("id").Where("ip = ? AND "+deviceWithoutMAC, update.IP).First(&stored).Error
+	if err == nil {
+		if err = fillInDevice(db, stored.ID, mac, update); err != nil {
+			again = errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, gorm.ErrDuplicatedKey)
+			return nil, false, again, err
+		}
+		m.logger.WithFields(map[string]any{
+			"device_id": stored.ID,
+			"mac":       mac,
+			"ip":        update.IP,
+			"component": "database",
+		}).Info("A discovery filled in the MAC of a device that had none")
+		err = db.First(&stored, stored.ID).Error
+		return &stored, false, false, err
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false, false, err
+	}
+
+	stored = Device{
+		MAC:      mac,
+		IP:       update.IP,
+		Type:     update.Type,
+		Name:     initialName,
+		Firmware: update.Firmware,
+		Status:   update.Status,
+		LastSeen: update.LastSeen,
+		Settings: "{}",
+	}
+	if err = db.Create(&stored).Error; err != nil {
+		return nil, false, errors.Is(err, gorm.ErrDuplicatedKey), err
+	}
+	m.logger.WithFields(map[string]any{
+		"mac":       mac,
+		"ip":        update.IP,
+		"component": "database",
+	}).Info("Created new device from discovery")
+	return &stored, true, false, nil
+}
+
+// fillInDevice gives a device without a MAC the one found at its address, in one write with what the
+// discovery found. The MAC is a field a client edits, so the write moves updated_at. It reports
+// gorm.ErrRecordNotFound when the device has a MAC or another address by now.
+func fillInDevice(db *gorm.DB, id uint, mac string, update DiscoveryUpdate) error {
+	columns := map[string]any{
+		"mac": mac, "status": update.Status, "last_seen": update.LastSeen, "firmware": update.Firmware,
+	}
+	if update.Type != "" {
+		columns["type"] = update.Type
+	}
+	// writeDeviceColumns runs several statements on the handle: each gets this condition once.
+	still := db.Where("ip = ? AND "+deviceWithoutMAC, update.IP).Session(&gorm.Session{})
+	return writeDeviceColumns(still, id, columns, true)
 }
 
 // AddDiscoveredDevice adds a new discovered device (legacy compatibility)

@@ -157,8 +157,13 @@ func TestUpgradeProviders_ServersStartTogether(t *testing.T) {
 	testServersStartTogether(t, serverUpgradeTargets())
 }
 
-// The first start on a database of the last release changes no existing table, and a start on an
-// up-to-date database changes no schema at all.
+// macColumnStatements are what step 1 and step 5 run on an existing devices table, so that devices
+// without a MAC can be stored (devices_mac.go). They touch that column and its index only.
+const macColumnStatements = "idx_devices_mac|ALTER TABLE devices " +
+	"(ADD COLUMN mac_new|DROP COLUMN mac|RENAME COLUMN mac_new|MODIFY mac|ALTER COLUMN mac DROP NOT NULL)"
+
+// The first start on a database of the last release changes no existing table but the mac column of
+// devices, and a start on an up-to-date database changes no schema at all.
 func testOldAndUpToDateDatabase(t *testing.T, targets []upgradeTarget) {
 	for _, target := range targets {
 		t.Run(target.name+"/empty", func(t *testing.T) {
@@ -170,7 +175,8 @@ func testOldAndUpToDateDatabase(t *testing.T, targets []upgradeTarget) {
 			makeReleaseDatabase(t, cfg)
 
 			for _, statement := range schemaStatement.FindAllString(startOnce(t, cfg), -1) {
-				assert.Regexp(t, "schema_steps|export_contents|server_requirement|running_servers|websocket_keys", statement, "the first start changes an existing table")
+				assert.Regexp(t, "schema_steps|export_contents|server_requirement|running_servers|websocket_keys|"+macColumnStatements,
+					statement, "the first start changes an existing table")
 			}
 			assertReleaseRowsKept(t, cfg)
 			assert.Empty(t, schemaStatement.FindAllString(startOnce(t, cfg), -1), "the second start changes the schema")
