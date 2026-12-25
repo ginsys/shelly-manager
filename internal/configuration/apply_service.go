@@ -553,13 +553,13 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 			}
 			rebuilt, reconnectErr := hooks.Client(ctx, deviceID)
 			if reconnectErr != nil {
-				return nil, fmt.Errorf("the new login was stored but the client for it could not be built: %w", reconnectErr)
+				return nil, fmt.Errorf("%w but the client for it could not be built: %w", ErrLoginStored, reconnectErr)
 			}
 			// This client is built from a new read of the record, which can point elsewhere by now: as
 			// at the start of the apply, nothing more is sent until the device is shown to be the
 			// stored one.
 			if idErr := CheckDeviceIdentity(ctx, rebuilt, device.MAC); idErr != nil {
-				return nil, fmt.Errorf("the new login was stored, but the device was not restarted or checked: %w", idErr)
+				return nil, fmt.Errorf("%w, but the device was not restarted or checked: %w", ErrLoginStored, idErr)
 			}
 			return rebuilt, nil
 		})

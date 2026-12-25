@@ -15,6 +15,10 @@ import (
 // record has none. Nothing is sent to the device in that case.
 var ErrDeviceIdentity = errors.New("the device at the stored address is not the stored device")
 
+// ErrLoginStored marks an apply that stopped after the device took a new login and the login was
+// stored. The device was written to, whatever else the error holds.
+var ErrLoginStored = errors.New("the new login was stored")
+
 // IdentityReader is the part of a device client that tells which device answers.
 type IdentityReader interface {
 	GetInfo(ctx context.Context) (*shelly.DeviceInfo, error)

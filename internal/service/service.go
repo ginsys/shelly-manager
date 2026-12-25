@@ -958,8 +958,10 @@ func (s *ShellyService) clearRejectedLogin(device *database.Device, rejectedUser
 	}
 	// A cached client may carry the rejected login (a cache hit never refreshes the caller's
 	// snapshot), so it is dropped and the caller retries from the stored record.
-	device.Settings = record.Settings
 	s.dropClientLocked(device.IP)
+	// The address and the MAC address come with the settings, so that a retry that finds the record
+	// gone does not send its login to an older address.
+	device.IP, device.MAC, device.Settings = record.IP, record.MAC, record.Settings
 	return true
 }
 

@@ -201,12 +201,16 @@ func (d *movedDevice) GetConfig(ctx context.Context) (*shelly.DeviceConfig, erro
 // whose address moved meanwhile.
 type movedLoginHooks struct {
 	*fakeLoginHooks
-	other *movedDevice
+	other      *movedDevice
+	rebuildErr error // fails the build after the login is stored
 }
 
 func (h movedLoginHooks) Client(ctx context.Context, id uint) (ShellyClient, error) {
 	client, err := h.fakeLoginHooks.Client(ctx, id)
 	if len(h.stored) > 0 {
+		if h.rebuildErr != nil {
+			return nil, h.rebuildErr
+		}
 		return h.other, err
 	}
 	return client, err
@@ -236,11 +240,28 @@ func TestApplyDesiredConfig_ADeviceThatMovesAtTheLoginChangeIsNotRestarted(t *te
 
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrDeviceIdentity)
+	assert.ErrorIs(t, err, ErrLoginStored)
 	assert.Contains(t, err.Error(), "the new login was stored")
 	assert.Len(t, hooks.stored, 1)
 	assert.Equal(t, 0, other.reboots, "no restart command")
 	assert.Equal(t, 0, other.reads, "no configuration read")
 	assert.True(t, repo.devices[1].PendingReboot, "the reboot stays owed")
+}
+
+// The build of that client reads who answers too, so its failure can carry the identity refusal.
+func TestApplyDesiredConfig_ARebuildThatFailsAfterALoginChangeSaysTheLoginWasStored(t *testing.T) {
+	svc, repo := newServiceWithDesiredName(t, "tv-office")
+	setDesired(t, repo, loginDesired(BoolPtr(true), StringPtr("admin"), StringPtr(testLoginPassword)))
+	dev := newFakeGen1Device()
+	svc.SetLoginHooks(movedLoginHooks{
+		fakeLoginHooks: &fakeLoginHooks{dev: dev},
+		rebuildErr:     fmt.Errorf("authentication required: %w", ErrDeviceIdentity),
+	})
+
+	_, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHPLG-S")
+
+	assert.ErrorIs(t, err, ErrLoginStored)
+	assert.ErrorIs(t, err, ErrDeviceIdentity)
 }
 
 // No answer to that identity read shows nothing about who is there, so nothing more is sent.

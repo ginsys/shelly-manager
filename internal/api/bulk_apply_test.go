@@ -418,6 +418,9 @@ func TestBulkApplyOutcome_OneRowPerResult(t *testing.T) {
 		{"unsupported settings", nil, fmt.Errorf("x: %w", configuration.ErrUnsupportedSettings), bulkApplyRefused, storedTail, nil},
 		{"wrong device", nil, fmt.Errorf("x: %w", configuration.ErrDeviceIdentity), bulkApplyRefused, storedTail, nil},
 		{"apply running", nil, fmt.Errorf("x: %w", configuration.ErrApplyInProgress), bulkApplyRefused, storedTail, nil},
+		// The device took a new login first, so it was written to.
+		{"login stored, then another device", nil, fmt.Errorf("%w, but: %w", configuration.ErrLoginStored, configuration.ErrDeviceIdentity),
+			bulkApplyFailed, "did not end in a verified, recorded write", nil},
 		{"other error", nil, errors.New("verify failed: password hunter2 rejected"), bulkApplyFailed, "did not end in a verified, recorded write", nil},
 	}
 	for _, row := range rows {
