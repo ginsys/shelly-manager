@@ -96,8 +96,8 @@ uncomment the two lines for it in `compose.yaml`. The agent must be able to read
 
 When you renew the CA, write the new certificate into the same file, for example with `cp new-ca.crt ca.crt`:
 the running agent takes it at its next request. A file that you move over `ca.crt` does not reach the container;
-run `docker compose up -d --force-recreate` then. The agent keeps trusting the old certificate until it
-restarts, so after the key of your CA leaked, run `docker compose up -d --force-recreate` as well.
+run `docker compose up -d --force-recreate` then. The agent keeps trusting the certificate it started with until
+it restarts, so after the key of your CA leaked, run `docker compose up -d --force-recreate` as well.
 
 ## 4. Start it and approve it
 
