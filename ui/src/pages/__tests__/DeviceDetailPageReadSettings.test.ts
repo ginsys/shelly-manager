@@ -180,6 +180,29 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the record when the settings read ends before the first read of the returned page', async () => {
+    let finish!: () => void
+    vi.mocked(readDeviceSettings).mockReturnValue(new Promise<void>((resolve) => { finish = resolve }))
+    const wrapper = await openPage()
+    await wrapper.get('[data-testid="read-settings"]').trigger('click')
+    await wrapper.vm.$router.push('/devices')
+
+    let answer!: () => void
+    vi.mocked(getDevice)
+      .mockReset()
+      .mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve({ ...device }) }))
+      .mockRejectedValue(new Error('down'))
+    await wrapper.vm.$router.push('/devices/7')
+    finish()
+    await flushPromises()
+    answer()
+    await flushPromises()
+
+    // The button is on only for a record that loaded.
+    expect(wrapper.get('[data-testid="read-settings"]').attributes('disabled')).toBeUndefined()
+    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(2)
+  })
+
   it('shows no result of an earlier visit', async () => {
     vi.mocked(readDeviceSettings).mockResolvedValue()
     const wrapper = await openPage()

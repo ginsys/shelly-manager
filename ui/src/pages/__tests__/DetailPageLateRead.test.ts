@@ -195,6 +195,9 @@ describe.each(kinds)('$kind detail page: a read that answers late', (k) => {
     k.loadList()
     await open('2')
     await answer(reads[0])
+    // As before this fix, the page waits for a running list read, as it does for its own acts.
+    expect(page.text()).toContain('Loading...')
+    expect(page.text()).not.toContain(k.name('2'))
     await fail(lists[0] as Held, 'the list read failed')
 
     expect(page.text()).not.toContain('the list read failed')
