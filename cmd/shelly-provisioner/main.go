@@ -613,12 +613,8 @@ func pollForTasks(ctx context.Context) error {
 		"component":  "agent",
 	}).Info("Received provisioning tasks from API server")
 
-	// A task that is handed out again was started again: the result of its earlier run must not end this one.
-	for _, task := range tasks {
-		delete(unsent, task.ID)
-	}
-
-	// Every task runs, also when a result cannot be sent: a claimed task is not handed out again.
+	// Every task runs, also when a result cannot be sent: a claimed task is not handed out again. The run of a
+	// task that was started again replaces the result that is held for it.
 	for _, task := range tasks {
 		if outcome, err := processTask(ctx, task); err != nil {
 			logger.WithFields(map[string]any{
@@ -803,39 +799,34 @@ func processDeviceDiscoveryTask(ctx context.Context, task *provisioning.Provisio
 		"component":     "agent",
 	}).Info("Device discovery completed")
 
-	// Convert UnprovisionedDevice to DiscoveredDevice and report to API server
-	if len(devices) > 0 && apiClient != nil && apiClient.IsRegistered() {
-		discoveredDevices := make([]*provisioning.DiscoveredDevice, 0, len(devices))
-		for _, device := range devices {
-			discoveredDevice := &provisioning.DiscoveredDevice{
-				MAC:        device.MAC,
-				SSID:       device.SSID,
-				Model:      device.Model,
-				Generation: device.Generation,
-				IP:         device.IP,
-				Signal:     device.Signal,
-				Discovered: device.Discovered,
-			}
-			discoveredDevices = append(discoveredDevices, discoveredDevice)
-		}
-
-		// Report discovered devices to API server
-		if err := apiClient.ReportDiscoveredDevices(task.ID, discoveredDevices); err != nil {
-			logger.WithFields(map[string]any{
-				"task_id":      task.ID,
-				"device_count": len(discoveredDevices),
-				"error":        err.Error(),
-				"component":    "agent",
-			}).Error("Failed to report discovered devices to API server")
-			// Don't return error - discovery task still completed successfully
-		} else {
-			logger.WithFields(map[string]any{
-				"task_id":      task.ID,
-				"device_count": len(discoveredDevices),
-				"component":    "agent",
-			}).Info("Successfully reported discovered devices to API server")
-		}
+	if len(devices) == 0 {
+		return nil
 	}
+
+	// Convert UnprovisionedDevice to DiscoveredDevice and report to API server
+	discoveredDevices := make([]*provisioning.DiscoveredDevice, 0, len(devices))
+	for _, device := range devices {
+		discoveredDevice := &provisioning.DiscoveredDevice{
+			MAC:        device.MAC,
+			SSID:       device.SSID,
+			Model:      device.Model,
+			Generation: device.Generation,
+			IP:         device.IP,
+			Signal:     device.Signal,
+			Discovered: device.Discovered,
+		}
+		discoveredDevices = append(discoveredDevices, discoveredDevice)
+	}
+
+	// Nothing is kept to send later, so a task whose devices the manager does not have must not read as done.
+	if err := apiClient.ReportDiscoveredDevices(task.ID, discoveredDevices); err != nil {
+		return fmt.Errorf("devices were found but could not be sent, so start the task again: %w", err)
+	}
+	logger.WithFields(map[string]any{
+		"task_id":      task.ID,
+		"device_count": len(discoveredDevices),
+		"component":    "agent",
+	}).Info("Successfully reported discovered devices to API server")
 
 	return nil
 }

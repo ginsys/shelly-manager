@@ -476,7 +476,8 @@ func keepLateReport(task *ProvisioningTask, status string, report map[string]int
 }
 
 // completeTask completes the task of that id which the actor may complete; none is no error. A setup task
-// and a canceled one stay as they are: a discovery report cannot have done them.
+// and a canceled one stay as they are: a discovery report cannot have done them. So does a pending task when
+// the report carries an agent token: it is the scan of an earlier run.
 func completeTask(tx *gorm.DB, actor ProvisionerActor, agentID, taskID string, now time.Time) error {
 	named := tx.Clauses(forUpdate()).Where("task_id = ?", taskID)
 	if !actor.Privileged {
@@ -489,6 +490,9 @@ func completeTask(tx *gorm.DB, actor ProvisionerActor, agentID, taskID string, n
 	if task.Type == "provision_device" || task.Type == "provision_named_device" || canceled(task) {
 		return nil
 	}
+	if actor.TokenHash != "" && task.Status == "pending" {
+		return nil
+	}
 	if task.Status != "completed" {
 		dropOutcome(&task)
 	}
@@ -499,8 +503,8 @@ func completeTask(tx *gorm.DB, actor ProvisionerActor, agentID, taskID string, n
 
 // ReportDiscovered records the devices an agent found and completes the task it names, if that task is
 // assigned to the reporting agent (the admin key may complete any) and is neither a setup task nor
-// canceled. It returns how many devices were stored and why the others were not; a device that fails is
-// rolled back alone.
+// canceled, nor pending when the report carries an agent token. It returns how many devices were stored and
+// why the others were not; a device that fails is rolled back alone.
 func (s *ProvisionerStore) ReportDiscovered(ctx context.Context, actor ProvisionerActor, agentID, taskID string, devices []DiscoveredDevice, now time.Time) (int, []error, error) {
 	persisted := 0
 	var failures []error
