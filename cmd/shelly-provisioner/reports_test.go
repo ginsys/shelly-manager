@@ -38,8 +38,9 @@ type reportManager struct {
 	polls   int
 	reports []sentReport
 	answer  func(task string, attempt int) int
-	// upload answers the report of discovered devices.
-	upload int
+	// upload answers the report of discovered devices; zero accepts it. uploads counts those reports.
+	upload  int
+	uploads int
 }
 
 func (m *reportManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -58,8 +59,13 @@ func (m *reportManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.polls++
 		_, _ = fmt.Fprintf(w, `{"success":true,"data":{"agent_id":"a","tasks":[%s]}}`, tasks)
 	case r.URL.Path == "/api/v1/provisioner/discovered-devices":
-		w.WriteHeader(m.upload)
-		_, _ = w.Write([]byte(`{"success":false}`))
+		m.uploads++
+		code := m.upload
+		if code == 0 {
+			code = http.StatusOK
+		}
+		w.WriteHeader(code)
+		_, _ = fmt.Fprintf(w, `{"success":%t,"data":{}}`, code == http.StatusOK)
 	case strings.HasSuffix(r.URL.Path, "/status"):
 		sent := sentReport{Task: strings.Split(r.URL.Path, "/")[5], Code: http.StatusOK}
 		body, _ := io.ReadAll(r.Body)
@@ -300,9 +306,9 @@ func (emptyAir) GetAvailableNetworks(context.Context) ([]provisioning.WiFiNetwor
 	return nil, nil
 }
 
-// A discovery whose devices the manager does not have must not read as done: nothing is kept to send later.
+// A discovery whose devices the manager did not confirm must not read as done: nothing is kept to send later.
 func TestADiscoveryWhoseDevicesAreNotReportedFails(t *testing.T) {
-	const notSent = "found but could not be sent"
+	const notConfirmed = "did not confirm"
 
 	t.Run("the upload is refused", func(t *testing.T) {
 		manager := &reportManager{batches: []string{fails("scan-refused", "discover_devices")}, upload: http.StatusInternalServerError}
@@ -312,7 +318,7 @@ func TestADiscoveryWhoseDevicesAreNotReportedFails(t *testing.T) {
 		got := manager.of("scan-refused")
 		require.Len(t, got, 1)
 		assert.Equal(t, "failed", got[0].Status)
-		assert.Contains(t, got[0].Error, notSent)
+		assert.Contains(t, got[0].Error, notConfirmed)
 	})
 
 	t.Run("the agent is no longer registered", func(t *testing.T) {
@@ -326,11 +332,13 @@ func TestADiscoveryWhoseDevicesAreNotReportedFails(t *testing.T) {
 		agentOf(t, manager)
 
 		require.NoError(t, pollForTasks(context.Background()))
+		assert.Empty(t, manager.of("scan-unknown"), "not registered: nothing is sent in this poll")
 		require.NoError(t, pollForTasks(context.Background()))
 		got := manager.of("scan-unknown")
 		require.Len(t, got, 1)
 		assert.Equal(t, "failed", got[0].Status)
-		assert.Contains(t, got[0].Error, notSent)
+		assert.Contains(t, got[0].Error, notConfirmed)
+		assert.Zero(t, manager.uploads, "an agent that is not registered uploads nothing")
 	})
 
 	t.Run("nothing is found", func(t *testing.T) {

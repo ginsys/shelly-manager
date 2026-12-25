@@ -167,10 +167,10 @@ shown in the task's result.
 
 **A result can come late.** While the agent cannot send it, the task can read as still running (`assigned` in the
 API), also when the device is set up. The agent keeps the result and sends it at a later poll, and the task then
-reads `completed` or `failed`. An agent that is restarted before that loses the result, and a result that the
-server refuses is not sent again: if the task stays as it is, look for the device, then cancel the task. If you set
-a task to `pending` again before its old result arrives, the server refuses the old result and the agent runs the
-task again.
+reads `completed` or `failed`. An agent that is restarted before that loses the result. A result that the server
+rejects for good (for example, because the task is no longer this agent's) is not sent again. In both cases, if the
+task stays as it is, look for the device, then cancel the task. If you set a task to `pending` again before its old
+result arrives, the server refuses the old result and the agent runs the task again.
 
 The server keeps the password only until the task ends, and no answer to you, in the web page or through the
 API, shows it. A

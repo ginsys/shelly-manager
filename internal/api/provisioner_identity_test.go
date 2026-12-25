@@ -203,7 +203,7 @@ func TestAgentIdentity_ReportIsFiledUnderTheCallersOwnId(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, report("agent-a", "", idAgentHdr(tokenB)), "B files devices under A")
 	assert.Equal(t, http.StatusUnauthorized, report("agent-a", "", idAgentHdr("")), "the shared key alone")
 
-	// A claims its task first: a report completes none that waits, whoever sends it.
+	// A claims its task first: an agent's report completes none that waits.
 	code, body := idCall(t, srv, "GET", "/api/v1/provisioner/agents/agent-a/tasks", "", idAgentHdr(tokenA))
 	require.Equal(t, http.StatusOK, code, body)
 
