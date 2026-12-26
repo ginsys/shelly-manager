@@ -1662,9 +1662,10 @@ paths:
                 $ref: '#/components/schemas/APIResponse'
         '409':
           description: >-
-            The device refuses the stored login and the device at the stored address is not
-            the stored device (error code CONFLICT). Its MAC differs, it reports none, or the
-            record has none.
+            The device at the stored address is not the stored device (error code CONFLICT).
+            Its MAC differs, it reports none, or the record has none. Where the device has a
+            login, this is found before the login is sent. A device without one is read as it
+            answers.
           content:
             application/json:
               schema:
@@ -1734,9 +1735,10 @@ paths:
                 $ref: '#/components/schemas/APIResponse'
         '409':
           description: >-
-            The device refuses the stored login and the device at the stored address is not
-            the stored device (error code CONFLICT). Its MAC differs, it reports none, or the
-            record has none.
+            The device at the stored address is not the stored device (error code CONFLICT).
+            Its MAC differs, it reports none, or the record has none. Where the device has a
+            login, this is found before the login is sent. A device without one is read as it
+            answers.
           content:
             application/json:
               schema:
@@ -1847,9 +1849,10 @@ paths:
                 $ref: '#/components/schemas/APIResponse'
         '409':
           description: >-
-            The device refuses the stored login and the device at the stored address is not
-            the stored device (error code CONFLICT). Its MAC differs, it reports none, or the
-            record has none.
+            The device at the stored address is not the stored device (error code CONFLICT).
+            Its MAC differs, it reports none, or the record has none. Where the device has a
+            login, this is found before the login is sent. A device without one is read as it
+            answers.
           content:
             application/json:
               schema:
@@ -1903,9 +1906,10 @@ paths:
                 $ref: '#/components/schemas/APIResponse'
         '409':
           description: >-
-            The device refuses the stored login and the device at the stored address is not
-            the stored device (error code CONFLICT). Its MAC differs, it reports none, or the
-            record has none.
+            The device at the stored address is not the stored device (error code CONFLICT).
+            Its MAC differs, it reports none, or the record has none. Where the device has a
+            login, this is found before the login is sent. A device without one is read as it
+            answers.
           content:
             application/json:
               schema:

@@ -447,7 +447,8 @@ func TestShellyService_getClient_UsesLegacyDeviceCredentials(t *testing.T) {
 		seen = append(seen, user+":"+pass)
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(w, `{"type":"SHPLG-S","mac":"DCAA2E000000","auth":true,"fw":"1.14.0"}`)
+		// The MAC of createTestDevice: only that device is sent a login (ginsys/shelly-manager#1046).
+		_, _ = fmt.Fprint(w, `{"type":"SHPLG-S","mac":"68C63A123456","auth":true,"fw":"1.14.0"}`)
 	}))
 	defer server.Close()
 
@@ -469,10 +470,14 @@ func TestShellyService_getClient_UsesLegacyDeviceCredentials(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(seen) == 0 {
+	if len(seen) < 2 {
 		t.Fatal("the client sent no request to the device")
 	}
-	for _, got := range seen {
+	// The first request reads who answers and carries no login.
+	if seen[0] != ":" {
+		t.Errorf("the identity read sent credentials %q, want none", seen[0])
+	}
+	for _, got := range seen[1:] {
 		if got != "legacy:legacypw" {
 			t.Errorf("request sent credentials %q, want legacy:legacypw", got)
 		}

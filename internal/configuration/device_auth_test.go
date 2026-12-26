@@ -43,8 +43,10 @@ func TestCreateClientForDevice_UsesLegacyDeviceCredentials(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	require.NotEmpty(t, seen, "the client sent no request to the device")
-	for _, got := range seen {
+	require.Greater(t, len(seen), 1, "the client sent no request to the device")
+	// The first request reads who answers and carries no login (ginsys/shelly-manager#1046).
+	require.Equal(t, ":", seen[0])
+	for _, got := range seen[1:] {
 		require.Equal(t, "legacy:legacypw", got)
 	}
 }

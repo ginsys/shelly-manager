@@ -918,6 +918,14 @@ func (s *Service) createClientForDevice(deviceID uint) (shelly.Client, error) {
 		}
 	}
 
+	// The client sends its login to whatever answers at the address, so that has to be the stored
+	// device (ginsys/shelly-manager#1046).
+	if settings.AuthUser != "" && settings.AuthPass != "" {
+		if err := CheckAddressIdentity(context.Background(), settings.Gen, device.IP, device.MAC); err != nil {
+			return nil, err
+		}
+	}
+
 	// Create appropriate client based on generation
 	switch settings.Gen {
 	case 1:

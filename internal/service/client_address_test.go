@@ -92,8 +92,12 @@ func TestGetClient_AMACThatChangesDuringTheReadSavesNoLogin(t *testing.T) {
 		changeRecord(t, service, device.ID, map[string]any{"mac": identityOtherMAC})
 	}
 
-	if _, err := service.getClient(device); err != nil {
-		t.Fatalf("getClient failed: %v", err)
+	// The check for the old MAC address does not count, and the one for the new refuses.
+	if _, err := service.getClient(device); !errors.Is(err, configuration.ErrDeviceIdentity) {
+		t.Fatalf("got %v, want an error wrapping ErrDeviceIdentity", err)
+	}
+	if _, reads := dev.counts(); reads != 0 {
+		t.Errorf("the login was sent in %d reads", reads)
 	}
 	if user, _ := storedLogin(t, service, device.ID); user != "" {
 		t.Errorf("the stored login is %q, want none", user)
@@ -142,29 +146,28 @@ func TestGetClient_ALoginThatCouldNotBeSavedIsSavedLater(t *testing.T) {
 	}
 }
 
-// Another device keeps its cached client: it is not read again at every request.
-func TestGetClient_AnotherDeviceIsNotProbedAtEveryRequest(t *testing.T) {
+// Another device gets no client, so every request reads it once, without a login, and nothing else.
+func TestGetClient_AnotherDeviceIsReadOnceAtEveryRequest(t *testing.T) {
 	dev := &identityDevice{mac: identityOtherMAC, login: "cfg:cfgpw"}
-	var probes atomic.Int32
+	var probes, others atomic.Int32
 	address := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.UserAgent() == identityProbeUserAgent {
+		if _, _, hasLogin := r.BasicAuth(); r.UserAgent() == identityProbeUserAgent && !hasLogin {
 			probes.Add(1)
+		} else {
+			others.Add(1)
 		}
 		dev.handler(w, r)
 	})
 	service, device := serviceWithDeviceAt(t, address, identityStoredMAC, `{"gen":1,"auth_enabled":true}`)
 	configLogin(service)
 
-	first, err := service.getClient(device)
-	if err != nil {
-		t.Fatalf("getClient failed: %v", err)
+	for range 2 {
+		if _, err := service.getClient(device); !errors.Is(err, configuration.ErrDeviceIdentity) {
+			t.Fatalf("got %v, want an error wrapping ErrDeviceIdentity", err)
+		}
 	}
-	second, err := service.getClient(device)
-	if err != nil {
-		t.Fatalf("the second getClient failed: %v", err)
-	}
-	if first != second || probes.Load() != 1 {
-		t.Errorf("same client = %t, identity reads = %d; want true and 1", first == second, probes.Load())
+	if probes.Load() != 2 || others.Load() != 0 {
+		t.Errorf("identity reads = %d, other requests = %d; want 2 and 0", probes.Load(), others.Load())
 	}
 	if user, _ := storedLogin(t, service, device.ID); user != "" {
 		t.Errorf("the stored login is %q, want none", user)

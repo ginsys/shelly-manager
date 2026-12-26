@@ -69,7 +69,7 @@ var (
 
 // The identity error has three causes: another MAC answered, the record has no MAC, the device
 // reports none. Every handler answers each of them 409 CONFLICT with the identity text, whether the
-// device also refuses the saved login (the reads reach the error that way) or not.
+// device would also refuse the saved login or not: it is not sent one (ginsys/shelly-manager#1046).
 func TestDeviceRoutes_AnswerTheIdentityErrorWith409(t *testing.T) {
 	causes := []struct {
 		name, stored, reports, want string
@@ -80,7 +80,7 @@ func TestDeviceRoutes_AnswerTheIdentityErrorWith409(t *testing.T) {
 	}
 	routes := []struct {
 		deviceRoute
-		refusing bool // the device refuses the saved login, as the reads need to reach the error
+		refusing bool // the device would refuse the saved login
 	}{
 		{statusRoute, true}, {energyRoute, true}, {currentRoute, true}, {normalizedRoute, true},
 		{applyRoute, false}, {applyRoute, true}, {verifyRoute, false}, {verifyRoute, true}, {controlRoute, false},

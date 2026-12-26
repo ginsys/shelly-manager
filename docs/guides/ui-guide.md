@@ -116,7 +116,9 @@ the last result.
 of that device into the manager. It writes nothing to the device. **Save Login** on the same page stores the login
 and reads nothing.
 
-While the read runs, the button is disabled. The page then says that the settings were read, or why not:
+While the read runs, the button is disabled. You can leave the page meanwhile: back on it, the button stays disabled
+until the read ends, and the result of a read that ended while you were away is not shown. Otherwise the page says
+that the settings were read, or why not:
 
 - A login is needed, or the saved login or the configured one was refused: enter the device's login in the
   **Device Login** card and press the button again. A refused login stays stored.

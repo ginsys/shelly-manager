@@ -402,9 +402,11 @@ func (s *ShellyService) cachedClientLocked(device *database.Device) (shelly.Clie
 // older snapshot of the record.
 type cachedClient struct {
 	client shelly.Client
-	auth   bool
-	user   string
-	pass   string
+	// gen is the generation that the client speaks. Discovery can correct the stored one.
+	gen  int
+	auth bool
+	user string
+	pass string
 	// saveOwed marks a client whose configured login is still to be saved: the next lookup builds
 	// a new one and tries again.
 	saveOwed bool
@@ -429,18 +431,20 @@ func (s *ShellyService) reloadRecord(device *database.Device) error {
 	return fmt.Errorf("failed to reload device %d: %w", device.ID, err)
 }
 
-// builtWithLocked reports whether client is still the cached one at ip and was built with the login
-// that settings holds. The connection test reads a path that a Shelly answers without a login, so it
-// passes for a client that lacks the login saved since, on this server or another
-// (ginsys/shelly-manager#1030). The caller holds clientMu.
+// builtWithLocked reports whether client is still the cached one at ip and was built with the
+// generation and the login that settings holds. Neither the connection test nor the identity read
+// that takes its place shows either: a Shelly answers both without a login, so they pass for a
+// client that lacks the login saved since, on this server or another (ginsys/shelly-manager#1030),
+// and for one that speaks the protocol of another generation (ginsys/shelly-manager#1047). The
+// caller holds clientMu.
 func (s *ShellyService) builtWithLocked(ip string, client shelly.Client, settings string) bool {
 	stored, err := parseClientSettings(settings)
 	if err != nil {
 		return false
 	}
 	entry := s.clients[ip]
-	return entry.client == client && !entry.saveOwed && entry.auth == stored.AuthEnabled &&
-		entry.user == stored.AuthUser && entry.pass == stored.AuthPass
+	return entry.client == client && !entry.saveOwed && entry.gen == stored.Gen &&
+		entry.auth == stored.AuthEnabled && entry.user == stored.AuthUser && entry.pass == stored.AuthPass
 }
 
 // rejectedLogin returns the saved login that the cached client was built with. ok is false when
@@ -462,7 +466,7 @@ func (s *ShellyService) storeClientLocked(device *database.Device, client shelly
 	s.dropClientLocked(device.IP)
 	// A settings text that does not parse never gets this far; auth then stays false.
 	settings, _ := parseClientSettings(device.Settings)
-	s.clients[device.IP] = cachedClient{client: client, auth: settings.AuthEnabled, user: user, pass: pass}
+	s.clients[device.IP] = cachedClient{client: client, gen: settings.Gen, auth: settings.AuthEnabled, user: user, pass: pass}
 	if device.ID == 0 {
 		return
 	}
@@ -698,10 +702,18 @@ func (s *ShellyService) getClientWithRetry(device *database.Device, allowRetry b
 
 	if exists {
 		if current {
-			// Test if existing client still works
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			if err := client.TestConnection(ctx); err == nil {
+			// Test if existing client still works. The test of a client that carries a login would
+			// send it to whatever answers, so the identity read, which carries none, takes its place.
+			var err error
+			settings, _ := parseClientSettings(device.Settings) // current: it parses
+			if user, _, _ := s.loginToSend(settings); user != "" {
+				err = s.checkStoredIdentity(device)
+			} else {
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				err = client.TestConnection(ctx)
+			}
+			if err == nil {
 				return client, nil
 			}
 		}
@@ -713,35 +725,56 @@ func (s *ShellyService) getClientWithRetry(device *database.Device, allowRetry b
 		s.beforeClientBuild()
 	}
 
-	// A login that the global configuration supplies is saved only for the stored device. The
-	// identity is read here, before the lock, because it is a network call and clientMu is shared
-	// by every device: one silent device must not stall the others. A record that the read below
-	// finds in need of a save, but that this read did not cover, saves nothing this time.
-	var identityRead bool
-	var identityErr error
-	readIP, readMAC := device.IP, device.MAC
-	if s.mayAdoptConfigLogin(device) {
-		identityRead, identityErr = true, s.checkStoredIdentity(device)
-	}
+	// A login is sent only to a device that has just shown the stored MAC address in a read without
+	// one (ginsys/shelly-manager#1046). That read is a network call and clientMu is shared by every
+	// device, so it runs before the lock: one silent device must not stall the others. Under the
+	// lock the record is read again, and a read made for another address or MAC address does not
+	// count. The device can still change between that read and the next request.
+	var settings clientSettings
+	var authUser, authPass string
+	var configured bool // the login comes from the configuration: it is saved if it works
+	var checked bool
+	var checkedIP, checkedMAC string
+	for try := 1; ; try++ {
+		before, parseErr := parseClientSettings(device.Settings)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		if user, _, _ := s.loginToSend(before); user != "" {
+			if err := s.checkStoredIdentity(device); err != nil {
+				return nil, err
+			}
+			checked, checkedIP, checkedMAC = true, device.IP, device.MAC
+		}
 
-	// Create new client based on generation
-	// The cache lock is released once the client is cached: the connection test and the retry
-	// below run without it, because the retry takes the lock again.
-	s.clientMu.Lock()
+		// The cache lock is released once the client is cached: the connection test and the retry
+		// below run without it, because the retry takes the lock again.
+		s.clientMu.Lock()
 
-	// The device passed in may predate a credential update. UpdateDeviceAuth writes the
-	// database and then clears the cache under this lock, so a reload here sees the new login,
-	// or the clear runs after the publish below and removes the client built from the old one.
-	// A failed reload is an error: the old settings could be the ones the update replaced. A
-	// device that the database does not hold has no update to miss, because UpdateDeviceAuth
-	// refuses it, so its own settings stand.
-	if loadErr := s.reloadRecord(device); loadErr != nil {
+		// The device passed in may predate a credential update. UpdateDeviceAuth writes the
+		// database and then clears the cache under this lock, so a reload here sees the new login,
+		// or the clear runs after the publish below and removes the client built from the old one.
+		// A failed reload is an error: the old settings could be the ones the update replaced. A
+		// device that the database does not hold has no update to miss, because UpdateDeviceAuth
+		// refuses it, so its own settings stand.
+		if loadErr := s.reloadRecord(device); loadErr != nil {
+			s.clientMu.Unlock()
+			return nil, loadErr
+		}
+		settings, parseErr = parseClientSettings(device.Settings)
+		if parseErr != nil {
+			s.clientMu.Unlock()
+			return nil, parseErr
+		}
+		authUser, authPass, configured = s.loginToSend(settings)
+		if authUser == "" || (checked && device.IP == checkedIP && device.MAC == checkedMAC) {
+			break // with the lock held
+		}
 		s.clientMu.Unlock()
-		return nil, loadErr
-	}
-	// The identity read was made for another address or MAC address: it counts as not made.
-	if device.IP != readIP || device.MAC != readMAC {
-		identityRead, identityErr = false, nil
+		if try == 3 {
+			return nil, fmt.Errorf("%w: the device record changed while the device was identified; try again",
+				configuration.ErrDeviceIdentity)
+		}
 	}
 
 	// Check again in case another goroutine created it
@@ -750,49 +783,14 @@ func (s *ShellyService) getClientWithRetry(device *database.Device, allowRetry b
 		return client, nil
 	}
 
-	// Parse device settings to get generation and auth info
-	settings, parseErr := parseClientSettings(device.Settings)
-	if parseErr != nil {
-		s.clientMu.Unlock()
-		return nil, parseErr
-	}
-
-	// Determine auth credentials to use
-	var authUser, authPass string
-	var saveCredentials bool
-
-	if settings.AuthEnabled {
-		// First try device-specific credentials if available
-		if settings.AuthUser != "" && settings.AuthPass != "" {
-			authUser = settings.AuthUser
-			authPass = settings.AuthPass
-			s.logger.WithFields(map[string]any{
-				"device_id":       device.ID,
-				"device_ip":       device.IP,
-				"has_saved_creds": true,
-				"component":       "service",
-			}).Debug("Using saved device credentials")
-		} else if s.Config.Provisioning.AuthEnabled {
-			// Fall back to global config credentials
-			authUser = s.Config.Provisioning.AuthUser
-			authPass = s.Config.Provisioning.AuthPassword
-			saveCredentials = true // Mark to save if they work
-			s.logger.WithFields(map[string]any{
-				"device_id":    device.ID,
-				"device_ip":    device.IP,
-				"using_config": true,
-				"has_password": authPass != "",
-				"component":    "service",
-			}).Debug("Using config credentials")
-		} else {
-			s.logger.WithFields(map[string]any{
-				"device_id":           device.ID,
-				"device_ip":           device.IP,
-				"auth_enabled":        settings.AuthEnabled,
-				"config_auth_enabled": s.Config.Provisioning.AuthEnabled,
-				"component":           "service",
-			}).Warn("Device requires auth but no credentials available")
-		}
+	fields := map[string]any{"device_id": device.ID, "device_ip": device.IP, "component": "service"}
+	switch {
+	case configured:
+		s.logger.WithFields(fields).Debug("Using config credentials")
+	case authUser != "":
+		s.logger.WithFields(fields).Debug("Using saved device credentials")
+	case settings.AuthEnabled:
+		s.logger.WithFields(fields).Warn("Device requires auth but no credentials available")
 	}
 
 	// Create appropriate client based on generation
@@ -804,7 +802,7 @@ func (s *ShellyService) getClientWithRetry(device *database.Device, allowRetry b
 
 	// Test the connection to verify credentials work
 	var saveOwed bool
-	if saveCredentials && authUser != "" {
+	if configured {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 
@@ -812,14 +810,13 @@ func (s *ShellyService) getClientWithRetry(device *database.Device, allowRetry b
 		_, err := client.GetStatus(ctx)
 		if err == nil {
 			// The login works on whatever answers at this address: it is kept for the stored
-			// device only.
-			if s.keepWorkingLoginLocked(device, authUser, authPass, identityRead, identityErr) {
+			// device only, which the read above has shown to be there.
+			if s.keepWorkingLoginLocked(device, authUser, authPass, checked, nil) {
 				settings.AuthUser = authUser
 				settings.AuthPass = authPass
 			} else {
-				// The next request tries the save again. Not after an identity read that refused or
-				// failed: that would read the device at every request.
-				saveOwed = identityErr == nil && device.ID != 0
+				// The next request tries the save again.
+				saveOwed = device.ID != 0
 			}
 		} else if shelly.IsAuthError(err) {
 			s.logger.WithFields(map[string]any{
@@ -1065,6 +1062,11 @@ func (s *ShellyService) ControlDevice(deviceID uint, action string, params map[s
 		if !known || s.clearRejectedLogin(device, rejectedUser, rejectedPass) {
 			// Get new client and retry
 			client, err = s.getClient(device)
+			// The builder refuses another device before it sends a login: that is the answer, not the
+			// refused login that led here.
+			if errors.Is(err, configuration.ErrDeviceIdentity) {
+				return err
+			}
 			if err == nil {
 				// getClient reads the record again. A command goes only to the stored device.
 				if device.IP != checkedIP || device.MAC != checkedMAC {
@@ -1164,7 +1166,7 @@ func (s *ShellyService) GetDeviceStatus(deviceID uint) (map[string]interface{}, 
 	// Get or create client
 	client, err := s.getClient(device)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create client: %w", err)
+		return nil, unansweredOr(device, fmt.Errorf("failed to create client: %w", err))
 	}
 
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
@@ -1215,7 +1217,7 @@ func (s *ShellyService) GetDeviceEnergy(deviceID uint, channel int) (*shelly.Ene
 	// Get or create client
 	client, err := s.getClient(device)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create client: %w", err)
+		return nil, unansweredOr(device, fmt.Errorf("failed to create client: %w", err))
 	}
 
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)

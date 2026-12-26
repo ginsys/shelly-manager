@@ -125,7 +125,9 @@ func TestGetClient_AuthEnabledSettings(t *testing.T) {
 	// Try to get client
 	client, err := service.getClient(device)
 
-	// Should succeed
-	require.NoError(t, err, "getClient should succeed with auth settings")
-	require.NotNil(t, client, "Client should be created with auth settings")
+	// Nothing shows that the stored device is at the address, so no client with a login is built
+	// (ginsys/shelly-manager#1046).
+	require.Error(t, err, "getClient should fail when the identity of the device cannot be read")
+	assert.Contains(t, err.Error(), "could not read the device's identity")
+	require.Nil(t, client, "No client with a login should be built")
 }
