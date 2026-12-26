@@ -297,10 +297,10 @@ page imports still counts. The Playwright spec is what proves the links are rend
   search gives are suggestions), an address as the server judges it, and a MAC address of 12
   hexadecimal digits with or without separators. A refused save shows the server's reason. The list
   search finds a MAC address with or without separators (ginsys/shelly-manager#1025).
-- **"Rename"**, on the devices page and on the page of one device, is the only change these pages
-  make to a known device's record: it has the name alone and says that the device's own name,
-  hostname and MQTT ID stay as they are. A search keeps the name, and writes type and address again,
-  so the pages ask for neither (ginsys/shelly-manager#1063).
+- **"Rename"**, on the devices page and on the page of one device, took the place of the edit form:
+  it has the name alone and says that the device's own name, hostname and MQTT ID stay as they are.
+  A search keeps the name, and writes type and address again, so the pages ask for neither
+  (ginsys/shelly-manager#1063).
 
   ![The rename dialog of a device](images/1063-device-rename-dialog.png)
 - **Bulk operations** work from the devices page: a select column, a select-all for the visible rows

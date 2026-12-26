@@ -18,6 +18,7 @@ vi.mock('@/api/typedConfig', () => ({ getDeviceCapabilities: vi.fn() }))
 import { getDevice, getDeviceStatus, getDeviceEnergy, updateDevice } from '../../api/devices'
 import { detectConfigDrift } from '../../api/deviceConfig'
 import { getDeviceCapabilities } from '../../api/typedConfig'
+import { notice, dismissNotice } from '../../composables/useNotice'
 
 const device = {
   id: 7,
@@ -151,6 +152,37 @@ describe('DeviceDetailPage rename dialog', () => {
     await flushPromises()
 
     expect(page.dialog().get('button[type="submit"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('leaves a reopened dialog open when the earlier save succeeds', async () => {
+    let succeed!: () => void
+    vi.mocked(updateDevice).mockReturnValueOnce(new Promise((resolve) => { succeed = () => resolve({} as never) }))
+    const page = await openDialog()
+    await save(page)
+    await page.dialog().get('.secondary-button').trigger('click')
+    await page.opener().trigger('click')
+    await page.dialog().get('input').setValue('Typed again')
+
+    succeed()
+    await flushPromises()
+
+    expect((page.dialog().get('input').element as HTMLInputElement).value).toBe('Typed again')
+  })
+
+  it('keeps the refusal of the earlier save out of a reopened dialog', async () => {
+    let refuse!: (reason: Error) => void
+    vi.mocked(updateDevice).mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject }))
+    const page = await openDialog()
+    await save(page)
+    await page.dialog().get('.secondary-button').trigger('click')
+    await page.opener().trigger('click')
+
+    refuse(new Error('the device changed meanwhile'))
+    await flushPromises()
+
+    expect(page.dialog().text()).not.toContain('the device changed meanwhile')
+    expect(notice.value?.message).toContain('the device changed meanwhile')
+    dismissNotice()
   })
 
   it('sends nothing on Cancel', async () => {

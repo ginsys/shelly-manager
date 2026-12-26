@@ -204,6 +204,56 @@ describe('DevicesPage rename dialog', () => {
     expect(wrapper.find('.dialog-card').exists()).toBe(false)
   })
 
+  // The rows stay reachable by keyboard behind the dialog.
+  it('takes the name of the device whose Rename was pressed last', async () => {
+    const { wrapper, dialog, save } = await openDialog()
+
+    await wrapper.findAll('button').filter((b) => b.text() === '✏️')[1].trigger('click')
+    expect((dialog().get('input').element as HTMLInputElement).value).toBe('Bravo')
+    await save()
+
+    expect(vi.mocked(updateDevice).mock.calls).toEqual([[2, { name: 'Bravo', updated_at: 'before' }]])
+  })
+
+  // The first dialog's save stays open while a second dialog is opened.
+  async function replaced() {
+    let succeed!: () => void
+    let fail!: (reason: Error) => void
+    vi.mocked(updateDevice)
+      .mockReturnValueOnce(new Promise((resolve, reject) => { succeed = () => resolve({} as Device); fail = reject }))
+      .mockReturnValue(new Promise(() => {}))
+    const page = await openDialog()
+    await page.save()
+    await page.dialog().get('.secondary-button').trigger('click')
+    await page.opener.trigger('click')
+    return { ...page, succeed, fail }
+  }
+
+  it('leaves a new dialog open when an earlier save succeeds', async () => {
+    const { wrapper, dialog, succeed } = await replaced()
+    await dialog().get('input').setValue('Typed again')
+
+    succeed()
+    await flushPromises()
+
+    expect((dialog().get('input').element as HTMLInputElement).value).toBe('Typed again')
+    expect(wrapper.find('.dialog-card').exists()).toBe(true)
+    expect(listDevices).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the refusal of an earlier save out of a new dialog', async () => {
+    const { dialog, save, fail } = await replaced()
+    await save()
+
+    fail(new Error('the device changed meanwhile'))
+    await flushPromises()
+
+    expect(dialog().text()).not.toContain('the device changed meanwhile')
+    expect(dialog().get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(notice.value?.message).toContain('the device changed meanwhile')
+    dismissNotice()
+  })
+
   it('shows a save that fails after its dialog was cancelled on the page panel', async () => {
     let fail!: (reason: Error) => void
     vi.mocked(updateDevice).mockReturnValue(new Promise((_resolve, reject) => { fail = reject }))
