@@ -162,9 +162,10 @@ read that fails keeps the last reading and says why.
   in its own names** holds the whole reading.
 - Above it the section says what changed since the reading before. It names two dates, not who made a change. A
   changed secret is listed as changed and not shown. The device's clock, counters and on/off state are not changes.
+  Where the server cannot compare the two readings, the section says that the change is not known.
 - A stored configuration that did not come from the device (a saved edit, a restore) is not shown as a reading.
-- After **Apply Config** the section marks the old values and reads the device again. While **Read from device**
-  runs, **Apply Config** is off.
+- After **Apply Config** the section marks the old values and reads the device again. While the device
+  is being read, by the button or after an apply, **Apply Config** is off.
 
 #### Templates from a device reading
 

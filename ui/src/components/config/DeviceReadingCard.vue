@@ -44,6 +44,7 @@
         </ul>
         <p v-else>Something changed that this list does not show. See everything the device reported below.</p>
       </div>
+      <p v-else-if="!loadError" data-testid="reading-since">What changed since the reading before is not known.</p>
 
       <ConfigView v-if="settings" :config="settings" :schema="schema" :expand-all="true" />
       <details class="all" data-testid="reading-all">
