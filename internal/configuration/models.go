@@ -77,10 +77,10 @@ func (ConfigTemplate) TableName() string {
 
 // DeviceConfig represents a device-specific configuration.
 //
-// SyncStatus is import and restore state only: "synced" when an import from the device wrote the row,
-// "pending" when the row waits to go to the device. It is never drift: a drift check reads the device
-// and stores nothing. "error" and "drift" are old values that nothing writes any more, and a row
-// written before ginsys/shelly-manager#606 can still hold one.
+// SyncStatus says where the stored text came from: "synced" when an import from the device wrote the
+// row, "pending" when the text is not a reading of the device. It is never drift: a drift check reads
+// the device and stores nothing. "error" and "drift" are old values that nothing writes any more, and
+// a row written before ginsys/shelly-manager#606 can still hold one.
 type DeviceConfig struct {
 	ID         uint            `json:"id" gorm:"primaryKey"`
 	DeviceID   uint            `json:"device_id" gorm:"index;not null"`
