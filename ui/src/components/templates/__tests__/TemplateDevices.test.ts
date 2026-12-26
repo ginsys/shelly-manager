@@ -65,7 +65,9 @@ describe('TemplateDevices', () => {
 
     expect(group(wrapper, 'uses').text()).toContain('Porch plug (SHSW-1)')
     expect(group(wrapper, 'can').text()).toContain('Hall switch (SHSW-1)')
-    expect(group(wrapper, 'can').text()).toContain('Apply already refuses: MQTT › Keep Alive')
+    expect(group(wrapper, 'can').text()).toContain(
+      'Apply refuses this device already, also without this template: MQTT › Keep Alive',
+    )
     expect(group(wrapper, 'cannot').text()).toContain('Desk lamp (SHDM-2)')
     expect(group(wrapper, 'cannot').text()).toContain('This template is made for SHSW-1')
     expect(group(wrapper, 'cannot').text()).toContain('Apply refuses with this template: System › NTP Server')
@@ -140,6 +142,25 @@ describe('TemplateDevices', () => {
     await flushPromises()
 
     expect(notice.value?.message).toContain('device not found')
+  })
+
+  // The app holds one notice, so one notice names every device that failed.
+  it('names every failed device in the one notice after the page was left', async () => {
+    let fail!: (reason: unknown) => void
+    vi.mocked(assignTemplateToDevice)
+      .mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+      .mockRejectedValueOnce(new Error('device locked'))
+    const wrapper = await mountList()
+    for (const box of wrapper.findAll('input[type="checkbox"]')) await box.setValue(true)
+    await wrapper.find('form').trigger('submit')
+
+    wrapper.unmount()
+    vi.mocked(getTemplateFit).mockRejectedValue(new Error('server down'))
+    fail(new Error('device not found'))
+    await flushPromises()
+
+    expect(notice.value?.message).toContain('Hall switch (SHSW-1): device not found')
+    expect(notice.value?.message).toContain('Attic plug (SHSW-1): device locked')
   })
 
   it('shows a failed check instead of an empty list', async () => {

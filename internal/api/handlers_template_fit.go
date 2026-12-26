@@ -30,7 +30,8 @@ func (h *Handler) GetTemplateFit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	svc := h.ConfigService.ConfigurationSvc
+	// The service apply uses: only that one holds the login hooks, and the check depends on them.
+	svc := h.Service.ConfigSvc.ConfigurationSvc
 	template, err := svc.GetTemplate(uint(id))
 	if errors.Is(err, configuration.ErrTemplateNotFound) {
 		rw.WriteNotFoundError(w, r, "Template")

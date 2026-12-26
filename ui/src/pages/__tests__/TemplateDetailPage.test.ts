@@ -20,7 +20,8 @@ vi.mock('@/api/templates', async (importOriginal) => {
     getTemplate: vi.fn(),
     updateTemplate: vi.fn(),
     deleteTemplate: vi.fn(),
-    getTemplateFit: vi.fn().mockResolvedValue([]),
+    getTemplateFit: vi.fn(),
+    assignTemplateToDevice: vi.fn(),
   }
 })
 
@@ -30,6 +31,8 @@ import {
   getTemplate,
   updateTemplate,
   TemplateSaveError,
+  assignTemplateToDevice,
+  getTemplateFit,
 } from '@/api/templates'
 import { dismissNotice, notice } from '@/composables/useNotice'
 import TemplateDetailPage from '../TemplateDetailPage.vue'
@@ -78,6 +81,39 @@ describe('TemplateDetailPage template form', () => {
     vi.mocked(getTemplate).mockResolvedValue(stored as any)
     vi.mocked(updateTemplate).mockReset()
     vi.mocked(deleteTemplate).mockReset()
+    vi.mocked(getTemplateFit).mockReset()
+    vi.mocked(getTemplateFit).mockResolvedValue([])
+    vi.mocked(assignTemplateToDevice).mockReset()
+  })
+
+  // A save refreshes the page. The device list stays mounted, so an assign still running updates the
+  // list on screen, and the list is read again for the saved template.
+  it('keeps the device list through a save that runs beside an assign', async () => {
+    let assigned = false
+    vi.mocked(getTemplateFit).mockImplementation(async () => [{
+      id: 2, name: 'Hall switch', model: 'SHSW-1', assigned, other_model: false, unknown_generation: false,
+      blocked: [], already_refused: [],
+    }])
+    const assign = deferred<any>()
+    vi.mocked(assignTemplateToDevice).mockReturnValue(assign.promise)
+    vi.mocked(updateTemplate).mockResolvedValue({ template: stored, affected_devices: 0 } as any)
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.find('input[type="checkbox"]').setValue(true)
+    await wrapper.find('form').trigger('submit')
+
+    await toolbarButton(wrapper, 'Edit').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="save-template"]').trigger('click')
+    await flushPromises()
+    expect(getTemplateFit).toHaveBeenCalledTimes(2)
+    assigned = true
+    assign.resolve(undefined)
+    await flushPromises()
+
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="group-uses"]').text()).toContain('Hall switch')
+    wrapper.unmount()
   })
 
   it('shows the error of a refused save while that edit stays open', async () => {

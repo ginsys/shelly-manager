@@ -41,9 +41,10 @@ type TemplateFit struct {
 	CheckFailed string `json:"check_failed,omitempty"`
 }
 
-// FitTemplate compares what apply would refuse for the device with the template and without it. A
-// device that does not use the template yet gets it last, as an add with no position does. It reads
-// the repository only and contacts no device.
+// FitTemplate compares what apply would refuse for the device with the template and without it. The
+// state the device has today is its stored desired configuration; the other one is built from its
+// templates and overrides, as an add (the template last) or a remove would store it. It reads the
+// repository only and contacts no device.
 func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, device FitDevice) (TemplateFit, error) {
 	fit := TemplateFit{Blocked: []FitPath{}, AlreadyRefused: []FitPath{}}
 
@@ -105,9 +106,18 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 	}
 	fit.OtherModel = template.Scope == ScopeDeviceType && template.DeviceType != device.Model
 
-	// The recompute's and apply's own steps, on the check apply runs.
+	// Today's state is the stored desired configuration, which is what apply sends. It can differ from
+	// the templates and overrides.
+	stored, err := parseComparableDesiredConfig(record.DesiredConfig)
+	if err != nil {
+		fit.CheckFailed = "its stored configuration cannot be read"
+		return fit, nil
+	}
+
 	_, check := s.checkFor(device.Generation, s.loginHooks != nil)
-	refused := func(layers []ConfigLayer) ([]string, error) {
+	// What apply would refuse once an add or a remove has stored these layers: the recompute's and
+	// apply's own steps.
+	refusedAfterStoring := func(layers []ConfigLayer) ([]string, error) {
 		raw, mergeErr := s.desiredFromLayers(layers)
 		if mergeErr != nil {
 			return nil, mergeErr
@@ -126,16 +136,21 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 		fit.CheckFailed = "the settings check could not run"
 		return fit, nil
 	}
-	before, err := refused(without)
+	today, err := check(stored, device.Model)
 	if err != nil {
 		return failed()
 	}
-	// A template of another model is not put to the check: only what the device has without it counts.
-	after := before
-	if !fit.OtherModel {
-		if after, err = refused(with); err != nil {
-			return failed()
-		}
+	// before is what apply refuses without the template, after with it.
+	before, after := today, today
+	switch {
+	case fit.Assigned:
+		before, err = refusedAfterStoring(without)
+	case !fit.OtherModel:
+		// A template of another model is not offered, so it is not put to the check.
+		after, err = refusedAfterStoring(with)
+	}
+	if err != nil {
+		return failed()
 	}
 
 	names := GetDeviceConfigurationSchema("")

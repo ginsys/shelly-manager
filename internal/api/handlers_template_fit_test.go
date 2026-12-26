@@ -28,6 +28,32 @@ func TestGetTemplateFit_UnknownTemplate(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, getTemplateFit(handler, "").Code)
 }
 
+// Apply can store a new login, so the read may not report a login setting as one apply refuses.
+func TestGetTemplateFit_ChecksLoginAsApplyDoes(t *testing.T) {
+	handler, cleanup := setupTemplateScopeHandler(t)
+	defer cleanup()
+
+	body := `{"name":"no login","scope":"global","config":{"auth":{"enable":false}}}`
+	created := httptest.NewRecorder()
+	handler.CreateNewConfigTemplate(created,
+		httptest.NewRequest(http.MethodPost, "/api/v1/config/templates/new", strings.NewReader(body)))
+	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+	require.NoError(t, handler.DB.AddDevice(
+		&database.Device{Name: "Porch plug", Type: "SHPLG-S", IP: "192.0.2.10", MAC: "AABBCC000001"}))
+
+	w := getTemplateFit(handler, "?template_id=1")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var got struct {
+		Data struct {
+			Devices []TemplateFitDevice `json:"devices"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+	require.Len(t, got.Data.Devices, 1)
+	assert.Empty(t, got.Data.Devices[0].Blocked)
+}
+
 // The row carries the generation and the model apply would use: stored settings with no text are a
 // Gen1 device to apply, and settings that do not parse are one row's fault only.
 func TestGetTemplateFit_ReadsEachDeviceAsApplyDoes(t *testing.T) {
