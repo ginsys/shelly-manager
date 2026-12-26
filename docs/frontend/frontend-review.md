@@ -249,6 +249,12 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
   ![A version that needs a secret asks for it in the same dialog](images/desired-rollback-secret-prompt.png)
 
+- **One section for what the device holds** (ginsys/shelly-manager#1061). "On the device" shows the last reading
+  under the names of the configuration form, what changed since the reading before, and everything the device
+  reported in its own names. Opening the page reads no device; "Read from device" reads it and keeps the reading.
+
+  ![The section On the device after a change](images/1061-on-the-device.png)
+
 - **An open overrides edit survives a refresh** (ginsys/shelly-manager#855). The page reloads the overrides into
   the editor only while the editor is closed. If the saved overrides change under an open edit (a rollback does
   this), the edit is kept, a notice says so, and Save is off until Cancel loads the saved overrides. It sees a
