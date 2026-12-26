@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
-import DeviceConfigPage from '../DeviceConfigPage.vue'
+import DeviceConfigPage from '../DeviceSettingsTab.vue'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 
 vi.mock('@/api/deviceConfig', async (importOriginal) => {
