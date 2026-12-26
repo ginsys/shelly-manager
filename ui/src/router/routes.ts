@@ -15,13 +15,13 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/devices/:id',
     name: 'device-detail',
-    component: () => import('../pages/DeviceDetailPage.vue'),
+    component: () => import('../pages/DevicePage.vue'),
     meta: { title: 'Device Details' }
   },
   {
     path: '/devices/:id/config',
     name: 'device-config',
-    component: () => import('../pages/DeviceConfigPage.vue'),
+    component: () => import('../pages/DeviceSettingsTab.vue'),
     meta: { title: 'Device Configuration' }
   },
   // The history page was retired: the History card of the configuration page shows the same rows. A saved

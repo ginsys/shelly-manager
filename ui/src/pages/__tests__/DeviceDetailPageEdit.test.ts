@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
-import DeviceDetailPage from '../DeviceDetailPage.vue'
+import DeviceDetailPage from '../DevicePage.vue'
 
 vi.mock('@/api/devices', () => ({
   getDevice: vi.fn(),

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
-import DeviceConfigPage from '../DeviceConfigPage.vue'
+import DeviceConfigPage from '../DeviceSettingsTab.vue'
 import * as configNewApi from '@/api/configNew'
 import type { ConfigSchema } from '@/api/typedConfig'
 
