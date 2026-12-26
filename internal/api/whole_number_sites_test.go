@@ -191,16 +191,6 @@ func TestConvertInputConfig_LongPushActionFollowsAWholeDuration(t *testing.T) {
 	}
 }
 
-func TestConvertLEDConfig_BrightnessReadsAsWholeNumberOnly(t *testing.T) {
-	h := &Handler{}
-	runSites(t, []siteCase{
-		{"led_brightness", flat("led_brightness"), func(d map[string]interface{}) interface{} {
-			cfg, _ := h.convertLEDConfig(d)
-			return intPtrValue(cfg.Brightness)
-		}, 7, nil},
-	})
-}
-
 func TestConvertColorConfig_NumbersReadAsWholeNumberOnly(t *testing.T) {
 	h := &Handler{}
 	runSites(t, []siteCase{

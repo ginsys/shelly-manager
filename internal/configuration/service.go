@@ -58,8 +58,7 @@ func (s *Service) SetDriftNotifier(fn func(ctx context.Context, deviceID uint, d
 
 // ReadFromDevice reads the device's live configuration and returns it without
 // storing anything: the stored configuration, its sync status, its sync time and
-// the history stay as they were. Drift detection compares against the stored
-// record, so a read that only shows the device must not move that baseline.
+// the history stay as they were. ImportFromDevice is the read that is kept.
 // The returned record is not saved and carries no sync status.
 func (s *Service) ReadFromDevice(deviceID uint, client shelly.Client) (*DeviceConfig, error) {
 	configData, err := s.readDeviceConfigData(deviceID, client)
@@ -113,9 +112,17 @@ func (s *Service) ImportFromDevice(deviceID uint, client shelly.Client) (*Device
 		return nil, fmt.Errorf("failed to query existing config: %w", err)
 	}
 
-	// Check if configuration has actually changed
-	if string(existingConfig.Config) == string(configData) {
-		// No changes, just update sync timestamp
+	// The stored text is a reading only where a read wrote it: an edit and a restore leave the row
+	// "pending". Without a reading before, this one names no change.
+	isReading := existingConfig.SyncStatus == "synced" && !rawtext.IsUnreadable(existingConfig.Config)
+	var differences []ConfigDifference
+	if isReading {
+		differences = s.compareConfigurations(WithoutReadingNoise(existingConfig.Config), WithoutReadingNoise(configData))
+	}
+
+	if isReading && len(differences) == 0 {
+		// The same settings: keep the newest text and date, and add nothing to the history.
+		existingConfig.Config = configData
 		existingConfig.LastSynced = &now
 		existingConfig.SyncStatus = "synced"
 
@@ -127,7 +134,7 @@ func (s *Service) ImportFromDevice(deviceID uint, client shelly.Client) (*Device
 			"device_id": deviceID,
 			"config_id": existingConfig.ID,
 			"component": "configuration",
-		}).Debug("Configuration unchanged, updated sync timestamp only")
+		}).Debug("Configuration unchanged, stored the new reading without a history entry")
 
 		return &existingConfig, nil
 	}
@@ -143,7 +150,7 @@ func (s *Service) ImportFromDevice(deviceID uint, client shelly.Client) (*Device
 	}
 
 	// Create history entry
-	s.createHistory(deviceID, existingConfig.ID, "import", oldConfig, configData, "system")
+	s.recordHistory(deviceID, existingConfig.ID, "import", oldConfig, configData, "system", differences)
 
 	s.logger.WithFields(map[string]any{
 		"device_id":        deviceID,
@@ -849,8 +856,18 @@ func (s *Service) validateAndSanitizeConfig(configData json.RawMessage, deviceID
 	return configData, nil
 }
 
-// createHistory creates a configuration history entry
+// createHistory creates a configuration history entry, with the differences between the two texts
 func (s *Service) createHistory(deviceID, configID uint, action string, oldConfig, newConfig json.RawMessage, changedBy string) {
+	var differences []ConfigDifference
+	if oldConfig != nil && newConfig != nil && !rawtext.IsUnreadable(oldConfig) {
+		differences = s.compareConfigurations(oldConfig, newConfig)
+	}
+	s.recordHistory(deviceID, configID, action, oldConfig, newConfig, changedBy, differences)
+}
+
+// recordHistory writes a configuration history entry with the differences given
+func (s *Service) recordHistory(deviceID, configID uint, action string, oldConfig, newConfig json.RawMessage,
+	changedBy string, differences []ConfigDifference) {
 	// A stored value that could not be read is no version to keep, and writing it is refused.
 	if rawtext.IsUnreadable(oldConfig) {
 		s.logger.WithFields(map[string]any{
@@ -870,13 +887,9 @@ func (s *Service) createHistory(deviceID, configID uint, action string, oldConfi
 		ChangedBy: changedBy,
 	}
 
-	// Calculate changes if both configs exist
-	if oldConfig != nil && newConfig != nil {
-		differences := s.compareConfigurations(oldConfig, newConfig)
-		if len(differences) > 0 {
-			changes, _ := json.Marshal(differences)
-			history.Changes = changes
-		}
+	if len(differences) > 0 {
+		changes, _ := json.Marshal(differences)
+		history.Changes = changes
 	}
 
 	if err := s.db.Create(&history).Error; err != nil {
@@ -1095,9 +1108,10 @@ func (s *Service) UpdateDeviceConfigFromJSON(deviceID uint, configJSON json.RawM
 	if err == gorm.ErrRecordNotFound {
 		// Create new configuration
 		newConfig := DeviceConfig{
-			DeviceID:  deviceID,
-			Config:    configJSON,
-			UpdatedAt: now,
+			DeviceID:   deviceID,
+			Config:     configJSON,
+			SyncStatus: "pending",
+			UpdatedAt:  now,
 		}
 
 		if createErr := s.db.Create(&newConfig).Error; createErr != nil {
@@ -1106,8 +1120,9 @@ func (s *Service) UpdateDeviceConfigFromJSON(deviceID uint, configJSON json.RawM
 	} else if err != nil {
 		return fmt.Errorf("failed to check existing config: %w", err)
 	} else {
-		// Update existing configuration
+		// Update existing configuration. What is stored now did not come from the device.
 		existingConfig.Config = configJSON
+		existingConfig.SyncStatus = "pending"
 		existingConfig.UpdatedAt = now
 
 		if err := s.db.Save(&existingConfig).Error; err != nil {

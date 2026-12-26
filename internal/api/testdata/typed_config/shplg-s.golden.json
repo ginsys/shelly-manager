@@ -59,6 +59,10 @@
       "max_power": 2500,
       "power_correction": 1
     },
+    "led": {
+      "power_indication": false,
+      "network_indication": true
+    },
     "coiot": {
       "enabled": true,
       "server": "",

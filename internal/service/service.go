@@ -1289,9 +1289,8 @@ func (s *ShellyService) ImportDeviceConfig(deviceID uint) (*configuration.Device
 }
 
 // ReadDeviceConfig reads the device's live configuration and stores nothing:
-// the stored configuration, its sync status and its history stay as they were,
-// so drift detection keeps its baseline. Use ImportDeviceConfig to accept the
-// device's state as the new stored configuration.
+// the stored configuration, its sync status and its history stay as they were.
+// ImportDeviceConfig is the read that is kept.
 func (s *ShellyService) ReadDeviceConfig(deviceID uint) (*configuration.DeviceConfig, error) {
 	device, err := s.DB.GetDevice(deviceID)
 	if err != nil {

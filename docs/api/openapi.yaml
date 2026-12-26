@@ -1960,6 +1960,7 @@ paths:
       description: >-
         Reads the live configuration of the device and stores it as the stored
         configuration. It writes nothing to the device and removes no stored login.
+        A read that finds the settings of the read before adds no history entry.
         A device that asks for a login and has none stored is tried with the
         configured login, which is saved when the device takes it.
         POST /api/v1/config/bulk-import does the same for each device it names.
