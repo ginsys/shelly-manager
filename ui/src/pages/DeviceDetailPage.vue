@@ -4,7 +4,7 @@
       <router-link class="btn" to="/">← Back</router-link>
       <h1 class="title">Device Details</h1>
       <div class="spacer" />
-      <button class="btn" :disabled="!d.id" @click="openEditDialog" title="Edit Device">✏️ Edit</button>
+      <button class="btn" :disabled="!d.id" @click="openRenameDialog" title="Rename Device">✏️ Rename</button>
       <button class="control-btn on" @click="handleControl('on')" title="Turn On">ON</button>
       <button class="control-btn off" @click="handleControl('off')" title="Turn Off">OFF</button>
       <button class="control-btn" @click="handleControl('reboot')" title="Restart">↻</button>
@@ -175,12 +175,12 @@
          device must never be saved to another when the page shows a different device. -->
     <DeviceLoginCard v-if="d.id && !error" :key="d.id" :device-id="d.id" :settings="d.settings" @saved="fetchDevice" />
 
-    <!-- Edit Device Dialog -->
-    <div v-if="showEditDialog" class="modal-overlay" @click.self="showEditDialog = false">
+    <!-- Rename Device Dialog -->
+    <div v-if="showRenameDialog" class="modal-overlay" @click.self="showRenameDialog = false">
       <div class="modal-dialog">
         <div class="modal-header">
-          <h3>Edit Device</h3>
-          <button class="modal-close" @click="showEditDialog = false">✕</button>
+          <h3>Rename Device</h3>
+          <button class="modal-close" @click="showRenameDialog = false">✕</button>
         </div>
         <div class="modal-body">
           <ErrorDisplay
@@ -189,12 +189,11 @@
             data-testid="device-save-error"
             @dismiss="clearSaveError"
           />
-          <DeviceForm
-            ref="deviceFormRef"
-            :device="editedDevice"
-            is-edit
-            @submit="handleSaveDevice"
-            @cancel="showEditDialog = false"
+          <DeviceRenameForm
+            ref="renameFormRef"
+            :name="editedDevice?.name || ''"
+            @submit="handleRenameSubmit"
+            @cancel="showRenameDialog = false"
           />
         </div>
       </div>
@@ -209,7 +208,7 @@ import { getDevice, getDeviceStatus, getDeviceEnergy, controlDevice, updateDevic
 import { detectConfigDrift, readDeviceSettings } from '../api/deviceConfig'
 import { errorEnvelopeDetails } from '../api/errorBody'
 import { getDeviceCapabilities } from '../api/typedConfig'
-import DeviceForm from '../components/devices/DeviceForm.vue'
+import DeviceRenameForm from '../components/devices/DeviceRenameForm.vue'
 import DeviceLoginCard from '../components/devices/DeviceLoginCard.vue'
 import { reasons } from '../components/devices/searchReasons'
 import { settingsReads } from '../components/devices/settingsReads'
@@ -243,11 +242,11 @@ const shown = computed(() => shownDeviceStatus({ ...d.value, last_seen: lastSeen
 const drift = ref<ConfigDrift | null>(null)
 const driftLoading = ref(false)
 const driftFailure = ref<string | null>(null)
-const showEditDialog = ref(false)
-const deviceFormRef = ref<InstanceType<typeof DeviceForm> | null>(null)
-// A failed control command shows under the toolbar. A failed save shows inside the edit dialog,
+const showRenameDialog = ref(false)
+const renameFormRef = ref<InstanceType<typeof DeviceRenameForm> | null>(null)
+// A failed control command shows under the toolbar. A failed save shows inside the rename dialog,
 // which is open and covers the page when it happens.
-// A failure after the page was left goes to the app notice. While the edit dialog is open the catch
+// A failure after the page was left goes to the app notice. While the rename dialog is open the catch
 // blocks send a failure to `saveError`, inside the dialog, so no panel is covered.
 const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError()
 const { error: saveError, setError: setSaveError, clearError: clearSaveError } = usePageError()
@@ -373,7 +372,8 @@ async function settingsReadFailure(e: any): Promise<string> {
   if (status === 409) {
     return `${could}: this record has no MAC address, or another device answers at its address. ` +
       'Without a MAC address, first check that the record\'s address is still this device\'s. ' +
-      'Then "Search for devices" on the Devices page corrects the record.'
+      'If it is not, delete the record on the Devices page, which also deletes its stored login, and search again. ' +
+      'Otherwise "Search for devices" on the Devices page corrects the record.'
   }
   switch (await errorEnvelopeDetails(e?.response?.data)) {
     case 'login_needed':
@@ -510,8 +510,8 @@ async function handleControl(action: string) {
     }, 1000)
   } catch (e: any) {
     const context = { action: 'Control device', resource: 'Device', resourceId: id }
-    // An open edit dialog covers the page panel, so the failure shows inside the dialog then.
-    if (showEditDialog.value) setSaveError(e, context)
+    // An open rename dialog covers the page panel, so the failure shows inside the dialog then.
+    if (showRenameDialog.value) setSaveError(e, context)
     else setActionError(e, context)
   }
 }
@@ -520,38 +520,28 @@ async function handleControl(action: string) {
 // alone, and a save over a newer record is refused by its updated_at.
 const editedDevice = ref<Device | null>(null)
 
-function openEditDialog() {
+function openRenameDialog() {
   clearSaveError()
   editedDevice.value = d.value
-  showEditDialog.value = true
+  showRenameDialog.value = true
 }
 
-// What the live reads answered belongs to the address, MAC and type they were asked with.
-async function readChangedDevice() {
-  liveSeenAt.value = null
-  energy.value = null
-  capabilityNames.value = []
-  statusRead.value = energyRead.value = { state: 'pending' }
-  await fetchData()
-}
-
-async function handleSaveDevice(changed: Partial<Device>) {
+async function handleRenameSubmit(name: string) {
   clearSaveError()
   const id = route.params.id as string
   // The form that sends: a dialog closed and opened again meanwhile holds another one.
-  const form = deviceFormRef.value
+  const form = renameFormRef.value
   try {
-    await updateDevice(id, { ...changed, updated_at: editedDevice.value?.updated_at })
-    showEditDialog.value = false
-    const sameDevice = changed.ip === undefined && changed.mac === undefined && changed.type === undefined
-    await (sameDevice ? fetchDevice() : readChangedDevice())
+    await updateDevice(id, { name, updated_at: editedDevice.value?.updated_at })
+    showRenameDialog.value = false
+    await fetchDevice()
   } catch (e: any) {
     // The panel shows the failure; the empty text only gives the form's button back.
     form?.setError('')
     const context = { action: 'Save device', resource: 'Device', resourceId: id }
     // The dialog shows its own failure. When it was closed while the save was open, nothing shows
     // that panel, so the failure goes to the page panel.
-    if (showEditDialog.value) setSaveError(e, context)
+    if (showRenameDialog.value) setSaveError(e, context)
     else setActionError(e, context)
   }
 }
@@ -639,8 +629,6 @@ button.btn-secondary { font-family: inherit; }
 .modal-close { background: none; border: none; font-size: 24px; cursor: pointer; color: #64748b; padding: 0; width: 32px; height: 32px; }
 .modal-close:hover { color: #111827; }
 .modal-body { padding: 16px; }
-/* The form's boxes are as wide as the dialog, padding and border included. */
-.modal-body :deep(.form-input) { box-sizing: border-box; }
 
 @media (max-width: 768px) {
   .config-actions { flex-direction: column; }

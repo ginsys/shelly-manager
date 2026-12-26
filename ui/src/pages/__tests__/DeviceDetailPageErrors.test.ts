@@ -79,7 +79,7 @@ describe('DeviceDetailPage shows a failed action as an error panel', () => {
     vi.mocked(updateDevice).mockRejectedValue(new Error('the device changed meanwhile'))
     const wrapper = await openPage()
 
-    await wrapper.get('button[title="Edit Device"]').trigger('click')
+    await wrapper.get('button[title="Rename Device"]').trigger('click')
     await wrapper.get('.modal-dialog form').trigger('submit')
     await flushPromises()
 
@@ -101,7 +101,7 @@ describe('DeviceDetailPage shows a failed action as an error panel', () => {
     const wrapper = await openPage()
     await wrapper.get('button[title="Turn On"]').trigger('click')
     await flushPromises() // the command is open
-    await wrapper.get('button[title="Edit Device"]').trigger('click')
+    await wrapper.get('button[title="Rename Device"]').trigger('click')
 
     rejectControl(new Error('device is asleep'))
     await flushPromises()
@@ -121,7 +121,7 @@ describe('DeviceDetailPage shows a failed action as an error panel', () => {
         }) as any,
     )
     const wrapper = await openPage()
-    await wrapper.get('button[title="Edit Device"]').trigger('click')
+    await wrapper.get('button[title="Rename Device"]').trigger('click')
     await wrapper.get('.modal-dialog form').trigger('submit')
     await flushPromises() // the save is open
     await wrapper.get('.modal-dialog .secondary-button').trigger('click')
@@ -140,13 +140,13 @@ describe('DeviceDetailPage shows a failed action as an error panel', () => {
   it('clears the save message when the dialog is opened again', async () => {
     vi.mocked(updateDevice).mockRejectedValue(new Error('the device changed meanwhile'))
     const wrapper = await openPage()
-    await wrapper.get('button[title="Edit Device"]').trigger('click')
+    await wrapper.get('button[title="Rename Device"]').trigger('click')
     await wrapper.get('.modal-dialog form').trigger('submit')
     await flushPromises()
     expect(wrapper.find('[data-testid="device-save-error"]').exists()).toBe(true)
     await wrapper.get('.modal-dialog .secondary-button').trigger('click')
 
-    await wrapper.get('button[title="Edit Device"]').trigger('click')
+    await wrapper.get('button[title="Rename Device"]').trigger('click')
 
     expect(wrapper.find('[data-testid="device-save-error"]').exists()).toBe(false)
   })
@@ -197,7 +197,7 @@ describe('DeviceDetailPage failures after the page was left', () => {
         }) as any,
     )
     const wrapper = await openPage()
-    await wrapper.get('button[title="Edit Device"]').trigger('click')
+    await wrapper.get('button[title="Rename Device"]').trigger('click')
     await wrapper.get('.modal-dialog form').trigger('submit')
     await flushPromises() // the save is open
     wrapper.unmount()

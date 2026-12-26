@@ -1,7 +1,5 @@
 <template>
   <form @submit.prevent="handleSubmit" class="device-form">
-    <p v-if="isEdit" class="edit-scope">This changes the entry in Shelly Manager. Nothing is sent to the device.</p>
-
     <div class="form-group">
       <label for="name">Device Name *</label>
       <input
@@ -9,7 +7,7 @@
         v-model="formData.name"
         type="text"
         class="form-input"
-        :required="isRequired('name')"
+        required
         placeholder="Living Room Light"
       />
     </div>
@@ -23,7 +21,7 @@
         type="text"
         class="form-input"
         list="device-form-types"
-        :required="isRequired('type')"
+        required
         placeholder="Smart Plug"
       />
       <datalist id="device-form-types">
@@ -39,7 +37,7 @@
         v-model="formData.ip"
         type="text"
         class="form-input"
-        :required="isRequired('ip')"
+        required
         placeholder="192.168.1.100"
       />
     </div>
@@ -57,7 +55,7 @@
 
     <div class="form-actions">
       <button type="submit" class="primary-button" :disabled="isSubmitting">
-        {{ isSubmitting ? 'Saving...' : (isEdit ? 'Update Device' : 'Create Device') }}
+        {{ isSubmitting ? 'Saving...' : 'Create Device' }}
       </button>
       <button type="button" class="secondary-button" @click="$emit('cancel')">
         Cancel
@@ -69,18 +67,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
+import { ref, reactive } from 'vue'
 import type { Device } from '@/api/types'
-
-interface Props {
-  device?: Device | null
-  isEdit?: boolean
-}
-
-const props = withDefaults(defineProps<Props>(), {
-  device: null,
-  isEdit: false
-})
 
 const emit = defineEmits<{
   submit: [data: Partial<Device>]
@@ -104,40 +92,14 @@ const formData = reactive({
   mac: ''
 })
 
-type Field = keyof typeof formData
-
-const fields: Field[] = ['name', 'type', 'ip', 'mac']
-
-function storedValue(field: Field): string {
-  return (props.isEdit && props.device?.[field]) || ''
-}
-
-// A new device needs the field. An edit never asks for what the stored device does not have.
-function isRequired(field: Field): boolean {
-  return !props.isEdit || storedValue(field) !== ''
-}
-
 const isSubmitting = ref(false)
 const error = ref('')
-
-// Populate form if editing
-watch(() => props.device, (device) => {
-  if (device) {
-    formData.name = device.name || ''
-    formData.type = device.type || ''
-    formData.ip = device.ip || ''
-    formData.mac = device.mac || ''
-  }
-}, { immediate: true })
 
 function handleSubmit() {
   error.value = ''
 
-  // Only what was changed goes out, so a stored value that was not touched is never judged again.
-  const data: Partial<Device> = {}
-  for (const field of fields) {
-    if (formData[field] !== storedValue(field)) data[field] = formData[field]
-  }
+  // A field left empty is not sent.
+  const data: Partial<Device> = Object.fromEntries(Object.entries(formData).filter(([, value]) => value !== ''))
 
   // The separators that the server takes out of a MAC.
   if (data.mac && !/^[0-9a-f]{12}$/i.test(data.mac.replace(/[:.\- \t]/g, ''))) {
@@ -150,14 +112,6 @@ function handleSubmit() {
 }
 
 defineExpose({
-  reset: () => {
-    formData.name = ''
-    formData.type = ''
-    formData.ip = ''
-    formData.mac = ''
-    error.value = ''
-    isSubmitting.value = false
-  },
   setError: (msg: string) => {
     error.value = msg
     isSubmitting.value = false
@@ -165,16 +119,4 @@ defineExpose({
 })
 </script>
 
-<style scoped>
-.device-form { max-width: 500px; }
-.edit-scope { margin: 0 0 16px; font-size: 14px; color: #64748b; }
-.form-group { margin-bottom: 16px; }
-.form-group label { display: block; font-weight: 500; color: #374151; margin-bottom: 6px; }
-.form-input { width: 100%; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-family: inherit; font-size: 14px; }
-.form-input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1); }
-.form-actions { display: flex; gap: 12px; margin-top: 20px; }
-.primary-button { padding: 10px 20px; background: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; }
-.primary-button:disabled { opacity: 0.5; cursor: not-allowed; }
-.secondary-button { padding: 10px 20px; background: #e5e7eb; border: none; border-radius: 6px; cursor: pointer; }
-.error-message { margin-top: 12px; padding: 12px; background: #fee2e2; color: #991b1b; border-radius: 6px; }
-</style>
+<style scoped src="./deviceForm.css"></style>

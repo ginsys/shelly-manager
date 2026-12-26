@@ -156,7 +156,7 @@
               <div class="actions">
                 <button class="action-btn" @click="handleControl(d.id, 'on')" title="Turn On">ON</button>
                 <button class="action-btn" @click="handleControl(d.id, 'off')" title="Turn Off">OFF</button>
-                <button class="action-btn" @click="handleEdit(d)" title="Edit">✏️</button>
+                <button class="action-btn" @click="handleRename(d)" title="Rename">✏️</button>
                 <button class="action-btn danger" @click="handleDelete(d.id)" title="Delete">🗑️</button>
               </div>
             </td>
@@ -171,17 +171,18 @@
       <button class="btn" :disabled="!store.hasNext" @click="store.nextPage()" data-testid="next-page">Next</button>
     </div>
 
-    <!-- Create/Edit Dialog -->
-    <div v-if="showCreateDialog || showEditDialog" class="modal-overlay" @click.self="closeDialogs">
+    <!-- Add and Rename Dialogs -->
+    <div v-if="showCreateDialog || renamedDevice" class="modal-overlay" @click.self="closeDialogs">
       <div class="dialog-card">
-        <h2>{{ showEditDialog ? 'Edit Device' : 'Add New Device' }}</h2>
-        <DeviceForm
+        <h2>{{ renamedDevice ? 'Rename Device' : 'Add New Device' }}</h2>
+        <DeviceRenameForm
+          v-if="renamedDevice"
           ref="deviceFormRef"
-          :device="editingDevice"
-          :isEdit="showEditDialog"
-          @submit="handleFormSubmit"
+          :name="renamedDevice.name || ''"
+          @submit="handleRenameSubmit"
           @cancel="closeDialogs"
         />
+        <DeviceForm v-else ref="deviceFormRef" @submit="handleAddSubmit" @cancel="closeDialogs" />
       </div>
     </div>
 
@@ -203,6 +204,7 @@ import { createDevice, updateDevice, deleteDevice, controlDevice, isAbortError }
 import type { Device } from '../api/types'
 import { useDevicesStore } from '../stores/devices'
 import DeviceForm from '../components/devices/DeviceForm.vue'
+import DeviceRenameForm from '../components/devices/DeviceRenameForm.vue'
 import DeviceSearch from '../components/devices/DeviceSearch.vue'
 import ErrorState from '../components/shared/ErrorState.vue'
 import ErrorDisplay from '../components/shared/ErrorDisplay.vue'
@@ -217,13 +219,13 @@ const deviceSearch = ref<InstanceType<typeof DeviceSearch> | null>(null)
 // A failed delete or control command. The list load keeps its own ErrorState above.
 const showBulkDialog = ref(false)
 const showCreateDialog = ref(false)
-const showEditDialog = ref(false)
+const renamedDevice = ref<Device | null>(null)
 // A failure shows in the app notice when the page was left, or when a dialog covers the panel.
 const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError(
-  () => showCreateDialog.value || showEditDialog.value || showBulkDialog.value
+  () => showCreateDialog.value || !!renamedDevice.value || showBulkDialog.value
 )
-const editingDevice = ref<Device | null>(null)
-const deviceFormRef = ref<InstanceType<typeof DeviceForm> | null>(null)
+// The form of the open dialog, add or rename: both take a failed save.
+const deviceFormRef = ref<{ setError: (msg: string) => void } | null>(null)
 
 // Column configuration
 const columnOptions = [
@@ -257,7 +259,7 @@ function handleRefreshKey(event: KeyboardEvent) {
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
   if (event.repeat || event.defaultPrevented) return
   if (isTypingTarget(event.target)) return
-  if (showCreateDialog.value || showEditDialog.value || showBulkDialog.value) return
+  if (showCreateDialog.value || renamedDevice.value || showBulkDialog.value) return
   handleRefresh()
 }
 
@@ -344,23 +346,16 @@ function handleSelectNoneColumns() {
 
 function closeDialogs() {
   showCreateDialog.value = false
-  showEditDialog.value = false
-  editingDevice.value = null
-  deviceFormRef.value?.reset()
+  renamedDevice.value = null
 }
 
-function handleEdit(device: Device) {
-  editingDevice.value = device
-  showEditDialog.value = true
+function handleRename(device: Device) {
+  renamedDevice.value = device
 }
 
-async function handleFormSubmit(data: Partial<Device>) {
+async function saveDevice(save: () => Promise<unknown>) {
   try {
-    if (showEditDialog.value && editingDevice.value) {
-      await updateDevice(editingDevice.value.id, { ...data, updated_at: editingDevice.value.updated_at })
-    } else {
-      await createDevice(data)
-    }
+    await save()
     closeDialogs()
     await store.fetchDevices()
   } catch (e: any) {
@@ -372,6 +367,15 @@ async function handleFormSubmit(data: Partial<Device>) {
       setActionError(e, { action: 'Save device', resource: 'Device' })
     }
   }
+}
+
+function handleAddSubmit(data: Partial<Device>) {
+  return saveDevice(() => createDevice(data))
+}
+
+async function handleRenameSubmit(name: string) {
+  const device = renamedDevice.value
+  if (device) await saveDevice(() => updateDevice(device.id, { name, updated_at: device.updated_at }))
 }
 
 async function handleDelete(id: number) {

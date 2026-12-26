@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
 import DeviceDetailPage from '../DeviceDetailPage.vue'
-import DeviceForm from '../../components/devices/DeviceForm.vue'
 
 vi.mock('@/api/devices', () => ({
   getDevice: vi.fn(),
@@ -33,8 +32,6 @@ const device = {
   settings: '{"model":"SHPLG-S","auth_user":"example-user"}',
 }
 
-const notice = 'This changes the entry in Shelly Manager. Nothing is sent to the device.'
-
 async function openDialog() {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -44,9 +41,10 @@ async function openDialog() {
   await router.isReady()
   const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { RouterLink: true } } })
   await flushPromises()
-  await wrapper.get('button[title="Edit Device"]').trigger('click')
+  const opener = () => wrapper.findAll('button').find((b) => b.text().startsWith('✏️'))!
+  await opener().trigger('click')
   const dialog = () => wrapper.get('.modal-dialog')
-  return { wrapper, dialog }
+  return { wrapper, dialog, opener }
 }
 
 type Page = Awaited<ReturnType<typeof openDialog>>
@@ -59,8 +57,8 @@ async function save({ dialog }: Page) {
 // A mounted page keeps a refresh timer, which must not call into a later test.
 enableAutoUnmount(afterEach)
 
-// ginsys/shelly-manager#1063: the dialog edits what the device list edits, and never the record's JSON.
-describe('DeviceDetailPage edit dialog', () => {
+// ginsys/shelly-manager#1063: only the name is the manager's own, so it is all the page changes.
+describe('DeviceDetailPage rename dialog', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     // The page logs each failed live read; these tests fail them on purpose.
@@ -72,41 +70,58 @@ describe('DeviceDetailPage edit dialog', () => {
     vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
   })
 
-  it('has the fields of the device list and no notes field', async () => {
+  it('has the name and no other field', async () => {
     const { dialog } = await openDialog()
 
-    expect(dialog().text()).not.toContain('Notes')
-    expect(dialog().find('textarea').exists()).toBe(false)
-    expect(dialog().findAll('label').map((l) => dialog().find(`#${l.attributes('for')}`).exists())).toEqual([true, true, true, true])
+    const fields = dialog().findAll('input, textarea, select')
+    expect(fields.map((f) => (f.element as HTMLInputElement).value)).toEqual(['Hall plug'])
   })
 
-  it('says that only the entry in Shelly Manager changes', async () => {
-    const { dialog } = await openDialog()
+  it('is called Rename, and says which name it changes', async () => {
+    const { dialog, opener } = await openDialog()
 
-    expect(dialog().text()).toContain(notice)
+    expect(opener().text()).toBe('✏️ Rename')
+    expect(dialog().get('h3').text()).toBe('Rename Device')
+    expect(dialog().get('button[type="submit"]').text()).toBe('Rename')
+    expect(dialog().text()).toContain(
+      "This is the name in Shelly Manager. It does not change the device's own name, its hostname or its MQTT ID."
+    )
   })
 
-  // The device list edits with the same form, so the form itself says it.
-  it('says it in the form when it edits, and not where a device is added', () => {
-    expect(mount(DeviceForm, { props: { isEdit: true } }).text()).toContain(notice)
-    expect(mount(DeviceForm, { props: { isEdit: false } }).text()).not.toContain(notice)
-  })
-
-  it('sends a changed name with the record it was opened on, and no settings', async () => {
+  it('sends a changed name with the record it was opened on, and nothing else', async () => {
     const page = await openDialog()
 
-    await page.dialog().get('#name').setValue('Kitchen plug')
+    await page.dialog().get('input').setValue('Kitchen plug')
     await save(page)
 
     expect(vi.mocked(updateDevice).mock.calls).toEqual([['7', { name: 'Kitchen plug', updated_at: 'before' }]])
     expect(page.wrapper.find('.modal-dialog').exists()).toBe(false)
   })
 
+  it('sends the name and nothing else also when it was not changed', async () => {
+    const page = await openDialog()
+
+    await save(page)
+
+    expect(vi.mocked(updateDevice).mock.calls).toEqual([['7', { name: 'Hall plug', updated_at: 'before' }]])
+  })
+
+  it.each(['', '   '])('sends nothing for the name "%s"', async (name) => {
+    const page = await openDialog()
+
+    await page.dialog().get('input').setValue(name)
+    await save(page)
+
+    expect(updateDevice).not.toHaveBeenCalled()
+    expect(page.dialog().text()).toContain('Enter a name.')
+    expect(page.dialog().get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+  })
+
   it('takes a second save after a refused one', async () => {
     vi.mocked(updateDevice).mockRejectedValueOnce(new Error('the device changed meanwhile'))
     const page = await openDialog()
 
-    await page.dialog().get('#name').setValue('Kitchen plug')
+    await page.dialog().get('input').setValue('Kitchen plug')
     await save(page)
 
     const button = page.dialog().get('button[type="submit"]')
@@ -129,7 +144,7 @@ describe('DeviceDetailPage edit dialog', () => {
     const page = await openDialog()
     await save(page)
     await page.dialog().get('.secondary-button').trigger('click')
-    await page.wrapper.get('button[title="Edit Device"]').trigger('click')
+    await page.opener().trigger('click')
     await save(page)
 
     refuseFirst(new Error('the device changed meanwhile'))
@@ -141,50 +156,17 @@ describe('DeviceDetailPage edit dialog', () => {
   it('sends nothing on Cancel', async () => {
     const page = await openDialog()
 
-    await page.dialog().get('#name').setValue('Kitchen plug')
+    await page.dialog().get('input').setValue('Kitchen plug')
     await page.dialog().get('.secondary-button').trigger('click')
 
     expect(page.wrapper.find('.modal-dialog').exists()).toBe(false)
     expect(updateDevice).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['ip', '192.0.2.26'],
-    ['type', 'Dimmer'],
-    ['mac', '020000ABCD02'],
-  ])('reads the device again after a changed %s and drops the old answers', async (field, value) => {
-    vi.mocked(getDeviceStatus).mockResolvedValueOnce({ online: true, uptime: 60 } as never)
-    vi.mocked(getDeviceEnergy).mockResolvedValueOnce({ power: 12.5 } as never)
-    vi.mocked(getDeviceCapabilities).mockResolvedValueOnce({ capabilities: ['relay'] } as never)
-    const page = await openDialog()
-    expect(page.wrapper.text()).toContain('12.5 W')
-    expect(page.wrapper.text()).toContain('Relay Control')
-    const lastSeen = () => page.wrapper.findAll('.row').find((r) => r.text().startsWith('Last Seen'))!.text()
-    const seenByTheStatusRead = lastSeen()
-    // The reads of the changed device have not answered yet.
-    vi.mocked(getDeviceStatus).mockReturnValue(new Promise(() => {}))
-    vi.mocked(getDeviceEnergy).mockReturnValue(new Promise(() => {}))
-    vi.mocked(getDeviceCapabilities).mockReturnValue(new Promise(() => {}))
-    // The stored device cannot be read again either.
-    vi.mocked(getDevice).mockRejectedValue(new Error('offline'))
-
-    await page.dialog().get(`#${field}`).setValue(value)
-    await save(page)
-
-    expect(getDeviceStatus).toHaveBeenCalledTimes(2)
-    expect(getDeviceEnergy).toHaveBeenCalledTimes(2)
-    expect(getDeviceCapabilities).toHaveBeenCalledTimes(2)
-    expect(detectConfigDrift).toHaveBeenCalledTimes(2)
-    expect(page.wrapper.find('[data-testid="status-pending"]').exists()).toBe(true)
-    expect(page.wrapper.text()).not.toContain('12.5 W')
-    expect(lastSeen()).not.toBe(seenByTheStatusRead)
-    expect(page.wrapper.text()).not.toContain('Relay Control')
-  })
-
   it('does not ask the device again after a changed name', async () => {
     const page = await openDialog()
 
-    await page.dialog().get('#name').setValue('Kitchen plug')
+    await page.dialog().get('input').setValue('Kitchen plug')
     await save(page)
 
     expect(getDevice).toHaveBeenCalledTimes(2)

@@ -3,7 +3,7 @@ import { defineComponent, h } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import DevicesPage from '../DevicesPage.vue'
-import { listDevices, createDevice, deleteDevice, controlDevice } from '@/api/devices'
+import { listDevices, createDevice, updateDevice, deleteDevice, controlDevice } from '@/api/devices'
 import { notice, dismissNotice } from '@/composables/useNotice'
 import type { Device } from '@/api/types'
 
@@ -25,7 +25,8 @@ function device(id: number, name: string): Device {
     type: 'SHSW-1',
     firmware: '1.0.0',
     status: 'online',
-    last_seen: '2026-11-18T20:00:00Z'
+    last_seen: '2026-11-18T20:00:00Z',
+    updated_at: 'before'
   }
 }
 
@@ -125,21 +126,95 @@ describe('DevicesPage shows a failed device action as an error panel', () => {
   })
 })
 
-// ginsys/shelly-manager#1063: the list edits with the same form as the page of one device.
-describe('DevicesPage edit dialog', () => {
-  it('says that only the entry in Shelly Manager changes', async () => {
+// ginsys/shelly-manager#1063: only the name is the manager's own, so it is all the list changes.
+describe('DevicesPage rename dialog', () => {
+  beforeEach(() => {
     setActivePinia(createPinia())
+    vi.resetAllMocks()
     vi.stubGlobal('localStorage', memoryStorage())
-    const wrapper = await mountPage()
+  })
 
-    await wrapper.get('button[title="Edit"]').trigger('click')
-
-    expect(wrapper.get('form.device-form').text()).toContain(
-      'This changes the entry in Shelly Manager. Nothing is sent to the device.'
-    )
-    wrapper.unmount()
+  afterEach(() => {
+    mounted?.unmount()
     mounted = null
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  async function openDialog() {
+    const wrapper = await mountPage()
+    const opener = wrapper.findAll('button').find((b) => b.text() === '✏️')!
+    await opener.trigger('click')
+    const dialog = () => wrapper.get('.dialog-card')
+    const save = async () => {
+      await dialog().get('form').trigger('submit')
+      await flushPromises()
+    }
+    return { wrapper, opener, dialog, save }
+  }
+
+  it('has the name and no other field', async () => {
+    const { dialog } = await openDialog()
+
+    const fields = dialog().findAll('input, textarea, select')
+    expect(fields.map((f) => (f.element as HTMLInputElement).value)).toEqual(['Alpha'])
+  })
+
+  it('is called Rename, and says which name it changes', async () => {
+    const { opener, dialog } = await openDialog()
+
+    expect(opener.attributes('title')).toBe('Rename')
+    expect(dialog().get('h2').text()).toBe('Rename Device')
+    expect(dialog().get('button[type="submit"]').text()).toBe('Rename')
+    expect(dialog().text()).toContain(
+      "This is the name in Shelly Manager. It does not change the device's own name, its hostname or its MQTT ID."
+    )
+  })
+
+  it('sends the name with updated_at and nothing else, then closes and reloads the list', async () => {
+    const { wrapper, save } = await openDialog()
+
+    await save()
+
+    expect(vi.mocked(updateDevice).mock.calls).toEqual([[1, { name: 'Alpha', updated_at: 'before' }]])
+    expect(wrapper.find('.dialog-card').exists()).toBe(false)
+    expect(listDevices).toHaveBeenCalledTimes(2)
+  })
+
+  it('sends nothing for a blank name', async () => {
+    const { dialog, save } = await openDialog()
+
+    await dialog().get('input').setValue('  ')
+    await save()
+
+    expect(updateDevice).not.toHaveBeenCalled()
+    expect(dialog().text()).toContain('Enter a name.')
+  })
+
+  it('shows a refused save in the dialog and gives the button back', async () => {
+    vi.mocked(updateDevice).mockRejectedValueOnce(new Error('the device changed meanwhile'))
+    const { wrapper, dialog, save } = await openDialog()
+
+    await dialog().get('input').setValue('Kitchen')
+    await save()
+
+    expect(dialog().text()).toContain('the device changed meanwhile')
+    expect(dialog().get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    await save()
+    expect(wrapper.find('.dialog-card').exists()).toBe(false)
+  })
+
+  it('shows a save that fails after its dialog was cancelled on the page panel', async () => {
+    let fail!: (reason: Error) => void
+    vi.mocked(updateDevice).mockReturnValue(new Promise((_resolve, reject) => { fail = reject }))
+    const { wrapper, dialog, save } = await openDialog()
+
+    await save()
+    await dialog().get('.secondary-button').trigger('click')
+    fail(new Error('the device changed meanwhile'))
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="devices-action-error"]').text()).toContain('the device changed meanwhile')
   })
 })
 
