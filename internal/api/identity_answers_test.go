@@ -128,6 +128,7 @@ func TestDeviceRoutes_AnswerTheIdentityErrorWith409(t *testing.T) {
 				} else {
 					addr, _ = gen1Device(t, cause.reports, http.StatusOK)
 				}
+				addr, logins := countingLogins(t, addr)
 				device := deviceAt(t, db, addr, cause.stored)
 				withRefusedLogin(t, db, device)
 
@@ -137,6 +138,7 @@ func TestDeviceRoutes_AnswerTheIdentityErrorWith409(t *testing.T) {
 				code, message := errorOf(t, w)
 				assert.Equal(t, "CONFLICT", code)
 				assert.Contains(t, message, cause.want)
+				assert.Zero(t, logins.Load(), "requests that carried the login")
 			})
 			// A record with no MAC never gets as far as a refusal.
 			if route.refusing && cause.stored != "" {
