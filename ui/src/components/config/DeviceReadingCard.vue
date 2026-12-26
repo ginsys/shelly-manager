@@ -20,6 +20,9 @@
     <div v-if="applyNote" class="note" role="status" data-testid="reading-stale">{{ applyNote }}</div>
     <div v-if="readError" class="error" role="alert" data-testid="reading-error">{{ readError }}</div>
     <div v-if="loadError" class="error" data-testid="reading-load-error">{{ loadError }}</div>
+    <div v-if="namesMissing" class="note" role="status" data-testid="reading-names-missing">
+      The names of the settings could not be loaded. Click Refresh to try again.
+    </div>
 
     <div v-if="hasReading" data-testid="reading">
       <p class="when" data-testid="reading-time">Read {{ formatDate(stored!.last_synced) }}.</p>
@@ -55,7 +58,7 @@
 
     <div v-else-if="loaded" class="empty-state" data-testid="reading-none">
       <template v-if="stored">There is no reading to show: what is stored did not come from the device.</template>
-      <template v-else>Not read yet. The device is only contacted when you click the button.</template>
+      <template v-else>Not read yet.</template>
     </div>
   </div>
 </template>
@@ -88,7 +91,9 @@ const props = defineProps<{
   applyNote?: string
   applyBusy?: boolean
 }>()
-const emit = defineEmits<{ read: [] }>()
+// shown: the card now shows the reading of this date.
+const emit = defineEmits<{ read: []; shown: [date: string | null] }>()
+const namesMissing = ref(false)
 
 const stored = ref<StoredDeviceConfig | null>(null)
 const settings = ref<Record<string, any> | null>(null)
@@ -142,12 +147,16 @@ async function fill(seq: number, answered?: StoredDeviceConfig, again = false): 
   }
   let typed: Awaited<ReturnType<typeof getTypedReading>> | null = null
   let form: ConfigSchema | null = null
+  let noNames = false
   if (!failure && row?.sync_status === 'synced' && isSettings(row.config)) {
     try {
       // Without the schema the reading is shown in the order the server sent it.
       ;[typed, form] = await Promise.all([
         getTypedReading(props.deviceId),
-        getConfigSchema(undefined, props.deviceId).catch(() => null),
+        getConfigSchema(undefined, props.deviceId).catch(() => {
+          noNames = true
+          return null
+        }),
       ])
       // The typed form is a second read of the stored row. Where a save or a restore wrote the row in
       // between, the two do not belong together: read both once more. If the row changed again, show the
@@ -170,7 +179,9 @@ async function fill(seq: number, answered?: StoredDeviceConfig, again = false): 
   settings.value = typed ? formReading(typed.configuration, form) : null
   since.value = typed?.since_before
   loadError.value = failure
+  namesMissing.value = noNames
   loaded.value = true
+  if (row?.sync_status === 'synced') emit('shown', row.last_synced)
 }
 
 onMounted(() => load())

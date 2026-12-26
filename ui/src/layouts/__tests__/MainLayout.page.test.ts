@@ -45,4 +45,31 @@ describe('MainLayout page per path', () => {
 
     expect(opened).toEqual(['7'])
   })
+
+  it('keeps a device page while only its tab changes, and makes one for another device', async () => {
+    const opened: string[] = []
+    const Page = defineComponent({
+      setup() {
+        opened.push(useRoute().params.id as string)
+        return () => h('div')
+      },
+    })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/devices/:id/:tab(settings|history)?', component: Page, meta: { devicePage: true } }],
+    })
+    await router.push('/devices/7')
+    mount(MainLayout, {
+      global: { plugins: [router], stubs: { RouterLink: true, NavMenu: true, AppNotice: true } },
+    })
+    await router.push('/devices/7/settings')
+    await router.push('/devices/7/history')
+    await router.push('/devices/7')
+    await flushPromises()
+    expect(opened).toEqual(['7'])
+
+    await router.push('/devices/8/settings')
+    await flushPromises()
+    expect(opened).toEqual(['7', '8'])
+  })
 })

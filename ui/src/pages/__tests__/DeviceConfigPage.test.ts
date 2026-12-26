@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
-import DeviceConfigPage from '../DeviceSettingsTab.vue'
+import { AsTheApp, DeviceTabs, forgetReads } from './deviceTabs'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 
 vi.mock('@/api/deviceConfig', async (importOriginal) => {
@@ -62,19 +62,19 @@ const schema = {
   },
 }
 
-async function mountPage(stubView = false) {
+async function mountPage(stubView = false, root: typeof RouterView | typeof AsTheApp = RouterView) {
   const store = useDeviceConfigNewStore()
   // The page refreshes the desired-config store on mount; keep that offline.
   vi.spyOn(store, 'refresh').mockResolvedValue(undefined as never)
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/devices/:id/config', component: DeviceConfigPage }],
+    routes: [{ path: '/devices/:id/config', component: DeviceTabs }],
   })
   router.push('/devices/7/config')
   await router.isReady()
   const stubs: Record<string, any> = { 'router-link': true, ConfigEditor: true }
   if (stubView) stubs.ConfigView = { props: ['config'], template: '<pre>{{ JSON.stringify(config) }}</pre>' }
-  const wrapper = mount(RouterView, { global: { plugins: [router], stubs } })
+  const wrapper = mount(root, { global: { plugins: [router], stubs } })
   await flushPromises()
   return { wrapper, router, store }
 }
@@ -87,9 +87,13 @@ const press = async (wrapper: Page) => {
 }
 const when = (iso: string) => new Date(iso).toLocaleString()
 
+// The read state is shared by every mounted page, so no page of an earlier test may stay.
+enableAutoUnmount(afterEach)
+
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.resetAllMocks()
+  forgetReads()
   vi.mocked(getStoredDeviceConfig).mockResolvedValue(row() as any)
   vi.mocked(getTypedReading).mockResolvedValue(typed() as any)
   vi.mocked(getConfigSchema).mockResolvedValue(schema as any)
@@ -406,9 +410,9 @@ describe('DeviceConfigPage "On the device"', () => {
 
 describe('DeviceConfigPage reading after an apply', () => {
   // Opens the page with a change to apply and confirms the apply.
-  async function apply(result: () => Promise<unknown>) {
+  async function apply(result: () => Promise<unknown>, root?: typeof AsTheApp) {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const page = await mountPage()
+    const page = await mountPage(false, root)
     vi.spyOn(page.store, 'apply').mockImplementation(result as never)
     page.store.status = { pending_changes: true, template_count: 1, has_overrides: false } as never
     await flushPromises()
@@ -466,7 +470,7 @@ describe('DeviceConfigPage reading after an apply', () => {
   it('offers no Apply while a read of the device runs, also after a look at another device', async () => {
     const manual = pending()
     vi.mocked(readDeviceSettings).mockReturnValue(manual.promise)
-    const { wrapper, router, store } = await mountPage()
+    const { wrapper, router, store } = await mountPage(false, AsTheApp)
     store.status = { pending_changes: true, template_count: 1, has_overrides: false } as never
     await flushPromises()
     await press(wrapper)
@@ -550,7 +554,7 @@ describe('DeviceConfigPage reading after an apply', () => {
   it('keeps the note with its device while the user looks at another one', async () => {
     const reading = pending()
     vi.mocked(readDeviceSettings).mockReturnValue(reading.promise)
-    const { wrapper, router } = await apply(applied)
+    const { wrapper, router } = await apply(applied, AsTheApp)
 
     await router.push('/devices/8/config')
     await flushPromises()

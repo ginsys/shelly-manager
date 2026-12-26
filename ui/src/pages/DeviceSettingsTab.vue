@@ -1,9 +1,10 @@
 <template>
-  <div class="page">
+  <div class="tab" data-testid="tab-settings">
     <div class="toolbar">
-      <router-link class="btn" :to="`/devices/${deviceId}`">Back to Device</router-link>
-      <h1 class="title">Device Configuration</h1>
       <div class="spacer" />
+      <span v-if="store.status?.pending_changes && deviceBeingRead" class="why" data-testid="apply-off-why">
+        Apply Config is off until the read of the device is done.
+      </span>
       <button class="btn" @click="handleRefresh" :disabled="store.loading">Refresh</button>
       <button 
         v-if="store.status?.pending_changes" 
@@ -180,53 +181,13 @@
       :key="String(deviceId)"
       ref="readingCard"
       :device-id="deviceId"
-      :read-busy="readingNow.has(String(deviceId))"
-      :read-error="readFailures.get(String(deviceId))"
+      :read-busy="!!lastRead?.busy"
+      :read-error="lastRead?.failed ? lastRead.reason : undefined"
       :apply-note="shownAfterApply?.note"
       :apply-busy="shownAfterApply?.busy"
       @read="handleRead"
+      @shown="handleShown"
     />
-
-    <!-- Keyed by device: a device change re-creates the card, so a late answer and the secrets typed for the
-         old device never reach the new one. A rollback replaces the overrides, so the card keeps Roll back off
-         while the editor is open. -->
-    <DesiredRollbackCard
-      :key="String(deviceId)"
-      :device-id="deviceId"
-      :current="store.desiredConfig"
-      :templates="store.templates"
-      :editing="editOverrides"
-      :ready="!store.loading && !store.error && store.status !== null"
-      @refresh="handleRefresh"
-    />
-
-    <div id="history-card" ref="historyCardEl" class="card" data-testid="history-card">
-      <div class="header-row">
-        <h2>History</h2>
-      </div>
-      <div v-if="historyError" class="live-error" data-testid="history-error">{{ historyError }}</div>
-      <div v-else-if="history.length > 0" class="history-list">
-        <div v-for="entry in history" :key="entry.id" class="history-item" data-testid="history-entry">
-          <div class="history-head">
-            <span>{{ formatDate(entry.timestamp) }}</span>
-            <span class="pill">{{ entry.source }}</span>
-            <span class="history-user">{{ entry.user || '-' }}</span>
-            <div class="spacer" />
-            <button class="btn" :data-testid="`history-toggle-${entry.id}`" @click="toggleHistoryEntry(entry.id)">
-              {{ openEntries.has(entry.id) ? 'Hide' : 'Show' }}
-            </button>
-          </div>
-          <template v-if="openEntries.has(entry.id)">
-            <ConfigView v-if="isSettings(entry.config)" :config="entry.config" :expand-all="true" />
-            <pre v-else-if="entry.config" class="code-view">{{ entry.config }}</pre>
-            <div v-else class="empty-state">No configuration was recorded for this change.</div>
-          </template>
-        </div>
-      </div>
-      <div v-else-if="historyLoaded" class="empty-state" data-testid="history-empty">
-        No history yet.
-      </div>
-    </div>
 
     <div v-if="showAddTemplate" class="modal-overlay" @click.self="closeAddTemplate">
       <div class="modal">
@@ -262,17 +223,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 import ConfigView from '@/components/config/ConfigView.vue'
 import ConfigEditor from '@/components/config/ConfigEditor.vue'
 import DeviceReadingCard from '@/components/config/DeviceReadingCard.vue'
-import DesiredRollbackCard from '@/components/config/DesiredRollbackCard.vue'
+import { afterApply, applyStarted, deviceBusy, readingShown, readSettingsOf, settingsReads } from '@/components/devices/settingsReads'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useError } from '@/composables/useError'
 import { usePageError, useLateResult } from '@/composables/useNotice'
-import { getConfigHistory, readDeviceSettings, type ConfigHistoryEntry } from '@/api/deviceConfig'
 import { formErrorKey, isSettings, nullRemovedSecrets } from '@/utils/config-form'
 import { TemplateSaveError, type FieldError } from '@/api/templates'
 
@@ -307,26 +267,11 @@ const newTemplateId = ref<number | null>(null)
 const newTemplatePosition = ref<number | null>(null)
 const readingCard = ref<InstanceType<typeof DeviceReadingCard> | null>(null)
 
-// The history. Its card shows its own failed read, never an alert.
-const history = ref<ConfigHistoryEntry[]>([])
-const historyLoaded = ref(false)
-const historyError = ref<string | null>(null)
-const openEntries = ref<Set<number>>(new Set())
-
-// "View History" and the old history address open this page at #history-card. The page moves to the card once,
-// when the first history read for the device on screen has settled. Cards above it may still grow after that
-// and push it down: that is accepted. A later read must not move the page again while the address keeps the hash.
-const historyCardEl = ref<HTMLElement | null>(null)
-let landAtHistory = false
-function armLanding() {
-  landAtHistory = route.hash === '#history-card'
-}
-function landAtHistoryCard() {
-  if (!landAtHistory) return
-  landAtHistory = false
-  if (route.hash !== '#history-card') return // the address dropped the hash while the read was pending
-  void nextTick(() => historyCardEl.value?.scrollIntoView?.({ block: 'start' }))
-}
+// changed: what is desired, or what the device has, may differ now. editing: the overrides editor is open.
+const emit = defineEmits<{ changed: []; editing: [open: boolean] }>()
+watch(editOverrides, (open) => emit('editing', open))
+// A rollback on the History tab can change the stored row this tab shows.
+defineExpose({ reloadReading: () => readingCard.value?.load() })
 
 // A failed action shows as an error panel under the toolbar. A failed template add shows inside the
 // add-template dialog instead, which is open and covers the page when it happens.
@@ -388,47 +333,9 @@ function formatDate(iso: string) {
 // the same id: it must not reload, close or fill anything for what is on screen now.
 let routeGeneration = 0
 
-function toggleHistoryEntry(entryId: number) {
-  const next = new Set(openEntries.value)
-  if (!next.delete(entryId)) next.add(entryId)
-  openEntries.value = next
-}
-
-function resetHistory() {
-  history.value = []
-  historyLoaded.value = false
-  historyError.value = null
-  openEntries.value = new Set()
-}
-
-// Counts the reads of the history. An answer fills the card only while it is the newest read: an
-// older refresh that answers last must not replace a newer one.
-let historyReadSeq = 0
-
-// An answer that arrives after the device on screen changed belongs to the old device and fills nothing.
-async function loadHistory() {
-  const id = deviceId.value
-  const generation = routeGeneration
-  const seq = ++historyReadSeq
-  const current = () => routeGeneration === generation && historyReadSeq === seq
-  try {
-    const rows = await getConfigHistory(id)
-    if (!current()) return
-    history.value = rows
-    historyError.value = null
-    historyLoaded.value = true
-  } catch (e: any) {
-    if (!current()) return
-    history.value = []
-    historyError.value = e?.response?.data?.error?.message || e?.message || 'Failed to read the configuration history'
-  }
-  landAtHistoryCard()
-}
-
 // What a device change and the first load read.
 async function loadPage() {
   const id = deviceId.value
-  void loadHistory()
   try {
     await store.refresh(id)
   } catch (e: any) {
@@ -438,64 +345,33 @@ async function loadPage() {
 
 // What a refresh reads again. The reading card of another device loads itself when it is created.
 async function handleRefresh() {
+  emit('changed')
   void readingCard.value?.load()
   await loadPage()
 }
 
-// An apply changes the device, so the reading shown is older than it until the device is read again.
-// Held per device: the user may look at another device meanwhile.
-type AfterApply = { busy: boolean; note: string }
-const afterApply = reactive(new Map<string, AfterApply>())
-const shownAfterApply = computed(() => afterApply.get(String(deviceId.value)))
-let pageShown = true
+// The reads of this device, whoever asked for them, and what an apply left to read. Both are kept outside the
+// page (components/devices/settingsReads.ts).
+const lastRead = computed(() => settingsReads.value[deviceId.value])
+const shownAfterApply = computed(() => afterApply.value[deviceId.value])
+// No apply while the shown device is read.
+const deviceBeingRead = computed(() => deviceBusy(deviceId.value))
 
-// Reads by the button, per device, so that a look at another device loses neither a running one nor its
-// failure.
-const readingNow = reactive(new Set<string>())
-const readFailures = reactive(new Map<string, string>())
-// No apply while the shown device is read, by the button or after an apply: of two reads at once, the
-// one with the older settings can be stored last.
-const deviceBeingRead = computed(() => readingNow.has(String(deviceId.value)) || !!shownAfterApply.value?.busy)
+// A read that ends is shown here.
+watch(lastRead, (now) => {
+  if (now && !now.busy && !now.failed) void readingCard.value?.load(now.row)
+})
 
-const whyNot = (e: any): string => e?.response?.data?.error?.message || e?.message || 'Unknown error'
-
-// Shows what a read of the device on screen stored.
-async function showRead(key: string, answered: Awaited<ReturnType<typeof readDeviceSettings>>) {
-  if (!pageShown || String(deviceId.value) !== key) return
-  void loadHistory()
-  await readingCard.value?.load(answered || undefined)
+// The date of the reading the card shows.
+let shownDate: string | null | undefined
+function handleShown(date: string | null) {
+  shownDate = date
+  readingShown(deviceId.value, date)
 }
 
-async function readAfterApply(id: number | string) {
-  const key = String(id)
-  let answered: Awaited<ReturnType<typeof readDeviceSettings>>
-  try {
-    answered = await readDeviceSettings(id)
-  } catch (e: any) {
-    afterApply.set(key, { busy: false, note: `Read before the last apply. Reading it again failed: ${whyNot(e)}` })
-    return
-  }
-  readFailures.delete(key)
-  // The note stays until the card shows the new reading.
-  await showRead(key, answered)
-  afterApply.delete(key)
-}
-
-// "Read from device". A read that succeeds ends a note about an earlier apply.
-async function handleRead() {
-  const id = deviceId.value
-  const key = String(id)
-  readFailures.delete(key)
-  readingNow.add(key)
-  try {
-    const answered = await readDeviceSettings(id)
-    await showRead(key, answered)
-    afterApply.delete(key)
-  } catch (e: any) {
-    readFailures.set(key, whyNot(e))
-  } finally {
-    readingNow.delete(key)
-  }
+// "Read from device".
+function handleRead() {
+  if (!deviceBeingRead.value) void readSettingsOf(deviceId.value)
 }
 
 function closeAddTemplate() {
@@ -625,7 +501,7 @@ async function handleApply() {
   applyNotice.value = null
   const id = deviceId.value
   const generation = routeGeneration
-  afterApply.set(String(id), { busy: true, note: 'Read before the last apply, reading again...' })
+  applyStarted(id, shownDate)
   try {
     const result = await store.apply(id)
     let outcome: ApplyNotice
@@ -664,9 +540,11 @@ async function handleApply() {
     await handleRefresh()
   } catch (e: any) {
     setActionError(e, { action: 'Apply configuration', resource: 'Device', resourceId: id })
+    // An apply that did not answer may have written: the difference shown above may be old.
+    emit('changed')
   } finally {
     // Whatever the apply came to, it may have changed the device.
-    void readAfterApply(id)
+    void readSettingsOf(id)
   }
 }
 
@@ -685,13 +563,11 @@ async function handleVerify() {
 // handlers stop when the page is left, so none of them touches what the next page shows.
 onMounted(() => {
   store.reset()
-  armLanding()
   loadPage()
 })
 
 onUnmounted(() => {
   routeGeneration++
-  pageShown = false
 })
 
 // A new device id means another device: drop everything that belonged to the old one, then load
@@ -710,17 +586,16 @@ watch(deviceId, (next, previous) => {
   clearAddError()
   clearActionError()
   applyNotice.value = null
-  resetHistory()
-  armLanding()
+  shownDate = undefined
   loadPage()
 })
 </script>
 
 <style scoped>
-.page { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.tab { display: flex; flex-direction: column; gap: 12px; }
 .toolbar { display: flex; align-items: center; gap: 8px; }
-.title { font-size: 20px; margin: 0; }
 .spacer { flex: 1; }
+.why { color: #92400e; font-size: 13px; }
 
 .btn { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; font-size: 14px; }
 .btn:hover { background: #f8fafc; }
@@ -760,11 +635,6 @@ watch(deviceId, (next, previous) => {
 .live-error { padding: 12px; background: #fee2e2; color: #991b1b; border-radius: 6px; }
 
 .empty-state { padding: 24px; text-align: center; color: #64748b; background: #f9fafb; border-radius: 6px; }
-
-.history-list { display: flex; flex-direction: column; gap: 8px; }
-.history-item { padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; }
-.history-head { display: flex; align-items: center; gap: 12px; }
-.history-user { color: #64748b; }
 
 .templates-list { display: flex; flex-direction: column; gap: 8px; }
 .template-item { display: flex; align-items: center; gap: 12px; padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; }

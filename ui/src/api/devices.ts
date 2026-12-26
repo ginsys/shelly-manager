@@ -129,6 +129,7 @@ export interface DeviceStatus {
   cloud?: { enabled: boolean; connected: boolean }
   wifi?: { ssid: string; rssi: number }
   mqtt?: { connected: boolean }
+  switches?: { id: number; output: boolean }[]
 }
 
 export async function getDeviceStatus(id: number | string, signal?: AbortSignal): Promise<DeviceStatus> {
