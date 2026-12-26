@@ -163,6 +163,55 @@ describe('TemplateDevices', () => {
     expect(notice.value?.message).toContain('Attic plug (SHSW-1): device locked')
   })
 
+  it('takes no action while it reads the list again', async () => {
+    const wrapper = await mountList()
+    await wrapper.find('input[type="checkbox"]').setValue(true)
+    vi.mocked(getTemplateFit).mockReturnValue(new Promise(() => {}))
+
+    await wrapper.setProps({ revision: 2 })
+
+    expect(wrapper.find('fieldset').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[aria-label="Remove from Porch plug"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('drops the error of a failed read once a later read works', async () => {
+    vi.mocked(getTemplateFit).mockRejectedValueOnce(new Error('server down'))
+    const wrapper = await mountList()
+    expect(wrapper.text()).toContain('server down')
+
+    await wrapper.setProps({ revision: 2 })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('server down')
+    expect(group(wrapper, 'can').exists()).toBe(true)
+  })
+
+  // A read that fails after the page was left has nothing to tell, and must not take the one notice.
+  it('keeps a failed read out of the app notice after the page was left', async () => {
+    let fail!: (reason: unknown) => void
+    vi.mocked(getTemplateFit).mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    const wrapper = await mountList()
+
+    wrapper.unmount()
+    fail(new Error('server down'))
+    await flushPromises()
+
+    expect(notice.value).toBeNull()
+  })
+
+  it('claims nothing about a template it did not check against a device', async () => {
+    vi.mocked(getTemplateFit).mockResolvedValue([
+      device(4, 'Desk lamp', {
+        other_model: true,
+        already_refused: [{ path: 'cloud.server', name: 'Cloud › Server' }],
+      }),
+    ])
+    const wrapper = await mountList()
+
+    expect(group(wrapper, 'cannot').text()).toContain('Apply refuses this device already: Cloud › Server')
+    expect(group(wrapper, 'cannot').text()).not.toContain('without this template')
+  })
+
   it('shows a failed check instead of an empty list', async () => {
     vi.mocked(getTemplateFit).mockRejectedValue(new Error('server down'))
     const wrapper = await mountList()

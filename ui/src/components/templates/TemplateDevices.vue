@@ -15,7 +15,7 @@
       <ul>
         <li v-for="device in uses" :key="device.id">
           <span class="device">{{ label(device) }}</span>
-          <button class="btn" :disabled="working" :aria-label="`Remove from ${device.name}`" @click="remove(device)">
+          <button class="btn" :disabled="busy" :aria-label="`Remove from ${device.name}`" @click="remove(device)">
             Remove
           </button>
           <span v-for="note in notes(device)" :key="note" class="note">{{ note }}</span>
@@ -24,7 +24,7 @@
     </section>
 
     <form v-if="canTake.length > 0" data-testid="group-can" @submit.prevent="assignSelected">
-      <fieldset :disabled="working">
+      <fieldset :disabled="busy">
         <legend>Can take it</legend>
         <ul>
           <li v-for="device in canTake" :key="device.id">
@@ -75,7 +75,8 @@ import {
 } from '@/api/templates'
 import { removeDeviceTemplateNew } from '@/api/configNew'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
-import { useLateFailure, usePageError } from '@/composables/useNotice'
+import { useError } from '@/composables/useError'
+import { useLateFailure } from '@/composables/useNotice'
 
 // revision changes each time the page has read the template anew, after a save for one.
 const props = defineProps<{ templateId: number; deviceType?: string; revision?: number }>()
@@ -86,8 +87,12 @@ const loading = ref(false)
 const working = ref(false)
 const selected = ref<number[]>([])
 const results = ref<{ id: number; text: string; failed: boolean }[]>([])
-const { error, setError, clearError } = usePageError()
+// The one error here is a failed read. After the page was left it has nothing to tell, so it stays off
+// the app notice, which may hold the failures of an assign.
+const { error, setError, clearError } = useError()
 const reportLate = useLateFailure()
+// No action while the list is being read: what it shows may be out of date.
+const busy = computed(() => working.value || loading.value)
 
 const cannot = (d: TemplateFitDevice) => d.other_model || d.unknown_generation || d.blocked.length > 0
 const uses = computed(() => (devices.value ?? []).filter(d => d.assigned))
@@ -106,7 +111,9 @@ function notes(d: TemplateFitDevice): string[] {
   if (d.unknown_generation) lines.push('Its stored settings give no generation that Apply works with')
   if (d.blocked.length > 0) lines.push(`Apply refuses with this template: ${names(d.blocked)}`)
   if (d.already_refused.length > 0) {
-    lines.push(`Apply refuses this device already, also without this template: ${names(d.already_refused)}`)
+    // A template of another model is not checked against a device that does not use it.
+    const also = d.other_model && !d.assigned ? '' : ', also without this template'
+    lines.push(`Apply refuses this device already${also}: ${names(d.already_refused)}`)
   }
   return lines
 }
@@ -120,6 +127,7 @@ async function load() {
   try {
     const answer = await getTemplateFit(props.templateId)
     if (read !== reads) return
+    clearError()
     devices.value = answer
     const open = new Set(canTake.value.map(d => d.id))
     selected.value = selected.value.filter(id => open.has(id))
