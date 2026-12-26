@@ -1731,9 +1731,9 @@ paths:
       responses:
         '200':
           description: >-
-            Energy metrics: power (W), total and total_returned (kWh), voltage (V), current (A),
-            pf and timestamp. A value the device does not report is absent.
-            A Gen1 device is read from the meters list of /status, and a meter there without a
+            Energy metrics: power (W), total and total_returned (kWh), voltage (V), current (A)
+            and pf, with the timestamp of the read. A measurement the device does not report is
+            absent. A Gen1 device is read from the meters list of /status, and a meter there without a
             total, as on a Shelly 1, counts as no power reading (404).
           content:
             application/json:
@@ -1746,10 +1746,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIResponse'
+        '500':
+          description: >-
+            The read failed in another way, for example with an HTTP error status from the device
+            (error code INTERNAL_SERVER_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
         '502':
           description: >-
-            The device rejected the stored login (error code EXTERNAL_SERVICE_ERROR).
-            Store the right login with PUT /api/v1/devices/{id}/config/auth.
+            The device rejected the stored login, or asks for a login where the manager sends
+            none (error code EXTERNAL_SERVICE_ERROR). Store the right login with
+            PUT /api/v1/devices/{id}/config/auth.
           content:
             application/json:
               schema:
