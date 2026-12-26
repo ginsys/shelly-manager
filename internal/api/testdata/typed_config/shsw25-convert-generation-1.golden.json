@@ -8,16 +8,19 @@
       "ap": {
         "enable": false,
         "ssid": "shellyswitch25-AABBCC",
-        "key": "golden-ap-key"
+        "pass": "golden-ap-key"
       }
     },
     "mqtt": {
       "enable": true,
-      "server": "broker.example.net:1883",
+      "server": "broker.example.net",
+      "port": 1883,
       "user": "shelly",
       "pass": "golden-mqtt-pass",
       "id": "shellyswitch25-AABBCC",
-      "keep_alive": 60
+      "clean_session": true,
+      "keep_alive": 60,
+      "update_period": 30
     },
     "auth": {
       "enable": true,
@@ -29,23 +32,22 @@
         "name": "Garage",
         "mac": "E8DB84AABBCC",
         "hostname": "shellyswitch25-AABBCC",
-        "profile": "SHSW-25",
-        "tz": "Europe/Brussels"
+        "eco_mode": false,
+        "mode": "relay"
       },
-      "location": {
-        "lat": 50.8503,
-        "lng": 4.3517
+      "sntp": {
+        "server": "time.google.com"
       }
     },
     "cloud": {
       "enable": false
     },
+    "location": {
+      "tz": "Europe/Brussels",
+      "lat": 50.8503,
+      "lng": 4.3517
+    },
     "relay": {
-      "default_state": "off",
-      "btn_type": "toggle",
-      "auto_on": 0,
-      "auto_off": 0,
-      "has_timer": false,
       "relays": [
         {
           "id": 0,
@@ -73,15 +75,24 @@
         }
       ]
     },
-    "power_metering": {
-      "power_correction": 1
+    "input": {
+      "inputs": [
+        {
+          "id": 0,
+          "mode": "follow",
+          "inverted": false
+        },
+        {
+          "id": 1,
+          "mode": "flip",
+          "inverted": true
+        }
+      ]
     },
-    "roller": {},
     "coiot": {
-      "enabled": true,
-      "server": "",
-      "port": 0,
-      "period": 0
+      "enable": true,
+      "update_period": 15,
+      "peer": ""
     },
     "raw": {
       "build_info": {
@@ -89,7 +100,6 @@
         "build_timestamp": "2023-09-13T11:23:16Z",
         "build_version": "1.0"
       },
-      "eco_mode_enabled": false,
       "fw": "20230913-112316/v1.14.0-gcb84623",
       "hwinfo": {
         "batch_id": 1,
@@ -117,7 +127,7 @@
     "has_raw_config": true,
     "converted_from": "raw",
     "warnings": [
-      "Unconverted settings stored in raw field: build_info, eco_mode_enabled, fw, hwinfo, pin_code, time, tz_dst, tz_dst_auto, tz_utc_offset, tzautodetect, wifi_sta1"
+      "Unconverted settings stored in raw field: build_info, fw, hwinfo, pin_code, time, tz_dst, tz_dst_auto, tz_utc_offset, tzautodetect, wifi_sta1"
     ]
   }
 }

@@ -386,7 +386,7 @@ func (v *ConfigurationValidator) validateSystem(system *SystemConfiguration, res
 			}
 
 			// Check for problematic characters
-			if strings.ContainsAny(name, `"'<>&\n\r\t`) {
+			if strings.ContainsAny(name, "\"'<>&\n\r\t") {
 				result.Warnings = append(result.Warnings, ValidationWarning{
 					Field:   "system.device.name",
 					Message: "Device name contains special characters that may cause issues",

@@ -420,7 +420,7 @@ func getDeviceNetworkSchema() map[string]interface{} {
 }
 
 // getDeviceCoIoTSchema describes CoIoTConfiguration, the CoIoT section DeviceConfiguration
-// stores. getCoIoTSchema describes the TypedConfiguration section, whose keys differ.
+// stores. getCoIoTSchema describes the TypedConfiguration section, which has the same keys.
 func getDeviceCoIoTSchema() map[string]interface{} {
 	return map[string]interface{}{
 		"type":        "object",

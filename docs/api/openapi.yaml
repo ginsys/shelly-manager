@@ -2058,7 +2058,10 @@ paths:
         '200':
           description: |
             `data` holds `configuration` (secrets masked), `validation`, `conversion_info` and
-            `since_before`. `since_before` says what the newest read of the device changed (the
+            `since_before`. A stored first-generation reading is read with the reader apply, verify and
+            the drift check use; a top-level key that nothing is read from stays in `configuration.raw`
+            and is named in `conversion_info.warnings`.
+            `since_before` says what the newest read of the device changed (the
             configuration page of a device shows it): `null` where there is nothing to compare,
             `{"changed": false}`, or `{"changed": true, "before_at", "settings"}`, where `settings`
             lists `path`, `expected` (the reading before) and `actual` with secrets masked. The member

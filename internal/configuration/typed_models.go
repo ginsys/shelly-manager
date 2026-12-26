@@ -1664,29 +1664,22 @@ func getCoIoTSchema() map[string]interface{} {
 		"title":       "CoIoT Settings",
 		"description": "Configure CoIoT protocol (local multicast)",
 		"properties": map[string]interface{}{
-			"enabled": map[string]interface{}{
+			"enable": map[string]interface{}{
 				"type":        "boolean",
 				"title":       "Enable CoIoT",
 				"description": "Enable CoIoT protocol for local discovery",
 			},
-			"server": map[string]interface{}{
-				"type":        "string",
-				"title":       "Server",
-				"description": "CoIoT server address (unicast mode)",
-			},
-			"port": map[string]interface{}{
-				"type":        "integer",
-				"title":       "Port",
-				"description": "CoIoT port",
-				"minimum":     1,
-				"maximum":     65535,
-				"default":     5683,
-			},
-			"period": map[string]interface{}{
+			"update_period": map[string]interface{}{
 				"type":        "integer",
 				"title":       "Update Period",
 				"description": "Status update interval in seconds",
-				"minimum":     1,
+				"minimum":     gen1CoIoTMinPeriod,
+				"maximum":     gen1CoIoTMaxPeriod,
+			},
+			"peer": map[string]interface{}{
+				"type":        "string",
+				"title":       "Peer",
+				"description": "CoIoT unicast peer (host:port); empty for multicast",
 			},
 		},
 	}

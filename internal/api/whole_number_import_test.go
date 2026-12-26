@@ -30,130 +30,27 @@ func intPtrValue(p *int) interface{} {
 	return *p
 }
 
-// An imported relay's auto_on and auto_off keep a whole number and drop a fraction, in each of the three
-// layouts the import reads, so a stored 7 never stands for a device's 7.5.
-func TestConvertRelayConfig_AutoOnOffReadAsWholeNumbersOnly(t *testing.T) {
-	h := &Handler{}
-	layouts := []struct {
-		name string
-		// zeroKept says whether a whole 0 is stored (true) or read as unset (false): the single relay
-		// and relay_N layouts have always skipped a value of 0 or less.
-		zeroKept bool
-		build    func(key string, entry map[string]interface{}) map[string]interface{}
-		pick     func(r *configuration.RelayConfig, key string) *int
-	}{
-		{
-			name: "single relay object",
-			build: func(_ string, entry map[string]interface{}) map[string]interface{} {
-				return map[string]interface{}{"relay": entry}
-			},
-			pick: func(r *configuration.RelayConfig, key string) *int {
-				if key == "auto_on" {
-					return r.AutoOn
-				}
-				return r.AutoOff
-			},
-		},
-		{
-			name:     "relays array, per channel",
-			zeroKept: true,
-			build: func(_ string, entry map[string]interface{}) map[string]interface{} {
-				return map[string]interface{}{"relays": []interface{}{entry}}
-			},
-			pick: func(r *configuration.RelayConfig, key string) *int {
-				if len(r.Relays) != 1 {
-					return nil
-				}
-				if key == "auto_on" {
-					return r.Relays[0].AutoOn
-				}
-				return r.Relays[0].AutoOff
-			},
-		},
-		{
-			name:     "relays array, copy on the relay",
-			zeroKept: true,
-			build: func(_ string, entry map[string]interface{}) map[string]interface{} {
-				return map[string]interface{}{"relays": []interface{}{entry}}
-			},
-			pick: func(r *configuration.RelayConfig, key string) *int {
-				if key == "auto_on" {
-					return r.AutoOn
-				}
-				return r.AutoOff
-			},
-		},
-		{
-			name: "relay_0 object",
-			build: func(_ string, entry map[string]interface{}) map[string]interface{} {
-				return map[string]interface{}{"relay_0": entry}
-			},
-			pick: func(r *configuration.RelayConfig, key string) *int {
-				if len(r.Relays) != 1 {
-					return nil
-				}
-				if key == "auto_on" {
-					return r.Relays[0].AutoOn
-				}
-				return r.Relays[0].AutoOff
-			},
-		},
+// An imported relay's timers and max_power keep a whole number and drop a fraction, so a stored 7
+// never stands for a device's 7.5.
+func TestTypedRead_RelayNumbersReadAsWholeNumbersOnly(t *testing.T) {
+	read := func(key string, v float64) interface{} {
+		doc, err := json.Marshal(map[string]interface{}{"name": "Porch",
+			"relays": []interface{}{map[string]interface{}{key: v}}})
+		require.NoError(t, err)
+		typed, _ := readTyped(t, "SHSW-25", string(doc))
+		require.NotNil(t, typed.Relay)
+		require.Len(t, typed.Relay.Relays, 1)
+		channel := typed.Relay.Relays[0]
+		return intPtrValue(map[string]*int{"auto_on": channel.AutoOn, "auto_off": channel.AutoOff,
+			"max_power": channel.MaxPower}[key])
 	}
 
-	for _, layout := range layouts {
-		for _, key := range []string{"auto_on", "auto_off"} {
-			t.Run(layout.name+"/"+key, func(t *testing.T) {
-				read := func(entry map[string]interface{}) interface{} {
-					relay, _ := h.convertRelayConfig(layout.build(key, entry), "SHSW-1")
-					return intPtrValue(layout.pick(relay, key))
-				}
-
-				assert.Equal(t, 300, read(map[string]interface{}{key: float64(300)}), "a whole number is kept")
-				assert.Nil(t, read(map[string]interface{}{"name": "Lamp"}), "an absent key stays unset")
-				if layout.zeroKept {
-					assert.Equal(t, 0, read(map[string]interface{}{key: float64(0)}), "a whole 0 is kept")
-				} else {
-					assert.Nil(t, read(map[string]interface{}{key: float64(0)}), "a 0 is read as unset")
-				}
-				for _, tc := range notWhole {
-					assert.Nil(t, read(map[string]interface{}{key: tc.value}), tc.name)
-				}
-			})
+	for _, key := range []string{"auto_on", "auto_off", "max_power"} {
+		assert.Equal(t, 7, read(key, 7), key)
+		assert.Equal(t, 0, read(key, 0), key)
+		for _, tc := range notWhole {
+			assert.Nil(t, read(key, tc.value), key+": "+tc.name)
 		}
-	}
-}
-
-// A channel's max_power on an import keeps a whole number and drops a fraction or a number no int holds.
-func TestConvertRelayConfig_ChannelMaxPowerReadsAsWholeNumberOnly(t *testing.T) {
-	h := &Handler{}
-	read := func(entry map[string]interface{}) interface{} {
-		relay, _ := h.convertRelayConfig(map[string]interface{}{"relays": []interface{}{entry}}, "SHSW-25")
-		require.Len(t, relay.Relays, 1)
-		return intPtrValue(relay.Relays[0].MaxPower)
-	}
-
-	assert.Equal(t, 1200, read(map[string]interface{}{"max_power": float64(1200)}))
-	assert.Equal(t, 0, read(map[string]interface{}{"max_power": float64(0)}))
-	assert.Nil(t, read(map[string]interface{}{"name": "Lamp"}))
-	for _, tc := range notWhole {
-		assert.Nil(t, read(map[string]interface{}{"max_power": tc.value}), tc.name)
-	}
-}
-
-// An imported power-metering max_power keeps a whole number above 0 and drops a fraction or a number
-// no int holds.
-func TestConvertPowerMeteringConfig_MaxPowerReadsAsWholeNumberOnly(t *testing.T) {
-	h := &Handler{}
-	read := func(data map[string]interface{}) interface{} {
-		power, _ := h.convertPowerMeteringConfig(data)
-		return intPtrValue(power.MaxPower)
-	}
-
-	assert.Equal(t, 2000, read(map[string]interface{}{"max_power": float64(2000)}))
-	assert.Nil(t, read(map[string]interface{}{}))
-	assert.Nil(t, read(map[string]interface{}{"max_power": float64(0)}))
-	for _, tc := range notWhole {
-		assert.Nil(t, read(map[string]interface{}{"max_power": tc.value}), tc.name)
 	}
 }
 
