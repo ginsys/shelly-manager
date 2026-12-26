@@ -88,7 +88,30 @@ func TestDeviceRoutes_AnswerTheIdentityErrorWith409(t *testing.T) {
 		{applyRoute, false}, {applyRoute, true}, {verifyRoute, false}, {verifyRoute, true}, {controlRoute, false},
 		{driftRoute, false}, {driftRoute, true}, {driftReportRoute, false}, {driftReportRoute, true},
 	}
+	// The address passes to another device after the stored one refused the login.
+	afterRefusal := func(route deviceRoute, stored, reports, want string) func(*testing.T) {
+		return func(t *testing.T) {
+			t.Parallel()
+			db, cleanup := testutil.TestDatabase(t)
+			defer cleanup()
+			handler := exportHandler(t, db)
+			addr := refusingDeviceChanging(t, false, reportedMAC, reports)
+			device := deviceAt(t, db, addr, stored)
+			withRefusedLogin(t, db, device)
+
+			w := route.call(handler, device)
+
+			require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+			_, message := errorOf(t, w)
+			assert.Contains(t, message, "the login was rejected")
+			assert.Contains(t, message, want)
+		}
+	}
 	for _, route := range routes {
+		if route.refusing {
+			t.Run(route.name+"/the device asks for a login/after the refusal",
+				afterRefusal(route.deviceRoute, storedMAC, demandsLogin, "asks for a login"))
+		}
 		for _, cause := range causes {
 			name := route.name + "/" + cause.name
 			if route.refusing {
@@ -115,27 +138,11 @@ func TestDeviceRoutes_AnswerTheIdentityErrorWith409(t *testing.T) {
 				assert.Equal(t, "CONFLICT", code)
 				assert.Contains(t, message, cause.want)
 			})
-			// The address passes to another device after the stored one refused the login. A record
-			// with no MAC never gets that far.
-			if !route.refusing || cause.stored == "" {
-				continue
+			// A record with no MAC never gets as far as a refusal.
+			if route.refusing && cause.stored != "" {
+				t.Run(route.name+"/"+cause.name+"/after the refusal",
+					afterRefusal(route.deviceRoute, cause.stored, cause.reports, cause.want))
 			}
-			t.Run(route.name+"/"+cause.name+"/after the refusal", func(t *testing.T) {
-				t.Parallel()
-				db, cleanup := testutil.TestDatabase(t)
-				defer cleanup()
-				handler := exportHandler(t, db)
-				addr := refusingDeviceChanging(t, false, reportedMAC, cause.reports)
-				device := deviceAt(t, db, addr, cause.stored)
-				withRefusedLogin(t, db, device)
-
-				w := route.call(handler, device)
-
-				require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
-				_, message := errorOf(t, w)
-				assert.Contains(t, message, "the login was rejected")
-				assert.Contains(t, message, cause.want)
-			})
 		}
 	}
 }
