@@ -371,8 +371,9 @@ func (h *Handler) templateSchemaForDevices() (map[string]interface{}, error) {
 	for i := range devices {
 		generation, settingsErr := service.ClientGeneration(&devices[i])
 		model := service.DeviceModel(&devices[i])
-		// Without a stored model, DeviceModel answers the type, a display label. A Gen1 label is no
-		// model the converter knows; no list tells a Gen2 one apart, so it is not named.
+		// Without a stored model, DeviceModel answers the type, which on a discovered device is a
+		// display label. A Gen1 label is no model the converter knows; no list tells a Gen2 model
+		// code from a label, so a Gen2 type is not used.
 		if generation > 1 && configuration.DeviceModel(devices[i].Settings, "") == "" {
 			model = ""
 		}

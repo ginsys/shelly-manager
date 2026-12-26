@@ -94,7 +94,8 @@ import { PER_DEVICE_NOTE, buildTemplateBody, defaultTicked, importSections } fro
 
 // A dialog for one device's import reads the device. With `common` (the settings that several devices share,
 // already free of secrets and per-device values) it reads none: the settings, the number of values left out
-// per section and, where all the devices have one model and generation, one of them (for its schema) are given.
+// per section and, where all the devices have one model and state one generation, one of them (for its schema)
+// are given.
 const props = defineProps<{
   deviceId?: number | string
   common?: { typed: Record<string, any>; deviceId?: number; differing?: Record<string, number> }

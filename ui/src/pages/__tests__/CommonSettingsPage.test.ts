@@ -207,6 +207,16 @@ describe('CommonSettingsPage', () => {
     expect(getConfigSchema).toHaveBeenCalledWith(undefined, undefined, 'global')
   })
 
+  // The server would guess a generation from each device's firmware, which this page does not compare.
+  it('asks the all-devices schema when no compared device states a generation', async () => {
+    const bare = devices.map((d) => ({ ...d, settings: JSON.stringify({ model: 'SHPLG-S' }) }))
+    ;(listDevices as any).mockResolvedValue({ items: bare.slice(0, 2) })
+
+    await createDialog()
+
+    expect(getConfigSchema).toHaveBeenCalledWith(undefined, undefined, 'global')
+  })
+
   it('saves the ticked sections of the common settings as a template', async () => {
     const wrapper = await open()
     await wrapper.get('[data-testid="model-select"]').setValue('SHPLG-S')

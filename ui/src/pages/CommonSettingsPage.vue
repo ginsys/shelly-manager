@@ -116,12 +116,12 @@ function deviceModel(d: Device): string {
   return typeof named === 'string' && named ? named : d.type
 }
 
-// The compared device whose schema speaks for all of them: they have one model and one generation.
+// The compared device whose schema speaks for all of them: they have one model and state one generation.
 const schemaDevice = computed(() => {
   if (!result.value?.deviceType) return undefined
   const { compared } = result.value
   const generations = new Set(devices.value.filter((d) => compared.includes(d.id)).map((d) => stored(d).gen))
-  return generations.size === 1 ? compared[0] : undefined
+  return generations.size === 1 && !generations.has(undefined) ? compared[0] : undefined
 })
 
 const models = computed(() => {

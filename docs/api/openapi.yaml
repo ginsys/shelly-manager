@@ -2965,7 +2965,8 @@ paths:
                             description: >-
                               The sections. With scope, a node at any depth carries x-not-on, a list of
                               device_type, name and devices, when apply writes it on some model and a type in
-                              use cannot take it.
+                              use cannot take it. A section or list a type cannot take carries it once, and
+                              nothing below names that type again.
                             additionalProperties: true
 
   /api/v1/config/template-fit:
