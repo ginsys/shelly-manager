@@ -9,7 +9,7 @@
         v-if="store.status?.pending_changes" 
         class="btn primary" 
         @click="handleApply"
-        :disabled="store.loading"
+        :disabled="store.loading || readingNow.has(String(deviceId))"
       >
         Apply Config
       </button>
@@ -179,6 +179,8 @@
       :key="String(deviceId)"
       ref="readingCard"
       :device-id="deviceId"
+      :read-busy="readingNow.has(String(deviceId))"
+      :read-error="readFailures.get(String(deviceId))"
       :apply-note="shownAfterApply?.note"
       :apply-busy="shownAfterApply?.busy"
       @read="handleRead"
@@ -446,6 +448,20 @@ const afterApply = reactive(new Map<string, AfterApply>())
 const shownAfterApply = computed(() => afterApply.get(String(deviceId.value)))
 let pageShown = true
 
+// Reads by the button, per device, so that a look at another device loses neither a running one nor its
+// failure. No apply can be started while one runs.
+const readingNow = reactive(new Set<string>())
+const readFailures = reactive(new Map<string, string>())
+
+const whyNot = (e: any): string => e?.response?.data?.error?.message || e?.message || 'Unknown error'
+
+// Shows what a read of the device on screen stored.
+async function showRead(key: string, answered: Awaited<ReturnType<typeof readDeviceSettings>>) {
+  if (!pageShown || String(deviceId.value) !== key) return
+  void loadHistory()
+  await readingCard.value?.load(answered || undefined)
+}
+
 async function readAfterApply(id: number | string, mark: AfterApply) {
   const key = String(id)
   // A later apply of the same device owns the note.
@@ -454,24 +470,31 @@ async function readAfterApply(id: number | string, mark: AfterApply) {
   try {
     answered = await readDeviceSettings(id)
   } catch (e: any) {
-    const why = e?.response?.data?.error?.message || e?.message || 'Unknown error'
-    if (!superseded()) afterApply.set(key, { busy: false, note: `Read before the last apply. Reading it again failed: ${why}` })
+    if (!superseded()) afterApply.set(key, { busy: false, note: `Read before the last apply. Reading it again failed: ${whyNot(e)}` })
     return
   }
   if (superseded()) return
-  if (pageShown && String(deviceId.value) === key) {
-    void loadHistory()
-    // The note stays until the card shows the new reading.
-    await readingCard.value?.load(answered || undefined)
-  }
+  readFailures.delete(key)
+  // The note stays until the card shows the new reading.
+  await showRead(key, answered)
   if (!superseded()) afterApply.delete(key)
 }
 
-// A read with the button stored a new reading, so a note about an earlier apply is over. A read that an
-// apply overtook is older than that apply and ends no note.
-function handleRead(overtaken: boolean) {
-  if (!overtaken) afterApply.delete(String(deviceId.value))
-  void loadHistory()
+// "Read from device". A read that succeeds ends a note about an earlier apply.
+async function handleRead() {
+  const id = deviceId.value
+  const key = String(id)
+  readFailures.delete(key)
+  readingNow.add(key)
+  try {
+    const answered = await readDeviceSettings(id)
+    await showRead(key, answered)
+    afterApply.delete(key)
+  } catch (e: any) {
+    readFailures.set(key, whyNot(e))
+  } finally {
+    readingNow.delete(key)
+  }
 }
 
 function closeAddTemplate() {

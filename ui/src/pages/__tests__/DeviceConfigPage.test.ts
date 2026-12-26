@@ -257,6 +257,49 @@ describe('DeviceConfigPage "On the device"', () => {
     },
   )
 
+  it('keeps a failed read of the device across Refresh', async () => {
+    vi.mocked(readDeviceSettings).mockRejectedValue(new Error('Device not responding'))
+    const { wrapper } = await mountPage()
+    await press(wrapper)
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+
+    expect(card(wrapper).get('[data-testid="reading-error"]').text()).toBe('Device not responding')
+  })
+
+  it('names a list item in a change as the form does', async () => {
+    vi.mocked(getTypedReading).mockResolvedValue(
+      typed({
+        configuration: { relay: { relays: [{ id: 0, name: 'Lamp' }, { id: 1 }] } },
+        since_before: {
+          changed: true,
+          settings: [
+            { path: 'relay.relays.0.name', expected: 'Fan', actual: 'Lamp' },
+            { path: 'relay.relays.1.auto_on', expected: 0, actual: 5 },
+          ],
+        },
+      }) as any,
+    )
+    const { wrapper } = await mountPage()
+
+    const lines = card(wrapper).findAll('[data-testid="reading-change"]').map((l) => l.text())
+    expect(lines[0]).toContain('Relay › Relays › Item 0: Lamp › Name:')
+    expect(lines[1]).toContain('Relay › Relays › Item 1 › Auto on:')
+  })
+
+  it('stops loading again when the stored row keeps changing', async () => {
+    let writes = 0
+    vi.mocked(getStoredDeviceConfig).mockImplementation(
+      // Capped, so that a page that loads again without end still lets the test end.
+      async () => row({ updated_at: `2026-11-20T09:00:${String(Math.min(writes++, 20)).padStart(2, '0')}Z` }) as never,
+    )
+    const { wrapper } = await mountPage()
+
+    expect(writes).toBeLessThanOrEqual(4)
+    expect(card(wrapper).get('[data-testid="reading-load-error"]').text()).toContain('keep changing')
+  })
+
   it('keeps the last reading when a read fails, and says why', async () => {
     vi.mocked(readDeviceSettings).mockRejectedValue(new Error('Device not responding'))
     const { wrapper } = await mountPage()
@@ -357,30 +400,61 @@ describe('DeviceConfigPage reading after an apply', () => {
     expect(note(wrapper).exists()).toBe(false)
   })
 
-  it('keeps the note when a read that began before the apply ends during it', async () => {
+  const applyButton = (wrapper: Page) => wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!
+
+  it('offers no Apply while a read of the device runs, also after a look at another device', async () => {
     const manual = pending()
-    vi.mocked(readDeviceSettings)
-      .mockReturnValueOnce(manual.promise)
-      .mockRejectedValue(new Error('Device not responding'))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const applying = pending()
-    const { wrapper, store } = await mountPage()
-    vi.spyOn(store, 'apply').mockImplementation((async () => {
-      await applying.promise
-      return applied()
-    }) as never)
+    vi.mocked(readDeviceSettings).mockReturnValue(manual.promise)
+    const { wrapper, router, store } = await mountPage()
     store.status = { pending_changes: true, template_count: 1, has_overrides: false } as never
     await flushPromises()
-
     await press(wrapper)
-    await wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
+    expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
+
+    // A change of device empties the status, so the test says again that there is something to apply.
+    const show = async (path: string) => {
+      await router.push(path)
+      await flushPromises()
+      store.status = { pending_changes: true, template_count: 1, has_overrides: false } as never
+      await flushPromises()
+    }
+    await show('/devices/8/config')
+    expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
+    await show('/devices/7/config')
+    expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(card(wrapper).get('[data-testid="reading-read"]').text()).toBe('Reading...')
+
     manual.settle()
+    await flushPromises()
+    expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(card(wrapper).get('[data-testid="reading-read"]').text()).toBe('Read from device')
+  })
+
+  it('keeps the note until the reading is shown when Refresh overtakes its load', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { wrapper, store } = await mountPage()
+    vi.spyOn(store, 'apply').mockImplementation(applied as never)
+    store.status = { pending_changes: true, template_count: 1, has_overrides: false } as never
+    await flushPromises()
+    const rows: Array<(v: unknown) => void> = []
+    vi.mocked(getStoredDeviceConfig).mockImplementation(() => new Promise((resolve) => rows.push(resolve)) as never)
+    await applyButton(wrapper).trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+
+    // In order: the refresh that follows an apply, the load after the read, the Refresh button. The load after
+    // the read gets a row that needs no second request, so it ends at once, overtaken.
+    expect(rows).toHaveLength(3)
+    rows[0](null)
+    rows[1](null)
     await flushPromises()
     expect(note(wrapper).exists()).toBe(true)
 
-    applying.settle()
+    vi.mocked(getStoredDeviceConfig).mockResolvedValue(row() as never)
+    rows[2](row())
     await flushPromises()
-    expect(note(wrapper).text()).toBe('Read before the last apply. Reading it again failed: Device not responding')
+    expect(note(wrapper).exists()).toBe(false)
   })
 
   it('drops an old read failure when the read after an apply succeeds', async () => {

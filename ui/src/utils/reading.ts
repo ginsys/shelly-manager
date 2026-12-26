@@ -33,15 +33,23 @@ export const schemaRoot = (schema: ConfigSchema | null): SchemaProperty | undefi
 export const schemaAt = (path: string, schema: ConfigSchema | null): SchemaProperty | undefined =>
   path.split('.').reduce(schemaChild, schemaRoot(schema))
 
+// The form names a list item by its id and, where it has one, its name.
+function itemName(item: any, position: string): string {
+  const id = typeof item?.id === 'number' ? item.id : Number(position)
+  return typeof item?.name === 'string' && item.name !== '' ? `Item ${id}: ${item.name}` : `Item ${id}`
+}
+
 // The name of the line a changed setting has in the form: "relay.relays.0.name" is
-// "Relay Configuration › Relays › 1 › Name".
-export function settingName(path: string, schema: ConfigSchema | null): string {
+// "Relay Configuration › Relays › Item 0: Lamp › Name". reading holds the items the positions point at.
+export function settingName(path: string, schema: ConfigSchema | null, reading: unknown): string {
   let node = schemaRoot(schema)
+  let value: any = reading
   return path
     .split('.')
     .map((key) => {
       node = schemaChild(node, key)
-      return isPosition(key) ? String(Number(key) + 1) : node?.title || formatLabel(key)
+      value = value?.[key]
+      return isPosition(key) ? itemName(value, key) : node?.title || formatLabel(key)
     })
     .join(' › ')
 }
