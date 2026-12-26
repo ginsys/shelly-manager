@@ -139,13 +139,15 @@ The template page (`/templates/:id`) lists every device under **Devices for this
 - **Uses it**: the devices that have the template, each with **Remove**.
 - **Can take it**: tick one or more and press **Assign selected**. The template is added last: it is merged after
   the device's other templates, and the device's overrides after it.
-- **Cannot take it**: the template is made for another model, Apply would refuse a setting once the template is
-  added, or the device's stored settings give no generation. The line says which.
+- **Cannot take it**: the template is made for another model, adding it would make Apply refuse a setting it does
+  not refuse now, or the device's stored settings give no generation. The line says which.
 - **Could not be checked**: a stored record of the device or of one of its templates cannot be read. The line says
   which. A device that already uses the template stays under **Uses it** with the same line.
 
 A line that starts **Apply refuses this device already, also without this template** names settings Apply refuses
-with and without it. What a device has today is its stored configuration, which is what Apply sends.
+with and without it. A device of another model that does not use the template is not checked against it: its line
+reads **Apply refuses this device already**. What a device has today is its stored configuration, which is what
+Apply sends.
 
 Assigning and removing only change what is stored: nothing is sent to a device before Apply, and Apply reads the
 device and may still refuse.
