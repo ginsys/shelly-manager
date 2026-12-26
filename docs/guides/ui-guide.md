@@ -123,8 +123,9 @@ that the settings were read, or why not:
 - A login is needed, or the saved login or the configured one was refused: enter the device's login in the
   **Device Login** card and press the button again. A refused login stays stored.
 - No answer: the device did not answer in time.
-- The record has no MAC address, or another device answers at its address: nothing is read. **Search for devices** on
-  the Devices page corrects the record. For a record without a MAC address, first check that its address is still this
+- The record has no MAC address, or another device answers at its address: nothing is read. So it is where what answers
+  asks for a login before it says who it is, which no Shelly does. **Search for devices** on the Devices page corrects
+  the record. For a record without a MAC address, first check that its address is still this
   device's: the search gives the record the MAC address of whatever answers there.
 - The read took too long: it can still finish. Wait a little before you press the button again.
 - The settings could not be read: any other failure. See the server log.

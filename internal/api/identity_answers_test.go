@@ -65,6 +65,8 @@ var (
 	controlRoute    = deviceRoute{"control", func(h *Handler, d *database.Device) *httptest.ResponseRecorder {
 		return postControl(h, d.ID, "on")
 	}}
+	driftRoute       = readRoute("drift", "/config/drift", (*Handler).DetectConfigDrift)
+	driftReportRoute = postDeviceRoute("drift report", "/drift-report", (*Handler).GenerateDeviceDriftReport)
 )
 
 // The identity error has three causes: another MAC answered, the record has no MAC, the device
@@ -84,6 +86,7 @@ func TestDeviceRoutes_AnswerTheIdentityErrorWith409(t *testing.T) {
 	}{
 		{statusRoute, true}, {energyRoute, true}, {currentRoute, true}, {normalizedRoute, true},
 		{applyRoute, false}, {applyRoute, true}, {verifyRoute, false}, {verifyRoute, true}, {controlRoute, false},
+		{driftRoute, false}, {driftRoute, true}, {driftReportRoute, false}, {driftReportRoute, true},
 	}
 	for _, route := range routes {
 		for _, cause := range causes {
@@ -110,6 +113,27 @@ func TestDeviceRoutes_AnswerTheIdentityErrorWith409(t *testing.T) {
 				require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 				code, message := errorOf(t, w)
 				assert.Equal(t, "CONFLICT", code)
+				assert.Contains(t, message, cause.want)
+			})
+			// The address passes to another device after the stored one refused the login. A record
+			// with no MAC never gets that far.
+			if !route.refusing || cause.stored == "" {
+				continue
+			}
+			t.Run(route.name+"/"+cause.name+"/after the refusal", func(t *testing.T) {
+				t.Parallel()
+				db, cleanup := testutil.TestDatabase(t)
+				defer cleanup()
+				handler := exportHandler(t, db)
+				addr := refusingDeviceChanging(t, false, reportedMAC, cause.reports)
+				device := deviceAt(t, db, addr, cause.stored)
+				withRefusedLogin(t, db, device)
+
+				w := route.call(handler, device)
+
+				require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+				_, message := errorOf(t, w)
+				assert.Contains(t, message, "the login was rejected")
 				assert.Contains(t, message, cause.want)
 			})
 		}

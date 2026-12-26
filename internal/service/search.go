@@ -215,11 +215,6 @@ func (e *SettingsReadError) Error() string {
 // Unwrap returns the failure behind the reason.
 func (e *SettingsReadError) Unwrap() error { return e.Err }
 
-// identityReadError marks a failure of the identity read, which carries no login.
-type identityReadError struct{ error }
-
-func (e identityReadError) Unwrap() error { return e.error }
-
 // readFoundDevice reads the settings of a found device and returns why they could not be read, or "".
 func (s *ShellyService) readFoundDevice(id uint, logins []deviceLogin) string {
 	switch _, reason, err := s.readDeviceSettings(id, logins); {
@@ -255,12 +250,9 @@ func (s *ShellyService) readDeviceSettings(id uint, logins []deviceLogin) (*conf
 
 	config, sent, err := s.importWithStoredLogin(id)
 	reason := database.ProblemReadFailed
-	var identity identityReadError
 	switch {
 	case err == nil:
 		return config, "", nil
-	case errors.As(err, &identity) && shelly.IsAuthError(err):
-		// No login was sent, so none was refused (ginsys/shelly-manager#1036).
 	case shelly.IsAuthError(err) && sent: // the record's login, one that this read saved too
 		reason = database.ProblemStoredLoginRefused
 	case shelly.IsAuthError(err) && notKept:
@@ -289,7 +281,7 @@ func (s *ShellyService) importWithStoredLogin(id uint) (config *configuration.De
 		return nil, false, err
 	}
 	if err = s.checkStoredIdentity(device); err != nil {
-		return nil, false, identityReadError{err}
+		return nil, false, err
 	}
 	var login deviceLogin
 	if settings.AuthEnabled {
@@ -343,7 +335,7 @@ func (s *ShellyService) tryLogins(device *database.Device, gen int, logins []dev
 				return false, true
 			}
 			s.clientMu.Lock()
-			saved := s.keepWorkingLoginLocked(device, login.user, login.pass, true, nil)
+			saved := s.keepWorkingLoginLocked(device, login.user, login.pass)
 			s.clientMu.Unlock()
 			return false, !saved
 		}
@@ -371,18 +363,11 @@ func closeIdle(client shelly.Client) {
 	}
 }
 
-// keepWorkingLoginLocked saves a login that the device took, but only for the stored device:
-// another device accepting it proves nothing about this record. It reports whether the record
-// holds the login now. The caller holds clientMu.
-func (s *ShellyService) keepWorkingLoginLocked(device *database.Device, user, pass string, identityRead bool, identityErr error) bool {
+// keepWorkingLoginLocked saves a login that the device took. The caller has shown the device at the
+// address to be the stored one: another device accepting it proves nothing about this record. It
+// reports whether the record holds the login now. The caller holds clientMu.
+func (s *ShellyService) keepWorkingLoginLocked(device *database.Device, user, pass string) bool {
 	fields := map[string]any{"device_id": device.ID, "device_ip": device.IP, "component": "service"}
-	if !identityRead || identityErr != nil {
-		// Not the error: the device writes part of its text, and it has just been sent a login.
-		fields["identity_read"] = identityRead
-		s.logger.WithFields(fields).
-			Warn("Not saving the login: the device at this address is not shown to be the stored device")
-		return false
-	}
 	if err := s.saveWorkingLoginLocked(device, user, pass); err != nil {
 		fields["error"] = err.Error()
 		s.logger.WithFields(fields).Warn("Failed to save device credentials")

@@ -15,8 +15,8 @@ import (
 
 // ErrDeviceIdentity is returned when a write to a device, or a request that would carry its login,
 // is refused because the device at the stored address cannot be shown to be the stored device: its
-// MAC differs, it reports none, or the record has none. At most the identity read, which carries no
-// login, is sent to the device in that case.
+// MAC differs, it reports none, it asks for a login before it says who it is, or the record has no
+// MAC. The refused request is not sent. An earlier request of the same call can have been.
 var ErrDeviceIdentity = errors.New("the device at the stored address is not the stored device")
 
 // ErrLoginStored marks an apply that stopped after the device took a new login and the login was
@@ -81,7 +81,15 @@ func CheckAddressIdentity(ctx context.Context, gen int, address, storedMAC strin
 
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	return CheckDeviceIdentity(ctx, probe, storedMAC)
+	err := CheckDeviceIdentity(ctx, probe, storedMAC)
+	// Every Shelly serves this read without a login, so what asks for one is something else, and it
+	// was sent none that it could have rejected. The text is ours alone: nothing of the answer is in it.
+	if shelly.IsAuthError(err) {
+		return fmt.Errorf("%w: the device at this address asks for a login on the read that every Shelly "+
+			"answers without one; run discovery (POST /api/v1/discover) to move the record to the "+
+			"device's current address", ErrDeviceIdentity)
+	}
+	return err
 }
 
 // CheckDeviceIdentity reads the device's identity through client and refuses unless it is the

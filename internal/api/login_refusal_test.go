@@ -32,6 +32,13 @@ func refusingDevice(t *testing.T, probeHangs bool) (addr string) {
 // device's MAC or empty (a device that reports none).
 func refusingDeviceReporting(t *testing.T, probeHangs bool, mac string) (addr string) {
 	t.Helper()
+	return refusingDeviceChanging(t, probeHangs, mac, mac)
+}
+
+// refusingDeviceChanging is refusingDevice whose identity read names before until a request was
+// refused, and after from then on: the address passes to another device during the call.
+func refusingDeviceChanging(t *testing.T, probeHangs bool, before, after string) (addr string) {
+	t.Helper()
 	release := make(chan struct{})
 	var refused atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +53,10 @@ func refusingDeviceReporting(t *testing.T, probeHangs bool, mac string) (addr st
 			case <-r.Context().Done():
 			}
 			return
+		}
+		mac := before
+		if refused.Load() {
+			mac = after
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"type": "SHPLG-S", "mac": mac, "auth": true, "fw": "1.14.0"})
 	}))

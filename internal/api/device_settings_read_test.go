@@ -178,9 +178,10 @@ func TestImportDeviceConfig_AnswersWithTheReason(t *testing.T) {
 		{"the device is silent", "", standInMAC, "pw", silentDevice, http.StatusGatewayTimeout, "no_answer"},
 		{"another device answers", "", "DCAA2E000000", "pw", standInGen1, http.StatusConflict, "read_failed"},
 		{"the record has no MAC", "", "", "pw", standInGen1, http.StatusConflict, "read_failed"},
-		// ginsys/shelly-manager#1036: no login was sent, so none was refused.
-		{"the identity read is refused", "", standInMAC, "pw", func(t *testing.T) string { return standIn(t, refusesAll) },
-			http.StatusInternalServerError, "read_failed"},
+		// ginsys/shelly-manager#1036: no login was sent, so none was refused. Every Shelly serves the
+		// identity read without one, so what asks for a login there is not the stored device.
+		{"the identity read asks for a login", "", standInMAC, "pw", func(t *testing.T) string { return standIn(t, refusesAll) },
+			http.StatusConflict, "read_failed"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

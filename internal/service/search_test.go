@@ -423,7 +423,7 @@ func TestDeviceSearch_SavesNoLoginOnARecordThatChangedItsMAC(t *testing.T) {
 	}
 
 	service.clientMu.Lock()
-	kept := service.keepWorkingLoginLocked(&checked, "admin", "pw", true, nil)
+	kept := service.keepWorkingLoginLocked(&checked, "admin", "pw")
 	service.clientMu.Unlock()
 	if user, _ := storedLogin(t, service, device.ID); kept || user != "" {
 		t.Errorf("the login was written for another MAC: kept %v, user %q", kept, user)
