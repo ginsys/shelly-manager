@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -33,6 +35,21 @@ func refusingDevice(t *testing.T, probeHangs bool) (addr string) {
 func refusingDeviceReporting(t *testing.T, probeHangs bool, mac string) (addr string) {
 	t.Helper()
 	return refusingDeviceChanging(t, probeHangs, mac, mac)
+}
+
+// countingLogins stands before the device at addr and counts the requests that carry a login.
+func countingLogins(t *testing.T, addr string) (front string, logins *atomic.Int32) {
+	t.Helper()
+	logins = new(atomic.Int32)
+	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: addr})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			logins.Add(1)
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return strings.TrimPrefix(server.URL, "http://"), logins
 }
 
 // demandsLogin, given to refusingDeviceChanging as after, makes the identity read ask for a login.
