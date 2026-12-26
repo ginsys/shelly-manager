@@ -527,9 +527,7 @@ function openEditDialog() {
 }
 
 // What the live reads answered belongs to the address, MAC and type they were asked with.
-async function readChangedDevice(saved?: Device) {
-  // The saved record shows at once, also when the read of the stored device fails.
-  if (saved) d.value = saved
+async function readChangedDevice() {
   liveSeenAt.value = null
   energy.value = null
   capabilityNames.value = []
@@ -537,23 +535,16 @@ async function readChangedDevice(saved?: Device) {
   await fetchData()
 }
 
-// An earlier save can answer after a later one. Its record is then out of date.
-let saveCount = 0
-let newestAnswered = 0
-
 async function handleSaveDevice(changed: Partial<Device>) {
   clearSaveError()
   const id = route.params.id as string
   // The form that sends: a dialog closed and opened again meanwhile holds another one.
   const form = deviceFormRef.value
-  const save = ++saveCount
   try {
-    const saved = await updateDevice(id, { ...changed, updated_at: editedDevice.value?.updated_at })
-    const outdated = save < newestAnswered
-    newestAnswered = Math.max(newestAnswered, save)
+    await updateDevice(id, { ...changed, updated_at: editedDevice.value?.updated_at })
     showEditDialog.value = false
     const sameDevice = changed.ip === undefined && changed.mac === undefined && changed.type === undefined
-    await (sameDevice ? fetchDevice() : readChangedDevice(outdated ? undefined : saved))
+    await (sameDevice ? fetchDevice() : readChangedDevice())
   } catch (e: any) {
     // The panel shows the failure; the empty text only gives the form's button back.
     form?.setError('')
