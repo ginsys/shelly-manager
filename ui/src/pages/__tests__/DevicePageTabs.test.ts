@@ -3,7 +3,6 @@ import { defineComponent, h } from 'vue'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, RouterView, useRoute } from 'vue-router'
 import { routes } from '@/router/routes'
-import DevicePage from '../DevicePage.vue'
 import { forgetReads } from './deviceTabs'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 

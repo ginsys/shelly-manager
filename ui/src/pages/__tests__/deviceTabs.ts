@@ -27,6 +27,6 @@ export const AsTheApp = defineComponent({
 
 // What the app keeps about reads across pages; a test starts without it.
 export function forgetReads() {
-  settingsReads.value = {}
-  afterApply.value = {}
+  settingsReads.value.clear()
+  afterApply.value.clear()
 }

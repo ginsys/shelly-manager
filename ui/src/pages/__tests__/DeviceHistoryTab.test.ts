@@ -137,11 +137,11 @@ describe('DeviceHistoryTab', () => {
     const wrapper = await mountTab()
     vi.mocked(getConfigHistory).mockResolvedValue([entry()] as any)
 
-    settingsReads.value['7'] = { busy: true, text: '' }
+    settingsReads.value.set(7, { busy: true, text: '' })
     await flushPromises()
     expect(getConfigHistory).toHaveBeenCalledTimes(1)
 
-    settingsReads.value['7'] = { text: '' }
+    settingsReads.value.set(7, { text: '' })
     await flushPromises()
     expect(wrapper.findAll('[data-testid="history-entry"]')).toHaveLength(1)
   })
@@ -151,7 +151,7 @@ describe('DeviceHistoryTab', () => {
     const pending: Array<(v: any) => void> = []
     vi.mocked(getConfigHistory).mockImplementation(() => new Promise((resolve) => pending.push(resolve)) as any)
     const wrapper = await mountTab()
-    settingsReads.value['7'] = { text: '' }
+    settingsReads.value.set(7, { text: '' })
     await flushPromises()
     expect(pending).toHaveLength(2)
 
