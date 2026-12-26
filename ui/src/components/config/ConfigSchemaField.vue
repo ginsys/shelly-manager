@@ -218,7 +218,7 @@ const isLineList = computed(() => props.schema.type === 'array' && props.schema.
 const overridden = computed(() => hasAt(props.overrides, props.path))
 const override = computed(() => getAt(props.overrides, props.path))
 const inheritedValue = computed(() => getAt(props.inherited, props.path))
-// A yes/no field is a choice like a list field: a checkbox cannot show "not set".
+// A yes/no field is a choice like a list field, so that "not set", yes and no can each be picked.
 const choices = computed<unknown[] | undefined>(() => (props.schema.type === 'boolean' ? [true, false] : props.schema.enum))
 const source = computed(() => {
   const at = sourceKey(props.inherited, props.path)
