@@ -249,6 +249,7 @@ func TestDeviceRoutes_LiveConfigReadsReturnNoSecret(t *testing.T) {
 		liveAP    = "s3cr3t-live-ap"
 		liveLogin = "s3cr3t-live-login"
 		liveMQTT  = "s3cr3t-live-mqtt"
+		livePIN   = "s3cr3t-live-pin"
 	)
 	deviceMux := http.NewServeMux()
 	deviceMux.HandleFunc("/shelly", func(w http.ResponseWriter, _ *http.Request) {
@@ -261,8 +262,8 @@ func TestDeviceRoutes_LiveConfigReadsReturnNoSecret(t *testing.T) {
 			"wifi_ap": {"enabled": false, "ssid": "shelly1", "key": %q},
 			"login": {"enabled": true, "username": "admin", "password": %q},
 			"mqtt": {"enable": true, "server": "mqtt.example.net", "pass": %q},
-			"name": "Live Name", "fw": "1.14.0"
-		}`, liveSTA, liveAP, liveLogin, liveMQTT)
+			"name": "Live Name", "fw": "1.14.0", "pin_code": %q
+		}`, liveSTA, liveAP, liveLogin, liveMQTT, livePIN)
 	})
 	srv := httptest.NewServer(deviceMux)
 	defer srv.Close()
@@ -275,7 +276,7 @@ func TestDeviceRoutes_LiveConfigReadsReturnNoSecret(t *testing.T) {
 	require.NoError(t, handler.DB.AddDevice(device))
 	id := idString(device)
 
-	live := []string{liveSTA, liveAP, liveLogin, liveMQTT}
+	live := []string{liveSTA, liveAP, liveLogin, liveMQTT, livePIN}
 	check := func(name string, w *httptest.ResponseRecorder) {
 		t.Helper()
 		require.Equal(t, http.StatusOK, w.Code, "%s: %s", name, w.Body.String())

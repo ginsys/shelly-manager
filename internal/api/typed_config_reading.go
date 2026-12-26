@@ -10,6 +10,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/service"
+	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
 // convertToTypedConfig converts a stored configuration to the typed one. It is a typed configuration
@@ -91,13 +92,13 @@ var gen1ShownKeys = map[string]bool{
 	"timezone": true, "lat": true, "lng": true,
 	// Sections of one model or another, shown or left to the device's page.
 	"relays": true, "lights": true, "meter": true, "meters": true, "meter_0": true, "meter_1": true,
-	"rollers": true, "inputs": true, "led": true, "led_status_disable": true, "led_power_disable": true,
-	"white": true, "effect": true, "effects": true, "schedule": true, "schedules": true, "actions": true,
+	"rollers": true, "inputs": true, "led_status_disable": true, "led_power_disable": true,
+	"white": true, "effect": true, "effects": true,
 	"ext_power": true, "ext_sensors": true, "temperature": true, "overtemp": true,
 	"btn_type": true, "calibrated": true, "obstacle_mode": true, "brightness": true,
 }
 
-func gen1FlatKeysRead(stored *configuration.DeviceConfiguration) map[string]bool {
+func gen1FlatKeysRead(stored *configuration.DeviceConfiguration, rawData map[string]interface{}) map[string]bool {
 	read := map[string]bool{}
 	if wifi := stored.WiFi; wifi != nil {
 		read["wifi_ap"] = wifi.AccessPoint != nil
@@ -117,8 +118,11 @@ func gen1FlatKeysRead(stored *configuration.DeviceConfiguration) map[string]bool
 		read["night_mode"] = dimming.NightModeEnabled != nil || dimming.NightModeStart != nil ||
 			dimming.NightModeEnd != nil || dimming.NightModeBrightness != nil
 	}
-	if power := stored.PowerMetering; power != nil {
-		read["max_power"] = power.MaxPower != nil
+	// A SHSW-25 in relay mode takes the limit from its channels, so the flat key is shown by the typed
+	// value only where it says the same.
+	if power := stored.PowerMetering; power != nil && power.MaxPower != nil {
+		flat, ok := shelly.WholeNumber(rawData["max_power"])
+		read["max_power"] = ok && flat == *power.MaxPower
 	}
 	return read
 }
@@ -150,7 +154,7 @@ func (h *Handler) convertGen1ToTypedConfig(rawConfig json.RawMessage, rawData ma
 	conversionInfo.HasTypedConfig = true
 	conversionInfo.Warnings = []string{}
 
-	read := gen1FlatKeysRead(stored)
+	read := gen1FlatKeysRead(stored, rawData)
 	unread := map[string]interface{}{}
 	for key, value := range rawData {
 		if !gen1ShownKeys[key] && !read[key] {

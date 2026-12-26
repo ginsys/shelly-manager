@@ -205,7 +205,8 @@ several devices and offers what they share as a template.
   device does not exist). A device with no import is never counted as agreeing. One device is not a comparison.
 - What is shown is only what is equal on every compared device. Secrets are never compared or shown, even a password
   that is the same on every device, and what is one device's own is left out as in the dialog above. A list, such as
-  the relays, is shared only when all devices have the same number of entries, and then entry by entry.
+  the relays, is shared only when all devices have the same number of entries, and then entry by entry. The MQTT
+  broker is shared only when both its server and its port are the same.
 - **Create template from these** opens the same dialog as above. A section that is only partly common is marked with
   how many values differ, and is saved without them. The scope is the model when all compared devices have one, and
   all devices otherwise.

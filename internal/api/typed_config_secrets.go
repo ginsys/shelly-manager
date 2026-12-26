@@ -91,8 +91,12 @@ func scrubValidation(result *configuration.ValidationResult) {
 
 // dropOldAccessPointPassword marks "pass" as removed where an edit removes or replaces the access
 // point password under its old name "key". A reading holds that password as "pass", which would
-// otherwise be restored beside the edit. A masked "key" keeps what is stored.
-func dropOldAccessPointPassword(incoming *configuration.TypedConfiguration, removed map[string]bool) {
+// otherwise be restored beside the edit. A masked "key" keeps what is stored, and so does a
+// configuration that holds a "key" of its own beside "pass".
+func dropOldAccessPointPassword(incoming, stored *configuration.TypedConfiguration, removed map[string]bool) {
+	if stored != nil && stored.WiFi != nil && stored.WiFi.AccessPoint != nil && stored.WiFi.AccessPoint.Key != nil {
+		return
+	}
 	replaced := incoming.WiFi != nil && incoming.WiFi.AccessPoint != nil && incoming.WiFi.AccessPoint.Key != nil &&
 		*incoming.WiFi.AccessPoint.Key != secretMask
 	if replaced || removed["wifi.ap.key"] {
