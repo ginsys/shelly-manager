@@ -195,6 +195,23 @@ func TestConfigSchemaOfATemplateNamesTheTypesThatCannotTakeASetting(t *testing.T
 	}
 }
 
+// A Gen2 record with no stored model holds a display label as its type, which is not a model.
+func TestConfigSchemaOfATemplateCountsAGen2DeviceWithoutAModelAsUnknown(t *testing.T) {
+	handler, cleanup := setupTestHandler(t)
+	defer cleanup()
+
+	require.NoError(t, handler.DB.AddDevice(&database.Device{
+		IP: "192.0.2.40", MAC: "AA:BB:CC:DD:EF:40", Type: "Smart Plug", Name: "no-model", Settings: `{"gen":2}`,
+	}))
+
+	code, data := getSchema(t, handler, "?scope=global")
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, map[string]interface{}{"devices": 1.0, "unknown": 1.0}, data["x-type-check"])
+	body, err := json.Marshal(data)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "x-not-on")
+}
+
 func TestConfigSchemaParameterErrors(t *testing.T) {
 	handler, cleanup := setupTestHandler(t)
 	defer cleanup()

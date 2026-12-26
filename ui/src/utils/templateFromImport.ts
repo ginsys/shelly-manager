@@ -47,7 +47,7 @@ function newWalk(schema: ConfigSchema): Walk {
 // lacks is dropped (the server refuses a template key it does not know), a masked value is dropped
 // and recorded, a per-device path is dropped and recorded, and so is a value outside the schema's
 // enum (a device can hold one that apply refuses). A setting marked false, which apply cannot write
-// on the model, is dropped and recorded; a list id stays. A key missing from a section of the schema
+// or can write only in part, is dropped and recorded; a list id stays. A key missing from a section of the schema
 // is recorded with the values the form does not offer. It answers undefined when nothing is left, so an
 // empty object or list never reaches the body.
 function project(value: unknown, schema: SchemaProperty | undefined, path: string, walk: Walk): unknown {
@@ -105,7 +105,7 @@ export function importSections(typed: Record<string, any>, schema: ConfigSchema)
 export interface TemplateBody {
   config: Record<string, any>
   // Schema paths of the secrets the body leaves out, of the per-device values it leaves out, of the
-  // values the form does not offer, and of the settings apply cannot write on the model.
+  // values the form does not offer, and of the settings apply cannot write or can write only in part.
   omittedSecrets: string[]
   leftOut: string[]
   notOffered: string[]
@@ -119,7 +119,7 @@ export function buildTemplateBody(typed: Record<string, any>, schema: ConfigSche
   for (const key of Object.keys(typed)) {
     if (!ticked.includes(key)) {
       // A section with nothing left has no box to tick, so its values that are not offered, or that
-      // apply cannot write, are named here.
+      // are marked false, are named here.
       const section = newWalk(schema)
       if (project(typed[key], schema.properties[key], key, section) === undefined) {
         walk.notOffered.push(...section.notOffered)

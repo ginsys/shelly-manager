@@ -39,7 +39,7 @@ func AnnotateNotOn(schema map[string]interface{}, devices []FitDevice) {
 	count := map[inUse]int{}
 	for _, device := range devices {
 		// A Gen1 model the converter does not know has a schema that says nothing: apply does not
-		// refuse by it. A device with no stored model holds a display label here, not a model.
+		// refuse by it, and that covers a Gen1 record whose model is only a display label.
 		if device.SettingsUnreadable || device.Generation < 1 || device.Generation > 3 || device.Model == "" ||
 			(device.Generation == 1 && !IsSupportedDeviceType(device.Model)) {
 			check.Unknown++

@@ -68,7 +68,7 @@
 
     <CreateTemplateFromImportDialog
       v-if="showSave && result"
-      :common="{ typed: result.common, deviceType: result.deviceType, differing: result.differing }"
+      :common="{ typed: result.common, deviceId: schemaDevice, differing: result.differing }"
       title="Create template from the common settings"
       @close="showSave = false"
     />
@@ -101,16 +101,28 @@ onUnmounted(() => {
   alive = false
 })
 
+// What the device's settings text holds; a text that is not JSON holds nothing.
+function stored(d: Device): { model?: unknown; gen?: unknown } {
+  try {
+    return JSON.parse(d.settings || '{}') ?? {}
+  } catch {
+    return {}
+  }
+}
+
 // The model is in the device's settings text; the type is the human name a device falls back to.
 function deviceModel(d: Device): string {
-  try {
-    const named = JSON.parse(d.settings || '{}').model
-    if (typeof named === 'string' && named) return named
-  } catch {
-    // A settings text that is not JSON names no model.
-  }
-  return d.type
+  const named = stored(d).model
+  return typeof named === 'string' && named ? named : d.type
 }
+
+// The compared device whose schema speaks for all of them: they have one model and one generation.
+const schemaDevice = computed(() => {
+  if (!result.value?.deviceType) return undefined
+  const { compared } = result.value
+  const generations = new Set(devices.value.filter((d) => compared.includes(d.id)).map((d) => stored(d).gen))
+  return generations.size === 1 ? compared[0] : undefined
+})
 
 const models = computed(() => {
   const counts = new Map<string, number>()
