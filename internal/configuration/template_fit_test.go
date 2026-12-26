@@ -1,0 +1,230 @@
+package configuration
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func fitTemplate(t *testing.T, repo *mockRepository, name, scope, model, config string) *ServiceConfigTemplate {
+	t.Helper()
+	template := &ServiceConfigTemplate{Name: name, Scope: scope, DeviceType: model, Config: json.RawMessage(config)}
+	require.NoError(t, repo.CreateTemplate(template))
+	return template
+}
+
+func fitService(device ServiceDevice) (*ConfigurationService, *mockRepository) {
+	repo := newMockRepository()
+	device.ID = 1
+	repo.devices[1] = &device
+	return NewConfigurationService(repo, nil, nil), repo
+}
+
+func fitPaths(paths []FitPath) []string {
+	out := []string{}
+	for _, p := range paths {
+		out = append(out, p.Path)
+	}
+	return out
+}
+
+func plug() FitDevice { return FitDevice{ID: 1, Model: "SHPLG-S", Generation: 1} }
+
+const (
+	// A Gen1 device cannot change its access point SSID.
+	fitAPName  = `{"wifi":{"ap":{"ssid":"made-up-net"}}}`
+	fitDevName = `{"system":{"device":{"name":"porch"}}}`
+)
+
+func TestFitTemplate_OtherModelIsBlocked(t *testing.T) {
+	svc, repo := fitService(ServiceDevice{})
+	template := fitTemplate(t, repo, "relays", ScopeDeviceType, "SHSW-25", fitDevName)
+
+	fit, err := svc.FitTemplate(template, plug())
+
+	require.NoError(t, err)
+	assert.True(t, fit.OtherModel)
+	assert.False(t, fit.Assigned)
+}
+
+func TestFitTemplate_GlobalTemplateNamesTheSettingTheModelLacks(t *testing.T) {
+	svc, repo := fitService(ServiceDevice{})
+	template := fitTemplate(t, repo, "rollers", ScopeGlobal, "", `{"roller":{"max_open_time":20}}`)
+
+	roller, err := svc.FitTemplate(template, FitDevice{ID: 1, Model: "SHSW-25", Generation: 1})
+	require.NoError(t, err)
+	plain, err := svc.FitTemplate(template, plug())
+	require.NoError(t, err)
+
+	assert.Empty(t, roller.Blocked)
+	require.NotEmpty(t, plain.Blocked)
+	assert.True(t, strings.HasPrefix(plain.Blocked[0].Path, "roller"), plain.Blocked[0].Path)
+	assert.NotEqual(t, plain.Blocked[0].Path, plain.Blocked[0].Name, "a setting of ours has a form name")
+}
+
+func TestFitTemplate_AssignedDeviceIsReported(t *testing.T) {
+	svc, repo := fitService(ServiceDevice{TemplateIDs: "[1]"})
+	template := fitTemplate(t, repo, "name", ScopeGlobal, "", fitDevName)
+
+	fit, err := svc.FitTemplate(template, plug())
+
+	require.NoError(t, err)
+	assert.True(t, fit.Assigned)
+	assert.Empty(t, fit.Blocked)
+}
+
+func TestFitTemplate_AlreadyRefusedIsNotBlamedOnTheTemplate(t *testing.T) {
+	cases := map[string]string{
+		"another setting": fitDevName,
+		"the same path":   `{"wifi":{"ap":{"ssid":"second-net"}}}`,
+	}
+	for name, config := range cases {
+		t.Run(name, func(t *testing.T) {
+			svc, repo := fitService(ServiceDevice{Overrides: fitAPName})
+			template := fitTemplate(t, repo, "extra", ScopeGlobal, "", config)
+
+			fit, err := svc.FitTemplate(template, plug())
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{"wifi.ap.ssid"}, fitPaths(fit.AlreadyRefused))
+			assert.Empty(t, fit.Blocked)
+		})
+	}
+}
+
+func TestFitTemplate_AssignedTemplateIsJudgedAtItsStoredPosition(t *testing.T) {
+	svc, repo := fitService(ServiceDevice{TemplateIDs: "[1,2]"})
+	first := fitTemplate(t, repo, "bad-time", ScopeGlobal, "", `{"system":{"sntp":{"server":"not a host"}}}`)
+	fitTemplate(t, repo, "good-time", ScopeGlobal, "", `{"system":{"sntp":{"server":"time.example.test"}}}`)
+
+	fit, err := svc.FitTemplate(first, plug())
+
+	require.NoError(t, err)
+	assert.Empty(t, fit.Blocked, "the later template overrides the bad value")
+	assert.Empty(t, fit.AlreadyRefused)
+
+	// Alone in front of nothing, the same value is refused: the position is what saves it.
+	repo.devices[1].TemplateIDs = "[1]"
+	fit, err = svc.FitTemplate(first, plug())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"system.sntp.server"}, fitPaths(fit.Blocked))
+}
+
+// A Gen2 device takes an MQTT password only with a user, which an override can hold.
+func TestFitTemplate_ChecksTheMergedResult(t *testing.T) {
+	device := FitDevice{ID: 1, Model: "SNSW-001X16EU", Generation: 2}
+	svc, repo := fitService(ServiceDevice{})
+	template := fitTemplate(t, repo, "secret", ScopeGlobal, "", `{"mqtt":{"pass":"made-up-pass"}}`)
+
+	alone, err := svc.FitTemplate(template, device)
+	require.NoError(t, err)
+	repo.devices[1].Overrides = `{"mqtt":{"user":"porch"}}`
+	merged, err := svc.FitTemplate(template, device)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"mqtt.pass"}, fitPaths(alone.Blocked))
+	assert.Empty(t, merged.Blocked)
+}
+
+// What the read reports for a template is what apply refuses once the template is on the device.
+func TestFitTemplate_AgreesWithApply(t *testing.T) {
+	templates := []string{
+		fitDevName,
+		fitAPName,
+		`{"roller":{"max_open_time":20}}`,
+		`{"dimming":{"min_brightness":10},"mqtt":{"keep_alive":60}}`,
+		`{"system":{"sntp":{"server":"not a host"}}}`,
+		`{"cloud":{"enable":false,"server":"cloud.example.test"}}`,
+	}
+	for _, model := range []string{"SHPLG-S", "SHSW-25", "SHDM-2", "SHIX3-1"} {
+		for _, config := range templates {
+			t.Run(model+" "+config, func(t *testing.T) {
+				svc, repo := fitService(ServiceDevice{})
+				template := fitTemplate(t, repo, "t", ScopeGlobal, "", config)
+				fit, err := svc.FitTemplate(template, FitDevice{ID: 1, Model: model, Generation: 1})
+				require.NoError(t, err)
+				require.NoError(t, svc.AddTemplateToDevice(1, template.ID, -1))
+
+				_, applyErr := svc.ApplyDesiredConfig(context.Background(), 1, newFakeGen1Device(), model)
+
+				reported := append(fitPaths(fit.Blocked), fitPaths(fit.AlreadyRefused)...)
+				if len(reported) == 0 {
+					assert.False(t, errors.Is(applyErr, ErrUnsupportedSettings), "apply refused: %v", applyErr)
+					return
+				}
+				require.ErrorIs(t, applyErr, ErrUnsupportedSettings)
+				sort.Strings(reported)
+				assert.Equal(t, ErrUnsupportedSettings.Error()+": "+strings.Join(reported, ", "), applyErr.Error())
+			})
+		}
+	}
+}
+
+func TestFitTemplate_UnknownGeneration(t *testing.T) {
+	svc, repo := fitService(ServiceDevice{})
+	template := fitTemplate(t, repo, "name", ScopeGlobal, "", fitDevName)
+
+	for _, generation := range []int{0, 4} {
+		fit, err := svc.FitTemplate(template, FitDevice{ID: 1, Model: "SHPLG-S", Generation: generation})
+
+		require.NoError(t, err)
+		assert.True(t, fit.UnknownGeneration, "generation %d", generation)
+	}
+}
+
+func TestFitTemplate_BadRecordIsNamedWithoutItsValue(t *testing.T) {
+	const secret = "made-up-pass"
+	cases := []struct {
+		name   string
+		device ServiceDevice
+		fit    FitDevice
+		other  string // a second template in the chain, "" for none
+		want   string
+	}{
+		{"settings", ServiceDevice{}, FitDevice{ID: 1, Generation: 1, SettingsUnreadable: true}, "", "its settings cannot be read"},
+		{"template ids", ServiceDevice{TemplateIDs: `{` + secret}, plug(), "", "its list of templates cannot be read"},
+		{"missing template", ServiceDevice{TemplateIDs: `[99]`}, plug(), "", "one of its templates (number 99) cannot be read"},
+		{"template config", ServiceDevice{TemplateIDs: `[2]`}, plug(), `{` + secret, `its template "broken" cannot be read`},
+		{"overrides", ServiceDevice{Overrides: `{"mqtt":` + secret}, plug(), "", "its overrides cannot be read"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			svc, repo := fitService(c.device)
+			template := fitTemplate(t, repo, "name", ScopeGlobal, "", fitDevName)
+			if c.other != "" {
+				fitTemplate(t, repo, "broken", ScopeGlobal, "", c.other)
+			}
+
+			fit, err := svc.FitTemplate(template, c.fit)
+
+			require.NoError(t, err)
+			assert.Equal(t, c.want, fit.CheckFailed)
+			answer, err := json.Marshal(fit)
+			require.NoError(t, err)
+			assert.NotContains(t, string(answer), secret)
+		})
+	}
+}
+
+// The check runs on a configuration that holds passwords; the answer holds paths and names only.
+func TestFitTemplate_AnswerHoldsNoSecret(t *testing.T) {
+	svc, repo := fitService(ServiceDevice{Overrides: `{"wifi":{"ap":{"ssid":"made-up-net","pass":"made-up-ap-pass"}}}`})
+	template := fitTemplate(t, repo, "login", ScopeGlobal, "",
+		`{"auth":{"user":"porch","pass":"made-up-login-pass"},"mqtt":{"pass":"made-up-mqtt-pass"}}`)
+
+	fit, err := svc.FitTemplate(template, plug())
+	require.NoError(t, err)
+
+	answer, err := json.Marshal(fit)
+	require.NoError(t, err)
+	for _, value := range []string{"made-up-ap-pass", "made-up-login-pass", "made-up-mqtt-pass", "made-up-net"} {
+		assert.NotContains(t, string(answer), value)
+	}
+	assert.NotEmpty(t, fit.Blocked)
+}

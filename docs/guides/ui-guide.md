@@ -132,6 +132,22 @@ that the settings were read, or why not:
 
 **Bulk Import**, under **Bulk Operations** on the Devices page, reads each selected device the same way.
 
+#### The devices of a template
+
+The template page (`/templates/:id`) lists every device under **Devices for this template**:
+
+- **Uses it**: the devices that have the template, each with **Remove**.
+- **Can take it**: tick one or more and press **Assign selected**. The template is added last, so its values win
+  over the device's other templates, and device overrides still win.
+- **Cannot take it**: the template is made for another model, Apply would refuse one of its settings, or the
+  device's stored settings give no generation. The line says which.
+- **Could not be checked**: a stored record of the device or of one of its templates cannot be read. The line says
+  which. A device that already uses the template stays under **Uses it** with the same line.
+
+A line that starts **Apply already refuses** names settings Apply refuses without this template too. Assigning and
+removing only change what is stored: nothing is sent to a device before Apply, and Apply reads the device and may
+still refuse.
+
 #### Templates from a device import
 
 The device configuration page (`/devices/:id/config`) shows the last imported configuration. **Create template

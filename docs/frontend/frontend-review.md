@@ -275,6 +275,15 @@ page imports still counts. The Playwright spec is what proves the links are rend
   only the relays and fields changed. It offers no add or remove: the schema fixes no length. A list
   whose items share an id stays one JSON box. A save the server refuses shows each field error under
   its field. The template detail page is unchanged.
+- **The devices of a template** (ginsys/shelly-manager#1056): the template page
+  (`components/templates/TemplateDevices.vue`) lists the devices by name in four groups (uses it, can take
+  it, cannot take it, could not be checked), from `GET /config/template-fit`. The operator ticks devices and
+  assigns them, one request each with one result line each, or removes the template from a device. The page
+  chooses no position: a template is added last. Adding a template from the device page still takes a
+  template id.
+
+  ![The template page with its devices in four groups](images/template-devices.png)
+
 - **Export and import.** Export preview reads the live plugin registry and the backend schemas;
   browser import preview is SMA-only and registry-gated; SMA uses strict `2026.1`
   (ginsys/shelly-manager#268). A non-preview `POST /import` restores devices, templates and

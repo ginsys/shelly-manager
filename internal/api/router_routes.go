@@ -94,6 +94,7 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	api.HandleFunc("/config/convert-to-typed", admin(handler.ConvertConfigToTyped)).Methods("POST")
 	api.HandleFunc("/config/convert-to-raw", admin(handler.ConvertTypedToRaw)).Methods("POST")
 	api.HandleFunc("/config/schema", admin(handler.GetConfigurationSchema)).Methods("GET")
+	api.HandleFunc("/config/template-fit", admin(handler.GetTemplateFit)).Methods("GET")
 	api.HandleFunc("/config/device-types", handler.GetDeviceTypes).Methods("GET")
 	api.HandleFunc("/config/bulk-validate", admin(handler.BulkValidateConfigs)).Methods("POST")
 	api.HandleFunc("/config/common-settings", admin(handler.CommonSettings)).Methods("POST")

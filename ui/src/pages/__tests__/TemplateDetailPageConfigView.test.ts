@@ -14,7 +14,7 @@ vi.mock('@/api/typedConfig', async (importOriginal) => {
 
 vi.mock('@/api/templates', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/templates')>()
-  return { ...actual, getTemplate: vi.fn() }
+  return { ...actual, getTemplate: vi.fn(), getTemplateFit: vi.fn().mockResolvedValue([]) }
 })
 
 import { getConfigSchema } from '@/api/typedConfig'

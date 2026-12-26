@@ -688,6 +688,13 @@ func (s *ShellyService) saveWorkingLoginLocked(device *database.Device, user, pa
 	return nil
 }
 
+// ClientGeneration is the generation a client for the device is built for, read from its stored
+// settings as the client builder reads them.
+func ClientGeneration(device *database.Device) (int, error) {
+	settings, err := parseClientSettings(device.Settings)
+	return settings.Gen, err
+}
+
 // newDeviceClient builds a client for a device of that generation. It sends no login unless both
 // user and pass are set.
 func newDeviceClient(gen int, ip, user, pass string) (shelly.Client, error) {

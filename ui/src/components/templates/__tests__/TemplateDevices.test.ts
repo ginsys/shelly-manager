@@ -1,0 +1,152 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+
+vi.mock('@/api/templates', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/templates')>()
+  return { ...actual, getTemplateFit: vi.fn(), assignTemplateToDevice: vi.fn() }
+})
+
+vi.mock('@/api/configNew', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/configNew')>()
+  return { ...actual, removeDeviceTemplateNew: vi.fn() }
+})
+
+import { assignTemplateToDevice, getTemplateFit, type TemplateFitDevice } from '@/api/templates'
+import { removeDeviceTemplateNew } from '@/api/configNew'
+import { dismissNotice, notice } from '@/composables/useNotice'
+import TemplateDevices from '../TemplateDevices.vue'
+
+const device = (id: number, name: string, over: Partial<TemplateFitDevice> = {}): TemplateFitDevice => ({
+  id,
+  name,
+  model: 'SHSW-1',
+  assigned: false,
+  other_model: false,
+  unknown_generation: false,
+  blocked: [],
+  already_refused: [],
+  ...over,
+})
+
+const fleet = () => [
+  device(1, 'Porch plug', { assigned: true }),
+  device(2, 'Hall switch'),
+  device(3, 'Attic plug', { already_refused: [{ path: 'mqtt.keep_alive', name: 'MQTT › Keep Alive' }] }),
+  device(4, 'Desk lamp', { model: 'SHDM-2', other_model: true }),
+  device(5, 'Shed relay', { check_failed: 'its overrides cannot be read' }),
+  device(6, 'Gate relay', { blocked: [{ path: 'system.sntp.server', name: 'System › NTP Server' }] }),
+]
+
+async function mountList() {
+  const wrapper = mount(TemplateDevices, { props: { templateId: 7, deviceType: 'SHSW-1' }, attachTo: document.body })
+  await flushPromises()
+  return wrapper
+}
+
+const group = (wrapper: Awaited<ReturnType<typeof mountList>>, name: string) =>
+  wrapper.find(`[data-testid="group-${name}"]`)
+
+const submit = async (wrapper: Awaited<ReturnType<typeof mountList>>) => {
+  await wrapper.find('form').trigger('submit')
+  await flushPromises()
+}
+
+describe('TemplateDevices', () => {
+  beforeEach(() => {
+    vi.mocked(getTemplateFit).mockReset()
+    vi.mocked(getTemplateFit).mockResolvedValue(fleet())
+    vi.mocked(assignTemplateToDevice).mockReset()
+    vi.mocked(removeDeviceTemplateNew).mockReset()
+    dismissNotice()
+  })
+
+  it('shows each device by name in its group, with the reason', async () => {
+    const wrapper = await mountList()
+
+    expect(group(wrapper, 'uses').text()).toContain('Porch plug (SHSW-1)')
+    expect(group(wrapper, 'can').text()).toContain('Hall switch (SHSW-1)')
+    expect(group(wrapper, 'can').text()).toContain('Apply already refuses: MQTT › Keep Alive')
+    expect(group(wrapper, 'cannot').text()).toContain('Desk lamp (SHDM-2)')
+    expect(group(wrapper, 'cannot').text()).toContain('This template is made for SHSW-1')
+    expect(group(wrapper, 'cannot').text()).toContain('Apply refuses with this template: System › NTP Server')
+    expect(group(wrapper, 'unchecked').text()).toContain('Shed relay')
+    expect(group(wrapper, 'unchecked').text()).toContain('its overrides cannot be read')
+  })
+
+  it('offers only a device that can take it, never one that uses it', async () => {
+    const wrapper = await mountList()
+
+    const offered = wrapper.findAll('input[type="checkbox"]').map(box => box.element.parentElement!.textContent!.trim())
+    expect(offered).toEqual(['Hall switch (SHSW-1)', 'Attic plug (SHSW-1)'])
+  })
+
+  it('has a labelled checkbox per device and submits as a form', async () => {
+    const wrapper = await mountList()
+
+    const boxes = wrapper.findAll('input[type="checkbox"]')
+    expect(boxes.every(box => box.element.closest('label') !== null)).toBe(true)
+    const button = wrapper.find('form button')
+    expect(button.attributes('type')).toBe('submit')
+    expect(button.attributes('disabled')).toBeDefined()
+    await boxes[0].setValue(true)
+    expect(button.attributes('disabled')).toBeUndefined()
+  })
+
+  it('assigns every ticked device and gives one result each when one fails', async () => {
+    vi.mocked(assignTemplateToDevice)
+      .mockRejectedValueOnce(new Error('device not found'))
+      .mockResolvedValueOnce(undefined)
+    const wrapper = await mountList()
+    for (const box of wrapper.findAll('input[type="checkbox"]')) await box.setValue(true)
+
+    await submit(wrapper)
+
+    expect(vi.mocked(assignTemplateToDevice).mock.calls.map(call => call[0])).toEqual([
+      { deviceId: 2, templateId: 7 },
+      { deviceId: 3, templateId: 7 },
+    ])
+    const lines = wrapper.findAll('[data-testid="assign-results"] li').map(line => line.text())
+    expect(lines).toEqual([
+      'Hall switch (SHSW-1): not assigned: device not found',
+      'Attic plug (SHSW-1): assigned',
+    ])
+    expect(getTemplateFit).toHaveBeenCalledTimes(2)
+    expect(notice.value).toBeNull()
+  })
+
+  it('removes the template from a device that uses it and reads the list again', async () => {
+    vi.mocked(removeDeviceTemplateNew).mockResolvedValue([])
+    const wrapper = await mountList()
+    vi.mocked(getTemplateFit).mockResolvedValue([device(1, 'Porch plug')])
+
+    await wrapper.find('[aria-label="Remove from Porch plug"]').trigger('click')
+    await flushPromises()
+
+    expect(removeDeviceTemplateNew).toHaveBeenCalledWith(1, 7)
+    expect(wrapper.find('[data-testid="assign-results"]').text()).toBe('Porch plug (SHSW-1): removed')
+    expect(group(wrapper, 'uses').exists()).toBe(false)
+    expect(group(wrapper, 'can').text()).toContain('Porch plug')
+  })
+
+  it('says in the app notice that an assign failed after the page was left', async () => {
+    let fail!: (reason: unknown) => void
+    vi.mocked(assignTemplateToDevice).mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    const wrapper = await mountList()
+    await wrapper.find('input[type="checkbox"]').setValue(true)
+    await wrapper.find('form').trigger('submit')
+
+    wrapper.unmount()
+    fail(new Error('device not found'))
+    await flushPromises()
+
+    expect(notice.value?.message).toContain('device not found')
+  })
+
+  it('shows a failed check instead of an empty list', async () => {
+    vi.mocked(getTemplateFit).mockRejectedValue(new Error('server down'))
+    const wrapper = await mountList()
+
+    expect(wrapper.text()).toContain('server down')
+    expect(wrapper.text()).not.toContain('No devices are known yet')
+  })
+})

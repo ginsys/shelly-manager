@@ -11,7 +11,6 @@
       </button>
     </div>
 
-    <p v-if="statusMessage" class="status-line" role="status" data-testid="template-status">{{ statusMessage }}</p>
     <ErrorDisplay
       :error="actionError"
       :show-retry="false"
@@ -99,38 +98,7 @@
         </div>
       </div>
 
-      <div class="card">
-        <div class="header-row">
-          <h2 class="h2">Assign To Device</h2>
-          <div class="spacer" />
-          <button class="btn" @click="showAssignDialog = true">Assign</button>
-        </div>
-        <div class="hint">
-          This adds the template to a device’s template chain via the new config system.
-        </div>
-      </div>
-    </div>
-
-    <div v-if="showAssignDialog" class="modal-overlay" @click.self="showAssignDialog = false">
-      <div class="modal">
-        <h2>Assign Template To Device</h2>
-
-        <div class="form-group">
-          <label>Device ID *</label>
-          <input v-model="assign.deviceId" type="number" class="form-input" />
-        </div>
-
-        <div class="form-group">
-          <label>Position (optional)</label>
-          <input v-model="assign.position" type="number" class="form-input" placeholder="-1" />
-          <div class="hint">Leave empty to append; set 0 to insert first.</div>
-        </div>
-
-        <div class="modal-actions">
-          <button class="btn" @click="showAssignDialog = false">Cancel</button>
-          <button class="btn primary" @click="handleAssign">Assign</button>
-        </div>
-      </div>
+      <TemplateDevices :template-id="template.id" :device-type="template.device_type" />
     </div>
   </div>
 </template>
@@ -139,7 +107,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  assignTemplateToDevice,
   deleteTemplate,
   getTemplate,
   updateTemplate,
@@ -151,6 +118,7 @@ import {
 import ConfigEditor from '@/components/config/ConfigEditor.vue'
 import ConfigView from '@/components/config/ConfigView.vue'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
+import TemplateDevices from '@/components/templates/TemplateDevices.vue'
 import { usePageError, useLateFailure } from '@/composables/useNotice'
 import { clone, sameValue, savedSecretBaseline, templateSchemaTarget, type ConfigBody } from '@/utils/config-form'
 
@@ -184,25 +152,16 @@ const configUntouched = computed(() =>
 // body omits. A template is a layer: no field is required for being incomplete.
 const savedSecrets = computed(() => (template.value ? savedSecretBaseline(template.value) : null))
 
-const showAssignDialog = ref(false)
-const assign = ref<{ deviceId: number | null; position: number | null }>({ deviceId: null, position: null })
-
-// What an action did: one success line, or one failure panel. While the assign dialog is open it
-// covers the panel, so a failure there goes to the app notice.
-const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError(
-  () => showAssignDialog.value
-)
-const statusMessage = ref('')
+// What a failed action says, in one panel.
+const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError()
 const reportLate = useLateFailure()
 
 // A new action starts: the outcome of the one before it is obsolete.
 function startAction() {
   clearActionError()
-  statusMessage.value = ''
 }
 
 function reportFailure(e: unknown, action: string) {
-  statusMessage.value = ''
   setActionError(e, { action, resource: 'Template' })
 }
 
@@ -235,9 +194,9 @@ async function load() {
     }
   } catch (e: any) {
     error.value = e?.message || 'Failed to load template'
-    // A save that worked and whose refresh failed leaves the page showing this error. The Assign dialog
-    // hides it, and a user who left the page never sees it: then the app notice says it.
-    reportLate(e, { action: 'Load template', resource: 'Template' }, showAssignDialog.value)
+    // A save that worked and whose refresh failed leaves the page showing this error. A user who left
+    // the page never sees it: then the app notice says it.
+    reportLate(e, { action: 'Load template', resource: 'Template' })
   } finally {
     loading.value = false
   }
@@ -253,7 +212,8 @@ const saving = ref(false)
 
 // Busy while a save runs or the page loads. Then nothing starts or copies the template: Save, Edit,
 // Delete and Copy are off, and Cancel is the only action left. A new edit or a copy would take the
-// config the page holds, and the refresh then replaces it. Assign stays: it reads no template body.
+// config the page holds, and the refresh then replaces it. The device list below stays in use: it
+// reads no template body from this page.
 const busy = computed(() => saving.value || loading.value)
 
 function enterEdit() {
@@ -315,8 +275,8 @@ async function handleSave() {
     if (e instanceof TemplateSaveError) {
       if (session === editSession) {
         saveErrors.value = e.fields
-        // The field list is part of the edit form. Where the form is hidden or gone, the notice says it.
-        reportLate(e, { action: 'Save template', resource: 'Template' }, showAssignDialog.value)
+        // The field list is part of the edit form. Where the form is gone, the notice says it.
+        reportLate(e, { action: 'Save template', resource: 'Template' })
       } else {
         // The edit was cancelled, so no form shows the fields: the page panel does.
         reportFailure(e, 'Save template')
@@ -351,29 +311,6 @@ async function copyConfig() {
     await navigator.clipboard.writeText(text)
   } catch {
     reportFailure(new Error('The browser did not allow copying to the clipboard'), 'Copy config')
-  }
-}
-
-async function handleAssign() {
-  if (!template.value) return
-  startAction()
-  if (!assign.value.deviceId) {
-    reportFailure(new Error('Device ID is required'), 'Assign template')
-    return
-  }
-
-  try {
-    await assignTemplateToDevice({
-      deviceId: assign.value.deviceId,
-      templateId: template.value.id,
-      position: assign.value.position === null ? undefined : assign.value.position,
-    })
-
-    showAssignDialog.value = false
-    assign.value = { deviceId: null, position: null }
-    statusMessage.value = 'Template assigned to the device'
-  } catch (e) {
-    reportFailure(e, 'Assign template')
   }
 }
 
@@ -413,13 +350,6 @@ label { font-size: 12px; color: #64748b; }
 .code { width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 
 .hint { font-size: 12px; color: #64748b; margin-top: 8px; }
-.status-line { margin: 0; color: #065f46; }
 .save-errors { margin: 8px 0 0; padding: 8px 12px 8px 28px; background: #fee2e2; color: #991b1b; border-radius: 6px; font-size: 13px; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.modal-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.35); display: flex; align-items: center; justify-content: center; padding: 16px; }
-.modal { width: min(560px, 100%); background: #fff; border-radius: 12px; border: 1px solid #e5e7eb; padding: 14px; }
-.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
-
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid #e5e7eb; margin-top: 12px; }
 </style>

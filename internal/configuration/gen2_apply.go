@@ -87,21 +87,27 @@ type applyCheck func(desired *DeviceConfiguration, deviceType string) ([]string,
 // Gen1 path. A later generation takes the Gen2 path only when the client can call the
 // <Component>.SetConfig methods; any other client is refused before anything is written.
 func (s *ConfigurationService) applyPathFor(client ShellyClient, loginSupported bool) (ConfigConverter, applyCheck, error) {
-	switch generation := client.GetGeneration(); {
-	case generation == 1:
+	generation := client.GetGeneration()
+	_, gen2 := client.(Gen2ConfigClient)
+	if generation == 1 || (generation >= 2 && gen2) {
+		converter, check := s.checkFor(generation, loginSupported)
+		return converter, check, nil
+	}
+	return nil, nil, fmt.Errorf("%w: generation %d", ErrUnsupportedGeneration, generation)
+}
+
+// checkFor is the refusal check of generation 1, or of a later one, with the converter it reads by.
+func (s *ConfigurationService) checkFor(generation int, loginSupported bool) (ConfigConverter, applyCheck) {
+	if generation == 1 {
 		converter := NewGen1Converter(s.logger)
 		return converter, func(desired *DeviceConfiguration, deviceType string) ([]string, error) {
 			return unsupportedApplySettings(converter, desired, deviceType, loginSupported)
-		}, nil
-	case generation >= 2:
-		if _, ok := client.(Gen2ConfigClient); ok {
-			converter := NewGen2Converter(s.logger)
-			return converter, func(desired *DeviceConfiguration, _ string) ([]string, error) {
-				return unsupportedGen2Settings(converter, desired, loginSupported)
-			}, nil
 		}
 	}
-	return nil, nil, fmt.Errorf("%w: generation %d", ErrUnsupportedGeneration, client.GetGeneration())
+	converter := NewGen2Converter(s.logger)
+	return converter, func(desired *DeviceConfiguration, _ string) ([]string, error) {
+		return unsupportedGen2Settings(converter, desired, loginSupported)
+	}
 }
 
 // unsupportedGen2Settings returns the sorted paths of desired that the Gen2 apply cannot write
