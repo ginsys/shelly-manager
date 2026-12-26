@@ -15,7 +15,7 @@
           @click="toggleSection(key as string)"
         >
           <span class="section-icon">{{ getSectionIcon(key as string) }}</span>
-          <span class="section-title">{{ formatSectionTitle(key as string) }}</span>
+          <span class="section-title">{{ titles?.[key as string] ?? formatSectionTitle(key as string) }}</span>
           <span v-if="showSourceBadges && sources?.[key]" class="source-badge">
             {{ sources[key] }}
           </span>
@@ -62,6 +62,8 @@ interface Props {
   sources?: Record<string, string>
   showSourceBadges?: boolean
   expandAll?: boolean
+  // Section names that replace the view's own.
+  titles?: Record<string, string>
 }
 
 const props = withDefaults(defineProps<Props>(), {

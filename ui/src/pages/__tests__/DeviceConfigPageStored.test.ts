@@ -18,8 +18,8 @@ vi.mock('@/api/desiredRollback', async (importOriginal) => {
 import { getStoredDeviceConfig, getConfigHistory } from '@/api/deviceConfig'
 import { getDesiredHistory } from '@/api/desiredRollback'
 
-// ginsys/shelly-manager#747 slice 1: the page shows the configuration an import stored, and the
-// history of that configuration, as fields.
+// ginsys/shelly-manager#747 slice 1: the page shows the history of the stored configuration, as
+// fields. The section for the last reading is covered in DeviceConfigPage.test.ts.
 const stubs = {
   'router-link': true,
   ConfigEditor: true,
@@ -65,100 +65,6 @@ async function mountPage(id = '7', hash = '') {
   await flushPromises()
   return { wrapper, router, store }
 }
-
-describe('DeviceConfigPage last imported configuration', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
-    vi.resetAllMocks()
-    vi.mocked(getStoredDeviceConfig).mockResolvedValue(null)
-    vi.mocked(getConfigHistory).mockResolvedValue([])
-    vi.mocked(getDesiredHistory).mockResolvedValue([])
-  })
-
-  it('shows the stored import as fields, with its import time and status', async () => {
-    vi.mocked(getStoredDeviceConfig).mockResolvedValue(stored as any)
-    const { wrapper } = await mountPage()
-
-    expect(getStoredDeviceConfig).toHaveBeenCalledWith('7')
-    expect(wrapper.get('[data-testid="stored-card"]').text()).toContain('Last imported configuration')
-    const card = wrapper.get('[data-testid="stored-config"]')
-    expect(card.get('[data-testid="stub-view"]').text()).toBe('mqtt,wifi')
-    expect(card.get('[data-testid="stored-config-time"]').text()).toBe(new Date(stored.last_synced).toLocaleString())
-    expect(card.get('[data-testid="stored-config-status"]').text()).toContain('synced')
-    expect(card.find('pre').exists()).toBe(false)
-  })
-
-  // The stored configuration can be changed after the import (PUT /devices/{id}/config keeps
-  // last_synced), so the card names both times and never reads an edit as the import.
-  it('names the import time and the time of the last change apart', async () => {
-    vi.mocked(getStoredDeviceConfig).mockResolvedValue(stored as any)
-    const { wrapper } = await mountPage()
-
-    expect(wrapper.get('[data-testid="stored-config-time"]').text()).toBe(new Date(stored.last_synced).toLocaleString())
-    expect(wrapper.get('[data-testid="stored-config-changed"]').text()).toBe(new Date(stored.updated_at).toLocaleString())
-    expect(stored.last_synced).not.toBe(stored.updated_at)
-  })
-
-  it('says the import time is unknown when the row has none, and still shows the change time', async () => {
-    vi.mocked(getStoredDeviceConfig).mockResolvedValue({ ...stored, last_synced: null } as any)
-    const { wrapper } = await mountPage()
-
-    expect(wrapper.get('[data-testid="stored-config-time"]').text()).toBe('unknown')
-    expect(wrapper.get('[data-testid="stored-config-changed"]').text()).toBe(new Date(stored.updated_at).toLocaleString())
-  })
-
-  it('says nothing was imported when the device has no stored configuration', async () => {
-    const { wrapper } = await mountPage()
-
-    expect(wrapper.get('[data-testid="stored-config-empty"]').text()).toContain('Nothing was imported')
-    expect(wrapper.find('[data-testid="stored-config"]').exists()).toBe(false)
-  })
-
-  it('shows a failed read in the card, not as an empty state', async () => {
-    vi.mocked(getStoredDeviceConfig).mockRejectedValue(new Error('database is locked'))
-    const { wrapper } = await mountPage()
-
-    expect(wrapper.get('[data-testid="stored-config-error"]').text()).toContain('database is locked')
-    expect(wrapper.find('[data-testid="stored-config-empty"]').exists()).toBe(false)
-  })
-
-  it('shows a configuration that came as text as text', async () => {
-    vi.mocked(getStoredDeviceConfig).mockResolvedValue({ ...stored, config: '********' } as any)
-    const { wrapper } = await mountPage()
-
-    expect(wrapper.get('[data-testid="stored-config"] pre').text()).toBe('********')
-  })
-
-  it('drops the import of device 7 when the page moves to device 8, and reads device 8', async () => {
-    vi.mocked(getStoredDeviceConfig).mockImplementation(async (id: any) =>
-      id === '7' ? (stored as any) : null,
-    )
-    const { wrapper, router } = await mountPage()
-    expect(wrapper.find('[data-testid="stored-config"]').exists()).toBe(true)
-
-    await router.push('/devices/8/config')
-    await flushPromises()
-
-    expect(getStoredDeviceConfig).toHaveBeenLastCalledWith('8')
-    expect(wrapper.find('[data-testid="stored-config"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="stored-config-empty"]').exists()).toBe(true)
-  })
-
-  it('ignores an import of device 7 that answers after the page moved to device 8', async () => {
-    let answerSeven: (v: any) => void = () => {}
-    vi.mocked(getStoredDeviceConfig).mockImplementation((id: any) =>
-      id === '7' ? new Promise((resolve) => (answerSeven = resolve)) : Promise.resolve(null),
-    )
-    const { wrapper, router } = await mountPage()
-
-    await router.push('/devices/8/config')
-    await flushPromises()
-    answerSeven(stored)
-    await flushPromises()
-
-    expect(wrapper.find('[data-testid="stored-config"]').exists()).toBe(false)
-  })
-})
 
 describe('DeviceConfigPage history', () => {
   beforeEach(() => {
@@ -237,11 +143,10 @@ describe('DeviceConfigPage history', () => {
 
   it('shows a failed read in the card and leaves the rest of the page alone', async () => {
     vi.mocked(getConfigHistory).mockRejectedValue(new Error('Forbidden'))
-    vi.mocked(getStoredDeviceConfig).mockResolvedValue(stored as any)
     const { wrapper } = await mountPage()
 
     expect(wrapper.get('[data-testid="history-error"]').text()).toContain('Forbidden')
-    expect(wrapper.find('[data-testid="stored-config"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="reading-none"]').exists()).toBe(true)
   })
 
   it('drops the history of device 7 when the page moves to device 8', async () => {
@@ -271,15 +176,14 @@ describe('DeviceConfigPage history', () => {
     await flushPromises()
     expect(pending).toHaveLength(2)
 
-    pending[1].stored(stored)
+    pending[1].stored({ ...stored, sync_status: 'pending' })
     pending[1].history([entry()])
     await flushPromises()
     pending[0].stored(null)
     pending[0].history([])
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="stored-config"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="stored-config-empty"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="reading-none"]').text()).toContain('did not come from the device')
     expect(wrapper.findAll('[data-testid="history-entry"]')).toHaveLength(1)
   })
 

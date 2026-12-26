@@ -2058,8 +2058,8 @@ paths:
         '200':
           description: |
             `data` holds `configuration` (secrets masked), `validation`, `conversion_info` and
-            `since_before`. `since_before` is new, and no page reads it yet. It says what the newest
-            read of the device changed: `null` where there is nothing to compare,
+            `since_before`. `since_before` says what the newest read of the device changed (the
+            configuration page of a device shows it): `null` where there is nothing to compare,
             `{"changed": false}`, or `{"changed": true, "before_at", "settings"}`, where `settings`
             lists `path`, `expected` (the reading before) and `actual` with secrets masked. The member
             is absent where the history cannot tell.

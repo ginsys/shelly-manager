@@ -57,16 +57,6 @@ export async function updateDeviceConfig(id: number | string, config: DeviceConf
   return res.data.data
 }
 
-// Get current live configuration from device
-export async function getCurrentDeviceConfig(id: number | string): Promise<DeviceConfig> {
-  const res = await api.get<APIResponse<DeviceConfig>>(`/devices/${id}/config/current`, { timeout: DEVICE_CALL_TIMEOUT_MS })
-  if (!res.data.success || !res.data.data) {
-    const msg = res.data.error?.message || 'Failed to get current device configuration'
-    throw new Error(msg)
-  }
-  return res.data.data
-}
-
 // The drift endpoint answers a 200 in one of two shapes: a full report
 // ({differences: [{path, ...}], ...}) when the device is compared, or
 // {device_id, drift: false, message} when the check returns no report. A device with no desired
@@ -157,16 +147,42 @@ export async function getStoredDeviceConfig(id: number | string): Promise<Stored
   return res.data.data
 }
 
+// One setting that the newest read found changed, under its typed name; a secret is masked.
+export interface ReadingChange {
+  path: string
+  expected: unknown
+  actual: unknown
+}
+
+// What the newest read found against the read before it. No settings with changed true: only values
+// that the typed form has no field for changed.
+export interface SinceBefore {
+  changed: boolean
+  before_at?: string
+  settings?: ReadingChange[]
+}
+
+// The stored configuration in its typed form. since_before is null where there is no reading to
+// compare with, and absent where the server cannot tell.
+export interface TypedReading {
+  configuration: Record<string, any>
+  since_before?: SinceBefore | null
+}
+
 // Get the stored import in its typed form (GET /devices/{id}/config/typed): the sections a template has,
 // secrets masked. The server answers 500 when nothing is stored, so every failure is thrown and none is
 // read as "nothing stored".
-export async function getTypedDeviceConfig(id: number | string): Promise<Record<string, any>> {
-  const res = await api.get<APIResponse<{ configuration: Record<string, any> }>>(`/devices/${id}/config/typed`)
+export async function getTypedReading(id: number | string): Promise<TypedReading> {
+  const res = await api.get<APIResponse<TypedReading>>(`/devices/${id}/config/typed`)
   if (!res.data.success || !res.data.data?.configuration) {
     const msg = res.data.error?.message || 'Failed to get the typed device configuration'
     throw new Error(msg)
   }
-  return res.data.data.configuration
+  return res.data.data
+}
+
+export async function getTypedDeviceConfig(id: number | string): Promise<Record<string, any>> {
+  return (await getTypedReading(id)).configuration
 }
 
 // A row of the history answer (internal/configuration ConfigHistory).

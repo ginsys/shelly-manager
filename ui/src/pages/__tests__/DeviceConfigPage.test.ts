@@ -7,22 +7,62 @@ import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 
 vi.mock('@/api/deviceConfig', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/deviceConfig')>()
-  return { ...actual, getCurrentDeviceConfig: vi.fn() }
+  return {
+    ...actual,
+    getStoredDeviceConfig: vi.fn(),
+    getTypedReading: vi.fn(),
+    readDeviceSettings: vi.fn(),
+    getConfigHistory: vi.fn(),
+  }
 })
 
-import { getCurrentDeviceConfig } from '@/api/deviceConfig'
+vi.mock('@/api/typedConfig', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/typedConfig')>()
+  return { ...actual, getConfigSchema: vi.fn() }
+})
 
-const stubs = {
-  'router-link': true,
-  ConfigEditor: true,
-  ConfigView: {
-    props: ['config'],
-    template: '<pre class="stub-view">{{ JSON.stringify(config) }}</pre>',
+vi.mock('@/api/desiredRollback', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/desiredRollback')>()
+  return { ...actual, getDesiredHistory: vi.fn(), rollbackDesired: vi.fn() }
+})
+
+import { getStoredDeviceConfig, getTypedReading, readDeviceSettings, getConfigHistory } from '@/api/deviceConfig'
+import { getConfigSchema } from '@/api/typedConfig'
+import { getDesiredHistory } from '@/api/desiredRollback'
+
+// ginsys/shelly-manager#1061: one section holds the last reading of the device.
+const row = (over: Record<string, unknown> = {}) => ({
+  id: 3,
+  device_id: 7,
+  template_id: null,
+  config: { name: 'Porch', led_power_disable: false },
+  last_synced: '2026-11-20T09:00:00Z',
+  sync_status: 'synced',
+  created_at: '2026-11-19T09:00:00Z',
+  updated_at: '2026-11-20T09:30:00Z',
+  ...over,
+})
+
+// The server's JSON has these keys in alphabetical order; the schema holds the form's order.
+const typed = (over: Record<string, unknown> = {}) => ({
+  configuration: {
+    led: { power_indication: true },
+    system: { device: { name: 'Porch' } },
+    raw: { led_power_disable: false },
+  },
+  since_before: { changed: false },
+  ...over,
+})
+
+const schema = {
+  type: 'object',
+  properties: {
+    system: { type: 'object', title: 'System Settings' },
+    led: { type: 'object', title: 'LED Configuration' },
   },
 }
 
-// The page follows the route, so the tests use a real router and can move it to another device.
-async function mountPage() {
+async function mountPage(stubView = false) {
   const store = useDeviceConfigNewStore()
   // The page refreshes the desired-config store on mount; keep that offline.
   vi.spyOn(store, 'refresh').mockResolvedValue(undefined as never)
@@ -32,138 +72,259 @@ async function mountPage() {
   })
   router.push('/devices/7/config')
   await router.isReady()
+  const stubs: Record<string, any> = { 'router-link': true, ConfigEditor: true }
+  if (stubView) stubs.ConfigView = { props: ['config'], template: '<pre>{{ JSON.stringify(config) }}</pre>' }
   const wrapper = mount(RouterView, { global: { plugins: [router], stubs } })
   await flushPromises()
-  return { wrapper, router }
+  return { wrapper, router, store }
 }
 
-describe('DeviceConfigPage live panel (#388)', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
-    vi.clearAllMocks()
-  })
+type Page = Awaited<ReturnType<typeof mountPage>>['wrapper']
+const card = (wrapper: Page) => wrapper.get('[data-testid="reading-card"]')
+const press = async (wrapper: Page) => {
+  await wrapper.get('[data-testid="reading-read"]').trigger('click')
+  await flushPromises()
+}
+const when = (iso: string) => new Date(iso).toLocaleString()
 
-  it('does not contact the device on page load', async () => {
-    await mountPage()
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.resetAllMocks()
+  vi.mocked(getStoredDeviceConfig).mockResolvedValue(row() as any)
+  vi.mocked(getTypedReading).mockResolvedValue(typed() as any)
+  vi.mocked(getConfigSchema).mockResolvedValue(schema as any)
+  vi.mocked(readDeviceSettings).mockResolvedValue(undefined)
+  vi.mocked(getConfigHistory).mockResolvedValue([])
+  vi.mocked(getDesiredHistory).mockResolvedValue([])
+})
 
-    expect(getCurrentDeviceConfig).not.toHaveBeenCalled()
-  })
-
-  it('shows the device settings after the button is clicked', async () => {
-    vi.mocked(getCurrentDeviceConfig).mockResolvedValue({
-      id: 1,
-      device_id: 7,
-      config: { name: 'Live Name' },
-    })
+describe('DeviceConfigPage "On the device"', () => {
+  it('has one section for what the device reported, and does not contact the device on load', async () => {
     const { wrapper } = await mountPage()
 
-    await wrapper.get('[data-testid="live-load"]').trigger('click')
-    await flushPromises()
-
-    expect(getCurrentDeviceConfig).toHaveBeenCalledWith('7')
-    expect(wrapper.get('[data-testid="live-config"]').text()).toContain('Live Name')
-    expect(wrapper.find('[data-testid="live-error"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Live on device')
+    expect(wrapper.text()).not.toContain('Last imported configuration')
+    expect(wrapper.findAll('h2').filter((h) => h.text() === 'On the device')).toHaveLength(1)
+    expect(card(wrapper).get('[data-testid="reading-time"]').text()).toContain(when('2026-11-20T09:00:00Z'))
+    expect(readDeviceSettings).not.toHaveBeenCalled()
   })
 
-  it('shows the error text when the device cannot be reached, without failing the page', async () => {
-    vi.mocked(getCurrentDeviceConfig).mockRejectedValue(new Error('Device not responding'))
+  it('keeps what "Read from device" read and shows it', async () => {
+    vi.mocked(getStoredDeviceConfig).mockResolvedValueOnce(null)
+    const { wrapper } = await mountPage()
+    expect(card(wrapper).get('[data-testid="reading-none"]').text()).toContain('Not read yet')
+    vi.mocked(getConfigHistory).mockClear()
+
+    await press(wrapper)
+
+    expect(readDeviceSettings).toHaveBeenCalledWith('7')
+    expect(wrapper.find('[data-testid="reading"]').exists()).toBe(true)
+    expect(getConfigHistory).toHaveBeenCalledWith('7')
+  })
+
+  it('shows the reading under the form\'s names, in the form\'s order', async () => {
     const { wrapper } = await mountPage()
 
-    await wrapper.get('[data-testid="live-load"]').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.get('[data-testid="live-error"]').text()).toBe('Device not responding')
-    expect(wrapper.find('[data-testid="live-config"]').exists()).toBe(false)
-    // The rest of the page is still there.
-    expect(wrapper.text()).toContain('Desired Configuration')
+    const titles = card(wrapper)
+      .findAll('[data-testid="reading"] > .config-view .section-title')
+      .map((t) => t.text())
+    expect(titles).toEqual(['System Settings', 'LED Configuration'])
+    const shown = card(wrapper).get('[data-testid="reading"] > .config-view').text()
+    expect(shown).toMatch(/Power indication:\s*Yes/)
+    expect(shown).not.toContain('Led power disable')
   })
 
-  it('clears an earlier error when a later read succeeds', async () => {
-    vi.mocked(getCurrentDeviceConfig)
-      .mockRejectedValueOnce(new Error('Device not responding'))
-      .mockResolvedValueOnce({ config: { name: 'Back Online' } })
+  it('keeps the whole reading, in the device\'s own names, in a closed part', async () => {
     const { wrapper } = await mountPage()
 
-    await wrapper.get('[data-testid="live-load"]').trigger('click')
-    await flushPromises()
-    await wrapper.get('[data-testid="live-load"]').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.find('[data-testid="live-error"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="live-config"]').text()).toContain('Back Online')
+    const all = card(wrapper).get('[data-testid="reading-all"]')
+    expect(all.attributes('open')).toBeUndefined()
+    expect(all.get('summary').text()).toBe('Everything the device reported, in its own names')
+    expect(all.text()).toContain('Led power disable')
   })
 
-  it('drops what device 7 reported when the page moves to device 8', async () => {
-    vi.mocked(getCurrentDeviceConfig).mockResolvedValue({ config: { name: 'Device Seven' } })
-    const { wrapper, router } = await mountPage()
-    await wrapper.get('[data-testid="live-load"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.get('[data-testid="live-config"]').text()).toContain('Device Seven')
+  it.each([
+    ['nothing before it', null, 'First reading. There is nothing to compare it with yet.'],
+    ['no change', { changed: false }, 'Nothing changed since the reading before.'],
+    [
+      'a change the list does not show',
+      { changed: true },
+      'Something changed that this list does not show. See everything the device reported below.',
+    ],
+  ])('says so for a reading with %s', async (_, since, text) => {
+    vi.mocked(getTypedReading).mockResolvedValue(typed({ since_before: since }) as any)
+    const { wrapper } = await mountPage()
 
-    await router.push('/devices/8/config')
-    await flushPromises()
-
-    expect(wrapper.find('[data-testid="live-config"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('Device Seven')
-    expect(wrapper.get('[data-testid="live-load"]').text()).toBe('Read from device')
+    expect(card(wrapper).get('[data-testid="reading-since"]').text()).toContain(text)
   })
 
-  it('drops the error of device 7 when the page moves to device 8', async () => {
-    vi.mocked(getCurrentDeviceConfig).mockRejectedValue(new Error('Device 7 not responding'))
-    const { wrapper, router } = await mountPage()
-    await wrapper.get('[data-testid="live-load"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.get('[data-testid="live-error"]').text()).toBe('Device 7 not responding')
+  it('names what changed since the reading before, and shows no secret', async () => {
+    vi.mocked(getTypedReading).mockResolvedValue(
+      typed({
+        since_before: {
+          changed: true,
+          before_at: '2026-11-19T09:00:00Z',
+          settings: [
+            { path: 'led.power_indication', expected: false, actual: true },
+            { path: 'wifi.password', expected: '********', actual: '********' },
+          ],
+        },
+      }) as any,
+    )
+    const { wrapper } = await mountPage()
 
-    await router.push('/devices/8/config')
-    await flushPromises()
-
-    expect(wrapper.find('[data-testid="live-error"]').exists()).toBe(false)
+    const since = card(wrapper).get('[data-testid="reading-since"]')
+    expect(since.text()).toContain(when('2026-11-19T09:00:00Z'))
+    expect(since.text()).toContain(when('2026-11-20T09:00:00Z'))
+    const lines = since.findAll('[data-testid="reading-change"]').map((l) => l.text().replace(/\s+/g, ' '))
+    expect(lines).toEqual(['LED Configuration › Power indication: No → Yes', 'Wifi › Password: changed, not shown'])
+    expect(since.text()).not.toContain('****')
   })
 
-  // Starts a read of device 7 that stays pending, moves the page to device 8, and hands back the
-  // two ends of the pending read so a test can settle it after the move.
-  async function startReadThenMoveToDevice8() {
-    let resolveRead: (value: unknown) => void = () => {}
-    let rejectRead: (reason: Error) => void = () => {}
-    vi.mocked(getCurrentDeviceConfig).mockImplementation(
-      () => new Promise((resolve, reject) => {
-        resolveRead = resolve
-        rejectRead = reject
-      }) as never,
+  it('does not show a stored edit as a reading', async () => {
+    vi.mocked(getStoredDeviceConfig).mockResolvedValue(row({ sync_status: 'pending' }) as any)
+    const { wrapper } = await mountPage()
+
+    expect(card(wrapper).get('[data-testid="reading-none"]').text()).toBe(
+      'Not read yet. What is stored did not come from the device.',
+    )
+    expect(wrapper.find('[data-testid="reading"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="create-template-from-import"]').exists()).toBe(false)
+    expect(getTypedReading).not.toHaveBeenCalled()
+  })
+
+  it('keeps the last reading when a read fails, and says why', async () => {
+    vi.mocked(readDeviceSettings).mockRejectedValue(new Error('Device not responding'))
+    const { wrapper } = await mountPage()
+
+    await press(wrapper)
+
+    expect(card(wrapper).get('[data-testid="reading-error"]').text()).toBe('Device not responding')
+    expect(wrapper.find('[data-testid="reading"]').exists()).toBe(true)
+  })
+
+  it('shows the reading in the device\'s own names when its typed form fails', async () => {
+    vi.mocked(getTypedReading).mockRejectedValue(new Error('cannot convert'))
+    const { wrapper } = await mountPage()
+
+    expect(card(wrapper).get('[data-testid="reading-load-error"]').text()).toBe('cannot convert')
+    expect(card(wrapper).get('[data-testid="reading-all"]').text()).toContain('Led power disable')
+  })
+
+  it('shows a failed load of the reading, not an empty state', async () => {
+    vi.mocked(getStoredDeviceConfig).mockRejectedValue(new Error('database is locked'))
+    const { wrapper } = await mountPage()
+
+    expect(card(wrapper).get('[data-testid="reading-load-error"]').text()).toBe('database is locked')
+    expect(wrapper.find('[data-testid="reading-none"]').exists()).toBe(false)
+  })
+
+  it('fills nothing with an answer for the device that was on screen before', async () => {
+    let answerSeven: (v: any) => void = () => {}
+    vi.mocked(getStoredDeviceConfig).mockImplementation((id: any) =>
+      id === '7' ? new Promise((resolve) => (answerSeven = resolve)) : Promise.resolve(null),
     )
     const { wrapper, router } = await mountPage()
-    await wrapper.get('[data-testid="live-load"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.get('[data-testid="live-load"]').attributes('disabled')).toBeDefined()
 
     await router.push('/devices/8/config')
     await flushPromises()
-    // The device change frees the button for device 8 while the read of device 7 is still out.
-    expect(wrapper.get('[data-testid="live-load"]').attributes('disabled')).toBeUndefined()
-    return { wrapper, resolveRead, rejectRead }
+    answerSeven(row())
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="reading"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="reading-none"]').exists()).toBe(true)
+  })
+})
+
+describe('DeviceConfigPage reading after an apply', () => {
+  // Opens the page with a change to apply and confirms the apply.
+  async function apply(result: () => Promise<unknown>) {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const page = await mountPage()
+    vi.spyOn(page.store, 'apply').mockImplementation(result as never)
+    page.store.status = { pending_changes: true, template_count: 1, has_overrides: false } as never
+    await flushPromises()
+    await page.wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
+    await flushPromises()
+    return page
+  }
+  const note = (wrapper: Page) => wrapper.find('[data-testid="reading-stale"]')
+  const applied = async () => ({ success: true, applied_count: 1, failed_count: 0 })
+  const pending = () => {
+    let settle: () => void = () => {}
+    const promise = new Promise<void>((resolve) => (settle = resolve))
+    return { promise, settle: () => settle() }
   }
 
-  it('ignores a read of device 7 that answers after the page moved to device 8', async () => {
-    const { wrapper, resolveRead } = await startReadThenMoveToDevice8()
+  it('marks the old values while the apply and the read after it run', async () => {
+    const applying = pending()
+    const reading = pending()
+    vi.mocked(readDeviceSettings).mockReturnValue(reading.promise)
+    const { wrapper } = await apply(async () => {
+      await applying.promise
+      return applied()
+    })
 
-    resolveRead({ config: { name: 'Device Seven' } })
+    expect(note(wrapper).text()).toBe('Read before the last apply, reading again...')
+    expect(readDeviceSettings).not.toHaveBeenCalled()
+
+    applying.settle()
     await flushPromises()
+    expect(readDeviceSettings).toHaveBeenCalledWith('7')
+    expect(note(wrapper).exists()).toBe(true)
 
-    expect(wrapper.find('[data-testid="live-config"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="live-error"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('Device Seven')
-    expect(wrapper.get('[data-testid="live-load"]').attributes('disabled')).toBeUndefined()
+    vi.mocked(getStoredDeviceConfig).mockResolvedValue(row({ last_synced: '2026-11-21T09:00:00Z' }) as any)
+    reading.settle()
+    await flushPromises()
+    expect(note(wrapper).exists()).toBe(false)
+    expect(card(wrapper).get('[data-testid="reading-time"]').text()).toContain(when('2026-11-21T09:00:00Z'))
   })
 
-  it('ignores a read of device 7 that fails after the page moved to device 8', async () => {
-    const { wrapper, rejectRead } = await startReadThenMoveToDevice8()
+  it('reads again after an apply that failed, and says when that read fails too', async () => {
+    vi.mocked(readDeviceSettings).mockRejectedValue(new Error('Device not responding'))
+    const { wrapper } = await apply(async () => {
+      throw new Error('apply failed')
+    })
 
-    rejectRead(new Error('Device 7 not responding'))
+    expect(note(wrapper).text()).toBe('Read before the last apply. Reading it again failed: Device not responding')
+
+    vi.mocked(readDeviceSettings).mockResolvedValue(undefined)
+    await press(wrapper)
+    expect(note(wrapper).exists()).toBe(false)
+  })
+
+  it('keeps the note of a second apply when the read after the first one ends', async () => {
+    const first = pending()
+    const second = pending()
+    vi.mocked(readDeviceSettings).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const { wrapper } = await apply(applied)
+    await wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="live-config"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="live-error"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="live-load"]').attributes('disabled')).toBeUndefined()
+    first.settle()
+    await flushPromises()
+    expect(note(wrapper).exists()).toBe(true)
+
+    second.settle()
+    await flushPromises()
+    expect(note(wrapper).exists()).toBe(false)
+  })
+
+  it('keeps the note with its device while the user looks at another one', async () => {
+    const reading = pending()
+    vi.mocked(readDeviceSettings).mockReturnValue(reading.promise)
+    const { wrapper, router } = await apply(applied)
+
+    await router.push('/devices/8/config')
+    await flushPromises()
+    expect(note(wrapper).exists()).toBe(false)
+
+    await router.push('/devices/7/config')
+    await flushPromises()
+    expect(note(wrapper).exists()).toBe(true)
+
+    reading.settle()
+    await flushPromises()
+    expect(note(wrapper).exists()).toBe(false)
   })
 })

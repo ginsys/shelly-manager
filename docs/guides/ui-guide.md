@@ -152,10 +152,23 @@ Apply sends.
 Assigning and removing only change what is stored: nothing is sent to a device before Apply, and Apply reads the
 device and may still refuse.
 
-#### Templates from a device import
+#### On the device
 
-The device configuration page (`/devices/:id/config`) shows the last imported configuration. **Create template
-from this import** on that card opens a dialog that makes a configuration template from it.
+The device configuration page (`/devices/:id/config`) has one section, **On the device**, with the last reading of
+the device. Opening the page does not contact the device; **Read from device** reads it and keeps what it read. A
+read that fails keeps the last reading and says why.
+
+- The reading is shown under the names of the configuration form, with its date. **Everything the device reported,
+  in its own names** holds the whole reading.
+- Above it the section says what changed since the reading before. It names two dates, not who made a change. A
+  changed secret is listed as changed and not shown. The device's clock, counters and on/off state are not changes.
+- A stored configuration that did not come from the device (a saved edit, a restore) is not shown as a reading.
+- After **Apply Config** the section marks the old values and reads the device again.
+
+#### Templates from a device reading
+
+**Create template from this import**, in that section, opens a dialog that makes a configuration template from the
+reading.
 
 - The dialog reads the import in its typed form and lists the sections that a template for this model can hold.
   `wifi`, `network` and `auth` start unticked, because they hold the network and the login of one site. The
