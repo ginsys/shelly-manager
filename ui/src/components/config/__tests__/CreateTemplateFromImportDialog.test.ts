@@ -111,8 +111,9 @@ describe('CreateTemplateFromImportDialog', () => {
     expect(note).toContain('mqtt.pass')
   })
 
-  // "Or can write only in part": Gen2 marks wifi.enable false because apply refuses false there. It takes
-  // true, and leaving true out costs little, since a station with an ssid is enabled already.
+  // "Or can write only in part": Gen2 marks wifi.enable false because apply refuses false there, though it
+  // takes true. The dialog goes by the mark, so it leaves true out too, and applying the template then
+  // leaves a station on or off as it was.
   it('names a setting apply cannot write on the model and does not send it', async () => {
     const server = { type: 'string', 'x-applicable': false }
     const cloud = { type: 'object', properties: { enable: { type: 'boolean' }, server } }

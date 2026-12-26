@@ -138,7 +138,7 @@ In the form of a template for all devices or for a group, a setting that Apply c
 of your device types cannot take, has a note, for example **Not on: Shelly i3 (1 device)**. A section or list a type
 lacks as a whole has the note once, under its header. The note blocks nothing. Apply can still refuse a value, or a
 setting on one device. A device whose type Shelly Manager cannot tell is named nowhere, and the form says how many
-there are. The JSON View has no notes, and neither has a list that the form shows as JSON.
+there are. The JSON View has no notes, and neither have the fields inside a list that the form shows as JSON.
 
 #### The devices of a template
 
@@ -188,8 +188,9 @@ reading.
   drops a `********` it receives in a new template.
 - A value that the form does not offer for this model is left out too, and the dialog names it: for example an
   input mode that the device holds and that apply refuses.
-- A setting that Apply cannot write, or can write only in part, on the model is left out, and the dialog names it:
-  for example the cloud server of a Shelly i3.
+- A setting that the model's schema marks as one Apply cannot write, or can write only in part, is left out, and
+  the dialog names it: for example the cloud server of a Shelly i3. A whole section that the model lacks is left
+  out without a name.
 - What is one device's own is always left out, so one template does not give every device the same identity:
   the name, hostname, MAC, MQTT client id and topic prefix, the login realm, the access-point name, the name of
   each relay and input channel (the channel ids stay), the latitude and longitude (the time zone stays), and

@@ -246,12 +246,16 @@ func refusedAlone(t *testing.T, device FitDevice, path string, value interface{}
 		cfg := gen2ProbeConfig(t, path, value)
 		if field, ok := strings.CutPrefix(path, "actions[]."); ok {
 			cfg = actionsLeafConfig(t, device.Model, field, leaf)
-			// The helper picks its own name and index; the value probed goes in.
+			// The helper picks its own values; the one probed goes in.
 			switch field {
 			case "name":
 				(*cfg.Actions)[0].Name = value.(string)
 			case "index":
 				(*cfg.Actions)[0].Index = value.(int)
+			case "enabled":
+				(*cfg.Actions)[0].Enabled = BoolPtr(value.(bool))
+			case "secret_urls":
+				(*cfg.Actions)[0].SecretURLs = &[]string{} // a list's sample is the empty one
 			}
 		}
 		unsupported, err = unsupportedApplySettings(NewGen1Converter(nil), cfg, device.Model, true)
