@@ -208,6 +208,32 @@ func TestCommonSettings_StripsAnEmptySecretSlotEqualEverywhere(t *testing.T) {
 	assert.True(t, hasServer, body)
 }
 
+// A broker is its server and port together. Where the devices differ in one of them, neither is
+// common: a template with only the other would name no broker apply can write.
+func TestCommonSettings_TakesABrokerWholeOrNotAtAll(t *testing.T) {
+	for name, second := range map[string]string{
+		"other server": `"server":"b.example.net","port":1883`,
+		"other port":   `"server":"a.example.net","port":1884`,
+		"no port":      `"server":"a.example.net"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, cleanup := typedHandler(t)
+			defer cleanup()
+			a := commonDevice(t, h, 1, "SHPLG-S", `{"mqtt":{"enable":true,"server":"a.example.net","port":1883}}`)
+			b := commonDevice(t, h, 2, "SHPLG-S", `{"mqtt":{"enable":true,`+second+`}}`)
+
+			answer, body := commonFor(t, h, a, b)
+
+			_, hasServer := commonAt(answer.Common, "mqtt", "server")
+			assert.False(t, hasServer, body)
+			_, hasPort := commonAt(answer.Common, "mqtt", "port")
+			assert.False(t, hasPort, body)
+			enable, ok := commonAt(answer.Common, "mqtt", "enable")
+			assert.True(t, ok && enable == true, body)
+		})
+	}
+}
+
 func TestCommonSettings_AnswersEqualValuesOnly(t *testing.T) {
 	h, cleanup := typedHandler(t)
 	defer cleanup()

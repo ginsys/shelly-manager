@@ -210,8 +210,9 @@ func (h *Handler) UpdateTypedDeviceConfig(w http.ResponseWriter, r *http.Request
 		h.badRequest(w, r, "Invalid JSON: "+nullErr.Error())
 		return
 	}
-	dropOldAccessPointPassword(req.Configuration, removed)
-	if restoreErr := restoreTypedSecrets(req.Configuration, h.storedTypedConfig(uint(id), device), removed); restoreErr != nil {
+	stored := h.storedTypedConfig(uint(id), device)
+	dropOldAccessPointPassword(req.Configuration, stored, removed)
+	if restoreErr := restoreTypedSecrets(req.Configuration, stored, removed); restoreErr != nil {
 		h.badRequest(w, r, restoreErr.Error())
 		return
 	}

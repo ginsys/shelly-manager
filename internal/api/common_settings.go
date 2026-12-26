@@ -223,6 +223,18 @@ func commonOf(docs []map[string]any) (map[string]any, map[string]int) {
 	for _, doc := range docs {
 		collectLeaves("", doc, held)
 	}
+	// A broker is its server and port together: where the devices differ in one, neither is common.
+	if mqtt, ok := common["mqtt"].(map[string]any); ok {
+		_, server := mqtt["server"]
+		_, port := mqtt["port"]
+		if held["mqtt.server"] && !server || held["mqtt.port"] && !port {
+			delete(mqtt, "server")
+			delete(mqtt, "port")
+			if len(mqtt) == 0 {
+				delete(common, "mqtt")
+			}
+		}
+	}
 	kept := map[string]bool{}
 	collectLeaves("", common, kept)
 	for leaf := range held {

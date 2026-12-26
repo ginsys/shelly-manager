@@ -198,6 +198,47 @@ func TestTypedEditOfTheOldAccessPointKeyLeavesNoOldPassword(t *testing.T) {
 	}
 }
 
+// A configuration can hold an access point password and a separate "key". Removing the key leaves the
+// password.
+func TestTypedEditOfASeparateAccessPointKeyKeepsThePassword(t *testing.T) {
+	h, cleanup := typedHandler(t)
+	defer cleanup()
+	id := typedDevice(t, h, `{"wifi":{"enable":true,"ssid":"testnet",`+
+		`"ap":{"enable":false,"pass":"made-up-pass","key":"made-up-key"}}}`)
+
+	put := serve(h.UpdateTypedDeviceConfig, "PUT", "/api/v1/devices/1/config/typed", id,
+		`{"configuration":{"wifi":{"enable":true,"ssid":"testnet","ap":{"enable":false,"key":null}}}}`)
+
+	require.Equal(t, http.StatusOK, put.Code, put.Body.String())
+	assert.Contains(t, storedConfig(t, h, id), "made-up-pass")
+	assert.NotContains(t, storedConfig(t, h, id), "made-up-key")
+}
+
+// A SHSW-25 in relay mode takes its overpower limit from the channels. A flat max_power that says
+// something else stays in the raw part.
+func TestTypedReadKeepsAFlatMaxPowerTheChannelsDoNotSay(t *testing.T) {
+	channels := `"mode":"relay","relays":[{"max_power":1000},{"max_power":1000}]`
+
+	typed, _ := readTyped(t, "SHSW-25", `{`+channels+`,"max_power":0}`)
+	assert.JSONEq(t, `{"max_power":0}`, string(typed.Raw))
+
+	typed, _ = readTyped(t, "SHSW-25", `{`+channels+`,"max_power":1000}`)
+	assert.Empty(t, typed.Raw, "control: the flat value the channels give is not repeated")
+}
+
+// Keys a client merged into a reading under a section's name, which nothing reads from a reading,
+// stay in the raw part, with any secret inside masked.
+func TestTypedReadKeepsMergedSectionsItDoesNotRead(t *testing.T) {
+	typed, info := readTyped(t, "SHPLG-S", `{"name":"Hall","led":{"power_indication":true},`+
+		`"schedule":{"enabled":true},"schedules":[{"id":1}],"actions":[{"name":"on","secret_urls":["made-up-url"]}]}`)
+
+	require.Len(t, info.Warnings, 1)
+	assert.Contains(t, info.Warnings[0], "actions, led, schedule, schedules")
+	maskTypedSecrets(typed)
+	assert.NotContains(t, string(typed.Raw), "made-up-url")
+	assert.Contains(t, string(typed.Raw), "power_indication")
+}
+
 // A key the reader can take a value from, but took none from, stays in the raw part: a Dimmer's
 // fade_rate of 0 is outside the range the reader reads.
 func TestTypedReadKeepsAKeyItTookNoValueFrom(t *testing.T) {

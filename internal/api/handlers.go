@@ -994,9 +994,10 @@ func (h *Handler) GetCurrentDeviceConfigNormalized(w http.ResponseWriter, r *htt
 		return
 	}
 
-	// Parse the raw config for normalization
+	// Parse the reading for normalization, with its secrets masked: the normalized form carries keys it
+	// does not know as they are.
 	var rawConfig map[string]interface{}
-	if err := json.Unmarshal(config.Config, &rawConfig); err != nil {
+	if err := json.Unmarshal(maskDeviceConfig(config).Config, &rawConfig); err != nil {
 		h.logger.WithFields(map[string]any{
 			"device_id": id,
 			"error":     err.Error(),
