@@ -431,7 +431,7 @@ defineExpose({ schema })
 }
 
 .type-check {
-  margin: 0 0 8px;
+  margin: 8px 0;
   font-size: 13px;
   color: #475569;
 }
