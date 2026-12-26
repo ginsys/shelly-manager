@@ -85,11 +85,9 @@ func readStoredNames(stored *configuration.DeviceConfiguration, conversionInfo *
 }
 
 // gen1ShownKeys are the top-level keys of a Gen1 /settings document that are not repeated in the raw
-// part. gen1FlatKeysRead adds the keys that count only when the reader took a value from them.
+// part. gen1FlatKeysRead adds the keys that count only when a value was taken from them.
 var gen1ShownKeys = map[string]bool{
-	"wifi_sta": true, "mqtt": true, "auth": true, "login": true, "cloud": true, "coiot": true,
-	"sys": true, "device": true, "name": true, "discoverable": true, "mode": true, "sntp": true,
-	"timezone": true, "lat": true, "lng": true,
+	"name": true, "discoverable": true, "mode": true, "timezone": true, "lat": true, "lng": true,
 	// Sections of one model or another, shown or left to the device's page.
 	"relays": true, "lights": true, "meter": true, "meters": true, "meter_0": true, "meter_1": true,
 	"rollers": true, "inputs": true, "led_status_disable": true, "led_power_disable": true,
@@ -98,17 +96,28 @@ var gen1ShownKeys = map[string]bool{
 	"btn_type": true, "calibrated": true, "obstacle_mode": true, "brightness": true,
 }
 
-func gen1FlatKeysRead(stored *configuration.DeviceConfiguration, rawData map[string]interface{}) map[string]bool {
+func gen1FlatKeysRead(typed *configuration.TypedConfiguration, rawData map[string]interface{}) map[string]bool {
 	read := map[string]bool{}
-	if wifi := stored.WiFi; wifi != nil {
+	read["mqtt"] = holdsValue(typed.MQTT)
+	read["auth"] = holdsValue(typed.Auth) && rawData["auth"] != nil
+	read["login"] = holdsValue(typed.Auth)
+	read["cloud"] = holdsValue(typed.Cloud)
+	read["coiot"] = typed.CoIoT != nil && holdsValue(&typed.CoIoT.CoIoTConfiguration)
+	if wifi := typed.WiFi; wifi != nil {
+		read["wifi_sta"] = wifi.Enable != nil || wifi.SSID != nil || wifi.Password != nil || wifi.IPv4Mode != nil ||
+			wifi.StaticIP != nil
 		read["wifi_ap"] = wifi.AccessPoint != nil
 		read["ap_roaming"] = wifi.RoamEnable != nil || wifi.RoamThreshold != nil
 		read["wifirecovery_reboot_enabled"] = wifi.RecoveryReboot != nil
 	}
-	if stored.System != nil && stored.System.Device != nil {
-		read["eco_mode_enabled"] = stored.System.Device.EcoMode != nil
+	if system := typed.System; system != nil {
+		read["sntp"] = system.SNTP != nil
+		if device := system.Device; device != nil {
+			read["device"] = device.Hostname != nil || device.MAC != nil
+			read["eco_mode_enabled"] = device.EcoMode != nil
+		}
 	}
-	if dimming := stored.Dimming; dimming != nil {
+	if dimming := typed.Dimming; dimming != nil {
 		read["min_brightness"] = dimming.MinBrightness != nil
 		read["zcross_debounce"] = dimming.ZcrossDebounce != nil
 		read["pulse_mode"] = dimming.LeadingEdge != nil
@@ -120,11 +129,17 @@ func gen1FlatKeysRead(stored *configuration.DeviceConfiguration, rawData map[str
 	}
 	// A SHSW-25 in relay mode takes the limit from its channels, so the flat key is shown by the typed
 	// value only where it says the same.
-	if power := stored.PowerMetering; power != nil && power.MaxPower != nil {
+	if power := typed.PowerMetering; power != nil && power.MaxPower != nil {
 		flat, ok := shelly.WholeNumber(rawData["max_power"])
 		read["max_power"] = ok && flat == *power.MaxPower
 	}
 	return read
+}
+
+// holdsValue reports whether the reader put anything into a section.
+func holdsValue[T comparable](section *T) bool {
+	var none T
+	return section != nil && *section != none
 }
 
 // convertGen1ToTypedConfig reads a first-generation document with the reader apply, verify and the
@@ -141,7 +156,7 @@ func (h *Handler) convertGen1ToTypedConfig(rawConfig json.RawMessage, rawData ma
 	if stored.System != nil && stored.System.Device != nil {
 		switch configuration.StringVal(stored.System.Device.Mode, "") {
 		case "roller":
-			typed.Relay = nil
+			typed.Relay, typed.Input = nil, nil
 		case "relay":
 			typed.Roller = nil
 		}
@@ -154,7 +169,7 @@ func (h *Handler) convertGen1ToTypedConfig(rawConfig json.RawMessage, rawData ma
 	conversionInfo.HasTypedConfig = true
 	conversionInfo.Warnings = []string{}
 
-	read := gen1FlatKeysRead(stored, rawData)
+	read := gen1FlatKeysRead(typed, rawData)
 	unread := map[string]interface{}{}
 	for key, value := range rawData {
 		if !gen1ShownKeys[key] && !read[key] {

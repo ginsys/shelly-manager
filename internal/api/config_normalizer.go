@@ -507,7 +507,9 @@ func (n *ConfigNormalizer) NormalizeTypedConfig(typedConfig *configuration.Typed
 				normalized.Raw.LEDStatusDisable = &ledStatus
 				handledFields["led_status_disable"] = true
 			}
-			if maxPower, ok := shelly.WholeNumber(rawData["max_power"]); ok {
+			// The limit of the typed values stands; a flat one that differs stays in the additional part.
+			if maxPower, ok := shelly.WholeNumber(rawData["max_power"]); ok &&
+				(normalized.Raw.MaxPower == nil || *normalized.Raw.MaxPower == maxPower) {
 				normalized.Raw.MaxPower = &maxPower
 				handledFields["max_power"] = true
 			}

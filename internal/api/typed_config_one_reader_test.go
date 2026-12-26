@@ -206,12 +206,74 @@ func TestTypedEditOfASeparateAccessPointKeyKeepsThePassword(t *testing.T) {
 	id := typedDevice(t, h, `{"wifi":{"enable":true,"ssid":"testnet",`+
 		`"ap":{"enable":false,"pass":"made-up-pass","key":"made-up-key"}}}`)
 
-	put := serve(h.UpdateTypedDeviceConfig, "PUT", "/api/v1/devices/1/config/typed", id,
-		`{"configuration":{"wifi":{"enable":true,"ssid":"testnet","ap":{"enable":false,"key":null}}}}`)
+	// The same edit sent again must answer the same way: the first one left no "key" behind.
+	for _, send := range []string{"first", "again"} {
+		put := serve(h.UpdateTypedDeviceConfig, "PUT", "/api/v1/devices/1/config/typed", id,
+			`{"configuration":{"wifi":{"enable":true,"ssid":"testnet","ap":{"enable":false,"key":null}}}}`)
 
-	require.Equal(t, http.StatusOK, put.Code, put.Body.String())
-	assert.Contains(t, storedConfig(t, h, id), "made-up-pass")
-	assert.NotContains(t, storedConfig(t, h, id), "made-up-key")
+		require.Equal(t, http.StatusOK, put.Code, put.Body.String())
+		assert.Contains(t, storedConfig(t, h, id), "made-up-pass", send)
+		assert.NotContains(t, storedConfig(t, h, id), "made-up-key", send)
+	}
+}
+
+// A section key counts as shown only where the reader took something from it. Otherwise it stays in
+// the raw part, with its warning, and its secrets stay masked.
+func TestTypedReadKeepsASectionKeyItTakesNothingFrom(t *testing.T) {
+	for _, key := range []string{"wifi_sta", "mqtt", "auth", "login", "cloud", "coiot", "sntp", "device"} {
+		for name, value := range map[string]string{"unknown names": `{"made_up":1}`, "no object": `"made-up-text"`} {
+			t.Run(key+" "+name, func(t *testing.T) {
+				typed, info := readTyped(t, "SHSW-25", `{"name":"Hall","`+key+`":`+value+`}`)
+
+				assert.JSONEq(t, `{"`+key+`":`+value+`}`, string(typed.Raw))
+				assert.Contains(t, info.Warnings, "Unconverted settings stored in raw field: "+key)
+			})
+		}
+	}
+
+	t.Run("sections the reader takes", func(t *testing.T) {
+		typed, info := readTyped(t, "SHSW-25", `{"wifi_sta":{"ssid":"testnet"},"mqtt":{"enable":false},`+
+			`"login":{"enabled":false},"cloud":{"enabled":false},"coiot":{"enabled":false},`+
+			`"sntp":{"server":"time.example.net"},"device":{"mac":"AABBCC000001"}}`)
+
+		assert.Empty(t, typed.Raw)
+		assert.Empty(t, info.Warnings)
+	})
+
+	t.Run("a secret in a kept section", func(t *testing.T) {
+		h, cleanup := typedHandler(t)
+		defer cleanup()
+		id := typedDevice(t, h, `{"name":"Hall","mqtt":{"password":"made-up-secret"}}`)
+
+		got := serve(h.GetTypedDeviceConfig, "GET", "/api/v1/devices/1/config/typed", id, "")
+
+		require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+		assert.Contains(t, got.Body.String(), `"mqtt"`)
+		assert.NotContains(t, got.Body.String(), "made-up-secret")
+	})
+}
+
+// The limit the channels give is what apply writes. The normalized read shows it, and keeps a flat
+// value that says something else beside it.
+func TestNormalizedReadShowsThePowerLimitOfTheChannels(t *testing.T) {
+	typed, _ := readTyped(t, "SHSW-25",
+		`{"mode":"relay","relays":[{"max_power":1000},{"max_power":1000}],"max_power":0}`)
+
+	got := NewConfigNormalizer().NormalizeTypedConfig(typed)
+
+	assert.Equal(t, configuration.IntPtr(1000), got.Raw.MaxPower)
+	assert.EqualValues(t, 0, got.Raw.Additional["max_power"])
+}
+
+// Apply refuses an input in roller mode, where the inputs belong to the roller.
+func TestTypedReadOfARollerHasNoInputs(t *testing.T) {
+	document := `{"mode":"roller","inputs":[{"btn_type":"toggle"}],"rollers":[{"maxtime_open":20}]}`
+
+	typed, _ := readTyped(t, "SHSW-25", document)
+	assert.Nil(t, typed.Input)
+
+	typed, _ = readTyped(t, "SHSW-25", `{"mode":"relay","inputs":[{"btn_type":"toggle"}]}`)
+	assert.NotNil(t, typed.Input, "control: a relay-mode reading keeps its inputs")
 }
 
 // A SHSW-25 in relay mode takes its overpower limit from the channels. A flat max_power that says
