@@ -527,9 +527,12 @@ function openEditDialog() {
 }
 
 // What the live reads answered belongs to the address, MAC and type they were asked with.
-async function readChangedDevice() {
+async function readChangedDevice(changed: Partial<Device>) {
+  // The saved fields show at once, also when the read of the stored device fails.
+  d.value = { ...d.value, ...changed }
   liveSeenAt.value = null
   energy.value = null
+  capabilityNames.value = []
   statusRead.value = energyRead.value = { state: 'pending' }
   await fetchData()
 }
@@ -537,14 +540,16 @@ async function readChangedDevice() {
 async function handleSaveDevice(changed: Partial<Device>) {
   clearSaveError()
   const id = route.params.id as string
+  // The form that sends: a dialog closed and opened again meanwhile holds another one.
+  const form = deviceFormRef.value
   try {
     await updateDevice(id, { ...changed, updated_at: editedDevice.value?.updated_at })
     showEditDialog.value = false
     const sameDevice = changed.ip === undefined && changed.mac === undefined && changed.type === undefined
-    await (sameDevice ? fetchDevice() : readChangedDevice())
+    await (sameDevice ? fetchDevice() : readChangedDevice(changed))
   } catch (e: any) {
     // The panel shows the failure; the empty text only gives the form's button back.
-    deviceFormRef.value?.setError('')
+    form?.setError('')
     const context = { action: 'Save device', resource: 'Device', resourceId: id }
     // The dialog shows its own failure. When it was closed while the save was open, nothing shows
     // that panel, so the failure goes to the page panel.
