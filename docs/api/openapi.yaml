@@ -2844,6 +2844,84 @@ paths:
         '204':
           description: Template deleted
 
+  /api/v1/config/template-fit:
+    get:
+      tags: [Templates]
+      summary: Which devices use a template and which can take it
+      description: >-
+        One row per known device. The check reads stored records only and contacts no device. The
+        answer holds setting paths and names, never a configured value.
+      operationId: getTemplateFit
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: template_id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The devices
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          devices:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: integer
+                                name:
+                                  type: string
+                                model:
+                                  type: string
+                                assigned:
+                                  type: boolean
+                                  description: The device uses the template
+                                other_model:
+                                  type: boolean
+                                  description: A device_type template of another model
+                                unknown_generation:
+                                  type: boolean
+                                  description: The stored settings give no generation that apply works with
+                                blocked:
+                                  type: array
+                                  description: Settings apply refuses only with this template on the device
+                                  items:
+                                    type: object
+                                    properties:
+                                      path:
+                                        type: string
+                                      name:
+                                        type: string
+                                already_refused:
+                                  type: array
+                                  description: Settings apply refuses without the template too
+                                  items:
+                                    type: object
+                                    properties:
+                                      path:
+                                        type: string
+                                      name:
+                                        type: string
+                                check_failed:
+                                  type: string
+                                  description: Which stored record kept the check from running
+        '400':
+          description: No usable template_id
+        '404':
+          description: No template has this id
+
   /api/v1/configuration/preview-template:
     post:
       tags: [Templates]

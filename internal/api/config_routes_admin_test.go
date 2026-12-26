@@ -28,6 +28,7 @@ var adminGuardedConfigRoutes = []struct{ method, path string }{
 	{"PUT", "/api/v1/config/templates/new/1"},
 	{"DELETE", "/api/v1/config/templates/new/1"},
 	{"GET", "/api/v1/config/schema"},
+	{"GET", "/api/v1/config/template-fit?template_id=1"},
 	{"GET", "/api/v1/devices/1/templates/new"},
 	{"PUT", "/api/v1/devices/1/templates/new"},
 	{"POST", "/api/v1/devices/1/templates/new/1"},

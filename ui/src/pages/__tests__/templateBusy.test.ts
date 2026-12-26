@@ -22,7 +22,7 @@ vi.mock('@/api/templates', async (importOriginal) => {
     updateTemplate: vi.fn(),
     deleteTemplate: vi.fn(),
     getTemplate: vi.fn(),
-    assignTemplateToDevice: vi.fn(),
+    getTemplateFit: vi.fn().mockResolvedValue([]),
   }
 })
 

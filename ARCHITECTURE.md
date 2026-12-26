@@ -47,6 +47,7 @@ Flow B. Apply the desired configuration (Gen1 and Gen2)
 4. It writes the settings one section at a time, then reads the device back and compares.
 5. It marks the device "applied" only when the read-back matches and the desired configuration did not change meanwhile.
 
+The template page asks the same refusal check of step 3 for every device, with a template and without it, from the stored records only (`FitTemplate` in `internal/configuration/template_fit.go`). It takes the check by the device's stored generation (`checkFor`), which apply takes by its client's.
 Flow C. Drift detection
 
 1. `cmd/shelly-manager/drift_scheduler.go` starts `configuration.Scheduler` when `drift.scheduler_enabled` is on.
@@ -73,6 +74,7 @@ Flow E. Set up one new device from the web page. The page creates a `provision_n
 | Rule | Enforced by |
 |---|---|
 | Apply refuses a setting it cannot write, before it touches the device. | `TestApplyDesiredConfig_RefusesUnsupportedSettingsBeforeWriting` in `internal/configuration/apply_service_test.go`, `TestDeviceSchemaApplicableMatchesApply` in `internal/configuration/device_schema_test.go` |
+| The settings the template page says apply refuses are those apply refuses with the template on the device. | `TestFitTemplate_AgreesWithApply` in `internal/configuration/template_fit_test.go` |
 | Apply writes nothing to a device whose MAC differs. | `TestApplyDesiredConfig_RefusesADeviceWithAnotherMAC` in `internal/configuration/apply_identity_test.go` |
 | One apply per device at a time in a server. Across server copies, only with PostgreSQL or MySQL and a pool of more than one connection. | `TestApplyLockProviders_*` in `internal/configuration/apply_lock_test.go` |
 | A device is "applied" only when the read-back matches and nothing changed meanwhile. | `TestApplyDesiredConfig_CloudStaysPendingWhenDeviceKeepsTheOldFlag` (read-back) and `TestApplyDesiredConfig_ConfigChangedDuringApplyStaysPending` (change meanwhile), both in `internal/configuration/apply_service_test.go` |

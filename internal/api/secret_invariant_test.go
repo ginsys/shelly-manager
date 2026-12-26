@@ -260,6 +260,8 @@ func TestSecretInvariant_NoResponsePathReturnsASecret(t *testing.T) {
 	templateID := strconv.FormatUint(uint64(template.ID), 10)
 	call("set templates", handler.SetDeviceNewTemplates,
 		idRequest("PUT", "/api/v1/devices/1/templates/new", id, `{"template_ids":[`+templateID+`]}`))
+	call("template fit", handler.GetTemplateFit,
+		httptest.NewRequest("GET", "/api/v1/config/template-fit?template_id="+templateID, nil))
 	call("desired config", handler.GetDeviceDesiredConfig, idRequest("GET", "/api/v1/devices/1/desired-config", id, ""))
 	call("get overrides", handler.GetDeviceNewOverrides, idRequest("GET", "/api/v1/devices/1/overrides/new", id, ""))
 	call("put overrides", handler.SetDeviceNewOverrides, idRequest("PUT", "/api/v1/devices/1/overrides/new", id, fullJSON))

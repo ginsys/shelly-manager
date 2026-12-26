@@ -155,6 +155,33 @@ export async function deleteTemplate(id: number | string): Promise<void> {
   }
 }
 
+export interface TemplateFitSetting {
+  path: string
+  name: string
+}
+
+export interface TemplateFitDevice {
+  id: number
+  name: string
+  model: string
+  assigned: boolean
+  other_model: boolean
+  unknown_generation: boolean
+  blocked: TemplateFitSetting[]
+  already_refused: TemplateFitSetting[]
+  check_failed?: string
+}
+
+export async function getTemplateFit(templateId: number | string): Promise<TemplateFitDevice[]> {
+  const res = await api.get<APIResponse<{ devices: TemplateFitDevice[] }>>('/config/template-fit', {
+    params: { template_id: templateId },
+  })
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error?.message || 'Failed to check the devices')
+  }
+  return res.data.data.devices
+}
+
 export interface AssignTemplateToDeviceParams {
   deviceId: number | string
   templateId: number | string

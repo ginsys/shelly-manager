@@ -20,13 +20,12 @@ vi.mock('@/api/templates', async (importOriginal) => {
     getTemplate: vi.fn(),
     updateTemplate: vi.fn(),
     deleteTemplate: vi.fn(),
-    assignTemplateToDevice: vi.fn(),
+    getTemplateFit: vi.fn().mockResolvedValue([]),
   }
 })
 
 import { getConfigSchema } from '@/api/typedConfig'
 import {
-  assignTemplateToDevice,
   deleteTemplate,
   getTemplate,
   updateTemplate,
@@ -268,15 +267,6 @@ describe('TemplateDetailPage template form', () => {
 describe('TemplateDetailPage outcomes of its actions', () => {
   let alertSpy: ReturnType<typeof vi.spyOn>
   const panel = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-testid="template-action-error"]')
-  const statusLine = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-testid="template-status"]')
-  const openAssign = async (wrapper: ReturnType<typeof mountPage>) => {
-    await wrapper.findAll('.header-row .btn').find(b => b.text() === 'Assign')!.trigger('click')
-  }
-  const submitAssign = async (wrapper: ReturnType<typeof mountPage>) => {
-    await wrapper.find('.modal-actions .btn.primary').trigger('click')
-    await flushPromises()
-  }
-
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.mocked(getConfigSchema).mockReset()
@@ -285,7 +275,6 @@ describe('TemplateDetailPage outcomes of its actions', () => {
     vi.mocked(getTemplate).mockResolvedValue(stored as any)
     vi.mocked(updateTemplate).mockReset()
     vi.mocked(deleteTemplate).mockReset()
-    vi.mocked(assignTemplateToDevice).mockReset()
     alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
     dismissNotice()
   })
@@ -368,69 +357,23 @@ describe('TemplateDetailPage outcomes of its actions', () => {
     expect(alertSpy).not.toHaveBeenCalled()
   })
 
-  it('shows a refused assign in the app notice, over the open dialog', async () => {
-    vi.mocked(assignTemplateToDevice).mockRejectedValue(new Error('device not found'))
-    const wrapper = mountPage()
-    await flushPromises()
-    await openAssign(wrapper)
-    await wrapper.find('.modal input[type="number"]').setValue('7')
-    await submitAssign(wrapper)
-
-    expect(notice.value?.message).toContain('device not found')
-    expect(notice.value?.context?.action).toBe('Assign template')
-    expect(panel(wrapper).exists()).toBe(false)
-    expect(wrapper.find('.modal-overlay').exists()).toBe(true)
-    expect(alertSpy).not.toHaveBeenCalled()
-  })
-
-  it('asks for the device id in the app notice and sends nothing', async () => {
-    const wrapper = mountPage()
-    await flushPromises()
-    await openAssign(wrapper)
-    await submitAssign(wrapper)
-
-    expect(notice.value?.message).toContain('Device ID is required')
-    expect(assignTemplateToDevice).not.toHaveBeenCalled()
-    expect(wrapper.find('.modal-overlay').exists()).toBe(true)
-    expect(alertSpy).not.toHaveBeenCalled()
-  })
-
-  // Review round 4: the refusal lists fields of the edit form, which the Assign dialog covers and a
-  // left page no longer shows. The failure then goes to the app notice.
-  it('shows a refused save in the app notice when the Assign dialog opened meanwhile', async () => {
-    const save = deferred<any>()
-    vi.mocked(updateTemplate).mockReturnValue(save.promise)
+  // ginsys/shelly-manager#701: the save worked and the refresh after it failed on a page left meanwhile.
+  it('shows a failed refresh after a save in the app notice when the page was left meanwhile', async () => {
+    const refresh = deferred<any>()
+    vi.mocked(updateTemplate).mockResolvedValue({ template: stored, affected_devices: 0 } as any)
+    vi.mocked(getTemplate).mockResolvedValueOnce(stored as any).mockReturnValueOnce(refresh.promise)
     const wrapper = mountPage()
     await flushPromises()
     await toolbarButton(wrapper, 'Edit').trigger('click')
     await flushPromises()
     await wrapper.find('[data-testid="save-template"]').trigger('click')
-    await openAssign(wrapper)
-    save.reject(refusal())
     await flushPromises()
-
-    expect(notice.value?.message).toContain('Validation failed')
-    expect(notice.value?.context?.action).toBe('Save template')
     wrapper.unmount()
-  })
-
-  // ginsys/shelly-manager#701: the save worked and the refresh after it failed behind the Assign dialog.
-  it('shows a failed refresh after a save in the app notice when the Assign dialog opened meanwhile', async () => {
-    const save = deferred<any>()
-    vi.mocked(updateTemplate).mockReturnValue(save.promise)
-    vi.mocked(getTemplate).mockResolvedValueOnce(stored as any).mockRejectedValueOnce(new Error('refresh down'))
-    const wrapper = mountPage()
-    await flushPromises()
-    await toolbarButton(wrapper, 'Edit').trigger('click')
-    await flushPromises()
-    await wrapper.find('[data-testid="save-template"]').trigger('click')
-    await openAssign(wrapper)
-    save.resolve({ template: stored, affected_devices: 0 })
+    refresh.reject(new Error('refresh down'))
     await flushPromises()
 
     expect(notice.value?.message).toContain('refresh down')
     expect(notice.value?.context?.action).toBe('Load template')
-    wrapper.unmount()
   })
 
   it('shows a refused save in the app notice when the page was left meanwhile', async () => {
@@ -478,18 +421,5 @@ describe('TemplateDetailPage outcomes of its actions', () => {
 
     expect(notice.value).toBeNull()
     wrapper.unmount()
-  })
-
-  it('says on the page that the template was assigned, after the dialog closed', async () => {
-    vi.mocked(assignTemplateToDevice).mockResolvedValue(undefined as any)
-    const wrapper = mountPage()
-    await flushPromises()
-    await openAssign(wrapper)
-    await wrapper.find('.modal input[type="number"]').setValue('7')
-    await submitAssign(wrapper)
-
-    expect(wrapper.find('.modal-overlay').exists()).toBe(false)
-    expect(statusLine(wrapper).text()).toBe('Template assigned to the device')
-    expect(alertSpy).not.toHaveBeenCalled()
   })
 })
