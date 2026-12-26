@@ -26,7 +26,7 @@
 - **API Endpoints**:
   - ✅ `/relay/0` - Control relay
   - ✅ `/settings/relay/0` - Configure relay
-  - ✅ `/meter/0` - Power consumption data
+  - ✅ `/status` `meters[0]` - Power and total
   - ⚠️ `/settings/max_power` - Set power limit (partial)
 
 #### **Shelly 1L**
@@ -35,10 +35,11 @@
 - **Features**:
   - Works without neutral wire
   - Lower power handling (4.1A max)
-  - No power metering
+  - Power metering
 - **API Endpoints**:
   - ✅ `/relay/0` - Control relay
   - ✅ `/settings/relay/0` - Configure relay
+  - ✅ `/status` `meters[0]` - Power and total
 
 #### **Shelly 2.5**
 - **Type ID**: `SHSW-25`
@@ -50,7 +51,7 @@
 - **API Endpoints**:
   - ✅ `/relay/0`, `/relay/1` - Control relays (relay mode)
   - ❌ `/roller/0` - Control roller (roller mode)
-  - ✅ `/meter/0`, `/meter/1` - Power consumption
+  - ✅ `/status` `meters[0]`, `meters[1]` - Power and total
   - ✅ `/settings/roller/0` - Roller configuration (written and read back by apply)
   - ✅ `/settings/relay/0`, `/settings/relay/1` - Relay configuration
   - ⚠️ Inputs (`btn_type`, `btn_reverse`) in roller mode: the page lists them under both modes but detects input events only in relay mode, so an `input` entry on a roller-mode 2.5 is refused before any write (use `roller.button_type`, `roller.button_reverse`, `roller.swap_inputs`, `roller.input_mode`), and an import from one reads no `input` section
@@ -69,7 +70,7 @@
 - **API Endpoints**:
   - ❌ `/light/0` - Control brightness
   - ✅ `/settings/light/0` - Channel settings (`light.lights`: apply writes the keys that are set and reads them back, unconfirmed on hardware; the device-level settings are applied on `POST /settings` (`dimming`, with `leading_edge` only where the device reports `pulse_mode_detected`); night mode and warm-up are written to `/settings/night_mode` and `/settings/warm_up` and read back from `GET /settings`, unconfirmed on hardware)
-  - ✅ `/meter/0` - Power consumption
+  - ✅ `/status` `meters[0]` - Power and total
   - ❌ `/settings/light/0/calibration` - Calibration settings
 
 #### **Shelly RGBW2**
@@ -85,7 +86,7 @@
   - ❌ `/white/0-3` - White channel control
   - ✅ `/settings/color/0` - Color settings (`light.lights`: apply writes the keys that are set and reads them back, unconfirmed on hardware)
   - ✅ `/settings/white/0-3` - White settings (same, one entry per channel; `btn_type` and `btn_reverse` on channel 0 only)
-  - ✅ `/meter/0` - Power consumption
+  - ✅ `/status` `meters[]` - Power and total (`meters[0]` to `meters[3]` in white mode)
   - ✅ `/settings` `mode=color|white` - Switch modes (`system.device.mode`; apply writes it first and reads it back, unconfirmed on hardware; the page has no `/settings/mode` path)
 
 #### **Shelly Bulb**
@@ -131,11 +132,11 @@
 - **Channels**: 1 relay
 - **Features**:
   - Plug-in form factor
-  - Power metering (Plug S)
+  - Power metering
   - LED ring indicator
 - **API Endpoints**:
   - ✅ `/relay/0` - Control relay
-  - ✅ `/meter/0` - Power consumption (Plug S only)
+  - ✅ `/status` `meters[0]` - Power and total
   - ❌ `/settings/led` - LED configuration
 
 ### 🌡️ Sensors (Limited Control)

@@ -487,39 +487,38 @@ func (c *Client) GetMetrics(ctx context.Context) (*shelly.DeviceMetrics, error) 
 	return metrics, nil
 }
 
-// GetEnergyData retrieves energy consumption data for a channel
+// GetEnergyData reads the meter of a channel from the meters list of /status; only some models
+// also serve /meter/<n>. A channel without a meter, or a meter without a total, gives
+// ErrOperationNotSupported: the power of a Shelly 1 is a number the user set, not a measurement.
 func (c *Client) GetEnergyData(ctx context.Context, channel int) (*shelly.EnergyData, error) {
-	url := fmt.Sprintf("http://%s/meter/%d", c.ip, channel)
+	url := fmt.Sprintf("http://%s/status", c.ip)
 
-	var result struct {
-		Power   *float64 `json:"power"`
-		Total   *float64 `json:"total"` // Watt-minutes
-		Voltage *float64 `json:"voltage"`
-		Current *float64 `json:"current"`
-		PF      *float64 `json:"pf"`
+	var status struct {
+		Meters []struct {
+			Power   *float64 `json:"power"`
+			Total   *float64 `json:"total"` // Watt-minutes
+			Voltage *float64 `json:"voltage"`
+			Current *float64 `json:"current"`
+			PF      *float64 `json:"pf"`
+		} `json:"meters"`
 	}
 
-	if err := c.getJSON(ctx, url, &result); err != nil {
-		// A device with no meter at this address has no such page.
-		var refused *shelly.DeviceError
-		if errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
-			return nil, fmt.Errorf("%w: %w", shelly.ErrOperationNotSupported, err)
-		}
+	if err := c.getJSON(ctx, url, &status); err != nil {
 		return nil, err
 	}
-
-	energy := &shelly.EnergyData{
-		Timestamp:   time.Now(),
-		Power:       result.Power,
-		Total:       shelly.Divided(result.Total, 60000), // Watt-minutes to kWh
-		Voltage:     result.Voltage,
-		Current:     result.Current,
-		PowerFactor: result.PF,
-	}
-	if !energy.HasReading() {
+	if channel < 0 || channel >= len(status.Meters) || status.Meters[channel].Total == nil {
 		return nil, shelly.ErrOperationNotSupported
 	}
-	return energy, nil
+	meter := status.Meters[channel]
+
+	return &shelly.EnergyData{
+		Timestamp:   time.Now(),
+		Power:       meter.Power,
+		Total:       shelly.Divided(meter.Total, 60000), // Watt-minutes to kWh
+		Voltage:     meter.Voltage,
+		Current:     meter.Current,
+		PowerFactor: meter.PF,
+	}, nil
 }
 
 // SetRelaySettings updates relay-specific settings
