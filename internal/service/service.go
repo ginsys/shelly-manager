@@ -428,7 +428,8 @@ func (s *ShellyService) reloadRecord(device *database.Device) error {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return nil
 	}
-	return fmt.Errorf("failed to reload device %d: %w", device.ID, err)
+	// Not %w: a database that timed out must not read as a device that did not answer.
+	return fmt.Errorf("failed to reload device %d: %v", device.ID, err)
 }
 
 // builtWithLocked reports whether client is still the cached one at ip and was built with the
@@ -701,24 +702,30 @@ func (s *ShellyService) getClientWithRetry(device *database.Device, allowRetry b
 	s.clientMu.Unlock()
 
 	if exists {
+		checked := *device
 		if current {
 			// Test if existing client still works. The test of a client that carries a login would
 			// send it to whatever answers, so the identity read, which carries none, takes its place.
 			var err error
 			settings, _ := parseClientSettings(device.Settings) // current: it parses
 			if user, _, _ := s.loginToSend(settings); user != "" {
-				err = s.checkStoredIdentity(device)
+				if err = s.checkStoredIdentity(device); err == nil {
+					// The record can change during that read, which then says nothing about it.
+					if loadErr := s.reloadRecord(device); loadErr != nil {
+						return nil, loadErr
+					}
+				}
 			} else {
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
 				err = client.TestConnection(ctx)
 			}
-			if err == nil {
+			if err == nil && device.IP == checked.IP && device.MAC == checked.MAC && device.Settings == checked.Settings {
 				return client, nil
 			}
 		}
-		// The client no longer works, or lacks the stored login: recreate it
-		s.evictClient(device.IP, client)
+		// The client no longer works, or the record has changed: recreate it
+		s.evictClient(checked.IP, client)
 	}
 
 	if s.beforeClientBuild != nil {
@@ -811,7 +818,7 @@ func (s *ShellyService) getClientWithRetry(device *database.Device, allowRetry b
 		if err == nil {
 			// The login works on whatever answers at this address: it is kept for the stored
 			// device only, which the read above has shown to be there.
-			if s.keepWorkingLoginLocked(device, authUser, authPass, checked, nil) {
+			if s.keepWorkingLoginLocked(device, authUser, authPass) {
 				settings.AuthUser = authUser
 				settings.AuthPass = authPass
 			} else {
@@ -831,13 +838,12 @@ func (s *ShellyService) getClientWithRetry(device *database.Device, allowRetry b
 		s.beforeClientPublish()
 	}
 
-	// Cache the client
+	// Cache the client as what it was built with: the record in device can have changed during the
+	// login try, and the next lookup has to see that difference.
 	s.storeClientLocked(device, client, settings.AuthUser, settings.AuthPass)
-	if saveOwed {
-		entry := s.clients[device.IP]
-		entry.saveOwed = true
-		s.clients[device.IP] = entry
-	}
+	entry := s.clients[device.IP]
+	entry.gen, entry.auth, entry.saveOwed = settings.Gen, settings.AuthEnabled, saveOwed
+	s.clients[device.IP] = entry
 	s.clientMu.Unlock()
 
 	// Test the client works

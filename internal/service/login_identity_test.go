@@ -6,11 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
 // ginsys/shelly-manager#1046: a login leaves the server only for a device that has just shown the
@@ -193,10 +199,10 @@ func TestDeviceStatus_AnAddressThatChangesDuringTheCheckGetsItsOwnCheck(t *testi
 // points at another device, which gets neither a login nor the command.
 func TestControlDevice_TheRetrySendsNoConfiguredLoginToAnotherDevice(t *testing.T) {
 	var refused sync.Once
-	var moved bool
+	var moved atomic.Bool
 	stored := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
-			refused.Do(func() { moved = true })
+			refused.Do(func() { moved.Store(true) })
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -207,14 +213,14 @@ func TestControlDevice_TheRetrySendsNoConfiguredLoginToAnotherDevice(t *testing.
 	service, device := serviceWithDeviceAt(t, stored, identityStoredMAC, storedPair(1))
 	configLogin(service)
 	service.beforeClientBuild = func() {
-		if moved {
+		if moved.Load() {
 			changeRecord(t, service, device.ID, map[string]any{"ip": otherAddress})
 		}
 	}
 
 	err := service.ControlDevice(device.ID, "on", map[string]interface{}{"force": true})
 
-	if !moved {
+	if !moved.Load() {
 		t.Fatal("the stored device got no command, so no retry ran")
 	}
 	if !errors.Is(err, configuration.ErrDeviceIdentity) {
@@ -233,15 +239,15 @@ func TestApplyDesiredConfig_TheNewLoginGoesToNoOtherDevice(t *testing.T) {
 	changeRecord(t, service, device.ID, map[string]any{
 		"desired_config": `{"auth":{"enable":true,"user":"admin","pass":"made-up-new"}}`,
 	})
-	var swapped bool
+	var swapped atomic.Bool
 	dev.onLogin = func() {
-		swapped = true
+		swapped.Store(true)
 		dev.become(identityOtherMAC)
 	}
 
 	_, err := service.ApplyDesiredConfig(context.Background(), device.ID)
 
-	if !swapped {
+	if !swapped.Load() {
 		t.Fatalf("the apply changed no login: %v", err)
 	}
 	if !errors.Is(err, configuration.ErrLoginStored) || !errors.Is(err, configuration.ErrDeviceIdentity) {
@@ -255,15 +261,29 @@ func TestApplyDesiredConfig_TheNewLoginGoesToNoOtherDevice(t *testing.T) {
 // ginsys/shelly-manager#1047: a record without settings reads as Gen1, and discovery corrects it.
 func TestGetClient_AGenerationThatDiscoveryCorrectsGetsANewClient(t *testing.T) {
 	var mu sync.Mutex
-	var rpc int
-	dev := &addressDevice{gen: 2, mac: identityReportedMAC}
+	var methods []string
 	address := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/rpc" {
+		w.Header().Set("Content-Type", "application/json")
+		info := map[string]any{"id": "shellyplus1-fake", "mac": identityReportedMAC, "gen": 2, "model": "SNSW-001X16EU"}
+		switch r.URL.Path {
+		case "/shelly":
+			_ = json.NewEncoder(w).Encode(info)
+		case "/rpc":
+			var call struct {
+				Method string `json:"method"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&call)
 			mu.Lock()
-			rpc++
+			methods = append(methods, call.Method)
 			mu.Unlock()
+			result := map[string]any{}
+			if call.Method == "Shelly.GetDeviceInfo" {
+				result = info
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 1, "result": result})
+		default:
+			http.NotFound(w, r)
 		}
-		dev.handler(w, r)
 	})
 	service, device := serviceWithDeviceAt(t, address, identityStoredMAC, "")
 	if _, err := service.GetDeviceStatus(device.ID); err == nil {
@@ -273,12 +293,153 @@ func TestGetClient_AGenerationThatDiscoveryCorrectsGetsANewClient(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	_, _ = service.GetDeviceStatus(device.ID)
+	if _, err := service.GetDeviceStatus(device.ID); err != nil {
+		t.Errorf("the read after the correction: %v", err)
+	}
 
 	mu.Lock()
 	defer mu.Unlock()
-	if rpc == 0 {
-		t.Error("the read after the correction did not use the Gen2 protocol")
+	if !slices.Contains(methods, "Shelly.GetStatus") {
+		t.Errorf("methods = %v, want a Shelly.GetStatus among them", methods)
+	}
+}
+
+// Another server changes the record while the configured login is tried. The client is cached as
+// what it was built with, so the next read sees the difference and builds again.
+func TestGetClient_ARecordThatChangesDuringTheLoginTryGetsItsOwnClient(t *testing.T) {
+	cases := map[string]string{
+		"the record stops asking for a login": `{"gen":1,"auth_enabled":false,"auth_user":"cfg","auth_pass":"cfgpw"}`,
+		"the record gets another generation":  `{"gen":2,"auth_enabled":true}`,
+	}
+	for name, changed := range cases {
+		t.Run(name, func(t *testing.T) {
+			dev := &addressDevice{gen: 1, mac: identityReportedMAC}
+			var once sync.Once
+			var rpc atomic.Bool
+			var service *ShellyService
+			var device *database.Device
+			address := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				// The identity read follows the record; the client's own requests are what count.
+				if r.URL.Path == "/rpc" && r.UserAgent() != identityProbeUserAgent {
+					rpc.Store(true)
+				}
+				if r.URL.Path == "/status" && r.Header.Get("Authorization") != "" {
+					once.Do(func() { changeRecord(t, service, device.ID, map[string]any{"settings": changed}) })
+				}
+				dev.handler(w, r)
+			})
+			service, device = serviceWithDeviceAt(t, address, identityStoredMAC, `{"gen":1,"auth_enabled":true}`)
+			configLogin(service)
+			_, _ = service.GetDeviceStatus(device.ID)
+			asksNone := strings.Contains(changed, `"auth_enabled":false`)
+			if asksNone {
+				dev.become(identityOtherMAC)
+			}
+			rpc.Store(false)
+
+			_, _ = service.GetDeviceStatus(device.ID)
+
+			if logins, _ := dev.seen(); asksNone && logins != 0 {
+				t.Errorf("another device received a login in %d requests", logins)
+			}
+			if !asksNone && !rpc.Load() {
+				t.Error("the read after the change did not use the Gen2 protocol")
+			}
+		})
+	}
+}
+
+// The record changes while a cached client's identity read runs: that read says nothing about the
+// record as it is now.
+func TestDeviceStatus_ARecordThatChangesDuringACachedCheckIsCheckedAgain(t *testing.T) {
+	cases := map[string]bool{"the MAC address": false, "the address": true}
+	for name, moves := range cases {
+		t.Run(name, func(t *testing.T) {
+			first := &addressDevice{gen: 1, mac: identityReportedMAC}
+			second := &addressDevice{gen: 1, mac: identityReportedMAC}
+			secondAddress := serve(t, second.handler)
+			service, device := addressFixture(t, first, identityStoredMAC, storedPair(1))
+			if _, err := service.GetDeviceStatus(device.ID); err != nil {
+				t.Fatalf("the first read: %v", err)
+			}
+			first.become(identityReportedMAC)
+			change := map[string]any{"mac": identityOtherMAC}
+			if moves {
+				change = map[string]any{"ip": secondAddress}
+			}
+			var once sync.Once
+			first.onProbe = func() {
+				once.Do(func() { changeRecord(t, service, device.ID, change) })
+			}
+
+			_, err := service.GetDeviceStatus(device.ID)
+
+			if logins, _ := first.seen(); logins != 0 {
+				t.Errorf("the device that the record no longer names received a login in %d requests", logins)
+			}
+			if logins, _ := second.seen(); moves && logins == 0 {
+				t.Errorf("the new address received no login (err %v)", err)
+			}
+			if !moves && !errors.Is(err, configuration.ErrDeviceIdentity) {
+				t.Errorf("got %v, want an error wrapping ErrDeviceIdentity", err)
+			}
+		})
+	}
+}
+
+// Every Shelly answers the identity read without a login. What asks for one there is something else,
+// and it was sent none that it could have rejected.
+func TestDeviceStatus_AnIdentityReadThatAsksForALoginIsNoRejectedLogin(t *testing.T) {
+	address := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	})
+	service, device := serviceWithDeviceAt(t, address, identityStoredMAC, storedPair(1))
+
+	_, err := service.GetDeviceStatus(device.ID)
+
+	if !errors.Is(err, configuration.ErrDeviceIdentity) || shelly.IsAuthError(err) {
+		t.Errorf("got %v, want ErrDeviceIdentity and no authentication error", err)
+	}
+}
+
+// A database that times out is not a device that does not answer.
+func TestDeviceStatus_ADatabaseTimeoutIsNotASilentDevice(t *testing.T) {
+	dev := &addressDevice{gen: 1, mac: identityReportedMAC}
+	service, device := addressFixture(t, dev, identityStoredMAC, storedPair(1))
+	service.beforeClientBuild = func() {
+		err := service.DB.GetDB().Callback().Query().Before("gorm:query").Register("test:timeout",
+			func(tx *gorm.DB) { _ = tx.AddError(context.DeadlineExceeded) })
+		if err != nil {
+			t.Errorf("could not make the database time out: %v", err)
+		}
+	}
+
+	_, err := service.GetDeviceStatus(device.ID)
+
+	var unanswered *DeviceUnansweredError
+	if err == nil || errors.As(err, &unanswered) {
+		t.Errorf("got %v, want an error that is no DeviceUnansweredError", err)
+	}
+}
+
+// A configured login with one value only is sent nowhere and saved nowhere.
+func TestDeviceStatus_AHalfConfiguredLoginIsNotUsed(t *testing.T) {
+	dev := &addressDevice{gen: 1, mac: identityReportedMAC}
+	service, device := addressFixture(t, dev, identityStoredMAC, `{"gen":1,"auth_enabled":true}`)
+	service.Config.Provisioning.AuthEnabled = true
+	service.Config.Provisioning.AuthUser = "cfg"
+
+	_, _ = service.GetDeviceStatus(device.ID)
+
+	if logins, _ := dev.seen(); logins != 0 {
+		t.Errorf("the device received a login in %d requests", logins)
+	}
+	stored, err := service.DB.GetDevice(device.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stored.Settings, "cfg") {
+		t.Errorf("settings = %s, want none of the configured login", stored.Settings)
 	}
 }
 

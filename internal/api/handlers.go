@@ -1109,6 +1109,10 @@ func (h *Handler) DetectConfigDrift(w http.ResponseWriter, r *http.Request) {
 			h.responseWriter().WriteError(w, r, http.StatusNotFound, apiresp.ErrCodeNotFound, err.Error(), nil)
 			return
 		}
+		if errors.Is(err, configuration.ErrDeviceIdentity) {
+			h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, err.Error(), nil)
+			return
+		}
 		h.logger.WithFields(map[string]any{
 			"device_id": id,
 			"error":     err.Error(),
@@ -1700,6 +1704,10 @@ func (h *Handler) GenerateDeviceDriftReport(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		if errors.Is(err, configuration.ErrNoDesiredConfig) {
 			h.responseWriter().WriteError(w, r, http.StatusNotFound, apiresp.ErrCodeNotFound, err.Error(), nil)
+			return
+		}
+		if errors.Is(err, configuration.ErrDeviceIdentity) {
+			h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, err.Error(), nil)
 			return
 		}
 		h.logger.WithFields(map[string]any{

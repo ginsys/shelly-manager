@@ -1616,7 +1616,8 @@ paths:
         '409':
           description: >-
             The device at the stored address is not the stored device: its MAC differs, it
-            reports none, or the record has none (CONFLICT). The command is not sent.
+            reports none or asks for a login first, or the record has none (CONFLICT). The
+            command is not sent.
           content:
             application/json:
               schema:
@@ -1663,7 +1664,7 @@ paths:
         '409':
           description: >-
             The device at the stored address is not the stored device (error code CONFLICT).
-            Its MAC differs, it reports none, or the record has none. Where the device has a
+            Its MAC differs, it reports none or asks for a login first, or the record has none. Where the device has a
             login, this is found before the login is sent. A device without one is read as it
             answers.
           content:
@@ -1736,7 +1737,7 @@ paths:
         '409':
           description: >-
             The device at the stored address is not the stored device (error code CONFLICT).
-            Its MAC differs, it reports none, or the record has none. Where the device has a
+            Its MAC differs, it reports none or asks for a login first, or the record has none. Where the device has a
             login, this is found before the login is sent. A device without one is read as it
             answers.
           content:
@@ -1850,7 +1851,7 @@ paths:
         '409':
           description: >-
             The device at the stored address is not the stored device (error code CONFLICT).
-            Its MAC differs, it reports none, or the record has none. Where the device has a
+            Its MAC differs, it reports none or asks for a login first, or the record has none. Where the device has a
             login, this is found before the login is sent. A device without one is read as it
             answers.
           content:
@@ -1907,7 +1908,7 @@ paths:
         '409':
           description: >-
             The device at the stored address is not the stored device (error code CONFLICT).
-            Its MAC differs, it reports none, or the record has none. Where the device has a
+            Its MAC differs, it reports none or asks for a login first, or the record has none. Where the device has a
             login, this is found before the login is sent. A device without one is read as it
             answers.
           content:
@@ -1969,8 +1970,8 @@ paths:
         '409':
           description: >-
             The device at the stored address is not the stored device (CONFLICT;
-            `details` is `read_failed`). Its MAC differs, it reports none, or the
-            record has none.
+            `details` is `read_failed`). Its MAC differs, it reports none or asks for a
+            login first, or the record has none.
           content:
             application/json:
               schema:
@@ -2530,7 +2531,8 @@ paths:
         '409':
           description: >-
             The device at the stored address is not the stored device: its MAC differs, it
-            reports none, or the record has none (CONFLICT). Nothing is compared.
+            reports none or asks for a login first, or the record has none (CONFLICT). Nothing
+            is compared.
           content:
             application/json:
               schema:
@@ -2595,6 +2597,11 @@ paths:
           description: >-
             The device has no desired configuration, so there is nothing to
             compare it with (this is never reported as "no drift").
+        '409':
+          description: >-
+            The device at the stored address is not the stored device (error code CONFLICT).
+            Its MAC differs, it reports none or asks for a login first, or the record has none.
+            Where the device has a login, this is found before the login is sent.
         '503':
           description: >-
             The stored device is marked offline (error code DEVICE_OFFLINE). Nothing is sent

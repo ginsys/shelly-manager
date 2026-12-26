@@ -16,9 +16,9 @@ const identityProbeUserAgent = configuration.IdentityProbeUserAgent
 // another device, and that device must not receive this device's login or its commands, or change
 // its record by what it does or says.
 //
-// The read (configuration.CheckAddressIdentity) sends no login, so it comes before every request
-// that carries one, and before a stored login is cleared or saved. It never runs under clientMu,
-// which every device shares.
+// The read (configuration.CheckAddressIdentity) sends no login, so it comes before a client that
+// carries one is built or used again, and before a stored login is cleared or saved. It never runs
+// under clientMu, which every device shares.
 func (s *ShellyService) checkStoredIdentity(device *database.Device) error {
 	settings, err := parseClientSettings(device.Settings)
 	if err != nil {
