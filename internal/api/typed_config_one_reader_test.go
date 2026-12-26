@@ -217,6 +217,35 @@ func TestTypedEditOfASeparateAccessPointKeyKeepsThePassword(t *testing.T) {
 	}
 }
 
+// A reading can hold the access point password under the typed name, merged in by a client. The old
+// name "key" then says nothing about it.
+func TestTypedEditOfAReadingThatNamesThePasswordKeepsIt(t *testing.T) {
+	for name, ap := range map[string]string{
+		"pass alone": `{"enabled":false,"pass":"made-up-pass"}`,
+		"both names": `{"enabled":false,"key":"made-up-old","pass":"made-up-pass"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, cleanup := typedHandler(t)
+			defer cleanup()
+			id := typedDevice(t, h, `{"wifi_sta":{"enabled":true,"ssid":"testnet"},"wifi_ap":`+ap+`}`)
+
+			put := serve(h.UpdateTypedDeviceConfig, "PUT", "/api/v1/devices/1/config/typed", id,
+				`{"configuration":{"wifi":{"enable":true,"ssid":"testnet","ap":{"enable":false,"key":null}}}}`)
+
+			require.Equal(t, http.StatusOK, put.Code, put.Body.String())
+			assert.Contains(t, storedConfig(t, h, id), "made-up-pass")
+		})
+	}
+}
+
+// An access point the reader takes nothing from stays in the raw part.
+func TestTypedReadKeepsAnAccessPointItTakesNothingFrom(t *testing.T) {
+	typed, info := readTyped(t, "SHSW-25", `{"wifi_sta":{"ssid":"testnet"},"wifi_ap":{"enable":true}}`)
+
+	assert.JSONEq(t, `{"wifi_ap":{"enable":true}}`, string(typed.Raw))
+	assert.Contains(t, info.Warnings, "Unconverted settings stored in raw field: wifi_ap")
+}
+
 // A section key counts as shown only where the reader took something from it. Otherwise it stays in
 // the raw part, with its warning, and its secrets stay masked.
 func TestTypedReadKeepsASectionKeyItTakesNothingFrom(t *testing.T) {

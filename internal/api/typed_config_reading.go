@@ -106,7 +106,7 @@ func gen1FlatKeysRead(typed *configuration.TypedConfiguration, rawData map[strin
 	if wifi := typed.WiFi; wifi != nil {
 		read["wifi_sta"] = wifi.Enable != nil || wifi.SSID != nil || wifi.Password != nil || wifi.IPv4Mode != nil ||
 			wifi.StaticIP != nil
-		read["wifi_ap"] = wifi.AccessPoint != nil
+		read["wifi_ap"] = holdsValue(wifi.AccessPoint)
 		read["ap_roaming"] = wifi.RoamEnable != nil || wifi.RoamThreshold != nil
 		read["wifirecovery_reboot_enabled"] = wifi.RecoveryReboot != nil
 	}
