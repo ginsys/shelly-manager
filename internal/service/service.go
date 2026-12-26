@@ -907,12 +907,12 @@ func (s *ShellyService) evictClient(ip string, client shelly.Client) {
 }
 
 // clearRejectedLogin removes the saved login from the device record, but only while the record
-// still holds the login that the device rejected and the MAC of device.It reads the record under clientMu, the lock
-// that UpdateDeviceAuth holds for its write, and writes only if that record is still the stored
-// one (writeSettings), so a login saved after the rejected request, on this server or another, is
-// never erased, and it writes the record it read, never the caller's older snapshot. It returns
-// true when the caller should retry: the login was cleared, or a different login is stored now.
-// The caller must not hold clientMu.
+// still holds the login that the device rejected and the MAC of device. It reads the record under
+// clientMu, the lock that UpdateDeviceAuth holds for its write, and writes only if that record is
+// still the stored one (writeSettings), so a login saved after the rejected request, on this server
+// or another, is never erased, and it writes the record it read, never the caller's older snapshot.
+// It returns true when the caller should retry: the login was cleared, a different login is stored
+// now, or the record has another MAC now. The caller must not hold clientMu.
 func (s *ShellyService) clearRejectedLogin(device *database.Device, rejectedUser, rejectedPass string) bool {
 	s.clientMu.Lock()
 	defer s.clientMu.Unlock()
@@ -1097,18 +1097,19 @@ func (s *ShellyService) ControlDevice(deviceID uint, action string, params map[s
 		if !known || s.clearRejectedLogin(device, rejectedUser, rejectedPass) {
 			// Get new client and retry
 			client, err = s.getClient(device)
-			// The builder refuses another device before it sends a login: that is the answer, not the
-			// refused login that led here.
-			if errors.Is(err, configuration.ErrDeviceIdentity) {
+			// A command goes only to the stored device, and the address can have changed hands since
+			// the last read.
+			if err == nil {
+				err = s.checkStoredIdentity(device)
+			}
+			// Another device or a silent one, found by the builder or by that read, is the answer, not
+			// the refused login that led here. Any other failure leaves the refused login as the answer.
+			err = unansweredCommand(device, commandNotCarriedOut, err)
+			var unanswered *DeviceUnansweredError
+			if errors.Is(err, configuration.ErrDeviceIdentity) || errors.As(err, &unanswered) {
 				return err
 			}
 			if err == nil {
-				// A command goes only to the stored device, and the address can have changed hands
-				// since the last read. The login can be cleared by now, so this is not loginRefusedBy.
-				if idErr := s.checkStoredIdentity(device); idErr != nil {
-					return unansweredCommand(device, commandNotCarriedOut, idErr)
-				}
-
 				// Retry the action
 				switch action {
 				case "on":
@@ -1468,9 +1469,9 @@ func (s *ShellyService) DetectConfigDrift(deviceID uint) (*configuration.ConfigD
 }
 
 // singleDriftDeadline runs from before the client of a single-device drift check is set up, and ends
-// the comparison. The setup keeps its own shorter timeouts and is not cut at it. It is under the
-// 30 s request deadline of the server, so a silent device is named in the answer. Bulk and scheduled
-// checks have no such deadline.
+// the device reads of the comparison. The setup keeps its own shorter timeouts and is not cut at it.
+// It is under the 30 s request deadline of the server, so a silent device is named in the answer.
+// Bulk and scheduled checks have no such deadline.
 const singleDriftDeadline = 25 * time.Second
 
 func (s *ShellyService) singleDriftContext() (context.Context, context.CancelFunc) {

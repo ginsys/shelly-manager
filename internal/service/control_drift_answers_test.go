@@ -11,6 +11,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
 // ginsys/shelly-manager#1051.
@@ -90,8 +91,9 @@ func TestControlDevice_ARecordWithAnotherMACKeepsItsLogin(t *testing.T) {
 			if tc.kept != errors.Is(err, configuration.ErrDeviceIdentity) {
 				t.Errorf("got %v", err)
 			}
-			if user, _ := storedLogin(t, service, device.ID); (user != "") != tc.kept {
-				t.Errorf("the stored login is %q, want it kept = %t", user, tc.kept)
+			user, settings := storedLogin(t, service, device.ID)
+			if (user == "admin") != tc.kept || (settings["auth_pass"] == "made-up") != tc.kept {
+				t.Errorf("stored user %q, want the whole login kept = %t", user, tc.kept)
 			}
 			if got := commands.Load(); got != tc.commands {
 				t.Errorf("%d commands sent, want %d", got, tc.commands)
@@ -100,22 +102,34 @@ func TestControlDevice_ARecordWithAnotherMACKeepsItsLogin(t *testing.T) {
 	}
 }
 
-// The address can change hands after the login is cleared, and the retried command carries none that
-// would be checked first: the device is asked who it is before every retried command.
+// The address can change hands after the login is cleared: the device is asked who it is before
+// every retried command, by the client builder too where the retry carries the configured login.
 func TestControlDevice_ADeviceThatChangesBeforeTheRetryGetsNoCommand(t *testing.T) {
-	for _, silent := range []bool{false, true} {
-		t.Run(fmt.Sprintf("silent=%t", silent), func(t *testing.T) {
+	cases := []struct {
+		later      string // what the identity reads after the deciding one find
+		configured bool
+	}{
+		{"another", false}, {"another", true},
+		{"silent", false}, {"silent", true},
+		{"garbled", false}, {"garbled", true},
+	}
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("%s configured=%t", tc.later, tc.configured), func(t *testing.T) {
 			release := make(chan struct{})
 			var commands, identityReads atomic.Int32
 			addr := serve(t, func(w http.ResponseWriter, r *http.Request) {
 				mac := "A4CF12345678"
 				if r.UserAgent() == identityProbeUserAgent && commands.Load() > 0 && identityReads.Add(1) > 1 {
 					// The first read after the refusal decides about the login; this one is later.
-					if silent {
+					switch tc.later {
+					case "silent":
 						select {
 						case <-release:
 						case <-r.Context().Done():
 						}
+						return
+					case "garbled":
+						_, _ = fmt.Fprint(w, `not a device`)
 						return
 					}
 					mac = "112233445566"
@@ -132,15 +146,28 @@ func TestControlDevice_ADeviceThatChangesBeforeTheRetryGetsNoCommand(t *testing.
 			})
 			t.Cleanup(func() { close(release) })
 			service, device := serviceWithDeviceAt(t, addr, "A4:CF:12:34:56:78", storedPair(1))
+			if tc.configured {
+				service.Config.Provisioning.AuthEnabled = true
+				service.Config.Provisioning.AuthUser = "fleet"
+				service.Config.Provisioning.AuthPassword = "fleetpw"
+			}
 
 			err := service.ControlDevice(device.ID, "on", map[string]interface{}{"force": true})
 
 			var unanswered *DeviceUnansweredError
-			switch {
-			case silent && (!errors.As(err, &unanswered) || unanswered.Outcome != commandNotCarriedOut):
-				t.Errorf("got %v, want an unanswered device and no command carried out", err)
-			case !silent && (!errors.Is(err, configuration.ErrDeviceIdentity) || strings.Contains(err.Error(), "left as it is")):
-				t.Errorf("got %v, want the identity error alone", err)
+			switch tc.later {
+			case "silent":
+				if !errors.As(err, &unanswered) || unanswered.Outcome != commandNotCarriedOut {
+					t.Errorf("got %v, want an unanswered device and no command carried out", err)
+				}
+			case "another":
+				if !errors.Is(err, configuration.ErrDeviceIdentity) || strings.Contains(err.Error(), "left as it is") {
+					t.Errorf("got %v, want the identity error alone", err)
+				}
+			default: // the read says nothing about the device: the refused login is the answer
+				if !shelly.IsAuthError(err) {
+					t.Errorf("got %v, want the refused login", err)
+				}
 			}
 			if got := commands.Load(); got != 1 {
 				t.Errorf("%d commands sent, want the refused one alone", got)

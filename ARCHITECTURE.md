@@ -51,7 +51,7 @@ Flow C. Drift detection
 
 1. `cmd/shelly-manager/drift_scheduler.go` starts `configuration.Scheduler` when `drift.scheduler_enabled` is on.
 2. The scheduler claims each due run with one database update. Only one server copy wins a claim, so a schedule does not run twice.
-3. `BulkDetectDrift` calls `DetectDrift` for each device. That calls `VerifyDesiredConfig`, the same comparison as apply, and changes nothing on the device. A device with no desired configuration is an error, never "no drift". The drift check and the drift report of one device (`service.DetectConfigDrift`, `service.GenerateDeviceDriftReport`) start a 25 s deadline (`singleDriftDeadline`) before the client is set up and end the comparison at it, so that a silent device is answered before the request ends at 30 s. The setup keeps its own shorter timeouts and is not cut at the deadline. Bulk and scheduled checks have no such deadline.
+3. `BulkDetectDrift` calls `DetectDrift` for each device. That calls `VerifyDesiredConfig`, the same comparison as apply, and changes nothing on the device. A device with no desired configuration is an error, never "no drift". The drift check and the drift report of one device (`service.DetectConfigDrift`, `service.GenerateDeviceDriftReport`) start a 25 s deadline (`singleDriftDeadline`) before the client is set up and end the comparison's device reads at it, so that a silent device is answered before the request ends at 30 s. The setup keeps its own shorter timeouts and is not cut at the deadline. Bulk and scheduled checks have no such deadline.
 4. When a device differs, a notifier (set up in `main.go`) sends a `drift_detected` event to `notification`.
 
 Flow D. Import an SMA archive

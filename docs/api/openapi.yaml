@@ -1642,9 +1642,9 @@ paths:
         '504':
           description: >-
             The device did not answer in time (error code DEVICE_UNREACHABLE). The message
-            names the device and its address, and says either that the command was not carried out
-            or that it may have been carried out. In the second case, check the device's status
-            before you send it again.
+            gives the device's address, and its name where one is set, and says either that the
+            command was not carried out or that it may have been carried out. In the second case,
+            check the device's status before you send it again.
           content:
             application/json:
               schema:
