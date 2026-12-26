@@ -31,12 +31,14 @@ export function defaultTicked(section: string): boolean {
 interface Walk {
   omittedSecrets: string[]
   leftOut: string[]
+  notOffered: string[]
 }
 
 // Copies the part of value that the schema names, at every depth, and nothing else: a key the schema
 // lacks is dropped (the server refuses a template key it does not know), a masked value is dropped
-// and recorded, and a per-device path is dropped and recorded. It answers undefined when nothing is
-// left, so an empty object or list never reaches the body.
+// and recorded, a per-device path is dropped and recorded, and so is a value outside the schema's
+// enum (a device can hold one that apply refuses). It answers undefined when nothing is left, so an
+// empty object or list never reaches the body.
 function project(value: unknown, schema: SchemaProperty | undefined, path: string, walk: Walk): unknown {
   const generic = path.replace(/\.\d+(?=\.|$)/g, '.*')
   if (PER_DEVICE_PATHS.includes(generic)) {
@@ -65,31 +67,49 @@ function project(value: unknown, schema: SchemaProperty | undefined, path: strin
     }
     return Object.keys(out).length > 0 ? out : undefined
   }
+  if (schema.enum && !schema.enum.includes(value)) {
+    walk.notOffered.push(path)
+    return undefined
+  }
   return value
 }
 
 // The sections of the typed import that a template for this device can hold: named in the device's
 // schema, and not empty once secrets, per-device values and keys the schema lacks are gone.
 export function importSections(typed: Record<string, any>, schema: ConfigSchema): string[] {
-  const scratch: Walk = { omittedSecrets: [], leftOut: [] }
+  const scratch: Walk = { omittedSecrets: [], leftOut: [], notOffered: [] }
   return Object.keys(typed).filter((key) => project(typed[key], schema.properties[key], key, scratch) !== undefined)
 }
 
 export interface TemplateBody {
   config: Record<string, any>
-  // Schema paths of the secrets the body leaves out, and of the per-device values it leaves out.
+  // Schema paths of the secrets the body leaves out, of the per-device values it leaves out, and of
+  // the values the form does not offer.
   omittedSecrets: string[]
   leftOut: string[]
+  notOffered: string[]
 }
 
 // Builds the config of a new template from the sections the user ticked. The import is not changed.
 export function buildTemplateBody(typed: Record<string, any>, schema: ConfigSchema, ticked: string[]): TemplateBody {
-  const walk: Walk = { omittedSecrets: [], leftOut: [] }
+  const walk: Walk = { omittedSecrets: [], leftOut: [], notOffered: [] }
   const config: Record<string, any> = {}
   for (const key of Object.keys(typed)) {
-    if (!ticked.includes(key)) continue
+    if (!ticked.includes(key)) {
+      // A section with nothing left has no box to tick, so its values that are not offered are named here.
+      const section: Walk = { omittedSecrets: [], leftOut: [], notOffered: [] }
+      if (project(typed[key], schema.properties[key], key, section) === undefined) {
+        walk.notOffered.push(...section.notOffered)
+      }
+      continue
+    }
     const kept = project(typed[key], schema.properties[key], key, walk)
     if (kept !== undefined) config[key] = kept
   }
-  return { config, omittedSecrets: [...new Set(walk.omittedSecrets)], leftOut: [...new Set(walk.leftOut)] }
+  return {
+    config,
+    omittedSecrets: [...new Set(walk.omittedSecrets)],
+    leftOut: [...new Set(walk.leftOut)],
+    notOffered: [...new Set(walk.notOffered)],
+  }
 }

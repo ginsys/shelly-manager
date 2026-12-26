@@ -139,6 +139,38 @@ describe('defaultTicked', () => {
 })
 
 describe('buildTemplateBody', () => {
+  // The schema lists the input modes apply accepts for the model; a device can hold one it does not.
+  const inputs = {
+    type: 'object',
+    properties: {
+      input: {
+        type: 'object',
+        properties: {
+          inputs: {
+            type: 'array',
+            items: { type: 'object', properties: { mode: { type: 'string', enum: ['momentary', 'toggle'] }, inverted: { type: 'boolean' } } },
+          },
+        },
+      },
+    },
+  } as unknown as ConfigSchema
+
+  it('leaves out a value the schema does not offer and names it', () => {
+    const typed = { input: { inputs: [{ mode: 'momentary_on_release', inverted: false }, { mode: 'toggle' }] } }
+
+    const { config, notOffered } = buildTemplateBody(typed, inputs, ['input'])
+
+    expect(config.input.inputs).toEqual([{ inverted: false }, { mode: 'toggle' }])
+    expect(notOffered).toEqual(['input.inputs.0.mode'])
+  })
+
+  it('names a value it does not offer when nothing of its section is left to tick', () => {
+    const typed = { input: { inputs: [{ mode: 'momentary_on_release' }] } }
+
+    expect(importSections(typed, inputs)).toEqual([])
+    expect(buildTemplateBody(typed, inputs, []).notOffered).toEqual(['input.inputs.0.mode'])
+  })
+
   it('never holds the placeholder at any depth, with every section ticked', () => {
     const { config } = buildTemplateBody(typedImport(), schema, Object.keys(schema.properties))
 

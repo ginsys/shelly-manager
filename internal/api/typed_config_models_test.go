@@ -120,7 +120,8 @@ func TestTemplateWithAnAllRelayValueIsStillRefused(t *testing.T) {
 }
 
 // A template made from a reading, without the passwords and what is one device's own, asks for
-// nothing that apply refuses on that model. A login template still needs its password typed.
+// nothing that apply refuses on that model, but for one known limit: the user name of a login that is
+// off. The dialog starts the login section unticked.
 func TestTemplateFromATypedReadFitsItsModel(t *testing.T) {
 	for _, c := range gen1ModelReadings {
 		t.Run(c.name, func(t *testing.T) {
@@ -130,7 +131,6 @@ func TestTemplateFromATypedReadFitsItsModel(t *testing.T) {
 
 			config := asDocument(t, typed)
 			stripForCompare(config)
-			delete(config, "auth")
 			body, err := json.Marshal(map[string]any{"name": "from import", "scope": "global", "config": config})
 			require.NoError(t, err)
 			created := httptest.NewRecorder()
@@ -150,7 +150,11 @@ func TestTemplateFromATypedReadFitsItsModel(t *testing.T) {
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
 			require.Len(t, got.Data.Devices, 1)
 			assert.Empty(t, got.Data.Devices[0].CheckFailed)
-			assert.Empty(t, got.Data.Devices[0].Blocked)
+			var refused []string
+			for _, blocked := range got.Data.Devices[0].Blocked {
+				refused = append(refused, blocked.Path)
+			}
+			assert.Equal(t, []string{"auth.user"}, refused)
 		})
 	}
 }

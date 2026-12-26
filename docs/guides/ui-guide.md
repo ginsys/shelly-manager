@@ -178,6 +178,8 @@ reading.
 - Secrets are never copied. The server sends each saved secret as `********`, and the dialog drops every such
   value and names the secrets it left out. Set a secret on the template page after saving. The server also
   drops a `********` it receives in a new template.
+- A value that the form does not offer for this model is left out too, and the dialog names it: for example an
+  input mode that the device holds and that apply refuses.
 - What is one device's own is always left out, so one template does not give every device the same identity:
   the name, hostname, MAC, MQTT client id and topic prefix, the login realm, the access-point name, the name of
   each relay and input channel (the channel ids stay), the latitude and longitude (the time zone stays), and
