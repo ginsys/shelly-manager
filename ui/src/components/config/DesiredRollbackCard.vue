@@ -118,6 +118,9 @@ const props = defineProps<{
   // The page has read the current desired configuration and templates. Until then the difference and the
   // detach list would compare with nothing, and a rollback must not be confirmed on that.
   ready: boolean
+  // Called when a rollback ends after the card is gone, for no event leaves a card that is gone. True means the
+  // page is still open.
+  endedLate?: () => boolean
 }>()
 const emit = defineEmits<{ refresh: [] }>()
 
@@ -231,13 +234,21 @@ async function confirm() {
   try {
     const result = await rollbackDesired(props.deviceId, version.id, secrets)
     reportLateResult('info', result.message, { action: 'Roll back desired configuration', resource: 'Device', resourceId: props.deviceId })
-    if (gone) return
+    if (gone) return void props.endedLate?.()
     closeDialog()
     notice.value = { kind: 'success', text: result.message }
     emit('refresh')
   } catch (e) {
-    if (gone) return
     const err = e instanceof RollbackRefused ? e : new RollbackRefused(0, '', 'The rollback failed.', [])
+    if (gone) {
+      // With the page open the person is still at this device: say what became of the rollback.
+      if (props.endedLate?.()) {
+        reportLateResult('warning', err.message, {
+          action: 'Roll back desired configuration', resource: 'Device', resourceId: props.deviceId,
+        })
+      }
+      return
+    }
     entered.value = {}
     if (err.status === 409 && err.paths.length > 0) {
       prompt.value = err.paths

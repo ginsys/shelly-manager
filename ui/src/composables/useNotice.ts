@@ -68,10 +68,10 @@ export function useLateFailure() {
 
 // The same for the result of an action that the page shows in a card while it is open. Once the user has
 // left, the result goes to the app notice, because it may be the only word the user gets (an apply
-// changes a physical device).
-export function useLateResult() {
+// changes a physical device). `isCovered` says whether that card is out of sight, though the page is open.
+export function useLateResult(isCovered?: () => boolean) {
   const isGone = useUnmounted()
   return (severity: Exclude<NoticeSeverity, 'error'>, message: string, context?: ErrorContext) => {
-    if (isGone()) setNoticeResult(severity, message, context)
+    if (isGone() || isCovered?.()) setNoticeResult(severity, message, context)
   }
 }

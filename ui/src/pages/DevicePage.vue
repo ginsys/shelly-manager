@@ -197,6 +197,7 @@
       v-show="tab === 'settings'"
       ref="settingsTab"
       :key="String(route.params.id)"
+      :shown="tab === 'settings'"
       @changed="settingsChanged"
       @editing="editing = $event"
     />
@@ -205,6 +206,7 @@
       :key="String(route.params.id)"
       :device-id="String(route.params.id)"
       :editing="editing"
+      :ended-late="rolledBackLate"
       @changed="rolledBack"
     />
 
@@ -387,7 +389,8 @@ if (!settingsReads.value[openedId]?.busy) delete settingsReads.value[openedId]
 const tab = computed(() => (route.params.tab as string) || 'overview')
 // The store of the two tabs is shared by every page of the app: a new page starts it empty, so that no tab
 // shows what another device's page left there.
-useDeviceConfigNewStore().reset()
+const configStore = useDeviceConfigNewStore()
+configStore.reset()
 // Whether the overrides editor is open on the Settings tab: History offers no rollback then.
 const editing = ref(false)
 // Opening the Settings tab reads the device, once for this page. The tab does not wait for it.
@@ -424,6 +427,13 @@ const settingsTab = ref<InstanceType<typeof DeviceSettingsTab> | null>(null)
 function rolledBack() {
   settingsChanged()
   void settingsTab.value?.reloadReading()
+}
+// A rollback that ends after the History tab was left: the page reads again for the tabs that stay.
+function rolledBackLate(): boolean {
+  if (abortController.signal.aborted) return false
+  rolledBack()
+  void configStore.refresh(openedId).catch((e) => console.error('Refresh failed:', e))
+  return true
 }
 // The read may have saved a login, also when it failed, and the Device Login card shows it. So the device
 // is read again when its read ends, whichever visit started it. The address names the device here, because

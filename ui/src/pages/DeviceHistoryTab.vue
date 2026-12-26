@@ -10,6 +10,7 @@
       :templates="store.templates"
       :editing="editing"
       :ready="!store.loading && !store.error && store.status !== null"
+      :ended-late="endedLate"
       @refresh="handleRefresh"
     />
 
@@ -57,6 +58,8 @@ const props = defineProps<{
   deviceId: number | string
   // The overrides editor is open on the Settings tab.
   editing: boolean
+  // For a rollback that ends after this tab is gone.
+  endedLate?: () => boolean
 }>()
 const emit = defineEmits<{ changed: [] }>()
 const store = useDeviceConfigNewStore()
