@@ -35,8 +35,8 @@ func (s *ShellyService) checkStoredIdentity(device *database.Device) error {
 // was rejected. It has five causes: another MAC answered, the record has no MAC, the device
 // reported none, it asked for a login on that read, or the record kept changing while the device was
 // identified. Its text names the fix where it has one: setting the MAC, or running discovery. The
-// identity handlers own that answer. Only another MAC and a login asked on that read show that some
-// other device is at the address.
+// identity handlers own that answer. Only another MAC shows that another device answered: a login
+// asked on that read leaves the device unidentified.
 func loginRefusedBy(refusal, idErr error) error {
 	if errors.Is(idErr, configuration.ErrDeviceIdentity) {
 		return fmt.Errorf("the login was rejected and is left as it is: %w", idErr)

@@ -223,13 +223,16 @@ func TestControlDevice_ASilentRetryMayHaveBeenCarriedOut(t *testing.T) {
 		}
 		return hangs
 	}, sameMAC)
-	handler, _, device := answerTest(t, addr, savedLogin)
+	handler, db, device := answerTest(t, addr, savedLogin)
 	start := time.Now()
 
 	w := postControl(handler, device.ID, "on")
 
 	assert.Contains(t, requireUnanswered(t, w, start, device), mayHaveRun)
 	assert.GreaterOrEqual(t, commands.Load(), int32(2), "the second command went out")
+	stored, err := db.GetDevice(device.ID)
+	require.NoError(t, err)
+	assert.NotContains(t, stored.Settings, "oldpw", "the rejected login is cleared")
 }
 
 // A Gen2 device takes its reads and its commands as POST to /rpc, through another client.
