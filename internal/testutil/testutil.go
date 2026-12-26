@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -59,27 +60,42 @@ func TestConfig() *config.Config {
 
 var testDbMutex sync.Mutex
 
-// TestDatabase creates a test database using provider abstraction
-func TestDatabase(t *testing.T) (*database.Manager, func()) {
-	testDbMutex.Lock()
-	defer testDbMutex.Unlock()
+// testDatabaseTemplate is the content of one new, closed test database, made once per test program.
+// A new database runs every upgrade step, which costs far more than opening a copy of a finished one.
+var testDatabaseTemplate = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "test-template-*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	file := filepath.Join(dir, "template.db")
+	manager, err := openTestDatabase(file)
+	if err != nil {
+		return nil, err
+	}
+	if err := manager.Close(); err != nil {
+		return nil, err
+	}
+	// The copy is of the main file only: what is still in the write-ahead log would be missing.
+	if info, err := os.Stat(file + "-wal"); err == nil && info.Size() > 0 {
+		return nil, fmt.Errorf("the closed template keeps %d bytes in its write-ahead log", info.Size())
+	}
+	return os.ReadFile(file)
+})
 
-	// Create a unique temporary file for this test to avoid in-memory issues
-	tmpFile, err := os.CreateTemp("", "test-*.db")
-	require.NoError(t, err, "Failed to create temp file")
-	_ = tmpFile.Close()
-
+// openTestDatabase opens the database in file with the settings of a test database.
+// A test database needs no protection against a power cut, so it makes no disk syncs.
+// The settings are those of database.NewManagerFromPathWithLogger, except synchronous.
+// synchronous=OFF is also in the DSN, so that it holds while the provider applies its
+// pragmas (in map order) and on a new connection.
+func openTestDatabase(file string) (*database.Manager, error) {
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
-	require.NoError(t, err, "Failed to create logger")
-
-	// Create database manager with the temporary file using provider abstraction.
-	// A test database needs no protection against a power cut, so it makes no disk syncs.
-	// The settings are those of database.NewManagerFromPathWithLogger, except synchronous.
-	// synchronous=OFF is also in the DSN, so that it holds while the provider applies its
-	// pragmas (in map order) and on a new connection.
-	dbManager, err := database.NewManagerWithLogger(provider.DatabaseConfig{
+	if err != nil {
+		return nil, err
+	}
+	return database.NewManagerWithLogger(provider.DatabaseConfig{
 		Provider:           "sqlite",
-		DSN:                tmpFile.Name() + "?_pragma=synchronous(OFF)",
+		DSN:                file + "?_pragma=synchronous(OFF)",
 		SlowQueryThreshold: 500 * time.Millisecond,
 		LogLevel:           "warn",
 		Options: map[string]string{
@@ -90,6 +106,24 @@ func TestDatabase(t *testing.T) (*database.Manager, func()) {
 			"busy_timeout": "5000",
 		},
 	}, logger)
+}
+
+// TestDatabase creates a test database using provider abstraction
+func TestDatabase(t *testing.T) (*database.Manager, func()) {
+	testDbMutex.Lock()
+	defer testDbMutex.Unlock()
+
+	template, err := testDatabaseTemplate()
+	require.NoError(t, err, "Failed to create the test database template")
+
+	// Create a unique temporary file for this test to avoid in-memory issues
+	tmpFile, err := os.CreateTemp("", "test-*.db")
+	require.NoError(t, err, "Failed to create temp file")
+	_, err = tmpFile.Write(template)
+	require.NoError(t, err, "Failed to copy the template")
+	require.NoError(t, tmpFile.Close(), "Failed to copy the template")
+
+	dbManager, err := openTestDatabase(tmpFile.Name())
 	require.NoError(t, err, "Failed to create test database")
 
 	var cleanupOnce sync.Once

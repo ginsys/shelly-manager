@@ -2,10 +2,12 @@ package testutil
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +120,55 @@ func TestTestDatabase(t *testing.T) {
 	sqlDB.SetMaxIdleConns(0) // closes the open connection, the next query opens a new one
 	if got := pragma("synchronous"); got != "0" {
 		t.Fatalf("Expected PRAGMA synchronous 0 on a new connection, got %s", got)
+	}
+}
+
+// TestDatabase hands out a copy of one database. A test must not be able to tell it from a new one.
+func TestTestDatabaseIsLikeANewOne(t *testing.T) {
+	// contents names every table, index and trigger with its definition, and counts each table's rows.
+	contents := func(db *database.Manager) map[string]string {
+		t.Helper()
+		var objects []struct{ Type, Name, SQL string }
+		if err := db.GetDB().Raw("SELECT type, name, COALESCE(sql, '') AS sql FROM sqlite_master").Scan(&objects).Error; err != nil {
+			t.Fatalf("Failed to read the schema: %v", err)
+		}
+		found := map[string]string{}
+		for _, object := range objects {
+			// GORM writes a table's foreign keys in the order of a Go map, so two new databases differ there.
+			parts := strings.Split(strings.TrimSuffix(object.SQL, ")"), ",CONSTRAINT ")
+			slices.Sort(parts[1:])
+			value := strings.Join(parts, ",CONSTRAINT ")
+			if object.Type == "table" {
+				var rows int64
+				if err := db.GetDB().Table(object.Name).Count(&rows).Error; err != nil {
+					t.Fatalf("Failed to count the rows of %s: %v", object.Name, err)
+				}
+				value = fmt.Sprintf("%d rows: %s", rows, value)
+			}
+			found[object.Type+" "+object.Name] = value
+		}
+		return found
+	}
+
+	copied, cleanup := TestDatabase(t)
+	defer cleanup()
+	fresh, err := openTestDatabase(filepath.Join(t.TempDir(), "new.db"))
+	if err != nil {
+		t.Fatalf("Failed to create a new database: %v", err)
+	}
+	defer func() { _ = fresh.Close() }()
+
+	want, got := contents(fresh), contents(copied)
+	if len(want) == 0 {
+		t.Fatal("A new database has no schema")
+	}
+	if len(got) != len(want) {
+		t.Errorf("A new database has %d schema objects, the copy %d", len(want), len(got))
+	}
+	for name := range want {
+		if got[name] != want[name] {
+			t.Errorf("The copy differs from a new database in %s:\nnew:  %s\ncopy: %s", name, want[name], got[name])
+		}
 	}
 }
 
