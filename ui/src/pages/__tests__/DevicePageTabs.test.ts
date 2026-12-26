@@ -308,6 +308,24 @@ describe('Device page tabs', () => {
     expect(readDeviceSettings).toHaveBeenCalledWith('7')
   })
 
+  it('keeps one read for the device when the app moves to its padded address during it', async () => {
+    vi.mocked(readDeviceSettings).mockReturnValue(reading().promise)
+    const { go, router } = await open('/devices/7/settings')
+
+    await go('/devices/007/settings')
+
+    expect(router.currentRoute.value.path).toBe('/devices/7/settings')
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('makes no other device of an id that is no plain number', async () => {
+    const { router } = await open('/devices/07e1/settings')
+
+    expect(router.currentRoute.value.path).toBe('/devices/07e1/settings')
+    expect(getDevice).not.toHaveBeenCalledWith('70')
+    expect(readDeviceSettings).not.toHaveBeenCalledWith('70')
+  })
+
   it.each([
     ['failed', () => Promise.reject(new Error('timeout')), 'timeout'],
     ['succeeded', () => Promise.resolve({ success: true, applied_count: 1, failed_count: 0 }), 'applied'],
@@ -341,6 +359,21 @@ describe('Device page tabs', () => {
     await flushPromises()
 
     expect(notice.value?.message).toContain('The name is too long.')
+  })
+
+  it('says that a save was refused when a failed refresh covers the list of the refused fields', async () => {
+    const running = pending<never>()
+    const { wrapper } = await open('/devices/7/settings')
+    vi.spyOn(useDeviceConfigNewStore(), 'saveOverrides').mockReturnValue(running.promise)
+    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Edit')!.trigger('click')
+    await wrapper.get('[data-testid="save-overrides"]').trigger('click')
+    useDeviceConfigNewStore().error = 'Failed to load new config state'
+    await flushPromises()
+
+    running.reject(new TemplateSaveError('The name is too long.', [{ path: 'sys.device.name', message: 'too long' }]))
+    await flushPromises()
+
+    expect(wrapper.get(settingsTab).text()).toContain('The name is too long.')
   })
 
   // The History tab is gone while the Settings tab stays: the end of its rollback must still reach the page.

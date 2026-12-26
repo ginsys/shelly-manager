@@ -471,8 +471,8 @@ async function handleSaveOverrides() {
         saveErrors.value = e.fields
         refusedKeys.value = Object.fromEntries(e.fields.map(f => [formErrorKey(sent, f.path), f.message]))
       }
-      // With the list out of sight, the app notice says it.
-      if (!stillHere || !props.shown) setActionError(e, { action: 'Save overrides', resource: 'Device', resourceId: id })
+      // With the list out of sight (another tab or device, or a refresh over it), say it outside the list.
+      if (!stillHere || !props.shown || store.loading || store.error) setActionError(e, { action: 'Save overrides', resource: 'Device', resourceId: id })
       return
     }
     setActionError(e, { action: 'Save overrides', resource: 'Device', resourceId: id })

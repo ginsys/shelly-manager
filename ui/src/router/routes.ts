@@ -12,18 +12,18 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../pages/DevicesPage.vue'),
     meta: { title: 'Devices' }
   },
+  // One id per device: its reads are held by it, and the server takes 007 for 7. A route of its own, so that it
+  // also holds for a move within the app.
+  {
+    path: '/devices/:id(0\\d+)/:tab(settings|history)?',
+    redirect: (to) => ({ path: `/devices/${Number(to.params.id)}${to.params.tab ? `/${to.params.tab}` : ''}` })
+  },
   // One page per device. The tab is part of the path, and the layout keeps the page while only the tab changes.
   {
     path: '/devices/:id/:tab(settings|history)?',
     name: 'device-detail',
     component: () => import('../pages/DevicePage.vue'),
-    meta: { title: 'Device Details', devicePage: true },
-    // One id per device: its reads are held by it, and the server takes 007 for 7.
-    beforeEnter: (to) => {
-      const id = String(to.params.id)
-      if (!/^0\d/.test(id)) return true
-      return { path: `/devices/${Number(id)}${to.params.tab ? `/${to.params.tab}` : ''}`, replace: true }
-    }
+    meta: { title: 'Device Details', devicePage: true }
   },
   // The addresses of the pages that are tabs now. A saved link lands on its tab, never on the device list the
   // not-found route shows.
