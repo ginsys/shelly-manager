@@ -73,7 +73,7 @@ func mockGen1Server(t *testing.T) *httptest.Server {
 						"is_valid":  true,
 						"timestamp": time.Now().Unix(),
 						"counters":  []float64{0, 0, 0},
-						"total":     1234,
+						"total":     74040,
 					},
 					{
 						"power":     0.0,
@@ -145,18 +145,6 @@ func mockGen1Server(t *testing.T) *httptest.Server {
 				}); err != nil {
 					t.Logf("Failed to encode JSON response: %v", err)
 				}
-			}
-
-		case "/meter/0", "/meter/1":
-			// Meter endpoint: the fields the API reference names, total in Watt-minutes
-			if err := json.NewEncoder(w).Encode(map[string]interface{}{
-				"power":     15.32,
-				"is_valid":  true,
-				"timestamp": time.Now().Unix(),
-				"counters":  []float64{0, 0, 0},
-				"total":     74040,
-			}); err != nil {
-				t.Logf("Failed to encode JSON response: %v", err)
 			}
 
 		case "/ota":

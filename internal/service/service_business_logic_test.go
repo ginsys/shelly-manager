@@ -48,7 +48,7 @@ func createMockShellyServer() *httptest.Server {
 			"fs_free": 162648,
 			"uptime": 3600,
 			"relays": [{"ison": true, "has_timer": false, "timer_started": 0, "timer_duration": 0, "timer_remaining": 0, "overpower": false, "source": "input"}],
-			"meters": [{"power": 25.5, "is_valid": true, "timestamp": 1640995440, "counters": [0.123, 0.000, 0.000], "total": 12345}],
+			"meters": [{"power": 25.5, "is_valid": true, "timestamp": 1640995440, "counters": [0.123, 0.000, 0.000], "total": 740700}],
 			"temperature": 45.2,
 			"overtemperature": false
 		}`)
@@ -88,19 +88,6 @@ func createMockShellyServer() *httptest.Server {
 			"time": "15:04",
 			"hwinfo": {"hw_revision": "prod-190516", "batch_id": 0},
 			"max_power": 3500
-		}`)
-	})
-
-	// Energy meter endpoint
-	mux.HandleFunc("/meter/0", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = fmt.Fprintf(w, `{
-			"power": 25.5,
-			"is_valid": true,
-			"timestamp": 1640995440,
-			"counters": [0.123, 0.000, 0.000],
-			"total": 740700
 		}`)
 	})
 

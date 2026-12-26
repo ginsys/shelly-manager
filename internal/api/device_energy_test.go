@@ -17,19 +17,19 @@ import (
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
 
-// A Gen1 device with no meter at /meter/<n> is a normal answer of the energy read, not a failure of
+// A Gen1 device with no meter for a channel is a normal answer of the energy read, not a failure of
 // the manager (ginsys/shelly-manager#1031).
 
-// plugWithMeter is a Gen1 plug whose /meter/0 answers with status. Any other meter address is 404.
+// plugWithMeter is a Gen1 plug with one meter, whose /status answers with status.
 func plugWithMeter(t *testing.T, status int) (addr string) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/shelly":
 			_, _ = w.Write([]byte(`{"type":"SHPLG-S","mac":"` + storedMAC + `","auth":false,"fw":"1.14.0"}`))
-		case "/meter/0":
+		case "/status":
 			w.WriteHeader(status)
-			_, _ = w.Write([]byte(`{"power":15.32,"is_valid":true,"counters":[0,0,0],"total":74040}`))
+			_, _ = w.Write([]byte(`{"meters":[{"power":15.32,"is_valid":true,"counters":[0,0,0],"total":74040}]}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -66,6 +66,16 @@ func TestGetDeviceEnergy_NoMeterIsA404AndNoError(t *testing.T) {
 	assert.Equal(t, "NOT_FOUND", code)
 	assert.Equal(t, "The device gives no power reading on channel 1.", message)
 	assert.Contains(t, logged, "no power reading")
+	assert.NotContains(t, logged, `"level":"ERROR"`)
+}
+
+func TestGetDeviceEnergy_ANegativeChannelIsTheSame404(t *testing.T) {
+	w, logged := readEnergy(t, plugWithMeter(t, http.StatusOK), -1)
+
+	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+	code, message := errorOf(t, w)
+	assert.Equal(t, "NOT_FOUND", code)
+	assert.Equal(t, "The device gives no power reading on channel -1.", message)
 	assert.NotContains(t, logged, `"level":"ERROR"`)
 }
 

@@ -1733,6 +1733,8 @@ paths:
           description: >-
             Energy metrics: power (W), total and total_returned (kWh), voltage (V), current (A),
             pf and timestamp. A value the device does not report is absent.
+            A Gen1 device is read from the meters list of /status, and a meter there without a
+            total, as on a Shelly 1, counts as no power reading (404).
           content:
             application/json:
               schema:
