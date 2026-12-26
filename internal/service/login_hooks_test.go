@@ -15,6 +15,11 @@ import (
 func TestLoginHooks_StoreThenReconnectUsesTheNewCredentials(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, pass, ok := r.BasicAuth()
+		// As a real device does, it tells its MAC address without a login.
+		if r.URL.Path == "/shelly" && !ok {
+			_, _ = w.Write([]byte(`{"type":"SHPLG-S","mac":"68C63A123456","auth":true}`))
+			return
+		}
 		if !ok || user != "admin" || pass != "s3cret-pw-9" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return

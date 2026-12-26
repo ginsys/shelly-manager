@@ -30,7 +30,7 @@ func TestGetClient_AFailedIdentityReadKeepsTheRefusedLogin(t *testing.T) {
 	for name, call := range sites {
 		t.Run(name, func(t *testing.T) {
 			dev := &identityDevice{mac: identityReportedMAC, login: "other:otherpw", strictInfo: true,
-				probeArrived: make(chan struct{}), probeHold: make(chan struct{})}
+				probeArrived: make(chan struct{}), probeHold: make(chan struct{}), holdAfterRefusal: true}
 			service, device := identityFixture(t, dev, identityStoredMAC, saved)
 			t.Cleanup(func() { close(dev.probeHold) })
 
@@ -53,22 +53,26 @@ func TestGetClient_AFailedIdentityReadKeepsTheRefusedLogin(t *testing.T) {
 }
 
 // ErrDeviceIdentity has three causes: another MAC answered, the record has no MAC, the device
-// reported none. Each keeps today's text and is not a refused login: the identity handlers own that
-// answer, and the text already says the login was rejected and names the fix where it has one.
+// reported none. None is a refused login: the identity handlers own that answer. Where the device at
+// the address changes between the login it refused and the read that follows, the text also says that
+// the login was rejected. A record with no MAC is refused before any login is sent, so its text makes
+// no such claim (ginsys/shelly-manager#1046).
 func TestGetClient_AnIdentityRefusalKeepsItsOwnAnswer(t *testing.T) {
 	const saved = `{"gen":1,"auth_enabled":true,"auth_user":"old","auth_pass":"oldpw"}`
 	cases := []struct {
 		name      string
 		storedMAC string
-		reported  string
+		reported  string // the MAC the device reports once it has refused a login
+		refused   bool   // a login is sent, and refused
 	}{
-		{"another MAC", identityStoredMAC, identityOtherMAC},
-		{"no stored MAC", "", identityReportedMAC},
-		{"the device reports no MAC", identityStoredMAC, ""},
+		{"another MAC", identityStoredMAC, identityOtherMAC, true},
+		{"no stored MAC", "", identityReportedMAC, false},
+		{"the device reports no MAC", identityStoredMAC, "", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			dev := &identityDevice{mac: tc.reported, login: "other:otherpw", strictInfo: true}
+			dev := &identityDevice{mac: identityReportedMAC, login: "other:otherpw", strictInfo: true,
+				macAfterRefusal: &tc.reported}
 			service, device := identityFixture(t, dev, tc.storedMAC, saved)
 
 			_, err := service.getClientWithRetry(device, true)
@@ -79,8 +83,12 @@ func TestGetClient_AnIdentityRefusalKeepsItsOwnAnswer(t *testing.T) {
 			if shelly.IsAuthError(err) {
 				t.Errorf("got %v, want no refused-login answer for an identity refusal", err)
 			}
-			if want := "the login was rejected and is left as it is: "; !strings.HasPrefix(err.Error(), want) {
-				t.Errorf("got %q, want it to start with %q", err, want)
+			if got := dev.refused.Load(); got != tc.refused {
+				t.Errorf("a login was sent and refused = %t, want %t", got, tc.refused)
+			}
+			want := "the login was rejected and is left as it is: "
+			if got := strings.HasPrefix(err.Error(), want); got != tc.refused {
+				t.Errorf("got %q, starts with %q = %t, want %t", err, want, got, tc.refused)
 			}
 		})
 	}

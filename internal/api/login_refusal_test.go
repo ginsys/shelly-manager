@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,8 +19,10 @@ import (
 const identityProbeUserAgent = "shelly-manager/identity-probe"
 
 // refusingDevice is a Gen1 device that refuses every request with 401, the saved login included,
-// except the service's identity read. That read either never answers (probeHangs) or names storedMAC.
-// Keying on the user agent reaches the identity read whatever order the client uses.
+// except the service's identity read. That read names mac until a request was refused; after that it
+// never answers where probeHangs. The read before the first login has to answer, or no login is sent
+// (ginsys/shelly-manager#1046). Keying on the user agent reaches the identity read whatever order the
+// client uses.
 func refusingDevice(t *testing.T, probeHangs bool) (addr string) {
 	t.Helper()
 	return refusingDeviceReporting(t, probeHangs, reportedMAC)
@@ -30,12 +33,14 @@ func refusingDevice(t *testing.T, probeHangs bool) (addr string) {
 func refusingDeviceReporting(t *testing.T, probeHangs bool, mac string) (addr string) {
 	t.Helper()
 	release := make(chan struct{})
+	var refused atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.UserAgent() != identityProbeUserAgent {
+			refused.Store(true)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		if probeHangs {
+		if probeHangs && refused.Load() {
 			select {
 			case <-release:
 			case <-r.Context().Done():

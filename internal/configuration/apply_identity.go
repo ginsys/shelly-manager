@@ -6,13 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ginsys/shelly-manager/internal/shelly"
+	"github.com/ginsys/shelly-manager/internal/shelly/gen1"
+	"github.com/ginsys/shelly-manager/internal/shelly/gen2"
 )
 
-// ErrDeviceIdentity is returned when a write to a device is refused because the device at the
-// stored address cannot be shown to be the stored device: its MAC differs, it reports none, or the
-// record has none. Nothing is sent to the device in that case.
+// ErrDeviceIdentity is returned when a write to a device, or a request that would carry its login,
+// is refused because the device at the stored address cannot be shown to be the stored device: its
+// MAC differs, it reports none, or the record has none. At most the identity read, which carries no
+// login, is sent to the device in that case.
 var ErrDeviceIdentity = errors.New("the device at the stored address is not the stored device")
 
 // ErrLoginStored marks an apply that stopped after the device took a new login and the login was
@@ -50,9 +54,40 @@ func ColonMAC(mac string) string {
 	return formatMACColon(stored)
 }
 
+// IdentityProbeUserAgent names the identity read of CheckAddressIdentity in a device's own log.
+const IdentityProbeUserAgent = "shelly-manager/identity-probe"
+
+// CheckAddressIdentity asks the device of generation gen at address who it is, without a login, and
+// refuses unless it is the stored device (CheckDeviceIdentity). A Gen1 /shelly and a Gen2
+// Shelly.GetDeviceInfo are served without a login, also by a device that requires one elsewhere, so
+// this comes before any request that carries the stored or the configured login
+// (ginsys/shelly-manager#1046). It is one request with no retry. The client is built for this one
+// read and closes its connection when the read is done: its transport is private, and an idle
+// connection would outlive the call.
+func CheckAddressIdentity(ctx context.Context, gen int, address, storedMAC string) error {
+	var probe interface {
+		IdentityReader
+		CloseIdleConnections()
+	}
+	switch gen {
+	case 1:
+		probe = gen1.NewClient(address, gen1.WithUserAgent(IdentityProbeUserAgent), gen1.WithRetry(0, 0))
+	case 2, 3:
+		probe = gen2.NewClient(address, gen2.WithUserAgent(IdentityProbeUserAgent), gen2.WithRetry(0, 0))
+	default:
+		return fmt.Errorf("unsupported device generation: %d", gen)
+	}
+	defer probe.CloseIdleConnections()
+
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return CheckDeviceIdentity(ctx, probe, storedMAC)
+}
+
 // CheckDeviceIdentity reads the device's identity through client and refuses unless it is the
 // stored device. A record with no MAC is refused without a device call. Apply, export and verify
-// call it here; the service layer calls it before it clears or saves a login or sends a command.
+// call it here; the service layer calls it, through CheckAddressIdentity, before it sends, clears
+// or saves a login or sends a command.
 func CheckDeviceIdentity(ctx context.Context, client IdentityReader, storedMAC string) error {
 	if normalizeMAC(storedMAC) == "" {
 		return checkReportedMAC(storedMAC, "")

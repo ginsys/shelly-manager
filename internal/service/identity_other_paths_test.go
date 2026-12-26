@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,26 +39,41 @@ type identityDevice struct {
 	probeArrived chan struct{}
 	probeHold    chan struct{}
 	arriveOnce   sync.Once
+	// A client with a login is built only after a read that names the stored device, so what a test
+	// wants the read after a refusal to meet starts once the device has answered 401.
+	refused          atomic.Bool
+	holdAfterRefusal bool    // probeHold stops only a read that follows a refusal
+	macAfterRefusal  *string // the MAC that such a read gets
+}
+
+func (d *identityDevice) refuse(w http.ResponseWriter) {
+	d.refused.Store(true)
+	http.Error(w, "unauthorized", http.StatusUnauthorized)
 }
 
 func (d *identityDevice) handler(w http.ResponseWriter, r *http.Request) {
 	user, pass, hasLogin := r.BasicAuth()
 	accepted := d.login == "" || (hasLogin && user+":"+pass == d.login)
 	w.Header().Set("Content-Type", "application/json")
-	if r.URL.Path == "/shelly" && r.UserAgent() == identityProbeUserAgent && d.probeHold != nil {
+	if r.URL.Path == "/shelly" && r.UserAgent() == identityProbeUserAgent && d.probeHold != nil &&
+		(!d.holdAfterRefusal || d.refused.Load()) {
 		d.arriveOnce.Do(func() { close(d.probeArrived) })
 		<-d.probeHold
 	}
 	if r.URL.Path == "/shelly" {
 		if d.strictInfo && hasLogin && !accepted {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			d.refuse(w)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"type": "SHPLG-S", "mac": d.mac, "auth": d.login != "", "fw": "1.14.0"})
+		mac := d.mac
+		if d.macAfterRefusal != nil && d.refused.Load() {
+			mac = *d.macAfterRefusal
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"type": "SHPLG-S", "mac": mac, "auth": d.login != "", "fw": "1.14.0"})
 		return
 	}
 	if !accepted {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		d.refuse(w)
 		return
 	}
 	d.mu.Lock()
@@ -213,8 +229,16 @@ func TestGetClient_AnotherDeviceAcceptingTheConfigLoginIsNotSaved(t *testing.T) 
 			service.Config.Provisioning.AuthUser = "cfg"
 			service.Config.Provisioning.AuthPassword = "cfgpw"
 
-			if _, err := service.getClientWithRetry(device, true); err != nil {
+			_, err := service.getClientWithRetry(device, true)
+			if tc.wantSaved && err != nil {
 				t.Fatalf("getClientWithRetry failed: %v", err)
+			}
+			// Another device gets no client, so it gets no login either (ginsys/shelly-manager#1046).
+			if !tc.wantSaved && !errors.Is(err, configuration.ErrDeviceIdentity) {
+				t.Fatalf("got %v, want an error wrapping ErrDeviceIdentity", err)
+			}
+			if _, reads := dev.counts(); !tc.wantSaved && reads != 0 {
+				t.Errorf("another device served %d reads that took the login", reads)
 			}
 
 			user, _ := storedLogin(t, service, device.ID)
@@ -248,8 +272,11 @@ func TestGetClient_ARecordWithNoMACChangesNoLogin(t *testing.T) {
 		service.Config.Provisioning.AuthUser = "cfg"
 		service.Config.Provisioning.AuthPassword = "cfgpw"
 
-		if _, err := service.getClientWithRetry(device, true); err != nil {
-			t.Fatalf("getClientWithRetry failed: %v", err)
+		if _, err := service.getClientWithRetry(device, true); !errors.Is(err, configuration.ErrDeviceIdentity) {
+			t.Fatalf("got %v, want an error wrapping ErrDeviceIdentity", err)
+		}
+		if _, reads := dev.counts(); reads != 0 {
+			t.Errorf("a record with no MAC sent its login in %d reads", reads)
 		}
 
 		if user, _ := storedLogin(t, service, device.ID); user != "" {
