@@ -296,6 +296,11 @@ func (s *Service) GetImportStatus(deviceID uint) (*ImportStatus, error) {
 // and stores nothing. A device with no desired configuration has no baseline: that is
 // ErrNoDesiredConfig, never "no drift".
 func (s *Service) DetectDrift(deviceID uint, client shelly.Client) (*ConfigDrift, error) {
+	return s.DetectDriftContext(context.Background(), deviceID, client)
+}
+
+// DetectDriftContext is DetectDrift with the reads of the device ended by ctx.
+func (s *Service) DetectDriftContext(ctx context.Context, deviceID uint, client shelly.Client) (*ConfigDrift, error) {
 	var device Device
 	if err := s.db.First(&device, deviceID).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -305,7 +310,7 @@ func (s *Service) DetectDrift(deviceID uint, client shelly.Client) (*ConfigDrift
 	}
 
 	// The same comparison as verify, so a device that was just applied is not drifted.
-	result, err := s.ConfigurationSvc.VerifyDesiredConfig(context.Background(), deviceID, client, DeviceModel(device.Settings, device.Type))
+	result, err := s.ConfigurationSvc.VerifyDesiredConfig(ctx, deviceID, client, DeviceModel(device.Settings, device.Type))
 	if err != nil {
 		return nil, err
 	}
@@ -970,14 +975,14 @@ func (s *Service) MarkTrendResolved(trendID uint) error {
 }
 
 // GenerateDeviceDriftReport generates a comprehensive report for a single device
-func (s *Service) GenerateDeviceDriftReport(deviceID uint, client shelly.Client) (*DriftReport, error) {
+func (s *Service) GenerateDeviceDriftReport(ctx context.Context, deviceID uint, client shelly.Client) (*DriftReport, error) {
 	s.logger.WithFields(map[string]any{
 		"device_id": deviceID,
 		"component": "configuration",
 	}).Info("Generating comprehensive device drift report")
 
 	// Perform drift detection
-	drift, err := s.DetectDrift(deviceID, client)
+	drift, err := s.DetectDriftContext(ctx, deviceID, client)
 	if err != nil {
 		return nil, fmt.Errorf("failed to detect drift: %w", err)
 	}

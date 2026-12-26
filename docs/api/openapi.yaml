@@ -1617,7 +1617,15 @@ paths:
           description: >-
             The device at the stored address is not the stored device: its MAC differs, it
             reports none or asks for a login first, or the record has none (CONFLICT). The
-            command is not sent.
+            command is not carried out.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '502':
+          description: >-
+            The call ended with a refused login (error code EXTERNAL_SERVICE_ERROR).
+            Store the right login with PUT /api/v1/devices/{id}/config/auth.
           content:
             application/json:
               schema:
@@ -1627,6 +1635,16 @@ paths:
             The stored device is marked offline and the request does not set `force` to true
             (error code DEVICE_OFFLINE). Nothing is sent to the device. Repeat the request with
             `"force": true` to try anyway.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '504':
+          description: >-
+            The device did not answer in time (error code DEVICE_UNREACHABLE). The message
+            names the device and its address, and says either that the command was not sent or
+            that it may have been carried out. In the second case, check the device's status
+            before you send it again.
           content:
             application/json:
               schema:
@@ -2603,11 +2621,27 @@ paths:
             Its MAC differs, it reports none, or the record has none. Where the device has a
             login, it is sent only after the device has shown the stored MAC address in a read
             without one, and a device that asks for a login there is answered so too.
+        '502':
+          description: >-
+            The check ended with a refused login (error code EXTERNAL_SERVICE_ERROR).
+            Store the right login with PUT /api/v1/devices/{id}/config/auth.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
         '503':
           description: >-
             The stored device is marked offline (error code DEVICE_OFFLINE). Nothing is sent
             to the device. The offline check comes before the desired-configuration check, so an
             offline device with no desired configuration answers this 503 and not the 404.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '504':
+          description: >-
+            The device did not answer in time (error code DEVICE_UNREACHABLE). The message
+            names the device and its address.
           content:
             application/json:
               schema:

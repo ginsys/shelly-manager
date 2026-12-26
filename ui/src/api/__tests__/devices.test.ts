@@ -287,7 +287,7 @@ describe('Devices API', () => {
 
       const result = await controlDevice(1, { action: 'on' })
 
-      expect(mockApi.post).toHaveBeenCalledWith('/devices/1/control', { action: 'on' }, { signal: undefined })
+      expect(mockApi.post).toHaveBeenCalledWith('/devices/1/control', { action: 'on' }, { signal: undefined, timeout: 35_000 })
       expect(result).toEqual(controlResponse)
     })
 
@@ -307,7 +307,7 @@ describe('Devices API', () => {
 
       const result = await controlDevice(1, { action: 'off' })
 
-      expect(mockApi.post).toHaveBeenCalledWith('/devices/1/control', { action: 'off' }, { signal: undefined })
+      expect(mockApi.post).toHaveBeenCalledWith('/devices/1/control', { action: 'off' }, { signal: undefined, timeout: 35_000 })
       expect(result).toEqual(controlResponse)
     })
 
@@ -330,7 +330,7 @@ describe('Devices API', () => {
       expect(mockApi.post).toHaveBeenCalledWith('/devices/1/control', {
         action: 'on',
         params: { channel: 2 },
-      }, { signal: undefined })
+      }, { signal: undefined, timeout: 35_000 })
       expect(result).toEqual(controlResponse)
     })
 
@@ -358,7 +358,7 @@ describe('Devices API', () => {
 
         await controlDevice(1, { action })
 
-        expect(mockApi.post).toHaveBeenCalledWith('/devices/1/control', { action }, { signal: undefined })
+        expect(mockApi.post).toHaveBeenCalledWith('/devices/1/control', { action }, { signal: undefined, timeout: 35_000 })
       }
     })
   })

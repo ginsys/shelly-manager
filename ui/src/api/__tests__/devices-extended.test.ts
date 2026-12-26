@@ -155,7 +155,16 @@ describe('devices api - extended operations', () => {
       })
 
       await controlDevice(123, { action: 'on' })
-      expect(api.post).toHaveBeenCalledWith('/devices/123/control', { action: 'on' }, { signal: undefined })
+      expect(api.post).toHaveBeenCalledWith('/devices/123/control', { action: 'on' }, { signal: undefined, timeout: 35_000 })
+    })
+
+    // The server may wait for a silent device longer than the shared client's 10 s
+    // (ginsys/shelly-manager#1051), so control waits as long as the other device calls.
+    it('waits longer than the shared client timeout', async () => {
+      ;(api.post as any).mockResolvedValue({ data: { success: true } })
+      await controlDevice(123, { action: 'on' })
+      expect((api.post as any).mock.calls[0][2].timeout).toBe(DEVICE_CALL_TIMEOUT_MS)
+      expect(DEVICE_CALL_TIMEOUT_MS).toBeGreaterThan(10_000)
     })
 
     it('supports different actions', async () => {
@@ -164,13 +173,13 @@ describe('devices api - extended operations', () => {
       })
 
       await controlDevice(123, { action: 'off' })
-      expect(api.post).toHaveBeenCalledWith('/devices/123/control', { action: 'off' }, { signal: undefined })
+      expect(api.post).toHaveBeenCalledWith('/devices/123/control', { action: 'off' }, { signal: undefined, timeout: 35_000 })
 
-      await controlDevice(123, { action: 'restart' })
-      expect(api.post).toHaveBeenCalledWith('/devices/123/control', { action: 'restart' }, { signal: undefined })
+      await controlDevice(123, { action: 'reboot' })
+      expect(api.post).toHaveBeenCalledWith('/devices/123/control', { action: 'reboot' }, { signal: undefined, timeout: 35_000 })
 
       await controlDevice(123, { action: 'toggle' })
-      expect(api.post).toHaveBeenCalledWith('/devices/123/control', { action: 'toggle' }, { signal: undefined })
+      expect(api.post).toHaveBeenCalledWith('/devices/123/control', { action: 'toggle' }, { signal: undefined, timeout: 35_000 })
     })
 
     it('throws error when control fails', async () => {

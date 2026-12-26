@@ -85,8 +85,8 @@ func CheckAddressIdentity(ctx context.Context, gen int, address, storedMAC strin
 	// Every Shelly serves this read without a login, so what asks for one is something else, and it
 	// was sent none that it could have rejected. The text is ours alone: nothing of the answer is in it.
 	if shelly.IsAuthError(err) {
-		return fmt.Errorf("%w: the device at this address asks for a login on the read that every Shelly "+
-			"answers without one; run discovery (POST /api/v1/discover) to move the record to the "+
+		return fmt.Errorf("%w: the device at this address asks for a login on the read that sends "+
+			"none; run discovery (POST /api/v1/discover) to move the record to the "+
 			"device's current address", ErrDeviceIdentity)
 	}
 	return err
