@@ -109,8 +109,10 @@ func TestApplyDesiredConfig_RefusesADeviceItCannotIdentify(t *testing.T) {
 		identity bool // the refusal is ErrDeviceIdentity
 		contains string
 	}{
-		{"no stored MAC", func(r identityRig) { r.repo.devices[1].MAC = "" }, true, "PUT /api/v1/devices/{id}"},
-		{"a stored MAC of blanks", func(r identityRig) { r.repo.devices[1].MAC = "  " }, true, "PUT /api/v1/devices/{id}"},
+		{"no stored MAC", func(r identityRig) { r.repo.devices[1].MAC = "" }, true,
+			"POST /api/v1/discover, which fills it in, or set it with PUT /api/v1/devices/{id}"},
+		{"a stored MAC of blanks", func(r identityRig) { r.repo.devices[1].MAC = "  " }, true,
+			"POST /api/v1/discover, which fills it in, or set it with PUT /api/v1/devices/{id}"},
 		{"the device reports no MAC", func(r identityRig) { r.device.mac = "" }, true, "did not report"},
 		{"GetInfo answers nothing", func(r identityRig) { r.device.infoNil = true }, true, "did not report"},
 		{"GetInfo fails", func(r identityRig) { r.device.infoErr = errors.New("connection refused") }, false, "could not read the device's identity"},

@@ -1,0 +1,197 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
+)
+
+// The typed read of a first-generation reading is the reader apply and verify use, so these pin what
+// that reader gives and what the read still adds to it. Names, addresses and passwords are made up.
+
+const oneReaderRelays = `{"name":"Kitchen light","mode":"relay","eco_mode_enabled":true,"discoverable":false,
+	"device":{"type":"SHSW-25","hostname":"shellyswitch25-AA11","mac":"AABBCC000001"},
+	"wifi_sta":{"enabled":true,"ssid":"testnet","key":"made-up-key","ipv4_method":"static",
+		"ip":"192.0.2.10","mask":"255.255.255.0","gw":"192.0.2.1","dns":"192.0.2.53"},
+	"mqtt":{"enable":true,"server":"broker.example.net:1884","clean_session":true,"update_period":45},
+	"coiot":{"enabled":true,"update_period":20,"peer":""},
+	"sntp":{"server":"time.example.net"},"timezone":"Europe/Brussels","lat":50.5,"lng":4.5,
+	"relays":[{"name":"Lamp","default_state":"on","auto_on":5,"auto_off":0,"btn_type":"toggle"},
+		{"name":"Fan","default_state":"off","auto_on":0,"auto_off":30}],
+	"rollers":[{"maxtime_open":20,"maxtime_close":20}]}`
+
+func readTyped(t *testing.T, model, document string) (*configuration.TypedConfiguration, *ConfigurationConversionInfo) {
+	t.Helper()
+	typed, info, err := (&Handler{}).convertToTypedConfig(json.RawMessage(document),
+		&database.Device{Type: model, Settings: `{"model":"` + model + `","gen":1}`})
+	require.NoError(t, err)
+	return typed, info
+}
+
+func TestTypedReadUsesTheNamesOfTheDevice(t *testing.T) {
+	typed, _ := readTyped(t, "SHSW-25", oneReaderRelays)
+
+	require.NotNil(t, typed.System)
+	require.NotNil(t, typed.System.Device)
+	assert.Equal(t, configuration.BoolPtr(true), typed.System.Device.EcoMode, "eco mode")
+	assert.Equal(t, strPtr("relay"), typed.System.Device.Mode)
+	assert.Equal(t, strPtr("shellyswitch25-AA11"), typed.System.Device.Hostname)
+	assert.Equal(t, strPtr("AABBCC000001"), typed.System.Device.MAC)
+	assert.Nil(t, typed.System.Device.Profile, "the model is no setting")
+
+	require.NotNil(t, typed.WiFi)
+	assert.Equal(t, &configuration.StaticIPConfig{
+		IP: strPtr("192.0.2.10"), Netmask: strPtr("255.255.255.0"),
+		Gateway: strPtr("192.0.2.1"), Nameserver: strPtr("192.0.2.53"),
+	}, typed.WiFi.StaticIP, "fixed address")
+
+	require.NotNil(t, typed.MQTT)
+	assert.Equal(t, strPtr("broker.example.net"), typed.MQTT.Server)
+	assert.Equal(t, configuration.IntPtr(1884), typed.MQTT.Port)
+
+	require.NotNil(t, typed.Location)
+	assert.Equal(t, strPtr("Europe/Brussels"), typed.Location.Timezone)
+
+	assertJSON(t, `{"enable":true,"update_period":20,"peer":""}`, typed.CoIoT)
+	assert.Nil(t, typed.Roller, "a relay-mode device has no roller settings")
+}
+
+func assertJSON(t *testing.T, want string, got any) {
+	t.Helper()
+	out, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.JSONEq(t, want, string(out))
+}
+
+func TestTypedReadHoldsRelayValuesPerRelayOnly(t *testing.T) {
+	typed, _ := readTyped(t, "SHSW-25", oneReaderRelays)
+
+	require.NotNil(t, typed.Relay)
+	assert.Nil(t, typed.Relay.DefaultState, "no default state for all relays")
+	assert.Nil(t, typed.Relay.AutoOn, "no auto on for all relays")
+	assert.Nil(t, typed.Relay.AutoOff, "no auto off for all relays")
+	assert.Nil(t, typed.Relay.ButtonType)
+	require.Len(t, typed.Relay.Relays, 2)
+	assert.Equal(t, strPtr("on"), typed.Relay.Relays[0].DefaultState)
+	assert.Equal(t, strPtr("off"), typed.Relay.Relays[1].DefaultState)
+	assert.Equal(t, configuration.IntPtr(5), typed.Relay.Relays[0].AutoOn)
+	assert.Equal(t, configuration.IntPtr(30), typed.Relay.Relays[1].AutoOff)
+}
+
+func TestTypedReadInventsNoPowerCorrection(t *testing.T) {
+	typed, _ := readTyped(t, "SHPLG-S", `{"name":"Porch","max_power":2500,"relays":[{"name":"Lamp"}]}`)
+
+	require.NotNil(t, typed.PowerMetering)
+	assert.Equal(t, configuration.IntPtr(2500), typed.PowerMetering.MaxPower)
+	assert.Nil(t, typed.PowerMetering.PowerCorrection)
+
+	typed, _ = readTyped(t, "SHSW-1", `{"name":"Porch","relays":[{"name":"Lamp"}]}`)
+	assert.Nil(t, typed.PowerMetering, "a model with no power meter")
+}
+
+func TestTypedReadOfARollerModeDeviceHasNoRelaySection(t *testing.T) {
+	typed, _ := readTyped(t, "SHSW-25", `{"name":"Blind","mode":"roller",
+		"relays":[{"name":"up"},{"name":"down"}],"rollers":[{"maxtime_open":20,"maxtime_close":21}]}`)
+
+	assert.Nil(t, typed.Relay)
+	require.NotNil(t, typed.Roller)
+	assert.Equal(t, configuration.IntPtr(20), typed.Roller.MaxOpenTime)
+}
+
+// Keys that neither a device nor the form has at that place are shown in the raw part, not dropped.
+func TestTypedReadKeepsWhatItDoesNotReadInRaw(t *testing.T) {
+	typed, info := readTyped(t, "SHSW-25", `{"name":"Porch",
+		"relay":{"default_state":"on"},"relay_0":{"name":"Lamp"},"tz":"Europe/Brussels","eco_mode":true,
+		"wifi":{"ssid":"testnet","pass":"made-up-raw-pass"}}`)
+
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(typed.Raw, &raw))
+	for _, key := range []string{"relay", "relay_0", "tz", "eco_mode", "wifi"} {
+		assert.Contains(t, raw, key)
+		require.Len(t, info.Warnings, 1)
+		assert.Contains(t, info.Warnings[0], key)
+	}
+	assert.Nil(t, typed.WiFi)
+	assert.Nil(t, typed.Relay)
+
+	maskTypedSecrets(typed)
+	masked, err := json.Marshal(typed)
+	require.NoError(t, err)
+	assert.NotContains(t, string(masked), "made-up-raw-pass")
+}
+
+// A stored value in the form's names, as a template leaves it, is read as such. The form has no light
+// and no action section, so the read says it does not show them.
+func TestTypedReadOfAStoredTemplateShape(t *testing.T) {
+	typed, info := readTyped(t, "SHDM-2", `{"coiot":{"enable":true,"update_period":30},
+		"light":{"lights":[{"id":0,"default_state":"on"}]},"actions":[],"system":{"device":{"eco_mode":true}}}`)
+
+	assertJSON(t, `{"enable":true,"update_period":30}`, typed.CoIoT)
+	require.NotNil(t, typed.System)
+	assert.Equal(t, configuration.BoolPtr(true), typed.System.Device.EcoMode)
+	assert.Empty(t, typed.Raw)
+	assert.Equal(t, []string{"Settings the typed configuration has no place for, not shown: actions, light"}, info.Warnings)
+}
+
+func TestTypedReadOfACoIoTSectionSavedWithTheOldNames(t *testing.T) {
+	typed, info := readTyped(t, "SHSW-25",
+		`{"coiot":{"enabled":true,"server":"coiot.example.net","port":5683,"period":15}}`)
+
+	assert.True(t, info.HasTypedConfig)
+	assert.Empty(t, info.ConvertedFrom, "it is read as it was saved")
+	out, err := json.Marshal(typed)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"coiot":{"enabled":true,"server":"coiot.example.net","port":5683,"period":15}}`, string(out))
+	assert.True(t, NewConfigNormalizer().NormalizeTypedConfig(typed).CoIoT.Enabled)
+}
+
+// The normalized read follows the same reader: lights, the MQTT server with its port, and CoIoT.
+func TestTypedNormalizedReadFollowsTheReader(t *testing.T) {
+	typed, _ := readTyped(t, "SHPLG-S", `{"led_power_disable":true,"led_status_disable":false,
+		"mqtt":{"enable":true,"server":"broker.example.net:1884"},"coiot":{"enabled":true}}`)
+
+	got := NewConfigNormalizer().NormalizeTypedConfig(typed)
+	assert.Equal(t, configuration.BoolPtr(true), got.Raw.LEDPowerDisable)
+	assert.Equal(t, configuration.BoolPtr(false), got.Raw.LEDStatusDisable)
+	assert.Equal(t, "broker.example.net:1884", got.MQTT.Server)
+	assert.True(t, got.CoIoT.Enabled)
+}
+
+// The i3's two push times have no setting apply can write, so they stay whole in the raw part under
+// the device's own names.
+func TestTypedReadKeepsThePushTimesOfAnI3InRaw(t *testing.T) {
+	typed, info := readTyped(t, "SHIX3-1", `{"name":"Hall","inputs":[{"btn_type":"momentary","btn_reverse":0}],
+		"longpush_duration_ms":{"min":800,"max":3000},"multipush_time_between_pushes_ms":{"max":500}}`)
+
+	require.NotNil(t, typed.Input)
+	assert.Nil(t, typed.Input.LongPushTime)
+	assert.Nil(t, typed.Input.MultiPushTime)
+	assert.JSONEq(t, `{"longpush_duration_ms":{"min":800,"max":3000},"multipush_time_between_pushes_ms":{"max":500}}`,
+		string(typed.Raw))
+	require.Len(t, info.Warnings, 1)
+	assert.Contains(t, info.Warnings[0], "longpush_duration_ms")
+}
+
+// An access point password read under its old name "key" and saved back keeps the stored password.
+func TestTypedSaveOfTheOldAccessPointKeyKeepsThePassword(t *testing.T) {
+	h, cleanup := typedHandler(t)
+	defer cleanup()
+	id := typedDevice(t, h, `{"wifi_sta":{"enabled":true,"ssid":"testnet","key":"made-up-sta"},`+
+		`"wifi_ap":{"enabled":false,"ssid":"shelly","key":"made-up-ap"}}`)
+
+	put := serve(h.UpdateTypedDeviceConfig, "PUT", "/api/v1/devices/1/config/typed", id,
+		`{"configuration":{"wifi":{"enable":true,"ssid":"testnet","password":"`+secretMask+`",`+
+			`"ap":{"enable":false,"ssid":"shelly","key":"`+secretMask+`"}}}}`)
+	require.Equal(t, http.StatusOK, put.Code, put.Body.String())
+
+	got := storedConfig(t, h, id)
+	assert.Contains(t, got, "made-up-ap")
+	assert.Contains(t, got, "made-up-sta")
+	assert.NotContains(t, got, secretMask)
+}

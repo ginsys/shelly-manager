@@ -121,7 +121,8 @@ func checkReportedMAC(storedMAC, reportedMAC string) error {
 	switch {
 	case stored == "":
 		return fmt.Errorf("%w: the device record has no MAC address, so the device at this address "+
-			"cannot be identified; set it with PUT /api/v1/devices/{id} (field mac)", ErrDeviceIdentity)
+			"cannot be identified; search the network with POST /api/v1/discover, which fills it in, "+
+			"or set it with PUT /api/v1/devices/{id} (field mac)", ErrDeviceIdentity)
 	case reported == "":
 		return fmt.Errorf("%w: the device did not report a MAC address", ErrDeviceIdentity)
 	case stored != reported:

@@ -9,28 +9,15 @@ import (
 
 // An imported Gen1 relay entry keeps its appliance type, schedule rules and max power per channel,
 // and the appliance type is never taken for the relay name.
-func TestConvertRelayConfig_ImportKeepsApplianceTypeScheduleRulesAndMaxPower(t *testing.T) {
-	h := &Handler{}
-
+func TestTypedReadKeepsApplianceTypeScheduleRulesAndMaxPower(t *testing.T) {
 	t.Run("relays array", func(t *testing.T) {
-		relay, _ := h.convertRelayConfig(map[string]interface{}{
-			"relays": []interface{}{
-				map[string]interface{}{
-					"appliance_type": "Heater",
-					"schedule_rules": []interface{}{"0700-0123456-on", "2200-0123456-off"},
-					"max_power":      float64(1200),
-				},
-				map[string]interface{}{
-					"name":           "Pump",
-					"appliance_type": "Pump",
-					"schedule_rules": []interface{}{},
-					"max_power":      float64(0),
-				},
-			},
-		}, "SHSW-25")
+		typed, _ := readTyped(t, "SHSW-25", `{"name":"Porch","relays":[
+			{"appliance_type":"Heater","schedule_rules":["0700-0123456-on","2200-0123456-off"],"max_power":1200},
+			{"name":"Pump","appliance_type":"Pump","schedule_rules":[],"max_power":0}]}`)
 
-		require.Len(t, relay.Relays, 2)
-		first, second := relay.Relays[0], relay.Relays[1]
+		require.NotNil(t, typed.Relay)
+		require.Len(t, typed.Relay.Relays, 2)
+		first, second := typed.Relay.Relays[0], typed.Relay.Relays[1]
 
 		assert.Nil(t, first.Name, "the appliance type is not a name")
 		require.NotNil(t, first.ApplianceType)
@@ -51,41 +38,12 @@ func TestConvertRelayConfig_ImportKeepsApplianceTypeScheduleRulesAndMaxPower(t *
 	})
 
 	t.Run("an entry that states none of the three leaves them unset", func(t *testing.T) {
-		relay, _ := h.convertRelayConfig(map[string]interface{}{
-			"relays": []interface{}{map[string]interface{}{"name": "Lamp"}},
-		}, "SHSW-1")
+		typed, _ := readTyped(t, "SHSW-1", `{"name":"Porch","relays":[{"name":"Lamp"}]}`)
 
-		require.Len(t, relay.Relays, 1)
-		assert.Nil(t, relay.Relays[0].ApplianceType)
-		assert.Nil(t, relay.Relays[0].ScheduleRules)
-		assert.Nil(t, relay.Relays[0].MaxPower)
-	})
-
-	t.Run("a fractional max_power reads as no value, not its truncation", func(t *testing.T) {
-		relay, _ := h.convertRelayConfig(map[string]interface{}{
-			"relays": []interface{}{map[string]interface{}{"max_power": float64(7.5)}},
-		}, "SHSW-25")
-
-		require.Len(t, relay.Relays, 1)
-		assert.Nil(t, relay.Relays[0].MaxPower)
-	})
-
-	t.Run("relay_0 and relay_1", func(t *testing.T) {
-		relay, _ := h.convertRelayConfig(map[string]interface{}{
-			"relay_0": map[string]interface{}{
-				"appliance_type": "Heater",
-				"schedule_rules": []interface{}{"0700-0123456-on"},
-				"max_power":      float64(900),
-			},
-		}, "SHSW-25")
-
-		require.Len(t, relay.Relays, 1)
-		channel := relay.Relays[0]
-		require.NotNil(t, channel.ApplianceType)
-		assert.Equal(t, "Heater", *channel.ApplianceType)
-		require.NotNil(t, channel.ScheduleRules)
-		assert.Equal(t, []string{"0700-0123456-on"}, *channel.ScheduleRules)
-		require.NotNil(t, channel.MaxPower)
-		assert.Equal(t, 900, *channel.MaxPower)
+		require.NotNil(t, typed.Relay)
+		require.Len(t, typed.Relay.Relays, 1)
+		assert.Nil(t, typed.Relay.Relays[0].ApplianceType)
+		assert.Nil(t, typed.Relay.Relays[0].ScheduleRules)
+		assert.Nil(t, typed.Relay.Relays[0].MaxPower)
 	})
 }

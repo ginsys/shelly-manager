@@ -2,6 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"net"
+	"strconv"
+	"strings"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/shelly"
@@ -374,6 +377,10 @@ func (n *ConfigNormalizer) NormalizeTypedConfig(typedConfig *configuration.Typed
 	if typedConfig.MQTT != nil {
 		normalized.MQTT.Enabled = configuration.BoolVal(typedConfig.MQTT.Enable, false)
 		normalized.MQTT.Server = configuration.StringVal(typedConfig.MQTT.Server, "")
+		// A reading of the device itself holds the broker as "host:port".
+		if port := typedConfig.MQTT.Port; port != nil && normalized.MQTT.Server != "" && !strings.Contains(normalized.MQTT.Server, ":") {
+			normalized.MQTT.Server = net.JoinHostPort(normalized.MQTT.Server, strconv.Itoa(*port))
+		}
 		normalized.MQTT.User = configuration.StringVal(typedConfig.MQTT.User, "")
 		normalized.MQTT.KeepAlive = configuration.IntVal(typedConfig.MQTT.KeepAlive, 0)
 	}
@@ -408,8 +415,18 @@ func (n *ConfigNormalizer) NormalizeTypedConfig(typedConfig *configuration.Typed
 		normalized.Cloud.Enabled = configuration.BoolVal(typedConfig.Cloud.Enable, false)
 	}
 
-	if typedConfig.CoIoT != nil {
-		normalized.CoIoT.Enabled = typedConfig.CoIoT.Enabled
+	if coiot := typedConfig.CoIoT; coiot != nil {
+		normalized.CoIoT.Enabled = configuration.BoolVal(coiot.Enable, configuration.BoolVal(coiot.Enabled, false))
+	}
+
+	// The form names a light by what it shows; the normalized form by the device's "disable" flags.
+	if led := typedConfig.LED; led != nil {
+		if led.PowerIndication != nil {
+			normalized.Raw.LEDPowerDisable = configuration.BoolPtr(!*led.PowerIndication)
+		}
+		if led.NetworkIndication != nil {
+			normalized.Raw.LEDStatusDisable = configuration.BoolPtr(!*led.NetworkIndication)
+		}
 	}
 
 	if typedConfig.Relay != nil {
@@ -551,6 +568,14 @@ func (n *ConfigNormalizer) NormalizeTypedConfig(typedConfig *configuration.Typed
 				normalized.Raw.Additional[key] = value
 			}
 		}
+	}
+
+	// Eco mode is a flat flag of a Gen1 reading. A Gen2 document has none.
+	var document map[string]interface{}
+	_ = json.Unmarshal(typedConfig.Raw, &document) // no raw part, or one that is no object: no Gen2 document
+	if system := typedConfig.System; system != nil && system.Device != nil &&
+		normalized.Raw.EcoModeEnabled == nil && !isGen2Document(document) {
+		normalized.Raw.EcoModeEnabled = system.Device.EcoMode
 	}
 
 	return normalized

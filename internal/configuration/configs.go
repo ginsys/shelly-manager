@@ -297,12 +297,14 @@ type Schedule struct {
 	Target  string   `json:"target"` // component ID or "all"
 }
 
-// CoIoTConfig represents CoIoT protocol configuration
+// CoIoTConfig is the CoIoT section of the typed configuration. It has the names of
+// CoIoTConfiguration, and still reads the four names a configuration saved before them holds.
 type CoIoTConfig struct {
-	Enabled bool   `json:"enabled"`
-	Server  string `json:"server"`
-	Port    int    `json:"port"`
-	Period  int    `json:"period"` // seconds
+	CoIoTConfiguration
+	Enabled *bool   `json:"enabled,omitempty"`
+	Server  *string `json:"server,omitempty"`
+	Port    *int    `json:"port,omitempty"`
+	Period  *int    `json:"period,omitempty"`
 }
 
 // EnergyMeterConfig represents energy consumption tracking
