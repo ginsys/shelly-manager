@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -60,9 +61,21 @@ func TestConfig() *config.Config {
 
 var testDbMutex sync.Mutex
 
-// testDatabaseTemplate is the content of one new, closed test database, made once per test program.
-// A new database runs every upgrade step, which costs far more than opening a copy of a finished one.
-var testDatabaseTemplate = sync.OnceValues(func() ([]byte, error) {
+// testDatabaseTemplates hold the content of one new, closed test database, each made once per test
+// program. A new database runs every upgrade step, which costs far more than opening a copy of a
+// finished one. The test mode has its own, because it changes the schema: it makes no foreign keys.
+var testDatabaseTemplates = map[bool]func() ([]byte, error){
+	false: sync.OnceValues(newTestDatabaseContent),
+	true:  sync.OnceValues(newTestDatabaseContent),
+}
+
+// testDatabaseTemplate is the template for the mode the environment names now.
+func testDatabaseTemplate() ([]byte, error) {
+	return testDatabaseTemplates[os.Getenv("SHELLY_SECURITY_VALIDATION_TEST_MODE") == "true"]()
+}
+
+// newTestDatabaseContent upgrades a new database, closes it and returns its file's content.
+func newTestDatabaseContent() ([]byte, error) {
 	dir, err := os.MkdirTemp("", "test-template-*")
 	if err != nil {
 		return nil, err
@@ -73,15 +86,19 @@ var testDatabaseTemplate = sync.OnceValues(func() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := manager.Close(); err != nil {
+	if err = manager.Close(); err != nil {
 		return nil, err
 	}
 	// The copy is of the main file only: what is still in the write-ahead log would be missing.
-	if info, err := os.Stat(file + "-wal"); err == nil && info.Size() > 0 {
+	info, err := os.Stat(file + "-wal")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err == nil && info.Size() > 0 {
 		return nil, fmt.Errorf("the closed template keeps %d bytes in its write-ahead log", info.Size())
 	}
 	return os.ReadFile(file)
-})
+}
 
 // openTestDatabase opens the database in file with the settings of a test database.
 // A test database needs no protection against a power cut, so it makes no disk syncs.
