@@ -207,11 +207,19 @@ describe('buildTemplateBody', () => {
   }
 
   it('leaves out and names what apply cannot write on the model, and keeps the list ids', () => {
-    const { config, cannotWrite } = buildTemplateBody(reading, marked, ['cloud', 'input', 'color'])
+    const { config, cannotWrite, notOffered } = buildTemplateBody(reading, marked, ['cloud', 'input', 'color'])
 
     expect(config).toEqual({ cloud: { enable: true }, input: { inputs: [{ id: 0, inverted: false }] } })
-    // color is no section of this model, so there is nothing of it to name.
-    expect(cannotWrite).toEqual(['cloud.server', 'cloud.interval', 'input.inputs.0.type', 'input.order'])
+    expect(cannotWrite).toEqual(['cloud.server', 'input.inputs.0.type', 'input.order'])
+    // A key the form lacks is not known to be unwritable (a Gen2 apply writes wifi.ap, which no form
+    // holds). color is no section of this model, so there is nothing of it to name.
+    expect(notOffered).toEqual(['cloud.interval'])
+  })
+
+  it('names what the form lacks when nothing of its section is left to tick', () => {
+    const only = { cloud: { interval: 5 } }
+
+    expect(buildTemplateBody(only, marked, []).notOffered).toEqual(['cloud.interval'])
   })
 
   it('names it too when nothing of its section is left to tick', () => {

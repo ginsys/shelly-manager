@@ -46,8 +46,9 @@ function newWalk(schema: ConfigSchema): Walk {
 // Copies the part of value that the schema names, at every depth, and nothing else: a key the schema
 // lacks is dropped (the server refuses a template key it does not know), a masked value is dropped
 // and recorded, a per-device path is dropped and recorded, and so is a value outside the schema's
-// enum (a device can hold one that apply refuses). A setting apply cannot write on the model, marked
-// false or missing from a section of its schema, is dropped and recorded; a list id stays. It answers undefined when nothing is left, so an
+// enum (a device can hold one that apply refuses). A setting marked false, which apply cannot write
+// on the model, is dropped and recorded; a list id stays. A key missing from a section of the schema
+// is recorded with the values the form does not offer. It answers undefined when nothing is left, so an
 // empty object or list never reaches the body.
 function project(value: unknown, schema: SchemaProperty | undefined, path: string, walk: Walk): unknown {
   const generic = path.replace(/\.\d+(?=\.|$)/g, '.*')
@@ -60,12 +61,16 @@ function project(value: unknown, schema: SchemaProperty | undefined, path: strin
     return undefined
   }
   if (value === null || value === undefined) return undefined
-  const refused = !schema || (schema['x-applicable'] === false && !generic.endsWith('.id'))
-  if (walk.judge && refused && path.includes('.')) {
+  if (!schema) {
+    // The form has no field for it, which does not say that apply cannot write it. A whole section
+    // that the model lacks is not named.
+    if (walk.judge && path.includes('.')) walk.notOffered.push(path)
+    return undefined
+  }
+  if (walk.judge && schema['x-applicable'] === false && !generic.endsWith('.id')) {
     walk.cannotWrite.push(path)
     return undefined
   }
-  if (!schema) return undefined
 
   if (Array.isArray(value)) {
     if (!schema.items) return undefined
