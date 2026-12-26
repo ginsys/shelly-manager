@@ -88,7 +88,8 @@ POST /api/v1/export
 
 The generic export, its preview and the GitOps export replace every saved
 secret with the marker `[REDACTED]`: the values under a secret-named key (a
-name that contains `pass`, `pwd`, `psk`, `secret` or `token`, or ends in `key`)
+name that contains `pass`, `pwd`, `psk`, `secret` or `token`, or ends in `key`,
+and `pin_code`)
 in the device settings, the device configurations, the templates and the
 template variables. This holds for the JSON, YAML, GitOps and SMA plugins. A
 secret under a key that holds a list or an object is replaced throughout. An

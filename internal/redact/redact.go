@@ -13,10 +13,13 @@ import (
 const Placeholder = "********"
 
 // IsKey reports whether a JSON key names a secret value: a name that contains pass, pwd, psk,
-// secret or token, or that ends in key. A key that merely looks like one is masked, and that costs
-// a masked display and nothing else.
+// secret or token, or that ends in key, and pin_code, the PIN of a Gen1 device. A key that merely
+// looks like one is masked, and that costs a masked display and nothing else.
 func IsKey(key string) bool {
 	k := strings.ToLower(key)
+	if k == "pin_code" {
+		return true
+	}
 	for _, word := range []string{"pass", "pwd", "psk", "secret", "token"} {
 		if strings.Contains(k, word) {
 			return true

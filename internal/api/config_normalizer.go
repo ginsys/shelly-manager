@@ -396,19 +396,20 @@ func (n *ConfigNormalizer) NormalizeTypedConfig(typedConfig *configuration.Typed
 		normalized.Device.MAC = configuration.StringVal(typedConfig.System.Device.MAC, "")
 		normalized.Time.Timezone = configuration.StringVal(typedConfig.System.Device.Timezone, "")
 
-		if typedConfig.System.Device.Discoverable != nil && *typedConfig.System.Device.Discoverable {
-			discoverable := *typedConfig.System.Device.Discoverable
-			normalized.Raw.Discoverable = &discoverable
-		}
+		normalized.Raw.Discoverable = typedConfig.System.Device.Discoverable
 
 		if typedConfig.System.Location != nil {
 			normalized.Location.Lat = configuration.Float64Val(typedConfig.System.Location.Latitude, 0)
 			normalized.Location.Lng = configuration.Float64Val(typedConfig.System.Location.Longitude, 0)
 		}
+	}
 
-		if typedConfig.System.SNTP != nil {
-			normalized.SNTP.Server = typedConfig.System.SNTP.Server
-		}
+	if typedConfig.System != nil && typedConfig.System.SNTP != nil {
+		normalized.SNTP.Server = typedConfig.System.SNTP.Server
+	}
+
+	if power := typedConfig.PowerMetering; power != nil {
+		normalized.Raw.MaxPower = power.MaxPower
 	}
 
 	if typedConfig.Cloud != nil {

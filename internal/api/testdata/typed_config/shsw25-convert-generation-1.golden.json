@@ -105,6 +105,7 @@
         "batch_id": 1,
         "hw_revision": "prod-1.0"
       },
+      "max_power": 0,
       "pin_code": "",
       "time": "09:15",
       "tz_dst": false,
@@ -127,7 +128,7 @@
     "has_raw_config": true,
     "converted_from": "raw",
     "warnings": [
-      "Unconverted settings stored in raw field: build_info, fw, hwinfo, pin_code, time, tz_dst, tz_dst_auto, tz_utc_offset, tzautodetect, wifi_sta1"
+      "Unconverted settings stored in raw field: build_info, fw, hwinfo, max_power, pin_code, time, tz_dst, tz_dst_auto, tz_utc_offset, tzautodetect, wifi_sta1"
     ]
   }
 }
