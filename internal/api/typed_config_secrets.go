@@ -240,8 +240,8 @@ func keepOmittedIn(cur, stored any) error {
 }
 
 // storedTypedConfig returns the typed form of the configuration stored for a device, or nil when
-// none is stored or it cannot be read as one, and whether what is stored is a reading that names an
-// access point ("wifi_ap", a name only a device uses).
+// none is stored or it cannot be read as one, and whether what is stored is a reading whose access
+// point password is under the device's own name: "wifi_ap" with a "key" and no "pass".
 func (h *Handler) storedTypedConfig(id uint, device *database.Device) (*configuration.TypedConfiguration, bool) {
 	stored, err := h.Service.GetDeviceConfig(id)
 	if err != nil {
@@ -251,6 +251,9 @@ func (h *Handler) storedTypedConfig(id uint, device *database.Device) (*configur
 	if err != nil {
 		return nil, false
 	}
-	var document map[string]json.RawMessage
-	return typed, json.Unmarshal(stored.Config, &document) == nil && document["wifi_ap"] != nil
+	var document struct {
+		AccessPoint map[string]json.RawMessage `json:"wifi_ap"`
+	}
+	return typed, json.Unmarshal(stored.Config, &document) == nil &&
+		document.AccessPoint["key"] != nil && document.AccessPoint["pass"] == nil
 }
