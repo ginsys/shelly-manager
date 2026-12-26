@@ -222,7 +222,7 @@ func (s *Service) readDeviceConfigData(deviceID uint, client shelly.Client) (jso
 		"model":         info.Model,
 		"firmware":      firmware,
 		"mac":           info.MAC,
-		"imported_at":   time.Now().Format(time.RFC3339),
+		"imported_at":   time.Now().Format(time.RFC3339Nano),
 		"import_source": "device",
 	}
 
@@ -623,7 +623,7 @@ func (s *Service) DeleteTemplate(templateID uint) error {
 // GetConfigHistory gets the configuration history for a device
 func (s *Service) GetConfigHistory(deviceID uint, limit int) ([]ConfigHistory, error) {
 	var history []ConfigHistory
-	query := s.db.Where("device_id = ?", deviceID).Order("created_at DESC")
+	query := s.db.Where("device_id = ?", deviceID).Order("created_at DESC, id DESC")
 
 	if limit > 0 {
 		query = query.Limit(limit)

@@ -182,6 +182,20 @@ func TestTypedReadSinceBefore(t *testing.T) {
 		assert.Empty(t, since, body)
 	})
 
+	t.Run("a row written late is not about an equal reading after it", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(plugReading)
+		read(plugChanged)
+		read(plugChanged)
+		stored, err := h.Service.GetDeviceConfig(1)
+		require.NoError(t, err)
+		row := newestRow(t, h)
+		require.NoError(t, h.DB.GetDB().Model(&row).Update("created_at", stored.LastSynced.Add(time.Second)).Error)
+
+		since, _ := sinceBefore(t, h, id)
+		assert.JSONEq(t, `{"changed":false}`, string(since))
+	})
+
 	t.Run("a row of the reading before with the same time is not this reading's", func(t *testing.T) {
 		h, id, read := typedPlug(t)
 		read(plugReading)
