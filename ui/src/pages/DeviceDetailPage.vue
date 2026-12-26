@@ -246,9 +246,11 @@ const showRenameDialog = ref(false)
 const renameFormRef = ref<InstanceType<typeof DeviceRenameForm> | null>(null)
 // A failed control command shows under the toolbar. A failed save shows inside the rename dialog,
 // which is open and covers the page when it happens.
-// A failure after the page was left goes to the app notice. While the rename dialog is open the catch
-// blocks send a failure to `saveError`, inside the dialog, so no panel is covered.
-const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError()
+// A failure after the page was left goes to the app notice, and so does one for the page panel while
+// the dialog covers it: the refusal of a save whose dialog was replaced by a new one.
+const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError(
+  () => showRenameDialog.value
+)
 const { error: saveError, setError: setSaveError, clearError: clearSaveError } = usePageError()
 const abortController = new AbortController()
 let refreshInterval: ReturnType<typeof setInterval> | null = null
@@ -372,7 +374,7 @@ async function settingsReadFailure(e: any): Promise<string> {
   if (status === 409) {
     return `${could}: this record has no MAC address, or another device answers at its address. ` +
       'Without a MAC address, first check that the record\'s address is still this device\'s. ' +
-      'If it is not, delete the record on the Devices page, which also deletes its stored login, and search again. ' +
+      'If it is not, delete the record on the Devices page, which also deletes its stored login and settings, and search again. ' +
       'Otherwise "Search for devices" on the Devices page corrects the record.'
   }
   switch (await errorEnvelopeDetails(e?.response?.data)) {
@@ -533,7 +535,7 @@ async function handleRenameSubmit(name: string) {
   const form = renameFormRef.value
   try {
     await updateDevice(id, { name, updated_at: editedDevice.value?.updated_at })
-    showRenameDialog.value = false
+    if (renameFormRef.value === form) showRenameDialog.value = false
     await fetchDevice()
   } catch (e: any) {
     // The panel shows the failure; the empty text only gives the form's button back.
@@ -541,7 +543,7 @@ async function handleRenameSubmit(name: string) {
     const context = { action: 'Save device', resource: 'Device', resourceId: id }
     // The dialog shows its own failure. When it was closed while the save was open, nothing shows
     // that panel, so the failure goes to the page panel.
-    if (showRenameDialog.value) setSaveError(e, context)
+    if (renameFormRef.value === form) setSaveError(e, context)
     else setActionError(e, context)
   }
 }

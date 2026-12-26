@@ -138,7 +138,7 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     ['another device or no MAC', failed(409, 'read_failed'),
       `${could}: this record has no MAC address, or another device answers at its address. ` +
       'Without a MAC address, first check that the record\'s address is still this device\'s. ' +
-      'If it is not, delete the record on the Devices page, which also deletes its stored login, and search again. ' +
+      'If it is not, delete the record on the Devices page, which also deletes its stored login and settings, and search again. ' +
       'Otherwise "Search for devices" on the Devices page corrects the record.'],
     ['the request deadline passed', failed(408),
       'Reading the settings took too long. It can still finish. Wait a little before you press the button again.'],

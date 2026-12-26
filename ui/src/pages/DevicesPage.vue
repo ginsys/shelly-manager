@@ -175,8 +175,10 @@
     <div v-if="showCreateDialog || renamedDevice" class="modal-overlay" @click.self="closeDialogs">
       <div class="dialog-card">
         <h2>{{ renamedDevice ? 'Rename Device' : 'Add New Device' }}</h2>
+        <!-- Keyed by device: the form takes its name once, and another row can be picked by keyboard. -->
         <DeviceRenameForm
           v-if="renamedDevice"
+          :key="renamedDevice.id"
           ref="deviceFormRef"
           :name="renamedDevice.name || ''"
           @submit="handleRenameSubmit"
@@ -354,15 +356,17 @@ function handleRename(device: Device) {
 }
 
 async function saveDevice(save: () => Promise<unknown>) {
+  // The form that sends: a dialog closed and opened again meanwhile holds another one.
+  const form = deviceFormRef.value
   try {
     await save()
-    closeDialogs()
+    if (deviceFormRef.value === form) closeDialogs()
     await store.fetchDevices()
   } catch (e: any) {
-    // The dialog shows its own failure. With the dialog gone (cancelled, or the page left) there is
-    // no form to tell, so the failure goes to the page panel, or to the notice once the page is gone.
-    if (deviceFormRef.value) {
-      deviceFormRef.value.setError(e?.message || 'Operation failed')
+    // The dialog shows its own failure. With that dialog gone (cancelled, replaced, or the page
+    // left) the failure goes to the page panel, or to the notice where the panel cannot be seen.
+    if (form && deviceFormRef.value === form) {
+      form.setError(e?.message || 'Operation failed')
     } else {
       setActionError(e, { action: 'Save device', resource: 'Device' })
     }
