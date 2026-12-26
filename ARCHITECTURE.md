@@ -75,6 +75,7 @@ Flow E. Set up one new device from the web page. The page creates a `provision_n
 |---|---|
 | Apply refuses a setting it cannot write, before it touches the device. | `TestApplyDesiredConfig_RefusesUnsupportedSettingsBeforeWriting` in `internal/configuration/apply_service_test.go`, `TestDeviceSchemaApplicableMatchesApply` in `internal/configuration/device_schema_test.go` |
 | The settings the template page says apply refuses are those apply refuses with the template on the device. | `TestFitTemplate_AgreesWithApply` in `internal/configuration/template_fit_test.go` |
+| A "Not on" note in the form of a global or group template means apply refuses every value of that setting on the device type. It is worked out at each request and not stored. | `TestNotOnMatchesApply` in `internal/configuration/not_on_test.go`, which names the exceptions |
 | Apply writes nothing to a device whose MAC differs. | `TestApplyDesiredConfig_RefusesADeviceWithAnotherMAC` in `internal/configuration/apply_identity_test.go` |
 | One apply per device at a time in a server. Across server copies, only with PostgreSQL or MySQL and a pool of more than one connection. | `TestApplyLockProviders_*` in `internal/configuration/apply_lock_test.go` |
 | A device is "applied" only when the read-back matches and nothing changed meanwhile. | `TestApplyDesiredConfig_CloudStaysPendingWhenDeviceKeepsTheOldFlag` (read-back) and `TestApplyDesiredConfig_ConfigChangedDuringApplyStaysPending` (change meanwhile), both in `internal/configuration/apply_service_test.go` |

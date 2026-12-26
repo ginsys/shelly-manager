@@ -1,6 +1,7 @@
 <template>
-  <fieldset v-if="isGroup" class="group" :data-path="key">
+  <fieldset v-if="isGroup" class="group" :data-path="key" :aria-describedby="describedBy">
     <legend>{{ label }}</legend>
+    <p v-if="notOn" :id="noteId" class="field-not-on" data-note="not-on">{{ notOn }}</p>
     <p v-if="schema.description" class="field-hint">{{ schema.description }}</p>
     <ConfigSchemaField
       v-for="(childSchema, childName) in fields"
@@ -18,8 +19,9 @@
     />
   </fieldset>
 
-  <fieldset v-else-if="isItemList" class="group item-list" :data-path="key">
+  <fieldset v-else-if="isItemList" class="group item-list" :data-path="key" :aria-describedby="describedBy">
     <legend>{{ label }}</legend>
+    <p v-if="notOn" :id="noteId" class="field-not-on" data-note="not-on">{{ notOn }}</p>
     <p v-if="schema.description" class="field-hint">{{ schema.description }}</p>
     <ConfigSchemaField
       v-for="id in itemIds"
@@ -47,11 +49,13 @@
       <span v-if="overridden" class="tag override">Override</span>
       <span v-if="readOnly" class="tag readonly-tag">Not applied</span>
     </div>
+    <p v-if="notOn" :id="noteId" class="field-not-on" data-note="not-on">{{ notOn }}</p>
     <p v-if="schema.description" class="field-hint">{{ schema.description }}</p>
 
     <select
       v-if="choices"
       :id="inputId"
+      :aria-describedby="describedBy"
       class="form-select"
       :value="overridden ? enumIndex(override) : ''"
       :disabled="readOnly"
@@ -64,6 +68,7 @@
     <input
       v-else-if="schema.type === 'integer' || schema.type === 'number'"
       :id="inputId"
+      :aria-describedby="describedBy"
       type="number"
       class="form-input"
       :value="boxValue"
@@ -80,6 +85,7 @@
     <textarea
       v-else-if="isLineList"
       :id="inputId"
+      :aria-describedby="describedBy"
       class="form-textarea"
       rows="3"
       :value="linesText"
@@ -93,6 +99,7 @@
     <textarea
       v-else-if="schema.type === 'array' || schema.type === 'object'"
       :id="inputId"
+      :aria-describedby="describedBy"
       class="form-textarea"
       rows="3"
       :value="jsonValue"
@@ -104,6 +111,7 @@
     <input
       v-else
       :id="inputId"
+      :aria-describedby="describedBy"
       :type="schema.format === 'password' ? 'password' : 'text'"
       class="form-input"
       :value="boxValue"
@@ -144,6 +152,7 @@ import {
   isItem,
   itemKey,
   listIds,
+  notOnText,
   pathKey,
   SAVED_SECRET_MASK,
   sourceKey,
@@ -176,6 +185,11 @@ const emit = defineEmits<{
 const key = computed(() => pathKey(props.path))
 const inputId = computed(() => `cfg-${key.value.replace(/\./g, '-')}`)
 const label = computed(() => props.legend || props.schema.title || formatLabel(props.name))
+
+// The note of a section is written by the editor, under the section's header.
+const notOn = computed(() => (props.path.length > 1 ? notOnText(props.schema['x-not-on']) : ''))
+const noteId = computed(() => `${inputId.value}-not-on`)
+const describedBy = computed(() => (notOn.value ? noteId.value : undefined))
 const isGroup = computed(() => props.schema.type === 'object' && !!props.schema.properties)
 
 // The id of a list item says which item it is. It is no field to set or reset: an item without it
@@ -400,6 +414,7 @@ function onJsonInput(text: string) {
 .tag.readonly-tag { background: #f1f5f9; color: #64748b; }
 .field-hint, .field-inherited, .field-note, .field-error { font-size: 12px; margin: 0; }
 .field-hint, .field-inherited, .field-note { color: #64748b; }
+.field-not-on { font-size: 12px; margin: 0; color: #92400e; }
 .field-error { color: #b91c1c; }
 .field-actions { display: flex; gap: 12px; }
 .link-btn { border: none; background: none; padding: 0; color: #2563eb; cursor: pointer; font-size: 12px; }

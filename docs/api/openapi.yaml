@@ -2913,6 +2913,60 @@ paths:
         '204':
           description: Template deleted
 
+  /api/v1/config/schema:
+    get:
+      tags: [Templates]
+      summary: The schema of a configuration form
+      description: >-
+        The schema of one model (device_type), one device (device_id) or a global or group template
+        (scope); without a parameter the generic schema. A template schema also names, from stored
+        records only, the device types that cannot take a setting.
+      operationId: getConfigurationSchema
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: device_type
+          in: query
+          schema:
+            type: string
+        - name: device_id
+          in: query
+          schema:
+            type: integer
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [global, group]
+      responses:
+        '200':
+          description: A JSON Schema with x- keys
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          x-type-check:
+                            type: object
+                            description: With scope only. The known devices, and those of unknown type among them.
+                            properties:
+                              devices:
+                                type: integer
+                              unknown:
+                                type: integer
+                          properties:
+                            type: object
+                            description: >-
+                              The sections. With scope, a node at any depth carries x-not-on, a list of
+                              device_type, name and devices, when a type in use cannot take it.
+                            additionalProperties: true
+
   /api/v1/config/template-fit:
     get:
       tags: [Templates]

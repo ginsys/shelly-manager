@@ -44,10 +44,6 @@ func gen2Samples(leaf map[string]interface{}) []interface{} {
 	return []interface{}{sampleValue(leaf)}
 }
 
-// gen2OneSidedPaths are the fields apply accepts for some values only and the schema leaves unmarked
-// on purpose: apply refuses wifi.enable false, so the form must not offer the switch.
-var gen2OneSidedPaths = map[string]bool{"wifi.enable": true}
-
 // TestGen2DeviceSchemaApplicableMatchesApply sets each field of the Gen2 schema alone, and each word of
 // an enum in turn, and asks the Gen2 refusal check whether it would write it. A field is applicable
 // exactly when apply accepts every value probed, and a field that is not applicable has no accepted one.
@@ -71,12 +67,13 @@ func TestGen2DeviceSchemaApplicableMatchesApply(t *testing.T) {
 			}
 		}
 		marked := leaf[SchemaKeyApplicable] == true
+		_, oneSided := gen2OneSidedPaths[path]
 		switch {
 		case marked && refused > 0:
 			t.Errorf("%s: marked applicable, but apply refuses %d of %d values", path, refused, accepted+refused)
-		case gen2OneSidedPaths[path] && (marked || accepted == 0 || refused == 0):
+		case oneSided && (marked || accepted == 0 || refused == 0):
 			t.Errorf("%s: named one-sided, but it is marked or apply no longer accepts only some values", path)
-		case !marked && accepted > 0 && !gen2OneSidedPaths[path]:
+		case !marked && accepted > 0 && !oneSided:
 			t.Errorf("%s: marked not applicable, but apply accepts %d of %d values", path, accepted, accepted+refused)
 		}
 		if marked {

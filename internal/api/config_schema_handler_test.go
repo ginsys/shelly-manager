@@ -157,6 +157,44 @@ func TestConfigSchemaForGlobalTemplate(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, code)
 }
 
+// The schema of a global or group template names, at a setting, the stored devices' types that
+// cannot take it. The schema of one model or one device says it with x-applicable and names nobody.
+func TestConfigSchemaOfATemplateNamesTheTypesThatCannotTakeASetting(t *testing.T) {
+	handler, cleanup := setupTestHandler(t)
+	defer cleanup()
+
+	for i, settings := range []string{
+		`{"model":"SHPLG-S","gen":1}`,
+		`{"model":"SHIX3-1","gen":1}`,
+		`{"model":"SHIX3-1","gen":1}`,
+		`{"model":"SHIX3-1"}`, // no generation: apply could build no client for it
+	} {
+		require.NoError(t, handler.DB.AddDevice(&database.Device{
+			IP: fmt.Sprintf("192.0.2.%d", 30+i), MAC: fmt.Sprintf("AA:BB:CC:DD:EF:%02d", i),
+			Type: "Shelly", Name: fmt.Sprintf("device-%d", i), Settings: settings,
+		}))
+	}
+
+	for _, scope := range []string{"global", "group"} {
+		code, data := getSchema(t, handler, "?scope="+scope)
+		require.Equal(t, http.StatusOK, code)
+		assert.Equal(t, map[string]interface{}{"devices": 4.0, "unknown": 1.0}, data["x-type-check"], scope)
+		section := data["properties"].(map[string]interface{})["power_metering"].(map[string]interface{})
+		assert.Equal(t, []interface{}{
+			map[string]interface{}{"device_type": "SHIX3-1", "name": "Shelly i3", "devices": 2.0},
+		}, section["x-not-on"], scope)
+	}
+
+	for _, query := range []string{"?device_type=SHIX3-1", "?device_id=2"} {
+		code, data := getSchema(t, handler, query)
+		require.Equal(t, http.StatusOK, code)
+		body, err := json.Marshal(data)
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), "x-not-on", query)
+		assert.NotContains(t, string(body), "x-type-check", query)
+	}
+}
+
 func TestConfigSchemaParameterErrors(t *testing.T) {
 	handler, cleanup := setupTestHandler(t)
 	defer cleanup()

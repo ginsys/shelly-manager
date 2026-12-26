@@ -9,6 +9,16 @@ export interface ConfigSchema {
   // Device-type schema only: the model it was built for, and whether apply supports the model.
   'x-device-type'?: string
   'x-apply-supported'?: boolean
+  // Global or group template schema only: how many devices the server knows, and how many of them
+  // are of a type it cannot judge.
+  'x-type-check'?: { devices: number; unknown: number }
+}
+
+// One device type that cannot take a setting of a template (`x-not-on`).
+export interface NotOnType {
+  device_type: string
+  name: string
+  devices: number
 }
 
 export interface SchemaProperty {
@@ -39,6 +49,8 @@ export interface SchemaProperty {
   // Device-type schema only (GET /config/schema?device_id=...): false when apply cannot write
   // the field to the device yet. The generic schema omits it.
   'x-applicable'?: boolean
+  // Global or group template schema only: the device types in use that cannot take this node.
+  'x-not-on'?: NotOnType[]
 }
 
 // The body of GET /devices/{id}/capabilities. The server sends it bare, with no
