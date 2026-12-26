@@ -150,6 +150,16 @@ describe('Device page tabs', () => {
     expect(wrapper.get('nav [aria-current="page"]').text()).toBe('Overview')
   })
 
+  // On and Off switch relay 0, and the server lists a device's relays in no fixed order.
+  it('shows the state of the relay that On and Off switch, wherever it stands in the list', async () => {
+    vi.mocked(getDeviceStatus).mockResolvedValue({
+      online: true, switches: [{ id: 1, output: true }, { id: 0, output: false }],
+    } as never)
+    const { wrapper } = await open('/devices/7')
+
+    expect(wrapper.get('[data-testid="device-head"]').text()).toContain('Switch is off · 12.4 W')
+  })
+
   it('contacts no device for the settings until the Settings tab is opened, and then once', async () => {
     const { router, wrapper } = await open('/devices/7')
     const click = async (to: string) => {
