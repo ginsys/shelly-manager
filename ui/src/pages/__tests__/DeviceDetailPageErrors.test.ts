@@ -80,7 +80,7 @@ describe('DeviceDetailPage shows a failed action as an error panel', () => {
     const wrapper = await openPage()
 
     await wrapper.get('button[title="Edit Device"]').trigger('click')
-    await wrapper.get('.modal-dialog .btn-primary').trigger('click')
+    await wrapper.get('.modal-dialog form').trigger('submit')
     await flushPromises()
 
     const panel = wrapper.get('.modal-dialog [data-testid="device-save-error"]')
@@ -122,9 +122,9 @@ describe('DeviceDetailPage shows a failed action as an error panel', () => {
     )
     const wrapper = await openPage()
     await wrapper.get('button[title="Edit Device"]').trigger('click')
-    await wrapper.get('.modal-dialog .btn-primary').trigger('click')
+    await wrapper.get('.modal-dialog form').trigger('submit')
     await flushPromises() // the save is open
-    await wrapper.get('.modal-dialog .btn-secondary').trigger('click')
+    await wrapper.get('.modal-dialog .secondary-button').trigger('click')
     expect(wrapper.find('.modal-dialog').exists()).toBe(false)
 
     rejectSave(new Error('the device changed meanwhile'))
@@ -141,10 +141,10 @@ describe('DeviceDetailPage shows a failed action as an error panel', () => {
     vi.mocked(updateDevice).mockRejectedValue(new Error('the device changed meanwhile'))
     const wrapper = await openPage()
     await wrapper.get('button[title="Edit Device"]').trigger('click')
-    await wrapper.get('.modal-dialog .btn-primary').trigger('click')
+    await wrapper.get('.modal-dialog form').trigger('submit')
     await flushPromises()
     expect(wrapper.find('[data-testid="device-save-error"]').exists()).toBe(true)
-    await wrapper.get('.modal-dialog .btn-secondary').trigger('click')
+    await wrapper.get('.modal-dialog .secondary-button').trigger('click')
 
     await wrapper.get('button[title="Edit Device"]').trigger('click')
 
@@ -198,7 +198,7 @@ describe('DeviceDetailPage failures after the page was left', () => {
     )
     const wrapper = await openPage()
     await wrapper.get('button[title="Edit Device"]').trigger('click')
-    await wrapper.get('.modal-dialog .btn-primary').trigger('click')
+    await wrapper.get('.modal-dialog form').trigger('submit')
     await flushPromises() // the save is open
     wrapper.unmount()
 

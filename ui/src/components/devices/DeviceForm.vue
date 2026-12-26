@@ -1,5 +1,7 @@
 <template>
   <form @submit.prevent="handleSubmit" class="device-form">
+    <p v-if="isEdit" class="edit-scope">This changes the entry in Shelly Manager. Nothing is sent to the device.</p>
+
     <div class="form-group">
       <label for="name">Device Name *</label>
       <input
@@ -165,6 +167,7 @@ defineExpose({
 
 <style scoped>
 .device-form { max-width: 500px; }
+.edit-scope { margin: 0 0 16px; font-size: 14px; color: #64748b; }
 .form-group { margin-bottom: 16px; }
 .form-group label { display: block; font-weight: 500; color: #374151; margin-bottom: 6px; }
 .form-input { width: 100%; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-family: inherit; font-size: 14px; }

@@ -81,9 +81,9 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     await flushPromises()
 
     expect((wrapper.get('.modal-overlay input').element as HTMLInputElement).value).toBe('Kitchen')
-    await wrapper.get('.modal-overlay .btn-primary').trigger('click')
+    await wrapper.get('.modal-overlay form').trigger('submit')
     await flushPromises()
-    expect(vi.mocked(updateDevice)).toHaveBeenCalledWith('7', { name: 'Kitchen', settings: '{}', updated_at: 'before' })
+    expect(vi.mocked(updateDevice)).toHaveBeenCalledWith('7', { name: 'Kitchen', updated_at: 'before' })
   })
 
   it('keeps one device reading while the read of another ends', async () => {
