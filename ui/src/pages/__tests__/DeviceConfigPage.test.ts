@@ -290,6 +290,19 @@ describe('DeviceConfigPage "On the device"', () => {
     expect(card(wrapper).get('[data-testid="reading-load-error"]').text()).toContain('keep changing')
   })
 
+  it('says when it is not known what changed since the reading before', async () => {
+    vi.mocked(getTypedReading).mockResolvedValueOnce(typed({ since_before: undefined }) as any)
+    const { wrapper } = await mountPage()
+    expect(card(wrapper).get('[data-testid="reading-since"]').text()).toBe(
+      'What changed since the reading before is not known.',
+    )
+
+    // Where the typed reading itself fails, its error says so already.
+    vi.mocked(getTypedReading).mockRejectedValueOnce(new Error('database is locked'))
+    await refresh(wrapper)
+    expect(card(wrapper).find('[data-testid="reading-since"]').exists()).toBe(false)
+  })
+
   it('names a removed list item by what it was', async () => {
     vi.mocked(getTypedReading).mockResolvedValue(
       typed({
@@ -520,21 +533,18 @@ describe('DeviceConfigPage reading after an apply', () => {
     expect(wrapper.find('[data-testid="reading-error"]').exists()).toBe(false)
   })
 
-  it('keeps the note of a second apply when the read after the first one ends', async () => {
-    const first = pending()
-    const second = pending()
-    vi.mocked(readDeviceSettings).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+  // Two reads of one device at once can store the older settings last.
+  it('offers no second Apply until the read after the first one ends', async () => {
+    const reading = pending()
+    vi.mocked(readDeviceSettings).mockReturnValue(reading.promise)
     const { wrapper } = await apply(applied)
-    await wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
-    await flushPromises()
+    expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(applyButton(wrapper).attributes('title')).toBe('Off until the read of the device is done.')
 
-    first.settle()
+    reading.settle()
     await flushPromises()
-    expect(note(wrapper).exists()).toBe(true)
-
-    second.settle()
-    await flushPromises()
-    expect(note(wrapper).exists()).toBe(false)
+    expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(applyButton(wrapper).attributes('title')).toBeUndefined()
   })
 
   it('keeps the note with its device while the user looks at another one', async () => {

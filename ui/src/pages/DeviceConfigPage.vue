@@ -9,7 +9,8 @@
         v-if="store.status?.pending_changes" 
         class="btn primary" 
         @click="handleApply"
-        :disabled="store.loading || readingNow.has(String(deviceId))"
+        :disabled="store.loading || deviceBeingRead"
+        :title="deviceBeingRead ? 'Off until the read of the device is done.' : undefined"
       >
         Apply Config
       </button>
@@ -261,7 +262,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, nextTick, onMounted, onUnmounted, toRaw, watch } from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 import ConfigView from '@/components/config/ConfigView.vue'
@@ -449,9 +450,12 @@ const shownAfterApply = computed(() => afterApply.get(String(deviceId.value)))
 let pageShown = true
 
 // Reads by the button, per device, so that a look at another device loses neither a running one nor its
-// failure. No apply can be started while one runs.
+// failure.
 const readingNow = reactive(new Set<string>())
 const readFailures = reactive(new Map<string, string>())
+// No apply while the shown device is read, by the button or after an apply: of two reads at once, the
+// one with the older settings can be stored last.
+const deviceBeingRead = computed(() => readingNow.has(String(deviceId.value)) || !!shownAfterApply.value?.busy)
 
 const whyNot = (e: any): string => e?.response?.data?.error?.message || e?.message || 'Unknown error'
 
@@ -462,22 +466,19 @@ async function showRead(key: string, answered: Awaited<ReturnType<typeof readDev
   await readingCard.value?.load(answered || undefined)
 }
 
-async function readAfterApply(id: number | string, mark: AfterApply) {
+async function readAfterApply(id: number | string) {
   const key = String(id)
-  // A later apply of the same device owns the note.
-  const superseded = () => toRaw(afterApply.get(key)) !== mark
   let answered: Awaited<ReturnType<typeof readDeviceSettings>>
   try {
     answered = await readDeviceSettings(id)
   } catch (e: any) {
-    if (!superseded()) afterApply.set(key, { busy: false, note: `Read before the last apply. Reading it again failed: ${whyNot(e)}` })
+    afterApply.set(key, { busy: false, note: `Read before the last apply. Reading it again failed: ${whyNot(e)}` })
     return
   }
-  if (superseded()) return
   readFailures.delete(key)
   // The note stays until the card shows the new reading.
   await showRead(key, answered)
-  if (!superseded()) afterApply.delete(key)
+  afterApply.delete(key)
 }
 
 // "Read from device". A read that succeeds ends a note about an earlier apply.
@@ -624,8 +625,7 @@ async function handleApply() {
   applyNotice.value = null
   const id = deviceId.value
   const generation = routeGeneration
-  const mark: AfterApply = { busy: true, note: 'Read before the last apply, reading again...' }
-  afterApply.set(String(id), mark)
+  afterApply.set(String(id), { busy: true, note: 'Read before the last apply, reading again...' })
   try {
     const result = await store.apply(id)
     let outcome: ApplyNotice
@@ -666,7 +666,7 @@ async function handleApply() {
     setActionError(e, { action: 'Apply configuration', resource: 'Device', resourceId: id })
   } finally {
     // Whatever the apply came to, it may have changed the device.
-    void readAfterApply(id, mark)
+    void readAfterApply(id)
   }
 }
 
