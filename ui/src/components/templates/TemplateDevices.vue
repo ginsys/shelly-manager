@@ -37,8 +37,8 @@
         </ul>
         <button type="submit" class="btn primary" :disabled="selected.length === 0">Assign selected</button>
         <p class="hint">
-          Added last: its values win over the device's other templates; device overrides still win. Stored only;
-          nothing is sent before Apply. Apply reads the device and may still refuse.
+          Added last: it is merged after the device's other templates, and the device's overrides after it. Stored
+          only; nothing is sent before Apply. Apply reads the device and may still refuse.
         </p>
       </fieldset>
     </form>
@@ -66,7 +66,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   assignTemplateToDevice,
   getTemplateFit,
@@ -77,7 +77,8 @@ import { removeDeviceTemplateNew } from '@/api/configNew'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useLateFailure, usePageError } from '@/composables/useNotice'
 
-const props = defineProps<{ templateId: number; deviceType?: string }>()
+// revision changes each time the page has read the template anew, after a save for one.
+const props = defineProps<{ templateId: number; deviceType?: string; revision?: number }>()
 
 // null until the first answer.
 const devices = ref<TemplateFitDevice[] | null>(null)
@@ -104,22 +105,31 @@ function notes(d: TemplateFitDevice): string[] {
   if (d.other_model) lines.push(`This template is made for ${props.deviceType}`)
   if (d.unknown_generation) lines.push('Its stored settings give no generation that Apply works with')
   if (d.blocked.length > 0) lines.push(`Apply refuses with this template: ${names(d.blocked)}`)
-  if (d.already_refused.length > 0) lines.push(`Apply already refuses: ${names(d.already_refused)}`)
+  if (d.already_refused.length > 0) {
+    lines.push(`Apply refuses this device already, also without this template: ${names(d.already_refused)}`)
+  }
   return lines
 }
 
+// Only the answer to the newest read counts: a save and an assign can each start one.
+let reads = 0
+
 async function load() {
+  const read = ++reads
   loading.value = true
   try {
-    devices.value = await getTemplateFit(props.templateId)
+    const answer = await getTemplateFit(props.templateId)
+    if (read !== reads) return
+    devices.value = answer
     const open = new Set(canTake.value.map(d => d.id))
     selected.value = selected.value.filter(id => open.has(id))
   } catch (e) {
+    if (read !== reads) return
     // The old lists may be wrong by now, so they go.
     devices.value = null
     setError(e, { action: 'Check devices', resource: 'Template' })
   } finally {
-    loading.value = false
+    if (read === reads) loading.value = false
   }
 }
 
@@ -138,18 +148,21 @@ async function change(
   working.value = true
   results.value = []
   clearError()
+  const failures: string[] = []
   for (const device of list) {
     try {
       await send(device)
       results.value.push({ id: device.id, text: `${label(device)}: ${done}`, failed: false })
     } catch (e) {
       results.value.push({ id: device.id, text: `${label(device)}: ${refused}: ${reason(e)}`, failed: true })
-      // A page left meanwhile shows no result line.
-      reportLate(e, { action, resource: label(device) })
+      failures.push(`${label(device)}: ${reason(e)}`)
     }
   }
   await load()
   working.value = false
+  // A page left meanwhile shows no result line. The app holds one notice, so it names every failure,
+  // and it comes after the read, whose own failure it would otherwise be replaced by.
+  if (failures.length > 0) reportLate(new Error(failures.join('; ')), { action, resource: 'Template' })
 }
 
 function assignSelected() {
@@ -174,6 +187,7 @@ function remove(device: TemplateFitDevice) {
 }
 
 onMounted(load)
+watch(() => props.revision, load)
 </script>
 
 <style scoped>

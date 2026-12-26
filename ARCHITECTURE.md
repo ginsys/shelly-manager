@@ -47,7 +47,7 @@ Flow B. Apply the desired configuration (Gen1 and Gen2)
 4. It writes the settings one section at a time, then reads the device back and compares.
 5. It marks the device "applied" only when the read-back matches and the desired configuration did not change meanwhile.
 
-The template page asks the same refusal check of step 3 for every device, with a template and without it, from the stored records only (`FitTemplate` in `internal/configuration/template_fit.go`). It takes the check by the device's stored generation (`checkFor`), which apply takes by its client's.
+The template page asks the same refusal check of step 3 for every device, with a template and without it, from the stored records only (`FitTemplate` in `internal/configuration/template_fit.go`). The side a device has today is its stored desired configuration, which apply sends; the other is built from its templates and overrides, as an add or a remove would store it. It takes the check by the device's stored generation (`checkFor`), which apply takes by its client's.
 Flow C. Drift detection
 
 1. `cmd/shelly-manager/drift_scheduler.go` starts `configuration.Scheduler` when `drift.scheduler_enabled` is on.

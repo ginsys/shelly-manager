@@ -79,6 +79,46 @@ func TestFitTemplate_AssignedDeviceIsReported(t *testing.T) {
 	assert.Empty(t, fit.Blocked)
 }
 
+// Apply sends the stored desired configuration, which can differ from the templates and overrides,
+// for example after an import. It is the state of today; only the other side is built from them.
+func TestFitTemplate_StoredConfigurationIsTodaysState(t *testing.T) {
+	cases := []struct {
+		name    string
+		device  ServiceDevice
+		blocked []string
+	}{
+		{"only the stored text has it and the add removes it", ServiceDevice{DesiredConfig: fitAPName}, []string{}},
+		{"only the layers have it and the add stores it", ServiceDevice{Overrides: fitAPName}, []string{"wifi.ap.ssid"}},
+		{"a device that uses it has what is stored", ServiceDevice{TemplateIDs: "[1]", DesiredConfig: fitAPName},
+			[]string{"wifi.ap.ssid"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			svc, repo := fitService(c.device)
+			template := fitTemplate(t, repo, "name", ScopeGlobal, "", fitDevName)
+
+			fit, err := svc.FitTemplate(template, plug())
+
+			require.NoError(t, err)
+			assert.Equal(t, c.blocked, fitPaths(fit.Blocked))
+			assert.Empty(t, fit.AlreadyRefused)
+		})
+	}
+}
+
+// A device can hold a template of another model, so apply refuses what that template brings.
+func TestFitTemplate_AssignedTemplateOfAnotherModelIsChecked(t *testing.T) {
+	svc, repo := fitService(ServiceDevice{TemplateIDs: "[1]"})
+	template := fitTemplate(t, repo, "rollers", ScopeDeviceType, "SHSW-25", `{"roller":{"max_open_time":20}}`)
+	require.NoError(t, svc.RecomputeDesiredConfig(1))
+
+	fit, err := svc.FitTemplate(template, plug())
+
+	require.NoError(t, err)
+	assert.True(t, fit.OtherModel)
+	assert.NotEmpty(t, fit.Blocked)
+}
+
 func TestFitTemplate_AlreadyRefusedIsNotBlamedOnTheTemplate(t *testing.T) {
 	cases := map[string]string{
 		"another setting": fitDevName,
@@ -88,6 +128,7 @@ func TestFitTemplate_AlreadyRefusedIsNotBlamedOnTheTemplate(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			svc, repo := fitService(ServiceDevice{Overrides: fitAPName})
 			template := fitTemplate(t, repo, "extra", ScopeGlobal, "", config)
+			require.NoError(t, svc.RecomputeDesiredConfig(1))
 
 			fit, err := svc.FitTemplate(template, plug())
 
@@ -102,6 +143,7 @@ func TestFitTemplate_AssignedTemplateIsJudgedAtItsStoredPosition(t *testing.T) {
 	svc, repo := fitService(ServiceDevice{TemplateIDs: "[1,2]"})
 	first := fitTemplate(t, repo, "bad-time", ScopeGlobal, "", `{"system":{"sntp":{"server":"not a host"}}}`)
 	fitTemplate(t, repo, "good-time", ScopeGlobal, "", `{"system":{"sntp":{"server":"time.example.test"}}}`)
+	require.NoError(t, svc.RecomputeDesiredConfig(1))
 
 	fit, err := svc.FitTemplate(first, plug())
 
@@ -111,6 +153,7 @@ func TestFitTemplate_AssignedTemplateIsJudgedAtItsStoredPosition(t *testing.T) {
 
 	// Alone in front of nothing, the same value is refused: the position is what saves it.
 	repo.devices[1].TemplateIDs = "[1]"
+	require.NoError(t, svc.RecomputeDesiredConfig(1))
 	fit, err = svc.FitTemplate(first, plug())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"system.sntp.server"}, fitPaths(fit.Blocked))
@@ -192,6 +235,8 @@ func TestFitTemplate_BadRecordIsNamedWithoutItsValue(t *testing.T) {
 		{"missing template", ServiceDevice{TemplateIDs: `[99]`}, plug(), "", "one of its templates (number 99) cannot be read"},
 		{"template config", ServiceDevice{TemplateIDs: `[2]`}, plug(), `{` + secret, `its template "broken" cannot be read`},
 		{"overrides", ServiceDevice{Overrides: `{"mqtt":` + secret}, plug(), "", "its overrides cannot be read"},
+		{"stored configuration", ServiceDevice{DesiredConfig: `{"` + secret + `":1}`}, plug(), "",
+			"its stored configuration cannot be read"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

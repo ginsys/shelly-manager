@@ -98,8 +98,16 @@
         </div>
       </div>
 
-      <TemplateDevices :template-id="template.id" :device-type="template.device_type" />
     </div>
+
+    <!-- Outside the states above: a refresh after a save must not remount it while it assigns. -->
+    <TemplateDevices
+      v-if="template"
+      v-show="!loading && !error"
+      :template-id="template.id"
+      :device-type="template.device_type"
+      :revision="reads"
+    />
   </div>
 </template>
 
@@ -126,6 +134,8 @@ const route = useRoute()
 const router = useRouter()
 
 const template = ref<ConfigTemplate | null>(null)
+// Counts the reads of the template that worked. The device list reads again after each.
+const reads = ref(0)
 const loading = ref(false)
 const error = ref<string | null>(null)
 
@@ -184,6 +194,7 @@ async function load() {
   try {
     const id = route.params.id as string
     template.value = await getTemplate(id)
+    reads.value++
     configJson.value = JSON.stringify(template.value.config || {}, null, 2)
 
     edit.value = {
