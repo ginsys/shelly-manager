@@ -15,13 +15,13 @@ export const routes: RouteRecordRaw[] = [
   // One id per device: its reads are held by it, and the server takes 007 for 7. A route of its own, so that it
   // also holds for a move within the app.
   {
-    path: '/devices/:id(0\\d+)/:tab(settings|history)?',
+    path: '/devices/:id(0[0-9]+)/:tab(settings|history)?',
     redirect: (to) => ({ path: `/devices/${Number(to.params.id)}${to.params.tab ? `/${to.params.tab}` : ''}` })
   },
   // One page per device. The tab is part of the path, and the layout keeps the page while only the tab changes.
   // The id is digits only: an id like "1%2F..%2F2" would send the page's requests to another device.
   {
-    path: '/devices/:id(\\d+)/:tab(settings|history)?',
+    path: '/devices/:id([0-9]+)/:tab(settings|history)?',
     name: 'device-detail',
     component: () => import('../pages/DevicePage.vue'),
     meta: { title: 'Device Details', devicePage: true }

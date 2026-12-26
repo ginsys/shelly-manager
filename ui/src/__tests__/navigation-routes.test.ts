@@ -80,9 +80,13 @@ describe('Navigation Routes Configuration', () => {
   })
 
   it('should handle parameterized routes correctly', async () => {
-    await router.push('/devices/shelly-plus-1-abc123')
+    await router.push('/devices/7')
     expect(router.currentRoute.value.name).toBe('device-detail')
-    expect(router.currentRoute.value.params.id).toBe('shelly-plus-1-abc123')
+    expect(router.currentRoute.value.params.id).toBe('7')
+
+    // A device id is a number: other text names no page.
+    await router.push('/devices/shelly-plus-1-abc123')
+    expect(router.currentRoute.value.name).toBe('not-found')
 
     await router.push('/export/export-456')
     expect(router.currentRoute.value.name).toBe('export-detail')
@@ -119,7 +123,7 @@ describe('Navigation Routes Configuration', () => {
 
     // Verify path patterns are correct
     expect(pathPatterns).toContain('/')
-    expect(pathPatterns).toContain('/devices/:id/:tab(settings|history)?')
+    expect(pathPatterns).toContain('/devices/:id([0-9]+)/:tab(settings|history)?')
     expect(pathPatterns).not.toContain('/export/schedules')
     expect(pathPatterns).toContain('/export/backup')
     expect(pathPatterns).toContain('/export/gitops')

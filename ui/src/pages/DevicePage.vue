@@ -411,7 +411,8 @@ const difference = computed(() => {
   return differences.value === 1 ? '1 setting differs' : `${differences.value} settings differ`
 })
 const live = computed(() => {
-  const output = status.value?.switches?.[0]?.output
+  // The relay On and Off switch is number 0; the list comes in no fixed order.
+  const output = status.value?.switches?.find((s) => s.id === 0)?.output
   const parts = output === undefined ? [] : [`Switch is ${output ? 'on' : 'off'}`]
   if (energy.value?.power !== undefined) parts.push(`${energy.value.power.toFixed(1)} W`)
   return parts.join(' · ')

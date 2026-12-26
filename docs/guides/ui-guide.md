@@ -154,8 +154,9 @@ device and may still refuse.
 
 #### The device page
 
-One page per device, `/devices/:id`, with three tabs. Above them it names the device, says whether it answers and
-whether a difference was found, and holds **On**, **Off** and **Restart**.
+One page per device, `/devices/:id`, with three tabs. Above them it names the device, shows its status from the
+record (online while it was seen recently) and whether a difference was found, and holds **On**, **Off** and
+**Restart**.
 
 - **Overview**: the facts of the device, its live state, the Device Login card and **Rename**.
 - **Settings** (`/devices/:id/settings`): templates, overrides, the desired configuration, **Apply Config** and the
