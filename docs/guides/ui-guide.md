@@ -152,9 +152,9 @@ The template page (`/templates/:id`) lists every device under **Devices for this
   which. A device that already uses the template stays under **Uses it** with the same line.
 
 A line that starts **Apply refuses this device already, also without this template** names settings Apply refuses
-with and without it. A device of another model that does not use the template is not checked against it: its line
-reads **Apply refuses this device already**. What a device has today is its stored configuration, which is what
-Apply sends.
+with and without it. A device of another model that does not use the template is not checked against it: where
+Apply refuses one of its settings today, it has a line that reads **Apply refuses this device already**. What a
+device has today is its stored configuration, which is what Apply sends.
 
 Assigning and removing only change what is stored: nothing is sent to a device before Apply, and Apply reads the
 device and may still refuse.
