@@ -106,6 +106,7 @@ describe('DeviceDetailPage edit dialog', () => {
     vi.mocked(updateDevice).mockRejectedValueOnce(new Error('the device changed meanwhile'))
     const page = await openDialog()
 
+    await page.dialog().get('#name').setValue('Kitchen plug')
     await save(page)
 
     const button = page.dialog().get('button[type="submit"]')
@@ -115,8 +116,30 @@ describe('DeviceDetailPage edit dialog', () => {
 
     await save(page)
 
-    expect(updateDevice).toHaveBeenCalledTimes(2)
+    const sent = ['7', { name: 'Kitchen plug', updated_at: 'before' }]
+    expect(vi.mocked(updateDevice).mock.calls).toEqual([sent, sent])
     expect(page.wrapper.find('.modal-dialog').exists()).toBe(false)
+  })
+
+  it('ignores the record of an earlier save that answers after a later one', async () => {
+    let answerFirst!: (saved: typeof device) => void
+    vi.mocked(updateDevice)
+      .mockReturnValueOnce(new Promise((resolve) => { answerFirst = resolve }))
+      .mockResolvedValue({ ...device, ip: '192.0.2.27' })
+    const page = await openDialog()
+    vi.mocked(getDevice).mockRejectedValue(new Error('offline'))
+    await page.dialog().get('#ip').setValue('192.0.2.26')
+    await save(page)
+    await page.dialog().get('.secondary-button').trigger('click')
+    await page.wrapper.get('button[title="Edit Device"]').trigger('click')
+    await page.dialog().get('#ip').setValue('192.0.2.27')
+    await save(page)
+
+    answerFirst({ ...device, ip: '192.0.2.26' })
+    await flushPromises()
+
+    expect(page.wrapper.text()).toContain('192.0.2.27')
+    expect(page.wrapper.text()).not.toContain('192.0.2.26')
   })
 
   it('keeps the button of a reopened dialog off while its own save is open', async () => {
@@ -134,6 +157,25 @@ describe('DeviceDetailPage edit dialog', () => {
     await flushPromises()
 
     expect(page.dialog().get('button[type="submit"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows the record of an earlier save when the later one is refused', async () => {
+    let answerFirst!: (saved: typeof device) => void
+    vi.mocked(updateDevice)
+      .mockReturnValueOnce(new Promise((resolve) => { answerFirst = resolve }))
+      .mockRejectedValue(new Error('the device changed meanwhile'))
+    const page = await openDialog()
+    vi.mocked(getDevice).mockRejectedValue(new Error('offline'))
+    await page.dialog().get('#ip').setValue('192.0.2.26')
+    await save(page)
+    await page.dialog().get('.secondary-button').trigger('click')
+    await page.wrapper.get('button[title="Edit Device"]').trigger('click')
+    await save(page)
+
+    answerFirst({ ...device, ip: '192.0.2.26' })
+    await flushPromises()
+
+    expect(page.wrapper.text()).toContain('192.0.2.26')
   })
 
   it('sends nothing on Cancel', async () => {
@@ -165,6 +207,7 @@ describe('DeviceDetailPage edit dialog', () => {
     vi.mocked(getDeviceCapabilities).mockReturnValue(new Promise(() => {}))
     // The stored device cannot be read again either.
     vi.mocked(getDevice).mockRejectedValue(new Error('offline'))
+    vi.mocked(updateDevice).mockResolvedValue({ ...device, [field]: value, updated_at: 'after' })
 
     await page.dialog().get(`#${field}`).setValue(value)
     await save(page)
@@ -178,6 +221,11 @@ describe('DeviceDetailPage edit dialog', () => {
     expect(lastSeen()).not.toBe(seenByTheStatusRead)
     expect(page.wrapper.text()).not.toContain('Relay Control')
     expect(page.wrapper.findAll('.row').some((r) => r.text().includes(value))).toBe(true)
+
+    // A second edit is made on the record the save returned, so the server takes it.
+    await page.wrapper.get('button[title="Edit Device"]').trigger('click')
+    await save(page)
+    expect(vi.mocked(updateDevice).mock.lastCall).toEqual(['7', { updated_at: 'after' }])
   })
 
   it('does not ask the device again after a changed name', async () => {
