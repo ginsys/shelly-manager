@@ -125,9 +125,10 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 
 | Route | Page | Linked from |
 |-------|------|-------------|
-| `/` | Devices | top bar, Device details |
-| `/devices/:id` | Device details (status, energy, configuration, capabilities, edit, control) | Devices, Device configuration, Drift reports, Task details |
-| `/devices/:id/config` | Device configuration (templates, overrides, apply, verify, last reading of the device and create template from it, desired configuration versions and rollback, import history) | Device details (View History opens the History card) |
+| `/` | Devices | top bar, Device page |
+| `/devices/:id` | Device page, Overview tab (status, energy, drift, capabilities, login, rename, control) | Devices, Drift reports, Task details |
+| `/devices/:id/settings` | Device page, Settings tab (templates, overrides, apply, verify, last reading of the device and create template from it) | the tabs of the device page |
+| `/devices/:id/history` | Device page, History tab (desired configuration versions and rollback, history) | the tabs of the device page |
 | `/templates` | Configuration templates | top bar, Template detail |
 | `/templates/common-settings` | Common settings (compare the imports of several devices, save what they share as a template) | Templates |
 | `/templates/:id` | Template detail | Templates |
@@ -159,8 +160,8 @@ Any other path falls through to the Devices page.
 None. A page is reachable when a chain of links leads to it from the top bar. The top bar links
 Devices, Templates, Plugins, Metrics and Admin, and has four menus: Drift (schedules, reports,
 trends), Notifications (channels, rules, history), Provisioning (dashboard, tasks, agents) and
-Export & Import (backup, GitOps, export history, import history). Every other route (`:id` detail
-pages and the device configuration pages) is linked from its list page. This was fixed by
+Export & Import (backup, GitOps, export history, import history). Every other route (the `:id` detail
+pages) is linked from its list page, and the tabs of the device page from that page. This was fixed by
 ginsys/shelly-manager#645 (ginsys/shelly-manager#641); a mocked end-to-end spec
 (`ui/tests/e2e/nav-reachability.spec.ts`) walks the links.
 
@@ -174,7 +175,7 @@ API has no such route. The import history page shows the statistics, and both hi
 error of a failed statistics request instead of zeros. The routes live in `ui/src/router/routes.ts`, and the unit
 test `ui/src/__tests__/route-reachability.test.ts` fails when a route with no `:` in its path has no top-bar entry and
 no link from another page (ginsys/shelly-manager#646). It does not check the pages with a path parameter (the `:id`
-pages, which include the two device configuration pages); the Playwright spec walks those. The unit test
+pages); the Playwright spec walks those. The unit test
 reads source text, not the rendered page: it ignores comments and `<style>` blocks, but a link in a file that no
 page imports still counts. The Playwright spec is what proves the links are rendered.
 
@@ -229,7 +230,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
   ![A schedule card with its recent runs open](images/drift-schedules-recent-runs.png)
 
 - **Rolling the desired configuration back** (ginsys/shelly-manager#775). The "Desired configuration versions"
-  card on the device configuration page (`components/config/DesiredRollbackCard.vue`) lists the versions that
+  card on the History tab of the device page (`components/config/DesiredRollbackCard.vue`) lists the versions that
   `GET /devices/{id}/desired-config/history` returns and rolls one back with `POST
   /devices/{id}/config/new/rollback`. The confirm shows the difference with the current desired configuration
   (`utils/desiredDiff.ts`; secrets are not compared), the templates that are detached and the way back. A 409
@@ -237,11 +238,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   Roll back is off while the overrides editor is open and until the page has read the current configuration, and
   the card reads its versions again each time the page finishes a read, and a failed read leaves the list it
   already shows. No device is contacted: the operator
-  applies afterwards. The History card below it lists imports, not these versions. "View History" on the device
-  page opens this page at that card (`#history-card`), once, when the history has been read (a card above it may still grow and move it afterwards); the old `/devices/:id/config/history` page is gone
-  and its address redirects here.
+  applies afterwards. The History card below it lists imports, not these versions.
 
-  ![The configuration page opened at its History card from View History](images/device-config-history-card.png)
+  ![The History tab of the device page](images/device-page-history.png)
 
   ![The desired configuration versions card, newest first](images/desired-rollback-versions.png)
 
@@ -251,7 +250,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
 - **One section for what the device holds** (ginsys/shelly-manager#1061). "On the device" shows the last reading
   under the names of the configuration form, what changed since the reading before, and everything the device
-  reported in its own names. Opening the page reads no device; "Read from device" reads it and keeps the reading.
+  reported in its own names. Opening the Settings tab reads the device once, and "Read from device" reads it
+  again; both keep the reading.
 
   ![The section On the device after a change](images/1061-on-the-device.png)
 
@@ -338,7 +338,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
   selection is kept, and a refresh copies the new name and address into ticked devices that are on
   the page. A list answer that a newer load has overtaken is dropped
   (ginsys/shelly-manager#80, ginsys/shelly-manager#618).
-- **Device login:** the device page has a Device Login card for the device's own credentials
+- **Device login:** the Overview tab of the device page has a Device Login card for the device's own credentials
   (`PUT /devices/{id}/config/auth`). Its **Read settings from device** button reads that device's
   settings into the manager (`POST /devices/{id}/config/import`); the words for a failed read are in
   `components/devices/searchReasons.ts`, shared with the search result.
@@ -463,7 +463,7 @@ Found by reading the code at this commit; not a plan.
    user left the page, or while a dialog covers the page panel, shows in one app notice
    (ginsys/shelly-manager#648): such a page takes its error from `usePageError` instead of
    `useError`, and a dialog calls `useLateFailure`, which shows the failure there only when the page
-   is already gone or the dialog is covered. The result of an Apply that the device configuration page
+   is already gone or the dialog is covered. The result of an Apply that the Settings tab of the device page
    shows in a card goes to the same notice once the page is gone (`useLateResult`), as a notice for a
    success and as a warning for an unconfirmed apply or one that completed with errors
    (ginsys/shelly-manager#660). While an action runs, its store raises the same `loading` flag as a

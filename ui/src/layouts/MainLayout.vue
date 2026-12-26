@@ -101,7 +101,7 @@
     </nav>
     
     <main class="content" data-testid="main-content">
-      <router-view :key="$route.path" />
+      <router-view :key="pageKey" />
     </main>
 
     <AppNotice />
@@ -116,6 +116,9 @@ import NavMenu, { type NavMenuSection } from '@/components/NavMenu.vue'
 import AppNotice from '@/components/shared/AppNotice.vue'
 
 const route = useRoute()
+
+// Another address makes the page anew. The tabs of a device are one page: it lasts until the device changes.
+const pageKey = computed(() => (route.meta.devicePage ? `/devices/${route.params.id}` : route.path))
 
 // One menu per area. `categories` are the route.meta.category values that highlight the menu.
 // Detail pages (`:id`) are not listed: they are reached from their list page.

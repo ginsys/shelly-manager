@@ -1,15 +1,28 @@
 <template>
   <div class="page">
-    <div class="toolbar">
-      <router-link class="btn" to="/">← Back</router-link>
-      <h1 class="title">Device Details</h1>
+    <div class="toolbar" data-testid="device-head">
+      <router-link class="btn" to="/">← Devices</router-link>
+      <h1 class="title">{{ d.name || 'Device' }}</h1>
+      <span v-if="d.type" class="model">{{ d.type }}</span>
+      <template v-if="d.id">
+        <span :class="['chip', shown.cssClass]" :title="shown.title" data-testid="device-status">{{ shown.label }}</span>
+        <span class="chip" :class="{ stale: drift?.hasDrift }" data-testid="head-difference">{{ difference }}</span>
+      </template>
       <div class="spacer" />
-      <button class="btn" :disabled="!d.id" @click="openRenameDialog" title="Rename Device">✏️ Rename</button>
-      <button class="control-btn on" @click="handleControl('on')" title="Turn On">ON</button>
-      <button class="control-btn off" @click="handleControl('off')" title="Turn Off">OFF</button>
-      <button class="control-btn" @click="handleControl('reboot')" title="Restart">↻</button>
-      <button class="btn" @click="refreshAll">Refresh</button>
+      <span v-if="live" class="live" data-testid="head-live">{{ live }}</span>
+      <button class="control-btn on" @click="handleControl('on')" title="Turn On">On</button>
+      <button class="control-btn off" @click="handleControl('off')" title="Turn Off">Off</button>
+      <button class="control-btn" @click="handleControl('reboot')" title="Restart">Restart</button>
     </div>
+
+    <!-- The tabs are links: the tab is part of the address, and the link to the shown one says so. -->
+    <nav class="tabs" aria-label="Device">
+      <router-link :to="`/devices/${route.params.id}`">Overview</router-link>
+      <router-link :to="`/devices/${route.params.id}/settings`">
+        Settings <span v-if="differences" class="count">{{ differences }}</span>
+      </router-link>
+      <router-link :to="`/devices/${route.params.id}/history`">History</router-link>
+    </nav>
 
     <ErrorDisplay
       :error="actionError"
@@ -17,6 +30,14 @@
       data-testid="device-action-error"
       @dismiss="clearActionError"
     />
+
+    <!-- Overview and Settings stay once shown, so that what is typed in them outlives a change of tab. History
+         is made anew each time, so it is fresh. -->
+    <div v-show="tab === 'overview'" class="tab" data-testid="tab-overview">
+    <div class="tab-actions">
+      <button class="btn" :disabled="!d.id" @click="openRenameDialog" title="Rename Device">✏️ Rename</button>
+      <button class="btn" @click="refreshAll">Refresh</button>
+    </div>
 
     <div class="card" v-if="loading">
       <div class="state">Loading...</div>
@@ -32,9 +53,6 @@
         <div class="row"><div class="k">Type</div><div class="v">{{ d.type || '-' }}</div></div>
         <div class="row"><div class="k">IP</div><div class="v">{{ d.ip || '-' }}</div></div>
         <div class="row"><div class="k">MAC</div><div class="v mono">{{ d.mac }}</div></div>
-        <div class="row"><div class="k">Status</div><div class="v">
-          <span :class="['chip', shown.cssClass]" :title="shown.title" data-testid="device-status">{{ shown.label }}</span>
-        </div></div>
         <div class="row"><div class="k">Last Seen</div><div class="v">{{ formatDate(lastSeen) }}</div></div>
         <div class="row"><div class="k">Firmware</div><div class="v mono small">{{ d.firmware || '-' }}</div></div>
         <div class="row"><div class="k">Created</div><div class="v">{{ formatDate(d.created_at) }}</div></div>
@@ -138,15 +156,13 @@
             <div v-else class="status-text">-</div>
           </div>
           <div class="config-actions">
-            <router-link :to="`/devices/${d.id}/config`" class="btn-secondary">Edit Configuration</router-link>
             <button
               type="button"
               class="btn-secondary"
-              :disabled="!d.id || readingSettings"
+              :disabled="!d.id || deviceBusy(d.id)"
               data-testid="read-settings"
               @click="readSettings"
             >Read settings from device</button>
-            <router-link :to="`/devices/${d.id}/config#history-card`" class="btn-secondary">View History</router-link>
           </div>
           <div role="status" class="read-result">
             <div
@@ -174,6 +190,23 @@
          be unmounted and lose what the user has typed. Keyed by device: a draft typed for one
          device must never be saved to another when the page shows a different device. -->
     <DeviceLoginCard v-if="d.id && !error" :key="d.id" :device-id="d.id" :settings="d.settings" @saved="fetchDevice" />
+    </div>
+
+    <DeviceSettingsTab
+      v-if="settingsOpened"
+      v-show="tab === 'settings'"
+      ref="settingsTab"
+      :key="String(route.params.id)"
+      @changed="settingsChanged"
+      @editing="editing = $event"
+    />
+    <DeviceHistoryTab
+      v-if="tab === 'history'"
+      :key="String(route.params.id)"
+      :device-id="String(route.params.id)"
+      :editing="editing"
+      @changed="rolledBack"
+    />
 
     <!-- Rename Device Dialog -->
     <div v-if="showRenameDialog" class="modal-overlay" @click.self="showRenameDialog = false">
@@ -205,14 +238,15 @@
 import { onMounted, onUnmounted, ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getDevice, getDeviceStatus, getDeviceEnergy, controlDevice, updateDevice, isAbortError } from '../api/devices'
-import { detectConfigDrift, readDeviceSettings } from '../api/deviceConfig'
-import { errorEnvelopeDetails } from '../api/errorBody'
+import { detectConfigDrift } from '../api/deviceConfig'
 import { getDeviceCapabilities } from '../api/typedConfig'
 import DeviceRenameForm from '../components/devices/DeviceRenameForm.vue'
 import DeviceLoginCard from '../components/devices/DeviceLoginCard.vue'
-import { reasons } from '../components/devices/searchReasons'
-import { settingsReads } from '../components/devices/settingsReads'
+import { deviceBusy, readSettingsOf, settingsReads } from '../components/devices/settingsReads'
 import ErrorDisplay from '../components/shared/ErrorDisplay.vue'
+import DeviceHistoryTab from './DeviceHistoryTab.vue'
+import DeviceSettingsTab from './DeviceSettingsTab.vue'
+import { useDeviceConfigNewStore } from '../stores/deviceConfigNew'
 import { usePageError } from '../composables/useNotice'
 import { shownDeviceStatus } from '../utils/deviceStatus'
 import { describeReadFailure } from '../utils/readFailure'
@@ -346,17 +380,58 @@ async function fetchDrift() {
 }
 
 const settingsRead = computed(() => settingsReads.value[d.value.id])
-const readingSettings = computed(() => !!settingsRead.value?.busy)
 // The result of a read that ended on an earlier visit is not shown again.
-const openedId = Number(route.params.id)
+const openedId = route.params.id as string
 if (!settingsReads.value[openedId]?.busy) delete settingsReads.value[openedId]
+
+const tab = computed(() => (route.params.tab as string) || 'overview')
+// The store of the two tabs is shared by every page of the app: a new page starts it empty, so that no tab
+// shows what another device's page left there.
+useDeviceConfigNewStore().reset()
+// Whether the overrides editor is open on the Settings tab: History offers no rollback then.
+const editing = ref(false)
+// Opening the Settings tab reads the device, once for this page. The tab does not wait for it.
+const settingsOpened = ref(false)
+watch(tab, (now) => {
+  if (now !== 'settings' || settingsOpened.value) return
+  settingsOpened.value = true
+  if (!deviceBusy(openedId)) void readSettingsOf(openedId)
+}, { immediate: true })
+
+const differences = computed(() => (drift.value?.hasDrift ? drift.value.driftFields?.length : 0) || 0)
+const difference = computed(() => {
+  if (driftLoading.value) return 'Checking for differences...'
+  if (driftFailure.value || !drift.value) return 'Difference not known'
+  if (drift.value.noDesiredConfig) return 'Nothing set here yet'
+  if (!drift.value.hasDrift) return 'No difference found'
+  if (!differences.value) return 'Settings differ'
+  return differences.value === 1 ? '1 setting differs' : `${differences.value} settings differ`
+})
+const live = computed(() => {
+  const output = status.value?.switches?.[0]?.output
+  const parts = output === undefined ? [] : [`Switch is ${output ? 'on' : 'off'}`]
+  if (energy.value?.power !== undefined) parts.push(`${energy.value.power.toFixed(1)} W`)
+  return parts.join(' · ')
+})
+
+// A save, a template change, an apply or a rollback: what is desired or what the device has may differ now.
+function settingsChanged() {
+  void fetchDrift()
+  void fetchDevice()
+}
+
+const settingsTab = ref<InstanceType<typeof DeviceSettingsTab> | null>(null)
+function rolledBack() {
+  settingsChanged()
+  void settingsTab.value?.reloadReading()
+}
 // The read may have saved a login, also when it failed, and the Device Login card shows it. So the device
 // is read again when its read ends, whichever visit started it. The address names the device here, because
 // a page that was just opened may not have its record yet.
 // It waits for the page's own first read: a newer read would drop that one's answer, and the page would
 // stop loading with no record. A Refresh pressed in the meantime reads the newer record itself.
 let storedRead: Promise<void> = Promise.resolve()
-watch(() => !!settingsReads.value[Number(route.params.id)]?.busy, (busy) => {
+watch(() => !!settingsReads.value[route.params.id as string]?.busy, (busy) => {
   if (busy) return
   const waited = storedRead
   waited.then(() => {
@@ -364,43 +439,8 @@ watch(() => !!settingsReads.value[Number(route.params.id)]?.busy, (busy) => {
   })
 })
 
-// The server puts the reason of a failed read in the error's details.
-async function settingsReadFailure(e: any): Promise<string> {
-  const status = e?.response?.status
-  if (status === 408) {
-    return 'Reading the settings took too long. It can still finish. Wait a little before you press the button again.'
-  }
-  const could = 'The settings could not be read'
-  if (status === 409) {
-    return `${could}: this record has no MAC address, or another device answers at its address. ` +
-      'Without a MAC address, first check that the record\'s address is still this device\'s. ' +
-      'If it is not, delete the record on the Devices page, which also deletes its stored login and settings, and search again. ' +
-      'Otherwise "Search for devices" on the Devices page corrects the record.'
-  }
-  switch (await errorEnvelopeDetails(e?.response?.data)) {
-    case 'login_needed':
-      return `${could}: ${reasons.login_needed}. Enter it in the Device Login card below.`
-    case 'login_refused':
-      return `${could}: ${reasons.login_refused}. Enter this device's own login in the Device Login card below.`
-    case 'stored_login_refused':
-      return `${could}: ${reasons.stored_login_refused}. Change it in the Device Login card below.`
-    case 'no_answer':
-      return `${could}: ${reasons.no_answer}.`
-    default:
-      return `${could}.`
-  }
-}
-
-async function readSettings() {
-  if (readingSettings.value) return
-  const id = d.value.id
-  settingsReads.value[id] = { busy: true, text: 'Reading the settings from the device…' }
-  try {
-    await readDeviceSettings(id)
-    settingsReads.value[id] = { text: 'Settings were read from the device.' }
-  } catch (e: any) {
-    settingsReads.value[id] = { failed: true, text: await settingsReadFailure(e) }
-  }
+function readSettings() {
+  if (!deviceBusy(d.value.id)) void readSettingsOf(d.value.id)
 }
 
 // As with the device read, only the newest status or energy read may change its card: a slow
@@ -568,9 +608,16 @@ onUnmounted(() => {
 
 <style scoped>
 .page { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
-.toolbar { display: flex; align-items: center; gap: 8px; }
+.toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .title { font-size: 20px; margin: 0; }
 .spacer { flex: 1; }
+.model, .live { color: #64748b; font-size: 14px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid #e5e7eb; }
+.tabs a { padding: 8px 16px; color: #64748b; text-decoration: none; border-bottom: 2px solid transparent; }
+.tabs a[aria-current='page'] { color: #2563eb; border-bottom-color: #2563eb; font-weight: 600; }
+.count { margin-left: 2px;padding: 0 6px; border-radius: 999px; font-size: 12px; background: #fef3c7; color: #92400e; }
+.tab { display: flex; flex-direction: column; gap: 12px; }
+.tab-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .btn { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; }
 .control-btn { padding: 6px 12px; border: none; background: #e5e7eb; border-radius: 6px; cursor: pointer; font-weight: 500; }
 .control-btn.on { background: #dcfce7; color: #065f46; }

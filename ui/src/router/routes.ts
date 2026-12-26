@@ -12,23 +12,25 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../pages/DevicesPage.vue'),
     meta: { title: 'Devices' }
   },
+  // One page per device. The tab is part of the path, and the layout keeps the page while only the tab changes.
   {
-    path: '/devices/:id',
+    path: '/devices/:id/:tab(settings|history)?',
     name: 'device-detail',
     component: () => import('../pages/DevicePage.vue'),
-    meta: { title: 'Device Details' }
+    meta: { title: 'Device Details', devicePage: true }
   },
+  // The addresses of the pages that are tabs now. A saved link lands on its tab, never on the device list the
+  // not-found route shows.
   {
     path: '/devices/:id/config',
-    name: 'device-config',
-    component: () => import('../pages/DeviceSettingsTab.vue'),
-    meta: { title: 'Device Configuration' }
+    redirect: (to) => ({
+      path: `/devices/${to.params.id}/${to.hash === '#history-card' ? 'history' : 'settings'}`,
+      hash: ''
+    })
   },
-  // The history page was retired: the History card of the configuration page shows the same rows. A saved
-  // link to the old address lands at that card, never at the device list the not-found route shows.
   {
     path: '/devices/:id/config/history',
-    redirect: (to) => ({ path: `/devices/${to.params.id}/config`, hash: '#history-card' })
+    redirect: (to) => ({ path: `/devices/${to.params.id}/history` })
   },
 
   // Configuration Templates

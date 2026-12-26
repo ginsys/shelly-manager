@@ -152,11 +152,24 @@ Apply sends.
 Assigning and removing only change what is stored: nothing is sent to a device before Apply, and Apply reads the
 device and may still refuse.
 
+#### The device page
+
+One page per device, `/devices/:id`, with three tabs. Above them it names the device, says whether it answers and
+whether a difference was found, and holds **On**, **Off** and **Restart**.
+
+- **Overview**: the facts of the device, its live state, the Device Login card and **Rename**.
+- **Settings** (`/devices/:id/settings`): templates, overrides, the desired configuration, **Apply Config** and the
+  section **On the device**.
+- **History** (`/devices/:id/history`): the desired configuration versions with rollback, and the history.
+
+An edit that is not saved stays while you look at another tab. It is dropped when you leave the device page. The old
+addresses `/devices/:id/config` and `/devices/:id/config/history` open the tab that holds what they showed.
+
 #### On the device
 
-The device configuration page (`/devices/:id/config`) has one section, **On the device**, with the last reading of
-the device. Opening the page does not contact the device; **Read from device** reads it and keeps what it read. A
-read that fails keeps the last reading and says why.
+The section **On the device** of the Settings tab holds the last reading of the device. **Opening the Settings tab
+contacts the device**: it is read once for each opening of the device page, and what was read is kept. **Read from
+device** reads it again. A read that fails keeps the last reading and says why.
 
 - The reading is shown under the names of the configuration form, with its date. **Everything the device reported,
   in its own names** holds the whole reading.
@@ -165,7 +178,7 @@ read that fails keeps the last reading and says why.
   Where the server cannot compare the two readings, the section says that the change is not known.
 - A stored configuration that did not come from the device (a saved edit, a restore) is not shown as a reading.
 - After **Apply Config** the section marks the old values and reads the device again. While the device
-  is being read, by the button or after an apply, **Apply Config** is off.
+  is being read, **Apply Config** is off and the tab says why.
 
 #### Templates from a device reading
 

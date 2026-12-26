@@ -127,11 +127,11 @@ describe('DeviceDetailPage "Read settings from device"', () => {
 
   it.each([
     ['a login is needed', failed(502, 'login_needed'),
-      `${could}: a login is needed. Enter it in the Device Login card below.`],
+      `${could}: a login is needed. Enter it in the Device Login card on the Overview tab.`],
     ['the configured login is refused', failed(502, 'login_refused'),
-      `${could}: the login was refused. Enter this device's own login in the Device Login card below.`],
+      `${could}: the login was refused. Enter this device's own login in the Device Login card on the Overview tab.`],
     ['the saved login is refused', failed(502, 'stored_login_refused'),
-      `${could}: the saved login was refused. Change it in the Device Login card below.`],
+      `${could}: the saved login was refused. Change it in the Device Login card on the Overview tab.`],
     ['no answer', failed(504, 'no_answer'), `${could}: no answer.`],
     ['any other failure', failed(500, 'read_failed'), `${could}.`],
     ['a failure without a reason', new Error('network'), `${could}.`],
