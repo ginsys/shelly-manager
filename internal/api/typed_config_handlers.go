@@ -34,6 +34,8 @@ type TypedConfigurationResponse struct {
 	Configuration    *configuration.TypedConfiguration `json:"configuration"`
 	ValidationResult *configuration.ValidationResult   `json:"validation,omitempty"`
 	ConversionInfo   *ConfigurationConversionInfo      `json:"conversion_info,omitempty"`
+	// SinceBefore is what the newest read changed, on GET /devices/{id}/config/typed; see sinceBefore.
+	SinceBefore json.RawMessage `json:"since_before,omitempty"`
 }
 
 // ConfigurationConversionInfo provides information about configuration conversion
@@ -115,6 +117,7 @@ func (h *Handler) GetTypedDeviceConfig(w http.ResponseWriter, r *http.Request) {
 		Configuration:    typedConfig,
 		ValidationResult: validationResult,
 		ConversionInfo:   conversionInfo,
+		SinceBefore:      h.sinceBefore(rawConfig, device),
 	}
 
 	// Wrap response with success for frontend compatibility
@@ -759,12 +762,12 @@ func (h *Handler) convertToTypedConfig(rawConfig json.RawMessage, device *databa
 		}
 	}
 
-	// Convert LED configuration
-	if contains(deviceCapabilities, "led") {
-		if led, warnings := h.convertLEDConfig(rawData); led != nil {
-			typedConfig.LED = led
-			conversionInfo.Warnings = append(conversionInfo.Warnings, warnings...)
-		}
+	// The lights are read as apply and verify read them, by the Gen1 converter, which knows the models
+	// that have them.
+	if config, err := configuration.NewGen1Converter(nil).FromAPIConfig(rawConfig, model); err != nil {
+		conversionInfo.Warnings = append(conversionInfo.Warnings, "LED settings not read: "+err.Error())
+	} else {
+		typedConfig.LED = config.LED
 	}
 
 	// Convert Color configuration
@@ -1643,29 +1646,6 @@ func (h *Handler) convertInputConfig(data map[string]interface{}) (*configuratio
 	}
 
 	return input, warnings
-}
-
-func (h *Handler) convertLEDConfig(data map[string]interface{}) (*configuration.LEDConfig, []string) {
-	led := &configuration.LEDConfig{}
-	var warnings []string
-
-	if enabled, ok := data["led_status_disable"].(bool); ok {
-		led.Enabled = configuration.BoolPtr(!enabled)
-	}
-	if mode, ok := data["led_mode"].(string); ok {
-		led.Mode = configuration.StringPtr(mode)
-	}
-	if brightness, ok := shelly.WholeNumber(data["led_brightness"]); ok {
-		led.Brightness = configuration.IntPtr(brightness)
-	}
-	if nightMode, ok := data["led_night_mode"].(bool); ok {
-		led.NightModeEnabled = configuration.BoolPtr(nightMode)
-	}
-	if powerIndication, ok := data["led_power_disable"].(bool); ok {
-		led.PowerIndication = configuration.BoolPtr(!powerIndication)
-	}
-
-	return led, warnings
 }
 
 func (h *Handler) convertColorConfig(data map[string]interface{}) (*configuration.ColorConfig, []string) {

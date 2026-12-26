@@ -958,8 +958,8 @@ func (h *Handler) GetCurrentDeviceConfig(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// Read the current configuration from the device without storing it: the stored
-	// record is the baseline that drift detection compares against.
+	// Read the current configuration from the device without storing it; POST
+	// /config/import is the read that is kept.
 	config, err := h.Service.ReadDeviceConfig(uint(id))
 	if err != nil {
 		h.logger.WithFields(map[string]any{
@@ -983,8 +983,7 @@ func (h *Handler) GetCurrentDeviceConfigNormalized(w http.ResponseWriter, r *htt
 		return
 	}
 
-	// Read the current configuration from the device without storing it: the stored
-	// record is the baseline that drift detection compares against.
+	// Read the current configuration from the device without storing it.
 	config, err := h.Service.ReadDeviceConfig(uint(id))
 	if err != nil {
 		h.logger.WithFields(map[string]any{

@@ -568,8 +568,8 @@ components:
           type: string
           enum: [synced, pending, error, drift]
           description: >-
-            Import and restore state of the stored configuration, never drift. synced means an
-            import from the device wrote it; pending means it waits to go to the device. error and
+            Where the stored configuration came from, never drift. synced means an import from
+            the device wrote it; pending means it is not a reading of the device. error and
             drift are old values that nothing writes any more, and a row written before drift
             checks stopped storing their result can still hold one. Drift is read only from
             GET /api/v1/devices/{id}/config/drift.
@@ -1960,6 +1960,7 @@ paths:
       description: >-
         Reads the live configuration of the device and stores it as the stored
         configuration. It writes nothing to the device and removes no stored login.
+        A read that finds the settings of the read before adds no history entry.
         A device that asks for a login and has none stored is tried with the
         configured login, which is saved when the device takes it.
         POST /api/v1/config/bulk-import does the same for each device it names.
@@ -2028,6 +2029,60 @@ paths:
           description: >-
             The device did not answer in time (DEVICE_UNREACHABLE; `details` is
             `no_answer`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+
+  /api/v1/devices/{id}/config/typed:
+    get:
+      tags: [Configuration]
+      summary: Get the stored configuration of a device under typed names
+      operationId: getTypedDeviceConfig
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: validation_level
+          in: query
+          schema:
+            type: string
+            enum: [basic, strict, production]
+            default: basic
+      responses:
+        '200':
+          description: |
+            `data` holds `configuration` (secrets masked), `validation`, `conversion_info` and
+            `since_before`. `since_before` is new, and no page reads it yet. It says what the newest
+            read of the device changed: `null` where there is nothing to compare,
+            `{"changed": false}`, or `{"changed": true, "before_at", "settings"}`, where `settings`
+            lists `path`, `expected` (the reading before) and `actual` with secrets masked. The member
+            is absent where the history cannot tell.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '400':
+          description: Invalid device ID (BAD_REQUEST)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '404':
+          description: No such device
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '500':
+          description: |
+            The configuration could not be read or converted. A device with no stored
+            configuration answers this too.
           content:
             application/json:
               schema:
