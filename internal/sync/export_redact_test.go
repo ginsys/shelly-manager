@@ -38,6 +38,17 @@ func TestMaskExportSecrets_MasksEveryRecordKind(t *testing.T) {
 	}
 }
 
+// A device's PIN leaves an export as the marker.
+func TestMaskExportSecrets_MasksThePinCode(t *testing.T) {
+	data := &ExportData{Configurations: []ConfigurationData{{Config: map[string]interface{}{"pin_code": "made-up-pin"}}}}
+
+	maskExportSecrets(data, nil)
+
+	if got := data.Configurations[0].Config["pin_code"]; got != RedactedValue {
+		t.Errorf("pin_code = %v, want the marker", got)
+	}
+}
+
 func TestMaskExportSecrets_FalseKeepsEverything(t *testing.T) {
 	data := exportDataWithSecrets()
 	maskExportSecrets(data, map[string]interface{}{"exclude_sensitive": false})

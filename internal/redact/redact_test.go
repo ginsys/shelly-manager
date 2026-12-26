@@ -19,6 +19,20 @@ func TestIsKey(t *testing.T) {
 	}
 }
 
+// A Gen1 device reports its PIN as "pin_code". That name is a secret; other names with "pin" are not.
+func TestIsKey_PinCode(t *testing.T) {
+	for _, key := range []string{"pin_code", "PIN_CODE"} {
+		if !IsKey(key) {
+			t.Errorf("%q should name a secret", key)
+		}
+	}
+	for _, key := range []string{"pin", "ping", "pinned", "gpio_pin"} {
+		if IsKey(key) {
+			t.Errorf("%q should not name a secret", key)
+		}
+	}
+}
+
 // A secret-named key that holds a list or an object is secret as a whole.
 func TestMask_SecretContainerIsMaskedWhole(t *testing.T) {
 	var tree any

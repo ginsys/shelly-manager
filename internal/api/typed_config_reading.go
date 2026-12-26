@@ -94,8 +94,7 @@ var gen1ShownKeys = map[string]bool{
 	"rollers": true, "inputs": true, "led": true, "led_status_disable": true, "led_power_disable": true,
 	"white": true, "effect": true, "effects": true, "schedule": true, "schedules": true, "actions": true,
 	"ext_power": true, "ext_sensors": true, "temperature": true, "overtemp": true,
-	"max_power": true, "btn_type": true, "calibrated": true, "obstacle_mode": true,
-	"fade_rate": true, "brightness": true, "transition": true, "night_mode": true,
+	"btn_type": true, "calibrated": true, "obstacle_mode": true, "brightness": true,
 }
 
 func gen1FlatKeysRead(stored *configuration.DeviceConfiguration) map[string]bool {
@@ -113,6 +112,13 @@ func gen1FlatKeysRead(stored *configuration.DeviceConfiguration) map[string]bool
 		read["zcross_debounce"] = dimming.ZcrossDebounce != nil
 		read["pulse_mode"] = dimming.LeadingEdge != nil
 		read["warm_up"] = dimming.WarmupEnabled != nil || dimming.WarmupBrightness != nil || dimming.WarmupTime != nil
+		read["fade_rate"] = dimming.FadeRate != nil
+		read["transition"] = dimming.TransitionTime != nil
+		read["night_mode"] = dimming.NightModeEnabled != nil || dimming.NightModeStart != nil ||
+			dimming.NightModeEnd != nil || dimming.NightModeBrightness != nil
+	}
+	if power := stored.PowerMetering; power != nil {
+		read["max_power"] = power.MaxPower != nil
 	}
 	return read
 }

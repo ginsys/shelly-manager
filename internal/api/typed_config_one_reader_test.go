@@ -178,6 +178,69 @@ func TestTypedReadKeepsThePushTimesOfAnI3InRaw(t *testing.T) {
 	assert.Contains(t, info.Warnings[0], "longpush_duration_ms")
 }
 
+// A reading holds the access point password as "pass". A client that still edits it as "key" removes
+// or replaces it, and the old password does not stay behind.
+func TestTypedEditOfTheOldAccessPointKeyLeavesNoOldPassword(t *testing.T) {
+	for name, sent := range map[string]string{"removed": "null", "replaced": `"made-up-new"`, "cleared": `""`} {
+		t.Run(name, func(t *testing.T) {
+			h, cleanup := typedHandler(t)
+			defer cleanup()
+			id := typedDevice(t, h, `{"wifi_sta":{"enabled":true,"ssid":"testnet"},`+
+				`"wifi_ap":{"enabled":false,"ssid":"shelly","key":"made-up-old"}}`)
+
+			put := serve(h.UpdateTypedDeviceConfig, "PUT", "/api/v1/devices/1/config/typed", id,
+				`{"configuration":{"wifi":{"enable":true,"ssid":"testnet",`+
+					`"ap":{"enable":false,"ssid":"shelly","key":`+sent+`}}}}`)
+
+			require.Equal(t, http.StatusOK, put.Code, put.Body.String())
+			assert.NotContains(t, storedConfig(t, h, id), "made-up-old")
+		})
+	}
+}
+
+// A key the reader can take a value from, but took none from, stays in the raw part: a Dimmer's
+// fade_rate of 0 is outside the range the reader reads.
+func TestTypedReadKeepsAKeyItTookNoValueFrom(t *testing.T) {
+	typed, info := readTyped(t, "SHDM-1", `{"name":"Hall","fade_rate":0,"transition":2.5,"night_mode":{},"max_power":150}`)
+
+	assert.JSONEq(t, `{"fade_rate":0,"transition":2.5,"night_mode":{},"max_power":150}`, string(typed.Raw))
+	require.Len(t, info.Warnings, 1)
+	assert.Contains(t, info.Warnings[0], "fade_rate")
+}
+
+// The normalized read holds what the reader took: the overpower limit, a switched-off discovery and
+// the time server.
+func TestTypedNormalizedReadHoldsPowerDiscoveryAndTimeServer(t *testing.T) {
+	typed, _ := readTyped(t, "SHPLG-S",
+		`{"max_power":2500,"discoverable":false,"sntp":{"server":"time.example.net"}}`)
+
+	got := NewConfigNormalizer().NormalizeTypedConfig(typed)
+
+	assert.Equal(t, configuration.IntPtr(2500), got.Raw.MaxPower)
+	assert.Equal(t, configuration.BoolPtr(false), got.Raw.Discoverable)
+	assert.Equal(t, "time.example.net", got.SNTP.Server)
+}
+
+// A device's PIN is a secret: the raw part shows it as the mask, and a save that sends the mask back,
+// or leaves the raw part out, keeps it.
+func TestTypedReadMasksThePinCodeAndASaveKeepsIt(t *testing.T) {
+	h, cleanup := typedHandler(t)
+	defer cleanup()
+	id := typedDevice(t, h, `{"wifi_sta":{"enabled":true,"ssid":"testnet"},"pin_code":"made-up-pin"}`)
+
+	get := serve(h.GetTypedDeviceConfig, "GET", "/api/v1/devices/1/config/typed", id, "")
+	require.Equal(t, http.StatusOK, get.Code, get.Body.String())
+	assert.Contains(t, get.Body.String(), `"pin_code":"`+secretMask+`"`)
+	assert.NotContains(t, get.Body.String(), "made-up-pin")
+
+	for _, raw := range []string{`,"raw":{"pin_code":"` + secretMask + `"}`, ""} {
+		put := serve(h.UpdateTypedDeviceConfig, "PUT", "/api/v1/devices/1/config/typed", id,
+			`{"configuration":{"wifi":{"enable":true,"ssid":"testnet"}`+raw+`}}`)
+		require.Equal(t, http.StatusOK, put.Code, put.Body.String())
+		assert.Contains(t, storedConfig(t, h, id), "made-up-pin")
+	}
+}
+
 // An access point password read under its old name "key" and saved back keeps the stored password.
 func TestTypedSaveOfTheOldAccessPointKeyKeepsThePassword(t *testing.T) {
 	h, cleanup := typedHandler(t)
