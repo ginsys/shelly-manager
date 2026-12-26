@@ -17,7 +17,13 @@ export const routes: RouteRecordRaw[] = [
     path: '/devices/:id/:tab(settings|history)?',
     name: 'device-detail',
     component: () => import('../pages/DevicePage.vue'),
-    meta: { title: 'Device Details', devicePage: true }
+    meta: { title: 'Device Details', devicePage: true },
+    // One id per device: its reads are held by it, and the server takes 007 for 7.
+    beforeEnter: (to) => {
+      const id = String(to.params.id)
+      if (!/^0\d/.test(id)) return true
+      return { path: `/devices/${Number(id)}${to.params.tab ? `/${to.params.tab}` : ''}`, replace: true }
+    }
   },
   // The addresses of the pages that are tabs now. A saved link lands on its tab, never on the device list the
   // not-found route shows.

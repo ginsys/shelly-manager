@@ -103,9 +103,10 @@ export function applyStarted(id: DeviceId, over: string | null | undefined): voi
 export function readingShown(id: DeviceId, date: string | null | undefined): void {
   const apply = afterApply.value[id]
   if (!apply) return
-  if (apply.busy) {
-    if (apply.over === undefined) apply.over = date
-  } else if (apply.reread || apply.over !== date) {
+  // A first reading shown after the apply started may be the one from before it: it is no later one.
+  if (!apply.busy && (apply.reread || (apply.over !== undefined && apply.over !== date))) {
     delete afterApply.value[id]
+  } else if (apply.over === undefined) {
+    apply.over = date
   }
 }

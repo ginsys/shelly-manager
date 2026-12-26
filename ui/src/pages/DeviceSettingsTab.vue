@@ -238,6 +238,8 @@ import { TemplateSaveError, type FieldError } from '@/api/templates'
 
 const route = useRoute()
 const store = useDeviceConfigNewStore()
+// False while the device page shows another tab: this one stays, out of sight.
+const props = withDefaults(defineProps<{ shown?: boolean }>(), { shown: true })
 
 // Follows the route: the router reuses this component when the address changes from one device
 // to another, and every save, apply and template change below must target the device on screen.
@@ -275,12 +277,12 @@ defineExpose({ reloadReading: () => readingCard.value?.load() })
 
 // A failed action shows as an error panel under the toolbar. A failed template add shows inside the
 // add-template dialog instead, which is open and covers the page when it happens.
-// A failure goes to the app notice after the page was left, or while the Add Template dialog covers
-// the panel: a device change in this page instance drops the loading state of an action that is
+// A failure goes to the app notice after the page was left, while another tab is shown, or while the Add
+// Template dialog covers the panel: a device change in this page instance drops the loading state of an action that is
 // still open, so its failure can arrive with the dialog open. `addError` stays page-local: once the
 // page is left, `handleAddTemplate` sends its failure here instead.
 const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError(
-  () => showAddTemplate.value
+  () => showAddTemplate.value || !props.shown
 )
 const { error: addError, setError: setAddError, clearError: clearAddError } = useError()
 const addIdError = ref('')
@@ -288,7 +290,7 @@ const addIdError = ref('')
 // failure nor a success, so it has its own card and does not go through ErrorDisplay.
 type ApplyNotice = { kind: 'success' | 'unconfirmed' | 'failed'; deviceId: string; text: string }
 const applyNotice = ref<ApplyNotice | null>(null)
-const reportLateResult = useLateResult()
+const reportLateResult = useLateResult(() => !props.shown)
 
 function loadOverrides(body: Record<string, any> | null | undefined) {
   overridesData.value = JSON.parse(JSON.stringify(body || {}))
@@ -464,10 +466,13 @@ async function handleSaveOverrides() {
   } catch (e: any) {
     if (e instanceof TemplateSaveError) {
       // The server refused values the form let through. Keep the edit open and list them.
-      if (routeGeneration === generation) {
+      const stillHere = routeGeneration === generation
+      if (stillHere) {
         saveErrors.value = e.fields
         refusedKeys.value = Object.fromEntries(e.fields.map(f => [formErrorKey(sent, f.path), f.message]))
       }
+      // With the list out of sight, the app notice says it.
+      if (!stillHere || !props.shown) setActionError(e, { action: 'Save overrides', resource: 'Device', resourceId: id })
       return
     }
     setActionError(e, { action: 'Save overrides', resource: 'Device', resourceId: id })

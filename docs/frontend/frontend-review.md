@@ -175,7 +175,7 @@ API has no such route. The import history page shows the statistics, and both hi
 error of a failed statistics request instead of zeros. The routes live in `ui/src/router/routes.ts`, and the unit
 test `ui/src/__tests__/route-reachability.test.ts` fails when a route with no `:` in its path has no top-bar entry and
 no link from another page (ginsys/shelly-manager#646). It does not check the pages with a path parameter (the `:id`
-pages); the Playwright spec walks those. The unit test
+pages). The Playwright spec opens those it has data for; it lists no device, so it opens no device page. The unit test
 reads source text, not the rendered page: it ignores comments and `<style>` blocks, but a link in a file that no
 page imports still counts. The Playwright spec is what proves the links are rendered.
 
@@ -238,7 +238,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
   Roll back is off while the overrides editor is open and until the page has read the current configuration, and
   the card reads its versions again each time the page finishes a read, and a failed read leaves the list it
   already shows. No device is contacted: the operator
-  applies afterwards. The History card below it lists imports, not these versions.
+  applies afterwards. The History card below it lists the configuration history, not these versions.
 
   ![The History tab of the device page](images/device-page-history.png)
 
@@ -339,8 +339,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
   the page. A list answer that a newer load has overtaken is dropped
   (ginsys/shelly-manager#80, ginsys/shelly-manager#618).
 - **Device login:** the Overview tab of the device page has a Device Login card for the device's own credentials
-  (`PUT /devices/{id}/config/auth`). Its **Read settings from device** button reads that device's
-  settings into the manager (`POST /devices/{id}/config/import`); the words for a failed read are in
+  (`PUT /devices/{id}/config/auth`). **Read settings from device**, in the Configuration card of that tab,
+  reads that device's settings into the manager (`POST /devices/{id}/config/import`); the words for a failed read are in
   `components/devices/searchReasons.ts`, shared with the search result.
 - **Metrics** use a WebSocket stream with a REST fallback; the message contract is typed in
   `ui/src/api/metricsContract.ts`. The REST client reuses those types for the dashboard,
@@ -464,7 +464,7 @@ Found by reading the code at this commit; not a plan.
    (ginsys/shelly-manager#648): such a page takes its error from `usePageError` instead of
    `useError`, and a dialog calls `useLateFailure`, which shows the failure there only when the page
    is already gone or the dialog is covered. The result of an Apply that the Settings tab of the device page
-   shows in a card goes to the same notice once the page is gone (`useLateResult`), as a notice for a
+   shows in a card goes to the same notice once the page is gone or another tab is shown (`useLateResult`), as a notice for a
    success and as a warning for an unconfirmed apply or one that completed with errors
    (ginsys/shelly-manager#660). While an action runs, its store raises the same `loading` flag as a
    list load, so the table shows "Loading…" until the action ends. The metrics store's
