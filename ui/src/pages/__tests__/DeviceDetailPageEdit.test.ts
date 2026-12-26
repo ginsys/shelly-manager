@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
 import DeviceDetailPage from '../DeviceDetailPage.vue'
 import DeviceForm from '../../components/devices/DeviceForm.vue'
@@ -56,6 +56,9 @@ async function save({ dialog }: Page) {
   await flushPromises()
 }
 
+// A mounted page keeps a refresh timer, which must not call into a later test.
+enableAutoUnmount(afterEach)
+
 // ginsys/shelly-manager#1063: the dialog edits what the device list edits, and never the record's JSON.
 describe('DeviceDetailPage edit dialog', () => {
   beforeEach(() => {
@@ -83,10 +86,10 @@ describe('DeviceDetailPage edit dialog', () => {
     expect(dialog().text()).toContain(notice)
   })
 
-  it('does not say it where a device is added', () => {
-    const create = mount(DeviceForm, { props: { isEdit: false } })
-
-    expect(create.text()).not.toContain(notice)
+  // The device list edits with the same form, so the form itself says it.
+  it('says it in the form when it edits, and not where a device is added', () => {
+    expect(mount(DeviceForm, { props: { isEdit: true } }).text()).toContain(notice)
+    expect(mount(DeviceForm, { props: { isEdit: false } }).text()).not.toContain(notice)
   })
 
   it('sends a changed name with the record it was opened on, and no settings', async () => {
@@ -100,7 +103,7 @@ describe('DeviceDetailPage edit dialog', () => {
   })
 
   it('takes a second save after a refused one', async () => {
-    vi.mocked(updateDevice).mockRejectedValue(new Error('the device changed meanwhile'))
+    vi.mocked(updateDevice).mockRejectedValueOnce(new Error('the device changed meanwhile'))
     const page = await openDialog()
 
     await save(page)
@@ -109,6 +112,28 @@ describe('DeviceDetailPage edit dialog', () => {
     expect(button.attributes('disabled')).toBeUndefined()
     // Once, in the page's panel and not a second time under the form.
     expect(page.dialog().text().split('the device changed meanwhile')).toHaveLength(2)
+
+    await save(page)
+
+    expect(updateDevice).toHaveBeenCalledTimes(2)
+    expect(page.wrapper.find('.modal-dialog').exists()).toBe(false)
+  })
+
+  it('keeps the button of a reopened dialog off while its own save is open', async () => {
+    let refuseFirst!: (reason: Error) => void
+    vi.mocked(updateDevice)
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { refuseFirst = reject }))
+      .mockReturnValue(new Promise(() => {}))
+    const page = await openDialog()
+    await save(page)
+    await page.dialog().get('.secondary-button').trigger('click')
+    await page.wrapper.get('button[title="Edit Device"]').trigger('click')
+    await save(page)
+
+    refuseFirst(new Error('the device changed meanwhile'))
+    await flushPromises()
+
+    expect(page.dialog().get('button[type="submit"]').attributes('disabled')).toBeDefined()
   })
 
   it('sends nothing on Cancel', async () => {
@@ -128,13 +153,18 @@ describe('DeviceDetailPage edit dialog', () => {
   ])('reads the device again after a changed %s and drops the old answers', async (field, value) => {
     vi.mocked(getDeviceStatus).mockResolvedValueOnce({ online: true, uptime: 60 } as never)
     vi.mocked(getDeviceEnergy).mockResolvedValueOnce({ power: 12.5 } as never)
+    vi.mocked(getDeviceCapabilities).mockResolvedValueOnce({ capabilities: ['relay'] } as never)
     const page = await openDialog()
     expect(page.wrapper.text()).toContain('12.5 W')
+    expect(page.wrapper.text()).toContain('Relay Control')
     const lastSeen = () => page.wrapper.findAll('.row').find((r) => r.text().startsWith('Last Seen'))!.text()
     const seenByTheStatusRead = lastSeen()
     // The reads of the changed device have not answered yet.
     vi.mocked(getDeviceStatus).mockReturnValue(new Promise(() => {}))
     vi.mocked(getDeviceEnergy).mockReturnValue(new Promise(() => {}))
+    vi.mocked(getDeviceCapabilities).mockReturnValue(new Promise(() => {}))
+    // The stored device cannot be read again either.
+    vi.mocked(getDevice).mockRejectedValue(new Error('offline'))
 
     await page.dialog().get(`#${field}`).setValue(value)
     await save(page)
@@ -146,6 +176,8 @@ describe('DeviceDetailPage edit dialog', () => {
     expect(page.wrapper.find('[data-testid="status-pending"]').exists()).toBe(true)
     expect(page.wrapper.text()).not.toContain('12.5 W')
     expect(lastSeen()).not.toBe(seenByTheStatusRead)
+    expect(page.wrapper.text()).not.toContain('Relay Control')
+    expect(page.wrapper.findAll('.row').some((r) => r.text().includes(value))).toBe(true)
   })
 
   it('does not ask the device again after a changed name', async () => {
