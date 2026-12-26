@@ -47,7 +47,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
-import { settingsReads } from '@/components/devices/settingsReads'
+import { settingsReadOf } from '@/components/devices/settingsReads'
 import ConfigView from '@/components/config/ConfigView.vue'
 import DesiredRollbackCard from '@/components/config/DesiredRollbackCard.vue'
 import { getConfigHistory, type ConfigHistoryEntry } from '@/api/deviceConfig'
@@ -122,7 +122,7 @@ async function handleRefresh() {
 }
 
 // A read that ends while this tab is shown may have added a row.
-watch(() => settingsReads.value[props.deviceId], (now) => {
+watch(() => settingsReadOf(props.deviceId), (now) => {
   if (now && !now.busy && !now.failed) void loadHistory()
 })
 

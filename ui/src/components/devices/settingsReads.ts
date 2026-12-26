@@ -19,7 +19,11 @@ export interface SettingsRead {
 }
 // The id of a device, as a number from its record or as text from the address.
 type DeviceId = number | string
-export const settingsReads = ref<Record<DeviceId, SettingsRead>>({})
+// One key per device, however its id arrives. A Map has no prototype that an id could reach.
+const keyOf = (id: DeviceId): number => Number(id)
+export const settingsReads = ref(new Map<number, SettingsRead>())
+export const settingsReadOf = (id: DeviceId): SettingsRead | undefined => settingsReads.value.get(keyOf(id))
+export const forgetSettingsRead = (id: DeviceId): void => { settingsReads.value.delete(keyOf(id)) }
 
 // An apply changes the device, so a reading from before it is old until the device is read again. over is the
 // date of the reading shown when the apply started.
@@ -30,11 +34,12 @@ export interface AfterApply {
   // The device was read after the apply, and the page has not shown that reading yet.
   reread?: boolean
 }
-export const afterApply = ref<Record<DeviceId, AfterApply>>({})
+export const afterApply = ref(new Map<number, AfterApply>())
+export const afterApplyOf = (id: DeviceId): AfterApply | undefined => afterApply.value.get(keyOf(id))
 
 // No second read and no apply while this holds: of two reads at once, the one with the older settings can be
 // stored last.
-export const deviceBusy = (id: DeviceId): boolean => !!settingsReads.value[id]?.busy || !!afterApply.value[id]?.busy
+export const deviceBusy = (id: DeviceId): boolean => !!settingsReadOf(id)?.busy || !!afterApplyOf(id)?.busy
 
 // The server puts the reason of a failed read in the error's details.
 async function failureText(e: any): Promise<string> {
@@ -66,16 +71,16 @@ async function failureText(e: any): Promise<string> {
 async function read(id: DeviceId): Promise<void> {
   try {
     const row = (await readDeviceSettings(id)) || undefined
-    settingsReads.value[id] = { text: 'Settings were read from the device.', row }
-    const apply = afterApply.value[id]
+    settingsReads.value.set(keyOf(id), { text: 'Settings were read from the device.', row })
+    const apply = afterApplyOf(id)
     if (apply) {
       apply.busy = false
       apply.reread = true
     }
   } catch (e: any) {
     const reason: string = e?.response?.data?.error?.message || e?.message || 'Unknown error'
-    settingsReads.value[id] = { failed: true, reason, text: await failureText(e) }
-    const apply = afterApply.value[id]
+    settingsReads.value.set(keyOf(id), { failed: true, reason, text: await failureText(e) })
+    const apply = afterApplyOf(id)
     if (apply) {
       apply.busy = false
       apply.note = `Read before the last apply. Reading it again failed: ${reason}`
@@ -86,26 +91,26 @@ async function read(id: DeviceId): Promise<void> {
 // Reads the device into the manager. A read that already runs is not started twice. It never rejects: the outcome
 // is in settingsReads.
 export function readSettingsOf(id: DeviceId): Promise<void> {
-  const now = settingsReads.value[id]
+  const now = settingsReadOf(id)
   if (now?.busy) return now.done ?? Promise.resolve()
-  settingsReads.value[id] = { busy: true, text: 'Reading the settings from the device…' }
+  settingsReads.value.set(keyOf(id), { busy: true, text: 'Reading the settings from the device…' })
   const done = read(id)
-  settingsReads.value[id].done = done
+  settingsReadOf(id)!.done = done
   return done
 }
 
 export function applyStarted(id: DeviceId, over: string | null | undefined): void {
-  afterApply.value[id] = { busy: true, note: 'Read before the last apply, reading again...', over }
+  afterApply.value.set(keyOf(id), { busy: true, note: 'Read before the last apply, reading again...', over })
 }
 
 // The page shows a reading of this date. The reading made after the apply ends the note, and so does any other
 // later one than the apply was started over, whoever read it.
 export function readingShown(id: DeviceId, date: string | null | undefined): void {
-  const apply = afterApply.value[id]
+  const apply = afterApplyOf(id)
   if (!apply) return
   // A first reading shown after the apply started may be the one from before it: it is no later one.
   if (!apply.busy && (apply.reread || (apply.over !== undefined && apply.over !== date))) {
-    delete afterApply.value[id]
+    afterApply.value.delete(keyOf(id))
   } else if (apply.over === undefined) {
     apply.over = date
   }

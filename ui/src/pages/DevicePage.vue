@@ -244,7 +244,7 @@ import { detectConfigDrift } from '../api/deviceConfig'
 import { getDeviceCapabilities } from '../api/typedConfig'
 import DeviceRenameForm from '../components/devices/DeviceRenameForm.vue'
 import DeviceLoginCard from '../components/devices/DeviceLoginCard.vue'
-import { deviceBusy, readSettingsOf, settingsReads } from '../components/devices/settingsReads'
+import { deviceBusy, forgetSettingsRead, readSettingsOf, settingsReadOf } from '../components/devices/settingsReads'
 import ErrorDisplay from '../components/shared/ErrorDisplay.vue'
 import DeviceHistoryTab from './DeviceHistoryTab.vue'
 import DeviceSettingsTab from './DeviceSettingsTab.vue'
@@ -381,10 +381,10 @@ async function fetchDrift() {
   }
 }
 
-const settingsRead = computed(() => settingsReads.value[d.value.id])
+const settingsRead = computed(() => settingsReadOf(d.value.id))
 // The result of a read that ended on an earlier visit is not shown again.
 const openedId = route.params.id as string
-if (!settingsReads.value[openedId]?.busy) delete settingsReads.value[openedId]
+if (!settingsReadOf(openedId)?.busy) forgetSettingsRead(openedId)
 
 const tab = computed(() => (route.params.tab as string) || 'overview')
 // The store of the two tabs is shared by every page of the app: a new page starts it empty, so that no tab
@@ -441,7 +441,7 @@ function rolledBackLate(): boolean {
 // It waits for the page's own first read: a newer read would drop that one's answer, and the page would
 // stop loading with no record. A Refresh pressed in the meantime reads the newer record itself.
 let storedRead: Promise<void> = Promise.resolve()
-watch(() => !!settingsReads.value[route.params.id as string]?.busy, (busy) => {
+watch(() => !!settingsReadOf(route.params.id as string)?.busy, (busy) => {
   if (busy) return
   const waited = storedRead
   waited.then(() => {

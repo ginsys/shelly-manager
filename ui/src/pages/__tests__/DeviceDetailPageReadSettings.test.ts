@@ -58,7 +58,7 @@ enableAutoUnmount(afterEach)
 
 describe('DeviceDetailPage "Read settings from device"', () => {
   beforeEach(() => {
-    settingsReads.value = {}
+    settingsReads.value.clear()
     vi.resetAllMocks()
     vi.mocked(getDevice).mockImplementation(async () => ({ ...device }))
     vi.mocked(getDeviceStatus).mockRejectedValue(new Error('offline'))

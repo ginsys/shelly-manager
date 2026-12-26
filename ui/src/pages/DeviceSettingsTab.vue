@@ -229,7 +229,7 @@ import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 import ConfigView from '@/components/config/ConfigView.vue'
 import ConfigEditor from '@/components/config/ConfigEditor.vue'
 import DeviceReadingCard from '@/components/config/DeviceReadingCard.vue'
-import { afterApply, applyStarted, deviceBusy, readingShown, readSettingsOf, settingsReads } from '@/components/devices/settingsReads'
+import { afterApplyOf, applyStarted, deviceBusy, readingShown, readSettingsOf, settingsReadOf } from '@/components/devices/settingsReads'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useError } from '@/composables/useError'
 import { usePageError, useLateResult } from '@/composables/useNotice'
@@ -354,8 +354,8 @@ async function handleRefresh() {
 
 // The reads of this device, whoever asked for them, and what an apply left to read. Both are kept outside the
 // page (components/devices/settingsReads.ts).
-const lastRead = computed(() => settingsReads.value[deviceId.value])
-const shownAfterApply = computed(() => afterApply.value[deviceId.value])
+const lastRead = computed(() => settingsReadOf(deviceId.value))
+const shownAfterApply = computed(() => afterApplyOf(deviceId.value))
 // No apply while the shown device is read.
 const deviceBeingRead = computed(() => deviceBusy(deviceId.value))
 
