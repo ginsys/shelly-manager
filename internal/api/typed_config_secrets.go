@@ -91,10 +91,10 @@ func scrubValidation(result *configuration.ValidationResult) {
 
 // dropOldAccessPointPassword marks "pass" as removed where an edit removes or replaces the access
 // point password under its old name "key". A reading holds that password as "pass", which would
-// otherwise be restored beside the edit. A masked "key" keeps what is stored, and so does a
-// configuration that holds a "key" of its own beside "pass".
-func dropOldAccessPointPassword(incoming, stored *configuration.TypedConfiguration, removed map[string]bool) {
-	if stored != nil && stored.WiFi != nil && stored.WiFi.AccessPoint != nil && stored.WiFi.AccessPoint.Key != nil {
+// otherwise be restored beside the edit. The old name counts only where a reading is stored: any
+// other configuration can hold a "key" of its own beside "pass". A masked "key" keeps what is stored.
+func dropOldAccessPointPassword(incoming *configuration.TypedConfiguration, storedReading bool, removed map[string]bool) {
+	if !storedReading {
 		return
 	}
 	replaced := incoming.WiFi != nil && incoming.WiFi.AccessPoint != nil && incoming.WiFi.AccessPoint.Key != nil &&
@@ -240,15 +240,17 @@ func keepOmittedIn(cur, stored any) error {
 }
 
 // storedTypedConfig returns the typed form of the configuration stored for a device, or nil when
-// none is stored or it cannot be read as one.
-func (h *Handler) storedTypedConfig(id uint, device *database.Device) *configuration.TypedConfiguration {
+// none is stored or it cannot be read as one, and whether what is stored is a reading that names an
+// access point ("wifi_ap", a name only a device uses).
+func (h *Handler) storedTypedConfig(id uint, device *database.Device) (*configuration.TypedConfiguration, bool) {
 	stored, err := h.Service.GetDeviceConfig(id)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	typed, _, err := h.convertToTypedConfig(stored.Config, device)
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	return typed
+	var document map[string]json.RawMessage
+	return typed, json.Unmarshal(stored.Config, &document) == nil && document["wifi_ap"] != nil
 }
