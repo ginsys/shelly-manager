@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+
 	"github.com/ginsys/shelly-manager/internal/database"
 )
 
@@ -124,52 +127,96 @@ func TestTestDatabase(t *testing.T) {
 }
 
 // TestDatabase hands out a copy of one database. A test must not be able to tell it from a new one.
+// The test mode changes the schema a new database gets, so both are checked, whichever the run is in.
 func TestTestDatabaseIsLikeANewOne(t *testing.T) {
-	// contents names every table, index and trigger with its definition, and counts each table's rows.
-	contents := func(db *database.Manager) map[string]string {
-		t.Helper()
-		var objects []struct{ Type, Name, SQL string }
-		if err := db.GetDB().Raw("SELECT type, name, COALESCE(sql, '') AS sql FROM sqlite_master").Scan(&objects).Error; err != nil {
-			t.Fatalf("Failed to read the schema: %v", err)
-		}
-		found := map[string]string{}
-		for _, object := range objects {
-			// GORM writes a table's foreign keys in the order of a Go map, so two new databases differ there.
-			parts := strings.Split(strings.TrimSuffix(object.SQL, ")"), ",CONSTRAINT ")
-			slices.Sort(parts[1:])
-			value := strings.Join(parts, ",CONSTRAINT ")
-			if object.Type == "table" {
-				var rows int64
-				if err := db.GetDB().Table(object.Name).Count(&rows).Error; err != nil {
-					t.Fatalf("Failed to count the rows of %s: %v", object.Name, err)
-				}
-				value = fmt.Sprintf("%d rows: %s", rows, value)
+	for name, mode := range map[string]string{"test mode": "true", "product mode": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("SHELLY_SECURITY_VALIDATION_TEST_MODE", mode)
+			copied, cleanup := TestDatabase(t)
+			defer cleanup()
+			fresh, err := openTestDatabase(filepath.Join(t.TempDir(), "new.db"))
+			if err != nil {
+				t.Fatalf("Failed to create a new database: %v", err)
 			}
-			found[object.Type+" "+object.Name] = value
-		}
-		return found
-	}
+			defer func() { _ = fresh.Close() }()
 
-	copied, cleanup := TestDatabase(t)
-	defer cleanup()
-	fresh, err := openTestDatabase(filepath.Join(t.TempDir(), "new.db"))
-	if err != nil {
-		t.Fatalf("Failed to create a new database: %v", err)
-	}
-	defer func() { _ = fresh.Close() }()
+			want, got := databaseContents(t, fresh), databaseContents(t, copied)
+			if len(got) != len(want) {
+				t.Errorf("A new database has %d schema objects, the copy %d", len(want), len(got))
+			}
+			for name := range want {
+				if got[name] != want[name] {
+					t.Errorf("The copy differs from a new database in %s:\nnew:  %s\ncopy: %s", name, want[name], got[name])
+				}
+			}
 
-	want, got := contents(fresh), contents(copied)
-	if len(want) == 0 {
-		t.Fatal("A new database has no schema")
+			// The template itself is a finished database: opening an empty file would also end in a
+			// database like a new one, by running every upgrade step again.
+			template, err := testDatabaseTemplate()
+			if err != nil {
+				t.Fatalf("Failed to create the template: %v", err)
+			}
+			file := filepath.Join(t.TempDir(), "template.db")
+			if err = os.WriteFile(file, template, 0o600); err != nil {
+				t.Fatalf("Failed to write the template: %v", err)
+			}
+			raw, err := gorm.Open(sqlite.Open(file), &gorm.Config{})
+			if err != nil {
+				t.Fatalf("Failed to open the template: %v", err)
+			}
+			sqlDB, err := raw.DB()
+			if err != nil {
+				t.Fatalf("Failed to get the connection pool: %v", err)
+			}
+			defer func() { _ = sqlDB.Close() }()
+			var finished, expected int64
+			if err := raw.Table("schema_steps").Count(&finished).Error; err != nil {
+				t.Fatalf("The template records no upgrade step: %v", err)
+			}
+			if err := fresh.GetDB().Table("schema_steps").Count(&expected).Error; err != nil {
+				t.Fatalf("Failed to count the upgrade steps: %v", err)
+			}
+			if expected == 0 || finished != expected {
+				t.Errorf("The template records %d finished upgrade steps, a new database %d", finished, expected)
+			}
+		})
 	}
-	if len(got) != len(want) {
-		t.Errorf("A new database has %d schema objects, the copy %d", len(want), len(got))
+}
+
+// databaseContents names every table, index and trigger with its definition, and each table's rows.
+func databaseContents(t *testing.T, db *database.Manager) map[string]string {
+	t.Helper()
+	var objects []struct{ Type, Name, SQL string }
+	if err := db.GetDB().Raw("SELECT type, name, COALESCE(sql, '') AS sql FROM sqlite_master").Scan(&objects).Error; err != nil {
+		t.Fatalf("Failed to read the schema: %v", err)
 	}
-	for name := range want {
-		if got[name] != want[name] {
-			t.Errorf("The copy differs from a new database in %s:\nnew:  %s\ncopy: %s", name, want[name], got[name])
+	found := map[string]string{}
+	for _, object := range objects {
+		// GORM writes a table's foreign keys in the order of a Go map, so two new databases differ there.
+		parts := strings.Split(strings.TrimSuffix(object.SQL, ")"), ",CONSTRAINT ")
+		slices.Sort(parts[1:])
+		value := strings.Join(parts, ",CONSTRAINT ")
+		if object.Type == "table" {
+			var rows []map[string]any
+			if err := db.GetDB().Table(object.Name).Find(&rows).Error; err != nil {
+				t.Fatalf("Failed to read the rows of %s: %v", object.Name, err)
+			}
+			for _, row := range rows {
+				// The times, and the id a server gives itself, differ between any two databases.
+				delete(row, "finished_at")
+				delete(row, "renewed_at")
+				if object.Name == "running_servers" {
+					delete(row, "id")
+				}
+			}
+			value = fmt.Sprintf("rows %v: %s", rows, value)
 		}
+		found[object.Type+" "+object.Name] = value
 	}
+	if len(found) == 0 {
+		t.Fatal("The database has no schema")
+	}
+	return found
 }
 
 func TestTestDevice(t *testing.T) {
