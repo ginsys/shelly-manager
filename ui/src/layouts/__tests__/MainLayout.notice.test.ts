@@ -3,7 +3,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import MainLayout from '../MainLayout.vue'
-import DeviceConfigPage from '@/pages/DeviceConfigPage.vue'
+import DeviceConfigPage from '@/pages/DeviceSettingsTab.vue'
 import { dismissNotice } from '@/composables/useNotice'
 import * as configNewApi from '@/api/configNew'
 
