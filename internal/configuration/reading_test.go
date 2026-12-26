@@ -3,6 +3,7 @@ package configuration
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -43,10 +44,12 @@ func readingHistory(t *testing.T, db *gorm.DB) []ConfigHistory {
 
 const (
 	gen1Reading = `{"name":"Porch","time":"10:00","unixtime":1000,"serial":1,"cfg_changed_cnt":1,"has_update":false,
-		"actions_stats":{"skipped":0},"relays":[{"name":"Pump","ison":false,"has_timer":false}],
+		"actions_stats":{"skipped":0},"cloud":{"enabled":true,"connected":true},
+		"relays":[{"name":"Pump","ison":false,"has_timer":false,"power":0}],
 		"lights":[{"ison":false,"has_timer":false}],"rollers":[{"state":"stop","power":0,"is_valid":true,"maxtime":20}]}`
 	gen1Moved = `{"name":"Porch","time":"11:11","unixtime":2000,"serial":9,"cfg_changed_cnt":4,"has_update":true,
-		"actions_stats":{"skipped":3},"relays":[{"name":"Pump","ison":true,"has_timer":true}],
+		"actions_stats":{"skipped":3},"cloud":{"enabled":true,"connected":false},
+		"relays":[{"name":"Pump","ison":true,"has_timer":true,"power":12.3}],
 		"lights":[{"ison":true,"has_timer":true}],"rollers":[{"state":"open","power":12.5,"is_valid":false,"maxtime":20}]}`
 	gen2Reading = `{"sys":{"device":{"name":"Porch"},"cfg_rev":3}}`
 	gen2Moved   = `{"sys":{"device":{"name":"Porch"},"cfg_rev":8}}`
@@ -85,9 +88,7 @@ func TestImportFromDevice_ChangedSettingIsNamedWithoutClockOrCounter(t *testing.
 		first, second string
 		path          string
 	}{
-		"gen1": {1, gen1Reading, `{"name":"Gate","time":"11:11","unixtime":2000,"serial":9,"cfg_changed_cnt":4,"has_update":true,
-			"actions_stats":{"skipped":3},"relays":[{"name":"Pump","ison":true,"has_timer":true}],
-			"lights":[{"ison":true,"has_timer":true}],"rollers":[{"state":"open","power":12.5,"is_valid":false,"maxtime":20}]}`, "name"},
+		"gen1": {1, gen1Reading, strings.Replace(gen1Moved, `"name":"Porch"`, `"name":"Gate"`, 1), "name"},
 		"gen2": {2, gen2Reading, `{"sys":{"device":{"name":"Gate"},"cfg_rev":8}}`, "sys.device.name"},
 	} {
 		t.Run(name, func(t *testing.T) {
