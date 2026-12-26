@@ -93,13 +93,20 @@ describe('Navigation Routes Configuration', () => {
     expect(router.currentRoute.value.params.id).toBe('import-789')
   })
 
-  // The history page was retired. A saved link to its address lands at the History card of the
-  // configuration page, and not at the device list that the not-found route shows.
-  it('sends the old history address to the History card of the configuration page', async () => {
-    await router.push('/devices/7/config/history')
-    expect(router.currentRoute.value.path).toBe('/devices/7/config')
-    expect(router.currentRoute.value.hash).toBe('#history-card')
-    expect(router.currentRoute.value.name).toBe('device-config')
+  // One page per device, with its tab in the address. The addresses of the pages it replaced land on the tab
+  // that holds what they showed, and not on the device list that the not-found route shows.
+  it.each([
+    ['/devices/7', '/devices/7', undefined],
+    ['/devices/7/settings', '/devices/7/settings', 'settings'],
+    ['/devices/7/history', '/devices/7/history', 'history'],
+    ['/devices/7/config', '/devices/7/settings', 'settings'],
+    ['/devices/7/config#history-card', '/devices/7/history', 'history'],
+    ['/devices/7/config/history', '/devices/7/history', 'history'],
+  ])('opens the device page for %s', async (from, to, tab) => {
+    await router.push(from)
+    expect(router.currentRoute.value.fullPath).toBe(to)
+    expect(router.currentRoute.value.name).toBe('device-detail')
+    expect(router.currentRoute.value.params.tab || undefined).toBe(tab)
   })
 
   it('should handle 404 routes correctly', async () => {
@@ -112,7 +119,7 @@ describe('Navigation Routes Configuration', () => {
 
     // Verify path patterns are correct
     expect(pathPatterns).toContain('/')
-    expect(pathPatterns).toContain('/devices/:id')
+    expect(pathPatterns).toContain('/devices/:id/:tab(settings|history)?')
     expect(pathPatterns).not.toContain('/export/schedules')
     expect(pathPatterns).toContain('/export/backup')
     expect(pathPatterns).toContain('/export/gitops')

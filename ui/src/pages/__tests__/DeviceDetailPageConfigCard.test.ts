@@ -64,16 +64,12 @@ describe('DeviceDetailPage Configuration card', () => {
     vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
   })
 
-  it('has one way to the configuration page, plus the history', async () => {
+  it('has one way to the settings and one to the history: their tabs', async () => {
     vi.mocked(detectConfigDrift).mockResolvedValue({ hasDrift: false })
     const wrapper = await openPage()
 
-    const links = wrapper.findAll('[data-to]').map((a) => ({ text: a.text(), href: a.attributes('data-to') }))
-    expect(links.filter((l) => l.href === '/devices/7/config')).toEqual([
-      { text: 'Edit Configuration', href: '/devices/7/config' },
-    ])
-    expect(links.find((l) => l.text === 'View History')?.href).toBe('/devices/7/config#history-card')
-    expect(wrapper.text()).not.toContain('View Full Config')
+    const links = wrapper.findAll('[data-to]').map((a) => a.attributes('data-to'))
+    expect(links).toEqual(['/', '/devices/7', '/devices/7/settings', '/devices/7/history'])
   })
 
   it('says why there is no drift status when the device has no desired configuration', async () => {

@@ -1,4 +1,8 @@
-import { vi } from 'vitest'
+import { beforeEach, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+
+// The app always has a store; a page that uses one needs none set up by its test.
+beforeEach(() => setActivePinia(createPinia()))
 
 // Mock axios for all tests
 vi.mock('axios', () => ({

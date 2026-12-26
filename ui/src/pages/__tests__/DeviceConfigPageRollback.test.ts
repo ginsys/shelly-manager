@@ -3,6 +3,7 @@ import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
 import DeviceConfigPage from '../DeviceSettingsTab.vue'
+import { DeviceTabs, forgetReads } from './deviceTabs'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 
 vi.mock('@/api/deviceConfig', async (importOriginal) => {
@@ -39,7 +40,7 @@ async function mountPage(id = '7') {
   const verify = vi.spyOn(store, 'verify').mockResolvedValue(undefined as never)
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/devices/:id/config', component: DeviceConfigPage }],
+    routes: [{ path: '/devices/:id/config', component: DeviceTabs }],
   })
   router.push(`/devices/${id}/config`)
   await router.isReady()
@@ -55,6 +56,7 @@ describe('DeviceConfigPage rollback card', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
+    forgetReads()
     vi.mocked(getStoredDeviceConfig).mockResolvedValue(null)
     vi.mocked(getConfigHistory).mockResolvedValue([])
     vi.mocked(getDesiredHistory).mockResolvedValue([row(5)] as any)
