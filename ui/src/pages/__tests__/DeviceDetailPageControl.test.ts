@@ -78,6 +78,7 @@ describe('DeviceDetailPage control buttons', () => {
     await wrapper.get('button[title="Turn On"]').trigger('click')
     await flushPromises()
 
+    expect(vi.mocked(controlDevice)).toHaveBeenCalledTimes(1)
     const panel = wrapper.get('[data-testid="device-action-error"]')
     expect(panel.text()).toContain(text)
     expect(panel.findAll('button').map((b) => b.text())).not.toContainEqual(expect.stringMatching(/retry/i))

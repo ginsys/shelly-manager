@@ -22,7 +22,7 @@ import (
 // whether its command went out.
 
 const (
-	notSent     = "the command was not sent"
+	notDone     = "the command was not carried out"
 	mayHaveRun  = "the command may have been carried out"
 	savedLogin  = `{"gen":1,"auth_enabled":true,"auth_user":"old","auth_pass":"oldpw"}`
 	fleetConfig = `{"system":{"device":{"name":"fleet"}}}`
@@ -106,7 +106,7 @@ func requireUnanswered(t *testing.T, w *httptest.ResponseRecorder, start time.Ti
 	return message
 }
 
-func TestControlDevice_ADeviceSilentBeforeTheCommandIsToldItWasNotSent(t *testing.T) {
+func TestControlDevice_ADeviceSilentBeforeTheCommandIsToldItWasNotDone(t *testing.T) {
 	for _, settings := range []string{`{"gen":1}`, savedLogin} {
 		for _, action := range []string{"on", "off", "toggle", "reboot"} {
 			t.Run(action+" "+settings, func(t *testing.T) {
@@ -117,7 +117,7 @@ func TestControlDevice_ADeviceSilentBeforeTheCommandIsToldItWasNotSent(t *testin
 				w := postControl(handler, device.ID, action)
 
 				message := requireUnanswered(t, w, start, device)
-				assert.Contains(t, message, notSent)
+				assert.Contains(t, message, notDone)
 				assert.NotContains(t, message, mayHaveRun)
 			})
 		}
@@ -141,7 +141,7 @@ func TestControlDevice_ASilentCommandMayHaveBeenCarriedOut(t *testing.T) {
 
 			message := requireUnanswered(t, w, start, device)
 			assert.Contains(t, message, mayHaveRun)
-			assert.NotContains(t, message, notSent)
+			assert.NotContains(t, message, notDone)
 			assert.Positive(t, commands.Load())
 		})
 	}
@@ -159,7 +159,7 @@ func TestControlDevice_AToggleWhoseStatusReadIsSilentSendsNothing(t *testing.T) 
 
 	w := postControl(handler, device.ID, "toggle")
 
-	assert.Contains(t, requireUnanswered(t, w, start, device), notSent)
+	assert.Contains(t, requireUnanswered(t, w, start, device), notDone)
 	assert.Zero(t, commands.Load())
 }
 
@@ -203,7 +203,7 @@ func TestControlDevice_ARefusedCommand(t *testing.T) {
 
 			w := postControl(handler, device.ID, "on")
 
-			require.Equal(t, tc.status, w.Code, w.Body.String())
+			assert.Equal(t, tc.status, w.Code, w.Body.String())
 			stored, err := db.GetDevice(device.ID)
 			require.NoError(t, err)
 			assert.Equal(t, tc.kept, strings.Contains(stored.Settings, "oldpw"), "stored login kept")
@@ -214,7 +214,7 @@ func TestControlDevice_ARefusedCommand(t *testing.T) {
 
 // The first command is refused, the login is cleared and the second command gets no answer.
 func TestControlDevice_ASilentRetryMayHaveBeenCarriedOut(t *testing.T) {
-	addr, _ := scriptedDevice(t, func(r seenRequest) deviceAnswer {
+	addr, commands := scriptedDevice(t, func(r seenRequest) deviceAnswer {
 		switch {
 		case r.method != http.MethodPost:
 			return answers
@@ -229,6 +229,51 @@ func TestControlDevice_ASilentRetryMayHaveBeenCarriedOut(t *testing.T) {
 	w := postControl(handler, device.ID, "on")
 
 	assert.Contains(t, requireUnanswered(t, w, start, device), mayHaveRun)
+	assert.GreaterOrEqual(t, commands.Load(), int32(2), "the second command went out")
+}
+
+// A Gen2 device takes its reads and its commands as POST to /rpc, through another client.
+func TestControlDevice_ASilentGen2CommandMayHaveBeenCarriedOut(t *testing.T) {
+	release := make(chan struct{})
+	var commands atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var call struct {
+			Method string `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&call)
+		if call.Method == "Switch.Set" {
+			commands.Add(1)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 1, "result": map[string]any{"mac": reportedMAC, "gen": 2}})
+	}))
+	t.Cleanup(func() { close(release); server.Close() })
+	handler, _, device := answerTest(t, strings.TrimPrefix(server.URL, "http://"), `{"gen":2}`)
+	start := time.Now()
+
+	w := postControl(handler, device.ID, "on")
+
+	assert.Contains(t, requireUnanswered(t, w, start, device), mayHaveRun)
+	assert.Positive(t, commands.Load())
+}
+
+// An action the server does not know is refused before any device call.
+func TestControlDevice_AnUnknownActionAsksNoDevice(t *testing.T) {
+	var asked atomic.Int32
+	addr, _ := scriptedDevice(t, func(seenRequest) deviceAnswer {
+		asked.Add(1)
+		return hangs
+	}, sameMAC)
+	handler, _, device := answerTest(t, addr, `{"gen":1}`)
+
+	w := postControl(handler, device.ID, "restart")
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+	assert.Zero(t, asked.Load())
 }
 
 // The drift check reads more than the identity: with a silent device it ends before the server's

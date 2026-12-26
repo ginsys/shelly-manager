@@ -40,8 +40,8 @@ type DeviceUnansweredError struct {
 
 // The outcomes of an unanswered control call.
 const (
-	commandNotSent    = "the command was not sent"
-	commandMayHaveRun = "the command may have been carried out; check the device's status before you send it again"
+	commandNotCarriedOut = "the command was not carried out"
+	commandMayHaveRun    = "the command may have been carried out; check the device's status before you send it again"
 )
 
 func (e *DeviceUnansweredError) Error() string {
@@ -63,7 +63,7 @@ func unansweredOr(device *database.Device, err error) error {
 	return unansweredCommand(device, "", err)
 }
 
-// unansweredCommand is unansweredOr for a control call: outcome says whether the command left.
+// unansweredCommand is unansweredOr for a control call: outcome says what became of the command.
 func unansweredCommand(device *database.Device, outcome string, err error) error {
 	if !shelly.IsUnanswered(err) {
 		return err
@@ -907,7 +907,7 @@ func (s *ShellyService) evictClient(ip string, client shelly.Client) {
 }
 
 // clearRejectedLogin removes the saved login from the device record, but only while the record
-// still holds the login that the device rejected. It reads the record under clientMu, the lock
+// still holds the login that the device rejected and the MAC of device.It reads the record under clientMu, the lock
 // that UpdateDeviceAuth holds for its write, and writes only if that record is still the stored
 // one (writeSettings), so a login saved after the rejected request, on this server or another, is
 // never erased, and it writes the record it read, never the caller's older snapshot. It returns
@@ -925,7 +925,9 @@ func (s *ShellyService) clearRejectedLogin(device *database.Device, rejectedUser
 		if err != nil {
 			return "", false, nil
 		}
-		if stored.AuthUser != rejectedUser || stored.AuthPass != rejectedPass {
+		// A record that has another MAC since the caller identified its device keeps its login too.
+		moved := configuration.StoredMAC(record.MAC) != configuration.StoredMAC(device.MAC)
+		if moved || stored.AuthUser != rejectedUser || stored.AuthPass != rejectedPass {
 			kept = true
 			return "", false, nil
 		}
@@ -1017,24 +1019,28 @@ func (s *ShellyService) ControlDevice(deviceID uint, action string, params map[s
 
 	// Read the channel once, before any device call: it picks the relay that switches.
 	channel := 0
-	if action == "on" || action == "off" || action == "toggle" {
+	switch action {
+	case "on", "off", "toggle":
 		if channel, err = actionChannel(params); err != nil {
 			return err
 		}
+	case "reboot":
+	default:
+		// Refused here: a silent device must not decide this answer.
+		return fmt.Errorf("unknown action: %s", action)
 	}
 
 	// Get or create client
 	client, err := s.getClient(device)
 	if err != nil {
-		return unansweredCommand(device, commandNotSent, fmt.Errorf("failed to create client: %w", err))
+		return unansweredCommand(device, commandNotCarriedOut, fmt.Errorf("failed to create client: %w", err))
 	}
 
 	// A stale address leads to another device: a switch or a reboot is sent only to the stored
 	// one.
 	if err = s.checkStoredIdentity(device); err != nil {
-		return unansweredCommand(device, commandNotSent, err)
+		return unansweredCommand(device, commandNotCarriedOut, err)
 	}
-	checkedIP, checkedMAC := device.IP, device.MAC
 
 	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
 	defer cancel()
@@ -1052,7 +1058,7 @@ func (s *ShellyService) ControlDevice(deviceID uint, action string, params map[s
 		// Get current status
 		status, statusErr := client.GetStatus(ctx)
 		if statusErr != nil {
-			return unansweredCommand(device, commandNotSent, fmt.Errorf("failed to get status: %w", statusErr))
+			return unansweredCommand(device, commandNotCarriedOut, fmt.Errorf("failed to get status: %w", statusErr))
 		}
 		if len(status.Switches) > channel {
 			newState := !status.Switches[channel].Output
@@ -1063,9 +1069,6 @@ func (s *ShellyService) ControlDevice(deviceID uint, action string, params map[s
 
 	case "reboot":
 		err = unansweredCommand(device, commandMayHaveRun, client.Reboot(ctx))
-
-	default:
-		return fmt.Errorf("unknown action: %s", action)
 	}
 
 	actionErr = err
@@ -1100,11 +1103,10 @@ func (s *ShellyService) ControlDevice(deviceID uint, action string, params map[s
 				return err
 			}
 			if err == nil {
-				// getClient reads the record again. A command goes only to the stored device.
-				if device.IP != checkedIP || device.MAC != checkedMAC {
-					if idErr := s.checkStoredIdentity(device); idErr != nil {
-						return loginRefusedBy(actionErr, idErr)
-					}
+				// A command goes only to the stored device, and the address can have changed hands
+				// since the last read. The login can be cleared by now, so this is not loginRefusedBy.
+				if idErr := s.checkStoredIdentity(device); idErr != nil {
+					return unansweredCommand(device, commandNotCarriedOut, idErr)
 				}
 
 				// Retry the action
@@ -1119,7 +1121,7 @@ func (s *ShellyService) ControlDevice(deviceID uint, action string, params map[s
 					status, err := client.GetStatus(ctx)
 					switch {
 					case err != nil:
-						actionErr = unansweredCommand(device, commandNotSent, err)
+						actionErr = unansweredCommand(device, commandNotCarriedOut, err)
 					case len(status.Switches) > channel:
 						newState := !status.Switches[channel].Output
 						actionErr = unansweredCommand(device, commandMayHaveRun, client.SetSwitch(ctx, channel, newState))
@@ -1465,9 +1467,10 @@ func (s *ShellyService) DetectConfigDrift(deviceID uint) (*configuration.ConfigD
 	return drift, nil
 }
 
-// singleDriftDeadline covers a drift check of one device, the building of its client included. It is
-// under the 30 s request deadline of the server, so a silent device is named in the answer. The bulk
-// and scheduled checks have no request to answer and keep their own time.
+// singleDriftDeadline runs from before the client of a single-device drift check is set up, and ends
+// the comparison. The setup keeps its own shorter timeouts and is not cut at it. It is under the
+// 30 s request deadline of the server, so a silent device is named in the answer. Bulk and scheduled
+// checks have no such deadline.
 const singleDriftDeadline = 25 * time.Second
 
 func (s *ShellyService) singleDriftContext() (context.Context, context.CancelFunc) {

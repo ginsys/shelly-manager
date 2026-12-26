@@ -31,11 +31,12 @@ func (s *ShellyService) checkStoredIdentity(device *database.Device) error {
 // comes first, so a caller that classifies by it (shelly.IsAuthError) still sees a device that
 // rejects the login, and the failed read stays reachable with errors.Is.
 //
-// A configuration.ErrDeviceIdentity keeps the identity text alone. It has five causes: another
-// MAC answered, the record has no MAC, the device reported none, it asked for a login on that
-// read, or the record kept changing while the device was identified. The text already says the login was rejected and names the fix where it has one: setting
-// the MAC, or running discovery. The identity handlers own that answer. Only another MAC and a
-// login asked on that read show that some other device is at the address.
+// A configuration.ErrDeviceIdentity keeps the identity text alone, after the words that the login
+// was rejected. It has five causes: another MAC answered, the record has no MAC, the device
+// reported none, it asked for a login on that read, or the record kept changing while the device was
+// identified. Its text names the fix where it has one: setting the MAC, or running discovery. The
+// identity handlers own that answer. Only another MAC and a login asked on that read show that some
+// other device is at the address.
 func loginRefusedBy(refusal, idErr error) error {
 	if errors.Is(idErr, configuration.ErrDeviceIdentity) {
 		return fmt.Errorf("the login was rejected and is left as it is: %w", idErr)
