@@ -49,17 +49,8 @@
     </div>
     <p v-if="schema.description" class="field-hint">{{ schema.description }}</p>
 
-    <input
-      v-if="schema.type === 'boolean'"
-      :id="inputId"
-      type="checkbox"
-      :checked="effective === true"
-      :disabled="readOnly"
-      @change="emit('set', path, ($event.target as HTMLInputElement).checked)"
-    />
-
     <select
-      v-else-if="schema.enum"
+      v-if="choices"
       :id="inputId"
       class="form-select"
       :value="overridden ? enumIndex(override) : ''"
@@ -67,7 +58,7 @@
       @change="onEnumChange(($event.target as HTMLSelectElement).value)"
     >
       <option value="">{{ inheritedValue !== undefined ? `Inherited (${formatValue(inheritedValue)})` : 'Not set' }}</option>
-      <option v-for="(opt, idx) in schema.enum" :key="idx" :value="String(idx)">{{ formatValue(opt) }}</option>
+      <option v-for="(opt, idx) in choices" :key="idx" :value="String(idx)">{{ formatValue(opt) }}</option>
     </select>
 
     <input
@@ -227,7 +218,8 @@ const isLineList = computed(() => props.schema.type === 'array' && props.schema.
 const overridden = computed(() => hasAt(props.overrides, props.path))
 const override = computed(() => getAt(props.overrides, props.path))
 const inheritedValue = computed(() => getAt(props.inherited, props.path))
-const effective = computed(() => (overridden.value ? override.value : inheritedValue.value))
+// A yes/no field is a choice like a list field: a checkbox cannot show "not set".
+const choices = computed<unknown[] | undefined>(() => (props.schema.type === 'boolean' ? [true, false] : props.schema.enum))
 const source = computed(() => {
   const at = sourceKey(props.inherited, props.path)
   return at === undefined ? undefined : props.sources?.[at]
@@ -282,7 +274,7 @@ function formatLabel(name: string): string {
 }
 
 function enumIndex(value: any): string {
-  const idx = (props.schema.enum || []).findIndex(opt => opt === value)
+  const idx = (choices.value || []).findIndex(opt => opt === value)
   return idx < 0 ? '' : String(idx)
 }
 
@@ -291,7 +283,7 @@ function onEnumChange(value: string) {
     emit('reset', props.path)
     return
   }
-  emit('set', props.path, props.schema.enum![Number(value)])
+  emit('set', props.path, choices.value![Number(value)])
 }
 
 // The text being typed. A value equal to the inherited one is no override, so the editor removes
@@ -416,5 +408,4 @@ function onJsonInput(text: string) {
 .form-textarea { font-family: ui-monospace, monospace; font-size: 13px; resize: vertical; }
 .invalid .form-input, .invalid .form-select, .invalid .form-textarea { border-color: #b91c1c; }
 .readonly { opacity: 0.75; }
-input[type="checkbox"] { width: 18px; height: 18px; }
 </style>

@@ -71,6 +71,19 @@ async function openSection(wrapper: ReturnType<typeof mountEditor>, section: str
   }
 }
 
+// The words a person reads in a closed select, and picking one of its choices by those words.
+function shownChoice(wrapper: ReturnType<typeof mountEditor>, selector: string): string | undefined {
+  const select = wrapper.find(selector).element as HTMLSelectElement
+  return select.options[select.selectedIndex]?.text.trim()
+}
+
+async function choose(wrapper: ReturnType<typeof mountEditor>, selector: string, words: string) {
+  const options = wrapper.find(selector).findAll('option')
+  const option = options.find(o => o.text() === words)
+  if (!option) throw new Error(`no choice ${words} in ${options.map(o => o.text()).join(', ')}`)
+  await wrapper.find(selector).setValue((option.element as HTMLOptionElement).value)
+}
+
 describe('ConfigEditor', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -130,7 +143,7 @@ describe('ConfigEditor', () => {
     await openSection(wrapper, 'system')
     expect(wrapper.find('fieldset[data-path="system.device"]').exists()).toBe(true)
     expect(wrapper.find('[data-path="system.device.name"] input[type="text"]').exists()).toBe(true)
-    expect(wrapper.find('[data-path="system.device.eco_mode"] input[type="checkbox"]').exists()).toBe(true)
+    expect(wrapper.find('[data-path="system.device.eco_mode"] select').exists()).toBe(true)
     expect(wrapper.find('[data-section="system"] textarea').exists()).toBe(false)
   })
 
@@ -238,9 +251,9 @@ describe('ConfigEditor', () => {
     expect(lastValid(wrapper)).toBe(true)
   })
 
-  it('a network switch the server omits shows as off, and an override of false is kept', async () => {
-    // The server no longer sends `enable: false` for a Network field nobody set. The form must read
-    // the missing key as off, and an explicit false must stay in the override body.
+  it('a network switch the server omits shows as not set, and an override of false is kept', async () => {
+    // The server no longer sends `enable: false` for a Network field nobody set. The form must show
+    // the missing key as not set, and an explicit false must stay in the override body.
     const networkSchema: ConfigSchema = {
       type: 'object',
       'x-device-type': 'SHPLG-S',
@@ -269,20 +282,110 @@ describe('ConfigEditor', () => {
       },
     }
     vi.mocked(getConfigSchema).mockResolvedValue(networkSchema)
-    const path = '[data-path="network.wifi.sta.enable"] input[type="checkbox"]'
+    const path = '[data-path="network.wifi.sta.enable"] select'
 
     const wrapper = mountEditor({}, { inherited: { network: { wifi: { sta: { ssid: 'home' } } } } })
     await flushPromises()
     await openSection(wrapper, 'network')
-    expect((wrapper.find(path).element as HTMLInputElement).checked).toBe(false)
+    expect(shownChoice(wrapper, path)).toBe('Not set')
 
-    // An inherited true is shown on, and switching it off is an override of false.
+    // An inherited true is shown as such, and choosing No is an override of false.
     const inheritedOn = mountEditor({}, { inherited: { network: { wifi: { sta: { enable: true } } } } })
     await flushPromises()
     await openSection(inheritedOn, 'network')
-    expect((inheritedOn.find(path).element as HTMLInputElement).checked).toBe(true)
-    await inheritedOn.find(path).setValue(false)
+    expect(shownChoice(inheritedOn, path)).toBe('Inherited (Yes)')
+    await choose(inheritedOn, path, 'No')
     expect(lastModel(inheritedOn)).toEqual({ network: { wifi: { sta: { enable: false } } } })
+  })
+
+  describe('a yes/no field', () => {
+    const field = '[data-path="system.device.eco_mode"]'
+    const box = `${field} select`
+
+    async function mountEco(modelValue: Record<string, any> = {}, extra: Record<string, any> = {}) {
+      const wrapper = mountEditor(modelValue, extra)
+      await flushPromises()
+      await openSection(wrapper, 'system')
+      return wrapper
+    }
+    const inheritedYes = { inherited: { system: { device: { eco_mode: true } } } }
+
+    it('shows an unset value as not set, which is not No', async () => {
+      const wrapper = await mountEco()
+      expect(shownChoice(wrapper, box)).toBe('Not set')
+      expect(wrapper.find(box).findAll('option').map(o => o.text())).toEqual(['Not set', 'Yes', 'No'])
+    })
+
+    it('saves false with one choice of No on an unset value', async () => {
+      const wrapper = await mountEco()
+      await choose(wrapper, box, 'No')
+      expect(lastModel(wrapper)).toEqual({ system: { device: { eco_mode: false } } })
+      await wrapper.setProps({ modelValue: lastModel(wrapper) })
+      expect(shownChoice(wrapper, box)).toBe('No')
+    })
+
+    it('saves true with one choice of Yes on an unset value', async () => {
+      const wrapper = await mountEco()
+      await choose(wrapper, box, 'Yes')
+      expect(lastModel(wrapper)).toEqual({ system: { device: { eco_mode: true } } })
+    })
+
+    it('says Yes for an inherited true', async () => {
+      const wrapper = await mountEco({}, inheritedYes)
+      expect(shownChoice(wrapper, box)).toBe('Inherited (Yes)')
+      expect(wrapper.find(`${field} .field-inherited`).text()).toBe('Inherited: Yes')
+    })
+
+    it('removes the override when the first choice is picked', async () => {
+      const wrapper = await mountEco({ system: { device: { eco_mode: false } } }, inheritedYes)
+      expect(shownChoice(wrapper, box)).toBe('No')
+      await choose(wrapper, box, 'Inherited (Yes)')
+      expect(lastModel(wrapper)).toEqual({})
+    })
+
+    it('leaves no override when the inherited value is picked, and shows it as inherited', async () => {
+      const wrapper = await mountEco({}, inheritedYes)
+      await choose(wrapper, box, 'Yes')
+      expect(lastModel(wrapper)).toEqual({})
+      await wrapper.setProps({ modelValue: lastModel(wrapper) })
+      expect(shownChoice(wrapper, box)).toBe('Inherited (Yes)')
+    })
+
+    it('goes back to not set on Reset', async () => {
+      const wrapper = await mountEco({ system: { device: { eco_mode: true } } })
+      await wrapper.find(`${field} [data-action="reset"]`).trigger('click')
+      expect(lastModel(wrapper)).toEqual({})
+      await wrapper.setProps({ modelValue: lastModel(wrapper) })
+      expect(shownChoice(wrapper, box)).toBe('Not set')
+    })
+
+    it('words the default as No and sets it', async () => {
+      const wrapper = await mountEco()
+      const useDefault = wrapper.find(`${field} [data-action="use-default"]`)
+      expect(useDefault.text()).toBe('Use default (No)')
+      await useDefault.trigger('click')
+      expect(lastModel(wrapper)).toEqual({ system: { device: { eco_mode: false } } })
+    })
+
+    it('keeps showing the value of a field apply cannot write, disabled', async () => {
+      vi.mocked(getConfigSchema).mockResolvedValue({
+        type: 'object',
+        'x-device-type': 'SHPLG-S',
+        'x-apply-supported': true,
+        properties: {
+          led: {
+            type: 'object',
+            title: 'LED',
+            properties: { night_mode: { type: 'boolean', 'x-applicable': false } },
+          },
+        },
+      } as ConfigSchema)
+      const wrapper = mountEditor({ led: { night_mode: true } })
+      await flushPromises()
+      const night = '[data-path="led.night_mode"] select'
+      expect(wrapper.find(night).attributes('disabled')).toBeDefined()
+      expect(shownChoice(wrapper, night)).toBe('Yes')
+    })
   })
 
   it('puts only the changed field into the override body', async () => {
@@ -647,6 +750,7 @@ describe('ConfigEditor', () => {
                   name: { type: 'string', maxLength: 64, 'x-applicable': true },
                   auto_on: { type: 'integer', minimum: 0, maximum: 100, 'x-applicable': true },
                   schedule_rules: { type: 'array', items: { type: 'string' }, 'x-applicable': true },
+                  auto_off_enable: { type: 'boolean', 'x-applicable': true },
                 },
               },
             },
@@ -695,6 +799,14 @@ describe('ConfigEditor', () => {
       expect(lastModel(wrapper)).toEqual({ relay: { relays: [{ id: 0, name: 'Lamp 2' }] } })
       await input.setValue('Lamp')
       expect(lastModel(wrapper)).toEqual({})
+    })
+
+    it('a yes/no field of one relay saves No for that relay alone', async () => {
+      const wrapper = await mountRelays()
+      const box = `${relay(1, 'auto_off_enable')} select`
+      expect(shownChoice(wrapper, box)).toBe('Not set')
+      await choose(wrapper, box, 'No')
+      expect(lastModel(wrapper)).toEqual({ relay: { relays: [{ id: 1, auto_off_enable: false }] } })
     })
 
     it('an out-of-range value is an error under that relay and blocks save', async () => {

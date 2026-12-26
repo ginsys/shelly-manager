@@ -25,7 +25,7 @@
 // mixed values shows as its JSON, so no field is lost). `path` is the dotted key
 // of the value in the server's sources map, where a list item is keyed by its position.
 import { computed } from 'vue'
-import { formatLabel } from '@/utils/config-form'
+import { formatLabel, formatValue } from '@/utils/config-form'
 
 interface Props {
   value: any
@@ -46,14 +46,14 @@ const isObjectList = computed(() =>
 const text = computed(() => {
   const value = props.value
   if (value === null || value === undefined) return '—'
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (typeof value === 'boolean') return formatValue(value)
   if (Array.isArray(value)) return value.length === 0 ? '(empty)' : value.map(entry => formatEntry(entry)).join(', ')
   return String(value)
 })
 
 function formatEntry(entry: any): string {
   if (entry === null || entry === undefined) return '—'
-  if (typeof entry === 'boolean') return entry ? 'Yes' : 'No'
+  if (typeof entry === 'boolean') return formatValue(entry)
   if (Array.isArray(entry)) return `[${entry.map(formatEntry).join(', ')}]`
   // An object in a list that is not all objects: JSON keeps its fields, where String() gives "[object Object]".
   if (typeof entry === 'object') return JSON.stringify(entry)

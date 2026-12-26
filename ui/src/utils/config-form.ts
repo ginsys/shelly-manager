@@ -516,5 +516,6 @@ export function formatLabel(key: string): string {
 export function formatValue(value: any): string {
   if (value === undefined) return ''
   if (typeof value === 'string') return value === '' ? '(empty)' : value
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   return JSON.stringify(value)
 }
