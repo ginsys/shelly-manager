@@ -2034,6 +2034,60 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIResponse'
 
+  /api/v1/devices/{id}/config/typed:
+    get:
+      tags: [Configuration]
+      summary: Get the stored configuration of a device under typed names
+      operationId: getTypedDeviceConfig
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: validation_level
+          in: query
+          schema:
+            type: string
+            enum: [basic, strict, production]
+            default: basic
+      responses:
+        '200':
+          description: |
+            `data` holds `configuration` (secrets masked), `validation`, `conversion_info` and
+            `since_before`. `since_before` is new, and no page reads it yet. It says what the newest
+            read of the device changed: `null` where there is nothing to compare,
+            `{"changed": false}`, or `{"changed": true, "before_at", "settings"}`, where `settings`
+            lists `path`, `expected` (the reading before) and `actual` with secrets masked. The member
+            is absent where the history cannot tell.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '400':
+          description: Invalid device ID (VALIDATION_FAILED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '404':
+          description: No such device
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '500':
+          description: |
+            The configuration could not be read or converted. A device with no stored
+            configuration answers this too.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+
   /api/v1/devices/{id}/config/auth:
     put:
       tags: [Configuration]
