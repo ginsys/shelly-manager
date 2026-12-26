@@ -224,7 +224,7 @@ const showCreateDialog = ref(false)
 const renamedDevice = ref<Device | null>(null)
 // A failure shows in the app notice when the page was left, or when a dialog covers the panel.
 const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError(
-  () => showCreateDialog.value || !!renamedDevice.value || showBulkDialog.value
+  () => showCreateDialog.value || !!renamedDevice.value || showBulkDialog.value || !!deviceSearch.value?.dialog
 )
 // The form of the open dialog, add or rename: both take a failed save.
 const deviceFormRef = ref<{ setError: (msg: string) => void } | null>(null)

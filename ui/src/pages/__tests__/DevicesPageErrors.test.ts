@@ -132,6 +132,7 @@ describe('DevicesPage rename dialog', () => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
     vi.stubGlobal('localStorage', memoryStorage())
+    dismissNotice()
   })
 
   afterEach(() => {
@@ -311,6 +312,22 @@ describe('DevicesPage failures that the page panel cannot show', () => {
 
     expect(notice.value?.message).toContain('device is locked')
     expect(notice.value?.context?.action).toBe('Delete device')
+    expect(wrapper.find('[data-testid="devices-action-error"]').exists()).toBe(false)
+  })
+
+  it('shows a delete that fails while the search dialog is open in the notice', async () => {
+    const failDelete = hold(deleteDevice)
+    const wrapper = await mountPage()
+
+    await wrapper.get('button[title="Delete"]').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text().includes('Search for devices'))!.trigger('click')
+    expect(wrapper.find('[data-testid="search-dialog"]').exists()).toBe(true)
+
+    failDelete(new Error('device is locked'))
+    await flushPromises()
+
+    expect(notice.value?.message).toContain('device is locked')
     expect(wrapper.find('[data-testid="devices-action-error"]').exists()).toBe(false)
   })
 
