@@ -16,8 +16,10 @@ var readingNoise = []string{
 	"sys.cfg_rev",        // Gen2: counts changes of the settings
 	"has_update",         // a newer firmware is offered; nothing was set
 	"actions_stats",      // Gen1: counts of actions
+	"cloud.connected",    // Gen1: state: connected to the cloud now
 	"relays[].ison",      // state: on or off now
 	"relays[].has_timer", // state: a timer runs now
+	"relays[].power",     // state: the power drawn now
 	"lights[].ison",      // state: on or off now
 	"lights[].has_timer", // state: a timer runs now
 	"rollers[].state",    // state: opening, closing or stopped now

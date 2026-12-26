@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"strconv"
 
@@ -24,6 +25,9 @@ var nothingToCompare = json.RawMessage("null")
 // sinceBefore gives the since_before member of the typed read, or nil, which leaves the member out,
 // where the history cannot tell. A read that finds no change writes no history row, and a read that
 // finds one writes a row with its changes after it sets the sync time of the stored configuration.
+// So the newest row is about this reading where it is not older than that time and holds the same
+// text. Any other newest row has to hold the same settings, or the history does not lead here: a row
+// was not written, or another read ran since config was loaded.
 func (h *Handler) sinceBefore(config *configuration.DeviceConfig, device *database.Device) json.RawMessage {
 	if config.SyncStatus != "synced" || config.LastSynced == nil {
 		return nothingToCompare
@@ -40,7 +44,8 @@ func (h *Handler) sinceBefore(config *configuration.DeviceConfig, device *databa
 	row := rows[0]
 
 	answer := readingChanges{}
-	if !row.CreatedAt.Before(*config.LastSynced) {
+	switch {
+	case !row.CreatedAt.Before(*config.LastSynced) && bytes.Equal(row.NewConfig, config.Config):
 		if row.Action != "import" {
 			return nil
 		}
@@ -50,6 +55,9 @@ func (h *Handler) sinceBefore(config *configuration.DeviceConfig, device *databa
 		answer.Changed = true
 		answer.BeforeAt = readAt(row.OldConfig)
 		answer.Settings = h.changedSettings(row.OldConfig, config.Config, device)
+	case len(h.Service.ConfigSvc.CompareDocuments(
+		configuration.WithoutReadingNoise(row.NewConfig), configuration.WithoutReadingNoise(config.Config))) > 0:
+		return nil
 	}
 	out, err := json.Marshal(answer)
 	if err != nil {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -155,4 +157,50 @@ func TestTypedReadSinceBefore(t *testing.T) {
 		}, values)
 		assert.NotContains(t, body, "wifi-key")
 	})
+
+	t.Run("a change whose history row was not written is not called unchanged", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(plugReading)
+		read(plugChanged)
+		newest := newestRow(t, h)
+		require.NoError(t, h.DB.GetDB().Delete(&newest).Error)
+
+		since, body := sinceBefore(t, h, id)
+		assert.Empty(t, since, body)
+	})
+
+	t.Run("a row written after the stored reading is not about it", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(plugReading)
+		row := newestRow(t, h)
+		row.ID = 0
+		row.NewConfig = json.RawMessage(plugChanged)
+		row.CreatedAt = row.CreatedAt.Add(time.Hour)
+		require.NoError(t, h.DB.GetDB().Create(&row).Error)
+
+		since, body := sinceBefore(t, h, id)
+		assert.Empty(t, since, body)
+	})
+
+	t.Run("a row of the reading before with the same time is not this reading's", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(plugReading)
+		read(plugChanged)
+		read(strings.Replace(plugChanged, "2000", "3000", 1))
+		stored, err := h.Service.GetDeviceConfig(1)
+		require.NoError(t, err)
+		row := newestRow(t, h)
+		require.NoError(t, h.DB.GetDB().Model(&row).Update("created_at", *stored.LastSynced).Error)
+
+		since, _ := sinceBefore(t, h, id)
+		assert.JSONEq(t, `{"changed":false}`, string(since))
+	})
+}
+
+func newestRow(t *testing.T, h *Handler) configuration.ConfigHistory {
+	t.Helper()
+	rows, err := h.Service.ConfigSvc.GetConfigHistory(1, 1)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	return rows[0]
 }

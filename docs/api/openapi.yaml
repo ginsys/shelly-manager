@@ -2068,7 +2068,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIResponse'
         '400':
-          description: Invalid device ID (VALIDATION_FAILED)
+          description: Invalid device ID (BAD_REQUEST)
           content:
             application/json:
               schema:
