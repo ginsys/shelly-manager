@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -106,6 +107,33 @@ func TestImportFromDevice_ChangedSettingIsNamedWithoutClockOrCounter(t *testing.
 			assert.Equal(t, tt.path, changes[0].Path)
 		})
 	}
+}
+
+// The read time tells two readings of an unchanged device apart, so a history row of one of them is
+// not taken for the other.
+func TestImportFromDevice_TwoReadingsAtOnceDiffer(t *testing.T) {
+	service, db := setupTestService(t)
+	createTestDevice(t, db, 1, "Porch", "SHSW-25")
+
+	first := string(readDevice(t, service, 1, gen1Reading).Config)
+	second := string(readDevice(t, service, 1, gen1Reading).Config)
+
+	assert.NotEqual(t, first, second)
+}
+
+func TestGetConfigHistory_RowsOfOneTimeComeNewestFirst(t *testing.T) {
+	service, db := setupTestService(t)
+	createTestDevice(t, db, 1, "Porch", "SHSW-25")
+	at := time.Now()
+	for _, action := range []string{"first", "second"} {
+		require.NoError(t, db.Create(&ConfigHistory{DeviceID: 1, ConfigID: 1, Action: action, CreatedAt: at}).Error)
+	}
+
+	rows, err := service.GetConfigHistory(1, 1)
+
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "second", rows[0].Action)
 }
 
 // A row that an edit or a restore wrote is no reading, so the first read after it names no change.
