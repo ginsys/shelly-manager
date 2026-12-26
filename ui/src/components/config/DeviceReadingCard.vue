@@ -124,23 +124,28 @@ function formatDate(iso: string | null) {
 // An answer fills the card only while it is that of the newest load.
 let loads = 0
 
-async function load() {
+// answered is the row a read just stored: it is shown where the row cannot be fetched after it.
+async function load(answered?: StoredDeviceConfig) {
   const seq = ++loads
   let row: StoredDeviceConfig | null
+  // Where the typed form fails, the reading is still there in the device's own names.
+  let failure = ''
   try {
     row = await getStoredDeviceConfig(props.deviceId)
   } catch (e: any) {
     if (seq !== loads) return
-    stored.value = null
-    loaded.value = false
-    loadError.value = messageOf(e, 'Failed to load the last reading')
-    return
+    failure = messageOf(e, 'Failed to load the last reading')
+    if (!answered) {
+      stored.value = null
+      loaded.value = false
+      loadError.value = failure
+      return
+    }
+    row = answered
   }
   let typed: Awaited<ReturnType<typeof getTypedReading>> | null = null
   let form: ConfigSchema | null = null
-  // Where the typed form fails, the reading is still there in the device's own names.
-  let failure = ''
-  if (row?.sync_status === 'synced' && isSettings(row.config)) {
+  if (!failure && row?.sync_status === 'synced' && isSettings(row.config)) {
     try {
       // Without the schema the reading is shown in the order the server sent it.
       ;[typed, form] = await Promise.all([
@@ -176,8 +181,8 @@ async function read() {
   readError.value = ''
   const before = applies
   try {
-    await readDeviceSettings(props.deviceId)
-    await load()
+    const answered = await readDeviceSettings(props.deviceId)
+    await load(answered || undefined)
     emit('read', applies !== before)
   } catch (e: any) {
     readError.value = messageOf(e, 'Failed to read the device')
@@ -186,7 +191,7 @@ async function read() {
   }
 }
 
-onMounted(load)
+onMounted(() => load())
 defineExpose({ load })
 </script>
 

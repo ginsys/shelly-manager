@@ -120,14 +120,16 @@ export async function detectConfigDrift(id: number | string, signal?: AbortSigna
 }
 
 // Read the settings of a device into the manager (POST /devices/{id}/config/import). It writes nothing
-// to the device. A failed read answers an error status with the reason in the error's details.
-export async function readDeviceSettings(id: number | string): Promise<void> {
+// to the device. A failed read answers an error status with the reason in the error's details. The
+// answer is the row the read stored, secrets masked.
+export async function readDeviceSettings(id: number | string): Promise<StoredDeviceConfig | void> {
   const res = await api.post<APIResponse<StoredDeviceConfig>>(`/devices/${id}/config/import`, undefined, {
     timeout: DEVICE_CALL_TIMEOUT_MS,
   })
   if (!res.data.success) {
     throw new Error(res.data.error?.message || 'Failed to read the device settings')
   }
+  return res.data.data
 }
 
 // Get the configuration an import stored for a device. A device that was never imported answers 404,
