@@ -298,6 +298,11 @@ page imports still counts. The Playwright spec is what proves the links are rend
   12 hexadecimal digits with or without separators. An edit sends only the changed fields, so a
   stored value that was not touched never blocks a save. A refused save shows the server's reason.
   The list search finds a MAC address with or without separators (ginsys/shelly-manager#1025).
+  "Edit" on the page of one device opens the same form. When it edits, the form says that it
+  changes the entry in Shelly Manager and that nothing is sent to the device
+  (ginsys/shelly-manager#1063).
+
+  ![The edit dialog of a device](images/1063-device-edit-dialog.png)
 - **Bulk operations** work from the devices page: a select column, a select-all for the visible rows
   and a Bulk Operations button that opens the dialog for exactly the picked ids
   (ginsys/shelly-manager#136). The selection is kept by device id across page changes. Opening the
