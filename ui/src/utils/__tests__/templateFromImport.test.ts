@@ -171,6 +171,65 @@ describe('buildTemplateBody', () => {
     expect(buildTemplateBody(typed, inputs, []).notOffered).toEqual(['input.inputs.0.mode'])
   })
 
+  // The marks of a device's schema: what apply refuses for its model is marked false, and a setting
+  // the model does not have is not there. A list id is marked false too and stays.
+  const marked = {
+    type: 'object',
+    'x-apply-supported': true,
+    properties: {
+      cloud: {
+        type: 'object',
+        properties: { enable: { type: 'boolean', 'x-applicable': true }, server: { type: 'string', 'x-applicable': false } },
+      },
+      input: {
+        type: 'object',
+        properties: {
+          inputs: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'integer', 'x-applicable': false },
+                type: { type: 'string', 'x-applicable': false },
+                inverted: { type: 'boolean', 'x-applicable': true },
+              },
+            },
+          },
+          order: { type: 'array', items: { type: 'integer' }, 'x-applicable': false },
+        },
+      },
+    },
+  } as unknown as ConfigSchema
+  const reading = {
+    cloud: { enable: true, server: 'cloud.example', interval: 5 },
+    input: { inputs: [{ id: 0, type: 'button', inverted: false }], order: [1, 0] },
+    color: { mode: 'white' },
+  }
+
+  it('leaves out and names what apply cannot write on the model, and keeps the list ids', () => {
+    const { config, cannotWrite } = buildTemplateBody(reading, marked, ['cloud', 'input', 'color'])
+
+    expect(config).toEqual({ cloud: { enable: true }, input: { inputs: [{ id: 0, inverted: false }] } })
+    // color is no section of this model, so there is nothing of it to name.
+    expect(cannotWrite).toEqual(['cloud.server', 'cloud.interval', 'input.inputs.0.type', 'input.order'])
+  })
+
+  it('names it too when nothing of its section is left to tick', () => {
+    const only = { cloud: { server: 'cloud.example' } }
+
+    expect(importSections(only, marked)).toEqual([])
+    expect(buildTemplateBody(only, marked, []).cannotWrite).toEqual(['cloud.server'])
+  })
+
+  it('judges nothing by the marks of a model apply does not support, which marks every setting', () => {
+    const unsupported = { ...marked, 'x-apply-supported': false } as ConfigSchema
+
+    const { config, cannotWrite } = buildTemplateBody(reading, unsupported, ['cloud'])
+
+    expect(config).toEqual({ cloud: { enable: true, server: 'cloud.example' } })
+    expect(cannotWrite).toEqual([])
+  })
+
   it('never holds the placeholder at any depth, with every section ticked', () => {
     const { config } = buildTemplateBody(typedImport(), schema, Object.keys(schema.properties))
 

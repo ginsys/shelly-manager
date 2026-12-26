@@ -32,12 +32,22 @@ interface Walk {
   omittedSecrets: string[]
   leftOut: string[]
   notOffered: string[]
+  cannotWrite: string[]
+  // Whether the schema's marks say what apply writes: for a model apply does not support, every
+  // setting is marked false.
+  judge: boolean
+}
+
+function newWalk(schema: ConfigSchema): Walk {
+  const judge = schema['x-apply-supported'] !== false
+  return { omittedSecrets: [], leftOut: [], notOffered: [], cannotWrite: [], judge }
 }
 
 // Copies the part of value that the schema names, at every depth, and nothing else: a key the schema
 // lacks is dropped (the server refuses a template key it does not know), a masked value is dropped
 // and recorded, a per-device path is dropped and recorded, and so is a value outside the schema's
-// enum (a device can hold one that apply refuses). It answers undefined when nothing is left, so an
+// enum (a device can hold one that apply refuses). A setting apply cannot write on the model, marked
+// false or missing from a section of its schema, is dropped and recorded; a list id stays. It answers undefined when nothing is left, so an
 // empty object or list never reaches the body.
 function project(value: unknown, schema: SchemaProperty | undefined, path: string, walk: Walk): unknown {
   const generic = path.replace(/\.\d+(?=\.|$)/g, '.*')
@@ -49,7 +59,13 @@ function project(value: unknown, schema: SchemaProperty | undefined, path: strin
     walk.omittedSecrets.push(path)
     return undefined
   }
-  if (!schema || value === null || value === undefined) return undefined
+  if (value === null || value === undefined) return undefined
+  const refused = !schema || (schema['x-applicable'] === false && !generic.endsWith('.id'))
+  if (walk.judge && refused && path.includes('.')) {
+    walk.cannotWrite.push(path)
+    return undefined
+  }
+  if (!schema) return undefined
 
   if (Array.isArray(value)) {
     if (!schema.items) return undefined
@@ -77,29 +93,32 @@ function project(value: unknown, schema: SchemaProperty | undefined, path: strin
 // The sections of the typed import that a template for this device can hold: named in the device's
 // schema, and not empty once secrets, per-device values and keys the schema lacks are gone.
 export function importSections(typed: Record<string, any>, schema: ConfigSchema): string[] {
-  const scratch: Walk = { omittedSecrets: [], leftOut: [], notOffered: [] }
+  const scratch = newWalk(schema)
   return Object.keys(typed).filter((key) => project(typed[key], schema.properties[key], key, scratch) !== undefined)
 }
 
 export interface TemplateBody {
   config: Record<string, any>
-  // Schema paths of the secrets the body leaves out, of the per-device values it leaves out, and of
-  // the values the form does not offer.
+  // Schema paths of the secrets the body leaves out, of the per-device values it leaves out, of the
+  // values the form does not offer, and of the settings apply cannot write on the model.
   omittedSecrets: string[]
   leftOut: string[]
   notOffered: string[]
+  cannotWrite: string[]
 }
 
 // Builds the config of a new template from the sections the user ticked. The import is not changed.
 export function buildTemplateBody(typed: Record<string, any>, schema: ConfigSchema, ticked: string[]): TemplateBody {
-  const walk: Walk = { omittedSecrets: [], leftOut: [], notOffered: [] }
+  const walk = newWalk(schema)
   const config: Record<string, any> = {}
   for (const key of Object.keys(typed)) {
     if (!ticked.includes(key)) {
-      // A section with nothing left has no box to tick, so its values that are not offered are named here.
-      const section: Walk = { omittedSecrets: [], leftOut: [], notOffered: [] }
+      // A section with nothing left has no box to tick, so its values that are not offered, or that
+      // apply cannot write, are named here.
+      const section = newWalk(schema)
       if (project(typed[key], schema.properties[key], key, section) === undefined) {
         walk.notOffered.push(...section.notOffered)
+        walk.cannotWrite.push(...section.cannotWrite)
       }
       continue
     }
@@ -111,5 +130,6 @@ export function buildTemplateBody(typed: Record<string, any>, schema: ConfigSche
     omittedSecrets: [...new Set(walk.omittedSecrets)],
     leftOut: [...new Set(walk.leftOut)],
     notOffered: [...new Set(walk.notOffered)],
+    cannotWrite: [...new Set(walk.cannotWrite)],
   }
 }

@@ -111,6 +111,22 @@ describe('CreateTemplateFromImportDialog', () => {
     expect(note).toContain('mqtt.pass')
   })
 
+  it('names a setting apply cannot write on the model and does not send it', async () => {
+    const server = { type: 'string', 'x-applicable': false }
+    const cloud = { type: 'object', properties: { enable: { type: 'boolean' }, server } }
+    ;(getConfigSchema as any).mockResolvedValue({ ...schema, properties: { ...schema.properties, cloud } })
+    ;(getTypedDeviceConfig as any).mockResolvedValue({ ...typed, cloud: { enable: true, server: 'cloud.example' } })
+    const wrapper = await ready()
+
+    expect(wrapper.get('[data-testid="from-import-left-out"]').text()).toContain(
+      'settings Apply cannot write on this model (cloud.server)',
+    )
+    await wrapper.get('[data-testid="from-import-name"]').setValue('Cloud')
+    await wrapper.get('[data-testid="from-import-save"]').trigger('click')
+    await flushPromises()
+    expect((createTemplate as any).mock.calls[0][0].config.cloud).toEqual({ enable: true })
+  })
+
   it('names a value the form does not offer and does not send it', async () => {
     const mode = { type: 'string', enum: ['momentary', 'toggle'] }
     const inputs = { type: 'array', items: { type: 'object', properties: { mode, inverted: { type: 'boolean' } } } }
