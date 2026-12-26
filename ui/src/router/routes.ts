@@ -19,8 +19,9 @@ export const routes: RouteRecordRaw[] = [
     redirect: (to) => ({ path: `/devices/${Number(to.params.id)}${to.params.tab ? `/${to.params.tab}` : ''}` })
   },
   // One page per device. The tab is part of the path, and the layout keeps the page while only the tab changes.
+  // The id is digits only: an id like "1%2F..%2F2" would send the page's requests to another device.
   {
-    path: '/devices/:id/:tab(settings|history)?',
+    path: '/devices/:id(\\d+)/:tab(settings|history)?',
     name: 'device-detail',
     component: () => import('../pages/DevicePage.vue'),
     meta: { title: 'Device Details', devicePage: true }

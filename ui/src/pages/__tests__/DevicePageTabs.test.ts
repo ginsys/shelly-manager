@@ -64,11 +64,13 @@ const Layout = defineComponent({
 const Elsewhere = defineComponent({ render: () => h('p', 'elsewhere') })
 
 async function open(address: string) {
+  // The device list of the not-found route is not what these tests look at.
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/', component: Elsewhere },
       ...routes.filter((r) => r.path.startsWith('/devices/')),
+      { ...routes.find((r) => r.name === 'not-found')!, component: Elsewhere } as never,
     ],
   })
   vi.spyOn(useDeviceConfigNewStore(), 'refresh').mockResolvedValue(undefined as never)
@@ -318,12 +320,17 @@ describe('Device page tabs', () => {
     expect(readDeviceSettings).toHaveBeenCalledTimes(1)
   })
 
-  it('makes no other device of an id that is no plain number', async () => {
-    const { router } = await open('/devices/07e1/settings')
+  // The browser would send the requests of an id like "1/../2" to another device.
+  it.each([
+    ['with encoded slashes', '/devices/1%2F..%2F2/settings'],
+    ['with an encoded leading zero', '/devices/%3007/settings'],
+    ['that only starts as a number', '/devices/07e1/settings'],
+  ])('opens no device page for an id %s', async (_name, address) => {
+    const { router } = await open(address)
 
-    expect(router.currentRoute.value.path).toBe('/devices/07e1/settings')
-    expect(getDevice).not.toHaveBeenCalledWith('70')
-    expect(readDeviceSettings).not.toHaveBeenCalledWith('70')
+    expect(router.currentRoute.value.name).toBe('not-found')
+    expect(getDevice).not.toHaveBeenCalled()
+    expect(readDeviceSettings).not.toHaveBeenCalled()
   })
 
   it.each([
