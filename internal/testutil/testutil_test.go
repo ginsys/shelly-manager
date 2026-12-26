@@ -179,6 +179,15 @@ func TestTestDatabaseIsLikeANewOne(t *testing.T) {
 			if expected == 0 || finished != expected {
 				t.Errorf("The template records %d finished upgrade steps, a new database %d", finished, expected)
 			}
+			// A server row left in the template would look alive or not by the template's age: the next
+			// open removes an old one.
+			var servers int64
+			if err := raw.Table("running_servers").Count(&servers).Error; err != nil {
+				t.Fatalf("Failed to count the template's servers: %v", err)
+			}
+			if servers != 0 {
+				t.Errorf("The template keeps %d running servers", servers)
+			}
 		})
 	}
 }
