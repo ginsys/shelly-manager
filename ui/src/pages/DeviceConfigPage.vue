@@ -170,65 +170,19 @@
           :expand-all="true"
         />
       </div>
-
-      <div class="card live-card">
-        <div class="header-row">
-          <h2>Live on device</h2>
-          <div class="spacer" />
-          <button class="btn" data-testid="live-load" @click="handleLoadLive" :disabled="liveLoading">
-            {{ liveLoading ? 'Reading...' : liveConfig ? 'Reload from device' : 'Read from device' }}
-          </button>
-        </div>
-        <div v-if="liveError" class="live-error" data-testid="live-error">{{ liveError }}</div>
-        <div v-else-if="liveConfig" data-testid="live-config">
-          <ConfigView :config="liveConfig" :expand-all="true" />
-        </div>
-        <div v-else class="empty-state">
-          Not read yet. The device is only contacted when you click the button.
-        </div>
-      </div>
     </template>
 
-    <!-- What an import stored, and what changed it since. Own state, so a refresh of the page above
-         neither hides these nor closes an open entry. -->
-    <div class="card" data-testid="stored-card">
-      <div class="header-row">
-        <h2>Last imported configuration</h2>
-        <button
-          v-if="stored && isSettings(stored.config)"
-          class="btn"
-          data-testid="create-template-from-import"
-          @click="showFromImport = true"
-        >
-          Create template from this import
-        </button>
-      </div>
-      <CreateTemplateFromImportDialog
-        v-if="showFromImport"
-        :device-id="deviceId"
-        @close="showFromImport = false"
-      />
-      <div v-if="storedError" class="live-error" data-testid="stored-config-error">{{ storedError }}</div>
-      <div v-else-if="stored" data-testid="stored-config">
-        <div class="status-row">
-          <span class="status-label">Imported:</span>
-          <span data-testid="stored-config-time">{{ stored.last_synced ? formatDate(stored.last_synced) : 'unknown' }}</span>
-        </div>
-        <div class="status-row">
-          <span class="status-label">Last changed:</span>
-          <span data-testid="stored-config-changed">{{ formatDate(stored.updated_at) }}</span>
-        </div>
-        <div class="status-row">
-          <span class="status-label">Status:</span>
-          <span data-testid="stored-config-status">{{ stored.sync_status }}</span>
-        </div>
-        <ConfigView v-if="isSettings(stored.config)" :config="stored.config" :expand-all="true" />
-        <pre v-else class="code-view">{{ stored.config }}</pre>
-      </div>
-      <div v-else-if="storedLoaded" class="empty-state" data-testid="stored-config-empty">
-        Nothing was imported from this device yet.
-      </div>
-    </div>
+    <!-- The last reading of the device. Own state, so a refresh of the page above neither hides it nor
+         closes what is open in it. Keyed by device: a late answer for the device shown before reaches a
+         card that is gone. -->
+    <DeviceReadingCard
+      :key="String(deviceId)"
+      ref="readingCard"
+      :device-id="deviceId"
+      :apply-note="shownAfterApply?.note"
+      :apply-busy="shownAfterApply?.busy"
+      @read="handleRead"
+    />
 
     <!-- Keyed by device: a device change re-creates the card, so a late answer and the secrets typed for the
          old device never reach the new one. A rollback replaces the overrides, so the card keeps Roll back off
@@ -305,23 +259,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onUnmounted, toRaw, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 import ConfigView from '@/components/config/ConfigView.vue'
 import ConfigEditor from '@/components/config/ConfigEditor.vue'
-import CreateTemplateFromImportDialog from '@/components/config/CreateTemplateFromImportDialog.vue'
+import DeviceReadingCard from '@/components/config/DeviceReadingCard.vue'
 import DesiredRollbackCard from '@/components/config/DesiredRollbackCard.vue'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useError } from '@/composables/useError'
 import { usePageError, useLateResult } from '@/composables/useNotice'
-import {
-  getCurrentDeviceConfig,
-  getStoredDeviceConfig,
-  getConfigHistory,
-  type StoredDeviceConfig,
-  type ConfigHistoryEntry,
-} from '@/api/deviceConfig'
+import { getConfigHistory, readDeviceSettings, type ConfigHistoryEntry } from '@/api/deviceConfig'
 import { formErrorKey, isSettings, nullRemovedSecrets } from '@/utils/config-form'
 import { TemplateSaveError, type FieldError } from '@/api/templates'
 
@@ -354,16 +302,9 @@ const showRawJson = ref(false)
 const showAddTemplate = ref(false)
 const newTemplateId = ref<number | null>(null)
 const newTemplatePosition = ref<number | null>(null)
-const liveConfig = ref<Record<string, any> | null>(null)
-const liveError = ref<string | null>(null)
-const liveLoading = ref(false)
-// "Create template from this import": the dialog reads the typed import and the device schema itself.
-const showFromImport = ref(false)
+const readingCard = ref<InstanceType<typeof DeviceReadingCard> | null>(null)
 
-// The stored import and its history. A card shows its own failed read, never an alert.
-const stored = ref<StoredDeviceConfig | null>(null)
-const storedLoaded = ref(false)
-const storedError = ref<string | null>(null)
+// The history. Its card shows its own failed read, never an alert.
 const history = ref<ConfigHistoryEntry[]>([])
 const historyLoaded = ref(false)
 const historyError = ref<string | null>(null)
@@ -450,62 +391,41 @@ function toggleHistoryEntry(entryId: number) {
   openEntries.value = next
 }
 
-function resetStored() {
-  showFromImport.value = false
-  stored.value = null
-  storedLoaded.value = false
-  storedError.value = null
+function resetHistory() {
   history.value = []
   historyLoaded.value = false
   historyError.value = null
   openEntries.value = new Set()
 }
 
-// Counts the reads of the stored import and its history. An answer fills the cards only while it is
-// the newest read: an older refresh that answers last must not replace a newer one.
-let storedReadSeq = 0
+// Counts the reads of the history. An answer fills the card only while it is the newest read: an
+// older refresh that answers last must not replace a newer one.
+let historyReadSeq = 0
 
-// Reads what the import stored and its history. The two reads fail apart, and an answer that arrives
-// after the device on screen changed belongs to the old device and fills nothing.
-async function loadStored() {
+// An answer that arrives after the device on screen changed belongs to the old device and fills nothing.
+async function loadHistory() {
   const id = deviceId.value
   const generation = routeGeneration
-  const seq = ++storedReadSeq
-  const current = () => routeGeneration === generation && storedReadSeq === seq
-  const readStored = getStoredDeviceConfig(id).then(
-    (row) => {
-      if (!current()) return
-      stored.value = row
-      storedError.value = null
-      storedLoaded.value = true
-    },
-    (e: any) => {
-      if (!current()) return
-      stored.value = null
-      storedError.value = e?.response?.data?.error?.message || e?.message || 'Failed to read the imported configuration'
-    },
-  )
-  const readHistory = getConfigHistory(id).then(
-    (rows) => {
-      if (!current()) return
-      history.value = rows
-      historyError.value = null
-      historyLoaded.value = true
-      landAtHistoryCard()
-    },
-    (e: any) => {
-      if (!current()) return
-      history.value = []
-      historyError.value = e?.response?.data?.error?.message || e?.message || 'Failed to read the configuration history'
-      landAtHistoryCard()
-    },
-  )
-  await Promise.all([readStored, readHistory])
+  const seq = ++historyReadSeq
+  const current = () => routeGeneration === generation && historyReadSeq === seq
+  try {
+    const rows = await getConfigHistory(id)
+    if (!current()) return
+    history.value = rows
+    historyError.value = null
+    historyLoaded.value = true
+  } catch (e: any) {
+    if (!current()) return
+    history.value = []
+    historyError.value = e?.response?.data?.error?.message || e?.message || 'Failed to read the configuration history'
+  }
+  landAtHistoryCard()
 }
 
-async function handleRefresh() {
+// What a device change and the first load read.
+async function loadPage() {
   const id = deviceId.value
-  void loadStored()
+  void loadHistory()
   try {
     await store.refresh(id)
   } catch (e: any) {
@@ -513,28 +433,43 @@ async function handleRefresh() {
   }
 }
 
-// Read-only view of what the device reports now. Loaded on demand: an
-// unreachable device shows the error here and never fails the page. A read that
-// finishes after the device on screen changed belongs to the old device: it
-// fills nothing and clears nothing, because the device change already reset the panel.
-async function handleLoadLive() {
-  const id = deviceId.value
-  const generation = routeGeneration
-  liveLoading.value = true
-  liveError.value = null
+// What a refresh reads again. The reading card of another device loads itself when it is created.
+async function handleRefresh() {
+  void readingCard.value?.load()
+  await loadPage()
+}
+
+// An apply changes the device, so the reading shown is older than it until the device is read again.
+// Held per device: the user may look at another device meanwhile.
+type AfterApply = { busy: boolean; note: string }
+const afterApply = reactive(new Map<string, AfterApply>())
+const shownAfterApply = computed(() => afterApply.get(String(deviceId.value)))
+let pageShown = true
+
+async function readAfterApply(id: number | string, mark: AfterApply) {
+  const key = String(id)
+  // A later apply of the same device owns the note.
+  const superseded = () => toRaw(afterApply.get(key)) !== mark
   try {
-    const record = await getCurrentDeviceConfig(id)
-    if (routeGeneration !== generation) return
-    // The endpoint returns the stored record; its "config" member holds the
-    // device settings. Fall back to the whole object for a bare payload.
-    liveConfig.value = (record?.config as Record<string, any> | undefined) ?? record
+    await readDeviceSettings(id)
   } catch (e: any) {
-    if (routeGeneration !== generation) return
-    liveConfig.value = null
-    liveError.value = e?.response?.data?.error?.message || e?.message || 'Failed to read configuration from device'
-  } finally {
-    if (routeGeneration === generation) liveLoading.value = false
+    const why = e?.response?.data?.error?.message || e?.message || 'Unknown error'
+    if (!superseded()) afterApply.set(key, { busy: false, note: `Read before the last apply. Reading it again failed: ${why}` })
+    return
   }
+  if (superseded()) return
+  if (pageShown && String(deviceId.value) === key) {
+    void loadHistory()
+    // The note stays until the card shows the new reading.
+    await readingCard.value?.load()
+  }
+  if (!superseded()) afterApply.delete(key)
+}
+
+// A read with the button stored a new reading, so a note about an earlier apply is over.
+function handleRead() {
+  afterApply.delete(String(deviceId.value))
+  void loadHistory()
 }
 
 function closeAddTemplate() {
@@ -664,6 +599,8 @@ async function handleApply() {
   applyNotice.value = null
   const id = deviceId.value
   const generation = routeGeneration
+  const mark: AfterApply = { busy: true, note: 'Read before the last apply, reading again...' }
+  afterApply.set(String(id), mark)
   try {
     const result = await store.apply(id)
     let outcome: ApplyNotice
@@ -702,6 +639,9 @@ async function handleApply() {
     await handleRefresh()
   } catch (e: any) {
     setActionError(e, { action: 'Apply configuration', resource: 'Device', resourceId: id })
+  } finally {
+    // Whatever the apply came to, it may have changed the device.
+    void readAfterApply(id, mark)
   }
 }
 
@@ -721,11 +661,12 @@ async function handleVerify() {
 onMounted(() => {
   store.reset()
   armLanding()
-  handleRefresh()
+  loadPage()
 })
 
 onUnmounted(() => {
   routeGeneration++
+  pageShown = false
 })
 
 // A new device id means another device: drop everything that belonged to the old one, then load
@@ -744,12 +685,9 @@ watch(deviceId, (next, previous) => {
   clearAddError()
   clearActionError()
   applyNotice.value = null
-  liveConfig.value = null
-  liveError.value = null
-  liveLoading.value = false
-  resetStored()
+  resetHistory()
   armLanding()
-  handleRefresh()
+  loadPage()
 })
 </script>
 

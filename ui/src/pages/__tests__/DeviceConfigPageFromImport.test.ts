@@ -7,12 +7,18 @@ import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 
 vi.mock('@/api/deviceConfig', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/deviceConfig')>()
-  return { ...actual, getStoredDeviceConfig: vi.fn(), getConfigHistory: vi.fn() }
+  return { ...actual, getStoredDeviceConfig: vi.fn(), getTypedReading: vi.fn(), getConfigHistory: vi.fn() }
 })
 
-import { getStoredDeviceConfig, getConfigHistory } from '@/api/deviceConfig'
+vi.mock('@/api/typedConfig', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/typedConfig')>()
+  return { ...actual, getConfigSchema: vi.fn() }
+})
 
-// ginsys/shelly-manager#747 slice 2: "Create template from this import" sits on the stored import card.
+import { getStoredDeviceConfig, getTypedReading, getConfigHistory } from '@/api/deviceConfig'
+import { getConfigSchema } from '@/api/typedConfig'
+
+// ginsys/shelly-manager#747 slice 2: "Create template from this import" sits on the section of the reading.
 const stubs = {
   'router-link': true,
   ConfigEditor: true,
@@ -55,10 +61,12 @@ describe('DeviceConfigPage create template from import', () => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
     vi.mocked(getStoredDeviceConfig).mockResolvedValue(stored as any)
+    vi.mocked(getTypedReading).mockResolvedValue({ configuration: {} })
+    vi.mocked(getConfigSchema).mockResolvedValue({ type: 'object', properties: {} })
     vi.mocked(getConfigHistory).mockResolvedValue([])
   })
 
-  it('shows the button only when an import of settings is stored', async () => {
+  it('shows the button only when a reading of settings is stored', async () => {
     const wrapper = await mountPage()
     expect(wrapper.find('[data-testid="create-template-from-import"]').exists()).toBe(true)
 
