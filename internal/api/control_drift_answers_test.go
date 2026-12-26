@@ -148,6 +148,9 @@ func TestControlDevice_ASilentCommandMayHaveBeenCarriedOut(t *testing.T) {
 }
 
 func TestControlDevice_AToggleWhoseStatusReadIsSilentSendsNothing(t *testing.T) {
+	// This and the other top-level tests that call t.Parallel each wait out the fixed 10 s limit of
+	// ControlDevice. They change nothing of the whole program, so the waits overlap.
+	t.Parallel()
 	addr, commands := scriptedDevice(t, func(r seenRequest) deviceAnswer {
 		if r.path == "/status" {
 			return hangs
@@ -214,6 +217,7 @@ func TestControlDevice_ARefusedCommand(t *testing.T) {
 
 // The first command is refused, the login is cleared and the second command gets no answer.
 func TestControlDevice_ASilentRetryMayHaveBeenCarriedOut(t *testing.T) {
+	t.Parallel()
 	addr, commands := scriptedDevice(t, func(r seenRequest) deviceAnswer {
 		switch {
 		case r.method != http.MethodPost:
@@ -237,6 +241,7 @@ func TestControlDevice_ASilentRetryMayHaveBeenCarriedOut(t *testing.T) {
 
 // A Gen2 device takes its reads and its commands as POST to /rpc, through another client.
 func TestControlDevice_ASilentGen2CommandMayHaveBeenCarriedOut(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	var commands atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
