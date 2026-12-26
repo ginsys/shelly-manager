@@ -450,8 +450,9 @@ async function readAfterApply(id: number | string, mark: AfterApply) {
   const key = String(id)
   // A later apply of the same device owns the note.
   const superseded = () => toRaw(afterApply.get(key)) !== mark
+  let answered: Awaited<ReturnType<typeof readDeviceSettings>>
   try {
-    await readDeviceSettings(id)
+    answered = await readDeviceSettings(id)
   } catch (e: any) {
     const why = e?.response?.data?.error?.message || e?.message || 'Unknown error'
     if (!superseded()) afterApply.set(key, { busy: false, note: `Read before the last apply. Reading it again failed: ${why}` })
@@ -461,7 +462,7 @@ async function readAfterApply(id: number | string, mark: AfterApply) {
   if (pageShown && String(deviceId.value) === key) {
     void loadHistory()
     // The note stays until the card shows the new reading.
-    await readingCard.value?.load()
+    await readingCard.value?.load(answered || undefined)
   }
   if (!superseded()) afterApply.delete(key)
 }

@@ -237,6 +237,26 @@ describe('DeviceConfigPage "On the device"', () => {
     expect(card(wrapper).get('[data-testid="reading-change"]').text()).toContain('WiFi Settings › Network Name (SSID):')
   })
 
+  it.each(['the button', 'an apply'])(
+    'shows what the read after %s answered when the stored row cannot be fetched',
+    async (by) => {
+      vi.mocked(getStoredDeviceConfig).mockResolvedValueOnce(null).mockRejectedValue(new Error('database is locked'))
+      vi.mocked(readDeviceSettings).mockResolvedValue(row() as any)
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      const { wrapper, store } = await mountPage()
+      vi.spyOn(store, 'apply').mockResolvedValue({ success: true, applied_count: 1, failed_count: 0 } as never)
+      store.status = { pending_changes: true, template_count: 1, has_overrides: false } as never
+      await flushPromises()
+
+      if (by === 'the button') await press(wrapper)
+      else await wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
+      await flushPromises()
+
+      expect(card(wrapper).get('[data-testid="reading-load-error"]').text()).toBe('database is locked')
+      expect(card(wrapper).get('[data-testid="reading-all"]').text()).toContain('led_power_disable')
+    },
+  )
+
   it('keeps the last reading when a read fails, and says why', async () => {
     vi.mocked(readDeviceSettings).mockRejectedValue(new Error('Device not responding'))
     const { wrapper } = await mountPage()
