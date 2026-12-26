@@ -4,6 +4,79 @@ All notable changes to this project are documented here. The project follows Con
 
 ## [Unreleased]
 
+## [0.7.0-beta.3] - 2026-12-26
+
+### Added
+- A release holds the server as a program for Linux, amd64 and arm64, with its web pages and a systemd
+  service file. A guide installs it, and a new page helps to choose how to install. Fixes ginsys/shelly-manager#1006.
+- A "Search for devices" button on the Devices page. It shows the search as it runs and what it found,
+  and saves a login you enter for each device that accepts it. A search that runs out of time says so,
+  and a scan now gets the time its networks need. A login saved on one server is now used by the other
+  servers too. Fixes ginsys/shelly-manager#1030.
+- The page of one device has a "Read settings from device" button, and a failed read, there or in
+  Bulk Import, says why and keeps the stored login. A device with no MAC address, or with another
+  MAC at its address, is no longer read, also not by Bulk Import. The search no longer reports a
+  refused saved login when the identity read, which sends none, is refused. The device page no longer
+  says "Online: No" for a device that just answered. At debug level, the log of an import no longer
+  holds the start of the device's settings, where a password could stand. Fixes
+  ginsys/shelly-manager#1033.
+
+### Fixed
+- The Kubernetes guides now say what you see when the Wi-Fi agent's pod runs on a node without a
+  Wi-Fi card, and close gaps in moving from the old files and in restoring: the namespace to use, the
+  certificate for `localhost`, a backup copied to a new volume, and an agent that stays while the
+  installation is not healthy. Fixes ginsys/shelly-manager#959.
+- The Wi-Fi agent keeps a task result that it cannot send and sends it at a later poll, so a set up device no
+  longer leaves its task `assigned`; the server refuses an old result for a task that waits again. A discovery
+  task now fails when the server did not confirm the devices it found, a task with `enable_auth` as text fails
+  before anything is written to the device, and a reported result is masked before it is measured and stored.
+  Fixes ginsys/shelly-manager#961.
+- The Wi-Fi agent takes a renewed certificate authority from the file of `SSL_CERT_FILE` without a restart.
+  The certificate it started with stays trusted until it restarts. Fixes ginsys/shelly-manager#1009.
+- A backup through the API that names no format now uses sqlite instead of failing as an unsupported "sma" format. Fixes ginsys/shelly-manager#1013.
+- The Kubernetes guide restores a PostgreSQL or MySQL database into a new one first, so a load that
+  fails leaves the old one. Its MySQL backup command changed too: with `--set-gtid-purged=OFF`, a server
+  with GTIDs takes the dump back. Fixes ginsys/shelly-manager#1018.
+- A second device added by hand without a MAC address is no longer refused. A search that finds a
+  Shelly at the address of such a device now fills in its MAC address, and the device keeps its name
+  and saved login. The database upgrade changes the `mac` column. Fixes ginsys/shelly-manager#1023.
+- A device found by a search can be edited in the device form, and a search recognises a device that
+  was typed in with its MAC address. MAC addresses are now stored in one form, 12 hexadecimal digits:
+  the database upgrade rewrites the stored ones, so a custom export template that prints the stored
+  address gets it without separators. The OPNsense export no longer crashes on a discovered device
+  whose MAC address is shorter than four characters. In a hostname template, `{{.Name}}` of a
+  discovered device now ends in the last four digits of a MAC address that was reported with colons,
+  in small letters. Fixes ginsys/shelly-manager#1025.
+- A start on PostgreSQL (with its default settings) or MySQL no longer fails when a server of an
+  earlier version adds a device while the database upgrade is rewriting the MAC address of that same
+  device. Both rows are kept, the log names their ids, and the start goes on.
+  Fixes ginsys/shelly-manager#1027.
+- A device page that is opened through the browser's history shows and controls that device; it
+  kept the device of the page before. Fixes ginsys/shelly-manager#1031.
+- The energy card shows right totals: a Gen1 total is no longer 60 times too high, a Gen2 total is
+  no longer 0, and a value the device does not report is left out. A device that gives no power
+  reading is answered with 404, and its open page does not ask it again by itself; "Refresh" does.
+  The meter total of a Gen1 device in the status answer is now in Watt-hours; it was in
+  Watt-minutes. Fixes ginsys/shelly-manager#1031 and ginsys/shelly-manager#1041.
+- A device that moves to another address is no longer sent its new login at its old address, and a
+  switch command or a restart no longer goes to an address that another device holds. A login whose
+  save failed is saved at a later request, and a login try that gets no answer no longer asks for a
+  login. Fixes ginsys/shelly-manager#1034.
+- A notification channel or provisioning task page no longer shows, or saves to, a record you opened
+  before it when that record's answer arrives late. A device page also keeps "Read settings from
+  device" off when you come back while the read still runs. Fixes ginsys/shelly-manager#1044.
+- A device's login is sent only after the device at the stored address has shown the stored MAC
+  address in a read without a login, so a device that shows another one there gets none. A record
+  with a login and no MAC address is refused until its MAC is set or a search fills it in. A device
+  whose generation discovery corrects is read with the new protocol. A drift check or drift report
+  of another device answers 409 instead of 500. Fixes ginsys/shelly-manager#1046 and
+  ginsys/shelly-manager#1047.
+- Device control, the drift check and the drift report answer a silent device with 504 and a
+  refused login with 502 instead of 500. When control gets no answer, the message says whether the
+  command was not carried out or may have been, and another device's refusal no longer clears the
+  stored login. The restart button of the device page restarts the device, and a retried toggle
+  whose channel is gone reports an error. Fixes ginsys/shelly-manager#1051.
+
 ## [0.7.0-beta.2] - 2026-12-24
 
 ### Added
