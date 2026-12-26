@@ -11,8 +11,8 @@
       >
         Create template from this import
       </button>
-      <button class="btn" data-testid="reading-read" :disabled="reading || applyBusy" @click="read">
-        {{ reading ? 'Reading...' : 'Read from device' }}
+      <button class="btn" data-testid="reading-read" :disabled="readBusy || applyBusy" @click="emit('read')">
+        {{ readBusy ? 'Reading...' : 'Read from device' }}
       </button>
     </div>
     <CreateTemplateFromImportDialog v-if="showFromImport" :device-id="deviceId" @close="showFromImport = false" />
@@ -33,7 +33,7 @@
         </p>
         <ul v-if="since.settings?.length">
           <li v-for="change in since.settings" :key="change.path" data-testid="reading-change">
-            <span class="name">{{ settingName(change.path, schema) }}:</span>{{ ' ' }}
+            <span class="name">{{ settingName(change.path, schema, settings) }}:</span>{{ ' ' }}
             <template v-if="isHidden(change)">changed, not shown</template>
             <template v-else>
               <ConfigValue :value="change.expected" :path="change.path" :schema="schemaAt(change.path, schema)" />
@@ -60,14 +60,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import ConfigView from './ConfigView.vue'
 import ConfigValue from './ConfigValue.vue'
 import CreateTemplateFromImportDialog from './CreateTemplateFromImportDialog.vue'
 import {
   getStoredDeviceConfig,
   getTypedReading,
-  readDeviceSettings,
   type ReadingChange,
   type SinceBefore,
   type StoredDeviceConfig,
@@ -77,25 +76,18 @@ import { isSettings } from '@/utils/config-form'
 import { formReading, schemaAt, settingName } from '@/utils/reading'
 import { MASK } from '@/utils/templateFromImport'
 
-// The last reading of one device. The page keys this card by the device, so a late answer for the
-// device shown before reaches a card that is gone.
+// The last reading of one device, from the stored row. The page reads the device and keys this card by
+// the device, so a late answer for the device shown before reaches a card that is gone.
 const props = defineProps<{
   deviceId: number | string
+  // A read by the button runs, and why the last one failed.
+  readBusy?: boolean
+  readError?: string
   // An apply changed the device after the reading shown; applyBusy while it still runs.
   applyNote?: string
   applyBusy?: boolean
 }>()
-// A read from here stored a new reading; overtaken where an apply began while it ran.
-const emit = defineEmits<{ read: [overtaken: boolean] }>()
-
-let applies = 0
-watch(
-  () => props.applyBusy,
-  (busy) => {
-    if (busy) applies++
-  },
-  { flush: 'sync' },
-)
+const emit = defineEmits<{ read: [] }>()
 
 const stored = ref<StoredDeviceConfig | null>(null)
 const settings = ref<Record<string, any> | null>(null)
@@ -104,8 +96,6 @@ const since = ref<SinceBefore | null | undefined>(undefined)
 const schema = ref<ConfigSchema | null>(null)
 const loaded = ref(false)
 const loadError = ref('')
-const readError = ref('')
-const reading = ref(false)
 const showFromImport = ref(false)
 
 // Only a row that a read wrote is a reading: an edit and a restore leave it "pending".
@@ -121,27 +111,35 @@ function formatDate(iso: string | null) {
   return iso ? new Date(iso).toLocaleString() : 'at an unknown time'
 }
 
-// An answer fills the card only while it is that of the newest load.
+// An answer fills the card only while it is that of the newest load. Whoever waits for an overtaken
+// load waits for the newest one.
 let loads = 0
+let newest: Promise<void> = Promise.resolve()
+// The row the last read of the device answered with, for a load that cannot fetch it.
+let answer: StoredDeviceConfig | undefined
 
-// answered is the row a read just stored: it is shown where the row cannot be fetched after it.
-async function load(answered?: StoredDeviceConfig) {
-  const seq = ++loads
+function load(answered?: StoredDeviceConfig): Promise<void> {
+  if (answered) answer = answered
+  newest = fill(++loads)
+  return newest
+}
+
+async function fill(seq: number, again = false): Promise<void> {
   let row: StoredDeviceConfig | null
   // Where the typed form fails, the reading is still there in the device's own names.
   let failure = ''
   try {
     row = await getStoredDeviceConfig(props.deviceId)
   } catch (e: any) {
-    if (seq !== loads) return
+    if (seq !== loads) return newest
     failure = messageOf(e, 'Failed to load the last reading')
-    if (!answered) {
+    if (!answer) {
       stored.value = null
       loaded.value = false
       loadError.value = failure
       return
     }
-    row = answered
+    row = answer
   }
   let typed: Awaited<ReturnType<typeof getTypedReading>> | null = null
   let form: ConfigSchema | null = null
@@ -153,42 +151,26 @@ async function load(answered?: StoredDeviceConfig) {
         getConfigSchema(undefined, props.deviceId).catch(() => null),
       ])
       // The typed form is a second read of the stored row. Where a save or a restore wrote the row in
-      // between, the two do not belong together: load again.
+      // between, the two do not belong together: read both once more, and give the typed form up if the
+      // row changed again.
       const after = await getStoredDeviceConfig(props.deviceId)
       if (after?.updated_at !== row.updated_at) {
-        if (seq === loads) await load()
-        return
+        if (!again) return fill(seq, true)
+        typed = null
+        failure = 'The stored settings keep changing. Click Refresh to read them again.'
       }
     } catch (e: any) {
       typed = null
       failure = messageOf(e, 'Failed to load the last reading')
     }
   }
-  if (seq !== loads) return
-  // A reading that loads ends an older failure to read the device.
-  readError.value = ''
+  if (seq !== loads) return newest
   stored.value = row
   schema.value = form
   settings.value = typed ? formReading(typed.configuration, form) : null
   since.value = typed?.since_before
   loadError.value = failure
   loaded.value = true
-}
-
-// A failed read keeps the last reading and says why.
-async function read() {
-  reading.value = true
-  readError.value = ''
-  const before = applies
-  try {
-    const answered = await readDeviceSettings(props.deviceId)
-    await load(answered || undefined)
-    emit('read', applies !== before)
-  } catch (e: any) {
-    readError.value = messageOf(e, 'Failed to read the device')
-  } finally {
-    reading.value = false
-  }
 }
 
 onMounted(() => load())
