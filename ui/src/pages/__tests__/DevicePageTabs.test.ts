@@ -45,7 +45,9 @@ import {
   readDeviceSettings,
   getConfigHistory,
 } from '@/api/deviceConfig'
-import { getDesiredHistory } from '@/api/desiredRollback'
+import { getDesiredHistory, rollbackDesired, RollbackRefused } from '@/api/desiredRollback'
+import { notice, dismissNotice } from '@/composables/useNotice'
+import { TemplateSaveError } from '@/api/templates'
 
 // ginsys/shelly-manager#1066: one page per device, with tabs.
 enableAutoUnmount(afterEach)
@@ -82,6 +84,25 @@ async function open(address: string) {
 }
 
 const settingsTab = '[data-testid="tab-settings"]'
+const editor = { name: 'ConfigEditor' }
+const version = {
+  id: 5, created_at: '2026-11-20T09:00:00Z', action: 'overrides', changed_by: 'admin', restored_from: null,
+  new_desired: '{}',
+}
+const pending = <T>() => {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((ok, fail) => {
+    resolve = ok
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
+// The store holds what a loaded page holds: a configuration that waits to be applied.
+async function loaded() {
+  useDeviceConfigNewStore().status = { pending_changes: true, template_count: 1, has_overrides: false } as never
+  await flushPromises()
+}
 const reading = () => {
   let settle: () => void = () => {}
   const promise = new Promise<undefined>((resolve) => (settle = () => resolve(undefined)))
@@ -91,6 +112,7 @@ const reading = () => {
 beforeEach(() => {
   vi.resetAllMocks()
   forgetReads()
+  dismissNotice()
   // The global setup swaps links for a stand-in object; the tabs are real links here.
   vi.mocked(document.createElement).mockImplementation(((tag: string) =>
     Document.prototype.createElement.call(document, tag)) as never)
@@ -114,35 +136,61 @@ describe('Device page tabs', () => {
   it('names the device, its state and its difference once, above the tabs', async () => {
     const { wrapper } = await open('/devices/7')
 
-    const head = wrapper.get('[data-testid="device-head"]').text()
-    expect(head).toContain('Plug 7')
-    expect(head).toContain('SHPLG-S')
-    expect(head).toContain('1 setting differs')
-    expect(head).toContain('Switch is on · 12.4 W')
+    expect(wrapper.findAll('[data-testid="device-head"]')).toHaveLength(1)
+    const head = wrapper.get('[data-testid="device-head"]')
+    const nav = wrapper.get('nav').element
+    expect(head.element.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(head.text()).toContain('Plug 7')
+    expect(head.text()).toContain('SHPLG-S')
+    expect(head.text()).toContain('1 setting differs')
+    expect(head.text()).toContain('Switch is on · 12.4 W')
+    expect(head.get('[data-testid="device-status"]').text().toLowerCase()).toContain('online')
+    expect(wrapper.findAll('[data-testid="device-status"]')).toHaveLength(1)
     expect(wrapper.get('nav [aria-current="page"]').text()).toBe('Overview')
   })
 
   it('contacts no device for the settings until the Settings tab is opened, and then once', async () => {
-    const { go, wrapper } = await open('/devices/7')
+    const { router, wrapper } = await open('/devices/7')
+    const click = async (to: string) => {
+      await wrapper.get(`nav a[href="${to}"]`).trigger('click')
+      await flushPromises()
+    }
     expect(readDeviceSettings).not.toHaveBeenCalled()
 
-    await go('/devices/7/settings')
-    await go('/devices/7/history')
-    await go('/devices/7/settings')
+    await click('/devices/7/history')
+    expect(readDeviceSettings).not.toHaveBeenCalled()
 
+    await click('/devices/7/settings')
     expect(readDeviceSettings).toHaveBeenCalledTimes(1)
+    expect(readDeviceSettings).toHaveBeenCalledWith('7')
     // The count is its own word: a screen reader says the link as it is written.
     expect(wrapper.get('nav [aria-current="page"]').text()).toBe('Settings 1')
+
+    await click('/devices/7')
+    await click('/devices/7/settings')
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
+
+    // The tabs are steps of the browser's history.
+    router.back()
+    await flushPromises()
+    expect(wrapper.get('nav [aria-current="page"]').text()).toBe('Overview')
   })
 
-  it('keeps an unsaved edit while another tab is shown', async () => {
+  it('keeps an unsaved edit while another tab is shown, and offers no rollback over it', async () => {
+    vi.mocked(getDesiredHistory).mockResolvedValue([version] as never)
     const { go, wrapper } = await open('/devices/7/settings')
+    await loaded()
     await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Edit')!.trigger('click')
+    const typed = { led: { power_indication: true } }
+    wrapper.findComponent(editor).vm.$emit('update:modelValue', typed)
+    await flushPromises()
 
-    await go('/devices/7')
+    await go('/devices/7/history')
+    expect(wrapper.get('[data-testid="rollback-5"]').attributes('disabled')).toBeDefined()
     await go('/devices/7/settings')
 
     expect(wrapper.find('[data-testid="save-overrides"]').exists()).toBe(true)
+    expect(wrapper.findComponent(editor).props('modelValue')).toEqual(typed)
   })
 
   it.each([
@@ -210,9 +258,16 @@ describe('Device page tabs', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="reading-stale"]').exists()).toBe(true)
 
+    const refresh = async () => {
+      await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+      await flushPromises()
+    }
+    // The reading from before the apply is no later one.
+    await refresh()
+    expect(wrapper.find('[data-testid="reading-stale"]').exists()).toBe(true)
+
     vi.mocked(getStoredDeviceConfig).mockResolvedValue(row('2026-11-21T09:00:00Z') as never)
-    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
-    await flushPromises()
+    await refresh()
 
     expect(wrapper.find('[data-testid="reading-stale"]').exists()).toBe(false)
   })
@@ -231,11 +286,85 @@ describe('Device page tabs', () => {
 
   it('starts another device clean', async () => {
     const { go, wrapper } = await open('/devices/7/settings')
-    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Edit')!.trigger('click')
+    const edit = () => wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Edit')!.trigger('click')
+    await edit()
+    wrapper.findComponent(editor).vm.$emit('update:modelValue', { led: { power_indication: true } })
 
     await go('/devices/8')
-
     expect(wrapper.find(settingsTab).exists()).toBe(false)
     expect(wrapper.get('[data-testid="device-head"]').text()).toContain('Plug 8')
+
+    await go('/devices/8/settings')
+    expect(wrapper.find('[data-testid="save-overrides"]').exists()).toBe(false)
+    await edit()
+    expect(wrapper.findComponent(editor).props('modelValue')).toEqual({})
+  })
+
+  it('knows a device by one id, so that one read holds it', async () => {
+    const { router } = await open('/devices/007/settings')
+
+    expect(router.currentRoute.value.path).toBe('/devices/7/settings')
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
+    expect(readDeviceSettings).toHaveBeenCalledWith('7')
+  })
+
+  it.each([
+    ['failed', () => Promise.reject(new Error('timeout')), 'timeout'],
+    ['succeeded', () => Promise.resolve({ success: true, applied_count: 1, failed_count: 0 }), 'applied'],
+  ])('says that an apply %s when another tab is shown by then', async (_name, outcome, word) => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const running = pending<void>()
+    const { go, wrapper } = await open('/devices/7/settings')
+    vi.spyOn(useDeviceConfigNewStore(), 'apply').mockReturnValue(running.promise.then(outcome) as never)
+    await loaded()
+    await wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
+    await go('/devices/7/history')
+
+    running.resolve()
+    await flushPromises()
+
+    expect(notice.value?.message.toLowerCase()).toContain(word)
+  })
+
+  it.each([
+    ['another tab is shown', '/devices/7/history'],
+    ['the device was left', '/'],
+  ])('says that a save was refused when %s by then', async (_name, to) => {
+    const running = pending<never>()
+    const { go, wrapper } = await open('/devices/7/settings')
+    vi.spyOn(useDeviceConfigNewStore(), 'saveOverrides').mockReturnValue(running.promise)
+    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Edit')!.trigger('click')
+    await wrapper.get('[data-testid="save-overrides"]').trigger('click')
+    await go(to)
+
+    running.reject(new TemplateSaveError('The name is too long.', [{ path: 'sys.device.name', message: 'too long' }]))
+    await flushPromises()
+
+    expect(notice.value?.message).toContain('The name is too long.')
+  })
+
+  // The History tab is gone while the Settings tab stays: the end of its rollback must still reach the page.
+  it.each([
+    ['is done', (p: ReturnType<typeof pending<unknown>>) => p.resolve({ message: 'Rolled back.' }), 'Rolled back.'],
+    ['fails', (p: ReturnType<typeof pending<unknown>>) =>
+      p.reject(new RollbackRefused(500, 'X', 'The database is locked.', [])), 'The database is locked.'],
+  ])('reads the configuration again when a rollback %s after History was left', async (_name, end, said) => {
+    vi.mocked(getDesiredHistory).mockResolvedValue([version] as never)
+    const running = pending<unknown>()
+    vi.mocked(rollbackDesired).mockReturnValue(running.promise as never)
+    const { go, wrapper } = await open('/devices/7/settings')
+    await loaded()
+    await go('/devices/7/history')
+    await wrapper.get('[data-testid="rollback-5"]').trigger('click')
+    await wrapper.get('[data-testid="rollback-confirm"]').trigger('click')
+    await go('/devices/7/settings')
+    const refresh = vi.mocked(useDeviceConfigNewStore().refresh)
+    refresh.mockClear()
+
+    end(running)
+    await flushPromises()
+
+    expect(refresh).toHaveBeenCalledWith('7')
+    expect(notice.value?.message).toContain(said)
   })
 })
