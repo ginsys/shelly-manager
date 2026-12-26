@@ -360,13 +360,34 @@ func (h *Handler) ConvertTypedToRaw(w http.ResponseWriter, r *http.Request) {
 	h.responseWriter().WriteSuccess(w, r, response)
 }
 
+// templateSchemaForDevices is the schema of a global or group template, with a note at each setting
+// that the type of a stored device cannot take. Model and generation are the ones apply would use.
+func (h *Handler) templateSchemaForDevices() (map[string]interface{}, error) {
+	devices, err := h.DB.GetDevices()
+	if err != nil {
+		return nil, fmt.Errorf("failed to list devices: %w", err)
+	}
+	fit := make([]configuration.FitDevice, len(devices))
+	for i := range devices {
+		generation, settingsErr := service.ClientGeneration(&devices[i])
+		fit[i] = configuration.FitDevice{
+			ID: devices[i].ID, Model: service.DeviceModel(&devices[i]),
+			Generation: generation, SettingsUnreadable: settingsErr != nil,
+		}
+	}
+	schema := configuration.GetTemplateConfigurationSchema()
+	configuration.AnnotateNotOn(schema, fit)
+	return schema, nil
+}
+
 // GetConfigurationSchema handles GET /api/v1/config/schema.
 //
 // With ?device_type=<model> or ?device_id=<id> it returns the schema of the configuration stored
 // for that model (configuration.GetDeviceConfigurationSchema): only the model's sections, only
 // stored fields, and each field marked x-applicable when apply can write it. device_id resolves
 // the model the way apply does. scope=global or scope=group returns the schema of such a template
-// (configuration.GetTemplateConfigurationSchema). Without a parameter it returns the generic
+// (configuration.GetTemplateConfigurationSchema), with the types of the stored devices that cannot
+// take a setting (configuration.AnnotateNotOn). Without a parameter it returns the generic
 // schema. A parameter that is present but empty, a malformed query string, or more than one of
 // the three parameters is a 400.
 func (h *Handler) GetConfigurationSchema(w http.ResponseWriter, r *http.Request) {
@@ -398,7 +419,12 @@ func (h *Handler) GetConfigurationSchema(w http.ResponseWriter, r *http.Request)
 				"scope must be global or group; a device_type template uses device_type", nil)
 			return
 		}
-		h.responseWriter().WriteSuccess(w, r, configuration.GetTemplateConfigurationSchema())
+		schema, err := h.templateSchemaForDevices()
+		if err != nil {
+			h.responseWriter().WriteInternalError(w, r, err)
+			return
+		}
+		h.responseWriter().WriteSuccess(w, r, schema)
 		return
 	}
 	if query.Has("device_id") {

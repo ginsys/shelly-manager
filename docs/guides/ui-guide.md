@@ -132,6 +132,13 @@ that the settings were read, or why not:
 
 **Bulk Import**, under **Bulk Operations** on the Devices page, reads each selected device the same way.
 
+#### Settings a device type cannot take
+
+In the form of a template for all devices or for a group, a setting that one of your device types cannot take has a
+note, for example **Not on: Shelly i3 (1 device)**. A section or list a type lacks as a whole has the note once, under
+its header. The note blocks nothing. Apply can still refuse a value, or a setting on one device. A device whose type
+Shelly Manager cannot tell is named nowhere, and the form says how many there are.
+
 #### The devices of a template
 
 The template page (`/templates/:id`) lists every device under **Devices for this template**:

@@ -21,6 +21,11 @@ var gen2SectionPaths = []string{
 	"network.eth.ip.ip", "network.eth.ip.netmask", "network.eth.ip.gw", "network.eth.ip.nameserver",
 }
 
+// gen2OneSidedPaths are the fields apply accepts for some values only and the schema leaves unmarked
+// on purpose, each with its reason. The form must not offer such a switch, and a template note must
+// not say that a device cannot take the setting.
+var gen2OneSidedPaths = map[string]string{"wifi.enable": "Gen2 apply takes true and refuses false"}
+
 // gen2ApplicablePaths are the DeviceConfiguration field paths that a Gen2 apply writes. The channel,
 // light and roller fields come from the maps the Gen2 check reads (gen2ChannelFields, gen2LightFields,
 // gen2RollerFields), matched to the json tags of the stored structs, so a key a later slice adds to

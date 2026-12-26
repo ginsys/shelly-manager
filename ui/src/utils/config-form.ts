@@ -1,4 +1,11 @@
-import type { SchemaProperty } from '@/api/typedConfig'
+import type { NotOnType, SchemaProperty } from '@/api/typedConfig'
+
+// The words of the note beside a setting that some device types cannot take, empty for none.
+export function notOnText(types?: NotOnType[]): string {
+  if (!types?.length) return ''
+  const named = types.map(t => `${t.name} (${t.devices} ${t.devices === 1 ? 'device' : 'devices'})`)
+  return `Not on: ${named.join(', ')}`
+}
 
 // Helpers for the device configuration form (ConfigEditor, ConfigSchemaField).
 //

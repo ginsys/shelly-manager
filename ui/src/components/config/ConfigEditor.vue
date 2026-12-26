@@ -41,12 +41,20 @@
           <div v-if="schema['x-apply-supported'] === false" class="apply-note">
             Apply does not support this device model yet. The fields are shown read-only.
           </div>
+          <p v-if="schema['x-type-check']?.devices" class="type-check" data-testid="type-check">
+            "Not on" names the device types you have that cannot take a setting. Apply can still refuse a value,
+            or a setting on one device.
+          </p>
+          <p v-if="uncounted" class="type-check" data-testid="type-check-unknown">{{ uncounted }}</p>
           <div class="sections">
             <div
               v-for="(sectionSchema, sectionKey) in schema.properties"
               :key="sectionKey"
               class="section"
               :data-section="sectionKey"
+              :role="notOnText(sectionSchema['x-not-on']) ? 'group' : undefined"
+              :aria-label="notOnText(sectionSchema['x-not-on']) ? sectionSchema.title : undefined"
+              :aria-describedby="notOnText(sectionSchema['x-not-on']) ? `cfg-${sectionKey}-not-on` : undefined"
             >
               <div class="section-header" @click="toggleSection(String(sectionKey))">
                 <span class="section-icon">{{ getSectionIcon(String(sectionKey)) }}</span>
@@ -59,6 +67,14 @@
                 </span>
                 <span class="expand-icon">{{ expandedSections[sectionKey] ? '−' : '+' }}</span>
               </div>
+              <p
+                v-if="notOnText(sectionSchema['x-not-on'])"
+                :id="`cfg-${sectionKey}-not-on`"
+                class="section-not-on"
+                data-note="not-on"
+              >
+                {{ notOnText(sectionSchema['x-not-on']) }}
+              </p>
 
               <div v-if="expandedSections[sectionKey]" class="section-content">
                 <div
@@ -121,6 +137,7 @@ import {
   deleteAt,
   getAt,
   hasAt,
+  notOnText,
   sameValue,
   setAt,
   subtreeApplicable,
@@ -210,6 +227,15 @@ const errors = computed<Record<string, string>>(() =>
         props.layer)
     : {},
 )
+
+// The devices no note counts, because the server cannot tell what their type takes.
+const uncounted = computed(() => {
+  const unknown = schema.value?.['x-type-check']?.unknown
+  if (!unknown) return ''
+  return unknown === 1
+    ? '1 device is not counted: Shelly Manager does not know what its type can take.'
+    : `${unknown} devices are not counted: Shelly Manager does not know what their types can take.`
+})
 
 // What the fields show: the server's refusals of the last save, then the form's own checks.
 const shownErrors = computed<Record<string, string>>(() => ({ ...props.serverErrors, ...errors.value }))
@@ -402,6 +428,20 @@ defineExpose({ schema })
   color: #92400e;
   border-radius: 4px;
   font-size: 13px;
+}
+
+.type-check {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #475569;
+}
+
+.section-not-on {
+  margin: 0;
+  padding: 6px 12px;
+  background: #f9fafb;
+  font-size: 12px;
+  color: #92400e;
 }
 
 .section-count,
