@@ -4,9 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
 )
 
 // ginsys/shelly-manager#1051.
@@ -37,6 +41,111 @@ func TestControlDevice_ARetriedToggleWithoutItsChannelIsNoSuccess(t *testing.T) 
 	}
 	if got := commands.Load(); got != 1 {
 		t.Errorf("%d commands sent, want the refused one alone", got)
+	}
+}
+
+// The login that a refused command leads to clearing belongs to the record that was identified. A
+// record that another writer has given another MAC since keeps it; another notation of the same
+// MAC is no change.
+func TestControlDevice_ARecordWithAnotherMACKeepsItsLogin(t *testing.T) {
+	cases := []struct {
+		name, newMAC string
+		kept         bool
+		commands     int32
+	}{
+		{"another MAC", "11:22:33:44:55:66", true, 1},
+		{"the same MAC in another notation", "a4cf12345678", false, 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var commands atomic.Int32
+			var change func()
+			addr := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodPost:
+					if commands.Add(1) == 1 {
+						http.Error(w, "unauthorized", http.StatusUnauthorized)
+						return
+					}
+					_, _ = fmt.Fprint(w, `{}`)
+				case r.URL.Path == "/shelly":
+					if r.UserAgent() == identityProbeUserAgent && commands.Load() == 1 {
+						change()
+					}
+					_, _ = fmt.Fprint(w, `{"type":"SHSW-1","mac":"A4CF12345678","auth":true,"fw":"1.14.0"}`)
+				default:
+					_, _ = fmt.Fprint(w, `{"relays":[{"ison":false}]}`)
+				}
+			})
+			service, device := serviceWithDeviceAt(t, addr, "A4:CF:12:34:56:78", storedPair(1))
+			change = func() {
+				err := service.DB.GetDB().Model(&database.Device{}).Where("id = ?", device.ID).Update("mac", tc.newMAC).Error
+				if err != nil {
+					t.Error(err)
+				}
+			}
+
+			err := service.ControlDevice(device.ID, "on", map[string]interface{}{"force": true})
+
+			if tc.kept != errors.Is(err, configuration.ErrDeviceIdentity) {
+				t.Errorf("got %v", err)
+			}
+			if user, _ := storedLogin(t, service, device.ID); (user != "") != tc.kept {
+				t.Errorf("the stored login is %q, want it kept = %t", user, tc.kept)
+			}
+			if got := commands.Load(); got != tc.commands {
+				t.Errorf("%d commands sent, want %d", got, tc.commands)
+			}
+		})
+	}
+}
+
+// The address can change hands after the login is cleared, and the retried command carries none that
+// would be checked first: the device is asked who it is before every retried command.
+func TestControlDevice_ADeviceThatChangesBeforeTheRetryGetsNoCommand(t *testing.T) {
+	for _, silent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("silent=%t", silent), func(t *testing.T) {
+			release := make(chan struct{})
+			var commands, identityReads atomic.Int32
+			addr := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				mac := "A4CF12345678"
+				if r.UserAgent() == identityProbeUserAgent && commands.Load() > 0 && identityReads.Add(1) > 1 {
+					// The first read after the refusal decides about the login; this one is later.
+					if silent {
+						select {
+						case <-release:
+						case <-r.Context().Done():
+						}
+						return
+					}
+					mac = "112233445566"
+				}
+				switch {
+				case r.Method == http.MethodPost:
+					commands.Add(1)
+					http.Error(w, "unauthorized", http.StatusUnauthorized)
+				case r.URL.Path == "/shelly":
+					_, _ = fmt.Fprintf(w, `{"type":"SHSW-1","mac":"%s","auth":true,"fw":"1.14.0"}`, mac)
+				default:
+					_, _ = fmt.Fprint(w, `{"relays":[{"ison":false}]}`)
+				}
+			})
+			t.Cleanup(func() { close(release) })
+			service, device := serviceWithDeviceAt(t, addr, "A4:CF:12:34:56:78", storedPair(1))
+
+			err := service.ControlDevice(device.ID, "on", map[string]interface{}{"force": true})
+
+			var unanswered *DeviceUnansweredError
+			switch {
+			case silent && (!errors.As(err, &unanswered) || unanswered.Outcome != commandNotCarriedOut):
+				t.Errorf("got %v, want an unanswered device and no command carried out", err)
+			case !silent && (!errors.Is(err, configuration.ErrDeviceIdentity) || strings.Contains(err.Error(), "left as it is")):
+				t.Errorf("got %v, want the identity error alone", err)
+			}
+			if got := commands.Load(); got != 1 {
+				t.Errorf("%d commands sent, want the refused one alone", got)
+			}
+		})
 	}
 }
 
