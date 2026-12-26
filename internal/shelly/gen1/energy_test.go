@@ -100,6 +100,7 @@ func TestGetEnergyData_SendsOnlyWhatTheMeterReports(t *testing.T) {
 	assert.Equal(t, map[string]any{"power": 15.32, "total": 1.234}, readings(t, client, 0))
 }
 
+// The reference documents none of the three; a meter that reports them keeps them.
 func TestGetEnergyData_KeepsVoltageCurrentAndPowerFactor(t *testing.T) {
 	client := meterDevice(t, map[string]string{
 		"/status": `{"meters":[{"power":1,"total":60000,"voltage":230.5,"current":0.5,"pf":0.9}]}`,

@@ -1756,8 +1756,8 @@ paths:
                 $ref: '#/components/schemas/APIResponse'
         '502':
           description: >-
-            The device rejected the stored login, or asks for a login where the manager sends
-            none (error code EXTERNAL_SERVICE_ERROR). Store the right login with
+            The device rejected the login the manager sent, or asks for a login where the manager
+            sends none (error code EXTERNAL_SERVICE_ERROR). Store the right login with
             PUT /api/v1/devices/{id}/config/auth.
           content:
             application/json:
