@@ -125,6 +125,24 @@ describe('DevicesPage shows a failed device action as an error panel', () => {
   })
 })
 
+// ginsys/shelly-manager#1063: the list edits with the same form as the page of one device.
+describe('DevicesPage edit dialog', () => {
+  it('says that only the entry in Shelly Manager changes', async () => {
+    setActivePinia(createPinia())
+    vi.stubGlobal('localStorage', memoryStorage())
+    const wrapper = await mountPage()
+
+    await wrapper.get('button[title="Edit"]').trigger('click')
+
+    expect(wrapper.get('form.device-form').text()).toContain(
+      'This changes the entry in Shelly Manager. Nothing is sent to the device.'
+    )
+    wrapper.unmount()
+    mounted = null
+    vi.unstubAllGlobals()
+  })
+})
+
 // ginsys/shelly-manager#648: a failure the page panel cannot show goes to the app notice.
 describe('DevicesPage failures that the page panel cannot show', () => {
   // A request that stays open until the test fails it.
