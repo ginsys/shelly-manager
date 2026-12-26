@@ -173,7 +173,8 @@ onBeforeUnmount(() => {
   clearTimeout(timer)
 })
 
-defineExpose({ open, running })
+// `dialog` says that the search dialog covers the page.
+defineExpose({ open, running, dialog })
 </script>
 
 <style scoped>

@@ -62,6 +62,8 @@ enableAutoUnmount(afterEach)
 describe('DeviceDetailPage rename dialog', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    // The notice is the app's one; a test must see only its own.
+    dismissNotice()
     // The page logs each failed live read; these tests fail them on purpose.
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.mocked(getDevice).mockImplementation(async () => ({ ...device }))
