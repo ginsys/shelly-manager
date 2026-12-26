@@ -1664,9 +1664,9 @@ paths:
         '409':
           description: >-
             The device at the stored address is not the stored device (error code CONFLICT).
-            Its MAC differs, it reports none or asks for a login first, or the record has none. Where the device has a
-            login, this is found before the login is sent. A device without one is read as it
-            answers.
+            Its MAC differs, it reports none or asks for a login first, or the record has none.
+            Where the device has a login, it is sent only after the device has shown the stored
+            MAC address in a read without one. A device without a login is read as it answers.
           content:
             application/json:
               schema:
@@ -1737,9 +1737,9 @@ paths:
         '409':
           description: >-
             The device at the stored address is not the stored device (error code CONFLICT).
-            Its MAC differs, it reports none or asks for a login first, or the record has none. Where the device has a
-            login, this is found before the login is sent. A device without one is read as it
-            answers.
+            Its MAC differs, it reports none or asks for a login first, or the record has none.
+            Where the device has a login, it is sent only after the device has shown the stored
+            MAC address in a read without one. A device without a login is read as it answers.
           content:
             application/json:
               schema:
@@ -1851,9 +1851,9 @@ paths:
         '409':
           description: >-
             The device at the stored address is not the stored device (error code CONFLICT).
-            Its MAC differs, it reports none or asks for a login first, or the record has none. Where the device has a
-            login, this is found before the login is sent. A device without one is read as it
-            answers.
+            Its MAC differs, it reports none or asks for a login first, or the record has none.
+            Where the device has a login, it is sent only after the device has shown the stored
+            MAC address in a read without one. A device without a login is read as it answers.
           content:
             application/json:
               schema:
@@ -1908,9 +1908,9 @@ paths:
         '409':
           description: >-
             The device at the stored address is not the stored device (error code CONFLICT).
-            Its MAC differs, it reports none or asks for a login first, or the record has none. Where the device has a
-            login, this is found before the login is sent. A device without one is read as it
-            answers.
+            Its MAC differs, it reports none or asks for a login first, or the record has none.
+            Where the device has a login, it is sent only after the device has shown the stored
+            MAC address in a read without one. A device without a login is read as it answers.
           content:
             application/json:
               schema:
@@ -2531,8 +2531,8 @@ paths:
         '409':
           description: >-
             The device at the stored address is not the stored device: its MAC differs, it
-            reports none or asks for a login first, or the record has none (CONFLICT). Nothing
-            is compared.
+            reports none, the record has none, or, where the device has a login, it asks for one
+            before it says who it is (CONFLICT). Nothing is compared.
           content:
             application/json:
               schema:
@@ -2601,7 +2601,8 @@ paths:
           description: >-
             The device at the stored address is not the stored device (error code CONFLICT).
             Its MAC differs, it reports none or asks for a login first, or the record has none.
-            Where the device has a login, this is found before the login is sent.
+            Where the device has a login, it is sent only after the device has shown the stored
+            MAC address in a read without one. A device without a login is read as it answers.
         '503':
           description: >-
             The stored device is marked offline (error code DEVICE_OFFLINE). Nothing is sent

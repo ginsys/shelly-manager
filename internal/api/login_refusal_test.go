@@ -19,7 +19,7 @@ import (
 const identityProbeUserAgent = "shelly-manager/identity-probe"
 
 // refusingDevice is a Gen1 device that refuses every request with 401, the saved login included,
-// except the service's identity read. That read names mac until a request was refused; after that it
+// except the service's identity read. That read names mac until a login was refused; after that it
 // never answers where probeHangs. The read before the first login has to answer, or no login is sent
 // (ginsys/shelly-manager#1046). Keying on the user agent reaches the identity read whatever order the
 // client uses.
@@ -35,7 +35,10 @@ func refusingDeviceReporting(t *testing.T, probeHangs bool, mac string) (addr st
 	return refusingDeviceChanging(t, probeHangs, mac, mac)
 }
 
-// refusingDeviceChanging is refusingDevice whose identity read names before until a request was
+// demandsLogin, given to refusingDeviceChanging as after, makes the identity read ask for a login.
+const demandsLogin = "asks for a login"
+
+// refusingDeviceChanging is refusingDevice whose identity read names before until a login was
 // refused, and after from then on: the address passes to another device during the call.
 func refusingDeviceChanging(t *testing.T, probeHangs bool, before, after string) (addr string) {
 	t.Helper()
@@ -43,7 +46,10 @@ func refusingDeviceChanging(t *testing.T, probeHangs bool, before, after string)
 	var refused atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.UserAgent() != identityProbeUserAgent {
-			refused.Store(true)
+			// A request without a login is refused too, but no login was.
+			if r.Header.Get("Authorization") != "" {
+				refused.Store(true)
+			}
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -57,6 +63,10 @@ func refusingDeviceChanging(t *testing.T, probeHangs bool, before, after string)
 		mac := before
 		if refused.Load() {
 			mac = after
+		}
+		if mac == demandsLogin {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"type": "SHPLG-S", "mac": mac, "auth": true, "fw": "1.14.0"})
 	}))

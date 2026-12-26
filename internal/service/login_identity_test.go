@@ -23,16 +23,18 @@ import (
 // stored MAC address in a read without a login.
 
 // addressDevice is whatever answers at a stored address. It tells its MAC to a read without a login,
-// asks for a login everywhere else and accepts any, so a login sent to it is never refused. logins
+// asks for a login everywhere else (unless open) and accepts any, so a login sent to it is never refused. logins
 // counts the requests that carried one.
 type addressDevice struct {
 	mu       sync.Mutex
 	gen      int
 	mac      string
+	open     bool // it asks for no login, so a client that sends none succeeds too
 	logins   int
 	requests int
-	onProbe  func() // runs while the identity read is being answered
-	onLogin  func() // runs after a login change was accepted
+	methods  []string // the Gen2 calls it answered, the identity read aside
+	onProbe  func()   // runs while the identity read is being answered
+	onLogin  func()   // runs after a login change was accepted
 }
 
 func (d *addressDevice) handler(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +43,7 @@ func (d *addressDevice) handler(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
 		d.logins++
 	}
-	mac, onProbe, onLogin := d.mac, d.onProbe, d.onLogin
+	gen, mac, onProbe, onLogin := d.gen, d.mac, d.onProbe, d.onLogin
 	d.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 
@@ -66,20 +68,23 @@ func (d *addressDevice) handler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A device of one generation has nothing at the other's paths.
-	if (r.URL.Path == "/rpc") != (d.gen == 2) {
+	if (r.URL.Path == "/rpc") != (gen == 2) {
 		http.NotFound(w, r)
 		return
 	}
-	if r.Header.Get("Authorization") == "" {
+	if r.Header.Get("Authorization") == "" && !d.open {
 		challenge := `Basic realm="fake"`
-		if d.gen == 2 {
+		if gen == 2 {
 			challenge = `Digest qop="auth", realm="fake", nonce="1", algorithm=SHA-256`
 		}
 		w.Header().Set("WWW-Authenticate", challenge)
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	if d.gen == 2 {
+	if gen == 2 {
+		d.mu.Lock()
+		d.methods = append(d.methods, call.Method)
+		d.mu.Unlock()
 		_, _ = fmt.Fprint(w, `{"id":1,"result":{}}`)
 		return
 	}
@@ -93,6 +98,19 @@ func (d *addressDevice) become(mac string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.mac, d.logins, d.requests = mac, 0, 0
+}
+
+// speak makes the address answer as a device of another generation.
+func (d *addressDevice) speak(gen int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.gen = gen
+}
+
+func (d *addressDevice) answered() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.methods)
 }
 
 func (d *addressDevice) seen() (logins, requests int) {
@@ -315,14 +333,9 @@ func TestGetClient_ARecordThatChangesDuringTheLoginTryGetsItsOwnClient(t *testin
 		t.Run(name, func(t *testing.T) {
 			dev := &addressDevice{gen: 1, mac: identityReportedMAC}
 			var once sync.Once
-			var rpc atomic.Bool
 			var service *ShellyService
 			var device *database.Device
 			address := serve(t, func(w http.ResponseWriter, r *http.Request) {
-				// The identity read follows the record; the client's own requests are what count.
-				if r.URL.Path == "/rpc" && r.UserAgent() != identityProbeUserAgent {
-					rpc.Store(true)
-				}
 				if r.URL.Path == "/status" && r.Header.Get("Authorization") != "" {
 					once.Do(func() { changeRecord(t, service, device.ID, map[string]any{"settings": changed}) })
 				}
@@ -334,16 +347,20 @@ func TestGetClient_ARecordThatChangesDuringTheLoginTryGetsItsOwnClient(t *testin
 			asksNone := strings.Contains(changed, `"auth_enabled":false`)
 			if asksNone {
 				dev.become(identityOtherMAC)
+			} else {
+				dev.speak(2) // as the changed record says
 			}
-			rpc.Store(false)
 
-			_, _ = service.GetDeviceStatus(device.ID)
+			_, err := service.GetDeviceStatus(device.ID)
 
-			if logins, _ := dev.seen(); asksNone && logins != 0 {
-				t.Errorf("another device received a login in %d requests", logins)
+			if asksNone {
+				if logins, _ := dev.seen(); logins != 0 {
+					t.Errorf("another device received a login in %d requests", logins)
+				}
+				return
 			}
-			if !asksNone && !rpc.Load() {
-				t.Error("the read after the change did not use the Gen2 protocol")
+			if methods := dev.answered(); err != nil || !slices.Contains(methods, "Shelly.GetStatus") {
+				t.Errorf("err = %v, methods = %v; want a successful Shelly.GetStatus", err, methods)
 			}
 		})
 	}
@@ -424,7 +441,8 @@ func TestDeviceStatus_ADatabaseTimeoutIsNotASilentDevice(t *testing.T) {
 
 // A configured login with one value only is sent nowhere and saved nowhere.
 func TestDeviceStatus_AHalfConfiguredLoginIsNotUsed(t *testing.T) {
-	dev := &addressDevice{gen: 1, mac: identityReportedMAC}
+	// It answers without a login, so an attempt to use the half pair would succeed and save it.
+	dev := &addressDevice{gen: 1, mac: identityReportedMAC, open: true}
 	service, device := addressFixture(t, dev, identityStoredMAC, `{"gen":1,"auth_enabled":true}`)
 	service.Config.Provisioning.AuthEnabled = true
 	service.Config.Provisioning.AuthUser = "cfg"
