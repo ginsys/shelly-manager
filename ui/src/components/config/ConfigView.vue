@@ -15,7 +15,7 @@
           @click="toggleSection(key as string)"
         >
           <span class="section-icon">{{ getSectionIcon(key as string) }}</span>
-          <span class="section-title">{{ titles?.[key as string] ?? formatSectionTitle(key as string) }}</span>
+          <span class="section-title">{{ schema?.properties?.[key]?.title || formatSectionTitle(key as string) }}</span>
           <span v-if="showSourceBadges && sources?.[key]" class="source-badge">
             {{ sources[key] }}
           </span>
@@ -29,10 +29,11 @@
               :key="fieldKey"
               class="field-row"
             >
-              <span class="field-label">{{ formatLabel(fieldKey as string) }}:</span>
+              <span class="field-label">{{ schema?.properties?.[key]?.properties?.[fieldKey]?.title || formatLabel(fieldKey as string) }}:</span>
               <ConfigValue
                 :value="fieldValue"
                 :path="`${key}.${fieldKey}`"
+                :schema="schema?.properties?.[key]?.properties?.[fieldKey]"
                 :sources="sources"
                 :show-source-badges="showSourceBadges"
               />
@@ -56,14 +57,15 @@
 import { ref, watch } from 'vue'
 import ConfigValue from './ConfigValue.vue'
 import { formatLabel } from '@/utils/config-form'
+import type { SchemaProperty } from '@/api/typedConfig'
 
 interface Props {
   config: Record<string, any> | null
   sources?: Record<string, string>
   showSourceBadges?: boolean
   expandAll?: boolean
-  // Section names that replace the view's own.
-  titles?: Record<string, string>
+  // The schema of the configuration. Its titles replace the view's own names.
+  schema?: { properties?: Record<string, SchemaProperty> } | null
 }
 
 const props = withDefaults(defineProps<Props>(), {

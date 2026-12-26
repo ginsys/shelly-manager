@@ -18,19 +18,30 @@ function inFormOrder(value: unknown, schema: SchemaProperty | undefined): unknow
 // A typed reading as the page shows it: without the raw part, in the order of the form.
 export function formReading(typed: Record<string, any>, schema: ConfigSchema | null): Record<string, any> {
   const { raw: _raw, ...settings } = typed
-  return inFormOrder(settings, schema ? { type: 'object', properties: schema.properties } : undefined) as Record<string, any>
+  return inFormOrder(settings, schemaRoot(schema)) as Record<string, any>
 }
 
-export function sectionTitles(schema: ConfigSchema | null): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(schema?.properties ?? {}).flatMap(([key, section]) => (section.title ? [[key, section.title]] : [])),
-  )
-}
+const isPosition = (key: string) => /^\d+$/.test(key)
+
+// The schema one key below node: a position in a list is the list's item, any other key a property.
+export const schemaChild = (node: SchemaProperty | undefined, key: string): SchemaProperty | undefined =>
+  isPosition(key) ? node?.items : node?.properties?.[key]
+
+export const schemaRoot = (schema: ConfigSchema | null): SchemaProperty | undefined =>
+  schema ? { type: 'object', properties: schema.properties } : undefined
+
+export const schemaAt = (path: string, schema: ConfigSchema | null): SchemaProperty | undefined =>
+  path.split('.').reduce(schemaChild, schemaRoot(schema))
 
 // The name of the line a changed setting has in the form: "relay.relays.0.name" is
 // "Relay Configuration › Relays › 1 › Name".
 export function settingName(path: string, schema: ConfigSchema | null): string {
-  const [section, ...rest] = path.split('.')
-  const title = sectionTitles(schema)[section] ?? formatLabel(section)
-  return [title, ...rest.map((key) => (/^\d+$/.test(key) ? String(Number(key) + 1) : formatLabel(key)))].join(' › ')
+  let node = schemaRoot(schema)
+  return path
+    .split('.')
+    .map((key) => {
+      node = schemaChild(node, key)
+      return isPosition(key) ? String(Number(key) + 1) : node?.title || formatLabel(key)
+    })
+    .join(' › ')
 }

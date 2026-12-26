@@ -466,9 +466,10 @@ async function readAfterApply(id: number | string, mark: AfterApply) {
   if (!superseded()) afterApply.delete(key)
 }
 
-// A read with the button stored a new reading, so a note about an earlier apply is over.
-function handleRead() {
-  afterApply.delete(String(deviceId.value))
+// A read with the button stored a new reading, so a note about an earlier apply is over. A read that an
+// apply overtook is older than that apply and ends no note.
+function handleRead(overtaken: boolean) {
+  if (!overtaken) afterApply.delete(String(deviceId.value))
   void loadHistory()
 }
 

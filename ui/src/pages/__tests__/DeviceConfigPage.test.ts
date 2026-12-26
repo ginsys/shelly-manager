@@ -140,11 +140,11 @@ describe('DeviceConfigPage "On the device"', () => {
     const all = card(wrapper).get('[data-testid="reading-all"]')
     expect(all.attributes('open')).toBeUndefined()
     expect(all.get('summary').text()).toBe('Everything the device reported, in its own names')
-    expect(all.text()).toContain('Led power disable')
+    expect(all.text()).toContain('led_power_disable')
   })
 
   it.each([
-    ['nothing before it', null, 'First reading. There is nothing to compare it with yet.'],
+    ['nothing before it', null, 'There is nothing to compare this reading with.'],
     ['no change', { changed: false }, 'Nothing changed since the reading before.'],
     [
       'a change the list does not show',
@@ -186,11 +186,55 @@ describe('DeviceConfigPage "On the device"', () => {
     const { wrapper } = await mountPage()
 
     expect(card(wrapper).get('[data-testid="reading-none"]').text()).toBe(
-      'Not read yet. What is stored did not come from the device.',
+      'There is no reading to show: what is stored did not come from the device.',
     )
     expect(wrapper.find('[data-testid="reading"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="create-template-from-import"]').exists()).toBe(false)
     expect(getTypedReading).not.toHaveBeenCalled()
+  })
+
+  it('does not show what a save wrote between the two reads of the page', async () => {
+    vi.mocked(getStoredDeviceConfig)
+      .mockResolvedValueOnce(row() as any)
+      .mockResolvedValue(row({ sync_status: 'pending', updated_at: '2026-11-21T09:00:00Z' }) as any)
+    const { wrapper } = await mountPage()
+
+    expect(wrapper.find('[data-testid="reading"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="reading-none"]').exists()).toBe(true)
+  })
+
+  it('names a nested setting as the form does, in the reading and in the changes', async () => {
+    vi.mocked(getConfigSchema).mockResolvedValue({
+      type: 'object',
+      properties: {
+        wifi: {
+          type: 'object',
+          title: 'WiFi Settings',
+          properties: { ssid: { type: 'string', title: 'Network Name (SSID)' } },
+        },
+        relay: {
+          type: 'object',
+          properties: {
+            relays: { type: 'array', items: { type: 'object', properties: { id: { type: 'integer', title: 'Relay ID' } } } },
+          },
+        },
+      },
+    } as any)
+    vi.mocked(getTypedReading).mockResolvedValue(
+      typed({
+        configuration: { wifi: { ssid: 'homenet' }, relay: { relays: [{ id: 0 }] } },
+        since_before: {
+          changed: true,
+          settings: [{ path: 'wifi.ssid', expected: 'oldnet', actual: 'homenet' }],
+        },
+      }) as any,
+    )
+    const { wrapper } = await mountPage()
+
+    const shown = card(wrapper).get('[data-testid="reading"] > .config-view').text()
+    expect(shown).toContain('Network Name (SSID):')
+    expect(shown).toContain('Relay ID:')
+    expect(card(wrapper).get('[data-testid="reading-change"]').text()).toContain('WiFi Settings › Network Name (SSID):')
   })
 
   it('keeps the last reading when a read fails, and says why', async () => {
@@ -208,7 +252,7 @@ describe('DeviceConfigPage "On the device"', () => {
     const { wrapper } = await mountPage()
 
     expect(card(wrapper).get('[data-testid="reading-load-error"]').text()).toBe('cannot convert')
-    expect(card(wrapper).get('[data-testid="reading-all"]').text()).toContain('Led power disable')
+    expect(card(wrapper).get('[data-testid="reading-all"]').text()).toContain('led_power_disable')
   })
 
   it('shows a failed load of the reading, not an empty state', async () => {
@@ -291,6 +335,47 @@ describe('DeviceConfigPage reading after an apply', () => {
     vi.mocked(readDeviceSettings).mockResolvedValue(undefined)
     await press(wrapper)
     expect(note(wrapper).exists()).toBe(false)
+  })
+
+  it('keeps the note when a read that began before the apply ends during it', async () => {
+    const manual = pending()
+    vi.mocked(readDeviceSettings)
+      .mockReturnValueOnce(manual.promise)
+      .mockRejectedValue(new Error('Device not responding'))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const applying = pending()
+    const { wrapper, store } = await mountPage()
+    vi.spyOn(store, 'apply').mockImplementation((async () => {
+      await applying.promise
+      return applied()
+    }) as never)
+    store.status = { pending_changes: true, template_count: 1, has_overrides: false } as never
+    await flushPromises()
+
+    await press(wrapper)
+    await wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
+    manual.settle()
+    await flushPromises()
+    expect(note(wrapper).exists()).toBe(true)
+
+    applying.settle()
+    await flushPromises()
+    expect(note(wrapper).text()).toBe('Read before the last apply. Reading it again failed: Device not responding')
+  })
+
+  it('drops an old read failure when the read after an apply succeeds', async () => {
+    vi.mocked(readDeviceSettings).mockRejectedValueOnce(new Error('Device not responding'))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { wrapper, store } = await mountPage()
+    vi.spyOn(store, 'apply').mockImplementation(applied as never)
+    store.status = { pending_changes: true, template_count: 1, has_overrides: false } as never
+    await press(wrapper)
+    expect(wrapper.find('[data-testid="reading-error"]').exists()).toBe(true)
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="reading-error"]').exists()).toBe(false)
   })
 
   it('keeps the note of a second apply when the read after the first one ends', async () => {
