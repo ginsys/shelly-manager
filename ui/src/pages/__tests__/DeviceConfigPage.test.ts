@@ -257,6 +257,54 @@ describe('DeviceConfigPage "On the device"', () => {
     },
   )
 
+  const refresh = async (wrapper: Awaited<ReturnType<typeof mountPage>>['wrapper']) => {
+    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+  }
+
+  it('does not fall back on the answer of an earlier read when Refresh cannot fetch', async () => {
+    vi.mocked(readDeviceSettings).mockResolvedValue(row() as any)
+    const { wrapper } = await mountPage()
+    await press(wrapper)
+
+    // A save may have replaced the reading since the read answered.
+    vi.mocked(getStoredDeviceConfig).mockRejectedValue(new Error('database is locked'))
+    await refresh(wrapper)
+
+    expect(card(wrapper).get('[data-testid="reading-load-error"]').text()).toBe('database is locked')
+    expect(card(wrapper).find('[data-testid="reading-time"]').exists()).toBe(false)
+  })
+
+  it('shows the newest row it knows when the row keeps changing', async () => {
+    let fetches = 0
+    // The last fetch finds a restored row, which is no reading.
+    vi.mocked(getStoredDeviceConfig).mockImplementation(async () => {
+      const fetch = ++fetches
+      return row({ updated_at: `2026-11-20T09:00:0${fetch}Z`, sync_status: fetch < 4 ? 'synced' : 'pending' }) as never
+    })
+    const { wrapper } = await mountPage()
+
+    expect(card(wrapper).find('[data-testid="reading-time"]').exists()).toBe(false)
+    expect(card(wrapper).find('[data-testid="create-template-from-import"]').exists()).toBe(false)
+    expect(card(wrapper).get('[data-testid="reading-none"]').text()).toContain('did not come from the device')
+    expect(card(wrapper).get('[data-testid="reading-load-error"]').text()).toContain('keep changing')
+  })
+
+  it('names a removed list item by what it was', async () => {
+    vi.mocked(getTypedReading).mockResolvedValue(
+      typed({
+        configuration: { relay: { relays: [{ id: 0, name: 'Lamp' }] } },
+        since_before: {
+          changed: true,
+          settings: [{ path: 'relay.relays.1', expected: { id: 2, name: 'Pump' }, actual: null }],
+        },
+      }) as any,
+    )
+    const { wrapper } = await mountPage()
+
+    expect(card(wrapper).get('[data-testid="reading-change"]').text()).toContain('Relay › Relays › Item 2: Pump:')
+  })
+
   it('keeps a failed read of the device across Refresh', async () => {
     vi.mocked(readDeviceSettings).mockRejectedValue(new Error('Device not responding'))
     const { wrapper } = await mountPage()

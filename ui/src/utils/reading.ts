@@ -40,16 +40,18 @@ function itemName(item: any, position: string): string {
 }
 
 // The name of the line a changed setting has in the form: "relay.relays.0.name" is
-// "Relay Configuration › Relays › Item 0: Lamp › Name". reading holds the items the positions point at.
-export function settingName(path: string, schema: ConfigSchema | null, reading: unknown): string {
+// "Relay Configuration › Relays › Item 0: Lamp › Name". reading holds the items the positions point at;
+// before is the changed value of the reading before, which names an item that is gone.
+export function settingName(path: string, schema: ConfigSchema | null, reading: unknown, before: unknown): string {
   let node = schemaRoot(schema)
   let value: any = reading
   return path
     .split('.')
-    .map((key) => {
+    .map((key, index, keys) => {
       node = schemaChild(node, key)
       value = value?.[key]
-      return isPosition(key) ? itemName(value, key) : node?.title || formatLabel(key)
+      if (!isPosition(key)) return node?.title || formatLabel(key)
+      return itemName(value ?? (index === keys.length - 1 ? before : undefined), key)
     })
     .join(' › ')
 }

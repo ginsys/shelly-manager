@@ -33,7 +33,7 @@
         </p>
         <ul v-if="since.settings?.length">
           <li v-for="change in since.settings" :key="change.path" data-testid="reading-change">
-            <span class="name">{{ settingName(change.path, schema, settings) }}:</span>{{ ' ' }}
+            <span class="name">{{ settingName(change.path, schema, settings, change.expected) }}:</span>{{ ' ' }}
             <template v-if="isHidden(change)">changed, not shown</template>
             <template v-else>
               <ConfigValue :value="change.expected" :path="change.path" :schema="schemaAt(change.path, schema)" />
@@ -115,16 +115,14 @@ function formatDate(iso: string | null) {
 // load waits for the newest one.
 let loads = 0
 let newest: Promise<void> = Promise.resolve()
-// The row the last read of the device answered with, for a load that cannot fetch it.
-let answer: StoredDeviceConfig | undefined
-
+// answered is the row a read of the device just answered with, for this load alone where it cannot
+// fetch the row.
 function load(answered?: StoredDeviceConfig): Promise<void> {
-  if (answered) answer = answered
-  newest = fill(++loads)
+  newest = fill(++loads, answered)
   return newest
 }
 
-async function fill(seq: number, again = false): Promise<void> {
+async function fill(seq: number, answered?: StoredDeviceConfig, again = false): Promise<void> {
   let row: StoredDeviceConfig | null
   // Where the typed form fails, the reading is still there in the device's own names.
   let failure = ''
@@ -133,13 +131,13 @@ async function fill(seq: number, again = false): Promise<void> {
   } catch (e: any) {
     if (seq !== loads) return newest
     failure = messageOf(e, 'Failed to load the last reading')
-    if (!answer) {
+    if (!answered) {
       stored.value = null
       loaded.value = false
       loadError.value = failure
       return
     }
-    row = answer
+    row = answered
   }
   let typed: Awaited<ReturnType<typeof getTypedReading>> | null = null
   let form: ConfigSchema | null = null
@@ -151,11 +149,12 @@ async function fill(seq: number, again = false): Promise<void> {
         getConfigSchema(undefined, props.deviceId).catch(() => null),
       ])
       // The typed form is a second read of the stored row. Where a save or a restore wrote the row in
-      // between, the two do not belong together: read both once more, and give the typed form up if the
-      // row changed again.
+      // between, the two do not belong together: read both once more. If the row changed again, show the
+      // newest one without the typed form.
       const after = await getStoredDeviceConfig(props.deviceId)
       if (after?.updated_at !== row.updated_at) {
-        if (!again) return fill(seq, true)
+        if (!again) return fill(seq, answered, true)
+        row = after
         typed = null
         failure = 'The stored settings keep changing. Click Refresh to read them again.'
       }
