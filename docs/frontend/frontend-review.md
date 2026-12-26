@@ -237,8 +237,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
   with paths keeps the dialog open with one input per path, and the typed secrets live in that dialog only.
   Roll back is off while the overrides editor is open and until the page has read the current configuration, and
   the card reads its versions again each time the page finishes a read, and a failed read leaves the list it
-  already shows. No device is contacted: the operator
-  applies afterwards. The History card below it lists the configuration history, not these versions.
+  already shows. A rollback sends nothing to the device; the
+  difference check of the page reads it afterwards, and the operator applies. The History card below it lists the configuration history, not these versions.
 
   ![The History tab of the device page](images/device-page-history.png)
 
