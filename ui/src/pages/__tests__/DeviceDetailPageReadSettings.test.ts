@@ -75,7 +75,7 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     const wrapper = await openPage()
 
     await wrapper.get('[data-testid="read-settings"]').trigger('click')
-    await wrapper.get('button[title="Edit Device"]').trigger('click')
+    await wrapper.get('button[title="Rename Device"]').trigger('click')
     await wrapper.get('.modal-overlay input').setValue('Kitchen')
     finish()
     await flushPromises()
@@ -138,7 +138,8 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     ['another device or no MAC', failed(409, 'read_failed'),
       `${could}: this record has no MAC address, or another device answers at its address. ` +
       'Without a MAC address, first check that the record\'s address is still this device\'s. ' +
-      'Then "Search for devices" on the Devices page corrects the record.'],
+      'If it is not, delete the record on the Devices page, which also deletes its stored login, and search again. ' +
+      'Otherwise "Search for devices" on the Devices page corrects the record.'],
     ['the request deadline passed', failed(408),
       'Reading the settings took too long. It can still finish. Wait a little before you press the button again.'],
   ])('says why: %s', async (_name, failure, sentence) => {
@@ -262,7 +263,7 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     vi.mocked(getDevice).mockRejectedValue(new Error('down'))
     const wrapper = await openPage()
 
-    expect(wrapper.get('button[title="Edit Device"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button[title="Rename Device"]').attributes('disabled')).toBeDefined()
     expect(wrapper.get('[data-testid="read-settings"]').attributes('disabled')).toBeDefined()
   })
 })

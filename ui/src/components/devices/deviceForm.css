@@ -1,0 +1,11 @@
+/* Shared by the add form and the rename form of a device. */
+.device-form { max-width: 500px; }
+.form-group { margin-bottom: 16px; }
+.form-group label { display: block; font-weight: 500; color: #374151; margin-bottom: 6px; }
+.form-input { box-sizing: border-box; width: 100%; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-family: inherit; font-size: 14px; }
+.form-input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1); }
+.form-actions { display: flex; gap: 12px; margin-top: 20px; }
+.primary-button { padding: 10px 20px; background: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; }
+.primary-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.secondary-button { padding: 10px 20px; background: #e5e7eb; border: none; border-radius: 6px; cursor: pointer; }
+.error-message { margin-top: 12px; padding: 12px; background: #fee2e2; color: #991b1b; border-radius: 6px; }

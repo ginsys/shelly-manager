@@ -13,11 +13,11 @@ test('a device that a search found can be renamed', async ({ page, request }) =>
 
   try {
     await page.goto('/')
-    await page.getByTestId('device-row').filter({ hasText: found.mac }).getByTitle('Edit').click()
-    await page.locator('#name').fill('Plug in the hall')
-    await page.getByRole('button', { name: 'Update Device' }).click()
+    await page.getByTestId('device-row').filter({ hasText: found.mac }).getByTitle('Rename').click()
+    await page.getByLabel('Device Name').fill('Plug in the hall')
+    await page.getByRole('button', { name: 'Rename', exact: true }).click()
 
-    await expect(page.getByRole('heading', { name: 'Edit Device' })).toBeHidden()
+    await expect(page.getByRole('heading', { name: 'Rename Device' })).toBeHidden()
     await expect(page.getByTestId('device-row').filter({ hasText: found.mac })).toContainText('Plug in the hall')
     const stored = (await (await request.get(`/api/v1/devices/${id}`)).json()).data
     expect(stored).toMatchObject({ name: 'Plug in the hall', mac: found.mac, type: found.type, ip: found.ip })

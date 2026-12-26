@@ -101,9 +101,10 @@ with their ids (`device_id` and `other_id`).
 Where step 6 could not rewrite a row, for example because an older server changed it in that moment,
 the start logs `The MAC address of a device was not rewritten` with its `device_id`. A search does not
 match a MAC address in a typed form, so it can add that device a second time. Open the device; where
-its MAC address is not 12 hexadecimal digits in upper case without separators, type it that way and
-save. Saving it unchanged does not change the MAC address. Where a search has already added the
-second record, this save answers 409: delete one of the two first.
+its MAC address is not 12 hexadecimal digits in upper case without separators, write it that way with
+`PUT /api/v1/devices/{id}` and the body `{"mac": "AABBCCDDEEFF"}`, where `{id}` is the `device_id`
+of the log line. Sending the stored text back unchanged does not change the MAC address. Where a
+search has already added the second record, this request answers 409: delete one of the two first.
 
 An older server goes on working on the upgraded database. It finds a rewritten row by the new text
 only, so its import of an archive that holds a typed form no longer finds that device. A MAC address
