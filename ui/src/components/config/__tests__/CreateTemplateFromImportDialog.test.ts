@@ -111,6 +111,28 @@ describe('CreateTemplateFromImportDialog', () => {
     expect(note).toContain('mqtt.pass')
   })
 
+  it('names a value the form does not offer and does not send it', async () => {
+    const mode = { type: 'string', enum: ['momentary', 'toggle'] }
+    const inputs = { type: 'array', items: { type: 'object', properties: { mode, inverted: { type: 'boolean' } } } }
+    ;(getConfigSchema as any).mockResolvedValue({
+      ...schema,
+      properties: { ...schema.properties, input: { type: 'object', properties: { inputs } } },
+    })
+    ;(getTypedDeviceConfig as any).mockResolvedValue({
+      ...typed,
+      input: { inputs: [{ mode: 'momentary_on_release', inverted: false }] },
+    })
+    const wrapper = await ready()
+
+    expect(wrapper.get('[data-testid="from-import-left-out"]').text()).toContain(
+      'values this form does not offer (input.inputs.0.mode)',
+    )
+    await wrapper.get('[data-testid="from-import-name"]').setValue('Inputs')
+    await wrapper.get('[data-testid="from-import-save"]').trigger('click')
+    await flushPromises()
+    expect((createTemplate as any).mock.calls[0][0].config.input).toEqual({ inputs: [{ inverted: false }] })
+  })
+
   it('fills the scope from the model of the device schema, and falls back to all devices for a model the server does not list', async () => {
     const wrapper = await ready()
     await wrapper.get('[data-testid="from-import-name"]').setValue('By model')

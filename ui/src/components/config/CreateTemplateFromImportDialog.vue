@@ -36,7 +36,8 @@
         </p>
 
         <p class="hint" data-testid="from-import-left-out">
-          Left out: {{ PER_DEVICE_NOTE }}<template v-if="body.omittedSecrets.length > 0">;
+          Left out: {{ PER_DEVICE_NOTE }}<template v-if="body.notOffered.length > 0">;
+            values this form does not offer ({{ body.notOffered.join(', ') }})</template><template v-if="body.omittedSecrets.length > 0">;
             secrets ({{ body.omittedSecrets.join(', ') }}). Set a secret on the template page after saving.</template>
         </p>
 
@@ -135,7 +136,7 @@ onUnmounted(() => {
 const body = computed(() =>
   schema.value
     ? buildTemplateBody(typed.value, schema.value, ticked.value)
-    : { config: {}, omittedSecrets: [], leftOut: [] },
+    : { config: {}, omittedSecrets: [], leftOut: [], notOffered: [] },
 )
 
 const canSave = computed(
