@@ -69,9 +69,10 @@ var (
 	driftReportRoute = postDeviceRoute("drift report", "/drift-report", (*Handler).GenerateDeviceDriftReport)
 )
 
-// The identity error has three causes: another MAC answered, the record has no MAC, the device
-// reports none. Every handler answers each of them 409 CONFLICT with the identity text, whether the
-// device would also refuse the saved login or not: it is not sent one (ginsys/shelly-manager#1046).
+// The identity error has four causes: another MAC answered, the record has no MAC, the device
+// reports none, or it asks for a login on the identity read. Every handler answers each of the first
+// three 409 CONFLICT with the identity text, whether the device would also refuse the saved login or
+// not: it is not sent one (ginsys/shelly-manager#1046). The fourth is tested after a refusal.
 func TestDeviceRoutes_AnswerTheIdentityErrorWith409(t *testing.T) {
 	causes := []struct {
 		name, stored, reports, want string
