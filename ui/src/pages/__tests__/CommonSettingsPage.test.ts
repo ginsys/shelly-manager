@@ -182,6 +182,31 @@ describe('CommonSettingsPage', () => {
     expect((wrapper.get('[data-testid="compare"]').element as HTMLButtonElement).disabled).toBe(false)
   })
 
+  async function createDialog() {
+    const wrapper = await open()
+    await wrapper.get('[data-testid="model-select"]').setValue('SHPLG-S')
+    await wrapper.get('[data-testid="compare"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="common-create"]').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  it('asks the schema of a compared device when all have one model and one generation', async () => {
+    await createDialog()
+
+    expect(getConfigSchema).toHaveBeenCalledWith(undefined, 1)
+  })
+
+  it('asks the all-devices schema when the compared devices differ in generation', async () => {
+    const later = { ...devices[1], settings: JSON.stringify({ model: 'SHPLG-S', gen: 2 }) }
+    ;(listDevices as any).mockResolvedValue({ items: [devices[0], later] })
+
+    await createDialog()
+
+    expect(getConfigSchema).toHaveBeenCalledWith(undefined, undefined, 'global')
+  })
+
   it('saves the ticked sections of the common settings as a template', async () => {
     const wrapper = await open()
     await wrapper.get('[data-testid="model-select"]').setValue('SHPLG-S')

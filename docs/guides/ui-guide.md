@@ -134,10 +134,11 @@ that the settings were read, or why not:
 
 #### Settings a device type cannot take
 
-In the form of a template for all devices or for a group, a setting that one of your device types cannot take has a
-note, for example **Not on: Shelly i3 (1 device)**. A section or list a type lacks as a whole has the note once, under
-its header. The note blocks nothing. Apply can still refuse a value, or a setting on one device. A device whose type
-Shelly Manager cannot tell is named nowhere, and the form says how many there are.
+In the form of a template for all devices or for a group, a setting that Apply can write on some model, but that one
+of your device types cannot take, has a note, for example **Not on: Shelly i3 (1 device)**. A section or list a type
+lacks as a whole has the note once, under its header. The note blocks nothing. Apply can still refuse a value, or a
+setting on one device. A device whose type Shelly Manager cannot tell is named nowhere, and the form says how many
+there are. The JSON View has no notes, and neither has a list that the form shows as JSON.
 
 #### The devices of a template
 
@@ -187,6 +188,8 @@ reading.
   drops a `********` it receives in a new template.
 - A value that the form does not offer for this model is left out too, and the dialog names it: for example an
   input mode that the device holds and that apply refuses.
+- A setting that Apply cannot write, or can write only in part, on the model is left out, and the dialog names it:
+  for example the cloud server of a Shelly i3.
 - What is one device's own is always left out, so one template does not give every device the same identity:
   the name, hostname, MAC, MQTT client id and topic prefix, the login realm, the access-point name, the name of
   each relay and input channel (the channel ids stay), the latitude and longitude (the time zone stays), and
@@ -215,8 +218,8 @@ several devices and offers what they share as a template.
   the relays, is shared only when all devices have the same number of entries, and then entry by entry. The MQTT
   broker is shared only when both its server and its port are the same.
 - **Create template from these** opens the same dialog as above. A section that is only partly common is marked with
-  how many values differ, and is saved without them. The scope is the model when all compared devices have one, and
-  all devices otherwise.
+  how many values differ, and is saved without them. The scope is the model when all compared devices have one model
+  and one stored generation and the server lists that model, and all devices otherwise.
 - A second-generation import offers only the sections that the typed form reads (listed in the section above); its other top-level keys are not compared.
 
 ### Export/Import Section

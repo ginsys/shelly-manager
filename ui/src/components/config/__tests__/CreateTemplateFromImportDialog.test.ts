@@ -111,6 +111,8 @@ describe('CreateTemplateFromImportDialog', () => {
     expect(note).toContain('mqtt.pass')
   })
 
+  // "Or can write only in part": Gen2 marks wifi.enable false because apply refuses false there. It takes
+  // true, and leaving true out costs little, since a station with an ssid is enabled already.
   it('names a setting apply cannot write on the model and does not send it', async () => {
     const server = { type: 'string', 'x-applicable': false }
     const cloud = { type: 'object', properties: { enable: { type: 'boolean' }, server } }
@@ -119,7 +121,7 @@ describe('CreateTemplateFromImportDialog', () => {
     const wrapper = await ready()
 
     expect(wrapper.get('[data-testid="from-import-left-out"]').text()).toContain(
-      'settings Apply cannot write on this model (cloud.server)',
+      'settings Apply cannot write, or can write only in part (cloud.server)',
     )
     await wrapper.get('[data-testid="from-import-name"]').setValue('Cloud')
     await wrapper.get('[data-testid="from-import-save"]').trigger('click')
@@ -292,7 +294,7 @@ describe('CreateTemplateFromImportDialog', () => {
 describe('CreateTemplateFromImportDialog with common settings', () => {
   const common = {
     typed: { mqtt: { enable: true, server: 'broker:1883' }, system: { tz: 'Europe/Brussels' } },
-    deviceType: 'SHPLG-S',
+    deviceId: 1,
     differing: { mqtt: 2 },
   }
 
@@ -314,11 +316,11 @@ describe('CreateTemplateFromImportDialog with common settings', () => {
     ;(createTemplate as any).mockReset().mockResolvedValue({ id: 42, name: 'Good' })
   })
 
-  it('reads no device, takes its sections from the common settings and the schema of their model', async () => {
+  it('reads no device, takes its sections from the common settings and the schema of a compared device', async () => {
     const wrapper = await readyCommon()
 
     expect(getTypedDeviceConfig).not.toHaveBeenCalled()
-    expect(getConfigSchema).toHaveBeenCalledWith('SHPLG-S', undefined, undefined)
+    expect(getConfigSchema).toHaveBeenCalledWith(undefined, 1)
     expect(wrapper.get('#from-import-title').text()).toBe('Create template from the common settings')
     expect(wrapper.find('[data-testid="section-mqtt"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="section-system"]').exists()).toBe(true)
@@ -342,7 +344,7 @@ describe('CreateTemplateFromImportDialog with common settings', () => {
 
   it('asks for the global schema and offers only all devices when the devices are not one model', async () => {
     ;(getConfigSchema as any).mockResolvedValue({ ...schema, 'x-device-type': undefined })
-    const wrapper = await readyCommon({ common: { ...common, deviceType: '' } })
+    const wrapper = await readyCommon({ common: { ...common, deviceId: undefined } })
 
     expect(getConfigSchema).toHaveBeenCalledWith(undefined, undefined, 'global')
     expect(wrapper.find('option[value="device_type"]').exists()).toBe(false)

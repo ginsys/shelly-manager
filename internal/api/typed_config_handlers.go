@@ -370,8 +370,14 @@ func (h *Handler) templateSchemaForDevices() (map[string]interface{}, error) {
 	fit := make([]configuration.FitDevice, len(devices))
 	for i := range devices {
 		generation, settingsErr := service.ClientGeneration(&devices[i])
+		model := service.DeviceModel(&devices[i])
+		// Without a stored model, DeviceModel answers the type, a display label. A Gen1 label is no
+		// model the converter knows; no list tells a Gen2 one apart, so it is not named.
+		if generation > 1 && configuration.DeviceModel(devices[i].Settings, "") == "" {
+			model = ""
+		}
 		fit[i] = configuration.FitDevice{
-			ID: devices[i].ID, Model: service.DeviceModel(&devices[i]),
+			ID: devices[i].ID, Model: model,
 			Generation: generation, SettingsUnreadable: settingsErr != nil,
 		}
 	}

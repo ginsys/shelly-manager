@@ -38,7 +38,7 @@
         <p class="hint" data-testid="from-import-left-out">
           Left out: {{ PER_DEVICE_NOTE }}<template v-if="body.notOffered.length > 0">;
             values this form does not offer ({{ body.notOffered.join(', ') }})</template><template v-if="body.cannotWrite.length > 0">;
-            settings Apply cannot write on this model ({{ body.cannotWrite.join(', ') }})</template><template v-if="body.omittedSecrets.length > 0">;
+            settings Apply cannot write, or can write only in part ({{ body.cannotWrite.join(', ') }})</template><template v-if="body.omittedSecrets.length > 0">;
             secrets ({{ body.omittedSecrets.join(', ') }}). Set a secret on the template page after saving.</template>
         </p>
 
@@ -93,11 +93,11 @@ import {
 import { PER_DEVICE_NOTE, buildTemplateBody, defaultTicked, importSections } from '@/utils/templateFromImport'
 
 // A dialog for one device's import reads the device. With `common` (the settings that several devices share,
-// already free of secrets and per-device values) it reads none: the settings, the model that all the devices
-// have (empty for a mix) and the number of values left out per section are given.
+// already free of secrets and per-device values) it reads none: the settings, the number of values left out
+// per section and, where all the devices have one model and generation, one of them (for its schema) are given.
 const props = defineProps<{
   deviceId?: number | string
-  common?: { typed: Record<string, any>; deviceType: string; differing?: Record<string, number> }
+  common?: { typed: Record<string, any>; deviceId?: number; differing?: Record<string, number> }
   title?: string
 }>()
 const emit = defineEmits<{ close: [] }>()
@@ -156,9 +156,9 @@ async function load() {
     const common = props.common
     const [typedConfig, deviceSchema, types] = await Promise.all([
       common ? common.typed : getTypedDeviceConfig(props.deviceId!),
-      common
-        ? getConfigSchema(common.deviceType || undefined, undefined, common.deviceType ? undefined : 'global')
-        : getConfigSchema(undefined, props.deviceId),
+      common && !common.deviceId
+        ? getConfigSchema(undefined, undefined, 'global')
+        : getConfigSchema(undefined, common ? common.deviceId : props.deviceId),
       listDeviceTypes().catch(() => []),
     ])
     if (!alive) return

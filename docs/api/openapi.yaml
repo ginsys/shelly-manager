@@ -2964,7 +2964,8 @@ paths:
                             type: object
                             description: >-
                               The sections. With scope, a node at any depth carries x-not-on, a list of
-                              device_type, name and devices, when a type in use cannot take it.
+                              device_type, name and devices, when apply writes it on some model and a type in
+                              use cannot take it.
                             additionalProperties: true
 
   /api/v1/config/template-fit:
