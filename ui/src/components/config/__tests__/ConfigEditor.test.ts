@@ -750,7 +750,7 @@ describe('ConfigEditor', () => {
                   name: { type: 'string', maxLength: 64, 'x-applicable': true },
                   auto_on: { type: 'integer', minimum: 0, maximum: 100, 'x-applicable': true },
                   schedule_rules: { type: 'array', items: { type: 'string' }, 'x-applicable': true },
-                  auto_off_enable: { type: 'boolean', 'x-applicable': true },
+                  schedule: { type: 'boolean', 'x-applicable': true },
                 },
               },
             },
@@ -803,10 +803,10 @@ describe('ConfigEditor', () => {
 
     it('a yes/no field of one relay saves No for that relay alone', async () => {
       const wrapper = await mountRelays()
-      const box = `${relay(1, 'auto_off_enable')} select`
+      const box = `${relay(1, 'schedule')} select`
       expect(shownChoice(wrapper, box)).toBe('Not set')
       await choose(wrapper, box, 'No')
-      expect(lastModel(wrapper)).toEqual({ relay: { relays: [{ id: 1, auto_off_enable: false }] } })
+      expect(lastModel(wrapper)).toEqual({ relay: { relays: [{ id: 1, schedule: false }] } })
     })
 
     it('an out-of-range value is an error under that relay and blocks save', async () => {
