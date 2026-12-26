@@ -1,0 +1,158 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/shelly"
+	"github.com/ginsys/shelly-manager/internal/testutil"
+)
+
+// plugReader is a Gen1 plug that answers the two calls of a read.
+type plugReader struct {
+	shelly.Client
+	raw string
+}
+
+func (c plugReader) GetInfo(context.Context) (*shelly.DeviceInfo, error) {
+	return &shelly.DeviceInfo{ID: "shellyplug-s-test", Generation: 1, Model: "SHPLG-S", MAC: "AABBCCDDEEFF"}, nil
+}
+
+func (c plugReader) GetConfig(context.Context) (*shelly.DeviceConfig, error) {
+	return &shelly.DeviceConfig{Raw: json.RawMessage(c.raw)}, nil
+}
+
+const (
+	plugReading = `{"name":"Porch","unixtime":1000,"led_power_disable":false,
+		"wifi_sta":{"enabled":true,"ssid":"homenet","key":"first-wifi-key"},"relays":[{"name":"Lamp","ison":false}]}`
+	plugChanged = `{"name":"Porch","unixtime":2000,"led_power_disable":true,
+		"wifi_sta":{"enabled":true,"ssid":"homenet","key":"second-wifi-key"},"relays":[{"name":"Heater","ison":true}]}`
+)
+
+// typedPlug is a handler with one plug, and a way to read it.
+func typedPlug(t *testing.T) (h *Handler, id string, read func(raw string)) {
+	t.Helper()
+	h, cleanup := typedHandler(t)
+	t.Cleanup(cleanup)
+	device := testutil.TestDevice()
+	device.Type = "SHPLG-S"
+	device.Settings = `{"model":"SHPLG-S","gen":1,"auth_enabled":false}`
+	require.NoError(t, h.DB.AddDevice(device))
+	return h, idString(device), func(raw string) {
+		t.Helper()
+		_, err := h.Service.ConfigSvc.ImportFromDevice(device.ID, plugReader{raw: raw})
+		require.NoError(t, err)
+	}
+}
+
+func sinceBefore(t *testing.T, h *Handler, id string) (json.RawMessage, string) {
+	t.Helper()
+	w := serve(h.GetTypedDeviceConfig, "GET", "/api/v1/devices/1/config/typed", id, "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var data map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(dataOf(t, w.Body.Bytes()), &data))
+	return data["since_before"], w.Body.String()
+}
+
+// The lights of a plug are read as apply and verify read them: "disable" on the device is "off" in the
+// form. A model with no such light has no section for it.
+func TestConvertToTypedConfig_LEDs(t *testing.T) {
+	led := func(t *testing.T, model, document string) *configuration.LEDConfig {
+		t.Helper()
+		h := &Handler{}
+		typed, _, err := h.convertToTypedConfig(json.RawMessage(document),
+			&database.Device{Type: model, Settings: `{"model":"` + model + `","gen":1}`})
+		require.NoError(t, err)
+		return typed.LED
+	}
+
+	t.Run("a plug", func(t *testing.T) {
+		got := led(t, "SHPLG-S", `{"led_power_disable":true,"led_status_disable":true}`)
+		assert.Equal(t, &configuration.LEDConfig{
+			PowerIndication:   configuration.BoolPtr(false),
+			NetworkIndication: configuration.BoolPtr(false),
+		}, got)
+	})
+	t.Run("a relay", func(t *testing.T) {
+		assert.Nil(t, led(t, "SHSW-25", `{"led_power_disable":true,"led_status_disable":true}`))
+	})
+}
+
+func TestTypedReadSinceBefore(t *testing.T) {
+	t.Run("the first reading has nothing before it", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(plugReading)
+
+		since, _ := sinceBefore(t, h, id)
+		assert.Equal(t, "null", string(since))
+	})
+
+	t.Run("the first reading after an edit has nothing before it", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(plugReading)
+		put := serve(h.UpdateTypedDeviceConfig, "PUT", "/api/v1/devices/1/config/typed", id,
+			`{"configuration":{"mqtt":{"enable":false}}}`)
+		require.Equal(t, http.StatusOK, put.Code, put.Body.String())
+		since, _ := sinceBefore(t, h, id)
+		assert.Equal(t, "null", string(since), "a stored edit is no reading")
+
+		read(plugChanged)
+
+		since, _ = sinceBefore(t, h, id)
+		assert.Equal(t, "null", string(since))
+	})
+
+	t.Run("an unchanged reading", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(plugReading)
+		read(plugReading)
+
+		since, _ := sinceBefore(t, h, id)
+		assert.JSONEq(t, `{"changed":false}`, string(since))
+	})
+
+	t.Run("a changed reading is named as the form names it", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(plugReading)
+		stored, err := h.Service.GetDeviceConfig(1)
+		require.NoError(t, err)
+		var before struct {
+			Metadata struct {
+				ImportedAt string `json:"imported_at"`
+			} `json:"_metadata"`
+		}
+		require.NoError(t, json.Unmarshal(stored.Config, &before))
+		read(plugChanged)
+
+		since, body := sinceBefore(t, h, id)
+		var got struct {
+			Changed  bool   `json:"changed"`
+			BeforeAt string `json:"before_at"`
+			Settings []struct {
+				Path     string `json:"path"`
+				Expected any    `json:"expected"`
+				Actual   any    `json:"actual"`
+			} `json:"settings"`
+		}
+		require.NoError(t, json.Unmarshal(since, &got), string(since))
+		assert.True(t, got.Changed)
+		assert.Equal(t, before.Metadata.ImportedAt, got.BeforeAt)
+		values := map[string][2]any{}
+		for _, s := range got.Settings {
+			values[s.Path] = [2]any{s.Expected, s.Actual}
+		}
+		assert.Equal(t, map[string][2]any{
+			"led.power_indication": {true, false},
+			"wifi.password":        {"********", "********"},
+			"relay.relays.0.name":  {"Lamp", "Heater"},
+		}, values)
+		assert.NotContains(t, body, "wifi-key")
+	})
+}
