@@ -17,7 +17,7 @@ func TestGetImportStatus_WordsTheStoredImportState(t *testing.T) {
 		message    string
 	}{
 		{"synced", "Configuration successfully imported and synced"},
-		{"pending", "The stored configuration has not been applied to the device"},
+		{"pending", "The stored configuration is not a reading of the device"},
 		{"error", "Error occurred during last import/sync operation"},
 		{"something-else", "Unknown status: something-else"},
 	}

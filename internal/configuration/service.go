@@ -284,7 +284,7 @@ func (s *Service) GetImportStatus(deviceID uint) (*ImportStatus, error) {
 	case "synced":
 		status.Message = "Configuration successfully imported and synced"
 	case "pending":
-		status.Message = "The stored configuration has not been applied to the device"
+		status.Message = "The stored configuration is not a reading of the device"
 	case "drift":
 		// Nothing writes this value any more: a drift check stores nothing. A row that still holds it
 		// is from before that change, so it says nothing about the device now.
