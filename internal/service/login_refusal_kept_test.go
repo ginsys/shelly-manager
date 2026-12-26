@@ -52,8 +52,9 @@ func TestGetClient_AFailedIdentityReadKeepsTheRefusedLogin(t *testing.T) {
 	}
 }
 
-// ErrDeviceIdentity has four causes: another MAC answered, the record has no MAC, the device
-// reported none, or it asked for a login on the identity read. None is a refused login: the identity handlers own that answer. Where the device at
+// ErrDeviceIdentity has five causes: another MAC answered, the record has no MAC, the device
+// reported none, it asked for a login on the identity read, or the record kept changing while the
+// device was identified. None is a refused login: the identity handlers own that answer. Where the device at
 // the address changes between the login it refused and the read that follows, the text also says that
 // the login was rejected. A record with no MAC is refused before any login is sent, so its text makes
 // no such claim (ginsys/shelly-manager#1046).

@@ -755,16 +755,12 @@ func (h *Handler) ControlDevice(w http.ResponseWriter, r *http.Request) {
 			h.responseWriter().WriteValidationError(w, r, map[string]string{"channel": err.Error()})
 			return
 		}
-		if errors.Is(err, configuration.ErrDeviceIdentity) {
-			h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, err.Error(), nil)
-			return
-		}
 		h.logger.WithFields(map[string]any{
 			"device_id": id,
 			"action":    req.Action,
 			"error":     err.Error(),
 		}).Error("Device control failed")
-		h.responseWriter().WriteInternalError(w, r, err)
+		h.writeDeviceReadError(w, r, err)
 		return
 	}
 
@@ -880,8 +876,9 @@ func (h *Handler) GetDeviceConfig(w http.ResponseWriter, r *http.Request) {
 
 // writeDeviceUnanswered answers a device that did not answer in time with 504 and the error's text,
 // which names the device and its address (ginsys/shelly-manager#755), and reports whether it did. It
-// matches the service's own DeviceUnansweredError and not the timeout itself, so only a read that the
-// service wrapped as one reads "did not answer": an apply that may have written is never told so.
+// matches the service's own DeviceUnansweredError and not the timeout itself, so only a call that the
+// service wrapped as one reads "did not answer": the service says there whether a command left, and
+// an apply, which it does not wrap, is never told so.
 func (h *Handler) writeDeviceUnanswered(w http.ResponseWriter, r *http.Request, err error) bool {
 	var unanswered *service.DeviceUnansweredError
 	if !errors.As(err, &unanswered) {
@@ -1109,15 +1106,11 @@ func (h *Handler) DetectConfigDrift(w http.ResponseWriter, r *http.Request) {
 			h.responseWriter().WriteError(w, r, http.StatusNotFound, apiresp.ErrCodeNotFound, err.Error(), nil)
 			return
 		}
-		if errors.Is(err, configuration.ErrDeviceIdentity) {
-			h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, err.Error(), nil)
-			return
-		}
 		h.logger.WithFields(map[string]any{
 			"device_id": id,
 			"error":     err.Error(),
 		}).Error("Failed to detect config drift")
-		h.responseWriter().WriteInternalError(w, r, err)
+		h.writeDeviceReadError(w, r, err)
 		return
 	}
 
@@ -1706,15 +1699,11 @@ func (h *Handler) GenerateDeviceDriftReport(w http.ResponseWriter, r *http.Reque
 			h.responseWriter().WriteError(w, r, http.StatusNotFound, apiresp.ErrCodeNotFound, err.Error(), nil)
 			return
 		}
-		if errors.Is(err, configuration.ErrDeviceIdentity) {
-			h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, err.Error(), nil)
-			return
-		}
 		h.logger.WithFields(map[string]any{
 			"device_id": id,
 			"error":     err.Error(),
 		}).Error("Failed to generate device drift report")
-		h.responseWriter().WriteInternalError(w, r, err)
+		h.writeDeviceReadError(w, r, err)
 		return
 	}
 

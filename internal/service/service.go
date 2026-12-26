@@ -28,20 +28,31 @@ var ErrDeviceOffline = errors.New("device is offline")
 // DeviceUnansweredError says a device did not answer in time (ginsys/shelly-manager#755): the call's
 // deadline passed or the network gave up waiting. It names the device and its address so the person
 // reading it knows which one. A device that answered with a refusal, a bad login or an error status
-// is none of this, so a caller that wrote something never reads "did not answer" from it by accident:
-// only a read that this package wraps returns it.
+// is none of this. Where a command was asked for, Outcome says whether it left, so a person knows
+// whether to send it again.
 type DeviceUnansweredError struct {
 	DeviceID uint
 	Name     string
 	IP       string
+	Outcome  string // empty for a read
 	Err      error
 }
 
+// The outcomes of an unanswered control call.
+const (
+	commandNotSent    = "the command was not sent"
+	commandMayHaveRun = "the command may have been carried out; check the device's status before you send it again"
+)
+
 func (e *DeviceUnansweredError) Error() string {
+	text := fmt.Sprintf("device %q (%s) did not answer", e.Name, e.IP)
 	if e.Name == "" {
-		return fmt.Sprintf("device %s did not answer", e.IP)
+		text = fmt.Sprintf("device %s did not answer", e.IP)
 	}
-	return fmt.Sprintf("device %q (%s) did not answer", e.Name, e.IP)
+	if e.Outcome != "" {
+		text += "; " + e.Outcome
+	}
+	return text
 }
 
 func (e *DeviceUnansweredError) Unwrap() error { return e.Err }
@@ -49,10 +60,15 @@ func (e *DeviceUnansweredError) Unwrap() error { return e.Err }
 // unansweredOr returns err as a DeviceUnansweredError for the device when the device did not answer,
 // and err itself otherwise.
 func unansweredOr(device *database.Device, err error) error {
+	return unansweredCommand(device, "", err)
+}
+
+// unansweredCommand is unansweredOr for a control call: outcome says whether the command left.
+func unansweredCommand(device *database.Device, outcome string, err error) error {
 	if !shelly.IsUnanswered(err) {
 		return err
 	}
-	return &DeviceUnansweredError{DeviceID: device.ID, Name: device.Name, IP: device.IP, Err: err}
+	return &DeviceUnansweredError{DeviceID: device.ID, Name: device.Name, IP: device.IP, Outcome: outcome, Err: err}
 }
 
 // ErrInvalidChannel is returned when an action's channel parameter is not a whole number of 0 or more.
@@ -118,6 +134,9 @@ type ShellyService struct {
 	// lock, after it reloaded the device and built the client, and before it caches the client.
 	// It is nil in production.
 	beforeClientPublish func()
+
+	// driftDeadline replaces singleDriftDeadline where a test sets it. It is zero in production.
+	driftDeadline time.Duration
 }
 
 // DiscoverFunc runs one combined HTTP and mDNS discovery.
@@ -1007,13 +1026,13 @@ func (s *ShellyService) ControlDevice(deviceID uint, action string, params map[s
 	// Get or create client
 	client, err := s.getClient(device)
 	if err != nil {
-		return fmt.Errorf("failed to create client: %w", err)
+		return unansweredCommand(device, commandNotSent, fmt.Errorf("failed to create client: %w", err))
 	}
 
 	// A stale address leads to another device: a switch or a reboot is sent only to the stored
-	// one. The auth retry below runs after this check, so its login clear is guarded too.
+	// one.
 	if err = s.checkStoredIdentity(device); err != nil {
-		return err
+		return unansweredCommand(device, commandNotSent, err)
 	}
 	checkedIP, checkedMAC := device.IP, device.MAC
 
@@ -1024,26 +1043,26 @@ func (s *ShellyService) ControlDevice(deviceID uint, action string, params map[s
 	var actionErr error
 	switch action {
 	case "on":
-		err = client.SetSwitch(ctx, channel, true)
+		err = unansweredCommand(device, commandMayHaveRun, client.SetSwitch(ctx, channel, true))
 
 	case "off":
-		err = client.SetSwitch(ctx, channel, false)
+		err = unansweredCommand(device, commandMayHaveRun, client.SetSwitch(ctx, channel, false))
 
 	case "toggle":
 		// Get current status
 		status, statusErr := client.GetStatus(ctx)
 		if statusErr != nil {
-			return fmt.Errorf("failed to get status: %w", statusErr)
+			return unansweredCommand(device, commandNotSent, fmt.Errorf("failed to get status: %w", statusErr))
 		}
 		if len(status.Switches) > channel {
 			newState := !status.Switches[channel].Output
-			err = client.SetSwitch(ctx, channel, newState)
+			err = unansweredCommand(device, commandMayHaveRun, client.SetSwitch(ctx, channel, newState))
 		} else {
 			err = fmt.Errorf("channel %d not found", channel)
 		}
 
 	case "reboot":
-		err = client.Reboot(ctx)
+		err = unansweredCommand(device, commandMayHaveRun, client.Reboot(ctx))
 
 	default:
 		return fmt.Errorf("unknown action: %s", action)
@@ -1065,6 +1084,13 @@ func (s *ShellyService) ControlDevice(deviceID uint, action string, params map[s
 		// the start of the call. When the cache dropped that client, nothing is cleared and the
 		// retry reads the stored record.
 		rejectedUser, rejectedPass, known := s.rejectedLogin(device.IP, client)
+		// The address can have changed hands since the check above, and another device's refusal
+		// says nothing about the stored login: ask who refused before anything is cleared.
+		if known && (rejectedUser != "" || rejectedPass != "") {
+			if idErr := s.checkStoredIdentity(device); idErr != nil {
+				return loginRefusedBy(actionErr, idErr)
+			}
+		}
 		if !known || s.clearRejectedLogin(device, rejectedUser, rejectedPass) {
 			// Get new client and retry
 			client, err = s.getClient(device)
@@ -1077,29 +1103,32 @@ func (s *ShellyService) ControlDevice(deviceID uint, action string, params map[s
 				// getClient reads the record again. A command goes only to the stored device.
 				if device.IP != checkedIP || device.MAC != checkedMAC {
 					if idErr := s.checkStoredIdentity(device); idErr != nil {
-						return idErr
+						return loginRefusedBy(actionErr, idErr)
 					}
 				}
 
 				// Retry the action
 				switch action {
 				case "on":
-					actionErr = client.SetSwitch(ctx, channel, true)
+					actionErr = unansweredCommand(device, commandMayHaveRun, client.SetSwitch(ctx, channel, true))
 
 				case "off":
-					actionErr = client.SetSwitch(ctx, channel, false)
+					actionErr = unansweredCommand(device, commandMayHaveRun, client.SetSwitch(ctx, channel, false))
 
 				case "toggle":
 					status, err := client.GetStatus(ctx)
-					if err == nil && len(status.Switches) > channel {
+					switch {
+					case err != nil:
+						actionErr = unansweredCommand(device, commandNotSent, err)
+					case len(status.Switches) > channel:
 						newState := !status.Switches[channel].Output
-						actionErr = client.SetSwitch(ctx, channel, newState)
-					} else {
-						actionErr = err
+						actionErr = unansweredCommand(device, commandMayHaveRun, client.SetSwitch(ctx, channel, newState))
+					default:
+						actionErr = fmt.Errorf("channel %d not found", channel)
 					}
 
 				case "reboot":
-					actionErr = client.Reboot(ctx)
+					actionErr = unansweredCommand(device, commandMayHaveRun, client.Reboot(ctx))
 				}
 
 				if actionErr == nil {
@@ -1420,13 +1449,33 @@ func (s *ShellyService) DetectConfigDrift(deviceID uint) (*configuration.ConfigD
 	}
 
 	// Get or create client with auth retry
+	ctx, cancel := s.singleDriftContext()
+	defer cancel()
+
 	client, err := s.getClientWithAuthRetry(device)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create client: %w", err)
+		return nil, unansweredOr(device, fmt.Errorf("failed to create client: %w", err))
 	}
 
 	// Detect drift
-	return s.ConfigSvc.DetectDrift(deviceID, client)
+	drift, err := s.ConfigSvc.DetectDriftContext(ctx, deviceID, client)
+	if err != nil {
+		return nil, unansweredOr(device, err)
+	}
+	return drift, nil
+}
+
+// singleDriftDeadline covers a drift check of one device, the building of its client included. It is
+// under the 30 s request deadline of the server, so a silent device is named in the answer. The bulk
+// and scheduled checks have no request to answer and keep their own time.
+const singleDriftDeadline = 25 * time.Second
+
+func (s *ShellyService) singleDriftContext() (context.Context, context.CancelFunc) {
+	deadline := s.driftDeadline
+	if deadline == 0 {
+		deadline = singleDriftDeadline
+	}
+	return context.WithTimeout(s.ctx, deadline)
 }
 
 // BulkDetectConfigDrift checks for configuration drift on the given devices only, in the order
@@ -1508,12 +1557,19 @@ func (s *ShellyService) GenerateDeviceDriftReport(deviceID uint) (*configuration
 		return nil, noDesired
 	}
 
+	ctx, cancel := s.singleDriftContext()
+	defer cancel()
+
 	client, err := s.getClientWithAuthRetry(device)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create client: %w", err)
+		return nil, unansweredOr(device, fmt.Errorf("failed to create client: %w", err))
 	}
 
-	return s.ConfigSvc.GenerateDeviceDriftReport(deviceID, client)
+	report, err := s.ConfigSvc.GenerateDeviceDriftReport(ctx, deviceID, client)
+	if err != nil {
+		return nil, unansweredOr(device, err)
+	}
+	return report, nil
 }
 
 // GetDriftTrends returns drift trends with optional filtering

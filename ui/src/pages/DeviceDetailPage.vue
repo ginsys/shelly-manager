@@ -7,7 +7,7 @@
       <button class="btn" :disabled="!d.id" @click="openEditDialog" title="Edit Device">✏️ Edit</button>
       <button class="control-btn on" @click="handleControl('on')" title="Turn On">ON</button>
       <button class="control-btn off" @click="handleControl('off')" title="Turn Off">OFF</button>
-      <button class="control-btn" @click="handleControl('restart')" title="Restart">↻</button>
+      <button class="control-btn" @click="handleControl('reboot')" title="Restart">↻</button>
       <button class="btn" @click="refreshAll">Refresh</button>
     </div>
 

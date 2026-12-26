@@ -106,12 +106,14 @@ export async function deleteDevice(id: number | string): Promise<void> {
 }
 
 export interface DeviceControlRequest {
-  action: 'on' | 'off' | 'restart' | 'toggle' | 'reboot'
+  action: 'on' | 'off' | 'toggle' | 'reboot'
   params?: Record<string, any>
 }
 
 export async function controlDevice(id: number | string, request: DeviceControlRequest, signal?: AbortSignal): Promise<any> {
-  const res = await api.post<APIResponse<any>>(`/devices/${id}/control`, request, { signal })
+  // The server may wait for the device up to its own deadline, and its answer says whether the
+  // command went out.
+  const res = await api.post<APIResponse<any>>(`/devices/${id}/control`, request, { signal, timeout: DEVICE_CALL_TIMEOUT_MS })
   if (!res.data.success) {
     const msg = res.data.error?.message || 'Failed to control device'
     throw new Error(msg)
