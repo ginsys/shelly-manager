@@ -4,14 +4,14 @@
   <div v-else-if="isObjectList" class="nested-list">
     <div v-for="(item, index) in (value as any[])" :key="index" class="nested-group" data-nested="item">
       <div class="nested-title">{{ itemTitle(item, index) }}</div>
-      <ConfigValue :value="item" :path="`${path}.${index}`" :sources="sources" :show-source-badges="showSourceBadges" />
+      <ConfigValue :value="item" :path="`${path}.${index}`" :schema="schema?.items" :sources="sources" :show-source-badges="showSourceBadges" />
     </div>
   </div>
 
   <div v-else class="nested-fields">
     <div v-for="(fieldValue, fieldKey) in value" :key="fieldKey" class="field-row">
-      <span class="field-label">{{ formatLabel(String(fieldKey)) }}:</span>
-      <ConfigValue :value="fieldValue" :path="`${path}.${fieldKey}`" :sources="sources" :show-source-badges="showSourceBadges" />
+      <span class="field-label">{{ schema?.properties?.[fieldKey]?.title || formatLabel(String(fieldKey)) }}:</span>
+      <ConfigValue :value="fieldValue" :path="`${path}.${fieldKey}`" :schema="schema?.properties?.[fieldKey]" :sources="sources" :show-source-badges="showSourceBadges" />
       <span v-if="showSourceBadges && sources?.[`${path}.${fieldKey}`]" class="source-badge small">
         {{ sources[`${path}.${fieldKey}`] }}
       </span>
@@ -26,10 +26,13 @@
 // of the value in the server's sources map, where a list item is keyed by its position.
 import { computed } from 'vue'
 import { formatLabel, formatValue } from '@/utils/config-form'
+import type { SchemaProperty } from '@/api/typedConfig'
 
 interface Props {
   value: any
   path: string
+  // The schema of the value, whose titles name its fields as the form does.
+  schema?: SchemaProperty
   sources?: Record<string, string>
   showSourceBadges?: boolean
 }

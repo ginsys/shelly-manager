@@ -24,7 +24,7 @@
     <div v-if="hasReading" data-testid="reading">
       <p class="when" data-testid="reading-time">Read {{ formatDate(stored!.last_synced) }}.</p>
 
-      <p v-if="since === null" data-testid="reading-since">First reading. There is nothing to compare it with yet.</p>
+      <p v-if="since === null" data-testid="reading-since">There is nothing to compare this reading with.</p>
       <p v-else-if="since && !since.changed" data-testid="reading-since">Nothing changed since the reading before.</p>
       <div v-else-if="since" class="changes" data-testid="reading-since">
         <p>
@@ -36,32 +36,31 @@
             <span class="name">{{ settingName(change.path, schema) }}:</span>{{ ' ' }}
             <template v-if="isHidden(change)">changed, not shown</template>
             <template v-else>
-              <ConfigValue :value="change.expected" :path="change.path" />
+              <ConfigValue :value="change.expected" :path="change.path" :schema="schemaAt(change.path, schema)" />
               →
-              <ConfigValue :value="change.actual" :path="change.path" />
+              <ConfigValue :value="change.actual" :path="change.path" :schema="schemaAt(change.path, schema)" />
             </template>
           </li>
         </ul>
         <p v-else>Something changed that this list does not show. See everything the device reported below.</p>
       </div>
 
-      <ConfigView v-if="settings" :config="settings" :titles="sectionTitles(schema)" :expand-all="true" />
+      <ConfigView v-if="settings" :config="settings" :schema="schema" :expand-all="true" />
       <details class="all" data-testid="reading-all">
         <summary>Everything the device reported, in its own names</summary>
-        <ConfigView v-if="isSettings(stored!.config)" :config="stored!.config" :expand-all="true" />
-        <pre v-else class="code-view">{{ stored!.config }}</pre>
+        <pre class="code-view">{{ asText(stored!.config) }}</pre>
       </details>
     </div>
 
     <div v-else-if="loaded" class="empty-state" data-testid="reading-none">
-      <template v-if="stored">Not read yet. What is stored did not come from the device.</template>
+      <template v-if="stored">There is no reading to show: what is stored did not come from the device.</template>
       <template v-else>Not read yet. The device is only contacted when you click the button.</template>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import ConfigView from './ConfigView.vue'
 import ConfigValue from './ConfigValue.vue'
 import CreateTemplateFromImportDialog from './CreateTemplateFromImportDialog.vue'
@@ -75,7 +74,7 @@ import {
 } from '@/api/deviceConfig'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import { isSettings } from '@/utils/config-form'
-import { formReading, sectionTitles, settingName } from '@/utils/reading'
+import { formReading, schemaAt, settingName } from '@/utils/reading'
 import { MASK } from '@/utils/templateFromImport'
 
 // The last reading of one device. The page keys this card by the device, so a late answer for the
@@ -86,8 +85,17 @@ const props = defineProps<{
   applyNote?: string
   applyBusy?: boolean
 }>()
-// A read from here stored a new reading.
-const emit = defineEmits<{ read: [] }>()
+// A read from here stored a new reading; overtaken where an apply began while it ran.
+const emit = defineEmits<{ read: [overtaken: boolean] }>()
+
+let applies = 0
+watch(
+  () => props.applyBusy,
+  (busy) => {
+    if (busy) applies++
+  },
+  { flush: 'sync' },
+)
 
 const stored = ref<StoredDeviceConfig | null>(null)
 const settings = ref<Record<string, any> | null>(null)
@@ -106,6 +114,8 @@ const hasReading = computed(() => stored.value?.sync_status === 'synced')
 const isHidden = (change: ReadingChange) => change.expected === MASK || change.actual === MASK
 
 const messageOf = (e: any, fallback: string): string => e?.response?.data?.error?.message || e?.message || fallback
+
+const asText = (config: unknown) => (typeof config === 'string' ? config : JSON.stringify(config, null, 2))
 
 function formatDate(iso: string | null) {
   return iso ? new Date(iso).toLocaleString() : 'at an unknown time'
@@ -137,11 +147,21 @@ async function load() {
         getTypedReading(props.deviceId),
         getConfigSchema(undefined, props.deviceId).catch(() => null),
       ])
+      // The typed form is a second read of the stored row. Where a save or a restore wrote the row in
+      // between, the two do not belong together: load again.
+      const after = await getStoredDeviceConfig(props.deviceId)
+      if (after?.updated_at !== row.updated_at) {
+        if (seq === loads) await load()
+        return
+      }
     } catch (e: any) {
+      typed = null
       failure = messageOf(e, 'Failed to load the last reading')
     }
   }
   if (seq !== loads) return
+  // A reading that loads ends an older failure to read the device.
+  readError.value = ''
   stored.value = row
   schema.value = form
   settings.value = typed ? formReading(typed.configuration, form) : null
@@ -154,10 +174,11 @@ async function load() {
 async function read() {
   reading.value = true
   readError.value = ''
+  const before = applies
   try {
     await readDeviceSettings(props.deviceId)
     await load()
-    emit('read')
+    emit('read', applies !== before)
   } catch (e: any) {
     readError.value = messageOf(e, 'Failed to read the device')
   } finally {
