@@ -1,5 +1,6 @@
 import type { ConfigSchema, SchemaProperty } from '@/api/typedConfig'
 import { formatLabel } from '@/utils/config-form'
+import { MASK } from '@/utils/templateFromImport'
 
 // The keys of value in the order the form has them: the order of the schema, with what the schema
 // does not name after it.
@@ -21,7 +22,11 @@ export function formReading(typed: Record<string, any>, schema: ConfigSchema | n
   return inFormOrder(settings, schemaRoot(schema)) as Record<string, any>
 }
 
-const isPosition = (key: string) => /^\d+$/.test(key)
+// A change of a secret: the server sends the mask for its value, on either side.
+export const isHidden = (change: { expected?: unknown; actual?: unknown }) =>
+  change.expected === MASK || change.actual === MASK
+
+const isPosition =(key: string) => /^\d+$/.test(key)
 
 // The schema one key below node: a position in a list is the list's item, any other key a property.
 export const schemaChild = (node: SchemaProperty | undefined, key: string): SchemaProperty | undefined =>

@@ -44,6 +44,8 @@ export interface ConfigHistoryEntry {
   changes: unknown
   source: string
   user?: string
+  // What a read found changed, under the names of the form; see ReadingChange.
+  changedSettings?: ReadingChange[]
 }
 
 // Update stored device configuration. No page calls it today: the history page's Restore was its only
@@ -197,6 +199,7 @@ interface ConfigHistoryRow {
   changes: unknown
   changed_by?: string
   created_at: string
+  changed_settings?: ReadingChange[]
 }
 
 // Get configuration change history. The answer is a list of stored rows, newest first.
@@ -218,5 +221,6 @@ export async function getConfigHistory(id: number | string): Promise<ConfigHisto
     config: row.new_config,
     oldConfig: row.old_config,
     changes: row.changes,
+    changedSettings: row.changed_settings,
   }))
 }
