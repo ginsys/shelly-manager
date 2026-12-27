@@ -236,7 +236,8 @@ several devices and offers what they share as a template.
   the same number of entries, and then entry by entry. The MQTT broker is shared only when both its server and its
   port are the same.
 - Below them, **Settings that differ** names each setting, the most used value and the devices that hold another one,
-  or each value with its devices where none is used more. It also names devices that do not hold the setting.
+  or each value with its devices where none is used more. It also names devices that do not hold the setting. A line
+  shows at most three values and five device names for each, then how many more there are.
 - Two closed lists follow: settings only some device types have, and settings that are the same on every device that
   has them but go into no template, with the reason. For second-generation devices the server cannot say that a type
   lacks a setting, so such a device is named as not holding it.

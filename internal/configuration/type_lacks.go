@@ -8,6 +8,12 @@ import (
 // DeviceTypeName is the readable name of a model code, or the code where none is known.
 func DeviceTypeName(model string) string { return cmp.Or(deviceTypeNames[model], model) }
 
+// KnowsType reports whether the server knows what a type of this model and generation has: a Gen1 model
+// the converter knows. One schema serves every model of the later generations.
+func KnowsType(model string, generation int) bool {
+	return generation == 1 && IsSupportedDeviceType(model)
+}
+
 // TypeSchemas answers what the server knows a type of device cannot take. It keeps the schemas it
 // built, so one is used for one answer.
 type TypeSchemas struct {
@@ -17,10 +23,9 @@ type TypeSchemas struct {
 
 // Lacks reports whether the type of this model and generation cannot take the setting at path, a list
 // position among its segments. channelAbsent says the device's list has no such channel. The answer is
-// false wherever the server does not know: a Gen2 or later device, because one schema serves every
-// model of them, a generation nothing states, and a model the converter does not know.
+// false wherever the server does not know the type (KnowsType).
 func (s *TypeSchemas) Lacks(model string, generation int, path []string, channelAbsent bool) bool {
-	if generation != 1 || !IsSupportedDeviceType(model) {
+	if !KnowsType(model, generation) {
 		return false
 	}
 	if channelAbsent {
