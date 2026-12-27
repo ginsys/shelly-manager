@@ -87,7 +87,7 @@
           <template v-if="!checking">
             <div v-if="notKnown" class="hint" data-testid="difference-not-known">{{ notKnown }}</div>
             <div v-else-if="verdict(comparison ?? null) === 'Nothing set here yet'" class="hint" data-testid="nothing-set">
-              No desired configuration yet: add a template or overrides
+              Nothing is set for this device yet: add a template or set a value on the Settings tab.
             </div>
             <template v-else-if="spelled.length">
               <p v-for="row in spelled" :key="row.path" data-testid="difference">

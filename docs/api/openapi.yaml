@@ -72,6 +72,43 @@ components:
         type: string
 
   schemas:
+    # What the check of one template on one device says (GET /api/v1/config/template-fit)
+    TemplateFit:
+      type: object
+      properties:
+        assigned:
+          type: boolean
+          description: The device uses the template
+        other_model:
+          type: boolean
+          description: A device_type template of another model
+        unknown_generation:
+          type: boolean
+          description: The stored settings give no generation that apply works with
+        blocked:
+          type: array
+          description: Settings apply refuses only with this template on the device
+          items:
+            $ref: '#/components/schemas/TemplateFitSetting'
+        already_refused:
+          type: array
+          description: >-
+            Settings apply refuses without the template. For a device of another model that does
+            not use it, what apply refuses today.
+          items:
+            $ref: '#/components/schemas/TemplateFitSetting'
+        check_failed:
+          type: string
+          description: "Why the check did not run: a stored record cannot be read, or the check itself failed"
+
+    TemplateFitSetting:
+      type: object
+      properties:
+        path:
+          type: string
+        name:
+          type: string
+
     # Common Response Wrapper
     APIResponse:
       type: object
@@ -2321,9 +2358,8 @@ paths:
       responses:
         '200':
           description: >-
-            data holds device_id, config_applied, has_overrides, template_count,
-            last_applied (the time the device row last changed, also for a device that was
-            never applied) and pending_changes.
+            data holds device_id, config_applied, has_overrides, template_count and
+            pending_changes.
           content:
             application/json:
               schema:
@@ -3003,10 +3039,13 @@ paths:
   /api/v1/config/template-fit:
     get:
       tags: [Templates]
-      summary: Which devices use a template and which can take it
+      summary: Which devices can take a template, or which templates a device can take
       description: >-
-        One row per known device. The check reads stored records only and contacts no device. The
-        answer holds setting paths and names, never a configured value.
+        Give exactly one of the two parameters. With template_id, data.devices holds one row per
+        known device (id, name, model). With device_id, data.templates holds one row per template
+        (id, name, device_type). Both kinds of row hold the same check results. The check reads
+        stored records only and contacts no device. The answer holds setting paths and names,
+        never a configured value.
       operationId: getTemplateFit
       security:
         - BearerAuth: []
@@ -3014,12 +3053,15 @@ paths:
       parameters:
         - name: template_id
           in: query
-          required: true
+          schema:
+            type: integer
+        - name: device_id
+          in: query
           schema:
             type: integer
       responses:
         '200':
-          description: The devices
+          description: The devices for a template, or the templates for a device
           content:
             application/json:
               schema:
@@ -3032,51 +3074,37 @@ paths:
                         properties:
                           devices:
                             type: array
+                            description: With template_id
                             items:
-                              type: object
-                              properties:
-                                id:
-                                  type: integer
-                                name:
-                                  type: string
-                                model:
-                                  type: string
-                                assigned:
-                                  type: boolean
-                                  description: The device uses the template
-                                other_model:
-                                  type: boolean
-                                  description: A device_type template of another model
-                                unknown_generation:
-                                  type: boolean
-                                  description: The stored settings give no generation that apply works with
-                                blocked:
-                                  type: array
-                                  description: Settings apply refuses only with this template on the device
-                                  items:
-                                    type: object
-                                    properties:
-                                      path:
-                                        type: string
-                                      name:
-                                        type: string
-                                already_refused:
-                                  type: array
-                                  description: Settings apply refuses without the template too
-                                  items:
-                                    type: object
-                                    properties:
-                                      path:
-                                        type: string
-                                      name:
-                                        type: string
-                                check_failed:
-                                  type: string
-                                  description: Which stored record kept the check from running
+                              allOf:
+                                - $ref: '#/components/schemas/TemplateFit'
+                                - type: object
+                                  properties:
+                                    id:
+                                      type: integer
+                                    name:
+                                      type: string
+                                    model:
+                                      type: string
+                          templates:
+                            type: array
+                            description: With device_id
+                            items:
+                              allOf:
+                                - $ref: '#/components/schemas/TemplateFit'
+                                - type: object
+                                  properties:
+                                    id:
+                                      type: integer
+                                    name:
+                                      type: string
+                                    device_type:
+                                      type: string
+                                      description: The model the template is made for, left out for a template of all models
         '400':
-          description: No usable template_id
+          description: Not exactly one of template_id and device_id, or not a number
         '404':
-          description: No template has this id
+          description: No template or no device has this id
 
   /api/v1/configuration/preview-template:
     post:

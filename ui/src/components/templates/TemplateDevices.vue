@@ -71,12 +71,12 @@ import {
   assignTemplateToDevice,
   getTemplateFit,
   type TemplateFitDevice,
-  type TemplateFitSetting,
 } from '@/api/templates'
 import { removeDeviceTemplateNew } from '@/api/configNew'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useError } from '@/composables/useError'
 import { useLateFailure } from '@/composables/useNotice'
+import { cannotTake as cannot, fitNotes } from '@/utils/templateFit'
 
 // revision changes each time the page has read the template anew, after a save for one.
 const props = defineProps<{ templateId: number; deviceType?: string; revision?: number }>()
@@ -94,7 +94,6 @@ const reportLate = useLateFailure()
 // No action while the list is being read: what it shows may be out of date.
 const busy = computed(() => working.value || loading.value)
 
-const cannot = (d: TemplateFitDevice) => d.other_model || d.unknown_generation || d.blocked.length > 0
 const uses = computed(() => (devices.value ?? []).filter(d => d.assigned))
 const others = computed(() => (devices.value ?? []).filter(d => !d.assigned))
 const unchecked = computed(() => others.value.filter(d => d.check_failed))
@@ -102,21 +101,7 @@ const cannotTake = computed(() => others.value.filter(d => !d.check_failed && ca
 const canTake = computed(() => others.value.filter(d => !d.check_failed && !cannot(d)))
 
 const label = (d: TemplateFitDevice) => `${d.name || `Device ${d.id}`} (${d.model || 'unknown model'})`
-const names = (settings: TemplateFitSetting[]) => settings.map(s => s.name).join(', ')
-
-function notes(d: TemplateFitDevice): string[] {
-  const lines: string[] = []
-  if (d.check_failed) lines.push(`Could not be checked: ${d.check_failed}`)
-  if (d.other_model) lines.push(`This template is made for ${props.deviceType}`)
-  if (d.unknown_generation) lines.push('Its stored settings give no generation that Apply works with')
-  if (d.blocked.length > 0) lines.push(`Apply refuses with this template: ${names(d.blocked)}`)
-  if (d.already_refused.length > 0) {
-    // A template of another model is not checked against a device that does not use it.
-    const also = d.other_model && !d.assigned ? '' : ', also without this template'
-    lines.push(`Apply refuses this device already${also}: ${names(d.already_refused)}`)
-  }
-  return lines
-}
+const notes = (d: TemplateFitDevice) => fitNotes(d, props.deviceType)
 
 // Only the answer to the newest read counts: a save and an assign can each start one.
 let reads = 0

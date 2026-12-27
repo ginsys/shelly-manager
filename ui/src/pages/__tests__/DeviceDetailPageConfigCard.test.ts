@@ -85,7 +85,7 @@ describe('DeviceDetailPage Configuration card', () => {
     const wrapper = await openPage()
 
     expect(wrapper.get('[data-testid="nothing-set"]').text()).toBe(
-      'No desired configuration yet: add a template or overrides',
+      'Nothing is set for this device yet: add a template or set a value on the Settings tab.',
     )
     expect(wrapper.text()).not.toContain('No difference found')
   })

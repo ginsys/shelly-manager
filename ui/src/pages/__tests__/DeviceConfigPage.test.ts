@@ -65,7 +65,8 @@ const schema = {
 async function mountPage(stubView = false, root: typeof RouterView | typeof AsTheApp = RouterView) {
   const store = useDeviceConfigNewStore()
   // The page refreshes the desired-config store on mount; keep that offline.
-  vi.spyOn(store, 'refresh').mockResolvedValue(undefined as never)
+  // A real refresh always ends with a comparison or with none; the settings table shows once it has.
+  vi.spyOn(store, 'refresh').mockImplementation((async () => { store.comparison ??= null }) as never)
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/devices/:id/config', component: DeviceTabs }],
@@ -82,7 +83,7 @@ async function mountPage(stubView = false, root: typeof RouterView | typeof AsTh
 type Page = Awaited<ReturnType<typeof mountPage>>['wrapper']
 const card = (wrapper: Page) => wrapper.get('[data-testid="reading-card"]')
 const press = async (wrapper: Page) => {
-  await wrapper.get('[data-testid="reading-read"]').trigger('click')
+  await wrapper.get('[data-testid="settings-read"]').trigger('click')
   await flushPromises()
 }
 const when = (iso: string) => new Date(iso).toLocaleString()
@@ -105,7 +106,7 @@ beforeEach(() => {
 // Refresh reads the device too. That read is held, so that a test sees what Refresh itself fetched.
 async function refresh(wrapper: Awaited<ReturnType<typeof mountPage>>['wrapper']) {
   vi.mocked(readDeviceSettings).mockReturnValueOnce(new Promise(() => {}))
-  await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+  await wrapper.findAll('button').find((b) => b.text() === 'Read again')!.trigger('click')
   await flushPromises()
 }
 
@@ -120,7 +121,7 @@ describe('DeviceConfigPage "On the device"', () => {
     expect(readDeviceSettings).not.toHaveBeenCalled()
   })
 
-  it('keeps what "Read from device" read and shows it', async () => {
+  it('keeps what "Read again" read and shows it', async () => {
     vi.mocked(getStoredDeviceConfig).mockResolvedValueOnce(null)
     const { wrapper } = await mountPage()
     expect(card(wrapper).get('[data-testid="reading-none"]').text()).toContain('Not read yet')
@@ -327,7 +328,7 @@ describe('DeviceConfigPage "On the device"', () => {
     const { wrapper } = await mountPage()
     await press(wrapper)
 
-    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Read again')!.trigger('click')
     await flushPromises()
 
     expect(card(wrapper).get('[data-testid="reading-error"]').text()).toBe('Device not responding')
@@ -487,12 +488,12 @@ describe('DeviceConfigPage reading after an apply', () => {
     expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
     await show('/devices/7/config')
     expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
-    expect(card(wrapper).get('[data-testid="reading-read"]').text()).toBe('Reading...')
+    expect(wrapper.get('[data-testid="settings-read"]').text()).toBe('Reading...')
 
     manual.settle()
     await flushPromises()
     expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
-    expect(card(wrapper).get('[data-testid="reading-read"]').text()).toBe('Read from device')
+    expect(wrapper.get('[data-testid="settings-read"]').text()).toBe('Read again')
   })
 
   it('keeps the note until the reading is shown when Refresh overtakes its load', async () => {

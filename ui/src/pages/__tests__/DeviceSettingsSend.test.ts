@@ -250,7 +250,7 @@ describe('Save and send to device (ginsys/shelly-manager#1067)', () => {
   it('keeps the end through a refresh, and drops it on Dismiss', async () => {
     const { wrapper } = await saveAndSend()
 
-    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Read again')!.trigger('click')
     await flushPromises()
     expect(end(wrapper).exists()).toBe(true)
 
@@ -265,7 +265,7 @@ describe('Save and send to device (ginsys/shelly-manager#1067)', () => {
     const { wrapper } = await saveAndSend()
     saved = { mqtt: { enable: true, server: 'third.example' } }
 
-    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Read again')!.trigger('click')
     await flushPromises()
 
     const server = wrapper.get<HTMLInputElement>('tr[data-path="mqtt.server"] [data-cell="set"] input')

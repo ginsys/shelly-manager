@@ -198,7 +198,6 @@ export interface ConfigStatusData {
   config_applied: boolean
   has_overrides: boolean
   template_count: number
-  last_applied?: string
   pending_changes: boolean
 }
 

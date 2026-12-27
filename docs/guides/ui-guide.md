@@ -150,8 +150,9 @@ The template page (`/templates/:id`) lists every device under **Devices for this
   the device's other templates, and the device's overrides after it.
 - **Cannot take it**: the template is made for another model, adding it would make Apply refuse a setting it does
   not refuse now, or the device's stored settings give no generation. The line says which.
-- **Could not be checked**: a stored record of the device or of one of its templates cannot be read. The line says
-  which. A device that already uses the template stays under **Uses it** with the same line.
+- **Could not be checked**: a stored record of the device or of one of its templates cannot be read, or the check
+  itself fails. The line says which. A device that already uses the template stays under **Uses it** with the same
+  line.
 
 A line that starts **Apply refuses this device already, also without this template** names settings Apply refuses
 with and without it. A device of another model that does not use the template is not checked against it: where
@@ -167,8 +168,8 @@ One page per device, `/devices/:id`, with three tabs. Above them it names the de
 how many settings differ, and holds **On**, **Off** and **Restart**. A device recorded as online that was not
 seen recently shows as **not seen recently**; any other recorded status is shown as it is.
 
-**Opening the page reads the device**, once, on whichever tab, and keeps what was read. **Refresh** reads it again.
-This holds for a device shown as offline too: one that is off then does not answer, and the page says so.
+**Opening the page reads the device**, once, on whichever tab, and keeps what was read. **Refresh** on the Overview
+and **Read again** on the Settings tab read it again. This holds for a device shown as offline too: one that is off then does not answer, and the page says so.
 
 The number at the top, on the **Settings** tab, on the Overview and above the settings table is one number: the
 settings of the last reading that differ from what is set here. While the device is read, the page says
@@ -184,8 +185,8 @@ reading with its date and why there is none newer, and the Settings tab shows no
     Manager is set to send) and what the device has. Of a secret it names the setting and shows no value.
   - **How Shelly Manager reaches it**: the address and the stored login, which **change** opens.
   - **About**: the firmware, when the device was added, when it was last seen and what it can do.
-- **Settings** (`/devices/:id/settings`): the settings table, templates, **Send to device** and the section
-  **On the device**.
+- **Settings** (`/devices/:id/settings`): the templates in use, the settings table, **Send to device** and the
+  section **On the device**.
 - **History** (`/devices/:id/history`): two columns.
   - **What was set here**: the versions of the desired configuration, newest first, each with what it changed.
     A new value of a password that was already set is not seen here: the stored versions hold every secret
@@ -201,9 +202,22 @@ reading with its date and why there is none newer, and the Settings tab shows no
 A change that is not saved stays while you look at another tab. It is dropped when you leave the device page. The old
 addresses `/devices/:id/config` and `/devices/:id/config/history` open the tab that holds what they showed.
 
+#### The templates of a device
+
+The line at the top of the Settings tab says where the values come from: the device's templates by name, in their
+order, then what is set on this device. A later template wins over an earlier one, and the device wins over all.
+
+- **Add a template…** lists the templates the device does not use. It is added last. One the device cannot take
+  cannot be picked, and the line under it says why, in the words of the template page. The list is checked each time
+  it opens; the device is not contacted.
+- **×** takes a template off the device.
+
+Both are stored at once, and nothing is sent to the device before **Send to device**. Changes not saved in the table
+stay. Both are off while settings are saved or sent.
+
 #### The settings table
 
-The top of the Settings tab lists every setting of the device's model: what is set here and from where (a template or
+The table below lists every setting of the device's model: what is set here and from where (a template or
 this device), what the device held when it was last read, and the state. Read it before you send.
 
 - The server judges each setting, as apply pairs it. The states are **Same**, **Differs**, **Not set here** (Shelly
@@ -213,8 +227,8 @@ this device), what the device held when it was last read, and the state. Read it
 - Settings are grouped by section. A group with a difference is open; the others are closed lines that name what is
   set. The **i** beside a name shows its technical name. **What the device also reports** holds what the model has no
   setting for.
-- Above the table: how many settings differ and when the device was read. **Read again** reads it once more. Where
-  a send is offered, one sentence says what it would change.
+- Above the table: how many settings differ and when the device was read. **Read again** reads it once more and
+  loads the tab anew. Where a send is offered, one sentence says what it would change.
 
 **Changing a setting.** Type or pick in the **Set here** column. A grey value is the template's, and its name stands
 beside it. To stop setting a value on this device, empty the box, pick **Inherited** or **Not set**, or press
@@ -261,12 +275,13 @@ The foot of the tab then says what came of it, until you press **Dismiss**, chan
 The server's warnings stand under it. A device that was restarted is named as restarted. After a move to another device
 or page, the end is shown as a notice that names the device.
 
-If the list of settings cannot be loaded, the table says so and offers **Reset** only. **Refresh** tries again.
+If the list of settings cannot be loaded, the table says so and offers **Reset** only. **Read again** tries again.
 
 #### On the device
 
 The section **On the device** of the Settings tab holds the last reading of the device. Opening the device page
-reads it, as above. **Read from device** reads it again. A read that fails keeps the last reading and says why.
+reads it, as above. **Read again** above the settings table reads it again. A read that fails keeps the last reading
+and says why.
 
 - The section gives the date of the reading; its settings stand in the settings table. **Everything the device
   reported, in its own names** holds the whole reading.

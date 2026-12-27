@@ -12,11 +12,12 @@
         <template v-if="unchecked">{{ unchecked }}</template>
       </span>
       <span v-if="shown && !shown.reason && !shown.read_at && !anySet">Nothing is set here.</span>
-      <button v-if="shown" class="btn" data-testid="settings-read" :disabled="readBusy" @click="emit('read')">
-        {{ readBusy ? 'Reading...' : shown.read_at ? 'Read again' : 'Read from device' }}
+      <!-- Always there: it also loads again what the page or this table could not. -->
+      <button class="btn" data-testid="settings-read" :disabled="readOff" @click="emit('read')">
+        {{ readBusy && readOff ? 'Reading...' : 'Read again' }}
       </button>
     </div>
-    <p v-if="schemaFailed" class="failed" role="alert">The list of settings could not be loaded. Click Refresh to try again.</p>
+    <p v-if="schemaFailed" class="failed" role="alert">The list of settings could not be loaded. Press Read again to try again.</p>
     <p v-if="note" class="will" role="status">{{ note }}</p>
     <p v-if="readError" class="failed" role="alert" data-testid="settings-read-error">{{ readError }}</p>
     <p v-if="applyOffered" class="will" data-testid="settings-apply-will">{{ applyWill }}</p>
@@ -131,6 +132,9 @@ const props = defineProps<{
   extra?: Record<string, unknown> | null
   applyOffered?: boolean
   readBusy?: boolean
+  // The device is read or the page is loaded: no second press meanwhile. A comparison that is only awaited
+  // does not hold the button.
+  readOff?: boolean
   // Why the reading is not one of now.
   notRead?: string
   // Why the last read failed, and what an apply left to read.
@@ -175,7 +179,7 @@ async function loadSchema() {
   emit('schema', loaded ?? null)
 }
 onMounted(loadSchema)
-// The page's "Refresh" asks again for a list that did not load.
+// "Read again" also asks again for a list that did not load.
 defineExpose({ reloadSchema: () => { if (schemaFailed.value) void loadSchema() } })
 
 // The server address as a save would send it, else as the comparison has it.

@@ -160,16 +160,27 @@ export interface TemplateFitSetting {
   name: string
 }
 
-export interface TemplateFitDevice {
-  id: number
-  name: string
-  model: string
+// What the check of one template on one device says.
+export interface TemplateFit {
   assigned: boolean
   other_model: boolean
   unknown_generation: boolean
   blocked: TemplateFitSetting[]
   already_refused: TemplateFitSetting[]
   check_failed?: string
+}
+
+export interface TemplateFitDevice extends TemplateFit {
+  id: number
+  name: string
+  model: string
+}
+
+export interface TemplateFitTemplate extends TemplateFit {
+  id: number
+  name: string
+  // The model the template is made for; left out for a template of all models.
+  device_type?: string
 }
 
 export async function getTemplateFit(templateId: number | string): Promise<TemplateFitDevice[]> {
@@ -180,6 +191,16 @@ export async function getTemplateFit(templateId: number | string): Promise<Templ
     throw new Error(res.data.error?.message || 'Failed to check the devices')
   }
   return res.data.data.devices
+}
+
+export async function getDeviceTemplateFit(deviceId: number | string): Promise<TemplateFitTemplate[]> {
+  const res = await api.get<APIResponse<{ templates: TemplateFitTemplate[] }>>('/config/template-fit', {
+    params: { device_id: deviceId },
+  })
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error?.message || 'Failed to check the templates')
+  }
+  return res.data.data.templates
 }
 
 export interface AssignTemplateToDeviceParams {

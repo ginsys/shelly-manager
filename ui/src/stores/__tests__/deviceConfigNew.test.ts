@@ -65,7 +65,6 @@ describe('DeviceConfigNew Store', () => {
 
   const mockStatusData: ConfigStatusData = {
     status: 'applied',
-    last_applied: '2023-01-01T00:00:00Z',
   }
 
   const mockApplyData: ConfigApplyData = {

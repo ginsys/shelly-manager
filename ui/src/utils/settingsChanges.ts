@@ -91,9 +91,11 @@ export function settingsChanges(
       if (v !== undefined && v !== '') return formatValue(v)
       return all !== undefined && isChannelLimit(path.map((key) => key.replace('#', '')).join('.')) ? `${all} (all channels)` : 'not set'
     }
+    // Newly set here and equal to the template's: only whose value it is changes.
+    const taken = getAt(held, path) === undefined && own !== undefined && sameValue(own, getAt(inherited, path))
     const text = node?.format === 'password'
       ? own === SAVED_SECRET_MASK ? `${SAVED_SECRET_MASK} is not stored: it stands for a saved password` : own !== undefined ? (own ? 'new password' : 'not set') : value === undefined ? 'not set' : "the template's password"
-      : shown ? `${said(old, limit.before)} → ${said(value, limit.after)}` : 'changed'
+      : !shown ? 'changed' : taken ? `${said(value)}, set on this device` : `${said(old, limit.before)} → ${said(value, limit.after)}`
     return { path: path.join('.'), name: nameOf(path, schema), text }
   })
 }

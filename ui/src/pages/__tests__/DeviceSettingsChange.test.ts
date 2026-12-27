@@ -212,7 +212,7 @@ describe('a change made in a line of the settings table', () => {
     await type(wrapper, 'mqtt.server', 'other.example')
 
     saved = { mqtt: { server: 'third.example' } }
-    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Read again')!.trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="settings-read"]').trigger('click')
     await flushPromises()
@@ -342,7 +342,7 @@ describe('a change made in a line of the settings table', () => {
     const { wrapper } = await mountTab()
     await type(wrapper, 'mqtt.server', 'other.example')
     saved = { mqtt: { server: 'third.example' } }
-    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Read again')!.trigger('click')
     await flushPromises()
 
     await type(wrapper, 'mqtt.server', 'broker.example')
@@ -457,7 +457,7 @@ describe('the lines after a write from somewhere else', () => {
     await openGroup(wrapper, 'mqtt')
     changedElsewhere()
 
-    await press(wrapper, 'Refresh')
+    await press(wrapper, 'Read again')
 
     expect(serverBox(wrapper)).toBe('third.example')
     expect(bar(wrapper).exists()).toBe(false)
@@ -470,7 +470,7 @@ describe('the lines after a write from somewhere else', () => {
     await type(wrapper, 'mqtt.server', 'other.example')
     changedElsewhere()
 
-    await press(wrapper, 'Refresh')
+    await press(wrapper, 'Read again')
 
     expect(serverBox(wrapper)).toBe('other.example')
   })
@@ -657,7 +657,7 @@ describe('a change made in the line of a channel', () => {
     api.getDesiredConfigNew.mockImplementation(async () => ({ config: {}, sources: {}, ...served }) as never)
   })
   const refresh = async (wrapper: VueWrapper<any>) => {
-    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Read again')!.trigger('click')
     await flushPromises()
   }
   async function halfType(wrapper: VueWrapper<any>, path: string) {

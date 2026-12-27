@@ -8,13 +8,12 @@
       <span v-else-if="store.status?.pending_changes && !changed" class="writes" data-testid="send-writes">
         Writes everything set here to the device.
       </span>
-      <button class="btn" @click="refreshPressed" :disabled="store.loading">Refresh</button>
       <button
         v-if="store.status?.pending_changes"
         class="btn primary"
         data-testid="send-to-device"
         @click="handleSend"
-        :disabled="store.loading || deviceBeingRead || changed || saving || sending"
+        :disabled="store.loading || deviceBeingRead || changed || saving || sending || templateBusy"
         :title="changed ? 'Save or discard your changes first.' : deviceBeingRead ? 'Off until the read of the device is done.' : undefined"
       >
         Send to device
@@ -31,7 +30,17 @@
       @dismiss="clearActionError"
     />
 
-    <!-- Outside the loading states below, so a refresh keeps what is open in it. -->
+    <!-- Outside the loading states below, so a refresh keeps what is open in them. Keyed by device. -->
+    <DeviceTemplatesLine
+      v-if="store.status"
+      :key="`templates-${deviceId}`"
+      :device-id="deviceId"
+      :templates="store.templates"
+      :off="templatesOff"
+      :writing="saving || sending"
+      :change="changeTemplate"
+    />
+
     <DeviceSettingsTable
       ref="table"
       :key="String(deviceId)"
@@ -43,8 +52,9 @@
       :note="shownAfterApply?.note"
       :read-busy="!!lastRead?.busy || !!shownAfterApply?.busy || store.comparing > 0"
       :read-error="lastRead?.failed ? lastRead.reason : undefined"
+      :read-off="store.loading || !!lastRead?.busy || !!shownAfterApply?.busy"
       :edit="lineEdit"
-      @read="handleRead"
+      @read="readAgain"
       @schema="schema = $event ?? null; schemaPending = $event === undefined"
       @set="setLine"
       @reset="resetLine"
@@ -56,53 +66,6 @@
     <!-- The store sets its error only when a load fails; an action failure shows in the error panel above. -->
     <div v-else-if="store.error" class="card state error">{{ store.error }}</div>
 
-    <template v-else>
-      <div v-if="store.status" class="card status-card">
-        <div class="status-row">
-          <span class="status-label">Status:</span>
-          <span v-if="store.status.config_applied && !store.status.pending_changes" class="badge success">Applied</span>
-          <span v-else-if="store.status.pending_changes" class="badge warning">Pending</span>
-          <span v-else class="badge">Not configured</span>
-        </div>
-        <div v-if="store.status.last_applied" class="status-row">
-          <span class="status-label">Last Applied:</span>
-          <span>{{ formatDate(store.status.last_applied) }}</span>
-        </div>
-        <div class="status-row">
-          <span class="status-label">Templates:</span>
-          <span>{{ store.status.template_count }} template(s)</span>
-        </div>
-        <div class="status-row">
-          <span class="status-label">Overrides:</span>
-          <span>{{ store.status.has_overrides ? 'Yes' : 'No' }}</span>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="header-row">
-          <h2>Templates ({{ store.templates.length }})</h2>
-          <div class="spacer" />
-          <button class="btn" @click="showAddTemplate = true">+ Add Template</button>
-        </div>
-        <div v-if="store.templates.length === 0" class="empty-state">
-          No templates assigned. Add a template to configure this device.
-        </div>
-        <div v-else class="templates-list">
-          <div v-for="(template, idx) in store.templates" :key="template.id" class="template-item">
-            <span class="template-order">{{ idx + 1 }}.</span>
-            <div class="template-info">
-              <div class="template-name">{{ template.name }}</div>
-              <div class="template-meta">
-                <span class="pill">{{ template.scope }}</span>
-                <span v-if="template.device_type" class="pill">{{ template.device_type }}</span>
-              </div>
-            </div>
-            <button class="btn-icon" @click="handleRemoveTemplate(template.id)" title="Remove">x</button>
-          </div>
-        </div>
-      </div>
-    </template>
-
     <!-- The last reading of the device. Own state, so a refresh of the page above neither hides it nor
          closes what is open in it. Keyed by device: a late answer for the device shown before reaches a
          card that is gone. -->
@@ -110,11 +73,8 @@
       :key="String(deviceId)"
       ref="readingCard"
       :device-id="deviceId"
-      :read-busy="!!lastRead?.busy || store.comparing > 0"
       :read-error="lastRead?.failed ? lastRead.reason : undefined"
       :apply-note="shownAfterApply?.note"
-      :apply-busy="shownAfterApply?.busy"
-      @read="handleRead"
       @shown="handleShown"
       @extra="handleExtra"
     />
@@ -139,37 +99,6 @@
       @discard="discardChanges"
       @dismiss="sendEnd = null"
     />
-
-    <div v-if="showAddTemplate" class="modal-overlay" @click.self="closeAddTemplate">
-      <div class="modal">
-        <h2>Add Template</h2>
-        <ErrorDisplay
-          :error="addError"
-          :show-retry="false"
-          data-testid="add-template-error"
-          @dismiss="clearAddError"
-        />
-        <div class="form-group">
-          <label>Template ID *</label>
-          <input
-            v-model.number="newTemplateId"
-            type="number"
-            class="form-input"
-            placeholder="Enter template ID"
-            @input="onTemplateIdInput"
-          />
-          <div v-if="addIdError" class="field-error" data-testid="add-template-id-error">{{ addIdError }}</div>
-        </div>
-        <div class="form-group">
-          <label>Position (optional)</label>
-          <input v-model.number="newTemplatePosition" type="number" class="form-input" placeholder="Leave empty to append" />
-        </div>
-        <div class="modal-actions">
-          <button class="btn" @click="closeAddTemplate">Cancel</button>
-          <button class="btn primary" :disabled="addingTemplate" @click="handleAddTemplate">Add</button>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -179,15 +108,15 @@ import { useRoute } from 'vue-router'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 import DeviceReadingCard from '@/components/config/DeviceReadingCard.vue'
 import DeviceSettingsTable from '@/components/config/DeviceSettingsTable.vue'
+import DeviceTemplatesLine from '@/components/config/DeviceTemplatesLine.vue'
 import {
   afterApplyOf, applyStarted, deviceBusy, lateWritesOf, readingShown, readSettingsOf, settingsReadOf, wroteLate,
 } from '@/components/devices/settingsReads'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
-import { useError } from '@/composables/useError'
 import { usePageError, useLateResult } from '@/composables/useNotice'
 import SettingsChangeBar from '@/components/config/SettingsChangeBar.vue'
 import {
-  deleteAt, formErrorKey, getAt, hasAt, isSettings, nullRemovedSecrets, pathKey, sameValue, SAVED_SECRET_MASK,
+  deleteAt, formErrorKey, getAt, hasAt, isSettings, nullRemovedSecrets, pathKey, sameValue,
   savedAddressErrors, setAt, validateOverrides,
   type ConfigPath,
 } from '@/utils/config-form'
@@ -231,9 +160,8 @@ const saveErrors = ref<FieldError[]>([])
 const refusedKeys = ref<Record<string, string>>({})
 // The overrides as they were saved, which the required-field check reads. Only a load of them sets it.
 const overridesHeld = ref<Record<string, any>>({})
-const showAddTemplate = ref(false)
-const newTemplateId = ref<number | null>(null)
-const newTemplatePosition = ref<number | null>(null)
+// True while a template is added or removed: nothing else is written meanwhile.
+const templateBusy = ref(false)
 const readingCard = ref<InstanceType<typeof DeviceReadingCard> | null>(null)
 
 // changed: what is desired, or what the device has, may differ now. editing: there are changes not saved.
@@ -246,17 +174,9 @@ defineExpose({
   },
 })
 
-// A failed action shows as an error panel under the toolbar. A failed template add shows inside the
-// add-template dialog instead, which is open and covers the page when it happens.
-// A failure goes to the app notice after the page was left, while another tab is shown, or while the Add
-// Template dialog covers the panel: a device change in this page instance drops the loading state of an action that is
-// still open, so its failure can arrive with the dialog open. `addError` stays page-local: once the
-// page is left, `handleAddTemplate` sends its failure here instead.
-const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError(
-  () => showAddTemplate.value || !props.shown
-)
-const { error: addError, setError: setAddError, clearError: clearAddError } = useError()
-const addIdError = ref('')
+// A failed action shows as an error panel under the toolbar. It goes to the app notice after the page was
+// left or while another tab is shown.
+const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError(() => !props.shown)
 // What the last send came to. It is a result, not an error: an end nobody can know is neither a failure
 // nor a success. It stays until Dismiss, the next change or the next send, on this device only.
 const sendEnd = ref<SendEnd | null>(null)
@@ -325,7 +245,13 @@ const barErrors = computed(() => [
   ...saveErrors.value,
   ...Object.entries(errors.value).map(([path, message]) => ({ path, message })),
 ].map((err: FieldError & { name?: string }) => ({ ...err, name: err.name ?? settingName(err.path, schema.value) })))
-const valid = computed(() => !schemaPending.value && Object.keys(errors.value).length === 0)
+const valid = computed(() =>
+  !schemaPending.value && !templateBusy.value && Object.keys(errors.value).length === 0)
+// Why no template can be added or removed now.
+const templatesOff = computed(() => {
+  if (saving.value || sending.value) return 'Off while settings are saved or sent.'
+  return templateBusy.value || store.loading ? 'Off until the page is up to date.' : undefined
+})
 
 const lineEdit = computed(() => ({
   overrides: overridesData.value,
@@ -334,17 +260,20 @@ const lineEdit = computed(() => ({
   sources: store.inheritedSources,
   errors: { ...refusedKeys.value, ...errors.value },
   unfinished: Object.keys(incomplete.value),
-  disabled: saving.value,
+  disabled: saving.value || templateBusy.value,
 }))
 
 // The body without a line's value.
 const without = (path: ConfigPath) => deleteAt(overridesData.value, path, overridesHeld.value)
 
+// A saved list of actions that sets addresses, or none, is the device's own: the mask reads the same for
+// any addresses, so it never counts as equal to the template's.
+const holdsAddresses = (kept: unknown) =>
+  Array.isArray(kept) && kept.some((action) => isSettings(action) && action.secret_urls !== undefined)
 function setLine(path: ConfigPath, value: unknown) {
   const kept = getAt(overridesHeld.value, path)
   const inherited = hasAt(store.inherited, path) && sameValue(getAt(store.inherited, path), value)
-  // The address mask reads the same for any addresses, so a saved value that holds it is never the template's.
-  const own = kept !== undefined && (sameValue(kept, value) || JSON.stringify(kept).includes(SAVED_SECRET_MASK))
+  const own = kept !== undefined && (sameValue(kept, value) || holdsAddresses(kept))
   overridesData.value = inherited && !own
     ? without(path)
     : setAt(overridesData.value, path, value)
@@ -447,8 +376,8 @@ async function handleRefresh() {
   await loadPage()
 }
 
-// The button reads the device too. The reloads after a write fetch only what the manager holds.
-function refreshPressed() {
+// "Read again" reads the device and the page. The reloads after a write fetch only what the manager holds.
+function readAgain() {
   if (!deviceBusy(deviceId.value)) void readSettingsOf(deviceId.value)
   table.value?.reloadSchema()
   void handleRefresh()
@@ -485,80 +414,31 @@ function handleExtra(values: unknown) {
   readingExtra.value = isSettings(values) ? values : null
 }
 
-// "Read from device".
-function handleRead() {
-  if (!deviceBeingRead.value) void readSettingsOf(deviceId.value)
-}
-
-function closeAddTemplate() {
-  showAddTemplate.value = false
-  addIdError.value = ''
-  clearAddError()
-}
-
-// Typing another id drops both the empty-id message and a failure of the last add.
-function onTemplateIdInput() {
-  addIdError.value = ''
-  clearAddError()
-}
-
 // A failure or an apply result that arrives after the page moved to another device is still shown:
 // the apply changed a physical device. The error panel names its device in its context line, and the
 // result card names it when it is not the device on screen.
-// True from the click until the add and its refresh are done. Add is off meanwhile, so two adds never
-// overlap: a second add failing could otherwise hide the first one's failed refresh.
-const addingTemplate = ref(false)
 
-async function handleAddTemplate() {
-  if (addingTemplate.value) return
-  clearAddError()
-  if (!newTemplateId.value) {
-    addIdError.value = 'Template ID is required'
-    return
-  }
-  addIdError.value = ''
-
+// Stores one added or removed template at once; nothing is sent to the device. True when it was stored and
+// this device is still shown.
+async function changeTemplate(what: 'add' | 'remove', template: { id: number }): Promise<boolean> {
+  if (templateBusy.value) return false
   const id = deviceId.value
   const generation = routeGeneration
-  addingTemplate.value = true
-  try {
-    await store.addTemplate(
-      id, 
-      newTemplateId.value, 
-      newTemplatePosition.value === null ? undefined : newTemplatePosition.value
-    )
-    if (routeGeneration !== generation) return
-    await handleRefresh()
-    if (routeGeneration !== generation) return
-    showAddTemplate.value = false
-    newTemplateId.value = null
-    newTemplatePosition.value = null
-  } catch (e: any) {
-    const context = { action: 'Add template', resource: 'Device', resourceId: id }
-    if (routeGeneration !== generation || !showAddTemplate.value) {
-      // The dialog was closed (cancelled, or left with the old device): nothing shows its panel, so
-      // the failure goes to the page panel, which names the device.
-      setActionError(e, context)
-      return
-    }
-    setAddError(e, context)
-  } finally {
-    if (routeGeneration === generation) addingTemplate.value = false
-  }
-}
-
-async function handleRemoveTemplate(templateId: number) {
-  if (!confirm('Remove this template from the device?')) return
-
+  templateBusy.value = true
   clearActionError()
-  const id = deviceId.value
-  const generation = routeGeneration
   try {
-    await store.removeTemplate(id, templateId)
-    if (routeGeneration !== generation) return
+    await (what === 'add' ? store.addTemplate(id, template.id) : store.removeTemplate(id, template.id))
+    if (routeGeneration !== generation) {
+      wroteLate(id)
+      return false
+    }
     await handleRefresh()
+    return routeGeneration === generation
   } catch (e: any) {
-    setActionError(e, { action: 'Remove template', resource: 'Device', resourceId: id })
+    setActionError(e, { action: what === 'add' ? 'Add template' : 'Remove template', resource: 'Device', resourceId: id })
+    return false
+  } finally {
+    if (routeGeneration === generation) templateBusy.value = false
   }
 }
 
@@ -721,12 +601,7 @@ watch(deviceId, (next, previous) => {
   saved.value = false
   saveErrors.value = []
   refusedKeys.value = {}
-  showAddTemplate.value = false
-  addingTemplate.value = false
-  newTemplateId.value = null
-  newTemplatePosition.value = null
-  addIdError.value = ''
-  clearAddError()
+  templateBusy.value = false
   clearActionError()
   sendEnd.value = null
   sending.value = false
@@ -754,38 +629,4 @@ watch(deviceId, (next, previous) => {
 .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; }
 .state { text-align: center; color: #64748b; padding: 32px; }
 .state.error { color: #b91c1c; }
-
-.field-error { color: #b91c1c; font-size: 13px; margin-top: 4px; }
-
-.status-card { background: #f9fafb; }
-.status-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-.status-label { font-weight: 600; min-width: 120px; }
-.badge { padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: #e2e8f0; color: #334155; }
-.badge.success { background: #dcfce7; color: #065f46; }
-.badge.warning { background: #fef3c7; color: #92400e; }
-
-.header-row { display: flex; align-items: center; margin-bottom: 16px; }
-.header-row h2 { margin: 0; font-size: 16px; }
-
-.empty-state { padding: 24px; text-align: center; color: #64748b; background: #f9fafb; border-radius: 6px; }
-
-.templates-list { display: flex; flex-direction: column; gap: 8px; }
-.template-item { display: flex; align-items: center; gap: 12px; padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; }
-.template-order { font-weight: 600; color: #64748b; min-width: 24px; }
-.template-info { flex: 1; }
-.template-name { font-weight: 600; margin-bottom: 4px; }
-.template-meta { display: flex; gap: 6px; }
-
-.pill { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #e0e7ff; color: #3730a3; }
-
-.btn-icon { padding: 4px 8px; border: none; background: #fee2e2; color: #991b1b; border-radius: 4px; cursor: pointer; font-size: 18px; line-height: 1; }
-.btn-icon:hover { background: #fecaca; }
-
-.modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal { background: white; padding: 24px; border-radius: 8px; max-width: 500px; width: 90%; }
-.modal h2 { margin-top: 0; }
-.form-group { margin-bottom: 16px; }
-.form-group label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 14px; }
-.form-input { width: 100%; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; }
-.modal-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 16px; }
 </style>

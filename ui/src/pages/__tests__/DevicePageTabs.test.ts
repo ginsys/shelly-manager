@@ -300,7 +300,7 @@ describe('Device page tabs', () => {
     expect(wrapper.find('[data-testid="reading-stale"]').exists()).toBe(true)
 
     const refresh = async () => {
-      await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+      await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Read again')!.trigger('click')
       await flushPromises()
     }
     // The reading from before the apply is no later one.

@@ -11,9 +11,6 @@
       >
         Create template from this import
       </button>
-      <button class="btn" data-testid="reading-read" :disabled="readBusy || applyBusy" @click="emit('read')">
-        {{ readBusy ? 'Reading...' : 'Read from device' }}
-      </button>
     </div>
     <CreateTemplateFromImportDialog v-if="showFromImport" :device-id="deviceId" @close="showFromImport = false" />
 
@@ -21,7 +18,7 @@
     <div v-if="readError" class="error" role="alert" data-testid="reading-error">{{ readError }}</div>
     <div v-if="loadError" class="error" data-testid="reading-load-error">{{ loadError }}</div>
     <div v-if="namesMissing" class="note" role="status" data-testid="reading-names-missing">
-      The names of the settings could not be loaded. Click Refresh to try again.
+      The names of the settings could not be loaded. Press Read again to try again.
     </div>
 
     <div v-if="hasReading" data-testid="reading">
@@ -80,16 +77,14 @@ import { formReading, isHidden, schemaAt, settingName } from '@/utils/reading'
 // the device, so a late answer for the device shown before reaches a card that is gone.
 const props = defineProps<{
   deviceId: number | string
-  // A read by the button runs, and why the last one failed.
-  readBusy?: boolean
+  // Why the last read failed.
   readError?: string
-  // An apply changed the device after the reading shown; applyBusy while it still runs.
+  // An apply changed the device after the reading shown.
   applyNote?: string
-  applyBusy?: boolean
 }>()
 // shown: the card now shows the reading of this date. extra: what the reading on the card holds that
 // the model has no setting for, null where the card shows no reading.
-const emit = defineEmits<{ read: []; shown: [date: string | null]; extra: [values: unknown] }>()
+const emit = defineEmits<{ shown: [date: string | null]; extra: [values: unknown] }>()
 const namesMissing = ref(false)
 
 const stored = ref<StoredDeviceConfig | null>(null)
@@ -162,7 +157,7 @@ async function fill(seq: number, answered?: StoredDeviceConfig, again = false): 
         if (!again) return fill(seq, answered, true)
         row = after
         typed = null
-        failure = 'The stored settings keep changing. Click Refresh to read them again.'
+        failure = 'The stored settings keep changing. Press Read again to read them again.'
       }
     } catch (e: any) {
       typed = null
