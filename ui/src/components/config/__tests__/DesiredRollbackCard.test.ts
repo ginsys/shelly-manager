@@ -119,6 +119,19 @@ describe('DesiredRollbackCard', () => {
       expect(rows[2]).toContain('What changed is not known')
     })
 
+    it('shows a password that a version added or removed, without its value', async () => {
+      const { rows } = await texts([
+        version(5, stored({ mqtt: { server: 'a' } })),
+        version(4, stored({ mqtt: { server: 'a', pass: MASK } })),
+        version(3, stored({ mqtt: { server: 'a' } })),
+      ])
+
+      for (const row of rows.slice(0, 2)) {
+        expect(row).toMatch(/Mqtt › Pass:\s*changed, not shown/)
+        expect(row).not.toContain('**')
+      }
+    })
+
     it('marks the newest version as wanted now where it is what is wanted, and gives it no button', async () => {
       const { wrapper, rows } = await texts(
         [version(5, stored(current)), version(4, stored({ wifi: { ssid: 'old' } }))],

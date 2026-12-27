@@ -163,7 +163,7 @@ const rows = computed(() => versions.value.map((v, i) => {
   const text = parseVersion(v.new_desired)
   const before = older ? parseVersion(older.new_desired) : null
   const changes = text && before
-    ? diffDesired(text, before).map(({ path, from, to }) => ({ path, expected: from, actual: to }))
+    ? diffDesired(text, before, true).map(({ path, from, to }) => ({ path, expected: from, actual: to }))
     : null
   return { v, text, changes, earliest: !older }
 }))

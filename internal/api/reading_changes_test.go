@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -229,16 +231,24 @@ func TestGetConfigHistory_ChangedSettings(t *testing.T) {
 	w := historyRequest(t, h, id)
 	rows := historyRows(t, w) // newest first: the restore, the edit, the second read, the first
 	require.Len(t, rows, 4)
-	assert.NotContains(t, rows[0], "changed_settings", "an edit is no read")
-	assert.NotContains(t, rows[1], "changed_settings", "an edit is no read")
-	assert.NotContains(t, rows[3], "changed_settings", "the first read has nothing before it")
+	assert.NotContains(t, rows[0], "read", "an edit is no read")
+	assert.NotContains(t, rows[1], "read", "an edit is no read")
+	assert.JSONEq(t, `{"first":true,"compared":false}`, string(rows[3]["read"]), "the first read has nothing before it")
 
 	var settings []struct {
 		Path     string `json:"path"`
 		Expected any    `json:"expected"`
 		Actual   any    `json:"actual"`
 	}
-	require.NoError(t, json.Unmarshal(rows[2]["changed_settings"], &settings), w.Body.String())
+	var found struct {
+		Compared bool            `json:"compared"`
+		Settings json.RawMessage `json:"settings"`
+		Own      []string        `json:"own"`
+	}
+	require.NoError(t, json.Unmarshal(rows[2]["read"], &found), w.Body.String())
+	assert.True(t, found.Compared)
+	assert.Empty(t, found.Own)
+	require.NoError(t, json.Unmarshal(found.Settings, &settings), w.Body.String())
 	values := map[string][2]any{}
 	for _, s := range settings {
 		values[s.Path] = [2]any{s.Expected, s.Actual}
@@ -249,6 +259,84 @@ func TestGetConfigHistory_ChangedSettings(t *testing.T) {
 		"relay.relays.0.name":  {"Lamp", "Heater"},
 	}, values)
 	assert.NotContains(t, w.Body.String(), "wifi-key")
+}
+
+// What the history route says of the newest read, over rows as this and earlier versions stored them.
+func TestGetConfigHistory_ReadFound(t *testing.T) {
+	// store writes a row as it is, one second after the newest one.
+	store := func(t *testing.T, h *Handler, action, before, after, changes string) {
+		t.Helper()
+		row := newestRow(t, h)
+		row.ID, row.Action, row.CreatedAt = 0, action, row.CreatedAt.Add(time.Second)
+		row.OldConfig, row.NewConfig = json.RawMessage(before), json.RawMessage(after)
+		row.Changes = json.RawMessage(changes)
+		require.NoError(t, h.DB.GetDB().Create(&row).Error)
+	}
+	newest := func(t *testing.T, h *Handler, id string) string {
+		t.Helper()
+		return string(historyRows(t, historyRequest(t, h, id))[0]["read"])
+	}
+	const some = `[{"path":"unixtime"}]`
+	later := strings.Replace(plugReading, "1000", "2000", 1)
+
+	t.Run("a row of a new clock only found no setting changed", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(plugReading)
+		store(t, h, "import", plugReading, later, some)
+
+		assert.JSONEq(t, `{"compared":true}`, newest(t, h, id))
+	})
+
+	t.Run("a value that an edit stored is no reading before", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(plugReading)
+		store(t, h, "updated", plugReading, later, "null")
+		store(t, h, "import", later, plugChanged, some)
+
+		assert.JSONEq(t, `{"compared":false}`, newest(t, h, id))
+	})
+
+	t.Run("a setting with no name in the form is named beside the others", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(strings.Replace(plugReading, `{`, `{"vendor_mode":1,`, 1))
+		read(strings.Replace(plugChanged, `{`, `{"vendor_mode":2,`, 1))
+
+		got := newest(t, h, id)
+		assert.Contains(t, got, `"own":["vendor_mode"]`)
+		assert.Contains(t, got, `"led.power_indication"`)
+	})
+
+	t.Run("a setting with no name in the form is named where it is the only one", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(strings.Replace(plugReading, `{`, `{"vendor_mode":1,`, 1))
+		read(strings.Replace(plugReading, `{`, `{"vendor_mode":2,`, 1))
+
+		assert.JSONEq(t, `{"compared":true,"own":["vendor_mode"]}`, newest(t, h, id))
+	})
+
+	t.Run("a switch is named by its number, not its place", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(`{"sys":{},"switch:1":{"id":1,"name":"Pump"}}`)
+		read(`{"sys":{},"switch:1":{"id":1,"name":"Boiler"}}`)
+
+		assert.Contains(t, newest(t, h, id), `"relay.relays.1.name"`)
+	})
+
+	t.Run("the oldest row of a short answer is not taken for the first read", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(plugReading)
+		row := newestRow(t, h)
+		row.ID, row.CreatedAt = 0, row.CreatedAt.Add(time.Second)
+		require.NoError(t, h.DB.GetDB().Create(&row).Error)
+
+		req := mux.SetURLVars(httptest.NewRequest("GET", "/api/v1/devices/1/config/history?limit=1", nil),
+			map[string]string{"id": id})
+		w := httptest.NewRecorder()
+		h.GetConfigHistory(w, req)
+		rows := historyRows(t, w)
+		require.Len(t, rows, 1)
+		assert.JSONEq(t, `{"compared":false}`, string(rows[0]["read"]))
+	})
 }
 
 func newestRow(t *testing.T, h *Handler) configuration.ConfigHistory {

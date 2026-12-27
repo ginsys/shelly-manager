@@ -44,7 +44,13 @@ function flatten(tree: Record<string, any>) {
 const isEmptyContainer = (value: unknown) =>
   (Array.isArray(value) && value.length === 0) || (isSettings(value) && Object.keys(value).length === 0)
 
-export function diffDesired(target: Record<string, any>, current: Record<string, any>): DiffLine[] {
+// stored says that current is a stored version too: both sides then hold every secret masked, so a mask
+// that only one side has is a secret added or removed.
+export function diffDesired(
+  target: Record<string, any>,
+  current: Record<string, any>,
+  stored = false,
+): DiffLine[] {
   const t = flatten(target)
   const c = flatten(current)
   const masked = [...t.values()].filter((l) => l.value === SAVED_SECRET_MASK).map((l) => l.path)
@@ -52,9 +58,9 @@ export function diffDesired(target: Record<string, any>, current: Record<string,
   for (const [key, { path, value }] of t) {
     const there = c.get(key)
     if (!there) {
-      if (value !== SAVED_SECRET_MASK) lines.push({ path: path.join('.'), kind: 'added', to: value })
+      if (stored || value !== SAVED_SECRET_MASK) lines.push({ path: path.join('.'), kind: 'added', to: value })
     } else if (JSON.stringify(there.value) !== JSON.stringify(value)) {
-      if (!(value === SAVED_SECRET_MASK && isEmptyContainer(there.value))) {
+      if (stored || !(value === SAVED_SECRET_MASK && isEmptyContainer(there.value))) {
         lines.push({ path: path.join('.'), kind: 'changed', from: there.value, to: value })
       }
     }

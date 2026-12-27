@@ -174,9 +174,11 @@ record (online while it was seen recently) and whether a difference was found, a
   - **What was set here**: the versions of the desired configuration, newest first, each with what it changed.
     **Go back to this** rolls back to a version. **wanted now** marks the newest one where it is what Shelly Manager
     is set to send; it does not say what the device has.
-  - **What the device had**: the first read and each read that found a change. Where a change cannot be named in the
-    words of the form, the device's own names are shown.
-  - Anything else that was stored (a template, an edit, settings that a read replaced) is under **Other stored
+  - **What the device had**: the first read and each read that found a change, in the words of the form. Where the
+    form has no name for a change, the device's own name is shown; for a first-generation device this includes a
+    section that the form does not have. **Show** holds everything that the read stored. Only the newest 50 stored
+    records are listed.
+  - Anything else that was stored (a template, an edit, settings that a read replaced, a read that changed no setting) is under **Other stored
     records**.
 
 An edit that is not saved stays while you look at another tab. It is dropped when you leave the device page. The old
