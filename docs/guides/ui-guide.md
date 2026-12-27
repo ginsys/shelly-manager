@@ -172,9 +172,9 @@ seen recently shows as **not seen recently**; any other recorded status is shown
   - **This device**: the name, the model, the address and the hardware address. The name is the only thing to change
     here: type, then press Enter or **Save**; Escape or **Cancel** drops what you typed. It is the name in Shelly
     Manager. Where the last read found another name stored on the device, a line says so.
-  - **Now**: what the device answers when the page asks it, and when it asked.
+  - **Now**: what the device answers when the page asks it, and the time of that answer.
   - **Settings**: whether a difference was found. For up to three settings it says what is **wanted now** (what
-    Shelly Manager is set to send) and what the device has; a changed secret is not shown.
+    Shelly Manager is set to send) and what the device has. Of a secret, or of a whole section, it names the setting and shows no value.
   - **How Shelly Manager reaches it**: the address and the stored login, which **change** opens.
   - **About**: the firmware, when the device was added, its last answer and what it can do.
 - **Settings** (`/devices/:id/settings`): the settings table, templates, overrides, **Apply Config** and the

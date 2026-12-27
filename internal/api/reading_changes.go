@@ -133,13 +133,10 @@ func (h *Handler) readFound(row configuration.ConfigHistory, older *configuratio
 
 // ownChanges gives the settings that differ between two readings, under the device's own names.
 func (h *Handler) ownChanges(before, after json.RawMessage) []string {
-	var documents [2]json.RawMessage
-	for i, reading := range []json.RawMessage{before, after} {
-		document, err := listsAsObjects(configuration.WithoutReadingNoise(reading), true)
-		if err != nil {
-			return nil
-		}
-		documents[i] = document
+	documents, err := listsAsObjects(configuration.WithoutReadingNoise(before),
+		configuration.WithoutReadingNoise(after), true)
+	if err != nil {
+		return nil
 	}
 	var paths []string
 	for _, difference := range h.Service.ConfigSvc.CompareDocuments(documents[0], documents[1]) {
@@ -165,7 +162,7 @@ func readAt(reading json.RawMessage) string {
 // changedSettings compares two readings in their typed form, without the raw part. It gives nil
 // where one of them cannot be converted or nothing differs.
 func (h *Handler) changedSettings(before, after json.RawMessage, device *database.Device, byID bool) json.RawMessage {
-	var documents [2]json.RawMessage
+	var encoded [2]json.RawMessage
 	for i, reading := range []json.RawMessage{before, after} {
 		typed, _, err := h.convertToTypedConfig(configuration.WithoutReadingNoise(reading), device)
 		if err != nil {
@@ -174,13 +171,13 @@ func (h *Handler) changedSettings(before, after json.RawMessage, device *databas
 			return nil
 		}
 		typed.Raw = nil
-		encoded, err := typed.ToJSON()
-		if err != nil {
+		if encoded[i], err = typed.ToJSON(); err != nil {
 			return nil
 		}
-		if documents[i], err = listsAsObjects(encoded, byID); err != nil {
-			return nil
-		}
+	}
+	documents, err := listsAsObjects(encoded[0], encoded[1], byID)
+	if err != nil {
+		return nil
 	}
 	differences := h.Service.ConfigSvc.CompareDocuments(documents[0], documents[1])
 	if len(differences) == 0 {
@@ -195,22 +192,45 @@ func (h *Handler) changedSettings(before, after json.RawMessage, device *databas
 	return maskChanges(out)
 }
 
-// listsAsObjects writes a document with every list as an object, so that a difference names the one
-// value in a list that changed and not the whole list. An item is keyed by its position, or, where
-// byID is set and every item of its list has an id of its own, by that id: a caller without the
-// reading can then still name it.
-func listsAsObjects(encoded []byte, byID bool) (json.RawMessage, error) {
-	var document any
-	if err := json.Unmarshal(encoded, &document); err != nil {
-		return nil, err
+// listsAsObjects writes two documents with every list as an object, so that a difference names the
+// one value in a list that changed and not the whole list. An item is keyed by its position, or,
+// where byID is set, by its id: a caller without the reading can then still name it. A list is keyed
+// by id only where each of its items has an id of its own in both documents.
+func listsAsObjects(before, after []byte, byID bool) (out [2]json.RawMessage, err error) {
+	var documents [2]any
+	for i, encoded := range [2][]byte{before, after} {
+		if err = json.Unmarshal(encoded, &documents[i]); err != nil {
+			return out, err
+		}
 	}
-	var index func(any) any
-	index = func(value any) any {
+	// The lists to key by position, by their place; the items of a list share one place.
+	byPosition := map[string]bool{}
+	var mark func(string, any)
+	mark = func(place string, value any) {
+		switch v := value.(type) {
+		case []any:
+			if ownIDs(v) == nil {
+				byPosition[place] = true
+			}
+			for _, item := range v {
+				mark(place+".*", item)
+			}
+		case map[string]any:
+			for key, item := range v {
+				mark(place+"."+key, item)
+			}
+		}
+	}
+	for _, document := range documents {
+		mark("", document)
+	}
+	var index func(string, any) any
+	index = func(place string, value any) any {
 		switch v := value.(type) {
 		case []any:
 			object := make(map[string]any, len(v))
 			var ids []string
-			if byID {
+			if byID && !byPosition[place] {
 				ids = ownIDs(v)
 			}
 			for i, item := range v {
@@ -218,17 +238,22 @@ func listsAsObjects(encoded []byte, byID bool) (json.RawMessage, error) {
 				if ids != nil {
 					key = ids[i]
 				}
-				object[key] = index(item)
+				object[key] = index(place+".*", item)
 			}
 			return object
 		case map[string]any:
 			for key, item := range v {
-				v[key] = index(item)
+				v[key] = index(place+"."+key, item)
 			}
 		}
 		return value
 	}
-	return json.Marshal(index(document))
+	for i, document := range documents {
+		if out[i], err = json.Marshal(index("", document)); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
 }
 
 // ownIDs gives the id of every item of a list, or nil where one has none or two share one.

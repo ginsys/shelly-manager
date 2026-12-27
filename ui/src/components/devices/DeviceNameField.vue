@@ -32,6 +32,8 @@ const props = defineProps<{
   device: Device
   // The card is on screen.
   shown: boolean
+  // What the save stored.
+  saved: (device: Device) => void
   reload: () => Promise<unknown>
   // Where the failure of an edit goes that is no longer in the field.
   pageError: (err: unknown, context: ErrorContext) => void
@@ -75,7 +77,7 @@ async function save() {
   clearError()
   const id = String(props.device.id)
   try {
-    await updateDevice(id, { name: mine.text, updated_at: mine.updatedAt })
+    props.saved(await updateDevice(id, { name: mine.text, updated_at: mine.updatedAt }))
     await props.reload()
     // A late answer touches only the edit it was opened for.
     if (edit.value === mine) close()

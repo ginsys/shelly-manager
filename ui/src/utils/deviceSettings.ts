@@ -1,4 +1,22 @@
-// What the settings text of a device record says (the device routes return it with the password masked).
+// What the settings of a device say, and how the Overview writes them.
+import { isHidden } from '@/utils/reading'
+
+const secretName = /pass|psk|secret|token|key/i
+
+const holdsValues = (value: unknown) =>
+  value !== null && typeof value === 'object' &&
+  !(Array.isArray(value) && value.every((item) => item === null || typeof item !== 'object'))
+
+// Whether a difference is written with its two values: not for a secret, not for a whole section.
+export function writtenAs(change: { path: string; expected?: unknown; actual?: unknown }): 'values' | 'secret' | 'section' {
+  const name = change.path.slice(change.path.lastIndexOf('.') + 1)
+  const redacted = change.expected === '[redacted]' || change.actual === '[redacted]'
+  if (secretName.test(name) || isHidden(change) || redacted) return 'secret'
+  return holdsValues(change.expected) || holdsValues(change.actual) ? 'section' : 'values'
+}
+
+// The settings text of a record is there and cannot be read, so it says nothing of a login.
+export const unreadable = (settings: string | undefined) => !!settings && parse(settings) === null
 
 function parse(settings: string | undefined): any {
   try {
