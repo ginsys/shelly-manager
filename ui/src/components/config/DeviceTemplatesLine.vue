@@ -154,7 +154,7 @@ async function store(what: 'add' | 'remove', template: Named, at: number) {
   const made = stored || props.templates.some(t => t.id === template.id) === (what === 'add')
   said.value = made
     ? `${template.name} ${what === 'add' ? 'added' : 'removed'}${stored ? '' : ', with an error'}. Not on the device yet.`
-    : `${what === 'add' ? 'Adding' : 'Removing'} ${template.name} failed.`
+    : `${what === 'add' ? 'Adding' : 'Removing'} ${template.name} gave an error.`
 }
 function remove(template: Named, at: number) {
   if (!props.off) void store('remove', template, at)
