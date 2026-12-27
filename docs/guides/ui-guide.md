@@ -224,7 +224,8 @@ beside it. To stop setting a value on this device, empty the box, pick **Inherit
 A list of values, such as schedule rules, takes one value per line; **Use an empty list** sets none over the rules of
 a template. **Actions** are one box of JSON in their own group. A saved address shows as `********`, which stands for
 the saved addresses only while the action keeps its name and channel. To add an address, rename the action or move
-it to another channel, enter all its addresses again; until then saving is off.
+it to another channel, enter all its addresses again; until then saving is off. To stop setting the addresses of one
+action, take its `secret_urls` out of the box.
 
 Something set on this device that the table cannot edit still has its line, with **Reset** (**Reset the list** for a
 list whose channels cannot be told apart). **Reset everything set on this device** below the table marks all of it

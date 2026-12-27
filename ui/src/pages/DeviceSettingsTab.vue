@@ -45,7 +45,7 @@
       :read-error="lastRead?.failed ? lastRead.reason : undefined"
       :edit="lineEdit"
       @read="handleRead"
-      @schema="schema = $event"
+      @schema="schema = $event; schemaPending = false"
       @set="setLine"
       @reset="resetLine"
       @incomplete="setIncomplete"
@@ -187,8 +187,8 @@ import { useError } from '@/composables/useError'
 import { usePageError, useLateResult } from '@/composables/useNotice'
 import SettingsChangeBar from '@/components/config/SettingsChangeBar.vue'
 import {
-  deleteAt, formErrorKey, getAt, hasAt, isSettings, nullRemovedSecrets, pathKey, sameValue, savedAddressErrors, setAt,
-  validateOverrides,
+  deleteAt, formErrorKey, getAt, hasAt, isSettings, nullRemovedSecrets, pathKey, sameValue, SAVED_SECRET_MASK,
+  savedAddressErrors, setAt, validateOverrides,
   type ConfigPath,
 } from '@/utils/config-form'
 import { settingName, settingsChanges } from '@/utils/settingsChanges'
@@ -213,6 +213,9 @@ const deviceId = computed<number | string>(() => route.params.id as string)
 const overridesData = ref<Record<string, any>>({})
 // The schema of the device, which the table loads.
 const schema = ref<ConfigSchema | null>(null)
+// True until the table's first answer about it. Save waits: a clear sent before then skips the check for
+// required passwords.
+const schemaPending = ref(true)
 const table = ref<InstanceType<typeof DeviceSettingsTable> | null>(null)
 const saving = ref(false)
 // Lines whose box holds no complete number.
@@ -276,7 +279,11 @@ const changes = computed(() => {
     { before: limit(overridesHeld.value), after: limit(overridesData.value) })
 })
 // An unfinished number is a change not saved, although the body holds the saved value.
-const changed = computed(() => changes.value.length > 0 || Object.keys(incomplete.value).length > 0)
+// A saved section without a setting is in no change line, and "Reset everything" still has to remove it.
+const emptied = computed(() =>
+  Object.keys(overridesData.value).length === 0 && Object.keys(overridesHeld.value).length > 0)
+const changed = computed(() =>
+  emptied.value || changes.value.length > 0 || Object.keys(incomplete.value).length > 0)
 watch(changed, (now) => {
   emit('editing', now)
   if (now) {
@@ -318,7 +325,7 @@ const barErrors = computed(() => [
   ...saveErrors.value,
   ...Object.entries(errors.value).map(([path, message]) => ({ path, message })),
 ].map((err: FieldError & { name?: string }) => ({ ...err, name: err.name ?? settingName(err.path, schema.value) })))
-const valid = computed(() => Object.keys(errors.value).length === 0)
+const valid = computed(() => !schemaPending.value && Object.keys(errors.value).length === 0)
 
 const lineEdit = computed(() => ({
   overrides: overridesData.value,
@@ -336,7 +343,9 @@ const without = (path: ConfigPath) => deleteAt(overridesData.value, path, overri
 function setLine(path: ConfigPath, value: unknown) {
   const kept = getAt(overridesHeld.value, path)
   const inherited = hasAt(store.inherited, path) && sameValue(getAt(store.inherited, path), value)
-  overridesData.value = inherited && !(kept !== undefined && sameValue(kept, value))
+  // The address mask reads the same for any addresses, so a saved value that holds it is never the template's.
+  const own = kept !== undefined && (sameValue(kept, value) || !!JSON.stringify(value)?.includes(SAVED_SECRET_MASK))
+  overridesData.value = inherited && !own
     ? without(path)
     : setAt(overridesData.value, path, value)
 }
@@ -707,6 +716,7 @@ watch(deviceId, (next, previous) => {
   store.reset()
   loadOverrides(null)
   schema.value = null
+  schemaPending.value = true
   saving.value = false
   saved.value = false
   saveErrors.value = []
