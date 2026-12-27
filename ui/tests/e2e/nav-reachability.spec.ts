@@ -205,6 +205,31 @@ test.describe('navigation reachability', () => {
     await expect(panel).toBeHidden()
   })
 
+  // Narrow screens (ginsys/shelly-manager#1089): the width is compared with the viewport that was
+  // asked for, not with window.innerWidth, which grows with a page that is too wide.
+  for (const width of [393, 800]) {
+    test(`at ${width} px the page fits the screen and every menu stays inside it`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 727 })
+      const firstOfEachMenu = menuEntries.filter((entry, i) => entry[0] !== menuEntries[i - 1]?.[0])
+      for (const [menu, item, path, heading] of firstOfEachMenu) {
+        await page.goto('/')
+        await expect(page.getByTestId('admin-key-btn')).toBeVisible()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(width)
+        await expect(page.getByTestId('admin-key-btn')).toBeInViewport()
+
+        await page.getByRole('button', { name: menu }).click()
+        const panel = page.locator('.nav-dropdown.open .dropdown-menu')
+        const box = (await panel.boundingBox())!
+        expect(box.x, `${menu} panel, left edge`).toBeGreaterThanOrEqual(0)
+        expect(box.x + box.width, `${menu} panel, right edge`).toBeLessThanOrEqual(width)
+
+        await panel.locator('.dropdown-item', { hasText: item }).click()
+        await expect(page).toHaveURL(new RegExp(`${path}$`))
+        await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+      }
+    })
+  }
+
   test('the top bar fits on one line at 1280 px', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/')

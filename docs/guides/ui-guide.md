@@ -13,7 +13,6 @@ The Shelly Manager UI provides a comprehensive, user-friendly interface for mana
 - [Plugin Management](#plugin-management)
 - [Metrics Dashboard](#metrics-dashboard)
 - [Notification System](#notification-system)
-- [Responsive Design](#responsive-design)
 - [Accessibility Features](#accessibility-features)
 - [Troubleshooting](#troubleshooting)
 
@@ -315,23 +314,12 @@ Home > Export & Import > Import History > Import Details
 
 ### Responsive Layout
 
-#### Desktop Layout (≥1024px)
-- **Sidebar Navigation**: Collapsible sidebar with full menu
-- **Main Content Area**: Full-width content with sidebars
-- **Action Panels**: Right-side panels for quick actions
-- **Modal Dialogs**: Large modals for complex operations
+The UI has one layout for every screen size. There is no separate phone design.
 
-#### Tablet Layout (768px - 1023px)
-- **Collapsible Sidebar**: Auto-hiding sidebar navigation
-- **Stacked Content**: Content areas stack vertically when needed
-- **Touch-Optimized**: Larger touch targets and spacing
-- **Swipe Gestures**: Support for swipe navigation
-
-#### Mobile Layout (≤767px)
-- **Bottom Navigation**: Primary navigation at bottom
-- **Full-Screen Views**: Content uses full screen width
-- **Mobile-First Forms**: Optimized form layouts for mobile
-- **Progressive Enhancement**: Essential features first
+- The top bar wraps to more rows when the screen is too narrow for one. Every link, menu and admin key button stays on screen.
+- At 768px and narrower, the menu links sit below the name and the admin key buttons, and an open menu is as wide as the top bar.
+- At 768px and narrower, some pages (Backup Management, Plugins, Metrics, the Provisioning Dashboard) stack their columns.
+- Pages with wide tables or filter rows can still be wider than a phone screen. Scroll sideways to see the rest.
 
 ## Export Management
 
@@ -778,74 +766,6 @@ Features:
 - **Condition Simulation**: Simulate trigger conditions
 - **Delivery Verification**: Verify notification delivery
 - **Performance Testing**: Test notification performance under load
-
-## Responsive Design
-
-### Breakpoint Strategy
-
-The UI uses a mobile-first responsive design strategy:
-
-```scss
-// Breakpoints
-$mobile: 320px;
-$tablet: 768px;
-$desktop: 1024px;
-$large: 1440px;
-
-// Media queries
-@media (min-width: $tablet) { /* Tablet styles */ }
-@media (min-width: $desktop) { /* Desktop styles */ }
-@media (min-width: $large) { /* Large screen styles */ }
-```
-
-### Component Responsiveness
-
-#### Form Components
-
-**Mobile Optimization**:
-- **Stacked Layout**: Form fields stack vertically on mobile
-- **Touch Targets**: Minimum 44px touch targets
-- **Input Optimization**: Appropriate input types for mobile keyboards
-- **Scroll Optimization**: Smooth scrolling and proper viewport handling
-
-**Tablet Optimization**:
-- **Two-Column Layout**: Forms use two-column layout when space allows
-- **Touch-Friendly**: Optimized for touch interaction
-- **Keyboard Support**: Full keyboard navigation support
-- **Orientation Support**: Adapts to portrait/landscape changes
-
-#### Table Components
-
-**Mobile Strategy**:
-- **Card Layout**: Tables transform to card layout on mobile
-- **Essential Data**: Show only essential columns on small screens
-- **Expandable Rows**: Tap to expand for full details
-- **Horizontal Scrolling**: Allow horizontal scrolling for complex tables
-
-**Tablet Strategy**:
-- **Condensed Layout**: Reduced padding and font sizes
-- **Touch-Friendly**: Larger touch targets for interactive elements
-- **Priority Columns**: Show most important columns first
-- **Overflow Handling**: Graceful handling of content overflow
-
-#### Dashboard Components
-
-**Responsive Grid**:
-```typescript
-// Grid configuration
-const gridConfig = {
-  mobile: { cols: 1, gap: 16 },
-  tablet: { cols: 2, gap: 20 },
-  desktop: { cols: 3, gap: 24 },
-  large: { cols: 4, gap: 32 }
-}
-```
-
-**Widget Adaptation**:
-- **Size Scaling**: Widgets scale appropriately for screen size
-- **Content Priority**: Most important content shown first
-- **Interaction Optimization**: Touch-friendly on mobile, hover on desktop
-- **Performance**: Reduced animation complexity on mobile
 
 ## Accessibility Features
 

@@ -212,10 +212,15 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 768px) {
+  /* the panel opens under its button, across the top bar, so it stays inside the screen */
+  .nav-dropdown {
+    position: static;
+  }
+
   .dropdown-menu {
-    min-width: 200px;
-    right: 0;
-    left: auto;
+    top: auto;
+    left: 12px;
+    right: 12px;
   }
 }
 </style>
