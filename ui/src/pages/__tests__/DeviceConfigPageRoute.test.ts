@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import DeviceConfigPage from '../DeviceSettingsTab.vue'
@@ -53,6 +53,9 @@ function buttonWithText(wrapper: ReturnType<typeof mount>, text: string) {
   if (!found) throw new Error(`no button with text "${text}"`)
   return found
 }
+
+// The app mounts one page at a time: a page an earlier test left behind would read its device again.
+enableAutoUnmount(afterEach)
 
 describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () => {
   beforeEach(() => {

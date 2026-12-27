@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import MainLayout from '@/layouts/MainLayout.vue'
 import DeviceSettingsTab from '../DeviceSettingsTab.vue'
 import * as configNewApi from '@/api/configNew'
 import { getStoredDeviceConfig, getTypedReading, readDeviceSettings } from '@/api/deviceConfig'
@@ -101,7 +102,8 @@ async function mountTab() {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/devices/:id', component: DeviceSettingsTab },
+      // As the app mounts it: the layout makes the page anew when the device changes.
+      { path: '/devices/:id', component: DeviceSettingsTab, meta: { devicePage: true } },
       { path: '/elsewhere/:id', component: { template: '<p />' } },
     ],
   })
@@ -110,7 +112,7 @@ async function mountTab() {
   // The test setup replaces document.body.appendChild, so `attachTo: document.body` would attach nothing.
   const host = document.createElement('div')
   document.body.append(host)
-  const wrapper = mount(RouterView, {
+  const wrapper = mount(MainLayout, {
     global: { plugins: [router], stubs: { ConfigEditor: true, ConfigView: true, RouterLink: true } },
     attachTo: host,
   })
@@ -379,6 +381,30 @@ describe('Save and send to device (ginsys/shelly-manager#1067)', () => {
     await flushPromises()
 
     expect(at(wrapper, 'send-to-device').exists()).toBe(false)
+    expect(at(wrapper, 'app-notice').text()).toContain('Saved here and sent to the device.')
+  })
+
+  it('shows the saved value where the person left before the save was written', async () => {
+    holdApply()
+    const { wrapper, router } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    // The read that checks for a change elsewhere stays open, so the write starts after the move.
+    let check: () => void = () => {}
+    api.getDeviceOverridesNew.mockImplementationOnce(() => new Promise((resolve) => {
+      check = () => resolve({ overrides: JSON.parse(JSON.stringify(saved)) } as never)
+    }) as never)
+    await press(wrapper)
+    await router.push('/devices/8')
+    await flushPromises()
+    await router.push('/devices/7')
+    await flushPromises()
+
+    check()
+    await flushPromises()
+
+    const toggle = wrapper.get('[data-group="mqtt"] button.toggle')
+    if (toggle.attributes('aria-expanded') === 'false') await toggle.trigger('click')
+    expect(wrapper.get<HTMLInputElement>('tr[data-path="mqtt.server"] input').element.value).toBe('other.example')
   })
 
   it('reads nothing for a page that was left, also where the next one has the same id', async () => {
@@ -403,6 +429,19 @@ describe('Save and send to device (ginsys/shelly-manager#1067)', () => {
     expect(end(wrapper).exists()).toBe(true)
 
     await type(wrapper, 'mqtt.server', 'fourth.example')
+
+    expect(end(wrapper).exists()).toBe(false)
+  })
+
+  it('drops an end at an edit that undoes the last open change', async () => {
+    const answer = holdApply()
+    const { wrapper } = await saveAndSend()
+    await type(wrapper, 'mqtt.server', 'third.example')
+    answer(ok)
+    await flushPromises()
+    expect(end(wrapper).exists()).toBe(true)
+
+    await type(wrapper, 'mqtt.server', 'other.example')
 
     expect(end(wrapper).exists()).toBe(false)
   })
@@ -464,6 +503,30 @@ describe('what a send writes beside the changes (ginsys/shelly-manager#1067)', (
 
     expect(at(wrapper, 'network-warning').exists()).toBe(warned)
     if (warned) expect(at(wrapper, 'network-warning').text()).toContain('Wi-Fi settings set here are sent too.')
+  })
+
+  it('warns of an unsent Wi-Fi password that neither the schema nor the reading names', async () => {
+    pending = true
+    saved = { ...SAVED, wifi: { password: '********' } }
+    comparison = { read_at: READ_AT, differs: 0, lines: [line('mqtt.server')] }
+    vi.mocked(getConfigSchema).mockRejectedValue(new Error('no schema'))
+
+    const { wrapper } = await mountTab()
+
+    expect(at(wrapper, 'send-network-warning').text()).toContain('Wi-Fi settings set here are sent too.')
+  })
+
+  it('says that an inherited setting without a comparison line is written too', async () => {
+    // Every path has its line but the inherited one, so no other setting can be the uncompared one.
+    api.getDesiredConfigNew.mockResolvedValue({
+      config: {}, sources: {}, inherited: { mqtt: { user: 'house' } }, inherited_sources: {},
+      comparison: { read_at: READ_AT, differs: 0, lines: PATHS.filter((path) => path !== 'mqtt.user').map((path) => line(path)) },
+    } as never)
+    const { wrapper } = await mountTab()
+
+    await type(wrapper, 'mqtt.server', 'other.example')
+
+    expect(also(wrapper)).toContain('Settings that could not be compared are written too.')
   })
 
   it('says that it is not known where the device was not read', async () => {

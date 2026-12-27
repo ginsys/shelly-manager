@@ -1,59 +1,73 @@
 import { describe, it, expect } from 'vitest'
 import { sendAnswered, sendFailed } from '../sendOutcome'
 
-const answer = (more: Record<string, unknown>) => ({ success: false, applied_count: 0, failed_count: 0, ...more })
+const NOTHING = 'Nothing was written to the device; it keeps what it has.'
+const MATCHES = 'to the device. What the device shows matches.'
+const UNCONFIRMED = 'Not known whether the device took it: it may have changed network and has not answered since. ' +
+  'Find it on its new network. Read the device again and look at the table.'
+const NOT_CONFIRMED = 'The device did not confirm all of it:'
+
+const REFUSED = 'mqtt: the device refused the write'
+const SHOWN = 'mqtt: the device did not confirm the write'
+const DIFFERS = 'verify mqtt.server: expected a, device has b'
+
+// The server's warnings on a send that needs a restart, and what stands under a result with and without one.
+const ASKED = ['Device reboot required to take effect', 'Other']
+const RESTARTED = ['The device was restarted.', 'Other']
+
+// Every end of an answered send, each after a save and without one. applied and failed are the server's counts.
+// after: the text when a save went before; alone: from "Send to device".
+const ANSWERED = [
+  { end: 'success', success: true, applied: 2, failed: 0, failures: [], kind: 'success', alone: `Sent ${MATCHES}`, after: `Saved here and sent ${MATCHES}`, lines: [], warnings: RESTARTED },
+  { end: 'success, nothing set here', success: true, applied: 0, failed: 0, failures: [], kind: 'success', alone: NOTHING, after: `Saved here. ${NOTHING}`, lines: [], warnings: RESTARTED },
+  { end: 'nothing set here, edited elsewhere meanwhile', success: false, applied: 0, failed: 0, failures: [], kind: 'failed', alone: NOTHING, after: `Saved here. ${NOTHING}`, lines: [], warnings: RESTARTED },
+  { end: 'edited elsewhere meanwhile', success: false, applied: 2, failed: 0, failures: [], kind: 'failed', alone: 'Sent, but the settings changed here meanwhile. Send again.', after: 'Saved here and sent, but the settings changed here meanwhile. Send again.', lines: [], warnings: RESTARTED },
+  { end: 'read back differs', success: false, applied: 2, failed: 0, failures: [DIFFERS], kind: 'failed', alone: 'Sent, but reading the device back does not match:', after: 'Saved here and sent, but reading the device back does not match:', lines: [DIFFERS], warnings: RESTARTED },
+  { end: 'nothing written, read back differs', success: false, applied: 0, failed: 0, failures: [DIFFERS], kind: 'failed', alone: 'Nothing was written to the device, and reading it back does not match:', after: 'Saved here. Nothing was written to the device, and reading it back does not match:', lines: [DIFFERS], warnings: RESTARTED },
+  { end: 'every write failed',success: false, applied: 0, failed: 1, failures: [REFUSED], kind: 'failed', alone: NOT_CONFIRMED, after: `Saved here. ${NOT_CONFIRMED}`, lines: [SHOWN], warnings: ASKED },
+  { end: 'one write of several failed', success: false, applied: 2, failed: 1, failures: [REFUSED], kind: 'failed', alone: NOT_CONFIRMED, after: `Saved here. ${NOT_CONFIRMED}`, lines: [SHOWN], warnings: ASKED },
+  { end: 'unconfirmed', success: false, unconfirmed: true, applied: 2, failed: 0, failures: [], kind: 'unconfirmed', alone: UNCONFIRMED, after: `Saved here. ${UNCONFIRMED}`, lines: [], warnings: ASKED },
+  { end: 'unconfirmed after a failed write', success: false, unconfirmed: true, applied: 0, failed: 1, failures: [REFUSED], kind: 'unconfirmed', alone: UNCONFIRMED, after: `Saved here. ${UNCONFIRMED}`, lines: [SHOWN], warnings: ASKED },
+]
+
+// An error answer. The server writes nothing before it sends one of the first seven.
+const NOT_SENT = [400, 401, 403, 404, 422, 429, 501]
+const UNKNOWN = [409, 500, 502, 504]
 
 describe('what came of a send (ginsys/shelly-manager#1067)', () => {
-  it.each([
-    [false, 'Sent to the device. What the device shows matches.'],
-    [true, 'Saved here and sent to the device. What the device shows matches.'],
-  ])('says a success, after a save: %s', (afterSave, text) => {
-    expect(sendAnswered(answer({ success: true, applied_count: 2 }), afterSave)).toMatchObject({ kind: 'success', text })
+  it.each(ANSWERED.flatMap((row) => [false, true].map((saved) => ({ ...row, saved }))))('answered: $end, after a save: $saved', (row) => {
+    const end = sendAnswered({
+      success: row.success, unconfirmed: row.unconfirmed, applied_count: row.applied, failed_count: row.failed,
+      failures: row.failures, requires_reboot: true, warnings: ASKED,
+    }, row.saved)
+
+    expect(end).toEqual({ kind: row.kind, text: row.saved ? row.after : row.alone, lines: row.lines, warnings: row.warnings })
   })
 
-  it.each([
-    [false, 'Nothing was written to the device; it keeps what it has.'],
-    [true, 'Saved here. Nothing was written to the device; it keeps what it has.'],
-  ])('does not say "sent" where nothing was written, after a save: %s', (afterSave, text) => {
-    expect(sendAnswered(answer({ success: true }), afterSave)).toMatchObject({ kind: 'success', text })
-  })
+  it('drops the server line that repeats "unconfirmed"', () => {
+    const end = sendAnswered({ success: false, unconfirmed: true, applied_count: 1, failed_count: 0, warnings: ['Applied, unconfirmed: no answer', 'Keep an eye on it'] }, false)
 
-  it('never says "sent" where it is not known, and drops the server line that says the same', () => {
-    const end = sendAnswered(answer({ unconfirmed: true, warnings: ['Applied, unconfirmed: no answer', 'Keep an eye on it'] }), false)
-
-    expect(end.kind).toBe('unconfirmed')
-    expect(end.text).toContain('Not known whether the device took it')
-    expect(end.text.toLowerCase()).not.toContain('sent')
     expect(end.warnings).toEqual(['Keep an eye on it'])
   })
 
-  it('says that the device was restarted in place of the line that asks for a restart', () => {
-    const end = sendAnswered(answer({ success: true, requires_reboot: true, warnings: ['Device reboot required to take effect', 'Other'] }), false)
+  it('leaves every other line of the server as it is', () => {
+    const lines = ['mqtt: something this page does not know', 'the device refused the write: mqtt']
 
-    expect(end.warnings).toEqual(['The device was restarted.', 'Other'])
-  })
-
-  it('keeps that line where a write failed, for then there was no restart', () => {
-    const end = sendAnswered(answer({ failed_count: 1, requires_reboot: true, warnings: ['Device reboot required to take effect'] }), false)
-
-    expect(end.warnings).toEqual(['Device reboot required to take effect'])
-  })
-
-  it.each([
-    [{ failed_count: 1 }, 'The device did not confirm all of it:'],
-    [{ failures: ['mqtt.server differs'] }, 'Sent, but reading the device back does not match:'],
-    [{}, 'Sent, but the settings changed here meanwhile. Send again.'],
-  ])('says what did not work of %j', (more, text) => {
-    expect(sendAnswered(answer(more), false)).toMatchObject({ kind: 'failed', text })
+    expect(sendAnswered({ success: false, applied_count: 1, failed_count: 2, failures: lines }, false).lines).toEqual(lines)
   })
 
   const refused = (status: number) => ({ isAxiosError: true, response: { status, data: { error: { message: 'No.' } } } })
+  const notKnown = (reason: string) => `Not known whether the device took it: ${reason}. Read the device again and look at the table.`
+  const ERRORS = [
+    ...NOT_SENT.map((status) => ({ error: `a ${status}`, thrown: refused(status), kind: 'failed', text: 'Not sent to the device: No.' })),
+    ...UNKNOWN.map((status) => ({ error: `a ${status}`, thrown: refused(status), kind: 'unconfirmed', text: notKnown('No') })),
+    { error: 'no answer', thrown: { isAxiosError: true, message: 'timeout of 130000ms exceeded' }, kind: 'unconfirmed', text: notKnown('no answer came back') },
+    { error: 'an answer that is not the API\'s', thrown: new Error('Failed to apply config'), kind: 'unconfirmed', text: notKnown('Failed to apply config') },
+  ]
 
-  it.each([400, 401, 403, 404, 422, 429, 501])('says "not sent" for a %i', (status) => {
-    expect(sendFailed(refused(status), false)).toMatchObject({ kind: 'failed', text: 'Not sent to the device: No.' })
-  })
+  it.each(ERRORS.flatMap((row) => [false, true].map((saved) => ({ ...row, saved }))))('not answered with a result: $error, after a save: $saved', (row) => {
+    const text = `${row.saved ? 'Saved here. ' : ''}${row.text}`
 
-  it.each([409, 500, 502, 504])('says "not known" for a %i', (status) => {
-    expect(sendFailed(refused(status), false).kind).toBe('unconfirmed')
+    expect(sendFailed(row.thrown, row.saved)).toEqual({ kind: row.kind, text, lines: [], warnings: [] })
   })
 })
