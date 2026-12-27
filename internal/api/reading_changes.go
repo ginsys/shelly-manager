@@ -3,7 +3,9 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
@@ -54,7 +56,7 @@ func (h *Handler) sinceBefore(config *configuration.DeviceConfig, device *databa
 		}
 		answer.Changed = true
 		answer.BeforeAt = readAt(row.OldConfig)
-		answer.Settings = h.changedSettings(row.OldConfig, config.Config, device)
+		answer.Settings = h.changedSettings(row.OldConfig, config.Config, device, false)
 	case len(h.Service.ConfigSvc.CompareDocuments(
 		configuration.WithoutReadingNoise(row.NewConfig), configuration.WithoutReadingNoise(config.Config))) > 0:
 		return nil
@@ -69,29 +71,77 @@ func (h *Handler) sinceBefore(config *configuration.DeviceConfig, device *databa
 // historyEntry is a row of the history route.
 type historyEntry struct {
 	configuration.ConfigHistory
-	// ChangedSettings is what a read found changed, as changedSettings gives it. It is left out on the
-	// rows of other actions and where there is no setting to name.
-	ChangedSettings json.RawMessage `json:"changed_settings,omitempty"`
+	// Read says what a read of the device found. Only the rows of reads have it.
+	Read *readFound `json:"read,omitempty"`
 }
 
-// historyEntries masks the rows of one device and names what each read found changed. The stored rows
-// are compared as they are, so a changed secret is listed.
-func (h *Handler) historyEntries(deviceID uint, rows []configuration.ConfigHistory) []historyEntry {
+// readFound is what a read found against the reading before it.
+type readFound struct {
+	First bool `json:"first,omitempty"` // no row of the device is older
+	// Compared is false where the row holds no reading before, so nothing is said to have changed.
+	Compared bool `json:"compared"`
+	// Settings are the changes under the names of the typed configuration, secrets masked.
+	Settings json.RawMessage `json:"settings,omitempty"`
+	// Own are changed paths, in the device's own names, that Settings does not hold.
+	Own []string `json:"own,omitempty"`
+}
+
+// historyEntries masks the newest rows of one device, at most limit, and says what each read found.
+// rows may hold one more, which only tells what was stored before the oldest row of the answer.
+func (h *Handler) historyEntries(deviceID uint, rows []configuration.ConfigHistory, limit int) []historyEntry {
 	device, err := h.Service.DB.GetDevice(deviceID)
 	if err != nil {
 		h.logger.WithFields(map[string]any{"device_id": deviceID, "error": err.Error()}).
-			Warn("Failed to read the device, so its history names no changed settings")
+			Warn("Failed to read the device, so its history names no setting of the form")
 	}
-	masked := maskConfigHistory(rows)
-	entries := make([]historyEntry, len(rows))
-	for i, row := range rows {
+	masked := maskConfigHistory(rows[:min(limit, len(rows))])
+	entries := make([]historyEntry, len(masked))
+	for i := range masked {
 		entries[i].ConfigHistory = masked[i]
-		// Only a read that was compared with the read before it has recorded changes.
-		if device != nil && row.Action == "import" && len(row.Changes) > 0 && string(row.Changes) != "null" {
-			entries[i].ChangedSettings = h.changedSettings(row.OldConfig, row.NewConfig, device)
+		if rows[i].Action != "import" {
+			continue
 		}
+		var older *configuration.ConfigHistory
+		if i+1 < len(rows) {
+			older = &rows[i+1]
+		}
+		entries[i].Read = h.readFound(rows[i], older, device)
 	}
 	return entries
+}
+
+// readFound says what the read of row found. older is the row stored before it, or nil. The stored
+// texts are compared as they are and masked afterwards, so a changed secret is listed.
+func (h *Handler) readFound(row configuration.ConfigHistory, older *configuration.ConfigHistory,
+	device *database.Device) *readFound {
+	noText := func(text json.RawMessage) bool { return len(text) == 0 || string(text) == "null" }
+	found := &readFound{First: older == nil && noText(row.OldConfig)}
+	// A row without changes compared nothing. Earlier versions also compared a read with a stored edit,
+	// whose own row then holds the very text that the read gives as the value before.
+	if noText(row.Changes) ||
+		(older != nil && older.Action != "import" && bytes.Equal(older.NewConfig, row.OldConfig)) {
+		return found
+	}
+	found.Compared = true
+	// Earlier versions also recorded a new clock, or the time of the read, as a change.
+	all := h.Service.ConfigSvc.CompareDocuments(
+		configuration.WithoutReadingNoise(row.OldConfig), configuration.WithoutReadingNoise(row.NewConfig))
+	if len(all) > 0 && device != nil {
+		found.Settings = h.changedSettings(row.OldConfig, row.NewConfig, device, true)
+	}
+	if found.Settings != nil {
+		// What the typed configuration has no section for is in its raw part.
+		_, raw, err := h.typedReadings(row.OldConfig, row.NewConfig, device, true)
+		if err != nil {
+			return found
+		}
+		all = h.Service.ConfigSvc.CompareDocuments(raw[0], raw[1])
+	}
+	for _, difference := range all {
+		found.Own = append(found.Own, difference.Path)
+	}
+	slices.Sort(found.Own)
+	return found
 }
 
 // readAt is the time a stored reading was made, as the reading itself holds it.
@@ -107,26 +157,37 @@ func readAt(reading json.RawMessage) string {
 	return document.Metadata.ImportedAt
 }
 
-// changedSettings compares two readings in their typed form, without the raw part. It gives nil
-// where one of them cannot be converted or nothing differs.
-func (h *Handler) changedSettings(before, after json.RawMessage, device *database.Device) json.RawMessage {
-	var documents [2]json.RawMessage
+// typedReadings puts two readings in their typed form: the settings, with lists as keyAsObjects writes
+// them, and apart from them the raw part, which holds what the form has no section for.
+func (h *Handler) typedReadings(before, after json.RawMessage, device *database.Device, byID bool) (
+	settings, raw [2]json.RawMessage, err error) {
 	for i, reading := range []json.RawMessage{before, after} {
 		typed, _, err := h.convertToTypedConfig(configuration.WithoutReadingNoise(reading), device)
 		if err != nil {
-			h.logger.WithFields(map[string]any{"device_id": device.ID, "error": err.Error()}).
-				Warn("Failed to convert a reading to compare it")
-			return nil
+			return settings, raw, err
 		}
-		typed.Raw = nil
-		if documents[i], err = listsByIndex(typed); err != nil {
-			return nil
+		raw[i], typed.Raw = typed.Raw, nil
+		if settings[i], err = listsAsObjects(typed, byID); err != nil {
+			return settings, raw, err
 		}
+	}
+	return settings, raw, nil
+}
+
+// changedSettings compares two readings in their typed form, without the raw part. It gives nil
+// where one of them cannot be converted or nothing differs.
+func (h *Handler) changedSettings(before, after json.RawMessage, device *database.Device, byID bool) json.RawMessage {
+	documents, _, err := h.typedReadings(before, after, device, byID)
+	if err != nil {
+		h.logger.WithFields(map[string]any{"device_id": device.ID, "error": err.Error()}).
+			Warn("Failed to convert a reading to compare it")
+		return nil
 	}
 	differences := h.Service.ConfigSvc.CompareDocuments(documents[0], documents[1])
 	if len(differences) == 0 {
 		return nil
 	}
+	slices.SortFunc(differences, func(a, b configuration.ConfigDifference) int { return strings.Compare(a.Path, b.Path) })
 	out, err := json.Marshal(differences)
 	if err != nil {
 		return nil
@@ -135,9 +196,10 @@ func (h *Handler) changedSettings(before, after json.RawMessage, device *databas
 	return maskChanges(out)
 }
 
-// listsByIndex writes a configuration with every list as an object keyed by position, so that a
-// difference names the one value in a list that changed and not the whole list.
-func listsByIndex(typed *configuration.TypedConfiguration) (json.RawMessage, error) {
+// listsAsObjects writes a configuration with every list as an object, so that a difference names the
+// one value in a list that changed and not the whole list. An item is keyed by its position, or, where
+// byID is set and it has one, by its id: a caller without the reading can then still name it.
+func listsAsObjects(typed *configuration.TypedConfiguration, byID bool) (json.RawMessage, error) {
 	encoded, err := typed.ToJSON()
 	if err != nil {
 		return nil, err
@@ -152,7 +214,13 @@ func listsByIndex(typed *configuration.TypedConfiguration) (json.RawMessage, err
 		case []any:
 			object := make(map[string]any, len(v))
 			for i, item := range v {
-				object[strconv.Itoa(i)] = index(item)
+				key := strconv.Itoa(i)
+				if fields, ok := item.(map[string]any); ok && byID {
+					if id, ok := fields["id"].(float64); ok {
+						key = strconv.Itoa(int(id))
+					}
+				}
+				object[key] = index(item)
 			}
 			return object
 		case map[string]any:

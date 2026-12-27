@@ -70,16 +70,22 @@ describe('DeviceHistoryTab', () => {
   // ginsys/shelly-manager#1066: what the device had is the reads; everything else stored stays reachable below.
   const changed = (...settings: [string, unknown, unknown][]) => ({
     oldConfig: { a: 1 },
-    changes: [{ path: 'own_name' }],
-    changedSettings: settings.map(([path, expected, actual]) => ({ path, expected, actual })),
+    read: { compared: true, settings: settings.map(([path, expected, actual]) => ({ path, expected, actual })) },
   })
+  const own = (...paths: string[]) => ({ oldConfig: { a: 1 }, read: { compared: true, own: paths } })
+  const firstRead = { read: { first: true, compared: false } }
   const reads = (wrapper: Awaited<ReturnType<typeof mountTab>>) =>
     wrapper.findAll('[data-testid="history-entry"]').map((row) => row.text())
 
   it('lists the reads with their time and what each found, under the names of the form', async () => {
+    vi.mocked(getConfigSchema).mockResolvedValue({
+      properties: {
+        led: { type: 'object', title: 'Status lights', properties: { power_indication: { type: 'boolean', title: 'Power light' } } },
+      },
+    } as any)
     vi.mocked(getConfigHistory).mockResolvedValue([
       entry(changed(['led.power_indication', true, false])),
-      entry({ id: 10 }),
+      entry({ id: 10, ...firstRead }),
     ] as any)
     const wrapper = await mountTab()
 
@@ -88,7 +94,7 @@ describe('DeviceHistoryTab', () => {
     const rows = reads(wrapper)
     expect(rows).toHaveLength(2)
     expect(rows[0]).toContain(new Date('2026-11-20T10:00:00Z').toLocaleString())
-    expect(rows[0]).toMatch(/Led › Power indication:\s*Yes\s*→\s*No/)
+    expect(rows[0]).toMatch(/Status lights › Power light:\s*Yes\s*→\s*No/)
     expect(rows[1]).toContain('First read')
   })
 
@@ -103,7 +109,7 @@ describe('DeviceHistoryTab', () => {
   // A change the typed form cannot name is still a change.
   it('names a change in the device\'s own names where there is no other name for it', async () => {
     vi.mocked(getConfigHistory).mockResolvedValue([
-      entry({ oldConfig: { a: 1 }, changes: [{ path: 'coiot.peer' }, { path: 'tz' }] }),
+      entry(own('coiot.peer', 'tz')),
     ] as any)
     const wrapper = await mountTab()
 
@@ -112,10 +118,71 @@ describe('DeviceHistoryTab', () => {
   })
 
   it('says of a read with nothing recorded to compare with just that', async () => {
-    vi.mocked(getConfigHistory).mockResolvedValue([entry({ oldConfig: { mqtt: {} } })] as any)
+    vi.mocked(getConfigHistory).mockResolvedValue([entry({ read: { compared: false } })] as any)
     const wrapper = await mountTab()
 
     expect(reads(wrapper)[0]).toContain('Read, with no earlier reading to compare with')
+    expect(reads(wrapper)[0]).not.toContain('First read')
+  })
+
+  it('names the changes without a name in the form beside the others', async () => {
+    const read = changed(['led.power_indication', true, false])
+    vi.mocked(getConfigHistory).mockResolvedValue([entry({ ...read, read: { ...read.read, own: ['vendor_mode'] } })] as any)
+    const wrapper = await mountTab()
+
+    expect(reads(wrapper)[0]).toMatch(/Led › Power indication:/)
+    expect(reads(wrapper)[0]).toContain("Also changed, in the device's own names: vendor_mode")
+  })
+
+  it('counts changes without a name in the form too, and shows them on demand', async () => {
+    vi.mocked(getConfigHistory).mockResolvedValue([entry(own('a_one', 'b_two', 'c_three', 'd_four'))] as any)
+    const wrapper = await mountTab()
+
+    expect(reads(wrapper)[0]).toContain('4 settings changed')
+    expect(reads(wrapper)[0]).not.toContain('a_one')
+
+    await wrapper.get('[data-testid="changes-show"]').trigger('click')
+
+    expect(reads(wrapper)[0]).toContain('a_one, b_two, c_three, d_four')
+  })
+
+  it('says of a secret in a section that came that it is not shown', async () => {
+    vi.mocked(getConfigHistory).mockResolvedValue([
+      entry(changed(['wifi', undefined, { ssid: 'example-net', password: '********' }])),
+    ] as any)
+    const wrapper = await mountTab()
+
+    expect(reads(wrapper)[0]).toContain('example-net')
+    expect(reads(wrapper)[0]).toContain('not shown')
+    expect(reads(wrapper)[0]).not.toContain('**')
+  })
+
+  it('keeps a read that found no setting changed with the other records', async () => {
+    vi.mocked(getConfigHistory).mockResolvedValue([
+      entry({ oldConfig: { a: 1 }, read: { compared: true } }),
+      entry({ id: 10, ...firstRead }),
+    ] as any)
+    const wrapper = await mountTab()
+
+    expect(reads(wrapper)).toHaveLength(1)
+    expect(reads(wrapper)[0]).toContain('First read')
+    expect(wrapper.get('[data-testid="history-other"] summary').text()).toBe('Other stored records (1)')
+  })
+
+  it('says where only the newest records are listed', async () => {
+    const records = Array.from({ length: 50 }, (_, i) => entry({ id: i + 1, source: 'manual' }))
+    vi.mocked(getConfigHistory).mockResolvedValue(records as any)
+    const wrapper = await mountTab()
+
+    expect(wrapper.get('[data-testid="history-window"]').text()).toBe('Only the newest 50 stored records are listed.')
+    expect(wrapper.get('[data-testid="history-empty"]').text()).toBe('No read with a change is among them.')
+  })
+
+  it('says nothing of older records where all are listed', async () => {
+    vi.mocked(getConfigHistory).mockResolvedValue([entry()] as any)
+    const wrapper = await mountTab()
+
+    expect(wrapper.find('[data-testid="history-window"]').exists()).toBe(false)
   })
 
   it('counts many changes, and shows them on demand', async () => {

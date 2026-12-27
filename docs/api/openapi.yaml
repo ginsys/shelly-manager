@@ -2750,11 +2750,12 @@ paths:
       summary: Get configuration history
       description: >-
         data is a list of stored rows, newest first: id, device_id, config_id, action, old_config,
-        new_config, changes, changed_by and created_at, with every secret masked. changes uses the
-        device's own setting names. A row with action "import" whose read found a change also has
-        changed_settings, a list of path, expected (the read before) and actual under the names of the
-        typed configuration, secrets masked. It is left out where the typed configuration has no field
-        for what changed.
+        new_config, changes, changed_by and created_at, with every secret masked. changes lists paths
+        in the stored documents. A row with action "import" also has read: first is true where no row of
+        the device is older; compared is false where the row holds no earlier reading of the device;
+        settings lists path, expected (the value before) and actual under the names of the typed
+        configuration, secrets masked; own lists changed paths in the device's own names that settings
+        does not hold. A compared read with neither settings nor own found no setting changed.
       operationId: getConfigHistory
       security:
         - BearerAuth: []

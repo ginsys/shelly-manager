@@ -196,9 +196,9 @@ describe('deviceConfig API', () => {
 
     it('keeps what a read found changed, under the names of the form', async () => {
       const changed = [{ path: 'led.power_indication', expected: true, actual: false }]
-      respond([row({ action: 'import', changed_settings: changed })])
+      respond([row({ action: 'import', read: { compared: true, settings: changed } })])
 
-      expect((await getConfigHistory(123))[0].changedSettings).toEqual(changed)
+      expect((await getConfigHistory(123))[0].read).toEqual({ compared: true, settings: changed })
     })
 
     it('returns empty history when none exists', async () => {

@@ -19,20 +19,28 @@
       <div class="card" data-testid="history-card">
         <h2>What the device had</h2>
         <p class="hint">The first read, and each read that found a change.</p>
+        <p v-if="history.length >= NEWEST" class="hint" data-testid="history-window">
+          Only the newest {{ NEWEST }} stored records are listed.
+        </p>
         <div v-if="historyError" class="live-error" data-testid="history-error">{{ historyError }}</div>
         <div v-else-if="reads.length > 0" class="history-list">
           <HistoryRecord v-for="entry in reads" :key="entry.id" :entry="entry" data-testid="history-entry">
-            <ChangeList v-if="entry.changedSettings?.length" :items="entry.changedSettings" :schema="schema" />
-            <template v-else>{{ describeRead(entry) }}</template>
+            <ChangeList
+              v-if="entry.read?.compared"
+              :items="entry.read.settings ?? []"
+              :own="entry.read.own"
+              :schema="schema"
+            />
+            <template v-else>{{ entry.read?.first ? 'First read' : 'Read, with no earlier reading to compare with' }}</template>
           </HistoryRecord>
         </div>
         <div v-else-if="historyLoaded" class="empty-state" data-testid="history-empty">
-          No read of the device is stored.
+          {{ history.length >= NEWEST ? 'No read with a change is among them.' : 'No read of the device is stored.' }}
         </div>
       </div>
     </div>
 
-    <!-- What was stored by other means than a read: a template, an edit, and settings that a read replaced. -->
+    <!-- A template, an edit, settings that a read replaced, and reads that earlier versions stored without a change. -->
     <details v-if="others.length > 0" class="card" data-testid="history-other">
       <summary>Other stored records ({{ others.length }})</summary>
       <div class="history-list">
@@ -69,23 +77,16 @@ const store = useDeviceConfigNewStore()
 const history = ref<ConfigHistoryEntry[]>([])
 const historyLoaded = ref(false)
 const historyError = ref<string | null>(null)
-// A read of the device stores an "import" row.
-const reads = computed(() => history.value.filter((entry) => entry.source === 'import'))
-const others = computed(() => history.value.filter((entry) => entry.source !== 'import'))
+// The server answers this many of the newest rows.
+const NEWEST = 50
+// A read of the device stores an "import" row. One that was compared and names nothing found no setting
+// changed: earlier versions stored such rows.
+const foundNothing = ({ read }: ConfigHistoryEntry) => !!read?.compared && !read.settings?.length && !read.own?.length
+const reads = computed(() => history.value.filter((entry) => entry.source === 'import' && !foundNothing(entry)))
+const others = computed(() => history.value.filter((entry) => !reads.value.includes(entry)))
 
 // The names of the form. Without them a setting shows under its typed name.
 const schema = ref<ConfigSchema | null>(null)
-
-// What a read found, where the server names no setting of the form. A read row is written only for the first
-// read and for a change, so a row with nothing to name never says that nothing changed.
-function describeRead(entry: ConfigHistoryEntry): string {
-  const { changes } = entry
-  if (Array.isArray(changes) && changes.length > 0) {
-    return `Changed, in the device's own names: ${changes.map((change) => change?.path).filter(Boolean).join(', ')}`
-  }
-  if (changes) return 'Something changed that cannot be listed.'
-  return entry.oldConfig === null ? 'First read' : 'Read, with no earlier reading to compare with'
-}
 
 // Counts the reads of the history. An answer fills the card only while it is the newest read: an
 // older refresh that answers last must not replace a newer one.

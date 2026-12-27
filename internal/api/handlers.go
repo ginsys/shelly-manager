@@ -1334,7 +1334,8 @@ func (h *Handler) GetConfigHistory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	history, err := h.Service.ConfigSvc.GetConfigHistory(uint(id), limit)
+	// One row more than asked tells what was stored before the oldest row of the answer.
+	history, err := h.Service.ConfigSvc.GetConfigHistory(uint(id), limit+1)
 	if err != nil {
 		h.logger.WithFields(map[string]any{
 			"device_id": id,
@@ -1345,7 +1346,7 @@ func (h *Handler) GetConfigHistory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The stored rows keep the real values; only the answer is masked.
-	h.responseWriter().WriteSuccess(w, r, h.historyEntries(uint(id), history))
+	h.responseWriter().WriteSuccess(w, r, h.historyEntries(uint(id), history, limit))
 }
 
 // UpdateDeviceConfig handles PUT /api/v1/devices/{id}/config
