@@ -145,6 +145,34 @@ describe('the Overview of a device', () => {
     expect(card('reaches-card').text()).toContain('No login stored')
   })
 
+  it('compares again after the settings are read from the device', async () => {
+    differ({ path: 'led.power_indication', expected: false, actual: true })
+    const { card } = await open()
+    vi.mocked(detectConfigDrift).mockResolvedValue({ hasDrift: false })
+
+    await card('settings-card').get('[data-testid="read-settings"]').trigger('click')
+    await flushPromises()
+
+    expect(lines(card('settings-card'))).toEqual([])
+    expect(card('settings-card').text()).toContain('No difference found')
+  })
+
+  it.each([
+    ['the failure', 'drift-failed', () => vi.mocked(detectConfigDrift).mockRejectedValue(new Error('no'))],
+    ['the empty desired configuration', 'drift-no-desired',
+      () => vi.mocked(detectConfigDrift).mockResolvedValue({ hasDrift: false, noDesiredConfig: true })],
+  ])('drops %s of the last check while it checks again', async (_what, id, arrange) => {
+    arrange()
+    const { card } = await open()
+    expect(card('settings-card').find(`[data-testid="${id}"]`).exists()).toBe(true)
+    vi.mocked(detectConfigDrift).mockReturnValue(new Promise(() => {}))
+
+    await card('now-card').get('button').trigger('click')
+    await flushPromises()
+
+    expect(card('settings-card').find(`[data-testid="${id}"]`).exists()).toBe(false)
+  })
+
   const tile = (card: (name: string) => ReturnType<Awaited<ReturnType<typeof open>>['card']>, label: string) =>
     card('now-card').findAll('[data-testid="tile"]').map((t) => t.text().replace(/\s+/g, ' '))
       .filter((text) => text.startsWith(label))
@@ -153,8 +181,8 @@ describe('the Overview of a device', () => {
   it.each([
     ['the device\'s own', 31, [{ id: 0, output: true, temperature: 40 }], ['Temperature 31°C']],
     ['the first switch\'s', 0,
-      [{ id: 2, output: true, temperature: 42.5 }, { id: 0, output: true }, { id: 1, output: true, temperature: 0 }],
-      ['Temperature 42.5°C']],
+      [{ id: 2, output: true, temperature: 42.5 }, { id: 0, output: true, temperature: 0 }, { id: 1, output: true, temperature: 37 }],
+      ['Temperature 37°C']],
     ['none', 0, [{ id: 0, output: true }], []],
   ])('gives as temperature %s', async (_which, temperature, switches, expected) => {
     vi.mocked(getDeviceStatus).mockResolvedValue({ online: true, temperature, switches } as never)
@@ -337,5 +365,7 @@ describe('the Overview of a device', () => {
     expect(about).toContain(new Date('2026-11-19T10:00:00Z').toLocaleString())
     expect(card('capabilities-card').text()).toBe('Relay Control, Power Metering')
     expect(about).not.toContain('Updated')
+    // The record dates a device that nothing has seen by the add, so this is no promise of an answer.
+    expect(about).toContain('Last seen')
   })
 })

@@ -236,6 +236,25 @@ describe('the name on the device page', () => {
     expect(vi.mocked(updateDevice).mock.calls[1]).toEqual(['7', { name: 'Cellar plug', updated_at: 'after' }])
   })
 
+  it('leaves the focus on another field when a save ends late', async () => {
+    let succeed!: () => void
+    vi.mocked(updateDevice).mockReturnValueOnce(
+      new Promise((resolve) => { succeed = () => resolve({ ...device, name: 'Kitchen plug' } as never) }))
+    const page = await openPage()
+    await page.input().setValue('Kitchen plug')
+    await save(page)
+    await page.wrapper.get('[data-testid="reaches-card"] button').trigger('click')
+    const password = page.wrapper.get<HTMLInputElement>('[data-testid="device-login-password"]').element
+    password.focus()
+    expect(document.activeElement).toBe(password)
+
+    succeed()
+    await flushPromises()
+
+    expect(page.button('Saving...')).toBeUndefined()
+    expect(document.activeElement).toBe(password)
+  })
+
   it('does not ask the device again after a changed name', async () => {
     const page = await openPage()
 
