@@ -127,9 +127,16 @@ describe('DeviceConfigPage "On the device"', () => {
   })
 
   it('holds no second copy of the settings: the table above shows them', async () => {
-    const { wrapper } = await mountPage()
+    const { wrapper, store } = await mountPage()
+    store.comparison = {
+      read_at: '2026-11-20T09:00:00Z',
+      differs: 0,
+      lines: [{ path: 'system.device.name', state: 'same', set: 'Porch', device: 'Porch' }],
+    }
+    await flushPromises()
 
     expect(card(wrapper).find('[data-testid="reading"] > .config-view').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="settings-table"]').text()).toContain('Porch')
   })
 
   it('keeps the whole reading, in the device\'s own names, in a closed part', async () => {

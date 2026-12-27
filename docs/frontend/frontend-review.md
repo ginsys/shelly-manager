@@ -250,7 +250,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
 - **One section for what the device holds** (ginsys/shelly-manager#1061). "On the device" shows the date of the
   last reading, what changed since the reading before, and everything the device reported in its own names. The
-  settings of the reading stand in the table below. Opening the Settings tab reads the device once, and "Read
+  settings of the reading stand in the table at the top of the tab. Opening the Settings tab reads the device once, and "Read
   from device" reads it again; both keep the reading.
 
 - **One table says what is set and what the device has** (ginsys/shelly-manager#1067). The Settings tab starts with

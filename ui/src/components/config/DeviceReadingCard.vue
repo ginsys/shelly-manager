@@ -136,6 +136,7 @@ async function fill(seq: number, answered?: StoredDeviceConfig, again = false): 
       stored.value = null
       loaded.value = false
       loadError.value = failure
+      emit('extra', null)
       return
     }
     row = answered

@@ -140,7 +140,7 @@ export function tableGroups(
     else group(path.split('.')[0], titleOf(path.split('.')[0])).rows.push(row)
   }
   for (const [key, value] of Object.entries(extra ?? {})) {
-    also.push({ path: key, name: key, short: key, state: 'not_set', line: { path: key, state: 'not_set', device: value } })
+    also.push({ path: key, name: key, short: key, state: unlisted, line: { path: key, state: 'not_set', device: value } })
   }
   const result = [...groups.values()].filter((g) => g.rows.length > 0)
   if (also.length > 0) result.push({ key: ALSO_REPORTED, title: 'What the device also reports', rows: also })
@@ -149,6 +149,11 @@ export function tableGroups(
 
 export const isSetHere = (row: TableRow): boolean => row.line !== undefined && row.line.state !== 'not_set'
 
+// A list of action addresses is secret too and no password. `why` does not tell the two apart where
+// nothing was compared, so the path does.
+export const isPassword = (line: ComparisonLine | undefined): boolean =>
+  !!line?.secret && !line.why && !line.path.startsWith('actions.')
+
 // The state of a closed group, in words.
 export function groupState(rows: TableRow[]): string {
   const count = (state: LineState) => rows.filter((row) => row.state === state).length
@@ -156,7 +161,7 @@ export function groupState(rows: TableRow[]): string {
   if (differs > 0) return `${differs} ${differs === 1 ? 'differs' : 'differ'}`
   if (count('not_read') > 0) return 'Not read yet'
   const unchecked = rows.filter((row) => row.state === 'not_checked')
-  const passwords = unchecked.every((row) => row.line?.secret && !row.line.why)
+  const passwords = unchecked.every((row) => isPassword(row.line))
   const left = unchecked.length === 0 ? ''
     : passwords ? (unchecked.length === 1 ? 'password not checked' : `${unchecked.length} passwords not checked`)
       : `${unchecked.length} not checked`
