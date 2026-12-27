@@ -1,12 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gorilla/mux"
 	"gorm.io/gorm"
@@ -14,6 +16,7 @@ import (
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/service"
+	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
 var (
@@ -568,6 +571,15 @@ func (h *Handler) GetDeviceNewConfigStatus(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+// A send to one device outlasts the 30 s of the other protected routes: the writes, a restart of up
+// to 60 s and the read-back (ginsys/shelly-manager#1092). The deadline is the route's share of the
+// request middleware (routeDeadline). The send ends after the budget, so its answer is written
+// before the deadline. Both are proposals, not measurements. Variables so a test can shorten them.
+var (
+	configApplyDeadline = 2 * time.Minute
+	configApplyBudget   = configApplyDeadline - 10*time.Second
+)
+
 func (h *Handler) ApplyDeviceNewConfig(w http.ResponseWriter, r *http.Request) {
 	// Apply writes to the physical device (for example the MQTT broker), so it needs the admin key.
 	if !h.requireAdmin(w, r) {
@@ -588,13 +600,50 @@ func (h *Handler) ApplyDeviceNewConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.Service.ApplyDesiredConfig(r.Context(), uint(id))
+	// Not ended with the request: a client that leaves must not cut a device in the middle of a write.
+	runCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), configApplyBudget)
+	defer cancel()
+	result, err := h.Service.ApplyDesiredConfig(runCtx, uint(id))
+	if runCtx.Err() != nil && applyOutcomeOpen(result, err) {
+		fields := map[string]any{"device_id": id}
+		if err != nil {
+			fields["error"] = err.Error()
+		}
+		h.logger.WithFields(fields).Warn("The time limit ended the send to the device before its outcome was known")
+		rw.WriteError(w, r, http.StatusGatewayTimeout, apiresp.ErrCodeTimeout, applyUnknownMessage, nil)
+		return
+	}
 	if err != nil {
 		h.writeConfigDeviceError(w, r, err)
 		return
 	}
 
 	rw.WriteSuccess(w, r, configApplyResponse(result))
+}
+
+const applyUnknownMessage = "The device did not finish in time, so it is not known whether it took " +
+	"the settings. It stays pending. Read it again."
+
+// applyOutcomeOpen reports whether a send that its time limit ended leaves open what the device
+// holds. A certain refusal keeps its own answer, and so does a send the device was read back after.
+// A write that failed without a read-back stays open: it cannot be told from one the limit cut.
+func applyOutcomeOpen(result *configuration.ApplyVerifyResult, err error) bool {
+	if err != nil {
+		for _, certain := range []error{
+			configuration.ErrUnsupportedGeneration,
+			configuration.ErrUnsupportedSettings,
+			configuration.ErrDeviceIdentity,
+			configuration.ErrApplyInProgress,
+			configuration.ErrApplyLockLost,
+		} {
+			if errors.Is(err, certain) {
+				return false
+			}
+		}
+		return !shelly.IsAuthError(err)
+	}
+	unconfirmed := result.ApplyResult != nil && result.ApplyResult.Unconfirmed
+	return result.VerifyResult == nil && !unconfirmed
 }
 
 // configApplyResponse maps an apply and verify result to the response. An unconfirmed apply is not

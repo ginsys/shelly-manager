@@ -1045,6 +1045,23 @@ func TestRebootAndWait_Timeout(t *testing.T) {
 	assert.Contains(t, err.Error(), "did not come back")
 }
 
+// A send that is over its time limit must not sit out the restart wait: the probes can only fail
+// once the context has ended (ginsys/shelly-manager#1092).
+func TestRebootAndWait_EndsWithItsContext(t *testing.T) {
+	client := newApplyTestClient()
+	client.testConnErr = errors.New("device offline")
+	applier := NewConfigApplier(NewGen1Converter(nil), nil)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	err := applier.RebootAndWait(ctx, client, time.Second)
+
+	assert.Error(t, err)
+	assert.Less(t, time.Since(start), time.Second)
+}
+
 func TestApplyConfig_MultipleSettings(t *testing.T) {
 	client := newApplyTestClient()
 	converter := NewGen1Converter(nil)

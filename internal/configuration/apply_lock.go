@@ -26,9 +26,8 @@ var ErrApplyLockLost = errors.New("the lock that keeps other replicas from apply
 	"so the device may hold a mix of two applies; the configuration stays pending, apply it again")
 
 // DefaultApplyLockWait is how long a second apply waits for the apply before it, in this process
-// and on another replica together. It stays well under the HTTP request timeout (30 s by default): a
-// wait that outlasts the request is cut off by the request deadline and answers 408, never the
-// documented 409.
+// and on another replica together. It stays well under the time an apply route gives its run: a wait
+// that outlasts the run ends without the documented 409.
 const DefaultApplyLockWait = 15 * time.Second
 
 // How long a second apply waits for the apply before it, and how often it asks the database lock

@@ -1097,8 +1097,9 @@ func (a *ConfigApplier) RebootAndWait(ctx context.Context, client ShellyClient, 
 		return fmt.Errorf("failed to send reboot command: %w", err)
 	}
 
-	// Wait a bit for device to start rebooting
-	time.Sleep(2 * time.Second)
+	// Wait a bit for device to start rebooting. Both waits end with the context: its probes can only
+	// fail from then on.
+	shelly.SleepContext(ctx, 2*time.Second)
 
 	// Poll for device to come back online
 	deadline := time.Now().Add(timeout)
@@ -1115,7 +1116,9 @@ func (a *ConfigApplier) RebootAndWait(ctx context.Context, client ShellyClient, 
 			return nil
 		}
 		lastErr = err
-		time.Sleep(pollInterval)
+		if !shelly.SleepContext(ctx, pollInterval) {
+			break
+		}
 	}
 
 	// The last probe stays in the error: a device that kept answering with errors is on its
