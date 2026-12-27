@@ -148,6 +148,8 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     try {
       const result = await setDeviceOverridesNew(deviceId, overridesNew)
       if (epoch !== deviceEpoch) return
+      // A refresh asked before this save would put the values from before it back.
+      refreshSeq++
       overrides.value = result.overrides
       if (result.desired_config !== undefined) desiredConfig.value = result.desired_config
     } finally {

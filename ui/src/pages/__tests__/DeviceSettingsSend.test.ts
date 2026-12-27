@@ -260,6 +260,19 @@ describe('Save and send to device (ginsys/shelly-manager#1067)', () => {
     expect(at(wrapper, 'saved-here').exists()).toBe(false)
   })
 
+  // A value saved elsewhere is not a change the person made: what came of the send still stands.
+  it('keeps the end where a refresh brings another saved value', async () => {
+    const { wrapper } = await saveAndSend()
+    saved = { mqtt: { enable: true, server: 'third.example' } }
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+
+    const server = wrapper.get<HTMLInputElement>('tr[data-path="mqtt.server"] [data-cell="set"] input')
+    expect(server.element.value).toBe('third.example')
+    expect(end(wrapper).exists()).toBe(true)
+  })
+
   it('drops the end on the next change', async () => {
     const { wrapper } = await saveAndSend()
 

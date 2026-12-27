@@ -164,16 +164,24 @@ device and may still refuse.
 #### The device page
 
 One page per device, `/devices/:id`, with three tabs. Above them it names the device, shows its stored status and
-whether a difference was found, and holds **On**, **Off** and **Restart**. A device recorded as online that was not
+how many settings differ, and holds **On**, **Off** and **Restart**. A device recorded as online that was not
 seen recently shows as **not seen recently**; any other recorded status is shown as it is.
+
+**Opening the page reads the device**, once, on whichever tab, and keeps what was read. **Refresh** reads it again.
+A device marked offline is not read that way: opening the Settings tab, or **Read from device**, reads it.
+
+The number at the top, on the **Settings** tab, on the Overview and above the settings table is one number: the
+settings of the last reading that differ from what is set here. While the device is read, the page says
+**Checking for differences...** and gives no number. After a read that failed it gives the number of the older
+reading with its date and why there is none newer, and the Settings tab shows no number beside its name.
 
 - **Overview** has five cards:
   - **This device**: the name, the model, the address and the hardware address. The name is the only thing to change
     here: type, then press Enter or **Save**; Escape or **Cancel** drops what you typed. Once you pressed **Save**, neither takes the save back. It is the name in Shelly
     Manager. Where the last read found another name stored on the device, a line says so.
   - **Now**: what the device answers when the page asks it, and the time of that answer.
-  - **Settings**: whether a difference was found. For up to three settings it says what is **wanted now** (what
-    Shelly Manager is set to send) and what the device has. Of a secret, or of a whole section, it names the setting and shows no value.
+  - **Settings**: how many settings differ. For up to three of them it says what is **set here** (what Shelly
+    Manager is set to send) and what the device has. Of a secret it names the setting and shows no value.
   - **How Shelly Manager reaches it**: the address and the stored login, which **change** opens.
   - **About**: the firmware, when the device was added, when it was last seen and what it can do.
 - **Settings** (`/devices/:id/settings`): the settings table, templates, overrides, **Send to device** and the
@@ -248,9 +256,8 @@ which shows clear text, is off. **Clear All** removes everything set on this dev
 
 #### On the device
 
-The section **On the device** of the Settings tab holds the last reading of the device. **Opening the Settings tab
-contacts the device**: it is read once for each opening of the device page, and what was read is kept. **Read from
-device** reads it again. A read that fails keeps the last reading and says why.
+The section **On the device** of the Settings tab holds the last reading of the device. Opening the device page
+reads it, as above. **Read from device** reads it again. A read that fails keeps the last reading and says why.
 
 - The section gives the date of the reading; its settings stand in the settings table. **Everything the device
   reported, in its own names** holds the whole reading.

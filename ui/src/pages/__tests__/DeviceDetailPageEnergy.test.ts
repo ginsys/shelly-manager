@@ -12,11 +12,12 @@ vi.mock('../../api/devices', () => ({
   isAbortError: () => false,
   updateDeviceAuth: vi.fn(),
 }))
-vi.mock('../../api/deviceConfig', () => ({ detectConfigDrift: vi.fn() }))
+vi.mock('../../api/deviceConfig', () => ({ readDeviceSettings: vi.fn() }))
+// The server has no comparison for these tests: they look at other parts of the page.
+vi.mock('../../api/configNew', () => ({ getDesiredConfigNew: () => Promise.resolve({}) }))
 vi.mock('../../api/typedConfig', () => ({ getDeviceCapabilities: vi.fn() }))
 
 import { getDevice, getDeviceStatus, getDeviceEnergy } from '../../api/devices'
-import { detectConfigDrift } from '../../api/deviceConfig'
 import { getDeviceCapabilities } from '../../api/typedConfig'
 
 // A device that gives no power reading is asked once while its page is open
@@ -67,7 +68,6 @@ describe('DeviceDetailPage energy card', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     vi.mocked(getDevice).mockImplementation(async (id) => deviceWith(Number(id)))
     vi.mocked(getDeviceStatus).mockResolvedValue({ online: true } as never)
-    vi.mocked(detectConfigDrift).mockRejectedValue(new Error('none'))
     vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
   })
   afterEach(() => {

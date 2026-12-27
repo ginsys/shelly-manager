@@ -12,11 +12,12 @@ vi.mock('../../api/devices', () => ({
   isAbortError: () => false,
   updateDeviceAuth: vi.fn(),
 }))
-vi.mock('../../api/deviceConfig', () => ({ detectConfigDrift: vi.fn() }))
+vi.mock('../../api/deviceConfig', () => ({ readDeviceSettings: vi.fn() }))
+// The server has no comparison for these tests: they look at other parts of the page.
+vi.mock('../../api/configNew', () => ({ getDesiredConfigNew: () => Promise.resolve({}) }))
 vi.mock('../../api/typedConfig', () => ({ getDeviceCapabilities: vi.fn() }))
 
 import { getDevice, getDeviceStatus, getDeviceEnergy } from '../../api/devices'
-import { detectConfigDrift } from '../../api/deviceConfig'
 import { getDeviceCapabilities } from '../../api/typedConfig'
 
 // The model name says "relay" and "rgbw", and the status carries wifi, mqtt, cloud and a temperature.
@@ -56,7 +57,6 @@ describe('DeviceDetailPage capabilities card', () => {
       temperature: 41,
     } as never)
     vi.mocked(getDeviceEnergy).mockRejectedValue(new Error('offline'))
-    vi.mocked(detectConfigDrift).mockRejectedValue(new Error('none'))
   })
 
   it('shows what GET /devices/{id}/capabilities lists, and nothing the page guessed', async () => {

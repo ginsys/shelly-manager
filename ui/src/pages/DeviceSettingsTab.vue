@@ -36,6 +36,7 @@
       :key="String(deviceId)"
       :device-id="deviceId"
       :comparison="store.comparison"
+      :not-read="notRead"
       :extra="readingExtra"
       :apply-offered="!!store.status?.pending_changes"
       :note="shownAfterApply?.note"
@@ -230,7 +231,8 @@ import type { ConfigSchema } from '@/api/typedConfig'
 const route = useRoute()
 const store = useDeviceConfigNewStore()
 // False while the device page shows another tab: this one stays, out of sight.
-const props = withDefaults(defineProps<{ shown?: boolean }>(), { shown: true })
+// notRead: why the reading that is shown is not one of now, as the head of the page says it.
+const props = withDefaults(defineProps<{ shown?: boolean; notRead?: string }>(), { shown: true, notRead: '' })
 
 // Follows the route: the router reuses this component when the address changes from one device
 // to another, and every save, apply and template change below must target the device on screen.

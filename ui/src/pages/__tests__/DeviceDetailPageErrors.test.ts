@@ -12,11 +12,12 @@ vi.mock('../../api/devices', () => ({
   isAbortError: () => false,
   updateDeviceAuth: vi.fn(),
 }))
-vi.mock('../../api/deviceConfig', () => ({ detectConfigDrift: vi.fn() }))
+vi.mock('../../api/deviceConfig', () => ({ readDeviceSettings: vi.fn() }))
+// The server has no comparison for these tests: they look at other parts of the page.
+vi.mock('../../api/configNew', () => ({ getDesiredConfigNew: () => Promise.resolve({}) }))
 vi.mock('../../api/typedConfig', () => ({ getDeviceCapabilities: vi.fn() }))
 
 import { getDevice, getDeviceStatus, getDeviceEnergy, controlDevice, updateDevice } from '../../api/devices'
-import { detectConfigDrift } from '../../api/deviceConfig'
 import { getDeviceCapabilities } from '../../api/typedConfig'
 import { notice, dismissNotice } from '../../composables/useNotice'
 
@@ -54,7 +55,6 @@ describe('DeviceDetailPage shows a failed action as an error panel', () => {
     vi.mocked(getDevice).mockImplementation(async () => ({ ...device }))
     vi.mocked(getDeviceStatus).mockRejectedValue(new Error('offline'))
     vi.mocked(getDeviceEnergy).mockRejectedValue(new Error('offline'))
-    vi.mocked(detectConfigDrift).mockRejectedValue(new Error('none'))
     vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
   })
 
@@ -83,7 +83,6 @@ describe('DeviceDetailPage failures after the page was left', () => {
     vi.mocked(getDevice).mockImplementation(async () => ({ ...device }))
     vi.mocked(getDeviceStatus).mockRejectedValue(new Error('offline'))
     vi.mocked(getDeviceEnergy).mockRejectedValue(new Error('offline'))
-    vi.mocked(detectConfigDrift).mockRejectedValue(new Error('none'))
     vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
     dismissNotice()
   })
