@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="card line" data-testid="templates-line">
+  <div ref="root" class="card line" data-testid="templates-line" @keydown.esc="closeToChoice">
     <div class="row">
       <span>{{ templates.length ? 'Values come from, in this order:' : 'Values come from: this device' }}</span>
       <ol v-if="templates.length">
@@ -27,7 +27,7 @@
         @click="toggle"
       >Add a template…</button>
     </div>
-    <div v-if="open" class="choice" data-testid="template-choice" @keydown.esc="closeToChoice">
+    <div v-if="open" ref="listBox" class="choice" data-testid="template-choice">
       <p v-if="failure" class="failed" role="alert">
         The templates could not be checked: {{ failure }}
         <button type="button" class="btn" @click="retry">Try again</button>
@@ -77,6 +77,7 @@ const props = defineProps<{
 
 const root = ref<HTMLElement | null>(null)
 const choice = ref<HTMLButtonElement | null>(null)
+const listBox = ref<HTMLElement | null>(null)
 const open = ref(false)
 // null until the answer. It is asked for each time the list opens.
 const rows = ref<TemplateFitTemplate[] | null>(null)
@@ -109,6 +110,7 @@ function close() {
   open.value = false
 }
 function closeToChoice() {
+  if (!open.value) return
   close()
   choice.value?.focus()
 }
@@ -139,12 +141,13 @@ async function store(what: 'add' | 'remove', template: Named, at: number) {
   const stored = await props.change(what, template)
   lost = null
   if (!stored) return
-  if (what === 'add') {
-    // The pressed entry goes with the list.
-    const here = document.activeElement === document.body || root.value?.contains(document.activeElement)
-    close()
-    if (here) choice.value?.focus()
-  }
+  // The list goes, its answers are about the templates as they were. After an add the pressed entry goes
+  // with it; after a removal the focus moves only when it stood in the list.
+  const here = what === 'add'
+    ? document.activeElement === document.body || root.value?.contains(document.activeElement)
+    : listBox.value?.contains(document.activeElement)
+  close()
+  if (here) choice.value?.focus()
   said.value = `${template.name} ${what === 'add' ? 'added' : 'removed'}. Not on the device yet.`
 }
 function remove(template: Named, at: number) {
