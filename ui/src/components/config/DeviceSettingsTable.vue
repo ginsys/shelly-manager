@@ -185,7 +185,9 @@ const shown = computed(() => props.comparison ?? null)
 const differs = computed(() => shown.value?.differs ?? 0)
 const when = computed(() => (shown.value?.read_at ? new Date(shown.value.read_at).toLocaleString() : ''))
 const lines = computed(() => shown.value?.lines ?? [])
-const anySet = computed(() => lines.value.some((line) => line.state !== 'not_set'))
+// A saved or inherited value is set here also where the server lists no line for it: its row says so.
+const anySet = computed(() => lines.value.some((line) => line.state !== 'not_set') ||
+  groups.value.some((group) => group.key !== ALSO_REPORTED && group.rows.some((row) => row.state !== 'not_set')))
 
 const unchecked = computed(() => {
   const left = lines.value.filter((line) => line.state === 'not_checked')
@@ -258,7 +260,7 @@ function showName(path: string) {
 
 const NAMED = 5
 const applyWill = computed(() => {
-  const all = 'Apply Config writes everything set here.'
+  const all = 'Send to device writes everything set here.'
   const passwords = lines.value.some((line) => isPassword(line) && line.state !== 'not_set')
     ? ' Passwords set here are written too, although nobody can see whether they change.'
     : ''

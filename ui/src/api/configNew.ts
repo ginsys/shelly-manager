@@ -1,4 +1,5 @@
 import api from './client'
+import { APPLY_TIMEOUT_MS } from './deviceCallTimeout'
 import type { APIResponse } from './types'
 import { toSaveError, type ConfigTemplate } from './templates'
 
@@ -219,10 +220,12 @@ export interface ConfigApplyData {
   // nor a failure, and the device stays pending.
   unconfirmed?: boolean
   failures?: string[]
+  warnings?: string[]
 }
 
 export async function applyDeviceConfigNew(deviceId: number | string): Promise<ConfigApplyData> {
-  const res = await api.post<APIResponse<ConfigApplyData>>(`/devices/${deviceId}/config/new/apply`, null)
+  const res = await api.post<APIResponse<ConfigApplyData>>(`/devices/${deviceId}/config/new/apply`, null,
+    { timeout: APPLY_TIMEOUT_MS })
   if (!res.data.success || !res.data.data) {
     const msg = res.data.error?.message || 'Failed to apply config'
     throw new Error(msg)

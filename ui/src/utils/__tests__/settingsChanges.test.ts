@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { joinsNetwork, settingsChanges } from '../settingsChanges'
+import { settingsChanges } from '../settingsChanges'
+import { joinsNetwork } from '../settingsTable'
 import type { ConfigSchema } from '@/api/typedConfig'
 
 const schema = {
@@ -58,7 +59,7 @@ describe('settingsChanges', () => {
   })
 
   it('knows which settings the device joins the network with', () => {
-    const joins = (path: string) => joinsNetwork({ path, name: '', text: '' })
+    const joins = (path: string) => joinsNetwork({ path })
     expect(['wifi.enable', 'wifi.ssid', 'wifi.password', 'wifi.ipv4mode', 'wifi.static_ip.gw'].map(joins)).toEqual([true, true, true, true, true])
     expect(['wifi.ap.ssid', 'wifi.roam_threshold', 'wifi.recovery_reboot', 'mqtt.enable'].map(joins)).toEqual([false, false, false, false])
   })

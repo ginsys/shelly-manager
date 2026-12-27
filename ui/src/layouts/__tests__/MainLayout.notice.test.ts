@@ -100,7 +100,7 @@ describe('app notice for failures the page cannot show (ginsys/shelly-manager#64
     const failApply = holdApply()
     const { wrapper: w, router } = await mountConfigPage()
 
-    await buttonWithText(w, 'Apply Config').trigger('click')
+    await buttonWithText(w, 'Send to device').trigger('click')
     await flushPromises() // the apply request is open
     await router.push('/devices/7')
     await flushPromises()
@@ -112,7 +112,7 @@ describe('app notice for failures the page cannot show (ginsys/shelly-manager#64
 
     const notice = w.get('[data-testid="app-notice"]')
     expect(notice.text()).toContain('device did not answer')
-    expect(notice.text()).toContain('Apply configuration')
+    expect(notice.text()).toContain('Send to device')
     expect(notice.text()).toContain('Device')
     expect(notice.text()).toContain('7')
     // The notice is a live region and has no Retry that would do nothing.
@@ -124,12 +124,12 @@ describe('app notice for failures the page cannot show (ginsys/shelly-manager#64
     const failApply = holdApply()
     const { wrapper: w } = await mountConfigPage()
 
-    await buttonWithText(w, 'Apply Config').trigger('click')
+    await buttonWithText(w, 'Send to device').trigger('click')
     await flushPromises()
     failApply(new Error('inline failure'))
     await flushPromises()
 
-    expect(w.get('[data-testid="config-action-error"]').text()).toContain('inline failure')
+    expect(w.get('[data-testid="apply-result"]').text()).toContain('inline failure')
     expect(w.find('[data-testid="app-notice"] .error-display').exists()).toBe(false)
   })
 
@@ -137,7 +137,7 @@ describe('app notice for failures the page cannot show (ginsys/shelly-manager#64
     const failApply = holdApply()
     const { wrapper: w, router } = await mountConfigPage()
 
-    await buttonWithText(w, 'Apply Config').trigger('click')
+    await buttonWithText(w, 'Send to device').trigger('click')
     await flushPromises() // the apply of device 7 is open
     // The same page instance now shows device 8, with its body loaded, so its dialog can open.
     await router.push('/devices/8/config')
@@ -159,7 +159,7 @@ describe('app notice for failures the page cannot show (ginsys/shelly-manager#64
     const failApply = holdApply()
     const { wrapper: w, router } = await mountConfigPage()
 
-    await buttonWithText(w, 'Apply Config').trigger('click')
+    await buttonWithText(w, 'Send to device').trigger('click')
     await flushPromises()
     await router.push('/devices/7')
     await flushPromises()
@@ -202,24 +202,24 @@ describe('app notice for the result of an apply after the user left the page (gi
   })
 
   it.each([
-    ['a success', { success: true, applied_count: 4, failed_count: 0 }, 'Applied successfully. 4 field(s) updated.', 'Notice'],
+    ['a success', { success: true, applied_count: 4, failed_count: 0 }, 'Sent to the device. What the device shows matches.', 'Notice'],
     [
       'an unconfirmed apply',
       { success: false, unconfirmed: true, applied_count: 2, failed_count: 0 },
-      'Find the device on its new network',
+      'Find it on its new network',
       'Warning',
     ],
     [
       'an apply that completed with errors',
       { success: false, applied_count: 1, failed_count: 2 },
-      'Apply completed with errors. 2 field(s) failed.',
+      'The device did not take all of it:',
       'Warning',
     ],
   ])('shows %s in the notice, with its severity', async (_name, result, text, title) => {
     const answer = holdApplyResult()
     const { wrapper: w, router } = await mountConfigPage()
 
-    await buttonWithText(w, 'Apply Config').trigger('click')
+    await buttonWithText(w, 'Send to device').trigger('click')
     await flushPromises() // the apply request is open
     await router.push('/devices/7')
     await flushPromises()
@@ -231,7 +231,7 @@ describe('app notice for the result of an apply after the user left the page (gi
     const notice = w.get('[data-testid="app-notice"]')
     expect(notice.text()).toContain(text)
     expect(notice.find('.error-title').text()).toBe(title)
-    expect(notice.text()).toContain('Apply configuration')
+    expect(notice.text()).toContain('Send to device')
     expect(notice.text()).toContain('7')
     expect(notice.find('.error-code').exists()).toBe(false)
     expect(notice.find('.retry-button').exists()).toBe(false)
@@ -241,20 +241,20 @@ describe('app notice for the result of an apply after the user left the page (gi
     const answer = holdApplyResult()
     const { wrapper: w } = await mountConfigPage()
 
-    await buttonWithText(w, 'Apply Config').trigger('click')
+    await buttonWithText(w, 'Send to device').trigger('click')
     await flushPromises()
     answer({ success: true, applied_count: 4, failed_count: 0 })
     await flushPromises()
 
-    expect(w.get('[data-testid="apply-result"]').text()).toContain('Applied successfully')
+    expect(w.get('[data-testid="apply-result"]').text()).toContain('Sent to the device')
     expect(w.find('[data-testid="app-notice"] .error-display').exists()).toBe(false)
   })
 
-  it('reads "Error" again for a failure that follows a late result', async () => {
+  it('reads "Warning" for a send without an answer that follows a late success', async () => {
     const answer = holdApplyResult()
     const { wrapper: w, router } = await mountConfigPage()
 
-    await buttonWithText(w, 'Apply Config').trigger('click')
+    await buttonWithText(w, 'Send to device').trigger('click')
     await flushPromises()
     await router.push('/devices/7')
     await flushPromises()
@@ -265,13 +265,15 @@ describe('app notice for the result of an apply after the user left the page (gi
     const failApply = holdApply()
     await router.push('/devices/7/config')
     await flushPromises()
-    await buttonWithText(w, 'Apply Config').trigger('click')
+    await buttonWithText(w, 'Send to device').trigger('click')
     await flushPromises()
     await router.push('/devices/7')
     await flushPromises()
     failApply(new Error('device did not answer'))
     await flushPromises()
 
-    expect(w.get('[data-testid="app-notice"] .error-title').text()).toBe('Error')
+    // A send that got no answer is neither a failure nor a success.
+    expect(w.get('[data-testid="app-notice"] .error-title').text()).toBe('Warning')
+    expect(w.get('[data-testid="app-notice"]').text()).toContain('Not known whether the device took it')
   })
 })

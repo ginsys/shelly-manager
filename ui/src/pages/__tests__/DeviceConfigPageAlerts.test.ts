@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import DeviceConfigPage from '../DeviceSettingsTab.vue'
 import * as configNewApi from '@/api/configNew'
+import { notice, dismissNotice } from '@/composables/useNotice'
 
 vi.mock('@/api/configNew', () => ({
   getDeviceTemplatesNew: vi.fn(),
@@ -29,6 +30,7 @@ describe('DeviceConfigPage shows no browser dialog', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
+    dismissNotice()
     alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     api.getDeviceTemplatesNew.mockImplementation(
@@ -72,14 +74,18 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     expect(alertSpy).not.toHaveBeenCalled()
   }
 
-  it('shows a failed apply as an error panel', async () => {
+  it('shows a send without an answer at the foot, as not known', async () => {
     api.applyDeviceConfigNew.mockRejectedValue(new Error('device unreachable'))
     const { wrapper } = await mountPage()
 
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises()
 
-    await expectActionError(wrapper, 'device unreachable', 'Apply configuration')
+    const result = wrapper.get('[data-testid="apply-result"]')
+    expect(result.text()).toContain('Not known whether the device took it: device unreachable.')
+    expect(result.attributes('data-kind')).toBe('unconfirmed')
+    expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(false)
+    expect(alertSpy).not.toHaveBeenCalled()
   })
 
   it('shows a failed template removal as an error panel', async () => {
@@ -160,7 +166,7 @@ describe('DeviceConfigPage shows no browser dialog', () => {
         }) as any,
     )
     const { wrapper, router } = await mountPage()
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises() // the apply of device 7 is still open
 
     api.getConfigStatusNew.mockRejectedValue(new Error('status unavailable'))
@@ -170,18 +176,19 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     await flushPromises()
 
     expect(wrapper.get('.card.state.error').text()).toContain('status unavailable')
-    expect(wrapper.get('[data-testid="config-action-error"]').text()).toContain('device 7 went away')
+    expect(notice.value?.message).toContain('device 7 went away')
+    expect(wrapper.find('[data-testid="apply-result"]').exists()).toBe(false)
   })
 
   it('shows an apply that succeeded inline, in its own result card', async () => {
     api.applyDeviceConfigNew.mockResolvedValue({ success: true, applied_count: 4, failed_count: 0 } as any)
     const { wrapper } = await mountPage()
 
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises()
 
     const result = wrapper.get('[data-testid="apply-result"]')
-    expect(result.text()).toContain('Applied successfully. 4 field(s) updated.')
+    expect(result.text()).toContain('Sent to the device. What the device shows matches.')
     expect(result.attributes('data-kind')).toBe('success')
     expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(false)
     expect(alertSpy).not.toHaveBeenCalled()
@@ -191,11 +198,11 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     api.applyDeviceConfigNew.mockResolvedValue({ success: false, applied_count: 1, failed_count: 2 } as any)
     const { wrapper } = await mountPage()
 
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises()
 
     const result = wrapper.get('[data-testid="apply-result"]')
-    expect(result.text()).toContain('Apply completed with errors. 2 field(s) failed.')
+    expect(result.text()).toContain('The device did not take all of it:')
     expect(result.attributes('data-kind')).toBe('failed')
     expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(false)
     expect(alertSpy).not.toHaveBeenCalled()
@@ -210,14 +217,14 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     } as any)
     const { wrapper } = await mountPage()
 
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises()
 
     const result = wrapper.get('[data-testid="apply-result"]')
     expect(result.attributes('data-kind')).toBe('unconfirmed')
-    expect(result.text()).toContain('unconfirmed')
+    expect(result.text()).toContain('Not known whether the device took it')
     expect(result.text()).toContain('may have changed network')
-    expect(result.text()).not.toContain('Applied successfully')
+    expect(result.text()).not.toContain('Sent to the device')
     expect(alertSpy).not.toHaveBeenCalled()
   })
 
@@ -226,11 +233,11 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     const { wrapper } = await mountPage()
     api.getConfigStatusNew.mockRejectedValue(new Error('status unavailable'))
 
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises()
 
     // The device was changed, so its result shows; the failed read after it is a failed load.
-    expect(wrapper.get('[data-testid="apply-result"]').text()).toContain('Applied successfully. 2 field(s) updated.')
+    expect(wrapper.get('[data-testid="apply-result"]').text()).toContain('Sent to the device. What the device shows matches.')
     expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(false)
     expect(wrapper.get('.card.state.error').text()).toContain('status unavailable')
   })
@@ -239,7 +246,7 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     api.applyDeviceConfigNew.mockResolvedValue({ success: true, applied_count: 1, failed_count: 0 } as any)
     const { wrapper } = await mountPage()
 
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="apply-result-dismiss"]').trigger('click')
 
@@ -257,11 +264,11 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     )
     const { wrapper } = await mountPage()
 
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="apply-result"]').attributes('data-kind')).toBe('success')
 
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises() // the second apply is still open
     expect(api.applyDeviceConfigNew).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-testid="apply-result"]').exists()).toBe(false)
@@ -275,7 +282,7 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     api.applyDeviceConfigNew.mockResolvedValue({ success: true, applied_count: 1, failed_count: 0 } as any)
     const { wrapper, router } = await mountPage()
 
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="apply-result"]').exists()).toBe(true)
 
@@ -295,7 +302,7 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     )
     const { wrapper, router } = await mountPage()
 
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises() // the apply of device 7 is still open
 
     await router.push('/devices/8/config')
@@ -303,32 +310,32 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     rejectApply(new Error('device 7 went away'))
     await flushPromises()
 
-    const panel = wrapper.get('[data-testid="config-action-error"]')
-    expect(panel.text()).toContain('device 7 went away')
-    expect(panel.text()).toContain('#7')
+    expect(notice.value?.message).toContain('device 7 went away')
+    expect(notice.value?.context?.resourceId).toBe('7')
+    expect(wrapper.find('[data-testid="apply-result"]').exists()).toBe(false)
     expect(alertSpy).not.toHaveBeenCalled()
   })
 
-  it('shows a failed action once: the error panel, and not the store card as well', async () => {
+  it('shows a send without an answer once: at the foot, and not as the store card', async () => {
     api.applyDeviceConfigNew.mockRejectedValue(new Error('device unreachable'))
     const { wrapper } = await mountPage()
 
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="apply-result"]').exists()).toBe(true)
     expect(wrapper.find('.card.state.error').exists()).toBe(false)
   })
 
-  it('keeps the page body when the error panel is dismissed, and does not bring the store card back', async () => {
+  it('keeps the page body when the end of a send is dismissed, and does not bring the store card back', async () => {
     api.applyDeviceConfigNew.mockRejectedValue(new Error('device unreachable'))
     const { wrapper } = await mountPage()
-    await button(wrapper, 'Apply Config').trigger('click')
+    await button(wrapper, 'Send to device').trigger('click')
     await flushPromises()
 
-    await wrapper.get('[data-testid="config-action-error"] .dismiss-button').trigger('click')
+    await wrapper.get('[data-testid="apply-result-dismiss"]').trigger('click')
 
-    expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="apply-result"]').exists()).toBe(false)
     expect(wrapper.find('.card.state.error').exists()).toBe(false)
     expect(wrapper.text()).toContain('+ Add Template')
   })

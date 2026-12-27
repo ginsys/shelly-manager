@@ -83,7 +83,7 @@ async function read(id: DeviceId): Promise<void> {
     const apply = afterApplyOf(id)
     if (apply) {
       apply.busy = false
-      apply.note = `Read before the last apply. Reading it again failed: ${reason}`
+      apply.note = `Read before the last send. Reading it again failed: ${reason}`
     }
   }
 }
@@ -100,7 +100,7 @@ export function readSettingsOf(id: DeviceId): Promise<void> {
 }
 
 export function applyStarted(id: DeviceId, over: string | null | undefined): void {
-  afterApply.value.set(keyOf(id), { busy: true, note: 'Read before the last apply, reading again...', over })
+  afterApply.value.set(keyOf(id), { busy: true, note: 'Read before the last send, reading again...', over })
 }
 
 // The page shows a reading of this date. The reading made after the apply ends the note, and so does any other

@@ -177,7 +177,7 @@ seen recently shows as **not seen recently**; any other recorded status is shown
     Shelly Manager is set to send) and what the device has. Of a secret, or of a whole section, it names the setting and shows no value.
   - **How Shelly Manager reaches it**: the address and the stored login, which **change** opens.
   - **About**: the firmware, when the device was added, when it was last seen and what it can do.
-- **Settings** (`/devices/:id/settings`): the settings table, templates, overrides, **Apply Config** and the
+- **Settings** (`/devices/:id/settings`): the settings table, templates, overrides, **Send to device** and the
   section **On the device**.
 - **History** (`/devices/:id/history`): two columns.
   - **What was set here**: the versions of the desired configuration, newest first, each with what it changed.
@@ -197,7 +197,7 @@ addresses `/devices/:id/config` and `/devices/:id/config/history` open the tab t
 #### The settings table
 
 The top of the Settings tab lists every setting of the device's model: what is set here and from where (a template or
-this device), what the device held when it was last read, and the state. Read it before **Apply Config**.
+this device), what the device held when it was last read, and the state. Read it before you send.
 
 - The server judges each setting, as apply pairs it. The states are **Same**, **Differs**, **Not set here** (Shelly
   Manager leaves it on the device alone), **Not checked** and **Not read yet**.
@@ -207,7 +207,7 @@ this device), what the device held when it was last read, and the state. Read it
   set. The **i** beside a name shows its technical name. **What the device also reports** holds what the model has no
   setting for.
 - Above the table: how many settings differ and when the device was read. **Read again** reads it once more. Where
-  Apply is offered, one sentence says what it would change.
+  a send is offered, one sentence says what it would change.
 
 **Changing a setting.** Type or pick in the **Set here** column. A grey value is the template's, and its name stands
 beside it. To stop setting a value on this device, empty the box, pick **Inherited** or **Not set**, or press
@@ -218,12 +218,27 @@ A relay, an input or a light is changed in its line too, also on a device where 
 channel the reading does not hold and nothing is set on has no lines, and a channel the device does not have is one
 line of text. Where a Shelly 2.5 in relay mode has one power limit for all channels, the empty box of each channel
 shows it, marked **all channels**. A number typed only in part ("1e") in a box of the table is not saved: the saved
-value stands, and saving and **Apply Config** are off until you complete it or press **Discard**.
+value stands, and saving and sending are off until you complete it or press **Discard**.
 
 While something is changed, a bar at the foot of the tab names each change, old and new (a password only as "new
-password"), and warns where a Wi-Fi change can cut the device off. **Save only** saves here; nothing is sent to the
-device. **Discard** drops the changes. **Apply Config** is off until one of the two. A save reads the saved settings
-again and is refused when they changed since the page read them; a password changed elsewhere cannot be seen.
+password"). **Save and send to device** saves here and then sends. **Save only** saves here; nothing is sent to the
+device. **Discard** drops the changes. A save reads the saved settings again and is refused when they changed since the
+page read them; a password changed elsewhere cannot be seen. A refused save sends nothing.
+
+**Sending.** A send writes everything set here to the device, not only the changes. The bar names up to five other
+settings that differ on the device by its last reading and counts the rest, or says that this is not known. It warns
+where a change, or a setting that goes along, can cut the device off from Shelly Manager. Without a change not saved,
+**Send to device** at the top of the tab does the same send. Neither button asks a question first.
+
+The foot of the tab then says what came of it, until you press **Dismiss**, change something or send again:
+
+- the device took it, and what it shows matches;
+- the device did not take all of it, or reading it back does not match, with each line the server names;
+- it was not sent, with the reason;
+- it is not known whether the device took it, for example after a change of network or where no answer came back.
+
+The server's warnings stand under it. A device that was restarted is named as restarted. After a move to another device
+or page, the end is shown as a notice that names the device.
 
 Actions and settings the form does not know are changed in the card **Device Overrides**: **Show form** opens
 the form and the JSON view, and the same bar saves them. While a password typed in a line is not saved, the JSON view,
@@ -241,8 +256,8 @@ device** reads it again. A read that fails keeps the last reading and says why.
   changed secret is listed as changed and not shown. The device's clock, counters and on/off state are not changes.
   Where the server cannot compare the two readings, the section says that the change is not known.
 - A stored configuration that did not come from the device (a saved edit, a restore) is not shown as a reading.
-- After **Apply Config** the section marks the old values and reads the device again. While the device
-  is being read, **Apply Config** is off and the tab says why.
+- After a send the section marks the old values and reads the device again. While the device
+  is being read, sending is off and the tab says why.
 
 #### Templates from a device reading
 

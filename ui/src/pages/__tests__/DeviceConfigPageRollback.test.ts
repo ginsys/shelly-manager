@@ -245,7 +245,7 @@ describe('DeviceConfigPage rollback card', () => {
 
       await button(wrapper, 'Refresh')!.trigger('click')
       await flushPromises()
-      await page(wrapper).handleApply()
+      await page(wrapper).handleSend()
       await flushPromises()
       store.overrides = { mqtt: { server: 'saved' } } as any
       await flushPromises()

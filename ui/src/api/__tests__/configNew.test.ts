@@ -210,7 +210,8 @@ describe('configNew API', () => {
     const result = await applyDeviceConfigNew(123)
     expect(result.success).toBe(true)
     expect(result.applied_count).toBe(3)
-    expect(api.post).toHaveBeenCalledWith('/devices/123/config/new/apply', null)
+    // A send can restart the device: the page waits past the 120 s the server gets for it.
+    expect(api.post).toHaveBeenCalledWith('/devices/123/config/new/apply', null, { timeout: 130_000 })
   })
 
 })

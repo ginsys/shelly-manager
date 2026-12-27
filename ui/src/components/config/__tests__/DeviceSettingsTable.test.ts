@@ -224,7 +224,7 @@ describe('DeviceSettingsTable', () => {
     expect(wrapper.html()).not.toContain('http://hall/on')
   })
 
-  it('keeps a password out of the sentence on Apply Config', async () => {
+  it('keeps a password out of the sentence on Send to device', async () => {
     const leaked = { ...password, state: 'differs', set: 's3cret', device: 's3cret' } as ComparisonLine
     const wrapper = await table(comparison([leaked]), { applyOffered: true })
 
@@ -232,14 +232,14 @@ describe('DeviceSettingsTable', () => {
     expect(wrapper.html()).not.toContain('s3cret')
   })
 
-  it('says what Apply Config writes also where nothing could be compared', async () => {
+  it('says what Send to device writes also where nothing could be compared', async () => {
     const failed = await table(comparison([], { reason: 'The settings stored here cannot be compared.' }), { applyOffered: true })
 
     expect(failed.get('[data-testid="settings-apply-will"]').text()).toContain('Without a comparison nobody can say what it changes.')
     expect(group(failed, 'mqtt').text()).toContain('2 settings')
     expect(failed.text()).not.toContain('nothing set here')
     const none = await table(null, { applyOffered: true })
-    expect(none.get('[data-testid="settings-apply-will"]').text()).toContain('Apply Config writes everything set here.')
+    expect(none.get('[data-testid="settings-apply-will"]').text()).toContain('Send to device writes everything set here.')
     expect(none.text()).not.toContain('nothing set here')
   })
 

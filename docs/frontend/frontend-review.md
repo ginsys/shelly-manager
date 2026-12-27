@@ -265,6 +265,12 @@ page imports still counts. The Playwright spec is what proves the links are rend
   channel id, never by its place in the list, so what is typed stays with its channel; in a list whose ids are all
   0 the place is the id, as for the server, and a list in which two entries share an id has no boxes.
 
+- **One press saves and sends** (ginsys/shelly-manager#1067). The bar's main button saves and, only after a save that
+  worked, sends to the device whose button was pressed; "Send to device" at the top sends what is already saved. What
+  came of it is worded in `utils/sendOutcome.ts`: "sent" is said only where the server answered that it wrote, "not
+  sent" only for a status it gives before it writes (not 409), and every other failure is "not known". The apply
+  request waits `APPLY_TIMEOUT_MS`, longer than the client's default.
+
 - **Open changes survive a refresh** (ginsys/shelly-manager#855). The page reloads the saved overrides into its body
   only while nothing is changed. If the saved overrides change under open changes (a rollback does this), they are
   kept, a notice says so, and saving is off until Discard loads the saved overrides. A save reads them again first,
@@ -476,9 +482,9 @@ Found by reading the code at this commit; not a plan.
    user left the page, or while a dialog covers the page panel, shows in one app notice
    (ginsys/shelly-manager#648): such a page takes its error from `usePageError` instead of
    `useError`, and a dialog calls `useLateFailure`, which shows the failure there only when the page
-   is already gone or the dialog is covered. The result of an Apply that the Settings tab of the device page
-   shows in a card goes to the same notice once the page is gone or another tab is shown (`useLateResult`), as a notice for a
-   success and as a warning for an unconfirmed apply or one that completed with errors
+   is already gone or the dialog is covered. The end of a send, which the Settings tab of the device page
+   shows at its foot, goes to the same notice once the page is gone, another tab is shown or the page moved to another
+   device (`useLateResult`), as a notice for a success and as a warning otherwise
    (ginsys/shelly-manager#660). While an action runs, its store raises the same `loading` flag as a
    list load, so the table shows "Loading…" until the action ends. The metrics store's
    `fetchStatus()` returns whether the status was read, so the page can say a control worked and the

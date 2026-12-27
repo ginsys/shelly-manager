@@ -1016,6 +1016,17 @@ describe('ConfigEditor', () => {
       expect(lastValid(wrapper)).toBe(false)
     })
 
+    // ginsys/shelly-manager#1067: the parser's own message quotes the text, which can hold a password.
+    it('says where the text does not parse without quoting it', async () => {
+      const wrapper = mountEditor({})
+      await flushPromises()
+      await wrapper.findAll('.mode-btn')[1].trigger('click')
+      await wrapper.find('textarea').setValue('{"mqtt": {"password": hunter2-made-up}}')
+
+      expect(wrapper.get('.json-error').text()).toMatch(/Not valid JSON( \(line \d+, column \d+\))?\./)
+      expect(wrapper.get('.json-error').text()).not.toContain('hunter2')
+    })
+
     it('hands the text up when it is typed and does not parse', async () => {
       const wrapper = mountEditor({})
       await flushPromises()
