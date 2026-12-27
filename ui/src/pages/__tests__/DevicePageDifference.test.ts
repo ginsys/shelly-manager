@@ -4,6 +4,7 @@ import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, RouterView, useRoute } from 'vue-router'
 import { routes } from '@/router/routes'
 import { forgetReads } from './deviceTabs'
+import { wroteLate } from '@/components/devices/settingsReads'
 import DeviceSettingsTab from '@/pages/DeviceSettingsTab.vue'
 
 vi.mock('@/api/devices', () => ({
@@ -346,6 +347,70 @@ describe('the number of a device page', () => {
     expect(page.table()).toContain('Nothing set here yet.')
     expect(page.table()).not.toContain('No difference found')
     expect(page.table()).not.toContain('Nothing is set here.')
+  })
+
+  it('shows no device value and no state of the reading before in an open line', async () => {
+    const page = await open('/devices/7/settings')
+    const row = () => page.wrapper.get('[data-testid="settings-table"] tr[data-path="led.power_indication"]')
+    expect(row().get('[data-cell="state"]').text()).toBe('Differs')
+
+    vi.mocked(readDeviceSettings).mockReturnValue(held().promise)
+    await page.press('Read again')
+
+    expect(row().get('[data-cell="state"]').text()).toBe('—')
+    expect(row().get('[data-cell="device"]').text()).toBe('—')
+    expect(page.wrapper.find('[data-testid="settings-table"] .differs, [data-testid="settings-table"] .warn').exists())
+      .toBe(false)
+  })
+
+  it('asks the comparison again for a save that ends after its page was left and opened again', async () => {
+    const page = await open()
+    kept = twoDiffer
+
+    wroteLate('7')
+    await flushPromises()
+
+    expect(page.head()).toBe('2 settings differ')
+  })
+
+  it('reads on the Refresh of the Settings tab while the comparison of the last read is not here', async () => {
+    const page = await open('/devices/7/settings')
+    vi.mocked(getDesiredConfigNew).mockReturnValue(new Promise(() => {}))
+    await page.press('Read again')
+
+    await page.wrapper.get('[data-testid="tab-settings"]').findAll('button').find((b) => b.text() === 'Refresh')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(readDeviceSettings).toHaveBeenCalledTimes(3)
+  })
+
+  it('dates the number where a Refresh could not fetch the record', async () => {
+    const page = await open()
+    vi.mocked(getDevice).mockRejectedValue(new Error('made-up failure'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await page.press('Refresh')
+
+    expect(page.head()).toBe(`1 setting differs · read ${when}, could not be read now`)
+    expect(page.badge().exists()).toBe(false)
+  })
+
+  it('reads on the first opening of Settings after a Refresh found the device marked offline', async () => {
+    const page = await open()
+    status = 'offline'
+    await page.press('Refresh')
+
+    await page.go('/devices/7/settings')
+
+    expect(readDeviceSettings).toHaveBeenCalledTimes(2)
+  })
+
+  it('says on the Overview that the server sends no comparison', async () => {
+    kept = null
+    const page = await open()
+
+    expect(page.card().get('[data-testid="difference-not-known"]').text()).toBe('No comparison from the server.')
   })
 
   it('starts another device without the number of the one before', async () => {

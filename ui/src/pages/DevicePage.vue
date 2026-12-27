@@ -192,7 +192,7 @@ import { getConfigSchema, getDeviceCapabilities } from '../api/typedConfig'
 import DeviceLoginCard from '../components/devices/DeviceLoginCard.vue'
 import DeviceNameField from '../components/devices/DeviceNameField.vue'
 import DeviceNowCard from '../components/devices/DeviceNowCard.vue'
-import { deviceBusy, forgetSettingsRead, readSettingsOf, settingsReadOf } from '../components/devices/settingsReads'
+import { deviceBusy, forgetSettingsRead, lateWritesOf, readSettingsOf, settingsReadOf } from '../components/devices/settingsReads'
 import ErrorDisplay from '../components/shared/ErrorDisplay.vue'
 import DeviceHistoryTab from './DeviceHistoryTab.vue'
 import DeviceSettingsTab from './DeviceSettingsTab.vue'
@@ -286,9 +286,12 @@ async function fetchDevice() {
     loginStale.value = false
     // The record that answers decides whether this load reads the device, also where an earlier request failed.
     if (readOwed && !abortController.signal.aborted) {
-      skipped.value = fetched.status === 'offline'
-      if (!skipped.value) readNow()
       readOwed = false
+      const offline = fetched.status === 'offline'
+      notTried.value = offline ? 'marked offline, not read' : ''
+      // Opening the Settings tab for the first time still reads a device that this load left unread.
+      if (offline) readAsked = false
+      else readNow()
     }
   } catch (e: any) {
     if (isAbortError(e)) return
@@ -356,8 +359,8 @@ const opening = ref(true)
 let readAsked = deviceBusy(openedId)
 // A load that has yet to read the device.
 let readOwed = false
-// The last load left the device unread, because it is marked offline.
-const skipped = ref(false)
+// Why the last load left the device unread, empty where it did not.
+const notTried = ref('')
 function readNow() {
   readAsked = true
   readOwed = false
@@ -379,9 +382,10 @@ const checking = computed(() =>
 const notRead = computed(() => {
   const read = settingsReadOf(openedId)
   if (read?.failed) return read.unanswered ? 'the device did not answer' : 'could not be read now'
-  return skipped.value || (!read && d.value.status === 'offline') ? 'marked offline, not read' : ''
+  return notTried.value || (!read && d.value.status === 'offline' ? 'marked offline, not read' : '')
 })
-const notKnown = computed(() => comparison.value?.reason || configStore.comparisonError)
+const notKnown = computed(() => comparison.value?.reason || configStore.comparisonError ||
+  (comparison.value === null ? 'No comparison from the server.' : ''))
 const differences = computed(() =>
   (checking.value || notRead.value || comparison.value?.reason || !comparison.value?.read_at ? 0 : comparison.value.differs))
 const difference = computed(() => {
@@ -432,7 +436,7 @@ function rolledBackLate(): boolean {
 let storedRead: Promise<void> = Promise.resolve()
 watch(() => !!settingsReadOf(route.params.id as string)?.busy, (busy) => {
   if (busy) {
-    skipped.value = false
+    notTried.value = ''
     return
   }
   // At once: until the comparison of the new reading is here, the page gives no number.
@@ -444,6 +448,9 @@ watch(() => !!settingsReadOf(route.params.id as string)?.busy, (busy) => {
     void fetchStoredReading()
   })
 })
+
+// A save that ended after this page was left and opened again changed what is set here.
+watch(() => lateWritesOf(openedId), () => void configStore.fetchComparison(openedId))
 
 function readSettings() {
   if (!deviceBusy(d.value.id)) void readSettingsOf(d.value.id)
@@ -540,7 +547,10 @@ async function fetchData(atOpening = false) {
   void fetchStoredReading()
   void configStore.fetchComparison(openedId)
   void record.then(() => {
-    if (record === storedRead && !abortController.signal.aborted) opening.value = false
+    if (record !== storedRead || abortController.signal.aborted) return
+    opening.value = false
+    // No record answered, so nothing was read.
+    if (readOwed) notTried.value = 'could not be read now'
   })
   try {
     await Promise.all([record, fetchStatus(), fetchEnergy(), fetchCapabilities()])

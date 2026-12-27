@@ -25,7 +25,7 @@
         <tr><th scope="col">Setting</th><th scope="col">Set here</th><th scope="col">On the device</th><th scope="col">State</th></tr>
       </thead>
       <tbody v-for="group in groups" :key="group.key" :data-group="group.key">
-        <tr class="group" :class="{ differs: group.differs }">
+        <tr class="group" :class="{ differs: !readBusy && group.differs }">
           <th scope="rowgroup">
             <button class="toggle" :aria-expanded="isOpen(group)" @click="toggle(group)">
               <span aria-hidden="true">{{ isOpen(group) ? '▾' : '▸' }}</span> {{ group.title }}
@@ -40,7 +40,7 @@
           <td :class="{ warn: !readBusy && group.differs }">{{ readBusy ? '—' : group.state }}</td>
         </tr>
         <template v-if="isOpen(group)">
-          <tr v-for="row in group.rows" :key="row.path" :class="{ differs: row.state === 'differs' }" :data-path="row.path">
+          <tr v-for="row in group.rows" :key="row.path" :class="{ differs: !readBusy && row.state === 'differs' }" :data-path="row.path">
             <th scope="row">
               {{ row.name }}
               <button class="info" :aria-label="`Technical name of ${row.name}`" :aria-expanded="named.has(row.path)" @click="showName(row.path)">i</button>
@@ -73,8 +73,8 @@
                 <span v-if="row.line.source" class="source">{{ sourceName(row.line.source) }}</span>
               </template>
             </td>
-            <td data-cell="device">{{ deviceText(row) }}</td>
-            <td data-cell="state" :class="{ warn: unsaved(row) || row.state === 'differs' }">{{ unsaved(row) ? 'Not saved' : STATE_WORDS[row.state] }}</td>
+            <td data-cell="device">{{ readBusy ? '—' : deviceText(row) }}</td>
+            <td data-cell="state" :class="{ warn: unsaved(row) || (!readBusy && row.state === 'differs') }">{{ unsaved(row) ? 'Not saved' : readBusy ? '—' : STATE_WORDS[row.state] }}</td>
           </tr>
         </template>
       </tbody>
