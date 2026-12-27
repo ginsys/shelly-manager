@@ -490,7 +490,7 @@ async function handleRefresh() {
 
 // The button reads the device too. The reloads after a write fetch only what the manager holds.
 function refreshPressed() {
-  handleRead()
+  if (!deviceBusy(deviceId.value)) void readSettingsOf(deviceId.value)
   void handleRefresh()
 }
 
