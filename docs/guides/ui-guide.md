@@ -170,7 +170,7 @@ seen recently shows as **not seen recently**; any other recorded status is shown
 
 - **Overview** has five cards:
   - **This device**: the name, the model, the address and the hardware address. The name is the only thing to change
-    here: type, then press Enter or **Save**; Escape or **Cancel** drops what you typed. It is the name in Shelly
+    here: type, then press Enter or **Save**; Escape or **Cancel** drops what you typed. Once you pressed **Save**, neither takes the save back. It is the name in Shelly
     Manager. Where the last read found another name stored on the device, a line says so.
   - **Now**: what the device answers when the page asks it, and the time of that answer.
   - **Settings**: whether a difference was found. For up to three settings it says what is **wanted now** (what

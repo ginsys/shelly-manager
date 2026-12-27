@@ -22,7 +22,7 @@ vi.mock('@/api/typedConfig', () => ({ getDeviceCapabilities: vi.fn(), getConfigS
 vi.mock('@/api/configNew', () => ({ getDesiredConfigNew: vi.fn() }))
 
 import { getDesiredConfigNew } from '../../api/configNew'
-import { getDevice, getDeviceStatus, getDeviceEnergy } from '../../api/devices'
+import { getDevice, getDeviceStatus, getDeviceEnergy, updateDeviceAuth } from '../../api/devices'
 import { detectConfigDrift, getStoredDeviceConfig, getTypedReading } from '../../api/deviceConfig'
 import { getDeviceCapabilities, getConfigSchema } from '../../api/typedConfig'
 
@@ -102,7 +102,76 @@ describe('the Overview of a device', () => {
     differ({ path: 'system.lat_lon', expected: [1, 2], actual: [3, 4] })
     const { card } = await open()
 
-    expect(lines(card('settings-card'))[0]).not.toContain('not shown')
+    expect(lines(card('settings-card'))).toEqual(['System › Lat lon: wanted now 1, 2, the device has 3, 4.'])
+  })
+
+  it('shows no earlier difference while it checks again', async () => {
+    differ({ path: 'led.power_indication', expected: false, actual: true })
+    const { card } = await open()
+    expect(lines(card('settings-card'))).toHaveLength(1)
+    vi.mocked(detectConfigDrift).mockReturnValue(new Promise(() => {}))
+
+    await card('now-card').get('button').trigger('click')
+    await flushPromises()
+
+    expect(card('settings-card').text()).toContain('Checking for differences...')
+    expect(lines(card('settings-card'))).toEqual([])
+  })
+
+  it('does not show the login from before a save where the record cannot be read again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { card } = await open()
+    vi.mocked(getDevice).mockRejectedValue(new Error('no'))
+
+    const login = card('reaches-card').get('[data-testid="device-login-card"]')
+    await login.get('[data-testid="device-login-username"]').setValue('')
+    await login.get('[data-testid="device-login-save"]').trigger('click')
+    await flushPromises()
+
+    expect(updateDeviceAuth).toHaveBeenCalledOnce()
+    expect(card('reaches-card').text()).toContain('Not known')
+    expect(card('reaches-card').text()).not.toContain('password stored')
+  })
+
+  it('shows the login again once the record is read after a save', async () => {
+    const { card } = await open()
+    vi.mocked(getDevice).mockResolvedValue({ ...device, settings: '{}' })
+
+    const login = card('reaches-card').get('[data-testid="device-login-card"]')
+    await login.get('[data-testid="device-login-username"]').setValue('')
+    await login.get('[data-testid="device-login-save"]').trigger('click')
+    await flushPromises()
+
+    expect(card('reaches-card').text()).toContain('No login stored')
+  })
+
+  const tile = (card: (name: string) => ReturnType<Awaited<ReturnType<typeof open>>['card']>, label: string) =>
+    card('now-card').findAll('[data-testid="tile"]').map((t) => t.text().replace(/\s+/g, ' '))
+      .filter((text) => text.startsWith(label))
+
+  // A second-generation device has no temperature of its own; the status then says 0.
+  it.each([
+    ['the device\'s own', 31, [{ id: 0, output: true, temperature: 40 }], ['Temperature 31°C']],
+    ['the first switch\'s', 0,
+      [{ id: 2, output: true, temperature: 42.5 }, { id: 0, output: true }, { id: 1, output: true, temperature: 0 }],
+      ['Temperature 42.5°C']],
+    ['none', 0, [{ id: 0, output: true }], []],
+  ])('gives as temperature %s', async (_which, temperature, switches, expected) => {
+    vi.mocked(getDeviceStatus).mockResolvedValue({ online: true, temperature, switches } as never)
+    const { card } = await open()
+
+    expect(tile(card, 'Temperature')).toEqual(expected)
+  })
+
+  it.each([
+    ['says that it is not connected', { connected: false }, ['Wi-Fi Not connected']],
+    ['gives the network without a signal it does not report', { connected: true, ssid: 'homenet' }, ['Wi-Fi homenet']],
+    ['has no tile for a connection with no network name', { connected: true }, []],
+  ])('%s', async (_what, wifi, expected) => {
+    vi.mocked(getDeviceStatus).mockResolvedValue({ online: true, wifi } as never)
+    const { card } = await open()
+
+    expect(tile(card, 'Wi-Fi')).toEqual(expected)
   })
 
   // A second-generation device may have relay 1 alone: the path holds its position among the wanted ones.
@@ -233,7 +302,7 @@ describe('the Overview of a device', () => {
     const { card } = await open()
 
     expect(card('settings-card').findAll('[data-testid="difference"]')).toHaveLength(3)
-    expect(card('settings-card').text()).toContain('2 more. Verify Device on the Settings tab lists them all.')
+    expect(card('settings-card').text()).toContain('2 more. The Settings tab lists every setting.')
   })
 
   it('shows how the device is reached, with the login card behind change', async () => {
