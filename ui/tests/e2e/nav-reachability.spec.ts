@@ -209,13 +209,19 @@ test.describe('navigation reachability', () => {
   // asked for, not with window.innerWidth, which grows with a page that is too wide.
   for (const width of [393, 800]) {
     test(`at ${width} px the page fits the screen and every menu stays inside it`, async ({ page }) => {
+      // with a key set the bar has both key buttons, its widest state
+      await page.addInitScript(() => sessionStorage.setItem('shelly_admin_key', 'test-key'))
       await page.setViewportSize({ width, height: 727 })
       const firstOfEachMenu = menuEntries.filter((entry, i) => entry[0] !== menuEntries[i - 1]?.[0])
       for (const [menu, item, path, heading] of firstOfEachMenu) {
         await page.goto('/')
         await expect(page.getByTestId('admin-key-btn')).toBeVisible()
         expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(width)
-        await expect(page.getByTestId('admin-key-btn')).toBeInViewport()
+        for (const name of ['Admin key', 'Forget key']) {
+          const button = page.getByRole('button', { name })
+          await expect(button).toBeInViewport({ ratio: 1 })
+          await button.click({ trial: true }) // nothing lies over it
+        }
 
         await page.getByRole('button', { name: menu }).click()
         const panel = page.locator('.nav-dropdown.open .dropdown-menu')
@@ -229,6 +235,14 @@ test.describe('navigation reachability', () => {
       }
     })
   }
+
+  test('the header stays one row at 1280 px with a key set', async ({ page }) => {
+    await page.addInitScript(() => sessionStorage.setItem('shelly_admin_key', 'test-key'))
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/')
+    await expect(page.getByRole('button', { name: 'Forget key' })).toBeVisible()
+    expect((await page.getByTestId('header').boundingBox())!.height).toBeLessThanOrEqual(56)
+  })
 
   test('the top bar fits on one line at 1280 px', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
