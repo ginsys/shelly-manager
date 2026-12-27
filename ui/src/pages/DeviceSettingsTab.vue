@@ -371,6 +371,8 @@ function setIncomplete(path: ConfigPath, now: boolean) {
   const { [pathKey(path)]: _was, ...others } = incomplete.value
   incomplete.value = now ? { ...others, [pathKey(path)]: 'Enter a complete number.' } : others
   if (!now) return
+  // The body is rewritten below, so JSON text that does not parse gives way to it, as in setLine.
+  overridesDraft.value = null
   // What was typed before the number broke off is not saved either: the saved value stands.
   const kept = getAt(overridesHeld.value, path)
   overridesData.value = kept === undefined ? deleteAt(overridesData.value, path) : setAt(overridesData.value, path, kept)
