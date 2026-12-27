@@ -3,6 +3,7 @@ import {
   formatLabel, formatValue, getAt, isItem, itemKey, listIds, sameValue, SAVED_SECRET_MASK, type ConfigBody, type ConfigPath,
 } from '@/utils/config-form'
 import { schemaRoot } from '@/utils/reading'
+import { formPath, isChannelLimit } from '@/utils/settingsTable'
 
 export interface SettingsChange {
   path: string
@@ -64,12 +65,17 @@ function nameOf(path: ConfigPath, schema: ConfigSchema | null): string {
   return names.join(' › ') || 'All overrides'
 }
 
+// "Relay 3 › Name" for the key of an error, "relay.relays.3.name".
+export const settingName = (key: string, schema: ConfigSchema | null): string => nameOf(formPath(key, schema), schema)
+
 // What a save would change, old and new. A value the body does not set is the template's.
 export function settingsChanges(
   held: ConfigBody,
   edited: ConfigBody,
   inherited: ConfigBody | null | undefined,
   schema: ConfigSchema | null,
+  // The limit for all channels as saved, and as these changes leave it.
+  limit: { before?: number; after?: number } = {},
 ): SettingsChange[] {
   return places(held, edited, schemaRoot(schema) ?? undefined, []).map(([path, node]) => {
     const old = getAt(held, path) ?? getAt(inherited, path)
@@ -78,10 +84,13 @@ export function settingsChanges(
     // Only a plain value of a setting the schema knows, and knows not to be a password, is shown.
     const scalar = (v: unknown) => v === undefined || ['string', 'number', 'boolean'].includes(typeof v)
     const shown = !!node && node.format !== 'password' && scalar(old) && scalar(value) && old !== SAVED_SECRET_MASK
-    const said = (v: unknown) => (v === undefined || v === '' ? 'not set' : formatValue(v))
+    const said = (v: unknown, all?: number) => {
+      if (v !== undefined && v !== '') return formatValue(v)
+      return all !== undefined && isChannelLimit(path.map((key) => key.replace('#', '')).join('.')) ? `${all} (all channels)` : 'not set'
+    }
     const text = node?.format === 'password'
       ? own === SAVED_SECRET_MASK ? `${SAVED_SECRET_MASK} is not stored: it stands for a saved password` : own !== undefined ? (own ? 'new password' : 'not set') : value === undefined ? 'not set' : "the template's password"
-      : shown ? `${said(old)} → ${said(value)}` : 'changed'
+      : shown ? `${said(old, limit.before)} → ${said(value, limit.after)}` : 'changed'
     return { path: path.join('.'), name: nameOf(path, schema), text }
   })
 }

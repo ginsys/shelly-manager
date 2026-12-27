@@ -254,8 +254,9 @@ describe('DeviceSettingsTable', () => {
     const wrapper = await table(comparison([{ path: 'relay.relays.0.max_power', state: 'differs', set: 100, device: 200, item: 1 }]))
 
     const rows = wrapper.findAll('tr[data-path]')
-    expect(rows.map((row) => row.attributes('data-path'))).toEqual(['relay.relays.0.auto_off', 'relay.relays.0.max_power'])
-    expect(rows[0].get('th').text()).toContain('Relay 1 › Auto off')
+    // A channel without a name has a Name row too: the server lists none, and a box can set it.
+    expect(rows.map((row) => row.attributes('data-path'))).toEqual(['relay.relays.1.name', 'relay.relays.1.auto_off', 'relay.relays.1.max_power'])
+    expect(rows[1].get('th').text()).toContain('Relay 1 › Auto off')
     // The limit that stands per channel is not "Not set" model-wide.
     expect(wrapper.find('[data-group="power_metering"]').exists()).toBe(false)
   })
@@ -306,30 +307,6 @@ describe('DeviceSettingsTable', () => {
     expect(boxes.map((row) => row.attributes('data-path'))).toEqual(['mqtt.server'])
   })
 
-  // A channel's row is known by its place, which a save or a failed read moves under what is typed.
-  it('gives no box to a line of a relay, an input or a light, and says where to change one', async () => {
-    const list = (key: string) => ({ type: 'object', properties: { [key]: { type: 'array', items: { type: 'object', properties: { id: { type: 'integer' }, name: { type: 'string', title: 'Name' } } } } } })
-    const channels = { type: 'object', properties: { relay: list('relays'), input: list('inputs'), light: list('lights'), mqtt: { type: 'object', properties: { server: { type: 'string', title: 'Server' } } } } }
-    vi.mocked(getConfigSchema).mockResolvedValue(channels as any)
-    const paths = ['relay.relays.0.name', 'input.inputs.0.name', 'light.lights.0.name']
-    // Not set here: a box would offer to set it.
-    const lines = paths.map((path): ComparisonLine => ({ path, state: 'not_set', device: 'x', item: 0 }))
-    const wrapper = await table(comparison([...lines, { path: 'mqtt.server', state: 'not_set', device: 'x' }]),
-      { edit: { overrides: {}, held: {}, inherited: {}, sources: {}, errors: {}, disabled: false } })
-    for (const key of ['relay', 'input', 'light', 'mqtt']) await open(wrapper, key)
-
-    expect(wrapper.find('[data-path="mqtt.server"] [data-cell="set"] input').exists()).toBe(true)
-    for (const path of paths) {
-      const set = wrapper.get(`[data-path="${path}"] [data-cell="set"]`)
-      expect(set.find('input, select, textarea').exists()).toBe(false)
-      expect(set.text()).toBe('Not set')
-    }
-    for (const key of ['relay', 'input', 'light']) {
-      expect(group(wrapper, key).text()).toContain('Change the settings of a channel with Show form.')
-    }
-    expect(group(wrapper, 'mqtt').text()).not.toContain('Show form')
-  })
-
   it('calls no action address a password where nothing was compared', async () => {
     const action = { path: 'actions.0.secret_urls', state: 'not_checked', secret: true, item: 0, name: 'out_on_url' } as ComparisonLine
     const wrapper = await table(comparison([action], { reason: 'The reading cannot be compared.' }), { applyOffered: true })
@@ -363,4 +340,101 @@ describe('DeviceSettingsTable', () => {
 
     expect(wrapper.emitted('read')).toHaveLength(1)
   })
+})
+
+// ginsys/shelly-manager#1067: a box for each relay, input and light setting. A channel's row is known by
+// the channel's id, never by its place in a list.
+const channelFields = { id: { type: 'integer' }, name: { type: 'string', title: 'Name', 'x-applicable': true },
+  auto_off: { type: 'integer', title: 'Auto off', 'x-applicable': true }, max_power: { type: 'integer', title: 'Max power', 'x-applicable': true } }
+const channelList = (key: string) => ({ type: 'object', properties: { [key]: { type: 'array', items: { type: 'object', properties: channelFields } } } })
+const channelSchema = (model = 'SHSW-25') => ({ type: 'object', 'x-device-type': model, properties: {
+  system: { type: 'object', properties: { device: { type: 'object', properties: { mode: { type: 'string', 'x-applicable': true } } } } },
+  power_metering: { type: 'object', title: 'Power', properties: { max_power: { type: 'integer', title: 'Power limit', 'x-applicable': true } } },
+  relay: channelList('relays'), input: channelList('inputs'), light: channelList('lights'),
+} })
+const edit = (more: Record<string, unknown> = {}) => ({ overrides: {}, held: {}, inherited: {}, sources: {}, errors: {}, unfinished: [], disabled: false, ...more })
+const rowPaths = (wrapper: Table, key: string) => wrapper.findAll(`[data-group="${key}"] tr[data-path]`).map((row) => row.attributes('data-path'))
+const input = (wrapper: Table, path: string) => wrapper.find<HTMLInputElement>(`[data-path="${path}"] [data-cell="set"] input`)
+const notSet = (path: string, item: number, more: Partial<ComparisonLine> = {}): ComparisonLine => ({ path, state: 'not_set', device: 'x', item, ...more })
+
+describe('the lines of relay, input and light channels', () => {
+  beforeEach(() => {
+    vi.mocked(getConfigSchema).mockReset().mockResolvedValue(channelSchema() as any)
+  })
+
+  it('knows a row of each channel list by the id of its channel, lowest first, and writes there', async () => {
+    const lines = [notSet('relay.relays.0.name', 3), notSet('relay.relays.1.name', 0), notSet('input.inputs.0.name', 1), notSet('light.lights.0.name', 2)]
+    const wrapper = await table(comparison(lines), { edit: edit() })
+    for (const key of ['relay', 'input', 'light']) await open(wrapper, key)
+
+    expect(rowPaths(wrapper, 'relay').filter((path) => path?.endsWith('.name'))).toEqual(['relay.relays.0.name', 'relay.relays.3.name'])
+    expect(rowPaths(wrapper, 'input')).toContain('input.inputs.1.name')
+    expect(rowPaths(wrapper, 'light')).toContain('light.lights.2.name')
+    await input(wrapper, 'relay.relays.3.name').setValue('Porch')
+    expect(wrapper.emitted('set')).toEqual([[['relay', 'relays', '#3', 'name'], 'Porch']])
+    expect(wrapper.text()).not.toContain('Show form')
+  })
+
+  it('keeps the places and gives no box in a list where two places have one id', async () => {
+    const wrapper = await table(comparison([notSet('relay.relays.0.name', 0), notSet('relay.relays.1.name', 0)]), { edit: edit() })
+    await open(wrapper, 'relay')
+
+    expect(rowPaths(wrapper, 'relay').filter((path) => path?.endsWith('.name'))).toEqual(['relay.relays.0.name', 'relay.relays.1.name'])
+    expect(wrapper.find('[data-group="relay"] input').exists()).toBe(false)
+  })
+
+  it('does not call a value "Not set here" that is saved and has no line', async () => {
+    const held = { relay: { relays: [{ id: 1, name: 'Lamp' }] } }
+    const wrapper = await table(comparison([notSet('relay.relays.0.auto_off', 1)]), { edit: edit({ held, overrides: held }) })
+    await open(wrapper, 'relay')
+
+    expect(cell(wrapper, 'relay.relays.1.name', 'state')).toBe('Not checked')
+    expect(cell(wrapper, 'relay.relays.1.max_power', 'state')).toBe('Not set here')
+  })
+
+  it('keeps the row of an unsaved value, and of an unfinished one, when the comparison lists no channel', async () => {
+    const overrides = { relay: { relays: [{ id: 1, name: 'Lamp' }] } }
+    const wrapper = await table(comparison([], { reason: 'The reading cannot be compared.' }),
+      { edit: edit({ overrides, unfinished: ['relay.relays.2.auto_off'] }) })
+    await open(wrapper, 'relay')
+
+    expect(input(wrapper, 'relay.relays.1.name').element.value).toBe('Lamp')
+    expect(input(wrapper, 'relay.relays.2.auto_off').exists()).toBe(true)
+  })
+
+  it('gives no box for a channel the device does not have, also where the body names it', async () => {
+    const overrides = { relay: { relays: [{ id: 3, name: 'Gone' }] } }
+    const lines = [notSet('relay.relays.0', 3, { state: 'differs', why: 'not_on_device' }), notSet('relay.relays.1.name', 0)]
+    const wrapper = await table(comparison(lines), { edit: edit({ held: overrides, overrides }) })
+
+    expect(rowPaths(wrapper, 'relay').filter((path) => path?.startsWith('relay.relays.3'))).toEqual(['relay.relays.3'])
+    expect(wrapper.find('[data-path="relay.relays.3"] input').exists()).toBe(false)
+  })
+
+  const limitLines = (mode = 'relay'): ComparisonLine[] => [
+    { path: 'system.device.mode', state: 'not_set', device: mode },
+    { path: 'relay.relays.0.max_power', state: 'same', set: 1000, device: 1000, item: 0, source: 'House' },
+  ]
+  const limit = { power_metering: { max_power: 1000 } }
+
+  it('shows the limit for all channels once: in the empty box of each channel, with those words', async () => {
+    const wrapper = await table(comparison(limitLines()), { edit: edit({ inherited: limit }) })
+    await open(wrapper, 'relay')
+
+    expect(input(wrapper, 'relay.relays.0.max_power').element.value).toBe('')
+    expect(input(wrapper, 'relay.relays.0.max_power').attributes('placeholder')).toBe('1000')
+    expect(cell(wrapper, 'relay.relays.0.max_power', 'set')).toContain('all channels')
+    expect(wrapper.find('[data-group="power_metering"]').exists()).toBe(false)
+  })
+
+  it.each([['roller mode', 'SHSW-25', 'roller'], ['another model', 'SHSW-PM', 'relay']])(
+    'names no limit for all channels in %s', async (_what, model, mode) => {
+      vi.mocked(getConfigSchema).mockResolvedValue(channelSchema(model) as any)
+      const lines = [...limitLines(mode), notSet('relay.relays.1.name', 1)]
+      const wrapper = await table(comparison(lines), { edit: edit({ inherited: limit }) })
+      await open(wrapper, 'relay')
+
+      expect(input(wrapper, 'relay.relays.1.max_power').attributes('placeholder')).toBe('Not set')
+      expect(wrapper.text()).not.toContain('all channels')
+    })
 })

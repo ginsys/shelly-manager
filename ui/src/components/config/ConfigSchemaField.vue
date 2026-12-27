@@ -145,7 +145,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { SchemaProperty } from '@/api/typedConfig'
 import {
   clone,
@@ -182,6 +182,8 @@ interface Props {
   disabled?: boolean
   // What is saved on this device at this place.
   saved?: unknown
+  // True while the page counts this line's box as holding no complete number.
+  unfinished?: boolean
 }
 
 const props = defineProps<Props>()
@@ -329,11 +331,15 @@ function onEnumChange(value: string) {
 // "plug" would lose "plug". The draft keeps the box on what was typed until the box is left, or
 // Reset or Use default is chosen.
 const draft = ref<string | null>(null)
+// True while a line's box holds text that is no number yet.
+const half = ref(false)
 
 // The box shows the draft only while the model is what typing that draft leaves: the override
 // equals it, or there is none because it equals the inherited value, or the box is empty. A model
 // that changed from outside (a refresh, another device) shows its own value, whatever was typed.
 const boxValue = computed(() => {
+  // Half-typed text stays in the box: writing anything else would wipe it.
+  if (half.value) return ''
   const model = overridden.value && !hidesMask.value ? override.value : ''
   if (draft.value === null) return model
   const typed = props.schema.type === 'integer' || props.schema.type === 'number'
@@ -359,15 +365,26 @@ function onUseDefault() {
   emit('set', props.path, clone(props.schema.default))
 }
 
-// The box is gone with its half-typed text when its group closes.
-let incomplete = false
-onBeforeUnmount(() => { if (incomplete && props.bare) emit('incomplete', props.path, false) })
+// The box is gone with its half-typed text when it is removed.
+onBeforeUnmount(() => { if (half.value && props.bare) emit('incomplete', props.path, false) })
+
+// The box that holds half-typed text, to empty it when the page drops the change (Discard, Reset).
+let halfInput: HTMLInputElement | undefined
+watch(() => props.unfinished, (now, before) => {
+  if (!before || now || !half.value) return
+  half.value = false
+  draft.value = null
+  if (halfInput) halfInput.value = ''
+})
 
 function onNumberInput(input: HTMLInputElement) {
   draft.value = input.value
-  // "1e" or "-" reads as empty, and is no wish to remove the value.
-  incomplete = input.validity.badInput
+  // "1e" or "-" reads as empty, and is no wish to remove the value. In a form, which counts no
+  // unfinished number, the box goes back to its value when it is left.
+  const incomplete = input.validity.badInput
   if (props.bare) {
+    half.value = incomplete
+    halfInput = input
     emit('incomplete', props.path, incomplete)
     if (incomplete) return
   }

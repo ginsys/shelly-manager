@@ -149,7 +149,6 @@ describe('a change made in a line of the settings table', () => {
   it('saves a channel value changed in the form under the channel by its number, and names it in the bar', async () => {
     const { wrapper } = await mountTab()
     await openGroup(wrapper, 'relay')
-    expect(cell(wrapper, 'relay.relays.0.name', 'set').find('input').exists()).toBe(false)
     await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
 
     wrapper.getComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { ...SAVED, relay: { relays: [{ id: 3, name: 'Porch' }] } })
@@ -273,7 +272,7 @@ describe('a change made in a line of the settings table', () => {
     await save(wrapper)
 
     expect(cell(wrapper, 'mqtt.server', 'set').get('.field-error').text()).toBe('no such host')
-    expect(wrapper.get('[data-testid="override-save-errors"]').text()).toContain('mqtt.server: no such host')
+    expect(wrapper.get('[data-testid="override-save-errors"]').text()).toContain('MQTT › Server: no such host')
     expect(box(wrapper, 'mqtt.server').element.value).toBe('other.example')
   })
 
@@ -447,7 +446,7 @@ describe('a change made in a line of the settings table', () => {
     await type(wrapper, 'mqtt.port', '1.5')
 
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-testid="override-save-errors"]').text()).toContain('mqtt.port')
+    expect(wrapper.get('[data-testid="override-save-errors"]').text()).toContain('MQTT › Port')
   })
 
   it('offers no apply over an open change, and says where a saved one is', async () => {
@@ -646,7 +645,7 @@ describe('what a save must not get wrong', () => {
 
     await input.setValue('')
 
-    expect(bar(wrapper).exists()).toBe(false)
+    expect(bar(wrapper).text()).toContain('MQTT › Port: Enter a complete number.')
     expect(cell(wrapper, 'mqtt.port', 'set').get('.field-error').text()).toBe('Enter a complete number.')
     await type(wrapper, 'mqtt.server', 'other.example')
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
@@ -677,7 +676,7 @@ describe('what a save must not get wrong', () => {
     expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
   })
 
-  it('forgets a half-typed port once its box is gone', async () => {
+  it('keeps the box of a half-typed port when the server address takes a port', async () => {
     const { wrapper } = await mountTab()
     await openGroup(wrapper, 'mqtt')
     Object.defineProperty(box(wrapper, 'mqtt.port').element, 'validity', { value: { badInput: true }, configurable: true })
@@ -685,8 +684,8 @@ describe('what a save must not get wrong', () => {
 
     await type(wrapper, 'mqtt.server', 'other.example:8883')
 
-    expect(portBox(wrapper).exists()).toBe(false)
-    expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(portBox(wrapper).exists()).toBe(true)
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
   })
 
   it('keeps Save off on what the form refuses when the table has no schema', async () => {
@@ -730,7 +729,7 @@ describe('what a save must not get wrong', () => {
 
     await toggleForm(wrapper)
 
-    expect(bar(wrapper).get('[data-testid="override-save-errors"]').text()).toContain('mqtt.port')
+    expect(bar(wrapper).get('[data-testid="override-save-errors"]').text()).toContain('MQTT › Port')
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
   })
 
@@ -747,5 +746,156 @@ describe('what a save must not get wrong', () => {
     await flushPromises()
 
     expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
+  })
+})
+
+// ginsys/shelly-manager#1067: a box for each channel setting, known by the channel's id.
+describe('a change made in the line of a channel', () => {
+  const channel = { type: 'object', properties: { id: field('integer'), name: field('string', { title: 'Name' }),
+    auto_off: field('integer', { title: 'Auto off' }), max_power: field('integer', { title: 'Max power' }) } }
+  const withChannels = { ...schema, properties: {
+    ...schema.properties,
+    system: { type: 'object', title: 'System', properties: { device: { type: 'object', properties: { mode: field('string') } } } },
+    power_metering: { type: 'object', title: 'Power', properties: { max_power: field('integer', { title: 'Power limit' }) } },
+    relay: { type: 'object', title: 'Relay', properties: { relays: { type: 'array', items: channel } } },
+  } } as unknown as ConfigSchema
+  const of = (place: number, key: string, id: number, more: Record<string, unknown> = {}) =>
+    line(`relay.relays.${place}.${key}`, { state: 'not_set', set: undefined, item: id, ...more })
+  // What the server compares next; a test changes it to move or remove the places.
+  let served: Record<string, unknown>
+  const serve = (lines: unknown[], more: Record<string, unknown> = {}, inherited: Record<string, unknown> = {}, sources = {}) => {
+    served = { inherited, inherited_sources: sources, comparison: { read_at: '2026-12-01T10:00:00Z', differs: 0, lines, ...more } }
+  }
+  beforeEach(() => {
+    saved = {}
+    vi.mocked(getConfigSchema).mockResolvedValue(withChannels)
+    serve([of(0, 'name', 1), of(1, 'name', 3)])
+    api.getDesiredConfigNew.mockImplementation(async () => ({ config: {}, sources: {}, ...served }) as never)
+  })
+  const refresh = async (wrapper: VueWrapper<any>) => {
+    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+  }
+  async function halfType(wrapper: VueWrapper<any>, path: string) {
+    const element = box(wrapper, path).element
+    Object.defineProperty(element, 'validity', { value: { badInput: true }, configurable: true })
+    await box(wrapper, path).setValue('')
+    await flushPromises()
+  }
+
+  it('saves a channel of a device with nothing set under its id, and channel 0 first', async () => {
+    serve([of(0, 'name', 0), of(1, 'name', 1)])
+    const { wrapper } = await mountTab()
+
+    await type(wrapper, 'relay.relays.1.name', 'Porch')
+    await type(wrapper, 'relay.relays.0.name', 'Hall')
+    expect(bar(wrapper).text()).toContain('Relay 1 › Name: not set → Porch')
+    await save(wrapper)
+
+    expect(sent()).toEqual([{ relay: { relays: [{ id: 0, name: 'Hall' }, { id: 1, name: 'Porch' }] } }])
+  })
+
+  it('keeps what is typed at its channel when the places move and when the comparison fails', async () => {
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'relay.relays.3.name', 'Porch')
+
+    serve([of(0, 'name', 0), of(1, 'name', 1), of(2, 'name', 3)])
+    await refresh(wrapper)
+    expect(box(wrapper, 'relay.relays.3.name').element.value).toBe('Porch')
+
+    serve([], { reason: 'The reading cannot be compared.' })
+    await refresh(wrapper)
+    expect(box(wrapper, 'relay.relays.3.name').element.value).toBe('Porch')
+
+    await save(wrapper)
+    expect(sent()).toEqual([{ relay: { relays: [{ id: 3, name: 'Porch' }] } }])
+  })
+
+  it('never saves a half-typed number and keeps the saved value, also when the rows go', async () => {
+    saved = { relay: { relays: [{ id: 3, auto_off: 60 }] } }
+    serve([of(0, 'auto_off', 3, { state: 'same', set: 60 })])
+    pending = true
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'relay.relays.3.auto_off', '9')
+    await halfType(wrapper, 'relay.relays.3.auto_off')
+
+    await box(wrapper, 'relay.relays.3.auto_off').trigger('blur')
+    serve([], { reason: 'The reading cannot be compared.' })
+    await refresh(wrapper)
+    await wrapper.get('[data-group="relay"] button.toggle').trigger('click')
+
+    expect(cell(wrapper, 'relay.relays.3.auto_off', 'set').get('.field-error').text()).toBe('Enter a complete number.')
+    expect(bar(wrapper).text()).toContain('Relay 3 › Auto off: Enter a complete number.')
+    expect(bar(wrapper).findAll('li')).toHaveLength(1)
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.attributes('disabled')).toBeDefined()
+
+    // The other box of the channel can be saved once the number is gone; the saved one stays.
+    await box(wrapper, 'relay.relays.3.auto_off').trigger('input')
+    await type(wrapper, 'relay.relays.3.name', 'Porch')
+    await wrapper.get('[data-testid="discard-changes"]').trigger('click')
+    await flushPromises()
+    await type(wrapper, 'relay.relays.3.name', 'Porch')
+    await save(wrapper)
+    expect(sent()).toEqual([{ relay: { relays: [{ id: 3, auto_off: 60, name: 'Porch' }] } }])
+  })
+
+  it('writes nothing over half-typed text, and empties the box at Discard', async () => {
+    saved = { relay: { relays: [{ id: 3, auto_off: 60 }] } }
+    serve([of(0, 'auto_off', 3, { state: 'same', set: 60 })])
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'relay')
+    const element = box(wrapper, 'relay.relays.3.auto_off').element
+    const emptied = vi.fn()
+    Object.defineProperty(element, 'value', { get: () => '', set: emptied, configurable: true })
+    emptied.mockClear()
+    await halfType(wrapper, 'relay.relays.3.auto_off')
+    await box(wrapper, 'relay.relays.3.auto_off').trigger('blur')
+    // The saved 60 stands in the body again, and is not written into the box.
+    expect(emptied).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="discard-changes"]').trigger('click')
+    await flushPromises()
+
+    expect(emptied).toHaveBeenCalledWith('')
+    expect(bar(wrapper).exists()).toBe(false)
+  })
+
+  it('removes the entry with its last setting, and shows the template value with its name again', async () => {
+    saved = { relay: { relays: [{ id: 3, name: 'Porch' }] } }
+    serve([of(0, 'name', 3, { state: 'same', set: 'Porch' })], {}, { relay: { relays: [{ id: 3, name: 'Lamp' }] } }, { 'relay.relays.0.name': 'House' })
+    const { wrapper } = await mountTab()
+
+    await type(wrapper, 'relay.relays.3.name', '')
+
+    expect(box(wrapper, 'relay.relays.3.name').attributes('placeholder')).toBe('Lamp')
+    expect(cell(wrapper, 'relay.relays.3.name', 'set').text()).toContain('House')
+    await save(wrapper)
+    expect(sent()).toEqual([{}])
+  })
+
+  it('says the limit for all channels in the bar, not "not set"', async () => {
+    serve([line('system.device.mode', { state: 'not_set', set: undefined, device: 'relay' }),
+      of(0, 'max_power', 0, { state: 'same', set: 1000, device: 1000 })], {}, { power_metering: { max_power: 1000 } })
+    const { wrapper } = await mountTab()
+
+    await type(wrapper, 'relay.relays.0.max_power', '500')
+    expect(bar(wrapper).text()).toContain('Relay 0 › Max power: 1000 (all channels) → 500')
+    await save(wrapper)
+    await cell(wrapper, 'relay.relays.0.max_power', 'set').get('[data-action="reset"]').trigger('click')
+
+    expect(bar(wrapper).text()).toContain('Relay 0 › Max power: 500 → 1000 (all channels)')
+    expect(box(wrapper, 'relay.relays.0.max_power').attributes('placeholder')).toBe('1000')
+  })
+
+  it('names the channel of a refused setting, not its place', async () => {
+    api.setDeviceOverridesNew.mockRejectedValue(new TemplateSaveError('Validation failed', [{ path: 'relay.relays.0.name', message: 'too long' }]))
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'relay.relays.3.name', 'Porch')
+
+    await save(wrapper)
+
+    expect(cell(wrapper, 'relay.relays.3.name', 'set').get('.field-error').text()).toBe('too long')
+    expect(bar(wrapper).get('[data-testid="override-save-errors"]').text()).toBe('Relay 3 › Name: too long')
   })
 })

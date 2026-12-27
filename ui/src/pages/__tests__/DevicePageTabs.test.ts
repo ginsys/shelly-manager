@@ -444,7 +444,7 @@ describe('Device page tabs', () => {
     running.reject(new TemplateSaveError('The name is too long.', [{ path: 'sys.device.name', message: 'too long' }]))
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="override-save-errors"]').text()).toContain('sys.device.name: too long')
+    expect(wrapper.get('[data-testid="override-save-errors"]').text()).toContain('Sys › Device › Name: too long')
   })
 
   // The History tab is gone while the Settings tab stays: the end of its rollback must still reach the page.

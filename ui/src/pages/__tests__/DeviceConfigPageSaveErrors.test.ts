@@ -95,9 +95,9 @@ describe('DeviceConfigPage shows the fields the server refused on Save', () => {
 
     const list = wrapper.find('[data-testid="override-save-errors"]')
     expect(list.exists()).toBe(true)
-    expect(list.text()).toContain('mqtt.port')
+    expect(list.text()).toContain('MQTT › Port')
     expect(list.text()).toContain('Must be at most 65535')
-    expect(list.text()).toContain('location.lng')
+    expect(list.text()).toContain('Location › Lng')
     expect(wrapper.find('.card.state.error').exists()).toBe(false)
     expect(wrapper.find('[data-testid="save-overrides"]').exists()).toBe(true)
     expect(alert).not.toHaveBeenCalled()
