@@ -206,15 +206,58 @@ describe('DeviceSettingsTable', () => {
     expect(off.find('[data-testid="settings-apply-will"]').exists()).toBe(false)
   })
 
-  it('counts an action that the live check names, without showing its address', async () => {
-    const action: ComparisonLine = { path: 'actions.0.secret_urls', state: 'not_checked', why: 'not_in_reading', secret: true, item: 0, name: 'out_on_url' }
-    const quiet = await table(comparison([action]))
-    expect(summary(quiet)).toContain('The actions set here are not checked')
+  it('gives the number the server gave, not one of its own', async () => {
+    const wrapper = await table(comparison([differing], { differs: 2 }))
 
-    const named = await table(comparison([action]), { liveDiffs: ['actions.0'] })
-    expect(summary(named)).toContain('1 setting differs.')
-    expect(cell(named, 'actions.0.secret_urls', 'state')).toBe('Differs')
-    expect(named.html()).not.toMatch(/https?:\/\//)
+    expect(summary(wrapper)).toContain('2 settings differ.')
+  })
+
+  it('calls the addresses of actions unchecked actions, never passwords', async () => {
+    const action = { path: 'actions.0.secret_urls', state: 'not_checked', why: 'not_in_reading', secret: true, item: 0, name: 'out_on_url', set: 'http://hall/on' } as ComparisonLine
+    const wrapper = await table(comparison([action]), { applyOffered: true })
+
+    expect(summary(wrapper)).toContain('The actions set here are not checked')
+    expect(group(wrapper, 'actions').text()).toContain('1 not checked')
+    expect(group(wrapper, 'actions').text()).not.toContain('password')
+    expect(wrapper.text()).not.toContain('Passwords set here are written too')
+    await open(wrapper, 'actions')
+    expect(wrapper.html()).not.toContain('http://hall/on')
+  })
+
+  it('keeps a password out of the sentence on Apply Config', async () => {
+    const leaked = { ...password, state: 'differs', set: 's3cret', device: 's3cret' } as ComparisonLine
+    const wrapper = await table(comparison([leaked]), { applyOffered: true })
+
+    expect(wrapper.get('[data-testid="settings-apply-will"]').text()).toContain('MQTT › Password to Set.')
+    expect(wrapper.html()).not.toContain('s3cret')
+  })
+
+  it('says what Apply Config writes also where nothing could be compared', async () => {
+    const failed = await table(comparison([], { reason: 'The settings stored here cannot be compared.' }), { applyOffered: true })
+
+    expect(failed.get('[data-testid="settings-apply-will"]').text()).toContain('Without a comparison nobody can say what it changes.')
+    expect(group(failed, 'mqtt').text()).toContain('2 settings')
+    expect(failed.text()).not.toContain('nothing set here')
+    const none = await table(null, { applyOffered: true })
+    expect(none.get('[data-testid="settings-apply-will"]').text()).toContain('Apply Config writes everything set here.')
+    expect(none.text()).not.toContain('nothing set here')
+  })
+
+  it('names a channel by its number on every one of its rows, and invents no verdict for its label', async () => {
+    const channels = { type: 'object', properties: {
+      power_metering: { type: 'object', title: 'Power', properties: { max_power: { type: 'integer', title: 'Power limit' } } },
+      relay: { type: 'object', title: 'Relay', properties: { relays: { type: 'array', items: { type: 'object', properties: {
+        id: { type: 'integer', title: 'Number' }, name: { type: 'string', title: 'Name' }, auto_off: { type: 'integer', title: 'Auto off' }, max_power: { type: 'integer', title: 'Power limit' },
+      } } } } },
+    } }
+    vi.mocked(getConfigSchema).mockResolvedValue(channels as any)
+    const wrapper = await table(comparison([{ path: 'relay.relays.0.max_power', state: 'differs', set: 100, device: 200, item: 1 }]))
+
+    const rows = wrapper.findAll('tr[data-path]')
+    expect(rows.map((row) => row.attributes('data-path'))).toEqual(['relay.relays.0.auto_off', 'relay.relays.0.max_power'])
+    expect(rows[0].get('th').text()).toContain('Relay 1 › Auto off')
+    // The limit that stands per channel is not "Not set" model-wide.
+    expect(wrapper.find('[data-group="power_metering"]').exists()).toBe(false)
   })
 
   it('asks for a new read', async () => {

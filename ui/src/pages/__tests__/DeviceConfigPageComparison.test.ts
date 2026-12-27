@@ -3,8 +3,17 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import DeviceConfigPage from '../DeviceSettingsTab.vue'
-import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
+import DeviceSettingsTable from '@/components/config/DeviceSettingsTable.vue'
 import * as configNewApi from '@/api/configNew'
+import * as deviceConfigApi from '@/api/deviceConfig'
+import { forgetReads } from './deviceTabs'
+
+vi.mock('@/api/deviceConfig', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/deviceConfig')>()),
+  getStoredDeviceConfig: vi.fn(),
+  getTypedReading: vi.fn(),
+  readDeviceSettings: vi.fn(),
+}))
 
 vi.mock('@/api/configNew', () => ({
   getDeviceTemplatesNew: vi.fn(),
@@ -40,6 +49,9 @@ function press(wrapper: Awaited<ReturnType<typeof mountPage>>, text: string) {
   return found.trigger('click')
 }
 
+// What the table is given, which is all it shows.
+const given = (wrapper: Awaited<ReturnType<typeof mountPage>>) => wrapper.getComponent(DeviceSettingsTable).props()
+
 // The server's answer is another one after every change, so the table is current only if the page asks again.
 describe('the comparison is read again after a change (ginsys/shelly-manager#1067)', () => {
   let answer = 'before'
@@ -74,23 +86,38 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
     ['an apply', ['Apply Config']],
   ])('after %s', async (_, buttons) => {
     const wrapper = await mountPage()
-    const store = useDeviceConfigNewStore()
-    expect(store.comparison?.read_at).toBe('before')
+    expect(given(wrapper).comparison?.read_at).toBe('before')
 
     for (const text of buttons) await press(wrapper, text)
     await flushPromises()
 
-    expect(store.comparison?.read_at).toBe('after')
+    expect(given(wrapper).comparison?.read_at).toBe('after')
   })
 
-  it('when the History tab reports a rollback', async () => {
+  it('gives up the old verdict where the page cannot be loaded again after a change', async () => {
     const wrapper = await mountPage()
-    const store = useDeviceConfigNewStore()
-    answer = 'after'
+    api.getDesiredConfigNew.mockRejectedValue(new Error('down'))
 
+    await press(wrapper, 'Remove')
+    await flushPromises()
+
+    expect(given(wrapper).comparison).toBeNull()
+  })
+
+  it('lists what only the reading holds no longer than that reading is there', async () => {
+    forgetReads()
+    const stored = (sync_status: string) => ({ device_id: 7, sync_status, last_synced: '2026-12-25T09:00:00Z', config: {} }) as any
+    vi.mocked(deviceConfigApi.getStoredDeviceConfig).mockResolvedValue(stored('synced'))
+    vi.mocked(deviceConfigApi.readDeviceSettings).mockResolvedValue(stored('synced'))
+    vi.mocked(deviceConfigApi.getTypedReading).mockResolvedValue({ configuration: { raw: { uptime: 4 } }, since_before: null } as any)
+    const wrapper = await mountPage()
+    expect(given(wrapper).extra).toEqual({ uptime: 4 })
+
+    // A rollback leaves a row that no read stored.
+    vi.mocked(deviceConfigApi.getStoredDeviceConfig).mockResolvedValue(stored('pending'))
     await (wrapper.vm as unknown as { reloadReading: () => unknown }).reloadReading()
     await flushPromises()
 
-    expect(store.comparison?.read_at).toBe('after')
+    expect(given(wrapper).extra).toBeNull()
   })
 })

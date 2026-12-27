@@ -248,12 +248,10 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
   ![A version that needs a secret asks for it in the same dialog](images/desired-rollback-secret-prompt.png)
 
-- **One section for what the device holds** (ginsys/shelly-manager#1061). "On the device" shows the last reading
-  under the names of the configuration form, what changed since the reading before, and everything the device
-  reported in its own names. Opening the Settings tab reads the device once, and "Read from device" reads it
-  again; both keep the reading.
-
-  ![The section On the device after a change](images/1061-on-the-device.png)
+- **One section for what the device holds** (ginsys/shelly-manager#1061). "On the device" shows the date of the
+  last reading, what changed since the reading before, and everything the device reported in its own names. The
+  settings of the reading stand in the table below. Opening the Settings tab reads the device once, and "Read
+  from device" reads it again; both keep the reading.
 
 - **One table says what is set and what the device has** (ginsys/shelly-manager#1067). The Settings tab starts with
   every setting: what is set here and its source, what the last reading holds, and the state the server gave it

@@ -89,8 +89,9 @@ const props = defineProps<{
   applyNote?: string
   applyBusy?: boolean
 }>()
-// shown: the card now shows the reading of this date; extra is what the model has no setting for.
-const emit = defineEmits<{ read: []; shown: [date: string | null, extra?: unknown] }>()
+// shown: the card now shows the reading of this date. extra: what the reading on the card holds that
+// the model has no setting for, null where the card shows no reading.
+const emit = defineEmits<{ read: []; shown: [date: string | null]; extra: [values: unknown] }>()
 const namesMissing = ref(false)
 
 const stored = ref<StoredDeviceConfig | null>(null)
@@ -179,7 +180,8 @@ async function fill(seq: number, answered?: StoredDeviceConfig, again = false): 
   loadError.value = failure
   namesMissing.value = noNames
   loaded.value = true
-  if (row?.sync_status === 'synced') emit('shown', row.last_synced, typed?.configuration.raw)
+  emit('extra', row?.sync_status === 'synced' ? typed?.configuration.raw : null)
+  if (row?.sync_status === 'synced') emit('shown', row.last_synced)
 }
 
 onMounted(() => load())

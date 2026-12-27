@@ -4,6 +4,7 @@ import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, RouterView, useRoute } from 'vue-router'
 import { routes } from '@/router/routes'
 import { forgetReads } from './deviceTabs'
+import DeviceHistoryTab from '@/pages/DeviceHistoryTab.vue'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 
 vi.mock('@/api/devices', () => ({
@@ -416,5 +417,17 @@ describe('Device page tabs', () => {
 
     expect(refresh).toHaveBeenCalledWith('7')
     expect(notice.value?.message).toContain(said)
+  })
+
+  // ginsys/shelly-manager#1067: the table on the Settings tab is current after a rollback.
+  it('asks for the comparison again when the History tab reports a rollback', async () => {
+    const { go, wrapper } = await open('/devices/7/settings')
+    await go('/devices/7/history')
+    const compared = vi.spyOn(useDeviceConfigNewStore(), 'fetchComparison').mockResolvedValue()
+
+    wrapper.getComponent(DeviceHistoryTab).vm.$emit('changed')
+    await flushPromises()
+
+    expect(compared).toHaveBeenCalledWith('7')
   })
 })

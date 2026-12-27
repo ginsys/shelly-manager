@@ -75,6 +75,8 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
       // The error of a refresh that was replaced is not the error of the device on screen.
       if (seq !== refreshSeq) return
       error.value = e?.message || 'Failed to load new config state'
+      // The verdict held is of the configuration before this load.
+      if (asked === comparisonSeq) comparison.value = null
       throw e
     } finally {
       if (seq === refreshSeq) loading.value = false
@@ -196,6 +198,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
       return result
     } catch (e: any) {
       if (epoch === deviceEpoch) error.value = e?.message || 'Failed to load desired config'
+      if (epoch === deviceEpoch && asked === comparisonSeq) comparison.value = null
       throw e
     } finally {
       if (epoch === deviceEpoch) loading.value = false

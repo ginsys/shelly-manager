@@ -16,7 +16,7 @@
     </div>
     <p v-if="note" class="will" role="status">{{ note }}</p>
     <p v-if="readError" class="failed" role="alert" data-testid="settings-read-error">{{ readError }}</p>
-    <p v-if="applyOffered && anySet" class="will" data-testid="settings-apply-will">{{ applyWill }}</p>
+    <p v-if="applyOffered" class="will" data-testid="settings-apply-will">{{ applyWill }}</p>
 
     <table v-if="groups.length > 0">
       <thead>
@@ -66,7 +66,7 @@
 import { computed, onMounted, ref } from 'vue'
 import type { KeptComparison } from '@/api/configNew'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
-import { ALSO_REPORTED, groupState, isSetHere, STATE_WORDS, tableGroups, valueText, withLiveActions, type TableGroup, type TableRow } from '@/utils/settingsTable'
+import { ALSO_REPORTED, groupState, isSetHere, STATE_WORDS, tableGroups, valueText, type TableGroup, type TableRow } from '@/utils/settingsTable'
 
 // Every setting of one device: what is set here, what its last reading holds and whether the two
 // agree, as the server judged it. The page keys this table by the device.
@@ -76,8 +76,6 @@ const props = defineProps<{
   comparison: KeptComparison | null | undefined
   // What the reading holds that the model has no setting for.
   extra?: Record<string, unknown> | null
-  // The settings the page's live check names.
-  liveDiffs?: string[]
   applyOffered?: boolean
   readBusy?: boolean
   // Why the last read failed, and what an apply left to read.
@@ -92,7 +90,7 @@ onMounted(async () => {
   schema.value = await getConfigSchema(undefined, props.deviceId).catch(() => null)
 })
 
-const shown = computed(() => withLiveActions(props.comparison ?? null, props.liveDiffs ?? []))
+const shown = computed(() => props.comparison ?? null)
 const differs = computed(() => shown.value?.differs ?? 0)
 const when = computed(() => (shown.value?.read_at ? new Date(shown.value.read_at).toLocaleString() : ''))
 const lines = computed(() => shown.value?.lines ?? [])
@@ -116,7 +114,7 @@ const setText = (row: TableRow) => (row.line?.secret ? 'Set' : valueText(row.lin
 function deviceText(row: TableRow): string {
   if (row.line?.secret) return row.line.why ? 'Not in the reading' : 'The device never shows it'
   if (row.line?.why === 'not_on_device') return 'Not on the device'
-  if (row.line?.why === 'not_in_reading') return row.state === 'differs' ? 'Different (not shown)' : 'Not in the reading'
+  if (row.line?.why === 'not_in_reading') return 'Not in the reading'
   if (shown.value && !shown.value.read_at) return 'Not read yet'
   return valueText(row.line?.device)
 }
@@ -132,8 +130,10 @@ const groups = computed(() =>
       value: setText(row),
     }))
     const count = group.rows.length === 1 ? '1 setting' : `${group.rows.length} settings`
+    // A failed comparison that lists no line does not say what is set here.
+    const unknown = !shown.value || (!!shown.value.reason && lines.value.length === 0)
     const rest = also ? `${group.rows.length} values`
-      : set.length === 0 ? `nothing set here, ${count}`
+      : set.length === 0 ? (unknown ? count : `nothing set here, ${count}`)
         : set.length > 4 ? ' · …' : ''
     return {
       ...group,
@@ -158,15 +158,16 @@ function showName(path: string) {
 const NAMED = 5
 const applyWill = computed(() => {
   const all = 'Apply Config writes everything set here.'
-  const passwords = lines.value.some((line) => line.secret && line.state !== 'not_set')
+  // A list of action addresses is secret too and no password; `why` tells the two apart.
+  const passwords = lines.value.some((line) => line.secret && !line.why && line.state !== 'not_set')
     ? ' Passwords set here are written too, although nobody can see whether they change.'
     : ''
   if (!shown.value?.read_at || shown.value.reason) return `${all} Without a comparison nobody can say what it changes.${passwords}`
   const changes = groups.value.flatMap((group) => group.rows.filter((row) => row.state === 'differs').map((row) => {
     const name = `${group.title} › ${row.name}`
     if (row.line?.why === 'not_on_device') return `${name} (not on the device)`
-    if (row.line?.why === 'not_in_reading') return name
-    return row.line?.device === undefined ? `${name} to ${setText(row)}` : `${name} from ${valueText(row.line.device)} to ${setText(row)}`
+    const before = row.line?.secret ? undefined : row.line?.device
+    return before === undefined ? `${name} to ${setText(row)}` : `${name} from ${valueText(before)} to ${setText(row)}`
   }))
   if (changes.length === 0) return `${all} By the reading of ${when.value} no checked setting changes.${passwords}`
   const more = changes.length > NAMED ? `; and ${changes.length - NAMED} more` : ''

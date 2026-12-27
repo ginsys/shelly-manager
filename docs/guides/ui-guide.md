@@ -193,7 +193,7 @@ this device), what the device held when it was last read, and the state. Read it
 - The server judges each setting, as apply pairs it. The states are **Same**, **Differs**, **Not set here** (Shelly
   Manager leaves it on the device alone), **Not checked** and **Not read yet**.
 - A password is never shown and never checked: the device does not give it back. Actions set here are not in a
-  reading. An action that the page's live check names reads **Differs**, and its address is not shown.
+  reading, so they are not checked either.
 - Settings are grouped by section. A group with a difference is open; the others are closed lines that name what is
   set. The **i** beside a name shows its technical name. **What the device also reports** holds what the model has no
   setting for.
@@ -206,8 +206,8 @@ The section **On the device** of the Settings tab holds the last reading of the 
 contacts the device**: it is read once for each opening of the device page, and what was read is kept. **Read from
 device** reads it again. A read that fails keeps the last reading and says why.
 
-- The reading is shown under the names of the configuration form, with its date. **Everything the device reported,
-  in its own names** holds the whole reading.
+- The section gives the date of the reading; its settings stand in the settings table. **Everything the device
+  reported, in its own names** holds the whole reading.
 - Above it the section says what changed since the reading before. It names two dates, not who made a change. A
   changed secret is listed as changed and not shown. The device's clock, counters and on/off state are not changes.
   Where the server cannot compare the two readings, the section says that the change is not known.
