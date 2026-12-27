@@ -60,6 +60,7 @@
                   :saved="getAt(edit.held, row.form!)"
                   @set="(path, value) => { keepOpen(group.key); emit('set', path, value) }"
                   @reset="(path) => { keepOpen(group.key); emit('reset', path) }"
+                  @incomplete="(path, now) => { if (now) keepOpen(group.key); emit('incomplete', path, now) }"
                 />
                 <span v-if="boxSource(row)" class="source">{{ sourceName(boxSource(row)!) }}</span>
               </div>
@@ -115,6 +116,7 @@ const emit = defineEmits<{
   read: []
   set: [path: ConfigPath, value: unknown]
   reset: [path: ConfigPath]
+  incomplete: [path: ConfigPath, now: boolean]
   schema: [schema: ConfigSchema | null]
 }>()
 
@@ -127,13 +129,21 @@ onMounted(async () => {
 
 // A value the server says is set here, that neither the saved body nor a template has at this place,
 // comes from another setting (a port in the server address, a limit for all channels): it stays text.
+// The server address as a save would send it, else as the comparison has it.
+function serverText(): string {
+  const { held, overrides, inherited } = props.edit!
+  const at = ['mqtt', 'server']
+  const compared = getAt(held, at) === undefined ? lines.value.find((line) => line.path === 'mqtt.server')?.set : undefined
+  return String(getAt(overrides, at) ?? getAt(inherited, at) ?? compared ?? '')
+}
 function fromElsewhere(row: TableRow): boolean {
   const { held, overrides, inherited } = props.edit!
+  // A colon is a port in the address, or a text apply refuses: no second port beside it. A port the
+  // body holds keeps its box, so it can be reset.
+  if (row.path === 'mqtt.port' && getAt(overrides, row.form!) === undefined && /^\[|:/.test(serverText())) return true
   // A value in the body keeps its box: an unsaved one must not be hidden by a newer comparison.
   if ([held, overrides, inherited].some((body) => getAt(body, row.form!) !== undefined)) return false
-  if (row.line) return row.line.state !== 'not_set'
-  const server = getAt(overrides, ['mqtt', 'server']) ?? getAt(inherited, ['mqtt', 'server'])
-  return row.path === 'mqtt.port' && /:\d+$/.test(String(server ?? ''))
+  return !!row.line && row.line.state !== 'not_set'
 }
 const boxed = (row: TableRow) => !!props.edit && !!row.form && !fromElsewhere(row) &&
   addressable(props.edit.overrides, row.form) && addressable(props.edit.inherited, row.form)

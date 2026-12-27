@@ -50,6 +50,7 @@
       @schema="schema = $event"
       @set="setLine"
       @reset="resetLine"
+      @incomplete="setIncomplete"
     />
 
     <div v-if="store.loading" class="card state">Loading...</div>
@@ -121,6 +122,7 @@
             v-model:draft="overridesDraft"
             :held="overridesHeld"
             :form-only="linePassword"
+            @update:valid="formValid = $event"
             :server-errors="refusedKeys"
             :device-id="deviceId"
             :inherited="store.inherited"
@@ -206,7 +208,10 @@ import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useError } from '@/composables/useError'
 import { usePageError, useLateResult } from '@/composables/useNotice'
 import SettingsChangeBar from '@/components/config/SettingsChangeBar.vue'
-import { deleteAt, formErrorKey, isSettings, nullRemovedSecrets, setOverride, validateOverrides, type ConfigPath } from '@/utils/config-form'
+import {
+  deleteAt, formErrorKey, getAt, isSettings, nullRemovedSecrets, pathKey, sameValue, setAt, setOverride, validateOverrides,
+  type ConfigPath,
+} from '@/utils/config-form'
 import { settingsChanges } from '@/utils/settingsChanges'
 import { TemplateSaveError, type FieldError } from '@/api/templates'
 import { getDeviceOverridesNew, setDeviceOverridesNew } from '@/api/configNew'
@@ -227,6 +232,8 @@ const overridesData = ref<Record<string, any>>({})
 // The schema of the device, which the table loads.
 const schema = ref<ConfigSchema | null>(null)
 const saving = ref(false)
+// Lines whose box holds no complete number.
+const incomplete = ref<Record<string, string>>({})
 // The number of the newest write: only that one may turn the boxes on again.
 let writes = 0
 // A password typed in a line must not show in the JSON view, which is clear text.
@@ -284,6 +291,7 @@ function loadOverrides(body: Record<string, any> | null | undefined) {
   overridesData.value = JSON.parse(JSON.stringify(body || {}))
   overridesHeld.value = JSON.parse(JSON.stringify(body || {}))
   overridesDraft.value = null
+  incomplete.value = {}
 }
 
 // What the buffer changes against the saved overrides it started from.
@@ -314,15 +322,20 @@ const canonical = (v: unknown) =>
   JSON.stringify(v, (_k, x) => (isSettings(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x))
 const overridesStale = computed(() => changed.value && canonical(store.overrides ?? {}) !== canonical(overridesHeld.value))
 
-const errors = computed(() => (schema.value?.properties
-  ? validateOverrides(schema.value.properties, overridesData.value, store.inherited, overridesHeld.value)
-  : {}))
+const errors = computed(() => ({
+  ...(schema.value?.properties
+    ? validateOverrides(schema.value.properties, overridesData.value, store.inherited, overridesHeld.value)
+    : {}),
+  ...incomplete.value,
+}))
+const formValid = ref(true)
 const barErrors = computed(() => [
   ...saveErrors.value,
   ...Object.entries(errors.value).map(([path, message]) => ({ path, message })),
 ])
 // Text in the JSON view that does not parse is no body to save.
-const valid = computed(() => overridesDraft.value === null && Object.keys(errors.value).length === 0)
+const valid = computed(() => overridesDraft.value === null && Object.keys(errors.value).length === 0 &&
+  (!!schema.value?.properties || formValid.value))
 
 const lineEdit = computed(() => ({
   overrides: overridesData.value,
@@ -336,8 +349,15 @@ const lineEdit = computed(() => ({
 // A line rewrites the body, so text in the JSON view that does not parse gives way to it, as it does to the form.
 function setLine(path: ConfigPath, value: unknown) {
   overridesDraft.value = null
-  overridesData.value = setOverride(overridesData.value, store.inherited, path, value)
+  const kept = getAt(overridesHeld.value, path)
+  overridesData.value = kept !== undefined && sameValue(kept, value)
+    ? setAt(overridesData.value, path, value)
+    : setOverride(overridesData.value, store.inherited, path, value)
   if (newPassword(path.join('.'))) typed.add(path.join('.'))
+}
+function setIncomplete(path: ConfigPath, now: boolean) {
+  const { [pathKey(path)]: _was, ...others } = incomplete.value
+  incomplete.value = now ? { ...others, [pathKey(path)]: 'Enter a complete number.' } : others
 }
 const newPassword = (at: string) => changes.value.some((c) => c.path === at && c.text === 'new password')
 // Erased, reset, discarded or saved: once it is no unsaved password, the JSON view may show the body again.
@@ -345,6 +365,7 @@ watch(changes, () => typed.forEach((at) => { if (!newPassword(at)) typed.delete(
 
 function resetLine(path: ConfigPath) {
   overridesDraft.value = null
+  setIncomplete(path, false)
   overridesData.value = deleteAt(overridesData.value, path)
 }
 
@@ -514,6 +535,7 @@ async function handleSaveOverrides() {
     if (canonical(now ?? {}) !== canonical(held)) {
       if (routeGeneration !== generation) throw new Error('The saved overrides changed, so nothing was saved.')
       store.overrides = now
+      void store.fetchComparison(id)
       return
     }
     // The store holds the device on screen: the answer for one that was left must not reach it.

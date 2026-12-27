@@ -206,10 +206,7 @@ export function deleteAt(body: ConfigBody, path: ConfigPath): ConfigBody {
 
 // setOverride is what a box does with its value: one equal to the inherited value is no override.
 export function setOverride(body: ConfigBody, inherited: ConfigBody | null | undefined, path: ConfigPath, value: any): ConfigBody {
-  // Two masks are not one password.
-  return value !== SAVED_SECRET_MASK && hasAt(inherited, path) && sameValue(getAt(inherited, path), value)
-    ? deleteAt(body, path)
-    : setAt(body, path, value)
+  return hasAt(inherited, path) && sameValue(getAt(inherited, path), value) ? deleteAt(body, path) : setAt(body, path, value)
 }
 
 // addressable is true when every list on the way to path can be told apart by id in body.
