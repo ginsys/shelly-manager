@@ -1,6 +1,6 @@
 import type { ComparisonLine, KeptComparison, LineState } from '@/api/configNew'
 import type { ConfigSchema, SchemaProperty } from '@/api/typedConfig'
-import { formatLabel, formatValue } from '@/utils/config-form'
+import { formatLabel, formatValue, isItem, itemKey, subtreeApplicable, type ConfigPath } from '@/utils/config-form'
 import { schemaAt, schemaRoot } from '@/utils/reading'
 
 // The group of the values that are no setting of the model.
@@ -14,6 +14,9 @@ export interface TableRow {
   description?: string
   state: LineState
   line?: ComparisonLine
+  // Where a line's box writes, and the schema of that box. Absent where the line stays text.
+  form?: ConfigPath
+  schema?: SchemaProperty
 }
 
 export interface TableGroup {
@@ -77,6 +80,32 @@ function schemaPaths(node: SchemaProperty | undefined, path: string, positions: 
   return path ? [path] : []
 }
 
+// The place of one line in the settings a person edits: an item of a list by its id. A line has no box
+// for a channel the device lacks, a setting apply cannot write, a list, or a secret the
+// schema does not call a password, whose box would show it.
+function boxOf(path: string, schema: ConfigSchema | null, channels: Channels, line: ComparisonLine | undefined): Pick<TableRow, 'form' | 'schema'> {
+  if (line?.why === 'not_on_device') return {}
+  let node: SchemaProperty | undefined = schemaRoot(schema) ?? undefined
+  const form: ConfigPath = []
+  const keys = path.split('.')
+  for (const [at, key] of keys.entries()) {
+    if (isPosition(key)) {
+      const id = channels.get(keys.slice(0, at + 1).join('.'))?.item
+      if (!node?.items?.properties?.id || id === undefined) return {}
+      form.push(itemKey(id))
+      node = node.items
+    } else {
+      node = node?.properties?.[key]
+      form.push(key)
+    }
+  }
+  if (!node || node.properties || node.type === 'array' || !subtreeApplicable(node)) return {}
+  if (line?.secret && node.format !== 'password') return {}
+  // The id of an item names it.
+  if (isItem(form[form.length - 2] ?? '') && form[form.length - 1] === 'id') return {}
+  return { form, schema: node }
+}
+
 // The groups of the table: one per section of the configuration, in the order of the schema.
 export function tableGroups(
   schema: ConfigSchema | null,
@@ -137,7 +166,7 @@ export function tableGroups(
       line,
     }
     if (schema && !node && line?.state === 'not_set') also.push(row)
-    else group(path.split('.')[0], titleOf(path.split('.')[0])).rows.push(row)
+    else group(path.split('.')[0], titleOf(path.split('.')[0])).rows.push({ ...row, ...boxOf(path, schema, channels, line) })
   }
   // Until a reading has been compared, what only it holds has no verdict.
   const reported: LineState = comparison?.read_at ? unlisted : 'not_checked'

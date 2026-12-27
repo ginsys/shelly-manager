@@ -71,7 +71,7 @@ const saveOff = (wrapper: any) => wrapper.get('[data-testid="save-overrides"]').
 
 // Opens the edit, switches to the JSON view and types the draft.
 async function typeDraft(wrapper: any, text = DRAFT) {
-  await button(wrapper, 'Edit').trigger('click')
+  await button(wrapper, 'Show form').trigger('click')
   await flushPromises()
   await wrapper.findAll('.mode-btn')[1].trigger('click')
   await textarea(wrapper).setValue(text)
@@ -110,20 +110,20 @@ describe('DeviceConfigPage unparsed overrides draft', () => {
     expect(saveOff(wrapper)).toBe(true)
   })
 
-  // check 3: Cancel
-  it('Cancel drops the draft: the next Edit shows the saved overrides', async () => {
+  // check 3: Discard
+  it('Discard drops the draft and shows the saved overrides', async () => {
     const { wrapper, store } = await mountPage()
     await typeDraft(wrapper)
     await refresh(store)
 
-    await button(wrapper, 'Cancel').trigger('click')
-    await button(wrapper, 'Edit').trigger('click')
+    await button(wrapper, 'Discard').trigger('click')
     await flushPromises()
 
-    expect(textarea(wrapper).exists()).toBe(false)
+    expect(JSON.parse((textarea(wrapper).element as HTMLTextAreaElement).value)).toEqual(SAVED)
+    expect(wrapper.find('.json-error').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'ConfigEditor' }).props('draft')).toBeFalsy()
     expect(wrapper.findComponent({ name: 'ConfigEditor' }).props('modelValue')).toEqual(SAVED)
-    expect(saveOff(wrapper)).toBe(false)
+    expect(wrapper.find('[data-testid="change-bar"]').exists()).toBe(false)
   })
 
   // check 3: Clear All. A Save ends the edit the same way but cannot hold a draft at all: Save returns while the
@@ -139,7 +139,7 @@ describe('DeviceConfigPage unparsed overrides draft', () => {
 
     await button(wrapper, 'Clear All').trigger('click')
     await flushPromises()
-    await button(wrapper, 'Edit').trigger('click')
+    await button(wrapper, 'Show form').trigger('click')
     await flushPromises()
 
     expect(textarea(wrapper).exists()).toBe(false)
@@ -157,7 +157,7 @@ describe('DeviceConfigPage unparsed overrides draft', () => {
     store.status = { config_applied: true, pending_changes: false } as any
     store.overrides = { power_metering: { max_power: 1000 } }
     await flushPromises()
-    await button(wrapper, 'Edit').trigger('click')
+    await button(wrapper, 'Show form').trigger('click')
     await flushPromises()
 
     expect(textarea(wrapper).exists()).toBe(false)

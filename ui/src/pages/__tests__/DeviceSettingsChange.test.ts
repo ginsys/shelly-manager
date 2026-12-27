@@ -1,0 +1,569 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
+import DeviceSettingsTab from '../DeviceSettingsTab.vue'
+import * as configNewApi from '@/api/configNew'
+import { getStoredDeviceConfig, getTypedReading, readDeviceSettings } from '@/api/deviceConfig'
+import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
+import { TemplateSaveError } from '@/api/templates'
+import { forgetReads } from './deviceTabs'
+
+vi.mock('@/api/deviceConfig', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/deviceConfig')>()),
+  getStoredDeviceConfig: vi.fn(),
+  getTypedReading: vi.fn(),
+  readDeviceSettings: vi.fn(),
+}))
+vi.mock('@/api/typedConfig', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/typedConfig')>()),
+  getConfigSchema: vi.fn(),
+}))
+vi.mock('@/api/configNew', () => ({
+  getDeviceTemplatesNew: vi.fn(),
+  getDeviceOverridesNew: vi.fn(),
+  setDeviceOverridesNew: vi.fn(),
+  getDesiredConfigNew: vi.fn(),
+  getConfigStatusNew: vi.fn(),
+  applyDeviceConfigNew: vi.fn(),
+  deleteDeviceOverridesNew: vi.fn(),
+}))
+
+// ginsys/shelly-manager#1067: a person changes a value in its line of the settings table, and one bar says
+// what a save will write. Every device and address here is made up, and nothing leaves the test.
+const api = vi.mocked(configNewApi)
+enableAutoUnmount(afterEach)
+
+const field = (type: string, more: Record<string, unknown> = {}) => ({ type, 'x-applicable': true, ...more })
+const schema = {
+  type: 'object',
+  'x-device-type': 'SHSW-25',
+  'x-apply-supported': true,
+  properties: {
+    wifi: {
+      type: 'object',
+      title: 'Wi-Fi',
+      properties: {
+        ssid: field('string', { title: 'Network name' }),
+        password: field('string', { format: 'password', title: 'Password' }),
+      },
+    },
+    mqtt: {
+      type: 'object',
+      title: 'MQTT',
+      properties: {
+        enable: field('boolean', { title: 'Enabled' }),
+        server: field('string', { title: 'Server' }),
+        port: field('integer', { title: 'Port' }),
+      },
+    },
+    relay: {
+      type: 'object',
+      title: 'Relay',
+      properties: {
+        relays: { type: 'array', items: { type: 'object', properties: { id: field('integer'), name: field('string', { title: 'Name' }) } } },
+      },
+    },
+  },
+} as unknown as ConfigSchema
+
+const SAVED = { wifi: { password: '********' }, mqtt: { enable: true, server: 'broker.example' } }
+const INHERITED = { wifi: { ssid: 'Home' }, mqtt: { port: 1883 } }
+const line = (path: string, more: Record<string, unknown> = {}) => ({ path, state: 'same', set: 'x', device: 'x', ...more })
+// One channel, whose number is 3 although it stands first in the list.
+const LINES = [
+  line('wifi.ssid', { source: 'House' }),
+  line('wifi.password', { state: 'not_checked', secret: true, set: '********', device: undefined }),
+  line('mqtt.enable', { set: true }),
+  line('mqtt.server', { set: 'broker.example' }),
+  line('mqtt.port', { source: 'House' }),
+  line('relay.relays.0.name', { state: 'not_set', set: undefined, item: 3 }),
+]
+
+let saved: Record<string, any>
+let pending: boolean
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.resetAllMocks()
+  forgetReads()
+  saved = JSON.parse(JSON.stringify(SAVED))
+  pending = false
+  vi.mocked(getConfigSchema).mockResolvedValue(schema)
+  vi.mocked(getStoredDeviceConfig).mockResolvedValue(null)
+  vi.mocked(getTypedReading).mockResolvedValue({ configuration: {}, since_before: null } as never)
+  vi.mocked(readDeviceSettings).mockResolvedValue(undefined)
+  api.getDeviceTemplatesNew.mockResolvedValue({ templates: [], template_ids: [] } as never)
+  api.getDeviceOverridesNew.mockImplementation(async () => ({ overrides: JSON.parse(JSON.stringify(saved)) }) as never)
+  api.getDesiredConfigNew.mockImplementation(async () => ({
+    config: {}, sources: {}, inherited: INHERITED, inherited_sources: { 'wifi.ssid': 'House', 'mqtt.port': 'House' },
+    comparison: { read_at: '2026-12-01T10:00:00Z', differs: 0, lines: LINES },
+  }) as never)
+  api.getConfigStatusNew.mockImplementation(async () => ({ config_applied: !pending, pending_changes: pending }) as never)
+  api.setDeviceOverridesNew.mockImplementation(async (_id, body) => {
+    saved = JSON.parse(JSON.stringify(body))
+    pending = true
+    return { overrides: saved } as never
+  })
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+async function mountTab() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/devices/:id', component: DeviceSettingsTab }],
+  })
+  router.push('/devices/7')
+  await router.isReady()
+  const wrapper = mount(RouterView, {
+    global: { plugins: [router], stubs: { ConfigEditor: true, ConfigView: true, RouterLink: true } },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+const openGroup = async (wrapper: VueWrapper<any>, key: string) => {
+  const toggle = wrapper.get(`[data-group="${key}"] button.toggle`)
+  if (toggle.attributes('aria-expanded') === 'false') await toggle.trigger('click')
+}
+const cell = (wrapper: VueWrapper<any>, path: string, name: string) => wrapper.get(`tr[data-path="${path}"] [data-cell="${name}"]`)
+const box = (wrapper: VueWrapper<any>, path: string) => cell(wrapper, path, 'set').get<HTMLInputElement>('input, select, textarea')
+// Opens the group of a line and types into its box, or picks from it.
+async function type(wrapper: VueWrapper<any>, path: string, value: string) {
+  await openGroup(wrapper, path.split('.')[0])
+  await box(wrapper, path).setValue(value)
+  await flushPromises()
+}
+const bar = (wrapper: VueWrapper<any>) => wrapper.find('[data-testid="change-bar"]')
+const saveButton = (wrapper: VueWrapper<any>) => wrapper.get('[data-testid="save-overrides"]')
+async function save(wrapper: VueWrapper<any>) {
+  await saveButton(wrapper).trigger('click')
+  await flushPromises()
+}
+const sent = () => api.setDeviceOverridesNew.mock.calls.map((call) => call[1])
+
+describe('a change made in a line of the settings table', () => {
+  it('saves a channel value under the channel by its number', async () => {
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'relay.relays.0.name', 'Porch')
+
+    expect(cell(wrapper, 'relay.relays.0.name', 'state').text()).toBe('Not saved')
+    await save(wrapper)
+
+    expect(sent()).toEqual([{ ...SAVED, relay: { relays: [{ id: 3, name: 'Porch' }] } }])
+  })
+
+  it('leaves out what is emptied or put back to "Not set"', async () => {
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', '')
+    await type(wrapper, 'mqtt.enable', '')
+    await save(wrapper)
+
+    expect(sent()).toEqual([{ wifi: { password: '********' } }])
+  })
+
+  it('shows the template value in the empty box, with the name of the template beside it', async () => {
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+
+    expect(box(wrapper, 'mqtt.port').element.value).toBe('')
+    expect(box(wrapper, 'mqtt.port').attributes('placeholder')).toBe('1883')
+    expect(cell(wrapper, 'mqtt.port', 'set').get('.source').text()).toBe('House')
+    expect(cell(wrapper, 'mqtt.server', 'set').get('.source').text()).toBe('this device')
+  })
+
+  it('names each change old and new, and shows no password anywhere', async () => {
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    await type(wrapper, 'wifi.password', 'hunter2-made-up')
+
+    expect(bar(wrapper).text()).toContain('2 changes, not saved:')
+    expect(bar(wrapper).text()).toContain('MQTT › Server: broker.example → other.example')
+    expect(bar(wrapper).text()).toContain('Wi-Fi › Password: new password')
+    expect(box(wrapper, 'wifi.password').attributes('type')).toBe('password')
+    // Everything on the page but what the password box itself holds: text, titles and labels.
+    const shown = () => wrapper.html().replace(/ value="[^"]*"/g, '')
+    expect(shown()).not.toContain('hunter2')
+    await save(wrapper)
+    expect(wrapper.html()).toContain('Saved here.')
+    expect(shown()).not.toContain('hunter2')
+  })
+
+  it('warns about the network for a Wi-Fi station change only', async () => {
+    const { wrapper } = await mountTab()
+    const warning = () => wrapper.find('[data-testid="network-warning"]')
+    await type(wrapper, 'mqtt.server', 'other.example')
+    expect(warning().exists()).toBe(false)
+
+    await type(wrapper, 'wifi.ssid', 'Cellar')
+    expect(warning().text()).toContain('cuts it off from Shelly Manager')
+  })
+
+  it('leaves a saved password as it is unless it is removed, and removes it with null', async () => {
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'wifi')
+    expect(box(wrapper, 'wifi.password').element.value).toBe('')
+    await type(wrapper, 'mqtt.server', 'other.example')
+    await save(wrapper)
+    expect(sent()[0]).toEqual({ wifi: { password: '********' }, mqtt: { enable: true, server: 'other.example' } })
+
+    await cell(wrapper, 'wifi.password', 'set').get('[data-action="reset"]').trigger('click')
+    await flushPromises()
+    expect(bar(wrapper).text()).toContain('Wi-Fi › Password: not set')
+    await save(wrapper)
+    expect(sent()[1]).toEqual({ wifi: { password: null }, mqtt: { enable: true, server: 'other.example' } })
+  })
+
+  it('keeps an open change through Refresh and through a read of the device', async () => {
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+
+    saved = { mqtt: { server: 'third.example' } }
+    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="settings-read"]').trigger('click')
+    await flushPromises()
+
+    expect(box(wrapper, 'mqtt.server').element.value).toBe('other.example')
+    expect(wrapper.get('[data-testid="overrides-stale"]').text()).toContain('saved overrides changed')
+  })
+
+  it('saves nothing over a value saved elsewhere since the page read it', async () => {
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    saved = { mqtt: { server: 'third.example' } }
+
+    await save(wrapper)
+
+    expect(sent()).toEqual([])
+    expect(wrapper.find('[data-testid="overrides-stale"]').exists()).toBe(true)
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="discard-changes"]').trigger('click')
+    await flushPromises()
+    expect(bar(wrapper).exists()).toBe(false)
+    expect(box(wrapper, 'mqtt.server').element.value).toBe('third.example')
+  })
+
+  it('starts another device without the changes of the first', async () => {
+    const { wrapper, router } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+
+    await router.push('/devices/8')
+    await flushPromises()
+
+    expect(bar(wrapper).exists()).toBe(false)
+    await openGroup(wrapper, 'mqtt')
+    expect(box(wrapper, 'mqtt.server').element.value).toBe('broker.example')
+  })
+
+  it('names the refused field at its line, in a group it opens', async () => {
+    api.setDeviceOverridesNew.mockRejectedValue(new TemplateSaveError('Validation failed', [{ path: 'mqtt.server', message: 'no such host' }]))
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    await wrapper.get('[data-group="mqtt"] button.toggle').trigger('click')
+
+    await save(wrapper)
+
+    expect(cell(wrapper, 'mqtt.server', 'set').get('.field-error').text()).toBe('no such host')
+    expect(wrapper.get('[data-testid="override-save-errors"]').text()).toContain('mqtt.server: no such host')
+    expect(box(wrapper, 'mqtt.server').element.value).toBe('other.example')
+  })
+
+  it('sends one save for two quick presses, and takes no typing while it runs', async () => {
+    let answer: (value: unknown) => void = () => {}
+    api.setDeviceOverridesNew.mockReturnValue(new Promise((resolve) => (answer = resolve)) as never)
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+
+    void saveButton(wrapper).trigger('click')
+    await save(wrapper)
+
+    expect(sent()).toHaveLength(1)
+    expect(box(wrapper, 'mqtt.server').attributes('disabled')).toBeDefined()
+    answer({ overrides: saved })
+    await flushPromises()
+    expect(box(wrapper, 'mqtt.server').attributes('disabled')).toBeUndefined()
+  })
+
+  it('still saves to the device that was left while the saved settings were being read', async () => {
+    const { wrapper, router } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    let read: () => void = () => {}
+    api.getDeviceOverridesNew.mockReturnValueOnce(new Promise((resolve) => (read = () => resolve({ overrides: saved }))) as never)
+
+    await saveButton(wrapper).trigger('click')
+    await router.push('/devices/8')
+    await flushPromises()
+    read()
+    await flushPromises()
+
+    expect(api.setDeviceOverridesNew.mock.calls).toEqual([['7', { ...SAVED, mqtt: { enable: true, server: 'other.example' } }]])
+  })
+
+  it('names each box by its setting, and says once that changes are not saved', async () => {
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'relay')
+    expect(box(wrapper, 'relay.relays.0.name').attributes('aria-label')).toBe('Relay 3 › Name')
+    // Two sections can have a "Password": the box and its button say which.
+    await openGroup(wrapper, 'wifi')
+    expect(box(wrapper, 'wifi.password').attributes('aria-label')).toBe('Wi-Fi › Password')
+    expect(cell(wrapper, 'wifi.password', 'set').get('[data-action="reset"]').attributes('aria-label')).toBe('Reset Wi-Fi › Password')
+
+    const status = () => wrapper.get('span.said[role="status"]').text()
+    expect(status()).toBe('')
+    await type(wrapper, 'mqtt.server', 'o')
+    expect(status()).toBe('You have changes that are not saved.')
+    await type(wrapper, 'mqtt.server', 'ot')
+    expect(status()).toBe('You have changes that are not saved.')
+  })
+
+  it('keeps the boxes off until the save that runs has answered, whatever an earlier one still does', async () => {
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    let refreshed: () => void = () => {}
+    api.getConfigStatusNew.mockReturnValueOnce(new Promise((resolve) => (refreshed = () => resolve({ pending_changes: true } as never))) as never)
+    await save(wrapper)
+
+    await type(wrapper, 'mqtt.port', '8883')
+    api.setDeviceOverridesNew.mockReturnValueOnce(new Promise(() => {}) as never)
+    await save(wrapper)
+    refreshed()
+    await flushPromises()
+
+    expect(box(wrapper, 'mqtt.server').attributes('disabled')).toBeDefined()
+  })
+
+  it('takes no typing while the overrides are cleared', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    api.deleteDeviceOverridesNew.mockReturnValue(new Promise(() => {}) as never)
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Clear All')!.trigger('click')
+
+    expect(box(wrapper, 'mqtt.server').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows the newer saved value when an outdated change is typed back', async () => {
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    saved = { mqtt: { server: 'third.example' } }
+    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+
+    await type(wrapper, 'mqtt.server', 'broker.example')
+
+    expect(bar(wrapper).exists()).toBe(false)
+    expect(box(wrapper, 'mqtt.server').element.value).toBe('third.example')
+  })
+
+  it('puts a saved password back when what was typed over it is deleted again', async () => {
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'wifi.password', 'x')
+    await type(wrapper, 'wifi.password', '')
+
+    expect(bar(wrapper).exists()).toBe(false)
+  })
+
+  // The server sets a port from the address, and a model-wide power limit on each channel.
+  it('gives no box to a value that another setting puts there', async () => {
+    api.getDesiredConfigNew.mockResolvedValue({
+      config: {}, sources: {}, inherited: {}, inherited_sources: {},
+      comparison: { read_at: '2026-12-01T10:00:00Z', differs: 0, lines: [line('mqtt.port', { set: 8883, source: 'device-override' })] },
+    } as never)
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+
+    expect(wrapper.find('tr[data-path="mqtt.port"] input').exists()).toBe(false)
+    expect(cell(wrapper, 'mqtt.port', 'set').text()).toContain('8883')
+  })
+
+  it('shows no JSON view while a password typed in a line is not saved', async () => {
+    const { wrapper } = await mountTab()
+    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
+    const formOnly = () => wrapper.getComponent({ name: 'ConfigEditor' }).props('formOnly')
+    await type(wrapper, 'mqtt.server', 'other.example')
+    expect(formOnly()).toBe(false)
+
+    await type(wrapper, 'wifi.password', 'hunter2-made-up')
+    expect(formOnly()).toBe(true)
+
+    await wrapper.get('[data-testid="discard-changes"]').trigger('click')
+    await flushPromises()
+    expect(formOnly()).toBe(false)
+  })
+
+  it('says what is wrong with a box to someone who comes back to it', async () => {
+    api.setDeviceOverridesNew.mockRejectedValue(new TemplateSaveError('Validation failed', [{ path: 'mqtt.server', message: 'no such host' }]))
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    await save(wrapper)
+
+    const input = box(wrapper, 'mqtt.server')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get(`[id="${input.attributes('aria-describedby')}"]`).text()).toBe('no such host')
+  })
+
+  it('keeps an emptied password emptied when something typed over it is deleted again', async () => {
+    saved = { wifi: { password: '' } }
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'wifi.password', 'x')
+    await type(wrapper, 'wifi.password', '')
+
+    expect(bar(wrapper).exists()).toBe(false)
+  })
+
+  it('gives no box to a port in the server address when the server sends no comparison', async () => {
+    saved = { mqtt: { server: 'broker.example:8883' } }
+    api.getDesiredConfigNew.mockResolvedValue({ config: {}, sources: {}, inherited: {}, inherited_sources: {}, comparison: null } as never)
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+
+    expect(wrapper.find('tr[data-path="mqtt.server"] input').exists()).toBe(true)
+    expect(wrapper.find('tr[data-path="mqtt.port"] input').exists()).toBe(false)
+  })
+
+  it('opens the JSON view again once the typed password is taken back', async () => {
+    const { wrapper } = await mountTab()
+    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
+    const formOnly = () => wrapper.getComponent({ name: 'ConfigEditor' }).props('formOnly')
+    await type(wrapper, 'mqtt.server', 'other.example')
+    await type(wrapper, 'wifi.password', 'x')
+    await type(wrapper, 'wifi.password', '')
+
+    expect(formOnly()).toBe(false)
+  })
+
+  it('says in the bar why it will not save, also when the line is gone', async () => {
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.port', '1.5')
+
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="override-save-errors"]').text()).toContain('mqtt.port')
+  })
+
+  it('offers no apply over an open change, and says where a saved one is', async () => {
+    pending = true
+    const { wrapper } = await mountTab()
+    const apply = () => wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!
+    expect(apply().attributes('disabled')).toBeUndefined()
+
+    await type(wrapper, 'mqtt.server', 'other.example')
+    expect(apply().attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="apply-off-why"]').text()).toBe('Save or discard your changes first.')
+
+    await save(wrapper)
+    expect(bar(wrapper).exists()).toBe(false)
+    expect(wrapper.get('[data-testid="saved-here"]').text()).toBe('Saved here. Not on the device yet: press "Apply Config".')
+    expect(apply().attributes('disabled')).toBeUndefined()
+  })
+})
+
+// Every writer of the body being edited, and of the saved copy the changes are counted against.
+describe('the lines after a write from somewhere else', () => {
+  const press = async (wrapper: VueWrapper<any>, label: string) => {
+    await wrapper.findAll('button').find((b) => b.text() === label)!.trigger('click')
+    await flushPromises()
+  }
+  const editor = (wrapper: VueWrapper<any>) => wrapper.getComponent({ name: 'ConfigEditor' })
+  const serverBox = (wrapper: VueWrapper<any>) => box(wrapper, 'mqtt.server').element.value
+  const changedElsewhere = () => (saved = { wifi: { password: '********' }, mqtt: { enable: true, server: 'third.example' } })
+
+  it('shows what the form or the JSON view writes, and names it in the bar', async () => {
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+    await press(wrapper, 'Show form')
+
+    editor(wrapper).vm.$emit('update:modelValue', { ...SAVED, mqtt: { enable: true, server: 'form.example' } })
+    await flushPromises()
+
+    expect(serverBox(wrapper)).toBe('form.example')
+    expect(bar(wrapper).text()).toContain('MQTT › Server: broker.example → form.example')
+  })
+
+  it.each([
+    ['typed into', async (wrapper: VueWrapper<any>) => type(wrapper, 'mqtt.server', 'other.example')],
+    ['reset', async (wrapper: VueWrapper<any>) => cell(wrapper, 'mqtt.server', 'set').get('[data-action="reset"]').trigger('click')],
+    ['discarded', async (wrapper: VueWrapper<any>) => wrapper.get('[data-testid="discard-changes"]').trigger('click')],
+  ])('drops JSON text that does not parse when a line is %s', async (_name, act) => {
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+    await press(wrapper, 'Show form')
+    editor(wrapper).vm.$emit('update:draft', '{ broken')
+    await flushPromises()
+    expect(bar(wrapper).exists()).toBe(true)
+
+    await act(wrapper)
+    await flushPromises()
+
+    expect(editor(wrapper).props('draft')).toBe(null)
+  })
+
+  it('empties the boxes and drops the open change once Clear All has answered', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { wrapper } = await mountTab()
+    api.deleteDeviceOverridesNew.mockImplementation(async () => {
+      saved = null as never
+      api.getDesiredConfigNew.mockResolvedValue({ config: {}, inherited: {}, comparison: { read_at: '2026-12-01T10:00:00Z', differs: 0, lines: [] } } as never)
+    })
+    await type(wrapper, 'mqtt.server', 'other.example')
+
+    await press(wrapper, 'Clear All')
+
+    expect(bar(wrapper).exists()).toBe(false)
+    expect(serverBox(wrapper)).toBe('')
+    expect(box(wrapper, 'mqtt.server').attributes('disabled')).toBeUndefined()
+  })
+
+  it('shows what a Refresh brings when no change is open', async () => {
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+    changedElsewhere()
+
+    await press(wrapper, 'Refresh')
+
+    expect(serverBox(wrapper)).toBe('third.example')
+    expect(bar(wrapper).exists()).toBe(false)
+  })
+
+  it('keeps the box of an unsaved value when a Refresh brings one saved elsewhere', async () => {
+    saved = { wifi: { password: '********' } }
+    api.getDesiredConfigNew.mockResolvedValueOnce({ config: {}, inherited: {}, comparison: { read_at: '2026-12-01T10:00:00Z', differs: 0, lines: [] } } as never)
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    changedElsewhere()
+
+    await press(wrapper, 'Refresh')
+
+    expect(serverBox(wrapper)).toBe('other.example')
+  })
+
+  it('shows what the server kept, not what was sent', async () => {
+    api.setDeviceOverridesNew.mockImplementation(async () => ({ overrides: changedElsewhere() }) as never)
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    // The answer of the save, not the read of the page that follows it.
+    api.getConfigStatusNew.mockRejectedValue(new Error('no answer'))
+
+    await save(wrapper)
+
+    expect(serverBox(wrapper)).toBe('third.example')
+    expect(bar(wrapper).exists()).toBe(false)
+  })
+
+  it('keeps the change in its box when the save fails', async () => {
+    api.setDeviceOverridesNew.mockRejectedValue(new Error('no answer'))
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+
+    await save(wrapper)
+
+    expect(serverBox(wrapper)).toBe('other.example')
+    expect(box(wrapper, 'mqtt.server').attributes('disabled')).toBeUndefined()
+    expect(bar(wrapper).text()).toContain('1 change, not saved:')
+  })
+})

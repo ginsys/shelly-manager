@@ -46,14 +46,31 @@
               <small v-if="row.description">{{ row.description }}</small>
             </th>
             <td data-cell="set">
-              <template v-if="!row.line || row.line.state === 'not_set'">{{ row.state === 'not_set' ? 'Not set' : '—' }}</template>
+              <div v-if="edit && boxed(row)" class="set-box">
+                <ConfigSchemaField
+                  bare
+                  :name="row.name"
+                  :legend="row.name.startsWith(group.title) ? row.name : `${group.title} › ${row.name}`"
+                  :schema="row.schema!"
+                  :path="row.form!"
+                  :overrides="edit.overrides"
+                  :inherited="edit.inherited"
+                  :errors="edit.errors"
+                  :disabled="edit.disabled"
+                  :saved="getAt(edit.held, row.form!)"
+                  @set="(path, value) => { keepOpen(group.key); emit('set', path, value) }"
+                  @reset="(path) => { keepOpen(group.key); emit('reset', path) }"
+                />
+                <span v-if="boxSource(row)" class="source">{{ sourceName(boxSource(row)!) }}</span>
+              </div>
+              <template v-else-if="!row.line || row.line.state === 'not_set'">{{ row.state === 'not_set' ? 'Not set' : '—' }}</template>
               <template v-else>
                 {{ setText(row) }}
                 <span v-if="row.line.source" class="source">{{ sourceName(row.line.source) }}</span>
               </template>
             </td>
             <td data-cell="device">{{ deviceText(row) }}</td>
-            <td data-cell="state" :class="{ warn: row.state === 'differs' }">{{ STATE_WORDS[row.state] }}</td>
+            <td data-cell="state" :class="{ warn: unsaved(row) || row.state === 'differs' }">{{ unsaved(row) ? 'Not saved' : STATE_WORDS[row.state] }}</td>
           </tr>
         </template>
       </tbody>
@@ -66,6 +83,8 @@
 import { computed, onMounted, ref } from 'vue'
 import type { KeptComparison } from '@/api/configNew'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
+import ConfigSchemaField from '@/components/config/ConfigSchemaField.vue'
+import { addressable, getAt, pathKey, sameValue, sourceKey, type ConfigBody, type ConfigPath } from '@/utils/config-form'
 import { ALSO_REPORTED, groupState, isPassword, isSetHere, STATE_WORDS, tableGroups, valueText, type TableGroup, type TableRow } from '@/utils/settingsTable'
 
 // Every setting of one device: what is set here, what its last reading holds and whether the two
@@ -81,14 +100,57 @@ const props = defineProps<{
   // Why the last read failed, and what an apply left to read.
   readError?: string
   note?: string
+  // What the boxes of the lines show and write. Without it every line is text.
+  edit?: {
+    overrides: ConfigBody
+    // The overrides as they were saved: a box that differs from them is not saved.
+    held: ConfigBody
+    inherited: ConfigBody | null
+    sources: Record<string, string>
+    errors: Record<string, string>
+    disabled: boolean
+  }
 }>()
-const emit = defineEmits<{ read: [] }>()
+const emit = defineEmits<{
+  read: []
+  set: [path: ConfigPath, value: unknown]
+  reset: [path: ConfigPath]
+  schema: [schema: ConfigSchema | null]
+}>()
 
 // Without the schema the table still has every line the server sent, under the names of its path.
 const schema = ref<ConfigSchema | null>(null)
 onMounted(async () => {
   schema.value = await getConfigSchema(undefined, props.deviceId).catch(() => null)
+  emit('schema', schema.value)
 })
+
+// A value the server says is set here, that neither the saved body nor a template has at this place,
+// comes from another setting (a port in the server address, a limit for all channels): it stays text.
+function fromElsewhere(row: TableRow): boolean {
+  const { held, overrides, inherited } = props.edit!
+  // A value in the body keeps its box: an unsaved one must not be hidden by a newer comparison.
+  if ([held, overrides, inherited].some((body) => getAt(body, row.form!) !== undefined)) return false
+  if (row.line) return row.line.state !== 'not_set'
+  const server = getAt(overrides, ['mqtt', 'server']) ?? getAt(inherited, ['mqtt', 'server'])
+  return row.path === 'mqtt.port' && /:\d+$/.test(String(server ?? ''))
+}
+const boxed = (row: TableRow) => !!props.edit && !!row.form && !fromElsewhere(row) &&
+  addressable(props.edit.overrides, row.form) && addressable(props.edit.inherited, row.form)
+const unsaved = (row: TableRow) => boxed(row) &&
+  !sameValue(getAt(props.edit!.overrides, row.form!), getAt(props.edit!.held, row.form!))
+// Whose value the box shows: this device's, or that of the template named.
+function boxSource(row: TableRow): string | undefined {
+  const { overrides, inherited, sources } = props.edit!
+  if (getAt(overrides, row.form!) !== undefined) return 'device-override'
+  const at = sourceKey(inherited, row.form!)
+  return at === undefined ? undefined : sources[at]
+}
+const refused = (row: TableRow) => {
+  if (!boxed(row)) return false
+  const key = pathKey(row.form!)
+  return Object.keys(props.edit!.errors).some((other) => other === key || other.startsWith(`${key}.`))
+}
 
 const shown = computed(() => props.comparison ?? null)
 const differs = computed(() => shown.value?.differs ?? 0)
@@ -145,9 +207,12 @@ const groups = computed(() =>
   }))
 
 // A group with a difference is open and any other closed, until a person chooses; the choice stays
-// when the next reading changes what differs.
+// when the next reading changes what differs. A group a box was used in counts as chosen open, and one
+// with a line that has an error is open whatever was chosen.
 const chosen = ref(new Map<string, boolean>())
-const isOpen = (group: TableGroup & { differs: boolean }) => chosen.value.get(group.key) ?? group.differs
+const isOpen = (group: TableGroup & { differs: boolean }) =>
+  group.rows.some(refused) || (chosen.value.get(group.key) ?? group.differs)
+const keepOpen = (key: string) => chosen.value.set(key, true)
 function toggle(group: TableGroup & { differs: boolean }) {
   chosen.value.set(group.key, !isOpen(group))
 }
@@ -197,5 +262,8 @@ tr.differs { background: #fffbeb; }
 th code { display: block; font-size: 12px; color: #64748b; }
 th small { display: block; color: #64748b; }
 .source { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 11px; background: #e0e7ff; color: #3730a3; white-space: nowrap; }
+.set-box { display: flex; align-items: flex-start; gap: 6px; }
+.set-box > .field { flex: 1; min-width: 0; }
+.set-box > .source { margin-top: 8px; }
 .legend { margin: 8px 0 0; font-size: 13px; color: #64748b; }
 </style>

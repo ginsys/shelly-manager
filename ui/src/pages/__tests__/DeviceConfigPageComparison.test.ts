@@ -81,7 +81,7 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
   })
 
   it.each([
-    ['a save', ['Edit', 'Save']],
+    ['a save', ['Show form', 'type', 'Save only']],
     ['a template change', ['Remove']],
     ['clearing the overrides', ['Clear All']],
     ['an apply', ['Apply Config']],
@@ -89,7 +89,12 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
     const wrapper = await mountPage()
     expect(given(wrapper).comparison?.read_at).toBe('before')
 
-    for (const text of buttons) await press(wrapper, text)
+    for (const text of buttons) {
+      // A save takes a change, which the stubbed editor gives.
+      if (text === 'type') wrapper.findComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { owner: 'typed' })
+      else await press(wrapper, text)
+      await flushPromises()
+    }
     await flushPromises()
 
     expect(given(wrapper).comparison?.read_at).toBe('after')

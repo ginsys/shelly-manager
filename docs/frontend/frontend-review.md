@@ -235,7 +235,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
   /devices/{id}/config/new/rollback`. The confirm shows the difference with the current desired configuration
   (`utils/desiredDiff.ts`; secrets are not compared), the templates that are detached and the way back. A 409
   with paths keeps the dialog open with one input per path, and the typed secrets live in that dialog only.
-  "Go back to this" is off while the overrides editor is open and until the page has read the current configuration, and
+  "Go back to this" is off while the Settings tab has changes not saved and until the page has read the current configuration, and
   the card reads its versions again each time the page finishes a read, and a failed read leaves the list it
   already shows. A rollback sends nothing to the device; while the
   page is open, its difference check then reads the device, and the operator applies. The "What the device had"
@@ -256,15 +256,21 @@ page imports still counts. The Playwright spec is what proves the links are rend
 - **One table says what is set and what the device has** (ginsys/shelly-manager#1067). The Settings tab starts with
   every setting: what is set here and its source, what the last reading holds, and the state the server gave it
   (`comparison` in `GET /devices/{id}/desired-config`). The page compares nothing itself. It replaces "Verify
-  Device", the read-only list of wanted settings, "Show Sources" and "Raw JSON". Editing in the table is not built.
+  Device", the read-only list of wanted settings, "Show Sources" and "Raw JSON".
 
-- **An open overrides edit survives a refresh** (ginsys/shelly-manager#855). The page reloads the overrides into
-  the editor only while the editor is closed. If the saved overrides change under an open edit (a rollback does
-  this), the edit is kept, a notice says so, and Save is off until Cancel loads the saved overrides. It sees a
-  change this page has read: one made from another browser, or one whose refresh failed, is not seen. Text in
+- **A setting is changed in its line** (ginsys/shelly-manager#1067). The lines and the form of the card "Device
+  Overrides" write one body, and one bar (`components/config/SettingsChangeBar.vue`) names each change and saves it.
+  A line's box is `ConfigSchemaField` with `bare`; lists, settings apply cannot write, keys the schema does not name
+  and values that another setting puts there have none.
+
+- **Open changes survive a refresh** (ginsys/shelly-manager#855). The page reloads the saved overrides into its body
+  only while nothing is changed. If the saved overrides change under open changes (a rollback does this), they are
+  kept, a notice says so, and saving is off until Discard loads the saved overrides. A save reads them again first,
+  so a change saved from another browser is seen too; one saved between that read and the save is overwritten. Text in
   the JSON view that does not parse yet is kept too (ginsys/shelly-manager#858): the page holds it while it
-  shows "Loading..." in place of the editor, and the editor opens in the JSON view with it again, Save still off.
-  Cancel, Clear All and another device drop it, and so does text that parses. It is page memory: leaving the page drops it.
+  shows "Loading..." in place of the editor, and the editor opens in the JSON view with it again, saving still off.
+  Discard, Clear All, another device and a change in a line drop it, and so does text that parses. It is page
+  memory: leaving the page drops it.
 
   ![The JSON view keeps text that does not parse after a refresh](images/device-config-json-draft-kept.png)
 - **Drift compares with the desired configuration**, the one apply writes and verify reads, and no

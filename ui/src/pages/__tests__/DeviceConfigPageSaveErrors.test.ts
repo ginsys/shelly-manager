@@ -61,7 +61,8 @@ describe('DeviceConfigPage shows the fields the server refused on Save', () => {
     api.getConfigStatusNew.mockImplementation(async () => ({ config_applied: true, pending_changes: false }) as any)
   })
 
-  async function openEditor() {
+  // Opens the form and makes a change, without which there is nothing to save.
+  async function openEditor(typed: Record<string, unknown> = { mqtt: { port: 1884 } }) {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/devices/:id/config', component: DeviceConfigPage }],
@@ -72,7 +73,9 @@ describe('DeviceConfigPage shows the fields the server refused on Save', () => {
       global: { plugins: [router], stubs: { ConfigView: true, RouterLink: true } },
     })
     await flushPromises()
-    await wrapper.findAll('button').find((b) => b.text().trim() === 'Edit')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text().trim() === 'Show form')!.trigger('click')
+    await flushPromises()
+    wrapper.findComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', typed)
     await flushPromises()
     return wrapper
   }
@@ -100,7 +103,7 @@ describe('DeviceConfigPage shows the fields the server refused on Save', () => {
     expect(alert).not.toHaveBeenCalled()
   })
 
-  it('clears the list on the next Save and on Cancel', async () => {
+  it('clears the list on the next Save', async () => {
     api.setDeviceOverridesNew.mockRejectedValueOnce(
       new TemplateSaveError('Validation failed', [{ path: 'mqtt.port', message: 'Must be at most 65535' }]),
     )
@@ -151,7 +154,7 @@ describe('DeviceConfigPage shows the fields the server refused on Save', () => {
     api.setDeviceOverridesNew.mockRejectedValue(
       new TemplateSaveError('Validation failed', [{ path: 'relay.relays.0.name', message: 'name is refused' }]),
     )
-    const wrapper = await openEditor()
+    const wrapper = await openEditor({ relay: { relays: [{ id: 1, name: 'worse' }] } })
     const mark = (id: number) => wrapper.find(`[data-path="relay.relays.${id}.name"] .field-error`)
 
     await wrapper.find('[data-testid="save-overrides"]').trigger('click')

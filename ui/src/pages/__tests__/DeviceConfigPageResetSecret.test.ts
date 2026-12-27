@@ -81,7 +81,7 @@ describe('DeviceConfigPage sends null for a secret override that Reset removed',
     })
     await flushPromises()
     const button = (label: string) => wrapper.findAll('button').find((b) => b.text().trim() === label)
-    await button('Edit')!.trigger('click')
+    await button('Show form')!.trigger('click')
     await flushPromises()
     if (!wrapper.find('[data-section="mqtt"] .section-content').exists()) {
       await wrapper.find('[data-section="mqtt"] .section-header').trigger('click')

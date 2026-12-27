@@ -20,6 +20,10 @@ vi.mock('@/api/typedConfig', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/typedConfig')>()
   return { ...actual, getDeviceCapabilities: vi.fn(), getConfigSchema: vi.fn() }
 })
+vi.mock('@/api/configNew', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/configNew')>()),
+  getDeviceOverridesNew: vi.fn(),
+}))
 vi.mock('@/api/deviceConfig', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/deviceConfig')>()
   return {
@@ -38,6 +42,7 @@ vi.mock('@/api/desiredRollback', async (importOriginal) => {
 
 import { getDevice, getDeviceStatus, getDeviceEnergy, updateDevice } from '@/api/devices'
 import { getDeviceCapabilities, getConfigSchema } from '@/api/typedConfig'
+import { getDeviceOverridesNew } from '@/api/configNew'
 import {
   detectConfigDrift,
   getStoredDeviceConfig,
@@ -87,6 +92,13 @@ async function open(address: string) {
 
 const settingsTab = '[data-testid="tab-settings"]'
 const editor = { name: 'ConfigEditor' }
+// Makes a change, without which there is nothing to save, and saves it.
+async function save(wrapper: Awaited<ReturnType<typeof open>>['wrapper']) {
+  wrapper.findComponent(editor).vm.$emit('update:modelValue', { led: { power_indication: true } })
+  await flushPromises()
+  await wrapper.get('[data-testid="save-overrides"]').trigger('click')
+  await flushPromises()
+}
 const version = {
   id: 5, created_at: '2026-11-20T09:00:00Z', action: 'overrides', changed_by: 'admin', restored_from: null,
   // Not what is wanted now, so it can be gone back to.
@@ -133,6 +145,7 @@ beforeEach(() => {
   vi.mocked(readDeviceSettings).mockResolvedValue(undefined)
   vi.mocked(getConfigHistory).mockResolvedValue([])
   vi.mocked(getDesiredHistory).mockResolvedValue([])
+  vi.mocked(getDeviceOverridesNew).mockResolvedValue({ overrides: {} } as never)
 })
 
 describe('Device page tabs', () => {
@@ -209,7 +222,7 @@ describe('Device page tabs', () => {
     vi.mocked(getDesiredHistory).mockResolvedValue([version] as never)
     const { go, wrapper } = await open('/devices/7/settings')
     await loaded()
-    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Edit')!.trigger('click')
+    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
     const typed = { led: { power_indication: true } }
     wrapper.findComponent(editor).vm.$emit('update:modelValue', typed)
     await flushPromises()
@@ -339,7 +352,7 @@ describe('Device page tabs', () => {
 
   it('starts another device clean', async () => {
     const { go, wrapper } = await open('/devices/7/settings')
-    const edit = () => wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Edit')!.trigger('click')
+    const edit = () => wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
     await edit()
     wrapper.findComponent(editor).vm.$emit('update:modelValue', { led: { power_indication: true } })
 
@@ -409,8 +422,8 @@ describe('Device page tabs', () => {
     const running = pending<never>()
     const { go, wrapper } = await open('/devices/7/settings')
     vi.spyOn(useDeviceConfigNewStore(), 'saveOverrides').mockReturnValue(running.promise)
-    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Edit')!.trigger('click')
-    await wrapper.get('[data-testid="save-overrides"]').trigger('click')
+    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
+    await save(wrapper)
     await go(to)
 
     running.reject(new TemplateSaveError('The name is too long.', [{ path: 'sys.device.name', message: 'too long' }]))
@@ -419,19 +432,19 @@ describe('Device page tabs', () => {
     expect(notice.value?.message).toContain('The name is too long.')
   })
 
-  it('says that a save was refused when a failed refresh covers the list of the refused fields', async () => {
+  it('keeps the list of the refused fields in sight when a failed refresh covers the page', async () => {
     const running = pending<never>()
     const { wrapper } = await open('/devices/7/settings')
     vi.spyOn(useDeviceConfigNewStore(), 'saveOverrides').mockReturnValue(running.promise)
-    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Edit')!.trigger('click')
-    await wrapper.get('[data-testid="save-overrides"]').trigger('click')
+    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
+    await save(wrapper)
     useDeviceConfigNewStore().error = 'Failed to load new config state'
     await flushPromises()
 
     running.reject(new TemplateSaveError('The name is too long.', [{ path: 'sys.device.name', message: 'too long' }]))
     await flushPromises()
 
-    expect(wrapper.get(settingsTab).text()).toContain('The name is too long.')
+    expect(wrapper.get('[data-testid="override-save-errors"]').text()).toContain('sys.device.name: too long')
   })
 
   // The History tab is gone while the Settings tab stays: the end of its rollback must still reach the page.

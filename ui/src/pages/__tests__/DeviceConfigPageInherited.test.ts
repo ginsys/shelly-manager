@@ -54,7 +54,7 @@ describe('DeviceConfigPage feeds the override editor the inherited configuration
     })
     await flushPromises()
 
-    const edit = wrapper.findAll('button').find((b) => b.text().trim() === 'Edit')
+    const edit = wrapper.findAll('button').find((b) => b.text().trim() === 'Show form')
     if (!edit) throw new Error('no Edit button')
     await edit.trigger('click')
 

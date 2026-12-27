@@ -84,10 +84,10 @@ describe('DeviceConfigPage keeps the Reset memory across a reload of the editor'
     await flushPromises()
 
     const button = (label: string) => wrapper.findAll('button').find((b) => b.text().trim() === label)
-    await button('Edit')!.trigger('click')
+    await button('Show form')!.trigger('click')
     await flushPromises()
     const save = () => wrapper.find('[data-testid="save-overrides"]')
-    expect(save().attributes('disabled')).toBeUndefined()
+    expect(save().exists()).toBe(false)
 
     // The editor opens a section that holds an override.
     if (!wrapper.find('[data-section="auth"] .section-content').exists()) {
@@ -106,10 +106,8 @@ describe('DeviceConfigPage keeps the Reset memory across a reload of the editor'
     expect(save().attributes('disabled')).toBeDefined()
   })
 
-  // Round 10 finding: Cancel only hid the editor. It kept the edited body and the memory, so after
-  // Edit, a change to a field, Reset and Cancel, the next Edit started from a body that held
-  // nothing but remembered the key, and the missing password blocked an unrelated edit.
-  it('Cancel loads the body and the memory again from the saved overrides', async () => {
+  // A change that was discarded must leave no memory behind: it would block an unrelated change.
+  it('Discard loads the body and the memory again from the saved overrides', async () => {
     api.getDeviceOverridesNew.mockImplementation(async () => ({ overrides: {} }) as any)
     const router = createRouter({
       history: createMemoryHistory(),
@@ -125,19 +123,18 @@ describe('DeviceConfigPage keeps the Reset memory across a reload of the editor'
     const button = (label: string) => wrapper.findAll('button').find((b) => b.text().trim() === label)
     const save = () => wrapper.find('[data-testid="save-overrides"]')
 
-    await button('Edit')!.trigger('click')
+    await button('Show form')!.trigger('click')
     await flushPromises()
     await wrapper.find('[data-section="auth"] .section-header').trigger('click')
     await wrapper.find('[data-path="auth.user"] input').setValue('bob')
     await flushPromises()
-    await wrapper.find('[data-path="auth.user"] [data-action="reset"]').trigger('click')
+    // A user without a password cannot be saved.
+    expect(save().attributes('disabled')).toBeDefined()
+
+    await wrapper.find('[data-testid="discard-changes"]').trigger('click')
     await flushPromises()
 
-    await button('Cancel')!.trigger('click')
-    await flushPromises()
-    await button('Edit')!.trigger('click')
-    await flushPromises()
-
-    expect(save().attributes('disabled')).toBeUndefined()
+    expect((wrapper.find('[data-section="auth"] [data-path="auth.user"] input').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.find('[data-testid="change-bar"]').exists()).toBe(false)
   })
 })
