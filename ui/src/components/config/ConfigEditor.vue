@@ -14,8 +14,6 @@
         <button 
           class="mode-btn" 
           :class="{ active: mode === 'json' }"
-          :disabled="formOnly"
-          :title="formOnly ? 'Off while a password typed in a line is not saved.' : undefined"
           @click="mode = 'json'"
         >
           JSON View
@@ -97,7 +95,7 @@
                     :inherited="baseline"
                     :sources="sources"
                     :layer="layer"
-                    :errors="shownErrors"
+                    :errors="errors"
                     @set="setField"
                     @reset="resetField"
                   />
@@ -111,7 +109,7 @@
                   :inherited="baseline"
                   :sources="sources"
                   :layer="layer"
-                  :errors="shownErrors"
+                  :errors="errors"
                   @set="setField"
                   @reset="resetField"
                 />
@@ -159,24 +157,12 @@ interface Props {
   // supply is not required (see validateOverrides).
   layer?: boolean
   sources?: Record<string, string>
-  // The overrides as they were saved: the page sets it when it loads them (see `held` below). The device page always gives it; template pages (layer) do not.
-  held?: ConfigBody
-  // Text typed in the JSON view that does not parse yet. The page keeps it, because it removes and re-creates the
-  // editor while it loads (ginsys/shelly-manager#858): the editor reports it by `update:draft` and reads it back
-  // once, when it is created. Template pages give none.
-  draft?: string | null
-  // True while a password typed outside the editor is not saved: the JSON view would show it.
-  formOnly?: boolean
-  // The field errors of a refused save by form key (a list item by its id, see formErrorKey), shown
-  // under their fields. They never change `valid`.
-  serverErrors?: Record<string, string>
 }
 
 const props = defineProps<Props>()
 const emit = defineEmits<{
   'update:modelValue': [value: Record<string, any>]
   'update:valid': [value: boolean]
-  'update:draft': [value: string | null]
 }>()
 
 const typedConfigStore = useTypedConfigStore()
@@ -191,20 +177,11 @@ const jsonError = ref<string | null>(null)
 const expandedSections = ref<Record<string, boolean>>({})
 const localConfig = ref<ConfigBody>({})
 
-// The overrides as they were saved. Reset can empty a section, and an emptied section looks
-// untouched, yet saving it removes what was saved, so the required check keeps looking at a
-// section that was saved with an override (see validateOverrides). The memory is the saved body
-// and nothing the editor sees: no edit, typed in the form or in the JSON view, can change it, so
-// no sequence of edits can lose it. Only the page knows when the overrides were loaded again
-// (another device, a reload after Save, Cancel), so the page gives it (`held` prop). Without the
-// prop nothing is remembered: the editor cannot tell a reload from an edit by itself.
-const held = computed<ConfigBody>(() => props.held ?? {})
-
 watch(() => props.modelValue, (newValue) => {
   const incoming = newValue || {}
   localConfig.value = clone(incoming)
   jsonText.value = JSON.stringify(incoming, null, 2)
-  // A body from outside (Discard, a line of the table) replaces text that did not parse, and its error.
+  // A body from outside replaces text that did not parse, and its error.
   jsonError.value = null
 }, { immediate: true, deep: true })
 
@@ -214,28 +191,13 @@ function parseError(error: any): string {
   return at ? `Not valid JSON (line ${at[1]}, column ${at[2]}).` : 'Not valid JSON.'
 }
 
-// A draft that still does not parse wins over the body just written, and opens the JSON view, the only place it
-// shows. One that parses is ignored: the body path owns it.
-if (props.draft != null) {
-  try {
-    JSON.parse(props.draft)
-  } catch (e: any) {
-    jsonText.value = props.draft
-    jsonError.value = parseError(e)
-    mode.value = 'json'
-  }
-}
-
-watch(() => props.formOnly, (only) => { if (only) mode.value = 'form' }, { immediate: true })
-
 // The page passes the inherited configuration: the template layers alone, which is what a field
 // falls back to when its override is removed. A secret that a template sets arrives as a mask.
 const baseline = computed<ConfigBody>(() => props.inherited || {})
 
 const errors = computed<Record<string, string>>(() =>
   schema.value?.properties
-    ? validateOverrides(schema.value.properties, localConfig.value, baseline.value, held.value,
-        props.layer)
+    ? validateOverrides(schema.value.properties, localConfig.value, baseline.value, undefined, props.layer)
     : {},
 )
 
@@ -247,9 +209,6 @@ const uncounted = computed(() => {
     ? '1 device is not counted: Shelly Manager does not know what its type can take.'
     : `${unknown} devices are not counted: Shelly Manager does not know what their types can take.`
 })
-
-// What the fields show: the server's refusals of the last save, then the form's own checks.
-const shownErrors = computed<Record<string, string>>(() => ({ ...props.serverErrors, ...errors.value }))
 
 // Valid means checked and clean. While the schema request is pending nothing is checked yet, so
 // Save stays off. After a failed request the form says it cannot validate, and the server's
@@ -297,7 +256,6 @@ function emitChange() {
   jsonText.value = JSON.stringify(localConfig.value, null, 2)
   // The form body is valid JSON again, so an earlier JSON syntax error no longer applies.
   jsonError.value = null
-  emit('update:draft', null)
   emit('update:modelValue', clone(localConfig.value))
 }
 
@@ -317,11 +275,9 @@ function handleJsonChange() {
   try {
     localConfig.value = JSON.parse(jsonText.value || '{}')
     jsonError.value = null
-    emit('update:draft', null)
     emit('update:modelValue', clone(localConfig.value))
   } catch (e: any) {
     jsonError.value = parseError(e)
-    emit('update:draft', jsonText.value)
   }
 }
 
@@ -357,9 +313,6 @@ watch(() => [props.deviceType, props.deviceId, props.scope], () => {
   schema.value = null
   loadSchema()
 })
-
-// The device page reads the schema to find the password fields when it saves.
-defineExpose({ schema })
 </script>
 
 <style scoped>

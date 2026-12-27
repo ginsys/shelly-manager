@@ -3,7 +3,7 @@ import { defineComponent, h } from 'vue'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, RouterView, useRoute } from 'vue-router'
 import { routes } from '@/router/routes'
-import { forgetReads } from './deviceTabs'
+import { forgetReads, write } from './deviceTabs'
 import DeviceHistoryTab from '@/pages/DeviceHistoryTab.vue'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 
@@ -56,7 +56,7 @@ import { TemplateSaveError } from '@/api/templates'
 // ginsys/shelly-manager#1066: one page per device, with tabs.
 enableAutoUnmount(afterEach)
 
-const stubs = { ConfigEditor: true, ConfigView: true }
+const stubs = {}
 
 // The page under the app's own routes, keyed as the layout keys it.
 const Layout = defineComponent({
@@ -90,11 +90,10 @@ async function open(address: string) {
 }
 
 const settingsTab = '[data-testid="tab-settings"]'
-const editor = { name: 'ConfigEditor' }
+const bodyOf = (wrapper: any) => wrapper.getComponent({ name: 'DeviceSettingsTable' }).props('edit').overrides
 // Makes a change, without which there is nothing to save, and saves it.
 async function save(wrapper: Awaited<ReturnType<typeof open>>['wrapper']) {
-  wrapper.findComponent(editor).vm.$emit('update:modelValue', { led: { power_indication: true } })
-  await flushPromises()
+  await write(wrapper, { led: { power_indication: true } })
   await wrapper.get('[data-testid="save-overrides"]').trigger('click')
   await flushPromises()
 }
@@ -224,17 +223,15 @@ describe('Device page tabs', () => {
     vi.mocked(getDesiredHistory).mockResolvedValue([version] as never)
     const { go, wrapper } = await open('/devices/7/settings')
     await loaded()
-    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
     const typed = { led: { power_indication: true } }
-    wrapper.findComponent(editor).vm.$emit('update:modelValue', typed)
-    await flushPromises()
+    await write(wrapper, typed)
 
     await go('/devices/7/history')
     expect(wrapper.get('[data-testid="rollback-5"]').attributes('disabled')).toBeDefined()
     await go('/devices/7/settings')
 
     expect(wrapper.find('[data-testid="save-overrides"]').exists()).toBe(true)
-    expect(wrapper.findComponent(editor).props('modelValue')).toEqual(typed)
+    expect(bodyOf(wrapper)).toEqual(typed)
   })
 
   it.each([
@@ -330,9 +327,7 @@ describe('Device page tabs', () => {
 
   it('starts another device clean', async () => {
     const { go, wrapper } = await open('/devices/7/settings')
-    const edit = () => wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
-    await edit()
-    wrapper.findComponent(editor).vm.$emit('update:modelValue', { led: { power_indication: true } })
+    await write(wrapper, { led: { power_indication: true } })
 
     await go('/devices/8')
     expect(wrapper.find(settingsTab).exists()).toBe(false)
@@ -340,8 +335,7 @@ describe('Device page tabs', () => {
 
     await go('/devices/8/settings')
     expect(wrapper.find('[data-testid="save-overrides"]').exists()).toBe(false)
-    await edit()
-    expect(wrapper.findComponent(editor).props('modelValue')).toEqual({})
+    expect(bodyOf(wrapper)).toEqual({})
   })
 
   it('knows a device by one id, so that one read holds it', async () => {
@@ -400,7 +394,6 @@ describe('Device page tabs', () => {
     const running = pending<never>()
     const { go, wrapper } = await open('/devices/7/settings')
     vi.spyOn(useDeviceConfigNewStore(), 'saveOverrides').mockReturnValue(running.promise)
-    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
     await save(wrapper)
     await go(to)
 
@@ -414,7 +407,6 @@ describe('Device page tabs', () => {
     const running = pending<never>()
     const { wrapper } = await open('/devices/7/settings')
     vi.spyOn(useDeviceConfigNewStore(), 'saveOverrides').mockReturnValue(running.promise)
-    await wrapper.get(settingsTab).findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
     await save(wrapper)
     useDeviceConfigNewStore().error = 'Failed to load new config state'
     await flushPromises()

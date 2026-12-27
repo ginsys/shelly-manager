@@ -6,6 +6,7 @@ import DeviceConfigPage from '../DeviceSettingsTab.vue'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 import * as configNewApi from '@/api/configNew'
 import { notice, dismissNotice } from '@/composables/useNotice'
+import { write } from './deviceTabs'
 
 vi.mock('@/api/configNew', () => ({
   getDeviceTemplatesNew: vi.fn(),
@@ -41,7 +42,7 @@ async function mountAt(path: string) {
   const wrapper = mount(DeviceConfigPage, {
     global: {
       plugins: [router],
-      stubs: { ConfigEditor: true, ConfigView: true, RouterLink: true },
+      stubs: { RouterLink: true },
     },
   })
   await flushPromises()
@@ -82,9 +83,7 @@ describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () =>
     expect(api.getDeviceOverridesNew).toHaveBeenLastCalledWith('8')
     expect(store.overrides).toEqual({ owner: 'device-8' })
 
-    await buttonWithText(wrapper, 'Show form').trigger('click')
-    wrapper.findComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { owner: 'typed' })
-    await flushPromises()
+    await write(wrapper, { owner: 'typed' })
     await wrapper.get('[data-testid="save-overrides"]').trigger('click')
     await flushPromises()
 
@@ -298,14 +297,4 @@ describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () =>
     expect((wrapper.vm as any).overridesData).toEqual({ draft: true })
   })
 
-  it('leaves the editor closed and empty for the new device', async () => {
-    const { wrapper, router } = await mountAt('/devices/7/config')
-    await buttonWithText(wrapper, 'Show form').trigger('click')
-    expect(wrapper.findComponent({ name: 'ConfigEditor' }).exists()).toBe(true)
-
-    await router.push('/devices/8/config')
-    await flushPromises()
-
-    expect(wrapper.findComponent({ name: 'ConfigEditor' }).exists()).toBe(false)
-  })
 })

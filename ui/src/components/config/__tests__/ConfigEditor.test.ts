@@ -195,49 +195,6 @@ describe('ConfigEditor', () => {
     expect(lastModel(wrapper)).toEqual({})
   })
 
-  it('reset on the last saved override keeps checking the section against what it inherits', async () => {
-    // A template turns authentication on and gives no password; the saved override holds one, as the
-    // mask. Reset leaves {}, and saving {} would delete the password with authentication still on.
-    const authSchema: ConfigSchema = {
-      type: 'object',
-      'x-device-type': 'SHPLG-S',
-      'x-apply-supported': true,
-      properties: {
-        auth: {
-          type: 'object',
-          title: 'Auth',
-          properties: {
-            enable: { type: 'boolean', 'x-applicable': true },
-            user: { type: 'string', 'x-applicable': true },
-            pass: { type: 'string', 'x-applicable': true },
-          },
-          if: { properties: { enable: { const: true } } },
-          then: { required: ['user', 'pass'] },
-        },
-      },
-    }
-    vi.mocked(getConfigSchema).mockResolvedValue(authSchema)
-    const wrapper = mountEditor({ auth: { pass: '********' } }, {
-      held: { auth: { pass: '********' } },
-      inherited: { auth: { enable: true, user: 'admin' } },
-      sources: { 'auth.enable': 'Global', 'auth.user': 'Global' },
-    })
-    await flushPromises()
-    expect(lastValid(wrapper)).toBe(true)
-    await openSection(wrapper, 'auth')
-    await wrapper.find('[data-path="auth.pass"] [data-action="reset"]').trigger('click')
-    expect(lastModel(wrapper)).toEqual({})
-    await wrapper.setProps({ modelValue: lastModel(wrapper) })
-    expect(lastValid(wrapper)).toBe(false)
-    expect(wrapper.find('[data-path="auth.pass"]').text()).toContain('Required')
-
-    // A new password makes it valid again.
-    await wrapper.find('[data-path="auth.pass"] input').setValue('new-secret')
-    expect(lastModel(wrapper)).toEqual({ auth: { pass: 'new-secret' } })
-    await wrapper.setProps({ modelValue: lastModel(wrapper) })
-    expect(lastValid(wrapper)).toBe(true)
-  })
-
   it('a section nobody touched is not checked when the template leaves it incomplete', async () => {
     const authSchema: ConfigSchema = {
       type: 'object',
@@ -625,120 +582,6 @@ describe('ConfigEditor', () => {
     expect(lastValid(wrapper)).toBe(false)
   })
 
-  // The required-field guard reads what the page loaded, never what the editor saw. A template
-  // turns authentication on and gives no password; the saved override holds one as the mask, so
-  // saving {} would delete it. No edit in the JSON view may make {} valid.
-  describe('the required-field guard does not depend on editor memory', () => {
-    const authSchema: ConfigSchema = {
-      type: 'object',
-      'x-device-type': 'SHPLG-S',
-      'x-apply-supported': true,
-      properties: {
-        auth: {
-          type: 'object',
-          title: 'Auth',
-          properties: {
-            enable: { type: 'boolean', 'x-applicable': true },
-            user: { type: 'string', 'x-applicable': true },
-            pass: { type: 'string', 'x-applicable': true },
-          },
-          if: { properties: { enable: { const: true } } },
-          then: { required: ['user', 'pass'] },
-        },
-      },
-    }
-    const saved = { auth: { pass: '********' } }
-    const inherited = { auth: { enable: true, user: 'admin' } }
-
-    // The editor as the page uses it: the page owns the saved body (`held`) and echoes every
-    // update back as the model, the way v-model does.
-    async function mountSaved() {
-      vi.mocked(getConfigSchema).mockResolvedValue(authSchema)
-      const wrapper = mountEditor(saved, { inherited, held: saved })
-      await flushPromises()
-      expect(lastValid(wrapper)).toBe(true)
-      return wrapper
-    }
-    async function echo(wrapper: ReturnType<typeof mountEditor>) {
-      await wrapper.setProps({ modelValue: lastModel(wrapper) })
-    }
-    async function typeJson(wrapper: ReturnType<typeof mountEditor>, text: string) {
-      await wrapper.find('textarea').setValue(text)
-      await echo(wrapper)
-    }
-    async function openJson(wrapper: ReturnType<typeof mountEditor>) {
-      await wrapper.findAll('.mode-btn')[1].trigger('click')
-    }
-
-    it.each(['null', '0', 'false', '""'])('a whole body of %s, then {}, keeps Save off', async (text) => {
-      const wrapper = await mountSaved()
-      await openJson(wrapper)
-      await typeJson(wrapper, text)
-      await typeJson(wrapper, '{}')
-      expect(lastValid(wrapper)).toBe(false)
-    })
-
-    it.each(['null', '5', '[]', '"x"'])('the auth section set to %s, then {}, keeps Save off', async (value) => {
-      const wrapper = await mountSaved()
-      await openJson(wrapper)
-      await typeJson(wrapper, `{"auth":${value}}`)
-      await typeJson(wrapper, '{}')
-      expect(lastValid(wrapper)).toBe(false)
-    })
-
-    it('Reset of the saved password keeps Save off', async () => {
-      const wrapper = await mountSaved()
-      await openSection(wrapper, 'auth')
-      await wrapper.find('[data-path="auth.pass"] [data-action="reset"]').trigger('click')
-      await echo(wrapper)
-      expect(lastModel(wrapper)).toEqual({})
-      expect(lastValid(wrapper)).toBe(false)
-    })
-
-    it('a new password after the whole body was cleared makes Save valid again', async () => {
-      const wrapper = await mountSaved()
-      await openJson(wrapper)
-      await typeJson(wrapper, 'null')
-      await typeJson(wrapper, '{"auth":{"pass":"new-secret"}}')
-      expect(lastValid(wrapper)).toBe(true)
-    })
-
-    it('a new saved body from the page starts the guard again', async () => {
-      const wrapper = await mountSaved()
-      await openJson(wrapper)
-      await typeJson(wrapper, '{}')
-      expect(lastValid(wrapper)).toBe(false)
-      // The page saved and reloaded: the stored override no longer holds a password.
-      await wrapper.setProps({ held: {}, modelValue: {} })
-      expect(lastValid(wrapper)).toBe(true)
-    })
-
-    // A reload that brings a password the editor had not seen: the page gives the new saved body, so
-    // Reset of that password is guarded, with no earlier mount snapshot to go stale.
-    it('a reload that brings a saved password guards its Reset', async () => {
-      vi.mocked(getConfigSchema).mockResolvedValue(authSchema)
-      const wrapper = mountEditor({}, { inherited, held: {} })
-      await flushPromises()
-      expect(lastValid(wrapper)).toBe(true)
-      await wrapper.setProps({ held: saved, modelValue: saved })
-      await openSection(wrapper, 'auth')
-      await wrapper.find('[data-path="auth.pass"] [data-action="reset"]').trigger('click')
-      await echo(wrapper)
-      expect(lastModel(wrapper)).toEqual({})
-      expect(lastValid(wrapper)).toBe(false)
-    })
-
-    it('without held nothing is remembered, so no reload can leave a stale memory', async () => {
-      vi.mocked(getConfigSchema).mockResolvedValue(authSchema)
-      const wrapper = mountEditor(saved, { inherited })
-      await flushPromises()
-      await openSection(wrapper, 'auth')
-      await wrapper.find('[data-path="auth.pass"] [data-action="reset"]').trigger('click')
-      await echo(wrapper)
-      expect(lastValid(wrapper)).toBe(true)
-    })
-  })
-
   // A list of relays is one fieldset per relay, each addressed by its id, so an override carries only
   // the relays and fields the user changed.
   describe('a list of relays', () => {
@@ -894,15 +737,6 @@ describe('ConfigEditor', () => {
       const wrapper = await mountRelays({}, { inherited: {} })
       expect(wrapper.find('[data-note="no-items"]').exists()).toBe(true)
     })
-
-    it('shows a server refusal, keyed by relay id, under that relay and never changes valid', async () => {
-      const wrapper = await mountRelays({ relay: { relays: [{ id: 1, name: 'x'.repeat(10) }] } }, {
-        serverErrors: { 'relay.relays.1.name': 'name is refused' },
-      })
-      expect(wrapper.find(`${relay(1, 'name')} .field-error`).text()).toBe('name is refused')
-      expect(wrapper.find(`${relay(0, 'name')} .field-error`).exists()).toBe(false)
-      expect(lastValid(wrapper)).toBe(true)
-    })
   })
 
   // A list whose items have no id (actions, tariffs) is one JSON box: the server merges a list by id only for
@@ -975,19 +809,6 @@ describe('ConfigEditor', () => {
     })
   })
 
-  // ginsys/shelly-manager#1067: the JSON view shows a password in the clear.
-  it('keeps the JSON view off while the page asks for the form only', async () => {
-    const wrapper = mountEditor({ wifi: { password: 'typed-elsewhere' } })
-    await flushPromises()
-    const json = () => wrapper.findAll('button').find((b) => b.text() === 'JSON View')!
-    await json().trigger('click')
-
-    await wrapper.setProps({ formOnly: true })
-
-    expect(wrapper.find('textarea.code-textarea').exists()).toBe(false)
-    expect(json().attributes('disabled')).toBeDefined()
-  })
-
   it('a field apply cannot write is read-only but its override can be reset', async () => {
     const wrapper = mountEditor({ relay: { default_state: 'on' } })
     await flushPromises()
@@ -997,75 +818,5 @@ describe('ConfigEditor', () => {
     expect(field.find('[data-action="use-default"]').exists()).toBe(false)
     await field.find('[data-action="reset"]').trigger('click')
     expect(lastModel(wrapper)).toEqual({})
-  })
-
-  // ginsys/shelly-manager#858: text in the JSON view that does not parse yet is the page's to keep, because the
-  // page removes and re-creates the editor while it loads. The editor hands the text up and takes it back.
-  describe('an unparsed JSON draft', () => {
-    const lastDraft = (wrapper: ReturnType<typeof mountEditor>) => {
-      const events = wrapper.emitted('update:draft') || []
-      return events[events.length - 1]?.[0]
-    }
-
-    it('opens the JSON view with the draft, shows why it does not parse, and keeps the editor invalid', async () => {
-      const wrapper = mountEditor({ power_metering: { max_power: 2000 } }, { draft: '{"mqtt": {' })
-      await flushPromises()
-      expect(wrapper.find('textarea').exists()).toBe(true)
-      expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('{"mqtt": {')
-      expect(wrapper.find('.json-error').exists()).toBe(true)
-      expect(lastValid(wrapper)).toBe(false)
-    })
-
-    // ginsys/shelly-manager#1067: the parser's own message quotes the text, which can hold a password.
-    it('says where the text does not parse without quoting it', async () => {
-      const wrapper = mountEditor({})
-      await flushPromises()
-      await wrapper.findAll('.mode-btn')[1].trigger('click')
-      await wrapper.find('textarea').setValue('{"mqtt": {"password": hunter2-made-up}}')
-
-      expect(wrapper.get('.json-error').text()).toMatch(/Not valid JSON( \(line \d+, column \d+\))?\./)
-      expect(wrapper.get('.json-error').text()).not.toContain('hunter2')
-    })
-
-    it('hands the text up when it is typed and does not parse', async () => {
-      const wrapper = mountEditor({})
-      await flushPromises()
-      await wrapper.findAll('.mode-btn')[1].trigger('click')
-      await wrapper.find('textarea').setValue('{"mqtt": {')
-      expect(lastDraft(wrapper)).toBe('{"mqtt": {')
-    })
-
-    it('drops the draft when the text parses', async () => {
-      const wrapper = mountEditor({}, { draft: '{"mqtt": {' })
-      await flushPromises()
-      await wrapper.find('textarea').setValue('{"power_metering": {"max_power": 1000}}')
-      expect(lastDraft(wrapper)).toBeNull()
-      expect(lastModel(wrapper)).toEqual({ power_metering: { max_power: 1000 } })
-      expect(lastValid(wrapper)).toBe(true)
-    })
-
-    it('drops the draft when a form edit rewrites the text', async () => {
-      const wrapper = mountEditor({}, { draft: '{"mqtt": {' })
-      await flushPromises()
-      await wrapper.findAll('.mode-btn')[0].trigger('click')
-      await openSection(wrapper, 'power_metering')
-      await wrapper.find('[data-path="power_metering.max_power"] input').setValue('2000')
-      expect(lastDraft(wrapper)).toBeNull()
-      expect(lastValid(wrapper)).toBe(true)
-    })
-
-    it('ignores a draft that parses: the body path owns it', async () => {
-      const wrapper = mountEditor({ power_metering: { max_power: 2000 } }, { draft: '{"mqtt": {}}' })
-      await flushPromises()
-      expect(wrapper.find('textarea').exists()).toBe(false)
-      expect(lastValid(wrapper)).toBe(true)
-    })
-
-    it('opens in Form view when no draft is given, as before', async () => {
-      const wrapper = mountEditor({})
-      await flushPromises()
-      expect(wrapper.find('textarea').exists()).toBe(false)
-      expect(wrapper.emitted('update:draft')).toBeUndefined()
-    })
   })
 })

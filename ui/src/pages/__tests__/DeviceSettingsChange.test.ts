@@ -110,7 +110,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function mountTab(stubs: Record<string, boolean> = {}) {
+async function mountTab() {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/devices/:id', component: DeviceSettingsTab }],
@@ -118,7 +118,7 @@ async function mountTab(stubs: Record<string, boolean> = {}) {
   router.push('/devices/7')
   await router.isReady()
   const wrapper = mount(RouterView, {
-    global: { plugins: [router], stubs: { ConfigEditor: true, ConfigView: true, RouterLink: true, ...stubs } },
+    global: { plugins: [router], stubs: { RouterLink: true } },
     attachTo: document.body,
   })
   await flushPromises()
@@ -146,19 +146,6 @@ async function save(wrapper: VueWrapper<any>) {
 const sent = () => api.setDeviceOverridesNew.mock.calls.map((call) => call[1])
 
 describe('a change made in a line of the settings table', () => {
-  it('saves a channel value changed in the form under the channel by its number, and names it in the bar', async () => {
-    const { wrapper } = await mountTab()
-    await openGroup(wrapper, 'relay')
-    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
-
-    wrapper.getComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { ...SAVED, relay: { relays: [{ id: 3, name: 'Porch' }] } })
-    await flushPromises()
-
-    expect(bar(wrapper).text()).toContain('Relay 3 › Name: not set → Porch')
-    await save(wrapper)
-    expect(sent()).toEqual([{ ...SAVED, relay: { relays: [{ id: 3, name: 'Porch' }] } }])
-  })
-
   it('leaves out what is emptied or put back to "Not set"', async () => {
     const { wrapper } = await mountTab()
     await type(wrapper, 'mqtt.server', '')
@@ -341,12 +328,12 @@ describe('a change made in a line of the settings table', () => {
   })
 
   it('takes no typing while the overrides are cleared', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     api.deleteDeviceOverridesNew.mockReturnValue(new Promise(() => {}) as never)
     const { wrapper } = await mountTab()
     await openGroup(wrapper, 'mqtt')
+    await wrapper.get('[data-testid="reset-everything"]').trigger('click')
 
-    await wrapper.findAll('button').find((b) => b.text() === 'Clear All')!.trigger('click')
+    await save(wrapper)
 
     expect(box(wrapper, 'mqtt.server').attributes('disabled')).toBeDefined()
   })
@@ -385,21 +372,6 @@ describe('a change made in a line of the settings table', () => {
     expect(cell(wrapper, 'mqtt.port', 'set').text()).toContain('8883')
   })
 
-  it('shows no JSON view while a password typed in a line is not saved', async () => {
-    const { wrapper } = await mountTab()
-    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
-    const formOnly = () => wrapper.getComponent({ name: 'ConfigEditor' }).props('formOnly')
-    await type(wrapper, 'mqtt.server', 'other.example')
-    expect(formOnly()).toBe(false)
-
-    await type(wrapper, 'wifi.password', 'hunter2-made-up')
-    expect(formOnly()).toBe(true)
-
-    await wrapper.get('[data-testid="discard-changes"]').trigger('click')
-    await flushPromises()
-    expect(formOnly()).toBe(false)
-  })
-
   it('says what is wrong with a box to someone who comes back to it', async () => {
     api.setDeviceOverridesNew.mockRejectedValue(new TemplateSaveError('Validation failed', [{ path: 'mqtt.server', message: 'no such host' }]))
     const { wrapper } = await mountTab()
@@ -428,17 +400,6 @@ describe('a change made in a line of the settings table', () => {
 
     expect(wrapper.find('tr[data-path="mqtt.server"] input').exists()).toBe(true)
     expect(wrapper.find('tr[data-path="mqtt.port"] input').exists()).toBe(false)
-  })
-
-  it('opens the JSON view again once the typed password is taken back', async () => {
-    const { wrapper } = await mountTab()
-    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
-    const formOnly = () => wrapper.getComponent({ name: 'ConfigEditor' }).props('formOnly')
-    await type(wrapper, 'mqtt.server', 'other.example')
-    await type(wrapper, 'wifi.password', 'x')
-    await type(wrapper, 'wifi.password', '')
-
-    expect(formOnly()).toBe(false)
   })
 
   it('says in the bar why it will not save, also when the line is gone', async () => {
@@ -472,54 +433,19 @@ describe('the lines after a write from somewhere else', () => {
     await wrapper.findAll('button').find((b) => b.text() === label)!.trigger('click')
     await flushPromises()
   }
-  const editor = (wrapper: VueWrapper<any>) => wrapper.getComponent({ name: 'ConfigEditor' })
   const serverBox = (wrapper: VueWrapper<any>) => box(wrapper, 'mqtt.server').element.value
   const changedElsewhere = () => (saved = { wifi: { password: '********' }, mqtt: { enable: true, server: 'third.example' } })
 
-  it('shows what the form or the JSON view writes, and names it in the bar', async () => {
-    const { wrapper } = await mountTab()
-    await openGroup(wrapper, 'mqtt')
-    await press(wrapper, 'Show form')
-
-    editor(wrapper).vm.$emit('update:modelValue', { ...SAVED, mqtt: { enable: true, server: 'form.example' } })
-    await flushPromises()
-
-    expect(serverBox(wrapper)).toBe('form.example')
-    expect(bar(wrapper).text()).toContain('MQTT › Server: broker.example → form.example')
-  })
-
-  it.each([
-    ['typed into', async (wrapper: VueWrapper<any>) => type(wrapper, 'mqtt.server', 'other.example')],
-    ['reset', async (wrapper: VueWrapper<any>) => cell(wrapper, 'mqtt.server', 'set').get('[data-action="reset"]').trigger('click')],
-    ['discarded', async (wrapper: VueWrapper<any>) => wrapper.get('[data-testid="discard-changes"]').trigger('click')],
-    ['half typed into', async (wrapper: VueWrapper<any>) => {
-      Object.defineProperty(box(wrapper, 'mqtt.port').element, 'validity', { value: { badInput: true }, configurable: true })
-      await box(wrapper, 'mqtt.port').setValue('')
-    }],
-  ])('drops JSON text that does not parse when a line is %s', async (_name, act) => {
-    const { wrapper } = await mountTab()
-    await openGroup(wrapper, 'mqtt')
-    await press(wrapper, 'Show form')
-    editor(wrapper).vm.$emit('update:draft', '{ broken')
-    await flushPromises()
-    expect(bar(wrapper).exists()).toBe(true)
-
-    await act(wrapper)
-    await flushPromises()
-
-    expect(editor(wrapper).props('draft')).toBe(null)
-  })
-
-  it('empties the boxes and drops the open change once Clear All has answered', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  it('empties the boxes and drops the open change once everything set on the device is cleared', async () => {
     const { wrapper } = await mountTab()
     api.deleteDeviceOverridesNew.mockImplementation(async () => {
       saved = null as never
       api.getDesiredConfigNew.mockResolvedValue({ config: {}, inherited: {}, comparison: { read_at: '2026-12-01T10:00:00Z', differs: 0, lines: [] } } as never)
     })
     await type(wrapper, 'mqtt.server', 'other.example')
+    await wrapper.get('[data-testid="reset-everything"]').trigger('click')
 
-    await press(wrapper, 'Clear All')
+    await save(wrapper)
 
     expect(bar(wrapper).exists()).toBe(false)
     expect(serverBox(wrapper)).toBe('')
@@ -604,7 +530,7 @@ describe('what a save must not get wrong', () => {
   })
 
   // Apply refuses these texts (apply_service.go), so no second port is offered beside them.
-  it.each(['2001:db8::1', '[fd00::1]'])('gives no port box beside the address %s', async (server) => {
+  it.each(['[2001:db8::1]:8883', '[fd00::1]'])('gives no port box beside the address %s', async (server) => {
     saved = { mqtt: { server } }
     api.getDesiredConfigNew.mockResolvedValue(compared(null))
     const { wrapper } = await mountTab()
@@ -692,65 +618,19 @@ describe('what a save must not get wrong', () => {
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
   })
 
-  it('keeps Save off on what the form refuses when the table has no schema', async () => {
-    vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('no answer'))
-    const { wrapper } = await mountTab()
-    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
-    const editor = wrapper.getComponent({ name: 'ConfigEditor' })
-
-    editor.vm.$emit('update:modelValue', { ...SAVED, mqtt: { enable: true } })
-    editor.vm.$emit('update:valid', false)
-    await flushPromises()
-
-    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
-  })
-
-  const toggleForm = async (wrapper: VueWrapper<any>) => {
-    await wrapper.findAll('button').find((b) => b.text() === 'Show form' || b.text() === 'Hide form')!.trigger('click')
-    await flushPromises()
-  }
-
   // Without a schema nothing knows that an empty one is a secret, and the server keeps a secret that is absent.
-  it('sends null for a password reset in the form, also when the form is hidden and the table has no schema', async () => {
+  it('sends null for a saved empty password that is reset while the list of settings does not load', async () => {
     saved = { ...SAVED, wifi: { password: '' } }
-    vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('no answer'))
-    const { wrapper } = await mountTab({ ConfigEditor: false })
-    await toggleForm(wrapper)
-    await wrapper.get('[data-section="wifi"] [data-path="wifi.password"] [data-action="reset"]').trigger('click')
-    await toggleForm(wrapper)
+    vi.mocked(getConfigSchema).mockRejectedValue(new Error('no answer'))
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'wifi')
+    await cell(wrapper, 'wifi.password', 'set').get('button').trigger('click')
 
     await save(wrapper)
 
     expect(sent()).toEqual([{ ...SAVED, wifi: { password: null } }])
   })
 
-  it('names in the bar what the form refuses, also when it is hidden and the table has no schema', async () => {
-    vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('no answer'))
-    const { wrapper } = await mountTab({ ConfigEditor: false })
-    await toggleForm(wrapper)
-    wrapper.getComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { mqtt: { port: 'not a number' } })
-    await flushPromises()
-
-    await toggleForm(wrapper)
-
-    expect(bar(wrapper).get('[data-testid="override-save-errors"]').text()).toContain('MQTT › Port')
-    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
-  })
-
-  it('judges the next device by no schema of the last one', async () => {
-    vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('no answer'))
-    const { wrapper, router } = await mountTab({ ConfigEditor: false })
-    await toggleForm(wrapper)
-    vi.mocked(getConfigSchema).mockRejectedValue(new Error('no answer'))
-    await router.push('/devices/8')
-    await flushPromises()
-    await toggleForm(wrapper)
-
-    wrapper.getComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { mqtt: { port: 'not a number' } })
-    await flushPromises()
-
-    expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
-  })
 })
 
 // ginsys/shelly-manager#1067: a box for each channel setting, known by the channel's id.
@@ -876,7 +756,7 @@ describe('a change made in the line of a channel', () => {
     expect(box(wrapper, 'relay.relays.3.name').attributes('placeholder')).toBe('Lamp')
     expect(cell(wrapper, 'relay.relays.3.name', 'set').text()).toContain('House')
     await save(wrapper)
-    expect(sent()).toEqual([{}])
+    expect(api.deleteDeviceOverridesNew).toHaveBeenCalledTimes(1)
   })
 
   it('says the limit for all channels in the bar, not "not set"', async () => {
@@ -948,11 +828,9 @@ describe('a change made in the line of a channel', () => {
 
   it('names the place of a refused setting where two entries have one id', async () => {
     api.setDeviceOverridesNew.mockRejectedValue(new TemplateSaveError('Validation failed', [{ path: 'relay.relays.1.auto_off', message: 'Must be a whole number' }]))
+    saved = { relay: { relays: [{ id: 3, name: 'A' }, { id: 3, auto_off: 5 }] } }
     const { wrapper } = await mountTab()
-    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
-    wrapper.getComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue',
-      { relay: { relays: [{ id: 3, name: 'A' }, { id: 3, auto_off: 'bad' }] } })
-    await flushPromises()
+    await type(wrapper, 'mqtt.server', 'other.example')
 
     await save(wrapper)
 
@@ -969,7 +847,7 @@ describe('a change made in the line of a channel', () => {
     await type(wrapper, 'relay.relays.1.auto_off', '')
     await save(wrapper)
 
-    expect(sent()).toEqual([{}])
+    expect(api.deleteDeviceOverridesNew).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the saved order of the channels when a value is typed and emptied', async () => {

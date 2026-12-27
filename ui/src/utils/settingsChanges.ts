@@ -83,7 +83,9 @@ export function settingsChanges(
     const value = own ?? getAt(inherited, path)
     // Only a plain value of a setting the schema knows, and knows not to be a password, is shown.
     const scalar = (v: unknown) => v === undefined || ['string', 'number', 'boolean'].includes(typeof v)
-    const shown = !!node && node.format !== 'password' && scalar(old) && scalar(value) && old !== SAVED_SECRET_MASK
+    // A list box holds its text while that does not parse, and the text of the actions holds addresses.
+    const shown = !!node && node.format !== 'password' && node.type !== 'array' && scalar(old) && scalar(value) &&
+      old !== SAVED_SECRET_MASK
     const said = (v: unknown, all?: number) => {
       if (v !== undefined && v !== '') return formatValue(v)
       return all !== undefined && isChannelLimit(path.map((key) => key.replace('#', '')).join('.')) ? `${all} (all channels)` : 'not set'

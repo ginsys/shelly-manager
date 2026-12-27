@@ -190,6 +190,8 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     try {
       await deleteDeviceOverridesNew(deviceId)
       if (epoch !== deviceEpoch) return
+      // A refresh asked before this would put the values from before it back.
+      refreshSeq++
       overrides.value = null
     } finally {
       if (epoch === deviceEpoch) loading.value = false

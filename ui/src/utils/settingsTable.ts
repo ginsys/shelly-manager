@@ -1,7 +1,8 @@
 import type { ComparisonLine, KeptComparison, LineState } from '@/api/configNew'
 import type { ConfigSchema, SchemaProperty } from '@/api/typedConfig'
 import {
-  formatLabel, formatValue, getAt, isItem, itemKey, listIds, sameValue, subtreeApplicable, type ConfigBody, type ConfigPath,
+  formatLabel, formatValue, getAt, isItem, isSettings, itemKey, listIds, sameValue, subtreeApplicable,
+  type ConfigBody, type ConfigPath,
 } from '@/utils/config-form'
 import { schemaAt, schemaRoot } from '@/utils/reading'
 
@@ -19,6 +20,10 @@ export interface TableRow {
   // Where a line's box writes, and the schema of that box. Absent where the line stays text.
   form?: ConfigPath
   schema?: SchemaProperty
+  // Where "Reset" removes a saved value from: the row of a value the body holds here.
+  reset?: ConfigPath
+  // The row only holds the box of a list whose lines follow it, and has no state of its own.
+  holder?: boolean
 }
 
 export interface TableGroup {
@@ -131,23 +136,40 @@ function rowName(path: string, schema: ConfigSchema | null, channels: Channels):
   return { name: join([channel, ...names]), short: join([channel, ...names.slice(-1)]) }
 }
 
+// The places a body holds a value at, as the table writes paths: a list of channels by the channel's
+// number, any other list as one value.
+function leavesOf(value: unknown, node: SchemaProperty | undefined, path: string, placed: Set<string>): string[] {
+  if (isSettings(value)) {
+    return Object.entries(value).flatMap(([key, child]) =>
+      leavesOf(child, node?.properties?.[key], path ? `${path}.${key}` : key, placed))
+  }
+  if (Array.isArray(value) && isChannelList(node) && !placed.has(path)) {
+    return (listIds(value) ?? []).flatMap((id, at) => {
+      const { id: _id, ...settings } = value[at] as Record<string, unknown>
+      return leavesOf(settings, node!.items, `${path}.${id}`, placed)
+    })
+  }
+  return path ? [path] : []
+}
+
 // Every setting the schema names. A list of channels gives the settings of the channels that the
-// comparison knows, and none it does not.
+// comparison knows, and none it does not. Any other list of settings (actions) is a row itself too.
 function schemaPaths(node: SchemaProperty | undefined, path: string, positions: Map<string, Set<string>>): string[] {
   if (node?.properties) {
     return Object.entries(node.properties).flatMap(([key, child]) =>
       schemaPaths(child, path ? `${path}.${key}` : key, positions))
   }
   if (node?.items?.properties) {
-    return [...(positions.get(path) ?? [])].sort((a, b) => Number(a) - Number(b))
+    const rows = [...(positions.get(path) ?? [])].sort((a, b) => Number(a) - Number(b))
       .flatMap((at) => schemaPaths(node.items, `${path}.${at}`, positions))
+    return isChannelList(node) ? rows : [path, ...rows]
   }
   return path ? [path] : []
 }
 
 // The place of one line in the settings a person edits. A line has no box for a section the device
-// lacks, a setting apply cannot write, a list, a channel's id, a list of channels whose rows are known by
-// place only, or a secret the schema does not call a password, whose box would show it.
+// lacks, a setting apply cannot write, a list of channels, a channel's id, a list of channels whose rows
+// are known by place only, or a secret the schema does not call a password, whose box would show it.
 function boxOf(
   path: string, schema: ConfigSchema | null, line: ComparisonLine | undefined, placed: Set<string>,
 ): Pick<TableRow, 'form' | 'schema'> {
@@ -158,7 +180,7 @@ function boxOf(
     if (isItem(key) && (placed.has(path.split('.').slice(0, at).join('.')) || form[at + 1] === 'id')) return {}
     node = isItem(key) ? node?.items : node?.properties?.[key]
   }
-  if (!node || node.properties || node.type === 'array' || !subtreeApplicable(node)) return {}
+  if (!node || node.properties || isChannelList(node) || !subtreeApplicable(node)) return {}
   if (line?.secret && node.format !== 'password') return {}
   return { form, schema: node }
 }
@@ -208,22 +230,29 @@ export function tableGroups(
   // model-wide setting must not read "Not set".
   const limitPerChannel = [...lines.values()].some((line) =>
     /^relay\.relays\.\d+\.max_power$/.test(line.path) && line.state !== 'not_set')
-  const paths = new Set([...schemaPaths(schemaRoot(schema), '', positions), ...lines.keys()])
   const [saved, edited] = bodies
+  // What the person saved or typed gets a row, also where neither the schema nor the server names it.
+  const held = new Set([saved, edited].flatMap((body) => leavesOf(body, schemaRoot(schema) ?? undefined, '', known.placed)))
+  const paths = new Set([...schemaPaths(schemaRoot(schema), '', positions), ...lines.keys(), ...held])
   const unsaved = (path: string) => !sameValue(getAt(saved, formPath(path, schema)), getAt(edited, formPath(path, schema)))
   for (const path of paths) {
     const line = lines.get(path)
     // A channel or section that the device does not have is one line, not one per setting.
     // What is typed here and not saved keeps its line.
-    if (!line && !unfinished.includes(path) && !unsaved(path) && channelGone.some((gone) => path.startsWith(`${gone}.`))) continue
+    const own = held.has(path)
+    const gone = !unfinished.includes(path) && !unsaved(path) && channelGone.some((at) => path.startsWith(`${at}.`))
+    // A saved value stays in sight there too.
+    if (!line && !own && gone) continue
     // The server leaves out the line that only labels a channel, so no line does not mean "Not set".
     const channel = channelOf(path)
     const byId = !!channel && isChannelList(schemaAt(channel.slice(0, channel.lastIndexOf('.')), schema))
     if (!line && channel && (byId ? /\.id$/ : /\.(id|name|index)$/).test(path)) continue
-    if (!line && limitPerChannel && path === 'power_metering.max_power') continue
+    if (!line && !own && limitPerChannel && path === 'power_metering.max_power') continue
     const node = schemaAt(path, schema)
     // A section or a channel list itself is no setting, unless the server says something about it.
-    if (!line && (node?.properties || node?.items?.properties)) continue
+    if (!line && !own && (node?.properties || isChannelList(node))) continue
+    const holder = !line && !!node?.items?.properties && !isChannelList(node) &&
+      [...lines.keys()].some((other) => other.startsWith(`${path}.`))
     const whole = line?.why === 'not_on_device' && /(^[^.]+|\.\d+)$/.test(path)
       ? channelName(path, channels) || titleOf(path)
       : ''
@@ -235,11 +264,13 @@ export function tableGroups(
       path,
       ...(whole ? { name: whole, short: whole } : rowName(path, schema, channels)),
       description: node?.description,
-      state: kept && (!line || line.state === 'not_set') ? 'not_checked' : (line?.state ?? unlisted),
+      state: holder ? 'not_set' : kept && (!line || line.state === 'not_set') ? 'not_checked' : (line?.state ?? unlisted),
       line,
+      ...(own ? { reset: formPath(path, schema) } : {}),
+      ...(holder ? { holder } : {}),
     }
     if (schema && !node && line?.state === 'not_set') also.push(row)
-    else group(path.split('.')[0], titleOf(path.split('.')[0])).rows.push({ ...row, ...boxOf(path, schema, line, known.placed) })
+    else group(path.split('.')[0], titleOf(path.split('.')[0])).rows.push({ ...row, ...(gone ? {} : boxOf(path, schema, line, known.placed)) })
   }
   // Until a reading has been compared, what only it holds has no verdict.
   const reported: LineState = comparison?.read_at ? unlisted : 'not_checked'

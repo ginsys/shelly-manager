@@ -10,7 +10,7 @@ import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import { TemplateSaveError } from '@/api/templates'
 import { readSettingsOf } from '@/components/devices/settingsReads'
 import { notice, dismissNotice } from '@/composables/useNotice'
-import { forgetReads } from './deviceTabs'
+import { forgetReads, write } from './deviceTabs'
 
 vi.mock('@/api/deviceConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/deviceConfig')>()),
@@ -113,7 +113,7 @@ async function mountTab() {
   const host = document.createElement('div')
   document.body.append(host)
   const wrapper = mount(MainLayout, {
-    global: { plugins: [router], stubs: { ConfigEditor: true, ConfigView: true, RouterLink: true } },
+    global: { plugins: [router], stubs: { RouterLink: true } },
     attachTo: host,
   })
   await flushPromises()
@@ -576,11 +576,7 @@ describe('what a send writes beside the changes (ginsys/shelly-manager#1067)', (
   it('says that a saved setting without a comparison line is written too', async () => {
     comparison = { read_at: READ_AT, differs: 0, lines: [line('mqtt.port', { state: 'not_set', set: undefined })] }
     const { wrapper } = await mountTab()
-    wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
-    await flushPromises()
-
-    wrapper.getComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { ...SAVED, mqtt: { ...SAVED.mqtt, port: 8883 } })
-    await flushPromises()
+    await write(wrapper, { mqtt: { ...SAVED.mqtt, port: 8883 } })
 
     expect(also(wrapper)).toContain('Settings that could not be compared are written too.')
   })
@@ -609,18 +605,5 @@ describe('Send to device without an open change (ginsys/shelly-manager#1067)', (
     expect(api.setDeviceOverridesNew).not.toHaveBeenCalled()
     expect(end(wrapper).text()).toContain('Sent to the device. What the device shows matches.')
     expect(end(wrapper).text()).not.toContain('Saved here')
-  })
-})
-
-describe('JSON text that does not parse (ginsys/shelly-manager#1067)', () => {
-  it('says in the bar why Save is off', async () => {
-    const { wrapper } = await mountTab()
-    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
-
-    wrapper.getComponent({ name: 'ConfigEditor' }).vm.$emit('update:draft', '{"mqtt": {')
-    await flushPromises()
-
-    expect(at(wrapper, 'save-off-why').text()).toBe('Save is off: the JSON text does not parse.')
-    expect(at(wrapper, 'save-and-send').attributes('disabled')).toBeDefined()
   })
 })

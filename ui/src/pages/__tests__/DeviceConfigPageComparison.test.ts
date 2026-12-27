@@ -6,7 +6,7 @@ import DeviceConfigPage from '../DeviceSettingsTab.vue'
 import DeviceSettingsTable from '@/components/config/DeviceSettingsTable.vue'
 import * as configNewApi from '@/api/configNew'
 import * as deviceConfigApi from '@/api/deviceConfig'
-import { forgetReads } from './deviceTabs'
+import { forgetReads, write } from './deviceTabs'
 
 vi.mock('@/api/deviceConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/deviceConfig')>()),
@@ -36,7 +36,7 @@ async function mountPage() {
   router.push('/devices/7/config')
   await router.isReady()
   const wrapper = mount(DeviceConfigPage, {
-    global: { plugins: [router], stubs: { ConfigEditor: true, ConfigView: true, RouterLink: true, DeviceSettingsTable: true } },
+    global: { plugins: [router], stubs: { RouterLink: true, DeviceSettingsTable: true } },
   })
   await flushPromises()
   return wrapper
@@ -81,17 +81,18 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
   })
 
   it.each([
-    ['a save', ['Show form', 'type', 'Save only']],
+    ['a save', ['type', 'Save only']],
     ['a template change', ['Remove']],
-    ['clearing the overrides', ['Clear All']],
+    ['clearing the overrides', ['reset', 'Save only']],
     ['an apply', ['Send to device']],
   ])('after %s', async (_, buttons) => {
     const wrapper = await mountPage()
     expect(given(wrapper).comparison?.read_at).toBe('before')
 
     for (const text of buttons) {
-      // A save takes a change, which the stubbed editor gives.
-      if (text === 'type') wrapper.findComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { owner: 'typed' })
+      // A save takes a change, which the stubbed table gives.
+      if (text === 'type') await write(wrapper, { owner: 'typed' })
+      else if (text === 'reset') wrapper.getComponent({ name: 'DeviceSettingsTable' }).vm.$emit('resetAll')
       else await press(wrapper, text)
       await flushPromises()
     }

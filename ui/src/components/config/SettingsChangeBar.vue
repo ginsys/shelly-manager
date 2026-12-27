@@ -31,7 +31,6 @@
           The saved overrides changed while you were editing (a rollback does this). Your changes are kept, but saving is off:
           Discard loads the saved overrides, and you can enter your changes again.
         </p>
-        <p v-if="unparsed" class="failed" data-testid="save-off-why">Save is off: the JSON text does not parse.</p>
         <ul v-if="errors.length > 0" class="failed" data-testid="override-save-errors">
           <li v-for="err in errors" :key="`${err.path} ${err.message}`">{{ err.name }}: {{ err.message }}</li>
         </ul>
@@ -79,8 +78,6 @@ const props = defineProps<{
   valid: boolean
   // What the server refused on the last save, and what keeps Save off now.
   errors: (FieldError & { name: string })[]
-  // Text in the JSON view that does not parse.
-  unparsed: boolean
   // What a send writes beside the changes, and the risk to the connection.
   alsoSent: string
   networkWarning: string

@@ -27,6 +27,7 @@ vi.mock('@/api/typedConfig', async (importOriginal) => {
 })
 
 import { getConfigSchema } from '@/api/typedConfig'
+import { write } from './deviceTabs'
 
 const api = vi.mocked(configNewApi)
 
@@ -61,7 +62,7 @@ describe('DeviceConfigPage shows the fields the server refused on Save', () => {
     api.getConfigStatusNew.mockImplementation(async () => ({ config_applied: true, pending_changes: false }) as any)
   })
 
-  // Opens the form and makes a change, without which there is nothing to save.
+  // Opens the page and makes a change, without which there is nothing to save.
   async function openEditor(typed: Record<string, unknown> = { mqtt: { port: 1884 } }) {
     const router = createRouter({
       history: createMemoryHistory(),
@@ -70,17 +71,14 @@ describe('DeviceConfigPage shows the fields the server refused on Save', () => {
     router.push('/devices/7/config')
     await router.isReady()
     const wrapper = mount(RouterView, {
-      global: { plugins: [router], stubs: { ConfigView: true, RouterLink: true } },
+      global: { plugins: [router], stubs: { RouterLink: true } },
     })
     await flushPromises()
-    await wrapper.findAll('button').find((b) => b.text().trim() === 'Show form')!.trigger('click')
-    await flushPromises()
-    wrapper.findComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', typed)
-    await flushPromises()
+    await write(wrapper, typed)
     return wrapper
   }
 
-  it('lists the refused fields, keeps the editor open and shows no error card', async () => {
+  it('lists the refused fields, keeps the change open and shows no error card', async () => {
     api.setDeviceOverridesNew.mockRejectedValue(
       new TemplateSaveError('Validation failed', [
         { path: 'mqtt.port', message: 'Must be at most 65535' },
@@ -168,18 +166,6 @@ describe('DeviceConfigPage shows the fields the server refused on Save', () => {
     expect(wrapper.find('[data-path="relay.relays.0.name"] input').exists()).toBe(true)
     expect(mark(1).text()).toBe('name is refused')
     expect(mark(0).exists()).toBe(false)
-  })
-
-  // Preparing the body can throw on a body that is no object; the failure belongs in the error panel.
-  it('a body that cannot be prepared for Save shows the error panel and sends nothing', async () => {
-    api.getDeviceOverridesNew.mockImplementation(async () => ({ overrides: { mqtt: { port: 1883, pass: '********' } } }) as any)
-    const wrapper = await openEditor()
-    await wrapper.findAll('.mode-btn')[1].trigger('click')
-    await wrapper.find('textarea').setValue('5')
-    await wrapper.find('[data-testid="save-overrides"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(true)
-    expect(api.setDeviceOverridesNew).not.toHaveBeenCalled()
   })
 
   it('a refusal that is not a field list shows an error panel, not a field list or an alert', async () => {

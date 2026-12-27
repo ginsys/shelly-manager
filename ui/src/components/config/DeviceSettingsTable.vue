@@ -16,6 +16,7 @@
         {{ readBusy ? 'Reading...' : shown.read_at ? 'Read again' : 'Read from device' }}
       </button>
     </div>
+    <p v-if="schemaFailed" class="failed" role="alert">The list of settings could not be loaded. Click Refresh to try again.</p>
     <p v-if="note" class="will" role="status">{{ note }}</p>
     <p v-if="readError" class="failed" role="alert" data-testid="settings-read-error">{{ readError }}</p>
     <p v-if="applyOffered" class="will" data-testid="settings-apply-will">{{ applyWill }}</p>
@@ -67,19 +68,42 @@
                 />
                 <span v-if="boxSource(row)" class="source">{{ sourceName(boxSource(row)!) }}</span>
               </div>
-              <template v-else-if="!row.line || row.line.state === 'not_set'">{{ row.state === 'not_set' ? 'Not set' : '—' }}</template>
               <template v-else>
-                {{ setText(row) }}
-                <span v-if="row.line.source" class="source">{{ sourceName(row.line.source) }}</span>
+                <template v-if="ownValue(row) !== undefined">{{ ownText(row) }}</template>
+                <template v-else-if="!row.line || row.line.state === 'not_set'">{{ row.state === 'not_set' ? 'Not set' : '—' }}</template>
+                <template v-else>
+                  {{ setText(row) }}
+                  <span v-if="row.line.source" class="source">{{ sourceName(row.line.source) }}</span>
+                </template>
+                <button
+                  v-if="ownValue(row) !== undefined"
+                  type="button"
+                  class="reset"
+                  :aria-label="`${resetWords(row)}: ${row.name}`"
+                  :disabled="edit!.disabled"
+                  @click="keepOpen(group.key); emit('reset', row.reset!)"
+                >
+                  {{ resetWords(row) }}
+                </button>
               </template>
             </td>
             <td data-cell="device">{{ readBusy ? '—' : deviceText(row) }}</td>
-            <td data-cell="state" :class="{ warn: unsaved(row) || (!readBusy && row.state === 'differs') }">{{ unsaved(row) ? 'Not saved' : readBusy ? '—' : STATE_WORDS[row.state] }}</td>
+            <td data-cell="state" :class="{ warn: unsaved(row) || (!readBusy && row.state === 'differs') }">{{ unsaved(row) ? 'Not saved' : readBusy || row.holder ? '—' : STATE_WORDS[row.state] }}</td>
           </tr>
         </template>
       </tbody>
     </table>
     <p v-if="groups.length > 0" class="legend">“Not set here” means Shelly Manager leaves that setting on the device alone.</p>
+    <button
+      v-if="edit && Object.keys(edit.overrides).length > 0"
+      type="button"
+      class="everything"
+      data-testid="reset-everything"
+      :disabled="edit.disabled"
+      @click="emit('resetAll')"
+    >
+      Reset everything set on this device
+    </button>
   </div>
 </template>
 
@@ -88,7 +112,9 @@ import { computed, onMounted, ref } from 'vue'
 import type { KeptComparison } from '@/api/configNew'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import ConfigSchemaField from '@/components/config/ConfigSchemaField.vue'
-import { getAt, pathKey, sameValue, setAt, sourceKey, type ConfigBody, type ConfigPath } from '@/utils/config-form'
+import {
+  getAt, isIPv6Literal, isSettings, pathKey, sameValue, SAVED_SECRET_MASK, setAt, sourceKey, type ConfigBody, type ConfigPath,
+} from '@/utils/config-form'
 import { CHECKING, differsWords, verdict } from '@/utils/differences'
 import {
   ALSO_REPORTED, allChannelsLimit, groupState, isChannelLimit, isPassword, isSetHere, STATE_WORDS, tableGroups, valueText,
@@ -128,15 +154,22 @@ const emit = defineEmits<{
   set: [path: ConfigPath, value: unknown]
   reset: [path: ConfigPath]
   incomplete: [path: ConfigPath, now: boolean]
+  resetAll: []
   schema: [schema: ConfigSchema | null]
 }>()
 
 // Without the schema the table still has every line the server sent, under the names of its path.
 const schema = ref<ConfigSchema | null>(null)
-onMounted(async () => {
-  schema.value = await getConfigSchema(undefined, props.deviceId).catch(() => null)
-  emit('schema', schema.value)
-})
+const schemaFailed = ref(false)
+async function loadSchema() {
+  const loaded = await getConfigSchema(undefined, props.deviceId).catch(() => null)
+  schema.value = loaded
+  schemaFailed.value = !loaded?.properties
+  emit('schema', loaded)
+}
+onMounted(loadSchema)
+// The page's "Refresh" asks again for a list that did not load.
+defineExpose({ reloadSchema: () => { if (schemaFailed.value) void loadSchema() } })
 
 // The server address as a save would send it, else as the comparison has it.
 function serverText(): string {
@@ -150,8 +183,9 @@ function serverText(): string {
 function fromElsewhere(row: TableRow): boolean {
   const { held, overrides, inherited } = props.edit!
   // A colon is a port in the address, or a text apply refuses: no second port beside it. A port the
-  // body holds keeps its box, so it can be reset.
-  if (row.path === 'mqtt.port' && getAt(overrides, row.form!) === undefined && /^\[|:/.test(serverText())) return true
+  // body holds keeps its box, so it can be reset. A bare IPv6 address takes its port here.
+  const server = serverText()
+  if (row.path === 'mqtt.port' && getAt(overrides, row.form!) === undefined && /^\[|:/.test(server) && !isIPv6Literal(server)) return true
   // A value in the body keeps its box: an unsaved one must not be hidden by a newer comparison.
   if ([held, overrides, inherited].some((body) => getAt(body, row.form!) !== undefined)) return false
   return !!row.line && row.line.state !== 'not_set'
@@ -170,8 +204,19 @@ function inheritedFor(row: TableRow): ConfigBody | null {
 // An unfinished number keeps its box, whatever else changes what the line says.
 const boxed = (row: TableRow) => !!props.edit && !!row.form &&
   (isUnfinished(row) || limitOf(row) !== undefined || !fromElsewhere(row))
-const unsaved = (row: TableRow) => boxed(row) &&
-  !sameValue(getAt(props.edit!.overrides, row.form!), getAt(props.edit!.held, row.form!))
+const unsaved = (row: TableRow) => {
+  const at = boxed(row) ? row.form : row.reset
+  return !!props.edit && !!at && !sameValue(getAt(props.edit.overrides, at), getAt(props.edit.held, at))
+}
+// What a line without a box holds in the body, which only "Reset" can change.
+const ownValue = (row: TableRow): unknown =>
+  (!props.edit || !row.reset || boxed(row) ? undefined : getAt(props.edit.overrides, row.reset))
+const ownText = (row: TableRow) =>
+  (row.line?.secret || ownValue(row) === SAVED_SECRET_MASK ? 'Set' : valueText(ownValue(row)))
+const resetWords = (row: TableRow) => {
+  const value = ownValue(row)
+  return Array.isArray(value) && value.every(isSettings) ? 'Reset the list' : 'Reset'
+}
 // Whose value the box shows: this device's, or that of the template named.
 function boxSource(row: TableRow): string | undefined {
   const { overrides, inherited, sources } = props.edit!
@@ -234,7 +279,8 @@ const groups = computed(() =>
       name: set.filter((other) => other.short === row.short).length > 1 ? row.name : row.short,
       value: setText(row),
     }))
-    const count = group.rows.length === 1 ? '1 setting' : `${group.rows.length} settings`
+    const settings = group.rows.filter((row) => !row.holder).length
+    const count = settings === 1 ? '1 setting' : `${settings} settings`
     // A failed comparison that lists no line does not say what is set here.
     const unknown = !shown.value || (!!shown.value.reason && lines.value.length === 0) ||
       group.rows.some((row) => row.state === 'not_checked')
@@ -311,4 +357,7 @@ th small { display: block; color: #64748b; }
 .set-box > .field { flex: 1; min-width: 0; }
 .set-box > .source { margin-top: 8px; }
 .legend { margin: 8px 0 0; font-size: 13px; color: #64748b; }
+.reset { margin-left: 8px; border: none; background: none; padding: 0; color: #2563eb; cursor: pointer; font-size: 12px; }
+.everything { margin-top: 8px; padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; font-size: 14px; }
+.reset:disabled, .everything:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>

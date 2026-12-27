@@ -482,10 +482,10 @@ function secretPathsOf(properties: Record<string, SchemaProperty> | undefined, p
 
 // maskedPathsOf lists the path of every mask in a saved body. The server writes the mask only for a
 // secret, so this finds the secrets that the device schema leaves out (the AP password and key).
-function maskedPathsOf(body: any, prefix: ConfigPath = []): ConfigPath[] {
-  if (body === SAVED_SECRET_MASK) return [prefix]
+function maskedPathsOf(body: any, prefix: ConfigPath = [], also?: string): ConfigPath[] {
+  if (body === SAVED_SECRET_MASK || body === also) return [prefix]
   if (!isPlainObject(body)) return []
-  return Object.entries(body).flatMap(([key, child]) => maskedPathsOf(child, [...prefix, key]))
+  return Object.entries(body).flatMap(([key, child]) => maskedPathsOf(child, [...prefix, key], also))
 }
 
 // nullRemovedSecrets returns edited with null at each password field that the saved overrides hold
@@ -499,10 +499,29 @@ export function nullRemovedSecrets(
   schema: { properties?: Record<string, SchemaProperty> } | null | undefined,
 ): ConfigBody {
   let body = edited
-  for (const path of [...secretPathsOf(schema?.properties), ...maskedPathsOf(saved)]) {
+  // Without a schema nothing says which empty text is a password, so each removed one counts.
+  for (const path of [...secretPathsOf(schema?.properties), ...maskedPathsOf(saved, [], schema ? undefined : '')]) {
     if (typeof getAt(saved, path) === 'string' && !hasAt(edited, path)) body = setAt(body, path, null)
   }
   return body
+}
+
+// The server hands out a saved URL list of an action as the one mask, and gives the list back only to
+// an action of the same name and channel that no other entry shares (restoreMaskedSecrets in
+// internal/api/handlers_config_templates.go). Anywhere else the addresses would be lost by a save.
+export function savedAddressErrors(edited: ConfigBody, saved: ConfigBody | null | undefined): Record<string, string> {
+  const entries = (body: ConfigBody | null | undefined): any[] =>
+    (Array.isArray(body?.actions) ? (body!.actions as any[]).filter(isPlainObject) : [])
+  const identity = (action: any) => JSON.stringify([action.name ?? '', action.index ?? 0])
+  const only = (list: any[], id: string) => {
+    const found = list.filter((action) => identity(action) === id)
+    return found.length === 1 ? found[0] : undefined
+  }
+  const mask = (urls: unknown) => sameValue(urls, [SAVED_SECRET_MASK])
+  const [now, before] = [entries(edited), entries(saved)]
+  const lost = now.some((action) => Array.isArray(action.secret_urls) && action.secret_urls.includes(SAVED_SECRET_MASK) &&
+    !(mask(action.secret_urls) && only(now, identity(action)) && mask(only(before, identity(action))?.secret_urls)))
+  return lost ? { actions: 'The saved addresses cannot be shown. To change them, enter all addresses again.' } : {}
 }
 
 // countOverrides counts the leaf values set in the override body under path.

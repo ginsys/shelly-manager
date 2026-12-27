@@ -21,10 +21,10 @@ vi.mock('@/api/configNew', () => ({
 
 const api = vi.mocked(configNewApi)
 
-// ginsys/shelly-manager#385: the override editor needs what a field falls back to once its
+// ginsys/shelly-manager#385: the settings table needs what a field falls back to once its
 // override is removed. The desired configuration cannot give that: where a template and an
 // override set the same field, it holds only the override.
-describe('DeviceConfigPage feeds the override editor the inherited configuration', () => {
+describe('DeviceConfigPage feeds the settings table the inherited configuration', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
@@ -42,7 +42,7 @@ describe('DeviceConfigPage feeds the override editor the inherited configuration
     api.getConfigStatusNew.mockImplementation(async () => ({ config_applied: true, pending_changes: false }) as any)
   })
 
-  it('passes the template layers, not the desired configuration, to the editor', async () => {
+  it('passes the template layers, not the desired configuration, to the table', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/devices/:id/config', component: DeviceConfigPage }],
@@ -50,16 +50,12 @@ describe('DeviceConfigPage feeds the override editor the inherited configuration
     router.push('/devices/7/config')
     await router.isReady()
     const wrapper = mount(RouterView, {
-      global: { plugins: [router], stubs: { ConfigEditor: true, ConfigView: true, RouterLink: true } },
+      global: { plugins: [router], stubs: { RouterLink: true } },
     })
     await flushPromises()
 
-    const edit = wrapper.findAll('button').find((b) => b.text().trim() === 'Show form')
-    if (!edit) throw new Error('no Edit button')
-    await edit.trigger('click')
-
-    const editor = wrapper.findComponent({ name: 'ConfigEditor' })
-    expect(editor.props('inherited')).toEqual({ mqtt: { server: 'global.broker', port: 1883 } })
-    expect(editor.props('sources')).toEqual({ 'mqtt.server': 'Global', 'mqtt.port': 'Global' })
+    const edit = wrapper.getComponent({ name: 'DeviceSettingsTable' }).props('edit')
+    expect(edit.inherited).toEqual({ mqtt: { server: 'global.broker', port: 1883 } })
+    expect(edit.sources).toEqual({ 'mqtt.server': 'Global', 'mqtt.port': 'Global' })
   })
 })
