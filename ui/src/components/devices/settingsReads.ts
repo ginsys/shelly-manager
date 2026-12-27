@@ -99,6 +99,12 @@ export function readSettingsOf(id: DeviceId): Promise<void> {
   return done
 }
 
+// A page that was left can still save or send for its device. It counts that here, and the page that shows the
+// device now loads it again.
+export const lateWrites = ref(new Map<number, number>())
+export const lateWritesOf = (id: DeviceId): number => lateWrites.value.get(keyOf(id)) ?? 0
+export const wroteLate = (id: DeviceId): void => { lateWrites.value.set(keyOf(id), lateWritesOf(id) + 1) }
+
 export function applyStarted(id: DeviceId, over: string | null | undefined): void {
   afterApply.value.set(keyOf(id), { busy: true, note: 'Read before the last send, reading again...', over })
 }

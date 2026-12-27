@@ -209,7 +209,9 @@ import ConfigView from '@/components/config/ConfigView.vue'
 import ConfigEditor from '@/components/config/ConfigEditor.vue'
 import DeviceReadingCard from '@/components/config/DeviceReadingCard.vue'
 import DeviceSettingsTable from '@/components/config/DeviceSettingsTable.vue'
-import { afterApplyOf, applyStarted, deviceBusy, readingShown, readSettingsOf, settingsReadOf } from '@/components/devices/settingsReads'
+import {
+  afterApplyOf, applyStarted, deviceBusy, lateWritesOf, readingShown, readSettingsOf, settingsReadOf, wroteLate,
+} from '@/components/devices/settingsReads'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useError } from '@/composables/useError'
 import { usePageError, useLateResult } from '@/composables/useNotice'
@@ -343,9 +345,10 @@ watch(() => store.overrides, (newOverrides) => {
 const canonical = (v: unknown) =>
   JSON.stringify(v, (_k, x) => (isSettings(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x))
 const overridesStale = computed(() => changed.value && canonical(store.overrides ?? {}) !== canonical(overridesHeld.value))
-// Every further edit ends the last result, not only the first one: an end can arrive while changes are open.
+// Every further edit ends the last result, not only the first one, an undo included: an end can arrive while
+// changes are open. A reload of the saved values, with nothing open before or after, is no edit.
 const edited = computed(() => canonical([overridesData.value, overridesDraft.value, incomplete.value]))
-watch(edited, () => { if (changed.value) sendEnd.value = null })
+watch([edited, changed], ([, open], [, wasOpen]) => { if (open || wasOpen) sendEnd.value = null })
 
 const errors = computed(() => ({
   ...(knownSchema.value?.properties
@@ -444,10 +447,11 @@ const networkWarning = computed(() => {
   }
   const wifiSetHere = [overridesData.value, store.inherited]
     .some((body) => Object.keys(body?.wifi ?? {}).some((key) => joinsNetwork({ path: `wifi.${key}` })))
-  // A password that cannot be compared can be a new one only while something saved here was not sent yet:
-  // without that, the device already took it.
+  // The device never shows its Wi-Fi password, so a password set here can never be compared. It can be a new
+  // one only while something saved here was not sent yet: without that, the device already took it.
+  const passwordSet = [overridesData.value, store.inherited].some((body) => Object.keys(body?.wifi ?? {}).includes('password'))
   const unsure = comparisonKnown.value
-    ? along.value.password && store.status?.pending_changes !== false
+    ? passwordSet && store.status?.pending_changes !== false
     : wifiSetHere
   return unsure ? `Wi-Fi settings set here are sent too. ${CUT_OFF}` : ''
 })
@@ -459,9 +463,6 @@ function formatDate(iso: string) {
     return iso
   }
 }
-
-// True once the page was left.
-let unmounted = false
 
 // Counts the device changes of this page. Each handler remembers the count when it starts. After an
 // await, a handler that started before a device change stops, even when the route has come back to
@@ -617,10 +618,14 @@ async function handleSaveOverrides(thenSend = false): Promise<boolean> {
     // The store holds the device on screen: the answer for one that was left must not reach it.
     if (routeGeneration !== generation) {
       await setDeviceOverridesNew(id, sent)
+      wroteLate(id)
       return true
     }
     await store.saveOverrides(id, sent)
-    if (routeGeneration !== generation) return true
+    if (routeGeneration !== generation) {
+      wroteLate(id)
+      return true
+    }
     loadOverrides(store.overrides)
     saving.value = false
     saved.value = true
@@ -690,9 +695,6 @@ function report(id: number | string, generation: number, end: SendEnd) {
 // Sends what is saved here to one device, whatever the page shows meanwhile.
 async function send(id: number | string, generation: number, savedFirst: boolean) {
   const here = () => routeGeneration === generation
-  // The device is the one shown, also after a visit to another one.
-  const onScreen = () => !unmounted && deviceId.value === id
-  if (!here() && onScreen()) void handleRefresh()
   if (here()) {
     saved.value = false
     progress.value = savedFirst ? 'Saved here. Sending to the device...' : 'Sending to the device...'
@@ -707,8 +709,11 @@ async function send(id: number | string, generation: number, savedFirst: boolean
   }
   report(id, generation, end)
   // A send that did not answer may have written: what is shown of the device may be old.
-  if (onScreen()) await handleRefresh()
-  else emit('changed')
+  if (here()) await handleRefresh()
+  else {
+    wroteLate(id)
+    emit('changed')
+  }
   // Whatever the send came to, it may have changed the device.
   void readSettingsOf(id)
 }
@@ -748,8 +753,10 @@ onMounted(() => {
   loadPage()
 })
 
+// A page that was left saved or sent for the device this one shows.
+watch(() => lateWritesOf(deviceId.value), () => void handleRefresh())
+
 onUnmounted(() => {
-  unmounted = true
   routeGeneration++
 })
 

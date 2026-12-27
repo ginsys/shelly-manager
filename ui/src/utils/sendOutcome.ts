@@ -19,7 +19,9 @@ const notKnown = (reason: string, saved: boolean) =>
 
 // saved: the send followed a save, so the text says what became of both.
 export function sendAnswered(result: ConfigApplyData, saved: boolean): SendEnd {
-  const lines = result.failures ?? []
+  // The server calls every failed write refused, also one whose reply was lost.
+  const lines = (result.failures ?? [])
+    .map((line) => line.replace(/: the device refused the write$/, ': the device did not confirm the write'))
   let warnings = result.warnings ?? []
   if (result.unconfirmed) {
     return {
@@ -35,15 +37,18 @@ export function sendAnswered(result: ConfigApplyData, saved: boolean): SendEnd {
     warnings = ['The device was restarted.', ...warnings.filter((w) => !/^Device reboot (required|still owed)/.test(w))]
   }
   const sent = saved ? 'Saved here and sent' : 'Sent'
+  // Nothing set here any more, so nothing was written: the device keeps a setting that was removed. Without a
+  // success this is a send of nothing that an edit elsewhere overtook, which a warning of the server says.
+  if (result.applied_count === 0 && result.failed_count === 0 && lines.length === 0) {
+    const text = `${saidSaved(saved)}Nothing was written to the device; it keeps what it has.`
+    return { kind: result.success ? 'success' : 'failed', text, lines, warnings }
+  }
   if (result.success) {
-    // Nothing set here any more, so nothing was written: the device keeps a setting that was removed.
-    const text = result.applied_count === 0
-      ? `${saidSaved(saved)}Nothing was written to the device; it keeps what it has.`
-      : `${sent} to the device. What the device shows matches.`
-    return { kind: 'success', text, lines: [], warnings }
+    return { kind: 'success', text: `${sent} to the device. What the device shows matches.`, lines: [], warnings }
   }
   // A write whose reply was lost counts as failed too, so "did not take" could be false.
   const text = result.failed_count > 0 ? `${saidSaved(saved)}The device did not confirm all of it:`
+    : result.applied_count === 0 ? `${saidSaved(saved)}Nothing was written to the device, and reading it back does not match:`
     : lines.length > 0 ? `${sent}, but reading the device back does not match:`
       : `${sent}, but the settings changed here meanwhile. Send again.`
   return { kind: 'failed', text, lines, warnings }

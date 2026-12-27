@@ -284,8 +284,6 @@ export function goesAlong(schema: ConfigSchema | null, comparison: KeptCompariso
     names: differs.map((row) => row.name),
     joins: differs.some(joinsNetwork),
     unchecked: rows.some((row) => row.state === 'not_checked'),
-    // The device never shows its Wi-Fi password, so no reading says whether a send changes it.
-    password: rows.some((row) => row.state === 'not_checked' && row.path === 'wifi.password'),
   }
 }
 
