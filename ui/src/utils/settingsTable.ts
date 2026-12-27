@@ -83,7 +83,7 @@ function byChannel(lines: ComparisonLine[], schema: ConfigSchema | null, bodies:
     const values = [...ids.values()]
     if (values.includes(undefined) || new Set(values).size !== values.length) placed.add(list)
   }
-  // A body whose list cannot be addressed by id would get a new item from a box, not a changed one.
+  // A body whose places share an id, or have none, gives no row or box by id: the number would be a place.
   const channels: string[] = []
   const walk = (node: SchemaProperty | undefined, path: string[]) => {
     for (const [key, child] of Object.entries(node?.properties ?? {})) walk(child, [...path, key])
@@ -92,7 +92,7 @@ function byChannel(lines: ComparisonLine[], schema: ConfigSchema | null, bodies:
       const list = getAt(body, path)
       if (!Array.isArray(list)) continue
       const ids = listIds(list)
-      if (ids) channels.push(...ids.map((id) => `${path.join('.')}.${id}`))
+      if (ids && new Set(list.map((item) => item.id ?? 0)).size === ids.length) channels.push(...ids.map((id) => `${path.join('.')}.${id}`))
       else placed.add(path.join('.'))
     }
   }
@@ -212,7 +212,7 @@ export function tableGroups(
   for (const path of paths) {
     const line = lines.get(path)
     // A channel or section that the device does not have is one line, not one per setting.
-    if (!line && channelGone.some((gone) => path.startsWith(`${gone}.`))) continue
+    if (!line && !unfinished.includes(path) && channelGone.some((gone) => path.startsWith(`${gone}.`))) continue
     // The server leaves out the line that only labels a channel, so no line does not mean "Not set".
     const channel = channelOf(path)
     const byId = !!channel && isChannelList(schemaAt(channel.slice(0, channel.lastIndexOf('.')), schema))
@@ -224,12 +224,15 @@ export function tableGroups(
     const whole = line?.why === 'not_on_device' && /(^[^.]+|\.\d+)$/.test(path)
       ? channelName(path, channels) || titleOf(path)
       : ''
+    // What is saved or inherited here is set, also where the server lists no line or only the device's value. In a
+    // placed list the number is a place, so no saved value can be looked up by it.
+    const kept = !(channel && known.placed.has(channel.slice(0, channel.lastIndexOf('.')))) &&
+      holding.some((body) => getAt(body, formPath(path, schema)) !== undefined)
     const row: TableRow = {
       path,
       ...(whole ? { name: whole, short: whole } : rowName(path, schema, channels)),
       description: node?.description,
-      // What is saved or inherited here is set, whether or not the server lists a line for it.
-      state: line?.state ?? (holding.some((body) => getAt(body, formPath(path, schema)) !== undefined) ? 'not_checked' : unlisted),
+      state: kept && (!line || line.state === 'not_set') ? 'not_checked' : (line?.state ?? unlisted),
       line,
     }
     if (schema && !node && line?.state === 'not_set') also.push(row)
@@ -246,13 +249,13 @@ export function tableGroups(
 }
 
 // The limit that apply puts on each channel without one of its own: the model-wide one, on a Shelly 2.5
-// in relay mode (comparableChannelMaxPower), where the server lists no model-wide line.
+// in relay mode (comparableChannelMaxPower), where the server compares no model-wide value.
 export function allChannelsLimit(
   schema: ConfigSchema | null, comparison: KeptComparison | null, body: ConfigBody, inherited: ConfigBody | null,
 ): number | undefined {
   if (schema?.['x-device-type'] !== 'SHSW-25' || !schemaAt('power_metering.max_power', schema)) return undefined
   const lines = comparison?.lines ?? []
-  if (lines.some((line) => line.path === 'power_metering.max_power')) return undefined
+  if (lines.some((line) => line.path === 'power_metering.max_power' && line.state !== 'not_set')) return undefined
   const read = (path: string[]) => getAt(body, path) ?? getAt(inherited, path)
   const mode = read(['system', 'device', 'mode']) ?? lines.find((line) => line.path === 'system.device.mode')?.device
   const limit = read(['power_metering', 'max_power'])

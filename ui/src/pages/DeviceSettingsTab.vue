@@ -209,7 +209,7 @@ import { useError } from '@/composables/useError'
 import { usePageError, useLateResult } from '@/composables/useNotice'
 import SettingsChangeBar from '@/components/config/SettingsChangeBar.vue'
 import {
-  deleteAt, formErrorKey, getAt, isSettings, nullRemovedSecrets, pathKey, sameValue, setAt, setOverride, validateOverrides,
+  formErrorKey, getAt, hasAt, isSettings, nullRemovedSecrets, pathKey, sameValue, setAt, unsetAt, validateOverrides,
   type ConfigPath,
 } from '@/utils/config-form'
 import { settingName, settingsChanges } from '@/utils/settingsChanges'
@@ -343,7 +343,7 @@ const formValid = ref(true)
 const barErrors = computed(() => [
   ...saveErrors.value,
   ...Object.entries(errors.value).map(([path, message]) => ({ path, message })),
-].map(({ path, message }) => ({ path, message, name: settingName(path, knownSchema.value) })))
+].map((err: FieldError & { name?: string }) => ({ ...err, name: err.name ?? settingName(err.path, knownSchema.value) })))
 // Text in the JSON view that does not parse is no body to save.
 const valid = computed(() => overridesDraft.value === null && Object.keys(errors.value).length === 0 &&
   (!!knownSchema.value?.properties || formValid.value))
@@ -358,13 +358,17 @@ const lineEdit = computed(() => ({
   disabled: saving.value,
 }))
 
+// The body without a line's value.
+const without = (path: ConfigPath) => unsetAt(overridesData.value, overridesHeld.value, path)
+
 // A line rewrites the body, so text in the JSON view that does not parse gives way to it, as it does to the form.
 function setLine(path: ConfigPath, value: unknown) {
   overridesDraft.value = null
   const kept = getAt(overridesHeld.value, path)
-  overridesData.value = kept !== undefined && sameValue(kept, value)
-    ? setAt(overridesData.value, path, value)
-    : setOverride(overridesData.value, store.inherited, path, value)
+  const inherited = hasAt(store.inherited, path) && sameValue(getAt(store.inherited, path), value)
+  overridesData.value = inherited && !(kept !== undefined && sameValue(kept, value))
+    ? without(path)
+    : setAt(overridesData.value, path, value)
   if (newPassword(path.join('.'))) typed.add(path.join('.'))
 }
 function setIncomplete(path: ConfigPath, now: boolean) {
@@ -375,7 +379,7 @@ function setIncomplete(path: ConfigPath, now: boolean) {
   overridesDraft.value = null
   // What was typed before the number broke off is not saved either: the saved value stands.
   const kept = getAt(overridesHeld.value, path)
-  overridesData.value = kept === undefined ? deleteAt(overridesData.value, path) : setAt(overridesData.value, path, kept)
+  overridesData.value = kept === undefined ? without(path) : setAt(overridesData.value, path, kept)
 }
 const newPassword = (at: string) => changes.value.some((c) => c.path === at && c.text === 'new password')
 // Erased, reset, discarded or saved: once it is no unsaved password, the JSON view may show the body again.
@@ -384,7 +388,7 @@ watch(changes, () => typed.forEach((at) => { if (!newPassword(at)) typed.delete(
 function resetLine(path: ConfigPath) {
   overridesDraft.value = null
   setIncomplete(path, false)
-  overridesData.value = deleteAt(overridesData.value, path)
+  overridesData.value = without(path)
 }
 
 function discardChanges() {
@@ -573,8 +577,12 @@ async function handleSaveOverrides() {
       const stillHere = routeGeneration === generation
       if (stillHere) {
         // Kept under the channel's id: the server's place in the body moves with the next edit.
-        saveErrors.value = e.fields.map(f => ({ ...f, path: formErrorKey(sent, f.path) }))
-        refusedKeys.value = Object.fromEntries(saveErrors.value.map(f => [f.path, f.message]))
+        // Where a place has no id of its own, the server's path stays, which still names the field.
+        saveErrors.value = e.fields.map(f => {
+          const key = formErrorKey(sent, f.path)
+          return key.split('.').length === f.path.split('.').length ? { ...f, path: key } : { ...f, name: f.path }
+        })
+        refusedKeys.value = Object.fromEntries(e.fields.map(f => [formErrorKey(sent, f.path), f.message]))
       }
       // With the list out of sight (another tab or device, or a refresh over it), say it outside the list.
       if (!stillHere || !props.shown) setActionError(e, { action: 'Save overrides', resource: 'Device', resourceId: id })

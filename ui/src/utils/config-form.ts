@@ -204,6 +204,19 @@ export function deleteAt(body: ConfigBody, path: ConfigPath): ConfigBody {
   return copy
 }
 
+// unsetAt is deleteAt for a line. Where the saved body has no value at the path, it puts back the parents that
+// the saved body holds empty, or with their id alone: emptying the box does not remove them.
+export function unsetAt(body: ConfigBody, saved: ConfigBody, path: ConfigPath): ConfigBody {
+  let next = deleteAt(body, path)
+  if (getAt(saved, path) !== undefined) return next
+  for (let end = 1; end < path.length; end++) {
+    const at = path.slice(0, end)
+    const kept = getAt(saved, at)
+    if (kept !== undefined && getAt(next, at) === undefined) next = setAt(next, at, Array.isArray(kept) ? [] : {})
+  }
+  return next
+}
+
 // setOverride is what a box does with its value: one equal to the inherited value is no override.
 export function setOverride(body: ConfigBody, inherited: ConfigBody | null | undefined, path: ConfigPath, value: any): ConfigBody {
   return hasAt(inherited, path) && sameValue(getAt(inherited, path), value) ? deleteAt(body, path) : setAt(body, path, value)
