@@ -52,7 +52,7 @@
       :note="shownAfterApply?.note"
       :read-busy="!!lastRead?.busy || !!shownAfterApply?.busy || store.comparing > 0"
       :read-error="lastRead?.failed ? lastRead.reason : undefined"
-      :read-off="store.loading || !!lastRead?.busy || !!shownAfterApply?.busy"
+      :read-off="store.loading"
       :edit="lineEdit"
       @read="readAgain"
       @schema="schema = $event ?? null; schemaPending = $event === undefined"
@@ -87,6 +87,7 @@
       :saving="saving"
       :stale="overridesStale"
       :valid="valid"
+      :off="templateBusy ? 'Off until the page is up to date.' : undefined"
       :errors="barErrors"
       :also-sent="alsoSent"
       :network-warning="networkWarning"
@@ -246,7 +247,7 @@ const barErrors = computed(() => [
   ...Object.entries(errors.value).map(([path, message]) => ({ path, message })),
 ].map((err: FieldError & { name?: string }) => ({ ...err, name: err.name ?? settingName(err.path, schema.value) })))
 const valid = computed(() =>
-  !schemaPending.value && !templateBusy.value && Object.keys(errors.value).length === 0)
+  !schemaPending.value && Object.keys(errors.value).length === 0)
 // Why no template can be added or removed now.
 const templatesOff = computed(() => {
   if (saving.value || sending.value) return 'Off while settings are saved or sent.'
@@ -436,6 +437,8 @@ async function changeTemplate(what: 'add' | 'remove', template: { id: number }):
     return routeGeneration === generation
   } catch (e: any) {
     setActionError(e, { action: what === 'add' ? 'Add template' : 'Remove template', resource: 'Device', resourceId: id })
+    // The server may have stored the change before the answer failed: the page shows what it holds now.
+    if (routeGeneration === generation) await handleRefresh()
     return false
   } finally {
     if (routeGeneration === generation) templateBusy.value = false
@@ -444,7 +447,7 @@ async function changeTemplate(what: 'add' | 'remove', template: { id: number }):
 
 // True once the changes are saved. thenSend: a send follows, which reads the page again after it.
 async function handleSaveOverrides(thenSend = false): Promise<boolean> {
-  if (saving.value || !changed.value || !valid.value || overridesStale.value) return false
+  if (saving.value || templateBusy.value || !changed.value || !valid.value || overridesStale.value) return false
   const id = deviceId.value
   const generation = routeGeneration
   const write = ++writes

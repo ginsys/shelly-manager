@@ -115,8 +115,8 @@ function closeToChoice() {
   choice.value?.focus()
 }
 function toggle() {
-  if (open.value) return close()
   if (props.off) return
+  if (open.value) return close()
   open.value = true
   void ask()
 }
@@ -125,6 +125,11 @@ function toggle() {
 // the choice.
 let lost: number | null = null
 const ids = computed(() => props.templates.map(template => template.id).join())
+// The list goes once its answers are about settings as they were.
+function dropList() {
+  if (listBox.value?.contains(document.activeElement)) choice.value?.focus()
+  close()
+}
 watch(ids, () => {
   // Another change than one made here.
   said.value = ''
@@ -132,23 +137,22 @@ watch(ids, () => {
     const next = root.value?.querySelectorAll<HTMLButtonElement>('button.remove')[lost]
     ;(next ?? choice.value)?.focus()
   }
+  dropList()
 }, { flush: 'post' })
-watch(() => props.writing, (now) => { if (now) said.value = '' })
+watch(() => props.writing, (now) => {
+  if (!now) return
+  said.value = ''
+  dropList()
+})
 
 async function store(what: 'add' | 'remove', template: Named, at: number) {
   said.value = ''
   lost = at
   const stored = await props.change(what, template)
   lost = null
-  if (!stored) return
-  // The list goes, its answers are about the templates as they were. After an add the pressed entry goes
-  // with it; after a removal the focus moves only when it stood in the list.
-  const here = what === 'add'
-    ? document.activeElement === document.body || root.value?.contains(document.activeElement)
-    : listBox.value?.contains(document.activeElement)
-  close()
-  if (here) choice.value?.focus()
-  said.value = `${template.name} ${what === 'add' ? 'added' : 'removed'}. Not on the device yet.`
+  said.value = stored
+    ? `${template.name} ${what === 'add' ? 'added' : 'removed'}. Not on the device yet.`
+    : `${what === 'add' ? 'Adding' : 'Removing'} ${template.name} failed.`
 }
 function remove(template: Named, at: number) {
   if (!props.off) void store('remove', template, at)

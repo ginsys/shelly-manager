@@ -137,7 +137,7 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
     wrapper.getComponent(DeviceSettingsTable).vm.$emit('read')
     await flushPromises()
     expect(deviceConfigApi.readDeviceSettings).toHaveBeenCalledWith('7')
-    // The table's button reads the same device, so it is off for as long.
+    // "Read again" loads the page too, and its button waits for that load.
     expect([apply(), given(wrapper).readBusy, given(wrapper).readOff]).toEqual([true, true, true])
 
     arrive()

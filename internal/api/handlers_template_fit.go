@@ -148,9 +148,12 @@ func (h *Handler) writeDeviceFit(w http.ResponseWriter, r *http.Request, deviceI
 			rw.WriteInternalError(w, r, err)
 			return
 		}
-		rows = append(rows, TemplateFitTemplate{
-			ID: template.ID, Name: template.Name, DeviceType: template.DeviceType, TemplateFit: fit,
-		})
+		row := TemplateFitTemplate{ID: template.ID, Name: template.Name, TemplateFit: fit}
+		// A template of all models can hold a model name; it is not made for that one.
+		if template.Scope == configuration.ScopeDeviceType {
+			row.DeviceType = template.DeviceType
+		}
+		rows = append(rows, row)
 	}
 
 	rw.WriteSuccess(w, r, map[string]any{"templates": rows})
