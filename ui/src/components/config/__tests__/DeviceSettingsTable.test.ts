@@ -275,6 +275,37 @@ describe('DeviceSettingsTable', () => {
     expect(cell(wrapper, 'uptime', 'state')).toBe('Not checked')
   })
 
+  it('gives no box to a line that must not be written there', async () => {
+    const text = { type: 'string', 'x-applicable': true }
+    vi.mocked(getConfigSchema).mockResolvedValue({
+      type: 'object',
+      properties: {
+        mqtt: {
+          type: 'object',
+          properties: {
+            server: text,
+            fixed: { type: 'string', 'x-applicable': false },
+            token: text,
+            rules: { type: 'array', items: text },
+          },
+        },
+        actions: { type: 'array', items: { type: 'object', properties: { url: text } } },
+        roller: { type: 'object', properties: { state: text } },
+      },
+    } as never)
+    const at = (path: string, more: Record<string, unknown> = {}) => ({ path, state: 'same' as const, set: 'x', device: 'x', ...more })
+    // Each is saved on this device, so only its own reason keeps a line without a box.
+    const held = { mqtt: { server: 'x', fixed: 'x', token: 'x', rules: ['x'] }, actions: [{ url: 'x' }], roller: { state: 'x' } }
+    const wrapper = await table(comparison([
+      at('mqtt.server'), at('mqtt.fixed'), at('mqtt.rules'), at('mqtt.token', { secret: true }), at('actions.0.url'),
+      at('roller.state', { why: 'not_on_device' }),
+    ]), { edit: { overrides: {}, held, inherited: {}, sources: {}, errors: {}, disabled: false } })
+    for (const key of ['mqtt', 'actions', 'roller']) await open(wrapper, key)
+
+    const boxes = wrapper.findAll('tr[data-path]').filter((row) => row.find('input, textarea').exists())
+    expect(boxes.map((row) => row.attributes('data-path'))).toEqual(['mqtt.server'])
+  })
+
   it('calls no action address a password where nothing was compared', async () => {
     const action = { path: 'actions.0.secret_urls', state: 'not_checked', secret: true, item: 0, name: 'out_on_url' } as ComparisonLine
     const wrapper = await table(comparison([action], { reason: 'The reading cannot be compared.' }), { applyOffered: true })

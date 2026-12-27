@@ -15,6 +15,12 @@ vi.mock('@/api/desiredRollback', async (importOriginal) => {
   return { ...actual, getDesiredHistory: vi.fn(), rollbackDesired: vi.fn() }
 })
 
+vi.mock('@/api/configNew', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/configNew')>()
+  return { ...actual, getDeviceOverridesNew: vi.fn() }
+})
+
+import { getDeviceOverridesNew } from '@/api/configNew'
 import { getStoredDeviceConfig, getConfigHistory } from '@/api/deviceConfig'
 import { getDesiredHistory, rollbackDesired, RollbackRefused } from '@/api/desiredRollback'
 
@@ -56,6 +62,8 @@ describe('DeviceConfigPage rollback card', () => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
     forgetReads()
+    // A save reads the saved overrides first: they are what the page holds.
+    vi.mocked(getDeviceOverridesNew).mockImplementation((async () => ({ overrides: useDeviceConfigNewStore().overrides ?? {} })) as any)
     vi.mocked(getStoredDeviceConfig).mockResolvedValue(null)
     vi.mocked(getConfigHistory).mockResolvedValue([])
     vi.mocked(getDesiredHistory).mockResolvedValue([row(5)] as any)
@@ -171,7 +179,9 @@ describe('DeviceConfigPage rollback card', () => {
         store.loading = false
       }) as never)
       vi.mocked(getDesiredHistory).mockResolvedValueOnce([row(6), row(5)] as any).mockRejectedValueOnce(new Error('second read failed'))
-      await wrapper.findAll('button').find((b) => b.text() === 'Edit')!.trigger('click')
+      await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
+      ;(wrapper.findComponent(DeviceConfigPage).vm as any).overridesData = { mqtt: { server: 'typed' } }
+      await flushPromises()
       await wrapper.get('[data-testid="save-overrides"]').trigger('click')
       await flushPromises()
       const card = wrapper.get('[data-testid="versions-card"]')
@@ -202,13 +212,16 @@ describe('DeviceConfigPage rollback card', () => {
   })
 
   // A rollback replaces the overrides, so it is not started over an open edit.
-  it('keeps Roll back off while the overrides editor is open, and on again once it is closed', async () => {
+  it('keeps Roll back off while there are changes not saved, and on again once they are discarded', async () => {
     const { wrapper } = await mountPage()
-    const toggle = wrapper.findAll('button').find((b) => b.text() === 'Edit')!
-    await toggle.trigger('click')
-    expect(wrapper.get('[data-testid="rollback-5"]').attributes('disabled')).toBeDefined()
-    await wrapper.findAll('button').find((b) => b.text() === 'Cancel')!.trigger('click')
-    expect(wrapper.get('[data-testid="rollback-5"]').attributes('disabled')).toBeUndefined()
+    const off = () => wrapper.get('[data-testid="rollback-5"]').attributes('disabled') !== undefined
+    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
+    expect(off()).toBe(false)
+    ;(wrapper.findComponent(DeviceConfigPage).vm as any).overridesData = { mqtt: { server: 'typed' } }
+    await flushPromises()
+    expect(off()).toBe(true)
+    await wrapper.get('[data-testid="discard-changes"]').trigger('click')
+    expect(off()).toBe(false)
   })
 
   // ginsys/shelly-manager#855: a refresh never rewrites an open overrides edit.
@@ -216,7 +229,7 @@ describe('DeviceConfigPage rollback card', () => {
     const page = (wrapper: any) => wrapper.findComponent(DeviceConfigPage).vm as any
     const button = (wrapper: any, label: string) => wrapper.findAll('button').find((b: any) => b.text() === label)
     const openEditor = async (wrapper: any, typed: Record<string, any>) => {
-      await button(wrapper, 'Edit')!.trigger('click')
+      await button(wrapper, 'Show form')!.trigger('click')
       page(wrapper).overridesData = typed
       await flushPromises()
     }
@@ -242,7 +255,7 @@ describe('DeviceConfigPage rollback card', () => {
       expect(wrapper.find('[data-testid="overrides-stale"]').exists()).toBe(false)
     })
 
-    it('shows a rollback that landed under the open editor as a notice, keeps the edit, refuses Save and lets Cancel load it', async () => {
+    it('shows a rollback that landed under the open editor as a notice, keeps the edit, refuses Save and lets Discard load it', async () => {
       const { wrapper } = await mountPage()
       const store = useDeviceConfigNewStore()
       const save = vi.spyOn(store, 'saveOverrides').mockResolvedValue(undefined as never)
@@ -258,7 +271,7 @@ describe('DeviceConfigPage rollback card', () => {
       await page(wrapper).handleSaveOverrides()
       expect(save).not.toHaveBeenCalled()
 
-      await button(wrapper, 'Cancel')!.trigger('click')
+      await button(wrapper, 'Discard')!.trigger('click')
       expect(page(wrapper).overridesData).toEqual({ mqtt: { server: 'rolled-back' } })
       expect(wrapper.find('[data-testid="overrides-stale"]').exists()).toBe(false)
     })
@@ -280,16 +293,16 @@ describe('DeviceConfigPage rollback card', () => {
 
     // With saved overrides a device change reloads through the watch anyway, so only empty ones tell a guard in
     // loadOverrides (which would keep the old edit) from a guard at the refresh callers.
-    it('drops the typed edit on a device change and on Cancel when no overrides are saved', async () => {
+    it('drops the typed edit on a device change and on Discard when no overrides are saved', async () => {
       const { wrapper, router } = await mountPage()
       await openEditor(wrapper, typed)
       await router.push('/devices/8/config')
       await flushPromises()
       expect(page(wrapper).overridesData).toEqual({})
-      expect(page(wrapper).editOverrides).toBe(false)
+      expect(page(wrapper).showForm).toBe(false)
 
       await openEditor(wrapper, typed)
-      await button(wrapper, 'Cancel')!.trigger('click')
+      await button(wrapper, 'Discard')!.trigger('click')
       expect(page(wrapper).overridesData).toEqual({})
     })
 
@@ -304,7 +317,7 @@ describe('DeviceConfigPage rollback card', () => {
       await openEditor(wrapper, typed)
       await wrapper.get('[data-testid="save-overrides"]').trigger('click')
       await flushPromises()
-      expect(page(wrapper).editOverrides).toBe(false)
+      expect(wrapper.find('[data-testid="change-bar"]').exists()).toBe(false)
       expect(page(wrapper).overridesData).toEqual({ mqtt: { server: 'typed', normalised: true } })
       expect(page(wrapper).overridesHeld).toEqual({ mqtt: { server: 'typed', normalised: true } })
     })
@@ -321,7 +334,7 @@ describe('DeviceConfigPage rollback card', () => {
       await openEditor(wrapper, typed)
       await button(wrapper, 'Clear All')!.trigger('click')
       await flushPromises()
-      expect(page(wrapper).editOverrides).toBe(false)
+      expect(page(wrapper).showForm).toBe(false)
       expect(page(wrapper).overridesData).toEqual({})
     })
   })

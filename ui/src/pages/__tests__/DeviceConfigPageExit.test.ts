@@ -99,8 +99,11 @@ describe('DeviceConfigPage drops work when it is left (ginsys/shelly-manager#402
     const { wrapper, router } = await mountApp('/devices/7/config')
     const store = useDeviceConfigNewStore()
 
-    await buttonWithText(wrapper, 'Edit').trigger('click')
-    await buttonWithText(wrapper, 'Save').trigger('click') // the save of device 7 stays open
+    await buttonWithText(wrapper, 'Show form').trigger('click')
+    wrapper.findComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { owner: 'typed' })
+    await flushPromises()
+    await wrapper.get('[data-testid="save-overrides"]').trigger('click') // the save of device 7 stays open
+    await flushPromises()
     await router.push('/devices/7')
     await flushPromises()
     await router.push('/devices/8/config')

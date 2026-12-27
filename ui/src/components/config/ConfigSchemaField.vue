@@ -43,22 +43,25 @@
     </p>
   </fieldset>
 
+  <!-- bare: the box, its error and its actions, for a line of the settings table, which names the setting itself. -->
   <div v-else class="field" :class="{ overridden, readonly: readOnly, invalid: !!error }" :data-path="key">
-    <div class="field-head">
-      <label :for="inputId">{{ label }}</label>
-      <span v-if="overridden" class="tag override">Override</span>
-      <span v-if="readOnly" class="tag readonly-tag">Not applied</span>
-    </div>
-    <p v-if="notOn" :id="noteId" class="field-not-on" data-note="not-on">{{ notOn }}</p>
-    <p v-if="schema.description" class="field-hint">{{ schema.description }}</p>
+    <template v-if="!bare">
+      <div class="field-head">
+        <label :for="inputId">{{ label }}</label>
+        <span v-if="overridden" class="tag override">Override</span>
+        <span v-if="readOnly" class="tag readonly-tag">Not applied</span>
+      </div>
+      <p v-if="notOn" :id="noteId" class="field-not-on" data-note="not-on">{{ notOn }}</p>
+      <p v-if="schema.description" class="field-hint">{{ schema.description }}</p>
+    </template>
 
     <select
       v-if="choices"
       :id="inputId"
-      :aria-describedby="describedBy"
+      v-bind="aria"
       class="form-select"
       :value="overridden ? enumIndex(override) : ''"
-      :disabled="readOnly"
+      :disabled="off"
       @change="onEnumChange(($event.target as HTMLSelectElement).value)"
     >
       <option value="">{{ inheritedValue !== undefined ? `Inherited (${formatValue(inheritedValue)})` : 'Not set' }}</option>
@@ -68,7 +71,7 @@
     <input
       v-else-if="schema.type === 'integer' || schema.type === 'number'"
       :id="inputId"
-      :aria-describedby="describedBy"
+      v-bind="aria"
       type="number"
       class="form-input"
       :value="boxValue"
@@ -76,7 +79,7 @@
       :max="schema.maximum"
       :step="schema.type === 'integer' ? 1 : 'any'"
       :placeholder="placeholder"
-      :disabled="readOnly"
+      :disabled="off"
       @input="onNumberInput($event.target as HTMLInputElement)"
       @change="draft = null"
       @blur="draft = null"
@@ -85,12 +88,12 @@
     <textarea
       v-else-if="isLineList"
       :id="inputId"
-      :aria-describedby="describedBy"
+      v-bind="aria"
       class="form-textarea"
       rows="3"
       :value="linesText"
       :placeholder="placeholder"
-      :disabled="readOnly"
+      :disabled="off"
       @input="onLinesInput(($event.target as HTMLTextAreaElement).value)"
       @change="linesDraft = null"
       @blur="linesDraft = null"
@@ -99,42 +102,42 @@
     <textarea
       v-else-if="schema.type === 'array' || schema.type === 'object'"
       :id="inputId"
-      :aria-describedby="describedBy"
+      v-bind="aria"
       class="form-textarea"
       rows="3"
       :value="jsonValue"
       :placeholder="placeholder"
-      :disabled="readOnly"
+      :disabled="off"
       @input="onJsonInput(($event.target as HTMLTextAreaElement).value)"
     />
 
     <input
       v-else
       :id="inputId"
-      :aria-describedby="describedBy"
+      v-bind="aria"
       :type="schema.format === 'password' ? 'password' : 'text'"
       class="form-input"
       :value="boxValue"
       :maxlength="schema.maxLength"
       :placeholder="placeholder"
-      :disabled="readOnly"
+      :disabled="off"
       @input="onTextInput(($event.target as HTMLInputElement).value)"
       @change="draft = null"
       @blur="draft = null"
     />
 
-    <p v-if="!overridden && inheritedValue !== undefined" class="field-inherited">
+    <p v-if="!bare && !overridden && inheritedValue !== undefined" class="field-inherited">
       Inherited: {{ schema.format === 'password' ? '••••' : inheritedText }}<span v-if="source"> from {{ source }}</span>
     </p>
     <p v-if="clearsSecret" class="field-note" data-note="clears-secret">The stored password is removed when you save.</p>
     <p v-if="readOnly" class="field-note">Apply cannot write this field to the device yet.</p>
-    <p v-if="error" class="field-error" role="alert">{{ error }}</p>
+    <p v-if="error" :id="bare ? errorId : undefined" class="field-error" role="alert">{{ error }}</p>
 
-    <div v-if="overridden || canUseDefault || keepsSecret || canEmptyList" class="field-actions">
-      <button v-if="canEmptyList" type="button" class="link-btn" data-action="empty-list" @click="onEmptyList">Use an empty list</button>
+    <div v-if="overridden || (!bare && canUseDefault) || keepsSecret || canEmptyList" class="field-actions">
+      <button v-if="canEmptyList" type="button" class="link-btn" data-action="empty-list" :disabled="disabled" @click="onEmptyList">Use an empty list</button>
       <button v-if="keepsSecret" type="button" class="link-btn" data-action="clear-secret" @click="emit('set', path, '')">Clear stored password</button>
-      <button v-if="overridden" type="button" class="link-btn" data-action="reset" @click="onReset">Reset</button>
-      <button v-if="canUseDefault" type="button" class="link-btn" data-action="use-default" @click="onUseDefault">
+      <button v-if="overridden" type="button" class="link-btn" data-action="reset" :aria-label="bare ? `Reset ${label}` : undefined" :disabled="disabled" @click="onReset">Reset</button>
+      <button v-if="!bare && canUseDefault" type="button" class="link-btn" data-action="use-default" @click="onUseDefault">
         Use default ({{ formatValue(schema.default) }})
       </button>
     </div>
@@ -174,6 +177,11 @@ interface Props {
   // True in a template form, where a saved password belongs to the body being edited.
   layer?: boolean
   errors: Record<string, string>
+  bare?: boolean
+  // True while a save runs: what is typed then would be lost.
+  disabled?: boolean
+  // What is saved on this device at this place.
+  saved?: unknown
 }
 
 const props = defineProps<Props>()
@@ -183,13 +191,19 @@ const emit = defineEmits<{
 }>()
 
 const key = computed(() => pathKey(props.path))
-const inputId = computed(() => `cfg-${key.value.replace(/\./g, '-')}`)
+// The table and the form below it can show one setting at the same time.
+const inputId = computed(() => `${props.bare ? 'line-' : ''}cfg-${key.value.replace(/\./g, '-')}`)
 const label = computed(() => props.legend || props.schema.title || formatLabel(props.name))
 
 // The note of a section is written by the editor, under the section's header.
 const notOn = computed(() => (props.path.length > 1 ? notOnText(props.schema['x-not-on']) : ''))
 const noteId = computed(() => `${inputId.value}-not-on`)
 const describedBy = computed(() => (notOn.value ? noteId.value : undefined))
+const errorId = computed(() => `${inputId.value}-error`)
+// A line has no name beside its box and no note to point at: the box carries its name and its error.
+const aria = computed(() => (props.bare
+  ? { 'aria-label': label.value, 'aria-invalid': error.value ? true : undefined, 'aria-describedby': error.value ? errorId.value : undefined }
+  : { 'aria-describedby': describedBy.value }))
 const isGroup = computed(() => props.schema.type === 'object' && !!props.schema.properties)
 
 // The id of a list item says which item it is. It is no field to set or reset: an item without it
@@ -239,6 +253,7 @@ const source = computed(() => {
   return at === undefined ? undefined : props.sources?.[at]
 })
 const readOnly = computed(() => !subtreeApplicable(props.schema))
+const off = computed(() => readOnly.value || !!props.disabled)
 // A list the form cannot split into items is one JSON box, which shows the errors of what is in it.
 const error = computed(() => {
   if (props.errors[key.value] !== undefined) return props.errors[key.value]
@@ -256,10 +271,18 @@ function shown(value: any, separator: string): string {
 
 const inheritedText = computed(() => shown(inheritedValue.value, ', '))
 
+// A line's box shows a saved password of this device as an empty box, so that typing replaces it and
+// cannot add to the mask.
+const hidesMask = computed(() =>
+  !!props.bare && props.schema.format === 'password' && override.value === SAVED_SECRET_MASK)
+
 const placeholder = computed(() => {
+  if (hidesMask.value) return '••••'
   if (inheritedValue.value !== undefined) {
     return props.schema.format === 'password' ? '••••' : shown(inheritedValue.value, '\n')
   }
+  // In a line, a default in the box would read as a value that is set.
+  if (props.bare) return 'Not set'
   return props.schema.default !== undefined ? shown(props.schema.default, '\n') : ''
 })
 
@@ -310,7 +333,7 @@ const draft = ref<string | null>(null)
 // equals it, or there is none because it equals the inherited value, or the box is empty. A model
 // that changed from outside (a refresh, another device) shows its own value, whatever was typed.
 const boxValue = computed(() => {
-  const model = overridden.value ? override.value : ''
+  const model = overridden.value && !hidesMask.value ? override.value : ''
   if (draft.value === null) return model
   const typed = props.schema.type === 'integer' || props.schema.type === 'number'
     ? Number(draft.value)
@@ -347,7 +370,10 @@ function onNumberInput(input: HTMLInputElement) {
 function onTextInput(value: string) {
   draft.value = value
   if (value === '') {
-    emit('reset', props.path)
+    // A line's box is empty over a saved password: emptying what was typed keeps it, and Reset removes it.
+    if (props.bare && props.schema.format === 'password' && props.saved !== undefined) {
+      emit('set', props.path, props.saved)
+    } else emit('reset', props.path)
     return
   }
   emit('set', props.path, value)

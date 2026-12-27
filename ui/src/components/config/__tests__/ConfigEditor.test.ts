@@ -964,6 +964,19 @@ describe('ConfigEditor', () => {
     })
   })
 
+  // ginsys/shelly-manager#1067: the JSON view shows a password in the clear.
+  it('keeps the JSON view off while the page asks for the form only', async () => {
+    const wrapper = mountEditor({ wifi: { password: 'typed-elsewhere' } })
+    await flushPromises()
+    const json = () => wrapper.findAll('button').find((b) => b.text() === 'JSON View')!
+    await json().trigger('click')
+
+    await wrapper.setProps({ formOnly: true })
+
+    expect(wrapper.find('textarea.code-textarea').exists()).toBe(false)
+    expect(json().attributes('disabled')).toBeDefined()
+  })
+
   it('a field apply cannot write is read-only but its override can be reset', async () => {
     const wrapper = mountEditor({ relay: { default_state: 'on' } })
     await flushPromises()

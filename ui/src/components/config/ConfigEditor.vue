@@ -14,6 +14,8 @@
         <button 
           class="mode-btn" 
           :class="{ active: mode === 'json' }"
+          :disabled="formOnly"
+          :title="formOnly ? 'Off while a password typed in a line is not saved.' : undefined"
           @click="mode = 'json'"
         >
           JSON View
@@ -135,11 +137,8 @@ import {
   clone,
   countOverrides,
   deleteAt,
-  getAt,
-  hasAt,
   notOnText,
-  sameValue,
-  setAt,
+  setOverride,
   subtreeApplicable,
   validateOverrides,
   type ConfigBody,
@@ -166,6 +165,8 @@ interface Props {
   // editor while it loads (ginsys/shelly-manager#858): the editor reports it by `update:draft` and reads it back
   // once, when it is created. Template pages give none.
   draft?: string | null
+  // True while a password typed outside the editor is not saved: the JSON view would show it.
+  formOnly?: boolean
   // The field errors of a refused save by form key (a list item by its id, see formErrorKey), shown
   // under their fields. They never change `valid`.
   serverErrors?: Record<string, string>
@@ -203,6 +204,8 @@ watch(() => props.modelValue, (newValue) => {
   const incoming = newValue || {}
   localConfig.value = clone(incoming)
   jsonText.value = JSON.stringify(incoming, null, 2)
+  // A body from outside (Discard, a line of the table) replaces text that did not parse, and its error.
+  jsonError.value = null
 }, { immediate: true, deep: true })
 
 // A draft that still does not parse wins over the body just written, and opens the JSON view, the only place it
@@ -216,6 +219,8 @@ if (props.draft != null) {
     mode.value = 'json'
   }
 }
+
+watch(() => props.formOnly, (only) => { if (only) mode.value = 'form' }, { immediate: true })
 
 // The page passes the inherited configuration: the template layers alone, which is what a field
 // falls back to when its override is removed. A secret that a template sets arrives as a mask.
@@ -293,11 +298,7 @@ function emitChange() {
 // A value equal to the inherited one is not an override: it would pin the field and stop it
 // following later template changes. Setting it back removes the override instead.
 function setField(path: ConfigPath, value: any) {
-  if (hasAt(baseline.value, path) && sameValue(getAt(baseline.value, path), value)) {
-    localConfig.value = deleteAt(localConfig.value, path)
-  } else {
-    localConfig.value = setAt(localConfig.value, path, value)
-  }
+  localConfig.value = setOverride(localConfig.value, baseline.value, path, value)
   emitChange()
 }
 
@@ -385,6 +386,11 @@ defineExpose({ schema })
   cursor: pointer;
   font-size: 13px;
   color: #64748b;
+}
+
+.mode-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .mode-btn:hover {

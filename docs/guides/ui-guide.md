@@ -182,7 +182,7 @@ record (online while it was seen recently) and whether a difference was found, a
   - Anything else that was stored (a template, an edit, settings that a read replaced, a read that changed no setting) is under **Other stored
     records**.
 
-An edit that is not saved stays while you look at another tab. It is dropped when you leave the device page. The old
+A change that is not saved stays while you look at another tab. It is dropped when you leave the device page. The old
 addresses `/devices/:id/config` and `/devices/:id/config/history` open the tab that holds what they showed.
 
 #### The settings table
@@ -199,6 +199,20 @@ this device), what the device held when it was last read, and the state. Read it
   setting for.
 - Above the table: how many settings differ and when the device was read. **Read again** reads it once more. Where
   Apply is offered, one sentence says what it would change.
+
+**Changing a setting.** Type or pick in the **Set here** column. A grey value is the template's, and its name stands
+beside it. To stop setting a value on this device, empty the box, pick **Inherited** or **Not set**, or press
+**Reset**. A saved password shows as an empty box: type to replace it. Deleting what you typed keeps the saved one;
+**Reset** removes it. A list, and a value that another setting puts there (a port in the server address), has no box.
+
+While something is changed, a bar at the foot of the tab names each change, old and new (a password only as "new
+password"), and warns where a Wi-Fi change can cut the device off. **Save only** saves here; nothing is sent to the
+device. **Discard** drops the changes. **Apply Config** is off until one of the two. A save reads the saved settings
+again and is refused when they changed since the page read them; a password changed elsewhere cannot be seen.
+
+Actions, tariffs and settings the form does not know are changed in the card **Device Overrides**: **Show form** opens
+the form and the JSON view, and the same bar saves them. While a password typed in a line is not saved, the JSON view,
+which shows clear text, is off. **Clear All** removes everything set on this device.
 
 #### On the device
 

@@ -77,8 +77,10 @@ describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () =>
     expect(api.getDeviceOverridesNew).toHaveBeenLastCalledWith('8')
     expect(store.overrides).toEqual({ owner: 'device-8' })
 
-    await buttonWithText(wrapper, 'Edit').trigger('click')
-    await buttonWithText(wrapper, 'Save').trigger('click')
+    await buttonWithText(wrapper, 'Show form').trigger('click')
+    wrapper.findComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { owner: 'typed' })
+    await flushPromises()
+    await wrapper.get('[data-testid="save-overrides"]').trigger('click')
     await flushPromises()
 
     expect(api.setDeviceOverridesNew).toHaveBeenCalledTimes(1)
@@ -292,12 +294,12 @@ describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () =>
 
   it('leaves the editor closed and empty for the new device', async () => {
     const { wrapper, router } = await mountAt('/devices/7/config')
-    await buttonWithText(wrapper, 'Edit').trigger('click')
-    expect(wrapper.findAll('button').some((b) => b.text().trim() === 'Save')).toBe(true)
+    await buttonWithText(wrapper, 'Show form').trigger('click')
+    expect(wrapper.findComponent({ name: 'ConfigEditor' }).exists()).toBe(true)
 
     await router.push('/devices/8/config')
     await flushPromises()
 
-    expect(wrapper.findAll('button').some((b) => b.text().trim() === 'Save')).toBe(false)
+    expect(wrapper.findComponent({ name: 'ConfigEditor' }).exists()).toBe(false)
   })
 })
