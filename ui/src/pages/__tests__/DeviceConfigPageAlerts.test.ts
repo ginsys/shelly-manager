@@ -17,7 +17,6 @@ vi.mock('@/api/configNew', () => ({
   getDesiredConfigNew: vi.fn(),
   getConfigStatusNew: vi.fn(),
   applyDeviceConfigNew: vi.fn(),
-  verifyDeviceConfigNew: vi.fn(),
 }))
 
 const api = vi.mocked(configNewApi)
@@ -83,16 +82,6 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     await expectActionError(wrapper, 'device unreachable', 'Apply configuration')
   })
 
-  it('shows a failed verify as an error panel', async () => {
-    api.verifyDeviceConfigNew.mockRejectedValue(new Error('verify refused'))
-    const { wrapper } = await mountPage()
-
-    await button(wrapper, 'Verify Device').trigger('click')
-    await flushPromises()
-
-    await expectActionError(wrapper, 'verify refused', 'Verify device')
-  })
-
   it('shows a failed template removal as an error panel', async () => {
     api.removeDeviceTemplateNew.mockRejectedValue(new Error('template is in use'))
     const { wrapper } = await mountPage()
@@ -114,10 +103,10 @@ describe('DeviceConfigPage shows no browser dialog', () => {
   })
 
   it('removes the error panel with its Dismiss button', async () => {
-    api.verifyDeviceConfigNew.mockRejectedValue(new Error('verify refused'))
+    api.removeDeviceTemplateNew.mockRejectedValue(new Error('remove refused'))
     const { wrapper } = await mountPage()
 
-    await button(wrapper, 'Verify Device').trigger('click')
+    await wrapper.get('button[title="Remove"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="config-action-error"] .dismiss-button').trigger('click')
 
@@ -125,9 +114,9 @@ describe('DeviceConfigPage shows no browser dialog', () => {
   })
 
   it('clears the error panel as soon as the next action starts, before it finishes', async () => {
-    api.verifyDeviceConfigNew.mockRejectedValueOnce(new Error('verify refused'))
+    api.removeDeviceTemplateNew.mockRejectedValueOnce(new Error('remove refused'))
     let finishSecond: (value: any) => void = () => {}
-    api.verifyDeviceConfigNew.mockImplementationOnce(
+    api.removeDeviceTemplateNew.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           finishSecond = resolve
@@ -135,23 +124,23 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     )
     const { wrapper } = await mountPage()
 
-    await button(wrapper, 'Verify Device').trigger('click')
+    await wrapper.get('button[title="Remove"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(true)
 
-    await button(wrapper, 'Verify Device').trigger('click')
-    await flushPromises() // the second verify is still open
-    expect(api.verifyDeviceConfigNew).toHaveBeenCalledTimes(2)
+    await wrapper.get('button[title="Remove"]').trigger('click')
+    await flushPromises() // the second removal is still open
+    expect(api.removeDeviceTemplateNew).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(false)
 
-    finishSecond({ match: true })
+    finishSecond([])
     await flushPromises()
   })
 
   it('shows a failed refresh as the page error card after an action failed and its panel was dismissed', async () => {
-    api.verifyDeviceConfigNew.mockRejectedValue(new Error('verify refused'))
+    api.removeDeviceTemplateNew.mockRejectedValue(new Error('remove refused'))
     const { wrapper } = await mountPage()
-    await button(wrapper, 'Verify Device').trigger('click')
+    await wrapper.get('button[title="Remove"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="config-action-error"] .dismiss-button').trigger('click')
 
@@ -341,7 +330,7 @@ describe('DeviceConfigPage shows no browser dialog', () => {
 
     expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(false)
     expect(wrapper.find('.card.state.error').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Verify Device')
+    expect(wrapper.text()).toContain('+ Add Template')
   })
 
   it('still shows a failed load as the page error card', async () => {
@@ -389,9 +378,9 @@ describe('DeviceConfigPage shows no browser dialog', () => {
   })
 
   it('keeps the page body when an empty id is submitted after an action failed and was dismissed', async () => {
-    api.verifyDeviceConfigNew.mockRejectedValue(new Error('verify refused'))
+    api.removeDeviceTemplateNew.mockRejectedValue(new Error('remove refused'))
     const { wrapper } = await mountPage()
-    await button(wrapper, 'Verify Device').trigger('click')
+    await wrapper.get('button[title="Remove"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="config-action-error"] .dismiss-button').trigger('click')
 
@@ -493,12 +482,12 @@ describe('DeviceConfigPage shows no browser dialog', () => {
   })
 
   it('shows no Retry button on a retryable failure, since nothing handles it', async () => {
-    api.verifyDeviceConfigNew.mockRejectedValue(
+    api.removeDeviceTemplateNew.mockRejectedValue(
       Object.assign(new Error('Network Error'), { isAxiosError: true }),
     )
     const { wrapper } = await mountPage()
 
-    await button(wrapper, 'Verify Device').trigger('click')
+    await wrapper.get('button[title="Remove"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.get('[data-testid="config-action-error"]').text()).toContain('NETWORK_ERROR')

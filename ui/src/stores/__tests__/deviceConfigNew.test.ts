@@ -8,7 +8,6 @@ import type {
   DeviceConfiguration,
   DeviceTemplatesData,
   ConfigApplyData,
-  ConfigVerifyData,
 } from '@/api/configNew'
 import type { ConfigTemplate } from '@/api/templates'
 
@@ -25,7 +24,6 @@ vi.mock('@/api/configNew', () => ({
   getDesiredConfigNew: vi.fn(),
   getConfigStatusNew: vi.fn(),
   applyDeviceConfigNew: vi.fn(),
-  verifyDeviceConfigNew: vi.fn(),
 }))
 
 const mockApi = vi.mocked(configNewApi)
@@ -75,11 +73,6 @@ describe('DeviceConfigNew Store', () => {
     message: 'Config applied successfully',
   }
 
-  const mockVerifyData: ConfigVerifyData = {
-    matches: true,
-    differences: [],
-  }
-
   describe('Initial state', () => {
     it('should have correct initial state', () => {
       const store = useDeviceConfigNewStore()
@@ -91,7 +84,6 @@ describe('DeviceConfigNew Store', () => {
       expect(store.sources).toEqual({})
       expect(store.status).toBeNull()
       expect(store.lastApply).toBeNull()
-      expect(store.lastVerify).toBeNull()
       expect(store.loading).toBe(false)
       expect(store.error).toBeNull()
     })
@@ -478,46 +470,65 @@ describe('DeviceConfigNew Store', () => {
     })
   })
 
-  describe('verify', () => {
-    it('should verify config successfully', async () => {
+  describe('the comparison with the last reading', () => {
+    const comparison = (read_at: string) => ({ read_at, differs: 0, lines: [] })
+    const desired = (value: unknown) => ({ config: null, sources: {}, comparison: value }) as any
+
+    it('is read with the page, and is null where the server sends none', async () => {
       const store = useDeviceConfigNewStore()
+      expect(store.comparison).toBeUndefined()
+      mockApi.getDeviceTemplatesNew.mockResolvedValue(mockTemplatesData)
+      mockApi.getDeviceOverridesNew.mockResolvedValue(mockOverridesData)
+      mockApi.getConfigStatusNew.mockResolvedValue(mockStatusData)
 
-      mockApi.verifyDeviceConfigNew.mockResolvedValue(mockVerifyData)
+      mockApi.getDesiredConfigNew.mockResolvedValue(mockDesiredConfigData)
+      await store.refresh(123)
+      expect(store.comparison).toBeNull()
 
-      const result = await store.verify(123)
-
-      expect(mockApi.verifyDeviceConfigNew).toHaveBeenCalledWith(123)
-      expect(store.lastVerify).toEqual(mockVerifyData)
-      expect(result).toEqual(mockVerifyData)
+      mockApi.getDesiredConfigNew.mockResolvedValue(desired(comparison('a')))
+      await store.refresh(123)
+      expect(store.comparison).toEqual(comparison('a'))
     })
 
-    it('should handle verification with differences', async () => {
+    it('is read again alone, without the page loading', async () => {
       const store = useDeviceConfigNewStore()
-      const verifyWithDiff: ConfigVerifyData = {
-        matches: false,
-        differences: [
-          { path: 'mqtt.user', expected: 'device_user', actual: 'iot' },
-        ],
-      }
+      mockApi.getDesiredConfigNew.mockResolvedValue(desired(comparison('b')))
 
-      mockApi.verifyDeviceConfigNew.mockResolvedValue(verifyWithDiff)
+      const fetched = store.fetchComparison(123)
+      expect(store.loading).toBe(false)
+      await fetched
 
-      const result = await store.verify(123)
-
-      expect(store.lastVerify).toEqual(verifyWithDiff)
-      expect(result.matches).toBe(false)
-      expect(result.differences).toHaveLength(1)
+      expect(store.comparison).toEqual(comparison('b'))
     })
 
-    it('should throw when verifying fails, and set no store error', async () => {
+    it('keeps only the answer asked for last, and none for a device left', async () => {
       const store = useDeviceConfigNewStore()
-      const errorMessage = 'Device unreachable'
+      let early: (value: any) => void = () => {}
+      mockApi.getDesiredConfigNew.mockImplementationOnce(() => new Promise((resolve) => (early = resolve)) as any)
+      mockApi.getDesiredConfigNew.mockResolvedValueOnce(desired(comparison('new')))
+      const first = store.fetchComparison(123)
+      await store.fetchComparison(123)
+      early(desired(comparison('old')))
+      await first
+      expect(store.comparison).toEqual(comparison('new'))
 
-      mockApi.verifyDeviceConfigNew.mockRejectedValue(new Error(errorMessage))
+      mockApi.getDesiredConfigNew.mockImplementationOnce(() => new Promise((resolve) => (early = resolve)) as any)
+      const left = store.fetchComparison(123)
+      store.reset()
+      early(desired(comparison('left')))
+      await left
+      expect(store.comparison).toBeUndefined()
+    })
 
-      await expect(store.verify(123)).rejects.toThrow(errorMessage)
+    it('is none rather than the old one where it cannot be read again', async () => {
+      const store = useDeviceConfigNewStore()
+      mockApi.getDesiredConfigNew.mockResolvedValueOnce(desired(comparison('a')))
+      await store.fetchComparison(123)
+      mockApi.getDesiredConfigNew.mockRejectedValueOnce(new Error('down'))
 
-      expect(store.error).toBeNull()
+      await store.fetchComparison(123)
+
+      expect(store.comparison).toBeNull()
     })
   })
 
@@ -533,7 +544,6 @@ describe('DeviceConfigNew Store', () => {
       store.sources = { 'mqtt.enabled': 'template:1' }
       store.status = mockStatusData
       store.lastApply = mockApplyData
-      store.lastVerify = mockVerifyData
       store.loading = true
       store.error = 'Some error'
 
@@ -546,7 +556,6 @@ describe('DeviceConfigNew Store', () => {
       expect(store.sources).toEqual({})
       expect(store.status).toBeNull()
       expect(store.lastApply).toBeNull()
-      expect(store.lastVerify).toBeNull()
       expect(store.loading).toBe(false)
       expect(store.error).toBeNull()
     })
@@ -657,9 +666,9 @@ describe('DeviceConfigNew Store', () => {
     it('should clear a stale load error when an action starts, and keep a later failed load', async () => {
       const store = useDeviceConfigNewStore()
       store.error = 'Previous load error'
-      mockApi.verifyDeviceConfigNew.mockResolvedValue({ match: true } as any)
+      mockApi.removeDeviceTemplateNew.mockResolvedValue([])
 
-      await store.verify(123)
+      await store.removeTemplate(123, 1)
 
       expect(store.error).toBeNull()
 
@@ -728,10 +737,6 @@ describe('DeviceConfigNew Store', () => {
           mockApi.applyDeviceConfigNew.mockResolvedValue(mockApplyData)
           mockApi.getConfigStatusNew.mockResolvedValue(mockStatusData)
           return store.apply(123)
-        },
-        () => {
-          mockApi.verifyDeviceConfigNew.mockResolvedValue(mockVerifyData)
-          return store.verify(123)
         },
       ]
 

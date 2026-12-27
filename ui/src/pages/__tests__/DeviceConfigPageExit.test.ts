@@ -19,7 +19,6 @@ vi.mock('@/api/configNew', () => ({
   getDesiredConfigNew: vi.fn(),
   getConfigStatusNew: vi.fn(),
   applyDeviceConfigNew: vi.fn(),
-  verifyDeviceConfigNew: vi.fn(),
 }))
 
 const api = vi.mocked(configNewApi)
@@ -59,32 +58,6 @@ describe('DeviceConfigPage drops work when it is left (ginsys/shelly-manager#402
     api.getDeviceOverridesNew.mockImplementation(async (id: any) => ({ overrides: { owner: `device-${id}` } }) as any)
     api.getDesiredConfigNew.mockImplementation(async (id: any) => ({ config: { owner: `device-${id}` }, sources: {} }) as any)
     api.getConfigStatusNew.mockImplementation(async () => ({ config_applied: true, pending_changes: false }) as any)
-  })
-
-  it('does not show the verify answer of the old device on the page of the next device', async () => {
-    let releaseVerify: (value: any) => void = () => {}
-    api.verifyDeviceConfigNew.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          releaseVerify = resolve
-        }) as any,
-    )
-    const { wrapper, router } = await mountApp('/devices/7/config')
-    const store = useDeviceConfigNewStore()
-
-    await buttonWithText(wrapper, 'Verify Device').trigger('click') // the verify of device 7 stays open
-    await router.push('/devices/7')
-    await flushPromises()
-    await router.push('/devices/8/config')
-    await flushPromises()
-    expect(store.overrides).toEqual({ owner: 'device-8' })
-
-    releaseVerify({ match: false, differences: [{ path: 'owner', expected: 'device-7', actual: 'x' }] })
-    await flushPromises()
-
-    expect(store.lastVerify).toBeNull()
-    expect(store.loading).toBe(false)
-    expect(wrapper.text()).not.toContain('device-7')
   })
 
   it('does not apply the status answer of the old device to the next device', async () => {

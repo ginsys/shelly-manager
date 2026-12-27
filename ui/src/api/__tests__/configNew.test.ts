@@ -26,7 +26,6 @@ import {
   getDesiredConfigNew,
   getConfigStatusNew,
   applyDeviceConfigNew,
-  verifyDeviceConfigNew,
 } from '../configNew'
 
 describe('configNew API', () => {
@@ -214,18 +213,4 @@ describe('configNew API', () => {
     expect(api.post).toHaveBeenCalledWith('/devices/123/config/new/apply', null)
   })
 
-  it('verifyDeviceConfigNew posts to verify', async () => {
-    ;(api.post as any).mockResolvedValue({
-      data: {
-        success: true,
-        data: {
-          match: true,
-        },
-      },
-    })
-
-    const result = await verifyDeviceConfigNew(123)
-    expect(result.match).toBe(true)
-    expect(api.post).toHaveBeenCalledWith('/devices/123/config/new/verify', null)
-  })
 })

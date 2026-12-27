@@ -18,7 +18,6 @@ vi.mock('@/api/configNew', () => ({
   getDesiredConfigNew: vi.fn(),
   getConfigStatusNew: vi.fn(),
   applyDeviceConfigNew: vi.fn(),
-  verifyDeviceConfigNew: vi.fn(),
 }))
 
 vi.mock('@/api/typedConfig', async (importOriginal) => {
@@ -51,7 +50,7 @@ const authSchema: ConfigSchema = {
 
 // ginsys/shelly-manager#385: Reset on the last saved override of a section leaves {}, and saving {}
 // would delete a saved password while a template keeps authentication on. The page unmounts the
-// editor while it loads (Verify Device does), so the memory that keeps the section checked must
+// editor while it loads (Refresh does), so the memory that keeps the section checked must
 // live in the page, not in the editor.
 describe('DeviceConfigPage keeps the Reset memory across a reload of the editor', () => {
   beforeEach(() => {
@@ -70,10 +69,9 @@ describe('DeviceConfigPage keeps the Reset memory across a reload of the editor'
         }) as any,
     )
     api.getConfigStatusNew.mockImplementation(async () => ({ config_applied: true, pending_changes: false }) as any)
-    api.verifyDeviceConfigNew.mockImplementation(async () => ({ match: true, differences: [] }) as any)
   })
 
-  it('Verify Device after Reset leaves Save disabled', async () => {
+  it('Refresh after Reset leaves Save disabled', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/devices/:id/config', component: DeviceConfigPage }],
@@ -99,11 +97,11 @@ describe('DeviceConfigPage keeps the Reset memory across a reload of the editor'
     await flushPromises()
     expect(save().attributes('disabled')).toBeDefined()
 
-    // Verify Device flips the store's loading flag, which removes and re-creates the editor with
+    // Refresh flips the store's loading flag, which removes and re-creates the editor with
     // the edited body.
-    await button('Verify Device')!.trigger('click')
+    await button('Refresh')!.trigger('click')
     await flushPromises()
-    expect(api.verifyDeviceConfigNew).toHaveBeenCalled()
+    expect(api.getDesiredConfigNew).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-section="auth"]').exists()).toBe(true)
     expect(save().attributes('disabled')).toBeDefined()
   })

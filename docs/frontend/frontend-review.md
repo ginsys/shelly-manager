@@ -127,7 +127,7 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 |-------|------|-------------|
 | `/` | Devices | top bar, Device page |
 | `/devices/:id` | Device page, Overview tab (status, energy, drift, capabilities, login, rename, control) | Devices, Drift reports, Task details |
-| `/devices/:id/settings` | Device page, Settings tab (templates, overrides, apply, verify, last reading of the device and create template from it) | the tabs of the device page |
+| `/devices/:id/settings` | Device page, Settings tab (settings table, templates, overrides, apply, last reading of the device and create template from it) | the tabs of the device page |
 | `/devices/:id/history` | Device page, History tab (what was set here with rollback, what the device had) | the tabs of the device page |
 | `/templates` | Configuration templates | top bar, Template detail |
 | `/templates/common-settings` | Common settings (compare the imports of several devices, save what they share as a template) | Templates |
@@ -254,6 +254,11 @@ page imports still counts. The Playwright spec is what proves the links are rend
   again; both keep the reading.
 
   ![The section On the device after a change](images/1061-on-the-device.png)
+
+- **One table says what is set and what the device has** (ginsys/shelly-manager#1067). The Settings tab starts with
+  every setting: what is set here and its source, what the last reading holds, and the state the server gave it
+  (`comparison` in `GET /devices/{id}/desired-config`). The page compares nothing itself. It replaces "Verify
+  Device", the read-only list of wanted settings, "Show Sources" and "Raw JSON". Editing in the table is not built.
 
 - **An open overrides edit survives a refresh** (ginsys/shelly-manager#855). The page reloads the overrides into
   the editor only while the editor is closed. If the saved overrides change under an open edit (a rollback does

@@ -37,7 +37,6 @@ async function mountPage(id = '7') {
   const store = useDeviceConfigNewStore()
   const refresh = vi.spyOn(store, 'refresh').mockResolvedValue(undefined as never)
   const apply = vi.spyOn(store, 'apply').mockResolvedValue({ success: true } as never)
-  const verify = vi.spyOn(store, 'verify').mockResolvedValue(undefined as never)
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/devices/:id/config', component: DeviceTabs }],
@@ -49,7 +48,7 @@ async function mountPage(id = '7') {
   // The mocked refresh reads nothing: say the page has read its state, as a real refresh does.
   store.status = { config_applied: true, pending_changes: false } as any
   await flushPromises()
-  return { wrapper, router, refresh, apply, verify, store }
+  return { wrapper, router, refresh, apply, store }
 }
 
 describe('DeviceConfigPage rollback card', () => {
@@ -69,9 +68,9 @@ describe('DeviceConfigPage rollback card', () => {
     expect(wrapper.find('[data-testid="history-card"]').exists()).toBe(true)
   })
 
-  it('reads the desired configuration, status, overrides, templates and versions again after a rollback, and never applies or verifies', async () => {
+  it('reads the desired configuration, status, overrides, templates and versions again after a rollback, and never applies', async () => {
     vi.mocked(rollbackDesired).mockResolvedValue({ version_id: 9, no_change: false, detached_template_ids: [], message: 'done' } as any)
-    const { wrapper, refresh, apply, verify, store } = await mountPage()
+    const { wrapper, refresh, apply, store } = await mountPage()
     // the real store sets loading around its read: that is the card's cue to read its versions
     refresh.mockImplementation((async () => {
       store.loading = true
@@ -90,7 +89,6 @@ describe('DeviceConfigPage rollback card', () => {
     expect(refresh).toHaveBeenLastCalledWith('7')
     expect(vi.mocked(getDesiredHistory).mock.calls.length).toBe(loads.versions + 1)
     expect(apply).not.toHaveBeenCalled()
-    expect(verify).not.toHaveBeenCalled()
     expect(wrapper.get('[data-testid="rollback-notice"]').text()).toContain('done')
   })
 

@@ -19,7 +19,6 @@ vi.mock('@/api/configNew', () => ({
   getDesiredConfigNew: vi.fn(),
   getConfigStatusNew: vi.fn(),
   applyDeviceConfigNew: vi.fn(),
-  verifyDeviceConfigNew: vi.fn(),
 }))
 
 vi.mock('@/api/typedConfig', async (importOriginal) => {
@@ -119,7 +118,7 @@ describe('DeviceConfigPage shows the fields the server refused on Save', () => {
 
   // The server names a relay by its position in the body it was sent. Only relay 1 is in the override,
   // so relay 1 is item 0 there. The mark stays under relay 1 after an edit of relay 0 and a remount
-  // of the editor (Verify Device removes and re-creates it).
+  // of the editor (Refresh removes and re-creates it).
   it('keeps a refusal under the relay it names after another relay is edited and the editor remounts', async () => {
     vi.mocked(getConfigSchema).mockResolvedValue({
       type: 'object',
@@ -149,7 +148,6 @@ describe('DeviceConfigPage shows the fields the server refused on Save', () => {
     api.getDesiredConfigNew.mockImplementation(
       async () => ({ config: inherited, sources: {}, inherited, inherited_sources: {} }) as any,
     )
-    api.verifyDeviceConfigNew.mockImplementation(async () => ({ match: true, differences: [] }) as any)
     api.setDeviceOverridesNew.mockRejectedValue(
       new TemplateSaveError('Validation failed', [{ path: 'relay.relays.0.name', message: 'name is refused' }]),
     )
@@ -161,9 +159,9 @@ describe('DeviceConfigPage shows the fields the server refused on Save', () => {
     expect(mark(1).text()).toBe('name is refused')
 
     await wrapper.find('[data-path="relay.relays.0.name"] input').setValue('Lamp 2')
-    await wrapper.findAll('button').find((b) => b.text().trim() === 'Verify Device')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text().trim() === 'Refresh')!.trigger('click')
     await flushPromises()
-    expect(api.verifyDeviceConfigNew).toHaveBeenCalled()
+    expect(api.getDesiredConfigNew).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-path="relay.relays.0.name"] input').exists()).toBe(true)
     expect(mark(1).text()).toBe('name is refused')
     expect(mark(0).exists()).toBe(false)
