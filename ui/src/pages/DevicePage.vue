@@ -83,23 +83,26 @@
             <h2>Settings</h2>
             <span class="chip" :class="{ stale: drift?.hasDrift }">{{ difference }}</span>
           </div>
-          <div v-if="driftFailure" class="error" data-testid="drift-failed">Could not check drift: {{ driftFailure }}</div>
-          <div v-else-if="drift?.noDesiredConfig" class="hint" data-testid="drift-no-desired">
-            No desired configuration yet: add a template or overrides
-          </div>
-          <template v-else-if="!driftLoading && drift?.differences?.length">
-            <p v-for="change in spelled" :key="change.path" data-testid="difference">
-              <strong>{{ settingName(change.path, schema, wanted, change.expected) }}</strong>:
-              <template v-if="writtenAs(change) === 'secret'">changed, not shown.</template>
-              <template v-else-if="writtenAs(change) === 'section'">differs, not shown here.</template>
-              <template v-else>
-                wanted now <ConfigValue :value="change.expected" :path="change.path" :schema="schemaAt(change.path, schema)" />,
-                the device has <ConfigValue :value="change.actual" :path="change.path" :schema="schemaAt(change.path, schema)" />.
-              </template>
-            </p>
-            <p v-if="drift.differences.length > spelled.length" class="hint">
-              {{ spelled.length ? `${drift.differences.length - spelled.length} more. ` : '' }}The Settings tab lists every setting.
-            </p>
+          <!-- While a check runs, nothing of the one before stands here: the chip says what is going on. -->
+          <template v-if="!driftLoading">
+            <div v-if="driftFailure" class="error" data-testid="drift-failed">Could not check drift: {{ driftFailure }}</div>
+            <div v-else-if="drift?.noDesiredConfig" class="hint" data-testid="drift-no-desired">
+              No desired configuration yet: add a template or overrides
+            </div>
+            <template v-else-if="drift?.differences?.length">
+              <p v-for="change in spelled" :key="change.path" data-testid="difference">
+                <strong>{{ settingName(change.path, schema, wanted, change.expected) }}</strong>:
+                <template v-if="writtenAs(change) === 'secret'">changed, not shown.</template>
+                <template v-else-if="writtenAs(change) === 'section'">differs, not shown here.</template>
+                <template v-else>
+                  wanted now <ConfigValue :value="change.expected" :path="change.path" :schema="schemaAt(change.path, schema)" />,
+                  the device has <ConfigValue :value="change.actual" :path="change.path" :schema="schemaAt(change.path, schema)" />.
+                </template>
+              </p>
+              <p v-if="drift.differences.length > spelled.length" class="hint">
+                {{ spelled.length ? `${drift.differences.length - spelled.length} more. ` : '' }}The Settings tab lists every setting.
+              </p>
+            </template>
           </template>
           <p v-if="lastRead" class="hint">Last read from the device {{ formatDate(lastRead) }}.</p>
           <p><router-link :to="`/devices/${route.params.id}/settings`">Open Settings →</router-link></p>
@@ -149,7 +152,7 @@
             <dd class="mono">{{ d.firmware || '-' }}</dd>
             <dt>Added</dt>
             <dd>{{ formatDate(d.created_at) }}</dd>
-            <dt>Last answer</dt>
+            <dt>Last seen</dt>
             <dd>{{ formatDate(lastSeen) }}</dd>
             <template v-if="capabilities.length">
               <dt>Can do</dt>
@@ -308,9 +311,12 @@ const spelled = computed(() =>
 
 // Only the newest drift check may change the card, whether it succeeds, fails or is still running.
 let driftReadSeq = 0
+// A read of the device's settings ended well since the last check began.
+const driftOld = ref(false)
 
 async function fetchDrift() {
   const seq = ++driftReadSeq
+  driftOld.value = false
   driftLoading.value = true
   try {
     const id = route.params.id as string
@@ -392,6 +398,12 @@ watch(tab, (now) => {
   if (!deviceBusy(openedId)) void readSettingsOf(openedId)
 }, { immediate: true })
 
+// The differences on the Overview are from before such a read: they are checked again, but only once the
+// Overview is shown, so that opening Settings asks the device no more than it did.
+watch(() => driftOld.value && tab.value === 'overview', (due) => {
+  if (due) void fetchDrift()
+})
+
 const differences = computed(() => (drift.value?.hasDrift ? drift.value.driftFields?.length : 0) || 0)
 const difference = computed(() => {
   if (driftLoading.value) return 'Checking for differences...'
@@ -439,6 +451,7 @@ watch(() => !!settingsReadOf(route.params.id as string)?.busy, (busy) => {
   const waited = storedRead
   waited.then(() => {
     if (waited !== storedRead || abortController.signal.aborted) return
+    if (!settingsReadOf(route.params.id as string)?.failed) driftOld.value = true
     void fetchDevice()
     void fetchStoredReading()
   })

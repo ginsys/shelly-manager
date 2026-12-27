@@ -258,6 +258,30 @@ describe('Device page tabs', () => {
     expect(detectConfigDrift).toHaveBeenCalledTimes(1)
   })
 
+  it('checks the difference again after a read, but only once the Overview is shown', async () => {
+    const { go } = await open('/devices/7')
+    vi.mocked(detectConfigDrift).mockClear()
+
+    await go('/devices/7/settings')
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
+    expect(detectConfigDrift).not.toHaveBeenCalled()
+
+    await go('/devices/7')
+    expect(detectConfigDrift).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks nothing again after a read that failed', async () => {
+    vi.mocked(readDeviceSettings).mockRejectedValue(new Error('Device not responding'))
+    const { go } = await open('/devices/7')
+    vi.mocked(detectConfigDrift).mockClear()
+
+    await go('/devices/7/settings')
+    await go('/devices/7')
+
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
+    expect(detectConfigDrift).not.toHaveBeenCalled()
+  })
+
   it('says why the read on opening failed, and keeps the last reading', async () => {
     vi.mocked(getStoredDeviceConfig).mockResolvedValue({
       id: 3, device_id: 7, config: { name: 'Plug' }, sync_status: 'synced',

@@ -176,7 +176,7 @@ seen recently shows as **not seen recently**; any other recorded status is shown
   - **Settings**: whether a difference was found. For up to three settings it says what is **wanted now** (what
     Shelly Manager is set to send) and what the device has. Of a secret, or of a whole section, it names the setting and shows no value.
   - **How Shelly Manager reaches it**: the address and the stored login, which **change** opens.
-  - **About**: the firmware, when the device was added, its last answer and what it can do.
+  - **About**: the firmware, when the device was added, when it was last seen and what it can do.
 - **Settings** (`/devices/:id/settings`): the settings table, templates, overrides, **Apply Config** and the
   section **On the device**.
 - **History** (`/devices/:id/history`): two columns.

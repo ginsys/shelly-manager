@@ -59,11 +59,12 @@ function type(text: string) {
 function close() {
   edit.value = null
   clearError()
-  input.value?.focus()
 }
 
 function drop() {
-  if (edit.value) close()
+  if (!edit.value) return
+  close()
+  input.value?.focus()
 }
 
 async function save() {
@@ -75,12 +76,18 @@ async function save() {
   }
   mine.saving = true
   clearError()
+  // The Save button goes off now: the focus stays in the form until somebody moves it.
+  input.value?.focus()
   const id = String(props.device.id)
   try {
     props.saved(await updateDevice(id, { name: mine.text, updated_at: mine.updatedAt }))
     await props.reload()
     // A late answer touches only the edit it was opened for.
-    if (edit.value === mine) close()
+    if (edit.value !== mine) return
+    // Somebody typing elsewhere, a password perhaps, keeps the focus there.
+    const here = input.value?.form?.contains(document.activeElement)
+    close()
+    if (here) input.value?.focus()
   } catch (e) {
     mine.saving = false
     const context = { action: 'Save device', resource: 'Device', resourceId: id }
