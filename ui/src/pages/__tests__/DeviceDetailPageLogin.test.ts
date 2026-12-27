@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
 import DeviceDetailPage from '../DevicePage.vue'
+import { settingsReads } from '../../components/devices/settingsReads'
+import { readDeviceSettings } from '../../api/deviceConfig'
 
 vi.mock('../../api/devices', () => ({
   getDevice: vi.fn(),
@@ -27,9 +29,7 @@ const device = {
   type: 'SHSW-1',
   name: 'Plug',
   firmware: '',
-  // Opening the page reads every device but one marked offline, and reads the record again after it. These
-  // tests count the reads of the record.
-  status: 'offline',
+  status: 'online',
   last_seen: '',
   settings: JSON.stringify({ auth_user: 'admin', auth_pass: '********' }),
 }
@@ -46,10 +46,15 @@ async function openPage() {
   return wrapper
 }
 
+enableAutoUnmount(afterEach)
+
 // Refresh sets the page's loading flag, which unmounts everything inside the loading conditional.
 describe('DeviceDetailPage Device Login card', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    // The read on opening never ends here: these tests count the reads of the record, and one more follows its end.
+    settingsReads.value.clear()
+    vi.mocked(readDeviceSettings).mockReturnValue(new Promise(() => {}))
     vi.mocked(getDevice).mockImplementation(async () => ({ ...device }))
     vi.mocked(getDeviceStatus).mockRejectedValue(new Error('offline'))
     vi.mocked(getDeviceEnergy).mockRejectedValue(new Error('offline'))

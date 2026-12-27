@@ -504,6 +504,8 @@ const deviceBeingRead = computed(() => deviceBusy(deviceId.value) || store.compa
 // A read that ends is shown here.
 watch(lastRead, (now) => {
   if (now && !now.busy && !now.failed) {
+    // Nothing of the reading before is listed until the card has loaded the new one.
+    readingExtra.value = null
     void readingCard.value?.load(now.row)
     void store.fetchComparison(deviceId.value)
   }
