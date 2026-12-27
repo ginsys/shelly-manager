@@ -167,8 +167,8 @@ device I/O, and the browser gives up after 10 s (section 2.2).
   contains `pass`, `pwd`, `psk`, `secret` or `token`, or ends in `key`
   (`internal/redact/redact.go:15-26`). `Placeholder` is `********` (`redact.go:13`). Its own comment
   says the API routes and the exports share it.
-- `internal/api/config_diff_redact.go:10-14` has a different rule: `pass`, `psk`, `secret`,
-  `token`, `key` anywhere in the name (no `pwd`), and a different placeholder, `[redacted]`.
+- Drift and verify differences had a second rule until ginsys/shelly-manager#1083; they now use
+  this one (`MaskDifference`, `internal/configuration/drift_mask.go`).
 - The device configuration routes mask in two different ways today. `GET /devices/{id}/config` and
   `/config/current` mask with `maskDeviceConfig` (`internal/api/device_secrets.go:126`).
   `GET /devices/{id}/desired-config` **removes** secrets from `config` (`redactSecrets` sets each

@@ -691,6 +691,11 @@ func (r *Reporter) GetReports(reportType string, deviceID *uint, limit int) ([]D
 					"component": "reporter",
 				}).Warn("Failed to deserialize devices JSON")
 			}
+			// A report that an earlier version stored holds values. A read that failed on one field has
+			// filled the others, so they are masked whether or not it failed. The row is not changed.
+			for _, device := range reports[i].Devices {
+				maskDifferences(device.Differences)
+			}
 		}
 
 		if len(reports[i].RecommendationsJSON) > 0 {

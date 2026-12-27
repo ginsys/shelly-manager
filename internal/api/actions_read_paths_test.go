@@ -103,7 +103,7 @@ func TestMaskRawJSON_KeepsAnActionClear(t *testing.T) {
 }
 
 // A difference the comparator reports, passed through the API's own redaction, holds no URL.
-func TestRedactDifference_HoldsNoActionURL(t *testing.T) {
+func TestMaskDifference_HoldsNoActionURL(t *testing.T) {
 	desired, _ := actionsDesired(actionSecretURL, actionSecretURL2)
 	changed, _ := actionsDesired("http://admin:hunter2@h/new", "http://x:pw2@h/s3cr3t")
 
@@ -127,10 +127,10 @@ func TestRedactDifference_HoldsNoActionURL(t *testing.T) {
 		result := configuration.NewConfigComparator().Compare(pair[0], pair[1])
 		require.False(t, result.Match, name)
 		for _, d := range result.Differences {
-			path, expected, actual := redactDifference(d)
-			raw, err := json.Marshal([]any{path, expected, actual})
+			masked := configuration.MaskDifference(d)
+			raw, err := json.Marshal([]any{masked.Path, masked.Expected, masked.Actual})
 			require.NoError(t, err)
-			requireNoActionSecrets(t, name+" "+path, raw)
+			requireNoActionSecrets(t, name+" "+masked.Path, raw)
 		}
 	}
 }

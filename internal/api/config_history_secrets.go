@@ -59,7 +59,7 @@ func maskChanges(raw json.RawMessage) json.RawMessage {
 		segments := strings.Split(path, ".")
 		for _, side := range []string{"expected", "actual"} {
 			if value, present := diff[side]; present {
-				diff[side] = maskAtPath(segments, value)
+				diff[side] = redact.MaskAt(segments, value)
 			}
 		}
 		redact.MaskTree(diff, nil)
@@ -69,23 +69,4 @@ func maskChanges(raw json.RawMessage) json.RawMessage {
 		return maskedWhole
 	}
 	return masked
-}
-
-// maskAtPath masks value as it would be masked inside a configuration at the path: the value is
-// wrapped in one object per segment, and unwrapped after the masking. A secret segment on the way
-// replaces everything below it, and that placeholder is what comes back.
-func maskAtPath(segments []string, value any) any {
-	doc := value
-	for i := len(segments) - 1; i >= 0; i-- {
-		doc = map[string]any{segments[i]: doc}
-	}
-	redact.MaskTree(doc, nil)
-	for _, segment := range segments {
-		node, isMap := doc.(map[string]any)
-		if !isMap {
-			return doc
-		}
-		doc = node[segment]
-	}
-	return doc
 }
