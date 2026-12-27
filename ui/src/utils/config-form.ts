@@ -523,6 +523,8 @@ export function nullRemovedSecrets(
   return body
 }
 
+const ACTION_KEYS = ['name', 'index', 'enabled', 'secret_urls']
+
 // The server hands out a saved URL list of an action as the one mask, and gives the list back only to
 // an action of the same name and channel that no other entry shares (restoreMaskedSecrets in
 // internal/api/handlers_config_templates.go). Anywhere else the addresses would be lost by a save.
@@ -533,12 +535,14 @@ export function savedAddressErrors(edited: ConfigBody, saved: ConfigBody | null 
   }
   const mask = (urls: unknown) => sameValue(urls, [SAVED_SECRET_MASK])
   const [now, before] = [actionsOf(edited), actionsOf(saved)]
-  const holds = (v: unknown) => v === SAVED_SECRET_MASK || (Array.isArray(v) && v.includes(SAVED_SECRET_MASK))
-  // The server reads "SECRET_URLS" as the list too, so the mask is looked for under every other name.
+  // The server matches a key without regard to its case: it would read "INDEX" or "SECRET_URLS" where
+  // this page does not. So an action takes these spellings only.
+  if (now.some((action) => Object.keys(action).some((key) => !ACTION_KEYS.includes(key)))) {
+    return { actions: 'An action has only name, index, enabled and secret_urls.' }
+  }
   const lost = now.some((action) =>
-    Object.entries(action).some(([key, v]) => key !== 'secret_urls' && holds(v)) ||
-    (holds(action.secret_urls) &&
-      !(mask(action.secret_urls) && only(now, identity(action)) && mask(only(before, identity(action))?.secret_urls))))
+    Array.isArray(action.secret_urls) && action.secret_urls.includes(SAVED_SECRET_MASK) &&
+    !(mask(action.secret_urls) && only(now, identity(action)) && mask(only(before, identity(action))?.secret_urls)))
   return lost ? { actions: 'The saved addresses cannot be shown. To change them, enter all addresses again.' } : {}
 }
 

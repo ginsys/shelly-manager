@@ -155,7 +155,8 @@ const emit = defineEmits<{
   reset: [path: ConfigPath]
   incomplete: [path: ConfigPath, now: boolean]
   resetAll: []
-  schema: [schema: ConfigSchema | null]
+  // Undefined: asked for, not answered yet.
+  schema: [schema: ConfigSchema | null | undefined]
 }>()
 
 // Without the schema the table still has every line the server sent, under the names of its path.
@@ -166,11 +167,12 @@ let asking = false
 async function loadSchema() {
   if (asking) return
   asking = true
+  emit('schema', undefined)
   const loaded = await getConfigSchema(undefined, props.deviceId).catch(() => null)
   asking = false
   schema.value = loaded
   schemaFailed.value = !loaded?.properties
-  emit('schema', loaded)
+  emit('schema', loaded ?? null)
 }
 onMounted(loadSchema)
 // The page's "Refresh" asks again for a list that did not load.

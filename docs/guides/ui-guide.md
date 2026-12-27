@@ -222,7 +222,8 @@ beside it. To stop setting a value on this device, empty the box, pick **Inherit
 **Reset** removes it. A value that another setting puts there (a port in the server address) has no box.
 
 A list of values, such as schedule rules, takes one value per line; **Use an empty list** sets none over the rules of
-a template. **Actions** are one box of JSON in their own group. A saved address shows as `********`, which stands for
+a template. **Actions** are one box of JSON in their own group, each with `name`, `index`, `enabled` and `secret_urls` in that
+spelling. A saved address shows as `********`, which stands for
 the saved addresses only while the action keeps its name and channel. To add an address, rename the action or move
 it to another channel, enter all its addresses again; until then saving is off. To stop setting the addresses of one
 action, take its `secret_urls` out of the box.

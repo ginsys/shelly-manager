@@ -20,7 +20,8 @@ const emptyToNothing = (value: unknown) => (isObject(value) && Object.keys(value
 // The leaf places at which two bodies differ: a list of channels item by id, any other list whole.
 function places(before: unknown, after: unknown, node: SchemaProperty | undefined, path: ConfigPath): [ConfigPath, SchemaProperty | undefined][] {
   const both = [before, after]
-  if (both.some(isObject) && both.every((v) => v === undefined || isObject(v))) {
+  // A list typed as an object is named whole: its keys may hold an address.
+  if (!node?.items && both.some(isObject) && both.every((v) => v === undefined || isObject(v))) {
     const keys = new Set(both.flatMap((v) => Object.keys((v ?? {}) as object)))
     // The id of an item names it.
     if (isItem(path[path.length - 1] ?? '')) keys.delete('id')
