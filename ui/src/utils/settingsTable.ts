@@ -273,9 +273,10 @@ export const joinsNetwork = (change: { path: string }): boolean =>
 
 // What a send writes beside the open changes, as far as the comparison tells: the settings that differ on the
 // device, by group and name, whether one of them is how the device joins the network, and whether some could
-// not be compared. changed: the paths of the open changes, with channels by their number.
-export function goesAlong(schema: ConfigSchema | null, comparison: KeptComparison | null, changed: string[]) {
-  const rows = tableGroups(schema, comparison)
+// not be compared. changed: the paths of the open changes, with channels by their number. set: the bodies a
+// send writes, so a setting the server lists no line for is not left out.
+export function goesAlong(schema: ConfigSchema | null, comparison: KeptComparison | null, changed: string[], set: ConfigBody[] = []) {
+  const rows = tableGroups(schema, comparison, null, set, [], set)
     .flatMap((group) => group.rows.map((row) => ({ path: row.path, state: row.state, name: `${group.title} › ${row.name}` })))
     .filter((row) => !changed.some((path) => row.path === path || row.path.startsWith(`${path}.`)))
   const differs = rows.filter((row) => row.state === 'differs')
@@ -283,6 +284,8 @@ export function goesAlong(schema: ConfigSchema | null, comparison: KeptCompariso
     names: differs.map((row) => row.name),
     joins: differs.some(joinsNetwork),
     unchecked: rows.some((row) => row.state === 'not_checked'),
+    // The device never shows its Wi-Fi password, so no reading says whether a send changes it.
+    password: rows.some((row) => row.state === 'not_checked' && row.path === 'wifi.password'),
   }
 }
 

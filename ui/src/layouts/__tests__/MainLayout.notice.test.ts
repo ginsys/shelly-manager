@@ -212,7 +212,7 @@ describe('app notice for the result of an apply after the user left the page (gi
     [
       'an apply that completed with errors',
       { success: false, applied_count: 1, failed_count: 2 },
-      'The device did not take all of it:',
+      'The device did not confirm all of it:',
       'Warning',
     ],
   ])('shows %s in the notice, with its severity', async (_name, result, text, title) => {

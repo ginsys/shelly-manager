@@ -202,7 +202,7 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     await flushPromises()
 
     const result = wrapper.get('[data-testid="apply-result"]')
-    expect(result.text()).toContain('The device did not take all of it:')
+    expect(result.text()).toContain('The device did not confirm all of it:')
     expect(result.attributes('data-kind')).toBe('failed')
     expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(false)
     expect(alertSpy).not.toHaveBeenCalled()

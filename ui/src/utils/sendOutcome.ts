@@ -36,9 +36,14 @@ export function sendAnswered(result: ConfigApplyData, saved: boolean): SendEnd {
   }
   const sent = saved ? 'Saved here and sent' : 'Sent'
   if (result.success) {
-    return { kind: 'success', text: `${sent} to the device. What the device shows matches.`, lines: [], warnings }
+    // Nothing set here any more, so nothing was written: the device keeps a setting that was removed.
+    const text = result.applied_count === 0
+      ? `${saidSaved(saved)}Nothing was written to the device; it keeps what it has.`
+      : `${sent} to the device. What the device shows matches.`
+    return { kind: 'success', text, lines: [], warnings }
   }
-  const text = result.failed_count > 0 ? `${saidSaved(saved)}The device did not take all of it:`
+  // A write whose reply was lost counts as failed too, so "did not take" could be false.
+  const text = result.failed_count > 0 ? `${saidSaved(saved)}The device did not confirm all of it:`
     : lines.length > 0 ? `${sent}, but reading the device back does not match:`
       : `${sent}, but the settings changed here meanwhile. Send again.`
   return { kind: 'failed', text, lines, warnings }

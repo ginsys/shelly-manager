@@ -100,7 +100,10 @@ afterEach(() => {
 async function mountTab() {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/devices/:id', component: DeviceSettingsTab }],
+    routes: [
+      { path: '/devices/:id', component: DeviceSettingsTab },
+      { path: '/elsewhere/:id', component: { template: '<p />' } },
+    ],
   })
   router.push('/devices/7')
   await router.isReady()
@@ -163,6 +166,8 @@ describe('Save and send to device (ginsys/shelly-manager#1067)', () => {
     const buttons = at(wrapper, 'change-bar').findAll('button')
     expect(buttons.map((b) => b.text())).toEqual(['Discard', 'Save only', 'Save and send to device'])
     expect(buttons.map((b) => b.classes().includes('primary'))).toEqual([false, false, true])
+    // Each is reached by Tab, in this order.
+    expect(buttons.map((b) => (b.element as HTMLButtonElement).tabIndex)).toEqual([0, 0, 0])
   })
 
   it('sends only after the save has ended, and asks nothing', async () => {
@@ -235,7 +240,7 @@ describe('Save and send to device (ginsys/shelly-manager#1067)', () => {
     } as never)
     const { wrapper } = await saveAndSend()
 
-    expect(end(wrapper).text()).toContain('Saved here. The device did not take all of it:')
+    expect(end(wrapper).text()).toContain('Saved here. The device did not confirm all of it:')
     expect(end(wrapper).findAll('li').map((li) => li.text())).toEqual(['mqtt: the device refused it'])
     expect(at(wrapper, 'send-warning').text()).toBe('Device reboot required to take effect')
   })
@@ -339,6 +344,69 @@ describe('Save and send to device (ginsys/shelly-manager#1067)', () => {
     expect(at(wrapper, 'sending').exists()).toBe(false)
   })
 
+  it('does not put the other device into its loading state for a send that starts after the move', async () => {
+    holdApply()
+    const release = holdSave()
+    const { wrapper, router } = await saveAndSend()
+    await router.push('/devices/8')
+    await flushPromises()
+
+    release()
+    await flushPromises()
+
+    expect(api.applyDeviceConfigNew).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).not.toContain('Loading...')
+  })
+
+  it('shows the saved value, and then the outcome, after a visit to another device and back', async () => {
+    const answer = holdApply()
+    const release = holdSave()
+    const { wrapper, router } = await saveAndSend()
+    await router.push('/devices/8')
+    await flushPromises()
+    await router.push('/devices/7')
+    await flushPromises()
+
+    release()
+    await flushPromises()
+
+    const toggle = wrapper.get('[data-group="mqtt"] button.toggle')
+    if (toggle.attributes('aria-expanded') === 'false') await toggle.trigger('click')
+    expect(wrapper.get<HTMLInputElement>('tr[data-path="mqtt.server"] input').element.value).toBe('other.example')
+
+    pending = false
+    answer(ok)
+    await flushPromises()
+
+    expect(at(wrapper, 'send-to-device').exists()).toBe(false)
+  })
+
+  it('reads nothing for a page that was left, also where the next one has the same id', async () => {
+    const release = holdSave()
+    const { router } = await saveAndSend()
+    await router.push('/elsewhere/7')
+    await flushPromises()
+    const reads = api.getConfigStatusNew.mock.calls.length
+
+    release()
+    await flushPromises()
+
+    expect(api.getConfigStatusNew).toHaveBeenCalledTimes(reads)
+  })
+
+  it('drops an end that arrived over open changes at the next edit', async () => {
+    const answer = holdApply()
+    const { wrapper } = await saveAndSend()
+    await type(wrapper, 'mqtt.server', 'third.example')
+    answer(ok)
+    await flushPromises()
+    expect(end(wrapper).exists()).toBe(true)
+
+    await type(wrapper, 'mqtt.server', 'fourth.example')
+
+    expect(end(wrapper).exists()).toBe(false)
+  })
+
   it('shows no typed password at its end', async () => {
     api.applyDeviceConfigNew.mockRejectedValue(refusal(400, 'Invalid configuration'))
     saved = { ...SAVED, wifi: { password: '********' } }
@@ -383,6 +451,21 @@ describe('what a send writes beside the changes (ginsys/shelly-manager#1067)', (
     expect(at(wrapper, 'send-writes').text()).toBe('Writes everything set here to the device.')
   })
 
+  it.each([
+    ['says nothing of a saved Wi-Fi password the device already took', false, false],
+    ['warns of a saved Wi-Fi password while something saved here was not sent', true, true],
+  ])('%s', async (_name, unsent, warned) => {
+    pending = unsent
+    saved = { ...SAVED, wifi: { password: '********' } }
+    comparison = { read_at: READ_AT, differs: 0, lines: [line('wifi.password', { state: 'not_checked', secret: true, set: '********', device: undefined }), line('mqtt.server')] }
+    const { wrapper } = await mountTab()
+
+    await type(wrapper, 'mqtt.server', 'other.example')
+
+    expect(at(wrapper, 'network-warning').exists()).toBe(warned)
+    if (warned) expect(at(wrapper, 'network-warning').text()).toContain('Wi-Fi settings set here are sent too.')
+  })
+
   it('says that it is not known where the device was not read', async () => {
     comparison = { read_at: '', differs: 0, lines: [], reason: 'The device has not been read.' }
     saved = { wifi: { ssid: 'Cellar' } }
@@ -402,6 +485,18 @@ describe('what a send writes beside the changes (ginsys/shelly-manager#1067)', (
     await type(wrapper, 'mqtt.server', 'third.example')
 
     expect(also(wrapper)).toContain('What else differs on the device is not known.')
+  })
+
+  it('says that a saved setting without a comparison line is written too', async () => {
+    comparison = { read_at: READ_AT, differs: 0, lines: [line('mqtt.port', { state: 'not_set', set: undefined })] }
+    const { wrapper } = await mountTab()
+    wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
+    await flushPromises()
+
+    wrapper.getComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { ...SAVED, mqtt: { ...SAVED.mqtt, port: 8883 } })
+    await flushPromises()
+
+    expect(also(wrapper)).toContain('Settings that could not be compared are written too.')
   })
 
   it('does not say that nothing is set here while a value is saved', async () => {
