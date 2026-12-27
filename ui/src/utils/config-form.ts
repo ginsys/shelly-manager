@@ -187,7 +187,7 @@ function holdsNothing(node: any, key: string): boolean {
 
 // deleteAt returns a copy of body without the key at path. Parent objects that become empty are
 // removed too, so a reset field leaves no empty section in the override body.
-export function deleteAt(body: ConfigBody, path: ConfigPath): ConfigBody {
+export function deleteAt(body: ConfigBody, path: ConfigPath, saved?: ConfigBody): ConfigBody {
   const copy: ConfigBody = clone(body)
   const parents: any[] = [copy]
   let node: any = copy
@@ -199,22 +199,12 @@ export function deleteAt(body: ConfigBody, path: ConfigPath): ConfigBody {
   remove(node, path[path.length - 1])
   for (let i = path.length - 2; i >= 0; i--) {
     if (!holdsNothing(parents[i + 1], path[i])) break
+    // What is saved without any setting stays: emptying a box does not remove it.
+    const kept = getAt(saved, path.slice(0, i + 1))
+    if (typeof kept === 'object' && kept !== null && holdsNothing(kept, path[i])) break
     remove(parents[i], path[i])
   }
   return copy
-}
-
-// unsetAt is deleteAt for a line. Where the saved body has no value at the path, it puts back the parents that
-// the saved body holds empty, or with their id alone: emptying the box does not remove them.
-export function unsetAt(body: ConfigBody, saved: ConfigBody, path: ConfigPath): ConfigBody {
-  let next = deleteAt(body, path)
-  if (getAt(saved, path) !== undefined) return next
-  for (let end = 1; end < path.length; end++) {
-    const at = path.slice(0, end)
-    const kept = getAt(saved, at)
-    if (kept !== undefined && getAt(next, at) === undefined) next = setAt(next, at, Array.isArray(kept) ? [] : {})
-  }
-  return next
 }
 
 // setOverride is what a box does with its value: one equal to the inherited value is no override.

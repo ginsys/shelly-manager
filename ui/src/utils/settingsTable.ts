@@ -1,7 +1,7 @@
 import type { ComparisonLine, KeptComparison, LineState } from '@/api/configNew'
 import type { ConfigSchema, SchemaProperty } from '@/api/typedConfig'
 import {
-  formatLabel, formatValue, getAt, isItem, itemKey, listIds, subtreeApplicable, type ConfigBody, type ConfigPath,
+  formatLabel, formatValue, getAt, isItem, itemKey, listIds, sameValue, subtreeApplicable, type ConfigBody, type ConfigPath,
 } from '@/utils/config-form'
 import { schemaAt, schemaRoot } from '@/utils/reading'
 
@@ -83,7 +83,7 @@ function byChannel(lines: ComparisonLine[], schema: ConfigSchema | null, bodies:
     const values = [...ids.values()]
     if (values.includes(undefined) || new Set(values).size !== values.length) placed.add(list)
   }
-  // A body whose places share an id, or have none, gives no row or box by id: the number would be a place.
+  // A body whose list cannot be addressed by id would get a new item from a box, not a changed one.
   const channels: string[] = []
   const walk = (node: SchemaProperty | undefined, path: string[]) => {
     for (const [key, child] of Object.entries(node?.properties ?? {})) walk(child, [...path, key])
@@ -92,7 +92,7 @@ function byChannel(lines: ComparisonLine[], schema: ConfigSchema | null, bodies:
       const list = getAt(body, path)
       if (!Array.isArray(list)) continue
       const ids = listIds(list)
-      if (ids && new Set(list.map((item) => item.id ?? 0)).size === ids.length) channels.push(...ids.map((id) => `${path.join('.')}.${id}`))
+      if (ids) channels.push(...ids.map((id) => `${path.join('.')}.${id}`))
       else placed.add(path.join('.'))
     }
   }
@@ -209,10 +209,13 @@ export function tableGroups(
   const limitPerChannel = [...lines.values()].some((line) =>
     /^relay\.relays\.\d+\.max_power$/.test(line.path) && line.state !== 'not_set')
   const paths = new Set([...schemaPaths(schemaRoot(schema), '', positions), ...lines.keys()])
+  const [saved, edited] = bodies
+  const unsaved = (path: string) => !sameValue(getAt(saved, formPath(path, schema)), getAt(edited, formPath(path, schema)))
   for (const path of paths) {
     const line = lines.get(path)
     // A channel or section that the device does not have is one line, not one per setting.
-    if (!line && !unfinished.includes(path) && channelGone.some((gone) => path.startsWith(`${gone}.`))) continue
+    // What is typed here and not saved keeps its line.
+    if (!line && !unfinished.includes(path) && !unsaved(path) && channelGone.some((gone) => path.startsWith(`${gone}.`))) continue
     // The server leaves out the line that only labels a channel, so no line does not mean "Not set".
     const channel = channelOf(path)
     const byId = !!channel && isChannelList(schemaAt(channel.slice(0, channel.lastIndexOf('.')), schema))

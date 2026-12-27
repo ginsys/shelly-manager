@@ -393,14 +393,15 @@ describe('the lines of relay, input and light channels', () => {
   })
 
   it.each([
-    ['have one id', [{ id: 0, name: 'A' }, { id: 0, name: 'B' }]],
-    ['have none', [{ name: 'A' }, { name: 'B' }]],
-  ])('gives no box where two saved places %s, also without a comparison', async (_name, relays) => {
+    ['all 0', [{ id: 0, name: 'A' }, { id: 0, name: 'B' }]],
+    ['left out', [{ name: 'A' }, { name: 'B' }]],
+  ])('takes the place as the id where the ids are %s, as the server does', async (_name, relays) => {
     const held = { relay: { relays } }
     const wrapper = await table(comparison([], { reason: 'The reading cannot be compared.' }), { edit: edit({ held, overrides: held }) })
+    await open(wrapper, 'relay')
 
-    // No row of the list comes from the saved body, so the comparison that lists no line gives no group.
-    expect(wrapper.find('[data-group="relay"]').exists()).toBe(false)
+    expect(input(wrapper, 'relay.relays.0.name').element.value).toBe('A')
+    expect(input(wrapper, 'relay.relays.1.name').element.value).toBe('B')
   })
 
   it('reads no saved value by its place in a list that is known by place', async () => {
@@ -420,6 +421,7 @@ describe('the lines of relay, input and light channels', () => {
       { path: 'power_metering.max_power', state: 'not_set', device: 1000 },
       notSet('relay.relays.0.max_power', 0, { state: 'same', set: 1000, device: 1000 }),
     ]), { edit: edit({ held, overrides: held }) })
+    expect(wrapper.get('[data-group="power_metering"]').text()).not.toContain('nothing set here')
     await open(wrapper, 'relay')
     await open(wrapper, 'power_metering')
 
