@@ -41,7 +41,7 @@
         <button
           class="btn"
           data-testid="save-overrides"
-          :disabled="saving || sending || stale || !valid"
+          :disabled="saving || sending || stale || !valid || !!off"
           :title="offWhy"
           @click="emit('save')"
         >
@@ -50,7 +50,7 @@
         <button
           class="btn primary"
           data-testid="save-and-send"
-          :disabled="saving || sending || stale || !valid || !!sendOff"
+          :disabled="saving || sending || stale || !valid || !!off || !!sendOff"
           :title="offWhy ?? sendOff"
           @click="send"
         >
@@ -76,6 +76,8 @@ const props = defineProps<{
   saving: boolean
   stale: boolean
   valid: boolean
+  // Why nothing can be saved now, where it is not the fields.
+  off?: string
   // What the server refused on the last save, and what keeps Save off now.
   errors: (FieldError & { name: string })[]
   // What a send writes beside the changes, and the risk to the connection.
@@ -91,7 +93,8 @@ const props = defineProps<{
 const emit = defineEmits<{ save: []; send: []; discard: []; dismiss: [] }>()
 
 const offWhy = computed(() =>
-  props.stale ? 'The saved overrides changed: Discard to load them' : props.valid ? undefined : 'Fix the invalid fields first')
+  props.stale ? 'The saved overrides changed: Discard to load them'
+    : props.off ?? (props.valid ? undefined : 'Fix the invalid fields first'))
 
 // The pressed button goes away with the change bar, so the focus goes to where the end will stand.
 const region = ref<HTMLElement | null>(null)

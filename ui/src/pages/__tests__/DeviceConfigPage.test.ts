@@ -488,12 +488,10 @@ describe('DeviceConfigPage reading after an apply', () => {
     expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
     await show('/devices/7/config')
     expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-testid="settings-read"]').text()).toBe('Reading...')
 
     manual.settle()
     await flushPromises()
     expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
-    expect(wrapper.get('[data-testid="settings-read"]').text()).toBe('Read again')
   })
 
   it('keeps the note until the reading is shown when Refresh overtakes its load', async () => {

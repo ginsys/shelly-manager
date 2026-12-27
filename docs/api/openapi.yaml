@@ -93,8 +93,8 @@ components:
         already_refused:
           type: array
           description: >-
-            Settings apply refuses without the template. For a device of another model that does
-            not use it, what apply refuses today.
+            Settings apply refuses both with and without the template. For a device of another
+            model that does not use it, what apply refuses today.
           items:
             $ref: '#/components/schemas/TemplateFitSetting'
         check_failed:

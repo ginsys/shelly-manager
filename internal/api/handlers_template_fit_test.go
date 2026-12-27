@@ -120,7 +120,8 @@ func TestGetTemplateFit_ByDeviceGivesTheRowsOfEachTemplate(t *testing.T) {
 	defer cleanup()
 
 	for _, body := range []string{
-		`{"name":"names","scope":"global","config":{"system":{"device":{"name":"configured-value"}}}}`,
+		// A template of all models can hold a model name; its row does not say it is made for that one.
+		`{"name":"names","scope":"global","device_type":"SHSW-1","config":{"system":{"device":{"name":"configured-value"}}}}`,
 		`{"name":"rollers","scope":"global","config":{"roller":{"max_open_time":20}}}`,
 		`{"name":"relays","scope":"device_type","device_type":"SHSW-25","config":{"system":{"device":{"name":"configured-value"}}}}`,
 	} {
@@ -147,6 +148,7 @@ func TestGetTemplateFit_ByDeviceGivesTheRowsOfEachTemplate(t *testing.T) {
 		assert.Equal(t, one[1], row, "template %v", id)
 	}
 	assert.Contains(t, w.Body.String(), `"name":"relays","device_type":"SHSW-25"`)
+	assert.NotContains(t, w.Body.String(), "SHSW-1")
 	assert.NotContains(t, w.Body.String(), "configured-value")
 }
 

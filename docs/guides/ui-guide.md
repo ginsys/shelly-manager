@@ -213,7 +213,7 @@ order, then what is set on this device. A later template wins over an earlier on
 - **×** takes a template off the device.
 
 Both are stored at once, and nothing is sent to the device before **Send to device**. Changes not saved in the table
-stay. Both are off while settings are saved or sent.
+stay. Both are off while settings are saved or sent, and an open list closes then: open it again for new answers.
 
 #### The settings table
 

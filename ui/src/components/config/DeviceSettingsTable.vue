@@ -14,7 +14,7 @@
       <span v-if="shown && !shown.reason && !shown.read_at && !anySet">Nothing is set here.</span>
       <!-- Always there: it also loads again what the page or this table could not. -->
       <button class="btn" data-testid="settings-read" :disabled="readOff" @click="emit('read')">
-        {{ readBusy && readOff ? 'Reading...' : 'Read again' }}
+        Read again
       </button>
     </div>
     <p v-if="schemaFailed" class="failed" role="alert">The list of settings could not be loaded. Press Read again to try again.</p>
@@ -132,8 +132,8 @@ const props = defineProps<{
   extra?: Record<string, unknown> | null
   applyOffered?: boolean
   readBusy?: boolean
-  // The device is read or the page is loaded: no second press meanwhile. A comparison that is only awaited
-  // does not hold the button.
+  // The page is being loaded: no second press meanwhile. A read of the device does not hold the button, so
+  // that the page can be loaded again while it runs; a second read is not started.
   readOff?: boolean
   // Why the reading is not one of now.
   notRead?: string

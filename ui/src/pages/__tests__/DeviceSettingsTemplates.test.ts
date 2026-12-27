@@ -267,6 +267,8 @@ describe('the choice of a template', () => {
   })
 
   it('does not take the answer for the device shown before', async () => {
+    // Neither device has a template, so nothing but the change of device can close the list.
+    used = []
     const first = held<TemplateFitTemplate[]>()
     fit.mockImplementationOnce(() => first.promise)
     const wrapper = await mountTab()
@@ -361,7 +363,76 @@ describe('adding and removing', () => {
     expect(document.activeElement).toBe(choice(wrapper).element)
   })
 
-  it('shows a failed add, keeps the list and says nothing was done', async () => {
+  it('shows the line as the server holds it after an add that failed once stored', async () => {
+    api.addDeviceTemplateNew.mockImplementation(async () => {
+      used = [HOUSE, PLUGS]
+      throw new Error('the settings could not be worked out')
+    })
+    const wrapper = await mountTab()
+    await press(choice(wrapper))
+    await press(entry(wrapper, 'Plugs'))
+
+    expect(line(wrapper).text()).toContain('2 · Plugs')
+    expect(list(wrapper).exists()).toBe(false)
+    expect(said(wrapper)).toBe('Adding Plugs failed.')
+    expect(wrapper.get('[data-testid="config-action-error"]').text()).toContain('the settings could not be worked out')
+  })
+
+  it('leaves the focus on a remove button the person went to while an add ran', async () => {
+    const pendingAdd = held<any>()
+    api.addDeviceTemplateNew.mockReturnValueOnce(pendingAdd.promise)
+    const wrapper = await mountTab()
+    await press(choice(wrapper))
+    await press(entry(wrapper, 'Plugs'))
+    ;(removeButton(wrapper, HOUSE.name).element as HTMLElement).focus()
+    used = [HOUSE, PLUGS]
+    pendingAdd.answer(used)
+    await flushPromises()
+
+    expect(list(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(removeButton(wrapper, HOUSE.name).element)
+  })
+
+  it.each(['save', 'send'])('closes the list once a %s starts, so that it is asked for anew', async (kind) => {
+    if (kind === 'save') api.setDeviceOverridesNew.mockReturnValue(new Promise(() => {}) as never)
+    else {
+      pending = true
+      api.applyDeviceConfigNew.mockReturnValue(new Promise(() => {}) as never)
+    }
+    const wrapper = await mountTab()
+    if (kind === 'save') await (await nameBox(wrapper)).setValue('porch')
+    await press(choice(wrapper))
+    await press(wrapper.get(`[data-testid="${kind === 'save' ? 'save-overrides' : 'send-to-device'}"]`))
+
+    expect(list(wrapper).exists()).toBe(false)
+  })
+
+  it('does nothing on the choice while the line waits, an open list included', async () => {
+    const wrapper = await mountTab()
+    await press(choice(wrapper))
+    api.getDeviceTemplatesNew.mockReturnValue(new Promise(() => {}) as never)
+    await press(readAgain(wrapper)[0]!)
+    expect(choice(wrapper).attributes('aria-disabled')).toBe('true')
+    await press(choice(wrapper))
+
+    expect(list(wrapper).exists()).toBe(true)
+  })
+
+  it('does not call the boxes invalid while a template is stored', async () => {
+    used = [HOUSE, PLUGS]
+    api.removeDeviceTemplateNew.mockReturnValue(new Promise(() => {}) as never)
+    const wrapper = await mountTab()
+    await (await nameBox(wrapper)).setValue('porch')
+    await press(removeButton(wrapper, 'Plugs'))
+
+    for (const id of ['save-overrides', 'save-and-send']) {
+      const button = wrapper.get(`[data-testid="${id}"]`)
+      expect(button.attributes('disabled')).toBeDefined()
+      expect(button.attributes('title')).toBe('Off until the page is up to date.')
+    }
+  })
+
+  it('shows a failed add, keeps the list and says it failed', async () => {
     api.addDeviceTemplateNew.mockRejectedValue(new Error('no such template'))
     const wrapper = await mountTab()
     await press(choice(wrapper))
@@ -370,7 +441,7 @@ describe('adding and removing', () => {
     const panel = wrapper.get('[data-testid="config-action-error"]').text()
     expect(panel).toContain('no such template')
     expect(panel).toContain('Add template')
-    expect(said(wrapper)).toBe('')
+    expect(said(wrapper)).toBe('Adding Plugs failed.')
     expect(list(wrapper).exists()).toBe(true)
     expect(document.activeElement).toBe(entry(wrapper, 'Plugs').element)
   })
@@ -381,7 +452,7 @@ describe('adding and removing', () => {
     await press(removeButton(wrapper, HOUSE.name))
 
     expect(wrapper.get('[data-testid="config-action-error"]').text()).toContain('Remove template')
-    expect(said(wrapper)).toBe('')
+    expect(said(wrapper)).toBe('Removing House Wi-Fi and MQTT failed.')
     expect(document.activeElement).toBe(removeButton(wrapper, HOUSE.name).element)
   })
 
@@ -426,7 +497,6 @@ describe('adding and removing', () => {
       api.applyDeviceConfigNew.mockImplementation(() => running.promise)
     }
     const wrapper = await mountTab()
-    await press(choice(wrapper))
     if (kind === 'save') {
       await (await nameBox(wrapper)).setValue('porch')
       await press(wrapper.get('[data-testid="save-overrides"]'))
@@ -434,12 +504,12 @@ describe('adding and removing', () => {
       await press(wrapper.get('[data-testid="send-to-device"]'))
     }
 
-    for (const target of [choice(wrapper), removeButton(wrapper, HOUSE.name), entry(wrapper, 'Plugs')]) {
+    for (const target of [choice(wrapper), removeButton(wrapper, HOUSE.name)]) {
       expect(target.attributes('aria-disabled')).toBe('true')
       expect(target.attributes('title')).toBe('Off while settings are saved or sent.')
       await press(target)
     }
-    expect(api.addDeviceTemplateNew).not.toHaveBeenCalled()
+    expect(list(wrapper).exists()).toBe(false)
     expect(api.removeDeviceTemplateNew).not.toHaveBeenCalled()
   })
 
@@ -508,6 +578,19 @@ describe('one button to read again', () => {
     expect(readDeviceSettings).toHaveBeenCalledTimes(1)
     expect(api.getDeviceTemplatesNew).toHaveBeenCalled()
     expect(getStoredDeviceConfig).toHaveBeenCalled()
+  })
+
+  it('still loads the page again while the device is being read, which it does not start twice', async () => {
+    vi.mocked(readDeviceSettings).mockReturnValue(new Promise(() => {}) as never)
+    const wrapper = await mountTab()
+    api.getDeviceTemplatesNew.mockClear()
+    await press(readAgain(wrapper)[0]!)
+
+    expect(readAgain(wrapper)).toHaveLength(1)
+    expect(readAgain(wrapper)[0]!.element.disabled).toBe(false)
+    await press(readAgain(wrapper)[0]!)
+    expect(api.getDeviceTemplatesNew).toHaveBeenCalledTimes(2)
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
   })
 
   it('is there when the server sends no comparison, and asks again for a list that failed', async () => {
