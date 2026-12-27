@@ -5,8 +5,9 @@
       <h1 class="title">Common settings</h1>
     </div>
     <p class="hint">
-      Compare the last imported configuration of several devices and save what they share as a template. Left out:
-      {{ PER_DEVICE_NOTE }}, and every secret. A device with no import is named and skipped.
+      Compare the last imported configuration of several devices and save what they share as a template. Left out of
+      the template and of every list below: {{ PER_DEVICE_NOTE }}, and every secret. Wi-Fi, MQTT and login passwords
+      are never compared: type them in the template. A device with no import is named and skipped.
     </p>
 
     <div v-if="loading" class="card state">Loading devices...</div>
@@ -14,6 +15,9 @@
     <div v-else class="card">
       <h2>Devices</h2>
       <div class="mode">
+        <label class="check">
+          <input v-model="mode" type="radio" value="all" data-testid="mode-all" /> All devices ({{ devices.length }})
+        </label>
         <label class="check">
           <input v-model="mode" type="radio" value="model" data-testid="mode-model" /> All devices of one model
         </label>
@@ -27,14 +31,24 @@
           {{ m.name }} ({{ m.count }} {{ m.count === 1 ? 'device' : 'devices' }})
         </option>
       </select>
-      <div v-else class="picks">
-        <label v-for="d in devices" :key="d.id" class="check">
-          <input v-model="picked" type="checkbox" :value="d.id" :data-testid="`device-${d.id}`" />
-          {{ d.name || `Device ${d.id}` }} <span class="muted">{{ deviceModel(d) }}</span>
-        </label>
-      </div>
+      <template v-else-if="mode === 'pick'">
+        <div class="actions">
+          <button class="btn" data-testid="select-all" @click="picked = devices.map((d) => d.id)">Select all</button>
+          <button class="btn" data-testid="select-none" @click="picked = []">Select none</button>
+        </div>
+        <div class="picks">
+          <label v-for="d in devices" :key="d.id" class="check">
+            <input v-model="picked" type="checkbox" :value="d.id" :data-testid="`device-${d.id}`" />
+            {{ d.name || `Device ${d.id}` }} <span class="muted">{{ deviceModel(d) }}</span>
+          </label>
+        </div>
+      </template>
+      <p v-if="tooMany" class="state error" data-testid="too-many">
+        You have chosen {{ chosen.length }} devices. One comparison takes at most {{ MAX_COMPARED_DEVICES }}: choose one
+        model or pick by hand.
+      </p>
       <div class="actions">
-        <button class="btn primary" data-testid="compare" :disabled="chosen.length === 0 || comparing" @click="compare">
+        <button class="btn primary" data-testid="compare" :disabled="chosen.length === 0 || tooMany || comparing" @click="compare">
           {{ comparing ? 'Comparing...' : 'Compare' }}
         </button>
       </div>
@@ -64,11 +78,18 @@
           Create template from these
         </button>
       </template>
+      <SettingLists v-if="result.lists && result.compared.length > 1" :lists="result.lists" :schema="formSchema" />
     </div>
 
     <CreateTemplateFromImportDialog
       v-if="showSave && result"
-      :common="{ typed: result.common, deviceType: result.deviceType, differing: result.differing }"
+      :common="{
+        typed: result.common,
+        deviceType: result.deviceType,
+        differing: result.differing,
+        formDeviceId: result.formDeviceId,
+        leftOut: result.lists && leftOutPerSection(result.lists),
+      }"
       title="Create template from the common settings"
       @close="showSave = false"
     />
@@ -79,15 +100,20 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { listDevices } from '@/api/devices'
 import type { Device } from '@/api/types'
-import { getCommonSettings, type CommonSettings } from '@/api/commonSettings'
+import { getCommonSettings, MAX_COMPARED_DEVICES, type CommonSettings } from '@/api/commonSettings'
+import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import ConfigView from '@/components/config/ConfigView.vue'
 import CreateTemplateFromImportDialog from '@/components/config/CreateTemplateFromImportDialog.vue'
+import SettingLists from '@/components/config/SettingLists.vue'
+import { leftOutPerSection } from '@/utils/settingLists'
 import { PER_DEVICE_NOTE } from '@/utils/templateFromImport'
 
 const devices = ref<Device[]>([])
 const loading = ref(true)
 const loadError = ref('')
-const mode = ref<'model' | 'pick'>('model')
+const mode = ref<'all' | 'model' | 'pick'>('all')
+// The form of a template for all devices: its titles name the listed settings.
+const formSchema = ref<ConfigSchema | null>(null)
 const model = ref('')
 const picked = ref<number[]>([])
 const comparing = ref(false)
@@ -118,11 +144,15 @@ const models = computed(() => {
   return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name))
 })
 
-const chosen = computed(() =>
-  mode.value === 'model'
-    ? devices.value.filter((d) => model.value !== '' && deviceModel(d) === model.value).map((d) => d.id)
-    : devices.value.filter((d) => picked.value.includes(d.id)).map((d) => d.id),
-)
+const chosen = computed(() => {
+  const wanted = {
+    all: () => true,
+    model: (d: Device) => model.value !== '' && deviceModel(d) === model.value,
+    pick: (d: Device) => picked.value.includes(d.id),
+  }[mode.value]
+  return devices.value.filter(wanted).map((d) => d.id)
+})
+const tooMany = computed(() => chosen.value.length > MAX_COMPARED_DEVICES)
 
 // A result belongs to the devices it was asked for.
 watch(chosen, () => {
@@ -143,6 +173,10 @@ async function compare() {
   result.value = null
   try {
     const answer = await getCommonSettings(chosen.value)
+    // Without the form the settings are still listed, named from their keys.
+    if (answer.lists && !formSchema.value) {
+      formSchema.value = await getConfigSchema(undefined, undefined, 'global').catch(() => null)
+    }
     if (alive && mine === asked) result.value = answer
   } catch (e: any) {
     if (alive && mine === asked) {

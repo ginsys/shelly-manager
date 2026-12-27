@@ -3,7 +3,10 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 
 vi.mock('@/api/devices', () => ({ listDevices: vi.fn() }))
-vi.mock('@/api/commonSettings', () => ({ getCommonSettings: vi.fn() }))
+vi.mock('@/api/commonSettings', async (importActual) => {
+  const actual = await importActual<typeof import('@/api/commonSettings')>()
+  return { ...actual, getCommonSettings: vi.fn() }
+})
 vi.mock('@/api/deviceConfig', () => ({ getTypedDeviceConfig: vi.fn() }))
 vi.mock('@/api/typedConfig', () => ({ getConfigSchema: vi.fn() }))
 vi.mock('@/api/templates', async (importActual) => {
@@ -59,6 +62,9 @@ async function open() {
     global: { stubs: { RouterLink: LinkStub, ConfigView: true } },
   })
   await flushPromises()
+  // The page starts on All devices; these tests are about one model and a hand pick.
+  const oneModel = wrapper.find('[data-testid="mode-model"]')
+  if (oneModel.exists()) await oneModel.setValue(true)
   return wrapper
 }
 
