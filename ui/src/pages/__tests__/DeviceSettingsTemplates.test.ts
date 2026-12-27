@@ -463,7 +463,7 @@ describe('adding and removing', () => {
     }
   })
 
-  it('shows a failed add, keeps the list and says it failed', async () => {
+  it('shows a failed add, keeps the list and says it gave an error', async () => {
     api.addDeviceTemplateNew.mockRejectedValue(new Error('no such template'))
     const wrapper = await mountTab()
     await press(choice(wrapper))
@@ -472,7 +472,7 @@ describe('adding and removing', () => {
     const panel = wrapper.get('[data-testid="config-action-error"]').text()
     expect(panel).toContain('no such template')
     expect(panel).toContain('Add template')
-    expect(said(wrapper)).toBe('Adding Plugs failed.')
+    expect(said(wrapper)).toBe('Adding Plugs gave an error.')
     expect(list(wrapper).exists()).toBe(true)
     expect(document.activeElement).toBe(entry(wrapper, 'Plugs').element)
   })
@@ -483,7 +483,7 @@ describe('adding and removing', () => {
     await press(removeButton(wrapper, HOUSE.name))
 
     expect(wrapper.get('[data-testid="config-action-error"]').text()).toContain('Remove template')
-    expect(said(wrapper)).toBe('Removing House Wi-Fi and MQTT failed.')
+    expect(said(wrapper)).toBe('Removing House Wi-Fi and MQTT gave an error.')
     expect(document.activeElement).toBe(removeButton(wrapper, HOUSE.name).element)
   })
 
