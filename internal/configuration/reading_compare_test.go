@@ -1,0 +1,253 @@
+package configuration
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/shelly"
+)
+
+// A first generation reading and a second generation one, as the read of a device stores them.
+const (
+	keptGen1 = `{"_metadata":{"generation":1},"name":"porch","mqtt":{"enable":true,"server":"broker:1883","user":"shelly"},` +
+		`"wifi_sta":{"enabled":true,"ssid":"home"},"login":{"enabled":false,"username":"admin"},` +
+		`"relays":[{"name":"lamp","default_state":"off"},{"name":"fan","default_state":"on"}],"lat":50.85000,"lng":4.35}`
+	keptGen2 = `{"_metadata":{"generation":2},"device_info":{"auth_en":true},"sys":{"device":{"name":"porch"}},` +
+		`"switch:0":{"id":0,"name":"lamp","initial_state":"restore_last"},"switch:1":{"id":1,"name":"fan"}}`
+)
+
+// keptComparison compares the desired configuration with one stored reading of device 1.
+func keptComparison(t *testing.T, desired, reading string) *KeptComparison {
+	t.Helper()
+	service, _, db := newDriftService(t, desired)
+	if reading != "" {
+		storeReading(t, db, reading, "synced")
+	}
+	got, err := service.CompareKeptReading(1)
+	require.NoError(t, err)
+	return got
+}
+
+func storeReading(t *testing.T, db *gorm.DB, reading, status string) {
+	t.Helper()
+	at := time.Date(2026, 12, 25, 9, 12, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&DeviceConfig{
+		DeviceID: 1, Config: json.RawMessage(reading), LastSynced: &at, SyncStatus: status,
+	}).Error)
+}
+
+func desiredJSON(t *testing.T, config *DeviceConfiguration) string {
+	t.Helper()
+	raw, err := json.Marshal(config)
+	require.NoError(t, err)
+	return string(raw)
+}
+
+func lineAt(t *testing.T, c *KeptComparison, path string) ComparisonLine {
+	t.Helper()
+	for _, line := range c.Lines {
+		if line.Path == path {
+			return line
+		}
+	}
+	require.Failf(t, "no line", "no line for %s in %+v", path, c.Lines)
+	return ComparisonLine{}
+}
+
+func TestCompareKeptReading_States(t *testing.T) {
+	got := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
+		System: &SystemConfiguration{Device: &TypedDeviceConfig{Name: StringPtr("hall")}},
+		MQTT:   &MQTTConfiguration{User: StringPtr("shelly")},
+	}), keptGen1)
+
+	differs := lineAt(t, got, "system.device.name")
+	assert.Equal(t, LineDiffers, differs.State)
+	assert.Equal(t, "hall", differs.Set)
+	assert.Equal(t, "porch", differs.Device)
+	assert.Equal(t, LineSame, lineAt(t, got, "mqtt.user").State)
+
+	deviceOnly := lineAt(t, got, "mqtt.server")
+	assert.Equal(t, LineNotSet, deviceOnly.State)
+	assert.Nil(t, deviceOnly.Set)
+	assert.Equal(t, "broker", deviceOnly.Device)
+
+	assert.Equal(t, 1, got.Differs)
+	require.NotNil(t, got.ReadAt)
+	assert.Equal(t, 2026, got.ReadAt.Year())
+}
+
+func TestCompareKeptReading_APasswordIsNeverComparedNorSent(t *testing.T) {
+	got := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
+		WiFi: &WiFiConfiguration{Password: StringPtr("wifi-s3cret")},
+		MQTT: &MQTTConfiguration{Password: StringPtr("mqtt-s3cret")},
+		Auth: &AuthConfiguration{Password: StringPtr("login-s3cret")},
+	}), keptGen1)
+
+	for _, path := range []string{"wifi.password", "mqtt.pass", "auth.pass"} {
+		line := lineAt(t, got, path)
+		assert.Equal(t, LineNotChecked, line.State, path)
+		assert.True(t, line.Secret, path)
+		assert.Nil(t, line.Set, path)
+		assert.Nil(t, line.Device, path)
+	}
+	body, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "s3cret")
+	assert.Zero(t, got.Differs)
+}
+
+func TestCompareKeptReading_ToleranceAndSecondWordAreTheSame(t *testing.T) {
+	gen1 := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
+		Location: &LocationConfiguration{Latitude: Float64Ptr(50.85001)},
+	}), `{"_metadata":{"generation":1},"lat":50.85,"lng":4.35}`)
+	assert.Equal(t, LineSame, lineAt(t, gen1, "location.lat").State)
+
+	gen2 := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
+		Relay: &RelayConfig{Relays: []SingleRelayConfig{{ID: 0, DefaultState: StringPtr("last")}}},
+	}), keptGen2)
+	assert.Equal(t, LineSame, lineAt(t, gen2, "relay.relays.0.default_state").State)
+}
+
+// Apply pairs a second generation channel by its id and a first generation one by its position.
+func TestCompareKeptReading_ChannelsArePairedAsApplyPairsThem(t *testing.T) {
+	gen2 := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
+		Relay: &RelayConfig{Relays: []SingleRelayConfig{{ID: 1, Name: StringPtr("fan")}}},
+	}), keptGen2)
+	set := lineAt(t, gen2, "relay.relays.0.name")
+	assert.Equal(t, LineSame, set.State)
+	require.NotNil(t, set.Item)
+	assert.Equal(t, 1, *set.Item)
+	other := lineAt(t, gen2, "relay.relays.1.name")
+	assert.Equal(t, LineNotSet, other.State)
+	assert.Equal(t, "lamp", other.Device)
+	require.NotNil(t, other.Item)
+	assert.Equal(t, 0, *other.Item)
+
+	gen1 := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
+		Relay: &RelayConfig{Relays: []SingleRelayConfig{{ID: 0, Name: StringPtr("lamp")}, {ID: 1, Name: StringPtr("heater")}}},
+	}), keptGen1)
+	assert.Equal(t, LineSame, lineAt(t, gen1, "relay.relays.0.name").State)
+	assert.Equal(t, LineDiffers, lineAt(t, gen1, "relay.relays.1.name").State)
+}
+
+func TestCompareKeptReading_AChannelTheDeviceDoesNotHaveIsOneLine(t *testing.T) {
+	got := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
+		Relay: &RelayConfig{Relays: []SingleRelayConfig{{ID: 3, Name: StringPtr("gate"), AutoOff: IntPtr(5)}}},
+	}), keptGen2)
+
+	line := lineAt(t, got, "relay.relays.0")
+	assert.Equal(t, LineDiffers, line.State)
+	assert.Equal(t, WhyNotOnDevice, line.Why)
+	assert.Nil(t, line.Set)
+	require.NotNil(t, line.Item)
+	assert.Equal(t, 3, *line.Item)
+	assert.Equal(t, 1, got.Differs)
+}
+
+// What the table says differs is what verify names for the same answer of the device.
+func TestCompareKeptReading_AgreesWithVerify(t *testing.T) {
+	desired := &DeviceConfiguration{
+		System:   &SystemConfiguration{Device: &TypedDeviceConfig{Name: StringPtr("hall")}},
+		MQTT:     &MQTTConfiguration{Server: StringPtr("other:1884"), User: StringPtr("shelly")},
+		Location: &LocationConfiguration{Latitude: Float64Ptr(51)},
+		Relay: &RelayConfig{Relays: []SingleRelayConfig{
+			{ID: 0, DefaultState: StringPtr("on")}, {ID: 1, DefaultState: StringPtr("on")},
+		}},
+	}
+	got := keptComparison(t, desiredJSON(t, desired), keptGen1)
+
+	client := new(mockShellyClient)
+	client.On("GetConfig", mock.Anything).Return(&shelly.DeviceConfig{Raw: json.RawMessage(keptGen1)}, nil)
+	client.On("GetIP").Return("192.0.2.1")
+	verified, err := NewConfigVerifier(NewGen1Converter(nil), nil).VerifyConfig(context.Background(), client, desired, "SHSW-1")
+	require.NoError(t, err)
+
+	var named, shown []string
+	for _, difference := range verified.Differences {
+		named = append(named, difference.Path)
+	}
+	for _, line := range got.Lines {
+		if line.State == LineDiffers {
+			shown = append(shown, line.Path)
+		}
+	}
+	require.NotEmpty(t, named)
+	assert.ElementsMatch(t, named, shown)
+	assert.Equal(t, len(named), got.Differs)
+}
+
+func TestCompareKeptReading_ActionsAreNotInAReading(t *testing.T) {
+	got := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
+		Actions: &[]ActionConfig{{Name: "out_on_url", Index: 0, Enabled: BoolPtr(true), SecretURLs: &[]string{"http://192.0.2.9/t0ken"}}},
+	}), keptGen1)
+
+	enabled := lineAt(t, got, "actions.0.enabled")
+	assert.Equal(t, LineNotChecked, enabled.State)
+	assert.Equal(t, WhyNotInReading, enabled.Why)
+	assert.Equal(t, "out_on_url", enabled.Name)
+	assert.True(t, lineAt(t, got, "actions.0.secret_urls").Secret)
+	body, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "t0ken")
+	assert.Zero(t, got.Differs)
+}
+
+// A stored configuration that was edited or restored is no reading, and neither is no row at all.
+func TestCompareKeptReading_OnlyAReadingIsCompared(t *testing.T) {
+	desired := desiredNamed(t, "hall")
+	for _, status := range []string{"pending", ""} {
+		service, _, db := newDriftService(t, desired)
+		if status != "" {
+			storeReading(t, db, keptGen1, status)
+		}
+		got, err := service.CompareKeptReading(1)
+		require.NoError(t, err)
+
+		assert.Nil(t, got.ReadAt, status)
+		assert.Zero(t, got.Differs, status)
+		require.Len(t, got.Lines, 1, status)
+		assert.Equal(t, LineNotRead, got.Lines[0].State, status)
+		assert.Equal(t, "hall", got.Lines[0].Set, status)
+		assert.Nil(t, got.Lines[0].Device, status)
+	}
+}
+
+func TestCompareKeptReading_AFailedReadKeepsTheLastReading(t *testing.T) {
+	service, _, db := newDriftService(t, desiredNamed(t, "porch"))
+	storeReading(t, db, keptGen1, "synced")
+	silent := new(mockShellyClient)
+	silent.On("GetInfo", mock.Anything).Return((*shelly.DeviceInfo)(nil), errors.New("no answer"))
+	_, err := service.ImportFromDevice(1, silent)
+	require.Error(t, err)
+
+	got, err := service.CompareKeptReading(1)
+	require.NoError(t, err)
+
+	assert.Equal(t, LineSame, lineAt(t, got, "system.device.name").State)
+	require.NotNil(t, got.ReadAt)
+	assert.Equal(t, 25, got.ReadAt.UTC().Day())
+}
+
+func TestCompareKeptReading_AComparisonThatFailsSaysWhy(t *testing.T) {
+	for name, stored := range map[string]struct{ desired, reading string }{
+		"a setting nobody knows": {`{"system":{"device":{"name":"hall"}},"nonsense":1}`, keptGen1},
+		"no generation":          {`{"system":{"device":{"name":"hall"}}}`, `{"something":"else"}`},
+		"no record at all":       {`{"system":`, keptGen1},
+	} {
+		got := keptComparison(t, stored.desired, stored.reading)
+
+		assert.NotEmpty(t, got.Reason, name)
+		assert.Zero(t, got.Differs, name)
+		for _, line := range got.Lines {
+			assert.Equal(t, LineNotChecked, line.State, name)
+		}
+	}
+}
