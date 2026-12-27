@@ -137,7 +137,8 @@ that the settings were read, or why not:
 In the form of a template for all devices or for a group, a setting that Apply can write on some model, but that one
 of your device types cannot take, has a note, for example **Not on: Shelly i3 (1 device)**. A section or list a type
 lacks as a whole has the note once, under its header. The note blocks nothing. Apply can still refuse a value, or a
-setting on one device. A device whose type Shelly Manager cannot tell is named nowhere, and the form says how many
+setting on one device. For a second-generation type the note goes by what Apply writes on that generation, not by
+the parts a model has. A device whose type Shelly Manager cannot tell is named nowhere, and the form says how many
 there are. The JSON View has no notes, and neither have the fields inside a list that the form shows as JSON.
 
 #### The devices of a template
@@ -219,8 +220,9 @@ several devices and offers what they share as a template.
   the relays, is shared only when all devices have the same number of entries, and then entry by entry. The MQTT
   broker is shared only when both its server and its port are the same.
 - **Create template from these** opens the same dialog as above. A section that is only partly common is marked with
-  how many values differ, and is saved without them. The scope is the model when all compared devices have one model
-  and one stored generation and the server lists that model, and all devices otherwise.
+  how many values differ, and is saved without them. The scope is the model when all compared devices have one, and
+  all devices otherwise. For settings that several second-generation devices of one model share, the dialog does not
+  check what Apply can write.
 - A second-generation import offers only the sections that the typed form reads (listed in the section above); its other top-level keys are not compared.
 
 ### Export/Import Section
