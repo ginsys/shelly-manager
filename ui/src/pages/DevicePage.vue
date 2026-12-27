@@ -138,7 +138,7 @@
           />
         </div>
 
-        <div class="card" data-testid="about-card">
+        <div class="card about" data-testid="about-card">
           <h2>About <span class="hint">read only</span></h2>
           <dl>
             <dt>Firmware</dt>
@@ -557,7 +557,10 @@ onUnmounted(() => {
 .tabs a[aria-current='page'] { color: #2563eb; border-bottom-color: #2563eb; font-weight: 600; }
 .count { margin-left: 2px;padding: 0 6px; border-radius: 999px; font-size: 12px; background: #fef3c7; color: #92400e; }
 .tab { display: flex; flex-direction: column; gap: 12px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 12px; align-items: start; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 12px; }
+.about { grid-column: 1 / -1; }
+@media (min-width: 700px) { .about dl { grid-template-columns: repeat(2, minmax(110px, max-content) 1fr); } }
+.card a { color: #2563eb; text-decoration: none; }
 .btn { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; font: inherit; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .link { border: none; background: none; padding: 0 0 0 8px; color: #2563eb; cursor: pointer; font: inherit; }
