@@ -268,23 +268,37 @@ describe('DeviceSettingsTable', () => {
     expect(cell(wrapper, 'uptime', 'set')).toBe('—')
   })
 
+  it('judges nothing the reading holds before the first comparison with a reading', async () => {
+    const wrapper = await table(comparison([], { read_at: null }), { extra: { uptime: 4 } })
+
+    await open(wrapper, 'also-reported')
+    expect(cell(wrapper, 'uptime', 'state')).toBe('Not checked')
+  })
+
   it('calls no action address a password where nothing was compared', async () => {
     const action = { path: 'actions.0.secret_urls', state: 'not_checked', secret: true, item: 0, name: 'out_on_url' } as ComparisonLine
     const wrapper = await table(comparison([action], { reason: 'The reading cannot be compared.' }), { applyOffered: true })
 
     expect(wrapper.text()).not.toContain('Passwords set here are written too')
-    expect(group(wrapper, 'actions').text()).not.toContain('password')
+    // The header's words start with a capital.
+    expect(group(wrapper, 'actions').text()).not.toMatch(/password/i)
     await open(wrapper, 'actions')
     expect(cell(wrapper, 'actions.0.secret_urls', 'device')).not.toBe('The device never shows it')
   })
 
-  it('keeps a group a person opened open when the next reading finds a difference in it', async () => {
+  it('keeps what a person chose for a group when the next reading changes what differs', async () => {
     const wrapper = await table(comparison([same]))
+    const shown = () => wrapper.find('[data-path="mqtt.server"]').exists()
     await open(wrapper, 'mqtt')
+    expect(shown()).toBe(true)
 
     await wrapper.setProps({ comparison: comparison([{ ...same, state: 'differs', device: 'other' }]) })
+    await wrapper.setProps({ comparison: comparison([same]) })
+    expect(shown()).toBe(true)
 
-    expect(wrapper.find('[data-path="mqtt.server"]').exists()).toBe(true)
+    await open(wrapper, 'mqtt')
+    await wrapper.setProps({ comparison: comparison([{ ...same, state: 'differs', device: 'other' }]) })
+    expect(shown()).toBe(false)
   })
 
   it('asks for a new read', async () => {

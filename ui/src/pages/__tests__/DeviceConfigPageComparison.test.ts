@@ -113,14 +113,17 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
     }))
     const apply = () => wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.element.disabled
 
+    // The reading card's button reads the same device, so it is off for as long.
+    const cardButton = () => wrapper.get('[data-testid="reading-read"]').element as HTMLButtonElement
+
     wrapper.getComponent(DeviceSettingsTable).vm.$emit('read')
     await flushPromises()
     expect(deviceConfigApi.readDeviceSettings).toHaveBeenCalledWith('7')
-    expect([apply(), given(wrapper).readBusy]).toEqual([true, true])
+    expect([apply(), given(wrapper).readBusy, cardButton().disabled]).toEqual([true, true, true])
 
     arrive()
     await flushPromises()
-    expect([apply(), given(wrapper).readBusy]).toEqual([false, false])
+    expect([apply(), given(wrapper).readBusy, cardButton().disabled]).toEqual([false, false, false])
     expect(given(wrapper).comparison?.read_at).toBe('read')
   })
 

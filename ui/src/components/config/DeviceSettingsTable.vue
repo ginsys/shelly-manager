@@ -66,7 +66,7 @@
 import { computed, onMounted, ref } from 'vue'
 import type { KeptComparison } from '@/api/configNew'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
-import { ALSO_REPORTED, groupState, isPassword, isSetHere, STATE_WORDS,tableGroups, valueText, type TableGroup, type TableRow } from '@/utils/settingsTable'
+import { ALSO_REPORTED, groupState, isPassword, isSetHere, STATE_WORDS, tableGroups, valueText, type TableGroup, type TableRow } from '@/utils/settingsTable'
 
 // Every setting of one device: what is set here, what its last reading holds and whether the two
 // agree, as the server judged it. The page keys this table by the device.

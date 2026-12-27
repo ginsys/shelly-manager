@@ -152,7 +152,7 @@
       :key="String(deviceId)"
       ref="readingCard"
       :device-id="deviceId"
-      :read-busy="!!lastRead?.busy"
+      :read-busy="!!lastRead?.busy || store.comparing > 0"
       :read-error="lastRead?.failed ? lastRead.reason : undefined"
       :apply-note="shownAfterApply?.note"
       :apply-busy="shownAfterApply?.busy"
