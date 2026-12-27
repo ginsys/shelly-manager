@@ -5,6 +5,7 @@ import { createRouter, createMemoryHistory, RouterView, useRoute } from 'vue-rou
 import { routes } from '@/router/routes'
 import { forgetReads } from './deviceTabs'
 import { wroteLate } from '@/components/devices/settingsReads'
+import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 import DeviceSettingsTab from '@/pages/DeviceSettingsTab.vue'
 
 vi.mock('@/api/devices', () => ({
@@ -154,12 +155,70 @@ describe('the number of a device page', () => {
     expect(readDeviceSettings).toHaveBeenCalledTimes(1)
   })
 
-  it('gives no number while the record is still read, before it knows whether to read the device', async () => {
+  it('reads the device at once, without waiting for its record', async () => {
     vi.mocked(getDevice).mockReturnValue(new Promise(() => {}))
+    await open()
+
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads a device whose record says offline like any other', async () => {
+    status = 'offline'
     const page = await open()
 
-    expect(page.badge().exists()).toBe(false)
-    expect(readDeviceSettings).not.toHaveBeenCalled()
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
+    expect(page.head()).toBe('1 setting differs')
+    await page.press('Refresh')
+    expect(readDeviceSettings).toHaveBeenCalledTimes(2)
+    await page.go('/devices/7/settings')
+    expect(readDeviceSettings).toHaveBeenCalledTimes(2)
+    expect(page.head()).toBe('1 setting differs')
+  })
+
+  it('reads on Refresh without waiting for the record', async () => {
+    const page = await open()
+    vi.mocked(getDevice).mockReturnValue(new Promise(() => {}))
+
+    await page.press('Refresh')
+
+    expect(readDeviceSettings).toHaveBeenCalledTimes(2)
+  })
+
+  it('lists nothing the device also reports from the reading before while it reads', async () => {
+    let reading = 'old-value'
+    let row: () => Promise<unknown> = async () => ({ sync_status: 'synced', last_synced: READ_AT, config: {} })
+    vi.mocked(getStoredDeviceConfig).mockImplementation(() => row() as never)
+    vi.mocked(getTypedReading).mockImplementation(async () =>
+      ({ configuration: { raw: { made_up: reading } }, since_before: null }) as never)
+    const page = await open('/devices/7/settings')
+    const group = () => page.wrapper.find('[data-group="also-reported"]')
+    const table = () => page.wrapper.get('[data-testid="settings-table"]').text()
+    await group().get('button.toggle').trigger('click')
+    expect(table()).toContain('old-value')
+
+    const read = held()
+    vi.mocked(readDeviceSettings).mockReturnValue(read.promise)
+    await page.press('Read again')
+    expect(table()).not.toContain('old-value')
+
+    // The read has ended and its comparison is here, the stored reading is not yet loaded.
+    row = () => new Promise(() => {})
+    reading = 'new-value'
+    read.done()
+    await flushPromises()
+    expect(table()).not.toContain('old-value')
+  })
+
+  it('reloads what History shows after a save that ends late', async () => {
+    const page = await open('/devices/7/history')
+    vi.mocked(getDesiredConfigNew).mockResolvedValue(
+      { config: { made_up: 'saved late' }, sources: {}, comparison: twoDiffer } as never)
+
+    wroteLate('7')
+    await flushPromises()
+
+    expect(useDeviceConfigNewStore().desiredConfig).toEqual({ made_up: 'saved late' })
+    expect(page.head()).toBe('2 settings differ')
   })
 
   it('says each difference as set here and on the device', async () => {
@@ -175,21 +234,6 @@ describe('the number of a device page', () => {
       'Mqtt › Password: changed, not shown.',
       'Light › Light: not on the device.',
     ])
-  })
-
-  it('reads no device marked offline, and dates the number, until Settings is opened', async () => {
-    status = 'offline'
-    const page = await open()
-
-    expect(readDeviceSettings).not.toHaveBeenCalled()
-    const said = `1 setting differs · read ${when}, marked offline, not read`
-    expect(page.head()).toBe(said)
-    expect(page.chip()).toBe(said)
-    expect(page.badge().exists()).toBe(false)
-
-    await page.go('/devices/7/settings')
-    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
-    expect(page.head()).toBe('1 setting differs')
   })
 
   it.each([
@@ -298,26 +342,6 @@ describe('the number of a device page', () => {
     expect(readDeviceSettings).toHaveBeenCalledTimes(1)
   })
 
-  it('reads no device that a Refresh finds marked offline only on its second request', async () => {
-    const page = await open()
-    status = 'offline'
-    vi.mocked(getDevice).mockRejectedValueOnce(new Error('made-up failure'))
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    await page.press('Refresh')
-
-    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
-  })
-
-  it('dates the number where a Refresh left a device marked offline unread', async () => {
-    const page = await open()
-    status = 'offline'
-    await page.press('Refresh')
-
-    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
-    expect(page.head()).toBe(`1 setting differs · read ${when}, marked offline, not read`)
-    expect(page.badge().exists()).toBe(false)
-  })
-
   it('names no difference of the reading before in what a send would write', async () => {
     vi.mocked(getConfigStatusNew).mockResolvedValue({ pending_changes: true, has_overrides: true } as never)
     const page = await open('/devices/7/settings')
@@ -383,27 +407,6 @@ describe('the number of a device page', () => {
     await flushPromises()
 
     expect(readDeviceSettings).toHaveBeenCalledTimes(3)
-  })
-
-  it('dates the number where a Refresh could not fetch the record', async () => {
-    const page = await open()
-    vi.mocked(getDevice).mockRejectedValue(new Error('made-up failure'))
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-
-    await page.press('Refresh')
-
-    expect(page.head()).toBe(`1 setting differs · read ${when}, could not be read now`)
-    expect(page.badge().exists()).toBe(false)
-  })
-
-  it('reads on the first opening of Settings after a Refresh found the device marked offline', async () => {
-    const page = await open()
-    status = 'offline'
-    await page.press('Refresh')
-
-    await page.go('/devices/7/settings')
-
-    expect(readDeviceSettings).toHaveBeenCalledTimes(2)
   })
 
   it('says on the Overview that the server sends no comparison', async () => {

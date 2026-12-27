@@ -284,15 +284,6 @@ async function fetchDevice() {
     if (seq !== deviceReadSeq) return
     d.value = fetched
     loginStale.value = false
-    // The record that answers decides whether this load reads the device, also where an earlier request failed.
-    if (readOwed && !abortController.signal.aborted) {
-      readOwed = false
-      const offline = fetched.status === 'offline'
-      notTried.value = offline ? 'marked offline, not read' : ''
-      // Opening the Settings tab for the first time still reads a device that this load left unread.
-      if (offline) readAsked = false
-      else readNow()
-    }
   } catch (e: any) {
     if (isAbortError(e)) return
     console.error('Failed to load device:', e)
@@ -352,37 +343,21 @@ const configStore = useDeviceConfigNewStore()
 configStore.reset()
 // Whether the overrides editor is open on the Settings tab: History offers no rollback then.
 const editing = ref(false)
-// Opening the page reads the device once, on whichever tab: at once on the Settings tab, else once the record
-// says that the device is not marked offline. "Refresh" reads it again. No tab waits for the read.
-const opening = ref(true)
-// A read still running when the page is opened is the read of this opening.
-let readAsked = deviceBusy(openedId)
-// A load that has yet to read the device.
-let readOwed = false
-// Why the last load left the device unread, empty where it did not.
-const notTried = ref('')
-function readNow() {
-  readAsked = true
-  readOwed = false
-  if (!deviceBusy(openedId)) void readSettingsOf(openedId)
-}
 const settingsOpened = ref(false)
 watch(tab, (now) => {
-  if (now !== 'settings' || settingsOpened.value) return
-  settingsOpened.value = true
-  if (!readAsked) readNow()
+  if (now === 'settings') settingsOpened.value = true
 }, { immediate: true })
 
 // The comparison of the last reading, the one the table of the Settings tab shows. Its number is not given while
 // that reading is about to be replaced.
 const comparison = computed(() => configStore.comparison)
 const checking = computed(() =>
-  opening.value || deviceBusy(openedId) || configStore.comparing > 0 || comparison.value === undefined)
+  deviceBusy(openedId) || configStore.comparing > 0 || comparison.value === undefined)
 // Why the reading that is shown is not one of now.
 const notRead = computed(() => {
   const read = settingsReadOf(openedId)
-  if (read?.failed) return read.unanswered ? 'the device did not answer' : 'could not be read now'
-  return notTried.value || (!read && d.value.status === 'offline' ? 'marked offline, not read' : '')
+  if (!read?.failed) return ''
+  return read.unanswered ? 'the device did not answer' : 'could not be read now'
 })
 const notKnown = computed(() => comparison.value?.reason || configStore.comparisonError ||
   (comparison.value === null ? 'No comparison from the server.' : ''))
@@ -435,10 +410,7 @@ function rolledBackLate(): boolean {
 // stop loading with no record. A Refresh pressed in the meantime reads the newer record itself.
 let storedRead: Promise<void> = Promise.resolve()
 watch(() => !!settingsReadOf(route.params.id as string)?.busy, (busy) => {
-  if (busy) {
-    notTried.value = ''
-    return
-  }
+  if (busy) return
   // At once: until the comparison of the new reading is here, the page gives no number.
   void configStore.fetchComparison(openedId)
   const waited = storedRead
@@ -450,7 +422,11 @@ watch(() => !!settingsReadOf(route.params.id as string)?.busy, (busy) => {
 })
 
 // A save that ended after this page was left and opened again changed what is set here.
-watch(() => lateWritesOf(openedId), () => void configStore.fetchComparison(openedId))
+watch(() => lateWritesOf(openedId), () => {
+  void configStore.fetchComparison(openedId)
+  // The Settings tab reloads by itself once it was opened. Until then History reads what this loads.
+  if (!settingsOpened.value) void configStore.refresh(openedId).catch((e) => console.error('Refresh failed:', e))
+})
 
 function readSettings() {
   if (!deviceBusy(d.value.id)) void readSettingsOf(d.value.id)
@@ -536,22 +512,18 @@ async function fetchEnergy() {
   }
 }
 
-async function fetchData(atOpening = false) {
+async function fetchData() {
   error.value = null
+  // Opening the page reads the device, on whichever tab, and "Refresh" reads it again. No tab waits for that
+  // read, and a read still running counts as this one.
+  if (!deviceBusy(openedId)) void readSettingsOf(openedId)
   // Only the stored device read holds the page. The live reads fill in as they arrive, and a
   // refresh keeps what is on screen while they run.
   loading.value = !d.value.id
-  readOwed = !(atOpening && readAsked)
   const record = fetchDevice().finally(() => { loading.value = false })
   storedRead = record
   void fetchStoredReading()
   void configStore.fetchComparison(openedId)
-  void record.then(() => {
-    if (record !== storedRead || abortController.signal.aborted) return
-    opening.value = false
-    // No record answered, so nothing was read.
-    if (readOwed) notTried.value = 'could not be read now'
-  })
   try {
     await Promise.all([record, fetchStatus(), fetchEnergy(), fetchCapabilities()])
     // A read of the device can save or clear the stored login on its way. A newer Refresh reads the record
@@ -581,7 +553,7 @@ async function handleControl(action: string) {
 }
 
 onMounted(() => {
-  fetchData(true)
+  fetchData()
   // Auto-refresh every 30 seconds
   // A read that is still running is left to end (at the latest at the browser's timeout).
   refreshInterval = setInterval(() => {

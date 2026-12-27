@@ -168,7 +168,7 @@ how many settings differ, and holds **On**, **Off** and **Restart**. A device re
 seen recently shows as **not seen recently**; any other recorded status is shown as it is.
 
 **Opening the page reads the device**, once, on whichever tab, and keeps what was read. **Refresh** reads it again.
-A device marked offline is not read that way: opening the Settings tab, its **Refresh**, or **Read from device**, reads it.
+This holds for a device shown as offline too: one that is off then does not answer, and the page says so.
 
 The number at the top, on the **Settings** tab, on the Overview and above the settings table is one number: the
 settings of the last reading that differ from what is set here. While the device is read, the page says
