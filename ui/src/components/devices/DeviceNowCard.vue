@@ -65,8 +65,15 @@ const tiles = computed(() => {
   add('Current', e?.current, (v) => `${v.toFixed(2)} A`)
   add('Used in total', e?.total, (v) => `${v.toFixed(2)} kWh`)
   add('Total Returned', e?.total_returned, (v) => `${v.toFixed(2)} kWh`)
-  add('Temperature', s?.temperature, (v) => `${v}°C`)
-  if (s?.wifi) out.push({ label: 'Wi-Fi', value: `${s.wifi.ssid} (${s.wifi.rssi} dBm)` })
+  // A status with no temperature of the device itself says 0; a second-generation device reports them
+  // per switch.
+  add('Temperature', s?.temperature || switches.find((sw) => sw.temperature)?.temperature, (v) => `${v}°C`)
+  if (s?.wifi) {
+    const { connected, ssid, rssi } = s.wifi
+    const network = ssid && rssi !== undefined ? `${ssid} (${rssi} dBm)` : ssid
+    const value = connected === false ? 'Not connected' : network
+    if (value) out.push({ label: 'Wi-Fi', value })
+  }
   if (s?.mqtt) out.push({ label: 'MQTT', value: s.mqtt.connected ? 'Connected' : 'Disconnected' })
   if (s?.cloud) out.push({ label: 'Shelly cloud', value: s.cloud.connected ? 'Connected' : 'Disconnected' })
   add('Running since', s?.uptime, duration)

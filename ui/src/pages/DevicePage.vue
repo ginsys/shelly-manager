@@ -87,7 +87,7 @@
           <div v-else-if="drift?.noDesiredConfig" class="hint" data-testid="drift-no-desired">
             No desired configuration yet: add a template or overrides
           </div>
-          <template v-else-if="drift?.differences?.length">
+          <template v-else-if="!driftLoading && drift?.differences?.length">
             <p v-for="change in spelled" :key="change.path" data-testid="difference">
               <strong>{{ settingName(change.path, schema, wanted, change.expected) }}</strong>:
               <template v-if="writtenAs(change) === 'secret'">changed, not shown.</template>
@@ -98,7 +98,7 @@
               </template>
             </p>
             <p v-if="drift.differences.length > spelled.length" class="hint">
-              {{ spelled.length ? `${drift.differences.length - spelled.length} more. ` : '' }}Verify Device on the Settings tab lists them all.
+              {{ spelled.length ? `${drift.differences.length - spelled.length} more. ` : '' }}The Settings tab lists every setting.
             </p>
           </template>
           <p v-if="lastRead" class="hint">Last read from the device {{ formatDate(lastRead) }}.</p>
@@ -138,7 +138,7 @@
             :key="d.id"
             :device-id="d.id"
             :settings="d.settings"
-            @saved="fetchDevice"
+            @saved="loginSaved"
           />
         </div>
 
@@ -257,8 +257,14 @@ const capabilityLabels: Record<string, string> = {
 const capabilityNames = ref<string[]>([])
 const capabilities = computed(() => capabilityNames.value.map((key) => capabilityLabels[key] ?? key))
 
+// Set by a save until the record is read again: what it says of the login is from before.
+const loginStale = ref(false)
+function loginSaved() {
+  loginStale.value = true
+  void fetchDevice()
+}
 const login = computed(() => {
-  if (!d.value.id || unreadable(d.value.settings)) return 'Not known'
+  if (!d.value.id || loginStale.value || unreadable(d.value.settings)) return 'Not known'
   const { username, password } = readLogin(d.value.settings)
   if (!username) return 'No login stored'
   return password ? `${username} · password stored` : `${username} · no password`
@@ -281,6 +287,7 @@ async function fetchDevice() {
     const fetched = await getDevice(id, abortController.signal)
     if (seq !== deviceReadSeq) return
     d.value = fetched
+    loginStale.value = false
   } catch (e: any) {
     if (isAbortError(e)) return
     console.error('Failed to load device:', e)
