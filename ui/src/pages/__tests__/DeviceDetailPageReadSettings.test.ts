@@ -13,11 +13,12 @@ vi.mock('../../api/devices', () => ({
   isAbortError: () => false,
   updateDeviceAuth: vi.fn(),
 }))
-vi.mock('../../api/deviceConfig', () => ({ detectConfigDrift: vi.fn(), readDeviceSettings: vi.fn() }))
+vi.mock('../../api/deviceConfig', () => ({ readDeviceSettings: vi.fn() }))
+vi.mock('../../api/configNew', () => ({ getDesiredConfigNew: () => Promise.resolve({}) }))
 vi.mock('../../api/typedConfig', () => ({ getDeviceCapabilities: vi.fn() }))
 
 import { getDevice, getDeviceStatus, getDeviceEnergy, updateDevice } from '../../api/devices'
-import { detectConfigDrift, readDeviceSettings } from '../../api/deviceConfig'
+import { readDeviceSettings } from '../../api/deviceConfig'
 import { getDeviceCapabilities } from '../../api/typedConfig'
 
 const device = {
@@ -27,7 +28,8 @@ const device = {
   type: 'SHSW-1',
   name: 'Plug',
   firmware: '',
-  status: 'online',
+  // Opening the page reads every device but one marked offline, so these tests of the button take that one.
+  status: 'offline',
   last_seen: '',
   settings: '{}',
 }
@@ -63,7 +65,6 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     vi.mocked(getDevice).mockImplementation(async () => ({ ...device }))
     vi.mocked(getDeviceStatus).mockRejectedValue(new Error('offline'))
     vi.mocked(getDeviceEnergy).mockRejectedValue(new Error('offline'))
-    vi.mocked(detectConfigDrift).mockResolvedValue({ hasDrift: false })
     vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
   })
 
@@ -153,7 +154,6 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     expect(wrapper.get('[data-testid="read-settings-result"]').text()).toBe(sentence)
     // A failed read may have saved a login too, so the record is read again.
     expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(3)
-    expect(vi.mocked(detectConfigDrift)).toHaveBeenCalledTimes(1)
   })
 
   // ginsys/shelly-manager#1044: that a read runs is known outside the page.

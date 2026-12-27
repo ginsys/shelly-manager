@@ -12,11 +12,12 @@ vi.mock('../../api/devices', () => ({
   isAbortError: () => false,
   updateDeviceAuth: vi.fn(),
 }))
-vi.mock('../../api/deviceConfig', () => ({ detectConfigDrift: vi.fn() }))
+vi.mock('../../api/deviceConfig', () => ({ readDeviceSettings: vi.fn() }))
+// The server has no comparison for these tests: they look at other parts of the page.
+vi.mock('../../api/configNew', () => ({ getDesiredConfigNew: () => Promise.resolve({}) }))
 vi.mock('../../api/typedConfig', () => ({ getDeviceCapabilities: vi.fn() }))
 
 import { getDevice, getDeviceStatus, getDeviceEnergy, updateDeviceAuth } from '../../api/devices'
-import { detectConfigDrift } from '../../api/deviceConfig'
 import { getDeviceCapabilities } from '../../api/typedConfig'
 
 const device = {
@@ -26,7 +27,9 @@ const device = {
   type: 'SHSW-1',
   name: 'Plug',
   firmware: '',
-  status: 'online',
+  // Opening the page reads every device but one marked offline, and reads the record again after it. These
+  // tests count the reads of the record.
+  status: 'offline',
   last_seen: '',
   settings: JSON.stringify({ auth_user: 'admin', auth_pass: '********' }),
 }
@@ -50,7 +53,6 @@ describe('DeviceDetailPage Device Login card', () => {
     vi.mocked(getDevice).mockImplementation(async () => ({ ...device }))
     vi.mocked(getDeviceStatus).mockRejectedValue(new Error('offline'))
     vi.mocked(getDeviceEnergy).mockRejectedValue(new Error('offline'))
-    vi.mocked(detectConfigDrift).mockRejectedValue(new Error('none'))
     vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
   })
 

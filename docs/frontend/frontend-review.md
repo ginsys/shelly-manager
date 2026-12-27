@@ -238,7 +238,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
   "Go back to this" is off while the Settings tab has changes not saved and until the page has read the current configuration, and
   the card reads its versions again each time the page finishes a read, and a failed read leaves the list it
   already shows. A rollback sends nothing to the device; while the
-  page is open, its difference check then reads the device, and the operator applies. The "What the device had"
+  page is open, it compares the new desired configuration with the last reading, and the operator applies. The "What the device had"
   card beside it lists the reads (`source` `import`) from the configuration history; other records are in a closed
   line below both.
 

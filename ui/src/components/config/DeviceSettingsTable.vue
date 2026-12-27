@@ -1,12 +1,14 @@
 <template>
   <div v-if="comparison !== undefined" class="card" data-testid="settings-table">
-    <div class="summary" :class="{ differs: differs > 0 }" role="status" data-testid="settings-summary">
-      <span v-if="!shown">No comparison from the server.</span>
+    <div class="summary" :class="{ differs: !readBusy && differs > 0 }" role="status" data-testid="settings-summary">
+      <!-- While the device is read, no number of the reading before: the page is about to replace it. -->
+      <span v-if="readBusy">{{ CHECKING }}</span>
+      <span v-else-if="!shown">No comparison from the server.</span>
       <span v-else-if="shown.reason">{{ shown.reason }}</span>
       <span v-else-if="!shown.read_at">This device has not been read yet.</span>
       <span v-else>
-        <strong>{{ differs === 0 ? 'No difference found.' : differs === 1 ? '1 setting differs.' : `${differs} settings differ.` }}</strong>
-        Read {{ when }}.
+        <strong>{{ differsWords(differs) }}.</strong>
+        Read {{ when }}<template v-if="notRead">, {{ notRead }}</template>.
         <template v-if="unchecked">{{ unchecked }}</template>
       </span>
       <span v-if="shown && !shown.reason && !anySet">Nothing is set here.</span>
@@ -35,7 +37,7 @@
               {{ group.rest }}
             </template>
           </td>
-          <td :class="{ warn: group.differs }">{{ group.state }}</td>
+          <td :class="{ warn: !readBusy && group.differs }">{{ readBusy ? '—' : group.state }}</td>
         </tr>
         <template v-if="isOpen(group)">
           <tr v-for="row in group.rows" :key="row.path" :class="{ differs: row.state === 'differs' }" :data-path="row.path">
@@ -87,6 +89,7 @@ import type { KeptComparison } from '@/api/configNew'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import ConfigSchemaField from '@/components/config/ConfigSchemaField.vue'
 import { getAt, pathKey, sameValue, setAt, sourceKey, type ConfigBody, type ConfigPath } from '@/utils/config-form'
+import { CHECKING, differsWords } from '@/utils/differences'
 import {
   ALSO_REPORTED, allChannelsLimit, groupState, isChannelLimit, isPassword, isSetHere, STATE_WORDS, tableGroups, valueText,
   type TableGroup, type TableRow,
@@ -102,6 +105,8 @@ const props = defineProps<{
   extra?: Record<string, unknown> | null
   applyOffered?: boolean
   readBusy?: boolean
+  // Why the reading is not one of now.
+  notRead?: string
   // Why the last read failed, and what an apply left to read.
   readError?: string
   note?: string

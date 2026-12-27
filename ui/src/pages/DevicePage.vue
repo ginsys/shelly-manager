@@ -6,7 +6,7 @@
       <span v-if="d.type" class="model">{{ d.type }}</span>
       <template v-if="d.id">
         <span :class="['chip', shown.cssClass]" :title="shown.title" data-testid="device-status">{{ shown.label }}</span>
-        <span class="chip" :class="{ stale: drift?.hasDrift }" data-testid="head-difference">{{ difference }}</span>
+        <span class="chip" :class="{ stale: differences }" data-testid="head-difference">{{ difference }}</span>
       </template>
       <div class="spacer" />
       <span v-if="live" class="live" data-testid="head-live">{{ live }}</span>
@@ -37,7 +37,7 @@
       <div v-if="loading" class="card">
         <div class="state">Loading...</div>
         <!-- A first read that hangs can be asked again. -->
-        <button type="button" class="btn" @click="fetchData">Refresh</button>
+        <button type="button" class="btn" @click="fetchData()">Refresh</button>
       </div>
       <div v-else-if="error" class="card"><div class="state error">{{ error }}</div></div>
 
@@ -75,32 +75,29 @@
           :energy="energy"
           :energy-read="energyRead"
           :asked-at="status ? liveSeenAt : null"
-          @refresh="fetchData"
+          @refresh="fetchData()"
         />
 
         <div class="card" data-testid="settings-card">
           <div class="head">
             <h2>Settings</h2>
-            <span class="chip" :class="{ stale: drift?.hasDrift }">{{ difference }}</span>
+            <span class="chip" :class="{ stale: differences }">{{ difference }}</span>
           </div>
-          <!-- While a check runs, nothing of the one before stands here: the chip says what is going on. -->
-          <template v-if="!driftLoading">
-            <div v-if="driftFailure" class="error" data-testid="drift-failed">Could not check drift: {{ driftFailure }}</div>
-            <div v-else-if="drift?.noDesiredConfig" class="hint" data-testid="drift-no-desired">
+          <!-- While the device is read, nothing of the reading before stands here: the chip says what is going on. -->
+          <template v-if="!checking">
+            <div v-if="comparison?.reason" class="hint" data-testid="difference-not-known">{{ comparison.reason }}</div>
+            <div v-else-if="verdict(comparison ?? null) === 'Nothing set here yet'" class="hint" data-testid="nothing-set">
               No desired configuration yet: add a template or overrides
             </div>
-            <template v-else-if="drift?.differences?.length">
-              <p v-for="change in spelled" :key="change.path" data-testid="difference">
-                <strong>{{ settingName(change.path, schema, wanted, change.expected) }}</strong>:
-                <template v-if="writtenAs(change) === 'secret'">changed, not shown.</template>
-                <template v-else-if="writtenAs(change) === 'section'">differs, not shown here.</template>
-                <template v-else>
-                  wanted now <ConfigValue :value="change.expected" :path="change.path" :schema="schemaAt(change.path, schema)" />,
-                  the device has <ConfigValue :value="change.actual" :path="change.path" :schema="schemaAt(change.path, schema)" />.
-                </template>
+            <template v-else-if="spelled.length">
+              <p v-for="row in spelled" :key="row.path" data-testid="difference">
+                <strong>{{ row.name }}</strong>:
+                <template v-if="row.line?.why === 'not_on_device'">not on the device.</template>
+                <template v-else-if="row.line?.secret">changed, not shown.</template>
+                <template v-else>set here {{ valueText(row.line?.set) }}, the device has {{ valueText(row.line?.device) }}.</template>
               </p>
-              <p v-if="drift.differences.length > spelled.length" class="hint">
-                {{ spelled.length ? `${drift.differences.length - spelled.length} more. ` : '' }}The Settings tab lists every setting.
+              <p v-if="differing.length > spelled.length" class="hint">
+                {{ differing.length - spelled.length }} more. The Settings tab lists every setting.
               </p>
             </template>
           </template>
@@ -171,6 +168,7 @@
       ref="settingsTab"
       :key="String(route.params.id)"
       :shown="tab === 'settings'"
+      :not-read="notRead"
       @changed="settingsChanged"
       @editing="editing = $event"
     />
@@ -189,9 +187,8 @@
 import { onMounted, onUnmounted, ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getDevice, getDeviceStatus, getDeviceEnergy, controlDevice, isAbortError } from '../api/devices'
-import { detectConfigDrift, getStoredDeviceConfig, getTypedReading } from '../api/deviceConfig'
+import { getStoredDeviceConfig, getTypedReading } from '../api/deviceConfig'
 import { getConfigSchema, getDeviceCapabilities } from '../api/typedConfig'
-import ConfigValue from '../components/config/ConfigValue.vue'
 import DeviceLoginCard from '../components/devices/DeviceLoginCard.vue'
 import DeviceNameField from '../components/devices/DeviceNameField.vue'
 import DeviceNowCard from '../components/devices/DeviceNowCard.vue'
@@ -202,13 +199,12 @@ import DeviceSettingsTab from './DeviceSettingsTab.vue'
 import { useDeviceConfigNewStore } from '../stores/deviceConfigNew'
 import { usePageError } from '../composables/useNotice'
 import { shownDeviceStatus } from '../utils/deviceStatus'
-import { generationName, readLogin, unreadable, writtenAs } from '../utils/deviceSettings'
-import { getDesiredConfigNew } from '../api/configNew'
+import { generationName, readLogin, unreadable } from '../utils/deviceSettings'
+import { CHECKING, readDate, verdict } from '../utils/differences'
 import { describeReadFailure } from '../utils/readFailure'
-import { schemaAt, settingName } from '../utils/reading'
+import { tableGroups, valueText } from '../utils/settingsTable'
 import type { Device } from '../api/types'
 import type { DeviceStatus, DeviceEnergy } from '../api/devices'
-import type { ConfigDrift } from '../api/deviceConfig'
 import type { ConfigSchema } from '../api/typedConfig'
 
 const route = useRoute()
@@ -230,9 +226,6 @@ const energyRead = ref<ReadState>({ state: 'pending' })
 const liveSeenAt = ref<string | null>(null)
 const lastSeen = computed(() => liveSeenAt.value ?? d.value.last_seen)
 const shown = computed(() => shownDeviceStatus({ ...d.value, last_seen: lastSeen.value }))
-const drift = ref<ConfigDrift | null>(null)
-const driftLoading = ref(false)
-const driftFailure = ref<string | null>(null)
 // A failed control command shows under the toolbar. A failure after the page was left goes to the app notice.
 const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError()
 const abortController = new AbortController()
@@ -302,46 +295,6 @@ function nameSaved(saved: Device) {
   d.value = { ...d.value, name: saved.name, updated_at: saved.updated_at }
 }
 
-// The desired configuration, whose list items the paths of the differences point at. Without it a
-// list item is not written: it could be given another one's number.
-const wanted = ref<unknown>(null)
-const inList = (path: string) => /\.\d+(\.|$)/.test(path)
-const spelled = computed(() =>
-  (drift.value?.differences ?? []).filter((change) => wanted.value || !inList(change.path)).slice(0, 3))
-
-// Only the newest drift check may change the card, whether it succeeds, fails or is still running.
-let driftReadSeq = 0
-// A read of the device's settings ended well since the last check began.
-const driftOld = ref(false)
-
-async function fetchDrift() {
-  const seq = ++driftReadSeq
-  driftOld.value = false
-  driftLoading.value = true
-  try {
-    const id = route.params.id as string
-    const fetched = await detectConfigDrift(id, abortController.signal)
-    const desired = fetched.differences?.some((change) => inList(change.path))
-      ? await getDesiredConfigNew(id).then((read) => read.config, () => null)
-      : null
-    if (seq !== driftReadSeq) return
-    wanted.value = desired
-    drift.value = fetched
-    driftFailure.value = null
-    // The names of the settings, for the sentences.
-    if (fetched.differences?.length && !schema.value) void fetchSchema()
-  } catch (e: any) {
-    if (isAbortError(e) || seq !== driftReadSeq) return
-    console.warn('Failed to check drift:', e)
-    const message = await describeReadFailure(e, 'the drift check')
-    if (seq !== driftReadSeq) return
-    drift.value = null
-    driftFailure.value = message
-  } finally {
-    if (seq === driftReadSeq) driftLoading.value = false
-  }
-}
-
 const schema = ref<ConfigSchema | null>(null)
 async function fetchSchema() {
   try {
@@ -390,28 +343,46 @@ const configStore = useDeviceConfigNewStore()
 configStore.reset()
 // Whether the overrides editor is open on the Settings tab: History offers no rollback then.
 const editing = ref(false)
-// Opening the Settings tab reads the device, once for this page. The tab does not wait for it.
+// Opening the page reads the device once, on whichever tab: at once on the Settings tab, else once the record
+// says that the device is not marked offline. "Refresh" reads it again. No tab waits for the read.
+const opening = ref(true)
+let readAsked = false
+function readNow() {
+  readAsked = true
+  if (!deviceBusy(openedId)) void readSettingsOf(openedId)
+}
 const settingsOpened = ref(false)
 watch(tab, (now) => {
   if (now !== 'settings' || settingsOpened.value) return
   settingsOpened.value = true
-  if (!deviceBusy(openedId)) void readSettingsOf(openedId)
+  if (!readAsked) readNow()
 }, { immediate: true })
 
-// The differences on the Overview are from before such a read: they are checked again, but only once the
-// Overview is shown, so that opening Settings asks the device no more than it did.
-watch(() => driftOld.value && tab.value === 'overview', (due) => {
-  if (due) void fetchDrift()
+// The comparison of the last reading, the one the table of the Settings tab shows. Its number is not given while
+// that reading is about to be replaced.
+const comparison = computed(() => configStore.comparison)
+const checking = computed(() =>
+  opening.value || deviceBusy(openedId) || configStore.comparing > 0 || comparison.value === undefined)
+// Why the reading that is shown is not one of now.
+const notRead = computed(() => {
+  const read = settingsReadOf(openedId)
+  if (read?.failed) return read.unanswered ? 'the device did not answer' : 'could not be read now'
+  return !read && d.value.status === 'offline' ? 'marked offline, not read' : ''
 })
-
-const differences = computed(() => (drift.value?.hasDrift ? drift.value.driftFields?.length : 0) || 0)
+const differences = computed(() =>
+  (checking.value || notRead.value || comparison.value?.reason || !comparison.value?.read_at ? 0 : comparison.value.differs))
 const difference = computed(() => {
-  if (driftLoading.value) return 'Checking for differences...'
-  if (driftFailure.value || !drift.value) return 'Difference not known'
-  if (drift.value.noDesiredConfig) return 'Nothing set here yet'
-  if (!drift.value.hasDrift) return 'No difference found'
-  if (!differences.value) return 'Settings differ'
-  return differences.value === 1 ? '1 setting differs' : `${differences.value} settings differ`
+  if (checking.value) return CHECKING
+  const words = verdict(comparison.value ?? null)
+  const date = readDate(comparison.value)
+  return notRead.value && date ? `${words} · read ${date}, ${notRead.value}` : words
+})
+// The first differences in words, under the names the table gives them.
+const differing = computed(() => tableGroups(schema.value, comparison.value ?? null).flatMap((group) =>
+  group.rows.filter((row) => row.state === 'differs').map((row) => ({ ...row, name: `${group.title} › ${row.name}` }))))
+const spelled = computed(() => differing.value.slice(0, 3))
+watch(() => differing.value.length > 0, (some) => {
+  if (some && !schema.value) void fetchSchema()
 })
 const live = computed(() => {
   // The relay On and Off switch is number 0; the list comes in no fixed order.
@@ -423,7 +394,7 @@ const live = computed(() => {
 
 // A save, a template change, an apply or a rollback: what is desired or what the device has may differ now.
 function settingsChanged() {
-  void fetchDrift()
+  void configStore.fetchComparison(openedId)
   void fetchDevice()
   void fetchStoredReading()
 }
@@ -448,10 +419,11 @@ function rolledBackLate(): boolean {
 let storedRead: Promise<void> = Promise.resolve()
 watch(() => !!settingsReadOf(route.params.id as string)?.busy, (busy) => {
   if (busy) return
+  // At once: until the comparison of the new reading is here, the page gives no number.
+  void configStore.fetchComparison(openedId)
   const waited = storedRead
   waited.then(() => {
     if (waited !== storedRead || abortController.signal.aborted) return
-    if (!settingsReadOf(route.params.id as string)?.failed) driftOld.value = true
     void fetchDevice()
     void fetchStoredReading()
   })
@@ -541,7 +513,7 @@ async function fetchEnergy() {
   }
 }
 
-async function fetchData() {
+async function fetchData(atOpening = false) {
   error.value = null
   // Only the stored device read holds the page. The live reads fill in as they arrive, and a
   // refresh keeps what is on screen while they run.
@@ -549,8 +521,14 @@ async function fetchData() {
   const record = fetchDevice().finally(() => { loading.value = false })
   storedRead = record
   void fetchStoredReading()
+  void configStore.fetchComparison(openedId)
+  void record.then(() => {
+    if (record !== storedRead || abortController.signal.aborted) return
+    if (d.value.id && d.value.status !== 'offline' && !(atOpening && readAsked)) readNow()
+    opening.value = false
+  })
   try {
-    await Promise.all([record, fetchStatus(), fetchEnergy(), fetchDrift(), fetchCapabilities()])
+    await Promise.all([record, fetchStatus(), fetchEnergy(), fetchCapabilities()])
     // A read of the device can save or clear the stored login on its way. A newer Refresh reads the record
     // itself: a read started here would drop its answer.
     if (record === storedRead && !abortController.signal.aborted) await fetchDevice()
@@ -578,7 +556,7 @@ async function handleControl(action: string) {
 }
 
 onMounted(() => {
-  fetchData()
+  fetchData(true)
   // Auto-refresh every 30 seconds
   // A read that is still running is left to end (at the latest at the browser's timeout).
   refreshInterval = setInterval(() => {

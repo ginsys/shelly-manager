@@ -12,11 +12,12 @@ vi.mock('../../api/devices', () => ({
   isAbortError: () => false,
   updateDeviceAuth: vi.fn(),
 }))
-vi.mock('../../api/deviceConfig', () => ({ detectConfigDrift: vi.fn() }))
+vi.mock('../../api/deviceConfig', () => ({ readDeviceSettings: vi.fn() }))
+// The server has no comparison for these tests: they look at other parts of the page.
+vi.mock('../../api/configNew', () => ({ getDesiredConfigNew: () => Promise.resolve({}) }))
 vi.mock('../../api/typedConfig', () => ({ getDeviceCapabilities: vi.fn() }))
 
 import { getDevice, getDeviceStatus, getDeviceEnergy } from '../../api/devices'
-import { detectConfigDrift } from '../../api/deviceConfig'
 import { getDeviceCapabilities } from '../../api/typedConfig'
 
 // A device that does not answer (ginsys/shelly-manager#755): the page must show what the manager
@@ -59,7 +60,6 @@ describe('DeviceDetailPage with a device that does not answer', () => {
     vi.resetAllMocks()
     vi.mocked(getDevice).mockImplementation(async () => ({ ...device }))
     vi.mocked(getDeviceEnergy).mockRejectedValue(new Error('no meter'))
-    vi.mocked(detectConfigDrift).mockRejectedValue(new Error('none'))
     vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
   })
 

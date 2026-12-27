@@ -11,6 +11,8 @@ export interface SettingsRead {
   text: string
   busy?: boolean
   failed?: boolean
+  // The read failed because the device gave no answer, or none in time.
+  unanswered?: boolean
   // The server's own words for a failed read.
   reason?: string
   // What a read answered with.
@@ -79,7 +81,9 @@ async function read(id: DeviceId): Promise<void> {
     }
   } catch (e: any) {
     const reason: string = e?.response?.data?.error?.message || e?.message || 'Unknown error'
-    settingsReads.value.set(keyOf(id), { failed: true, reason, text: await failureText(e) })
+    const unanswered = e?.response?.status === 408 ||
+      (await errorEnvelopeDetails(e?.response?.data)) === 'no_answer'
+    settingsReads.value.set(keyOf(id), { failed: true, unanswered, reason, text: await failureText(e) })
     const apply = afterApplyOf(id)
     if (apply) {
       apply.busy = false

@@ -23,12 +23,12 @@ vi.mock('@/api/typedConfig', async (importOriginal) => {
 vi.mock('@/api/configNew', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/configNew')>()),
   getDeviceOverridesNew: vi.fn(),
+  getDesiredConfigNew: vi.fn(),
 }))
 vi.mock('@/api/deviceConfig', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/deviceConfig')>()
   return {
     ...actual,
-    detectConfigDrift: vi.fn(),
     getStoredDeviceConfig: vi.fn(),
     getTypedReading: vi.fn(),
     readDeviceSettings: vi.fn(),
@@ -42,9 +42,8 @@ vi.mock('@/api/desiredRollback', async (importOriginal) => {
 
 import { getDevice, getDeviceStatus, getDeviceEnergy, updateDevice } from '@/api/devices'
 import { getDeviceCapabilities, getConfigSchema } from '@/api/typedConfig'
-import { getDeviceOverridesNew } from '@/api/configNew'
+import { getDeviceOverridesNew, getDesiredConfigNew } from '@/api/configNew'
 import {
-  detectConfigDrift,
   getStoredDeviceConfig,
   getTypedReading,
   readDeviceSettings,
@@ -139,7 +138,11 @@ beforeEach(() => {
   vi.mocked(getDeviceEnergy).mockResolvedValue({ power: 12.4 } as never)
   vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
   vi.mocked(getConfigSchema).mockResolvedValue({ type: 'object', properties: {} } as never)
-  vi.mocked(detectConfigDrift).mockResolvedValue({ hasDrift: true, driftFields: ['led.power_indication'] })
+  vi.mocked(getDesiredConfigNew).mockResolvedValue({
+    config: {}, sources: {},
+    comparison: { read_at: '2026-11-20T09:00:00Z', differs: 1,
+      lines: [{ path: 'led.power_indication', state: 'differs', set: false, device: true }] },
+  } as never)
   vi.mocked(getStoredDeviceConfig).mockResolvedValue(null)
   vi.mocked(getTypedReading).mockResolvedValue({ configuration: {}, since_before: null } as never)
   vi.mocked(readDeviceSettings).mockResolvedValue(undefined)
@@ -191,23 +194,22 @@ describe('Device page tabs', () => {
     expect(notice.value?.message).toContain('the device changed meanwhile')
   })
 
-  it('contacts no device for the settings until the Settings tab is opened, and then once', async () => {
+  it('reads the device once on opening the page, on whichever tab, and not again on a change of tab', async () => {
     const { router, wrapper } = await open('/devices/7')
     const click = async (to: string) => {
       await wrapper.get(`nav a[href="${to}"]`).trigger('click')
       await flushPromises()
     }
-    expect(readDeviceSettings).not.toHaveBeenCalled()
-
-    await click('/devices/7/history')
-    expect(readDeviceSettings).not.toHaveBeenCalled()
-
-    await click('/devices/7/settings')
     expect(readDeviceSettings).toHaveBeenCalledTimes(1)
     expect(readDeviceSettings).toHaveBeenCalledWith('7')
+    // The tab's first load starts from an empty store. The real one brings the comparison back with it.
+    const store = useDeviceConfigNewStore()
+    vi.mocked(store.refresh).mockImplementation((id) => store.fetchComparison(id) as never)
+
+    await click('/devices/7/history')
+    await click('/devices/7/settings')
     // The count is its own word: a screen reader says the link as it is written.
     expect(wrapper.get('nav [aria-current="page"]').text()).toBe('Settings 1')
-
     await click('/devices/7')
     await click('/devices/7/settings')
     expect(readDeviceSettings).toHaveBeenCalledTimes(1)
@@ -256,43 +258,19 @@ describe('Device page tabs', () => {
     expect(apply().attributes('disabled')).toBeUndefined()
   })
 
-  it('asks for the difference again after an apply that failed, for it may have written', async () => {
+  it('compares again after an apply that failed, for it may have written', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const { wrapper } = await open('/devices/7/settings')
     const store = useDeviceConfigNewStore()
     vi.spyOn(store, 'apply').mockRejectedValue(new Error('timeout'))
     store.status = { pending_changes: true, template_count: 1, has_overrides: false } as never
     await flushPromises()
-    vi.mocked(detectConfigDrift).mockClear()
+    vi.mocked(getDesiredConfigNew).mockClear()
 
     await wrapper.findAll('button').find((b) => b.text() === 'Send to device')!.trigger('click')
     await flushPromises()
 
-    expect(detectConfigDrift).toHaveBeenCalledTimes(1)
-  })
-
-  it('checks the difference again after a read, but only once the Overview is shown', async () => {
-    const { go } = await open('/devices/7')
-    vi.mocked(detectConfigDrift).mockClear()
-
-    await go('/devices/7/settings')
-    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
-    expect(detectConfigDrift).not.toHaveBeenCalled()
-
-    await go('/devices/7')
-    expect(detectConfigDrift).toHaveBeenCalledTimes(1)
-  })
-
-  it('checks nothing again after a read that failed', async () => {
-    vi.mocked(readDeviceSettings).mockRejectedValue(new Error('Device not responding'))
-    const { go } = await open('/devices/7')
-    vi.mocked(detectConfigDrift).mockClear()
-
-    await go('/devices/7/settings')
-    await go('/devices/7')
-
-    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
-    expect(detectConfigDrift).not.toHaveBeenCalled()
+    expect(getDesiredConfigNew).toHaveBeenCalled()
   })
 
   it('says why the read on opening failed, and keeps the last reading', async () => {

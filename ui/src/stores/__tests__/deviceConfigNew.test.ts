@@ -309,6 +309,25 @@ describe('DeviceConfigNew Store', () => {
   })
 
   describe('saveOverrides', () => {
+    // The page's Refresh asked before the save, so its answer holds what was saved before it.
+    it('lets a refresh that was asked before the save write nothing', async () => {
+      const store = useDeviceConfigNewStore()
+      let answer!: (value: typeof mockOverridesData) => void
+      mockApi.getDeviceTemplatesNew.mockResolvedValue(mockTemplatesData)
+      mockApi.getDeviceOverridesNew.mockReturnValue(new Promise((resolve) => (answer = resolve)) as never)
+      mockApi.getDesiredConfigNew.mockResolvedValue(mockDesiredConfigData)
+      mockApi.getConfigStatusNew.mockResolvedValue({} as never)
+      mockApi.setDeviceOverridesNew.mockResolvedValue({ overrides: { mqtt: { user: 'new_user' } } } as never)
+
+      const refreshed = store.refresh(123)
+      await store.saveOverrides(123, { mqtt: { user: 'new_user' } })
+      answer(mockOverridesData)
+      await refreshed
+
+      expect(store.overrides).toEqual({ mqtt: { user: 'new_user' } })
+      expect(store.loading).toBe(false)
+    })
+
     it('should save overrides successfully', async () => {
       const store = useDeviceConfigNewStore()
       const newOverrides = { mqtt: { user: 'new_user' } }

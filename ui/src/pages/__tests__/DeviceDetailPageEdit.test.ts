@@ -13,12 +13,14 @@ vi.mock('@/api/devices', () => ({
   isAbortError: vi.fn(() => false),
   updateDeviceAuth: vi.fn(),
 }))
-vi.mock('@/api/deviceConfig', () => ({ detectConfigDrift: vi.fn(), readDeviceSettings: vi.fn() }))
+vi.mock('@/api/deviceConfig', () => ({ readDeviceSettings: vi.fn() }))
+// The server has no comparison for these tests: they look at other parts of the page.
+vi.mock('@/api/configNew', () => ({ getDesiredConfigNew: () => Promise.resolve({}) }))
 vi.mock('@/api/typedConfig', () => ({ getDeviceCapabilities: vi.fn() }))
 
 import { getDevice, getDeviceStatus, getDeviceEnergy, updateDevice } from '../../api/devices'
-import { detectConfigDrift } from '../../api/deviceConfig'
 import { getDeviceCapabilities } from '../../api/typedConfig'
+import { readDeviceSettings } from '../../api/deviceConfig'
 import { notice, dismissNotice } from '../../composables/useNotice'
 
 const device = {
@@ -86,7 +88,6 @@ describe('the name on the device page', () => {
     vi.mocked(getDevice).mockImplementation(async (id) => ({ ...device, id: Number(id) }))
     vi.mocked(getDeviceStatus).mockRejectedValue(new Error('offline'))
     vi.mocked(getDeviceEnergy).mockRejectedValue(new Error('offline'))
-    vi.mocked(detectConfigDrift).mockRejectedValue(new Error('none'))
     vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
     vi.mocked(updateDevice).mockImplementation(async (_id, data) => ({ ...device, ...data }) as never)
   })
@@ -261,8 +262,9 @@ describe('the name on the device page', () => {
     await page.input().setValue('Kitchen plug')
     await save(page)
 
-    // Two reads of the record on opening, one after the save.
-    expect(getDevice).toHaveBeenCalledTimes(3)
+    // Three reads of the record on opening, the last one after the device's settings, and one after the save.
+    expect(getDevice).toHaveBeenCalledTimes(4)
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
     expect(getDeviceStatus).toHaveBeenCalledTimes(1)
   })
 })
