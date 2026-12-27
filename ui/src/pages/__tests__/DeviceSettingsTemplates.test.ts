@@ -292,9 +292,48 @@ describe('the choice of a template', () => {
     expect(list(wrapper).exists()).toBe(false)
     expect(document.activeElement).toBe(choice(wrapper).element)
   })
+
+  it('closes on Escape right after it opened, with the focus still on the button', async () => {
+    const wrapper = await mountTab()
+    await press(choice(wrapper))
+    await choice(wrapper).trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+
+    expect(list(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(choice(wrapper).element)
+  })
 })
 
 describe('adding and removing', () => {
+  it('closes the list when a template is removed, so that it is asked for anew', async () => {
+    used = [HOUSE, PLUGS]
+    fit.mockImplementation(async () => [HOUSE, PLUGS].map(t => row(t.id, t.name, { assigned: used.some(u => u.id === t.id) })))
+    const wrapper = await mountTab()
+    await press(choice(wrapper))
+    await press(removeButton(wrapper, HOUSE.name))
+
+    expect(list(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(removeButton(wrapper, 'Plugs').element)
+    await press(choice(wrapper))
+    expect(entry(wrapper, HOUSE.name)).toBeDefined()
+  })
+
+  it('takes the focus to the choice when the list it stood in closes after a removal', async () => {
+    used = [HOUSE, PLUGS]
+    const pending = held<any>()
+    api.removeDeviceTemplateNew.mockReturnValueOnce(pending.promise)
+    const wrapper = await mountTab()
+    await press(choice(wrapper))
+    await press(removeButton(wrapper, HOUSE.name))
+    ;(list(wrapper).find('li button').element as HTMLElement).focus()
+    used = [PLUGS]
+    pending.answer(used)
+    await flushPromises()
+
+    expect(list(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(choice(wrapper).element)
+  })
+
   it('adds by name, stored at once, and says so once', async () => {
     const wrapper = await mountTab()
     await press(choice(wrapper))
