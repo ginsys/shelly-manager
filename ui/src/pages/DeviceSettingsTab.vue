@@ -231,6 +231,10 @@ const overridesEditor = ref<InstanceType<typeof ConfigEditor> | null>(null)
 const overridesData = ref<Record<string, any>>({})
 // The schema of the device, which the table loads.
 const schema = ref<ConfigSchema | null>(null)
+// The schema the form read, kept when the form is hidden. It stands in where the table's read failed.
+const formSchema = ref<ConfigSchema | null>(null)
+watch(() => overridesEditor.value?.schema, (now) => { if (now?.properties) formSchema.value = now })
+const knownSchema = computed(() => (schema.value?.properties ? schema.value : formSchema.value))
 const saving = ref(false)
 // Lines whose box holds no complete number.
 const incomplete = ref<Record<string, string>>({})
@@ -323,8 +327,8 @@ const canonical = (v: unknown) =>
 const overridesStale = computed(() => changed.value && canonical(store.overrides ?? {}) !== canonical(overridesHeld.value))
 
 const errors = computed(() => ({
-  ...(schema.value?.properties
-    ? validateOverrides(schema.value.properties, overridesData.value, store.inherited, overridesHeld.value)
+  ...(knownSchema.value?.properties
+    ? validateOverrides(knownSchema.value.properties, overridesData.value, store.inherited, overridesHeld.value)
     : {}),
   ...incomplete.value,
 }))
@@ -335,7 +339,7 @@ const barErrors = computed(() => [
 ])
 // Text in the JSON view that does not parse is no body to save.
 const valid = computed(() => overridesDraft.value === null && Object.keys(errors.value).length === 0 &&
-  (!!schema.value?.properties || formValid.value))
+  (!!knownSchema.value?.properties || formValid.value))
 
 const lineEdit = computed(() => ({
   overrides: overridesData.value,
@@ -529,7 +533,7 @@ async function handleSaveOverrides() {
   try {
     // Taken now: what is on screen may be another device's when the answer below arrives.
     const held = overridesHeld.value
-    sent = nullRemovedSecrets(overridesData.value, held, schema.value ?? overridesEditor.value?.schema)
+    sent = nullRemovedSecrets(overridesData.value, held, knownSchema.value)
     // The body replaces the saved one, so a change saved elsewhere since it was loaded would be lost.
     const { overrides: now } = await getDeviceOverridesNew(id)
     if (canonical(now ?? {}) !== canonical(held)) {
@@ -668,6 +672,7 @@ watch(deviceId, (next, previous) => {
   loadOverrides(null)
   showForm.value = false
   schema.value = null
+  formSchema.value = null
   saving.value = false
   saved.value = false
   saveErrors.value = []

@@ -127,8 +127,6 @@ onMounted(async () => {
   emit('schema', schema.value)
 })
 
-// A value the server says is set here, that neither the saved body nor a template has at this place,
-// comes from another setting (a port in the server address, a limit for all channels): it stays text.
 // The server address as a save would send it, else as the comparison has it.
 function serverText(): string {
   const { held, overrides, inherited } = props.edit!
@@ -136,6 +134,8 @@ function serverText(): string {
   const compared = getAt(held, at) === undefined ? lines.value.find((line) => line.path === 'mqtt.server')?.set : undefined
   return String(getAt(overrides, at) ?? getAt(inherited, at) ?? compared ?? '')
 }
+// A value the server says is set here, that neither the saved body nor a template has at this place,
+// comes from another setting (a port in the server address, a limit for all channels): it stays text.
 function fromElsewhere(row: TableRow): boolean {
   const { held, overrides, inherited } = props.edit!
   // A colon is a port in the address, or a text apply refuses: no second port beside it. A port the

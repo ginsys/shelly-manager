@@ -367,8 +367,10 @@ function onNumberInput(input: HTMLInputElement) {
   draft.value = input.value
   // "1e" or "-" reads as empty, and is no wish to remove the value.
   incomplete = input.validity.badInput
-  if (props.bare) emit('incomplete', props.path, incomplete)
-  if (incomplete) return
+  if (props.bare) {
+    emit('incomplete', props.path, incomplete)
+    if (incomplete) return
+  }
   if (input.value === '') {
     emit('reset', props.path)
     return

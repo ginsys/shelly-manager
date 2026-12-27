@@ -110,7 +110,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function mountTab() {
+async function mountTab(stubs: Record<string, boolean> = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/devices/:id', component: DeviceSettingsTab }],
@@ -118,7 +118,7 @@ async function mountTab() {
   router.push('/devices/7')
   await router.isReady()
   const wrapper = mount(RouterView, {
-    global: { plugins: [router], stubs: { ConfigEditor: true, ConfigView: true, RouterLink: true } },
+    global: { plugins: [router], stubs: { ConfigEditor: true, ConfigView: true, RouterLink: true, ...stubs } },
     attachTo: document.body,
   })
   await flushPromises()
@@ -696,5 +696,52 @@ describe('what a save must not get wrong', () => {
     await flushPromises()
 
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  const toggleForm = async (wrapper: VueWrapper<any>) => {
+    await wrapper.findAll('button').find((b) => b.text() === 'Show form' || b.text() === 'Hide form')!.trigger('click')
+    await flushPromises()
+  }
+
+  // Without a schema nothing knows that an empty one is a secret, and the server keeps a secret that is absent.
+  it('sends null for a password reset in the form, also when the form is hidden and the table has no schema', async () => {
+    saved = { ...SAVED, wifi: { password: '' } }
+    vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('no answer'))
+    const { wrapper } = await mountTab({ ConfigEditor: false })
+    await toggleForm(wrapper)
+    await wrapper.get('[data-section="wifi"] [data-path="wifi.password"] [data-action="reset"]').trigger('click')
+    await toggleForm(wrapper)
+
+    await save(wrapper)
+
+    expect(sent()).toEqual([{ ...SAVED, wifi: { password: null } }])
+  })
+
+  it('names in the bar what the form refuses, also when it is hidden and the table has no schema', async () => {
+    vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('no answer'))
+    const { wrapper } = await mountTab({ ConfigEditor: false })
+    await toggleForm(wrapper)
+    wrapper.getComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { mqtt: { port: 'not a number' } })
+    await flushPromises()
+
+    await toggleForm(wrapper)
+
+    expect(bar(wrapper).get('[data-testid="override-save-errors"]').text()).toContain('mqtt.port')
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('judges the next device by no schema of the last one', async () => {
+    vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('no answer'))
+    const { wrapper, router } = await mountTab({ ConfigEditor: false })
+    await toggleForm(wrapper)
+    vi.mocked(getConfigSchema).mockRejectedValue(new Error('no answer'))
+    await router.push('/devices/8')
+    await flushPromises()
+    await toggleForm(wrapper)
+
+    wrapper.getComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { mqtt: { port: 'not a number' } })
+    await flushPromises()
+
+    expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
   })
 })
