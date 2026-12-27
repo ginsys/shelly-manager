@@ -67,9 +67,6 @@ func unsupportedLightTimersAndRules(path string, light SingleLightConfig) []stri
 func unsupportedLightValues(channel int, light SingleLightConfig) []string {
 	path := fmt.Sprintf("light.lights[%d].", channel)
 	var unsupported []string
-	if light.ID != channel {
-		unsupported = append(unsupported, path+"id")
-	}
 	if light.DefaultState != nil && !gen1InitialStates[*light.DefaultState] {
 		unsupported = append(unsupported, path+"default_state")
 	}
@@ -89,9 +86,6 @@ func unsupportedLightValues(channel int, light SingleLightConfig) []string {
 func unsupportedSingleLightValues(channel int, light SingleLightConfig, deviceType string) []string {
 	path := fmt.Sprintf("light.lights[%d].", channel)
 	var unsupported []string
-	if light.ID != channel {
-		unsupported = append(unsupported, path+"id")
-	}
 	if channel > 0 {
 		unsupported = append(unsupported, strings.TrimSuffix(path, "."))
 	}
@@ -121,9 +115,6 @@ func unsupportedSingleLightValues(channel int, light SingleLightConfig, deviceTy
 func unsupportedRGBW2LightValues(channel int, light SingleLightConfig) []string {
 	path := fmt.Sprintf("light.lights[%d].", channel)
 	var unsupported []string
-	if light.ID != channel {
-		unsupported = append(unsupported, path+"id")
-	}
 	if channel >= gen1RGBW2WhiteChannels {
 		unsupported = append(unsupported, strings.TrimSuffix(path, "."))
 	}

@@ -48,7 +48,9 @@ func checkLightModeBeforeWrite(live json.RawMessage, apiConfig map[string]interf
 	switch mode {
 	case "color":
 		for i := 1; i < len(lights); i++ {
-			paths = append(paths, fmt.Sprintf("light.lights[%d] (the mode is color: one channel)", i))
+			if len(lights[i]) > 0 { // an empty entry is a channel nothing is set on
+				paths = append(paths, fmt.Sprintf("light.lights[%d] (the mode is color: one channel)", i))
+			}
 		}
 	case "white":
 		for i, light := range lights {

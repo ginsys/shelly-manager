@@ -19,9 +19,15 @@ func checkInputModeBeforeWrite(live json.RawMessage, apiConfig map[string]interf
 	if mode, _ := effectiveLightMode(apiConfig, live); mode != "roller" {
 		return nil
 	}
-	paths := make([]string, len(inputs))
-	for i := range inputs {
-		paths[i] = fmt.Sprintf("input.inputs[%d]", i)
+	// The list is in channel order, and an empty entry is a channel nothing is set on.
+	var paths []string
+	for i, input := range inputs {
+		if len(input) > 0 {
+			paths = append(paths, fmt.Sprintf("input.inputs[%d]", i))
+		}
+	}
+	if len(paths) == 0 {
+		return nil
 	}
 	return &refusedBeforeWriteError{fmt.Errorf("%w: %s (the mode is roller: the inputs belong to the roller, set roller.button_type, roller.button_reverse, roller.swap_inputs and roller.input_mode instead), so nothing was written",
 		ErrUnsupportedSettings, strings.Join(paths, ", "))}

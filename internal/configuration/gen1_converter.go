@@ -956,7 +956,7 @@ func (c *Gen1Converter) exportRelay(config *DeviceConfiguration, gen1 map[string
 		relays[i] = relayMap
 	}
 
-	gen1["relays"] = relays
+	gen1["relays"] = gen1ByChannel(relays, gen1Channels(config.Relay.Relays, gen1RelayCount(deviceType)))
 }
 
 func (c *Gen1Converter) exportLight(config *DeviceConfiguration, gen1 map[string]interface{}, deviceType string) {
@@ -1011,7 +1011,7 @@ func (c *Gen1Converter) exportLight(config *DeviceConfiguration, gen1 map[string
 		}
 		lights[i] = lightMap
 	}
-	gen1["lights"] = lights
+	gen1["lights"] = gen1ByChannel(lights, gen1Channels(config.Light.Lights, gen1LightCount(deviceType)))
 }
 
 // exportDimming writes the night mode of a Dimmer, a Duo or a Vintage, and a Dimmer's other
@@ -1279,7 +1279,7 @@ func (c *Gen1Converter) exportInput(config *DeviceConfiguration, gen1 map[string
 		inputs[i] = inputMap
 	}
 
-	gen1["inputs"] = inputs
+	gen1["inputs"] = gen1ByChannel(inputs, gen1Channels(config.Input.Inputs, gen1InputCount(deviceType)))
 }
 
 // Roller conversion. The stored form names a value one way and Gen1 another: motor_direction is

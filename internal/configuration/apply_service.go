@@ -329,6 +329,7 @@ func unsupportedApplySettings(converter ConfigConverter, desired *DeviceConfigur
 		return nil, fmt.Errorf("failed to check converted config: %w", err)
 	}
 	// The converter carries no actions, so the round trip never sees them: unsupportedActions rules.
+	gen1InListOrder(back, desired, deviceType)
 	for _, diff := range NewConfigComparator().Compare(withoutRoutedMaxPower(withoutActions(desired), deviceType), back).Differences {
 		if diff.Actual == nil {
 			unsupported = append(unsupported, diff.Path)
@@ -370,23 +371,26 @@ func unsupportedApplySettings(converter ConfigConverter, desired *DeviceConfigur
 		unsupported = append(unsupported, "mqtt.server")
 	}
 
-	// The converted configuration holds no channel id: the list position is the channel that
-	// apply writes. A stated id that disagrees with its position would change another channel
-	// than the one the configuration names, so refuse it before the device is touched. An id
-	// left out decodes as 0 and cannot be told from a stated 0, so the rule is strict: every
-	// id equals its position. That also keeps the final verification honest, because the live
-	// configuration numbers its channels by position.
+	// The converted configuration holds no channel id: the place in it is the channel that
+	// apply writes (gen1Channels). An id that is not the channel its entry is written to would
+	// change another channel than the one the configuration names, so refuse it before the
+	// device is touched.
 	if desired.Relay != nil {
+		channels := gen1Channels(desired.Relay.Relays, gen1RelayCount(deviceType))
 		for i, relay := range desired.Relay.Relays {
-			if relay.ID != i {
+			if relay.ID != channels[i] {
 				unsupported = append(unsupported, fmt.Sprintf("relay.relays[%d].id", i))
 			}
 			unsupported = append(unsupported, unsupportedRelayValues(i, relay)...)
 		}
 	}
-	// A light channel's id is its position for the same reason.
+	// A light channel's id is held to its channel for the same reason.
 	if desired.Light != nil {
+		channels := gen1Channels(desired.Light.Lights, gen1LightCount(deviceType))
 		for i, light := range desired.Light.Lights {
+			if light.ID != channels[i] {
+				unsupported = append(unsupported, fmt.Sprintf("light.lights[%d].id", i))
+			}
 			switch {
 			case hasColorWhiteChannels(deviceType):
 				unsupported = append(unsupported, unsupportedRGBW2LightValues(i, light)...)
@@ -427,8 +431,8 @@ func unsupportedApplySettings(converter ConfigConverter, desired *DeviceConfigur
 
 // unsupportedInputs returns the input paths of desired that the round trip cannot see. A model
 // with no inputs refuses the whole section. A mode must be one the model's button types can
-// carry, and an id must equal its position for the same reason as a relay's: the list position is
-// the channel that gets written. The stored name, type and push actions need no rule here: the
+// carry, and an id must be the channel its entry is written to, as a relay's (gen1Channels). The
+// stored name, type and push actions need no rule here: the
 // converter drops them, so the round trip reports them.
 func unsupportedInputs(desired *DeviceConfiguration, deviceType string) []string {
 	if desired.Input == nil {
@@ -438,9 +442,10 @@ func unsupportedInputs(desired *DeviceConfiguration, deviceType string) []string
 		return []string{"input"}
 	}
 	var unsupported []string
+	channels := gen1Channels(desired.Input.Inputs, gen1InputCount(deviceType))
 	for i, input := range desired.Input.Inputs {
 		path := fmt.Sprintf("input.inputs[%d].", i)
-		if input.ID != i {
+		if input.ID != channels[i] {
 			unsupported = append(unsupported, path+"id")
 		}
 		if input.Mode != nil {

@@ -416,18 +416,18 @@ func TestUnsupportedApplySettings_RelayKeys(t *testing.T) {
 	assert.Empty(t, unsupported)
 }
 
-// The converted configuration carries no channel id: the list position is the channel. A
-// desired id that disagrees with its position would write another channel than the one named,
-// so the refusal check rejects it before the device is touched.
-func TestUnsupportedApplySettings_RelayIDMustMatchPosition(t *testing.T) {
+// The converted configuration carries no channel id: the place in it is the channel. An entry whose
+// id cannot be that place would write another channel than the one named, so the refusal check
+// rejects it before the device is touched.
+func TestUnsupportedApplySettings_RelayIDMustBeItsChannel(t *testing.T) {
 	converter := NewGen1Converter(nil)
 
-	wrongChannel := &DeviceConfiguration{Relay: &RelayConfig{Relays: []SingleRelayConfig{
+	loneLater := &DeviceConfiguration{Relay: &RelayConfig{Relays: []SingleRelayConfig{
 		{ID: 1, AutoOff: IntPtr(60)},
 	}}}
-	unsupported, err := unsupportedApplySettings(converter, wrongChannel, "SHSW-25", false)
+	unsupported, err := unsupportedApplySettings(converter, loneLater, "SHSW-25", false)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"relay.relays[0].id"}, unsupported)
+	assert.Empty(t, unsupported)
 
 	inOrder := &DeviceConfiguration{Relay: &RelayConfig{Relays: []SingleRelayConfig{
 		{ID: 0, AutoOff: IntPtr(60)},

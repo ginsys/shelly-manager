@@ -120,7 +120,7 @@ func TestCompareKeptReading_ToleranceAndSecondWordAreTheSame(t *testing.T) {
 	assert.Equal(t, LineSame, lineAt(t, gen2, "relay.relays.0.default_state").State)
 }
 
-// Apply pairs a second generation channel by its id and a first generation one by its position.
+// Apply pairs a channel of either generation by its id.
 func TestCompareKeptReading_ChannelsArePairedAsApplyPairsThem(t *testing.T) {
 	gen2 := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
 		Relay: &RelayConfig{Relays: []SingleRelayConfig{{ID: 1, Name: StringPtr("fan")}}},
@@ -141,11 +141,11 @@ func TestCompareKeptReading_ChannelsArePairedAsApplyPairsThem(t *testing.T) {
 	assert.Equal(t, LineSame, lineAt(t, gen1, "relay.relays.0.name").State)
 	assert.Equal(t, LineDiffers, lineAt(t, gen1, "relay.relays.1.name").State)
 
-	// The first channel set here is the device's first channel, whatever id is stored with it.
-	shifted := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
+	// A lone later channel is the device's channel of that id, whatever its place here.
+	lone := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
 		Relay: &RelayConfig{Relays: []SingleRelayConfig{{ID: 1, Name: StringPtr("lamp")}}},
 	}), keptGen1)
-	assert.Equal(t, LineSame, lineAt(t, shifted, "relay.relays.0.name").State)
+	assert.Equal(t, LineDiffers, lineAt(t, lone, "relay.relays.0.name").State)
 }
 
 // What verify leaves out of the comparison and the device reports is still what is set here.
