@@ -10,6 +10,7 @@ import {
   nullRemovedSecrets,
   savedSecretBaseline,
   setAt,
+  setOverride,
   sourceKey,
   subtreeApplicable,
   templateSchemaTarget,
@@ -53,6 +54,12 @@ describe('config-form paths', () => {
     const next = setAt(body, ['system', 'device', 'name'], 'plug')
     expect(next).toEqual({ mqtt: { enable: true }, system: { device: { name: 'plug' } } })
     expect(body).toEqual({ mqtt: { enable: true } })
+  })
+
+  // In a template the mask stands for the password the template above it has.
+  it('setOverride takes a mask typed over an inherited mask as no override', () => {
+    const inherited = { wifi: { password: '********' } }
+    expect(setOverride({}, inherited, ['wifi', 'password'], '********')).toEqual({})
   })
 
   it('deleteAt prunes parents that become empty', () => {

@@ -567,3 +567,134 @@ describe('the lines after a write from somewhere else', () => {
     expect(bar(wrapper).text()).toContain('1 change, not saved:')
   })
 })
+
+describe('what a save must not get wrong', () => {
+  const compared = (lines: unknown[] | null, inherited: Record<string, unknown> = {}) => ({
+    config: {}, sources: {}, inherited, inherited_sources: {},
+    comparison: lines && { read_at: '2026-12-01T10:00:00Z', differs: 0, lines },
+  }) as never
+  const portBox = (wrapper: VueWrapper<any>) => wrapper.find('tr[data-path="mqtt.port"] input')
+
+  it('keeps an empty password of the device that equals the template, when something typed over it is deleted', async () => {
+    saved = { wifi: { password: '' } }
+    api.getDesiredConfigNew.mockResolvedValue(compared([], { wifi: { password: '' } }))
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'wifi.password', 'x')
+    await type(wrapper, 'wifi.password', '')
+
+    expect(bar(wrapper).exists()).toBe(false)
+  })
+
+  it('takes the port box away once a port is typed into the server address', async () => {
+    api.getDesiredConfigNew.mockResolvedValue(compared([line('mqtt.port', { state: 'not_set', set: undefined })]))
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+    expect(portBox(wrapper).exists()).toBe(true)
+
+    await type(wrapper, 'mqtt.server', 'broker.example:8883')
+
+    expect(portBox(wrapper).exists()).toBe(false)
+  })
+
+  // Apply refuses these texts (apply_service.go), so no second port is offered beside them.
+  it.each(['2001:db8::1', '[fd00::1]'])('gives no port box beside the address %s', async (server) => {
+    saved = { mqtt: { server } }
+    api.getDesiredConfigNew.mockResolvedValue(compared(null))
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+
+    expect(portBox(wrapper).exists()).toBe(false)
+  })
+
+  it('keeps the box of a port the body holds beside an address with a port, so it can be reset', async () => {
+    saved = { mqtt: { server: 'broker.example:8883', port: 1883 } }
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+    expect(portBox(wrapper).exists()).toBe(true)
+
+    await cell(wrapper, 'mqtt.port', 'set').get('[data-action="reset"]').trigger('click')
+    await flushPromises()
+
+    expect(portBox(wrapper).exists()).toBe(false)
+    expect(bar(wrapper).text()).toContain('MQTT › Port: 1883 → ')
+  })
+
+  it('gives an empty box, not the old text, after a value removed elsewhere is discarded', async () => {
+    api.getDesiredConfigNew.mockResolvedValueOnce(compared([line('mqtt.server', { set: 'broker.example' })]))
+    api.getDesiredConfigNew.mockResolvedValue(compared([]))
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    saved = { wifi: { password: '********' } }
+
+    await save(wrapper)
+    await wrapper.get('[data-testid="discard-changes"]').trigger('click')
+    await flushPromises()
+
+    expect(box(wrapper, 'mqtt.server').element.value).toBe('')
+  })
+
+  it('does not reset a number while what is typed is no number yet', async () => {
+    saved = { mqtt: { server: 'broker.example', port: 8883 } }
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+    const input = box(wrapper, 'mqtt.port')
+    Object.defineProperty(input.element, 'validity', { value: { badInput: true }, configurable: true })
+
+    await input.setValue('')
+
+    expect(bar(wrapper).exists()).toBe(false)
+    expect(cell(wrapper, 'mqtt.port', 'set').get('.field-error').text()).toBe('Enter a complete number.')
+    await type(wrapper, 'mqtt.server', 'other.example')
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+
+    Object.defineProperty(input.element, 'validity', { value: { badInput: false }, configurable: true })
+    await wrapper.get('[data-testid="discard-changes"]').trigger('click')
+    await flushPromises()
+    expect(cell(wrapper, 'mqtt.port', 'set').find('.field-error').exists()).toBe(false)
+  })
+
+  it.each([
+    ['it is reset', async (wrapper: VueWrapper<any>) => cell(wrapper, 'mqtt.port', 'set').get('[data-action="reset"]').trigger('click')],
+    ['a whole number is typed', async (wrapper: VueWrapper<any>) => {
+      Object.defineProperty(box(wrapper, 'mqtt.port').element, 'validity', { value: { badInput: false }, configurable: true })
+      await box(wrapper, 'mqtt.port').setValue('1884')
+    }],
+  ])('lets Save on again after an incomplete number once %s', async (_name, act) => {
+    saved = { mqtt: { server: 'broker.example', port: 8883 } }
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    Object.defineProperty(box(wrapper, 'mqtt.port').element, 'validity', { value: { badInput: true }, configurable: true })
+    await box(wrapper, 'mqtt.port').setValue('')
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+
+    await act(wrapper)
+    await flushPromises()
+
+    expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
+  })
+
+  it('forgets a half-typed port once its box is gone', async () => {
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+    Object.defineProperty(box(wrapper, 'mqtt.port').element, 'validity', { value: { badInput: true }, configurable: true })
+    await box(wrapper, 'mqtt.port').setValue('')
+
+    await type(wrapper, 'mqtt.server', 'other.example:8883')
+
+    expect(portBox(wrapper).exists()).toBe(false)
+    expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
+  })
+
+  it('keeps Save off on what the form refuses when the table has no schema', async () => {
+    vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('no answer'))
+    const { wrapper } = await mountTab()
+    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
+    const editor = wrapper.getComponent({ name: 'ConfigEditor' })
+
+    editor.vm.$emit('update:modelValue', { ...SAVED, mqtt: { enable: true } })
+    editor.vm.$emit('update:valid', false)
+    await flushPromises()
+
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+  })
+})

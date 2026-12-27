@@ -145,7 +145,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import type { SchemaProperty } from '@/api/typedConfig'
 import {
   clone,
@@ -188,6 +188,7 @@ const props = defineProps<Props>()
 const emit = defineEmits<{
   set: [path: ConfigPath, value: any]
   reset: [path: ConfigPath]
+  incomplete: [path: ConfigPath, now: boolean]
 }>()
 
 const key = computed(() => pathKey(props.path))
@@ -358,8 +359,16 @@ function onUseDefault() {
   emit('set', props.path, clone(props.schema.default))
 }
 
+// The box is gone with its half-typed text when its group closes.
+let incomplete = false
+onBeforeUnmount(() => { if (incomplete && props.bare) emit('incomplete', props.path, false) })
+
 function onNumberInput(input: HTMLInputElement) {
   draft.value = input.value
+  // "1e" or "-" reads as empty, and is no wish to remove the value.
+  incomplete = input.validity.badInput
+  if (props.bare) emit('incomplete', props.path, incomplete)
+  if (incomplete) return
   if (input.value === '') {
     emit('reset', props.path)
     return
