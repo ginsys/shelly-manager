@@ -262,8 +262,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
   Overrides" write one body, and one bar (`components/config/SettingsChangeBar.vue`) names each change and saves it.
   A line's box is `ConfigSchemaField` with `bare`; lists, settings apply cannot write, keys the schema does not name
   and values that another setting puts there have none. A channel's row (relay, input, light) is known by the
-  channel id, never by its place in the list, so what is typed stays with its channel; a list whose places have no
-  id of their own keeps its places and has no boxes.
+  channel id, never by its place in the list, so what is typed stays with its channel; in a list whose ids are all
+  0 the place is the id, as for the server, and a list in which two entries share an id has no boxes.
 
 - **Open changes survive a refresh** (ginsys/shelly-manager#855). The page reloads the saved overrides into its body
   only while nothing is changed. If the saved overrides change under open changes (a rollback does this), they are
