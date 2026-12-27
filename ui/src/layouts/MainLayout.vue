@@ -326,15 +326,19 @@ const showBreadcrumb = computed(() => {
   background: rgba(96, 165, 250, 0.1);
 }
 
-/* With a key set there are two key buttons: closer links keep one row from 1280px on,
-   also where a browser draws the text wider. */
+/* One row from 1280px on, also where a computer draws wider letters: less room between the
+   parts, and closer links where a key set adds a second button. */
 @media (min-width: 769px) and (max-width: 1399px) {
-  .topbar.has-key .nav {
+  .brand {
+    margin-right: 16px;
+  }
+
+  .nav {
     gap: 2px;
   }
 
   .topbar.has-key .nav :deep(.nav-link) {
-    padding: 8px 12px;
+    padding: 8px 10px;
   }
 }
 
