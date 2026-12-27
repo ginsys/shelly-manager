@@ -76,9 +76,20 @@ func comparableChannelMaxPower(desired *DeviceConfiguration, live json.RawMessag
 
 	relays := make([]SingleRelayConfig, channels)
 	copy(relays, relay.Relays)
+	// A channel that no entry names is added with the next id the list leaves free: the list may
+	// name only a later channel.
+	named := make(map[int]bool, len(relay.Relays))
+	for _, entry := range relay.Relays {
+		named[entry.ID] = true
+	}
+	free := 0
 	for i := range relays {
 		if i >= len(relay.Relays) {
-			relays[i].ID = i
+			for named[free] {
+				free++
+			}
+			relays[i].ID = free
+			free++
 		}
 		if relays[i].MaxPower == nil {
 			relays[i].MaxPower = IntPtr(*desired.PowerMetering.MaxPower)

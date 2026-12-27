@@ -484,9 +484,9 @@ func TestConfigComparator_PairsChannelsByIDOnlyOnRequest(t *testing.T) {
 	assert.False(t, NewConfigComparator().Compare(desired, actual).Match, "position 0 is compared with position 0")
 }
 
-// A Gen1 channel's id is its position, so Gen1 verify stays positional: desired channel 1 is not
-// verified against the Gen1 device's channel 0 by id.
-func TestVerifyConfig_Gen1StaysPositional(t *testing.T) {
+// A Gen1 device reports its channels in order, so their ids are their places: a desired channel 1 is
+// verified against the device's channel 1, wherever it stands in the desired list.
+func TestVerifyConfig_Gen1PairsChannelsByID(t *testing.T) {
 	client := newVerifyTestClient()
 	client.currentRaw = json.RawMessage(`{"relays":[{"name":"a"},{"name":"b"}]}`)
 	desired := &DeviceConfiguration{Relay: &RelayConfig{Relays: []SingleRelayConfig{{ID: 1, Name: StringPtr("b")}}}}
@@ -494,12 +494,7 @@ func TestVerifyConfig_Gen1StaysPositional(t *testing.T) {
 	result, err := NewConfigVerifier(NewGen1Converter(nil), nil).VerifyConfig(context.Background(), client, desired, "SHSW-25")
 
 	require.NoError(t, err)
-	assert.False(t, result.Match, "position 0 holds a, not b")
-	var paths []string
-	for _, difference := range result.Differences {
-		paths = append(paths, difference.Path)
-	}
-	assert.Contains(t, paths, "relay.relays.0.name")
+	assert.True(t, result.Match, "differences: %+v", result.Differences)
 }
 
 // The mode lives on the input, so the read-back may only build an input the device reports. A

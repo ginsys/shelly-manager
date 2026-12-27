@@ -94,13 +94,13 @@ type ConfigComparator struct {
 	rules []FieldCompareRule
 
 	// byID pairs the elements of a list that carry a unique id with the element of the same id,
-	// not the one at the same position. Without it every list is compared by position, which is
-	// what Gen1 needs: a Gen1 channel's id is its position.
+	// not the one at the same position. Without it every list is compared by position.
 	byID bool
 }
 
-// NewChannelIDConfigComparator creates a comparator that pairs channels by id. A Gen2 device
-// reports the channels it has, so a desired channel 1 must meet channel 1 and not the first one.
+// NewChannelIDConfigComparator creates a comparator that pairs channels by id. A device reports the
+// channels it has, so a desired channel 1 must meet channel 1 and not the first one. A list that
+// repeats an id is compared by place.
 func NewChannelIDConfigComparator() *ConfigComparator {
 	return &ConfigComparator{rules: defaultCompareRules, byID: true}
 }

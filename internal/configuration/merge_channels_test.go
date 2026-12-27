@@ -89,8 +89,8 @@ func TestMergeConfigurations_OverrideForAnIdTheTemplateLacksIsInsertedInIdOrder(
 }
 
 // A lower layer that holds only channel 1, under a layer with channels 0 and 1, must give the list
-// 0, 1: the Gen1 apply requires each channel's id to equal its position. Channel 0 takes nothing from
-// channel 1's lower-layer settings.
+// 0, 1: the merged list is in id order. Channel 0 takes nothing from channel 1's lower-layer
+// settings.
 func TestMergeConfigurations_ChannelFromALowerLayerKeepsIdOrder(t *testing.T) {
 	result, relays := mergeRelays(t,
 		relayLayer("lower", SingleRelayConfig{ID: 1, AutoOn: IntPtr(30)}),

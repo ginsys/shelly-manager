@@ -55,7 +55,7 @@ type LightConfig struct {
 	Lights []SingleLightConfig `json:"lights,omitempty"`
 }
 
-// SingleLightConfig is one light channel. A list element's id is its position.
+// SingleLightConfig is one light channel. A list element's id names its channel.
 type SingleLightConfig struct {
 	ID int `json:"id"`
 
