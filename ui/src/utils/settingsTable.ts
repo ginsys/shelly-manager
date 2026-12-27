@@ -33,19 +33,30 @@ export const valueText = (value: unknown): string => {
 
 const isPosition = (key: string) => /^\d+$/.test(key)
 
-// "Relay 0: lamp" for the channel that path stands in, '' outside a list.
-function channelName(path: string, line?: ComparisonLine): string {
+// "relay.relays.1" for a path inside a channel, '' outside a list.
+function channelOf(path: string): string {
   const keys = path.split('.')
   const at = keys.findIndex(isPosition)
-  if (at < 1) return ''
-  const kind = formatLabel(keys[at - 1]).replace(/s$/, '')
-  const id = line?.item ?? Number(keys[at])
+  return at < 1 ? '' : keys.slice(0, at + 1).join('.')
+}
+
+// What the server says which channel stands at a place; its number need not be its position.
+type Channels = Map<string, ComparisonLine>
+
+// "Relay 0: lamp" for the channel that path stands in, '' outside a list.
+function channelName(path: string, channels: Channels): string {
+  const at = channelOf(path)
+  if (!at) return ''
+  const keys = at.split('.')
+  const kind = formatLabel(keys[keys.length - 2]).replace(/s$/, '')
+  const line = channels.get(at)
+  const id = line?.item ?? Number(keys[keys.length - 1])
   return line?.name ? `${kind} ${id}: ${line.name}` : `${kind} ${id}`
 }
 
-function rowName(path: string, schema: ConfigSchema | null, line?: ComparisonLine): Pick<TableRow, 'name' | 'short'> {
+function rowName(path: string, schema: ConfigSchema | null, channels: Channels): Pick<TableRow, 'name' | 'short'> {
   const keys = path.split('.')
-  const channel = channelName(path, line)
+  const channel = channelName(path, channels)
   // Below a channel the name starts at the channel; else below the section, which the group names.
   const from = channel ? keys.findIndex(isPosition) + 1 : Math.min(1, keys.length - 1)
   const names = keys.slice(from).map((key, i) => schemaAt(keys.slice(0, from + i + 1).join('.'), schema)?.title || formatLabel(key))
@@ -94,22 +105,33 @@ export function tableGroups(
   const titleOf = (key: string) => schemaRoot(schema)?.properties?.[key]?.title || formatLabel(key)
   for (const key of Object.keys(schema?.properties ?? {})) group(key, titleOf(key))
   const also: TableRow[] = []
+  const channels: Channels = new Map()
+  for (const line of lines.values()) {
+    if (line.item !== undefined) channels.set(channelOf(line.path), line)
+  }
 
   const channelGone = [...lines.values()].filter((line) => line.why === 'not_on_device').map((line) => line.path)
+  // A Shelly 2.5 keeps the model-wide power limit per channel; where those lines say it is set, the
+  // model-wide setting must not read "Not set".
+  const limitPerChannel = [...lines.values()].some((line) =>
+    /^relay\.relays\.\d+\.max_power$/.test(line.path) && line.state !== 'not_set')
   const paths = new Set([...schemaPaths(schemaRoot(schema), '', positions), ...lines.keys()])
   for (const path of paths) {
     const line = lines.get(path)
     // A channel or section that the device does not have is one line, not one per setting.
     if (!line && channelGone.some((gone) => path.startsWith(`${gone}.`))) continue
+    // The server leaves out the line that only labels a channel, so no line does not mean "Not set".
+    if (!line && channelOf(path) && /\.(id|name|index)$/.test(path)) continue
+    if (!line && limitPerChannel && path === 'power_metering.max_power') continue
     const node = schemaAt(path, schema)
     // A section or a channel list itself is no setting, unless the server says something about it.
     if (!line && (node?.properties || node?.items?.properties)) continue
     const whole = line?.why === 'not_on_device' && /(^[^.]+|\.\d+)$/.test(path)
-      ? channelName(path, line) || titleOf(path)
+      ? channelName(path, channels) || titleOf(path)
       : ''
     const row: TableRow = {
       path,
-      ...(whole ? { name: whole, short: whole } : rowName(path, schema, line)),
+      ...(whole ? { name: whole, short: whole } : rowName(path, schema, channels)),
       description: node?.description,
       state: line?.state ?? unlisted,
       line,
@@ -134,7 +156,7 @@ export function groupState(rows: TableRow[]): string {
   if (differs > 0) return `${differs} ${differs === 1 ? 'differs' : 'differ'}`
   if (count('not_read') > 0) return 'Not read yet'
   const unchecked = rows.filter((row) => row.state === 'not_checked')
-  const passwords = unchecked.every((row) => row.line?.secret)
+  const passwords = unchecked.every((row) => row.line?.secret && !row.line.why)
   const left = unchecked.length === 0 ? ''
     : passwords ? (unchecked.length === 1 ? 'password not checked' : `${unchecked.length} passwords not checked`)
       : `${unchecked.length} not checked`
@@ -150,14 +172,4 @@ export const STATE_WORDS: Record<LineState, string> = {
   not_set: 'Not set here',
   not_checked: 'Not checked',
   not_read: 'Not read yet',
-}
-
-// The live check of the page compares the actions of the device, which a reading does not hold. An
-// action that it names differs; its address is never shown.
-export function withLiveActions(comparison: KeptComparison | null, liveDiffs: string[]): KeptComparison | null {
-  if (!comparison) return null
-  const named = (path: string) => liveDiffs.some((diff) => diff === path || path.startsWith(`${diff}.`) || diff.startsWith(`${path}.`))
-  const lines = comparison.lines.map((line): ComparisonLine =>
-    line.why === 'not_in_reading' && named(line.path) ? { ...line, state: 'differs' } : line)
-  return { ...comparison, lines, differs: lines.filter((line) => line.state === 'differs').length }
 }

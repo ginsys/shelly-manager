@@ -158,6 +158,7 @@
       :apply-busy="shownAfterApply?.busy"
       @read="handleRead"
       @shown="handleShown"
+      @extra="handleExtra"
     />
 
     <div v-if="showAddTemplate" class="modal-overlay" @click.self="closeAddTemplate">
@@ -347,10 +348,13 @@ const readingExtra = ref<Record<string, unknown> | null>(null)
 
 // The date of the reading the card shows.
 let shownDate: string | null | undefined
-function handleShown(date: string | null, extra?: unknown) {
+function handleShown(date: string | null) {
   shownDate = date
-  readingExtra.value = isSettings(extra) ? extra : null
   readingShown(deviceId.value, date)
+}
+
+function handleExtra(values: unknown) {
+  readingExtra.value = isSettings(values) ? values : null
 }
 
 // "Read from device".
@@ -500,7 +504,7 @@ async function handleApply() {
         deviceId: String(id),
         text:
           'Applied, unconfirmed: the device may have changed network and has not answered since. ' +
-          'Find the device on its new network, then verify it.',
+          'Find the device on its new network, then press "Read again" and look at the settings table.',
       }
     } else if (result.success) {
       outcome = {

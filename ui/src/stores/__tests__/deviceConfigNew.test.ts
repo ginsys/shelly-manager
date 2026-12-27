@@ -530,6 +530,17 @@ describe('DeviceConfigNew Store', () => {
 
       expect(store.comparison).toBeNull()
     })
+
+    it('is given up where the configuration cannot be loaded', async () => {
+      const store = useDeviceConfigNewStore()
+      mockApi.getDesiredConfigNew.mockResolvedValueOnce(desired(comparison('a')))
+      await store.fetchDesired(123)
+      mockApi.getDesiredConfigNew.mockRejectedValueOnce(new Error('down'))
+
+      await expect(store.fetchDesired(123)).rejects.toThrow('down')
+
+      expect(store.comparison).toBeNull()
+    })
   })
 
   describe('reset', () => {
