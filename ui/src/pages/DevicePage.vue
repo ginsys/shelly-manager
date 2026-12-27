@@ -53,6 +53,7 @@
                 :key="d.id"
                 :device="d"
                 :shown="tab === 'overview'"
+                :saved="nameSaved"
                 :reload="fetchDevice"
                 :page-error="setActionError"
               />
@@ -73,7 +74,7 @@
           :status-read="statusRead"
           :energy="energy"
           :energy-read="energyRead"
-          :asked-at="liveSeenAt"
+          :asked-at="status ? liveSeenAt : null"
           @refresh="fetchData"
         />
 
@@ -87,15 +88,18 @@
             No desired configuration yet: add a template or overrides
           </div>
           <template v-else-if="drift?.differences?.length">
-            <p v-for="change in drift.differences.slice(0, 3)" :key="change.path" data-testid="difference">
-              <strong>{{ settingName(change.path, schema, undefined, change.expected) }}</strong>:
-              <template v-if="isHidden(change)">changed, not shown.</template>
+            <p v-for="change in spelled" :key="change.path" data-testid="difference">
+              <strong>{{ settingName(change.path, schema, wanted, change.expected) }}</strong>:
+              <template v-if="writtenAs(change) === 'secret'">changed, not shown.</template>
+              <template v-else-if="writtenAs(change) === 'section'">differs, not shown here.</template>
               <template v-else>
                 wanted now <ConfigValue :value="change.expected" :path="change.path" :schema="schemaAt(change.path, schema)" />,
                 the device has <ConfigValue :value="change.actual" :path="change.path" :schema="schemaAt(change.path, schema)" />.
               </template>
             </p>
-            <p v-if="drift.differences.length > 3" class="hint">{{ drift.differences.length - 3 }} more on the Settings tab.</p>
+            <p v-if="drift.differences.length > spelled.length" class="hint">
+              {{ spelled.length ? `${drift.differences.length - spelled.length} more. ` : '' }}Verify Device on the Settings tab lists them all.
+            </p>
           </template>
           <p v-if="lastRead" class="hint">Last read from the device {{ formatDate(lastRead) }}.</p>
           <p><router-link :to="`/devices/${route.params.id}/settings`">Open Settings →</router-link></p>
@@ -195,9 +199,10 @@ import DeviceSettingsTab from './DeviceSettingsTab.vue'
 import { useDeviceConfigNewStore } from '../stores/deviceConfigNew'
 import { usePageError } from '../composables/useNotice'
 import { shownDeviceStatus } from '../utils/deviceStatus'
-import { generationName, readLogin } from '../utils/deviceSettings'
+import { generationName, readLogin, unreadable, writtenAs } from '../utils/deviceSettings'
+import { getDesiredConfigNew } from '../api/configNew'
 import { describeReadFailure } from '../utils/readFailure'
-import { isHidden, schemaAt, settingName } from '../utils/reading'
+import { schemaAt, settingName } from '../utils/reading'
 import type { Device } from '../api/types'
 import type { DeviceStatus, DeviceEnergy } from '../api/devices'
 import type { ConfigDrift } from '../api/deviceConfig'
@@ -253,6 +258,7 @@ const capabilityNames = ref<string[]>([])
 const capabilities = computed(() => capabilityNames.value.map((key) => capabilityLabels[key] ?? key))
 
 const login = computed(() => {
+  if (!d.value.id || unreadable(d.value.settings)) return 'Not known'
   const { username, password } = readLogin(d.value.settings)
   if (!username) return 'No login stored'
   return password ? `${username} · password stored` : `${username} · no password`
@@ -281,6 +287,18 @@ async function fetchDevice() {
   }
 }
 
+// What a save stored shows at once: the read that follows may fail.
+function nameSaved(saved: Device) {
+  d.value = { ...d.value, name: saved.name, updated_at: saved.updated_at }
+}
+
+// The desired configuration, whose list items the paths of the differences point at. Without it a
+// list item is not written: it could be given another one's number.
+const wanted = ref<unknown>(null)
+const inList = (path: string) => /\.\d+(\.|$)/.test(path)
+const spelled = computed(() =>
+  (drift.value?.differences ?? []).filter((change) => wanted.value || !inList(change.path)).slice(0, 3))
+
 // Only the newest drift check may change the card, whether it succeeds, fails or is still running.
 let driftReadSeq = 0
 
@@ -290,7 +308,11 @@ async function fetchDrift() {
   try {
     const id = route.params.id as string
     const fetched = await detectConfigDrift(id, abortController.signal)
+    const desired = fetched.differences?.some((change) => inList(change.path))
+      ? await getDesiredConfigNew(id).then((read) => read.config, () => null)
+      : null
     if (seq !== driftReadSeq) return
+    wanted.value = desired
     drift.value = fetched
     driftFailure.value = null
     // The names of the settings, for the sentences.

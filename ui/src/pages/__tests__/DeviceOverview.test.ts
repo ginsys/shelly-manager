@@ -19,7 +19,9 @@ vi.mock('@/api/deviceConfig', () => ({
   getTypedReading: vi.fn(),
 }))
 vi.mock('@/api/typedConfig', () => ({ getDeviceCapabilities: vi.fn(), getConfigSchema: vi.fn() }))
+vi.mock('@/api/configNew', () => ({ getDesiredConfigNew: vi.fn() }))
 
+import { getDesiredConfigNew } from '../../api/configNew'
 import { getDevice, getDeviceStatus, getDeviceEnergy } from '../../api/devices'
 import { detectConfigDrift, getStoredDeviceConfig, getTypedReading } from '../../api/deviceConfig'
 import { getDeviceCapabilities, getConfigSchema } from '../../api/typedConfig'
@@ -72,6 +74,76 @@ describe('the Overview of a device', () => {
     vi.mocked(getTypedReading).mockResolvedValue({ configuration: {} } as never)
     vi.mocked(getDeviceCapabilities).mockResolvedValue({ capabilities: ['relay', 'power_metering'] } as never)
     vi.mocked(getConfigSchema).mockResolvedValue({ properties: {} } as never)
+    vi.mocked(getDesiredConfigNew).mockResolvedValue({ config: {}, sources: {} } as never)
+  })
+
+  const lines = (card: { findAll: (s: string) => { text: () => string }[] }) =>
+    card.findAll('[data-testid="difference"]').map((line) => line.text().replace(/\s+/g, ' '))
+  const differ = (...differences: { path: string; expected: unknown; actual: unknown }[]) =>
+    vi.mocked(detectConfigDrift).mockResolvedValue({ hasDrift: true, driftFields: differences.map((d) => d.path), differences })
+
+  it('shows no value of a secret or of a whole section', async () => {
+    differ(
+      { path: 'mqtt', expected: { server: 'broker', pass: 'made-up-one' }, actual: null },
+      { path: 'wifi.ap.key', expected: 'made-up-two', actual: 'made-up-three' },
+      { path: 'actions.0.secret_urls', expected: '[redacted]', actual: '[redacted]' },
+    )
+    const { card } = await open()
+
+    expect(lines(card('settings-card'))).toEqual([
+      'Mqtt: differs, not shown here.',
+      'Wifi › Ap › Key: changed, not shown.',
+      'Actions › Item 0 › Secret urls: changed, not shown.',
+    ])
+    expect(card('settings-card').text()).not.toContain('made-up')
+  })
+
+  it('shows a list of plain values', async () => {
+    differ({ path: 'system.lat_lon', expected: [1, 2], actual: [3, 4] })
+    const { card } = await open()
+
+    expect(lines(card('settings-card'))[0]).not.toContain('not shown')
+  })
+
+  // A second-generation device may have relay 1 alone: the path holds its position among the wanted ones.
+  it('names a relay by its id in the desired configuration', async () => {
+    differ({ path: 'relay.relays.0.default_state', expected: 'on', actual: 'off' })
+    vi.mocked(getDesiredConfigNew).mockResolvedValue({ config: { relay: { relays: [{ id: 1, name: 'Lamp' }] } } } as never)
+    const { card } = await open()
+
+    expect(lines(card('settings-card'))[0]).toContain('Item 1: Lamp')
+  })
+
+  it('names no setting where the desired configuration could not be read', async () => {
+    differ({ path: 'relay.relays.0.default_state', expected: 'on', actual: 'off' })
+    vi.mocked(getDesiredConfigNew).mockRejectedValue(new Error('no'))
+    const { card } = await open()
+
+    expect(card('settings-card').text()).toContain('1 setting differs')
+    expect(lines(card('settings-card'))).toEqual([])
+  })
+
+  it('gives no time for a status the device did not give', async () => {
+    const { card } = await open()
+    expect(card('now-card').text()).toContain('asked from the device')
+    vi.mocked(getDeviceStatus).mockRejectedValue(new Error('no answer'))
+
+    await card('now-card').get('button').trigger('click')
+    await flushPromises()
+
+    expect(card('now-card').text()).not.toContain('asked from the device')
+  })
+
+  it.each([
+    ['the record could not be read', () => vi.mocked(getDevice).mockRejectedValue(new Error('no'))],
+    ['the stored settings are masked whole', () => vi.mocked(getDevice).mockResolvedValue({ ...device, settings: '********' })],
+  ])('does not say there is no login where %s', async (_why, arrange) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    arrange()
+    const { card } = await open()
+
+    expect(card('reaches-card').text()).toContain('Not known')
+    expect(card('reaches-card').text()).not.toContain('No login stored')
   })
 
   it('names the device by its facts', async () => {
@@ -142,17 +214,17 @@ describe('the Overview of a device', () => {
         { path: 'wifi.password', expected: '********', actual: '********' },
       ],
     })
-    const { wrapper, card } = await open()
+    const { card } = await open()
 
     const settings = card('settings-card')
     expect(settings.text()).toContain('2 settings differ')
-    const lines = settings.findAll('[data-testid="difference"]').map((line) => line.text().replace(/\s+/g, ' '))
-    expect(lines).toEqual([
+    expect(lines(settings)).toEqual([
       'Led › Power indication: wanted now No, the device has Yes.',
       'Wifi › Password: changed, not shown.',
     ])
     expect(settings.text()).not.toContain('**')
-    expect(wrapper.findAllComponents(RouterLinkStub).map((link) => link.props('to'))).toContain('/devices/7/settings')
+    // The card's own link: the Settings tab of the page leads there too.
+    expect(settings.findAllComponents(RouterLinkStub).map((link) => link.props('to'))).toEqual(['/devices/7/settings'])
   })
 
   it('counts the differences it does not spell out', async () => {
@@ -161,7 +233,7 @@ describe('the Overview of a device', () => {
     const { card } = await open()
 
     expect(card('settings-card').findAll('[data-testid="difference"]')).toHaveLength(3)
-    expect(card('settings-card').text()).toContain('2 more on the Settings tab.')
+    expect(card('settings-card').text()).toContain('2 more. Verify Device on the Settings tab lists them all.')
   })
 
   it('shows how the device is reached, with the login card behind change', async () => {

@@ -88,6 +88,7 @@ describe('the name on the device page', () => {
     vi.mocked(getDeviceEnergy).mockRejectedValue(new Error('offline'))
     vi.mocked(detectConfigDrift).mockRejectedValue(new Error('none'))
     vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
+    vi.mocked(updateDevice).mockImplementation(async (_id, data) => ({ ...device, ...data }) as never)
   })
 
   it('is the one thing to change on This device, named as the name in Shelly Manager', async () => {
@@ -218,6 +219,21 @@ describe('the name on the device page', () => {
     expect(page.wrapper.text()).not.toContain('the device changed meanwhile')
     expect(notice.value?.message).toContain('the device changed meanwhile')
     dismissNotice()
+  })
+
+  it('keeps the saved name where the device cannot be read again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(updateDevice).mockResolvedValueOnce({ ...device, name: 'Kitchen plug', updated_at: 'after' })
+    const page = await openPage()
+    vi.mocked(getDevice).mockRejectedValue(new Error('no'))
+
+    await page.input().setValue('Kitchen plug')
+    await save(page)
+
+    expect(page.input().element.value).toBe('Kitchen plug')
+    await page.input().setValue('Cellar plug')
+    await save(page)
+    expect(vi.mocked(updateDevice).mock.calls[1]).toEqual(['7', { name: 'Cellar plug', updated_at: 'after' }])
   })
 
   it('does not ask the device again after a changed name', async () => {
