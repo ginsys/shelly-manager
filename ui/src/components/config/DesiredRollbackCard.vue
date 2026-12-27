@@ -15,7 +15,7 @@
           <span v-else-if="earliest">Earliest stored version</span>
           <span v-else-if="!changes">What changed is not known</span>
           <span v-else-if="changes.length === 0">No difference to show; secrets are not compared</span>
-          <ChangeList v-else :items="changes" :schema="schema" :reading="text" />
+          <ChangeList v-else :items="changes" :schema="schema ?? null" :reading="text" />
           <div class="hint">Version {{ v.id }}<template v-if="v.restored_from">, restored from version {{ v.restored_from }}</template></div>
         </div>
         <span v-if="v.id === wanted" class="wanted" data-testid="version-wanted">wanted now</span>

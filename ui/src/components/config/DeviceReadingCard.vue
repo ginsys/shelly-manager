@@ -71,12 +71,14 @@ import CreateTemplateFromImportDialog from './CreateTemplateFromImportDialog.vue
 import {
   getStoredDeviceConfig,
   getTypedReading,
+  type ReadingChange,
   type SinceBefore,
   type StoredDeviceConfig,
 } from '@/api/deviceConfig'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import { isSettings } from '@/utils/config-form'
-import { formReading, isHidden, schemaAt, settingName } from '@/utils/reading'
+import { formReading, schemaAt, settingName } from '@/utils/reading'
+import { MASK } from '@/utils/templateFromImport'
 
 // The last reading of one device, from the stored row. The page reads the device and keys this card by
 // the device, so a late answer for the device shown before reaches a card that is gone.
@@ -104,6 +106,8 @@ const showFromImport = ref(false)
 
 // Only a row that a read wrote is a reading: an edit and a restore leave it "pending".
 const hasReading = computed(() => stored.value?.sync_status === 'synced')
+
+const isHidden = (change: ReadingChange) => change.expected === MASK || change.actual === MASK
 
 const messageOf = (e: any, fallback: string): string => e?.response?.data?.error?.message || e?.message || fallback
 

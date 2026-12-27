@@ -128,7 +128,7 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 | `/` | Devices | top bar, Device page |
 | `/devices/:id` | Device page, Overview tab (status, energy, drift, capabilities, login, rename, control) | Devices, Drift reports, Task details |
 | `/devices/:id/settings` | Device page, Settings tab (templates, overrides, apply, verify, last reading of the device and create template from it) | the tabs of the device page |
-| `/devices/:id/history` | Device page, History tab (desired configuration versions and rollback, history) | the tabs of the device page |
+| `/devices/:id/history` | Device page, History tab (what was set here with rollback, what the device had) | the tabs of the device page |
 | `/templates` | Configuration templates | top bar, Template detail |
 | `/templates/common-settings` | Common settings (compare the imports of several devices, save what they share as a template) | Templates |
 | `/templates/:id` | Template detail | Templates |
@@ -229,16 +229,18 @@ page imports still counts. The Playwright spec is what proves the links are rend
   ![New drift schedule with chosen devices and nothing chosen: Save waits](images/drift-schedule-form-chosen.png)
   ![A schedule card with its recent runs open](images/drift-schedules-recent-runs.png)
 
-- **Rolling the desired configuration back** (ginsys/shelly-manager#775). The "Desired configuration versions"
+- **Rolling the desired configuration back** (ginsys/shelly-manager#775). The "What was set here"
   card on the History tab of the device page (`components/config/DesiredRollbackCard.vue`) lists the versions that
   `GET /devices/{id}/desired-config/history` returns and rolls one back with `POST
   /devices/{id}/config/new/rollback`. The confirm shows the difference with the current desired configuration
   (`utils/desiredDiff.ts`; secrets are not compared), the templates that are detached and the way back. A 409
   with paths keeps the dialog open with one input per path, and the typed secrets live in that dialog only.
-  Roll back is off while the overrides editor is open and until the page has read the current configuration, and
+  "Go back to this" is off while the overrides editor is open and until the page has read the current configuration, and
   the card reads its versions again each time the page finishes a read, and a failed read leaves the list it
   already shows. A rollback sends nothing to the device; while the
-  page is open, its difference check then reads the device, and the operator applies. The History card below it lists the configuration history, not these versions.
+  page is open, its difference check then reads the device, and the operator applies. The "What the device had"
+  card beside it lists the reads (`source` `import`) from the configuration history; other records are in a closed
+  line below both.
 
   ![The History tab of the device page](images/device-page-history.png)
 

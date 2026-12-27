@@ -170,7 +170,14 @@ record (online while it was seen recently) and whether a difference was found, a
 - **Overview**: the facts of the device, its live state, the Device Login card and **Rename**.
 - **Settings** (`/devices/:id/settings`): templates, overrides, the desired configuration, **Apply Config** and the
   section **On the device**.
-- **History** (`/devices/:id/history`): the desired configuration versions with rollback, and the history.
+- **History** (`/devices/:id/history`): two columns.
+  - **What was set here**: the versions of the desired configuration, newest first, each with what it changed.
+    **Go back to this** rolls back to a version. **wanted now** marks the newest one where it is what Shelly Manager
+    is set to send; it does not say what the device has.
+  - **What the device had**: the first read and each read that found a change. Where a change cannot be named in the
+    words of the form, the device's own names are shown.
+  - Anything else that was stored (a template, an edit, settings that a read replaced) is under **Other stored
+    records**.
 
 An edit that is not saved stays while you look at another tab. It is dropped when you leave the device page. The old
 addresses `/devices/:id/config` and `/devices/:id/config/history` open the tab that holds what they showed.
