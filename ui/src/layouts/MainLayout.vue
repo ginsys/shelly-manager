@@ -1,6 +1,6 @@
 <template>
   <div class="layout-root" data-testid="app">
-    <header class="topbar" data-testid="header">
+    <header class="topbar" :class="{ 'has-key': hasSessionKey }" data-testid="header">
       <div class="brand" data-testid="brand">Shelly Manager</div>
       <nav class="nav" data-testid="navigation">
         <router-link
@@ -324,6 +324,18 @@ const showBreadcrumb = computed(() => {
 .nav :deep(.nav-link.router-link-active) {
   color: #60a5fa;
   background: rgba(96, 165, 250, 0.1);
+}
+
+/* With a key set there are two key buttons: closer links keep one row from 1280px on,
+   also where a browser draws the text wider. */
+@media (min-width: 769px) and (max-width: 1399px) {
+  .topbar.has-key .nav {
+    gap: 2px;
+  }
+
+  .topbar.has-key .nav :deep(.nav-link) {
+    padding: 8px 12px;
+  }
 }
 
 /* Admin key actions, pushed to the right end of the header */
