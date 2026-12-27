@@ -1345,7 +1345,7 @@ func (h *Handler) GetConfigHistory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The stored rows keep the real values; only the answer is masked.
-	h.responseWriter().WriteSuccess(w, r, maskConfigHistory(history))
+	h.responseWriter().WriteSuccess(w, r, h.historyEntries(uint(id), history))
 }
 
 // UpdateDeviceConfig handles PUT /api/v1/devices/{id}/config

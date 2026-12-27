@@ -66,6 +66,34 @@ func (h *Handler) sinceBefore(config *configuration.DeviceConfig, device *databa
 	return out
 }
 
+// historyEntry is a row of the history route.
+type historyEntry struct {
+	configuration.ConfigHistory
+	// ChangedSettings is what a read found changed, as changedSettings gives it. It is left out on the
+	// rows of other actions and where there is no setting to name.
+	ChangedSettings json.RawMessage `json:"changed_settings,omitempty"`
+}
+
+// historyEntries masks the rows of one device and names what each read found changed. The stored rows
+// are compared as they are, so a changed secret is listed.
+func (h *Handler) historyEntries(deviceID uint, rows []configuration.ConfigHistory) []historyEntry {
+	device, err := h.Service.DB.GetDevice(deviceID)
+	if err != nil {
+		h.logger.WithFields(map[string]any{"device_id": deviceID, "error": err.Error()}).
+			Warn("Failed to read the device, so its history names no changed settings")
+	}
+	masked := maskConfigHistory(rows)
+	entries := make([]historyEntry, len(rows))
+	for i, row := range rows {
+		entries[i].ConfigHistory = masked[i]
+		// Only a read that was compared with the read before it has recorded changes.
+		if device != nil && row.Action == "import" && len(row.Changes) > 0 && string(row.Changes) != "null" {
+			entries[i].ChangedSettings = h.changedSettings(row.OldConfig, row.NewConfig, device)
+		}
+	}
+	return entries
+}
+
 // readAt is the time a stored reading was made, as the reading itself holds it.
 func readAt(reading json.RawMessage) string {
 	var document struct {

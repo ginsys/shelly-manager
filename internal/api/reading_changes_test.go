@@ -211,6 +211,46 @@ func TestTypedReadSinceBefore(t *testing.T) {
 	})
 }
 
+// The history route names what each read found as the typed read does, for the rows of reads only.
+func TestGetConfigHistory_ChangedSettings(t *testing.T) {
+	h, id, read := typedPlug(t)
+	read(plugReading)
+	read(plugChanged)
+	put := serve(h.UpdateTypedDeviceConfig, "PUT", "/api/v1/devices/1/config/typed", id,
+		`{"configuration":{"mqtt":{"enable":false}}}`)
+	require.Equal(t, http.StatusOK, put.Code, put.Body.String())
+	// An edit that records changes, as a restore of a stored configuration does.
+	stored, err := h.Service.ConfigSvc.GetConfigHistory(1, 3)
+	require.NoError(t, err)
+	edit := stored[1]
+	edit.ID, edit.Action, edit.CreatedAt = 0, "manual", stored[0].CreatedAt.Add(time.Second)
+	require.NoError(t, h.DB.GetDB().Create(&edit).Error)
+
+	w := historyRequest(t, h, id)
+	rows := historyRows(t, w) // newest first: the restore, the edit, the second read, the first
+	require.Len(t, rows, 4)
+	assert.NotContains(t, rows[0], "changed_settings", "an edit is no read")
+	assert.NotContains(t, rows[1], "changed_settings", "an edit is no read")
+	assert.NotContains(t, rows[3], "changed_settings", "the first read has nothing before it")
+
+	var settings []struct {
+		Path     string `json:"path"`
+		Expected any    `json:"expected"`
+		Actual   any    `json:"actual"`
+	}
+	require.NoError(t, json.Unmarshal(rows[2]["changed_settings"], &settings), w.Body.String())
+	values := map[string][2]any{}
+	for _, s := range settings {
+		values[s.Path] = [2]any{s.Expected, s.Actual}
+	}
+	assert.Equal(t, map[string][2]any{
+		"led.power_indication": {true, false},
+		"wifi.password":        {"********", "********"},
+		"relay.relays.0.name":  {"Lamp", "Heater"},
+	}, values)
+	assert.NotContains(t, w.Body.String(), "wifi-key")
+}
+
 func newestRow(t *testing.T, h *Handler) configuration.ConfigHistory {
 	t.Helper()
 	rows, err := h.Service.ConfigSvc.GetConfigHistory(1, 1)
