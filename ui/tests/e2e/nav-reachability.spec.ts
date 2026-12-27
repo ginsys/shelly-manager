@@ -242,6 +242,10 @@ test.describe('navigation reachability', () => {
     await page.goto('/')
     await expect(page.getByRole('button', { name: 'Forget key' })).toBeVisible()
     expect((await page.getByTestId('header').boundingBox())!.height).toBeLessThanOrEqual(56)
+    // and no label breaks onto a second line
+    for (const control of await page.getByTestId('header').locator('.nav-link, .key-btn').all()) {
+      expect((await control.boundingBox())!.height, await control.innerText()).toBeLessThanOrEqual(40)
+    }
   })
 
   test('the top bar fits on one line at 1280 px', async ({ page }) => {
