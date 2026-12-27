@@ -4,6 +4,95 @@ All notable changes to this project are documented here. The project follows Con
 
 ## [Unreleased]
 
+## [0.7.0-beta.4] - 2026-12-27
+
+### Added
+- The template page lists by name the devices that use the template, can take it, cannot take it and why, and assigns
+  the ticked ones; no device id is typed. Refs ginsys/shelly-manager#1056.
+- The form of a template for all devices or for a group notes, at a setting that Apply can write on some model,
+  which of your device types cannot take it, and on how many devices. Fixes ginsys/shelly-manager#1057.
+- Common settings compares all devices at once, and lists the settings that devices hold differently, with their
+  names, next to the settings only some device types have. Fixes ginsys/shelly-manager#1058.
+- On the Settings tab of a device you change a value in its line, see what will be saved, and press
+  "Save only" or "Discard".
+  Refs ginsys/shelly-manager#1067.
+- A relay, input or light setting is changed in its line of the settings table, also on a device where
+  nothing is set on a channel yet. The bar names a refused setting by its channel.
+  Refs ginsys/shelly-manager#1067.
+- `GET /devices/{id}/desired-config` also returns `comparison`: for every setting, what is set for
+  the device, what its last stored reading holds, and whether the two agree, judged as verify judges
+  them. It contacts no device and carries no password. Refs ginsys/shelly-manager#1067.
+- On the Settings tab of a device, "Save and send to device" saves your changes, sends them and says
+  what came of it. "Apply Config" is now "Send to device" and asks no question first. The page says
+  which other differing settings go along, and warns where the connection can be lost.
+  Refs ginsys/shelly-manager#1067.
+
+### Changed
+- On the Settings tab of a device you pick a template by its name, see which ones the device cannot take
+  and why, and remove one by its name. One "Read again" button replaces "Refresh" and "Read from device"
+  there, and the status card is gone. The config status of a device no longer answers `last_applied`, which
+  held the time the device record last changed. Fixes ginsys/shelly-manager#1056.
+- Reading a device's configuration adds a history entry only when a setting changed, not for its
+  clock, its counters or whether a relay is on. A saved typed configuration now has the status
+  "pending", as it did not come from the device. The typed configuration of a first-generation plug
+  or dimmer now holds its light settings, so "Create template from this import" and the common
+  settings offer them. Refs ginsys/shelly-manager#1061.
+- The device configuration page has one section, "On the device", in place of "Live on device" and
+  "Last imported configuration". "Read from device" keeps what it read, and the section says what
+  changed since the reading before. Fixes ginsys/shelly-manager#1061.
+- A device has one page with the tabs Overview, Settings and History, in place of two pages. Opening
+  the Settings tab now contacts the device: it is read once, and what was read is kept. An edit that
+  is not saved stays while another tab is shown. Refs ginsys/shelly-manager#1066.
+- The History tab of a device has two columns: what was set here, with what each version changed, and
+  what the device had at the first read and at each change. Refs ginsys/shelly-manager#1066.
+- The Overview tab of a device has five cards, and the name is changed in its own place.
+  Fixes ginsys/shelly-manager#1066.
+- A device page reads the device when you open it, and the number of differing settings is the same at
+  the top, on the Settings tab and on the Overview. No number is shown while the device is read.
+  Refs ginsys/shelly-manager#1067.
+- The Settings tab of a device shows each setting once, in one table, and every change is made there: the card
+  "Device Overrides" with its form and JSON view is gone. A device page reads its device also when the device is
+  shown as offline. Fixes ginsys/shelly-manager#1067.
+- The Settings tab of a device shows one table of every setting: what is set, what the device had
+  when last read, and whether they differ. It replaces "Verify Device" and the list of wanted
+  settings. Refs ginsys/shelly-manager#1067.
+
+### Fixed
+- Gen1 devices that report their meter in `/status` but have no `/meter/<n>` page, such as the
+  Shelly 1PM, showed no energy card. The manager now reads the meter from `/status` and shows the
+  total, and the power where the device reports it. A meter without a total, as on a Shelly 1,
+  still gives no power reading. Fixes ginsys/shelly-manager#1055.
+- A yes/no setting in the form for overrides and templates shows whether it is not set, Yes or No,
+  and each of the three is one choice. Before, a setting that was not set looked the same as off.
+  Fixes ginsys/shelly-manager#1059.
+- "Edit" on a device, in the list and on its page, is now "Rename": it changes the name in Shelly
+  Manager and nothing else. The page of a device no longer offers the stored settings as "Notes".
+  Type, address and MAC address can no longer be typed for a known device in the web pages. Fixes
+  ginsys/shelly-manager#1063.
+- The settings read from a first-generation device now show what the device holds. Eco mode, the
+  fixed address, access point roaming and the time server were missing. A power correction and
+  relay default states for all relays at once were invented and are gone. An i3's long-push and
+  multi-push times moved to what the device also reports. A normal device name no longer draws a
+  warning about special characters. A first-generation device's PIN is now masked in answers and
+  exports. A new template from an import leaves out, and names, a value the form does not offer.
+  Fixes ginsys/shelly-manager#1068.
+- A first-generation device can now be given a setting for only a later channel, such as the second
+  relay of a Shelly 2.5. It was refused before, and the drift check and the desired comparison held
+  that entry against the first channel. Each entry now stands for the channel its id names.
+  Fixes ginsys/shelly-manager#1084.
+- On a phone-size screen the top bar now wraps to more rows, so menus and buttons stay on the
+  screen and a press lands on what you press. Before, the bar made every page wider than the
+  screen. Fixes ginsys/shelly-manager#1089.
+- Sending settings to one device is no longer cut off after 30 seconds, also
+  while the device restarts, and goes on when the client leaves. When it runs
+  out of time and it is not known whether the device took the settings, the
+  answer says so. Refs ginsys/shelly-manager#1092.
+
+### Security
+- Drift checks, drift reports and verify now show a saved secret in a difference as `********`: the
+  MQTT password in a live answer, and any saved password in a stored drift report, which is masked
+  when it is read. Verify showed `[redacted]` before. Fixes ginsys/shelly-manager#1083.
+
 ## [0.7.0-beta.3] - 2026-12-26
 
 ### Added
