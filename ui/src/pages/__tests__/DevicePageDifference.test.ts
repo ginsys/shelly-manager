@@ -261,6 +261,93 @@ describe('the number of a device page', () => {
     expect(page.badge().exists()).toBe(false)
   })
 
+  it('reads the device on the Refresh of the Settings tab too', async () => {
+    const page = await open('/devices/7/settings')
+    await page.wrapper.get('[data-testid="tab-settings"]').findAll('button').find((b) => b.text() === 'Refresh')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(readDeviceSettings).toHaveBeenCalledTimes(2)
+  })
+
+  it('counts a read still running at page entry as the read of this opening', async () => {
+    const read = held()
+    vi.mocked(readDeviceSettings).mockReturnValue(read.promise)
+    const page = await open()
+    await page.go('/devices/8')
+    let record!: () => void
+    vi.mocked(getDevice).mockImplementation((id) => new Promise((ok) => {
+      record = () => ok({ id: Number(id), type: 'SHPLG-S', status: 'online', settings: '{}' } as never)
+    }))
+    await page.go('/devices/7')
+
+    read.done()
+    await flushPromises()
+    record()
+    await flushPromises()
+
+    expect(vi.mocked(readDeviceSettings).mock.calls.filter(([id]) => id === '7')).toHaveLength(1)
+  })
+
+  it('reads the device where only the second request for its record answers, on opening', async () => {
+    vi.mocked(getDevice).mockRejectedValueOnce(new Error('made-up failure'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await open()
+
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads no device that a Refresh finds marked offline only on its second request', async () => {
+    const page = await open()
+    status = 'offline'
+    vi.mocked(getDevice).mockRejectedValueOnce(new Error('made-up failure'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await page.press('Refresh')
+
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('dates the number where a Refresh left a device marked offline unread', async () => {
+    const page = await open()
+    status = 'offline'
+    await page.press('Refresh')
+
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
+    expect(page.head()).toBe(`1 setting differs · read ${when}, marked offline, not read`)
+    expect(page.badge().exists()).toBe(false)
+  })
+
+  it('names no difference of the reading before in what a send would write', async () => {
+    vi.mocked(getConfigStatusNew).mockResolvedValue({ pending_changes: true, has_overrides: true } as never)
+    const page = await open('/devices/7/settings')
+    const will = () => page.wrapper.get('[data-testid="settings-apply-will"]').text()
+    expect(will()).toContain('By the reading of')
+
+    vi.mocked(readDeviceSettings).mockReturnValue(held().promise)
+    await page.press('Read again')
+
+    expect(will()).not.toContain('By the reading of')
+    expect(will()).toContain('Checking for differences...')
+  })
+
+  it('says on the Overview why the comparison could not be fetched', async () => {
+    vi.mocked(getDesiredConfigNew).mockRejectedValue(
+      { isAxiosError: true, response: { status: 500, data: { error: { message: 'made-up: no comparison' } } } })
+    const page = await open()
+
+    expect(page.head()).toBe('Difference not known')
+    expect(page.card().get('[data-testid="difference-not-known"]').text()).toBe('made-up: no comparison')
+  })
+
+  it('says above the table too that nothing is set', async () => {
+    kept = comparison(0, [line('led.power_indication', 'not_set')])
+    const page = await open('/devices/7/settings')
+
+    expect(page.table()).toContain('Nothing set here yet.')
+    expect(page.table()).not.toContain('No difference found')
+    expect(page.table()).not.toContain('Nothing is set here.')
+  })
+
   it('starts another device without the number of the one before', async () => {
     const page = await open()
     vi.mocked(readDeviceSettings).mockReturnValue(held().promise)

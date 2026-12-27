@@ -7,11 +7,11 @@
       <span v-else-if="shown.reason">{{ shown.reason }}</span>
       <span v-else-if="!shown.read_at">This device has not been read yet.</span>
       <span v-else>
-        <strong>{{ differsWords(differs) }}.</strong>
+        <strong>{{ nothingSet ? verdict(shown) : differsWords(differs) }}.</strong>
         Read {{ when }}<template v-if="notRead">, {{ notRead }}</template>.
         <template v-if="unchecked">{{ unchecked }}</template>
       </span>
-      <span v-if="shown && !shown.reason && !anySet">Nothing is set here.</span>
+      <span v-if="shown && !shown.reason && !shown.read_at && !anySet">Nothing is set here.</span>
       <button v-if="shown" class="btn" data-testid="settings-read" :disabled="readBusy" @click="emit('read')">
         {{ readBusy ? 'Reading...' : shown.read_at ? 'Read again' : 'Read from device' }}
       </button>
@@ -89,7 +89,7 @@ import type { KeptComparison } from '@/api/configNew'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import ConfigSchemaField from '@/components/config/ConfigSchemaField.vue'
 import { getAt, pathKey, sameValue, setAt, sourceKey, type ConfigBody, type ConfigPath } from '@/utils/config-form'
-import { CHECKING, differsWords } from '@/utils/differences'
+import { CHECKING, differsWords, verdict } from '@/utils/differences'
 import {
   ALSO_REPORTED, allChannelsLimit, groupState, isChannelLimit, isPassword, isSetHere, STATE_WORDS, tableGroups, valueText,
   type TableGroup, type TableRow,
@@ -188,6 +188,8 @@ const refused = (row: TableRow) => {
 
 const shown = computed(() => props.comparison ?? null)
 const differs = computed(() => shown.value?.differs ?? 0)
+// The head of the page says "Nothing set here yet" then, and so does this line.
+const nothingSet = computed(() => verdict(shown.value) === 'Nothing set here yet')
 const when = computed(() => (shown.value?.read_at ? new Date(shown.value.read_at).toLocaleString() : ''))
 const lines = computed(() => shown.value?.lines ?? [])
 // A saved or inherited value is set here also where the server lists no line for it: its row says so.
@@ -269,6 +271,7 @@ const applyWill = computed(() => {
   const passwords = lines.value.some((line) => isPassword(line) && line.state !== 'not_set')
     ? ' Passwords set here are written too, although nobody can see whether they change.'
     : ''
+  if (props.readBusy) return `${all} ${CHECKING}${passwords}`
   if (!shown.value?.read_at || shown.value.reason) return `${all} Without a comparison nobody can say what it changes.${passwords}`
   const changes = groups.value.flatMap((group) => group.rows.filter((row) => row.state === 'differs').map((row) => {
     const name = `${group.title} › ${row.name}`

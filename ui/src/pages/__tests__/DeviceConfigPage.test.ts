@@ -102,6 +102,13 @@ beforeEach(() => {
   vi.mocked(getDesiredHistory).mockResolvedValue([])
 })
 
+// Refresh reads the device too. That read is held, so that a test sees what Refresh itself fetched.
+async function refresh(wrapper: Awaited<ReturnType<typeof mountPage>>['wrapper']) {
+  vi.mocked(readDeviceSettings).mockReturnValueOnce(new Promise(() => {}))
+  await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+  await flushPromises()
+}
+
 describe('DeviceConfigPage "On the device"', () => {
   it('has one section for what the device reported, and does not contact the device on load', async () => {
     const { wrapper } = await mountPage()
@@ -258,11 +265,6 @@ describe('DeviceConfigPage "On the device"', () => {
       expect(card(wrapper).get('[data-testid="reading-all"]').text()).toContain('led_power_disable')
     },
   )
-
-  const refresh = async (wrapper: Awaited<ReturnType<typeof mountPage>>['wrapper']) => {
-    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
-    await flushPromises()
-  }
 
   it('does not fall back on the answer of an earlier read when Refresh cannot fetch', async () => {
     vi.mocked(readDeviceSettings).mockResolvedValue(row() as any)
@@ -503,8 +505,7 @@ describe('DeviceConfigPage reading after an apply', () => {
     vi.mocked(getStoredDeviceConfig).mockImplementation(() => new Promise((resolve) => rows.push(resolve)) as never)
     await applyButton(wrapper).trigger('click')
     await flushPromises()
-    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
-    await flushPromises()
+    await refresh(wrapper)
 
     // In order: the refresh that follows an apply, the load after the read, the Refresh button. The load after
     // the read gets a row that needs no second request, so it ends at once, overtaken.

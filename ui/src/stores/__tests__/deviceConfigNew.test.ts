@@ -520,6 +520,47 @@ describe('DeviceConfigNew Store', () => {
       expect(store.comparison).toEqual(comparison('b'))
     })
 
+    // The History tab loads the store while the page still waits for the comparison of a new reading.
+    it('goes on comparing while a refresh asked later has not answered', async () => {
+      const store = useDeviceConfigNewStore()
+      let first: (value: any) => void = () => {}
+      let second: (value: any) => void = () => {}
+      mockApi.getDesiredConfigNew.mockImplementationOnce(() => new Promise((resolve) => (first = resolve)) as any)
+      mockApi.getDesiredConfigNew.mockImplementationOnce(() => new Promise((resolve) => (second = resolve)) as any)
+      mockApi.getDeviceTemplatesNew.mockResolvedValue({ templates: [], template_ids: [] } as any)
+      mockApi.getDeviceOverridesNew.mockResolvedValue({ overrides: {} } as any)
+      mockApi.getConfigStatusNew.mockResolvedValue({} as any)
+      const mine = store.fetchComparison(123)
+      const loading = store.refresh(123)
+
+      first(desired(comparison('after the read')))
+      await mine
+      expect(store.comparing).toBeGreaterThan(0)
+
+      second(desired(comparison('of the load')))
+      await loading
+      expect(store.comparing).toBe(0)
+      expect(store.comparison).toEqual(comparison('of the load'))
+    })
+
+    it('awaits nothing for a refresh that a save replaced', async () => {
+      const store = useDeviceConfigNewStore()
+      let second: (value: any) => void = () => {}
+      mockApi.getDesiredConfigNew.mockImplementationOnce(() => new Promise(() => {}))
+      mockApi.getDesiredConfigNew.mockImplementationOnce(() => new Promise((resolve) => (second = resolve)) as any)
+      mockApi.getDeviceTemplatesNew.mockResolvedValue({ templates: [], template_ids: [] } as any)
+      mockApi.getDeviceOverridesNew.mockResolvedValue({ overrides: {} } as any)
+      mockApi.getConfigStatusNew.mockResolvedValue({} as any)
+      mockApi.setDeviceOverridesNew.mockResolvedValue({ overrides: {} } as any)
+      void store.fetchComparison(123)
+      const loading = store.refresh(123)
+      await store.saveOverrides(123, {})
+
+      second(desired(comparison('replaced')))
+      await loading
+      expect(store.comparing).toBe(0)
+    })
+
     it('keeps only the answer asked for last, and none for a device left', async () => {
       const store = useDeviceConfigNewStore()
       let early: (value: any) => void = () => {}

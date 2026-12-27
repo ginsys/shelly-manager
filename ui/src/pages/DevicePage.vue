@@ -85,7 +85,7 @@
           </div>
           <!-- While the device is read, nothing of the reading before stands here: the chip says what is going on. -->
           <template v-if="!checking">
-            <div v-if="comparison?.reason" class="hint" data-testid="difference-not-known">{{ comparison.reason }}</div>
+            <div v-if="notKnown" class="hint" data-testid="difference-not-known">{{ notKnown }}</div>
             <div v-else-if="verdict(comparison ?? null) === 'Nothing set here yet'" class="hint" data-testid="nothing-set">
               No desired configuration yet: add a template or overrides
             </div>
@@ -284,6 +284,12 @@ async function fetchDevice() {
     if (seq !== deviceReadSeq) return
     d.value = fetched
     loginStale.value = false
+    // The record that answers decides whether this load reads the device, also where an earlier request failed.
+    if (readOwed && !abortController.signal.aborted) {
+      skipped.value = fetched.status === 'offline'
+      if (!skipped.value) readNow()
+      readOwed = false
+    }
   } catch (e: any) {
     if (isAbortError(e)) return
     console.error('Failed to load device:', e)
@@ -346,9 +352,15 @@ const editing = ref(false)
 // Opening the page reads the device once, on whichever tab: at once on the Settings tab, else once the record
 // says that the device is not marked offline. "Refresh" reads it again. No tab waits for the read.
 const opening = ref(true)
-let readAsked = false
+// A read still running when the page is opened is the read of this opening.
+let readAsked = deviceBusy(openedId)
+// A load that has yet to read the device.
+let readOwed = false
+// The last load left the device unread, because it is marked offline.
+const skipped = ref(false)
 function readNow() {
   readAsked = true
+  readOwed = false
   if (!deviceBusy(openedId)) void readSettingsOf(openedId)
 }
 const settingsOpened = ref(false)
@@ -367,8 +379,9 @@ const checking = computed(() =>
 const notRead = computed(() => {
   const read = settingsReadOf(openedId)
   if (read?.failed) return read.unanswered ? 'the device did not answer' : 'could not be read now'
-  return !read && d.value.status === 'offline' ? 'marked offline, not read' : ''
+  return skipped.value || (!read && d.value.status === 'offline') ? 'marked offline, not read' : ''
 })
+const notKnown = computed(() => comparison.value?.reason || configStore.comparisonError)
 const differences = computed(() =>
   (checking.value || notRead.value || comparison.value?.reason || !comparison.value?.read_at ? 0 : comparison.value.differs))
 const difference = computed(() => {
@@ -418,7 +431,10 @@ function rolledBackLate(): boolean {
 // stop loading with no record. A Refresh pressed in the meantime reads the newer record itself.
 let storedRead: Promise<void> = Promise.resolve()
 watch(() => !!settingsReadOf(route.params.id as string)?.busy, (busy) => {
-  if (busy) return
+  if (busy) {
+    skipped.value = false
+    return
+  }
   // At once: until the comparison of the new reading is here, the page gives no number.
   void configStore.fetchComparison(openedId)
   const waited = storedRead
@@ -518,14 +534,13 @@ async function fetchData(atOpening = false) {
   // Only the stored device read holds the page. The live reads fill in as they arrive, and a
   // refresh keeps what is on screen while they run.
   loading.value = !d.value.id
+  readOwed = !(atOpening && readAsked)
   const record = fetchDevice().finally(() => { loading.value = false })
   storedRead = record
   void fetchStoredReading()
   void configStore.fetchComparison(openedId)
   void record.then(() => {
-    if (record !== storedRead || abortController.signal.aborted) return
-    if (d.value.id && d.value.status !== 'offline' && !(atOpening && readAsked)) readNow()
-    opening.value = false
+    if (record === storedRead && !abortController.signal.aborted) opening.value = false
   })
   try {
     await Promise.all([record, fetchStatus(), fetchEnergy(), fetchCapabilities()])
