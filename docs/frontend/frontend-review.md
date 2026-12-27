@@ -127,7 +127,7 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 |-------|------|-------------|
 | `/` | Devices | top bar, Device page |
 | `/devices/:id` | Device page, Overview tab (facts, name, live state, differences, login, control) | Devices, Drift reports, Task details |
-| `/devices/:id/settings` | Device page, Settings tab (settings table, templates, overrides, apply, last reading of the device and create template from it) | the tabs of the device page |
+| `/devices/:id/settings` | Device page, Settings tab (templates in use, settings table, overrides, apply, last reading of the device and create template from it) | the tabs of the device page |
 | `/devices/:id/history` | Device page, History tab (what was set here with rollback, what the device had) | the tabs of the device page |
 | `/templates` | Configuration templates | top bar, Template detail |
 | `/templates/common-settings` | Common settings (compare the imports of several devices, save what they share as a template) | Templates |
@@ -250,8 +250,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
 - **One section for what the device holds** (ginsys/shelly-manager#1061). "On the device" shows the date of the
   last reading, what changed since the reading before, and everything the device reported in its own names. The
-  settings of the reading stand in the table at the top of the tab. Opening the Settings tab reads the device once, and "Read
-  from device" reads it again; both keep the reading.
+  settings of the reading stand in the settings table. Opening the Settings tab reads the device once, and "Read
+  again" reads it again and reloads the tab; both keep the reading.
 
 - **One table says what is set and what the device has** (ginsys/shelly-manager#1067). The Settings tab starts with
   every setting: what is set here and its source, what the last reading holds, and the state the server gave it
@@ -297,8 +297,11 @@ page imports still counts. The Playwright spec is what proves the links are rend
   (`components/templates/TemplateDevices.vue`) lists the devices by name in four groups (uses it, can take
   it, cannot take it, could not be checked), from `GET /config/template-fit`. The operator ticks devices and
   assigns them, one request each with one result line each, or removes the template from a device. The page
-  chooses no position: a template is added last. Adding a template from the device page still takes a
-  template id.
+  chooses no position: a template is added last.
+- **The templates of a device** (ginsys/shelly-manager#1056): one line on the Settings tab
+  (`components/config/DeviceTemplatesLine.vue`) names them in their order and adds or removes one at once, without
+  sending. Its choice comes from `GET /config/template-fit?device_id=`, and both pages word an answer with
+  `utils/templateFit.ts`. It replaces the status card, the templates card and the dialog that took a template id.
 
   ![The template page with its devices in four groups](images/template-devices.png)
 

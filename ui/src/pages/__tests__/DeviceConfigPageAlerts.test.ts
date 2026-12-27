@@ -5,6 +5,12 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import DeviceConfigPage from '../DeviceSettingsTab.vue'
 import * as configNewApi from '@/api/configNew'
 import { notice, dismissNotice } from '@/composables/useNotice'
+import { getDeviceTemplateFit } from '@/api/templates'
+
+vi.mock('@/api/templates', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/templates')>()),
+  getDeviceTemplateFit: vi.fn(),
+}))
 
 vi.mock('@/api/configNew', () => ({
   getDeviceTemplatesNew: vi.fn(),
@@ -92,7 +98,7 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     api.removeDeviceTemplateNew.mockRejectedValue(new Error('template is in use'))
     const { wrapper } = await mountPage()
 
-    await wrapper.get('button[title="Remove"]').trigger('click')
+    await wrapper.get('button[aria-label="Remove template Base"]').trigger('click')
     await flushPromises()
 
     await expectActionError(wrapper, 'template is in use', 'Remove template')
@@ -113,7 +119,7 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     api.removeDeviceTemplateNew.mockRejectedValue(new Error('remove refused'))
     const { wrapper } = await mountPage()
 
-    await wrapper.get('button[title="Remove"]').trigger('click')
+    await wrapper.get('button[aria-label="Remove template Base"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="config-action-error"] .dismiss-button').trigger('click')
 
@@ -131,11 +137,11 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     )
     const { wrapper } = await mountPage()
 
-    await wrapper.get('button[title="Remove"]').trigger('click')
+    await wrapper.get('button[aria-label="Remove template Base"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(true)
 
-    await wrapper.get('button[title="Remove"]').trigger('click')
+    await wrapper.get('button[aria-label="Remove template Base"]').trigger('click')
     await flushPromises() // the second removal is still open
     expect(api.removeDeviceTemplateNew).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(false)
@@ -147,12 +153,12 @@ describe('DeviceConfigPage shows no browser dialog', () => {
   it('shows a failed refresh as the page error card after an action failed and its panel was dismissed', async () => {
     api.removeDeviceTemplateNew.mockRejectedValue(new Error('remove refused'))
     const { wrapper } = await mountPage()
-    await wrapper.get('button[title="Remove"]').trigger('click')
+    await wrapper.get('button[aria-label="Remove template Base"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="config-action-error"] .dismiss-button').trigger('click')
 
     api.getConfigStatusNew.mockRejectedValue(new Error('status unavailable'))
-    await button(wrapper, 'Refresh').trigger('click')
+    await button(wrapper, 'Read again').trigger('click')
     await flushPromises()
 
     expect(wrapper.get('.card.state.error').text()).toContain('status unavailable')
@@ -338,7 +344,7 @@ describe('DeviceConfigPage shows no browser dialog', () => {
 
     expect(wrapper.find('[data-testid="apply-result"]').exists()).toBe(false)
     expect(wrapper.find('.card.state.error').exists()).toBe(false)
-    expect(wrapper.text()).toContain('+ Add Template')
+    expect(wrapper.text()).toContain('Add a template…')
   })
 
   it('still shows a failed load as the page error card', async () => {
@@ -349,73 +355,10 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(false)
   })
 
-  it('shows an empty template id inline and sends no request', async () => {
-    const { wrapper } = await mountPage()
-
-    await button(wrapper, '+ Add Template').trigger('click')
-    await button(wrapper, 'Add').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.get('[data-testid="add-template-id-error"]').text()).toContain('Template ID is required')
-    expect(api.addDeviceTemplateNew).not.toHaveBeenCalled()
-    expect(alertSpy).not.toHaveBeenCalled()
-  })
-
-  it('clears the template id message when the dialog is cancelled and opened again', async () => {
-    const { wrapper } = await mountPage()
-
-    await button(wrapper, '+ Add Template').trigger('click')
-    await button(wrapper, 'Add').trigger('click')
-    expect(wrapper.find('[data-testid="add-template-id-error"]').exists()).toBe(true)
-
-    await button(wrapper, 'Cancel').trigger('click')
-    await button(wrapper, '+ Add Template').trigger('click')
-
-    expect(wrapper.find('[data-testid="add-template-id-error"]').exists()).toBe(false)
-  })
-
-  it('clears the template id message when the id is typed', async () => {
-    const { wrapper } = await mountPage()
-
-    await button(wrapper, '+ Add Template').trigger('click')
-    await button(wrapper, 'Add').trigger('click')
-    expect(wrapper.find('[data-testid="add-template-id-error"]').exists()).toBe(true)
-
-    await wrapper.get('input[placeholder="Enter template ID"]').setValue('5')
-    expect(wrapper.find('[data-testid="add-template-id-error"]').exists()).toBe(false)
-  })
-
-  it('keeps the page body when an empty id is submitted after an action failed and was dismissed', async () => {
-    api.removeDeviceTemplateNew.mockRejectedValue(new Error('remove refused'))
-    const { wrapper } = await mountPage()
-    await wrapper.get('button[title="Remove"]').trigger('click')
-    await flushPromises()
-    await wrapper.get('[data-testid="config-action-error"] .dismiss-button').trigger('click')
-
-    await button(wrapper, '+ Add Template').trigger('click')
-    await button(wrapper, 'Add').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.find('.card.state.error').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="add-template-id-error"]').text()).toContain('Template ID is required')
-  })
-
-  it('clears the failure of the last add when another id is typed', async () => {
-    api.addDeviceTemplateNew.mockRejectedValue(new Error('no such template'))
-    const { wrapper } = await mountPage()
-    await button(wrapper, '+ Add Template').trigger('click')
-    const input = wrapper.get('input[placeholder="Enter template ID"]')
-    await input.setValue('5')
-    await button(wrapper, 'Add').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-testid="add-template-error"]').exists()).toBe(true)
-
-    await input.setValue('6')
-
-    expect(wrapper.find('[data-testid="add-template-error"]').exists()).toBe(false)
-  })
-
   it('shows an add that fails after the page moved to another device in the page panel, naming its device', async () => {
+    vi.mocked(getDeviceTemplateFit).mockResolvedValue([
+      { id: 5, name: 'Five', assigned: false, other_model: false, unknown_generation: false, blocked: [], already_refused: [] },
+    ])
     let rejectAdd: (reason: any) => void = () => {}
     api.addDeviceTemplateNew.mockImplementation(
       () =>
@@ -424,9 +367,9 @@ describe('DeviceConfigPage shows no browser dialog', () => {
         }) as any,
     )
     const { wrapper, router } = await mountPage()
-    await button(wrapper, '+ Add Template').trigger('click')
-    await wrapper.get('input[placeholder="Enter template ID"]').setValue('5')
-    await button(wrapper, 'Add').trigger('click')
+    await wrapper.get('[data-testid="add-template"]').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Five').trigger('click')
     await flushPromises() // the add for device 7 is still open
 
     await router.push('/devices/8/config')
@@ -438,55 +381,6 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     expect(panel.text()).toContain('no such template')
     expect(panel.text()).toContain('Add template')
     expect(panel.text()).toContain('#7')
-    expect(wrapper.find('[data-testid="add-template-error"]').exists()).toBe(false)
-  })
-
-  it('shows an add that fails after the dialog was cancelled in the page panel, and leaves nothing in the dialog', async () => {
-    let rejectAdd: (reason: any) => void = () => {}
-    api.addDeviceTemplateNew.mockImplementation(
-      () =>
-        new Promise((_resolve, reject) => {
-          rejectAdd = reject
-        }) as any,
-    )
-    const { wrapper } = await mountPage()
-    await button(wrapper, '+ Add Template').trigger('click')
-    await wrapper.get('input[placeholder="Enter template ID"]').setValue('5')
-    await button(wrapper, 'Add').trigger('click')
-    await flushPromises() // the add is open
-    await button(wrapper, 'Cancel').trigger('click')
-    expect(wrapper.find('.modal').exists()).toBe(false)
-
-    rejectAdd(new Error('no such template'))
-    await flushPromises()
-
-    const panel = wrapper.get('[data-testid="config-action-error"]')
-    expect(panel.text()).toContain('no such template')
-    expect(panel.text()).toContain('Add template')
-    expect(wrapper.find('.card.state.error').exists()).toBe(false)
-
-    await button(wrapper, '+ Add Template').trigger('click')
-    expect(wrapper.find('[data-testid="add-template-error"]').exists()).toBe(false)
-  })
-
-  it('turns Add off while an add is open, sends one request, and turns it on again after a failure', async () => {
-    let rejectAdd: (reason: any) => void = () => {}
-    api.addDeviceTemplateNew.mockImplementationOnce(
-      () => new Promise((_resolve, reject) => (rejectAdd = reject)) as any,
-    )
-    const { wrapper } = await mountPage()
-    await button(wrapper, '+ Add Template').trigger('click')
-    await wrapper.get('input[placeholder="Enter template ID"]').setValue('5')
-
-    await button(wrapper, 'Add').trigger('click')
-    await flushPromises() // the add is open
-    expect(button(wrapper, 'Add').attributes('disabled')).toBeDefined()
-    await button(wrapper, 'Add').trigger('click')
-    expect(api.addDeviceTemplateNew).toHaveBeenCalledTimes(1)
-
-    rejectAdd(new Error('no such template'))
-    await flushPromises()
-    expect(button(wrapper, 'Add').attributes('disabled')).toBeUndefined()
   })
 
   it('shows no Retry button on a retryable failure, since nothing handles it', async () => {
@@ -495,26 +389,10 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     )
     const { wrapper } = await mountPage()
 
-    await wrapper.get('button[title="Remove"]').trigger('click')
+    await wrapper.get('button[aria-label="Remove template Base"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.get('[data-testid="config-action-error"]').text()).toContain('NETWORK_ERROR')
     expect(wrapper.find('[data-testid="config-action-error"] .retry-button').exists()).toBe(false)
-  })
-
-  it('shows a failed template add inside the open dialog', async () => {
-    api.addDeviceTemplateNew.mockRejectedValue(new Error('no such template'))
-    const { wrapper } = await mountPage()
-
-    await button(wrapper, '+ Add Template').trigger('click')
-    await wrapper.get('input[placeholder="Enter template ID"]').setValue('5')
-    await button(wrapper, 'Add').trigger('click')
-    await flushPromises()
-
-    const panel = wrapper.get('.modal [data-testid="add-template-error"]')
-    expect(panel.text()).toContain('no such template')
-    expect(panel.text()).toContain('Add template')
-    expect(wrapper.find('.modal').exists()).toBe(true)
-    expect(alertSpy).not.toHaveBeenCalled()
   })
 })

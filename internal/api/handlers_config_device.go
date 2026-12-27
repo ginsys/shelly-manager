@@ -61,12 +61,11 @@ type ConfigApplyResponse struct {
 }
 
 type ConfigStatusResponse struct {
-	DeviceID       uint   `json:"device_id"`
-	ConfigApplied  bool   `json:"config_applied"`
-	HasOverrides   bool   `json:"has_overrides"`
-	TemplateCount  int    `json:"template_count"`
-	LastApplied    string `json:"last_applied,omitempty"`
-	PendingChanges bool   `json:"pending_changes"`
+	DeviceID       uint `json:"device_id"`
+	ConfigApplied  bool `json:"config_applied"`
+	HasOverrides   bool `json:"has_overrides"`
+	TemplateCount  int  `json:"template_count"`
+	PendingChanges bool `json:"pending_changes"`
 }
 
 type ConfigVerifyResponse struct {
@@ -565,7 +564,6 @@ func (h *Handler) GetDeviceNewConfigStatus(w http.ResponseWriter, r *http.Reques
 		ConfigApplied:  status.ConfigApplied,
 		HasOverrides:   status.HasOverrides,
 		TemplateCount:  status.TemplateCount,
-		LastApplied:    status.LastUpdated.Format("2006-01-02T15:04:05Z"),
 		PendingChanges: !status.ConfigApplied,
 	})
 }

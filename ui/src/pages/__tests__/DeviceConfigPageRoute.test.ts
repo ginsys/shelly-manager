@@ -219,10 +219,11 @@ describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () =>
     expect(store.loading).toBe(false)
   })
 
-  it('keeps the add-template dialog of the new device when the old add ends late', async () => {
+  it('keeps the new device waiting for its own template change when the old one ends late', async () => {
     let releaseOld: (value: any) => void = () => {}
     let oldTemplateReads = 0
-    api.addDeviceTemplateNew.mockResolvedValue([] as any)
+    api.addDeviceTemplateNew.mockResolvedValueOnce([] as any)
+    api.addDeviceTemplateNew.mockReturnValue(new Promise(() => {}) as any)
     api.getDeviceTemplatesNew.mockImplementation((id: any) => {
       if (String(id) === '7' && ++oldTemplateReads === 2) {
         return new Promise((resolve) => {
@@ -234,20 +235,18 @@ describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () =>
     const { wrapper, router } = await mountAt('/devices/7/config')
     const vm = wrapper.vm as any
 
-    vm.newTemplateId = 5
-    void vm.handleAddTemplate()
+    void vm.changeTemplate('add', { id: 5 })
     await flushPromises() // the add is done, the refresh of device 7 is still open
 
     await router.push('/devices/8/config')
     await flushPromises()
-    vm.showAddTemplate = true
-    vm.newTemplateId = 9
+    void vm.changeTemplate('add', { id: 9 })
 
     releaseOld({ templates: [], template_ids: [] })
     await flushPromises()
+    void vm.changeTemplate('add', { id: 10 })
 
-    expect(vm.showAddTemplate).toBe(true)
-    expect(vm.newTemplateId).toBe(9)
+    expect(api.addDeviceTemplateNew).toHaveBeenCalledTimes(2)
   })
 
   it('keeps the edits after the route returns to the first device and its old refresh ends', async () => {

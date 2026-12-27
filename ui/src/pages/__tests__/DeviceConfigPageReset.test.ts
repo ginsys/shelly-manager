@@ -93,7 +93,7 @@ describe('DeviceConfigPage keeps the Reset memory across a reload of the page', 
     expect(save().attributes('disabled')).toBeDefined()
 
     // Refresh loads the page again around the edited body.
-    await button('Refresh')!.trigger('click')
+    await button('Read again')!.trigger('click')
     await flushPromises()
     expect(api.getDesiredConfigNew).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-group="auth"]').exists()).toBe(true)

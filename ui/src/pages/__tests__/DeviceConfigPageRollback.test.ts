@@ -53,6 +53,7 @@ async function mountPage(id = '7') {
   await flushPromises()
   // The mocked refresh reads nothing: say the page has read its state, as a real refresh does.
   store.status = { config_applied: true, pending_changes: false } as any
+  store.comparison = null
   await flushPromises()
   return { wrapper, router, refresh, apply, store }
 }
@@ -202,7 +203,7 @@ describe('DeviceConfigPage rollback card', () => {
       expect(reads()).toBe(before)
 
       refresh.mockImplementation(succeeds(store) as never)
-      await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+      await wrapper.findAll('button').find((b) => b.text() === 'Read again')!.trigger('click')
       await flushPromises()
       expect(reads()).toBe(before + 1)
       expect(wrapper.get('[data-testid="rollback-5"]').attributes('disabled')).toBeUndefined()
@@ -240,7 +241,7 @@ describe('DeviceConfigPage rollback card', () => {
       await flushPromises()
       await openEditor(wrapper, typed)
 
-      await button(wrapper, 'Refresh')!.trigger('click')
+      await button(wrapper, 'Read again')!.trigger('click')
       await flushPromises()
       await page(wrapper).handleSend()
       await flushPromises()

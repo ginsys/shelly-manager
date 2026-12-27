@@ -160,7 +160,7 @@ describe('DeviceConfigPage shows the fields the server refused on Save', () => {
     expect(mark(1).text()).toBe('name is refused')
 
     await wrapper.find('[data-path="relay.relays.0.name"] input').setValue('Lamp 2')
-    await wrapper.findAll('button').find((b) => b.text().trim() === 'Refresh')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text().trim() === 'Read again')!.trigger('click')
     await flushPromises()
     expect(api.getDesiredConfigNew).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-path="relay.relays.0.name"] input').exists()).toBe(true)

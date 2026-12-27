@@ -4,7 +4,7 @@ import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, RouterView, useRoute } from 'vue-router'
 import { routes } from '@/router/routes'
 import { forgetReads } from './deviceTabs'
-import { wroteLate } from '@/components/devices/settingsReads'
+import { readSettingsOf, wroteLate } from '@/components/devices/settingsReads'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 import DeviceSettingsTab from '@/pages/DeviceSettingsTab.vue'
 
@@ -308,7 +308,7 @@ describe('the number of a device page', () => {
 
   it('reads the device on the Refresh of the Settings tab too', async () => {
     const page = await open('/devices/7/settings')
-    await page.wrapper.get('[data-testid="tab-settings"]').findAll('button').find((b) => b.text() === 'Refresh')!
+    await page.wrapper.get('[data-testid="tab-settings"]').findAll('button').find((b) => b.text() === 'Read again')!
       .trigger('click')
     await flushPromises()
 
@@ -400,9 +400,11 @@ describe('the number of a device page', () => {
   it('reads on the Refresh of the Settings tab while the comparison of the last read is not here', async () => {
     const page = await open('/devices/7/settings')
     vi.mocked(getDesiredConfigNew).mockReturnValue(new Promise(() => {}))
-    await page.press('Read again')
+    // A read asked for elsewhere, so that only the comparison stays awaited and the page is not loading.
+    void readSettingsOf('7')
+    await flushPromises()
 
-    await page.wrapper.get('[data-testid="tab-settings"]').findAll('button').find((b) => b.text() === 'Refresh')!
+    await page.wrapper.get('[data-testid="tab-settings"]').findAll('button').find((b) => b.text() === 'Read again')!
       .trigger('click')
     await flushPromises()
 

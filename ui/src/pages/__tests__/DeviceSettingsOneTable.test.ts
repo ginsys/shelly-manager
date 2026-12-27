@@ -288,22 +288,44 @@ describe('the actions', () => {
     expect(sent()[0]?.actions).toEqual([{ ...kept, secret_urls: null }])
   })
 
+  it('keeps the addresses saved as none when the template\'s action is typed', async () => {
+    saved = { actions: [{ ...HALL, secret_urls: [] }] }
+    inherited = { actions: [HALL] }
+    const wrapper = await mountTab()
+    await type(wrapper, 'actions', JSON.stringify([HALL]))
+
+    // The server keeps no address for this action, so the mask cannot be saved. The line stays the device's.
+    expect(bar(wrapper)).toContain('The saved addresses cannot be shown.')
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('takes a saved name that holds the mask for no address', async () => {
+    saved = { relay: { relays: [{ id: 3, name: MASK }] } }
+    inherited = { relay: { relays: [{ id: 3, name: 'Porch' }] } }
+    const wrapper = await mountTab()
+    await type(wrapper, 'relay.relays.3.name', 'Porch')
+    await save(wrapper)
+
+    expect(api.deleteDeviceOverridesNew).toHaveBeenCalledTimes(1)
+    expect(api.setDeviceOverridesNew).not.toHaveBeenCalled()
+  })
+
   it('holds Save while a list of settings that failed is asked for again', async () => {
     vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('no answer'))
     vi.mocked(getConfigSchema).mockReturnValue(new Promise<ConfigSchema>(() => {}))
     const wrapper = await mountTab()
-    await press(wrapper, '.toolbar', 'Refresh')
+    await press(wrapper, '[data-testid="settings-summary"]', 'Read again')
     await open(wrapper, 'mqtt')
     await press(wrapper, rowOf('mqtt.server'), 'Reset')
 
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
   })
 
-  it('keeps Save off for text that does not parse, keeps the text over a Refresh and does not repeat it', async () => {
+  it('keeps Save off for text that does not parse, keeps the text over a "Read again" and does not repeat it', async () => {
     const wrapper = await mountTab()
     const half = '[{"name":"out_on_url","secret_urls":["http://hall.example/on"'
     await type(wrapper, 'actions', half)
-    await press(wrapper, '.toolbar', 'Refresh')
+    await press(wrapper, '[data-testid="settings-summary"]', 'Read again')
 
     expect(box(wrapper, 'actions').element.value).toBe(half)
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
@@ -464,17 +486,17 @@ describe('the port beside the server', () => {
 })
 
 describe('a list of settings that does not load', () => {
-  it('says so, offers "Reset" only, and loads on Refresh', async () => {
+  it('says so, offers "Reset" only, and loads on "Read again"', async () => {
     saved = { mqtt: { server: 'broker.example' } }
     vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('unavailable'))
     const wrapper = await mountTab()
-    const sentence = 'The list of settings could not be loaded. Click Refresh to try again.'
+    const sentence = 'The list of settings could not be loaded. Press Read again to try again.'
     await open(wrapper, 'mqtt')
 
     expect(wrapper.text()).toContain(sentence)
     expect(setCell(wrapper, 'mqtt.server').find('input').exists()).toBe(false)
     expect(button(wrapper, rowOf('mqtt.server'), 'Reset')).toBeDefined()
-    await press(wrapper, '.toolbar', 'Refresh')
+    await press(wrapper, '[data-testid="settings-summary"]', 'Read again')
 
     expect(wrapper.text()).not.toContain(sentence)
     expect(setCell(wrapper, 'mqtt.server').find('input').exists()).toBe(true)
@@ -484,8 +506,8 @@ describe('a list of settings that does not load', () => {
     vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('unavailable'))
     const wrapper = await mountTab()
     vi.mocked(getConfigSchema).mockReturnValue(new Promise(() => {}))
-    await press(wrapper, '.toolbar', 'Refresh')
-    await press(wrapper, '.toolbar', 'Refresh')
+    await press(wrapper, '[data-testid="settings-summary"]', 'Read again')
+    await press(wrapper, '[data-testid="settings-summary"]', 'Read again')
 
     expect(getConfigSchema).toHaveBeenCalledTimes(2)
   })

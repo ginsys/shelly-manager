@@ -155,11 +155,10 @@ func (s *ConfigurationService) lockApply(ctx context.Context, deviceID uint) (fu
 }
 
 type ConfigStatus struct {
-	DeviceID      uint      `json:"device_id"`
-	ConfigApplied bool      `json:"config_applied"`
-	HasOverrides  bool      `json:"has_overrides"`
-	TemplateCount int       `json:"template_count"`
-	LastUpdated   time.Time `json:"last_updated"`
+	DeviceID      uint `json:"device_id"`
+	ConfigApplied bool `json:"config_applied"`
+	HasOverrides  bool `json:"has_overrides"`
+	TemplateCount int  `json:"template_count"`
 }
 
 func NewConfigurationService(repo ConfigRepository, merger Merger, logger *logging.Logger) *ConfigurationService {
@@ -820,7 +819,6 @@ func (s *ConfigurationService) GetConfigStatus(deviceID uint) (*ConfigStatus, er
 		ConfigApplied: device.ConfigApplied,
 		HasOverrides:  hasOverrides,
 		TemplateCount: len(templateIDs),
-		LastUpdated:   device.UpdatedAt,
 	}, nil
 }
 

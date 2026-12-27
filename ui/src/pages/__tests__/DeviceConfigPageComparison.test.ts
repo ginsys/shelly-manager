@@ -36,7 +36,18 @@ async function mountPage() {
   router.push('/devices/7/config')
   await router.isReady()
   const wrapper = mount(DeviceConfigPage, {
-    global: { plugins: [router], stubs: { RouterLink: true, DeviceSettingsTable: true } },
+    global: {
+      plugins: [router],
+      stubs: {
+        RouterLink: true,
+        DeviceSettingsTable: {
+          name: 'DeviceSettingsTable',
+          props: (DeviceSettingsTable as unknown as { props: Record<string, unknown> }).props,
+          template: '<div />',
+          methods: { reloadSchema() {} },
+        },
+      },
+    },
   })
   await flushPromises()
   // Save waits for the table's answer about the schema, which the stub never gives by itself.
@@ -44,9 +55,9 @@ async function mountPage() {
   return wrapper
 }
 
-// By the button's words, or by its title where it shows a sign only.
+// By the button's words, or by its name where it shows a sign only.
 function press(wrapper: Awaited<ReturnType<typeof mountPage>>, text: string) {
-  const found = wrapper.findAll('button').find((b) => b.text().trim() === text || b.attributes('title') === text)
+  const found = wrapper.findAll('button').find((b) => b.text().trim() === text || b.attributes('aria-label') === text)
   if (!found) throw new Error(`no button with text "${text}"`)
   return found.trigger('click')
 }
@@ -84,7 +95,7 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
 
   it.each([
     ['a save', ['type', 'Save only']],
-    ['a template change', ['Remove']],
+    ['a template change', ['Remove template House']],
     ['clearing the overrides', ['reset', 'Save only']],
     ['an apply', ['Send to device']],
   ])('after %s', async (_, buttons) => {
@@ -107,7 +118,7 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
     const wrapper = await mountPage()
     api.getDesiredConfigNew.mockRejectedValue(new Error('down'))
 
-    await press(wrapper, 'Remove')
+    await press(wrapper, 'Remove template House')
     await flushPromises()
 
     expect(given(wrapper).comparison).toBeNull()
@@ -115,23 +126,23 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
 
   it('asks again when a read of the device ends, and offers no apply until that answer is there', async () => {
     const wrapper = await mountPage()
-    let arrive = () => {}
+    // "Read again" loads the page too, so more than one answer can be open.
+    const open: (() => void)[] = []
+    const arrive = () => open.splice(0).forEach((answerIt) => answerIt())
     api.getDesiredConfigNew.mockImplementation(() => new Promise((resolve) => {
-      arrive = () => resolve({ config: {}, sources: {}, comparison: { read_at: 'read', differs: 0, lines: [] } } as any)
+      open.push(() => resolve({ config: {}, sources: {}, comparison: { read_at: 'read', differs: 0, lines: [] } } as any))
     }))
     const apply = () => wrapper.findAll('button').find((b) => b.text() === 'Send to device')!.element.disabled
-
-    // The reading card's button reads the same device, so it is off for as long.
-    const cardButton = () => wrapper.get('[data-testid="reading-read"]').element as HTMLButtonElement
 
     wrapper.getComponent(DeviceSettingsTable).vm.$emit('read')
     await flushPromises()
     expect(deviceConfigApi.readDeviceSettings).toHaveBeenCalledWith('7')
-    expect([apply(), given(wrapper).readBusy, cardButton().disabled]).toEqual([true, true, true])
+    // The table's button reads the same device, so it is off for as long.
+    expect([apply(), given(wrapper).readBusy, given(wrapper).readOff]).toEqual([true, true, true])
 
     arrive()
     await flushPromises()
-    expect([apply(), given(wrapper).readBusy, cardButton().disabled]).toEqual([false, false, false])
+    expect([apply(), given(wrapper).readBusy, given(wrapper).readOff]).toEqual([false, false, false])
     expect(given(wrapper).comparison?.read_at).toBe('read')
   })
 
