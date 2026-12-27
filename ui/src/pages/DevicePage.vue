@@ -546,10 +546,14 @@ async function fetchData() {
   // Only the stored device read holds the page. The live reads fill in as they arrive, and a
   // refresh keeps what is on screen while they run.
   loading.value = !d.value.id
-  storedRead = fetchDevice().finally(() => { loading.value = false })
+  const record = fetchDevice().finally(() => { loading.value = false })
+  storedRead = record
   void fetchStoredReading()
   try {
-    await Promise.all([storedRead, fetchStatus(), fetchEnergy(), fetchDrift(), fetchCapabilities()])
+    await Promise.all([record, fetchStatus(), fetchEnergy(), fetchDrift(), fetchCapabilities()])
+    // A read of the device can save or clear the stored login on its way. A newer Refresh reads the record
+    // itself: a read started here would drop its answer.
+    if (record === storedRead && !abortController.signal.aborted) await fetchDevice()
   } catch (e: any) {
     error.value = e?.message || 'Failed to load device'
   }
@@ -563,6 +567,9 @@ async function handleControl(action: string) {
     // Refresh status after control command
     setTimeout(() => {
       fetchStatus()
+      // Old power must not stand beside the time of the new status. A device that just restarts may not
+      // answer yet: the next refresh reads its power.
+      if (action !== 'reboot' && noReadingFor !== id) fetchEnergy()
       fetchDevice()
     }, 1000)
   } catch (e: any) {

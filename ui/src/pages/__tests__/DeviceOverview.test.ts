@@ -22,7 +22,7 @@ vi.mock('@/api/typedConfig', () => ({ getDeviceCapabilities: vi.fn(), getConfigS
 vi.mock('@/api/configNew', () => ({ getDesiredConfigNew: vi.fn() }))
 
 import { getDesiredConfigNew } from '../../api/configNew'
-import { getDevice, getDeviceStatus, getDeviceEnergy, updateDeviceAuth } from '../../api/devices'
+import { getDevice, getDeviceStatus, getDeviceEnergy, controlDevice, updateDeviceAuth } from '../../api/devices'
 import { detectConfigDrift, getStoredDeviceConfig, getTypedReading } from '../../api/deviceConfig'
 import { getDeviceCapabilities, getConfigSchema } from '../../api/typedConfig'
 
@@ -143,6 +143,39 @@ describe('the Overview of a device', () => {
     await flushPromises()
 
     expect(card('reaches-card').text()).toContain('No login stored')
+  })
+
+  it('reads the record once more after the first live reads, which can change the stored login', async () => {
+    let answer!: (value: unknown) => void
+    vi.mocked(getDeviceStatus).mockReturnValue(new Promise((resolve) => (answer = resolve)) as never)
+    vi.mocked(getDevice).mockResolvedValueOnce({ ...device, settings: '{}' })
+    const { card } = await open()
+    expect(card('reaches-card').text()).toContain('No login stored')
+
+    answer({ online: true })
+    await flushPromises()
+
+    expect(card('reaches-card').text()).toContain('admin · password stored')
+  })
+
+  const metered = () => vi.mocked(getDeviceEnergy).mockResolvedValue({ power: 12.4 })
+  const unmetered = () => vi.mocked(getDeviceEnergy).mockRejectedValue(
+    { response: { status: 404, data: { error: { code: 'NOT_FOUND' } } } })
+  it.each([
+    ['reads the power again after the switch was turned', metered, 'Turn Off', 2],
+    ['asks a device without a meter for no power', unmetered, 'Turn Off', 1],
+    ['leaves the power to the next refresh after a restart', metered, 'Restart', 1],
+  ])('%s', async (_what, arrange, button, reads) => {
+    arrange()
+    vi.mocked(controlDevice).mockResolvedValue(undefined as never)
+    const { wrapper } = await open()
+
+    vi.useFakeTimers()
+    await wrapper.get(`button[title="${button}"]`).trigger('click')
+    await vi.advanceTimersByTimeAsync(1000)
+    vi.useRealTimers()
+
+    expect(getDeviceEnergy).toHaveBeenCalledTimes(reads)
   })
 
   it('compares again after the settings are read from the device', async () => {

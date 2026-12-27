@@ -70,7 +70,9 @@ describe('DeviceDetailPage "Read settings from device"', () => {
   it('keeps what is typed as the name, and saves it over the record it was opened on', async () => {
     let finish!: () => void
     vi.mocked(readDeviceSettings).mockReturnValue(new Promise<void>((resolve) => { finish = resolve }))
+    // Opening the page reads the record twice.
     vi.mocked(getDevice).mockResolvedValueOnce({ ...device, updated_at: 'before' })
+      .mockResolvedValueOnce({ ...device, updated_at: 'before' })
       .mockResolvedValue({ ...device, updated_at: 'after' })
     const wrapper = await openPage()
 
@@ -121,7 +123,7 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     await flushPromises()
     expect(wrapper.get('[data-testid="read-settings-result"]').text()).toBe('Settings were read from the device.')
     expect(button.attributes('disabled')).toBeUndefined()
-    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(3)
   })
 
   it.each([
@@ -150,7 +152,7 @@ describe('DeviceDetailPage "Read settings from device"', () => {
 
     expect(wrapper.get('[data-testid="read-settings-result"]').text()).toBe(sentence)
     // A failed read may have saved a login too, so the record is read again.
-    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(3)
     expect(vi.mocked(detectConfigDrift)).toHaveBeenCalledTimes(1)
   })
 
@@ -200,7 +202,7 @@ describe('DeviceDetailPage "Read settings from device"', () => {
 
     // The button is on only for a record that loaded.
     expect(wrapper.get('[data-testid="read-settings"]').attributes('disabled')).toBeUndefined()
-    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(3)
   })
 
   // A return visit whose first read is held, after the settings read has ended.
@@ -233,7 +235,8 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="read-settings"]').attributes('disabled')).toBeUndefined()
-    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(2)
+    // The page's own read, the Refresh, and the one that follows the Refresh's live reads.
+    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(3)
   })
 
   it('reads nothing more for a page left before its first read answered', async () => {
