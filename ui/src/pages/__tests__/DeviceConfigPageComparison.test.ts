@@ -39,6 +39,8 @@ async function mountPage() {
     global: { plugins: [router], stubs: { RouterLink: true, DeviceSettingsTable: true } },
   })
   await flushPromises()
+  // Save waits for the table's answer about the schema, which the stub never gives by itself.
+  wrapper.getComponent({ name: 'DeviceSettingsTable' }).vm.$emit('schema', null)
   return wrapper
 }
 

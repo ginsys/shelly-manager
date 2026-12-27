@@ -97,7 +97,8 @@ function byChannel(lines: ComparisonLine[], schema: ConfigSchema | null, bodies:
       const list = getAt(body, path)
       if (!Array.isArray(list)) continue
       const ids = listIds(list)
-      if (ids) channels.push(...ids.map((id) => `${path.join('.')}.${id}`))
+      // A negative id is no channel's, and no row could be named by it.
+      if (ids?.every((id) => id >= 0)) channels.push(...ids.map((id) => `${path.join('.')}.${id}`))
       else placed.add(path.join('.'))
     }
   }
@@ -139,7 +140,8 @@ function rowName(path: string, schema: ConfigSchema | null, channels: Channels):
 // The places a body holds a value at, as the table writes paths: a list of channels by the channel's
 // number, any other list as one value.
 function leavesOf(value: unknown, node: SchemaProperty | undefined, path: string, placed: Set<string>): string[] {
-  if (isSettings(value)) {
+  // A list saved or typed as something else is one value too: its parts may be addresses.
+  if (isSettings(value) && !node?.items) {
     return Object.entries(value).flatMap(([key, child]) =>
       leavesOf(child, node?.properties?.[key], path ? `${path}.${key}` : key, placed))
   }
@@ -240,9 +242,12 @@ export function tableGroups(
     // A channel or section that the device does not have is one line, not one per setting.
     // What is typed here and not saved keeps its line.
     const own = held.has(path)
-    const gone = !unfinished.includes(path) && !unsaved(path) && channelGone.some((at) => path.startsWith(`${at}.`))
+    const absent = !unfinished.includes(path) && channelGone.some((at) => path.startsWith(`${at}.`))
+    const gone = absent && !unsaved(path)
     // A saved value stays in sight there too.
     if (!line && !own && gone) continue
+    // Nor does a reset that waits for Save give a box there.
+    const boxless = gone || (absent && getAt(edited, formPath(path, schema)) === undefined)
     // The server leaves out the line that only labels a channel, so no line does not mean "Not set".
     const channel = channelOf(path)
     const byId = !!channel && isChannelList(schemaAt(channel.slice(0, channel.lastIndexOf('.')), schema))
@@ -270,7 +275,7 @@ export function tableGroups(
       ...(holder ? { holder } : {}),
     }
     if (schema && !node && line?.state === 'not_set') also.push(row)
-    else group(path.split('.')[0], titleOf(path.split('.')[0])).rows.push({ ...row, ...(gone ? {} : boxOf(path, schema, line, known.placed)) })
+    else group(path.split('.')[0], titleOf(path.split('.')[0])).rows.push({ ...row, ...(boxless ? {} : boxOf(path, schema, line, known.placed)) })
   }
   // Until a reading has been compared, what only it holds has no verdict.
   const reported: LineState = comparison?.read_at ? unlisted : 'not_checked'

@@ -161,8 +161,13 @@ const emit = defineEmits<{
 // Without the schema the table still has every line the server sent, under the names of its path.
 const schema = ref<ConfigSchema | null>(null)
 const schemaFailed = ref(false)
+// One request at a time: an older failure must not take away a schema that a later one brought.
+let asking = false
 async function loadSchema() {
+  if (asking) return
+  asking = true
   const loaded = await getConfigSchema(undefined, props.deviceId).catch(() => null)
+  asking = false
   schema.value = loaded
   schemaFailed.value = !loaded?.properties
   emit('schema', loaded)
@@ -182,10 +187,15 @@ function serverText(): string {
 // comes from another setting (a port in the server address, a limit for all channels): it stays text.
 function fromElsewhere(row: TableRow): boolean {
   const { held, overrides, inherited } = props.edit!
-  // A colon is a port in the address, or a text apply refuses: no second port beside it. A port the
-  // body holds keeps its box, so it can be reset. A bare IPv6 address takes its port here.
-  const server = serverText()
-  if (row.path === 'mqtt.port' && getAt(overrides, row.form!) === undefined && /^\[|:/.test(server) && !isIPv6Literal(server)) return true
+  // A colon is a port in the address, or a text apply refuses: no second port beside it, and a saved one
+  // is text with "Reset". A bare IPv6 address takes its port here. So does an address typed anew: what
+  // the reading has of the old one is gone with that text.
+  if (row.path === 'mqtt.port') {
+    const server = serverText()
+    if (/^\[|:/.test(server) && !isIPv6Literal(server)) return true
+    const at = ['mqtt', 'server']
+    if (isIPv6Literal(server) || !sameValue(getAt(overrides, at), getAt(held, at))) return false
+  }
   // A value in the body keeps its box: an unsaved one must not be hidden by a newer comparison.
   if ([held, overrides, inherited].some((body) => getAt(body, row.form!) !== undefined)) return false
   return !!row.line && row.line.state !== 'not_set'

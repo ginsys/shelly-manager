@@ -230,6 +230,42 @@ describe('the actions', () => {
     expect(sent()[0].actions).toEqual([{ ...HALL, enabled: false }])
   })
 
+  it('keeps the saved addresses when a changed action reads like the one of a template', async () => {
+    saved = { actions: [HALL] }
+    inherited = { actions: [{ ...HALL, enabled: false }] }
+    const wrapper = await mountTab()
+    await type(wrapper, 'actions', JSON.stringify([{ ...HALL, enabled: false }]))
+    await save(wrapper)
+
+    expect(sent()[0]?.actions).toEqual([{ ...HALL, enabled: false }])
+  })
+
+  it('sends null for an address list that was taken out of an action that stays', async () => {
+    saved = { actions: [HALL] }
+    const wrapper = await mountTab()
+    const { secret_urls: _gone, ...kept } = HALL
+    await type(wrapper, 'actions', JSON.stringify([kept]))
+    await save(wrapper)
+
+    expect(sent()[0]?.actions).toEqual([{ ...kept, secret_urls: null }])
+  })
+
+  it('keeps Save off for a mask under another spelling of the address list', async () => {
+    saved = { actions: [HALL] }
+    const wrapper = await mountTab()
+    await type(wrapper, 'actions', JSON.stringify([{ name: 'out_off_url', index: 0, SECRET_URLS: [MASK] }]))
+
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('never repeats an address of an action that is typed without its list', async () => {
+    const wrapper = await mountTab()
+    await type(wrapper, 'actions', JSON.stringify({ ...HALL, secret_urls: ['http://hall.example/on'] }))
+
+    expect(wrapper.text()).not.toContain('hall.example')
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+  })
+
   it('keeps Save off for text that does not parse, keeps the text over a Refresh and does not repeat it', async () => {
     const wrapper = await mountTab()
     const half = '[{"name":"out_on_url","secret_urls":["http://hall.example/on"'
@@ -285,8 +321,30 @@ describe('a saved value without a box', () => {
     expect(setCell(wrapper, 'relay.relays.5.name').text()).toContain('Gone')
     expect(setCell(wrapper, 'relay.relays.5.name').find('input').exists()).toBe(false)
     await press(wrapper, rowOf('relay.relays.5.name'), 'Reset')
+    // A reset waiting for Save gives no box to write the channel again.
+    expect(setCell(wrapper, 'relay.relays.5.name').find('input').exists()).toBe(false)
     await save(wrapper)
     expect(api.deleteDeviceOverridesNew).toHaveBeenCalledTimes(1)
+  })
+
+  it('is the whole list where a saved channel has an id that is none', async () => {
+    saved = { mqtt: { server: 'broker.example' }, relay: { relays: [{ id: -1, name: 'Porch' }] } }
+    const wrapper = await mountTab()
+    await open(wrapper, 'relay')
+
+    await press(wrapper, rowOf('relay.relays'), 'Reset the list')
+    await save(wrapper)
+    expect(sent()).toEqual([{ mqtt: { server: 'broker.example' } }])
+  })
+
+  it('is sent as removed when it is an empty password that the list of settings does not name', async () => {
+    saved = { mqtt: { server: 'broker.example' }, wifi: { ap: { pass: '' } } }
+    const wrapper = await mountTab()
+    await open(wrapper, 'wifi')
+
+    await press(wrapper, rowOf('wifi.ap.pass'), 'Reset')
+    await save(wrapper)
+    expect(sent()).toEqual([{ mqtt: { server: 'broker.example' }, wifi: { ap: { pass: null } } }])
   })
 
   it('is shown for the limit of all channels beside the limits per channel', async () => {
@@ -326,6 +384,25 @@ describe('"Reset everything set on this device"', () => {
     expect(api.setDeviceOverridesNew).not.toHaveBeenCalled()
     expect(wrapper.find(everything).exists()).toBe(false)
   })
+
+  it('clears a saved section that holds no setting', async () => {
+    saved = { mqtt: {} }
+    const wrapper = await mountTab()
+    await wrapper.get(everything).trigger('click')
+    await flushPromises()
+    await save(wrapper)
+
+    expect(api.deleteDeviceOverridesNew).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for the list of settings before Save, which says what a clear would miss', async () => {
+    vi.mocked(getConfigSchema).mockReturnValue(new Promise(() => {}))
+    const wrapper = await mountTab()
+    await wrapper.get(everything).trigger('click')
+    await flushPromises()
+
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+  })
 })
 
 describe('the port beside the server', () => {
@@ -341,6 +418,15 @@ describe('the port beside the server', () => {
     await open(wrapper, 'mqtt')
 
     expect(setCell(wrapper, 'mqtt.port').find('input').exists()).toBe(offered)
+  })
+
+  it.each(['fe80::1', 'other.example'])('has its box once the address is typed as "%s", whatever the last reading said', async (typed) => {
+    saved = { mqtt: { server: 'broker.example:1884' } }
+    comparison = { read_at: '2026-12-01T10:00:00Z', differs: 0, lines: [line('mqtt.server'), line('mqtt.port', { set: 1884 })] }
+    const wrapper = await mountTab()
+    await type(wrapper, 'mqtt.server', typed)
+
+    expect(setCell(wrapper, 'mqtt.port').find('input').exists()).toBe(true)
   })
 })
 
@@ -359,5 +445,15 @@ describe('a list of settings that does not load', () => {
 
     expect(wrapper.text()).not.toContain(sentence)
     expect(setCell(wrapper, 'mqtt.server').find('input').exists()).toBe(true)
+  })
+
+  it('is asked for once while an answer is still out', async () => {
+    vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('unavailable'))
+    const wrapper = await mountTab()
+    vi.mocked(getConfigSchema).mockReturnValue(new Promise(() => {}))
+    await press(wrapper, '.toolbar', 'Refresh')
+    await press(wrapper, '.toolbar', 'Refresh')
+
+    expect(getConfigSchema).toHaveBeenCalledTimes(2)
   })
 })

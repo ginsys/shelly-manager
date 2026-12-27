@@ -539,13 +539,13 @@ describe('what a save must not get wrong', () => {
     expect(portBox(wrapper).exists()).toBe(false)
   })
 
-  it('keeps the box of a port the body holds beside an address with a port, so it can be reset', async () => {
+  it('offers "Reset", and no box, for a port the body holds beside an address with a port', async () => {
     saved = { mqtt: { server: 'broker.example:8883', port: 1883 } }
     const { wrapper } = await mountTab()
     await openGroup(wrapper, 'mqtt')
-    expect(portBox(wrapper).exists()).toBe(true)
+    expect(portBox(wrapper).exists()).toBe(false)
 
-    await cell(wrapper, 'mqtt.port', 'set').get('[data-action="reset"]').trigger('click')
+    await cell(wrapper, 'mqtt.port', 'set').get('button.reset').trigger('click')
     await flushPromises()
 
     expect(portBox(wrapper).exists()).toBe(false)

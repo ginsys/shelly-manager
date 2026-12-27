@@ -1,4 +1,5 @@
 import type { NotOnType, SchemaProperty } from '@/api/typedConfig'
+import SECRET_PATHS from './secretPaths.json'
 
 // The words of the note beside a setting that some device types cannot take, empty for none.
 export function notOnText(types?: NotOnType[]): string {
@@ -481,27 +482,43 @@ function secretPathsOf(properties: Record<string, SchemaProperty> | undefined, p
 }
 
 // maskedPathsOf lists the path of every mask in a saved body. The server writes the mask only for a
-// secret, so this finds the secrets that the device schema leaves out (the AP password and key).
-function maskedPathsOf(body: any, prefix: ConfigPath = [], also?: string): ConfigPath[] {
-  if (body === SAVED_SECRET_MASK || body === also) return [prefix]
+// secret.
+function maskedPathsOf(body: any, prefix: ConfigPath = []): ConfigPath[] {
+  if (body === SAVED_SECRET_MASK) return [prefix]
   if (!isPlainObject(body)) return []
-  return Object.entries(body).flatMap(([key, child]) => maskedPathsOf(child, [...prefix, key], also))
+  return Object.entries(body).flatMap(([key, child]) => maskedPathsOf(child, [...prefix, key]))
 }
 
+// The actions of a body, and what tells one from another, as the server matches them.
+const actionsOf = (body: ConfigBody | null | undefined): any[] =>
+  (Array.isArray(body?.actions) ? (body!.actions as any[]).filter(isPlainObject) : [])
+const identity = (action: any) => JSON.stringify([action.name ?? '', action.index ?? 0])
+
 // nullRemovedSecrets returns edited with null at each password field that the saved overrides hold
-// (masked, or saved as an empty string) and the edited body no longer has. The server keeps a secret
-// that a saved body leaves out, so null is how a removed override (Reset, or a deleted line in the
-// JSON view) reaches it: the device then inherits the template secret again. A secret that the
-// schema leaves out is found by its mask only, so a saved empty one of those is not covered.
+// (masked, or saved as an empty string) and the edited body no longer has, and on each action whose
+// address list was taken out. The server keeps a secret that a saved body leaves out, so null is how a
+// removed override (Reset, or a line taken out of the actions) reaches it: the device then inherits the
+// template secret again.
 export function nullRemovedSecrets(
   edited: ConfigBody,
   saved: ConfigBody | null | undefined,
   schema: { properties?: Record<string, SchemaProperty> } | null | undefined,
 ): ConfigBody {
   let body = edited
-  // Without a schema nothing says which empty text is a password, so each removed one counts.
-  for (const path of [...secretPathsOf(schema?.properties), ...maskedPathsOf(saved, [], schema ? undefined : '')]) {
+  // A schema may leave a secret out (the AP password and key), or not load at all.
+  const paths = [...secretPathsOf(schema?.properties), ...SECRET_PATHS.map((path) => path.split('.')), ...maskedPathsOf(saved)]
+  for (const path of paths) {
     if (typeof getAt(saved, path) === 'string' && !hasAt(edited, path)) body = setAt(body, path, null)
+  }
+  const listed = new Set(actionsOf(saved).filter((action) => action.secret_urls !== undefined).map(identity))
+  if (Array.isArray(body.actions)) {
+    body = {
+      ...body,
+      actions: body.actions.map((action: any) =>
+        isPlainObject(action) && action.secret_urls === undefined && listed.has(identity(action))
+          ? { ...action, secret_urls: null }
+          : action),
+    }
   }
   return body
 }
@@ -510,17 +527,18 @@ export function nullRemovedSecrets(
 // an action of the same name and channel that no other entry shares (restoreMaskedSecrets in
 // internal/api/handlers_config_templates.go). Anywhere else the addresses would be lost by a save.
 export function savedAddressErrors(edited: ConfigBody, saved: ConfigBody | null | undefined): Record<string, string> {
-  const entries = (body: ConfigBody | null | undefined): any[] =>
-    (Array.isArray(body?.actions) ? (body!.actions as any[]).filter(isPlainObject) : [])
-  const identity = (action: any) => JSON.stringify([action.name ?? '', action.index ?? 0])
   const only = (list: any[], id: string) => {
     const found = list.filter((action) => identity(action) === id)
     return found.length === 1 ? found[0] : undefined
   }
   const mask = (urls: unknown) => sameValue(urls, [SAVED_SECRET_MASK])
-  const [now, before] = [entries(edited), entries(saved)]
-  const lost = now.some((action) => Array.isArray(action.secret_urls) && action.secret_urls.includes(SAVED_SECRET_MASK) &&
-    !(mask(action.secret_urls) && only(now, identity(action)) && mask(only(before, identity(action))?.secret_urls)))
+  const [now, before] = [actionsOf(edited), actionsOf(saved)]
+  const holds = (v: unknown) => v === SAVED_SECRET_MASK || (Array.isArray(v) && v.includes(SAVED_SECRET_MASK))
+  // The server reads "SECRET_URLS" as the list too, so the mask is looked for under every other name.
+  const lost = now.some((action) =>
+    Object.entries(action).some(([key, v]) => key !== 'secret_urls' && holds(v)) ||
+    (holds(action.secret_urls) &&
+      !(mask(action.secret_urls) && only(now, identity(action)) && mask(only(before, identity(action))?.secret_urls))))
   return lost ? { actions: 'The saved addresses cannot be shown. To change them, enter all addresses again.' } : {}
 }
 
