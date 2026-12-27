@@ -217,8 +217,8 @@ beside it. To stop setting a value on this device, empty the box, pick **Inherit
 A relay, an input or a light is changed in its line too, also on a device where nothing is set on a channel yet. A
 channel the reading does not hold and nothing is set on has no lines, and a channel the device does not have is one
 line of text. Where a Shelly 2.5 in relay mode has one power limit for all channels, the empty box of each channel
-shows it, marked **all channels**. A number typed only in part ("1e") is not saved: the saved value stands, and
-saving and **Apply Config** are off until you complete it or press **Discard**.
+shows it, marked **all channels**. A number typed only in part ("1e") in a box of the table is not saved: the saved
+value stands, and saving and **Apply Config** are off until you complete it or press **Discard**.
 
 While something is changed, a bar at the foot of the tab names each change, old and new (a password only as "new
 password"), and warns where a Wi-Fi change can cut the device off. **Save only** saves here; nothing is sent to the

@@ -392,6 +392,42 @@ describe('the lines of relay, input and light channels', () => {
     expect(rowPaths(wrapper, 'relay').filter((path) => path?.endsWith('.name'))).toEqual(['relay.relays.0.name', 'relay.relays.1.name'])
   })
 
+  it.each([
+    ['have one id', [{ id: 0, name: 'A' }, { id: 0, name: 'B' }]],
+    ['have none', [{ name: 'A' }, { name: 'B' }]],
+  ])('gives no box where two saved places %s, also without a comparison', async (_name, relays) => {
+    const held = { relay: { relays } }
+    const wrapper = await table(comparison([], { reason: 'The reading cannot be compared.' }), { edit: edit({ held, overrides: held }) })
+
+    // No row of the list comes from the saved body, so the comparison that lists no line gives no group.
+    expect(wrapper.find('[data-group="relay"]').exists()).toBe(false)
+  })
+
+  it('reads no saved value by its place in a list that is known by place', async () => {
+    const held = { relay: { relays: [{ id: 0, name: 'Lamp' }] } }
+    const wrapper = await table(comparison([notSet('relay.relays.0.auto_off', 2), notSet('relay.relays.1.auto_off', 2)]),
+      { edit: edit({ held, overrides: held }) })
+    await open(wrapper, 'relay')
+
+    expect(cell(wrapper, 'relay.relays.0.name', 'state')).toBe('Not set here')
+    expect(cell(wrapper, 'relay.relays.1.name', 'state')).toBe('Not set here')
+  })
+
+  it('shows the limit for all channels where the reading reports their common limit model-wide', async () => {
+    const held = { power_metering: { max_power: 1000 } }
+    const wrapper = await table(comparison([
+      { path: 'system.device.mode', state: 'not_set', device: 'relay' },
+      { path: 'power_metering.max_power', state: 'not_set', device: 1000 },
+      notSet('relay.relays.0.max_power', 0, { state: 'same', set: 1000, device: 1000 }),
+    ]), { edit: edit({ held, overrides: held }) })
+    await open(wrapper, 'relay')
+    await open(wrapper, 'power_metering')
+
+    expect(input(wrapper, 'relay.relays.0.max_power').attributes('placeholder')).toBe('1000')
+    expect(cell(wrapper, 'relay.relays.0.max_power', 'set')).toContain('all channels')
+    expect(cell(wrapper, 'power_metering.max_power', 'state')).toBe('Not checked')
+  })
+
   it('does not call a value "Not set here" that is saved and has no line', async () => {
     const held = { relay: { relays: [{ id: 1, name: 'Lamp' }] } }
     const wrapper = await table(comparison([notSet('relay.relays.0.auto_off', 1)]), { edit: edit({ held, overrides: held }) })

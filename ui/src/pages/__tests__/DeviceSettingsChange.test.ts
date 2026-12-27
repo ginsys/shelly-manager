@@ -903,4 +903,59 @@ describe('a change made in the line of a channel', () => {
     expect(cell(wrapper, 'relay.relays.3.name', 'set').get('.field-error').text()).toBe('too long')
     expect(bar(wrapper).get('[data-testid="override-save-errors"]').text()).toBe('Relay 3 › Name: too long')
   })
+
+  it.each([
+    ['half typed', async (wrapper: VueWrapper<any>) => {
+      await halfType(wrapper, 'relay.relays.3.auto_off')
+      Object.defineProperty(box(wrapper, 'relay.relays.3.auto_off').element, 'validity', { value: { badInput: false }, configurable: true })
+      await box(wrapper, 'relay.relays.3.auto_off').setValue('')
+    }],
+    ['typed and emptied', async (wrapper: VueWrapper<any>) => {
+      await type(wrapper, 'relay.relays.3.auto_off', '5')
+      await type(wrapper, 'relay.relays.3.auto_off', '')
+    }],
+  ])('keeps a saved channel entry that holds only its id when a number is %s', async (_name, act) => {
+    saved = { relay: { relays: [{ id: 3 }] } }
+    serve([of(0, 'auto_off', 3)])
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'relay')
+
+    await act(wrapper)
+    await flushPromises()
+
+    expect(bar(wrapper).exists()).toBe(false)
+    await type(wrapper, 'mqtt.server', 'other.example')
+    await save(wrapper)
+    expect(sent()).toEqual([{ relay: { relays: [{ id: 3 }] }, mqtt: { server: 'other.example' } }])
+  })
+
+  it('keeps a half-typed box, and Save off, when a refresh finds its channel gone', async () => {
+    saved = { relay: { relays: [{ id: 3, auto_off: 60 }] } }
+    serve([of(0, 'auto_off', 3, { state: 'same', set: 60 })])
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'relay')
+    await halfType(wrapper, 'relay.relays.3.auto_off')
+
+    serve([line('relay.relays.0', { state: 'differs', why: 'not_on_device', item: 3 })])
+    await refresh(wrapper)
+
+    expect(bar(wrapper).text()).toContain('Relay 3 › Auto off: Enter a complete number.')
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="discard-changes"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('tr[data-path="relay.relays.3.auto_off"] input').exists()).toBe(false)
+  })
+
+  it('names the place of a refused setting where two entries have one id', async () => {
+    api.setDeviceOverridesNew.mockRejectedValue(new TemplateSaveError('Validation failed', [{ path: 'relay.relays.1.auto_off', message: 'Must be a whole number' }]))
+    const { wrapper } = await mountTab()
+    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
+    wrapper.getComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue',
+      { relay: { relays: [{ id: 3, name: 'A' }, { id: 3, auto_off: 'bad' }] } })
+    await flushPromises()
+
+    await save(wrapper)
+
+    expect(bar(wrapper).get('[data-testid="override-save-errors"]').text()).toContain('relay.relays.1.auto_off: Must be a whole number')
+  })
 })
