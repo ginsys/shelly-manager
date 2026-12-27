@@ -35,6 +35,19 @@
       <button class="btn" data-testid="apply-result-dismiss" @click="applyNotice = null">Dismiss</button>
     </div>
 
+    <!-- Outside the loading states below, so a refresh keeps what is open in it. -->
+    <DeviceSettingsTable
+      :key="String(deviceId)"
+      :device-id="deviceId"
+      :comparison="store.comparison"
+      :extra="readingExtra"
+      :apply-offered="!!store.status?.pending_changes"
+      :note="shownAfterApply?.note"
+      :read-busy="!!lastRead?.busy || !!shownAfterApply?.busy"
+      :read-error="lastRead?.failed ? lastRead.reason : undefined"
+      @read="handleRead"
+    />
+
     <div v-if="store.loading" class="card state">Loading...</div>
     <!-- The store sets its error only when a load fails; an action failure shows in the error panel above. -->
     <div v-else-if="store.error" class="card state error">{{ store.error }}</div>
@@ -58,25 +71,6 @@
         <div class="status-row">
           <span class="status-label">Overrides:</span>
           <span>{{ store.status.has_overrides ? 'Yes' : 'No' }}</span>
-        </div>
-        <div class="status-actions">
-          <button class="btn" @click="handleVerify" :disabled="store.loading">Verify Device</button>
-        </div>
-      </div>
-
-      <div v-if="store.lastVerify" class="card verify-card">
-        <h3>Verification Result</h3>
-        <div v-if="store.lastVerify.match" class="verify-success">
-          Device configuration matches desired state
-        </div>
-        <div v-else class="verify-failed">
-          Configuration drift detected
-          <div v-if="store.lastVerify.differences" class="differences">
-            <div v-for="(diff, idx) in store.lastVerify.differences" :key="idx" class="diff-item">
-              <strong>{{ diff.path }}:</strong> expected <code>{{ JSON.stringify(diff.expected) }}</code>, 
-              actual <code>{{ JSON.stringify(diff.actual) }}</code>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -149,29 +143,6 @@
         <ConfigView v-else :config="store.overrides" />
       </div>
 
-      <div class="card">
-        <div class="header-row">
-          <h2>Desired Configuration</h2>
-          <div class="spacer" />
-          <button class="btn" @click="showSources = !showSources">
-            {{ showSources ? 'Hide Sources' : 'Show Sources' }}
-          </button>
-          <button class="btn" @click="showRawJson = !showRawJson">
-            {{ showRawJson ? 'Structured View' : 'Raw JSON' }}
-          </button>
-        </div>
-        <div v-if="!store.desiredConfig" class="empty-state">
-          No configuration computed. Add templates or overrides above.
-        </div>
-        <pre v-else-if="showRawJson" class="code-view">{{ JSON.stringify(store.desiredConfig, null, 2) }}</pre>
-        <ConfigView 
-          v-else 
-          :config="store.desiredConfig" 
-          :sources="showSources ? store.sources : undefined"
-          :show-source-badges="showSources"
-          :expand-all="true"
-        />
-      </div>
     </template>
 
     <!-- The last reading of the device. Own state, so a refresh of the page above neither hides it nor
@@ -229,6 +200,7 @@ import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 import ConfigView from '@/components/config/ConfigView.vue'
 import ConfigEditor from '@/components/config/ConfigEditor.vue'
 import DeviceReadingCard from '@/components/config/DeviceReadingCard.vue'
+import DeviceSettingsTable from '@/components/config/DeviceSettingsTable.vue'
 import { afterApplyOf, applyStarted, deviceBusy, readingShown, readSettingsOf, settingsReadOf } from '@/components/devices/settingsReads'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useError } from '@/composables/useError'
@@ -255,15 +227,13 @@ const saveErrors = ref<FieldError[]>([])
 // re-created while the page loads, and an edit made since must not move them to another item.
 const refusedKeys = ref<Record<string, string>>({})
 // The overrides as they were saved, which the editor's required-field guard reads. The editor is
-// removed and re-created while the page loads (Verify Device does it), so it lives here, beside the
+// removed and re-created while the page loads (adding a template does it), so it lives here, beside the
 // body it describes. Only a load of the overrides sets it; no edit does.
 const overridesHeld = ref<Record<string, any>>({})
 // Text in the editor's JSON view that does not parse yet (ginsys/shelly-manager#858). It lives here for the same
 // reason. The editor empties it when the text parses or a form edit rewrites it; a load of the overrides (Cancel,
 // Clear All, another device) drops it too.
 const overridesDraft = ref<string | null>(null)
-const showSources = ref(false)
-const showRawJson = ref(false)
 const showAddTemplate = ref(false)
 const newTemplateId = ref<number | null>(null)
 const newTemplatePosition = ref<number | null>(null)
@@ -273,7 +243,12 @@ const readingCard = ref<InstanceType<typeof DeviceReadingCard> | null>(null)
 const emit = defineEmits<{ changed: []; editing: [open: boolean] }>()
 watch(editOverrides, (open) => emit('editing', open))
 // A rollback on the History tab can change the stored row this tab shows.
-defineExpose({ reloadReading: () => readingCard.value?.load() })
+defineExpose({
+  reloadReading: () => {
+    void store.fetchComparison(deviceId.value)
+    return readingCard.value?.load()
+  },
+})
 
 // A failed action shows as an error panel under the toolbar. A failed template add shows inside the
 // add-template dialog instead, which is open and covers the page when it happens.
@@ -361,13 +336,20 @@ const deviceBeingRead = computed(() => deviceBusy(deviceId.value))
 
 // A read that ends is shown here.
 watch(lastRead, (now) => {
-  if (now && !now.busy && !now.failed) void readingCard.value?.load(now.row)
+  if (now && !now.busy && !now.failed) {
+    void readingCard.value?.load(now.row)
+    void store.fetchComparison(deviceId.value)
+  }
 })
+
+// What that reading holds that the model has no setting for; the table lists it last.
+const readingExtra = ref<Record<string, unknown> | null>(null)
 
 // The date of the reading the card shows.
 let shownDate: string | null | undefined
-function handleShown(date: string | null) {
+function handleShown(date: string | null, extra?: unknown) {
   shownDate = date
+  readingExtra.value = isSettings(extra) ? extra : null
   readingShown(deviceId.value, date)
 }
 
@@ -553,16 +535,6 @@ async function handleApply() {
   }
 }
 
-async function handleVerify() {
-  clearActionError()
-  const id = deviceId.value
-  try {
-    await store.verify(id)
-  } catch (e: any) {
-    setActionError(e, { action: 'Verify device', resource: 'Device', resourceId: id })
-  }
-}
-
 // The store is shared by every instance of this page. A new instance starts from an empty store, which
 // also drops any answer that an earlier instance still waits for. The count makes this instance's own
 // handlers stop when the page is left, so none of them touches what the next page shows.
@@ -592,6 +564,7 @@ watch(deviceId, (next, previous) => {
   clearActionError()
   applyNotice.value = null
   shownDate = undefined
+  readingExtra.value = null
   loadPage()
 })
 </script>
@@ -621,18 +594,9 @@ watch(deviceId, (next, previous) => {
 .status-card { background: #f9fafb; }
 .status-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .status-label { font-weight: 600; min-width: 120px; }
-.status-actions { margin-top: 12px; display: flex; gap: 8px; }
-
 .badge { padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: #e2e8f0; color: #334155; }
 .badge.success { background: #dcfce7; color: #065f46; }
 .badge.warning { background: #fef3c7; color: #92400e; }
-
-.verify-card h3 { margin: 0 0 12px 0; }
-.verify-success { padding: 12px; background: #dcfce7; color: #065f46; border-radius: 6px; }
-.verify-failed { padding: 12px; background: #fee2e2; color: #991b1b; border-radius: 6px; }
-.differences { margin-top: 12px; }
-.diff-item { padding: 8px; background: #fff; border: 1px solid #fecaca; border-radius: 4px; margin-bottom: 6px; font-size: 13px; }
-.diff-item code { background: #fef2f2; padding: 2px 4px; border-radius: 3px; }
 
 .header-row { display: flex; align-items: center; margin-bottom: 16px; }
 .header-row h2 { margin: 0; font-size: 16px; }
@@ -655,14 +619,6 @@ watch(deviceId, (next, previous) => {
 
 .editor { margin-top: 12px; }
 .save-errors { margin: 8px 0 0; padding: 8px 12px 8px 28px; background: #fee2e2; color: #991b1b; border-radius: 6px; font-size: 13px; }
-.code-textarea { width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: ui-monospace, monospace; font-size: 13px; resize: vertical; }
-.code-view { background: #f8fafc; padding: 12px; border-radius: 6px; overflow-x: auto; font-family: ui-monospace, monospace; font-size: 13px; margin: 0; }
-
-.sources-view { display: flex; flex-direction: column; gap: 8px; }
-.source-item { display: flex; align-items: center; gap: 12px; padding: 8px; background: #f9fafb; border-radius: 4px; }
-.source-path { font-weight: 600; font-size: 13px; font-family: ui-monospace, monospace; }
-.source-badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #dbeafe; color: #1e40af; }
-
 .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
 .modal { background: white; padding: 24px; border-radius: 8px; max-width: 500px; width: 90%; }
 .modal h2 { margin-top: 0; }

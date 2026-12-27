@@ -18,7 +18,6 @@ vi.mock('@/api/configNew', () => ({
   getDesiredConfigNew: vi.fn(),
   getConfigStatusNew: vi.fn(),
   applyDeviceConfigNew: vi.fn(),
-  verifyDeviceConfigNew: vi.fn(),
 }))
 
 vi.mock('@/api/typedConfig', async (importOriginal) => {

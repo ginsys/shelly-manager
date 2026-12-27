@@ -145,7 +145,36 @@ export async function deleteDeviceOverridesNew(deviceId: number | string): Promi
   }
 }
 
+export type LineState = 'same' | 'differs' | 'not_set' | 'not_checked' | 'not_read'
+
+// One setting of the desired configuration against the last reading. The server decides the state;
+// the page compares nothing. A secret never carries a value.
+export interface ComparisonLine {
+  path: string
+  state: LineState
+  why?: 'not_in_reading' | 'not_on_device'
+  set?: unknown
+  device?: unknown
+  secret?: boolean
+  // The template or "device-override" that sets the value.
+  source?: string
+  // The channel or action of a line that stands in a list.
+  item?: number
+  name?: string
+}
+
+export interface KeptComparison {
+  // Null: the device has no reading.
+  read_at: string | null
+  // Why nothing could be compared.
+  reason?: string
+  differs: number
+  lines: ComparisonLine[]
+}
+
 export interface DesiredConfigData {
+  // Absent from a server that does not compare.
+  comparison?: KeptComparison | null
   config: DeviceConfiguration | null
   sources: Record<string, string>
   // What the device falls back to without its overrides: the template layers alone, with the
@@ -196,26 +225,6 @@ export async function applyDeviceConfigNew(deviceId: number | string): Promise<C
   const res = await api.post<APIResponse<ConfigApplyData>>(`/devices/${deviceId}/config/new/apply`, null)
   if (!res.data.success || !res.data.data) {
     const msg = res.data.error?.message || 'Failed to apply config'
-    throw new Error(msg)
-  }
-  return res.data.data
-}
-
-export interface ConfigDifference {
-  path: string
-  expected: any
-  actual: any
-}
-
-export interface ConfigVerifyData {
-  match: boolean
-  differences?: ConfigDifference[]
-}
-
-export async function verifyDeviceConfigNew(deviceId: number | string): Promise<ConfigVerifyData> {
-  const res = await api.post<APIResponse<ConfigVerifyData>>(`/devices/${deviceId}/config/new/verify`, null)
-  if (!res.data.success || !res.data.data) {
-    const msg = res.data.error?.message || 'Failed to verify config'
     throw new Error(msg)
   }
   return res.data.data

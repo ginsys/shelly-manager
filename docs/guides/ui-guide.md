@@ -168,7 +168,7 @@ record (online while it was seen recently) and whether a difference was found, a
 **Restart**.
 
 - **Overview**: the facts of the device, its live state, the Device Login card and **Rename**.
-- **Settings** (`/devices/:id/settings`): templates, overrides, the desired configuration, **Apply Config** and the
+- **Settings** (`/devices/:id/settings`): the settings table, templates, overrides, **Apply Config** and the
   section **On the device**.
 - **History** (`/devices/:id/history`): two columns.
   - **What was set here**: the versions of the desired configuration, newest first, each with what it changed.
@@ -184,6 +184,21 @@ record (online while it was seen recently) and whether a difference was found, a
 
 An edit that is not saved stays while you look at another tab. It is dropped when you leave the device page. The old
 addresses `/devices/:id/config` and `/devices/:id/config/history` open the tab that holds what they showed.
+
+#### The settings table
+
+The top of the Settings tab lists every setting of the device's model: what is set here and from where (a template or
+this device), what the device held when it was last read, and the state. Read it before **Apply Config**.
+
+- The server judges each setting, as apply pairs it. The states are **Same**, **Differs**, **Not set here** (Shelly
+  Manager leaves it on the device alone), **Not checked** and **Not read yet**.
+- A password is never shown and never checked: the device does not give it back. Actions set here are not in a
+  reading. An action that the page's live check names reads **Differs**, and its address is not shown.
+- Settings are grouped by section. A group with a difference is open; the others are closed lines that name what is
+  set. The **i** beside a name shows its technical name. **What the device also reports** holds what the model has no
+  setting for.
+- Above the table: how many settings differ and when the device was read. **Read again** reads it once more. Where
+  Apply is offered, one sentence says what it would change.
 
 #### On the device
 

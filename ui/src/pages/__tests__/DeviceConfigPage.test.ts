@@ -126,16 +126,10 @@ describe('DeviceConfigPage "On the device"', () => {
     expect(getConfigHistory).toHaveBeenCalledWith('7')
   })
 
-  it('shows the reading under the form\'s names, in the form\'s order', async () => {
+  it('holds no second copy of the settings: the table above shows them', async () => {
     const { wrapper } = await mountPage()
 
-    const titles = card(wrapper)
-      .findAll('[data-testid="reading"] > .config-view .section-title')
-      .map((t) => t.text())
-    expect(titles).toEqual(['System Settings', 'LED Configuration'])
-    const shown = card(wrapper).get('[data-testid="reading"] > .config-view').text()
-    expect(shown).toMatch(/Power indication:\s*Yes/)
-    expect(shown).not.toContain('Led power disable')
+    expect(card(wrapper).find('[data-testid="reading"] > .config-view').exists()).toBe(false)
   })
 
   it('keeps the whole reading, in the device\'s own names, in a closed part', async () => {
@@ -207,7 +201,7 @@ describe('DeviceConfigPage "On the device"', () => {
     expect(wrapper.find('[data-testid="reading-none"]').exists()).toBe(true)
   })
 
-  it('names a nested setting as the form does, in the reading and in the changes', async () => {
+  it('names a nested setting as the form does in the changes', async () => {
     vi.mocked(getConfigSchema).mockResolvedValue({
       type: 'object',
       properties: {
@@ -235,9 +229,6 @@ describe('DeviceConfigPage "On the device"', () => {
     )
     const { wrapper } = await mountPage()
 
-    const shown = card(wrapper).get('[data-testid="reading"] > .config-view').text()
-    expect(shown).toContain('Network Name (SSID):')
-    expect(shown).toContain('Relay ID:')
     expect(card(wrapper).get('[data-testid="reading-change"]').text()).toContain('WiFi Settings › Network Name (SSID):')
   })
 

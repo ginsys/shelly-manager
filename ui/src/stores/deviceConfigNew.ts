@@ -16,8 +16,7 @@ import {
   type ConfigStatusData,
   type DesiredConfigData,
   type DeviceConfiguration,
-  type ConfigVerifyData,
-  verifyDeviceConfigNew,
+  type KeptComparison,
 } from '@/api/configNew'
 import type { ConfigTemplate } from '@/api/templates'
 
@@ -32,7 +31,10 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
   const inheritedSources = ref<Record<string, string>>({})
   const status = ref<ConfigStatusData | null>(null)
   const lastApply = ref<ConfigApplyData | null>(null)
-  const lastVerify = ref<ConfigVerifyData | null>(null)
+  // undefined: not loaded yet; null: the server sends no comparison.
+  const comparison = ref<KeptComparison | null | undefined>(undefined)
+  // Only the answer asked for last is kept: a read and a refresh can both be fetching one.
+  let comparisonSeq = 0
 
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -47,6 +49,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
 
   async function refresh(deviceId: number | string) {
     const seq = ++refreshSeq
+    const asked = ++comparisonSeq
     loading.value = true
     error.value = null
 
@@ -67,6 +70,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
       inherited.value = d.inherited ?? null
       inheritedSources.value = d.inherited_sources || {}
       status.value = s
+      if (asked === comparisonSeq) comparison.value = d.comparison ?? null
     } catch (e: any) {
       // The error of a refresh that was replaced is not the error of the device on screen.
       if (seq !== refreshSeq) return
@@ -177,6 +181,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
 
   async function fetchDesired(deviceId: number | string): Promise<DesiredConfigData> {
     const epoch = deviceEpoch
+    const asked = ++comparisonSeq
     loading.value = true
     error.value = null
 
@@ -187,6 +192,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
       sources.value = result.sources || {}
       inherited.value = result.inherited ?? null
       inheritedSources.value = result.inherited_sources || {}
+      if (asked === comparisonSeq) comparison.value = result.comparison ?? null
       return result
     } catch (e: any) {
       if (epoch === deviceEpoch) error.value = e?.message || 'Failed to load desired config'
@@ -230,18 +236,13 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     }
   }
 
-  async function verify(deviceId: number | string) {
+  // The comparison alone, after the device was read: the page stays as it is meanwhile.
+  async function fetchComparison(deviceId: number | string) {
     const epoch = deviceEpoch
-    loading.value = true
-    error.value = null
-
-    try {
-      const result = await verifyDeviceConfigNew(deviceId)
-      if (epoch === deviceEpoch) lastVerify.value = result
-      return result
-    } finally {
-      if (epoch === deviceEpoch) loading.value = false
-    }
+    const asked = ++comparisonSeq
+    // Where it cannot be fetched, the table says there is none rather than show the old one.
+    const answer = await getDesiredConfigNew(deviceId).then((d) => d.comparison ?? null, () => null)
+    if (epoch === deviceEpoch && asked === comparisonSeq) comparison.value = answer
   }
 
   function reset() {
@@ -256,7 +257,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     inheritedSources.value = {}
     status.value = null
     lastApply.value = null
-    lastVerify.value = null
+    comparison.value = undefined
     loading.value = false
     error.value = null
   }
@@ -271,7 +272,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     inheritedSources,
     status,
     lastApply,
-    lastVerify,
+    comparison,
     loading,
     error,
 
@@ -285,7 +286,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     fetchDesired,
     fetchStatus,
     apply,
-    verify,
+    fetchComparison,
     reset,
   }
 })

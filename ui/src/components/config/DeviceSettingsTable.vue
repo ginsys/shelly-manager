@@ -1,0 +1,200 @@
+<template>
+  <div v-if="comparison !== undefined" class="card" data-testid="settings-table">
+    <div class="summary" :class="{ differs: differs > 0 }" role="status" data-testid="settings-summary">
+      <span v-if="!shown">No comparison from the server.</span>
+      <span v-else-if="shown.reason">{{ shown.reason }}</span>
+      <span v-else-if="!shown.read_at">This device has not been read yet.</span>
+      <span v-else>
+        <strong>{{ differs === 0 ? 'No difference found.' : differs === 1 ? '1 setting differs.' : `${differs} settings differ.` }}</strong>
+        Read {{ when }}.
+        <template v-if="unchecked">{{ unchecked }}</template>
+      </span>
+      <span v-if="shown && !shown.reason && !anySet">Nothing is set here.</span>
+      <button v-if="shown" class="btn" data-testid="settings-read" :disabled="readBusy" @click="emit('read')">
+        {{ readBusy ? 'Reading...' : shown.read_at ? 'Read again' : 'Read from device' }}
+      </button>
+    </div>
+    <p v-if="note" class="will" role="status">{{ note }}</p>
+    <p v-if="readError" class="failed" role="alert" data-testid="settings-read-error">{{ readError }}</p>
+    <p v-if="applyOffered && anySet" class="will" data-testid="settings-apply-will">{{ applyWill }}</p>
+
+    <table v-if="groups.length > 0">
+      <thead>
+        <tr><th scope="col">Setting</th><th scope="col">Set here</th><th scope="col">On the device</th><th scope="col">State</th></tr>
+      </thead>
+      <tbody v-for="group in groups" :key="group.key" :data-group="group.key">
+        <tr class="group" :class="{ differs: group.differs }">
+          <th scope="rowgroup">
+            <button class="toggle" :aria-expanded="isOpen(group)" @click="toggle(group)">
+              <span aria-hidden="true">{{ isOpen(group) ? '▾' : '▸' }}</span> {{ group.title }}
+            </button>
+          </th>
+          <td colspan="2" class="set-summary">
+            <template v-if="!isOpen(group)">
+              <template v-for="(entry, at) in group.entries" :key="entry.path">{{ at ? ' · ' : '' }}{{ entry.name }} <strong>{{ entry.value }}</strong></template>
+              {{ group.rest }}
+            </template>
+          </td>
+          <td :class="{ warn: group.differs }">{{ group.state }}</td>
+        </tr>
+        <template v-if="isOpen(group)">
+          <tr v-for="row in group.rows" :key="row.path" :class="{ differs: row.state === 'differs' }" :data-path="row.path">
+            <th scope="row">
+              {{ row.name }}
+              <button class="info" :aria-label="`Technical name of ${row.name}`" :aria-expanded="named.has(row.path)" @click="showName(row.path)">i</button>
+              <code v-if="named.has(row.path)">{{ row.path }}</code>
+              <small v-if="row.description">{{ row.description }}</small>
+            </th>
+            <td data-cell="set">
+              <template v-if="!row.line || row.line.state === 'not_set'">{{ row.state === 'not_set' ? 'Not set' : '—' }}</template>
+              <template v-else>
+                {{ setText(row) }}
+                <span v-if="row.line.source" class="source">{{ sourceName(row.line.source) }}</span>
+              </template>
+            </td>
+            <td data-cell="device">{{ deviceText(row) }}</td>
+            <td data-cell="state" :class="{ warn: row.state === 'differs' }">{{ STATE_WORDS[row.state] }}</td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+    <p v-if="groups.length > 0" class="legend">“Not set here” means Shelly Manager leaves that setting on the device alone.</p>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import type { KeptComparison } from '@/api/configNew'
+import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
+import { ALSO_REPORTED, groupState, isSetHere, STATE_WORDS, tableGroups, valueText, withLiveActions, type TableGroup, type TableRow } from '@/utils/settingsTable'
+
+// Every setting of one device: what is set here, what its last reading holds and whether the two
+// agree, as the server judged it. The page keys this table by the device.
+const props = defineProps<{
+  deviceId: number | string
+  // undefined: not loaded yet. null: the server sends no comparison.
+  comparison: KeptComparison | null | undefined
+  // What the reading holds that the model has no setting for.
+  extra?: Record<string, unknown> | null
+  // The settings the page's live check names.
+  liveDiffs?: string[]
+  applyOffered?: boolean
+  readBusy?: boolean
+  // Why the last read failed, and what an apply left to read.
+  readError?: string
+  note?: string
+}>()
+const emit = defineEmits<{ read: [] }>()
+
+// Without the schema the table still has every line the server sent, under the names of its path.
+const schema = ref<ConfigSchema | null>(null)
+onMounted(async () => {
+  schema.value = await getConfigSchema(undefined, props.deviceId).catch(() => null)
+})
+
+const shown = computed(() => withLiveActions(props.comparison ?? null, props.liveDiffs ?? []))
+const differs = computed(() => shown.value?.differs ?? 0)
+const when = computed(() => (shown.value?.read_at ? new Date(shown.value.read_at).toLocaleString() : ''))
+const lines = computed(() => shown.value?.lines ?? [])
+const anySet = computed(() => lines.value.some((line) => line.state !== 'not_set'))
+
+const unchecked = computed(() => {
+  const left = lines.value.filter((line) => line.state === 'not_checked')
+  const passwords = left.filter((line) => line.secret && !line.why).length
+  const actions = left.some((line) => line.why === 'not_in_reading')
+  const other = left.filter((line) => !line.secret && !line.why).length
+  return [
+    passwords ? `${passwords === 1 ? '1 password is' : `${passwords} passwords are`} not checked: the device never shows ${passwords === 1 ? 'it' : 'them'}.` : '',
+    actions ? 'The actions set here are not checked: a reading does not hold them.' : '',
+    other ? `${other === 1 ? '1 other setting is' : `${other} other settings are`} not checked.` : '',
+  ].filter(Boolean).join(' ')
+})
+
+const sourceName = (source: string) => (source === 'device-override' ? 'this device' : source)
+const setText = (row: TableRow) => (row.line?.secret ? 'Set' : valueText(row.line?.set))
+
+function deviceText(row: TableRow): string {
+  if (row.line?.secret) return row.line.why ? 'Not in the reading' : 'The device never shows it'
+  if (row.line?.why === 'not_on_device') return 'Not on the device'
+  if (row.line?.why === 'not_in_reading') return row.state === 'differs' ? 'Different (not shown)' : 'Not in the reading'
+  if (shown.value && !shown.value.read_at) return 'Not read yet'
+  return valueText(row.line?.device)
+}
+
+const groups = computed(() =>
+  tableGroups(schema.value, shown.value, props.extra ?? null).map((group) => {
+    const also = group.key === ALSO_REPORTED
+    const set = also ? [] : group.rows.filter(isSetHere)
+    // The short name, unless two settings of the group would then read the same.
+    const entries = set.slice(0, 4).map((row) => ({
+      path: row.path,
+      name: set.filter((other) => other.short === row.short).length > 1 ? row.name : row.short,
+      value: setText(row),
+    }))
+    const count = group.rows.length === 1 ? '1 setting' : `${group.rows.length} settings`
+    const rest = also ? `${group.rows.length} values`
+      : set.length === 0 ? `nothing set here, ${count}`
+        : set.length > 4 ? ' · …' : ''
+    return {
+      ...group,
+      entries,
+      rest,
+      differs: group.rows.some((row) => row.state === 'differs'),
+      state: groupState(group.rows),
+    }
+  }))
+
+// A group with a difference is open until a person closes it; any other is closed until opened.
+const toggled = ref(new Set<string>())
+const isOpen = (group: TableGroup & { differs: boolean }) => group.differs !== toggled.value.has(group.key)
+function toggle(group: TableGroup) {
+  if (!toggled.value.delete(group.key)) toggled.value.add(group.key)
+}
+const named = ref(new Set<string>())
+function showName(path: string) {
+  if (!named.value.delete(path)) named.value.add(path)
+}
+
+const NAMED = 5
+const applyWill = computed(() => {
+  const all = 'Apply Config writes everything set here.'
+  const passwords = lines.value.some((line) => line.secret && line.state !== 'not_set')
+    ? ' Passwords set here are written too, although nobody can see whether they change.'
+    : ''
+  if (!shown.value?.read_at || shown.value.reason) return `${all} Without a comparison nobody can say what it changes.${passwords}`
+  const changes = groups.value.flatMap((group) => group.rows.filter((row) => row.state === 'differs').map((row) => {
+    const name = `${group.title} › ${row.name}`
+    if (row.line?.why === 'not_on_device') return `${name} (not on the device)`
+    if (row.line?.why === 'not_in_reading') return name
+    return row.line?.device === undefined ? `${name} to ${setText(row)}` : `${name} from ${valueText(row.line.device)} to ${setText(row)}`
+  }))
+  if (changes.length === 0) return `${all} By the reading of ${when.value} no checked setting changes.${passwords}`
+  const more = changes.length > NAMED ? `; and ${changes.length - NAMED} more` : ''
+  return `${all} By the reading of ${when.value} it changes: ${changes.slice(0, NAMED).join('; ')}${more}.${passwords}`
+})
+</script>
+
+<style scoped>
+.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; }
+.summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; background: #f1f5f9; border-radius: 6px; }
+.summary.differs { background: #fffbeb; color: #92400e; }
+.summary .btn { margin-left: auto; padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; font-size: 14px; }
+.summary .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.will { margin: 12px 0 0; font-size: 14px; }
+.failed { margin: 12px 0 0; padding: 12px; background: #fee2e2; color: #991b1b; border-radius: 6px; }
+table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 8px; border-bottom: 1px solid #e5e7eb; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+thead th { font-size: 12px; text-transform: uppercase; color: #64748b; }
+tbody th { font-weight: 400; }
+tbody tr:not(.group) th { padding-left: 24px; }
+.group { background: #f9fafb; }
+tr.differs { background: #fffbeb; }
+.warn { color: #92400e; font-weight: 600; }
+.toggle { border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left; }
+.set-summary { color: #475569; }
+.info { width: 18px; height: 18px; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; color: #64748b; font-size: 12px; line-height: 1; cursor: pointer; }
+th code { display: block; font-size: 12px; color: #64748b; }
+th small { display: block; color: #64748b; }
+.source { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 11px; background: #e0e7ff; color: #3730a3; white-space: nowrap; }
+.legend { margin: 8px 0 0; font-size: 13px; color: #64748b; }
+</style>

@@ -49,7 +49,6 @@
       </div>
       <p v-else-if="!loadError" data-testid="reading-since">What changed since the reading before is not known.</p>
 
-      <ConfigView v-if="settings" :config="settings" :schema="schema" :expand-all="true" />
       <details class="all" data-testid="reading-all">
         <summary>Everything the device reported, in its own names</summary>
         <pre class="code-view">{{ asText(stored!.config) }}</pre>
@@ -65,7 +64,6 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import ConfigView from './ConfigView.vue'
 import ConfigValue from './ConfigValue.vue'
 import CreateTemplateFromImportDialog from './CreateTemplateFromImportDialog.vue'
 import {
@@ -91,8 +89,8 @@ const props = defineProps<{
   applyNote?: string
   applyBusy?: boolean
 }>()
-// shown: the card now shows the reading of this date.
-const emit = defineEmits<{ read: []; shown: [date: string | null] }>()
+// shown: the card now shows the reading of this date; extra is what the model has no setting for.
+const emit = defineEmits<{ read: []; shown: [date: string | null, extra?: unknown] }>()
 const namesMissing = ref(false)
 
 const stored = ref<StoredDeviceConfig | null>(null)
@@ -181,7 +179,7 @@ async function fill(seq: number, answered?: StoredDeviceConfig, again = false): 
   loadError.value = failure
   namesMissing.value = noNames
   loaded.value = true
-  if (row?.sync_status === 'synced') emit('shown', row.last_synced)
+  if (row?.sync_status === 'synced') emit('shown', row.last_synced, typed?.configuration.raw)
 }
 
 onMounted(() => load())
