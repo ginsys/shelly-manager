@@ -312,7 +312,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
   A search keeps the name, and writes type and address again, so the pages ask for neither
   (ginsys/shelly-manager#1063).
 
-  ![The rename dialog of a device](images/1063-device-rename-dialog.png)
+  ![The Overview tab of a device page](images/device-page-overview.png)
 - **Bulk operations** work from the devices page: a select column, a select-all for the visible rows
   and a Bulk Operations button that opens the dialog for exactly the picked ids
   (ginsys/shelly-manager#136). The selection is kept by device id across page changes. Opening the
