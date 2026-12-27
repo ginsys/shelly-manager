@@ -209,6 +209,54 @@ func TestCommonDifferences_WhatOneDeviceOfATypeHoldsThatTypeHas(t *testing.T) {
 	assert.Empty(t, onlySome(answer), body)
 }
 
+// The common part pairs list items by position and drops an id that differs. A disagreement between the
+// items of one id must not hide behind it.
+func TestCommonDifferences_ChannelsInAnotherOrderAreComparedByTheirID(t *testing.T) {
+	h, cleanup := typedHandler(t)
+	defer cleanup()
+	hall := addCompared(t, h, 1, "Hall", "SHSW-25", 1, `{"relay":{"relays":[{"id":0,"default_state":"off"},{"id":1,"default_state":"on"}]}}`)
+	shed := addCompared(t, h, 2, "Shed", "SHSW-25", 1, `{"relay":{"relays":[{"id":1,"default_state":"off"},{"id":0,"default_state":"on"}]}}`)
+
+	answer, body := differencesFor(t, h, hall, shed)
+
+	assert.Equal(t, []string{
+		"relay.relays.0.default_state: off=Hall | on=Shed",
+		"relay.relays.1.default_state: on=Hall | off=Shed",
+	}, lines(answer), body)
+}
+
+// A channel that keeps nothing but its id after the strip is still a channel of the device.
+func TestCommonDifferences_AChannelWithOnlyItsNameIsStillThere(t *testing.T) {
+	h, cleanup := typedHandler(t)
+	defer cleanup()
+	cellar := addCompared(t, h, 1, "Cellar", "SHSW-25", 1, `{"relay":{"relays":[{"id":0,"auto_off":0},{"id":1,"name":"Pump"}]}}`)
+	attic := addCompared(t, h, 2, "Attic", "SNSW-102P16EU", 2, `{"relay":{"relays":[{"id":0,"auto_off":0},{"id":1,"auto_on":5}]}}`)
+
+	answer, body := differencesFor(t, h, cellar, attic)
+
+	assert.Equal(t, []string{"relay.relays.1.auto_on: 5=Attic; missing Cellar"}, lines(answer), body)
+	assert.Empty(t, onlySome(answer), body)
+	assert.Equal(t, []string{"relay.relays.0.auto_off: other_channel"}, notInTemplate(answer), body)
+}
+
+// "Only these types have it" says of every other type that it does not. No such sentence where a device
+// without the setting is of a type the server does not know that of.
+func TestCommonDifferences_NamesNoTypesWhereOneDeviceMayHaveTheSetting(t *testing.T) {
+	h, cleanup := typedHandler(t)
+	defer cleanup()
+	cellar := addCompared(t, h, 1, "Cellar", "SHSW-25", 1, `{"relay":{"relays":[{"id":0,"auto_off":0},{"id":1,"auto_off":0}]}}`)
+	plug := addCompared(t, h, 2, "Hall", "SHPLG-S", 1, `{"relay":{"relays":[{"id":0,"auto_off":0}]}}`)
+	attic := addCompared(t, h, 3, "Attic", "SNSW-102P16EU", 2, `{"relay":{"relays":[{"id":0,"auto_off":0}]}}`)
+
+	answer, body := differencesFor(t, h, cellar, plug, attic)
+
+	assert.Equal(t, []string{"relay.relays.1.auto_off: 0=Cellar; missing Attic"}, lines(answer), body)
+}
+
+func TestCommonDifferences_NoFormDeviceWithoutAKnownModel(t *testing.T) {
+	assert.Zero(t, formDeviceOf([]*comparedDevice{{id: 1, generation: 1}, {id: 2, generation: 1}}))
+}
+
 // One schema serves every second-generation model, so the server cannot say that such a type lacks a
 // setting: it says the import does not hold it.
 func TestCommonDifferences_NeverSaysASecondGenerationTypeLacksASetting(t *testing.T) {

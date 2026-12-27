@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -19,6 +20,8 @@ type comparedDevice struct {
 	generation int
 	doc        map[string]any
 	settings   map[string]any
+	// channels is, per list of objects, the ids of its items, those holding no setting included.
+	channels map[string]map[string]bool
 }
 
 type settingDevice struct {
@@ -62,10 +65,10 @@ const (
 
 // settingsOf lists the settings of a stripped document by dotted path. An element of a list of objects
 // is keyed by its id, a list of plain values is one setting, and the MQTT broker is one setting, its
-// server with its port.
-func settingsOf(doc map[string]any) map[string]any {
+// server with its port. channels receives the ids of each such list.
+func settingsOf(doc map[string]any, channels map[string]map[string]bool) map[string]any {
 	out := map[string]any{}
-	addSettings("", doc, out)
+	addSettings("", doc, out, channels)
 	if server, ok := out["mqtt.server"]; ok {
 		if port, has := out["mqtt.port"]; has {
 			out["mqtt.server"] = fmt.Sprintf("%v:%v", server, port)
@@ -75,12 +78,12 @@ func settingsOf(doc map[string]any) map[string]any {
 	return out
 }
 
-func addSettings(path string, node any, into map[string]any) {
+func addSettings(path string, node any, into map[string]any, channels map[string]map[string]bool) {
 	join := func(key string) string { return strings.TrimPrefix(path+"."+key, ".") }
 	switch n := node.(type) {
 	case map[string]any:
 		for key, child := range n {
-			addSettings(join(key), child, into)
+			addSettings(join(key), child, into, channels)
 		}
 	case []any:
 		if len(n) == 0 {
@@ -97,9 +100,13 @@ func addSettings(path string, node any, into map[string]any) {
 			if id, ok := object["id"]; ok {
 				key = fmt.Sprint(id)
 			}
+			if channels[path+"."] == nil {
+				channels[path+"."] = map[string]bool{}
+			}
+			channels[path+"."][key] = true
 			for field, child := range object {
 				if field != "id" {
-					addSettings(join(key+"."+field), child, into)
+					addSettings(join(key+"."+field), child, into, channels)
 				}
 			}
 		}
@@ -120,16 +127,15 @@ func listOf(segments []string) (list, position string, ok bool) {
 	return "", "", false
 }
 
-// positionsOf is the list positions a device holds anything under.
-func positionsOf(settings map[string]any, list string) map[string]bool {
-	positions := map[string]bool{}
-	for path := range settings {
-		if rest, ok := strings.CutPrefix(path, list); ok {
-			position, _, _ := strings.Cut(rest, ".")
-			positions[position] = true
-		}
-	}
-	return positions
+// allHold says that every device holds the setting with this value. The common part pairs list items by
+// position, so it can name an id under which the devices do not agree.
+func allHold(devices []*comparedDevice, path string, value any) bool {
+	want, _ := json.Marshal(value) // a decoded JSON value encodes again
+	return !slices.ContainsFunc(devices, func(d *comparedDevice) bool {
+		held, ok := d.settings[path]
+		got, _ := json.Marshal(held)
+		return !ok || !bytes.Equal(got, want)
+	})
 }
 
 // differencesOf sorts every setting that is not in common into one of three lists. A setting that
@@ -138,7 +144,8 @@ func differencesOf(devices []*comparedDevice, common map[string]any) ([]settingD
 	differences, onlySome, notInTemplate := []settingDifference{}, []settingOfSomeTypes{}, []settingNotInTemplate{}
 	held := map[string]bool{}
 	for _, d := range devices {
-		d.settings = settingsOf(d.doc)
+		d.channels = map[string]map[string]bool{}
+		d.settings = settingsOf(d.doc, d.channels)
 		for path := range d.settings {
 			held[path] = true
 		}
@@ -149,10 +156,10 @@ func differencesOf(devices []*comparedDevice, common map[string]any) ([]settingD
 	}
 	sort.Strings(paths)
 
-	shared := settingsOf(common)
+	shared := settingsOf(common, map[string]map[string]bool{})
 	schemas := &configuration.TypeSchemas{}
 	for _, path := range paths {
-		if _, ok := shared[path]; ok {
+		if value, ok := shared[path]; ok && allHold(devices, path, value) {
 			continue
 		}
 		segments := strings.Split(path, ".")
@@ -185,7 +192,7 @@ func differencesOf(devices []*comparedDevice, common map[string]any) ([]settingD
 
 		list, position, inList := listOf(segments)
 		var missing []settingDevice
-		lacking := false
+		lacking, mayHave := false, false
 		for _, d := range absent {
 			// What a device of the same type holds, the type takes.
 			sameType := slices.ContainsFunc(holders, func(h *comparedDevice) bool {
@@ -193,18 +200,19 @@ func differencesOf(devices []*comparedDevice, common map[string]any) ([]settingD
 			})
 			channelAbsent := false
 			if inList {
-				positions := positionsOf(d.settings, list)
-				channelAbsent = len(positions) > 0 && !positions[position]
+				channelAbsent = len(d.channels[list]) > 0 && !d.channels[list][position]
 			}
 			if !sameType && schemas.Lacks(d.model, d.generation, segments, channelAbsent) {
 				lacking = true
 				continue
 			}
+			mayHave = mayHave || !sameType && !configuration.KnowsType(d.model, d.generation)
 			missing = append(missing, settingDevice{DeviceID: d.id, DeviceName: d.name})
 		}
 
+		// "Only these types have it" also says that the others do not, so it needs every one of them known.
 		var types []string
-		if lacking {
+		if lacking && !mayHave {
 			for _, d := range devices {
 				if _, ok := d.settings[path]; ok || slices.ContainsFunc(missing, func(m settingDevice) bool { return m.DeviceID == d.id }) {
 					types = append(types, configuration.DeviceTypeName(d.model))
@@ -223,7 +231,7 @@ func differencesOf(devices []*comparedDevice, common map[string]any) ([]settingD
 		default:
 			reason := reasonOtherChannel
 			if inList && slices.ContainsFunc(holders, func(h *comparedDevice) bool {
-				return len(positionsOf(h.settings, list)) != len(positionsOf(holders[0].settings, list))
+				return len(h.channels[list]) != len(holders[0].channels[list])
 			}) {
 				reason = reasonChannelCount
 			}
@@ -236,7 +244,7 @@ func differencesOf(devices []*comparedDevice, common map[string]any) ([]settingD
 // formDeviceOf names a device whose configuration form belongs to all of them: they are one model of
 // one known generation. Zero where they are not.
 func formDeviceOf(devices []*comparedDevice) uint {
-	if len(devices) == 0 || devices[0].generation == generationUnknown {
+	if len(devices) == 0 || devices[0].generation == generationUnknown || devices[0].model == "" {
 		return 0
 	}
 	for _, d := range devices[1:] {
