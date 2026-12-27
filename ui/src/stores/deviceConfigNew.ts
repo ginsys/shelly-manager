@@ -19,6 +19,7 @@ import {
   type KeptComparison,
 } from '@/api/configNew'
 import type { ConfigTemplate } from '@/api/templates'
+import { describeReadFailure } from '@/utils/readFailure'
 
 export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
   const templates = ref<ConfigTemplate[]>([])
@@ -35,8 +36,16 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
   const comparison = ref<KeptComparison | null | undefined>(undefined)
   // Only the answer asked for last is kept: a read and a refresh can both be fetching one.
   let comparisonSeq = 0
-  // The request for the comparison alone that is under way, 0 for none: what is shown is old until then.
+  // Not 0 while the comparison of a new reading is awaited: what is shown is old until the answer asked last.
   const comparing = ref(0)
+  // Why the comparison could not be fetched, where there is none for that reason.
+  const comparisonError = ref('')
+  function keep(asked: number, answer: KeptComparison | null, failure = '') {
+    if (asked !== comparisonSeq) return
+    comparing.value = 0
+    comparison.value = answer
+    comparisonError.value = failure
+  }
 
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -72,15 +81,17 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
       inherited.value = d.inherited ?? null
       inheritedSources.value = d.inherited_sources || {}
       status.value = s
-      if (asked === comparisonSeq) comparison.value = d.comparison ?? null
+      keep(asked, d.comparison ?? null)
     } catch (e: any) {
       // The error of a refresh that was replaced is not the error of the device on screen.
       if (seq !== refreshSeq) return
       error.value = e?.message || 'Failed to load new config state'
       // The verdict held is of the configuration before this load.
-      if (asked === comparisonSeq) comparison.value = null
+      keep(asked, null, error.value ?? '')
       throw e
     } finally {
+      // A refresh that a save replaced writes nothing, and nothing may stay awaited for it.
+      if (asked === comparisonSeq) comparing.value = 0
       if (seq === refreshSeq) loading.value = false
     }
   }
@@ -198,11 +209,11 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
       sources.value = result.sources || {}
       inherited.value = result.inherited ?? null
       inheritedSources.value = result.inherited_sources || {}
-      if (asked === comparisonSeq) comparison.value = result.comparison ?? null
+      keep(asked, result.comparison ?? null)
       return result
     } catch (e: any) {
       if (epoch === deviceEpoch) error.value = e?.message || 'Failed to load desired config'
-      if (epoch === deviceEpoch && asked === comparisonSeq) comparison.value = null
+      keep(asked, null, error.value ?? '')
       throw e
     } finally {
       if (epoch === deviceEpoch) loading.value = false
@@ -245,18 +256,19 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
 
   // The comparison alone, after the device was read: the page stays as it is meanwhile.
   async function fetchComparison(deviceId: number | string) {
-    const epoch = deviceEpoch
     const asked = ++comparisonSeq
     comparing.value = asked
-    // Where it cannot be fetched, the table says there is none rather than show the old one.
-    const answer = await getDesiredConfigNew(deviceId).then((d) => d.comparison ?? null, () => null)
-    if (comparing.value === asked) comparing.value = 0
-    if (epoch === deviceEpoch && asked === comparisonSeq) comparison.value = answer
+    // Where it cannot be fetched, the page says why rather than show the old one.
+    const [answer, failure] = await getDesiredConfigNew(deviceId).then(
+      (d) => [d.comparison ?? null, ''] as const,
+      async (e) => [null, await describeReadFailure(e, 'the comparison')] as const)
+    keep(asked, answer, failure)
   }
 
   function reset() {
     refreshSeq++ // a refresh still in flight now belongs to an earlier device
     deviceEpoch++
+    comparisonSeq++
     templates.value = []
     templateIds.value = []
     overrides.value = null
@@ -267,6 +279,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     status.value = null
     lastApply.value = null
     comparison.value = undefined
+    comparisonError.value = ''
     comparing.value = 0
     loading.value = false
     error.value = null
@@ -284,6 +297,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     lastApply,
     comparison,
     comparing,
+    comparisonError,
     loading,
     error,
 

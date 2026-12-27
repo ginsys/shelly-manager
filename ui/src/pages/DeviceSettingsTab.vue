@@ -8,7 +8,7 @@
       <span v-else-if="store.status?.pending_changes && !changed" class="writes" data-testid="send-writes">
         Writes everything set here to the device.
       </span>
-      <button class="btn" @click="handleRefresh" :disabled="store.loading">Refresh</button>
+      <button class="btn" @click="refreshPressed" :disabled="store.loading">Refresh</button>
       <button
         v-if="store.status?.pending_changes"
         class="btn primary"
@@ -423,8 +423,8 @@ const savedText = computed(() => {
 
 // What a send writes beside the open changes, by the comparison. It tells only where the device was read,
 // and read after the last send.
-const comparisonKnown = computed(() => !!store.comparison?.read_at && !store.comparison.reason &&
-  !shownAfterApply.value && !lastRead.value?.failed)
+const comparisonKnown = computed(() => !deviceBeingRead.value && !!store.comparison?.read_at &&
+  !store.comparison.reason && !shownAfterApply.value && !lastRead.value?.failed)
 const along = computed(() => goesAlong(knownSchema.value, store.comparison ?? null,
   changes.value.map((change) => change.path.replace(/#/g, '')), [overridesData.value, store.inherited ?? {}]))
 const NAMED = 5
@@ -486,6 +486,12 @@ async function handleRefresh() {
   emit('changed')
   void readingCard.value?.load()
   await loadPage()
+}
+
+// The button reads the device too. The reloads after a write fetch only what the manager holds.
+function refreshPressed() {
+  handleRead()
+  void handleRefresh()
 }
 
 // The reads of this device, whoever asked for them, and what an apply left to read. Both are kept outside the

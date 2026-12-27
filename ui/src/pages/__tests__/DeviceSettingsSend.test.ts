@@ -552,6 +552,16 @@ describe('what a send writes beside the changes (ginsys/shelly-manager#1067)', (
     expect(at(wrapper, 'network-warning').text()).toContain('Wi-Fi settings set here are sent too.')
   })
 
+  it('says that it is not known while the device is read', async () => {
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+    vi.mocked(readDeviceSettings).mockReturnValue(new Promise(() => {}))
+
+    await press(wrapper, 'settings-read')
+
+    expect(also(wrapper)).toBe('What else differs on the device is not known. Everything set here is sent.')
+  })
+
   it('says that it is not known where the read after a send failed', async () => {
     const { wrapper } = await mountTab()
     await type(wrapper, 'mqtt.server', 'other.example')

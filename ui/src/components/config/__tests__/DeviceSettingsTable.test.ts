@@ -121,7 +121,7 @@ describe('DeviceSettingsTable', () => {
     expect(cell(wrapper, 'cloud.enable', 'device')).toBe('Yes')
     expect(cell(wrapper, 'cloud.enable', 'state')).toBe('Not set here')
     expect(wrapper.text().match(/leaves that setting on the device alone/g)).toHaveLength(1)
-    expect(summary(wrapper)).toContain('Nothing is set here.')
+    expect(summary(wrapper)).toContain('Nothing set here yet.')
   })
 
   it('never shows a password, and says passwords are not checked', async () => {
