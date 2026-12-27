@@ -306,6 +306,30 @@ describe('DeviceSettingsTable', () => {
     expect(boxes.map((row) => row.attributes('data-path'))).toEqual(['mqtt.server'])
   })
 
+  // A channel's row is known by its place, which a save or a failed read moves under what is typed.
+  it('gives no box to a line of a relay, an input or a light, and says where to change one', async () => {
+    const list = (key: string) => ({ type: 'object', properties: { [key]: { type: 'array', items: { type: 'object', properties: { id: { type: 'integer' }, name: { type: 'string', title: 'Name' } } } } } })
+    const channels = { type: 'object', properties: { relay: list('relays'), input: list('inputs'), light: list('lights'), mqtt: { type: 'object', properties: { server: { type: 'string', title: 'Server' } } } } }
+    vi.mocked(getConfigSchema).mockResolvedValue(channels as any)
+    const paths = ['relay.relays.0.name', 'input.inputs.0.name', 'light.lights.0.name']
+    // Not set here: a box would offer to set it.
+    const lines = paths.map((path): ComparisonLine => ({ path, state: 'not_set', device: 'x', item: 0 }))
+    const wrapper = await table(comparison([...lines, { path: 'mqtt.server', state: 'not_set', device: 'x' }]),
+      { edit: { overrides: {}, held: {}, inherited: {}, sources: {}, errors: {}, disabled: false } })
+    for (const key of ['relay', 'input', 'light', 'mqtt']) await open(wrapper, key)
+
+    expect(wrapper.find('[data-path="mqtt.server"] [data-cell="set"] input').exists()).toBe(true)
+    for (const path of paths) {
+      const set = wrapper.get(`[data-path="${path}"] [data-cell="set"]`)
+      expect(set.find('input, select, textarea').exists()).toBe(false)
+      expect(set.text()).toBe('Not set')
+    }
+    for (const key of ['relay', 'input', 'light']) {
+      expect(group(wrapper, key).text()).toContain('Change the settings of a channel with Show form.')
+    }
+    expect(group(wrapper, 'mqtt').text()).not.toContain('Show form')
+  })
+
   it('calls no action address a password where nothing was compared', async () => {
     const action = { path: 'actions.0.secret_urls', state: 'not_checked', secret: true, item: 0, name: 'out_on_url' } as ComparisonLine
     const wrapper = await table(comparison([action], { reason: 'The reading cannot be compared.' }), { applyOffered: true })
