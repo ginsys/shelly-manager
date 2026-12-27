@@ -439,6 +439,7 @@ async function changeTemplate(what: 'add' | 'remove', template: { id: number }):
     setActionError(e, { action: what === 'add' ? 'Add template' : 'Remove template', resource: 'Device', resourceId: id })
     // The server may have stored the change before the answer failed: the page shows what it holds now.
     if (routeGeneration === generation) await handleRefresh()
+    else wroteLate(id)
     return false
   } finally {
     if (routeGeneration === generation) templateBusy.value = false

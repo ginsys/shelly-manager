@@ -374,8 +374,39 @@ describe('adding and removing', () => {
 
     expect(line(wrapper).text()).toContain('2 · Plugs')
     expect(list(wrapper).exists()).toBe(false)
-    expect(said(wrapper)).toBe('Adding Plugs failed.')
+    expect(said(wrapper)).toBe('Plugs added, with an error. Not on the device yet.')
     expect(wrapper.get('[data-testid="config-action-error"]').text()).toContain('the settings could not be worked out')
+  })
+
+  it('says a removal that failed once stored was made', async () => {
+    used = [HOUSE, PLUGS]
+    api.removeDeviceTemplateNew.mockImplementation(async () => {
+      used = [HOUSE]
+      throw new Error('the settings could not be worked out')
+    })
+    const wrapper = await mountTab()
+    await press(removeButton(wrapper, 'Plugs'))
+
+    expect(wrapper.find('button[aria-label="Remove template Plugs"]').exists()).toBe(false)
+    expect(said(wrapper)).toBe('Plugs removed, with an error. Not on the device yet.')
+    expect(wrapper.get('[data-testid="config-action-error"]').text()).toContain('the settings could not be worked out')
+  })
+
+  it('loads the line again when the device was left and shown again before a failed answer', async () => {
+    const pendingAdd = held<never>()
+    api.addDeviceTemplateNew.mockReturnValueOnce(pendingAdd.promise)
+    const wrapper = await mountTab()
+    await press(choice(wrapper))
+    await press(entry(wrapper, 'Plugs'))
+    await router.push('/devices/8')
+    await flushPromises()
+    await router.push('/devices/7')
+    await flushPromises()
+    used = [HOUSE, PLUGS]
+    pendingAdd.fail(new Error('the settings could not be worked out'))
+    await flushPromises()
+
+    expect(line(wrapper).text()).toContain('2 · Plugs')
   })
 
   it('leaves the focus on a remove button the person went to while an add ran', async () => {
