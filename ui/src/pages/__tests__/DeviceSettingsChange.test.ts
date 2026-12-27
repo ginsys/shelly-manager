@@ -492,6 +492,10 @@ describe('the lines after a write from somewhere else', () => {
     ['typed into', async (wrapper: VueWrapper<any>) => type(wrapper, 'mqtt.server', 'other.example')],
     ['reset', async (wrapper: VueWrapper<any>) => cell(wrapper, 'mqtt.server', 'set').get('[data-action="reset"]').trigger('click')],
     ['discarded', async (wrapper: VueWrapper<any>) => wrapper.get('[data-testid="discard-changes"]').trigger('click')],
+    ['half typed into', async (wrapper: VueWrapper<any>) => {
+      Object.defineProperty(box(wrapper, 'mqtt.port').element, 'validity', { value: { badInput: true }, configurable: true })
+      await box(wrapper, 'mqtt.port').setValue('')
+    }],
   ])('drops JSON text that does not parse when a line is %s', async (_name, act) => {
     const { wrapper } = await mountTab()
     await openGroup(wrapper, 'mqtt')
@@ -851,8 +855,9 @@ describe('a change made in the line of a channel', () => {
     emptied.mockClear()
     await halfType(wrapper, 'relay.relays.3.auto_off')
     await box(wrapper, 'relay.relays.3.auto_off').trigger('blur')
-    // The saved 60 stands in the body again, and is not written into the box.
-    expect(emptied).not.toHaveBeenCalled()
+    // The saved 60 stands in the body again, and is not written into the box: the one write is the test's own.
+    expect(emptied.mock.calls).toEqual([['']])
+    emptied.mockClear()
 
     await wrapper.get('[data-testid="discard-changes"]').trigger('click')
     await flushPromises()

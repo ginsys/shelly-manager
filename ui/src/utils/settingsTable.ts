@@ -103,7 +103,8 @@ function byChannel(lines: ComparisonLine[], schema: ConfigSchema | null, bodies:
     const rest = line.path.slice(`${at.list}.${at.place}`.length)
     return { ...line, path: `${at.list}.${places.get(at.list)!.get(at.place)}${rest}` }
   })
-  return { lines: renamed, placed, channels }
+  // In a placed list the number in a path is a place, so no channel id adds a row there.
+  return { lines: renamed, placed, channels: channels.filter((at) => !placed.has(at.slice(0, at.lastIndexOf('.')))) }
 }
 
 // What the server says which channel stands at a path; its number need not be its place.

@@ -383,6 +383,15 @@ describe('the lines of relay, input and light channels', () => {
     expect(wrapper.find('[data-group="relay"] input').exists()).toBe(false)
   })
 
+  it('adds no row from a saved channel id to a list that is known by place', async () => {
+    const held = { relay: { relays: [{ id: 5, name: 'Lamp' }] } }
+    const wrapper = await table(comparison([notSet('relay.relays.0.name', 0), notSet('relay.relays.1.name', 0)]),
+      { edit: edit({ held, overrides: held }) })
+    await open(wrapper, 'relay')
+
+    expect(rowPaths(wrapper, 'relay').filter((path) => path?.endsWith('.name'))).toEqual(['relay.relays.0.name', 'relay.relays.1.name'])
+  })
+
   it('does not call a value "Not set here" that is saved and has no line', async () => {
     const held = { relay: { relays: [{ id: 1, name: 'Lamp' }] } }
     const wrapper = await table(comparison([notSet('relay.relays.0.auto_off', 1)]), { edit: edit({ held, overrides: held }) })
