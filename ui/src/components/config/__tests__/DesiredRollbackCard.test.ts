@@ -67,7 +67,7 @@ describe('DesiredRollbackCard', () => {
   })
 
   describe('the versions', () => {
-    it('lists them as the server gives them, newest first, with time, action, who and restored-from', async () => {
+    it('lists them as the server gives them, newest first, with time and restored-from', async () => {
       const wrapper = mountCard()
       await flushPromises()
       expect(getDesiredHistory).toHaveBeenCalledWith('7')
@@ -77,18 +77,67 @@ describe('DesiredRollbackCard', () => {
         expect.stringContaining('Version 4'),
       ])
       expect(rows[0].text()).toContain(new Date('2026-11-20T10:00:00Z').toLocaleString())
-      expect(rows[0].text()).toContain('recompute')
-      expect(rows[0].text()).toContain('user')
-      expect(rows[1].text()).toContain('rollback')
       expect(rows[1].text()).toContain('restored from version 2')
     })
 
-    it('names itself apart from the History card, which lists imports', async () => {
+    it('says that these are what was set here, and what Apply sends', async () => {
       const wrapper = mountCard()
       await flushPromises()
-      expect(wrapper.get('h2').text()).toBe('Desired configuration versions')
+      expect(wrapper.get('h2').text()).toBe('What was set here')
       expect(wrapper.text()).toContain('What Apply sends to the device')
-      expect(wrapper.text()).toContain('History card')
+      expect(wrapper.text()).not.toContain('imported')
+    })
+
+    // ginsys/shelly-manager#1066: a row says what that version changed, and marks the one that is wanted.
+    const stored = (settings: unknown) => ({ new_desired: JSON.stringify(settings) })
+    const texts = async (versions: unknown[], over: Record<string, unknown> = {}) => {
+      vi.mocked(getDesiredHistory).mockResolvedValue(versions as any)
+      const wrapper = mountCard(over)
+      await flushPromises()
+      return { wrapper, rows: wrapper.findAll('[data-testid="version-entry"]').map((r) => r.text()) }
+    }
+
+    it('shows what each version changed against the one before, and names the earliest as such', async () => {
+      const { rows } = await texts([
+        version(5, stored({ led: { power_indication: false } })),
+        version(4, stored({ led: { power_indication: true } })),
+      ])
+
+      expect(rows[0]).toMatch(/Led › Power indication:\s*Yes\s*→\s*No/)
+      expect(rows[1]).toContain('Earliest stored version')
+    })
+
+    it('says so where only a secret differs, or where the version before has no text', async () => {
+      const { rows } = await texts([
+        version(5, stored({ mqtt: { server: 'a', pass: MASK } })),
+        version(4, stored({ mqtt: { server: 'a', pass: MASK } })),
+        version(3, stored({ mqtt: { server: 'b' } })),
+        version(2, { new_desired: null }),
+      ])
+
+      expect(rows[0]).toContain('No difference to show; secrets are not compared')
+      expect(rows[2]).toContain('What changed is not known')
+    })
+
+    it('marks the newest version as wanted now where it is what is wanted, and gives it no button', async () => {
+      const { wrapper, rows } = await texts(
+        [version(5, stored(current)), version(4, stored({ wifi: { ssid: 'old' } }))],
+      )
+
+      expect(rows[0]).toContain('wanted now')
+      expect(rows[1]).not.toContain('wanted now')
+      expect(wrapper.find('[data-testid="rollback-5"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="rollback-4"]').text()).toBe('Go back to this')
+    })
+
+    // A version may hold the wanted settings without being the newest, after something else changed them.
+    it('marks no version as wanted where the newest differs, or where the page has not read yet', async () => {
+      const differs = await texts([version(5, stored({ wifi: { ssid: 'old' } })), version(4, stored(current))])
+      expect(differs.wrapper.find('[data-testid="version-wanted"]').exists()).toBe(false)
+      expect(differs.wrapper.find('[data-testid="rollback-5"]').exists()).toBe(true)
+
+      const unread = await texts([version(5, stored(current))], { ready: false })
+      expect(unread.wrapper.find('[data-testid="version-wanted"]').exists()).toBe(false)
     })
 
     it('says that a version with no stored text cannot be rolled back to, and gives it no button', async () => {

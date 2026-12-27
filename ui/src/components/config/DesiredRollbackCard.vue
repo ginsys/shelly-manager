@@ -1,30 +1,33 @@
 <template>
   <div class="card" data-testid="versions-card">
-    <div class="header-row"><h2>Desired configuration versions</h2></div>
-    <p class="hint">What Apply sends to the device. The History card below lists configurations imported from it.</p>
+    <div class="header-row"><h2>What was set here</h2></div>
+    <p class="hint">What Apply sends to the device, newest first. You can go back to a version.</p>
     <div v-if="notice" class="notice" :class="notice.kind" role="status" data-testid="rollback-notice">
       <span>{{ notice.text }}</span>
       <button class="btn" data-testid="rollback-notice-dismiss" @click="notice = null">Dismiss</button>
     </div>
     <div v-if="listError" class="live-error" data-testid="versions-error">{{ listError }}</div>
     <div v-if="versions.length > 0" class="list">
-      <div v-for="v in versions" :key="v.id" class="item" data-testid="version-entry">
-        <span class="strong">Version {{ v.id }}</span>
-        <span>{{ formatDate(v.created_at) }}</span>
-        <span class="pill">{{ v.action }}</span>
-        <span class="hint">{{ v.changed_by || '-' }}</span>
-        <span v-if="v.restored_from" class="hint">restored from version {{ v.restored_from }}</span>
-        <div class="spacer" />
-        <span v-if="v.new_desired === null" class="hint" data-testid="version-no-text">No stored text: cannot be rolled back to</span>
+      <div v-for="{ v, text, changes, earliest } in rows" :key="v.id" class="item" data-testid="version-entry">
+        <span class="when">{{ formatDate(v.created_at) }}</span>
+        <div class="what">
+          <span v-if="v.new_desired === null" data-testid="version-no-text">No stored text: cannot be rolled back to</span>
+          <span v-else-if="earliest">Earliest stored version</span>
+          <span v-else-if="!changes">What changed is not known</span>
+          <span v-else-if="changes.length === 0">No difference to show; secrets are not compared</span>
+          <ChangeList v-else :items="changes" :schema="schema" :reading="text" />
+          <div class="hint">Version {{ v.id }}<template v-if="v.restored_from">, restored from version {{ v.restored_from }}</template></div>
+        </div>
+        <span v-if="v.id === wanted" class="wanted" data-testid="version-wanted">wanted now</span>
         <button
-          v-else
+          v-else-if="v.new_desired !== null"
           class="btn"
           :data-testid="`rollback-${v.id}`"
           :disabled="editing || !ready"
           :title="editing ? 'Save or cancel the overrides edit first' : !ready ? 'Wait until the configuration has been read' : ''"
           @click="openDialog(v)"
         >
-          Roll back
+          Go back to this
         </button>
       </div>
     </div>
@@ -108,12 +111,16 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useLateResult } from '@/composables/useNotice'
 import { getDesiredHistory, rollbackDesired, RollbackRefused, type DesiredVersion, type RollbackSecrets } from '@/api/desiredRollback'
 import { diffDesired, parseVersion } from '@/utils/desiredDiff'
+import ChangeList from './ChangeList.vue'
 import type { ConfigTemplate } from '@/api/templates'
+import type { ConfigSchema } from '@/api/typedConfig'
 
 const props = defineProps<{
   deviceId: number | string
   current: Record<string, any> | null
   templates: ConfigTemplate[]
+  // Names the settings a version changed, where it is known.
+  schema?: ConfigSchema | null
   editing: boolean
   // The page has read the current desired configuration and templates. Until then the difference and the
   // detach list would compare with nothing, and a rollback must not be confirmed on that.
@@ -148,6 +155,23 @@ onUnmounted(() => {
 const diff = computed(() => {
   const parsed = target.value ? parseVersion(target.value.new_desired) : null
   return parsed ? diffDesired(parsed, props.current ?? {}) : null
+})
+
+// Each version with what it changed against the one before it: null where one of the two has no text.
+const rows = computed(() => versions.value.map((v, i) => {
+  const older = versions.value[i + 1]
+  const text = parseVersion(v.new_desired)
+  const before = older ? parseVersion(older.new_desired) : null
+  const changes = text && before
+    ? diffDesired(text, before).map(({ path, from, to }) => ({ path, expected: from, actual: to }))
+    : null
+  return { v, text, changes, earliest: !older }
+}))
+// The newest version, where it is what the manager wants now. That says nothing of what the device has.
+const wanted = computed(() => {
+  const newest = versions.value[0]
+  const text = newest ? parseVersion(newest.new_desired) : null
+  return props.ready && text && diffDesired(text, props.current ?? {}).length === 0 ? newest.id : null
 })
 
 function formatDate(iso: string) {
@@ -272,10 +296,10 @@ async function confirm() {
 .header-row h2 { margin: 0 0 8px; font-size: 16px; }
 .hint { color: #475569; font-size: 13px; margin: 4px 0; }
 .list { display: flex; flex-direction: column; gap: 8px; }
-.item { display: flex; align-items: center; gap: 12px; padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; }
-.strong { font-weight: 600; }
-.spacer { flex: 1; }
-.pill { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #e0e7ff; color: #3730a3; }
+.item { display: flex; align-items: flex-start; gap: 12px; padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; }
+.when { color: #64748b; font-size: 13px; min-width: 130px; }
+.what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wanted { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #dcfce7; color: #065f46; white-space: nowrap; }
 .btn { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; font-size: 14px; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn.primary { background: #2563eb; color: white; border-color: #2563eb; }

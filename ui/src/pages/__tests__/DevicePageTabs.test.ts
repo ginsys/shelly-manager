@@ -88,7 +88,8 @@ const settingsTab = '[data-testid="tab-settings"]'
 const editor = { name: 'ConfigEditor' }
 const version = {
   id: 5, created_at: '2026-11-20T09:00:00Z', action: 'overrides', changed_by: 'admin', restored_from: null,
-  new_desired: '{}',
+  // Not what is wanted now, so it can be gone back to.
+  new_desired: '{"led":{"power_indication":false}}',
 }
 const pending = <T>() => {
   let resolve!: (value: T) => void

@@ -3,55 +3,56 @@
     <!-- The store sets its error only when a load fails. -->
     <div v-if="store.error" class="card error">{{ store.error }}</div>
 
-    <!-- A rollback replaces the overrides, so the card keeps Roll back off while the editor is open. -->
-    <DesiredRollbackCard
-      :device-id="deviceId"
-      :current="store.desiredConfig"
-      :templates="store.templates"
-      :editing="editing"
-      :ready="!store.loading && !store.error && store.status !== null"
-      :ended-late="endedLate"
-      @refresh="handleRefresh"
-    />
+    <div class="columns">
+      <!-- A rollback replaces the overrides, so the card keeps it off while the editor is open. -->
+      <DesiredRollbackCard
+        :device-id="deviceId"
+        :current="store.desiredConfig"
+        :templates="store.templates"
+        :schema="schema"
+        :editing="editing"
+        :ready="!store.loading && !store.error && store.status !== null"
+        :ended-late="endedLate"
+        @refresh="handleRefresh"
+      />
 
-    <div class="card" data-testid="history-card">
-      <div class="header-row">
-        <h2>History</h2>
-      </div>
-      <div v-if="historyError" class="live-error" data-testid="history-error">{{ historyError }}</div>
-      <div v-else-if="history.length > 0" class="history-list">
-        <div v-for="entry in history" :key="entry.id" class="history-item" data-testid="history-entry">
-          <div class="history-head">
-            <span>{{ formatDate(entry.timestamp) }}</span>
-            <span class="pill">{{ entry.source }}</span>
-            <span class="history-user">{{ entry.user || '-' }}</span>
-            <div class="spacer" />
-            <button class="btn" :data-testid="`history-toggle-${entry.id}`" @click="toggleHistoryEntry(entry.id)">
-              {{ openEntries.has(entry.id) ? 'Hide' : 'Show' }}
-            </button>
-          </div>
-          <template v-if="openEntries.has(entry.id)">
-            <ConfigView v-if="isSettings(entry.config)" :config="entry.config" :expand-all="true" />
-            <pre v-else-if="entry.config" class="code-view">{{ entry.config }}</pre>
-            <div v-else class="empty-state">No configuration was recorded for this change.</div>
-          </template>
+      <div class="card" data-testid="history-card">
+        <h2>What the device had</h2>
+        <p class="hint">The first read, and each read that found a change.</p>
+        <div v-if="historyError" class="live-error" data-testid="history-error">{{ historyError }}</div>
+        <div v-else-if="reads.length > 0" class="history-list">
+          <HistoryRecord v-for="entry in reads" :key="entry.id" :entry="entry" data-testid="history-entry">
+            <ChangeList v-if="entry.changedSettings?.length" :items="entry.changedSettings" :schema="schema" />
+            <template v-else>{{ describeRead(entry) }}</template>
+          </HistoryRecord>
+        </div>
+        <div v-else-if="historyLoaded" class="empty-state" data-testid="history-empty">
+          No read of the device is stored.
         </div>
       </div>
-      <div v-else-if="historyLoaded" class="empty-state" data-testid="history-empty">
-        No history yet.
-      </div>
     </div>
+
+    <!-- What was stored by other means than a read: a template, an edit, and settings that a read replaced. -->
+    <details v-if="others.length > 0" class="card" data-testid="history-other">
+      <summary>Other stored records ({{ others.length }})</summary>
+      <div class="history-list">
+        <HistoryRecord v-for="entry in others" :key="entry.id" :entry="entry" data-testid="history-other-entry">
+          <span class="pill">{{ entry.source }}</span> {{ entry.user || '-' }}
+        </HistoryRecord>
+      </div>
+    </details>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 import { settingsReadOf } from '@/components/devices/settingsReads'
-import ConfigView from '@/components/config/ConfigView.vue'
+import ChangeList from '@/components/config/ChangeList.vue'
 import DesiredRollbackCard from '@/components/config/DesiredRollbackCard.vue'
+import HistoryRecord from '@/components/config/HistoryRecord.vue'
 import { getConfigHistory, type ConfigHistoryEntry } from '@/api/deviceConfig'
-import { isSettings } from '@/utils/config-form'
+import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 
 // What was set for one device, and what its reads found. The frame makes this tab anew each time it is shown.
 const props = defineProps<{
@@ -68,20 +69,22 @@ const store = useDeviceConfigNewStore()
 const history = ref<ConfigHistoryEntry[]>([])
 const historyLoaded = ref(false)
 const historyError = ref<string | null>(null)
-const openEntries = ref<Set<number>>(new Set())
+// A read of the device stores an "import" row.
+const reads = computed(() => history.value.filter((entry) => entry.source === 'import'))
+const others = computed(() => history.value.filter((entry) => entry.source !== 'import'))
 
-function formatDate(iso: string) {
-  try {
-    return new Date(iso).toLocaleString()
-  } catch {
-    return iso
+// The names of the form. Without them a setting shows under its typed name.
+const schema = ref<ConfigSchema | null>(null)
+
+// What a read found, where the server names no setting of the form. A read row is written only for the first
+// read and for a change, so a row with nothing to name never says that nothing changed.
+function describeRead(entry: ConfigHistoryEntry): string {
+  const { changes } = entry
+  if (Array.isArray(changes) && changes.length > 0) {
+    return `Changed, in the device's own names: ${changes.map((change) => change?.path).filter(Boolean).join(', ')}`
   }
-}
-
-function toggleHistoryEntry(entryId: number) {
-  const next = new Set(openEntries.value)
-  if (!next.delete(entryId)) next.add(entryId)
-  openEntries.value = next
+  if (changes) return 'Something changed that cannot be listed.'
+  return entry.oldConfig === null ? 'First read' : 'Read, with no earlier reading to compare with'
 }
 
 // Counts the reads of the history. An answer fills the card only while it is the newest read: an
@@ -115,6 +118,14 @@ async function loadStore() {
   }
 }
 
+async function loadSchema() {
+  try {
+    schema.value = await getConfigSchema(undefined, props.deviceId)
+  } catch (e: any) {
+    console.warn('Failed to load the names of the settings:', e)
+  }
+}
+
 async function handleRefresh() {
   emit('changed')
   void loadHistory()
@@ -128,6 +139,7 @@ watch(() => settingsReadOf(props.deviceId), (now) => {
 
 onMounted(() => {
   void loadHistory()
+  void loadSchema()
   // The Settings tab of this page may have loaded the store already.
   if (store.status === null && !store.loading) void loadStore()
 })
@@ -135,19 +147,15 @@ onMounted(() => {
 
 <style scoped>
 .tab { display: flex; flex-direction: column; gap: 12px; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 12px; align-items: start; }
 .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; }
+.card h2 { margin: 0 0 8px; font-size: 16px; }
+.hint { color: #475569; font-size: 13px; margin: 4px 0 8px; }
 .error { color: #b91c1c; text-align: center; }
-.header-row { display: flex; align-items: center; margin-bottom: 16px; }
-.header-row h2 { margin: 0; font-size: 16px; }
-.spacer { flex: 1; }
-.btn { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; font-size: 14px; }
-.btn:hover { background: #f8fafc; }
 .live-error { padding: 12px; background: #fee2e2; color: #991b1b; border-radius: 6px; }
 .empty-state { padding: 24px; text-align: center; color: #64748b; background: #f9fafb; border-radius: 6px; }
 .history-list { display: flex; flex-direction: column; gap: 8px; }
-.history-item { padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; }
-.history-head { display: flex; align-items: center; gap: 12px; }
-.history-user { color: #64748b; }
+details summary { cursor: pointer; font-weight: 600; }
+details .history-list { margin-top: 12px; }
 .pill { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #e0e7ff; color: #3730a3; }
-.code-view { background: #f8fafc; padding: 12px; border-radius: 6px; overflow-x: auto; font-family: ui-monospace, monospace; font-size: 13px; margin: 0; }
 </style>
