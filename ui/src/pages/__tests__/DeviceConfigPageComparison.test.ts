@@ -59,6 +59,7 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
+    forgetReads()
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     answer = 'before'
     api.getDeviceTemplatesNew.mockResolvedValue({ templates: [{ id: 3, name: 'House' }], template_ids: [3] } as any)
@@ -104,8 +105,26 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
     expect(given(wrapper).comparison).toBeNull()
   })
 
+  it('asks again when a read of the device ends, and offers no apply until that answer is there', async () => {
+    const wrapper = await mountPage()
+    let arrive = () => {}
+    api.getDesiredConfigNew.mockImplementation(() => new Promise((resolve) => {
+      arrive = () => resolve({ config: {}, sources: {}, comparison: { read_at: 'read', differs: 0, lines: [] } } as any)
+    }))
+    const apply = () => wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.element.disabled
+
+    wrapper.getComponent(DeviceSettingsTable).vm.$emit('read')
+    await flushPromises()
+    expect(deviceConfigApi.readDeviceSettings).toHaveBeenCalledWith('7')
+    expect([apply(), given(wrapper).readBusy]).toEqual([true, true])
+
+    arrive()
+    await flushPromises()
+    expect([apply(), given(wrapper).readBusy]).toEqual([false, false])
+    expect(given(wrapper).comparison?.read_at).toBe('read')
+  })
+
   it('lists what only the reading holds no longer than that reading is there', async () => {
-    forgetReads()
     const stored = (sync_status: string) => ({ device_id: 7, sync_status, last_synced: '2026-12-25T09:00:00Z', config: {} }) as any
     vi.mocked(deviceConfigApi.getStoredDeviceConfig).mockResolvedValue(stored('synced'))
     vi.mocked(deviceConfigApi.readDeviceSettings).mockResolvedValue(stored('synced'))
@@ -116,6 +135,18 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
     // A rollback leaves a row that no read stored.
     vi.mocked(deviceConfigApi.getStoredDeviceConfig).mockResolvedValue(stored('pending'))
     await (wrapper.vm as unknown as { reloadReading: () => unknown }).reloadReading()
+    await flushPromises()
+
+    expect(given(wrapper).extra).toBeNull()
+
+    // The same where the row can no longer be fetched at all.
+    vi.mocked(deviceConfigApi.getStoredDeviceConfig).mockResolvedValue(stored('synced'))
+    const reload = () => (wrapper.vm as unknown as { reloadReading: () => unknown }).reloadReading()
+    await reload()
+    await flushPromises()
+    expect(given(wrapper).extra).toEqual({ uptime: 4 })
+    vi.mocked(deviceConfigApi.getStoredDeviceConfig).mockRejectedValue(new Error('down'))
+    await reload()
     await flushPromises()
 
     expect(given(wrapper).extra).toBeNull()

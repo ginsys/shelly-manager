@@ -43,7 +43,7 @@
       :extra="readingExtra"
       :apply-offered="!!store.status?.pending_changes"
       :note="shownAfterApply?.note"
-      :read-busy="!!lastRead?.busy || !!shownAfterApply?.busy"
+      :read-busy="!!lastRead?.busy || !!shownAfterApply?.busy || store.comparing > 0"
       :read-error="lastRead?.failed ? lastRead.reason : undefined"
       @read="handleRead"
     />
@@ -332,8 +332,8 @@ async function handleRefresh() {
 // page (components/devices/settingsReads.ts).
 const lastRead = computed(() => settingsReadOf(deviceId.value))
 const shownAfterApply = computed(() => afterApplyOf(deviceId.value))
-// No apply while the shown device is read.
-const deviceBeingRead = computed(() => deviceBusy(deviceId.value))
+// No apply while the shown device is read, or while the table is still the one from before that read.
+const deviceBeingRead = computed(() => deviceBusy(deviceId.value) || store.comparing > 0)
 
 // A read that ends is shown here.
 watch(lastRead, (now) => {

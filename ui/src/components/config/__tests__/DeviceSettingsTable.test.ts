@@ -260,6 +260,33 @@ describe('DeviceSettingsTable', () => {
     expect(wrapper.find('[data-group="power_metering"]').exists()).toBe(false)
   })
 
+  it('gives no verdict on what only the reading holds where nothing was compared', async () => {
+    const wrapper = await table(comparison([], { reason: 'The reading cannot be compared.' }), { extra: { uptime: 4 } })
+
+    await open(wrapper, 'also-reported')
+    expect(cell(wrapper, 'uptime', 'state')).toBe('Not checked')
+    expect(cell(wrapper, 'uptime', 'set')).toBe('—')
+  })
+
+  it('calls no action address a password where nothing was compared', async () => {
+    const action = { path: 'actions.0.secret_urls', state: 'not_checked', secret: true, item: 0, name: 'out_on_url' } as ComparisonLine
+    const wrapper = await table(comparison([action], { reason: 'The reading cannot be compared.' }), { applyOffered: true })
+
+    expect(wrapper.text()).not.toContain('Passwords set here are written too')
+    expect(group(wrapper, 'actions').text()).not.toContain('password')
+    await open(wrapper, 'actions')
+    expect(cell(wrapper, 'actions.0.secret_urls', 'device')).not.toBe('The device never shows it')
+  })
+
+  it('keeps a group a person opened open when the next reading finds a difference in it', async () => {
+    const wrapper = await table(comparison([same]))
+    await open(wrapper, 'mqtt')
+
+    await wrapper.setProps({ comparison: comparison([{ ...same, state: 'differs', device: 'other' }]) })
+
+    expect(wrapper.find('[data-path="mqtt.server"]').exists()).toBe(true)
+  })
+
   it('asks for a new read', async () => {
     const wrapper = await table(comparison([same]))
 

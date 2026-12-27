@@ -66,7 +66,7 @@
 import { computed, onMounted, ref } from 'vue'
 import type { KeptComparison } from '@/api/configNew'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
-import { ALSO_REPORTED, groupState, isSetHere, STATE_WORDS, tableGroups, valueText, type TableGroup, type TableRow } from '@/utils/settingsTable'
+import { ALSO_REPORTED, groupState, isPassword, isSetHere, STATE_WORDS,tableGroups, valueText, type TableGroup, type TableRow } from '@/utils/settingsTable'
 
 // Every setting of one device: what is set here, what its last reading holds and whether the two
 // agree, as the server judged it. The page keys this table by the device.
@@ -98,7 +98,7 @@ const anySet = computed(() => lines.value.some((line) => line.state !== 'not_set
 
 const unchecked = computed(() => {
   const left = lines.value.filter((line) => line.state === 'not_checked')
-  const passwords = left.filter((line) => line.secret && !line.why).length
+  const passwords = left.filter(isPassword).length
   const actions = left.some((line) => line.why === 'not_in_reading')
   const other = left.filter((line) => !line.secret && !line.why).length
   return [
@@ -112,7 +112,7 @@ const sourceName = (source: string) => (source === 'device-override' ? 'this dev
 const setText = (row: TableRow) => (row.line?.secret ? 'Set' : valueText(row.line?.set))
 
 function deviceText(row: TableRow): string {
-  if (row.line?.secret) return row.line.why ? 'Not in the reading' : 'The device never shows it'
+  if (isPassword(row.line)) return 'The device never shows it'
   if (row.line?.why === 'not_on_device') return 'Not on the device'
   if (row.line?.why === 'not_in_reading') return 'Not in the reading'
   if (shown.value && !shown.value.read_at) return 'Not read yet'
@@ -144,11 +144,12 @@ const groups = computed(() =>
     }
   }))
 
-// A group with a difference is open until a person closes it; any other is closed until opened.
-const toggled = ref(new Set<string>())
-const isOpen = (group: TableGroup & { differs: boolean }) => group.differs !== toggled.value.has(group.key)
-function toggle(group: TableGroup) {
-  if (!toggled.value.delete(group.key)) toggled.value.add(group.key)
+// A group with a difference is open and any other closed, until a person chooses; the choice stays
+// when the next reading changes what differs.
+const chosen = ref(new Map<string, boolean>())
+const isOpen = (group: TableGroup & { differs: boolean }) => chosen.value.get(group.key) ?? group.differs
+function toggle(group: TableGroup & { differs: boolean }) {
+  chosen.value.set(group.key, !isOpen(group))
 }
 const named = ref(new Set<string>())
 function showName(path: string) {
@@ -158,8 +159,7 @@ function showName(path: string) {
 const NAMED = 5
 const applyWill = computed(() => {
   const all = 'Apply Config writes everything set here.'
-  // A list of action addresses is secret too and no password; `why` tells the two apart.
-  const passwords = lines.value.some((line) => line.secret && !line.why && line.state !== 'not_set')
+  const passwords = lines.value.some((line) => isPassword(line) && line.state !== 'not_set')
     ? ' Passwords set here are written too, although nobody can see whether they change.'
     : ''
   if (!shown.value?.read_at || shown.value.reason) return `${all} Without a comparison nobody can say what it changes.${passwords}`

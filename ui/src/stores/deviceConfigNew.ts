@@ -35,6 +35,8 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
   const comparison = ref<KeptComparison | null | undefined>(undefined)
   // Only the answer asked for last is kept: a read and a refresh can both be fetching one.
   let comparisonSeq = 0
+  // The request for the comparison alone that is under way, 0 for none: what is shown is old until then.
+  const comparing = ref(0)
 
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -243,8 +245,10 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
   async function fetchComparison(deviceId: number | string) {
     const epoch = deviceEpoch
     const asked = ++comparisonSeq
+    comparing.value = asked
     // Where it cannot be fetched, the table says there is none rather than show the old one.
     const answer = await getDesiredConfigNew(deviceId).then((d) => d.comparison ?? null, () => null)
+    if (comparing.value === asked) comparing.value = 0
     if (epoch === deviceEpoch && asked === comparisonSeq) comparison.value = answer
   }
 
@@ -261,6 +265,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     status.value = null
     lastApply.value = null
     comparison.value = undefined
+    comparing.value = 0
     loading.value = false
     error.value = null
   }
@@ -276,6 +281,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     status,
     lastApply,
     comparison,
+    comparing,
     loading,
     error,
 
