@@ -35,7 +35,7 @@ func effectiveLightMode(apiConfig map[string]interface{}, live json.RawMessage) 
 
 // checkLightModeBeforeWrite refuses, before any write, lights the mode cannot take: color has one
 // channel; white has no effect, and btn_type and btn_reverse (shared) on channel 0 only.
-func checkLightModeBeforeWrite(live json.RawMessage, apiConfig map[string]interface{}, deviceType string) error {
+func checkLightModeBeforeWrite(live json.RawMessage, apiConfig map[string]interface{}, config *DeviceConfiguration, deviceType string) error {
 	lights := relayMaps(apiConfig["lights"])
 	if !hasColorWhiteChannels(deviceType) || len(lights) == 0 {
 		return nil
@@ -47,9 +47,10 @@ func checkLightModeBeforeWrite(live json.RawMessage, apiConfig map[string]interf
 	var paths []string
 	switch mode {
 	case "color":
-		for i := 1; i < len(lights); i++ {
-			if len(lights[i]) > 0 { // an empty entry is a channel nothing is set on
-				paths = append(paths, fmt.Sprintf("light.lights[%d] (the mode is color: one channel)", i))
+		// Named by the desired list: the converted one also holds the channels no entry names.
+		for _, channel := range gen1Channels(config.Light.Lights, gen1LightCount(deviceType)) {
+			if channel > 0 {
+				paths = append(paths, fmt.Sprintf("light.lights[%d] (the mode is color: one channel)", channel))
 			}
 		}
 	case "white":

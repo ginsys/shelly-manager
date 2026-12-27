@@ -171,10 +171,10 @@ func (a *ConfigApplier) ApplyConfig(ctx context.Context, client ShellyClient, co
 	if err := checkPulseModeBeforeWrite(liveRaw, currentConfig != nil, readErr, apiConfig); err != nil {
 		return nil, err
 	}
-	if err := checkLightModeBeforeWrite(liveRaw, apiConfig, deviceType); err != nil {
+	if err := checkLightModeBeforeWrite(liveRaw, apiConfig, config, deviceType); err != nil {
 		return nil, err
 	}
-	if err := checkInputModeBeforeWrite(liveRaw, apiConfig, deviceType); err != nil {
+	if err := checkInputModeBeforeWrite(liveRaw, apiConfig, config, deviceType); err != nil {
 		return nil, err
 	}
 

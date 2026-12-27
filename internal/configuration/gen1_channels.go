@@ -6,9 +6,9 @@ import (
 )
 
 // A Gen1 relay, input or light entry stands for the channel its id names, where the ids of the list
-// all differ and the model has each of those channels. Any other list is taken by place: an id left
-// out decodes as 0 and cannot be told from a stated 0, so the refusal check then holds every id to
-// its place.
+// all differ, the model has each of those channels and no entry after the first has id 0. Any other
+// list is taken by place, and the refusal check then holds every id to its place. The rule on 0 is
+// there because an id left out decodes as 0 and cannot be told from a stated 0.
 
 // gen1RelayCount, gen1InputCount and gen1LightCount are how many channels of each list a model has.
 // A count of 0 means no channel is addressed by id, as for a model that is not known here.
@@ -38,7 +38,8 @@ func gen1LightCount(deviceType string) int {
 // gen1Channels gives the channel of each entry of a list of relays, inputs or lights, in list order.
 func gen1Channels(list any, count int) []int {
 	ids, ok := channelIDs(reflect.ValueOf(list))
-	if !ok || slices.ContainsFunc(ids, func(id int) bool { return id < 0 || id >= count }) {
+	laterZero := len(ids) > 1 && slices.Contains(ids[1:], 0)
+	if !ok || laterZero || slices.ContainsFunc(ids, func(id int) bool { return id < 0 || id >= count }) {
 		ids = make([]int, reflect.ValueOf(list).Len())
 		for i := range ids {
 			ids[i] = i
