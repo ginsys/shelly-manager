@@ -137,6 +137,9 @@ describe('DeviceHistoryTab', () => {
     await wrapper.get('[data-testid="history-toggle-11"]').trigger('click')
 
     expect(reads(wrapper)[0]).toContain("Changed, in the device's own names: led_power_disable, vendor_mode")
+    const row = wrapper.get('[data-testid="history-entry"]').html()
+    expect(row).toContain('data-testid="stub-view"')
+    expect(row.indexOf('vendor_mode')).toBeLessThan(row.indexOf('data-testid="stub-view"'))
   })
 
   it('counts changes without a name in the form too, and shows them on demand', async () => {

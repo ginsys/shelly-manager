@@ -197,7 +197,8 @@ func (h *Handler) changedSettings(before, after json.RawMessage, device *databas
 
 // listsAsObjects writes a document with every list as an object, so that a difference names the one
 // value in a list that changed and not the whole list. An item is keyed by its position, or, where
-// byID is set and it has one, by its id: a caller without the reading can then still name it.
+// byID is set and every item of its list has an id of its own, by that id: a caller without the
+// reading can then still name it.
 func listsAsObjects(encoded []byte, byID bool) (json.RawMessage, error) {
 	var document any
 	if err := json.Unmarshal(encoded, &document); err != nil {
@@ -208,12 +209,14 @@ func listsAsObjects(encoded []byte, byID bool) (json.RawMessage, error) {
 		switch v := value.(type) {
 		case []any:
 			object := make(map[string]any, len(v))
+			var ids []string
+			if byID {
+				ids = ownIDs(v)
+			}
 			for i, item := range v {
 				key := strconv.Itoa(i)
-				if fields, ok := item.(map[string]any); ok && byID {
-					if id, ok := fields["id"].(float64); ok {
-						key = strconv.Itoa(int(id))
-					}
+				if ids != nil {
+					key = ids[i]
 				}
 				object[key] = index(item)
 			}
@@ -226,4 +229,21 @@ func listsAsObjects(encoded []byte, byID bool) (json.RawMessage, error) {
 		return value
 	}
 	return json.Marshal(index(document))
+}
+
+// ownIDs gives the id of every item of a list, or nil where one has none or two share one.
+func ownIDs(list []any) []string {
+	ids := make([]string, 0, len(list))
+	seen := make(map[string]bool, len(list))
+	for _, item := range list {
+		fields, _ := item.(map[string]any)
+		id, ok := fields["id"].(float64)
+		key := strconv.Itoa(int(id))
+		if !ok || seen[key] {
+			return nil
+		}
+		seen[key] = true
+		ids = append(ids, key)
+	}
+	return ids
 }
