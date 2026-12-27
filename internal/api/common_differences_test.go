@@ -195,6 +195,20 @@ func TestCommonDifferences_ASettingTheTypeHasButTheImportLacks(t *testing.T) {
 	assert.Empty(t, onlySome(answer), body)
 }
 
+// The schema of a Shelly Plug S does not let apply write a voltage limit. One plug holding it says
+// more than the schema does.
+func TestCommonDifferences_WhatOneDeviceOfATypeHoldsThatTypeHas(t *testing.T) {
+	h, cleanup := typedHandler(t)
+	defer cleanup()
+	hall := addCompared(t, h, 1, "Hall", "SHPLG-S", 1, `{"relay":{"relays":[{"id":0,"default_state":"off","voltage_limit":250}]}}`)
+	shed := addCompared(t, h, 2, "Shed", "SHPLG-S", 1, `{"relay":{"relays":[{"id":0,"default_state":"off"}]}}`)
+
+	answer, body := differencesFor(t, h, hall, shed)
+
+	assert.Equal(t, []string{"relay.relays.0.voltage_limit: 250=Hall; missing Shed"}, lines(answer), body)
+	assert.Empty(t, onlySome(answer), body)
+}
+
 // One schema serves every second-generation model, so the server cannot say that such a type lacks a
 // setting: it says the import does not hold it.
 func TestCommonDifferences_NeverSaysASecondGenerationTypeLacksASetting(t *testing.T) {
