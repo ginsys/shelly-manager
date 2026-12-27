@@ -184,6 +184,17 @@ describe('ConfigEditor', () => {
     expect(lastModel(wrapper)).toEqual({})
   })
 
+  // Kept, the last whole number typed would be saved. Only a line's box says the number is not finished.
+  it('takes a number that is not finished as none, as before lines had boxes', async () => {
+    const wrapper = mountEditor({ power_metering: { max_power: 2000 } })
+    await flushPromises()
+    await openSection(wrapper, 'power_metering')
+    const input = wrapper.find('[data-path="power_metering.max_power"] input')
+    Object.defineProperty(input.element, 'validity', { value: { badInput: true }, configurable: true })
+    await input.setValue('')
+    expect(lastModel(wrapper)).toEqual({})
+  })
+
   it('reset on the last saved override keeps checking the section against what it inherits', async () => {
     // A template turns authentication on and gives no password; the saved override holds one, as the
     // mask. Reset leaves {}, and saving {} would delete the password with authentication still on.
