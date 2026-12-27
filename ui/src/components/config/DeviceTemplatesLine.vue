@@ -150,8 +150,10 @@ async function store(what: 'add' | 'remove', template: Named, at: number) {
   lost = at
   const stored = await props.change(what, template)
   lost = null
-  said.value = stored
-    ? `${template.name} ${what === 'add' ? 'added' : 'removed'}. Not on the device yet.`
+  // After a failed request the line, loaded again, says whether the change was stored all the same.
+  const made = stored || props.templates.some(t => t.id === template.id) === (what === 'add')
+  said.value = made
+    ? `${template.name} ${what === 'add' ? 'added' : 'removed'}${stored ? '' : ', with an error'}. Not on the device yet.`
     : `${what === 'add' ? 'Adding' : 'Removing'} ${template.name} failed.`
 }
 function remove(template: Named, at: number) {
