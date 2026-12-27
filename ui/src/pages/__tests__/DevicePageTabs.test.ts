@@ -36,7 +36,7 @@ vi.mock('@/api/desiredRollback', async (importOriginal) => {
   return { ...actual, getDesiredHistory: vi.fn(), rollbackDesired: vi.fn() }
 })
 
-import { getDevice, getDeviceStatus, getDeviceEnergy } from '@/api/devices'
+import { getDevice, getDeviceStatus, getDeviceEnergy, updateDevice } from '@/api/devices'
 import { getDeviceCapabilities, getConfigSchema } from '@/api/typedConfig'
 import {
   detectConfigDrift,
@@ -153,13 +153,29 @@ describe('Device page tabs', () => {
   })
 
   // On and Off switch relay 0, and the server lists a device's relays in no fixed order.
-  it('shows the state of the relay that On and Off switch, wherever it stands in the list', async () => {
-    vi.mocked(getDeviceStatus).mockResolvedValue({
-      online: true, switches: [{ id: 1, output: true }, { id: 0, output: false }],
-    } as never)
+  it.each([
+    ['last', [{ id: 1, output: true }, { id: 0, output: false }]],
+    ['first', [{ id: 0, output: false }, { id: 1, output: true }]],
+  ])('shows the state of the relay that On and Off switch where it stands %s', async (_where, switches) => {
+    vi.mocked(getDeviceStatus).mockResolvedValue({ online: true, switches } as never)
     const { wrapper } = await open('/devices/7')
 
     expect(wrapper.get('[data-testid="device-head"]').text()).toContain('Switch is off · 12.4 W')
+  })
+
+  // The field is out of sight then, so its failure goes where it is seen.
+  it('tells of a name save refused while another tab is shown', async () => {
+    let refuse!: (reason: Error) => void
+    vi.mocked(updateDevice).mockReturnValue(new Promise((_resolve, reject) => { refuse = reject }))
+    const { go, wrapper } = await open('/devices/7')
+    await wrapper.get('[data-testid="this-device"] input').setValue('Kitchen')
+    await wrapper.get('[data-testid="this-device"] form').trigger('submit')
+
+    await go('/devices/7/history')
+    refuse(new Error('the device changed meanwhile'))
+    await flushPromises()
+
+    expect(notice.value?.message).toContain('the device changed meanwhile')
   })
 
   it('contacts no device for the settings until the Settings tab is opened, and then once', async () => {

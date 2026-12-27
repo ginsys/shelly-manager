@@ -14,6 +14,7 @@ export interface ConfigDrift {
   // that is not a "no drift" result.
   noDesiredConfig?: boolean
   driftFields?: string[]
+  differences?: ReadingChange[]
   storedConfig?: DeviceConfig
   liveConfig?: DeviceConfig
 }
@@ -73,6 +74,8 @@ export async function updateDeviceConfig(id: number | string, config: DeviceConf
 // nothing to compare the device with, and that is not "no drift".
 interface DriftDifference {
   path?: string
+  expected?: unknown
+  actual?: unknown
 }
 interface DriftResponse {
   differences?: DriftDifference[] | null
@@ -100,6 +103,8 @@ function mapDriftResponse(data: DriftResponse): ConfigDrift {
   return {
     hasDrift: true,
     driftFields: differences.map((d) => d.path).filter((p): p is string => !!p),
+    // expected is what the manager wants, actual is what the device has; a secret is masked in both.
+    differences: differences.flatMap(({ path, expected, actual }) => (path ? [{ path, expected, actual }] : [])),
   }
 }
 

@@ -56,11 +56,11 @@ async function failureText(e: any): Promise<string> {
   }
   switch (await errorEnvelopeDetails(e?.response?.data)) {
     case 'login_needed':
-      return `${could}: ${reasons.login_needed}. Enter it in the Device Login card on the Overview tab.`
+      return `${could}: ${reasons.login_needed}. Enter it under Login on the Overview tab.`
     case 'login_refused':
-      return `${could}: ${reasons.login_refused}. Enter this device's own login in the Device Login card on the Overview tab.`
+      return `${could}: ${reasons.login_refused}. Enter this device's own login under Login on the Overview tab.`
     case 'stored_login_refused':
-      return `${could}: ${reasons.stored_login_refused}. Change it in the Device Login card on the Overview tab.`
+      return `${could}: ${reasons.stored_login_refused}. Change it under Login on the Overview tab.`
     case 'no_answer':
       return `${could}: ${reasons.no_answer}.`
     default:

@@ -112,16 +112,17 @@ the last result.
 
 #### Read settings from a device
 
-**Read settings from device**, on the page of one device (`/devices/:id`, card **Configuration**), reads the settings
+**Read settings from device**, on the page of one device (`/devices/:id`, card **Settings**), reads the settings
 of that device into the manager. It writes nothing to the device. **Save Login** on the same page stores the login
-and reads nothing.
+and reads nothing; **change** beside **Login** shows it.
 
 While the read runs, the button is disabled. You can leave the page meanwhile: back on it, the button stays disabled
 until the read ends, and the result of a read that ended while you were away is not shown. Otherwise the page says
 that the settings were read, or why not:
 
-- A login is needed, or the saved login or the configured one was refused: enter the device's login in the
-  **Device Login** card and press the button again. A refused login stays stored.
+- A login is needed, or the saved login or the configured one was refused: enter the device's login under
+  **Login** (**change**, card **How Shelly Manager reaches it**) and press the button again. A refused login stays
+  stored.
 - No answer: the device did not answer in time.
 - The record has no MAC address, or another device answers at its address: nothing is read. So it is where what answers
   asks for a login before it says who it is, which no Shelly does. **Search for devices** on the Devices page corrects
@@ -163,11 +164,19 @@ device and may still refuse.
 
 #### The device page
 
-One page per device, `/devices/:id`, with three tabs. Above them it names the device, shows its status from the
-record (online while it was seen recently) and whether a difference was found, and holds **On**, **Off** and
-**Restart**.
+One page per device, `/devices/:id`, with three tabs. Above them it names the device, shows its stored status and
+whether a difference was found, and holds **On**, **Off** and **Restart**. A device recorded as online that was not
+seen recently shows as **not seen recently**; any other recorded status is shown as it is.
 
-- **Overview**: the facts of the device, its live state, the Device Login card and **Rename**.
+- **Overview** has five cards:
+  - **This device**: the name, the model, the address and the hardware address. The name is the only thing to change
+    here: type, then press Enter or **Save**; Escape or **Cancel** drops what you typed. It is the name in Shelly
+    Manager. Where the last read found another name stored on the device, a line says so.
+  - **Now**: what the device answers when the page asks it, and when it asked.
+  - **Settings**: whether a difference was found. For up to three settings it says what is **wanted now** (what
+    Shelly Manager is set to send) and what the device has; a changed secret is not shown.
+  - **How Shelly Manager reaches it**: the address and the stored login, which **change** opens.
+  - **About**: the firmware, when the device was added, its last answer and what it can do.
 - **Settings** (`/devices/:id/settings`): the settings table, templates, overrides, **Apply Config** and the
   section **On the device**.
 - **History** (`/devices/:id/history`): two columns.
