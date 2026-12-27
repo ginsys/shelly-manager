@@ -247,15 +247,10 @@ test.describe('Device Management E2E', () => {
       await deviceLink.click()
       await waitForPageReady(page)
 
-      // Check for status section
-      const statusSection = page.locator('text=/Live Status|Device Status/i')
-      if (await statusSection.isVisible()) {
-        // Check for refresh button
-        const refreshButton = page.locator('button').filter({ hasText: /refresh/i })
-        if (await refreshButton.first().isVisible()) {
-          console.log('Device status section with refresh button found')
-        }
-      }
+      // The Overview's live state is in the Now card, with its own Refresh.
+      const now = page.getByTestId('now-card')
+      await expect(now.getByRole('heading', { name: 'Now' })).toBeVisible()
+      await expect(now.getByRole('button', { name: 'Refresh' })).toBeVisible()
     } else {
       console.log('No device links available - skipping status test')
     }
@@ -267,15 +262,13 @@ test.describe('Device Management E2E', () => {
       await deviceLink.click()
       await waitForPageReady(page)
 
-      // Check for energy section
-      const energySection = page.locator('text=/Energy Metrics|Energy/i')
-      const energyVisible = await energySection.isVisible()
+      // A device that reports power has a tile for it in the Now card.
+      const power = page.getByTestId('now-card').getByTestId('tile').filter({ hasText: 'Power' })
 
-      if (energyVisible) {
-        console.log('Energy metrics section found on detail page')
-        // Could check for power, voltage, current fields
+      if (await power.first().isVisible()) {
+        console.log('Power tile found on detail page')
       } else {
-        console.log('Energy metrics not shown - device may not support power metering')
+        console.log('Power not shown - device may not support power metering')
       }
     }
   })
