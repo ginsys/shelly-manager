@@ -255,6 +255,7 @@ test.describe('navigation reachability', () => {
     const header = page.getByTestId('header')
     const [navBox, headerBox] = [await nav.boundingBox(), await header.boundingBox()]
     expect(navBox!.height).toBeLessThanOrEqual(56)
+    expect(headerBox!.height).toBeLessThanOrEqual(56)
     expect(navBox!.x + navBox!.width).toBeLessThanOrEqual(headerBox!.x + headerBox!.width)
     // the key buttons stay on screen
     await expect(page.getByTestId('admin-key-btn')).toBeInViewport()
