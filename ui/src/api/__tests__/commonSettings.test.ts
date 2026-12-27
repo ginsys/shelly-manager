@@ -42,6 +42,49 @@ describe('getCommonSettings', () => {
     expect(await getCommonSettings([1])).toEqual({ compared: [1], skipped: [], deviceType: '', common: {}, differing: {} })
   })
 
+  it('maps the lists and the device whose form belongs to all', async () => {
+    ;(api.post as any).mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          compared: [1, 2],
+          differences: [
+            {
+              path: 'cloud.enable',
+              values: [{ value: true, devices: [{ device_id: 1, device_name: 'Hall' }] }],
+              missing: [{ device_id: 2, device_name: 'Shed' }],
+            },
+          ],
+          only_some: [{ path: 'roller.max_open_time', types: ['Shelly 2.5'] }],
+          not_in_template: [{ path: 'relay.relays.0.default_state', reason: 'channel_count' }],
+          form_device_id: 1,
+        },
+      },
+    })
+
+    const result = await getCommonSettings([1, 2])
+
+    expect(result.formDeviceId).toBe(1)
+    expect(result.lists).toEqual({
+      differences: [
+        {
+          path: 'cloud.enable',
+          values: [{ value: true, devices: [{ deviceId: 1, deviceName: 'Hall' }] }],
+          missing: [{ deviceId: 2, deviceName: 'Shed' }],
+          only: [],
+        },
+      ],
+      onlySome: [{ path: 'roller.max_open_time', types: ['Shelly 2.5'] }],
+      notInTemplate: [{ path: 'relay.relays.0.default_state', reason: 'channel_count' }],
+    })
+  })
+
+  it('has no lists for an answer without them', async () => {
+    ;(api.post as any).mockResolvedValue({ data: { success: true, data: { compared: [1, 2] } } })
+
+    expect((await getCommonSettings([1, 2])).lists).toBeUndefined()
+  })
+
   it('throws the server message when the answer is not a success', async () => {
     ;(api.post as any).mockResolvedValue({ data: { success: false, error: { message: 'common-settings takes at most 200 devices' } } })
 

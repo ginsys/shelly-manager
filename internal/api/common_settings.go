@@ -61,6 +61,13 @@ type commonSettingsAnswer struct {
 	// Differing counts, per section, the leaf values that one device holds and another does not or holds
 	// differently: what a section that is only partly common leaves out.
 	Differing map[string]int `json:"differing"`
+	// Every setting a compared device holds, after the strip, is in Common or in one of these three.
+	Differences   []settingDifference    `json:"differences"`
+	OnlySome      []settingOfSomeTypes   `json:"only_some"`
+	NotInTemplate []settingNotInTemplate `json:"not_in_template"`
+	// FormDeviceID is a compared device whose configuration form belongs to all of them, absent where
+	// they are not one model of one known generation.
+	FormDeviceID uint `json:"form_device_id,omitempty"`
 }
 
 // CommonSettings handles POST /api/v1/config/common-settings. It answers the settings that are equal
@@ -88,17 +95,19 @@ func (h *Handler) CommonSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	answer := commonSettingsAnswer{Compared: []uint{}, Skipped: []commonSkipped{}}
+	var devices []*comparedDevice
 	var docs []map[string]any
 	models := map[string]bool{}
 	for _, id := range selection.IDs {
-		doc, model, skipped := h.commonDocument(id)
+		device, skipped := h.commonDocument(id)
 		if skipped != nil {
 			answer.Skipped = append(answer.Skipped, *skipped)
 			continue
 		}
 		answer.Compared = append(answer.Compared, id)
-		docs = append(docs, doc)
-		models[model] = true
+		devices = append(devices, device)
+		docs = append(docs, device.doc)
+		models[device.model] = true
 	}
 	if len(models) == 1 {
 		for model := range models {
@@ -106,19 +115,21 @@ func (h *Handler) CommonSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	answer.Common, answer.Differing = commonOf(docs)
+	answer.Differences, answer.OnlySome, answer.NotInTemplate = differencesOf(devices, answer.Common)
+	answer.FormDeviceID = formDeviceOf(devices)
 	rw.WriteSuccess(w, r, answer)
 }
 
 // commonDocument reads one device's stored import as a masked, stripped document, or says why the device
 // is skipped.
-func (h *Handler) commonDocument(id uint) (map[string]any, string, *commonSkipped) {
+func (h *Handler) commonDocument(id uint) (*comparedDevice, *commonSkipped) {
 	device, err := h.DB.GetDevice(id)
 	if err != nil {
 		reason := "device could not be read"
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			reason = "device not found"
 		}
-		return nil, "", &commonSkipped{DeviceID: id, Reason: reason}
+		return nil, &commonSkipped{DeviceID: id, Reason: reason}
 	}
 	skip := func(reason string) *commonSkipped {
 		return &commonSkipped{DeviceID: id, DeviceName: device.Name, Reason: reason}
@@ -126,26 +137,29 @@ func (h *Handler) commonDocument(id uint) (map[string]any, string, *commonSkippe
 	stored, err := h.Service.GetDeviceConfig(id)
 	if err != nil || len(stored.Config) == 0 {
 		if err == nil || errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, "", skip("no stored import")
+			return nil, skip("no stored import")
 		}
-		return nil, "", skip("configuration could not be read")
+		return nil, skip("configuration could not be read")
 	}
 	typed, _, err := h.convertToTypedConfig(stored.Config, device)
 	if err != nil {
-		return nil, "", skip("configuration could not be read")
+		return nil, skip("configuration could not be read")
 	}
 	maskTypedSecrets(typed)
 	encoded, err := typed.ToJSON()
 	if err != nil {
-		return nil, "", skip("configuration could not be read")
+		return nil, skip("configuration could not be read")
 	}
 	decoded, ok := redact.DecodeJSON(encoded)
 	doc, isObject := decoded.(map[string]any)
 	if !ok || !isObject {
-		return nil, "", skip("configuration could not be read")
+		return nil, skip("configuration could not be read")
 	}
 	stripForCompare(doc)
-	return doc, service.DeviceModel(device), nil
+	return &comparedDevice{
+		id: id, name: device.Name, doc: doc,
+		model: service.DeviceModel(device), generation: deviceGeneration(device),
+	}, nil
 }
 
 // stripForCompare removes from a masked typed configuration everything that must never be a common

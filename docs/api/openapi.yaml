@@ -2789,6 +2789,10 @@ paths:
         Reads the stored import of each named device in its typed form, with secrets masked, drops every
         secret slot, every per-device value and the raw part, and answers the settings that are equal on all
         compared devices. A device that does not exist or has no stored import is named in `skipped`.
+        `data.differences` lists the settings the devices hold differently or that some lack,
+        `data.only_some` those only some device types have, and `data.not_in_template` those that are equal
+        but in no template; `data.form_device_id` names a compared device whose configuration form belongs
+        to all of them.
       operationId: getCommonSettings
       security:
         - BearerAuth: []

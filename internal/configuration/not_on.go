@@ -49,7 +49,7 @@ func AnnotateNotOn(schema map[string]interface{}, devices []FitDevice) {
 	}
 	schema[SchemaKeyTypeCheck] = check
 
-	name := func(model string) string { return cmp.Or(deviceTypeNames[model], model) }
+	name := DeviceTypeName
 	types := make([]inUse, 0, len(count))
 	for t := range count {
 		types = append(types, t)

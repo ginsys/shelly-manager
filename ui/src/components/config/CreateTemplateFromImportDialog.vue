@@ -26,13 +26,14 @@
           <label v-for="s in sections" :key="s" class="check">
             <input v-model="ticked" type="checkbox" :value="s" :data-testid="`section-${s}`" />
             {{ s }}
-            <span v-if="common?.differing?.[s]" class="differs" :data-testid="`section-differing-${s}`">
-              ({{ common.differing[s] }} differ)
+            <span v-if="counts?.[s]" class="differs" :data-testid="`section-differing-${s}`">
+              ({{ counts[s] }} {{ common?.leftOut ? 'left out' : 'differ' }})
             </span>
           </label>
         </fieldset>
-        <p v-if="sections.some((s) => common?.differing?.[s])" class="hint" data-testid="from-import-partial">
-          A section marked "differ" is saved without the values the devices disagree on.
+        <p v-if="sections.some((s) => counts?.[s])" class="hint" data-testid="from-import-partial">
+          <template v-if="common?.leftOut">A section with a count is saved without the settings the devices do not all share.</template>
+          <template v-else>A section marked "differ" is saved without the values the devices disagree on.</template>
         </p>
 
         <p class="hint" data-testid="from-import-left-out">
@@ -94,13 +95,31 @@ import { PER_DEVICE_NOTE, buildTemplateBody, defaultTicked, importSections } fro
 
 // A dialog for one device's import reads the device. With `common` (the settings that several devices share,
 // already free of secrets and per-device values) it reads none: the settings, the model that all the devices
-// have (empty for a mix) and the number of values left out per section are given.
+// have (empty for a mix) and the number of values left out per section are given. `leftOut` counts the
+// listed settings per section and is shown instead; `formDeviceId` names a compared device whose form
+// belongs to all of them.
 const props = defineProps<{
   deviceId?: number | string
-  common?: { typed: Record<string, any>; deviceType: string; differing?: Record<string, number> }
+  common?: {
+    typed: Record<string, any>
+    deviceType: string
+    differing?: Record<string, number>
+    leftOut?: Record<string, number>
+    formDeviceId?: number
+  }
   title?: string
 }>()
 const emit = defineEmits<{ close: [] }>()
+
+const counts = computed(() => props.common?.leftOut ?? props.common?.differing)
+
+// The form of the compared devices: the named device's, else their one model's, else that of a template
+// for all devices.
+function commonSchema(common: NonNullable<typeof props.common>) {
+  if (common.formDeviceId) return getConfigSchema(undefined, common.formDeviceId)
+  if (common.deviceType) return getConfigSchema(common.deviceType, undefined, undefined)
+  return getConfigSchema(undefined, undefined, 'global')
+}
 
 const reportLate = useLateFailure()
 const reportLateResult = useLateResult()
@@ -156,9 +175,7 @@ async function load() {
     const common = props.common
     const [typedConfig, deviceSchema, types] = await Promise.all([
       common ? common.typed : getTypedDeviceConfig(props.deviceId!),
-      common
-        ? getConfigSchema(common.deviceType || undefined, undefined, common.deviceType ? undefined : 'global')
-        : getConfigSchema(undefined, props.deviceId),
+      common ? commonSchema(common) : getConfigSchema(undefined, props.deviceId),
       listDeviceTypes().catch(() => []),
     ])
     if (!alive) return

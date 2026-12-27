@@ -235,18 +235,25 @@ reading.
 **Common settings** on the Templates page (`/templates/common-settings`) compares the last imported configuration of
 several devices and offers what they share as a template.
 
-- Choose the devices: all devices of one model, or a hand pick. **Compare** reads each device's import through the
-  server (`POST /config/common-settings`), which never contacts a device.
+- Choose the devices: all devices (chosen at first), all devices of one model, or a hand pick, which has **Select
+  all** and **Select none**. One comparison takes at most 200 devices. **Compare** reads each device's import
+  through the server (`POST /config/common-settings`), which never contacts a device.
 - The page says how many devices were compared and names each device it skipped, with the reason (no import, or the
   device does not exist). A device with no import is never counted as agreeing. One device is not a comparison.
-- What is shown is only what is equal on every compared device. Secrets are never compared or shown, even a password
-  that is the same on every device, and what is one device's own is left out as in the dialog above. A list, such as
-  the relays, is shared only when all devices have the same number of entries, and then entry by entry. The MQTT
-  broker is shared only when both its server and its port are the same.
+- The shared settings are those equal on every compared device. Secrets are never compared or shown, even a password
+  that is the same on every device, so type the Wi-Fi, MQTT and login passwords in the template. What is one
+  device's own is left out as in the dialog above. A list, such as the relays, is shared only when all devices have
+  the same number of entries, and then entry by entry. The MQTT broker is shared only when both its server and its
+  port are the same.
+- Below them, **Settings that differ** names each setting, the most used value and the devices that hold another one,
+  or each value with its devices where none is used more. It also names devices that do not hold the setting.
+- Two closed lists follow: settings only some device types have, and settings that are the same on every device that
+  has them but go into no template, with the reason. For second-generation devices the server cannot say that a type
+  lacks a setting, so such a device is named as not holding it.
 - **Create template from these** opens the same dialog as above. A section that is only partly common is marked with
-  how many values differ, and is saved without them. The scope is the model when all compared devices have one, and
-  all devices otherwise. For settings that several second-generation devices of one model share, the dialog does not
-  check what Apply can write.
+  how many settings are left out, and is saved without them. The scope is the model when all compared devices have
+  one model that the server lists (`GET /config/device-types`), and all devices otherwise. Where all have one model
+  and one generation, the dialog checks the settings against that form.
 - A second-generation import offers only the sections that the typed form reads (listed in the section above); its other top-level keys are not compared.
 
 ### Export/Import Section
