@@ -457,6 +457,15 @@ func unsupportedInputs(desired *DeviceConfiguration, deviceType string) []string
 	return unsupported
 }
 
+// WritesBegunError is the error of an apply that had begun to write, so the device may hold a part
+// of the configuration. It reads as the error it carries.
+type WritesBegunError struct{ Err error }
+
+func (e *WritesBegunError) Error() string { return e.Err.Error() }
+
+// Unwrap gives the carried error.
+func (e *WritesBegunError) Unwrap() error { return e.Err }
+
 // ApplyDesiredConfig sends the device's desired configuration to the device,
 // then reads it back and compares. The device is marked config_applied only
 // when the read-back matches and the desired configuration did not change
@@ -540,15 +549,27 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 	})
 	// A replica that lost its lock while it stalled must not write over the one that took over. The
 	// check runs once, right before the first write; where it fails nothing was written, so no flag
-	// is forced either.
-	lostBeforeWrite := false
+	// is forced either. Every write to the device comes after it, so an error from then on is marked
+	// (WritesBegunError).
+	lostBeforeWrite, begun := false, false
 	verifier.WithWriteGuard(func(ctx context.Context) error {
 		if lockErr := stillHeld(ctx, lock); lockErr != nil {
 			lostBeforeWrite = true
 			return fmt.Errorf("%w: %v", ErrApplyLockLost, lockErr)
 		}
+		// Where the time already ran out, for example in the read of the settings, nothing is sent.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		begun = true
 		return nil
 	})
+	marked := func(err error) error {
+		if begun {
+			return &WritesBegunError{Err: err}
+		}
+		return err
+	}
 	if hooks != nil {
 		// Order on success: the device accepted the write, then the new credentials are stored,
 		// then the client is rebuilt. A failed write reaches none of it.
@@ -578,11 +599,12 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 	// this apply's older writes. Whatever this apply returned, the device is pending and owes a reboot.
 	if lockErr := stillHeld(ctx, lock); lockErr != nil {
 		s.markPendingAfterLockLoss(deviceID)
-		return nil, fmt.Errorf("%w: %v", ErrApplyLockLost, lockErr)
+		return nil, marked(fmt.Errorf("%w: %v", ErrApplyLockLost, lockErr))
 	}
 	if err != nil {
 		var refused *refusedBeforeWriteError
-		if errors.As(err, &refused) && device.ConfigApplied {
+		nothingWritten := errors.As(err, &refused)
+		if nothingWritten && device.ConfigApplied {
 			// Nothing was written, so the device still holds what the flag said. Only the snapshot
 			// that was applied against is restored: an edit made meanwhile stays pending.
 			if _, restoreErr := s.repo.SetDeviceConfigAppliedIfDesired(deviceID, snapshot); restoreErr != nil {
@@ -590,7 +612,10 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 					Warn("Could not restore config_applied after a refused apply")
 			}
 		}
-		return nil, err
+		if nothingWritten {
+			return nil, err
+		}
+		return nil, marked(err)
 	}
 
 	if result.ConfigApplied {
