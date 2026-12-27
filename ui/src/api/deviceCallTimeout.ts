@@ -8,6 +8,8 @@
 // own, not part of ./client, so a test that replaces the client keeps this number.
 export const DEVICE_CALL_TIMEOUT_MS = 35_000
 
-// Sending a device its configuration can restart it. The page waits longer than the server works on it,
-// because a page that gives up cancels the send: 30 s today, 120 s with ginsys/shelly-manager#1092.
+// Sending a device its configuration can restart it, so the page waits longer than the server works on it
+// and gets its answer: the server ends a send at the latest 110 s after it began, inside a request of
+// 2 minutes (`configApplyDeadline` in internal/api/handlers_config_device.go). A page that gives up does
+// not stop the send. If that deadline moves, this moves with it.
 export const APPLY_TIMEOUT_MS = 130_000
