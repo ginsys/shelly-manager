@@ -2154,7 +2154,13 @@ paths:
             inherited a set secret shows as the mask "********", never as its value. The
             set-templates route (PUT /api/v1/devices/{id}/templates/new) returns the same
             inherited and inherited_sources beside its desired_config and sources, and removes
-            the set secrets from desired_config as well.
+            the set secrets from desired_config as well. data also holds comparison: config
+            against the last stored reading of the device, compared as verify compares with the
+            live device, without contacting it. comparison holds read_at (null without a
+            reading), differs (the number of differing lines), reason (only when nothing could
+            be compared) and lines. A line holds path, state (same, differs, not_set,
+            not_checked or not_read), set, device, source, item, name, secret and why
+            (not_on_device or not_in_reading). A secret line never holds set or device.
           content:
             application/json:
               schema:

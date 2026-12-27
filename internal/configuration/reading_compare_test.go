@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,6 +151,9 @@ func TestCompareKeptReading_AChannelTheDeviceDoesNotHaveIsOneLine(t *testing.T) 
 	require.NotNil(t, line.Item)
 	assert.Equal(t, 3, *line.Item)
 	assert.Equal(t, 1, got.Differs)
+	for _, other := range got.Lines {
+		assert.False(t, strings.HasPrefix(other.Path, "relay.relays.0."), "%s stands beside the absent channel", other.Path)
+	}
 }
 
 // What the table says differs is what verify names for the same answer of the device.
@@ -236,18 +240,82 @@ func TestCompareKeptReading_AFailedReadKeepsTheLastReading(t *testing.T) {
 	assert.Equal(t, 25, got.ReadAt.UTC().Day())
 }
 
+// A reason says what failed, and quotes nothing that is stored: a stored value can be a secret.
 func TestCompareKeptReading_AComparisonThatFailsSaysWhy(t *testing.T) {
-	for name, stored := range map[string]struct{ desired, reading string }{
-		"a setting nobody knows": {`{"system":{"device":{"name":"hall"}},"nonsense":1}`, keptGen1},
-		"no generation":          {`{"system":{"device":{"name":"hall"}}}`, `{"something":"else"}`},
-		"no record at all":       {`{"system":`, keptGen1},
+	name := `{"system":{"device":{"name":"hall"}}}`
+	for failure, stored := range map[string]struct{ desired, reading string }{
+		"a setting nobody knows":  {`{"system":{"device":{"name":"hall"}},"s3cret-field":1}`, keptGen1},
+		"no generation":           {name, `{"something":"s3cret"}`},
+		"a value of a wrong kind": {name, `{"_metadata":{"generation":"s3cret"}}`},
+		"a text that is no JSON":  {name, `{"s3cret":`},
 	} {
-		got := keptComparison(t, stored.desired, stored.reading)
+		service, _, db := newDriftService(t, stored.desired)
+		storeReading(t, db, `{}`, "synced")
+		// Written past the model, which refuses to store a text that is no JSON.
+		require.NoError(t, db.Exec("UPDATE device_configs SET config = ?", stored.reading).Error)
+		got, err := service.CompareKeptReading(1)
+		require.NoError(t, err, failure)
 
-		assert.NotEmpty(t, got.Reason, name)
-		assert.Zero(t, got.Differs, name)
+		assert.NotEmpty(t, got.Reason, failure)
+		assert.NotContains(t, got.Reason, "s3cret", failure)
+		assert.Zero(t, got.Differs, failure)
+		require.NotEmpty(t, got.Lines, failure)
 		for _, line := range got.Lines {
-			assert.Equal(t, LineNotChecked, line.State, name)
+			assert.Equal(t, LineNotChecked, line.State, failure)
+		}
+	}
+}
+
+// Wanted settings that cannot be read are an error, never an empty set of settings.
+func TestCompareKeptReading_UnreadableWantedSettingsAreAnError(t *testing.T) {
+	service, _, _ := newDriftService(t, `{"system":`)
+
+	_, err := service.CompareKeptReading(1)
+
+	require.Error(t, err)
+}
+
+// Every difference the comparator finds is on a line that says so, and the number counts those lines.
+func TestCompareKeptReading_NoDifferenceIsMissingFromTheLines(t *testing.T) {
+	rules := []string{"0000-0123456-on"}
+	desired := &DeviceConfiguration{
+		System: &SystemConfiguration{Device: &TypedDeviceConfig{Name: StringPtr("hall")}},
+		Cloud:  &CloudConfiguration{Enable: BoolPtr(true)},
+		Relay: &RelayConfig{Relays: []SingleRelayConfig{
+			{ID: 0, ScheduleRules: &rules, DefaultState: StringPtr("on")},
+			{ID: 3, Name: StringPtr("gate"), AutoOff: IntPtr(5)},
+		}},
+	}
+	for generation, stored := range map[string]struct{ reading, model string }{
+		"first": {`{"_metadata":{"generation":1},"name":"porch","relays":[` +
+			`{"default_state":"off","schedule_rules":["0000-0123456-on","0100-0123456-off"]}]}`, "SHSW-1"},
+		"second": {keptGen2, "SNSW-001X16EU"},
+	} {
+		service, _, _ := newDriftService(t, desiredJSON(t, desired))
+		answer := &KeptComparison{}
+
+		result, err := service.compareReading(answer, desired, nil, json.RawMessage(stored.reading), stored.model)
+
+		require.NoError(t, err, generation)
+		require.NotEmpty(t, result.Differences, generation)
+		differing := map[string]bool{}
+		for _, line := range answer.Lines {
+			if line.State == LineDiffers {
+				differing[line.Path] = true
+			}
+		}
+		assert.Equal(t, len(differing), answer.Differs, generation)
+		for _, difference := range result.Differences {
+			found := false
+			for path := range differing {
+				found = found || difference.Path == path || strings.HasPrefix(difference.Path, path+".")
+			}
+			assert.True(t, found, "%s: no line differs for %s", generation, difference.Path)
+		}
+		// A channel the device lacks is that one line, with none of its settings beside it.
+		for _, line := range answer.Lines {
+			assert.False(t, strings.HasPrefix(line.Path, "relay.relays.1.") && differing["relay.relays.1"],
+				"%s: %s stands beside the line of its absent channel", generation, line.Path)
 		}
 	}
 }
