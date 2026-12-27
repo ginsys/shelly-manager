@@ -244,8 +244,6 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
   ![The History tab of the device page](images/device-page-history.png)
 
-  ![The desired configuration versions card, newest first](images/desired-rollback-versions.png)
-
   ![The confirm dialog: the difference, the detached templates, the way back](images/desired-rollback-confirm.png)
 
   ![A version that needs a secret asks for it in the same dialog](images/desired-rollback-secret-prompt.png)
