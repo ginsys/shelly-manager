@@ -296,6 +296,14 @@ func TestGetConfigHistory_ReadFound(t *testing.T) {
 		assert.JSONEq(t, `{"compared":false}`, newest(t, h, id))
 	})
 
+	t.Run("a change is named in a list that holds one id twice", func(t *testing.T) {
+		h, id, read := typedPlug(t)
+		read(strings.Replace(plugReading, `"ison"`, `"jobs":[{"id":1,"at":"a"},{"id":1,"at":"b"}],"ison"`, 1))
+		read(strings.Replace(plugReading, `"ison"`, `"jobs":[{"id":1,"at":"c"},{"id":1,"at":"b"}],"ison"`, 1))
+
+		assert.Contains(t, newest(t, h, id), `"own":["relays.0.jobs.0.at"]`)
+	})
+
 	t.Run("every change is listed under the device's own names, inside a list too", func(t *testing.T) {
 		h, id, read := typedPlug(t)
 		read(strings.Replace(plugReading, `"ison"`, `"btn_reverse":0,"ison"`, 1))
