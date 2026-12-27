@@ -1,0 +1,200 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount, RouterLinkStub } from '@vue/test-utils'
+import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
+import DevicePage from '../DevicePage.vue'
+
+vi.mock('@/api/devices', () => ({
+  getDevice: vi.fn(),
+  getDeviceStatus: vi.fn(),
+  getDeviceEnergy: vi.fn(),
+  controlDevice: vi.fn(),
+  updateDevice: vi.fn(),
+  isAbortError: vi.fn(() => false),
+  updateDeviceAuth: vi.fn(),
+}))
+vi.mock('@/api/deviceConfig', () => ({
+  detectConfigDrift: vi.fn(),
+  readDeviceSettings: vi.fn(),
+  getStoredDeviceConfig: vi.fn(),
+  getTypedReading: vi.fn(),
+}))
+vi.mock('@/api/typedConfig', () => ({ getDeviceCapabilities: vi.fn(), getConfigSchema: vi.fn() }))
+
+import { getDevice, getDeviceStatus, getDeviceEnergy } from '../../api/devices'
+import { detectConfigDrift, getStoredDeviceConfig, getTypedReading } from '../../api/deviceConfig'
+import { getDeviceCapabilities, getConfigSchema } from '../../api/typedConfig'
+
+const device = {
+  id: 7,
+  ip: '192.0.2.41',
+  mac: 'AA:BB:CC:00:11:22',
+  type: 'Shelly Plug S',
+  name: 'Porch plug',
+  firmware: '1.14.0',
+  status: 'online',
+  last_seen: '2026-11-20T10:00:00Z',
+  created_at: '2026-11-19T10:00:00Z',
+  updated_at: 'before',
+  settings: '{"gen":1,"auth_user":"admin","auth_pass":"********"}',
+}
+
+async function open() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/devices/:id', component: DevicePage }],
+  })
+  router.push('/devices/7')
+  await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { RouterLink: RouterLinkStub } } })
+  await flushPromises()
+  const card = (name: string) => wrapper.get(`[data-testid="${name}"]`)
+  return { wrapper, card }
+}
+
+enableAutoUnmount(afterEach)
+
+// ginsys/shelly-manager#1066: the Overview says what the device is, what it does now, how its settings stand
+// and how the manager reaches it.
+describe('the Overview of a device', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    // The global setup swaps links for a stand-in object; the links are real here.
+    vi.mocked(document.createElement).mockImplementation(((tag: string) =>
+      Document.prototype.createElement.call(document, tag)) as never)
+    vi.mocked(getDevice).mockResolvedValue({ ...device })
+    vi.mocked(getDeviceStatus).mockResolvedValue({
+      online: true, uptime: 273600, temperature: 31, wifi: { ssid: 'homenet', rssi: -55 }, switches: [{ id: 0, output: true }],
+    } as never)
+    vi.mocked(getDeviceEnergy).mockResolvedValue({ power: 12.4, total: 3.21 })
+    vi.mocked(detectConfigDrift).mockResolvedValue({ hasDrift: false })
+    vi.mocked(getStoredDeviceConfig).mockResolvedValue(null)
+    vi.mocked(getTypedReading).mockResolvedValue({ configuration: {} } as never)
+    vi.mocked(getDeviceCapabilities).mockResolvedValue({ capabilities: ['relay', 'power_metering'] } as never)
+    vi.mocked(getConfigSchema).mockResolvedValue({ properties: {} } as never)
+  })
+
+  it('names the device by its facts', async () => {
+    const { card } = await open()
+
+    const text = card('this-device').text()
+    expect(text).toContain('Shelly Plug S')
+    expect(text).toContain('first generation')
+    expect(text).toContain('192.0.2.41')
+    expect(text).toContain('AA:BB:CC:00:11:22')
+  })
+
+  it('shows what the device does now', async () => {
+    const { card } = await open()
+
+    const tiles = card('now-card').findAll('[data-testid="tile"]').map((tile) => tile.text().replace(/\s+/g, ' '))
+    expect(tiles).toEqual([
+      'Switch On',
+      'Power 12.4 W',
+      'Used in total 3.21 kWh',
+      'Temperature 31°C',
+      'Wi-Fi homenet (-55 dBm)',
+      'Running since 3 days 4 h',
+    ])
+  })
+
+  it('names each switch where the device has more than one', async () => {
+    vi.mocked(getDeviceStatus).mockResolvedValue({
+      online: true, switches: [{ id: 1, output: true }, { id: 0, output: false }],
+    } as never)
+    const { card } = await open()
+
+    const tiles = card('now-card').findAll('[data-testid="tile"]').map((tile) => tile.text().replace(/\s+/g, ' '))
+    expect(tiles.slice(0, 2)).toEqual(['Switch 1 Off', 'Switch 2 On'])
+  })
+
+  const stored = (sync_status: string) => ({ sync_status, last_synced: '2026-11-20T09:00:00Z', config: {} })
+
+  it('shows the name the device itself holds where it differs from the name here', async () => {
+    vi.mocked(getStoredDeviceConfig).mockResolvedValue(stored('synced') as never)
+    vi.mocked(getTypedReading).mockResolvedValue({ configuration: { system: { device: { name: 'porch-old' } } } } as never)
+    const { card } = await open()
+
+    expect(card('this-device').text()).toContain('The name stored on the device is porch-old.')
+    expect(card('settings-card').text()).toContain(
+      `Last read from the device ${new Date('2026-11-20T09:00:00Z').toLocaleString()}.`
+    )
+  })
+
+  it.each([
+    ['is the same', 'synced', 'Porch plug'],
+    // A stored edit is no reading of the device.
+    ['is from stored settings that are no reading', 'pending', 'porch-old'],
+  ])('says nothing of a name on the device that %s', async (_why, sync, name) => {
+    vi.mocked(getStoredDeviceConfig).mockResolvedValue(stored(sync) as never)
+    vi.mocked(getTypedReading).mockResolvedValue({ configuration: { system: { device: { name } } } } as never)
+    const { card } = await open()
+
+    expect(card('this-device').text()).not.toContain('stored on the device')
+  })
+
+  it('says each difference in one sentence, with the values, and links to Settings', async () => {
+    vi.mocked(detectConfigDrift).mockResolvedValue({
+      hasDrift: true,
+      driftFields: ['led.power_indication', 'wifi.password'],
+      differences: [
+        { path: 'led.power_indication', expected: false, actual: true },
+        { path: 'wifi.password', expected: '********', actual: '********' },
+      ],
+    })
+    const { wrapper, card } = await open()
+
+    const settings = card('settings-card')
+    expect(settings.text()).toContain('2 settings differ')
+    const lines = settings.findAll('[data-testid="difference"]').map((line) => line.text().replace(/\s+/g, ' '))
+    expect(lines).toEqual([
+      'Led › Power indication: wanted now No, the device has Yes.',
+      'Wifi › Password: changed, not shown.',
+    ])
+    expect(settings.text()).not.toContain('**')
+    expect(wrapper.findAllComponents(RouterLinkStub).map((link) => link.props('to'))).toContain('/devices/7/settings')
+  })
+
+  it('counts the differences it does not spell out', async () => {
+    const differences = ['a', 'b', 'c', 'd', 'e'].map((path) => ({ path, expected: 1, actual: 2 }))
+    vi.mocked(detectConfigDrift).mockResolvedValue({ hasDrift: true, driftFields: differences.map((d) => d.path), differences })
+    const { card } = await open()
+
+    expect(card('settings-card').findAll('[data-testid="difference"]')).toHaveLength(3)
+    expect(card('settings-card').text()).toContain('2 more on the Settings tab.')
+  })
+
+  it('shows how the device is reached, with the login card behind change', async () => {
+    const { card } = await open()
+
+    const reaches = card('reaches-card')
+    expect(reaches.text()).toContain('192.0.2.41')
+    expect(reaches.text()).toContain('admin · password stored')
+    const login = reaches.get('[data-testid="device-login-card"]')
+    expect(login.attributes('style')).toContain('display: none')
+
+    const change = reaches.findAll('button').find((b) => b.text() === 'change')!
+    expect(change.attributes('aria-expanded')).toBe('false')
+    await change.trigger('click')
+
+    expect(change.attributes('aria-expanded')).toBe('true')
+    expect(login.attributes('style') ?? '').not.toContain('display: none')
+  })
+
+  it('says where no login is stored', async () => {
+    vi.mocked(getDevice).mockResolvedValue({ ...device, settings: '{}' })
+    const { card } = await open()
+
+    expect(card('reaches-card').text()).toContain('No login stored')
+  })
+
+  it('keeps the read-only facts under About, with what the device can do in one line', async () => {
+    const { card } = await open()
+
+    const about = card('about-card').text()
+    expect(about).toContain('1.14.0')
+    expect(about).toContain(new Date('2026-11-19T10:00:00Z').toLocaleString())
+    expect(card('capabilities-card').text()).toBe('Relay Control, Power Metering')
+    expect(about).not.toContain('Updated')
+  })
+})

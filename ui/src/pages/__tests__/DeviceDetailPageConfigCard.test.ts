@@ -69,17 +69,17 @@ describe('DeviceDetailPage Configuration card', () => {
     const wrapper = await openPage()
 
     const links = wrapper.findAll('[data-to]').map((a) => a.attributes('data-to'))
-    expect(links).toEqual(['/', '/devices/7', '/devices/7/settings', '/devices/7/history'])
+    expect(links).toEqual(['/', '/devices/7', '/devices/7/settings', '/devices/7/history', '/devices/7/settings'])
   })
 
-  it('says why there is no drift status when the device has no desired configuration', async () => {
+  it('says why nothing is compared when the device has no desired configuration', async () => {
     vi.mocked(detectConfigDrift).mockResolvedValue({ hasDrift: false, noDesiredConfig: true })
     const wrapper = await openPage()
 
     expect(wrapper.get('[data-testid="drift-no-desired"]').text()).toBe(
       'No desired configuration yet: add a template or overrides',
     )
-    expect(wrapper.text()).not.toContain('No Drift')
+    expect(wrapper.text()).not.toContain('No difference found')
   })
 
   it('says why the check failed, with the reason', async () => {
@@ -95,25 +95,30 @@ describe('DeviceDetailPage Configuration card', () => {
       () => new Promise((_resolve, reject) => { failOld = reject }),
     )
     const wrapper = await openPage()
-    expect(wrapper.text()).toContain('Checking...')
+    expect(wrapper.text()).toContain('Checking for differences...')
 
     vi.mocked(detectConfigDrift).mockResolvedValueOnce({ hasDrift: false })
     const refresh = wrapper.findAll('button').find((b) => b.text().trim() === 'Refresh')!
     await refresh.trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('No Drift')
+    expect(wrapper.get('[data-testid="settings-card"]').text()).toContain('No difference found')
 
     failOld(new Error('late failure'))
     await flushPromises()
-    expect(wrapper.text()).toContain('No Drift')
+    expect(wrapper.get('[data-testid="settings-card"]').text()).toContain('No difference found')
     expect(wrapper.find('[data-testid="drift-failed"]').exists()).toBe(false)
   })
 
   it('still shows a real comparison as before', async () => {
-    vi.mocked(detectConfigDrift).mockResolvedValue({ hasDrift: true, driftFields: ['wifi.ssid'] })
+    vi.mocked(detectConfigDrift).mockResolvedValue({
+      hasDrift: true,
+      driftFields: ['wifi.ssid'],
+      differences: [{ path: 'wifi.ssid', expected: 'Old', actual: 'New' }],
+    })
     const wrapper = await openPage()
 
-    expect(wrapper.text()).toContain('Configuration Drift Detected')
-    expect(wrapper.text()).toContain('wifi.ssid')
+    const card = wrapper.get('[data-testid="settings-card"]').text()
+    expect(card).toContain('1 setting differs')
+    expect(card).toContain('Wifi › Ssid')
   })
 })

@@ -34,162 +34,128 @@
     <!-- Overview and Settings stay once shown, so that what is typed in them outlives a change of tab. History
          is made anew each time, so it is fresh. -->
     <div v-show="tab === 'overview'" class="tab" data-testid="tab-overview">
-    <div class="tab-actions">
-      <button class="btn" :disabled="!d.id" @click="openRenameDialog" title="Rename Device">✏️ Rename</button>
-      <button class="btn" @click="refreshAll">Refresh</button>
-    </div>
-
-    <div class="card" v-if="loading">
-      <div class="state">Loading...</div>
-    </div>
-    <div class="card" v-else-if="error">
-      <div class="state error">{{ error }}</div>
-    </div>
-
-    <template v-else>
-      <!-- Device Info -->
-      <div class="card details">
-        <div class="row"><div class="k">Name</div><div class="v">{{ d.name || '-' }}</div></div>
-        <div class="row"><div class="k">Type</div><div class="v">{{ d.type || '-' }}</div></div>
-        <div class="row"><div class="k">IP</div><div class="v">{{ d.ip || '-' }}</div></div>
-        <div class="row"><div class="k">MAC</div><div class="v mono">{{ d.mac }}</div></div>
-        <div class="row"><div class="k">Last Seen</div><div class="v">{{ formatDate(lastSeen) }}</div></div>
-        <div class="row"><div class="k">Firmware</div><div class="v mono small">{{ d.firmware || '-' }}</div></div>
-        <div class="row"><div class="k">Created</div><div class="v">{{ formatDate(d.created_at) }}</div></div>
-        <div class="row"><div class="k">Updated</div><div class="v">{{ formatDate(d.updated_at) }}</div></div>
+      <div v-if="loading" class="card">
+        <div class="state">Loading...</div>
+        <!-- A first read that hangs can be asked again. -->
+        <button type="button" class="btn" @click="fetchData">Refresh</button>
       </div>
+      <div v-else-if="error" class="card"><div class="state error">{{ error }}</div></div>
 
-      <!-- Device Status -->
-      <div class="card" v-if="statusRead.state === 'pending'" data-testid="status-pending">
-        <h2 class="section-title">Device Status</h2>
-        <div class="status-text">Reading from the device...</div>
-      </div>
-      <div class="card" v-else-if="statusRead.state === 'failed'" data-testid="status-failed">
-        <h2 class="section-title">Device Status</h2>
-        <div class="state error">{{ statusRead.message }}</div>
-      </div>
-      <div class="card" v-else-if="status">
-        <h2 class="section-title">Device Status</h2>
-        <div class="status-grid">
-          <div class="status-item">
-            <div class="status-label">Online</div>
-            <div :class="['status-value', status.online ? 'online' : 'offline']">
-              {{ status.online ? 'Yes' : 'No' }}
-            </div>
+      <div v-else class="grid">
+        <div class="card" data-testid="this-device">
+          <h2>This device</h2>
+          <dl>
+            <dt>Name</dt>
+            <dd>
+              <!-- Keyed by device: a name typed for one device is never saved to another. -->
+              <DeviceNameField
+                v-if="d.id"
+                :key="d.id"
+                :device="d"
+                :shown="tab === 'overview'"
+                :reload="fetchDevice"
+                :page-error="setActionError"
+              />
+              <span v-else>-</span>
+              <div v-if="otherName" class="hint">The name stored on the device is {{ otherName }}.</div>
+            </dd>
+            <dt>Model</dt>
+            <dd>{{ d.type || '-' }} {{ generationName(d.settings) }}</dd>
+            <dt>Address</dt>
+            <dd>{{ d.ip || '-' }}</dd>
+            <dt>Hardware address</dt>
+            <dd class="mono">{{ d.mac || '-' }}</dd>
+          </dl>
+        </div>
+
+        <DeviceNowCard
+          :status="status"
+          :status-read="statusRead"
+          :energy="energy"
+          :energy-read="energyRead"
+          :asked-at="liveSeenAt"
+          @refresh="fetchData"
+        />
+
+        <div class="card" data-testid="settings-card">
+          <div class="head">
+            <h2>Settings</h2>
+            <span class="chip" :class="{ stale: drift?.hasDrift }">{{ difference }}</span>
           </div>
-          <div class="status-item" v-if="status.uptime !== undefined">
-            <div class="status-label">Uptime</div>
-            <div class="status-value">{{ formatUptime(status.uptime) }}</div>
+          <div v-if="driftFailure" class="error" data-testid="drift-failed">Could not check drift: {{ driftFailure }}</div>
+          <div v-else-if="drift?.noDesiredConfig" class="hint" data-testid="drift-no-desired">
+            No desired configuration yet: add a template or overrides
           </div>
-          <div class="status-item" v-if="status.temperature !== undefined">
-            <div class="status-label">Temperature</div>
-            <div class="status-value">{{ status.temperature }}°C</div>
-          </div>
-          <div class="status-item" v-if="status.wifi">
-            <div class="status-label">WiFi</div>
-            <div class="status-value">{{ status.wifi.ssid }} ({{ status.wifi.rssi }} dBm)</div>
-          </div>
-          <div class="status-item" v-if="status.cloud">
-            <div class="status-label">Cloud</div>
-            <div class="status-value">{{ status.cloud.connected ? 'Connected' : 'Disconnected' }}</div>
-          </div>
-          <div class="status-item" v-if="status.mqtt">
-            <div class="status-label">MQTT</div>
-            <div class="status-value">{{ status.mqtt.connected ? 'Connected' : 'Disconnected' }}</div>
+          <template v-else-if="drift?.differences?.length">
+            <p v-for="change in drift.differences.slice(0, 3)" :key="change.path" data-testid="difference">
+              <strong>{{ settingName(change.path, schema, undefined, change.expected) }}</strong>:
+              <template v-if="isHidden(change)">changed, not shown.</template>
+              <template v-else>
+                wanted now <ConfigValue :value="change.expected" :path="change.path" :schema="schemaAt(change.path, schema)" />,
+                the device has <ConfigValue :value="change.actual" :path="change.path" :schema="schemaAt(change.path, schema)" />.
+              </template>
+            </p>
+            <p v-if="drift.differences.length > 3" class="hint">{{ drift.differences.length - 3 }} more on the Settings tab.</p>
+          </template>
+          <p v-if="lastRead" class="hint">Last read from the device {{ formatDate(lastRead) }}.</p>
+          <p><router-link :to="`/devices/${route.params.id}/settings`">Open Settings →</router-link></p>
+          <button
+            type="button"
+            class="btn"
+            :disabled="!d.id || deviceBusy(d.id)"
+            data-testid="read-settings"
+            @click="readSettings"
+          >Read settings from device</button>
+          <!-- Empty until a read starts; it stays in the page so that its first text is announced. -->
+          <div role="status">
+            <p v-if="settingsRead" :class="settingsRead.failed ? 'error' : 'hint'" data-testid="read-settings-result">
+              {{ settingsRead.text }}
+            </p>
           </div>
         </div>
-      </div>
 
-      <!-- Energy Metrics. A device without a meter fails this read as a matter of course, so only
-           "the device did not answer" is shown here (the status card says the same, once). -->
-      <div class="card" v-if="energyRead.state === 'failed' && energyRead.message" data-testid="energy-failed">
-        <h2 class="section-title">Energy Metrics</h2>
-        <div class="state error">{{ energyRead.message }}</div>
-      </div>
-      <div class="card" v-else-if="energy && hasEnergyData">
-        <h2 class="section-title">Energy Metrics</h2>
-        <div class="energy-grid">
-          <div class="energy-item" v-if="energy.power !== undefined">
-            <div class="energy-label">Power</div>
-            <div class="energy-value">{{ energy.power.toFixed(1) }} W</div>
-          </div>
-          <div class="energy-item" v-if="energy.voltage !== undefined">
-            <div class="energy-label">Voltage</div>
-            <div class="energy-value">{{ energy.voltage.toFixed(1) }} V</div>
-          </div>
-          <div class="energy-item" v-if="energy.current !== undefined">
-            <div class="energy-label">Current</div>
-            <div class="energy-value">{{ energy.current.toFixed(2) }} A</div>
-          </div>
-          <div class="energy-item" v-if="energy.total !== undefined">
-            <div class="energy-label">Total Consumed</div>
-            <div class="energy-value">{{ energy.total.toFixed(2) }} kWh</div>
-          </div>
-          <div class="energy-item" v-if="energy.total_returned !== undefined">
-            <div class="energy-label">Total Returned</div>
-            <div class="energy-value">{{ energy.total_returned.toFixed(2) }} kWh</div>
-          </div>
+        <div class="card" data-testid="reaches-card">
+          <h2>How Shelly Manager reaches it</h2>
+          <dl>
+            <dt>Address</dt>
+            <dd>{{ d.ip || '-' }}</dd>
+            <dt>Login</dt>
+            <dd>
+              {{ login }}
+              <button type="button" class="link" :aria-expanded="loginOpen" @click="loginOpen = !loginOpen">change</button>
+            </dd>
+          </dl>
+          <p class="hint">Only used to reach the device. The login on the device itself is a setting on the Settings tab.</p>
+          <!-- Kept while closed, so what was typed stays. Keyed by device: a draft typed for one device is never
+               saved to another. -->
+          <DeviceLoginCard
+            v-if="d.id"
+            v-show="loginOpen"
+            :key="d.id"
+            :device-id="d.id"
+            :settings="d.settings"
+            @saved="fetchDevice"
+          />
+        </div>
+
+        <div class="card" data-testid="about-card">
+          <h2>About <span class="hint">read only</span></h2>
+          <dl>
+            <dt>Firmware</dt>
+            <dd class="mono">{{ d.firmware || '-' }}</dd>
+            <dt>Added</dt>
+            <dd>{{ formatDate(d.created_at) }}</dd>
+            <dt>Last answer</dt>
+            <dd>{{ formatDate(lastSeen) }}</dd>
+            <template v-if="capabilities.length">
+              <dt>Can do</dt>
+              <dd data-testid="capabilities-card">
+                <template v-for="(name, i) in capabilities" :key="name"><template v-if="i">, </template><span class="capability-name">{{ name }}</span></template>
+              </dd>
+            </template>
+          </dl>
         </div>
       </div>
-
-      <!-- Configuration Summary -->
-      <div class="card">
-        <h2 class="section-title">Configuration</h2>
-        <div class="config-summary">
-          <div class="config-status">
-            <div class="status-label">Drift Status</div>
-            <div v-if="driftLoading" class="status-text">Checking...</div>
-            <div v-else-if="driftFailure" class="status-text" data-testid="drift-failed">
-              Could not check drift: {{ driftFailure }}
-            </div>
-            <div v-else-if="drift?.noDesiredConfig" class="status-text" data-testid="drift-no-desired">
-              No desired configuration yet: add a template or overrides
-            </div>
-            <div v-else-if="drift">
-              <span :class="['drift-badge', drift.hasDrift ? 'has-drift' : 'no-drift']">
-                {{ drift.hasDrift ? '⚠️ Configuration Drift Detected' : '✓ No Drift' }}
-              </span>
-              <div v-if="drift.hasDrift && drift.driftFields" class="drift-fields">
-                Changed fields: {{ drift.driftFields.join(', ') }}
-              </div>
-            </div>
-            <div v-else class="status-text">-</div>
-          </div>
-          <div class="config-actions">
-            <button
-              type="button"
-              class="btn-secondary"
-              :disabled="!d.id || deviceBusy(d.id)"
-              data-testid="read-settings"
-              @click="readSettings"
-            >Read settings from device</button>
-          </div>
-          <div role="status" class="read-result">
-            <div
-              v-if="settingsRead"
-              :class="['status-text', { 'read-failed': settingsRead.failed }]"
-              data-testid="read-settings-result"
-            >{{ settingsRead.text }}</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Device Capabilities -->
-      <div class="card" v-if="capabilities.length > 0" data-testid="capabilities-card">
-        <h2 class="section-title">Capabilities</h2>
-        <div class="capabilities-grid">
-          <div v-for="cap in capabilities" :key="cap.name" class="capability-item">
-            <span class="capability-icon">{{ cap.icon }}</span>
-            <span class="capability-name">{{ cap.name }}</span>
-          </div>
-        </div>
-      </div>
-    </template>
-
-    <!-- Outside the loading conditional on purpose: Refresh sets loading, and a card inside it would
-         be unmounted and lose what the user has typed. Keyed by device: a draft typed for one
-         device must never be saved to another when the page shows a different device. -->
-    <DeviceLoginCard v-if="d.id && !error" :key="d.id" :device-id="d.id" :settings="d.settings" @saved="fetchDevice" />
     </div>
 
     <DeviceSettingsTab
@@ -209,41 +175,19 @@
       :ended-late="rolledBackLate"
       @changed="rolledBack"
     />
-
-    <!-- Rename Device Dialog -->
-    <div v-if="showRenameDialog" class="modal-overlay" @click.self="showRenameDialog = false">
-      <div class="modal-dialog">
-        <div class="modal-header">
-          <h3>Rename Device</h3>
-          <button class="modal-close" @click="showRenameDialog = false">✕</button>
-        </div>
-        <div class="modal-body">
-          <ErrorDisplay
-            :error="saveError"
-            :show-retry="false"
-            data-testid="device-save-error"
-            @dismiss="clearSaveError"
-          />
-          <DeviceRenameForm
-            ref="renameFormRef"
-            :name="editedDevice?.name || ''"
-            @submit="handleRenameSubmit"
-            @cancel="showRenameDialog = false"
-          />
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { getDevice, getDeviceStatus, getDeviceEnergy, controlDevice, updateDevice, isAbortError } from '../api/devices'
-import { detectConfigDrift } from '../api/deviceConfig'
-import { getDeviceCapabilities } from '../api/typedConfig'
-import DeviceRenameForm from '../components/devices/DeviceRenameForm.vue'
+import { getDevice, getDeviceStatus, getDeviceEnergy, controlDevice, isAbortError } from '../api/devices'
+import { detectConfigDrift, getStoredDeviceConfig, getTypedReading } from '../api/deviceConfig'
+import { getConfigSchema, getDeviceCapabilities } from '../api/typedConfig'
+import ConfigValue from '../components/config/ConfigValue.vue'
 import DeviceLoginCard from '../components/devices/DeviceLoginCard.vue'
+import DeviceNameField from '../components/devices/DeviceNameField.vue'
+import DeviceNowCard from '../components/devices/DeviceNowCard.vue'
 import { deviceBusy, forgetSettingsRead, readSettingsOf, settingsReadOf } from '../components/devices/settingsReads'
 import ErrorDisplay from '../components/shared/ErrorDisplay.vue'
 import DeviceHistoryTab from './DeviceHistoryTab.vue'
@@ -251,10 +195,13 @@ import DeviceSettingsTab from './DeviceSettingsTab.vue'
 import { useDeviceConfigNewStore } from '../stores/deviceConfigNew'
 import { usePageError } from '../composables/useNotice'
 import { shownDeviceStatus } from '../utils/deviceStatus'
+import { generationName, readLogin } from '../utils/deviceSettings'
 import { describeReadFailure } from '../utils/readFailure'
+import { isHidden, schemaAt, settingName } from '../utils/reading'
 import type { Device } from '../api/types'
 import type { DeviceStatus, DeviceEnergy } from '../api/devices'
 import type { ConfigDrift } from '../api/deviceConfig'
+import type { ConfigSchema } from '../api/typedConfig'
 
 const route = useRoute()
 const loading = ref(false)
@@ -278,66 +225,43 @@ const shown = computed(() => shownDeviceStatus({ ...d.value, last_seen: lastSeen
 const drift = ref<ConfigDrift | null>(null)
 const driftLoading = ref(false)
 const driftFailure = ref<string | null>(null)
-const showRenameDialog = ref(false)
-const renameFormRef = ref<InstanceType<typeof DeviceRenameForm> | null>(null)
-// A failed control command shows under the toolbar. A failed save shows inside the rename dialog,
-// which is open and covers the page when it happens.
-// A failure after the page was left goes to the app notice, and so does one for the page panel while
-// the dialog covers it: the refusal of a save whose dialog was replaced by a new one.
-const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError(
-  () => showRenameDialog.value
-)
-const { error: saveError, setError: setSaveError, clearError: clearSaveError } = usePageError()
+// A failed control command shows under the toolbar. A failure after the page was left goes to the app notice.
+const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError()
 const abortController = new AbortController()
 let refreshInterval: ReturnType<typeof setInterval> | null = null
 
-const hasEnergyData = computed(() => {
-  if (!energy.value) return false
-  return energy.value.power !== undefined ||
-         energy.value.voltage !== undefined ||
-         energy.value.current !== undefined ||
-         energy.value.total !== undefined ||
-         energy.value.total_returned !== undefined
-})
-
 // How the names GET /devices/{id}/capabilities returns are shown. A name the page does not know
 // is shown as it came, so a capability the server adds is never hidden.
-const capabilityLabels: Record<string, { name: string; icon: string }> = {
-  wifi: { name: 'WiFi', icon: '📶' },
-  mqtt: { name: 'MQTT', icon: '📡' },
-  cloud: { name: 'Cloud', icon: '☁️' },
-  auth: { name: 'Login', icon: '🔐' },
-  relay: { name: 'Relay Control', icon: '🔌' },
-  dimming: { name: 'Dimmer', icon: '💡' },
-  roller: { name: 'Roller/Shutter', icon: '🪟' },
-  power_metering: { name: 'Power Metering', icon: '⚡' },
-  rgbw: { name: 'RGB/RGBW', icon: '🌈' },
-  temperature: { name: 'Temperature Sensor', icon: '🌡️' },
-  humidity: { name: 'Humidity Sensor', icon: '💧' },
-  input: { name: 'Inputs', icon: '🔘' },
-  ble: { name: 'Bluetooth', icon: '🔷' },
-  ethernet: { name: 'Ethernet', icon: '🔌' },
+const capabilityLabels: Record<string, string> = {
+  wifi: 'WiFi',
+  mqtt: 'MQTT',
+  cloud: 'Cloud',
+  auth: 'Login',
+  relay: 'Relay Control',
+  dimming: 'Dimmer',
+  roller: 'Roller/Shutter',
+  power_metering: 'Power Metering',
+  rgbw: 'RGB/RGBW',
+  temperature: 'Temperature Sensor',
+  humidity: 'Humidity Sensor',
+  input: 'Inputs',
+  ble: 'Bluetooth',
+  ethernet: 'Ethernet',
 }
 
 const capabilityNames = ref<string[]>([])
+const capabilities = computed(() => capabilityNames.value.map((key) => capabilityLabels[key] ?? key))
 
-const capabilities = computed(() =>
-  capabilityNames.value.map(key => capabilityLabels[key] ?? { name: key, icon: '•' })
-)
+const login = computed(() => {
+  const { username, password } = readLogin(d.value.settings)
+  if (!username) return 'No login stored'
+  return password ? `${username} · password stored` : `${username} · no password`
+})
+const loginOpen = ref(false)
 
 function formatDate(iso?: string) {
   if (!iso) return '-'
   try { return new Date(iso).toLocaleString() } catch { return iso }
-}
-
-function formatUptime(seconds: number): string {
-  const days = Math.floor(seconds / 86400)
-  const hours = Math.floor((seconds % 86400) / 3600)
-  const mins = Math.floor((seconds % 3600) / 60)
-
-  if (days > 0) return `${days}d ${hours}h`
-  if (hours > 0) return `${hours}h ${mins}m`
-  return `${mins}m`
 }
 
 // Only the newest read may replace the device: an older response that arrives late would
@@ -369,6 +293,8 @@ async function fetchDrift() {
     if (seq !== driftReadSeq) return
     drift.value = fetched
     driftFailure.value = null
+    // The names of the settings, for the sentences.
+    if (fetched.differences?.length && !schema.value) void fetchSchema()
   } catch (e: any) {
     if (isAbortError(e) || seq !== driftReadSeq) return
     console.warn('Failed to check drift:', e)
@@ -378,6 +304,42 @@ async function fetchDrift() {
     driftFailure.value = message
   } finally {
     if (seq === driftReadSeq) driftLoading.value = false
+  }
+}
+
+const schema = ref<ConfigSchema | null>(null)
+async function fetchSchema() {
+  try {
+    schema.value = await getConfigSchema(undefined, route.params.id as string)
+  } catch (e) {
+    // A setting then shows under its typed name.
+    console.warn('Failed to load the names of the settings:', e)
+  }
+}
+
+// What the last read of the device stored: when it was, and the name the device holds. Both come from the
+// manager's records, so this asks no device.
+const lastRead = ref('')
+const nameOnDevice = ref('')
+const otherName = computed(() => (nameOnDevice.value === d.value.name ? '' : nameOnDevice.value))
+let storedReadingSeq = 0
+
+async function fetchStoredReading() {
+  const seq = ++storedReadingSeq
+  try {
+    const id = route.params.id as string
+    const stored = await getStoredDeviceConfig(id)
+    // Any other state is an edit that was not read from the device.
+    const read = stored?.sync_status === 'synced' ? stored : null
+    const typed = read ? await getTypedReading(id) : null
+    if (seq !== storedReadingSeq) return
+    lastRead.value = read?.last_synced ?? ''
+    nameOnDevice.value = (typed?.configuration as any)?.system?.device?.name ?? ''
+  } catch (e) {
+    if (seq !== storedReadingSeq) return
+    console.warn('Failed to load the last reading:', e)
+    lastRead.value = ''
+    nameOnDevice.value = ''
   }
 }
 
@@ -422,6 +384,7 @@ const live = computed(() => {
 function settingsChanged() {
   void fetchDrift()
   void fetchDevice()
+  void fetchStoredReading()
 }
 
 const settingsTab = ref<InstanceType<typeof DeviceSettingsTab> | null>(null)
@@ -436,7 +399,7 @@ function rolledBackLate(): boolean {
   void configStore.refresh(openedId).catch((e) => console.error('Refresh failed:', e))
   return true
 }
-// The read may have saved a login, also when it failed, and the Device Login card shows it. So the device
+// The read may have saved a login, also when it failed, and the Login line shows it. So the device
 // is read again when its read ends, whichever visit started it. The address names the device here, because
 // a page that was just opened may not have its record yet.
 // It waits for the page's own first read: a newer read would drop that one's answer, and the page would
@@ -446,7 +409,9 @@ watch(() => !!settingsReadOf(route.params.id as string)?.busy, (busy) => {
   if (busy) return
   const waited = storedRead
   waited.then(() => {
-    if (waited === storedRead && !abortController.signal.aborted) fetchDevice()
+    if (waited !== storedRead || abortController.signal.aborted) return
+    void fetchDevice()
+    void fetchStoredReading()
   })
 })
 
@@ -479,7 +444,7 @@ async function fetchStatus() {
     console.warn('Failed to load status:', e)
     const message = await describeReadFailure(e, 'the device status')
     if (seq !== statusReadSeq) return
-    // The last answer is dropped: "Online: Yes" next to a failed read would be the old lie.
+    // The last answer is dropped: a switch shown "On" next to a failed read would be the old lie.
     status.value = null
     statusRead.value = { state: 'failed', message }
   } finally {
@@ -500,7 +465,7 @@ async function fetchCapabilities() {
     capabilityNames.value = fetched.capabilities
   } catch (e: any) {
     if (isAbortError(e) || seq !== capabilitiesReadSeq) return
-    // The card is hidden when the server cannot list them, so a failed refresh drops the old list
+    // The line is hidden when the server cannot list them, so a failed refresh drops the old list
     capabilityNames.value = []
     console.warn('Failed to load capabilities:', e)
   }
@@ -540,15 +505,12 @@ async function fetchData() {
   // refresh keeps what is on screen while they run.
   loading.value = !d.value.id
   storedRead = fetchDevice().finally(() => { loading.value = false })
+  void fetchStoredReading()
   try {
     await Promise.all([storedRead, fetchStatus(), fetchEnergy(), fetchDrift(), fetchCapabilities()])
   } catch (e: any) {
     error.value = e?.message || 'Failed to load device'
   }
-}
-
-async function refreshAll() {
-  await fetchData()
 }
 
 async function handleControl(action: string) {
@@ -562,40 +524,7 @@ async function handleControl(action: string) {
       fetchDevice()
     }, 1000)
   } catch (e: any) {
-    const context = { action: 'Control device', resource: 'Device', resourceId: id }
-    // An open rename dialog covers the page panel, so the failure shows inside the dialog then.
-    if (showRenameDialog.value) setSaveError(e, context)
-    else setActionError(e, context)
-  }
-}
-
-// The dialog holds the record it was opened on: a later read of the device leaves the typed text
-// alone, and a save over a newer record is refused by its updated_at.
-const editedDevice = ref<Device | null>(null)
-
-function openRenameDialog() {
-  clearSaveError()
-  editedDevice.value = d.value
-  showRenameDialog.value = true
-}
-
-async function handleRenameSubmit(name: string) {
-  clearSaveError()
-  const id = route.params.id as string
-  // The form that sends: a dialog closed and opened again meanwhile holds another one.
-  const form = renameFormRef.value
-  try {
-    await updateDevice(id, { name, updated_at: editedDevice.value?.updated_at })
-    if (renameFormRef.value === form) showRenameDialog.value = false
-    await fetchDevice()
-  } catch (e: any) {
-    // The panel shows the failure; the empty text only gives the form's button back.
-    form?.setError('')
-    const context = { action: 'Save device', resource: 'Device', resourceId: id }
-    // The dialog shows its own failure. When it was closed while the save was open, nothing shows
-    // that panel, so the failure goes to the page panel.
-    if (renameFormRef.value === form) setSaveError(e, context)
-    else setActionError(e, context)
+    setActionError(e, { action: 'Control device', resource: 'Device', resourceId: id })
   }
 }
 
@@ -628,70 +557,27 @@ onUnmounted(() => {
 .tabs a[aria-current='page'] { color: #2563eb; border-bottom-color: #2563eb; font-weight: 600; }
 .count { margin-left: 2px;padding: 0 6px; border-radius: 999px; font-size: 12px; background: #fef3c7; color: #92400e; }
 .tab { display: flex; flex-direction: column; gap: 12px; }
-.tab-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.btn { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 12px; align-items: start; }
+.btn { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; font: inherit; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.link { border: none; background: none; padding: 0 0 0 8px; color: #2563eb; cursor: pointer; font: inherit; }
 .control-btn { padding: 6px 12px; border: none; background: #e5e7eb; border-radius: 6px; cursor: pointer; font-weight: 500; }
 .control-btn.on { background: #dcfce7; color: #065f46; }
 .control-btn.off { background: #fee2e2; color: #991b1b; }
 .control-btn:hover { opacity: 0.8; }
-.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; padding: 16px; }
-.section-title { margin: 0 0 16px 0; font-size: 16px; font-weight: 600; }
+.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; min-width: 0; }
+.card h2 { margin: 0 0 12px; font-size: 16px; }
+.head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.head h2 { margin: 0; }
+dl { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: 10px 16px; margin: 0; align-items: baseline; }
+dt { color: #64748b; font-size: 13px; }
+dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.hint { color: #64748b; font-size: 13px; font-weight: 400; }
 .state { padding: 16px; text-align: center; color: #64748b; }
-.state.error { color: #b91c1c; }
-.details { display: grid; grid-template-columns: 240px 1fr; gap: 0; padding: 0; }
-.row { display: contents; }
-.k { padding: 10px 12px; background: #f8fafc; border-bottom: 1px solid #f1f5f9; font-weight: 600; }
-.v { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; }
-.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-.small { font-size: 12px; color: #475569; }
+.error { color: #b91c1c; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; }
 .chip { padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #e2e8f0; color: #334155; }
 .chip.online { background: #dcfce7; color: #065f46; }
 .chip.offline { background: #fee2e2; color: #991b1b; }
 .chip.stale { background: #fef3c7; color: #92400e; }
-
-.status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
-.status-item { display: flex; flex-direction: column; gap: 4px; }
-.status-label { font-size: 12px; color: #64748b; font-weight: 500; }
-.status-value { font-size: 16px; font-weight: 600; color: #111827; }
-.status-value.online { color: #065f46; }
-.status-value.offline { color: #991b1b; }
-
-.energy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
-.energy-item { display: flex; flex-direction: column; gap: 4px; padding: 12px; background: #f9fafb; border-radius: 6px; }
-.energy-label { font-size: 12px; color: #64748b; font-weight: 500; }
-.energy-value { font-size: 18px; font-weight: 700; color: #2563eb; }
-
-.config-summary { display: flex; flex-direction: column; gap: 16px; }
-.config-status { display: flex; flex-direction: column; gap: 8px; }
-.status-text { font-size: 14px; color: #64748b; }
-.drift-badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 500; }
-.drift-badge.no-drift { background: #dcfce7; color: #065f46; }
-.drift-badge.has-drift { background: #fef3c7; color: #92400e; }
-.drift-fields { margin-top: 8px; font-size: 13px; color: #64748b; padding: 8px; background: #fef3c7; border-radius: 4px; }
-.config-actions { display: flex; gap: 8px; }
-.btn-secondary { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; font-size: 14px; }
-.btn-secondary:hover { background: #f8fafc; }
-button.btn-secondary { font-family: inherit; }
-.btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-/* Empty until a read starts; it stays in the page so that its first text is announced. */
-.read-result:empty { margin-top: -16px; }
-.status-text.read-failed { color: #b91c1c; }
-
-.capabilities-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
-.capability-item { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; }
-.capability-icon { font-size: 20px; }
-.capability-name { font-size: 14px; font-weight: 500; color: #334155; }
-
-.modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal-dialog { background: #fff; border-radius: 8px; width: 90%; max-width: 500px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1); }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px; border-bottom: 1px solid #e5e7eb; }
-.modal-header h3 { margin: 0; font-size: 18px; }
-.modal-close { background: none; border: none; font-size: 24px; cursor: pointer; color: #64748b; padding: 0; width: 32px; height: 32px; }
-.modal-close:hover { color: #111827; }
-.modal-body { padding: 16px; }
-
-@media (max-width: 768px) {
-  .config-actions { flex-direction: column; }
-  .btn-secondary { text-align: center; }
-}
 </style>

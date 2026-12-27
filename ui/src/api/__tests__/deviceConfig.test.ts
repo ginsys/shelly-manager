@@ -78,7 +78,14 @@ describe('deviceConfig API', () => {
       })
 
       const result = await detectConfigDrift(123)
-      expect(result).toEqual({ hasDrift: true, driftFields: ['wifi.ssid', 'mqtt.enabled'] })
+      expect(result).toEqual({
+        hasDrift: true,
+        driftFields: ['wifi.ssid', 'mqtt.enabled'],
+        differences: [
+          { path: 'wifi.ssid', expected: 'Old', actual: 'New' },
+          { path: 'mqtt.enabled', expected: true, actual: false }
+        ]
+      })
       expect(api.get).toHaveBeenCalledWith('/devices/123/config/drift', { signal: undefined, timeout: DEVICE_CALL_TIMEOUT_MS })
     })
 

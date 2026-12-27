@@ -67,7 +67,7 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     vi.mocked(getDeviceCapabilities).mockRejectedValue(new Error('none'))
   })
 
-  it('keeps what is typed in the edit dialog, and saves it over the record it was opened on', async () => {
+  it('keeps what is typed as the name, and saves it over the record it was opened on', async () => {
     let finish!: () => void
     vi.mocked(readDeviceSettings).mockReturnValue(new Promise<void>((resolve) => { finish = resolve }))
     vi.mocked(getDevice).mockResolvedValueOnce({ ...device, updated_at: 'before' })
@@ -75,13 +75,12 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     const wrapper = await openPage()
 
     await wrapper.get('[data-testid="read-settings"]').trigger('click')
-    await wrapper.get('button[title="Rename Device"]').trigger('click')
-    await wrapper.get('.modal-overlay input').setValue('Kitchen')
+    await wrapper.get('[data-testid="this-device"] input').setValue('Kitchen')
     finish()
     await flushPromises()
 
-    expect((wrapper.get('.modal-overlay input').element as HTMLInputElement).value).toBe('Kitchen')
-    await wrapper.get('.modal-overlay form').trigger('submit')
+    expect((wrapper.get('[data-testid="this-device"] input').element as HTMLInputElement).value).toBe('Kitchen')
+    await wrapper.get('[data-testid="this-device"] form').trigger('submit')
     await flushPromises()
     expect(vi.mocked(updateDevice)).toHaveBeenCalledWith('7', { name: 'Kitchen', updated_at: 'before' })
   })
@@ -127,11 +126,11 @@ describe('DeviceDetailPage "Read settings from device"', () => {
 
   it.each([
     ['a login is needed', failed(502, 'login_needed'),
-      `${could}: a login is needed. Enter it in the Device Login card on the Overview tab.`],
+      `${could}: a login is needed. Enter it under Login on the Overview tab.`],
     ['the configured login is refused', failed(502, 'login_refused'),
-      `${could}: the login was refused. Enter this device's own login in the Device Login card on the Overview tab.`],
+      `${could}: the login was refused. Enter this device's own login under Login on the Overview tab.`],
     ['the saved login is refused', failed(502, 'stored_login_refused'),
-      `${could}: the saved login was refused. Change it in the Device Login card on the Overview tab.`],
+      `${could}: the saved login was refused. Change it under Login on the Overview tab.`],
     ['no answer', failed(504, 'no_answer'), `${could}: no answer.`],
     ['any other failure', failed(500, 'read_failed'), `${could}.`],
     ['a failure without a reason', new Error('network'), `${could}.`],
@@ -263,7 +262,7 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     vi.mocked(getDevice).mockRejectedValue(new Error('down'))
     const wrapper = await openPage()
 
-    expect(wrapper.get('button[title="Rename Device"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="this-device"] input').exists()).toBe(false)
     expect(wrapper.get('[data-testid="read-settings"]').attributes('disabled')).toBeDefined()
   })
 })

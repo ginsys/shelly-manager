@@ -126,7 +126,7 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 | Route | Page | Linked from |
 |-------|------|-------------|
 | `/` | Devices | top bar, Device page |
-| `/devices/:id` | Device page, Overview tab (status, energy, drift, capabilities, login, rename, control) | Devices, Drift reports, Task details |
+| `/devices/:id` | Device page, Overview tab (facts, name, live state, differences, login, control) | Devices, Drift reports, Task details |
 | `/devices/:id/settings` | Device page, Settings tab (settings table, templates, overrides, apply, last reading of the device and create template from it) | the tabs of the device page |
 | `/devices/:id/history` | Device page, History tab (what was set here with rollback, what the device had) | the tabs of the device page |
 | `/templates` | Configuration templates | top bar, Template detail |
@@ -306,8 +306,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   search gives are suggestions), an address as the server judges it, and a MAC address of 12
   hexadecimal digits with or without separators. A refused save shows the server's reason. The list
   search finds a MAC address with or without separators (ginsys/shelly-manager#1025).
-- **"Rename"**, on the devices page and on the page of one device, took the place of the edit form:
-  it has the name alone and says that the device's own name, hostname and MQTT ID stay as they are.
+- **The name is changed in its place** on the page of one device (ginsys/shelly-manager#1066,
+  `components/devices/DeviceNameField.vue`). The devices page keeps **"Rename"**, which took the place of the edit
+  form: it has the name alone and says that the device's own name, hostname and MQTT ID stay as they are.
   A search keeps the name, and writes type and address again, so the pages ask for neither
   (ginsys/shelly-manager#1063).
 
@@ -341,8 +342,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   selection is kept, and a refresh copies the new name and address into ticked devices that are on
   the page. A list answer that a newer load has overtaken is dropped
   (ginsys/shelly-manager#80, ginsys/shelly-manager#618).
-- **Device login:** the Overview tab of the device page has a Device Login card for the device's own credentials
-  (`PUT /devices/{id}/config/auth`). **Read settings from device**, in the Configuration card of that tab,
+- **Device login:** **change** beside **Login** on the Overview tab of the device page opens the Device Login card
+  for the device's own credentials (`PUT /devices/{id}/config/auth`). **Read settings from device**, in the Settings
+  card of that tab,
   reads that device's settings into the manager (`POST /devices/{id}/config/import`); the words for a failed read are in
   `components/devices/searchReasons.ts`, shared with the search result.
 - **Metrics** use a WebSocket stream with a REST fallback; the message contract is typed in

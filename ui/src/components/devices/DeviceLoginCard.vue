@@ -54,6 +54,7 @@
 import { ref, watch } from 'vue'
 import { updateDeviceAuth } from '@/api/devices'
 import { SAVED_SECRET_MASK } from '@/utils/config-form'
+import { readLogin } from '@/utils/deviceSettings'
 
 const props = defineProps<{
   deviceId: number | string
@@ -67,28 +68,6 @@ const password = ref('')
 const saving = ref(false)
 const message = ref('')
 const messageKind = ref<'ok' | 'error'>('ok')
-
-function text(value: unknown): string {
-  return typeof value === 'string' ? value : ''
-}
-
-// The manager reads the flat keys. It falls back to the nested pair older versions wrote only when
-// both flat values are empty and the pair is complete (configuration.LegacyDeviceAuth), so the
-// card picks one pair and never mixes the two.
-function readLogin(settings: string | undefined): { username: string; password: string } {
-  let doc: any = null
-  try {
-    doc = settings ? JSON.parse(settings) : null
-  } catch {
-    // Settings that are not JSON (the routes return the mask whole) hold no readable login.
-  }
-  if (!doc || typeof doc !== 'object') return { username: '', password: '' }
-  const flat = { username: text(doc.auth_user), password: text(doc.auth_pass) }
-  if (flat.username !== '' || flat.password !== '') return flat
-  const nested = doc.auth && typeof doc.auth === 'object' ? doc.auth : {}
-  const legacy = { username: text(nested.username), password: text(nested.password) }
-  return legacy.username !== '' && legacy.password !== '' ? legacy : { username: '', password: '' }
-}
 
 // True once the user has typed in a field since the fields were last loaded or saved. A reload of
 // the device settings then leaves the fields alone, so a refresh never discards an edit.
