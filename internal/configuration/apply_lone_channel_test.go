@@ -112,15 +112,23 @@ func TestApplyDesiredConfig_Gen1WritesALoneLaterLight(t *testing.T) {
 	assert.True(t, result.ConfigApplied, "differences: %+v", result.VerifyResult.Differences)
 }
 
-func TestApplyDesiredConfig_Gen1WritesRelaysByIDWhateverTheirOrder(t *testing.T) {
-	dev := newTwoChannelDevice()
-	desired := relaysOf(SingleRelayConfig{ID: 1, AutoOff: IntPtr(31)}, SingleRelayConfig{ID: 0, AutoOff: IntPtr(61)})
+func TestApplyDesiredConfig_Gen1WritesInputsByIDWhateverTheirOrder(t *testing.T) {
+	dev := newFakeInputDevice(false)
+	second := map[string]interface{}{"name": "", "btn_type": "momentary", "btn_reverse": float64(0)}
+	third := map[string]interface{}{"name": "", "btn_type": "momentary", "btn_reverse": float64(0)}
+	first := dev.settings["inputs"].([]interface{})[0].(map[string]interface{})
+	dev.settings["inputs"] = []interface{}{first, second, third}
+	desired := &DeviceConfiguration{Input: &InputConfig{Inputs: []SingleInputConfig{
+		{ID: 2, Mode: StringPtr("follow")}, {ID: 1, Inverted: BoolPtr(true)},
+	}}}
 
-	result, err := applyGen1(t, desired, dev, "SHSW-25")
+	result, err := applyGen1(t, desired, dev, "SHIX3-1")
 
 	require.NoError(t, err)
-	assert.EqualValues(t, 61, dev.relay(0)["auto_off"])
-	assert.EqualValues(t, 31, dev.relay(1)["auto_off"])
+	assert.Equal(t, "toggle", third["btn_type"])
+	assert.EqualValues(t, 1, second["btn_reverse"])
+	assert.Equal(t, "momentary", second["btn_type"])
+	assert.Equal(t, "momentary", first["btn_type"])
 	require.NotNil(t, result.VerifyResult)
 	assert.True(t, result.ConfigApplied, "differences: %+v", result.VerifyResult.Differences)
 }
@@ -146,6 +154,28 @@ func TestApplyDesiredConfig_Gen1ModeRefusalsNameOnlyTheSetChannel(t *testing.T) 
 	require.ErrorIs(t, err, ErrUnsupportedSettings)
 	assert.Contains(t, err.Error(), "light.lights[2]")
 	assert.NotContains(t, err.Error(), "light.lights[1]")
+	assert.Empty(t, color.events)
+}
+
+// An entry with only an id is still declared, so the mode refusals hold for it: only the places no
+// entry names are passed over.
+func TestApplyDesiredConfig_Gen1ModeRefusalsHoldForAnEntryWithOnlyAnID(t *testing.T) {
+	roller := newTwoChannelDevice()
+	roller.settings["mode"] = "roller"
+	input := &DeviceConfiguration{Input: &InputConfig{Inputs: []SingleInputConfig{{ID: 0}}}}
+
+	_, err := applyGen1(t, input, roller, "SHSW-25")
+
+	require.ErrorIs(t, err, ErrUnsupportedSettings)
+	assert.Contains(t, err.Error(), "input.inputs[0]")
+
+	color := newRGBW2Device("color")
+	light := &DeviceConfiguration{Light: &LightConfig{Lights: []SingleLightConfig{{ID: 0, AutoOff: IntPtr(30)}, {ID: 1}}}}
+
+	_, err = applyGen1(t, light, color, "SHRGBW2")
+
+	require.ErrorIs(t, err, ErrUnsupportedSettings)
+	assert.Contains(t, err.Error(), "light.lights[1]")
 	assert.Empty(t, color.events)
 }
 
@@ -188,9 +218,11 @@ func TestUnsupportedApplySettings_Gen1ChannelsThatStayRefused(t *testing.T) {
 		model   string
 		want    []string
 	}{
-		"repeated id":               {relays(1, 1), "SHSW-25", []string{"relay.relays[0].id"}},
-		"negative id":               {relays(-1), "SHSW-25", []string{"relay.relays[0].id"}},
-		"id left out in a second":   {relays(0, 0), "SHSW-25", []string{"relay.relays[1].id"}},
+		"repeated id":             {relays(1, 1), "SHSW-25", []string{"relay.relays[0].id"}},
+		"negative id":             {relays(-1), "SHSW-25", []string{"relay.relays[0].id"}},
+		"id left out in a second": {relays(0, 0), "SHSW-25", []string{"relay.relays[1].id"}},
+		// A left-out id cannot be told from a stated 0, so a 0 that is not first is not taken as named.
+		"left out after a later id": {relays(1, 0), "SHSW-25", []string{"relay.relays[0].id", "relay.relays[1].id"}},
 		"very high id":              {relays(4000), "SHSW-25", []string{"relay.relays[0].id"}},
 		"relay a 1 does not have":   {relays(1), "SHSW-1", []string{"relay.relays[0].id"}},
 		"relay of an unknown model": {relays(1), "SHXX-9", []string{"relay.relays[0].id"}},
