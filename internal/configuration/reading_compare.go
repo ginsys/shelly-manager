@@ -103,6 +103,7 @@ func (s *Service) CompareKeptReading(deviceID uint) (*KeptComparison, error) {
 	// Only what a read stored is a reading: an edit and a restore leave the row "pending".
 	read := err == nil && stored.SyncStatus == "synced" && stored.LastSynced != nil
 	if read && answer.Reason == "" && rawtext.IsUnreadable(stored.Config) {
+		s.logNotCompared(deviceID, errors.New("the stored reading is unreadable"))
 		answer.Reason = reasonReading
 	}
 	if !read || answer.Reason != "" {
@@ -131,8 +132,15 @@ func (s *Service) CompareKeptReading(deviceID uint) (*KeptComparison, error) {
 	return answer, nil
 }
 
+// logNotCompared logs why nothing was compared. A decoder quotes a number that it cannot hold, so
+// that value is left out.
 func (s *Service) logNotCompared(deviceID uint, err error) {
-	s.logger.WithFields(map[string]any{"device_id": deviceID, "error": err.Error()}).
+	text := err.Error()
+	var wrong *json.UnmarshalTypeError
+	if errors.As(err, &wrong) {
+		text = fmt.Sprintf("field %q cannot be read as %s", wrong.Field, wrong.Type)
+	}
+	s.logger.WithFields(map[string]any{"device_id": deviceID, "error": text}).
 		Warn("The desired configuration cannot be compared with the stored reading")
 }
 
@@ -154,10 +162,12 @@ func (s *Service) compareReading(answer *KeptComparison, desired *DeviceConfigur
 	}
 	var converter ConfigConverter
 	generation := document.Metadata.Generation
+	// Without the number, the part that only one generation reports says which it is.
+	reported := func(part json.RawMessage) bool { return generation == 0 && part != nil && string(part) != "null" }
 	switch {
-	case generation >= 2, generation == 0 && document.Sys != nil:
+	case generation >= 2, reported(document.Sys):
 		converter = NewGen2Converter(s.logger)
-	case generation == 1, document.WiFi != nil:
+	case generation == 1, reported(document.WiFi):
 		converter = NewGen1Converter(s.logger)
 	default:
 		return nil, errNoGeneration
@@ -176,17 +186,25 @@ func (s *Service) compareReading(answer *KeptComparison, desired *DeviceConfigur
 	imported.Actions = nil
 	result := NewConfigVerifier(converter, s.logger).compareRead(&compared, imported, raw, deviceType)
 
-	listed := map[string]bool{}
+	listed, onDevice := map[string]bool{}, map[string]int{}
 	for _, value := range result.values {
-		listed[value.path] = true
 		line, ok := lineOf(value, result.items)
+		if value.expected != nil {
+			listed[value.path] = true
+		}
 		if !ok {
 			continue
 		}
 		if value.expected != nil && !value.unset {
 			line.Source = sourceOf(sources, line.Path)
 		}
+		before := len(answer.Lines)
 		answer.add(line)
+		// The device has it and the comparison was given nothing, although something may be set
+		// here: verify leaves out a password and a value that is switched off.
+		if value.expected == nil && len(answer.Lines) > before {
+			onDevice[line.Path] = before
+		}
 	}
 
 	// What is set here and no comparison looked at: passwords, values that are switched off, actions.
@@ -200,6 +218,11 @@ func (s *Service) compareReading(answer *KeptComparison, desired *DeviceConfigur
 		}
 		if strings.HasPrefix(line.Path, "actions.") {
 			line.Why = WhyNotInReading
+		}
+		if at, ok := onDevice[line.Path]; ok {
+			line.Device = answer.Lines[at].Device
+			answer.Lines[at] = line
+			continue
 		}
 		answer.add(line)
 	}
@@ -242,13 +265,14 @@ func lineOf(value comparedValue, items map[string]listItem) (ComparisonLine, boo
 		line.State = LineSame
 	default:
 		line.State = LineDiffers
-		if value.actual == nil {
-			line.Why = WhyNotOnDevice
-		}
 	}
 	// A channel or a section that the device does not have is one line, with no value of its own.
+	// A single setting that the reading lacks differs and no more.
 	if v := reflect.ValueOf(line.Set); v.Kind() == reflect.Struct && !isOpaqueStruct(v.Type()) {
 		line.Set = nil
+		if line.State == LineDiffers && value.actual == nil {
+			line.Why = WhyNotOnDevice
+		}
 	}
 	line.name(items)
 	if line.Item != nil && line.State != LineDiffers && strings.HasSuffix(line.Path, ".id") {
@@ -309,12 +333,15 @@ func (c *KeptComparison) add(line ComparisonLine) {
 }
 
 // sourceOf finds where a set value comes from. A port written inside the MQTT server address and
-// the model-wide power limit are compared under a path of their own.
+// the model-wide power limit are compared under a path of their own. A layer sets the actions as
+// one list.
 func sourceOf(sources map[string]string, path string) string {
 	if source, ok := sources[path]; ok {
 		return source
 	}
 	switch {
+	case strings.HasPrefix(path, "actions."):
+		return sources["actions"]
 	case path == "mqtt.port":
 		return sources["mqtt.server"]
 	case strings.HasPrefix(path, "relay.relays.") && strings.HasSuffix(path, ".max_power"):

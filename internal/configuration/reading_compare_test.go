@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
@@ -137,6 +140,108 @@ func TestCompareKeptReading_ChannelsArePairedAsApplyPairsThem(t *testing.T) {
 	}), keptGen1)
 	assert.Equal(t, LineSame, lineAt(t, gen1, "relay.relays.0.name").State)
 	assert.Equal(t, LineDiffers, lineAt(t, gen1, "relay.relays.1.name").State)
+
+	// The first channel set here is the device's first channel, whatever id is stored with it.
+	shifted := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
+		Relay: &RelayConfig{Relays: []SingleRelayConfig{{ID: 1, Name: StringPtr("lamp")}}},
+	}), keptGen1)
+	assert.Equal(t, LineSame, lineAt(t, shifted, "relay.relays.0.name").State)
+}
+
+// What verify leaves out of the comparison and the device reports is still what is set here.
+func TestCompareKeptReading_ASettingVerifyLeavesOutStaysSetHere(t *testing.T) {
+	passwords := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
+		WiFi: &WiFiConfiguration{Password: StringPtr("wifi-s3cret")},
+		MQTT: &MQTTConfiguration{Password: StringPtr("mqtt-s3cret")},
+		Auth: &AuthConfiguration{Password: StringPtr("login-s3cret")},
+	}), `{"_metadata":{"generation":1},"wifi_sta":{"enabled":true,"ssid":"home","key":"read-s3cret"},`+
+		`"mqtt":{"enable":true,"pass":"read-s3cret"},"login":{"enabled":false,"password":"read-s3cret"}}`)
+	for _, path := range []string{"wifi.password", "mqtt.pass", "auth.pass"} {
+		line := lineAt(t, passwords, path)
+		assert.Equal(t, LineNotChecked, line.State, path)
+		assert.True(t, line.Secret, path)
+		assert.Nil(t, line.Set, path)
+		assert.Nil(t, line.Device, path)
+	}
+	body, err := json.Marshal(passwords)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "s3cret")
+
+	// A dimmer that does not warm up keeps its warm-up values, which verify does not compare.
+	service, _, _ := newDriftService(t, "")
+	dimmer := &KeptComparison{}
+	_, err = service.compareReading(dimmer, &DeviceConfiguration{Dimming: &DimmingConfig{
+		WarmupEnabled: BoolPtr(false), WarmupBrightness: IntPtr(40),
+	}}, map[string]string{"dimming.warmup_brightness": "house"},
+		json.RawMessage(`{"_metadata":{"generation":1},"warm_up":{"enabled":false,"brightness":20}}`), "SHDM-2")
+	require.NoError(t, err)
+	line := lineAt(t, dimmer, "dimming.warmup_brightness")
+	assert.Equal(t, LineNotChecked, line.State)
+	assert.EqualValues(t, 40, deref(line.Set))
+	assert.EqualValues(t, 20, deref(line.Device))
+	assert.Equal(t, "house", line.Source)
+}
+
+// deref is the value of a line, whether it holds the value or a pointer to it.
+func deref(value any) any {
+	if pointer, ok := value.(*int); ok {
+		return *pointer
+	}
+	return value
+}
+
+// A reading lacks a single setting: that differs, and says nothing about a channel or section.
+func TestCompareKeptReading_AMissingSettingIsNoMissingSection(t *testing.T) {
+	got := keptComparison(t, desiredJSON(t, &DeviceConfiguration{
+		MQTT: &MQTTConfiguration{Server: StringPtr("broker")},
+	}), `{"_metadata":{"generation":1},"mqtt":{"enable":true}}`)
+
+	line := lineAt(t, got, "mqtt.server")
+	assert.Equal(t, LineDiffers, line.State)
+	assert.Empty(t, line.Why)
+}
+
+func TestCompareKeptReading_AnActionNamesWhereItIsSet(t *testing.T) {
+	service, _, _ := newDriftService(t, "")
+	got := &KeptComparison{}
+
+	_, err := service.compareReading(got, &DeviceConfiguration{
+		Actions: &[]ActionConfig{{Name: "out_on_url", Index: 0, Enabled: BoolPtr(true)}},
+	}, map[string]string{"actions": "house"}, json.RawMessage(keptGen1), "SHSW-1")
+
+	require.NoError(t, err)
+	assert.Equal(t, "house", lineAt(t, got, "actions.0.enabled").Source)
+}
+
+// An empty part, or a number that no generation has, says nothing about the generation.
+func TestCompareKeptReading_AGenerationIsNotGuessed(t *testing.T) {
+	for _, reading := range []string{`{"sys":null}`, `{"wifi_sta":null}`, `{"_metadata":{"generation":-1},"wifi_sta":{}}`} {
+		got := keptComparison(t, desiredNamed(t, "hall"), reading)
+
+		assert.Equal(t, reasonGeneration, got.Reason, reading)
+		assert.Zero(t, got.Differs, reading)
+	}
+}
+
+// The log says why, and quotes no value of the reading.
+func TestCompareKeptReading_TheLogQuotesNoValue(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "log")
+	logger, err := logging.New(logging.Config{Level: "debug", Output: file})
+	require.NoError(t, err)
+	service, _, db := newDriftService(t, desiredNamed(t, "hall"))
+	service.logger = logger
+	storeReading(t, db, `{}`, "synced")
+	require.NoError(t, db.Exec("UPDATE device_configs SET config = ?",
+		`{"_metadata":{"generation":1},"wifi_sta":{"key":987654321e999}}`).Error)
+
+	got, err := service.CompareKeptReading(1)
+	require.NoError(t, err)
+	assert.Equal(t, reasonReading, got.Reason)
+
+	logged, err := os.ReadFile(file)
+	require.NoError(t, err)
+	assert.Contains(t, string(logged), "cannot be read as")
+	assert.NotContains(t, string(logged), "987654321")
 }
 
 func TestCompareKeptReading_AChannelTheDeviceDoesNotHaveIsOneLine(t *testing.T) {
@@ -207,7 +312,7 @@ func TestCompareKeptReading_ActionsAreNotInAReading(t *testing.T) {
 // A stored configuration that was edited or restored is no reading, and neither is no row at all.
 func TestCompareKeptReading_OnlyAReadingIsCompared(t *testing.T) {
 	desired := desiredNamed(t, "hall")
-	for _, status := range []string{"pending", ""} {
+	for _, status := range []string{"pending", "error", ""} {
 		service, _, db := newDriftService(t, desired)
 		if status != "" {
 			storeReading(t, db, keptGen1, status)
