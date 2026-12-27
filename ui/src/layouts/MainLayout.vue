@@ -272,11 +272,15 @@ const showBreadcrumb = computed(() => {
 }
 
 /* Header */
-.topbar { 
-  height: 56px; 
-  display: flex; 
-  align-items: center; 
-  padding: 0 16px; 
+.topbar {
+  /* wraps to more rows where one is too narrow */
+  box-sizing: border-box;
+  min-height: 56px;
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 8px;
+  align-items: center;
+  padding: 8px 16px;
   background: #1f2937; 
   color: #fff; 
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
@@ -292,9 +296,10 @@ const showBreadcrumb = computed(() => {
 }
 
 /* Navigation */
-.nav { 
-  display: flex; 
-  gap: 4px; 
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   align-items: center;
 }
 
@@ -404,18 +409,23 @@ const showBreadcrumb = computed(() => {
 /* Responsive Design */
 @media (max-width: 768px) {
   .topbar {
-    padding: 0 12px;
+    /* NavMenu places its panels against this box at these widths */
+    position: relative;
+    padding: 8px 12px;
   }
-  
+
   .brand {
     margin-right: 16px;
     font-size: 16px;
   }
-  
+
+  /* the links take their own rows, so the brand and the key buttons share the first */
   .nav {
+    order: 1;
+    width: 100%;
     gap: 2px;
   }
-  
+
   .nav :deep(.nav-link) {
     padding: 6px 12px;
     font-size: 13px;
@@ -429,22 +439,6 @@ const showBreadcrumb = computed(() => {
     padding: 0 12px;
     font-size: 13px;
   }
-}
-
-@media (max-width: 640px) {
-  .nav-link:not(.dropdown-trigger) span {
-    display: none;
-  }
-  
-  .nav-link:not(.dropdown-trigger):after {
-    content: attr(data-mobile-label);
-  }
-  
-  /* Show only icons on very small screens */
-  .nav-link[to="/"] { min-width: 32px; }
-  .nav-link[to="/plugins"] { min-width: 32px; }
-  .nav-link[to="/dashboard"] { min-width: 32px; }
-  .nav-link[to="/admin"] { min-width: 32px; }
 }
 
 /* Dark mode support */
