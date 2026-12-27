@@ -16,7 +16,7 @@
         Discard loads the saved overrides, and you can enter your changes again.
       </p>
       <ul v-if="errors.length > 0" class="failed" data-testid="override-save-errors">
-        <li v-for="err in errors" :key="`${err.path} ${err.message}`"><code>{{ err.path }}</code>: {{ err.message }}</li>
+        <li v-for="err in errors" :key="`${err.path} ${err.message}`">{{ err.name }}: {{ err.message }}</li>
       </ul>
     </div>
     <div class="buttons">
@@ -48,7 +48,7 @@ defineProps<{
   stale: boolean
   valid: boolean
   // What the server refused on the last save, and what keeps Save off now.
-  errors: FieldError[]
+  errors: (FieldError & { name: string })[]
 }>()
 const emit = defineEmits<{ save: []; discard: [] }>()
 </script>

@@ -38,9 +38,6 @@
           <td :class="{ warn: group.differs }">{{ group.state }}</td>
         </tr>
         <template v-if="isOpen(group)">
-          <tr v-if="edit && group.rows.some((row) => channelOf(row.path))">
-            <td colspan="4" class="elsewhere">Change the settings of a channel with Show form.</td>
-          </tr>
           <tr v-for="row in group.rows" :key="row.path" :class="{ differs: row.state === 'differs' }" :data-path="row.path">
             <th scope="row">
               {{ row.name }}
@@ -57,10 +54,11 @@
                   :schema="row.schema!"
                   :path="row.form!"
                   :overrides="edit.overrides"
-                  :inherited="edit.inherited"
+                  :inherited="inheritedFor(row)"
                   :errors="edit.errors"
                   :disabled="edit.disabled"
                   :saved="getAt(edit.held, row.form!)"
+                  :unfinished="isUnfinished(row)"
                   @set="(path, value) => { keepOpen(group.key); emit('set', path, value) }"
                   @reset="(path) => { keepOpen(group.key); emit('reset', path) }"
                   @incomplete="(path, now) => { if (now) keepOpen(group.key); emit('incomplete', path, now) }"
@@ -88,8 +86,11 @@ import { computed, onMounted, ref } from 'vue'
 import type { KeptComparison } from '@/api/configNew'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import ConfigSchemaField from '@/components/config/ConfigSchemaField.vue'
-import { getAt, pathKey, sameValue, sourceKey, type ConfigBody, type ConfigPath } from '@/utils/config-form'
-import { ALSO_REPORTED, channelOf, groupState, isPassword, isSetHere, STATE_WORDS, tableGroups, valueText, type TableGroup, type TableRow } from '@/utils/settingsTable'
+import { getAt, pathKey, sameValue, setAt, sourceKey, type ConfigBody, type ConfigPath } from '@/utils/config-form'
+import {
+  ALSO_REPORTED, allChannelsLimit, groupState, isChannelLimit, isPassword, isSetHere, STATE_WORDS, tableGroups, valueText,
+  type TableGroup, type TableRow,
+} from '@/utils/settingsTable'
 
 // Every setting of one device: what is set here, what its last reading holds and whether the two
 // agree, as the server judged it. The page keys this table by the device.
@@ -112,6 +113,8 @@ const props = defineProps<{
     inherited: ConfigBody | null
     sources: Record<string, string>
     errors: Record<string, string>
+    // The lines whose box holds no complete number.
+    unfinished?: string[]
     disabled: boolean
   }
 }>()
@@ -148,13 +151,27 @@ function fromElsewhere(row: TableRow): boolean {
   if ([held, overrides, inherited].some((body) => getAt(body, row.form!) !== undefined)) return false
   return !!row.line && row.line.state !== 'not_set'
 }
-const boxed = (row: TableRow) => !!props.edit && !!row.form && !fromElsewhere(row)
+const isUnfinished = (row: TableRow) => !!row.form && !!props.edit?.unfinished?.includes(pathKey(row.form))
+// The limit for all channels, on the line of a channel without one of its own.
+function limitOf(row: TableRow): number | undefined {
+  const { overrides, inherited } = props.edit!
+  if (!row.form || !isChannelLimit(row.path) || getAt(inherited, row.form) !== undefined) return undefined
+  return allChannelsLimit(schema.value, shown.value, overrides, inherited)
+}
+function inheritedFor(row: TableRow): ConfigBody | null {
+  const limit = limitOf(row)
+  return limit === undefined ? props.edit!.inherited : setAt(props.edit!.inherited ?? {}, row.form!, limit)
+}
+// An unfinished number keeps its box, whatever else changes what the line says.
+const boxed = (row: TableRow) => !!props.edit && !!row.form &&
+  (isUnfinished(row) || limitOf(row) !== undefined || !fromElsewhere(row))
 const unsaved = (row: TableRow) => boxed(row) &&
   !sameValue(getAt(props.edit!.overrides, row.form!), getAt(props.edit!.held, row.form!))
 // Whose value the box shows: this device's, or that of the template named.
 function boxSource(row: TableRow): string | undefined {
   const { overrides, inherited, sources } = props.edit!
   if (getAt(overrides, row.form!) !== undefined) return 'device-override'
+  if (limitOf(row) !== undefined) return 'all channels'
   const at = sourceKey(inherited, row.form!)
   return at === undefined ? undefined : sources[at]
 }
@@ -194,7 +211,12 @@ function deviceText(row: TableRow): string {
 }
 
 const groups = computed(() =>
-  tableGroups(schema.value, shown.value, props.extra ?? null).map((group) => {
+  tableGroups(
+    schema.value, shown.value, props.extra ?? null,
+    props.edit ? [props.edit.held, props.edit.overrides, props.edit.inherited ?? {}] : [],
+    props.edit?.unfinished,
+    props.edit ? [props.edit.held, props.edit.inherited ?? {}] : [],
+  ).map((group) => {
     const also = group.key === ALSO_REPORTED
     const set = also ? [] : group.rows.filter(isSetHere)
     // The short name, unless two settings of the group would then read the same.
@@ -270,7 +292,6 @@ tr.differs { background: #fffbeb; }
 .warn { color: #92400e; font-weight: 600; }
 .toggle { border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left; }
 .set-summary { color: #475569; }
-tbody td.elsewhere { padding-left: 24px; font-size: 13px; color: #64748b; }
 .info { width: 18px; height: 18px; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; color: #64748b; font-size: 12px; line-height: 1; cursor: pointer; }
 th code { display: block; font-size: 12px; color: #64748b; }
 th small { display: block; color: #64748b; }

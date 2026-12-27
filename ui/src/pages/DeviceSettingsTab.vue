@@ -212,7 +212,8 @@ import {
   deleteAt, formErrorKey, getAt, isSettings, nullRemovedSecrets, pathKey, sameValue, setAt, setOverride, validateOverrides,
   type ConfigPath,
 } from '@/utils/config-form'
-import { settingsChanges } from '@/utils/settingsChanges'
+import { settingName, settingsChanges } from '@/utils/settingsChanges'
+import { allChannelsLimit } from '@/utils/settingsTable'
 import { TemplateSaveError, type FieldError } from '@/api/templates'
 import { getDeviceOverridesNew, setDeviceOverridesNew } from '@/api/configNew'
 import type { ConfigSchema } from '@/api/typedConfig'
@@ -299,8 +300,14 @@ function loadOverrides(body: Record<string, any> | null | undefined) {
 }
 
 // What the buffer changes against the saved overrides it started from.
-const changes = computed(() => settingsChanges(overridesHeld.value, overridesData.value, store.inherited, schema.value))
-const changed = computed(() => overridesDraft.value !== null || changes.value.length > 0)
+const changes = computed(() => {
+  const limit = (body: Record<string, any>) => allChannelsLimit(schema.value, store.comparison ?? null, body, store.inherited)
+  return settingsChanges(overridesHeld.value, overridesData.value, store.inherited, schema.value,
+    { before: limit(overridesHeld.value), after: limit(overridesData.value) })
+})
+// An unfinished number is a change not saved, although the body holds the saved value.
+const changed = computed(() => overridesDraft.value !== null || changes.value.length > 0 ||
+  Object.keys(incomplete.value).length > 0)
 watch(changed, (now) => {
   emit('editing', now)
   if (now) saved.value = false
@@ -336,7 +343,7 @@ const formValid = ref(true)
 const barErrors = computed(() => [
   ...saveErrors.value,
   ...Object.entries(errors.value).map(([path, message]) => ({ path, message })),
-])
+].map(({ path, message }) => ({ path, message, name: settingName(path, knownSchema.value) })))
 // Text in the JSON view that does not parse is no body to save.
 const valid = computed(() => overridesDraft.value === null && Object.keys(errors.value).length === 0 &&
   (!!knownSchema.value?.properties || formValid.value))
@@ -347,6 +354,7 @@ const lineEdit = computed(() => ({
   inherited: store.inherited,
   sources: store.inheritedSources,
   errors: { ...refusedKeys.value, ...errors.value },
+  unfinished: Object.keys(incomplete.value),
   disabled: saving.value,
 }))
 
@@ -362,6 +370,10 @@ function setLine(path: ConfigPath, value: unknown) {
 function setIncomplete(path: ConfigPath, now: boolean) {
   const { [pathKey(path)]: _was, ...others } = incomplete.value
   incomplete.value = now ? { ...others, [pathKey(path)]: 'Enter a complete number.' } : others
+  if (!now) return
+  // What was typed before the number broke off is not saved either: the saved value stands.
+  const kept = getAt(overridesHeld.value, path)
+  overridesData.value = kept === undefined ? deleteAt(overridesData.value, path) : setAt(overridesData.value, path, kept)
 }
 const newPassword = (at: string) => changes.value.some((c) => c.path === at && c.text === 'new password')
 // Erased, reset, discarded or saved: once it is no unsaved password, the JSON view may show the body again.
@@ -558,8 +570,9 @@ async function handleSaveOverrides() {
       // The server refused values the form let through. Keep the edit open and list them.
       const stillHere = routeGeneration === generation
       if (stillHere) {
-        saveErrors.value = e.fields
-        refusedKeys.value = Object.fromEntries(e.fields.map(f => [formErrorKey(sent, f.path), f.message]))
+        // Kept under the channel's id: the server's place in the body moves with the next edit.
+        saveErrors.value = e.fields.map(f => ({ ...f, path: formErrorKey(sent, f.path) }))
+        refusedKeys.value = Object.fromEntries(saveErrors.value.map(f => [f.path, f.message]))
       }
       // With the list out of sight (another tab or device, or a refresh over it), say it outside the list.
       if (!stillHere || !props.shown) setActionError(e, { action: 'Save overrides', resource: 'Device', resourceId: id })

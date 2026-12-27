@@ -213,14 +213,19 @@ this device), what the device held when it was last read, and the state. Read it
 beside it. To stop setting a value on this device, empty the box, pick **Inherited** or **Not set**, or press
 **Reset**. A saved password shows as an empty box: type to replace it. Deleting what you typed keeps the saved one;
 **Reset** removes it. A list, and a value that another setting puts there (a port in the server address), has no box.
-Nor has a setting of a channel (a relay, an input, a light): change it with **Show form**, below.
+
+A relay, an input or a light is changed in its line too, also on a device where nothing is set on a channel yet. A
+channel the reading does not hold and nothing is set on has no lines, and a channel the device does not have is one
+line of text. Where a Shelly 2.5 in relay mode has one power limit for all channels, the empty box of each channel
+shows it, marked **all channels**. A number typed only in part ("1e") is not saved: the saved value stands, and
+saving and **Apply Config** are off until you complete it or press **Discard**.
 
 While something is changed, a bar at the foot of the tab names each change, old and new (a password only as "new
 password"), and warns where a Wi-Fi change can cut the device off. **Save only** saves here; nothing is sent to the
 device. **Discard** drops the changes. **Apply Config** is off until one of the two. A save reads the saved settings
 again and is refused when they changed since the page read them; a password changed elsewhere cannot be seen.
 
-Channels, actions and settings the form does not know are changed in the card **Device Overrides**: **Show form** opens
+Actions and settings the form does not know are changed in the card **Device Overrides**: **Show form** opens
 the form and the JSON view, and the same bar saves them. While a password typed in a line is not saved, the JSON view,
 which shows clear text, is off. **Clear All** removes everything set on this device.
 
