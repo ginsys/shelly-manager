@@ -12,6 +12,29 @@ import (
 type CompareResult struct {
 	Match       bool               `json:"match"`
 	Differences []ConfigDifference `json:"differences"`
+
+	// values and items are what the comparison looked at, for the table of the settings
+	// (reading_compare.go). They are no part of the answer of verify or drift.
+	values []comparedValue
+	items  map[string]listItem
+}
+
+// comparedValue is one setting as the comparison saw it: a single value, a whole plain list, or a
+// section or channel that the device does not have.
+type comparedValue struct {
+	path     string
+	expected any  // nil: not set
+	actual   any  // nil: the device has none
+	compared bool // false: the value is only listed
+	equal    bool
+	// unset marks a plain zero, which stands for "not set" (see mergeInto).
+	unset bool
+}
+
+// listItem names the channel behind one position of a list.
+type listItem struct {
+	id   int
+	name string
 }
 
 // FieldCompareRule defines how a specific field should be compared
@@ -148,15 +171,96 @@ func (c *ConfigComparator) compareStruct(expected, actual reflect.Value, prefix 
 
 		// Check if this field should be skipped
 		rule := c.findRule(path)
+		expectedField := expected.Field(i)
+		actualField := actual.Field(i)
 		if rule != nil && rule.SkipCompare {
+			c.listSkipped(expectedField, actualField, path, result)
 			continue
 		}
 
-		expectedField := expected.Field(i)
-		actualField := actual.Field(i)
-
+		seen := len(result.values)
 		c.compareFields(expectedField, actualField, path, rule, result)
+		if isPlain(expectedField.Kind()) && expectedField.IsZero() {
+			for j := seen; j < len(result.values); j++ {
+				result.values[j].unset = true
+			}
+		}
 	}
+}
+
+func isPlain(kind reflect.Kind) bool {
+	return kind != reflect.Pointer && kind != reflect.Struct && kind != reflect.Slice
+}
+
+// listSkipped lists a setting that is not compared.
+func (c *ConfigComparator) listSkipped(expected, actual reflect.Value, path string, result *CompareResult) {
+	if expected.Kind() == reflect.Pointer && expected.IsNil() || isPlain(expected.Kind()) && expected.IsZero() {
+		c.listDeviceOnly(actual, path, result)
+		return
+	}
+	result.values = append(result.values, comparedValue{path: path, expected: valueOf(expected), actual: valueOf(actual)})
+}
+
+// listDeviceOnly lists what the device has where nothing is set.
+func (c *ConfigComparator) listDeviceOnly(actual reflect.Value, path string, result *CompareResult) {
+	switch {
+	case actual.Kind() == reflect.Pointer:
+		if actual.IsNil() {
+			return
+		}
+		inner := actual.Elem()
+		section := inner.Kind() == reflect.Struct && !isOpaqueStruct(inner.Type())
+		channels := inner.Kind() == reflect.Slice && inner.Type().Elem().Kind() == reflect.Struct
+		if !section && !channels {
+			result.values = append(result.values, comparedValue{path: path, actual: valueOf(actual)})
+			return
+		}
+		c.listDeviceOnly(inner, path, result)
+	case actual.Kind() == reflect.Struct && !isOpaqueStruct(actual.Type()):
+		for i := 0; i < actual.NumField(); i++ {
+			field := actual.Type().Field(i)
+			if field.IsExported() {
+				c.listDeviceOnly(actual.Field(i), path+"."+c.getFieldName(field), result)
+			}
+		}
+	case actual.Kind() == reflect.Slice && actual.Type().Elem().Kind() == reflect.Struct:
+		for i := 0; i < actual.Len(); i++ {
+			elemPath := fmt.Sprintf("%s.%d", path, i)
+			result.addItem(elemPath, actual.Index(i))
+			c.listDeviceOnly(actual.Index(i), elemPath, result)
+		}
+	case actual.Kind() == reflect.Slice && actual.IsNil(), isPlain(actual.Kind()) && actual.IsZero():
+	default:
+		result.values = append(result.values, comparedValue{path: path, actual: valueOf(actual)})
+	}
+}
+
+// valueOf is the value behind a field, or nil for a nil pointer.
+func valueOf(v reflect.Value) any {
+	for v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return nil
+		}
+		v = v.Elem()
+	}
+	return v.Interface()
+}
+
+// addItem notes which channel stands at path: its id and, for an action, its name.
+func (r *CompareResult) addItem(path string, element reflect.Value) {
+	var item listItem
+	if id := element.FieldByName("ID"); id.IsValid() && id.Kind() == reflect.Int {
+		item.id = int(id.Int())
+	} else if index := element.FieldByName("Index"); index.IsValid() && index.Kind() == reflect.Int {
+		item.id = int(index.Int())
+		item.name = element.FieldByName("Name").String()
+	} else {
+		return
+	}
+	if r.items == nil {
+		r.items = map[string]listItem{}
+	}
+	r.items[path] = item
 }
 
 func (c *ConfigComparator) compareFields(expected, actual reflect.Value, path string, rule *FieldCompareRule, result *CompareResult) {
@@ -164,11 +268,13 @@ func (c *ConfigComparator) compareFields(expected, actual reflect.Value, path st
 	if expected.Kind() == reflect.Pointer {
 		if expected.IsNil() {
 			// Expected is nil (inherit), don't compare
+			c.listDeviceOnly(actual, path, result)
 			return
 		}
 		if actual.IsNil() {
 			// Expected has value but actual is nil
 			c.addDifference(result, path, expected.Elem().Interface(), nil, "removed", rule)
+			result.values = append(result.values, comparedValue{path: path, expected: expected.Elem().Interface(), compared: true})
 			return
 		}
 		// Both non-nil, compare pointed values
@@ -190,9 +296,12 @@ func (c *ConfigComparator) compareFields(expected, actual reflect.Value, path st
 	}
 
 	// Compare primitive values
-	if !c.valuesEqual(expected.Interface(), actual.Interface(), rule) {
+	equal := c.valuesEqual(expected.Interface(), actual.Interface(), rule)
+	if !equal {
 		c.addDifference(result, path, expected.Interface(), actual.Interface(), "modified", rule)
 	}
+	result.values = append(result.values,
+		comparedValue{path: path, expected: expected.Interface(), actual: actual.Interface(), compared: true, equal: equal})
 }
 
 // elementIDs returns the ID field of each element of a slice of channels (relays, inputs), and
@@ -227,9 +336,11 @@ func (c *ConfigComparator) compareSlicesByID(expected, actual reflect.Value, exp
 	matched := map[int]bool{}
 	for i, id := range expectedIDs {
 		elemPath := fmt.Sprintf("%s.%d", path, i)
+		result.addItem(elemPath, expected.Index(i))
 		j, ok := actualByID[id]
 		if !ok {
 			c.addDifference(result, elemPath, expected.Index(i).Interface(), nil, "removed", rule)
+			result.values = append(result.values, comparedValue{path: elemPath, expected: expected.Index(i).Interface(), compared: true})
 			continue
 		}
 		matched[j] = true
@@ -246,9 +357,34 @@ func (c *ConfigComparator) compareSlicesByID(expected, actual reflect.Value, exp
 			}
 		}
 	}
+
+	// The channels only the device has follow the desired ones.
+	next := len(expectedIDs)
+	for j := 0; j < actual.Len(); j++ {
+		if !matched[j] {
+			elemPath := fmt.Sprintf("%s.%d", path, next)
+			result.addItem(elemPath, actual.Index(j))
+			c.listDeviceOnly(actual.Index(j), elemPath, result)
+			next++
+		}
+	}
 }
 
 func (c *ConfigComparator) compareSlices(expected, actual reflect.Value, path string, rule *FieldCompareRule, result *CompareResult) {
+	if expected.Type().Elem().Kind() != reflect.Struct {
+		if expected.IsNil() {
+			c.listDeviceOnly(actual, path, result)
+		}
+		// A plain list is one setting, whatever number of its elements differ.
+		seen, differences := len(result.values), len(result.Differences)
+		defer func() {
+			if expected.IsNil() {
+				return
+			}
+			result.values = append(result.values[:seen], comparedValue{path: path, expected: expected.Interface(),
+				actual: actual.Interface(), compared: true, equal: len(result.Differences) == differences})
+		}()
+	}
 	if c.byID {
 		if expectedIDs, ok := elementIDs(expected); ok {
 			if actualIDs, ok := elementIDs(actual); ok {
@@ -273,6 +409,9 @@ func (c *ConfigComparator) compareSlices(expected, actual reflect.Value, path st
 		if elemRule == nil {
 			elemRule = rule
 		}
+		if expected.Index(i).Kind() == reflect.Struct {
+			result.addItem(elemPath, expected.Index(i))
+		}
 		c.compareFields(expected.Index(i), actual.Index(i), elemPath, elemRule, result)
 	}
 
@@ -280,6 +419,17 @@ func (c *ConfigComparator) compareSlices(expected, actual reflect.Value, path st
 	for i := actualLen; i < expectedLen; i++ {
 		elemPath := fmt.Sprintf("%s.%d", path, i)
 		c.addDifference(result, elemPath, expected.Index(i).Interface(), nil, "removed", rule)
+		if expected.Index(i).Kind() == reflect.Struct {
+			result.addItem(elemPath, expected.Index(i))
+		}
+		result.values = append(result.values, comparedValue{path: elemPath, expected: expected.Index(i).Interface(), compared: true})
+	}
+	if actual.Type().Elem().Kind() == reflect.Struct {
+		for i := expectedLen; i < actualLen; i++ {
+			elemPath := fmt.Sprintf("%s.%d", path, i)
+			result.addItem(elemPath, actual.Index(i))
+			c.listDeviceOnly(actual.Index(i), elemPath, result)
+		}
 	}
 
 	// An exact list also reports the elements the device holds beyond the desired ones

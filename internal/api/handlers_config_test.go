@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
@@ -434,6 +435,74 @@ func TestGetDeviceDesiredConfig_CarriesTheInheritedConfiguration(t *testing.T) {
 	inheritedAuth := response.Data.Inherited["auth"].(map[string]any)
 	assert.Equal(t, secretMask, inheritedAuth["pass"])
 	assert.NotContains(t, w.Body.String(), "template-secret")
+}
+
+// desiredConfigAnswer asks for the desired configuration of a device and gives the status, the
+// comparison with its stored reading and the body.
+func desiredConfigAnswer(t *testing.T, handler *Handler, id uint) (int, *configuration.KeptComparison, string) {
+	t.Helper()
+	req := httptest.NewRequest("GET", "/api/v1/devices/1/desired-config", nil)
+	req = mux.SetURLVars(req, map[string]string{"id": strconv.FormatUint(uint64(id), 10)})
+	w := httptest.NewRecorder()
+	handler.GetDeviceDesiredConfig(w, req)
+	var response struct {
+		Data struct {
+			Comparison *configuration.KeptComparison `json:"comparison"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	return w.Code, response.Data.Comparison, w.Body.String()
+}
+
+func TestGetDeviceDesiredConfig_ComparesTheStoredReading(t *testing.T) {
+	handler, cleanup := setupTestHandler(t)
+	defer cleanup()
+	device := testutil.TestDevice()
+	require.NoError(t, handler.DB.AddDevice(device))
+	svc := handler.ConfigService.ConfigurationSvc
+	template := &configuration.ServiceConfigTemplate{
+		Name: "House", Scope: "global",
+		Config: json.RawMessage(`{"mqtt":{"server":"set.broker","pass":"template-secret"}}`),
+	}
+	require.NoError(t, svc.CreateTemplate(template))
+	require.NoError(t, svc.SetDeviceTemplates(device.ID, []uint{template.ID}))
+	now := time.Now()
+	require.NoError(t, handler.DB.GetDB().Create(&configuration.DeviceConfig{
+		DeviceID: device.ID, SyncStatus: "synced", LastSynced: &now,
+		Config: json.RawMessage(`{"_metadata":{"generation":1},"mqtt":{"enable":true,"server":"device.broker:1883"}}`),
+	}).Error)
+
+	code, comparison, body := desiredConfigAnswer(t, handler, device.ID)
+
+	require.Equal(t, http.StatusOK, code)
+	require.NotNil(t, comparison)
+	assert.Equal(t, 1, comparison.Differs)
+	var server configuration.ComparisonLine
+	for _, line := range comparison.Lines {
+		if line.Path == "mqtt.server" {
+			server = line
+		}
+	}
+	assert.Equal(t, configuration.LineDiffers, server.State)
+	assert.Equal(t, "set.broker", server.Set)
+	assert.Equal(t, "device.broker", server.Device)
+	assert.Equal(t, "House", server.Source)
+	assert.NotContains(t, body, "template-secret")
+}
+
+func TestGetDeviceDesiredConfig_ARecordThatCannotBeReadStillAnswers(t *testing.T) {
+	handler, cleanup := setupTestHandler(t)
+	defer cleanup()
+	device := testutil.TestDevice()
+	require.NoError(t, handler.DB.AddDevice(device))
+	require.NoError(t, handler.DB.GetDB().Exec(
+		"UPDATE devices SET desired_config = ? WHERE id = ?", `{"system":`, device.ID).Error)
+
+	code, comparison, body := desiredConfigAnswer(t, handler, device.ID)
+
+	require.Equal(t, http.StatusOK, code, body)
+	require.NotNil(t, comparison)
+	assert.NotEmpty(t, comparison.Reason)
 }
 
 func boolPtr(b bool) *bool {

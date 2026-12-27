@@ -41,6 +41,9 @@ type DesiredConfigResponse struct {
 	// both set shows only the override in Config. Secrets that are set show as a mask.
 	Inherited        *configuration.DeviceConfiguration `json:"inherited"`
 	InheritedSources map[string]string                  `json:"inherited_sources"`
+	// Comparison is Config against the last stored reading of the device, line by line. It holds
+	// no secret.
+	Comparison *configuration.KeptComparison `json:"comparison"`
 }
 
 type ConfigApplyResponse struct {
@@ -496,11 +499,21 @@ func (h *Handler) GetDeviceDesiredConfig(w http.ResponseWriter, r *http.Request)
 	}
 
 	config, sources, err := h.ConfigService.ConfigurationSvc.GetDesiredConfig(uint(id))
-	if err != nil {
-		if errors.Is(err, configuration.ErrDeviceNotFound) {
-			rw.WriteNotFoundError(w, r, "Device")
-			return
+	if errors.Is(err, configuration.ErrDeviceNotFound) {
+		rw.WriteNotFoundError(w, r, "Device")
+		return
+	}
+	comparison, compareErr := h.ConfigService.CompareKeptReading(uint(id))
+	if compareErr != nil {
+		h.logger.WithFields(map[string]any{"device_id": id, "error": compareErr.Error()}).
+			Warn("Failed to compare the desired configuration with the stored reading")
+		comparison = &configuration.KeptComparison{
+			Reason: "The comparison failed. The server log says why.",
+			Lines:  []configuration.ComparisonLine{},
 		}
+	}
+	// A stored record that cannot be read is answered by the comparison, which says why.
+	if err != nil && (compareErr != nil || comparison.Reason == "") {
 		rw.WriteInternalError(w, r, err)
 		return
 	}
@@ -521,6 +534,7 @@ func (h *Handler) GetDeviceDesiredConfig(w http.ResponseWriter, r *http.Request)
 		Sources:          sources,
 		Inherited:        inherited,
 		InheritedSources: inheritedSources,
+		Comparison:       comparison,
 	})
 }
 

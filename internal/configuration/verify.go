@@ -134,10 +134,7 @@ func (v *ConfigVerifier) VerifyConfig(ctx context.Context, client ShellyClient, 
 		}
 	}
 
-	// The login password is write-only. Compare without it, so a missing read-back section never
-	// puts the whole desired auth object, password included, into a difference.
-	wanted := comparableChannelMaxPower(comparableDesired(withoutWiFiPasswords(withoutLoginPassword(withoutDisabledWarmupValues(desired)))), deviceConfig.Raw, deviceType)
-	compareResult := v.comparator.Compare(wanted, imported)
+	compareResult := v.compareRead(comparableSettings(desired), imported, deviceConfig.Raw, deviceType)
 	result.Match = compareResult.Match
 	result.Differences = compareResult.Differences
 	result.Duration = time.Since(startTime)
@@ -152,6 +149,20 @@ func (v *ConfigVerifier) VerifyConfig(ctx context.Context, client ShellyClient, 
 	}).Info("Configuration verification completed")
 
 	return result, nil
+}
+
+// comparableSettings is desired without what no read can confirm. The login password is
+// write-only: compared without it, a missing read-back section never puts the whole desired auth
+// object, password included, into a difference.
+func comparableSettings(desired *DeviceConfiguration) *DeviceConfiguration {
+	return withoutWiFiPasswords(withoutLoginPassword(withoutDisabledWarmupValues(desired)))
+}
+
+// compareRead compares settings from comparableSettings with what the device answered. Verify and
+// the table of the settings both compare through it.
+func (v *ConfigVerifier) compareRead(settings, imported *DeviceConfiguration, raw json.RawMessage, deviceType string) *CompareResult {
+	wanted := comparableChannelMaxPower(comparableDesired(settings), raw, deviceType)
+	return v.comparator.Compare(wanted, imported)
 }
 
 // withoutLoginPassword returns desired as the verify result reports it: the device login password
@@ -393,10 +404,16 @@ func (v *ConfigVerifier) readGen2Login(ctx context.Context, client ShellyClient,
 	if info == nil {
 		return errors.New("failed to read the device login state: the device reported nothing")
 	}
-	imported.Auth = &AuthConfiguration{Enable: &info.AuthEn}
-	if info.AuthEn {
-		user := gen2LoginUser
-		imported.Auth.Username = &user
-	}
+	imported.Auth = gen2LoginAsRead(info.AuthEn)
 	return nil
+}
+
+// gen2LoginAsRead is the login section of a Gen2 read-back: on or off, and the one user.
+func gen2LoginAsRead(enabled bool) *AuthConfiguration {
+	login := &AuthConfiguration{Enable: &enabled}
+	if enabled {
+		user := gen2LoginUser
+		login.Username = &user
+	}
+	return login
 }
