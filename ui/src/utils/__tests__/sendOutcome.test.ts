@@ -8,6 +8,13 @@ describe('what came of a send (ginsys/shelly-manager#1067)', () => {
     [false, 'Sent to the device. What the device shows matches.'],
     [true, 'Saved here and sent to the device. What the device shows matches.'],
   ])('says a success, after a save: %s', (afterSave, text) => {
+    expect(sendAnswered(answer({ success: true, applied_count: 2 }), afterSave)).toMatchObject({ kind: 'success', text })
+  })
+
+  it.each([
+    [false, 'Nothing was written to the device; it keeps what it has.'],
+    [true, 'Saved here. Nothing was written to the device; it keeps what it has.'],
+  ])('does not say "sent" where nothing was written, after a save: %s', (afterSave, text) => {
     expect(sendAnswered(answer({ success: true }), afterSave)).toMatchObject({ kind: 'success', text })
   })
 
@@ -33,7 +40,7 @@ describe('what came of a send (ginsys/shelly-manager#1067)', () => {
   })
 
   it.each([
-    [{ failed_count: 1 }, 'The device did not take all of it:'],
+    [{ failed_count: 1 }, 'The device did not confirm all of it:'],
     [{ failures: ['mqtt.server differs'] }, 'Sent, but reading the device back does not match:'],
     [{}, 'Sent, but the settings changed here meanwhile. Send again.'],
   ])('says what did not work of %j', (more, text) => {

@@ -227,13 +227,16 @@ page read them; a password changed elsewhere cannot be seen. A refused save send
 
 **Sending.** A send writes everything set here to the device, not only the changes. The bar names up to five other
 settings that differ on the device by its last reading and counts the rest, or says that this is not known. It warns
-where a change, or a setting that goes along, can cut the device off from Shelly Manager. Without a change not saved,
+where a change, or a setting that goes along, can cut the device off from Shelly Manager. The device never shows its
+Wi-Fi password, so a password set here is warned about only while something saved here was not sent yet or the reading
+is not known. Without a change not saved,
 **Send to device** at the top of the tab does the same send. Neither button asks a question first.
 
 The foot of the tab then says what came of it, until you press **Dismiss**, change something or send again:
 
 - the device took it, and what it shows matches;
-- the device did not take all of it, or reading it back does not match, with each line the server names;
+- nothing was written, because nothing is set here any more: the device keeps what it has;
+- the device did not confirm all of it, or reading it back does not match, with each line the server names;
 - it was not sent, with the reason;
 - it is not known whether the device took it, for example after a change of network or where no answer came back.
 
