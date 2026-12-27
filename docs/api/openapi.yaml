@@ -2159,8 +2159,9 @@ paths:
             live device, without contacting it. comparison holds read_at (null without a
             reading), differs (the number of differing lines), reason (only when nothing could
             be compared) and lines. A line holds path, state (same, differs, not_set,
-            not_checked or not_read), set, device, source, item, name, secret and why
-            (not_on_device or not_in_reading). A secret line never holds set or device.
+            not_checked or not_read), set, device, source, item (the number of a channel or
+            action in a list), name (of an action), secret and why (not_on_device or
+            not_in_reading). A secret line never holds set or device.
           content:
             application/json:
               schema:
