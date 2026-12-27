@@ -227,7 +227,8 @@ const groups = computed(() =>
     }))
     const count = group.rows.length === 1 ? '1 setting' : `${group.rows.length} settings`
     // A failed comparison that lists no line does not say what is set here.
-    const unknown = !shown.value || (!!shown.value.reason && lines.value.length === 0)
+    const unknown = !shown.value || (!!shown.value.reason && lines.value.length === 0) ||
+      group.rows.some((row) => row.state === 'not_checked')
     const rest = also ? `${group.rows.length} values`
       : set.length === 0 ? (unknown ? count : `nothing set here, ${count}`)
         : set.length > 4 ? ' · …' : ''

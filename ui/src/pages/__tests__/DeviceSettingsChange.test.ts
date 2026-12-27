@@ -958,4 +958,45 @@ describe('a change made in the line of a channel', () => {
 
     expect(bar(wrapper).get('[data-testid="override-save-errors"]').text()).toContain('relay.relays.1.auto_off: Must be a whole number')
   })
+
+  it('removes an entry with its last setting, also after another box was typed in and emptied', async () => {
+    saved = { relay: { relays: [{ id: 1, name: 'Lamp' }] } }
+    serve([of(0, 'name', 1, { state: 'same', set: 'Lamp' }), of(0, 'auto_off', 1)])
+    const { wrapper } = await mountTab()
+
+    await type(wrapper, 'relay.relays.1.name', '')
+    await type(wrapper, 'relay.relays.1.auto_off', '5')
+    await type(wrapper, 'relay.relays.1.auto_off', '')
+    await save(wrapper)
+
+    expect(sent()).toEqual([{}])
+  })
+
+  it('keeps the saved order of the channels when a value is typed and emptied', async () => {
+    saved = { relay: { relays: [{ id: 1 }, { id: 0, name: 'Lamp' }] } }
+    serve([of(0, 'auto_off', 1), of(1, 'name', 0, { state: 'same', set: 'Lamp' })])
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'relay')
+
+    await type(wrapper, 'relay.relays.1.auto_off', '5')
+    await type(wrapper, 'relay.relays.1.auto_off', '')
+
+    expect(bar(wrapper).exists()).toBe(false)
+  })
+
+  it('keeps the box of an unsaved value when a refresh finds its channel gone', async () => {
+    serve([of(0, 'auto_off', 3)])
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'relay')
+    await halfType(wrapper, 'relay.relays.3.auto_off')
+    serve([line('relay.relays.0', { state: 'differs', why: 'not_on_device', item: 3 })])
+    await refresh(wrapper)
+
+    Object.defineProperty(box(wrapper, 'relay.relays.3.auto_off').element, 'validity', { value: { badInput: false }, configurable: true })
+    await box(wrapper, 'relay.relays.3.auto_off').setValue('5')
+    await flushPromises()
+
+    expect(box(wrapper, 'relay.relays.3.auto_off').element.value).toBe('5')
+    expect(bar(wrapper).text()).toContain('Relay 3 › Auto off')
+  })
 })

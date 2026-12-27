@@ -209,7 +209,7 @@ import { useError } from '@/composables/useError'
 import { usePageError, useLateResult } from '@/composables/useNotice'
 import SettingsChangeBar from '@/components/config/SettingsChangeBar.vue'
 import {
-  formErrorKey, getAt, hasAt, isSettings, nullRemovedSecrets, pathKey, sameValue, setAt, unsetAt, validateOverrides,
+  deleteAt, formErrorKey, getAt, hasAt, isSettings, nullRemovedSecrets, pathKey, sameValue, setAt, validateOverrides,
   type ConfigPath,
 } from '@/utils/config-form'
 import { settingName, settingsChanges } from '@/utils/settingsChanges'
@@ -359,7 +359,7 @@ const lineEdit = computed(() => ({
 }))
 
 // The body without a line's value.
-const without = (path: ConfigPath) => unsetAt(overridesData.value, overridesHeld.value, path)
+const without = (path: ConfigPath) => deleteAt(overridesData.value, path, overridesHeld.value)
 
 // A line rewrites the body, so text in the JSON view that does not parse gives way to it, as it does to the form.
 function setLine(path: ConfigPath, value: unknown) {
