@@ -139,8 +139,10 @@ export function tableGroups(
     if (schema && !node && line?.state === 'not_set') also.push(row)
     else group(path.split('.')[0], titleOf(path.split('.')[0])).rows.push(row)
   }
+  // Until a reading has been compared, what only it holds has no verdict.
+  const reported: LineState = comparison?.read_at ? unlisted : 'not_checked'
   for (const [key, value] of Object.entries(extra ?? {})) {
-    also.push({ path: key, name: key, short: key, state: unlisted, line: { path: key, state: 'not_set', device: value } })
+    also.push({ path: key, name: key, short: key, state: reported, line: { path: key, state: 'not_set', device: value } })
   }
   const result = [...groups.values()].filter((g) => g.rows.length > 0)
   if (also.length > 0) result.push({ key: ALSO_REPORTED, title: 'What the device also reports', rows: also })

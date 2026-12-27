@@ -130,13 +130,13 @@ describe('DeviceConfigPage "On the device"', () => {
     const { wrapper, store } = await mountPage()
     store.comparison = {
       read_at: '2026-11-20T09:00:00Z',
-      differs: 0,
-      lines: [{ path: 'system.device.name', state: 'same', set: 'Porch', device: 'Porch' }],
+      differs: 1,
+      lines: [{ path: 'system.device.name', state: 'differs', set: 'Porch', device: 'Yard' }],
     }
     await flushPromises()
 
     expect(card(wrapper).find('[data-testid="reading"] > .config-view').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="settings-table"]').text()).toContain('Porch')
+    expect(wrapper.get('[data-path="system.device.name"] [data-cell="device"]').text()).toBe('Yard')
   })
 
   it('keeps the whole reading, in the device\'s own names, in a closed part', async () => {
