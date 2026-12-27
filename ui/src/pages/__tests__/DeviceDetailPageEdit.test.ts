@@ -261,7 +261,8 @@ describe('the name on the device page', () => {
     await page.input().setValue('Kitchen plug')
     await save(page)
 
-    expect(getDevice).toHaveBeenCalledTimes(2)
+    // Two reads of the record on opening, one after the save.
+    expect(getDevice).toHaveBeenCalledTimes(3)
     expect(getDeviceStatus).toHaveBeenCalledTimes(1)
   })
 })

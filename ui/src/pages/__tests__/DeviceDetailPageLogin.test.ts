@@ -68,7 +68,8 @@ describe('DeviceDetailPage Device Login card', () => {
     await refresh.trigger('click')
     await flushPromises()
 
-    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(2)
+    // Opening the page and Refresh each read the record twice.
+    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(4)
     expect((wrapper.get('[data-testid="device-login-username"]').element as HTMLInputElement).value).toBe('typing')
     expect((wrapper.get('[data-testid="device-login-password"]').element as HTMLInputElement).value).toBe('half-typed')
   })
@@ -123,10 +124,12 @@ describe('DeviceDetailPage Device Login card', () => {
     await wrapper.get('[data-testid="device-login-save"]').trigger('click')
     await flushPromises()
     expect((wrapper.get('[data-testid="device-login-username"]').element as HTMLInputElement).value).toBe('newuser')
-    // Opening the page, Refresh, and the read the save triggers through the card's saved event.
-    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(3)
+    // Opening the page (twice), Refresh, and the read the save triggers through the card's saved event.
+    expect(vi.mocked(getDevice)).toHaveBeenCalledTimes(4)
 
-    // The older read now arrives with the login from before the save.
+    // The older read now arrives with the login from before the save. The read that follows it never
+    // answers here, so it cannot repair what the older one would do.
+    vi.mocked(getDevice).mockReturnValue(new Promise(() => {}))
     answerStale({ ...device })
     await flushPromises()
 
