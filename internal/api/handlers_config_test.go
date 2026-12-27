@@ -490,7 +490,8 @@ func TestGetDeviceDesiredConfig_ComparesTheStoredReading(t *testing.T) {
 	assert.NotContains(t, body, "template-secret")
 }
 
-func TestGetDeviceDesiredConfig_ARecordThatCannotBeReadStillAnswers(t *testing.T) {
+// An empty "config" would read as "nothing is set here", so this stays the error it was.
+func TestGetDeviceDesiredConfig_ARecordThatCannotBeReadIsStillAnError(t *testing.T) {
 	handler, cleanup := setupTestHandler(t)
 	defer cleanup()
 	device := testutil.TestDevice()
@@ -498,11 +499,9 @@ func TestGetDeviceDesiredConfig_ARecordThatCannotBeReadStillAnswers(t *testing.T
 	require.NoError(t, handler.DB.GetDB().Exec(
 		"UPDATE devices SET desired_config = ? WHERE id = ?", `{"system":`, device.ID).Error)
 
-	code, comparison, body := desiredConfigAnswer(t, handler, device.ID)
+	code, _, body := desiredConfigAnswer(t, handler, device.ID)
 
-	require.Equal(t, http.StatusOK, code, body)
-	require.NotNil(t, comparison)
-	assert.NotEmpty(t, comparison.Reason)
+	require.Equal(t, http.StatusInternalServerError, code, body)
 }
 
 func boolPtr(b bool) *bool {

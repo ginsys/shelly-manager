@@ -56,9 +56,19 @@ type ComparisonLine struct {
 	Name string `json:"name,omitempty"`
 }
 
+// The reasons are fixed sentences: an error can quote a stored value, so it goes to the log.
+const (
+	reasonDesired    = "The settings stored here hold something that cannot be compared. The server log says why."
+	reasonReading    = "The reading cannot be compared. The server log says why."
+	reasonGeneration = "The reading does not say which generation the device is."
+)
+
+var errNoGeneration = errors.New("the reading does not say which generation the device is")
+
 // CompareKeptReading compares the desired configuration of a device with its last stored reading,
 // by the comparison that verify makes with a live device. It contacts no device and stores
-// nothing. A comparison that cannot be made is no error: it says why in Reason.
+// nothing. A comparison that cannot be made is no error: it says why in Reason. Wanted settings
+// that cannot be read at all are an error, as they are for the configuration itself.
 func (s *Service) CompareKeptReading(deviceID uint) (*KeptComparison, error) {
 	var device Device
 	if err := s.db.First(&device, deviceID).Error; err != nil {
@@ -73,23 +83,17 @@ func (s *Service) CompareKeptReading(deviceID uint) (*KeptComparison, error) {
 	}
 
 	answer := &KeptComparison{Lines: []ComparisonLine{}}
-	var desired *DeviceConfiguration
-	var sources map[string]string
-	if hasDesiredConfig(record.DesiredConfig) {
-		desired, err = parseComparableDesiredConfig(record.DesiredConfig)
-		if err != nil {
-			answer.Reason = "The settings stored here cannot be read: " + err.Error()
-			// What can still be read of them is listed, unchecked.
-			if desired, err = parseDesiredConfig(record.DesiredConfig); err != nil {
-				return answer, nil
-			}
-		}
-		if _, sources, err = s.ConfigurationSvc.GetDesiredConfig(deviceID); err != nil {
-			sources = nil
-		}
+	desired, sources, err := s.ConfigurationSvc.GetDesiredConfig(deviceID)
+	if err != nil {
+		return nil, err
 	}
-	if desired == nil {
-		desired = &DeviceConfiguration{}
+	// Where the strict parse of apply and verify refuses the record, what it holds is listed
+	// unchecked.
+	if comparable, parseErr := parseComparableDesiredConfig(record.DesiredConfig); parseErr != nil {
+		s.logNotCompared(deviceID, parseErr)
+		answer.Reason = reasonDesired
+	} else {
+		desired = comparable
 	}
 
 	stored, err := s.GetDeviceConfig(deviceID)
@@ -97,8 +101,10 @@ func (s *Service) CompareKeptReading(deviceID uint) (*KeptComparison, error) {
 		return nil, fmt.Errorf("failed to get the stored reading: %w", err)
 	}
 	// Only what a read stored is a reading: an edit and a restore leave the row "pending".
-	read := err == nil && stored.SyncStatus == "synced" && stored.LastSynced != nil &&
-		!rawtext.IsUnreadable(stored.Config)
+	read := err == nil && stored.SyncStatus == "synced" && stored.LastSynced != nil
+	if read && answer.Reason == "" && rawtext.IsUnreadable(stored.Config) {
+		answer.Reason = reasonReading
+	}
 	if !read || answer.Reason != "" {
 		state := LineNotRead
 		if answer.Reason != "" {
@@ -112,17 +118,27 @@ func (s *Service) CompareKeptReading(deviceID uint) (*KeptComparison, error) {
 	}
 	answer.ReadAt = stored.LastSynced
 
-	if err := s.compareReading(answer, desired, sources, stored.Config, DeviceModel(device.Settings, device.Type)); err != nil {
-		answer.Reason = "The reading cannot be compared: " + err.Error()
+	_, err = s.compareReading(answer, desired, sources, stored.Config, DeviceModel(device.Settings, device.Type))
+	if err != nil {
+		s.logNotCompared(deviceID, err)
+		answer.Reason = reasonReading
+		if errors.Is(err, errNoGeneration) {
+			answer.Reason = reasonGeneration
+		}
 		answer.Lines, answer.Differs = []ComparisonLine{}, 0
 		answer.listSet(desired, LineNotChecked, sources)
 	}
 	return answer, nil
 }
 
-// compareReading fills answer from one stored reading.
+func (s *Service) logNotCompared(deviceID uint, err error) {
+	s.logger.WithFields(map[string]any{"device_id": deviceID, "error": err.Error()}).
+		Warn("The desired configuration cannot be compared with the stored reading")
+}
+
+// compareReading fills answer from one stored reading, and gives what the comparator found.
 func (s *Service) compareReading(answer *KeptComparison, desired *DeviceConfiguration, sources map[string]string,
-	raw json.RawMessage, deviceType string) error {
+	raw json.RawMessage, deviceType string) (*CompareResult, error) {
 	var document struct {
 		Metadata struct {
 			Generation int `json:"generation"`
@@ -134,7 +150,7 @@ func (s *Service) compareReading(answer *KeptComparison, desired *DeviceConfigur
 		WiFi json.RawMessage `json:"wifi_sta"`
 	}
 	if err := json.Unmarshal(raw, &document); err != nil {
-		return err
+		return nil, err
 	}
 	var converter ConfigConverter
 	generation := document.Metadata.Generation
@@ -144,11 +160,11 @@ func (s *Service) compareReading(answer *KeptComparison, desired *DeviceConfigur
 	case generation == 1, document.WiFi != nil:
 		converter = NewGen1Converter(s.logger)
 	default:
-		return errors.New("it does not say which generation the device is")
+		return nil, errNoGeneration
 	}
 	imported, err := converter.FromAPIConfig(raw, deviceType)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if _, gen2 := converter.(*Gen2Converter); gen2 && document.DeviceInfo.AuthEnabled != nil {
 		imported.Auth = gen2LoginAsRead(*document.DeviceInfo.AuthEnabled)
@@ -178,7 +194,8 @@ func (s *Service) compareReading(answer *KeptComparison, desired *DeviceConfigur
 	left.listSet(desired, LineNotChecked, sources)
 	for _, line := range left.Lines {
 		// The one model-wide limit that a Shelly 2.5 keeps per channel is compared on the channels.
-		if listed[line.Path] || line.Path == "power_metering.max_power" && len(desiredChannelPower(result)) > 0 {
+		if listed[line.Path] || line.Path == "power_metering.max_power" && len(desiredChannelPower(result)) > 0 ||
+			answer.underAbsent(line.Path) {
 			continue
 		}
 		if strings.HasPrefix(line.Path, "actions.") {
@@ -186,7 +203,18 @@ func (s *Service) compareReading(answer *KeptComparison, desired *DeviceConfigur
 		}
 		answer.add(line)
 	}
-	return nil
+	return result, nil
+}
+
+// underAbsent reports whether path lies in a channel or section that the device does not have.
+// That absence is one line.
+func (c *KeptComparison) underAbsent(path string) bool {
+	for _, line := range c.Lines {
+		if line.Why == WhyNotOnDevice && strings.HasPrefix(path, line.Path+".") {
+			return true
+		}
+	}
+	return false
 }
 
 // desiredChannelPower lists the channel limits that the comparison was given.
@@ -262,15 +290,11 @@ func (c *KeptComparison) listSet(desired *DeviceConfiguration, state string, sou
 	}
 }
 
-// add appends a line. A secret leaves without its values, and a secret that the device does not
-// report cannot be checked.
+// add appends a line. A secret leaves without its values.
 func (c *KeptComparison) add(line ComparisonLine) {
 	for _, key := range strings.Split(line.Path, ".") {
 		if !secrets.IsKey(key) {
 			continue
-		}
-		if line.State == LineDiffers && line.Device == nil {
-			line.State, line.Why = LineNotChecked, ""
 		}
 		if line.State == LineNotSet {
 			return
