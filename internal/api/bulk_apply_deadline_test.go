@@ -195,14 +195,14 @@ func TestRouteDeadline_OnlyTheTwoApplyRoutesHaveOne(t *testing.T) {
 			path, err := route.GetPathTemplate()
 			require.NoError(t, err)
 			methods, _ := route.GetMethods()
-			named = append(named, strings.Join(methods, ",")+" "+path)
+			named = append(named, route.GetName()+" "+strings.Join(methods, ",")+" "+path)
 		}
 		return nil
 	}))
 	require.Greater(t, routes, 100, "the walk must see the whole route table")
 	assert.ElementsMatch(t, []string{
-		"POST /api/v1/config/bulk-apply",
-		"POST /api/v1/devices/{id}/config/new/apply",
+		bulkApplyRouteName + " POST /api/v1/config/bulk-apply",
+		configApplyRouteName + " POST /api/v1/devices/{id}/config/new/apply",
 	}, named)
 }
 

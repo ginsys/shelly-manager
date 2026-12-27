@@ -444,7 +444,7 @@ func TestBulkApplyOutcome_OneRowPerResult(t *testing.T) {
 
 // settingsDevice is a Gen1 device that keeps the name it is given: a write to /settings is read back
 // by the next read, so an apply that verifies ends applied. onWrite runs after each write.
-func settingsDevice(t *testing.T, mac string, onWrite func()) (addr string) {
+func settingsDevice(t *testing.T, mac string, onWrite func(), onReboot ...func()) (addr string) {
 	t.Helper()
 	var name atomic.Value
 	name.Store("")
@@ -463,6 +463,11 @@ func settingsDevice(t *testing.T, mac string, onWrite func()) (addr string) {
 			_, _ = w.Write([]byte(`{}`))
 		case r.URL.Path == "/settings":
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"name": name.Load().(string)})
+		case r.URL.Path == "/reboot":
+			for _, restarted := range onReboot {
+				restarted()
+			}
+			_, _ = w.Write([]byte(`{}`))
 		default:
 			_, _ = w.Write([]byte(`{}`))
 		}

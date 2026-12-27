@@ -16,7 +16,6 @@ import (
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/service"
-	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
 var (
@@ -601,7 +600,12 @@ func (h *Handler) ApplyDeviceNewConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Not ended with the request: a client that leaves must not cut a device in the middle of a write.
-	runCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), configApplyBudget)
+	// It does end at the request's deadline, so no write goes on after the middleware answered.
+	budget := configApplyBudget
+	if dl, ok := r.Context().Deadline(); ok {
+		budget = min(budget, time.Until(dl))
+	}
+	runCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), budget)
 	defer cancel()
 	result, err := h.Service.ApplyDesiredConfig(runCtx, uint(id))
 	if runCtx.Err() != nil && applyOutcomeOpen(result, err) {
@@ -625,22 +629,13 @@ const applyUnknownMessage = "The device did not finish in time, so it is not kno
 	"the settings. It stays pending. Read it again."
 
 // applyOutcomeOpen reports whether a send that its time limit ended leaves open what the device
-// holds. A certain refusal keeps its own answer, and so does a send the device was read back after.
-// A write that failed without a read-back stays open: it cannot be told from one the limit cut.
+// holds. An error before the first write keeps its own answer, and so does a send the device was
+// read back after. A write that failed without a read-back stays open: it cannot be told from one
+// the limit cut.
 func applyOutcomeOpen(result *configuration.ApplyVerifyResult, err error) bool {
 	if err != nil {
-		for _, certain := range []error{
-			configuration.ErrUnsupportedGeneration,
-			configuration.ErrUnsupportedSettings,
-			configuration.ErrDeviceIdentity,
-			configuration.ErrApplyInProgress,
-			configuration.ErrApplyLockLost,
-		} {
-			if errors.Is(err, certain) {
-				return false
-			}
-		}
-		return !shelly.IsAuthError(err)
+		var begun *configuration.WritesBegunError
+		return errors.As(err, &begun)
 	}
 	unconfirmed := result.ApplyResult != nil && result.ApplyResult.Unconfirmed
 	return result.VerifyResult == nil && !unconfirmed

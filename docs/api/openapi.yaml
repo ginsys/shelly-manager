@@ -2447,7 +2447,7 @@ paths:
         to the same device, on this server or on another replica, waits up to 15 seconds in all
         (the wait for the in-process lock counts in them) and is then refused with 409.
         The call has a request deadline of 2 minutes, where most routes have 30 seconds, and the
-        send is ended after 110 seconds. It goes on when the client leaves.
+        work with the device is ended after 110 seconds. It goes on when the client leaves.
       operationId: applyDeviceNewConfig
       security:
         - BearerAuth: []
@@ -2503,8 +2503,8 @@ paths:
                 $ref: '#/components/schemas/APIResponse'
         '504':
           description: >-
-            The send was ended after 110 seconds and it is not known whether the device took the
-            settings (REQUEST_TIMEOUT). The device stays pending; read it again.
+            The time ran out after the writes had begun and it is not known whether the device
+            took the settings (REQUEST_TIMEOUT). The device stays pending; read it again.
           content:
             application/json:
               schema:
