@@ -5,6 +5,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import DeviceConfigPage from '../DeviceSettingsTab.vue'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 import * as configNewApi from '@/api/configNew'
+import { notice, dismissNotice } from '@/composables/useNotice'
 
 vi.mock('@/api/configNew', () => ({
   getDeviceTemplatesNew: vi.fn(),
@@ -57,6 +58,7 @@ describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () =>
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
+    dismissNotice()
     answerReads()
   })
 
@@ -95,7 +97,7 @@ describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () =>
 
     await router.push('/devices/8/config')
     await flushPromises()
-    await buttonWithText(wrapper, 'Apply Config').trigger('click')
+    await buttonWithText(wrapper, 'Send to device').trigger('click')
     await flushPromises()
 
     expect(api.applyDeviceConfigNew).toHaveBeenCalledTimes(1)
@@ -115,15 +117,15 @@ describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () =>
     } as any)
     const { wrapper } = await mountAt('/devices/7/config')
 
-    await buttonWithText(wrapper, 'Apply Config').trigger('click')
+    await buttonWithText(wrapper, 'Send to device').trigger('click')
     await flushPromises()
 
     const result = wrapper.get('[data-testid="apply-result"]')
     expect(result.attributes('data-kind')).toBe('unconfirmed')
     const message = result.text()
-    expect(message).toContain('unconfirmed')
+    expect(message).toContain('Not known whether the device took it')
     expect(message).toContain('may have changed network')
-    expect(message).not.toContain('Applied successfully')
+    expect(message).not.toContain('Sent to the device')
     expect(message).not.toContain('errors')
   })
 
@@ -168,7 +170,7 @@ describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () =>
     const { wrapper, router } = await mountAt('/devices/7/config')
     const store = useDeviceConfigNewStore()
 
-    await buttonWithText(wrapper, 'Apply Config').trigger('click')
+    await buttonWithText(wrapper, 'Send to device').trigger('click')
     await flushPromises() // the apply request of device 7 is still open
 
     await router.push('/devices/8/config')
@@ -176,10 +178,11 @@ describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () =>
     releaseApply({ success: true, applied_count: 1, failed_count: 0 })
     await flushPromises()
 
-    // The apply changed device 7, so its result is still shown, and it names the device because the
-    // page now shows device 8. Device 8's status stays.
-    const result = wrapper.get('[data-testid="apply-result"]')
-    expect(result.text()).toContain('Device 7: Applied successfully')
+    // The send changed device 7, so what it came to is still said, in the app notice with its device:
+    // the page now shows device 8, whose foot and status stay its own.
+    expect(notice.value?.message).toContain('Sent to the device')
+    expect(notice.value?.context?.resourceId).toBe('7')
+    expect(wrapper.find('[data-testid="apply-result"]').exists()).toBe(false)
     expect((store.status as any)?.owner).toBe('device-8')
   })
 
@@ -200,7 +203,7 @@ describe('DeviceConfigPage follows the route (ginsys/shelly-manager#400)', () =>
     const { wrapper, router } = await mountAt('/devices/7/config')
     const store = useDeviceConfigNewStore()
 
-    await buttonWithText(wrapper, 'Apply Config').trigger('click')
+    await buttonWithText(wrapper, 'Send to device').trigger('click')
     await flushPromises() // the apply request of device 7 is still open
 
     await router.push('/devices/8/config')

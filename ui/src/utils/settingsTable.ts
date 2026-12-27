@@ -267,6 +267,25 @@ export function allChannelsLimit(
 
 export const isChannelLimit = (path: string) => /^relay\.relays\.\d+\.max_power$/.test(path)
 
+// A change of one of these can cut the device off from Shelly Manager.
+export const joinsNetwork = (change: { path: string }): boolean =>
+  /^wifi\.(enable|ssid|password|ipv4mode|static_ip(\..+)?)$/.test(change.path)
+
+// What a send writes beside the open changes, as far as the comparison tells: the settings that differ on the
+// device, by group and name, whether one of them is how the device joins the network, and whether some could
+// not be compared. changed: the paths of the open changes, with channels by their number.
+export function goesAlong(schema: ConfigSchema | null, comparison: KeptComparison | null, changed: string[]) {
+  const rows = tableGroups(schema, comparison)
+    .flatMap((group) => group.rows.map((row) => ({ path: row.path, state: row.state, name: `${group.title} › ${row.name}` })))
+    .filter((row) => !changed.some((path) => row.path === path || row.path.startsWith(`${path}.`)))
+  const differs = rows.filter((row) => row.state === 'differs')
+  return {
+    names: differs.map((row) => row.name),
+    joins: differs.some(joinsNetwork),
+    unchecked: rows.some((row) => row.state === 'not_checked'),
+  }
+}
+
 export const isSetHere = (row: TableRow): boolean => row.line !== undefined && row.line.state !== 'not_set'
 
 // A list of action addresses is secret too and no password. `why` does not tell the two apart where

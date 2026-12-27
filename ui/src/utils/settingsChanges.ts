@@ -94,7 +94,3 @@ export function settingsChanges(
     return { path: path.join('.'), name: nameOf(path, schema), text }
   })
 }
-
-// A change of one of these can cut the device off from Shelly Manager.
-export const joinsNetwork = (change: SettingsChange): boolean =>
-  /^wifi\.(enable|ssid|password|ipv4mode|static_ip(\..+)?)$/.test(change.path)

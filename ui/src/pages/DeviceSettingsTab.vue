@@ -2,20 +2,27 @@
   <div class="tab" data-testid="tab-settings">
     <div class="toolbar">
       <div class="spacer" />
-      <span v-if="store.status?.pending_changes && (changed || deviceBeingRead)" class="why" data-testid="apply-off-why">
-        {{ changed ? 'Save or discard your changes first.' : 'Apply Config is off until the read of the device is done.' }}
+      <span v-if="store.status?.pending_changes && !sending && (changed || deviceBeingRead)" class="why" data-testid="apply-off-why">
+        {{ changed ? 'Save or discard your changes first.' : 'Send to device is off until the read of the device is done.' }}
+      </span>
+      <span v-else-if="store.status?.pending_changes && !changed" class="writes" data-testid="send-writes">
+        Writes everything set here to the device.
       </span>
       <button class="btn" @click="handleRefresh" :disabled="store.loading">Refresh</button>
-      <button 
-        v-if="store.status?.pending_changes" 
-        class="btn primary" 
-        @click="handleApply"
-        :disabled="store.loading || deviceBeingRead || changed || saving"
+      <button
+        v-if="store.status?.pending_changes"
+        class="btn primary"
+        data-testid="send-to-device"
+        @click="handleSend"
+        :disabled="store.loading || deviceBeingRead || changed || saving || sending"
         :title="changed ? 'Save or discard your changes first.' : deviceBeingRead ? 'Off until the read of the device is done.' : undefined"
       >
-        Apply Config
+        Send to device
       </button>
     </div>
+    <p v-if="store.status?.pending_changes && !changed && networkWarning" class="warn" data-testid="send-network-warning">
+      {{ networkWarning }}
+    </p>
 
     <ErrorDisplay
       :error="actionError"
@@ -23,17 +30,6 @@
       data-testid="config-action-error"
       @dismiss="clearActionError"
     />
-
-    <div
-      v-if="applyNotice"
-      class="card apply-result"
-      :class="applyNotice.kind"
-      :data-kind="applyNotice.kind"
-      data-testid="apply-result"
-    >
-      <span>{{ applyNotice.deviceId !== String(deviceId) ? `Device ${applyNotice.deviceId}: ` : '' }}{{ applyNotice.text }}</span>
-      <button class="btn" data-testid="apply-result-dismiss" @click="applyNotice = null">Dismiss</button>
-    </div>
 
     <!-- Outside the loading states below, so a refresh keeps what is open in it. -->
     <DeviceSettingsTable
@@ -151,6 +147,7 @@
     />
 
     <SettingsChangeBar
+      ref="bar"
       :changed="changed"
       :changes="changes"
       :saved="savedText"
@@ -158,8 +155,17 @@
       :stale="overridesStale"
       :valid="valid"
       :errors="barErrors"
-      @save="handleSaveOverrides"
+      :unparsed="overridesDraft !== null"
+      :also-sent="alsoSent"
+      :network-warning="networkWarning"
+      :send-off="deviceBeingRead ? 'Off until the read of the device is done.' : undefined"
+      :sending="sending"
+      :progress="progress"
+      :end="sendEnd"
+      @save="handleSaveOverrides()"
+      @send="handleSaveAndSend"
       @discard="discardChanges"
+      @dismiss="sendEnd = null"
     />
 
     <div v-if="showAddTemplate" class="modal-overlay" @click.self="closeAddTemplate">
@@ -213,7 +219,8 @@ import {
   type ConfigPath,
 } from '@/utils/config-form'
 import { settingName, settingsChanges } from '@/utils/settingsChanges'
-import { allChannelsLimit } from '@/utils/settingsTable'
+import { allChannelsLimit, goesAlong, joinsNetwork } from '@/utils/settingsTable'
+import { notSentWhileRead, sendAnswered, sendFailed, type SendEnd } from '@/utils/sendOutcome'
 import { TemplateSaveError, type FieldError } from '@/api/templates'
 import { getDeviceOverridesNew, setDeviceOverridesNew } from '@/api/configNew'
 import type { ConfigSchema } from '@/api/typedConfig'
@@ -286,10 +293,13 @@ const { error: actionError, setError: setActionError, clearError: clearActionErr
 )
 const { error: addError, setError: setAddError, clearError: clearAddError } = useError()
 const addIdError = ref('')
-// What the last apply came to. It is a result, not an error: an unconfirmed apply is neither a
-// failure nor a success, so it has its own card and does not go through ErrorDisplay.
-type ApplyNotice = { kind: 'success' | 'unconfirmed' | 'failed'; deviceId: string; text: string }
-const applyNotice = ref<ApplyNotice | null>(null)
+// What the last send came to. It is a result, not an error: an end nobody can know is neither a failure
+// nor a success. It stays until Dismiss, the next change or the next send, on this device only.
+const sendEnd = ref<SendEnd | null>(null)
+// One flag from the press to the end of a send, so two quick presses are one.
+const sending = ref(false)
+const progress = ref('')
+const bar = ref<InstanceType<typeof SettingsChangeBar> | null>(null)
 const reportLateResult = useLateResult(() => !props.shown)
 
 function loadOverrides(body: Record<string, any> | null | undefined) {
@@ -310,8 +320,10 @@ const changed = computed(() => overridesDraft.value !== null || changes.value.le
   Object.keys(incomplete.value).length > 0)
 watch(changed, (now) => {
   emit('editing', now)
-  if (now) saved.value = false
-  else {
+  if (now) {
+    saved.value = false
+    sendEnd.value = null
+  } else {
     saveErrors.value = []
     refusedKeys.value = {}
     // An outdated change typed back by hand: the boxes go on to what is saved now.
@@ -399,7 +411,38 @@ function discardChanges() {
 
 const savedText = computed(() => {
   if (!saved.value) return undefined
-  return store.status?.pending_changes ? 'Saved here. Not on the device yet: press "Apply Config".' : 'Saved here.'
+  return store.status?.pending_changes ? 'Saved here. Not on the device yet: press "Send to device".' : 'Saved here.'
+})
+
+// What a send writes beside the open changes, by the comparison. It tells only where the device was read,
+// and read after the last send.
+const comparisonKnown = computed(() => !!store.comparison?.read_at && !store.comparison.reason &&
+  !shownAfterApply.value && !lastRead.value?.failed)
+const along = computed(() => goesAlong(knownSchema.value, store.comparison ?? null,
+  changes.value.map((change) => change.path.replace(/#/g, ''))))
+const NAMED = 5
+const alsoSent = computed(() => {
+  if (!comparisonKnown.value) return 'What else differs on the device is not known. Everything set here is sent.'
+  const { names, unchecked } = along.value
+  const more = names.length > NAMED ? `, and ${names.length - NAMED} more` : ''
+  return [
+    names.length > 0
+      ? `By the reading of ${formatDate(store.comparison!.read_at!)}, also sent, because it differs on the device now: ` +
+        `${names.slice(0, NAMED).join(', ')}${more}.`
+      : '',
+    unchecked ? 'Settings that could not be compared are written too.' : '',
+  ].filter(Boolean).join(' ')
+})
+
+// The risk of losing the device: a change of how it joins the network, or such a setting going along.
+const CUT_OFF = 'A wrong name, password or address cuts the device off from Shelly Manager.'
+const networkWarning = computed(() => {
+  if (changes.value.some(joinsNetwork) || (comparisonKnown.value && along.value.joins)) {
+    return `This changes how the device joins your network. ${CUT_OFF}`
+  }
+  const wifiSetHere = [overridesData.value, store.inherited]
+    .some((body) => Object.keys(body?.wifi ?? {}).some((key) => joinsNetwork({ path: `wifi.${key}` })))
+  return !comparisonKnown.value && wifiSetHere ? `Wi-Fi settings set here are sent too. ${CUT_OFF}` : ''
 })
 
 function formatDate(iso: string) {
@@ -538,8 +581,9 @@ async function handleRemoveTemplate(templateId: number) {
   }
 }
 
-async function handleSaveOverrides() {
-  if (saving.value || !changed.value || !valid.value || overridesStale.value) return
+// True once the changes are saved. thenSend: a send follows, which reads the page again after it.
+async function handleSaveOverrides(thenSend = false): Promise<boolean> {
+  if (saving.value || !changed.value || !valid.value || overridesStale.value) return false
   const id = deviceId.value
   const generation = routeGeneration
   const write = ++writes
@@ -558,19 +602,20 @@ async function handleSaveOverrides() {
       if (routeGeneration !== generation) throw new Error('The saved overrides changed, so nothing was saved.')
       store.overrides = now
       void store.fetchComparison(id)
-      return
+      return false
     }
     // The store holds the device on screen: the answer for one that was left must not reach it.
     if (routeGeneration !== generation) {
       await setDeviceOverridesNew(id, sent)
-      return
+      return true
     }
     await store.saveOverrides(id, sent)
-    if (routeGeneration !== generation) return
+    if (routeGeneration !== generation) return true
     loadOverrides(store.overrides)
     saving.value = false
     saved.value = true
-    await handleRefresh()
+    if (!thenSend) await handleRefresh()
+    return true
   } catch (e: any) {
     if (e instanceof TemplateSaveError) {
       // The server refused values the form let through. Keep the edit open and list them.
@@ -586,9 +631,10 @@ async function handleSaveOverrides() {
       }
       // With the list out of sight (another tab or device, or a refresh over it), say it outside the list.
       if (!stillHere || !props.shown) setActionError(e, { action: 'Save overrides', resource: 'Device', resourceId: id })
-      return
+      return false
     }
     setActionError(e, { action: 'Save overrides', resource: 'Device', resourceId: id })
+    return false
   } finally {
     if (write === writes) saving.value = false
   }
@@ -618,60 +664,66 @@ async function handleClearOverrides() {
   }
 }
 
-async function handleApply() {
-  if (changed.value) return
-  if (!confirm('Apply this configuration to the device? This will modify the physical device.')) return
+// The end of a send: shown on the device's page, on another tab also in the app notice, and after a move to
+// another device or page only there.
+function report(id: number | string, generation: number, end: SendEnd) {
+  const left = routeGeneration !== generation
+  if (!left) {
+    sending.value = false
+    progress.value = ''
+    sendEnd.value = end
+  }
+  reportLateResult(end.kind === 'success' ? 'info' : 'warning', [end.text, ...end.lines, ...end.warnings].join(' '),
+    { action: 'Send to device', resource: 'Device', resourceId: id }, left)
+}
 
-  saved.value = false
+// Sends what is saved here to one device, whatever the page shows meanwhile.
+async function send(id: number | string, generation: number, savedFirst: boolean) {
+  const here = () => routeGeneration === generation
+  if (here()) {
+    saved.value = false
+    progress.value = savedFirst ? 'Saved here. Sending to the device...' : 'Sending to the device...'
+  }
+  applyStarted(id, here() ? shownDate : undefined)
+  let end: SendEnd
+  try {
+    end = sendAnswered(await store.apply(id), savedFirst)
+  } catch (e) {
+    end = sendFailed(e, savedFirst)
+  }
+  report(id, generation, end)
+  // A send that did not answer may have written: what is shown of the device may be old.
+  if (here()) await handleRefresh()
+  else emit('changed')
+  // Whatever the send came to, it may have changed the device.
+  void readSettingsOf(id)
+}
+
+// "Send to device".
+async function handleSend() {
+  if (changed.value || sending.value || deviceBeingRead.value) return
+  sending.value = true
+  sendEnd.value = null
   clearActionError()
-  applyNotice.value = null
+  bar.value?.focus()
+  await send(deviceId.value, routeGeneration, false)
+}
+
+// "Save and send to device": the send starts only after a save that worked, and goes to the device whose
+// button was pressed.
+async function handleSaveAndSend() {
+  if (sending.value || deviceBeingRead.value) return
   const id = deviceId.value
   const generation = routeGeneration
-  applyStarted(id, shownDate)
-  try {
-    const result = await store.apply(id)
-    let outcome: ApplyNotice
-    if (result.unconfirmed) {
-      // A Wi-Fi network change that the device stopped answering after. Not a failure and not a
-      // success: the device stays pending until a later read confirms it.
-      outcome = {
-        kind: 'unconfirmed',
-        deviceId: String(id),
-        text:
-          'Applied, unconfirmed: the device may have changed network and has not answered since. ' +
-          'Find the device on its new network, then press "Read again" and look at the settings table.',
-      }
-    } else if (result.success) {
-      outcome = {
-        kind: 'success',
-        deviceId: String(id),
-        text: `Applied successfully. ${result.applied_count} field(s) updated.`,
-      }
-    } else {
-      outcome = {
-        kind: 'failed',
-        deviceId: String(id),
-        text: `Apply completed with errors. ${result.failed_count} field(s) failed.`,
-      }
-    }
-    applyNotice.value = outcome
-    // Apply changes a physical device: after the user left the page the card is gone, so the app
-    // notice says what it came to (ginsys/shelly-manager#660).
-    reportLateResult(outcome.kind === 'success' ? 'info' : 'warning', outcome.text, {
-      action: 'Apply configuration',
-      resource: 'Device',
-      resourceId: id,
-    })
-    if (routeGeneration !== generation) return
-    await handleRefresh()
-  } catch (e: any) {
-    setActionError(e, { action: 'Apply configuration', resource: 'Device', resourceId: id })
-    // An apply that did not answer may have written: the difference shown above may be old.
-    emit('changed')
-  } finally {
-    // Whatever the apply came to, it may have changed the device.
-    void readSettingsOf(id)
+  sending.value = true
+  sendEnd.value = null
+  if (!(await handleSaveOverrides(true))) {
+    if (routeGeneration === generation) sending.value = false
+    return
   }
+  if (!deviceBusy(id)) return send(id, generation, true)
+  report(id, generation, notSentWhileRead)
+  if (routeGeneration === generation) await handleRefresh()
 }
 
 // The store is shared by every instance of this page. A new instance starts from an empty store, which
@@ -707,7 +759,9 @@ watch(deviceId, (next, previous) => {
   addIdError.value = ''
   clearAddError()
   clearActionError()
-  applyNotice.value = null
+  sendEnd.value = null
+  sending.value = false
+  progress.value = ''
   shownDate = undefined
   readingExtra.value = null
   loadPage()
@@ -719,6 +773,8 @@ watch(deviceId, (next, previous) => {
 .toolbar { display: flex; align-items: center; gap: 8px; }
 .spacer { flex: 1; }
 .why { color: #92400e; font-size: 13px; }
+.writes { color: #64748b; font-size: 13px; }
+.warn { margin: 0; color: #92400e; font-weight: 600; font-size: 14px; text-align: right; }
 
 .btn { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; font-size: 14px; }
 .btn:hover { background: #f8fafc; }
@@ -730,10 +786,6 @@ watch(deviceId, (next, previous) => {
 .state { text-align: center; color: #64748b; padding: 32px; }
 .state.error { color: #b91c1c; }
 
-.apply-result { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.apply-result.success { background: #f0fdf4; border-color: #86efac; color: #166534; }
-.apply-result.unconfirmed { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
-.apply-result.failed { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
 .field-error { color: #b91c1c; font-size: 13px; margin-top: 4px; }
 
 .status-card { background: #f9fafb; }

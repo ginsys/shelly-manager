@@ -202,7 +202,7 @@ describe('a change made in a line of the settings table', () => {
     expect(warning().exists()).toBe(false)
 
     await type(wrapper, 'wifi.ssid', 'Cellar')
-    expect(warning().text()).toContain('cuts it off from Shelly Manager')
+    expect(warning().text()).toContain('cuts the device off from Shelly Manager')
   })
 
   it('leaves a saved password as it is unless it is removed, and removes it with null', async () => {
@@ -452,7 +452,7 @@ describe('a change made in a line of the settings table', () => {
   it('offers no apply over an open change, and says where a saved one is', async () => {
     pending = true
     const { wrapper } = await mountTab()
-    const apply = () => wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!
+    const apply = () => wrapper.findAll('button').find((b) => b.text() === 'Send to device')!
     expect(apply().attributes('disabled')).toBeUndefined()
 
     await type(wrapper, 'mqtt.server', 'other.example')
@@ -461,7 +461,7 @@ describe('a change made in a line of the settings table', () => {
 
     await save(wrapper)
     expect(bar(wrapper).exists()).toBe(false)
-    expect(wrapper.get('[data-testid="saved-here"]').text()).toBe('Saved here. Not on the device yet: press "Apply Config".')
+    expect(wrapper.get('[data-testid="saved-here"]').text()).toBe('Saved here. Not on the device yet: press "Send to device".')
     expect(apply().attributes('disabled')).toBeUndefined()
   })
 })
@@ -832,7 +832,7 @@ describe('a change made in the line of a channel', () => {
     expect(bar(wrapper).text()).toContain('Relay 3 › Auto off: Enter a complete number.')
     expect(bar(wrapper).findAll('li')).toHaveLength(1)
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
-    expect(wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('button').find((b) => b.text() === 'Send to device')!.attributes('disabled')).toBeDefined()
 
     // The other box of the channel can be saved once the number is gone; the saved one stays.
     await box(wrapper, 'relay.relays.3.auto_off').trigger('input')

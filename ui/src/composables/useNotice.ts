@@ -71,7 +71,8 @@ export function useLateFailure() {
 // changes a physical device). `isCovered` says whether that card is out of sight, though the page is open.
 export function useLateResult(isCovered?: () => boolean) {
   const isGone = useUnmounted()
-  return (severity: Exclude<NoticeSeverity, 'error'>, message: string, context?: ErrorContext) => {
-    if (isGone() || isCovered?.()) setNoticeResult(severity, message, context)
+  // covered: the card does not show this one result, which only the page knows at the call.
+  return (severity: Exclude<NoticeSeverity, 'error'>, message: string, context?: ErrorContext, covered = false) => {
+    if (isGone() || covered || isCovered?.()) setNoticeResult(severity, message, context)
   }
 }

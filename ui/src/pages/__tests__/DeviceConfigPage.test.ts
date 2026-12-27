@@ -251,7 +251,7 @@ describe('DeviceConfigPage "On the device"', () => {
       await flushPromises()
 
       if (by === 'the button') await press(wrapper)
-      else await wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
+      else await wrapper.findAll('button').find((b) => b.text() === 'Send to device')!.trigger('click')
       await flushPromises()
 
       expect(card(wrapper).get('[data-testid="reading-load-error"]').text()).toBe('database is locked')
@@ -414,7 +414,7 @@ describe('DeviceConfigPage reading after an apply', () => {
     vi.spyOn(page.store, 'apply').mockImplementation(result as never)
     page.store.status = { pending_changes: true, template_count: 1, has_overrides: false } as never
     await flushPromises()
-    await page.wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
+    await page.wrapper.findAll('button').find((b) => b.text() === 'Send to device')!.trigger('click')
     await flushPromises()
     return page
   }
@@ -435,7 +435,7 @@ describe('DeviceConfigPage reading after an apply', () => {
       return applied()
     })
 
-    expect(note(wrapper).text()).toBe('Read before the last apply, reading again...')
+    expect(note(wrapper).text()).toBe('Read before the last send, reading again...')
     expect(readDeviceSettings).not.toHaveBeenCalled()
 
     applying.settle()
@@ -456,14 +456,14 @@ describe('DeviceConfigPage reading after an apply', () => {
       throw new Error('apply failed')
     })
 
-    expect(note(wrapper).text()).toBe('Read before the last apply. Reading it again failed: Device not responding')
+    expect(note(wrapper).text()).toBe('Read before the last send. Reading it again failed: Device not responding')
 
     vi.mocked(readDeviceSettings).mockResolvedValue(undefined)
     await press(wrapper)
     expect(note(wrapper).exists()).toBe(false)
   })
 
-  const applyButton = (wrapper: Page) => wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!
+  const applyButton = (wrapper: Page) => wrapper.findAll('button').find((b) => b.text() === 'Send to device')!
 
   it('offers no Apply while a read of the device runs, also after a look at another device', async () => {
     const manual = pending()
@@ -529,7 +529,7 @@ describe('DeviceConfigPage reading after an apply', () => {
     await press(wrapper)
     expect(wrapper.find('[data-testid="reading-error"]').exists()).toBe(true)
 
-    await wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Send to device')!.trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[data-testid="reading-error"]').exists()).toBe(false)

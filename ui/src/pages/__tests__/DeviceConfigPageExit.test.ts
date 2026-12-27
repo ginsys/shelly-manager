@@ -75,7 +75,7 @@ describe('DeviceConfigPage drops work when it is left (ginsys/shelly-manager#402
     const { wrapper, router } = await mountApp('/devices/7/config')
     const store = useDeviceConfigNewStore()
 
-    await buttonWithText(wrapper, 'Apply Config').trigger('click') // the apply of device 7 stays open
+    await buttonWithText(wrapper, 'Send to device').trigger('click') // the apply of device 7 stays open
     await router.push('/devices/7')
     await flushPromises()
     await router.push('/devices/8/config')

@@ -246,7 +246,7 @@ describe('Device page tabs', () => {
     useDeviceConfigNewStore().status = { pending_changes: true, template_count: 1, has_overrides: false } as never
     await flushPromises()
 
-    const apply = () => wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!
+    const apply = () => wrapper.findAll('button').find((b) => b.text() === 'Send to device')!
     expect(apply().attributes('disabled')).toBeDefined()
     expect(wrapper.get('[data-testid="apply-off-why"]').text()).toContain('until the read of the device is done')
     expect(readDeviceSettings).toHaveBeenCalledTimes(1)
@@ -265,7 +265,7 @@ describe('Device page tabs', () => {
     await flushPromises()
     vi.mocked(detectConfigDrift).mockClear()
 
-    await wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Send to device')!.trigger('click')
     await flushPromises()
 
     expect(detectConfigDrift).toHaveBeenCalledTimes(1)
@@ -320,7 +320,7 @@ describe('Device page tabs', () => {
     store.status = { pending_changes: true, template_count: 1, has_overrides: false } as never
     await flushPromises()
     vi.mocked(readDeviceSettings).mockRejectedValue(new Error('Device not responding'))
-    await wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Send to device')!.trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="reading-stale"]').exists()).toBe(true)
 
@@ -399,14 +399,14 @@ describe('Device page tabs', () => {
 
   it.each([
     ['failed', () => Promise.reject(new Error('timeout')), 'timeout'],
-    ['succeeded', () => Promise.resolve({ success: true, applied_count: 1, failed_count: 0 }), 'applied'],
+    ['succeeded', () => Promise.resolve({ success: true, applied_count: 1, failed_count: 0 }), 'sent to the device'],
   ])('says that an apply %s when another tab is shown by then', async (_name, outcome, word) => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const running = pending<void>()
     const { go, wrapper } = await open('/devices/7/settings')
     vi.spyOn(useDeviceConfigNewStore(), 'apply').mockReturnValue(running.promise.then(outcome) as never)
     await loaded()
-    await wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Send to device')!.trigger('click')
     await go('/devices/7/history')
 
     running.resolve()

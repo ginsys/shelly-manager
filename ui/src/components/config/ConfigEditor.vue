@@ -208,6 +208,12 @@ watch(() => props.modelValue, (newValue) => {
   jsonError.value = null
 }, { immediate: true, deep: true })
 
+// The parser's own message quotes the typed text, which can hold a password, so only the place is kept.
+function parseError(error: any): string {
+  const at = /line (\d+) column (\d+)/.exec(error?.message ?? '')
+  return at ? `Not valid JSON (line ${at[1]}, column ${at[2]}).` : 'Not valid JSON.'
+}
+
 // A draft that still does not parse wins over the body just written, and opens the JSON view, the only place it
 // shows. One that parses is ignored: the body path owns it.
 if (props.draft != null) {
@@ -215,7 +221,7 @@ if (props.draft != null) {
     JSON.parse(props.draft)
   } catch (e: any) {
     jsonText.value = props.draft
-    jsonError.value = e.message
+    jsonError.value = parseError(e)
     mode.value = 'json'
   }
 }
@@ -314,7 +320,7 @@ function handleJsonChange() {
     emit('update:draft', null)
     emit('update:modelValue', clone(localConfig.value))
   } catch (e: any) {
-    jsonError.value = e.message
+    jsonError.value = parseError(e)
     emit('update:draft', jsonText.value)
   }
 }

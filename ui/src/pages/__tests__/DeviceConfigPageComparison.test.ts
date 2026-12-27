@@ -84,7 +84,7 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
     ['a save', ['Show form', 'type', 'Save only']],
     ['a template change', ['Remove']],
     ['clearing the overrides', ['Clear All']],
-    ['an apply', ['Apply Config']],
+    ['an apply', ['Send to device']],
   ])('after %s', async (_, buttons) => {
     const wrapper = await mountPage()
     expect(given(wrapper).comparison?.read_at).toBe('before')
@@ -116,7 +116,7 @@ describe('the comparison is read again after a change (ginsys/shelly-manager#106
     api.getDesiredConfigNew.mockImplementation(() => new Promise((resolve) => {
       arrive = () => resolve({ config: {}, sources: {}, comparison: { read_at: 'read', differs: 0, lines: [] } } as any)
     }))
-    const apply = () => wrapper.findAll('button').find((b) => b.text() === 'Apply Config')!.element.disabled
+    const apply = () => wrapper.findAll('button').find((b) => b.text() === 'Send to device')!.element.disabled
 
     // The reading card's button reads the same device, so it is off for as long.
     const cardButton = () => wrapper.get('[data-testid="reading-read"]').element as HTMLButtonElement
