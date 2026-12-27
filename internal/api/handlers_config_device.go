@@ -601,11 +601,11 @@ func (h *Handler) ApplyDeviceNewConfig(w http.ResponseWriter, r *http.Request) {
 
 	// Not ended with the request: a client that leaves must not cut a device in the middle of a write.
 	// It does end at the request's deadline, so no write goes on after the middleware answered.
-	budget := configApplyBudget
-	if dl, ok := r.Context().Deadline(); ok {
-		budget = min(budget, time.Until(dl))
+	end := time.Now().Add(configApplyBudget)
+	if dl, ok := r.Context().Deadline(); ok && dl.Before(end) {
+		end = dl
 	}
-	runCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), budget)
+	runCtx, cancel := context.WithDeadline(context.WithoutCancel(r.Context()), end)
 	defer cancel()
 	result, err := h.Service.ApplyDesiredConfig(runCtx, uint(id))
 	if runCtx.Err() != nil && applyOutcomeOpen(result, err) {

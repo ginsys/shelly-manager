@@ -130,13 +130,14 @@ func TestConfigApply_TheBudgetEndingInTheRestartIsNotKnown(t *testing.T) {
 	db, cleanup := testutil.TestDatabase(t)
 	defer cleanup()
 	handler := exportHandler(t, db)
-	var writes atomic.Int32
-	id := deviceToSend(t, db, 0, func() { writes.Add(1) })
-	require.NoError(t, db.GetDB().Exec("UPDATE devices SET pending_reboot = ? WHERE id = ?", true, id).Error)
+	var restarts atomic.Int32
+	id := deviceAt(t, db, settingsDevice(t, "A4CF12345600", nil, func() { restarts.Add(1) }), "A4:CF:12:34:56:00").ID
+	require.NoError(t, db.GetDB().Exec("UPDATE devices SET desired_config = ?, pending_reboot = ? WHERE id = ?",
+		applyNamePatch, true, id).Error)
 
 	rr := sendThroughRouter(t, handler, id)
 
-	require.Positive(t, writes.Load(), "the budget must end after the write")
+	require.Equal(t, int32(1), restarts.Load(), "the budget must end after the restart was asked for")
 	require.Equal(t, http.StatusGatewayTimeout, rr.Code, rr.Body.String())
 	assert.Contains(t, rr.Body.String(), "it is not known whether it took the settings")
 }
