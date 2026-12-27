@@ -69,7 +69,7 @@ describe('DeviceConfigPage sends null for a secret override that Reset removed',
     api.setDeviceOverridesNew.mockImplementation(async () => ({ overrides: {} }) as any)
   })
 
-  async function openEditor() {
+  async function openPage() {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/devices/:id/config', component: DeviceConfigPage }],
@@ -77,22 +77,17 @@ describe('DeviceConfigPage sends null for a secret override that Reset removed',
     router.push('/devices/7/config')
     await router.isReady()
     const wrapper = mount(RouterView, {
-      global: { plugins: [router], stubs: { ConfigView: true, RouterLink: true } },
+      global: { plugins: [router], stubs: { RouterLink: true } },
     })
     await flushPromises()
-    const button = (label: string) => wrapper.findAll('button').find((b) => b.text().trim() === label)
-    await button('Show form')!.trigger('click')
-    await flushPromises()
-    if (!wrapper.find('[data-section="mqtt"] .section-content').exists()) {
-      await wrapper.find('[data-section="mqtt"] .section-header').trigger('click')
-    }
+    await wrapper.get('[data-group="mqtt"] button.toggle').trigger('click')
     return wrapper
   }
 
   it('Reset on the saved password saves null at its path and leaves the other fields alone', async () => {
-    const wrapper = await openEditor()
+    const wrapper = await openPage()
 
-    await wrapper.find('[data-path="mqtt.pass"] [data-action="reset"]').trigger('click')
+    await wrapper.get('tr[data-path="mqtt.pass"] [data-action="reset"]').trigger('click')
     await flushPromises()
     await wrapper.find('[data-testid="save-overrides"]').trigger('click')
     await flushPromises()
@@ -102,9 +97,9 @@ describe('DeviceConfigPage sends null for a secret override that Reset removed',
   })
 
   it('a save that does not touch the password sends the mask, never null', async () => {
-    const wrapper = await openEditor()
+    const wrapper = await openPage()
 
-    await wrapper.find('[data-path="mqtt.user"] input').setValue('iot2')
+    await wrapper.get('tr[data-path="mqtt.user"] input').setValue('iot2')
     await flushPromises()
     await wrapper.find('[data-testid="save-overrides"]').trigger('click')
     await flushPromises()

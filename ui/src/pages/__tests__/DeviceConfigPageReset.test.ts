@@ -50,9 +50,9 @@ const authSchema: ConfigSchema = {
 
 // ginsys/shelly-manager#385: Reset on the last saved override of a section leaves {}, and saving {}
 // would delete a saved password while a template keeps authentication on. The page unmounts the
-// editor while it loads (Refresh does), so the memory that keeps the section checked must
-// live in the page, not in the editor.
-describe('DeviceConfigPage keeps the Reset memory across a reload of the editor', () => {
+// table while it loads, so the memory that keeps the section checked must
+// live in the page, not in the table.
+describe('DeviceConfigPage keeps the Reset memory across a reload of the page', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
@@ -79,30 +79,24 @@ describe('DeviceConfigPage keeps the Reset memory across a reload of the editor'
     router.push('/devices/7/config')
     await router.isReady()
     const wrapper = mount(RouterView, {
-      global: { plugins: [router], stubs: { ConfigView: true, RouterLink: true } },
+      global: { plugins: [router], stubs: { RouterLink: true } },
     })
     await flushPromises()
 
     const button = (label: string) => wrapper.findAll('button').find((b) => b.text().trim() === label)
-    await button('Show form')!.trigger('click')
-    await flushPromises()
     const save = () => wrapper.find('[data-testid="save-overrides"]')
     expect(save().exists()).toBe(false)
 
-    // The editor opens a section that holds an override.
-    if (!wrapper.find('[data-section="auth"] .section-content').exists()) {
-      await wrapper.find('[data-section="auth"] .section-header').trigger('click')
-    }
-    await wrapper.find('[data-path="auth.pass"] [data-action="reset"]').trigger('click')
+    await wrapper.get('[data-group="auth"] button.toggle').trigger('click')
+    await wrapper.get('tr[data-path="auth.pass"] [data-action="reset"]').trigger('click')
     await flushPromises()
     expect(save().attributes('disabled')).toBeDefined()
 
-    // Refresh flips the store's loading flag, which removes and re-creates the editor with
-    // the edited body.
+    // Refresh loads the page again around the edited body.
     await button('Refresh')!.trigger('click')
     await flushPromises()
     expect(api.getDesiredConfigNew).toHaveBeenCalledTimes(2)
-    expect(wrapper.find('[data-section="auth"]').exists()).toBe(true)
+    expect(wrapper.find('[data-group="auth"]').exists()).toBe(true)
     expect(save().attributes('disabled')).toBeDefined()
   })
 
@@ -116,17 +110,15 @@ describe('DeviceConfigPage keeps the Reset memory across a reload of the editor'
     router.push('/devices/7/config')
     await router.isReady()
     const wrapper = mount(RouterView, {
-      global: { plugins: [router], stubs: { ConfigView: true, RouterLink: true } },
+      global: { plugins: [router], stubs: { RouterLink: true } },
     })
     await flushPromises()
 
     const button = (label: string) => wrapper.findAll('button').find((b) => b.text().trim() === label)
     const save = () => wrapper.find('[data-testid="save-overrides"]')
 
-    await button('Show form')!.trigger('click')
-    await flushPromises()
-    await wrapper.find('[data-section="auth"] .section-header').trigger('click')
-    await wrapper.find('[data-path="auth.user"] input').setValue('bob')
+    await wrapper.get('[data-group="auth"] button.toggle').trigger('click')
+    await wrapper.get('tr[data-path="auth.user"] input').setValue('bob')
     await flushPromises()
     // A user without a password cannot be saved.
     expect(save().attributes('disabled')).toBeDefined()
@@ -134,7 +126,7 @@ describe('DeviceConfigPage keeps the Reset memory across a reload of the editor'
     await wrapper.find('[data-testid="discard-changes"]').trigger('click')
     await flushPromises()
 
-    expect((wrapper.find('[data-section="auth"] [data-path="auth.user"] input').element as HTMLInputElement).value).toBe('')
+    expect((wrapper.find('tr[data-path="auth.user"] input').element as HTMLInputElement).value).toBe('')
     expect(wrapper.find('[data-testid="change-bar"]').exists()).toBe(false)
   })
 })

@@ -33,6 +33,7 @@
 
     <!-- Outside the loading states below, so a refresh keeps what is open in it. -->
     <DeviceSettingsTable
+      ref="table"
       :key="String(deviceId)"
       :device-id="deviceId"
       :comparison="store.comparison"
@@ -48,6 +49,7 @@
       @set="setLine"
       @reset="resetLine"
       @incomplete="setIncomplete"
+      @reset-all="resetEverything"
     />
 
     <div v-if="store.loading" class="card state">Loading...</div>
@@ -99,36 +101,6 @@
           </div>
         </div>
       </div>
-
-      <div class="card">
-        <div class="header-row">
-          <h2>Device Overrides</h2>
-          <div class="spacer" />
-          <button v-if="store.overrides && Object.keys(store.overrides).length > 0" class="btn" :disabled="saving" @click="handleClearOverrides">Clear All</button>
-          <button class="btn" @click="showForm = !showForm">
-            {{ showForm ? 'Hide form' : 'Show form' }}
-          </button>
-        </div>
-        <div v-if="(!store.overrides || Object.keys(store.overrides).length === 0) && !showForm" class="empty-state">
-          No overrides set. Click Show form to add device-specific overrides.
-        </div>
-        <div v-else-if="showForm" class="editor" :inert="saving">
-          <ConfigEditor
-            ref="overridesEditor"
-            v-model="overridesData"
-            v-model:draft="overridesDraft"
-            :held="overridesHeld"
-            :form-only="linePassword"
-            @update:valid="formValid = $event"
-            :server-errors="refusedKeys"
-            :device-id="deviceId"
-            :inherited="store.inherited"
-            :sources="store.inheritedSources"
-          />
-        </div>
-        <ConfigView v-else :config="store.overrides" />
-      </div>
-
     </template>
 
     <!-- The last reading of the device. Own state, so a refresh of the page above neither hides it nor
@@ -156,7 +128,6 @@
       :stale="overridesStale"
       :valid="valid"
       :errors="barErrors"
-      :unparsed="overridesDraft !== null"
       :also-sent="alsoSent"
       :network-warning="networkWarning"
       :send-off="deviceBeingRead ? 'Off until the read of the device is done.' : undefined"
@@ -203,11 +174,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
-import ConfigView from '@/components/config/ConfigView.vue'
-import ConfigEditor from '@/components/config/ConfigEditor.vue'
 import DeviceReadingCard from '@/components/config/DeviceReadingCard.vue'
 import DeviceSettingsTable from '@/components/config/DeviceSettingsTable.vue'
 import {
@@ -218,14 +187,17 @@ import { useError } from '@/composables/useError'
 import { usePageError, useLateResult } from '@/composables/useNotice'
 import SettingsChangeBar from '@/components/config/SettingsChangeBar.vue'
 import {
-  deleteAt, formErrorKey, getAt, hasAt, isSettings, nullRemovedSecrets, pathKey, sameValue, setAt, validateOverrides,
+  deleteAt, formErrorKey, getAt, hasAt, isSettings, nullRemovedSecrets, pathKey, sameValue, savedAddressErrors, setAt,
+  validateOverrides,
   type ConfigPath,
 } from '@/utils/config-form'
 import { settingName, settingsChanges } from '@/utils/settingsChanges'
 import { allChannelsLimit, goesAlong, joinsNetwork } from '@/utils/settingsTable'
 import { notSentWhileRead, sendAnswered, sendFailed, type SendEnd } from '@/utils/sendOutcome'
 import { TemplateSaveError, type FieldError } from '@/api/templates'
-import { applyDeviceConfigNew, getDeviceOverridesNew, setDeviceOverridesNew } from '@/api/configNew'
+import {
+  applyDeviceConfigNew, deleteDeviceOverridesNew, getDeviceOverridesNew, setDeviceOverridesNew,
+} from '@/api/configNew'
 import type { ConfigSchema } from '@/api/typedConfig'
 
 const route = useRoute()
@@ -237,40 +209,25 @@ const props = withDefaults(defineProps<{ shown?: boolean; notRead?: string }>(),
 // Follows the route: the router reuses this component when the address changes from one device
 // to another, and every save, apply and template change below must target the device on screen.
 const deviceId = computed<number | string>(() => route.params.id as string)
-// The form and JSON view of the card "Device Overrides". The lines of the table write the same body.
-const showForm = ref(false)
-const overridesEditor = ref<InstanceType<typeof ConfigEditor> | null>(null)
+// What the lines of the table write: the body a save sends.
 const overridesData = ref<Record<string, any>>({})
 // The schema of the device, which the table loads.
 const schema = ref<ConfigSchema | null>(null)
-// The schema the form read, kept when the form is hidden. It stands in where the table's read failed.
-const formSchema = ref<ConfigSchema | null>(null)
-watch(() => overridesEditor.value?.schema, (now) => { if (now?.properties) formSchema.value = now })
-const knownSchema = computed(() => (schema.value?.properties ? schema.value : formSchema.value))
+const table = ref<InstanceType<typeof DeviceSettingsTable> | null>(null)
 const saving = ref(false)
 // Lines whose box holds no complete number.
 const incomplete = ref<Record<string, string>>({})
 // The number of the newest write: only that one may turn the boxes on again.
 let writes = 0
-// A password typed in a line must not show in the JSON view, which is clear text.
-const typed = reactive(new Set<string>())
-const linePassword = computed(() => typed.size > 0)
 // True from a save that worked until the next change.
 const saved = ref(false)
 // Fields the server refused on the last Save, as the template page lists them.
 const saveErrors = ref<FieldError[]>([])
-// The same refusals keyed for the form, by relay id, against the body that was sent: the server names
-// a list item by its position in that body. They live here because the editor is removed and
-// re-created while the page loads, and an edit made since must not move them to another item.
+// The same refusals keyed for the lines, by relay id, against the body that was sent: the server names
+// a list item by its position in that body, and an edit made since must not move them to another item.
 const refusedKeys = ref<Record<string, string>>({})
-// The overrides as they were saved, which the editor's required-field guard reads. The editor is
-// removed and re-created while the page loads (adding a template does it), so it lives here, beside the
-// body it describes. Only a load of the overrides sets it; no edit does.
+// The overrides as they were saved, which the required-field check reads. Only a load of them sets it.
 const overridesHeld = ref<Record<string, any>>({})
-// Text in the editor's JSON view that does not parse yet (ginsys/shelly-manager#858). It lives here for the same
-// reason. The editor empties it when the text parses or a form edit rewrites it; a load of the overrides (Cancel,
-// Clear All, another device) drops it too.
-const overridesDraft = ref<string | null>(null)
 const showAddTemplate = ref(false)
 const newTemplateId = ref<number | null>(null)
 const newTemplatePosition = ref<number | null>(null)
@@ -309,7 +266,6 @@ const reportLateResult = useLateResult(() => !props.shown)
 function loadOverrides(body: Record<string, any> | null | undefined) {
   overridesData.value = JSON.parse(JSON.stringify(body || {}))
   overridesHeld.value = JSON.parse(JSON.stringify(body || {}))
-  overridesDraft.value = null
   incomplete.value = {}
 }
 
@@ -320,8 +276,7 @@ const changes = computed(() => {
     { before: limit(overridesHeld.value), after: limit(overridesData.value) })
 })
 // An unfinished number is a change not saved, although the body holds the saved value.
-const changed = computed(() => overridesDraft.value !== null || changes.value.length > 0 ||
-  Object.keys(incomplete.value).length > 0)
+const changed = computed(() => changes.value.length > 0 || Object.keys(incomplete.value).length > 0)
 watch(changed, (now) => {
   emit('editing', now)
   if (now) {
@@ -335,7 +290,7 @@ watch(changed, (now) => {
 })
 
 // A refresh never rewrites an open change (ginsys/shelly-manager#855). Without one the buffer is the saved
-// overrides, and every change of the store lands here. Discard, Save, Clear All and a device change load
+// overrides, and every change of the store lands here. Discard, Save and a device change load
 // for themselves, so none of them depends on this watch.
 watch(() => store.overrides, (newOverrides) => {
   if (!changed.value) loadOverrides(newOverrides)
@@ -349,23 +304,21 @@ const canonical = (v: unknown) =>
 const overridesStale = computed(() => changed.value && canonical(store.overrides ?? {}) !== canonical(overridesHeld.value))
 // Every further edit ends the last result, not only the first one, an undo included: an end can arrive while
 // changes are open. A reload of the saved values, with nothing open before or after, is no edit.
-const edited = computed(() => canonical([overridesData.value, overridesDraft.value, incomplete.value]))
+const edited = computed(() => canonical([overridesData.value, incomplete.value]))
 watch([edited, changed], ([, open], [, wasOpen]) => { if (open || wasOpen) sendEnd.value = null })
 
 const errors = computed(() => ({
-  ...(knownSchema.value?.properties
-    ? validateOverrides(knownSchema.value.properties, overridesData.value, store.inherited, overridesHeld.value)
+  ...(schema.value?.properties
+    ? validateOverrides(schema.value.properties, overridesData.value, store.inherited, overridesHeld.value)
     : {}),
+  ...savedAddressErrors(overridesData.value, overridesHeld.value),
   ...incomplete.value,
 }))
-const formValid = ref(true)
 const barErrors = computed(() => [
   ...saveErrors.value,
   ...Object.entries(errors.value).map(([path, message]) => ({ path, message })),
-].map((err: FieldError & { name?: string }) => ({ ...err, name: err.name ?? settingName(err.path, knownSchema.value) })))
-// Text in the JSON view that does not parse is no body to save.
-const valid = computed(() => overridesDraft.value === null && Object.keys(errors.value).length === 0 &&
-  (!!knownSchema.value?.properties || formValid.value))
+].map((err: FieldError & { name?: string }) => ({ ...err, name: err.name ?? settingName(err.path, schema.value) })))
+const valid = computed(() => Object.keys(errors.value).length === 0)
 
 const lineEdit = computed(() => ({
   overrides: overridesData.value,
@@ -380,34 +333,31 @@ const lineEdit = computed(() => ({
 // The body without a line's value.
 const without = (path: ConfigPath) => deleteAt(overridesData.value, path, overridesHeld.value)
 
-// A line rewrites the body, so text in the JSON view that does not parse gives way to it, as it does to the form.
 function setLine(path: ConfigPath, value: unknown) {
-  overridesDraft.value = null
   const kept = getAt(overridesHeld.value, path)
   const inherited = hasAt(store.inherited, path) && sameValue(getAt(store.inherited, path), value)
   overridesData.value = inherited && !(kept !== undefined && sameValue(kept, value))
     ? without(path)
     : setAt(overridesData.value, path, value)
-  if (newPassword(path.join('.'))) typed.add(path.join('.'))
 }
 function setIncomplete(path: ConfigPath, now: boolean) {
   const { [pathKey(path)]: _was, ...others } = incomplete.value
   incomplete.value = now ? { ...others, [pathKey(path)]: 'Enter a complete number.' } : others
   if (!now) return
-  // The body is rewritten below, so JSON text that does not parse gives way to it, as in setLine.
-  overridesDraft.value = null
   // What was typed before the number broke off is not saved either: the saved value stands.
   const kept = getAt(overridesHeld.value, path)
   overridesData.value = kept === undefined ? without(path) : setAt(overridesData.value, path, kept)
 }
-const newPassword = (at: string) => changes.value.some((c) => c.path === at && c.text === 'new password')
-// Erased, reset, discarded or saved: once it is no unsaved password, the JSON view may show the body again.
-watch(changes, () => typed.forEach((at) => { if (!newPassword(at)) typed.delete(at) }))
-
 function resetLine(path: ConfigPath) {
-  overridesDraft.value = null
   setIncomplete(path, false)
   overridesData.value = without(path)
+}
+
+// An open change like any other: the bar lists it, and nothing is written before a press there.
+function resetEverything() {
+  incomplete.value = {}
+  overridesData.value = {}
+  bar.value?.focus()
 }
 
 function discardChanges() {
@@ -425,7 +375,7 @@ const savedText = computed(() => {
 // and read after the last send.
 const comparisonKnown = computed(() => !deviceBeingRead.value && !!store.comparison?.read_at &&
   !store.comparison.reason && !shownAfterApply.value && !lastRead.value?.failed)
-const along = computed(() => goesAlong(knownSchema.value, store.comparison ?? null,
+const along = computed(() => goesAlong(schema.value, store.comparison ?? null,
   changes.value.map((change) => change.path.replace(/#/g, '')), [overridesData.value, store.inherited ?? {}]))
 const NAMED = 5
 const alsoSent = computed(() => {
@@ -491,6 +441,7 @@ async function handleRefresh() {
 // The button reads the device too. The reloads after a write fetch only what the manager holds.
 function refreshPressed() {
   if (!deviceBusy(deviceId.value)) void readSettingsOf(deviceId.value)
+  table.value?.reloadSchema()
   void handleRefresh()
 }
 
@@ -616,7 +567,9 @@ async function handleSaveOverrides(thenSend = false): Promise<boolean> {
   try {
     // Taken now: what is on screen may be another device's when the answer below arrives.
     const held = overridesHeld.value
-    sent = nullRemovedSecrets(overridesData.value, held, knownSchema.value)
+    sent = nullRemovedSecrets(overridesData.value, held, schema.value)
+    // With nothing left the clear request says so: a body that leaves a password out would keep it.
+    const nothingLeft = Object.keys(overridesData.value).length === 0
     // The body replaces the saved one, so a change saved elsewhere since it was loaded would be lost.
     const { overrides: now } = await getDeviceOverridesNew(id)
     if (canonical(now ?? {}) !== canonical(held)) {
@@ -627,11 +580,11 @@ async function handleSaveOverrides(thenSend = false): Promise<boolean> {
     }
     // The store holds the device on screen: the answer for one that was left must not reach it.
     if (routeGeneration !== generation) {
-      await setDeviceOverridesNew(id, sent)
+      await (nothingLeft ? deleteDeviceOverridesNew(id) : setDeviceOverridesNew(id, sent))
       wroteLate(id)
       return true
     }
-    await store.saveOverrides(id, sent)
+    await (nothingLeft ? store.clearOverrides(id) : store.saveOverrides(id, sent))
     if (routeGeneration !== generation) {
       wroteLate(id)
       return true
@@ -660,30 +613,6 @@ async function handleSaveOverrides(thenSend = false): Promise<boolean> {
     }
     setActionError(e, { action: 'Save overrides', resource: 'Device', resourceId: id })
     return false
-  } finally {
-    if (write === writes) saving.value = false
-  }
-}
-
-async function handleClearOverrides() {
-  if (!confirm('Clear all device overrides?')) return
-
-  clearActionError()
-  const id = deviceId.value
-  const generation = routeGeneration
-  const write = ++writes
-  saving.value = true
-  try {
-    await store.clearOverrides(id)
-    if (routeGeneration !== generation) return
-    // A confirmed discard: open changes go with the overrides.
-    showForm.value = false
-    saved.value = false
-    discardChanges()
-    saving.value = false
-    await handleRefresh()
-  } catch (e: any) {
-    setActionError(e, { action: 'Clear overrides', resource: 'Device', resourceId: id })
   } finally {
     if (write === writes) saving.value = false
   }
@@ -777,9 +706,7 @@ watch(deviceId, (next, previous) => {
   routeGeneration++
   store.reset()
   loadOverrides(null)
-  showForm.value = false
   schema.value = null
-  formSchema.value = null
   saving.value = false
   saved.value = false
   saveErrors.value = []
@@ -844,7 +771,6 @@ watch(deviceId, (next, previous) => {
 .btn-icon { padding: 4px 8px; border: none; background: #fee2e2; color: #991b1b; border-radius: 4px; cursor: pointer; font-size: 18px; line-height: 1; }
 .btn-icon:hover { background: #fecaca; }
 
-.editor { margin-top: 12px; }
 .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
 .modal { background: white; padding: 24px; border-radius: 8px; max-width: 500px; width: 90%; }
 .modal h2 { margin-top: 0; }

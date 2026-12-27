@@ -53,7 +53,7 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     router.push('/devices/7/config')
     await router.isReady()
     const wrapper = mount(DeviceConfigPage, {
-      global: { plugins: [router], stubs: { ConfigEditor: true, ConfigView: true, RouterLink: true } },
+      global: { plugins: [router], stubs: { RouterLink: true } },
     })
     await flushPromises()
     return { wrapper, router }
@@ -98,14 +98,15 @@ describe('DeviceConfigPage shows no browser dialog', () => {
     await expectActionError(wrapper, 'template is in use', 'Remove template')
   })
 
-  it('shows a failed Clear All as an error panel', async () => {
+  it('shows a failed clear of everything set here as an error panel', async () => {
     api.deleteDeviceOverridesNew.mockRejectedValue(new Error('overrides locked'))
     const { wrapper } = await mountPage()
 
-    await button(wrapper, 'Clear All').trigger('click')
+    await wrapper.get('[data-testid="reset-everything"]').trigger('click')
+    await wrapper.get('[data-testid="save-overrides"]').trigger('click')
     await flushPromises()
 
-    await expectActionError(wrapper, 'overrides locked', 'Clear overrides')
+    await expectActionError(wrapper, 'overrides locked', 'Save overrides')
   })
 
   it('removes the error panel with its Dismiss button', async () => {

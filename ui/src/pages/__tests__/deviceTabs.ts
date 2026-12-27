@@ -1,3 +1,4 @@
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import DeviceSettingsTab from '../DeviceSettingsTab.vue'
@@ -29,4 +30,11 @@ export const AsTheApp = defineComponent({
 export function forgetReads() {
   settingsReads.value.clear()
   afterApply.value.clear()
+}
+
+// Writes into the body a save sends, as the lines of the settings table do.
+export async function write(wrapper: VueWrapper<any>, body: Record<string, unknown>) {
+  const table = wrapper.getComponent({ name: 'DeviceSettingsTable' })
+  for (const [key, value] of Object.entries(body)) table.vm.$emit('set', [key], value)
+  await flushPromises()
 }

@@ -26,7 +26,7 @@ import { getDesiredHistory, rollbackDesired, RollbackRefused } from '@/api/desir
 
 // ginsys/shelly-manager#775 slice 3: the rollback card on the page. A rollback changes the desired
 // configuration only: the page reads everything again and never applies or verifies.
-const stubs = { 'router-link': true, ConfigEditor: true, ConfigView: true }
+const stubs = { 'router-link': true }
 const SENTINEL = 'sentinel-secret-9f3a'
 enableAutoUnmount(afterEach)
 
@@ -179,7 +179,6 @@ describe('DeviceConfigPage rollback card', () => {
         store.loading = false
       }) as never)
       vi.mocked(getDesiredHistory).mockResolvedValueOnce([row(6), row(5)] as any).mockRejectedValueOnce(new Error('second read failed'))
-      await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
       ;(wrapper.findComponent(DeviceConfigPage).vm as any).overridesData = { mqtt: { server: 'typed' } }
       await flushPromises()
       await wrapper.get('[data-testid="save-overrides"]').trigger('click')
@@ -215,7 +214,6 @@ describe('DeviceConfigPage rollback card', () => {
   it('keeps Roll back off while there are changes not saved, and on again once they are discarded', async () => {
     const { wrapper } = await mountPage()
     const off = () => wrapper.get('[data-testid="rollback-5"]').attributes('disabled') !== undefined
-    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
     expect(off()).toBe(false)
     ;(wrapper.findComponent(DeviceConfigPage).vm as any).overridesData = { mqtt: { server: 'typed' } }
     await flushPromises()
@@ -225,11 +223,10 @@ describe('DeviceConfigPage rollback card', () => {
   })
 
   // ginsys/shelly-manager#855: a refresh never rewrites an open overrides edit.
-  describe('the overrides editor', () => {
+  describe('an open change of the overrides', () => {
     const page = (wrapper: any) => wrapper.findComponent(DeviceConfigPage).vm as any
     const button = (wrapper: any, label: string) => wrapper.findAll('button').find((b: any) => b.text() === label)
     const openEditor = async (wrapper: any, typed: Record<string, any>) => {
-      await button(wrapper, 'Show form')!.trigger('click')
       page(wrapper).overridesData = typed
       await flushPromises()
     }
@@ -255,7 +252,7 @@ describe('DeviceConfigPage rollback card', () => {
       expect(wrapper.find('[data-testid="overrides-stale"]').exists()).toBe(false)
     })
 
-    it('shows a rollback that landed under the open editor as a notice, keeps the edit, refuses Save and lets Discard load it', async () => {
+    it('shows a rollback that landed under an open change as a notice, keeps the edit, refuses Save and lets Discard load it', async () => {
       const { wrapper } = await mountPage()
       const store = useDeviceConfigNewStore()
       const save = vi.spyOn(store, 'saveOverrides').mockResolvedValue(undefined as never)
@@ -299,7 +296,6 @@ describe('DeviceConfigPage rollback card', () => {
       await router.push('/devices/8/config')
       await flushPromises()
       expect(page(wrapper).overridesData).toEqual({})
-      expect(page(wrapper).showForm).toBe(false)
 
       await openEditor(wrapper, typed)
       await button(wrapper, 'Discard')!.trigger('click')
@@ -322,19 +318,21 @@ describe('DeviceConfigPage rollback card', () => {
       expect(page(wrapper).overridesHeld).toEqual({ mqtt: { server: 'typed', normalised: true } })
     })
 
-    it('closes the editor and loads the cleared overrides after Clear All, which is a confirmed discard', async () => {
-      vi.spyOn(window, 'confirm').mockReturnValue(true)
+    it('loads the cleared overrides after "Reset everything" and Save', async () => {
       const { wrapper } = await mountPage()
       const store = useDeviceConfigNewStore()
       store.overrides = { mqtt: { server: 'saved' } } as any
+      // The table is on the page once a load has answered, here with no comparison.
+      store.comparison = null
       vi.spyOn(store, 'clearOverrides').mockImplementation(async () => {
         store.overrides = null
       })
       await flushPromises()
       await openEditor(wrapper, typed)
-      await button(wrapper, 'Clear All')!.trigger('click')
+      await wrapper.get('[data-testid="reset-everything"]').trigger('click')
+      await wrapper.get('[data-testid="save-overrides"]').trigger('click')
       await flushPromises()
-      expect(page(wrapper).showForm).toBe(false)
+      expect(store.clearOverrides).toHaveBeenCalledTimes(1)
       expect(page(wrapper).overridesData).toEqual({})
     })
   })

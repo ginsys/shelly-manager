@@ -384,6 +384,24 @@ describe('DeviceConfigNew Store', () => {
   })
 
   describe('clearOverrides', () => {
+    it('lets a refresh that was asked before the clear write nothing', async () => {
+      const store = useDeviceConfigNewStore()
+      let answer!: (value: typeof mockOverridesData) => void
+      mockApi.getDeviceTemplatesNew.mockResolvedValue(mockTemplatesData)
+      mockApi.getDeviceOverridesNew.mockReturnValue(new Promise((resolve) => (answer = resolve)) as never)
+      mockApi.getDesiredConfigNew.mockResolvedValue(mockDesiredConfigData)
+      mockApi.getConfigStatusNew.mockResolvedValue({} as never)
+      mockApi.deleteDeviceOverridesNew.mockResolvedValue(undefined)
+
+      const refreshed = store.refresh(123)
+      await store.clearOverrides(123)
+      answer(mockOverridesData)
+      await refreshed
+
+      expect(store.overrides).toBeNull()
+      expect(store.loading).toBe(false)
+    })
+
     it('should clear overrides successfully', async () => {
       const store = useDeviceConfigNewStore()
       store.overrides = { mqtt: { user: 'device_user' } }

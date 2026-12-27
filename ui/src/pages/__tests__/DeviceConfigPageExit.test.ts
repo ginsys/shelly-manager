@@ -6,6 +6,7 @@ import { defineComponent, h } from 'vue'
 import DeviceConfigPage from '../DeviceSettingsTab.vue'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
 import * as configNewApi from '@/api/configNew'
+import { write } from './deviceTabs'
 
 vi.mock('@/api/configNew', () => ({
   getDeviceTemplatesNew: vi.fn(),
@@ -38,7 +39,7 @@ async function mountApp(path: string) {
   router.push(path)
   await router.isReady()
   const wrapper = mount(RouterView, {
-    global: { plugins: [router], stubs: { ConfigEditor: true, ConfigView: true, RouterLink: true } },
+    global: { plugins: [router], stubs: { RouterLink: true } },
   })
   await flushPromises()
   return { wrapper, router }
@@ -99,9 +100,7 @@ describe('DeviceConfigPage drops work when it is left (ginsys/shelly-manager#402
     const { wrapper, router } = await mountApp('/devices/7/config')
     const store = useDeviceConfigNewStore()
 
-    await buttonWithText(wrapper, 'Show form').trigger('click')
-    wrapper.findComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { owner: 'typed' })
-    await flushPromises()
+    await write(wrapper, { owner: 'typed' })
     await wrapper.get('[data-testid="save-overrides"]').trigger('click') // the save of device 7 stays open
     await flushPromises()
     await router.push('/devices/7')

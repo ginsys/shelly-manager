@@ -166,7 +166,7 @@ describe('DeviceSettingsTable', () => {
   })
 
   it('lists a channel the device lacks as one line, and names channels', async () => {
-    const channels = { type: 'object', properties: { relay: { type: 'object', title: 'Relay', properties: { relays: { type: 'array', items: { type: 'object', properties: { name: { type: 'string', title: 'Name' }, auto_off: { type: 'integer', title: 'Auto off' } } } } } } } }
+    const channels = { type: 'object', properties: { relay: { type: 'object', title: 'Relay', properties: { relays: { type: 'array', items: { type: 'object', properties: { id: { type: 'integer' }, name: { type: 'string', title: 'Name' }, auto_off: { type: 'integer', title: 'Auto off' } } } } } } } }
     vi.mocked(getConfigSchema).mockResolvedValue(channels as any)
     const wrapper = await table(comparison([
       { path: 'relay.relays.0', state: 'differs', why: 'not_on_device', item: 3 },
@@ -174,9 +174,9 @@ describe('DeviceSettingsTable', () => {
     ]))
 
     const rows = wrapper.findAll('[data-group="relay"] tr[data-path]')
-    expect(rows.map((row) => row.attributes('data-path'))).toEqual(['relay.relays.1.name', 'relay.relays.1.auto_off', 'relay.relays.0'])
-    expect(wrapper.get('[data-path="relay.relays.0"] th').text()).toContain('Relay 3')
-    expect(cell(wrapper, 'relay.relays.0', 'device')).toBe('Not on the device')
+    expect(rows.map((row) => row.attributes('data-path'))).toEqual(['relay.relays.0.name', 'relay.relays.0.auto_off', 'relay.relays.3'])
+    expect(wrapper.get('[data-path="relay.relays.3"] th').text()).toContain('Relay 3')
+    expect(cell(wrapper, 'relay.relays.3', 'device')).toBe('Not on the device')
   })
 
   it('puts what the model has no setting for in the last group, closed', async () => {
@@ -304,7 +304,8 @@ describe('DeviceSettingsTable', () => {
     for (const key of ['mqtt', 'actions', 'roller']) await open(wrapper, key)
 
     const boxes = wrapper.findAll('tr[data-path]').filter((row) => row.find('input, textarea').exists())
-    expect(boxes.map((row) => row.attributes('data-path'))).toEqual(['mqtt.server'])
+    // A list of plain values and the actions have their list box.
+    expect(boxes.map((row) => row.attributes('data-path'))).toEqual(['mqtt.server', 'mqtt.rules', 'actions'])
   })
 
   it('calls no action address a password where nothing was compared', async () => {
@@ -449,13 +450,14 @@ describe('the lines of relay, input and light channels', () => {
     expect(input(wrapper, 'relay.relays.2.auto_off').exists()).toBe(true)
   })
 
-  it('gives no box for a channel the device does not have, also where the body names it', async () => {
+  it('gives no box for a channel the device does not have, and shows what is saved for it', async () => {
     const overrides = { relay: { relays: [{ id: 3, name: 'Gone' }] } }
     const lines = [notSet('relay.relays.0', 3, { state: 'differs', why: 'not_on_device' }), notSet('relay.relays.1.name', 0)]
     const wrapper = await table(comparison(lines), { edit: edit({ held: overrides, overrides }) })
 
-    expect(rowPaths(wrapper, 'relay').filter((path) => path?.startsWith('relay.relays.3'))).toEqual(['relay.relays.3'])
-    expect(wrapper.find('[data-path="relay.relays.3"] input').exists()).toBe(false)
+    expect(rowPaths(wrapper, 'relay').filter((path) => path?.startsWith('relay.relays.3'))).toEqual(['relay.relays.3.name', 'relay.relays.3'])
+    expect(wrapper.find('[data-path^="relay.relays.3"] input').exists()).toBe(false)
+    expect(cell(wrapper, 'relay.relays.3.name', 'set')).toContain('Gone')
   })
 
   const limitLines = (mode = 'relay'): ComparisonLine[] => [

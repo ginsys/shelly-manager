@@ -258,10 +258,11 @@ page imports still counts. The Playwright spec is what proves the links are rend
   (`comparison` in `GET /devices/{id}/desired-config`). The page compares nothing itself. It replaces "Verify
   Device", the read-only list of wanted settings, "Show Sources" and "Raw JSON".
 
-- **A setting is changed in its line** (ginsys/shelly-manager#1067). The lines and the form of the card "Device
-  Overrides" write one body, and one bar (`components/config/SettingsChangeBar.vue`) names each change and saves it.
-  A line's box is `ConfigSchemaField` with `bare`; lists, settings apply cannot write, keys the schema does not name
-  and values that another setting puts there have none. A channel's row (relay, input, light) is known by the
+- **A setting is changed in its line, and nowhere else** (ginsys/shelly-manager#1067). The lines write one body, and
+  one bar (`components/config/SettingsChangeBar.vue`) names each change and saves it. A line's box is
+  `ConfigSchemaField` with `bare`; a list of plain values and the actions have their list box. Lists of channels,
+  settings apply cannot write, keys the schema does not name and values that another setting puts there have none,
+  and show **Reset** where the device has its own value. A channel's row (relay, input, light) is known by the
   channel id, never by its place in the list, so what is typed stays with its channel; in a list whose ids are all
   0 the place is the id, as for the server, and a list in which two entries share an id has no boxes.
 
@@ -274,13 +275,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
 - **Open changes survive a refresh** (ginsys/shelly-manager#855). The page reloads the saved overrides into its body
   only while nothing is changed. If the saved overrides change under open changes (a rollback does this), they are
   kept, a notice says so, and saving is off until Discard loads the saved overrides. A save reads them again first,
-  so a change saved from another browser is seen too; one saved between that read and the save is overwritten. Text in
-  the JSON view that does not parse yet is kept too (ginsys/shelly-manager#858): the page holds it while it
-  shows "Loading..." in place of the editor, and the editor opens in the JSON view with it again, saving still off.
-  Discard, Clear All, another device and a change in a line drop it, and so does text that parses. It is page
-  memory: leaving the page drops it.
-
-  ![The JSON view keeps text that does not parse after a refresh](images/device-config-json-draft-kept.png)
+  so a change saved from another browser is seen too; one saved between that read and the save is overwritten.
 - **Drift compares with the desired configuration**, the one apply writes and verify reads, and no
   longer with the stored import record (ginsys/shelly-manager#606). A device with no desired
   configuration cannot be checked: the drift route answers 404 and a bulk run marks it skipped.
