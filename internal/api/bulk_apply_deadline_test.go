@@ -183,7 +183,7 @@ func TestBulkApply_ALateRequestLeavesTheRunLessThanTheBudget(t *testing.T) {
 
 // A route reaches the longer deadline only by the exact name set where it is registered. The test
 // reads the real route table and counts it first: a walk that saw nothing would pass for anything.
-func TestRouteDeadline_OnlyTheBulkApplyRouteHasOne(t *testing.T) {
+func TestRouteDeadline_OnlyTheTwoApplyRoutesHaveOne(t *testing.T) {
 	t.Setenv("SHELLY_SECURITY_VALIDATION_TEST_MODE", "")
 	router := newRouteContractRouter(t)
 
@@ -191,7 +191,7 @@ func TestRouteDeadline_OnlyTheBulkApplyRouteHasOne(t *testing.T) {
 	var named []string
 	require.NoError(t, router.Walk(func(route *mux.Route, _ *mux.Router, _ []*mux.Route) error {
 		routes++
-		if route.GetName() == bulkApplyRouteName {
+		if route.GetName() == bulkApplyRouteName || route.GetName() == configApplyRouteName {
 			path, err := route.GetPathTemplate()
 			require.NoError(t, err)
 			methods, _ := route.GetMethods()
@@ -200,7 +200,10 @@ func TestRouteDeadline_OnlyTheBulkApplyRouteHasOne(t *testing.T) {
 		return nil
 	}))
 	require.Greater(t, routes, 100, "the walk must see the whole route table")
-	assert.Equal(t, []string{"POST /api/v1/config/bulk-apply"}, named)
+	assert.ElementsMatch(t, []string{
+		"POST /api/v1/config/bulk-apply",
+		"POST /api/v1/devices/{id}/config/new/apply",
+	}, named)
 }
 
 // routeDeadline answers from the matched route's name alone: a named route gets the deadline, an
@@ -221,9 +224,11 @@ func TestRouteDeadline_ReadsTheMatchedRoutesName(t *testing.T) {
 	r.HandleFunc("/named", record("/named")).Name(bulkApplyRouteName)
 	r.HandleFunc("/unnamed", record("/unnamed"))
 	r.HandleFunc("/other", record("/other")).Name("something-else")
-	for _, path := range []string{"/named", "/unnamed", "/other"} {
+	r.HandleFunc("/send", record("/send")).Name(configApplyRouteName)
+	for _, path := range []string{"/named", "/unnamed", "/other", "/send"} {
 		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
 	}
+	assert.Equal(t, answer{configApplyDeadline, true}, got["/send"])
 	assert.Equal(t, answer{bulkApplyDeadline, true}, got["/named"])
 	assert.Equal(t, answer{}, got["/unnamed"])
 	assert.Equal(t, answer{}, got["/other"])

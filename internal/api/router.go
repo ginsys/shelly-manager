@@ -32,15 +32,25 @@ func httpMetricsMiddleware() func(http.Handler) http.Handler {
 	return httpMetricsMW
 }
 
-// bulkApplyRouteName is the name of the one route that has a request deadline of its own.
-const bulkApplyRouteName = "bulk-apply"
+// The names of the routes that have a request deadline of their own.
+const (
+	bulkApplyRouteName   = "bulk-apply"
+	configApplyRouteName = "config-apply"
+)
 
 // routeDeadline is the request deadline of the route the request matched, where it has one of its
-// own: only a route that carries bulkApplyRouteName, set in registerAPIRoutes. Every other route
+// own: only a route that carries one of the names above, set in registerAPIRoutes. Every other route
 // gets the default of the security configuration.
 func routeDeadline(r *http.Request) (time.Duration, bool) {
-	if route := mux.CurrentRoute(r); route != nil && route.GetName() == bulkApplyRouteName {
+	route := mux.CurrentRoute(r)
+	if route == nil {
+		return 0, false
+	}
+	switch route.GetName() {
+	case bulkApplyRouteName:
 		return bulkApplyDeadline, true
+	case configApplyRouteName:
+		return configApplyDeadline, true
 	}
 	return 0, false
 }

@@ -2446,6 +2446,8 @@ paths:
         connection only the in-process lock applies; SQLite runs in one process). A second apply
         to the same device, on this server or on another replica, waits up to 15 seconds in all
         (the wait for the in-process lock counts in them) and is then refused with 409.
+        The call has a request deadline of 2 minutes, where most routes have 30 seconds, and the
+        send is ended after 110 seconds. It goes on when the client leaves.
       operationId: applyDeviceNewConfig
       security:
         - BearerAuth: []
@@ -2493,8 +2495,16 @@ paths:
                 $ref: '#/components/schemas/APIResponse'
         '408':
           description: >-
-            The request did not finish within the server's request timeout (REQUEST_TIMEOUT).
-            The apply may still have run on the device; read the device state before repeating it.
+            The request did not finish within its deadline (REQUEST_TIMEOUT). The apply may still
+            have run on the device; read the device state before repeating it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '504':
+          description: >-
+            The send was ended after 110 seconds and it is not known whether the device took the
+            settings (REQUEST_TIMEOUT). The device stays pending; read it again.
           content:
             application/json:
               schema:
@@ -3559,8 +3569,8 @@ paths:
         every selected device; if any cannot take it, nothing is stored or written to any. The call
         is not atomic: it answers 200 with one entry per device, each with one of six statuses, and
         rolls nothing back. The overrides stay stored when the apply does not succeed. At most 10
-        devices per call. The call has a request deadline of 5 minutes, not the 30 seconds of the
-        other routes, and a run budget of 4 minutes: once the budget is spent or the client has
+        devices per call. The call has a request deadline of 5 minutes, not the 30 seconds of most
+        routes, and a run budget of 4 minutes: once the budget is spent or the client has
         left, no later device is started and each is `skipped` with a reason that says so.
       operationId: bulkApplyConfigs
       security:
