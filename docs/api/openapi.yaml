@@ -2748,6 +2748,13 @@ paths:
     get:
       tags: [Configuration]
       summary: Get configuration history
+      description: >-
+        data is a list of stored rows, newest first: id, device_id, config_id, action, old_config,
+        new_config, changes, changed_by and created_at, with every secret masked. changes uses the
+        device's own setting names. A row with action "import" whose read found a change also has
+        changed_settings, a list of path, expected (the read before) and actual under the names of the
+        typed configuration, secrets masked. It is left out where the typed configuration has no field
+        for what changed.
       operationId: getConfigHistory
       security:
         - BearerAuth: []
