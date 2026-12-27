@@ -15,7 +15,7 @@
         </template>
       </div>
       <div v-if="own?.length" data-testid="change-own">
-        {{ items.length > 0 ? 'Also changed' : 'Changed' }}, in the device's own names: {{ own.join(', ') }}
+        Changed, in the device's own names: {{ own.join(', ') }}
       </div>
     </template>
   </div>
@@ -32,7 +32,7 @@ import { MASK } from '@/utils/templateFromImport'
 // Changed settings under the names of the form. expected is the value before, actual the one after.
 const props = defineProps<{
   items: ReadingChange[]
-  // Changed paths that have no name in the form.
+  // For a change where the form has no name at all.
   own?: string[]
   schema: ConfigSchema | null
   // The settings after the change, which name the items of a list.

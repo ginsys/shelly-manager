@@ -52,7 +52,7 @@ export interface ReadFound {
   first?: boolean // no row of the device is older
   compared: boolean // false where no earlier reading is held
   settings?: ReadingChange[] // under the names of the form
-  own?: string[] // changed paths in the device's own names that settings does not hold
+  own?: string[] // every changed path, in the device's own names
 }
 
 // Update stored device configuration. No page calls it today: the history page's Restore was its only

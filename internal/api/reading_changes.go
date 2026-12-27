@@ -82,7 +82,7 @@ type readFound struct {
 	Compared bool `json:"compared"`
 	// Settings are the changes under the names of the typed configuration, secrets masked.
 	Settings json.RawMessage `json:"settings,omitempty"`
-	// Own are changed paths, in the device's own names, that Settings does not hold.
+	// Own are all changed paths, in the device's own names. Not each has a place in Settings.
 	Own []string `json:"own,omitempty"`
 }
 
@@ -124,24 +124,29 @@ func (h *Handler) readFound(row configuration.ConfigHistory, older *configuratio
 	}
 	found.Compared = true
 	// Earlier versions also recorded a new clock, or the time of the read, as a change.
-	all := h.Service.ConfigSvc.CompareDocuments(
-		configuration.WithoutReadingNoise(row.OldConfig), configuration.WithoutReadingNoise(row.NewConfig))
-	if len(all) > 0 && device != nil {
+	found.Own = h.ownChanges(row.OldConfig, row.NewConfig)
+	if len(found.Own) > 0 && device != nil {
 		found.Settings = h.changedSettings(row.OldConfig, row.NewConfig, device, true)
 	}
-	if found.Settings != nil {
-		// What the typed configuration has no section for is in its raw part.
-		_, raw, err := h.typedReadings(row.OldConfig, row.NewConfig, device, true)
-		if err != nil {
-			return found
-		}
-		all = h.Service.ConfigSvc.CompareDocuments(raw[0], raw[1])
-	}
-	for _, difference := range all {
-		found.Own = append(found.Own, difference.Path)
-	}
-	slices.Sort(found.Own)
 	return found
+}
+
+// ownChanges gives the settings that differ between two readings, under the device's own names.
+func (h *Handler) ownChanges(before, after json.RawMessage) []string {
+	var documents [2]json.RawMessage
+	for i, reading := range []json.RawMessage{before, after} {
+		document, err := listsAsObjects(configuration.WithoutReadingNoise(reading), true)
+		if err != nil {
+			return nil
+		}
+		documents[i] = document
+	}
+	var paths []string
+	for _, difference := range h.Service.ConfigSvc.CompareDocuments(documents[0], documents[1]) {
+		paths = append(paths, difference.Path)
+	}
+	slices.Sort(paths)
+	return paths
 }
 
 // readAt is the time a stored reading was made, as the reading itself holds it.
@@ -157,31 +162,25 @@ func readAt(reading json.RawMessage) string {
 	return document.Metadata.ImportedAt
 }
 
-// typedReadings puts two readings in their typed form: the settings, with lists as keyAsObjects writes
-// them, and apart from them the raw part, which holds what the form has no section for.
-func (h *Handler) typedReadings(before, after json.RawMessage, device *database.Device, byID bool) (
-	settings, raw [2]json.RawMessage, err error) {
-	for i, reading := range []json.RawMessage{before, after} {
-		typed, _, err := h.convertToTypedConfig(configuration.WithoutReadingNoise(reading), device)
-		if err != nil {
-			return settings, raw, err
-		}
-		raw[i], typed.Raw = typed.Raw, nil
-		if settings[i], err = listsAsObjects(typed, byID); err != nil {
-			return settings, raw, err
-		}
-	}
-	return settings, raw, nil
-}
-
 // changedSettings compares two readings in their typed form, without the raw part. It gives nil
 // where one of them cannot be converted or nothing differs.
 func (h *Handler) changedSettings(before, after json.RawMessage, device *database.Device, byID bool) json.RawMessage {
-	documents, _, err := h.typedReadings(before, after, device, byID)
-	if err != nil {
-		h.logger.WithFields(map[string]any{"device_id": device.ID, "error": err.Error()}).
-			Warn("Failed to convert a reading to compare it")
-		return nil
+	var documents [2]json.RawMessage
+	for i, reading := range []json.RawMessage{before, after} {
+		typed, _, err := h.convertToTypedConfig(configuration.WithoutReadingNoise(reading), device)
+		if err != nil {
+			h.logger.WithFields(map[string]any{"device_id": device.ID, "error": err.Error()}).
+				Warn("Failed to convert a reading to compare it")
+			return nil
+		}
+		typed.Raw = nil
+		encoded, err := typed.ToJSON()
+		if err != nil {
+			return nil
+		}
+		if documents[i], err = listsAsObjects(encoded, byID); err != nil {
+			return nil
+		}
 	}
 	differences := h.Service.ConfigSvc.CompareDocuments(documents[0], documents[1])
 	if len(differences) == 0 {
@@ -196,14 +195,10 @@ func (h *Handler) changedSettings(before, after json.RawMessage, device *databas
 	return maskChanges(out)
 }
 
-// listsAsObjects writes a configuration with every list as an object, so that a difference names the
-// one value in a list that changed and not the whole list. An item is keyed by its position, or, where
+// listsAsObjects writes a document with every list as an object, so that a difference names the one
+// value in a list that changed and not the whole list. An item is keyed by its position, or, where
 // byID is set and it has one, by its id: a caller without the reading can then still name it.
-func listsAsObjects(typed *configuration.TypedConfiguration, byID bool) (json.RawMessage, error) {
-	encoded, err := typed.ToJSON()
-	if err != nil {
-		return nil, err
-	}
+func listsAsObjects(encoded []byte, byID bool) (json.RawMessage, error) {
 	var document any
 	if err := json.Unmarshal(encoded, &document); err != nil {
 		return nil, err

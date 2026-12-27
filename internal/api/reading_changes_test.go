@@ -247,7 +247,7 @@ func TestGetConfigHistory_ChangedSettings(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(rows[2]["read"], &found), w.Body.String())
 	assert.True(t, found.Compared)
-	assert.Empty(t, found.Own)
+	assert.Equal(t, []string{"led_power_disable", "relays.0.name", "wifi_sta.key"}, found.Own)
 	require.NoError(t, json.Unmarshal(found.Settings, &settings), w.Body.String())
 	values := map[string][2]any{}
 	for _, s := range settings {
@@ -296,13 +296,13 @@ func TestGetConfigHistory_ReadFound(t *testing.T) {
 		assert.JSONEq(t, `{"compared":false}`, newest(t, h, id))
 	})
 
-	t.Run("a setting with no name in the form is named beside the others", func(t *testing.T) {
+	t.Run("every change is listed under the device's own names, inside a list too", func(t *testing.T) {
 		h, id, read := typedPlug(t)
-		read(strings.Replace(plugReading, `{`, `{"vendor_mode":1,`, 1))
-		read(strings.Replace(plugChanged, `{`, `{"vendor_mode":2,`, 1))
+		read(strings.Replace(plugReading, `"ison"`, `"btn_reverse":0,"ison"`, 1))
+		read(strings.Replace(plugChanged, `"ison"`, `"btn_reverse":1,"ison"`, 1))
 
 		got := newest(t, h, id)
-		assert.Contains(t, got, `"own":["vendor_mode"]`)
+		assert.Contains(t, got, `"own":["led_power_disable","relays.0.btn_reverse","relays.0.name","wifi_sta.key"]`)
 		assert.Contains(t, got, `"led.power_indication"`)
 	})
 
@@ -319,7 +319,9 @@ func TestGetConfigHistory_ReadFound(t *testing.T) {
 		read(`{"sys":{},"switch:1":{"id":1,"name":"Pump"}}`)
 		read(`{"sys":{},"switch:1":{"id":1,"name":"Boiler"}}`)
 
-		assert.Contains(t, newest(t, h, id), `"relay.relays.1.name"`)
+		got := newest(t, h, id)
+		assert.Contains(t, got, `"relay.relays.1.name"`)
+		assert.Contains(t, got, `"own":["switch:1.name"]`)
 	})
 
 	t.Run("the oldest row of a short answer is not taken for the first read", func(t *testing.T) {
