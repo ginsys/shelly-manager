@@ -144,6 +144,25 @@ func maskNode(v any, slots Slots, top bool) {
 	}
 }
 
+// MaskAt masks value as it would be masked inside a document at the path of keys: the value is wrapped
+// in one object per key, masked, and unwrapped after the masking. A secret key on the way replaces
+// everything below it, and that placeholder is what comes back. A container is masked in place.
+func MaskAt(path []string, value any) any {
+	doc := value
+	for i := len(path) - 1; i >= 0; i-- {
+		doc = map[string]any{path[i]: doc}
+	}
+	MaskTree(doc, nil)
+	for _, key := range path {
+		node, isMap := doc.(map[string]any)
+		if !isMap {
+			return doc
+		}
+		doc = node[key]
+	}
+	return doc
+}
+
 // FoldKey returns the key of m that folds to k, matching without regard to case, and false unless exactly one
 // key does. Two keys that fold together ({"URL":..., "url":...}) are ambiguous, because decoding picks one by
 // position and a map has none.

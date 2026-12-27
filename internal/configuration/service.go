@@ -325,6 +325,9 @@ func (s *Service) DetectDriftContext(ctx context.Context, deviceID uint, client 
 		return nil, nil
 	}
 
+	// Masked here, so every answer, stored report and scheduled run gets the masked differences.
+	maskDifferences(result.Differences)
+
 	drift := &ConfigDrift{
 		DeviceID:       deviceID,
 		DeviceName:     device.Name,

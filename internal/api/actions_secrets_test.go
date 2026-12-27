@@ -53,7 +53,6 @@ func urlsOf(entry configuration.ActionConfig) []string {
 
 func TestActionSecrets_EveryKeyRuleMasksSecretURLs(t *testing.T) {
 	assert.True(t, redact.IsKey("secret_urls"), "redact.IsKey lets the typed key through")
-	assert.True(t, isSecretKey("secret_urls"), "the drift and verify rule lets the typed key through")
 }
 
 func TestActionSecrets_MaskHidesEveryURLAndKeepsAClear(t *testing.T) {

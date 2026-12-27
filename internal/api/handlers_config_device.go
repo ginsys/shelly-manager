@@ -627,9 +627,9 @@ func applyFailureMessages(result *configuration.ApplyVerifyResult) []string {
 	}
 	if result.VerifyResult != nil {
 		for _, d := range result.VerifyResult.Differences {
-			path, expected, actual := redactDifference(d)
+			d = configuration.MaskDifference(d)
 			failures = append(failures,
-				fmt.Sprintf("verify %s: expected %v, device has %v", path, expected, actual))
+				fmt.Sprintf("verify %s: expected %v, device has %v", d.Path, d.Expected, d.Actual))
 		}
 	}
 	return failures
@@ -686,8 +686,8 @@ func (h *Handler) VerifyDeviceNewConfig(w http.ResponseWriter, r *http.Request) 
 
 	diffs := make([]ConfigDifferenceDTO, 0, len(result.Differences))
 	for _, d := range result.Differences {
-		path, expected, actual := redactDifference(d)
-		diffs = append(diffs, ConfigDifferenceDTO{Path: path, Expected: expected, Actual: actual})
+		d = configuration.MaskDifference(d)
+		diffs = append(diffs, ConfigDifferenceDTO{Path: d.Path, Expected: d.Expected, Actual: d.Actual})
 	}
 
 	rw.WriteSuccess(w, r, ConfigVerifyResponse{Match: result.Match, Differences: diffs})
