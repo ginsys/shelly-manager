@@ -45,7 +45,7 @@
       :read-error="lastRead?.failed ? lastRead.reason : undefined"
       :edit="lineEdit"
       @read="handleRead"
-      @schema="schema = $event; schemaPending = false"
+      @schema="schema = $event ?? null; schemaPending = $event === undefined"
       @set="setLine"
       @reset="resetLine"
       @incomplete="setIncomplete"
@@ -344,7 +344,7 @@ function setLine(path: ConfigPath, value: unknown) {
   const kept = getAt(overridesHeld.value, path)
   const inherited = hasAt(store.inherited, path) && sameValue(getAt(store.inherited, path), value)
   // The address mask reads the same for any addresses, so a saved value that holds it is never the template's.
-  const own = kept !== undefined && (sameValue(kept, value) || !!JSON.stringify(value)?.includes(SAVED_SECRET_MASK))
+  const own = kept !== undefined && (sameValue(kept, value) || JSON.stringify(kept).includes(SAVED_SECRET_MASK))
   overridesData.value = inherited && !own
     ? without(path)
     : setAt(overridesData.value, path, value)

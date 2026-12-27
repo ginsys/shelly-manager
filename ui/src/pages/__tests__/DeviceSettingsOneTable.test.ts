@@ -250,19 +250,52 @@ describe('the actions', () => {
     expect(sent()[0]?.actions).toEqual([{ ...kept, secret_urls: null }])
   })
 
-  it('keeps Save off for a mask under another spelling of the address list', async () => {
+  // The server matches a key without regard to its case, so it reads these other than the page does.
+  it.each([
+    ['the mask under another spelling of the address list', [{ name: 'out_off_url', index: 0, SECRET_URLS: [MASK] }]],
+    ['the channel under another spelling', [{ name: 'out_on_url', INDEX: 1, secret_urls: [MASK] }]],
+    ['a twin that spells its name another way', [HALL, { NAME: 'out_on_url', index: 0, enabled: false }]],
+    ['new addresses under another spelling', [{ name: 'out_on_url', index: 0, SECRET_URLS: ['http://hall.example/on'] }]],
+  ])('keeps Save off for %s', async (_case, actions) => {
     saved = { actions: [HALL] }
     const wrapper = await mountTab()
-    await type(wrapper, 'actions', JSON.stringify([{ name: 'out_off_url', index: 0, SECRET_URLS: [MASK] }]))
+    await type(wrapper, 'actions', JSON.stringify(actions))
 
+    expect(bar(wrapper)).toContain('An action has only name, index, enabled and secret_urls.')
+    expect(bar(wrapper)).not.toContain('hall.example')
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
   })
 
-  it('never repeats an address of an action that is typed without its list', async () => {
+  it.each([
+    ['that is typed without its list', { ...HALL, secret_urls: ['http://hall.example/on'] }],
+    ['whose address is typed as a key', { secret_urls: { 'http://hall.example/token': true } }],
+  ])('never repeats an address of an action %s', async (_case, typed) => {
     const wrapper = await mountTab()
-    await type(wrapper, 'actions', JSON.stringify({ ...HALL, secret_urls: ['http://hall.example/on'] }))
+    await type(wrapper, 'actions', JSON.stringify(typed))
 
     expect(wrapper.text()).not.toContain('hall.example')
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('keeps an action that reads like the one of a template once its addresses are taken out', async () => {
+    saved = { actions: [HALL] }
+    const { secret_urls: _gone, ...kept } = HALL
+    inherited = { actions: [kept] }
+    const wrapper = await mountTab()
+    await type(wrapper, 'actions', JSON.stringify([kept]))
+    await save(wrapper)
+
+    expect(sent()[0]?.actions).toEqual([{ ...kept, secret_urls: null }])
+  })
+
+  it('holds Save while a list of settings that failed is asked for again', async () => {
+    vi.mocked(getConfigSchema).mockRejectedValueOnce(new Error('no answer'))
+    vi.mocked(getConfigSchema).mockReturnValue(new Promise<ConfigSchema>(() => {}))
+    const wrapper = await mountTab()
+    await press(wrapper, '.toolbar', 'Refresh')
+    await open(wrapper, 'mqtt')
+    await press(wrapper, rowOf('mqtt.server'), 'Reset')
+
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
   })
 
