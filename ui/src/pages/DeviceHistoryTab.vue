@@ -28,10 +28,15 @@
             <ChangeList
               v-if="entry.read?.compared"
               :items="entry.read.settings ?? []"
-              :own="entry.read.own"
+              :own="entry.read.settings?.length ? undefined : entry.read.own"
               :schema="schema"
             />
             <template v-else>{{ entry.read?.first ? 'First read' : 'Read, with no earlier reading to compare with' }}</template>
+            <template #shown>
+              <p v-if="entry.read?.settings?.length && entry.read.own?.length" class="hint">
+                Changed, in the device's own names: {{ entry.read.own.join(', ') }}
+              </p>
+            </template>
           </HistoryRecord>
         </div>
         <div v-else-if="historyLoaded" class="empty-state" data-testid="history-empty">

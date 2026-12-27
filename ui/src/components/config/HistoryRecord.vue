@@ -8,6 +8,7 @@
       </button>
     </div>
     <template v-if="open">
+      <slot name="shown" />
       <ConfigView v-if="isSettings(entry.config)" :config="entry.config" :expand-all="true" />
       <pre v-else-if="entry.config" class="code-view">{{ entry.config }}</pre>
       <div v-else class="empty-state">No configuration was recorded for this change.</div>

@@ -2760,9 +2760,9 @@ paths:
         new_config, changes, changed_by and created_at, with every secret masked. changes lists paths
         in the stored documents. A row with action "import" also has read: first is true where no row of
         the device is older; compared is false where the row holds no earlier reading of the device;
-        settings lists path, expected (the value before) and actual under the names of the typed
-        configuration, secrets masked; own lists changed paths in the device's own names that settings
-        does not hold. A compared read with neither settings nor own found no setting changed.
+        own lists every changed path in the device's own names; settings lists path, expected (the
+        value before) and actual for the changes the typed configuration has a field for, secrets
+        masked. A compared read without own found no setting changed.
       operationId: getConfigHistory
       security:
         - BearerAuth: []

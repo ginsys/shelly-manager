@@ -125,13 +125,18 @@ describe('DeviceHistoryTab', () => {
     expect(reads(wrapper)[0]).not.toContain('First read')
   })
 
-  it('names the changes without a name in the form beside the others', async () => {
+  it('lists the changes under the device\'s own names with Show, beside the names of the form', async () => {
     const read = changed(['led.power_indication', true, false])
-    vi.mocked(getConfigHistory).mockResolvedValue([entry({ ...read, read: { ...read.read, own: ['vendor_mode'] } })] as any)
+    const own = ['led_power_disable', 'vendor_mode']
+    vi.mocked(getConfigHistory).mockResolvedValue([entry({ ...read, read: { ...read.read, own } })] as any)
     const wrapper = await mountTab()
 
     expect(reads(wrapper)[0]).toMatch(/Led › Power indication:/)
-    expect(reads(wrapper)[0]).toContain("Also changed, in the device's own names: vendor_mode")
+    expect(reads(wrapper)[0]).not.toContain('vendor_mode')
+
+    await wrapper.get('[data-testid="history-toggle-11"]').trigger('click')
+
+    expect(reads(wrapper)[0]).toContain("Changed, in the device's own names: led_power_disable, vendor_mode")
   })
 
   it('counts changes without a name in the form too, and shows them on demand', async () => {
@@ -166,7 +171,12 @@ describe('DeviceHistoryTab', () => {
 
     expect(reads(wrapper)).toHaveLength(1)
     expect(reads(wrapper)[0]).toContain('First read')
-    expect(wrapper.get('[data-testid="history-other"] summary').text()).toBe('Other stored records (1)')
+    const other = wrapper.get('[data-testid="history-other"]')
+    expect(other.get('summary').text()).toBe('Other stored records (1)')
+    const rows = other.findAll('[data-testid="history-other-entry"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('import')
+    expect(rows[0].find('[data-testid="history-toggle-11"]').exists()).toBe(true)
   })
 
   it('says where only the newest records are listed', async () => {

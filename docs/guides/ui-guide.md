@@ -172,12 +172,13 @@ record (online while it was seen recently) and whether a difference was found, a
   section **On the device**.
 - **History** (`/devices/:id/history`): two columns.
   - **What was set here**: the versions of the desired configuration, newest first, each with what it changed.
-    **Go back to this** rolls back to a version. **wanted now** marks the newest one where it is what Shelly Manager
+    A new value of a password that was already set is not seen here: the stored versions hold every secret
+    masked. **Go back to this** rolls back to a version. **wanted now** marks the newest one where it is what Shelly Manager
     is set to send; it does not say what the device has.
-  - **What the device had**: the first read and each read that found a change, in the words of the form. Where the
-    form has no name for a change, the device's own name is shown; for a first-generation device this includes a
-    section that the form does not have. **Show** holds everything that the read stored. Only the newest 50 stored
-    records are listed.
+  - **What the device had**: the first read and each read that found a change, in the words of the form. Not every
+    change has a name in the form: **Show** lists each changed setting under the device's own name, above everything
+    that the read stored. Where no change has a name in the form, the row itself shows the device's own names. Only
+    the newest 50 stored records are listed.
   - Anything else that was stored (a template, an edit, settings that a read replaced, a read that changed no setting) is under **Other stored
     records**.
 
