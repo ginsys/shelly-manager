@@ -213,13 +213,14 @@ this device), what the device held when it was last read, and the state. Read it
 beside it. To stop setting a value on this device, empty the box, pick **Inherited** or **Not set**, or press
 **Reset**. A saved password shows as an empty box: type to replace it. Deleting what you typed keeps the saved one;
 **Reset** removes it. A list, and a value that another setting puts there (a port in the server address), has no box.
+Nor has a setting of a channel (a relay, an input, a light): change it with **Show form**, below.
 
 While something is changed, a bar at the foot of the tab names each change, old and new (a password only as "new
 password"), and warns where a Wi-Fi change can cut the device off. **Save only** saves here; nothing is sent to the
 device. **Discard** drops the changes. **Apply Config** is off until one of the two. A save reads the saved settings
 again and is refused when they changed since the page read them; a password changed elsewhere cannot be seen.
 
-Actions, tariffs and settings the form does not know are changed in the card **Device Overrides**: **Show form** opens
+Channels, actions and settings the form does not know are changed in the card **Device Overrides**: **Show form** opens
 the form and the JSON view, and the same bar saves them. While a password typed in a line is not saved, the JSON view,
 which shows clear text, is off. **Clear All** removes everything set on this device.
 

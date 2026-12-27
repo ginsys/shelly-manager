@@ -209,15 +209,6 @@ export function setOverride(body: ConfigBody, inherited: ConfigBody | null | und
   return hasAt(inherited, path) && sameValue(getAt(inherited, path), value) ? deleteAt(body, path) : setAt(body, path, value)
 }
 
-// addressable is true when every list on the way to path can be told apart by id in body.
-export function addressable(body: ConfigBody | null | undefined, path: ConfigPath): boolean {
-  return path.every((key, i) => {
-    if (!isItem(key)) return true
-    const list = getAt(body, path.slice(0, i))
-    return list === undefined || (Array.isArray(list) && listIds(list) !== null)
-  })
-}
-
 export function clone<T>(value: T): T {
   return value === undefined ? value : JSON.parse(JSON.stringify(value))
 }

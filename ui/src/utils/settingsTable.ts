@@ -1,6 +1,6 @@
 import type { ComparisonLine, KeptComparison, LineState } from '@/api/configNew'
 import type { ConfigSchema, SchemaProperty } from '@/api/typedConfig'
-import { formatLabel, formatValue, isItem, itemKey, subtreeApplicable, type ConfigPath } from '@/utils/config-form'
+import { formatLabel, formatValue, subtreeApplicable, type ConfigPath } from '@/utils/config-form'
 import { schemaAt, schemaRoot } from '@/utils/reading'
 
 // The group of the values that are no setting of the model.
@@ -37,7 +37,7 @@ export const valueText = (value: unknown): string => {
 const isPosition = (key: string) => /^\d+$/.test(key)
 
 // "relay.relays.1" for a path inside a channel, '' outside a list.
-function channelOf(path: string): string {
+export function channelOf(path: string): string {
   const keys = path.split('.')
   const at = keys.findIndex(isPosition)
   return at < 1 ? '' : keys.slice(0, at + 1).join('.')
@@ -80,29 +80,17 @@ function schemaPaths(node: SchemaProperty | undefined, path: string, positions: 
   return path ? [path] : []
 }
 
-// The place of one line in the settings a person edits: an item of a list by its id. A line has no box
-// for a channel the device lacks, a setting apply cannot write, a list, or a secret the
-// schema does not call a password, whose box would show it.
-function boxOf(path: string, schema: ConfigSchema | null, channels: Channels, line: ComparisonLine | undefined): Pick<TableRow, 'form' | 'schema'> {
+// The place of one line in the settings a person edits. A line has no box for a section the device
+// lacks, a setting apply cannot write, a list, or a secret the schema does not call a password, whose
+// box would show it. Nor has a setting of a channel, so the walk does not enter a list: a channel's row
+// is known by its place, which a save or a failed read moves under what is typed.
+function boxOf(path: string, schema: ConfigSchema | null, line: ComparisonLine | undefined): Pick<TableRow, 'form' | 'schema'> {
   if (line?.why === 'not_on_device') return {}
+  const form = path.split('.')
   let node: SchemaProperty | undefined = schemaRoot(schema) ?? undefined
-  const form: ConfigPath = []
-  const keys = path.split('.')
-  for (const [at, key] of keys.entries()) {
-    if (isPosition(key)) {
-      const id = channels.get(keys.slice(0, at + 1).join('.'))?.item
-      if (!node?.items?.properties?.id || id === undefined) return {}
-      form.push(itemKey(id))
-      node = node.items
-    } else {
-      node = node?.properties?.[key]
-      form.push(key)
-    }
-  }
+  for (const key of form) node = node?.properties?.[key]
   if (!node || node.properties || node.type === 'array' || !subtreeApplicable(node)) return {}
   if (line?.secret && node.format !== 'password') return {}
-  // The id of an item names it.
-  if (isItem(form[form.length - 2] ?? '') && form[form.length - 1] === 'id') return {}
   return { form, schema: node }
 }
 
@@ -166,7 +154,7 @@ export function tableGroups(
       line,
     }
     if (schema && !node && line?.state === 'not_set') also.push(row)
-    else group(path.split('.')[0], titleOf(path.split('.')[0])).rows.push({ ...row, ...boxOf(path, schema, channels, line) })
+    else group(path.split('.')[0], titleOf(path.split('.')[0])).rows.push({ ...row, ...boxOf(path, schema, line) })
   }
   // Until a reading has been compared, what only it holds has no verdict.
   const reported: LineState = comparison?.read_at ? unlisted : 'not_checked'

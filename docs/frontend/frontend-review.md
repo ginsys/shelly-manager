@@ -260,8 +260,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
 - **A setting is changed in its line** (ginsys/shelly-manager#1067). The lines and the form of the card "Device
   Overrides" write one body, and one bar (`components/config/SettingsChangeBar.vue`) names each change and saves it.
-  A line's box is `ConfigSchemaField` with `bare`; lists, settings apply cannot write, keys the schema does not name
-  and values that another setting puts there have none.
+  A line's box is `ConfigSchemaField` with `bare`; settings of a channel, lists, settings apply cannot write, keys
+  the schema does not name and values that another setting puts there have none. A channel's row is keyed by its
+  place in the list, not by its id, so a box there could move to another channel.
 
 - **Open changes survive a refresh** (ginsys/shelly-manager#855). The page reloads the saved overrides into its body
   only while nothing is changed. If the saved overrides change under open changes (a rollback does this), they are

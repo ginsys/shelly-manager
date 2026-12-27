@@ -146,13 +146,17 @@ async function save(wrapper: VueWrapper<any>) {
 const sent = () => api.setDeviceOverridesNew.mock.calls.map((call) => call[1])
 
 describe('a change made in a line of the settings table', () => {
-  it('saves a channel value under the channel by its number', async () => {
+  it('saves a channel value changed in the form under the channel by its number, and names it in the bar', async () => {
     const { wrapper } = await mountTab()
-    await type(wrapper, 'relay.relays.0.name', 'Porch')
+    await openGroup(wrapper, 'relay')
+    expect(cell(wrapper, 'relay.relays.0.name', 'set').find('input').exists()).toBe(false)
+    await wrapper.findAll('button').find((b) => b.text() === 'Show form')!.trigger('click')
 
-    expect(cell(wrapper, 'relay.relays.0.name', 'state').text()).toBe('Not saved')
+    wrapper.getComponent({ name: 'ConfigEditor' }).vm.$emit('update:modelValue', { ...SAVED, relay: { relays: [{ id: 3, name: 'Porch' }] } })
+    await flushPromises()
+
+    expect(bar(wrapper).text()).toContain('Relay 3 › Name: not set → Porch')
     await save(wrapper)
-
     expect(sent()).toEqual([{ ...SAVED, relay: { relays: [{ id: 3, name: 'Porch' }] } }])
   })
 
@@ -306,8 +310,8 @@ describe('a change made in a line of the settings table', () => {
 
   it('names each box by its setting, and says once that changes are not saved', async () => {
     const { wrapper } = await mountTab()
-    await openGroup(wrapper, 'relay')
-    expect(box(wrapper, 'relay.relays.0.name').attributes('aria-label')).toBe('Relay 3 › Name')
+    await openGroup(wrapper, 'mqtt')
+    expect(box(wrapper, 'mqtt.server').attributes('aria-label')).toBe('MQTT › Server')
     // Two sections can have a "Password": the box and its button say which.
     await openGroup(wrapper, 'wifi')
     expect(box(wrapper, 'wifi.password').attributes('aria-label')).toBe('Wi-Fi › Password')

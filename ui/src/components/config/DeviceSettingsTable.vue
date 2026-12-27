@@ -38,6 +38,9 @@
           <td :class="{ warn: group.differs }">{{ group.state }}</td>
         </tr>
         <template v-if="isOpen(group)">
+          <tr v-if="edit && group.rows.some((row) => channelOf(row.path))">
+            <td colspan="4" class="elsewhere">Change the settings of a channel with Show form.</td>
+          </tr>
           <tr v-for="row in group.rows" :key="row.path" :class="{ differs: row.state === 'differs' }" :data-path="row.path">
             <th scope="row">
               {{ row.name }}
@@ -85,8 +88,8 @@ import { computed, onMounted, ref } from 'vue'
 import type { KeptComparison } from '@/api/configNew'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import ConfigSchemaField from '@/components/config/ConfigSchemaField.vue'
-import { addressable, getAt, pathKey, sameValue, sourceKey, type ConfigBody, type ConfigPath } from '@/utils/config-form'
-import { ALSO_REPORTED, groupState, isPassword, isSetHere, STATE_WORDS, tableGroups, valueText, type TableGroup, type TableRow } from '@/utils/settingsTable'
+import { getAt, pathKey, sameValue, sourceKey, type ConfigBody, type ConfigPath } from '@/utils/config-form'
+import { ALSO_REPORTED, channelOf, groupState, isPassword, isSetHere, STATE_WORDS, tableGroups, valueText, type TableGroup, type TableRow } from '@/utils/settingsTable'
 
 // Every setting of one device: what is set here, what its last reading holds and whether the two
 // agree, as the server judged it. The page keys this table by the device.
@@ -145,8 +148,7 @@ function fromElsewhere(row: TableRow): boolean {
   if ([held, overrides, inherited].some((body) => getAt(body, row.form!) !== undefined)) return false
   return !!row.line && row.line.state !== 'not_set'
 }
-const boxed = (row: TableRow) => !!props.edit && !!row.form && !fromElsewhere(row) &&
-  addressable(props.edit.overrides, row.form) && addressable(props.edit.inherited, row.form)
+const boxed = (row: TableRow) => !!props.edit && !!row.form && !fromElsewhere(row)
 const unsaved = (row: TableRow) => boxed(row) &&
   !sameValue(getAt(props.edit!.overrides, row.form!), getAt(props.edit!.held, row.form!))
 // Whose value the box shows: this device's, or that of the template named.
@@ -268,6 +270,7 @@ tr.differs { background: #fffbeb; }
 .warn { color: #92400e; font-weight: 600; }
 .toggle { border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left; }
 .set-summary { color: #475569; }
+tbody td.elsewhere { padding-left: 24px; font-size: 13px; color: #64748b; }
 .info { width: 18px; height: 18px; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; color: #64748b; font-size: 12px; line-height: 1; cursor: pointer; }
 th code { display: block; font-size: 12px; color: #64748b; }
 th small { display: block; color: #64748b; }
