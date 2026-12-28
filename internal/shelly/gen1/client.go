@@ -440,7 +440,9 @@ func (c *Client) CheckUpdate(ctx context.Context) (*shelly.UpdateInfo, error) {
 		NewVersion:   result.NewVersion,
 		OldVersion:   result.OldVersion,
 		ReleaseNotes: result.ReleaseNotes,
-		Updating:     result.Status == "pending" || result.Status == "updating",
+		// The reference defines neither "pending" nor "updating"; its example has "pending" beside
+		// has_update, a newer version that waits. So only "updating" counts as being installed.
+		Updating: result.Status == "updating",
 	}, nil
 }
 

@@ -20,7 +20,7 @@ const refusal = (status: number, message: string) => ({
   response: { status, data: { success: false, error: { code: 'X', message } } },
 })
 
-const asked = 'The update was asked for. Waiting for the device to report the new version. This can take up to 5 minutes.'
+const asked = 'The update was asked for. Waiting for the device to report the new version. This can take about 5 minutes.'
 
 function open(): VueWrapper {
   return mount(FirmwareRow, { props: { device } })
@@ -72,7 +72,7 @@ describe('the firmware line', () => {
     const w = open()
     await press(w, 'Check for update')
     expect(w.text()).toContain('1.0.3 (2023-10-31)')
-    expect(w.text()).toContain('The device finds no newer firmware.')
+    expect(w.text()).toContain('The device knows of no newer firmware.')
     expect(readFirmware).toHaveBeenCalledWith(7, true)
     expect(button(w, 'Update firmware')).toBeUndefined()
   })
@@ -83,7 +83,7 @@ describe('the firmware line', () => {
     await press(w, 'Check for update')
     expect(w.text()).toContain('The device could not be read, so nothing is known about newer firmware.')
     expect(w.text()).toContain('did not answer')
-    expect(w.text()).not.toContain('finds no newer')
+    expect(w.text()).not.toContain('no newer firmware.')
   })
 
   it('asks before it updates, and Cancel sends nothing', async () => {
@@ -103,7 +103,7 @@ describe('the firmware line', () => {
     vi.mocked(startFirmwareUpdate).mockReturnValue(new Promise(() => {}))
     const w = open()
     await update(w)
-    expect(startFirmwareUpdate).toHaveBeenCalledExactlyOnceWith(7, NEW)
+    expect(startFirmwareUpdate).toHaveBeenCalledExactlyOnceWith(7, OLD, NEW)
     expect(button(w, 'Update firmware')).toBeUndefined()
     expect(button(w, 'Check for update')!.attributes('disabled')).toBeDefined()
     w.unmount()
@@ -155,7 +155,7 @@ describe('the firmware line', () => {
     await pass(4.8)
     expect(w.text()).not.toContain('Not updated')
     await pass(1)
-    expect(w.text()).toContain('Not updated. The device still has 1.5.0 (2019-05-16) and works as before. You can try again.')
+    expect(w.text()).toContain('Not updated. The device still answers and has 1.5.0 (2019-05-16). You can try again.')
     expect(readDeviceSettings).not.toHaveBeenCalled()
     expect(startFirmwareUpdate).toHaveBeenCalledOnce()
     const reads = vi.mocked(readFirmware).mock.calls.length
@@ -180,6 +180,28 @@ describe('the firmware line', () => {
     expect(w.text()).toContain('Not known: the device still says that it is updating. Wait, then press Check for update.')
   })
 
+  it('does not end on a changed version while the device still says that it is updating', async () => {
+    const w = open()
+    await update(w)
+    vi.mocked(readFirmware).mockResolvedValue({ version: NEW, updating: true })
+    await pass(1)
+    expect(w.text()).not.toContain('Updated to')
+    expect(readDeviceSettings).not.toHaveBeenCalled()
+    await pass(5)
+    expect(w.text()).toContain('Not known: the device still says that it is updating.')
+  })
+
+  it('keeps an end reached while the page was closed until it has been shown', async () => {
+    const w = open()
+    await update(w)
+    w.unmount()
+    await pass(6)
+    const back = open()
+    expect(back.text()).toContain('Not updated.')
+    back.unmount()
+    expect(open().text()).not.toContain('Not updated.')
+  })
+
   it('follows an update whose answer was lost, and shows no error first', async () => {
     vi.mocked(startFirmwareUpdate).mockRejectedValue(new Error('Network Error'))
     const w = open()
@@ -199,6 +221,19 @@ describe('the firmware line', () => {
     const reads = vi.mocked(readFirmware).mock.calls.length
     await pass(6)
     expect(readFirmware).toHaveBeenCalledTimes(reads)
+  })
+
+  it('says which version the device has where that is no longer the agreed one', async () => {
+    vi.mocked(startFirmwareUpdate).mockRejectedValue({
+      response: { status: 409, data: { success: false, error: {
+        code: 'FIRMWARE_CHANGED', message: 'The device now has x', details: { version: '20210101-000000/v1.9.4' },
+      } } },
+    })
+    const w = open()
+    await update(w)
+    expect(w.text()).toContain('Nothing was sent. The device now has 1.9.4 (2021-01-01).')
+    expect(w.find('[title="20210101-000000/v1.9.4"]').exists()).toBe(true)
+    expect(button(w, 'Update firmware')).toBeUndefined()
   })
 
   it('shows a refused login at once and follows nothing', async () => {

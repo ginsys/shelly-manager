@@ -3,10 +3,12 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +27,7 @@ type firmwarePlug struct {
 	offered string
 	status  string                                       // of /ota, first generation
 	answer  func(w http.ResponseWriter, r *http.Request) // to the update request
+	onOffer func()                                       // runs as the device is asked what it offers
 
 	mu      sync.Mutex
 	updates int // update requests received
@@ -32,7 +35,9 @@ type firmwarePlug struct {
 }
 
 func newFirmwarePlug(gen int) *firmwarePlug {
-	return &firmwarePlug{gen: gen, mac: "68C63A123456", version: oldVersion, offered: newVersion, status: "idle"}
+	// "pending" beside has_update is how a first-generation device with a waiting update answers in
+	// the reference's example. The reference defines neither word.
+	return &firmwarePlug{gen: gen, mac: "68C63A123456", version: oldVersion, offered: newVersion, status: "pending"}
 }
 
 func (p *firmwarePlug) counts() (updates, checks int) {
@@ -77,6 +82,9 @@ func (p *firmwarePlug) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = fmt.Fprintf(w, `{"status":%q,"has_update":%v,"new_version":%q,"old_version":%q}`,
 			p.status, p.offered != "", offered, p.version)
+		if p.onOffer != nil {
+			p.onOffer()
+		}
 	case r.URL.Path == "/rpc":
 		var call struct{ Method string }
 		_ = json.NewDecoder(r.Body).Decode(&call)
@@ -85,6 +93,9 @@ func (p *firmwarePlug) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprintf(w, `{"id":1,"result":%s}`, info)
 		case "Shelly.CheckForUpdate":
 			p.count(&p.checks)
+			if p.onOffer != nil {
+				defer p.onOffer()
+			}
 			if p.offered == "" {
 				_, _ = fmt.Fprint(w, `{"id":1,"result":{}}`)
 				return
@@ -132,6 +143,7 @@ func TestReadFirmware(t *testing.T) {
 			checked, err := service.ReadFirmware(context.Background(), id, true)
 			require.NoError(t, err)
 			assert.Equal(t, oldVersion, checked.Version)
+			assert.False(t, checked.Updating, "a waiting update is not one that is being installed")
 			require.NotNil(t, checked.Offered)
 			assert.Equal(t, newVersion, checked.Offered.Version)
 			updates, checks := plug.counts()
@@ -168,7 +180,7 @@ func TestStartFirmwareUpdate_AsksOnce(t *testing.T) {
 				plug.answer = answer
 				service, id := storedPlug(t, plug)
 
-				require.NoError(t, service.StartFirmwareUpdate(context.Background(), id, newVersion))
+				require.NoError(t, service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion))
 
 				updates, _ := plug.counts()
 				assert.Equal(t, 1, updates)
@@ -179,7 +191,7 @@ func TestStartFirmwareUpdate_AsksOnce(t *testing.T) {
 			plug.answer = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }
 			service, id := storedPlug(t, plug)
 
-			err := service.StartFirmwareUpdate(context.Background(), id, newVersion)
+			err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
 
 			assert.True(t, shelly.IsAuthError(err), "%v", err)
 			updates, _ := plug.counts()
@@ -188,9 +200,58 @@ func TestStartFirmwareUpdate_AsksOnce(t *testing.T) {
 	}
 }
 
+// A start that arrives while one runs is refused, not queued behind it: the first ends soon, and
+// the device may still offer the same version.
+func TestStartFirmwareUpdate_ASecondWhileOneRuns(t *testing.T) {
+	for _, gen := range []int{1, 2} {
+		t.Run(fmt.Sprintf("generation %d", gen), func(t *testing.T) {
+			arrived := make(chan struct{})
+			var once sync.Once
+			plug := newFirmwarePlug(gen)
+			plug.answer = func(w http.ResponseWriter, _ *http.Request) {
+				once.Do(func() { close(arrived) })
+				time.Sleep(200 * time.Millisecond)
+				_, _ = fmt.Fprint(w, `{"id":1}`)
+			}
+			service, id := storedPlug(t, plug)
+			first := make(chan error, 1)
+			go func() { first <- service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion) }()
+			select {
+			case <-arrived:
+			case err := <-first:
+				t.Fatalf("the first start ended without asking the device: %v", err)
+			}
+
+			err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
+
+			assert.ErrorIs(t, err, configuration.ErrApplyInProgress)
+			require.NoError(t, <-first)
+			updates, _ := plug.counts()
+			assert.Equal(t, 1, updates)
+		})
+	}
+}
+
+// The address can change hands while the offer is read.
+func TestStartFirmwareUpdate_AnotherDeviceAfterTheOfferRead(t *testing.T) {
+	for _, gen := range []int{1, 2} {
+		t.Run(fmt.Sprintf("generation %d", gen), func(t *testing.T) {
+			plug := newFirmwarePlug(gen)
+			plug.onOffer = func() { plug.mac = "AABBCC000000" }
+			service, id := storedPlug(t, plug)
+
+			err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
+
+			assert.ErrorIs(t, err, configuration.ErrDeviceIdentity)
+			updates, _ := plug.counts()
+			assert.Zero(t, updates)
+		})
+	}
+}
+
 func TestStartFirmwareUpdate_SendsNothing(t *testing.T) {
 	lockHeld := func(t *testing.T, s *ShellyService, id uint) {
-		unlock, err := s.ConfigSvc.ConfigurationSvc.LockDevice(context.Background(), id, time.Second)
+		unlock, _, err := s.ConfigSvc.ConfigurationSvc.LockDevice(context.Background(), id, time.Second)
 		require.NoError(t, err)
 		t.Cleanup(unlock)
 	}
@@ -224,12 +285,62 @@ func TestStartFirmwareUpdate_SendsNothing(t *testing.T) {
 					test.before(t, service, id)
 				}
 
-				err := service.StartFirmwareUpdate(context.Background(), id, newVersion)
+				err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
 
 				assert.ErrorIs(t, err, test.want)
 				updates, _ := plug.counts()
 				assert.Zero(t, updates)
 			})
 		}
+	}
+}
+
+// The lock against the other replicas can be gone by the time the device is to be asked.
+func TestStartFirmwareUpdate_TheLockLostBeforeTheSend(t *testing.T) {
+	take := firmwareLock
+	t.Cleanup(func() { firmwareLock = take })
+	for _, gen := range []int{1, 2} {
+		t.Run(fmt.Sprintf("generation %d", gen), func(t *testing.T) {
+			var lost atomic.Bool
+			firmwareLock = func(s *configuration.ConfigurationService, ctx context.Context, id uint, wait time.Duration,
+			) (func(), func() error, error) {
+				release, _, err := take(s, ctx, id, wait)
+				return release, func() error {
+					if lost.Load() {
+						return errors.New("the database session is gone")
+					}
+					return nil
+				}, err
+			}
+			plug := newFirmwarePlug(gen)
+			plug.onOffer = func() { lost.Store(true) }
+			service, id := storedPlug(t, plug)
+
+			err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
+
+			assert.ErrorIs(t, err, ErrFirmwareLockLost)
+			updates, _ := plug.counts()
+			assert.Zero(t, updates)
+		})
+	}
+}
+
+// Agreed to from one version, the update is not asked of a device that has another by now.
+func TestStartFirmwareUpdate_TheInstalledVersionChanged(t *testing.T) {
+	const since = "20200101-000000/v1.9.0"
+	for _, gen := range []int{1, 2} {
+		t.Run(fmt.Sprintf("generation %d", gen), func(t *testing.T) {
+			plug := newFirmwarePlug(gen)
+			plug.version = since
+			service, id := storedPlug(t, plug)
+
+			err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
+
+			var changed *FirmwareChangedError
+			require.ErrorAs(t, err, &changed)
+			assert.Equal(t, since, changed.Now.Version)
+			updates, _ := plug.counts()
+			assert.Zero(t, updates)
+		})
 	}
 }

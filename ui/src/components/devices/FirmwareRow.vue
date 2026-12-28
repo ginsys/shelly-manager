@@ -26,7 +26,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Device } from '../../api/types'
 import { datedVersion, shortVersion } from '../../utils/firmwareLabel'
 import { checkFirmwareOf, firmwareStateOf, firmwareStates, updateFirmwareOf } from './firmwareUpdate'
@@ -34,8 +34,11 @@ import { checkFirmwareOf, firmwareStateOf, firmwareStates, updateFirmwareOf } fr
 // The page makes one of these per device.
 const props = defineProps<{ device: Device }>()
 
-// The result of a check or an update that ended on an earlier visit is not shown again.
-if (!firmwareStateOf(props.device.id)?.busy) firmwareStates.value.delete(props.device.id)
+// A result that was on the page is not shown again on a later visit. One reached while the page was
+// closed stays until it has been.
+onBeforeUnmount(() => {
+  if (!firmwareStateOf(props.device.id)?.busy) firmwareStates.value.delete(props.device.id)
+})
 
 const state = computed(() => firmwareStateOf(props.device.id))
 const shown = computed(() =>

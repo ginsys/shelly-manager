@@ -30,8 +30,8 @@ func (h *Handler) GetDeviceFirmware(w http.ResponseWriter, r *http.Request) {
 	h.responseWriter().WriteSuccess(w, r, firmware)
 }
 
-// StartFirmwareUpdate handles POST /api/v1/devices/{id}/firmware/update. The body names the offered
-// version that the caller agreed to.
+// StartFirmwareUpdate handles POST /api/v1/devices/{id}/firmware/update. The body names the installed
+// version and the offered one, as the caller agreed to them.
 func (h *Handler) StartFirmwareUpdate(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
 	if err != nil {
@@ -39,13 +39,14 @@ func (h *Handler) StartFirmwareUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		From    string `json:"from"`
 		Version string `json:"version"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Version == "" {
-		h.responseWriter().WriteValidationError(w, r, "Version is required")
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.From == "" || req.Version == "" {
+		h.responseWriter().WriteValidationError(w, r, "From and version are required")
 		return
 	}
-	if err := h.Service.StartFirmwareUpdate(r.Context(), uint(id), req.Version); err != nil {
+	if err := h.Service.StartFirmwareUpdate(r.Context(), uint(id), req.From, req.Version); err != nil {
 		h.writeFirmwareError(w, r, id, err)
 		return
 	}
@@ -55,7 +56,14 @@ func (h *Handler) StartFirmwareUpdate(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) writeFirmwareError(w http.ResponseWriter, r *http.Request, id uint64, err error) {
 	h.logger.WithFields(map[string]any{"device_id": id, "error": err.Error()}).Warn("Firmware request failed")
 	var refusal string
+	var changed *service.FirmwareChangedError
 	switch {
+	case errors.As(err, &changed):
+		h.responseWriter().WriteError(w, r, http.StatusConflict, "FIRMWARE_CHANGED",
+			"The device now has "+changed.Now.Version, changed.Now)
+		return
+	case errors.Is(err, service.ErrFirmwareLockLost):
+		refusal = "Try again in a moment"
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		h.responseWriter().WriteError(w, r, http.StatusNotFound, apiresp.ErrCodeNotFound, "Device not found", nil)
 		return
