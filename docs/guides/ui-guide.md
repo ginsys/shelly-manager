@@ -129,9 +129,9 @@ The page reads the list when you open it or return to it, and on **Refresh**.
 #### Check all devices
 
 **Check all devices** on the Devices page reads every device in the list once, five at a time. Where saved settings
-were sent to a device, what it reads is compared with them. It changes nothing on a device. It tries the login stored
-for a device, or else the configured one, as a search does, and it asks you for none. A device whose settings were
-read, or that asks for a login, counts as seen; one that gives no answer is not marked offline.
+were sent to a device, what it reads is compared with them. It changes nothing on a device. For a device recorded as
+asking for a login, it uses the stored one, or else tries the configured one, and it asks you for none. A device whose
+settings were read, or that asks for a login, counts as seen; one that gives no answer is not marked offline.
 
 The page shows how far the check is, and the list reloads when it ends. The line then says when the check finished, how
 many of the devices it checked and how many it could not. Somebody who leaves the page and comes back sees the same. A
@@ -144,7 +144,7 @@ Where the check could not read a device, the **Saved settings** column says why,
   login, or the password you enter.
 - **Login refused**: the device refused the configured login.
 - **Saved login refused**: the device refused its stored login. Change it on the device's page.
-- **Could not be read**: open the device and read its settings; where that names no cause, see the server log.
+- **Could not be read**: open the device and read its settings.
 
 These words take the place of **In sync** and of the **Sent to device** words. A device that is **Drifted**, **Not sent
 yet** or **None** keeps that word, and the reason follows it, for example "Drifted, 2 settings, checked 3 days ago; no

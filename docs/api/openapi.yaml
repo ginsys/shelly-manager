@@ -5094,9 +5094,9 @@ paths:
       description: >-
         Starts a check in the background: every device in the list is read once, and where saved
         settings were sent to a device, the reading is compared with them. It writes nothing to a
-        device and takes no body. It sends the login stored for a device, or else the configured one,
-        as a search does. GET /api/v1/discover says how far it is, and GET /api/v1/devices says per
-        device what it could not read.
+        device and takes no body. For a device recorded as asking for a login, it uses the stored
+        one, or else tries the configured one. GET /api/v1/discover says how far it is, and
+        GET /api/v1/devices says per device what it could not read.
       operationId: checkDevices
       security:
         - BearerAuth: []
