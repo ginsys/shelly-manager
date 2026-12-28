@@ -227,8 +227,8 @@ onBeforeUnmount(() => {
   clearTimeout(timer)
 })
 
-// `dialog` says that the search dialog covers the page.
-defineExpose({ open, check, running, dialog })
+// `dialog` says that the search dialog covers the page; `read` asks for the last run again.
+defineExpose({ open, check, read, running, dialog })
 </script>
 
 <style scoped>

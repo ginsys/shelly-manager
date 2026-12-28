@@ -188,17 +188,22 @@ func TestDeviceCheck_AHeldDeviceDoesNotStopTheOthers(t *testing.T) {
 	}
 }
 
-// At most checkWorkers devices are read at once, and no device gets two requests at once.
+// Several devices are read at once and at most five, each gets one request at a time, and its
+// settings are asked once.
 func TestDeviceCheck_ReadsAFewAtATimeAndOneRequestPerDevice(t *testing.T) {
 	db := createTestDB(t)
 	service := NewService(db, createTestConfig())
 	var all flight
 	var one []*flight
+	var settings [13]atomic.Int32
 	for i := 1; i <= 13; i++ {
 		own := &flight{}
 		one = append(one, own)
 		mac := fmt.Sprintf("0200000000%02d", i)
-		plugDevice(t, db, plug(t, mac, func(*http.Request) {
+		plugDevice(t, db, plug(t, mac, func(r *http.Request) {
+			if r.URL.Path == "/settings" {
+				settings[i-1].Add(1)
+			}
 			all.enter()
 			defer all.leave()
 			own.enter()
@@ -212,12 +217,15 @@ func TestDeviceCheck_ReadsAFewAtATimeAndOneRequestPerDevice(t *testing.T) {
 	if last.Found != 13 || last.ReadDone != 13 || len(last.Problems) != 0 {
 		t.Errorf("found %d, read %d, problems %v", last.Found, last.ReadDone, last.Problems)
 	}
-	if most := all.most.Load(); most != checkWorkers {
-		t.Errorf("%d requests ran at once, want %d", most, checkWorkers)
+	if most := all.most.Load(); most < 2 || most > 5 {
+		t.Errorf("%d requests ran at once, want more than 1 and at most 5", most)
 	}
 	for i, own := range one {
 		if most := own.most.Load(); most != 1 {
 			t.Errorf("device %d had %d requests at once, want 1", i+1, most)
+		}
+		if n := settings[i].Load(); n != 1 {
+			t.Errorf("device %d was asked for its settings %d times, want 1", i+1, n)
 		}
 	}
 }

@@ -374,13 +374,8 @@ func (h *Handler) GetDevices(w http.ResponseWriter, r *http.Request) {
 	if start != 0 || end != total {
 		pageDevices = devices[start:end]
 	}
-	// Only the devices of this answer are compared with their stored readings, before the
-	// secrets are masked.
-	checks, err := h.settingsChecks(pageDevices)
-	if err != nil {
-		h.responseWriter().WriteInternalError(w, r, err)
-		return
-	}
+	// Failures before readings: a reading stored in between then leaves an old failure beside the new
+	// word, never a cleared failure beside an old "In sync".
 	// A server built without the device service runs no check, so it has no failures to add.
 	var failures map[uint]database.SearchProblem
 	if h.Service != nil {
@@ -388,6 +383,13 @@ func (h *Handler) GetDevices(w http.ResponseWriter, r *http.Request) {
 			h.responseWriter().WriteInternalError(w, r, err)
 			return
 		}
+	}
+	// Only the devices of this answer are compared with their stored readings, before the
+	// secrets are masked.
+	checks, err := h.settingsChecks(pageDevices)
+	if err != nil {
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
 	}
 	// The saved secrets inside Settings, Overrides and DesiredConfig never leave the API.
 	answer := make([]listedDevice, len(pageDevices))
