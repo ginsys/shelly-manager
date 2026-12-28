@@ -205,6 +205,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   runs. The state is one database row, so every server answers alike. The password goes in the request and is not
   kept by the page. A search started by `shelly-manager discover` is not recorded and does not show.
 
+- **Check all devices** (ginsys/shelly-manager#1112) uses the same component, row and poll:
+  `POST /api/v1/devices/check` starts it, and `kind` in `GET /api/v1/discover` says which of the two ran last.
+
 - **Drift schedules run only when the scheduler is on, and the page now says whether it is.** The
   scheduler is off by default (`drift.scheduler_enabled`). The create, update, toggle and run-list
   routes work (ginsys/shelly-manager#279). The page reads `GET /api/v1/config/drift-scheduler` and,
@@ -328,9 +331,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   withholds staging (ginsys/shelly-manager#748). Export to the device was retired in favour of apply (ginsys/shelly-manager#604).
 - **The devices page reads the whole list** in one request (`listDevices({ all: true })`) and applies
   filter, search, sort and pages in the browser, in that order (`stores/devices.ts`). Its **Saved settings**
-  column reads `config_applied`, `desired_config` and `settings_check` of each row
+  column reads `config_applied`, `desired_config`, `settings_check` and `check_failed` of each row
   (`utils/settingsSent.ts`), and a line above the table counts and filters the devices whose settings
-  were not sent and the drifted ones (ginsys/shelly-manager#1112).
+  were not sent, the drifted ones and those that could not be checked (ginsys/shelly-manager#1112).
 - **No component has a `template` text**: the built app has no template compiler, so it renders nothing
   there (ginsys/shelly-manager#1110). `src/__tests__/noTemplateStrings.test.ts` fails on a `template:`
   that is written as a text in a source file.

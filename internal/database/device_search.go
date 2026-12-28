@@ -21,10 +21,12 @@ const (
 	ProblemNotSaved = "not_saved"
 )
 
-// What a running search is doing.
+// What a running search is doing. SearchChecking is the phase of a check of all devices, which uses
+// the same row and keeps the phase after its end: it is what tells a check from a search.
 const (
 	SearchScanning = "scanning"
 	SearchReading  = "reading"
+	SearchChecking = "checking"
 )
 
 // What a search reads as.
@@ -40,19 +42,26 @@ const (
 // stopped, and another one may take its place.
 const SearchStaleAfter = 30 * time.Second
 
-// deviceSearchID is the id of the one row.
-const deviceSearchID = 1
+// deviceSearchID is the id of the row of the run. lastCheckID is the id of the row that keeps the
+// last finished check of all devices, which the next search would otherwise overwrite.
+const (
+	deviceSearchID = 1
+	lastCheckID    = 2
+)
 
-// SearchProblem is a found device whose settings a search could not read.
+// SearchProblem is a device whose settings a search or a check could not read.
 type SearchProblem struct {
 	DeviceID uint   `json:"device_id"`
 	Name     string `json:"name"`
 	IP       string `json:"ip"`
 	Reason   string `json:"reason"`
+	// At is when a check began to read the device, in Unix milliseconds; a search leaves it 0.
+	At int64 `json:"at,omitempty"`
 }
 
-// DeviceSearch is the last search for devices. It is one row, so that every server on the database
-// answers alike and runs one search at a time (ginsys/shelly-manager#1030). It holds no login.
+// DeviceSearch is the last search for devices or check of all devices. The run is one row, so that
+// every server on the database answers alike and runs one at a time (ginsys/shelly-manager#1030).
+// It holds no login.
 // The times are Unix milliseconds on the database's clock (DatabaseTime), so the clocks of the
 // servers do not count; EndedAt is 0 while the search has not ended.
 type DeviceSearch struct {
@@ -127,10 +136,27 @@ func SaveDeviceSearch(db *gorm.DB, search *DeviceSearch, now time.Time) (bool, e
 	return result.RowsAffected == 1, provider.SealOperationError(result.Error)
 }
 
-// LastDeviceSearch returns the last search, and one that reads as never run before the first.
+// SaveLastCheck keeps a finished check of all devices, in place of the one kept before.
+func SaveLastCheck(db *gorm.DB, check DeviceSearch) error {
+	check.ID = lastCheckID
+	err := ownStatement(db).Clauses(clause.OnConflict{UpdateAll: true}).Create(&check).Error
+	return provider.SealOperationError(err)
+}
+
+// LastCheck returns the last finished check of all devices, and an empty one before the first.
+func LastCheck(db *gorm.DB) (*DeviceSearch, error) {
+	return runRow(db, lastCheckID)
+}
+
+// LastDeviceSearch returns the last run, and one that reads as never run before the first.
 func LastDeviceSearch(db *gorm.DB) (*DeviceSearch, error) {
+	return runRow(db, deviceSearchID)
+}
+
+// runRow reads one row, and gives an empty one where there is none.
+func runRow(db *gorm.DB, id int) (*DeviceSearch, error) {
 	var search DeviceSearch
-	err := ownStatement(db).Where("id = ?", deviceSearchID).Take(&search).Error
+	err := ownStatement(db).Where("id = ?", id).Take(&search).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return &DeviceSearch{}, nil
 	}

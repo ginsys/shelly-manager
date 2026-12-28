@@ -227,6 +227,25 @@ func (s *Service) CheckKeptReadings(devices []ListedDevice) (map[uint]*SettingsC
 	return checks, nil
 }
 
+// ReadingTimes gives, for each of the devices that has a stored reading, when it was read.
+func (s *Service) ReadingTimes(ids []uint) (map[uint]time.Time, error) {
+	var rows []DeviceConfig
+	err := s.db.Select("device_id", "sync_status", "last_synced").Where("device_id IN ?", ids).Order("id").Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to get the times of the stored readings: %w", err)
+	}
+	read := make(map[uint]time.Time, len(rows))
+	seen := make(map[uint]bool, len(rows))
+	// As GetDeviceConfig does, the first row of a device is its reading.
+	for _, row := range rows {
+		if !seen[row.DeviceID] && row.SyncStatus == "synced" && row.LastSynced != nil {
+			read[row.DeviceID] = *row.LastSynced
+		}
+		seen[row.DeviceID] = true
+	}
+	return read, nil
+}
+
 // logNotCompared logs why nothing was compared. A decoder quotes a number that it cannot hold, so
 // that value is left out.
 func (s *Service) logNotCompared(deviceID uint, err error) {

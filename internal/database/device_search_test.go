@@ -82,6 +82,22 @@ func checkDeviceSearch(t *testing.T, targets []upgradeTarget) {
 			read, err = LastDeviceSearch(first)
 			require.NoError(t, err)
 			assert.Equal(t, SearchDone, read.Status(late.Add(time.Hour)), "an ended search stays done")
+			// The kept check is a row of its own: a second one replaces it, and the run does not see it.
+			kept, err := LastCheck(second)
+			require.NoError(t, err)
+			require.Empty(t, kept.RunID, "no check was kept yet")
+			require.NoError(t, SaveLastCheck(first, DeviceSearch{RunID: "old", Found: 9}))
+			problem := SearchProblem{DeviceID: 7, Reason: ProblemNoAnswer, At: late.UnixMilli()}
+			require.NoError(t, SaveLastCheck(first, DeviceSearch{RunID: "kept", Problems: []SearchProblem{problem}}))
+			kept, err = LastCheck(second)
+			require.NoError(t, err)
+			require.Equal(t, "kept", kept.RunID)
+			require.Zero(t, kept.Found)
+			require.Equal(t, []SearchProblem{problem}, kept.Problems)
+			run, err := LastDeviceSearch(second)
+			require.NoError(t, err)
+			require.Equal(t, "two", run.RunID)
+
 			claimed, err = ClaimDeviceSearch(first, &DeviceSearch{RunID: "three"}, late.Add(time.Second))
 			require.NoError(t, err)
 			require.True(t, claimed, "an ended search gives way at once")

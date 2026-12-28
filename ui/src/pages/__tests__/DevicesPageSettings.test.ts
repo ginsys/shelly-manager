@@ -362,6 +362,85 @@ describe('Devices page: the devices that still need their settings sent', () => 
   })
 })
 
+// A check made `minutes` ago that could not read the device.
+const failed = (reason: string = 'no_answer', minutes = 5) => ({
+  at: new Date(Date.now() - minutes * 60_000).toISOString(),
+  reason: reason as never
+})
+
+const failedToggle = (w: VueWrapper) => w.get('[data-testid="failed-toggle"]')
+
+describe('Devices page: the devices that the last check could not read', () => {
+  it('says why in place of good news, each with what it means', async () => {
+    const w = await mountPage([
+      device(1, { settings_check: check(0), check_failed: failed() }),
+      device(2, { check_failed: failed('login_needed') }),
+      device(3, { settings_check: check(0, 2 * 1440), check_failed: failed('login_refused') }),
+      device(4, { settings_check: { ...check(0), reason: 'Nothing to compare.' }, check_failed: failed('stored_login_refused') }),
+      device(5, { check_failed: failed('read_failed') })
+    ])
+
+    expect(cells(w).map((c) => c.text())).toEqual([
+      'No answer, checked 5 minutes ago',
+      'Login needed, checked 5 minutes ago',
+      'Login refused, checked 5 minutes ago',
+      'Saved login refused, checked 5 minutes ago',
+      'Could not be read, checked 5 minutes ago'
+    ])
+    const titles = cells(w).map((c) => c.find('[title]').attributes('title'))
+    expect(titles[0]).toContain(': the device did not answer the check.')
+    expect(titles[1]).toContain('Search for devices again with its password.')
+    expect(titles[2]).toContain('the device refused the configured login.')
+    expect(titles[3]).toContain("Change it on the device's page.")
+    expect(titles[4]).toContain("Open the device and read its settings to see why.")
+    expect(line(w).text()).toContain('5 could not be checked')
+  })
+
+  // A difference stays shown: the failure is added behind it, and the device keeps its count.
+  it('keeps a drifted and a not sent device in both counts and both filters', async () => {
+    const w = await mountPage([
+      device(1, { settings_check: check(2, 3 * 1440), check_failed: failed() }),
+      device(2, { config_applied: false, check_failed: failed() }),
+      device(3, { desired_config: '', check_failed: failed() }),
+      device(4)
+    ])
+
+    expect(cells(w).map((c) => c.text()).slice(0, 3)).toEqual([
+      'Drifted, 2 settings, checked 3 days ago; no answer 5 minutes ago',
+      'Not sent yet; no answer 5 minutes ago',
+      'None; no answer 5 minutes ago'
+    ])
+    expect(cells(w)[0].find('[title]').attributes('title')).toContain('did not answer the check.')
+    expect(line(w).text()).toContain('1 not sent yet')
+    expect(line(w).text()).toContain('1 drifted')
+    expect(line(w).text()).toContain('3 could not be checked')
+
+    await driftedToggle(w).trigger('click')
+    expect(names(w)).toEqual(['Dev 01'])
+    await toggle(w).trigger('click')
+    expect(names(w)).toEqual(['Dev 02'])
+    await failedToggle(w).trigger('click')
+    expect(names(w)).toEqual(['Dev 01', 'Dev 02', 'Dev 03'])
+
+    await refresh(w, [device(1), device(2)])
+    expect(rows(w)).toHaveLength(2)
+    expect(w.find('[data-testid="failed-toggle"]').exists()).toBe(false)
+  })
+
+  it('sorts a failed check right after the drifted devices', async () => {
+    const w = await mountPage([
+      device(1),
+      device(2, { settings_check: check(0), check_failed: failed() }),
+      device(3, { settings_check: check(1) }),
+      device(4, { config_applied: false })
+    ])
+
+    await header(w, 'settings').get('button').trigger('click')
+
+    expect(names(w)).toEqual(['Dev 04', 'Dev 03', 'Dev 02', 'Dev 01'])
+  })
+})
+
 describe('Devices page: search, sort and pages over the whole list', () => {
   it('finds a device of the second page, from the first page', async () => {
     const w = await mountPage(fleet(30))

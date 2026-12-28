@@ -17,10 +17,11 @@ export interface SearchProblem {
   reason: SearchProblemReason
 }
 
-// The last search for devices, of any server on the database.
+// The last search for devices or check of all devices, of any server on the database.
 export interface DeviceSearch {
+  kind?: 'search' | 'check'
   status: 'never' | 'running' | 'done' | 'stopped' | 'failed'
-  phase?: 'scanning' | 'reading'
+  phase?: 'scanning' | 'reading' | 'checking'
   ended_at?: string
   networks: string[]
   configured_networks: string[]
@@ -37,6 +38,16 @@ export async function getDeviceSearch(): Promise<DeviceSearch> {
     throw new Error(res.data.error?.message || 'The state of the search could not be read')
   }
   return res.data.data
+}
+
+// startDeviceCheck starts a check of all devices: each is read, none is written to. It answers true
+// when a search or a check was already running, so that nothing new started.
+export async function startDeviceCheck(): Promise<boolean> {
+  const res = await api.post<APIResponse<{ already_running?: boolean }>>('/devices/check')
+  if (!res.data.success) {
+    throw new Error(res.data.error?.message || 'The check could not be started')
+  }
+  return res.data.data?.already_running === true
 }
 
 // startDeviceSearch starts a search, with the login to try on devices that ask for one. It answers

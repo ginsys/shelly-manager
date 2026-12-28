@@ -1370,14 +1370,18 @@ components:
     DeviceSearch:
       type: object
       properties:
+        kind:
+          type: string
+          enum: [search, check]
+          description: Absent where status is never.
         status:
           type: string
           enum: [never, running, done, stopped, failed]
-          description: stopped means that a running search gave no sign of life for 30 seconds.
+          description: stopped means that a running search or check gave no sign of life for 30 seconds.
         phase:
           type: string
-          enum: [scanning, reading]
-          description: Only while the search runs.
+          enum: [scanning, reading, checking]
+          description: Only while the search or check runs.
         started_at:
           type: string
           format: date-time
@@ -1404,8 +1408,8 @@ components:
         read:
           type: integer
           description: >-
-            The found devices the search is done with: it has tried to read their settings, or could
-            not save them.
+            The found devices the search or check is done with: it has tried to read their settings,
+            or could not save them. A check counts every device of the list as found, and none as new.
         timed_out:
           type: boolean
           description: The scan ran out of time, so some addresses were not searched.
@@ -1616,7 +1620,7 @@ paths:
                                           type: string
                                           format: date-time
                                           description: >-
-                                            When the reading was made. Absent where the saved
+                                            When the read of the device began. Absent where the saved
                                             settings cannot be read.
                                         differs:
                                           type: integer
@@ -1627,6 +1631,20 @@ paths:
                                             Present where nothing was compared: a fixed sentence
                                             that says why. differs is then 0.
                                       required: [differs]
+                                    check_failed:
+                                      type: object
+                                      description: >-
+                                        Present where the last finished check of all devices could not
+                                        read the device and no reading that began later is stored.
+                                      properties:
+                                        at:
+                                          type: string
+                                          format: date-time
+                                          description: When the check began to read the device.
+                                        reason:
+                                          type: string
+                                          enum: [login_needed, login_refused, stored_login_refused, no_answer, read_failed]
+                                      required: [at, reason]
 
     post:
       tags: [Devices]
@@ -5012,16 +5030,17 @@ paths:
   /api/v1/discover:
     get:
       tags: [Provisioning]
-      summary: Read the last search for devices
+      summary: Read the last search for devices or check of all devices
       description: >-
-        The same answer from every server on one database. data is a DeviceSearch.
+        The same answer from every server on one database. data is a DeviceSearch. A search and a
+        check of all devices share it: kind says which of the two ran last.
       operationId: getDeviceSearch
       security:
         - BearerAuth: []
         - ApiKeyAuth: []
       responses:
         '200':
-          description: The last search, or status "never" before the first one.
+          description: The last search or check, or status "never" before the first one.
           content:
             application/json:
               schema:
@@ -5049,8 +5068,9 @@ paths:
           description: >-
             The discovery has started and runs in the background. The answer does not hold the devices
             it finds. data.status is "discovery_started" and data.message says so in words. One search
-            runs at a time: when data.already_running is true, this request started nothing and its
-            login was not used. GET on the same path says how the search goes.
+            or check of all devices runs at a time: when data.already_running is true, this request
+            started nothing, its login was not used and data.message says which of the two runs. GET on
+            the same path says how the search goes.
           content:
             application/json:
               schema:
@@ -5062,6 +5082,29 @@ paths:
             that does not fit the schema is read as naming no network. JSON nested too deep or with an array
             that is too long is refused too, and a body over the size limit is refused before the schema is
             read: with 413 when its declared length says so.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+
+  /api/v1/devices/check:
+    post:
+      tags: [Devices]
+      summary: Check all devices
+      description: >-
+        Starts a check in the background: every device in the list is read once and compared with its
+        saved settings. It writes nothing to a device and takes no body. It sends the login stored for
+        a device, or else the configured one, as a search does. GET /api/v1/discover says how far it
+        is, and GET /api/v1/devices says per device what it could not read.
+      operationId: checkDevices
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: >-
+            The check has started. When data.already_running is true, this request started nothing: a
+            search or a check already runs, and data.message says which.
           content:
             application/json:
               schema:

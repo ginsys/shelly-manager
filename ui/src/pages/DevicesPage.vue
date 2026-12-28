@@ -40,6 +40,15 @@
       >
         Search for devices
       </button>
+      <button
+        class="primary-button"
+        :disabled="deviceSearch?.running"
+        title="Read every device and compare it with its saved settings. Nothing is changed on a device."
+        data-testid="check-devices-btn"
+        @click="deviceSearch?.check()"
+      >
+        Check all devices
+      </button>
       <button class="primary-button" @click="showCreateDialog = true" data-testid="add-device-btn">
         + Add Device
       </button>
@@ -286,12 +295,14 @@ function ariaSort(key: string) {
   return store.sort.dir === 'asc' ? 'ascending' : 'descending'
 }
 
-// The line above the table: what waits for a send and what differs, each with its filter.
+// The line above the table: what waits for a send, what differs and what the last check could not
+// read, each with its filter.
 const counted = computed(() =>
   (
     [
       { filter: 'not-sent', testid: 'unsent-toggle', words: 'not sent yet', count: store.notSentItems.length },
-      { filter: 'drifted', testid: 'drifted-toggle', words: 'drifted', count: store.driftedItems.length }
+      { filter: 'drifted', testid: 'drifted-toggle', words: 'drifted', count: store.driftedItems.length },
+      { filter: 'check-failed', testid: 'failed-toggle', words: 'could not be checked', count: store.checkFailedItems.length }
     ] as const
   )
     .filter((c) => c.count > 0)

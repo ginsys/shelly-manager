@@ -381,10 +381,21 @@ func (h *Handler) GetDevices(w http.ResponseWriter, r *http.Request) {
 		h.responseWriter().WriteInternalError(w, r, err)
 		return
 	}
+	// A server built without the device service runs no check, so it has no failures to add.
+	var failures map[uint]database.SearchProblem
+	if h.Service != nil {
+		if failures, err = h.Service.CheckFailures(pageDevices); err != nil {
+			h.responseWriter().WriteInternalError(w, r, err)
+			return
+		}
+	}
 	// The saved secrets inside Settings, Overrides and DesiredConfig never leave the API.
 	answer := make([]listedDevice, len(pageDevices))
 	for i, d := range pageDevices {
 		answer[i] = listedDevice{Device: maskDeviceSecrets(d), SettingsCheck: checks[d.ID]}
+		if failed, ok := failures[d.ID]; ok {
+			answer[i].CheckFailed = &checkFailed{At: time.UnixMilli(failed.At).UTC(), Reason: failed.Reason}
+		}
 	}
 
 	// Build pagination meta
@@ -418,6 +429,14 @@ func (h *Handler) GetDevices(w http.ResponseWriter, r *http.Request) {
 type listedDevice struct {
 	database.Device
 	SettingsCheck *configuration.SettingsCheck `json:"settings_check,omitempty"`
+	CheckFailed   *checkFailed                 `json:"check_failed,omitempty"`
+}
+
+// checkFailed says that the last check of all devices could not read a device, and that nothing has
+// read it since.
+type checkFailed struct {
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
 }
 
 // settingsChecks compares the devices with their stored readings. It contacts none of them.

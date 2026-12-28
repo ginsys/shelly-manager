@@ -41,6 +41,14 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 	message := "Device discovery has been initiated in background"
 	if search == nil {
 		message = "A search for devices is already running. This request started nothing."
+		running, err := h.Service.LastDeviceSearch()
+		if err != nil {
+			h.responseWriter().WriteInternalError(w, r, err)
+			return
+		}
+		if running.Phase == database.SearchChecking {
+			message = "A check of the devices is running. Search when it has finished."
+		}
 	} else {
 		// WaitBackground waits for it, so a caller that closes the database never leaves a
 		// discovery running.
@@ -66,8 +74,47 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// CheckDevicesHandler handles POST /api/v1/devices/check: it starts a check of all devices in the
+// background, unless a check or a search already runs. A check reads each device and writes to none.
+// GET /api/v1/discover says how far it is.
+func (h *Handler) CheckDevicesHandler(w http.ResponseWriter, r *http.Request) {
+	check, err := h.Service.StartDeviceCheck()
+	if err != nil {
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
+	}
+	message := "The check of all devices has started"
+	if check == nil {
+		running, err := h.Service.LastDeviceSearch()
+		if err != nil {
+			h.responseWriter().WriteInternalError(w, r, err)
+			return
+		}
+		message = "A search for devices is running. Check the devices when it has finished."
+		if running.Phase == database.SearchChecking {
+			message = "A check was already running."
+		}
+	} else {
+		h.background.Add(1)
+		go func() {
+			defer h.background.Done()
+			last := check()
+			h.logger.WithFields(map[string]any{
+				"devices": last.Found, "not_read": len(last.Problems), "component": "api",
+			}).Info("Check of all devices completed")
+		}()
+	}
+
+	h.responseWriter().WriteSuccess(w, r, map[string]interface{}{
+		"message":         message,
+		"already_running": check == nil,
+	})
+}
+
 // deviceSearchState is what GET /api/v1/discover answers.
 type deviceSearchState struct {
+	// Kind is "search" or "check", and absent before the first run.
+	Kind               string                   `json:"kind,omitempty"`
 	Status             string                   `json:"status"`
 	Phase              string                   `json:"phase,omitempty"`
 	StartedAt          *time.Time               `json:"started_at,omitempty"`
@@ -112,7 +159,15 @@ func (h *Handler) GetDeviceSearch(w http.ResponseWriter, r *http.Request) {
 		TimedOut:           search.TimedOut,
 		Problems:           append([]database.SearchProblem{}, search.Problems...),
 	}
+	// When a check read each device is for the list, which says it per device.
+	for i := range state.Problems {
+		state.Problems[i].At = 0
+	}
 	if state.Status != database.SearchNever {
+		state.Kind = "search"
+		if search.Phase == database.SearchChecking {
+			state.Kind = "check"
+		}
 		state.StartedAt, state.AliveAt, state.EndedAt = at(search.StartedAt), at(search.AliveAt), at(search.EndedAt)
 	}
 	if state.Status == database.SearchRunning {

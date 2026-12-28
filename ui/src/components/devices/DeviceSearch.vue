@@ -1,11 +1,35 @@
 <template>
   <div v-if="shown" class="search-state" role="status" data-testid="search-state">
-    <p v-if="unread" data-testid="search-unread">The state of the search could not be read.</p>
+    <p v-if="unread" data-testid="search-unread">The state of the {{ isCheck ? 'check' : 'search' }} could not be read.</p>
     <p v-if="notUsed !== null" data-testid="search-already-running">
-      A search was already running.<template v-if="notUsed"> The login you entered was not used.</template>
+      <template v-if="isCheck">A check of the devices is running. Search when it has finished.</template>
+      <template v-else>A search was already running.</template>
+      <template v-if="notUsed"> The login you entered was not used.</template>
     </p>
+    <p v-if="checkRefused" data-testid="check-already-running">
+      <template v-if="isCheck">A check was already running.</template>
+      <template v-else>A search for devices is running. Check the devices when it has finished.</template>
+    </p>
+    <p v-if="checkError" class="error" role="alert">{{ checkError }}</p>
 
-    <template v-if="state?.status === 'running'">
+    <template v-if="isCheck">
+      <p v-if="state?.status === 'running'" data-testid="check-running">
+        Checking devices: {{ state.read }} of {{ state.found }}.
+      </p>
+      <!-- Only what the check did. What the devices are now is in the column and the line above the table. -->
+      <p v-else-if="state?.status === 'done'" data-testid="check-result">
+        <template v-if="state.found === 0">Last check finished {{ finished }}: no devices to check.</template>
+        <template v-else>
+          Checked {{ devices(state.found) }} at {{ finished }}.
+          <template v-if="state.problems.length">{{ state.problems.length }} could not be checked.</template>
+          <template v-else>All answered.</template>
+        </template>
+      </p>
+      <p v-else-if="state?.status === 'stopped'">The last check stopped before it finished. Start it again.</p>
+      <p v-else-if="state?.status === 'failed'">The last check failed. See the server log.</p>
+    </template>
+
+    <template v-else-if="state?.status === 'running'">
       <p data-testid="search-running">
         Searching for devices<template v-if="state.networks.length"> on {{ state.networks.join(', ') }}</template>…
       </p>
@@ -77,7 +101,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { getDeviceSearch, startDeviceSearch, type DeviceSearch } from '../../api/discovery'
+import { getDeviceSearch, startDeviceCheck, startDeviceSearch, type DeviceSearch } from '../../api/discovery'
 import { reasons } from './searchReasons'
 
 const emit = defineEmits<{ finished: [] }>()
@@ -92,9 +116,20 @@ const startError = ref('')
 const username = ref('admin')
 const password = ref('')
 
+// Set when the check was pressed while a search or a check ran, and why it did not start.
+const checkRefused = ref(false)
+const checkError = ref('')
+
 const running = computed(() => state.value?.status === 'running')
+// The search and the check of all devices share one state: it says which of the two ran last.
+const isCheck = computed(() => state.value?.kind === 'check')
 const shown = computed(
-  () => unread.value || notUsed.value !== null || (state.value !== null && state.value.status !== 'never'),
+  () =>
+    unread.value ||
+    notUsed.value !== null ||
+    checkRefused.value ||
+    checkError.value !== '' ||
+    (state.value !== null && state.value.status !== 'never'),
 )
 const finished = computed(() => (state.value?.ended_at ? new Date(state.value.ended_at).toLocaleString() : ''))
 const needLogin = computed(
@@ -107,7 +142,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let gone = false
 // Only the answer of the latest read counts.
 let reads = 0
-// A search this page saw running, or started: its end reloads the list.
+// A search or a check that this page saw running, or started: its end reloads the list.
 let awaited = false
 
 async function read() {
@@ -149,6 +184,8 @@ async function start() {
   starting.value = true
   startError.value = ''
   notUsed.value = null
+  checkRefused.value = false
+  checkError.value = ''
   const typed = password.value
   try {
     const already = await startDeviceSearch(username.value, typed)
@@ -167,6 +204,23 @@ async function start() {
   }
 }
 
+async function check() {
+  if (starting.value) return
+  starting.value = true
+  notUsed.value = null
+  checkRefused.value = false
+  checkError.value = ''
+  try {
+    checkRefused.value = await startDeviceCheck()
+  } catch (e: any) {
+    checkError.value = e?.response?.data?.error?.message || e?.message || 'The check could not be started'
+  }
+  // As for a search, an answer can be lost after the server started the check.
+  awaited = true
+  await read()
+  starting.value = false
+}
+
 onMounted(read)
 onBeforeUnmount(() => {
   gone = true
@@ -174,7 +228,7 @@ onBeforeUnmount(() => {
 })
 
 // `dialog` says that the search dialog covers the page.
-defineExpose({ open, running, dialog })
+defineExpose({ open, check, running, dialog })
 </script>
 
 <style scoped>

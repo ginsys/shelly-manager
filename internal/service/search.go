@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/netip"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
@@ -68,11 +69,7 @@ func (s *ShellyService) StartDeviceSearch(network, username, password string) (f
 		return nil, err
 	}
 	search := &database.DeviceSearch{RunID: rand.Text(), Phase: database.SearchScanning, Networks: networks}
-	now, err := database.DatabaseTime(s.DB.GetDB())
-	if err != nil {
-		return nil, err
-	}
-	claimed, err := database.ClaimDeviceSearch(s.DB.GetDB(), search, now)
+	claimed, err := s.claimRun(search)
 	if err != nil || !claimed {
 		return nil, err
 	}
@@ -102,14 +99,24 @@ func (s *ShellyService) loginsToTry(username, password string) []deviceLogin {
 	return logins
 }
 
-// runDeviceSearch scans, stores what it finds, reads the settings of each found device and records
-// how far it is. It stops when the row is no longer its own.
-func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network string, logins []deviceLogin) {
+// claimRun claims the one row for a search or a check. It reports false when one already runs.
+func (s *ShellyService) claimRun(run *database.DeviceSearch) (bool, error) {
+	now, err := database.DatabaseTime(s.DB.GetDB())
+	if err != nil {
+		return false, err
+	}
+	return database.ClaimDeviceSearch(s.DB.GetDB(), run, now)
+}
+
+// keepRun keeps a claimed search or check in the database while it runs, with a sign of life.
+// record applies a change to it and writes it; ctx ends when the row is no longer its own; end
+// writes its end and is called once.
+func (s *ShellyService) keepRun(search *database.DeviceSearch) (ctx context.Context,
+	record func(func(now time.Time)), end func()) {
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
 	var mu sync.Mutex // guards search
-	record := func(change func(now time.Time)) {
+	record = func(change func(now time.Time)) {
 		mu.Lock()
 		defer mu.Unlock()
 		now, err := database.DatabaseTime(s.DB.GetDB())
@@ -143,11 +150,19 @@ func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network s
 			}
 		}
 	}()
-	defer func() {
+	return ctx, record, func() {
 		close(done)
 		signs.Wait()
 		record(func(now time.Time) { search.EndedAt = now.UnixMilli() })
-	}()
+		cancel()
+	}
+}
+
+// runDeviceSearch scans, stores what it finds, reads the settings of each found device and records
+// how far it is. It stops when the row is no longer its own.
+func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network string, logins []deviceLogin) {
+	ctx, record, end := s.keepRun(search)
+	defer end()
 
 	devices, notSaved, timedOut, err := s.scanAndStore(ctx, network)
 	if err != nil {
@@ -263,10 +278,17 @@ func (s *ShellyService) readDeviceSettings(id uint, logins []deviceLogin) (*conf
 		reason = database.ProblemLoginRefused
 	case shelly.IsAuthError(err):
 		reason = database.ProblemLoginNeeded
-	case shelly.IsUnanswered(err):
+	case shelly.IsUnanswered(err), unreachable(err):
 		reason = database.ProblemNoAnswer
 	}
 	return nil, reason, err
+}
+
+// unreachable reports that no device could be reached at the address: a device without power mostly
+// ends so, before any deadline does.
+func unreachable(err error) bool {
+	return errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EHOSTDOWN) ||
+		errors.Is(err, syscall.ENETUNREACH)
 }
 
 // storeReadFirmware stores the firmware version that a reading holds, in the form a search stores,
@@ -327,7 +349,7 @@ func (s *ShellyService) importWithStoredLogin(id uint) (config *configuration.De
 // has just been sent a login.
 func (s *ShellyService) searchProblem(id uint, reason string) string {
 	s.logger.WithFields(map[string]any{"device_id": id, "reason": reason, "component": "service"}).
-		Warn("Device search could not read the settings of a device")
+		Warn("Could not read the settings of a device")
 	return reason
 }
 
