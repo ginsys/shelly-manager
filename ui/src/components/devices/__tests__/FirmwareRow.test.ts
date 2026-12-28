@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount, type VueWrapper } from '@vue/test-utils'
 import FirmwareRow from '../FirmwareRow.vue'
 import { firmwareStates } from '../firmwareUpdate'
-import { settingsReads } from '../settingsReads'
+import { afterApply, applyStarted, readSettingsOf, settingsReads } from '../settingsReads'
 
 vi.mock('../../../api/firmware', () => ({ readFirmware: vi.fn(), startFirmwareUpdate: vi.fn() }))
 vi.mock('../../../api/deviceConfig', () => ({ readDeviceSettings: vi.fn() }))
@@ -52,6 +52,7 @@ describe('the firmware line', () => {
     vi.useFakeTimers()
     firmwareStates.value.clear()
     settingsReads.value.clear()
+    afterApply.value.clear()
     vi.resetAllMocks()
     vi.mocked(readFirmware).mockResolvedValue(old)
     vi.mocked(startFirmwareUpdate).mockResolvedValue()
@@ -139,6 +140,38 @@ describe('the firmware line', () => {
     await pass(1)
     expect(w.text()).toContain('Updated to 1.14.0 (2023-09-13).')
     expect(w.text()).toContain('The settings could not be read from the device after the update.')
+  })
+
+  it('leaves the reading of the settings to a send that still runs when the update ends', async () => {
+    const w = open()
+    await update(w)
+    applyStarted(device.id, undefined)
+    vi.mocked(readFirmware).mockResolvedValue({ version: NEW, updating: false })
+    await pass(1)
+    expect(w.text()).toContain('Updated to 1.14.0 (2023-09-13).')
+    // A read now could hold what the send replaces, and the send would take it for its own.
+    expect(readDeviceSettings).not.toHaveBeenCalled()
+  })
+
+  it('reads the settings again where a send ended before the update did, whatever it came to', async () => {
+    const w = open()
+    await update(w)
+    applyStarted(device.id, undefined)
+    // The read that follows every send, a refused or failed one too.
+    await readSettingsOf(device.id)
+    vi.mocked(readFirmware).mockResolvedValue({ version: NEW, updating: false })
+    await pass(1)
+    expect(readDeviceSettings).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the version read last where a later check fails', async () => {
+    vi.mocked(readFirmware).mockResolvedValueOnce({ version: NEW, updating: false })
+      .mockRejectedValue(refusal(504, 'did not answer'))
+    const w = open()
+    await press(w, 'Check for update')
+    await press(w, 'Check for update')
+    expect(w.text()).toContain('The device could not be read')
+    expect(w.find(`[title="${NEW}"]`).exists()).toBe(true)
   })
 
   it('calls a version that is neither the old nor the offered one an update too', async () => {

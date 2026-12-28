@@ -498,6 +498,7 @@ components:
             - NOT_FOUND
             - METHOD_NOT_ALLOWED
             - CONFLICT
+            - FIRMWARE_CHANGED
             - VALIDATION_FAILED
             - RATE_LIMIT_EXCEEDED
             - REQUEST_TOO_LARGE
