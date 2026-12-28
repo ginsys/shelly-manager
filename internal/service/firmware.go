@@ -21,6 +21,8 @@ type FirmwareVersion struct {
 // Firmware is what a device says about its own firmware.
 type Firmware struct {
 	FirmwareVersion
+	// MAC is that of the record whose device was asked; a start names it.
+	MAC      string           `json:"mac"`
 	Updating bool             `json:"updating"`
 	Offered  *FirmwareVersion `json:"offered,omitempty"`
 }
@@ -30,6 +32,8 @@ var (
 	ErrFirmwareOfferGone = errors.New("the device no longer offers that version")
 	ErrFirmwareUpdating  = errors.New("the device is already updating")
 	ErrFirmwareLockLost  = errors.New("the lock on the device was lost before the update was asked for")
+	// The record was given another device's MAC since the person agreed.
+	ErrFirmwareOtherDevice = errors.New("the record belongs to another device now")
 )
 
 // The lock an apply holds, so that a send and an update do not start at the same time. A variable so
@@ -60,11 +64,15 @@ type updateChecker interface {
 }
 
 // firmwareClient is a client for the stored device. There is no "offline" pre-check: a device that
-// restarts after an update reads as offline for a while and must still be read.
-func (s *ShellyService) firmwareClient(deviceID uint) (*database.Device, shelly.Client, error) {
+// restarts after an update reads as offline for a while and must still be read. agreed, where given, is
+// the MAC the person agreed to: a record with another one is refused before its device is asked anything.
+func (s *ShellyService) firmwareClient(deviceID uint, agreed string) (*database.Device, shelly.Client, error) {
 	device, err := s.DB.GetDevice(deviceID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("device not found: %w", err)
+	}
+	if agreed != "" && device.MAC != agreed {
+		return device, nil, ErrFirmwareOtherDevice
 	}
 	client, err := s.getClient(device)
 	if err != nil {
@@ -96,7 +104,7 @@ func (s *ShellyService) whoAnswered(device *database.Device, err error) error {
 // ReadFirmware asks the device for its firmware version. check also asks it what newer firmware it
 // finds, which can make the device ask Shelly's servers.
 func (s *ShellyService) ReadFirmware(ctx context.Context, deviceID uint, check bool) (*Firmware, error) {
-	device, client, err := s.firmwareClient(deviceID)
+	device, client, err := s.firmwareClient(deviceID, "")
 	if err != nil {
 		return nil, err
 	}
@@ -125,13 +133,14 @@ func (s *ShellyService) ReadFirmware(ctx context.Context, deviceID uint, check b
 		if idErr := configuration.CheckReportedIdentity(device.MAC, info); idErr != nil {
 			return nil, idErr
 		}
-		return &Firmware{FirmwareVersion: FirmwareVersion{Version: info.Version, Build: info.FirmwareID}}, nil
+		return &Firmware{FirmwareVersion: FirmwareVersion{Version: info.Version, Build: info.FirmwareID}, MAC: device.MAC}, nil
 	}
 	firmware, err := offeredFirmware(ctx, client)
 	// Here the answer does not say who gave it, so the device is asked again.
 	if err = s.whoAnswered(device, err); err != nil {
 		return nil, unansweredOr(device, err)
 	}
+	firmware.MAC = device.MAC
 	return firmware, nil
 }
 
@@ -152,9 +161,10 @@ func offeredFirmware(ctx context.Context, client shelly.Client) (*Firmware, erro
 }
 
 // StartFirmwareUpdate asks the device, once, to install the offered version in place of from, the one
-// it had when the person agreed. An error means that the device was not asked, or refused the login.
-// Without one the device may or may not install it: only the version read afterwards says.
-func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, from, version string) error {
+// it had when the person agreed, on the device that has the MAC they agreed to. An error means that the
+// device was not asked, or refused the login. Without one the device may or may not install it: only the
+// version read afterwards says.
+func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, mac, from, version string) error {
 	// While one start runs, a second one in this server process is refused, not queued behind it: the
 	// device may offer the same version still when the first is done. A start that comes later, or
 	// reaches another replica, is not held back by this: the server keeps no state of an update.
@@ -168,7 +178,7 @@ func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, 
 	}
 	defer unlock()
 
-	device, client, err := s.firmwareClient(deviceID)
+	device, client, err := s.firmwareClient(deviceID, mac)
 	if err != nil {
 		return err
 	}

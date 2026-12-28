@@ -12,9 +12,9 @@ import { readDeviceSettings } from '../../../api/deviceConfig'
 
 const OLD = '20190516-000000/v1.5.0'
 const NEW = '20230913-114008/v1.14.0-gcb84623'
-const old: Firmware = { version: OLD, updating: false }
+const old: Firmware = { mac: 'AA', version: OLD, updating: false }
 const offered: Firmware = { ...old, offered: { version: NEW } }
-const device = { id: 7, ip: '10.0.0.7', mac: 'AA', type: 'SHPLG-S', name: 'Porch', firmware: OLD, status: 'online', last_seen: '' }
+const device = { id: 7, ip: '10.0.0.7', mac: 'BB',type: 'SHPLG-S', name: 'Porch', firmware: OLD, status: 'online', last_seen: '' }
 
 const refusal = (status: number, message: string) => ({
   response: { status, data: { success: false, error: { code: 'X', message } } },
@@ -105,7 +105,8 @@ describe('the firmware line', () => {
     vi.mocked(startFirmwareUpdate).mockReturnValue(new Promise(() => {}))
     const w = open()
     await update(w)
-    expect(startFirmwareUpdate).toHaveBeenCalledExactlyOnceWith(7, OLD, NEW)
+    // The MAC is the one the check answered for, not the page's copy of the record.
+    expect(startFirmwareUpdate).toHaveBeenCalledExactlyOnceWith(7, 'AA', OLD, NEW)
     expect(button(w, 'Update firmware')).toBeUndefined()
     expect(button(w, 'Check for update')!.attributes('disabled')).toBeDefined()
     w.unmount()
@@ -172,6 +173,41 @@ describe('the firmware line', () => {
     await press(w, 'Check for update')
     expect(w.text()).toContain('The device could not be read')
     expect(w.find(`[title="${NEW}"]`).exists()).toBe(true)
+  })
+
+  it('drops what a check found where the record is then read with another firmware', async () => {
+    vi.mocked(readFirmware).mockResolvedValueOnce(offered)
+    const w = open()
+    await press(w, 'Check for update')
+    await w.setProps({ device: { ...device, name: 'Porch light' } })
+    expect(button(w, 'Update firmware')).toBeDefined()
+    // Updated by another program, then read again from this page.
+    await w.setProps({ device: { ...device, firmware: '20210101-000000/v1.9.4' } })
+    await flushPromises()
+    expect(button(w, 'Update firmware')).toBeUndefined()
+    expect(w.text()).not.toContain('The device offers')
+    expect(w.text()).toContain('1.9.4 (2021-01-01)')
+  })
+
+  it('keeps Updated where the record is then read with the new firmware', async () => {
+    const w = open()
+    await update(w)
+    vi.mocked(readFirmware).mockResolvedValue({ ...old, version: NEW })
+    await pass(1)
+    // The read after the update stores the new firmware, and a later one may store yet another.
+    for (const firmware of [NEW, '20240101-000000/v1.15.0']) {
+      await w.setProps({ device: { ...device, firmware } })
+      await flushPromises()
+      expect(w.text()).toContain('Updated to 1.14.0 (2023-09-13).')
+    }
+  })
+
+  it('keeps a running update where the record is read with another firmware', async () => {
+    const w = open()
+    await update(w)
+    await w.setProps({ device: { ...device, firmware: '20210101-000000/v1.9.4' } })
+    await flushPromises()
+    expect(w.text()).toContain(asked)
   })
 
   it('calls a version that is neither the old nor the offered one an update too', async () => {
