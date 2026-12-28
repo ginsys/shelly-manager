@@ -110,8 +110,9 @@ The **Settings** column says whether the settings saved in Shelly Manager were s
 - **-**: the device has no saved settings.
 
 Where a device is **not sent**, a line above the table says how many are, with **Show only these**. It clears the search
-box, so the list holds every device that the line counts. In that view the words **not sent** lead to the device's
-**Settings** tab, where **Send to device** is. **Show all devices** goes back.
+box, so the list holds every device that the line counts. In that view the words **not sent** in the **Settings** column
+lead to the device's **Settings** tab, where **Send to device** is. **Show all devices** goes back and clears the search
+box.
 The page reads the list when you open it or return to it, and on **Refresh**.
 
 #### Search for devices

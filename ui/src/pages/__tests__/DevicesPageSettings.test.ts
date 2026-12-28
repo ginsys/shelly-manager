@@ -207,11 +207,12 @@ describe('Devices page: the devices that still need their settings sent', () => 
     expect((search.element as HTMLInputElement).value).toBe('')
     expect(names(w)).toEqual(['Dev 03', 'Dev 28'])
 
-    // A search inside the view stays, also when the view is left.
+    // A search inside the view narrows it. "Show all devices" clears it again.
     await search.setValue('Dev 28')
     expect(names(w)).toEqual(['Dev 28'])
     await toggle(w).trigger('click')
-    expect(names(w)).toEqual(['Dev 28'])
+    expect((search.element as HTMLInputElement).value).toBe('')
+    expect(rows(w)).toHaveLength(25)
   })
 
   it('links "not sent" to the Settings tab in the filtered view only', async () => {
@@ -244,8 +245,12 @@ describe('Devices page: the devices that still need their settings sent', () => 
     await refresh(w, fleet(4, [3]))
     expect(names(w)).toEqual(['Dev 03'])
 
+    // A search that is typed stays when the view ends by itself.
+    const search = w.get('[data-testid="device-search"]')
+    await search.setValue('Dev 0')
     await refresh(w, fleet(4))
     expect(line(w).exists()).toBe(false)
+    expect((search.element as HTMLInputElement).value).toBe('Dev 0')
     expect(rows(w)).toHaveLength(4)
 
     // Off for good: a device that waits again does not switch the filter on.

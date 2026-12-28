@@ -320,8 +320,9 @@ func sameJSONValues(a, b string) bool {
 // read, marks the device pending in one UPDATE. Two statements would leave a window in which the flag
 // still reads applied against a changed configuration, after a failed second write or while an apply's
 // compare-and-set (SetDeviceConfigAppliedIfDesired) lands between them. The map form writes
-// config_applied even though false is its zero value. The same values leave the flag as it is: a template
-// change that a device's own settings override changes nothing for it (ginsys/shelly-manager#1112).
+// config_applied even though false is its zero value. The same values leave the flag and the stored text
+// as they are: a template change that a device's own settings override changes nothing for it
+// (ginsys/shelly-manager#1112).
 //
 // The write applies only while the device still holds what the recompute read (the template ids, the
 // overrides and the desired text, compared byte for byte), otherwise nothing is written and
@@ -330,12 +331,16 @@ func sameJSONValues(a, b string) bool {
 // (ginsys/shelly-manager#775).
 func (r *GormConfigRepository) SetDeviceDesiredConfigPending(deviceID uint, read DesiredRead, config json.RawMessage) error {
 	text := string(config)
+	// The same values keep the stored text: an apply under way compares it byte for byte.
+	if sameJSONValues(text, read.Desired) {
+		text = read.Desired
+	}
 	return provider.RepeatTransaction(r.db, func(tx *gorm.DB) error {
 		dialect := tx.Name()
 		updates := map[string]any{"desired_config": text}
 		wanted := deviceReadCondition(dialect)
 		wantedArgs := []any{deviceID, read.TemplateIDs, read.Overrides, text}
-		if !sameJSONValues(text, read.Desired) {
+		if text != read.Desired {
 			updates["config_applied"] = false
 			wanted += " AND config_applied = ?"
 			wantedArgs = append(wantedArgs, false)
