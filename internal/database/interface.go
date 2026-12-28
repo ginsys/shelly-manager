@@ -27,6 +27,7 @@ type DatabaseInterface interface {
 	RecordDeviceSeen(id uint, status string, lastSeen time.Time) error
 	UpdateDeviceSettings(id uint, settings string, version time.Time) error
 	UpdateDeviceDiscovery(id uint, update DiscoveryUpdate) error
+	UpdateDeviceFirmware(id uint, firmware string) error
 	DeleteDevice(id uint) error
 	GetDeviceByMAC(mac string) (*Device, error)
 	UpsertDeviceFromDiscovery(mac string, update DiscoveryUpdate, initialName string) (device *Device, created bool, err error)

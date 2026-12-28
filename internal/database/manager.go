@@ -524,6 +524,21 @@ func (m *Manager) UpdateDeviceDiscovery(id uint, update DiscoveryUpdate) error {
 	return m.updateDeviceColumns(id, "update-discovery", columns, true)
 }
 
+// UpdateDeviceFirmware stores the firmware version that a reading of a device holds, and no other
+// column: a change made to the record while the device was read stays. An equal version writes
+// nothing, so updated_at, the version of the record that a client edits, moves only with the
+// firmware. It reports gorm.ErrRecordNotFound when no device has that id.
+func (m *Manager) UpdateDeviceFirmware(id uint, firmware string) error {
+	var stored Device
+	if err := m.GetDB().Select("firmware").Where("id = ?", id).First(&stored).Error; err != nil {
+		return err
+	}
+	if stored.Firmware == firmware {
+		return nil
+	}
+	return m.updateDeviceColumns(id, "update-firmware", map[string]any{"firmware": firmware}, true)
+}
+
 // deviceColumnsAttempts bounds the retries of a versioned column write that keeps meeting another
 // writer that moved updated_at between its read and its write.
 const deviceColumnsAttempts = 5
