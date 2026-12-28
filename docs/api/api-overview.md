@@ -239,18 +239,7 @@ A `device_type` template names a model from `GET /api/v1/config/device-types`. `
 
 ---
 
-### 6. Template Operations (4 endpoints)
-
-| Method | Endpoint | Description | Input |
-|--------|----------|-------------|-------|
-| POST | `/api/v1/configuration/preview-template` | Preview template rendering | `{template, variables}` |
-| POST | `/api/v1/configuration/validate-template` | Validate template syntax | `{template}` |
-| POST | `/api/v1/configuration/templates` | Save template | `{name, template, variables}` |
-| GET | `/api/v1/configuration/template-examples` | Get example templates | - |
-
----
-
-### 7. Typed Configuration (9 endpoints)
+### 6. Typed Configuration (9 endpoints)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -271,7 +260,7 @@ Every typed-configuration route answers with the standard envelope, on success a
 
 ---
 
-### 8. Bulk Operations (5 endpoints)
+### 7. Bulk Operations (5 endpoints)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -305,7 +294,7 @@ The call is not atomic: device 3 can be applied while device 4 is refused, and n
 
 ---
 
-### 9. Drift Detection Schedules (8 endpoints)
+### 8. Drift Detection Schedules (8 endpoints)
 
 > **Scheduler off by default (#279):** a stored schedule runs on its five-field
 > `cron_spec` only when the scheduler is on (`drift.scheduler_enabled`,
@@ -351,7 +340,7 @@ no revision: it flips the stored flag.
 
 ---
 
-### 10. Drift Reporting (4 endpoints)
+### 9. Drift Reporting (4 endpoints)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -377,7 +366,7 @@ no revision: it flips the stored flag.
 
 ---
 
-### 11. Export/Backup Operations (21 endpoints)
+### 10. Export/Backup Operations (21 endpoints)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -433,7 +422,7 @@ connects to the host first, and it fails with the connection error when they are
 
 ---
 
-### 12. Import Operations (12 endpoints)
+### 11. Import Operations (12 endpoints)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -461,7 +450,7 @@ connects to the host first, and it fails with the connection error when they are
 
 ---
 
-### 13. Notification System (10 endpoints)
+### 12. Notification System (10 endpoints)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -496,7 +485,7 @@ connects to the host first, and it fails with the connection error when they are
 
 ---
 
-### 14. Metrics & Monitoring (14 endpoints)
+### 13. Metrics & Monitoring (14 endpoints)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -518,7 +507,7 @@ connects to the host first, and it fails with the connection error when they are
 
 ---
 
-### 15. Discovery & Provisioning (3 endpoints)
+### 14. Discovery & Provisioning (3 endpoints)
 
 | Method | Endpoint | Description | Input |
 |--------|----------|-------------|-------|
@@ -528,7 +517,7 @@ connects to the host first, and it fails with the connection error when they are
 
 ---
 
-### 16. Provisioner Agent Management (13 endpoints)
+### 15. Provisioner Agent Management (13 endpoints)
 
 Every endpoint in this section, and `POST /api/v1/discover` and `POST /api/v1/provisioning/provision` above, requires a key (`Authorization: Bearer <key>` or `X-API-Key`) when the manager has an admin key configured, and answers `401` without it. The admin key opens every route. The agent key (`security.agent_api_key`, `SHELLY_SECURITY_AGENT_API_KEY`) is accepted on the five routes the agent itself calls: register, poll tasks, update task status, report discovered devices and health. Creating a task and listing agents, tasks or discovered devices need the admin key, and so does everything else; the agent key opens nothing else in the API. The provisioner agent sends the agent key as its `api.key` (`SHELLY_API_KEY`). The `Bearer ` prefix is case-sensitive.
 
@@ -573,7 +562,7 @@ A `pending`, `preapproved` or `rejected` row shows its state as `status` and is 
 
 ---
 
-### 17. DHCP (1 endpoint)
+### 16. DHCP (1 endpoint)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -581,7 +570,7 @@ A `pending`, `preapproved` or `rejected` row shows its state as `status` and is 
 
 ---
 
-### 18. Admin Operations (1 endpoint)
+### 17. Admin Operations (1 endpoint)
 
 | Method | Endpoint | Description | Input |
 |--------|----------|-------------|-------|

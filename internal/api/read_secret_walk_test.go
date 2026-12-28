@@ -20,6 +20,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/notification"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/gitops"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
@@ -38,7 +39,9 @@ import (
 const (
 	walkKey = "admin-secret"
 	walkMAC = "68C63A123456"
-	planted = "made-up-"
+	// A made-up password is planted + its place + plantedEnd, so no one is part of another.
+	planted    = "made-up-"
+	plantedEnd = "-word"
 )
 
 // showsByDesign are the routes that answer with saved passwords on purpose.
@@ -46,18 +49,38 @@ var showsByDesign = map[string]string{
 	"/api/v1/export/backup/{id}/download": "the file a restore reads",
 }
 
-// The floor and the routes that hold the planted passwords keep a walk that lost part of the table
-// from passing.
+// The floor keeps a walk that lost part of the table from passing.
 const minReadRoutes = 75
 
-var mustRead = []string{
-	"/api/v1/config/templates/new",
-	"/api/v1/devices",
-	"/api/v1/devices/{id}",
-	"/api/v1/devices/{id}/config",
-	"/api/v1/notifications/channels",
-	"/api/v1/provisioner/tasks",
-	"/api/v1/provisioning/tasks",
+// mustShow names the routes that answer with records of a store that holds a password, and a text each
+// answer holds: an empty list would show no password whatever the route did.
+var mustShow = map[string]string{
+	"/api/v1/config/drift-reports":                   `"report_type":"device"`,
+	"/api/v1/config/drift-trends":                    `"path":`,
+	"/api/v1/config/template-fit":                    "Test Device",
+	"/api/v1/config/templates/new":                   `"name":"Global"`,
+	"/api/v1/config/templates/new/{id}":              `"name":"Global"`,
+	"/api/v1/devices":                                "Test Device",
+	"/api/v1/devices/{id}":                           "Test Device",
+	"/api/v1/devices/{id}/config":                    "import_source",
+	"/api/v1/devices/{id}/config/current":            "import_source",
+	"/api/v1/devices/{id}/config/current/normalized": `"ssid":"net"`,
+	"/api/v1/devices/{id}/config/drift":              `"differences":[{`,
+	"/api/v1/devices/{id}/config/history":            `"old_config":{`,
+	"/api/v1/devices/{id}/config/typed":              `"ssid":"net"`,
+	"/api/v1/devices/{id}/config/typed/normalized":   `"ssid":"net"`,
+	"/api/v1/devices/{id}/desired-config":            "btn_on_url",
+	"/api/v1/devices/{id}/desired-config/history":    `"history":[{`,
+	"/api/v1/devices/{id}/overrides/new":             `"mqtt":`,
+	"/api/v1/devices/{id}/templates/new":             `"name":"Global"`,
+	"/api/v1/notifications/channels":                 `"type":"slack"`,
+	"/api/v1/notifications/channels/{id}":            `"config":{`,
+	"/api/v1/notifications/history":                  "walk-history",
+	"/api/v1/notifications/rules":                    `"type":"webhook"`,
+	"/api/v1/provisioner/tasks":                      "provision_device",
+	"/api/v1/provisioning/tasks":                     "provision_device",
+	"/api/v1/provisioning/tasks/{id}":                "provision_device",
+	"/api/v1/tags/new/{tag}/devices":                 `"template_count":1`,
 }
 
 type secretWalk struct {
@@ -70,14 +93,14 @@ type secretWalk struct {
 // password returns the made-up password of a place and remembers the place.
 func (s *secretWalk) password(place string) string {
 	s.places = append(s.places, place)
-	return planted + place
+	return planted + place + plantedEnd
 }
 
 // shown names the places whose password body holds.
 func (s *secretWalk) shown(body string) []string {
 	var found []string
 	for _, place := range s.places {
-		if strings.Contains(body, planted+place) {
+		if strings.Contains(body, planted+place+plantedEnd) {
 			found = append(found, place)
 		}
 	}
@@ -198,10 +221,15 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 	require.NoError(t, h.DB.AddDevice(device))
 
 	walk.seed("POST", "/config/templates/new", fmt.Sprintf(
-		`{"name":"Global","scope":"global","config":{"wifi":{"password":%q},"mqtt":{"pass":%q},"auth":{"pass":%q}}}`,
-		walk.password("template-wifi"), walk.password("template-mqtt"), walk.password("template-login")))
+		`{"name":"Global","scope":"global","config":{"wifi":{"password":%q,"ap":{"pass":%q,"key":%q}},`+
+			`"network":{"wifi":{"sta":{"pass":%q},"ap":{"pass":%q}}},"mqtt":{"pass":%q},"auth":{"pass":%q},`+
+			`"actions":[{"name":"btn_on_url","index":0,"secret_urls":["http://hook.example/%s"]}]}}`,
+		walk.password("template-wifi"), walk.password("template-ap"), walk.password("template-ap-key"),
+		walk.password("template-station"), walk.password("template-network-ap"), walk.password("template-mqtt"),
+		walk.password("template-login"), walk.password("template-action")))
 	walk.seed("PUT", "/devices/1/templates/new", `{"template_ids":[1]}`)
 	walk.seed("PUT", "/devices/1/overrides/new", fmt.Sprintf(`{"mqtt":{"pass":%q}}`, walk.password("override-mqtt")))
+	walk.seed("POST", "/devices/1/tags/new", `{"tag":"walk-tag"}`)
 
 	// The stored reading, its history and what drift keeps of both.
 	walk.seed("POST", "/devices/1/config/import", "")
@@ -212,7 +240,12 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 	walk.seed("POST", "/notifications/channels", fmt.Sprintf(
 		`{"name":"c","type":"webhook","config":{"url":"https://hook.example/%s","secret":%q,"headers":{"Authorization":%q}}}`,
 		walk.password("channel-address"), walk.password("channel-signing"), walk.password("channel-header")))
+	walk.seed("POST", "/notifications/channels", fmt.Sprintf(
+		`{"name":"s","type":"slack","config":{"webhook_url":"https://hook.example/%s"}}`, walk.password("channel-slack")))
 	walk.seed("POST", "/notifications/rules", `{"name":"r","channel_id":1,"alert_level":"info"}`)
+	// A history row is written by a delivery, which would reach for the network.
+	require.NoError(t, h.DB.(*database.Manager).GetDB().Create(&notification.NotificationHistory{
+		RuleID: 1, ChannelID: 1, TriggerType: "manual", Status: "sent", Subject: "walk-history"}).Error)
 
 	// The two kinds of provisioning task.
 	walk.seed("POST", "/provisioner/agents/register", `{"id":"a1","hostname":"host"}`)
@@ -286,6 +319,8 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 		"/api/v1/export/plugins/{name}": under("/api/v1/export/plugins/", "", "backup", "gitops", "sma", "json", "yaml"),
 		"/api/v1/export/plugins/{name}/schema": under("/api/v1/export/plugins/", "/schema",
 			"backup", "gitops", "sma", "json", "yaml"),
+		"/api/v1/tags/new/{tag}/devices":                 {"/api/v1/tags/new/walk-tag/devices"},
+		"/api/v1/notifications/channels/{id}":            under("/api/v1/notifications/channels/", "", "1", "2"),
 		"/api/v1/import/history/{id}":                    {"/api/v1/import/history/" + imported},
 		"/api/v1/import/{id}":                            {"/api/v1/import/" + imported},
 		"/api/v1/provisioner/agents/{id:(?s).+}/tasks":   {"/api/v1/provisioner/agents/a1/tasks"},
@@ -305,9 +340,17 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 		}
 		for _, path := range paths {
 			// The answer itself stays out of every message: it may hold a password.
+			var match mux.RouteMatch
+			if !assert.True(t, walk.router.Match(httptest.NewRequest(http.MethodGet, path, nil), &match) && match.Route == route.route,
+				"GET %s: the path of the walk reaches another route", route.template) {
+				continue
+			}
 			code, body := walk.call(http.MethodGet, path, "")
 			if !assert.Less(t, code, 300, "GET %s answers %d, so nothing was read: give it a path in walkPaths", route.template, code) {
 				continue
+			}
+			if want, ok := mustShow[route.template]; ok {
+				assert.True(t, strings.Contains(body, want), "GET %s answers without %s, so its records were not read", route.template, want)
 			}
 			found := walk.shown(body)
 			if why, listed := showsByDesign[route.template]; listed {
@@ -325,12 +368,12 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 	for template := range showsByDesign {
 		listed = append(listed, template)
 	}
+	for template := range mustShow {
+		listed = append(listed, template)
+	}
 	sort.Strings(listed)
 	for _, template := range listed {
 		assert.True(t, read[template], "%s is listed but is no longer a route that reads: remove it", template)
-	}
-	for _, template := range mustRead {
-		assert.True(t, read[template], "the walk did not read %s", template)
 	}
 	assert.GreaterOrEqual(t, len(read), minReadRoutes, "the walk read too few routes to prove anything")
 	t.Logf("read %d GET routes with %d passwords planted", len(read), len(walk.places))
