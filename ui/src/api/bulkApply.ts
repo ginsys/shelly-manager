@@ -43,7 +43,7 @@ export interface BulkApplyEntry {
   stored: boolean | null
   // A fixed text that names what happened and never a value or a device's own error text.
   reason?: string
-  // Setting paths only.
+  // Setting names only.
   failures?: string[]
   not_sent?: NotSent
   requires_reboot: boolean
