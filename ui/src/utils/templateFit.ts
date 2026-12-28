@@ -3,7 +3,7 @@
 import type { TemplateFit, TemplateFitSetting } from '@/api/templates'
 
 // "System Settings › Device Settings › Timezone" reads as "Timezone (System Settings › Device Settings)".
-function placed(name: string): string {
+export function placed(name: string): string {
   const titles = name.split(' › ')
   const setting = titles.pop()!
   return titles.length > 0 ? `${setting} (${titles.join(' › ')})` : setting

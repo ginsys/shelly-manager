@@ -1,0 +1,209 @@
+package configuration
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The settings a base template is made of (ginsys/shelly-manager#1120). Every device takes them.
+var everyListed = map[string]string{
+	"wifi":  `"wifi":{"enable":true,"ssid":"made-up-net","password":"made-up-secret","ipv4mode":"dhcp"}`,
+	"login": `"auth":{"enable":true,"user":"admin","pass":"made-up-secret"}`,
+	"mqtt": `"mqtt":{"enable":true,"server":"broker.example","port":1883,"user":"made-up-user",` +
+		`"pass":"made-up-secret"}`,
+	"time server":  `"system":{"sntp":{"server":"time.example"}}`,
+	"location":     `"location":{"tz":"Europe/Brussels","lat":50.5,"lng":4.5}`,
+	"cloud":        `"cloud":{"enable":false}`,
+	"eco mode":     `"system":{"device":{"eco_mode":true}}`,
+	"discoverable": `"system":{"device":{"discoverable":true}}`,
+}
+
+func everyListedTogether() string {
+	var parts []string
+	for name, part := range everyListed {
+		if name != "time server" && name != "eco mode" && name != "discoverable" {
+			parts = append(parts, part)
+		}
+	}
+	parts = append(parts, `"system":{"sntp":{"server":"time.example"},"device":{"eco_mode":true,"discoverable":true}}`)
+	return "{" + strings.Join(parts, ",") + "}"
+}
+
+func everyService() *ConfigurationService {
+	svc := NewConfigurationService(newMockRepository(), nil, nil)
+	svc.SetLoginHooks(&fakeLoginHooks{})
+	return svc
+}
+
+func every(config string) *EveryDevice {
+	return everyService().FitEveryDevice(&ServiceConfigTemplate{Name: "base", Scope: ScopeGlobal, Config: json.RawMessage(config)})
+}
+
+func refusing(t *testing.T, fit *EveryDevice, path string) EveryRefusing {
+	t.Helper()
+	require.NotNil(t, fit)
+	for _, r := range fit.Refused {
+		if r.Path == path {
+			return r
+		}
+	}
+	require.Failf(t, "setting is not named", "%s not in %+v", path, fit.Refused)
+	return EveryRefusing{}
+}
+
+func TestFitEveryDevice_ListedSettingsFit(t *testing.T) {
+	configs := map[string]string{"together": everyListedTogether()}
+	for name, part := range everyListed {
+		configs[name] = "{" + part + "}"
+	}
+	for name, config := range configs {
+		t.Run(name, func(t *testing.T) {
+			fit := every(config)
+			require.NotNil(t, fit)
+			assert.True(t, fit.Fits, "refused: %+v", fit.Refused)
+			assert.Empty(t, fit.Refused)
+			assert.Empty(t, fit.CheckFailed)
+		})
+	}
+}
+
+// For each model the answer agrees with what a send to it would refuse.
+func TestFitEveryDevice_AgreesWithTheSendCheck(t *testing.T) {
+	configs := []string{
+		everyListedTogether(),
+		`{"mqtt":{"keep_alive":60}}`,
+		`{"coiot":{"enable":true}}`,
+		`{"auth":{"enable":true,"user":"someone","pass":"made-up-secret"}}`,
+		`{"relay":{"default_state":"off","relays":[{"id":0,"default_state":"off"}]}}`,
+		`{"led":{"power_indication":true},"cloud":{"enable":true}}`,
+		`{"system":{"device":{"eco_mode":true,"profile":"cover","tz":"Europe/Brussels"}}}`,
+	}
+	svc := everyService()
+	for _, config := range configs {
+		fit := every(config)
+		require.NotNil(t, fit, config)
+		desired, err := parseComparableDesiredConfig(config)
+		require.NoError(t, err)
+
+		_, gen1 := svc.checkFor(1, true)
+		for _, info := range SupportedDeviceTypeInfos() {
+			paths, checkErr := gen1(desired, info.DeviceType)
+			require.NoError(t, checkErr)
+			named := false
+			for _, r := range fit.Refused {
+				for _, model := range r.Models {
+					named = named || model == info.Name
+				}
+			}
+			assert.Equal(t, len(paths) > 0, named, "%s on %s: send refuses %v", config, info.DeviceType, paths)
+		}
+		_, gen2 := svc.checkFor(2, true)
+		paths, err := gen2(desired, "")
+		require.NoError(t, err)
+		named := false
+		for _, r := range fit.Refused {
+			named = named || r.SecondGen == "every"
+		}
+		assert.Equal(t, len(paths) > 0, named, "%s on the second generation: send refuses %v", config, paths)
+	}
+}
+
+func TestFitEveryDevice_NamesEachRefusedSettingAndWhoRefusesIt(t *testing.T) {
+	keepAlive := refusing(t, every(`{"mqtt":{"keep_alive":60}}`), "mqtt.keep_alive")
+	assert.Equal(t, "MQTT Settings › Keep Alive", keepAlive.Name)
+	assert.Equal(t, "every", keepAlive.SecondGen)
+	assert.Empty(t, keepAlive.Models)
+
+	// A whole section that is refused is named by the settings the template holds under it.
+	sysLoc := every(`{"system":{"location":{"tz":"Europe/Brussels","lat":50.5}}}`)
+	tz := refusing(t, sysLoc, "system.location.tz")
+	assert.True(t, tz.AllFirstGen)
+	assert.Len(t, tz.Models, len(SupportedDeviceTypeInfos()))
+	assert.Equal(t, "every", tz.SecondGen)
+
+	// A setting that fits, beside one that does not, is not named.
+	mixed := every(`{"system":{"device":{"eco_mode":true,"profile":"cover"}}}`)
+	require.NotNil(t, mixed)
+	require.Len(t, mixed.Refused, 1, "%+v", mixed.Refused)
+	assert.Equal(t, "system.device.profile", mixed.Refused[0].Path)
+}
+
+// Only some second generation devices have these parts.
+func TestFitEveryDevice_PartsOfSomeDevices(t *testing.T) {
+	for path, config := range map[string]string{
+		"relay.relays.0.default_state": `{"relay":{"relays":[{"id":0,"default_state":"off"}]}}`,
+		"input.inputs.0.mode":          `{"input":{"inputs":[{"id":0,"mode":"momentary"}]}}`,
+		"light.lights.0.default_state": `{"light":{"lights":[{"id":0,"default_state":"off"}]}}`,
+		"roller.max_open_time":         `{"roller":{"max_open_time":20}}`,
+		"network.eth.enable":           `{"network":{"eth":{"enable":true}}}`,
+		"system.device.ble.rpc.enable": `{"system":{"device":{"ble":{"rpc":{"enable":false}}}}}`,
+	} {
+		t.Run(path, func(t *testing.T) {
+			fit := every(config)
+			got := refusing(t, fit, path)
+			assert.Equal(t, "some", got.SecondGen)
+			assert.NotEmpty(t, got.Models)
+			assert.False(t, fit.Fits)
+			assert.Len(t, fit.Refused, 1, "the id of an entry and an unset switch are no settings: %+v", fit.Refused)
+		})
+	}
+}
+
+func TestFitEveryDevice_WhatTwoDevicesCannotShare(t *testing.T) {
+	static := every(`{"wifi":{"ipv4mode":"static","static_ip":{"ip":"192.0.2.20","netmask":"255.255.255.0"}}}`)
+	assert.Equal(t, "address", refusing(t, static, "wifi.ipv4mode").Shared)
+	assert.Equal(t, "address", refusing(t, static, "wifi.static_ip.ip").Shared)
+	assert.Len(t, static.Refused, 2, "%+v", static.Refused)
+	assert.False(t, static.Fits)
+
+	alone := every(`{"wifi":{"static_ip":{"ip":"192.0.2.20"}}}`)
+	assert.Equal(t, "address", refusing(t, alone, "wifi.static_ip.ip").Shared)
+
+	wired := refusing(t, every(`{"network":{"eth":{"ipv4mode":"static"}}}`), "network.eth.ipv4mode")
+	assert.Equal(t, "address", wired.Shared)
+	assert.True(t, wired.AllFirstGen)
+
+	client := refusing(t, every(`{"mqtt":{"id":"porch"}}`), "mqtt.id")
+	assert.Equal(t, "client_id", client.Shared)
+	assert.Empty(t, client.Models)
+	assert.Empty(t, client.SecondGen)
+
+	// DHCP, an address DHCP leaves unused, and names and coordinates are no reason.
+	for _, config := range []string{
+		`{"wifi":{"ipv4mode":"dhcp"}}`,
+		`{"wifi":{"ipv4mode":"dhcp","static_ip":{"ip":"192.0.2.20"}}}`,
+		`{"location":{"lat":50.5,"lng":4.5}}`,
+	} {
+		fit := every(config)
+		require.NotNil(t, fit)
+		assert.True(t, fit.Fits, "%s: %+v", config, fit.Refused)
+	}
+}
+
+func TestFitEveryDevice_NeverHoldsAValue(t *testing.T) {
+	fit := every(`{"wifi":{"ssid":"made-up-net","password":"made-up-secret","ipv4mode":"static"},` +
+		`"auth":{"enable":true,"user":"someone","pass":"made-up-secret"},"mqtt":{"id":"made-up-id"}}`)
+	require.NotNil(t, fit)
+	raw, err := json.Marshal(fit)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "made-up")
+	assert.False(t, fit.Fits)
+}
+
+func TestFitEveryDevice_WhenThereIsNothingToSay(t *testing.T) {
+	svc := everyService()
+	bound := &ServiceConfigTemplate{Scope: ScopeDeviceType, DeviceType: "SHSW-25", Config: json.RawMessage(`{"cloud":{"enable":true}}`)}
+	assert.Nil(t, svc.FitEveryDevice(bound), "a template of one model")
+	for _, config := range []string{`{}`, `{"mqtt":{}}`, `null`} {
+		assert.Nil(t, every(config), config)
+	}
+
+	unreadable := every(`{"mqtt":"made-up-secret"}`)
+	require.NotNil(t, unreadable)
+	assert.False(t, unreadable.Fits)
+	assert.Equal(t, "the template cannot be read", unreadable.CheckFailed)
+}

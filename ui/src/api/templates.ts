@@ -22,6 +22,26 @@ export interface ConfigTemplate {
   // Schema paths of the secrets the template holds, for example "wifi.ap.pass". The API never
   // returns their values. A save that leaves one out keeps it; an empty string clears it.
   stored_secrets?: string[]
+  // Whether every device takes all the settings. The list and the read of one template carry it,
+  // for a template of no one model that holds a setting.
+  every_device?: EveryDevice
+}
+
+export interface EveryDevice {
+  fits: boolean
+  refused: EveryDeviceRefusal[]
+  check_failed?: string
+}
+
+// One setting that not every device takes.
+export interface EveryDeviceRefusal {
+  path: string
+  name: string
+  // The names of the first generation models that refuse it; all_first_gen says all do.
+  models?: string[]
+  all_first_gen?: boolean
+  second_gen?: 'every' | 'some'
+  shared?: 'address' | 'client_id'
 }
 
 export interface DeviceTypeInfo {
