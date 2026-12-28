@@ -166,8 +166,10 @@ func TestBaseTemplate_RefusedWithTheReason(t *testing.T) {
 	)
 	cases := []struct{ name, scope, config, stored, reason string }{
 		{name: "no setting", scope: "global", config: `{}`, reason: "It holds no setting."},
-		// Neither is ever sent.
+		// None of these is ever sent.
 		{name: "only empty Wi-Fi values", scope: "global", config: `{"wifi":{"ssid":"","password":""}}`,
+			reason: "It holds no setting."},
+		{name: "only an empty access point password", scope: "global", config: `{"wifi":{"ap":{"pass":""}}}`,
 			reason: "It holds no setting."},
 		{name: "not fitting", scope: "global", config: `{"mqtt":{"keep_alive":60}}`, reason: notFitting},
 		{name: "unreadable", scope: "global", config: cloudOn, stored: `{`,

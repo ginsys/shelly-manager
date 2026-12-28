@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 )
@@ -33,13 +34,14 @@ func checkBaseTemplateStep(t *testing.T, targets []upgradeTarget) {
 			assertEveryStepRecordedOnce(t, cfg)
 			assert.True(t, openTarget(t, cfg).Migrator().HasTable("base_templates"))
 			require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), before, time.Minute))
-			checkBaseTemplateMark(t, configuration.NewGormConfigRepository(openTarget(t, cfg), testLogger(t)))
+			checkBaseTemplateMark(t, openTarget(t, cfg), openTarget(t, cfg))
 		})
 	}
 }
 
-// The mark is written, moved and deleted with each provider's own SQL.
-func checkBaseTemplateMark(t *testing.T, repo *configuration.GormConfigRepository) {
+// The mark is written, moved and deleted with each provider's own SQL. other is a second server.
+func checkBaseTemplateMark(t *testing.T, db, other *gorm.DB) {
+	repo := configuration.NewGormConfigRepository(db, testLogger(t))
 	create := func(name string) uint {
 		template := &configuration.ServiceConfigTemplate{Name: name, Scope: "global", Config: []byte(`{}`)}
 		require.NoError(t, repo.CreateTemplate(template))
@@ -80,8 +82,34 @@ func checkBaseTemplateMark(t *testing.T, repo *configuration.GormConfigRepositor
 	require.NoError(t, repo.ClearBaseTemplate(first))
 	assert.Equal(t, second, marked())
 
-	// Two marks at once, as two servers make them: each names the template it took the mark from.
 	third := create("made-up c")
+
+	// The mark row is held from the statement that makes it: an unmark waits for the move, which
+	// names what it took the mark from.
+	elsewhere := configuration.NewGormConfigRepository(other, testLogger(t))
+	var unmarked chan error
+	require.NoError(t, db.Callback().Create().After("gorm:create").Register("test:unmark", func(tx *gorm.DB) {
+		if tx.Statement.Table != "base_templates" || unmarked != nil {
+			return
+		}
+		done := make(chan error, 1)
+		unmarked = done
+		go func() { done <- elsewhere.ClearBaseTemplate(second) }()
+		select {
+		case failed := <-done:
+			done <- failed
+		case <-time.After(300 * time.Millisecond):
+		}
+	}))
+	previous, err = mark(third)
+	require.NoError(t, db.Callback().Create().Remove("test:unmark"))
+	require.NoError(t, err)
+	require.NotNil(t, unmarked, "the unmark ran")
+	require.NoError(t, <-unmarked)
+	assert.Equal(t, second, previous)
+	assert.Equal(t, third, marked())
+
+	// Two marks at once, as two servers make them: each names the template it took the mark from.
 	for range 5 {
 		_, err = mark(first)
 		require.NoError(t, err)

@@ -4,7 +4,7 @@ import { setActivePinia, createPinia } from 'pinia'
 
 // ginsys/shelly-manager#1120: one template is marked as the base template.
 
-const route = vi.hoisted(() => ({ params: { id: '1' } as { id?: string } }))
+const route = vi.hoisted(() => ({ path: '/templates/1', params: { id: '1' } as { id?: string } }))
 
 vi.mock('vue-router', () => ({
   useRoute: () => route,
@@ -54,7 +54,7 @@ const page = async (stored: Row) => {
 const card = '[data-testid="every-device"] '
 
 beforeEach(() => {
-  route.params = { id: '1' }
+  Object.assign(route, { path: '/templates/1', params: { id: '1' } })
   setActivePinia(createPinia())
   vi.mocked(listDeviceTypes).mockResolvedValue([])
   vi.mocked(getTemplateFit).mockResolvedValue([])
@@ -166,14 +166,17 @@ describe('the base template on the page of one template', () => {
       .toContain('It does not fit every device.')
   })
 
-  it('reads nothing when the person has left the page before the mark is written', async () => {
+  it.each([
+    ['the list', '/templates', {}],
+    ['a device with the same number', '/devices/1/settings', { id: '1' }],
+  ])('reads nothing when the person has left for %s before the mark is written', async (_, path, params) => {
     let written = () => {}
     base.mark.mockReturnValue(new Promise(resolve => { written = () => resolve({}) }))
     const wrapper = await page(template(1))
 
     await wrapper.find(card + '[data-testid="use-base"]').trigger('click')
     vi.mocked(getTemplate).mockClear()
-    route.params = {}
+    Object.assign(route, { path, params })
     written()
     await flushPromises()
 
