@@ -38,7 +38,7 @@ Set `security.managed_deployment` (`SHELLY_SECURITY_MANAGED_DEPLOYMENT=true`) wh
 
 `server.agent_port` (`SHELLY_SERVER_AGENT_PORT`, default `0`: none) opens a second listener for the provisioner agent, with the host and the TLS certificate of the first. Point the agent's `api.url` at it.
 
-- It answers only the five routes of the agent. Every other path and method answers `404`, and the first port refuses those five: `403`, or `401` for a request with a body and no key, or `400` for one with a broken body.
+- It answers only the five routes of the agent. Every other path and method answers `404`, and the first port refuses those five with `403`. A request with a body may be refused before that: `401` with no key where an admin key is set, `400` for a broken body, `415` for a content type the server does not take.
 - Nobody is the administrator there. Only the agent key opens it, and the admin key counts for nothing.
 - It has the protections of the first port and its own request-limit counters.
 - The start needs `security.agent_api_key`, a value that a request header can carry, that the server's header check lets through (a random key of letters and digits does) and that differs from the admin key, and a port that differs from `server.port`. With `security.admin_auth: none` it also needs `security.agent_enrolment: strict`.
