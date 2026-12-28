@@ -30,26 +30,33 @@ func startScheduler(ctx context.Context, cfg *config.Config, db *gorm.DB, svc *c
 	return scheduler, nil
 }
 
-// serve runs the server until it fails or ctx ends. When ctx ends the listener closes at once and the
-// requests in flight get the timeout to finish. stop (the scheduler: the run in flight stops between
-// devices, waiting at most configuration.DriftStopWait for a device read already started) runs beside
-// that, and serve waits for both. Only the scheduler's wait fits Kubernetes' default 30 second grace
-// period; a request may take longer. A server closed by that shutdown is a clean end, not a failure.
-func serve(ctx context.Context, server *http.Server, stop func(), timeout time.Duration) error {
-	failed := make(chan error, 1)
-	useTLS := server.TLSConfig != nil // read here: serving may set TLSConfig for HTTP/2
-	go func() {
-		if useTLS {
-			failed <- server.ListenAndServeTLS("", "") // the files are TLSConfig's business
-			return
-		}
-		failed <- server.ListenAndServe()
-	}()
+// serve runs server, and more beside it, until one fails or ctx ends. A failure of one closes the others: no
+// server runs on with one of its ports. When ctx ends every listener closes at once and the requests in
+// flight get the timeout to finish. stop (the scheduler: the run in flight stops between devices, waiting at
+// most configuration.DriftStopWait for a device read already started) runs beside that, and serve waits for
+// both. Only the scheduler's wait fits Kubernetes' default 30 second grace period; a request may take longer.
+// A server closed by that shutdown is a clean end, not a failure.
+func serve(ctx context.Context, server *http.Server, stop func(), timeout time.Duration, more ...*http.Server) error {
+	servers := append([]*http.Server{server}, more...)
+	failed := make(chan error, len(servers))
+	for _, s := range servers {
+		useTLS := s.TLSConfig != nil // read here: serving may set TLSConfig for HTTP/2
+		go func() {
+			if useTLS {
+				failed <- s.ListenAndServeTLS("", "") // the files are TLSConfig's business
+				return
+			}
+			failed <- s.ListenAndServe()
+		}()
+	}
 
 	select {
 	case err := <-failed:
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
+		}
+		for _, s := range servers {
+			_ = s.Close()
 		}
 		return err
 	case <-ctx.Done():
@@ -62,10 +69,20 @@ func serve(ctx context.Context, server *http.Server, stop func(), timeout time.D
 	}()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	err := server.Shutdown(shutdownCtx)
+	// Side by side, so that every listener closes at once and each request has the whole timeout.
+	shut := make(chan error, len(servers))
+	for _, s := range servers {
+		go func() { shut <- s.Shutdown(shutdownCtx) }()
+	}
+	var err error
+	for range servers {
+		err = errors.Join(err, <-shut)
+	}
 	// ListenAndServe returns http.ErrServerClosed once Shutdown has begun; anything else is its own failure.
-	if serveErr := <-failed; err == nil && !errors.Is(serveErr, http.ErrServerClosed) {
-		err = serveErr
+	for range servers {
+		if serveErr := <-failed; err == nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			err = serveErr
+		}
 	}
 	<-stopped
 	return err

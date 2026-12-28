@@ -48,8 +48,12 @@ func newAgentToken() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// holdsAdminKey reports whether the request may act for any agent: the admin key, or no admin key configured.
+// holdsAdminKey reports whether the caller is the administrator: it holds the admin key, or none is configured.
+// On the agent's port nobody is, whatever it holds. Every check of the administrator on these routes asks here.
 func (h *Handler) holdsAdminKey(r *http.Request) bool {
+	if onAgentPort(r) {
+		return false
+	}
 	key := h.adminKey.Get()
 	return key == "" || apikey.Authorized(r, key)
 }

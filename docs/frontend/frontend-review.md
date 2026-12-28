@@ -379,8 +379,10 @@ page imports still counts. The Playwright spec is what proves the links are rend
   key" or a refusal by the server, and every open tab follows. `VITE_ADMIN_KEY` (set at build time)
   and `window.__ADMIN_KEY__` are development sources; a production build has no supported way to get
   the key that way (ginsys/shelly-manager#619). `/version` says `admin_auth`: with `none` the client
-  sends no key, the header has no key buttons and the provisioning pages show only why the Wi-Fi
-  agent is switched off (`ui/src/api/serverAuth.ts`, `ui/src/layouts/MainLayout.vue`).
+  sends no key and the header has no key buttons. Where `/version` also does not say
+  `provisioning_open`, the server's agent has no port of its own and the provisioning pages show
+  only why the Wi-Fi agent is switched off (`ui/src/api/serverAuth.ts`,
+  `ui/src/layouts/MainLayout.vue`).
 - **Admin key rotation:** the `/admin` page (`ui/src/pages/AdminSettingsPage.vue`) takes the new key
   in two password fields and rotates only when both match. A key that starts or ends with a space is
   refused on the page, because the key travels in a header that drops such spaces and the server

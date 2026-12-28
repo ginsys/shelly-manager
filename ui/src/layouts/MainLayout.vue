@@ -101,9 +101,10 @@
     </nav>
     
     <main class="content" data-testid="main-content">
-      <p v-if="noAdminKey && $route.meta.category === 'provisioning'" class="agent-off" data-testid="agent-off">
-        The Wi-Fi agent is switched off on this server. It runs without an admin key (security.admin_auth: none), so
-        anybody who reaches it could approve an agent. Set an admin key to provision devices.
+      <p v-if="provisioningClosed && $route.meta.category === 'provisioning'" class="agent-off" data-testid="agent-off">
+        The Wi-Fi agent is switched off on this server. It runs without an admin key (security.admin_auth: none). To
+        provision devices, set a port for the agent (server.agent_port), an agent key (security.agent_api_key) and
+        security.agent_enrolment: strict, or set an admin key.
       </p>
       <router-view v-else :key="pageKey" />
     </main>
@@ -116,7 +117,7 @@
 import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { hasStoredKey, openAdminKeyPrompt, forgetAdminKey } from '@/api/adminKey'
-import { noAdminKey, readAdminAuth } from '@/api/serverAuth'
+import { noAdminKey, provisioningClosed, readAdminAuth } from '@/api/serverAuth'
 import NavMenu, { type NavMenuSection } from '@/components/NavMenu.vue'
 import AppNotice from '@/components/shared/AppNotice.vue'
 

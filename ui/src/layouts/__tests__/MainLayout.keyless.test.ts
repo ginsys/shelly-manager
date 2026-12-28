@@ -21,8 +21,10 @@ afterAll(() => {
 const made = vi.fn()
 const Page = { setup: made, template: '<div data-testid="the-page">page</div>' }
 
-async function open(adminAuth: 'key' | 'none', path: string) {
-  vi.mocked(api.get).mockResolvedValue({ data: { success: true, data: { admin_auth: adminAuth } } })
+async function open(adminAuth: 'key' | 'none', path: string, provisioningOpen?: boolean) {
+  vi.mocked(api.get).mockResolvedValue({
+    data: { success: true, data: { admin_auth: adminAuth, provisioning_open: provisioningOpen } },
+  })
   const router = createRouter({
     history: createMemoryHistory(),
     // As in the app's own routes, the four provisioning pages carry the category.
@@ -65,12 +67,21 @@ describe('MainLayout and the admin key', () => {
   it.each(['/provisioning', '/provisioning/tasks', '/provisioning/tasks/a1', '/provisioning/agents'])(
     'shows on %s only that the Wi-Fi agent is switched off',
     async (path) => {
-      const w = await open('none', path)
+      const w = await open('none', path, false)
       expect(byId(w, 'the-page').exists()).toBe(false)
       expect(byId(w, 'agent-off').text()).toBe(
-        'The Wi-Fi agent is switched off on this server. It runs without an admin key (security.admin_auth: none), ' +
-          'so anybody who reaches it could approve an agent. Set an admin key to provision devices.',
+        'The Wi-Fi agent is switched off on this server. It runs without an admin key (security.admin_auth: none). ' +
+          'To provision devices, set a port for the agent (server.agent_port), an agent key ' +
+          '(security.agent_api_key) and security.agent_enrolment: strict, or set an admin key.',
       )
     },
   )
+
+  it('opens the provisioning pages without an admin key once the agent has its own port', async () => {
+    const w = await open('none', '/provisioning/agents', true)
+    expect(byId(w, 'the-page').exists()).toBe(true)
+    expect(byId(w, 'agent-off').exists()).toBe(false)
+    // There is still no admin key to offer.
+    expect(byId(w, 'admin-key-btn').exists()).toBe(false)
+  })
 })

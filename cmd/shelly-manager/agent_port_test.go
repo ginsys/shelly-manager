@@ -1,0 +1,228 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/ginsys/shelly-manager/internal/testutil"
+)
+
+// The agent's own port in the running server (ginsys/shelly-manager#1128).
+
+const agentPortSection = "security:\n  agent_api_key: agent-secret\n"
+
+// agentPortStatus is the status of one GET with the agent key; -1 when the request failed.
+func agentPortStatus(t *testing.T, url string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer agent-secret")
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
+		DisableKeepAlives: true,
+		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, // #nosec G402 -- the test's own certificate on 127.0.0.1
+	}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return -1, err.Error()
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	return resp.StatusCode, string(body)
+}
+
+func portOf(t *testing.T, addr string) string {
+	t.Helper()
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatalf("address: %v", err)
+	}
+	return port
+}
+
+func TestServerProcess_AgentPort(t *testing.T) {
+	certFile, keyFile := writePair(t, testutil.TempDir(t), newPair(t, "both"))
+	addr, agentAddr := freeAddr(t), freeAddr(t)
+	cmd, output := serverCommand(t, buildTestBinary(t), addr, agentPortSection)
+	cmd.Env = append(cmd.Env, "SHELLY_SERVER_AGENT_PORT="+portOf(t, agentAddr),
+		"SHELLY_SERVER_TLS_CERT_FILE="+certFile, "SHELLY_SERVER_TLS_KEY_FILE="+keyFile)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		if t.Failed() {
+			t.Logf("server output:\n%s", output.String())
+		}
+	})
+	waitForListener(t, addr, true, 30*time.Second)
+	waitForListener(t, agentAddr, true, 5*time.Second)
+
+	if code, body := agentPortStatus(t, "https://"+agentAddr+"/api/v1/provisioner/health"); code != http.StatusOK {
+		t.Errorf("agent port, health: %d %s", code, body)
+	}
+	if name := servedName(t, agentAddr); name != "both" {
+		t.Errorf("agent port serves certificate %q", name)
+	}
+	if code, body := agentPortStatus(t, "https://"+agentAddr+"/api/v1/version"); code != http.StatusNotFound {
+		t.Errorf("agent port, version: %d %s", code, body)
+	}
+	if code, body := agentPortStatus(t, "https://"+addr+"/api/v1/provisioner/health"); code != http.StatusForbidden || !strings.Contains(body, "server.agent_port") {
+		t.Errorf("first port, health: %d %s", code, body)
+	}
+	if !strings.Contains(output.String(), "Wi-Fi agent port: https://127.0.0.1:"+portOf(t, agentAddr)) {
+		t.Errorf("the start does not name the agent port")
+	}
+
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("the server ended with %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the server did not end")
+	}
+	waitForListener(t, addr, false, time.Second)
+	waitForListener(t, agentAddr, false, time.Second)
+}
+
+func TestServerProcess_AgentPortStopsTheStart(t *testing.T) {
+	binary := buildTestBinary(t)
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer func() { _ = taken.Close() }()
+
+	for name, c := range map[string]struct{ section, port, want string }{
+		"a taken port": {agentPortSection, portOf(t, taken.Addr().String()), "address already in use"},
+		"no agent key": {"", portOf(t, freeAddr(t)), "server.agent_port is set, which needs an agent key"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cmd, output := serverCommand(t, binary, freeAddr(t), c.section)
+			cmd.Env = append(cmd.Env, "SHELLY_SERVER_AGENT_PORT="+c.port)
+			if err := cmd.Start(); err != nil {
+				t.Fatalf("start: %v", err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Errorf("the server ended without an error")
+				}
+			case <-time.After(30 * time.Second):
+				_ = cmd.Process.Kill()
+				t.Errorf("the server runs on: %v", <-done)
+			}
+			if !strings.Contains(output.String(), c.want) {
+				t.Errorf("output does not say %q:\n%s", c.want, output.String())
+			}
+		})
+	}
+}
+
+// heldServer is a server whose one request waits for release.
+func heldServer(t *testing.T, release <-chan struct{}) (*http.Server, string, chan struct{}) {
+	t.Helper()
+	addr := freeAddr(t)
+	entered := make(chan struct{})
+	return newHTTPServerWith(addr, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+		_, _ = w.Write([]byte("finished"))
+	}), testHeaderTimeout, testIdleTimeout), addr, entered
+}
+
+func TestServe_AStopClosesBothAndWaitsForBoth(t *testing.T) {
+	release := make(chan struct{})
+	first, firstAddr, firstIn := heldServer(t, release)
+	second, secondAddr, secondIn := heldServer(t, release)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, first, func() {}, 10*time.Second, second) }()
+	waitForListener(t, firstAddr, true, 5*time.Second)
+	waitForListener(t, secondAddr, true, 2*time.Second)
+
+	answers := make(chan string, 2)
+	for _, addr := range []string{firstAddr, secondAddr} {
+		go func() {
+			_, body := agentPortStatus(t, "http://"+addr+"/")
+			answers <- body
+		}()
+	}
+	for _, entered := range []chan struct{}{firstIn, secondIn} {
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a request did not arrive")
+		}
+	}
+
+	cancel()
+	waitForListener(t, firstAddr, false, 3*time.Second)
+	waitForListener(t, secondAddr, false, 3*time.Second)
+	select {
+	case err := <-done:
+		t.Fatalf("serve returned with requests in flight: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	for range 2 {
+		if got := <-answers; got != "finished" {
+			t.Errorf("a request in flight got %q", got)
+		}
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve did not return")
+	}
+}
+
+func TestServe_OneFailureClosesTheOther(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer func() { _ = taken.Close() }()
+	addr := freeAddr(t)
+	first := newHTTPServerWith(addr, http.NewServeMux(), testHeaderTimeout, testIdleTimeout)
+	second := newHTTPServerWith(taken.Addr().String(), http.NewServeMux(), testHeaderTimeout, testIdleTimeout)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- serve(ctx, first, func() { t.Error("stop called for a server that failed") }, time.Second, second)
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("serve gave no error")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve runs on with one port")
+	}
+	waitForListener(t, addr, false, time.Second)
+}

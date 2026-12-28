@@ -127,7 +127,24 @@ func SetupRoutesWithSecurity(handler *Handler, logger *logging.Logger, securityC
 
 	// Create protected subrouter for all other routes with full security middleware
 	protected := r.PathPrefix("/").Subrouter()
+	protect(protected, handler, logger, securityConfig, validationConfig)
 
+	// API routes. Test mode calls registerAPIRoutes on its own subrouter;
+	// the middleware above is the only difference.
+	api := protected.PathPrefix("/api/v1").Subrouter()
+	// Test mode needs no such guard: the start refuses it without an admin key (config.ValidateAdminAuth).
+	if handler != nil && securityConfig.NoAdminAuth {
+		api.Use(handler.keylessGuard(securityConfig.CORSAllowedOrigins))
+	}
+	registerAPIRoutes(api, handler)
+
+	// Static file serving removed (Phase 8): legacy UI is deleted; SPA will be served by the new UI build.
+
+	return r
+}
+
+// protect puts the security middleware on protected, for both ports.
+func protect(protected *mux.Router, handler *Handler, logger *logging.Logger, securityConfig *middleware.SecurityConfig, validationConfig *middleware.ValidationConfig) {
 	// Apply security middleware in proper order:
 	// 1. Recovery middleware (catch panics first)
 	protected.Use(logging.RecoveryMiddleware(logger))
@@ -167,19 +184,6 @@ func SetupRoutesWithSecurity(handler *Handler, logger *logging.Logger, securityC
 	if handler != nil {
 		protected.Use(httpMetricsMiddleware())
 	}
-
-	// API routes. Test mode calls registerAPIRoutes on its own subrouter;
-	// the middleware above is the only difference.
-	api := protected.PathPrefix("/api/v1").Subrouter()
-	// Test mode needs no such guard: the start refuses it without an admin key (config.ValidateAdminAuth).
-	if handler != nil && securityConfig.NoAdminAuth {
-		api.Use(handler.keylessGuard(securityConfig.CORSAllowedOrigins))
-	}
-	registerAPIRoutes(api, handler)
-
-	// Static file serving removed (Phase 8): legacy UI is deleted; SPA will be served by the new UI build.
-
-	return r
 }
 
 // setCORSHeaders sets Vary and, for an allowed origin, the Access-Control-* headers on w, and returns

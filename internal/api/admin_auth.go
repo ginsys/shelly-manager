@@ -10,10 +10,10 @@ import (
 )
 
 // keylessGuard takes the place of the admin key on the /api/v1 routes of an installation with
-// security.admin_auth "none". It closes the routes of the Wi-Fi agent, which could give out the Wi-Fi
-// password or approve an agent, and the rotation of a key that does not exist. It also refuses a request
-// that another website made a browser send, unless that origin is listed. A request with neither
-// Sec-Fetch-Site nor Origin, such as one from a script, passes.
+// security.admin_auth "none". Unless the agent has its own port, it closes the routes of the Wi-Fi agent,
+// which could give out the Wi-Fi password or approve an agent. It closes the rotation of a key that does not
+// exist. It also refuses a request that another website made a browser send, unless that origin is listed.
+// A request with neither Sec-Fetch-Site nor Origin, such as one from a script, passes.
 func (h *Handler) keylessGuard(origins []string) mux.MiddlewareFunc {
 	protection := http.NewCrossOriginProtection()
 	for _, origin := range origins {
@@ -26,7 +26,7 @@ func (h *Handler) keylessGuard(origins []string) mux.MiddlewareFunc {
 				h.responseWriter().WriteError(w, r, http.StatusForbidden, apiresp.ErrCodeForbidden, message, nil)
 			}
 			switch path := r.URL.Path; {
-			case strings.HasPrefix(path, "/api/v1/provisioner/"), strings.HasPrefix(path, "/api/v1/provisioning/"):
+			case h.agentPort == 0 && (strings.HasPrefix(path, "/api/v1/provisioner/") || strings.HasPrefix(path, "/api/v1/provisioning/")):
 				refuse("The Wi-Fi agent is switched off: this server runs without an admin key (security.admin_auth none), " +
 					"so anybody who reaches it could approve an agent. Set an admin key to use it.")
 				return
