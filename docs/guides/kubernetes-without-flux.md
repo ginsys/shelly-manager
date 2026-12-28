@@ -413,6 +413,9 @@ log level `info`: with the level `warn` or `error` it does not appear, so set `i
 
 ## Go back
 
+A release that does not know `admin_auth` needs an admin key: before you go back to one, create
+`shelly-manager-keys` and take the two changes of [Without an admin key](#without-an-admin-key) out of your folder.
+
 First get the files of the older version and `kubectl apply -k mine`. The older server checks by itself whether
 it may use the database. If it may, it becomes ready, and you are done.
 

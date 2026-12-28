@@ -278,8 +278,9 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
    ```
 
 3. Set `TAG` in `.env` back to the old version. Where that release has its own `compose.yaml`, download it.
-   Then check the version, as in [Upgrade](#upgrade) step 3. `v0.7.0-beta.0` starts with an empty admin key and
-   then asks for none: before you go back to it, write a key in `SHELLY_SECURITY_ADMIN_API_KEY`.
+   Then check the version, as in [Upgrade](#upgrade) step 3. A release that does not know
+   `SHELLY_SECURITY_ADMIN_AUTH` needs an admin key: before you go back to one, write a key in
+   `SHELLY_SECURITY_ADMIN_API_KEY`. (`v0.7.0-beta.0` would start without one, open to everybody.)
 
    ```sh
    docker compose config --images
@@ -324,7 +325,7 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
    ```
 
 4. Set `TAG` in `.env` back to the old version, check it with `docker compose config --images`, then
-   `docker compose up -d --wait`.
+   `docker compose up -d --wait`. Without an admin key, first read [Go back](#go-back) step 3.
 
 For a backup that lies outside the volume, copy it in first: `docker compose cp <file> shelly-manager:/data/exports/`.
 The server's user (10001) must be able to read the file.
