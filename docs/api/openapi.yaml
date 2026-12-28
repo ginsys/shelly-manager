@@ -706,6 +706,10 @@ components:
           description: The path of each secret the template holds.
           items:
             type: string
+        every_device:
+          description: Only on the list and the read of one template.
+          allOf:
+            - $ref: '#/components/schemas/EveryDevice'
 
     ConfigTemplateCreate:
       type: object
@@ -3136,78 +3140,6 @@ paths:
                               take carries it once; for devices of one generation, nothing below names that
                               type again.
                             additionalProperties: true
-
-  /api/v1/config/templates/new:
-    get:
-      tags: [Templates]
-      summary: List templates
-      operationId: listConfigTemplatesNew
-      security:
-        - BearerAuth: []
-        - ApiKeyAuth: []
-      parameters:
-        - name: scope
-          in: query
-          schema:
-            type: string
-            enum: [global, group, device_type]
-      responses:
-        '200':
-          description: data.templates holds the templates, saved passwords left out
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/APIResponse'
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          templates:
-                            type: array
-                            items:
-                              type: object
-                              additionalProperties: true
-                              properties:
-                                every_device:
-                                  $ref: '#/components/schemas/EveryDevice'
-
-  /api/v1/config/templates/new/{id}:
-    get:
-      tags: [Templates]
-      summary: Get one template
-      operationId: getConfigTemplateNew
-      security:
-        - BearerAuth: []
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-      responses:
-        '200':
-          description: data.template holds the template, saved passwords left out
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/APIResponse'
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          template:
-                            type: object
-                            additionalProperties: true
-                            properties:
-                              every_device:
-                                $ref: '#/components/schemas/EveryDevice'
-        '404':
-          description: No template with that id
 
   /api/v1/config/template-fit:
     get:
