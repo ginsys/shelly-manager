@@ -76,11 +76,19 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 	}
 	// under runs one generation's check and returns the settings it refuses, each once.
 	under := func(generation int, model string) ([]string, error) {
-		_, check := s.checkFor(generation, s.loginHooks != nil)
+		converter, check := s.checkFor(generation, s.loginHooks != nil)
 		paths, checkErr := check(desired, model)
 		var settings []string
 		for _, path := range paths {
 			settings = append(settings, settingsUnder(byChannel(path, channels), held)...)
+		}
+		if generation == 1 && checkErr == nil {
+			var moded []string
+			moded, checkErr = modeRefused(converter, desired, model)
+			// These name a list entry by its channel already.
+			for _, path := range moded {
+				settings = append(settings, settingsUnder(path, held)...)
+			}
 		}
 		slices.Sort(settings)
 		return slices.Compact(settings), checkErr
@@ -122,6 +130,28 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 	return fit
 }
 
+// modeRefused is what a first generation apply refuses, before it writes, because of the mode that the
+// configuration itself sets. A mode that only the device reports is not known here.
+func modeRefused(converter ConfigConverter, config *DeviceConfiguration, deviceType string) ([]string, error) {
+	raw, err := converter.ToAPIConfig(config, deviceType)
+	if err != nil {
+		return nil, err
+	}
+	var apiConfig map[string]interface{}
+	if err := json.Unmarshal(raw, &apiConfig); err != nil {
+		return nil, err
+	}
+	mode, _ := apiConfig["mode"].(string)
+	var paths []string
+	if lights := relayMaps(apiConfig["lights"]); hasColorWhiteChannels(deviceType) && len(lights) > 0 {
+		paths = lightModePaths(mode, lights, config, deviceType)
+	}
+	if mode == "roller" {
+		paths = append(paths, rollerInputPaths(config, deviceType)...)
+	}
+	return paths, nil
+}
+
 // settingsHeld are the settings a configuration holds. The Bluetooth switch has no unset form, so a
 // configuration that leaves it out holds it as off.
 func settingsHeld(config *DeviceConfiguration) []string {
@@ -133,7 +163,8 @@ func settingsHeld(config *DeviceConfiguration) []string {
 	return held
 }
 
-// settingsUnder are the settings a refused path stands for: those held under it, or the path itself.
+// settingsUnder are the settings a refused path stands for: those held under it, the list it is a
+// place in, or the path itself.
 func settingsUnder(path string, held []string) []string {
 	// A reason, such as "(the mode is roller)", is no part of the setting.
 	plain, _, _ := strings.Cut(path, " (")
@@ -144,10 +175,15 @@ func settingsUnder(path string, held []string) []string {
 			under = append(under, setting)
 		}
 	}
-	if len(under) == 0 {
-		return []string{at}
+	if len(under) > 0 {
+		return under
 	}
-	return under
+	for _, setting := range held {
+		if strings.HasPrefix(at, setting+".") {
+			return []string{setting}
+		}
+	}
+	return []string{at}
 }
 
 // oneDeviceOnly are the settings of a configuration that two devices cannot both hold: a fixed address
