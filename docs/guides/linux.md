@@ -224,23 +224,24 @@ certificate authority, `--cacert`.
 no web page and no approval. Port 8080 keeps the web page and the API, and approval happens there. So port 8080 can
 stand behind a sign-in proxy that the agent does not pass. Without an admin key, the agent works only this way.
 
-Both ports listen on `SHELLY_SERVER_HOST`. With `127.0.0.1`, an agent on another computer cannot reach port 8081.
+Both ports listen on `SHELLY_SERVER_HOST`. With `127.0.0.1`, an agent on another computer cannot reach port 8081:
+remove that line for such an agent. Port 8080 then answers your network too.
 
-**Without an admin key, close port 8080 first** to everybody except your sign-in proxy or the people you trust, and
-try it from another computer. With a proxy on this computer and an agent on another, do it with your firewall, and
-only then remove a `SHELLY_SERVER_HOST=127.0.0.1` line. After step 1 the proxy speaks `https://` to port 8080.
+Do these steps with your admin key set, also when you want to run without one: that comes after them. Where you run
+without a key now, first set one and take `SHELLY_SECURITY_ADMIN_AUTH=none` out.
 
 1. Set up [HTTPS in the server](#https). The agent's task carries your Wi-Fi password, and both ports use this
-   certificate. It must cover the name or address that the agent uses. Over plain HTTP, the agent key and the Wi-Fi
-   password cross your network readable.
+   certificate. It must cover the name or address that the agent uses, and the one your proxy connects to if the proxy
+   checks it. A proxy then speaks `https://` to port 8080. Over plain HTTP, the agent key and the Wi-Fi password cross
+   your network readable.
 2. Make the agent's key, another one than the admin key. The agent gets the same value.
 
    ```sh
    openssl rand -hex 32
    ```
 
-3. Write these lines in `/etc/shelly-manager/environment`, in this order, with that key. Without `strict`, a server
-   with no admin key does not start.
+3. Write these lines in `/etc/shelly-manager/environment`, in this order, with that key. `strict` is what lets you
+   take the admin key out later: without it, a server with this port and no key does not start.
 
    ```text
    SHELLY_SECURITY_AGENT_API_KEY=<the agent's key>
@@ -250,6 +251,14 @@ only then remove a `SHELLY_SERVER_HOST=127.0.0.1` line. After step 1 the proxy s
 
 4. Run `sudo systemctl restart shelly-manager`.
 5. Point [the agent](wifi-agent.md) at `https://<your computer>:8081`.
+
+**Then, to run without an admin key**, close port 8080 before you take the key out:
+
+1. Let only your sign-in proxy or the people you trust reach port 8080, with your firewall. Where the proxy and the
+   agent both run on this computer, `SHELLY_SERVER_HOST=127.0.0.1` does it.
+2. Try it from a computer that must not get in: port 8080 does not answer there, or your proxy asks for a sign-in.
+3. Only then write the line of [Without an admin key](#without-an-admin-key), take the
+   `SHELLY_SECURITY_ADMIN_API_KEY` line out, and restart.
 
 ## Start at boot
 
@@ -317,8 +326,9 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
 3. Point the link back at the old version and take its service file. A release that does not know
    `SHELLY_SECURITY_ADMIN_AUTH` needs an admin key: before you go back to one, write a key in
    `SHELLY_SECURITY_ADMIN_API_KEY` in `/etc/shelly-manager/environment`. A release that does not know
-   `SHELLY_SERVER_AGENT_PORT` has no [port for the agent](#the-agents-own-port): point the agent at port 8080, and
-   give the server an admin key for it.
+   `SHELLY_SERVER_AGENT_PORT` has no [port for the agent](#the-agents-own-port) and serves it on port 8080, with an
+   admin key only. Set a key, take `SHELLY_SECURITY_ADMIN_AUTH=none` out, and point the agent at an address of port
+   8080 that it reaches without a sign-in. Where there is none, stop the agent.
 
    ```sh
    sudo ln -sfn shelly-manager_vX.Y.Z_linux_amd64 /opt/shelly-manager/current

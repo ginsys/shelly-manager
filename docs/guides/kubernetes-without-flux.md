@@ -396,8 +396,10 @@ The agent can have a port of its own, 8081, at the Service `shelly-manager-agent
 nothing else. So port 8080 can stand behind a sign-in proxy that the agent does not pass.
 [What each port is for](kubernetes.md#the-agents-own-port). [Without an admin key](#without-an-admin-key), the agent
 works only this way, and **anybody who reaches port 8080 can approve an agent and start a provisioning task.** Every
-pod of your cluster can reach it: there, **first** restrict it with a NetworkPolicy of your own, and try it from
-another pod.
+pod of your cluster can reach it. So add the port with your admin key still set, and take the key out **last**: when a
+NetworkPolicy of your own closes port 8080 and leaves 8081 to your agent, a try from another pod gets no answer, and
+any route of yours asks for a sign-in. Where you run without a key now, create `shelly-manager-keys` and take those two
+changes out for these steps.
 
 First:
 
@@ -437,10 +439,12 @@ Apply with `kubectl apply -k mine`. Both ports then speak HTTPS only. The Servic
 the cluster, change its type to `LoadBalancer` with a patch, or point a route of your own that speaks HTTPS to it.
 The agent's address is `https://<name>:8081`, or the address of your own route.
 
-**To go back to a release without this port:** it has no `direct/agent-port`. Take that line, any patch of that
-Service and `server.agent_port` out of your folder, delete the Service with
-`kubectl -n shelly-manager delete service shelly-manager-agent` and any route of your own to it, and point the agent
-back at your route, which needs an admin key.
+**To go back to a release without this port:** it has no `direct/agent-port` and serves an agent on port 8080, with an
+admin key only. Without one, first create `shelly-manager-keys` and take the two changes of
+[Without an admin key](#without-an-admin-key) out of your folder. Take that line, any patch of that Service and
+`server.agent_port` out too, and delete the Service with
+`kubectl -n shelly-manager delete service shelly-manager-agent` and any route of your own to it. Then point the agent
+at an address of port 8080 that it reaches without a sign-in. Where there is none, stop the agent.
 
 ## Upgrade
 
