@@ -322,6 +322,23 @@ describe('Devices page: search for devices', () => {
     expect(text(w)).toContain('3 of 3 devices checked.')
   })
 
+  // A check that ended elsewhere can have ended after the refresh read its list.
+  it.each([
+    ['that ended unseen', '2026-12-25T12:00:00Z', 2],
+    ['it has already shown', '2026-12-24T12:00:00Z', 1]
+  ])('loads the list once more after a refresh only for a run %s', async (_, ended_at, more) => {
+    const done = (at: string) => checking({ status: 'done', found: 1, read: 1, ended_at: at })
+    vi.mocked(api.get).mockResolvedValue(done('2026-12-24T12:00:00Z'))
+    const w = await mountPage()
+    const loads = vi.mocked(listDevices).mock.calls.length
+    vi.mocked(api.get).mockResolvedValue(done(ended_at))
+
+    await w.get('[data-testid="refresh-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(listDevices).mock.calls.length).toBe(loads + more)
+  })
+
   it('says why the check did not start', async () => {
     const w = await mountPage()
     vi.mocked(api.post).mockRejectedValue(new Error('Network Error'))

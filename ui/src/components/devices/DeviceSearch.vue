@@ -148,6 +148,7 @@ let awaited = false
 async function read() {
   clearTimeout(timer)
   const mine = ++reads
+  const before = state.value
   try {
     const next = await getDeviceSearch()
     if (gone || mine !== reads) return
@@ -155,7 +156,8 @@ async function read() {
     unread.value = false
     if (next.status === 'running') {
       awaited = true
-    } else if (awaited) {
+    } else if (awaited || (before && before.ended_at !== next.ended_at)) {
+      // Another end time is a run this page did not see end: the list can be older than it.
       awaited = false
       emit('finished')
     }
