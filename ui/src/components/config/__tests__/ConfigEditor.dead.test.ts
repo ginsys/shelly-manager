@@ -93,6 +93,8 @@ describe('a template form and a setting no device can take', () => {
     expect(removeButton(o, 'system.device.tz').attributes('aria-label')).toBe('Remove Timezone')
     expect(field(o, 'system.device.tz').find('[data-action="reset"]').exists()).toBe(false)
     expect(o.wrapper.text()).not.toContain('Not applied')
+    // A dimmed field would make its words and Remove look switched off.
+    expect(field(o, 'system.device.tz').classes()).not.toContain('readonly')
   })
 
   it('speaks of the model in a template made for one', async () => {

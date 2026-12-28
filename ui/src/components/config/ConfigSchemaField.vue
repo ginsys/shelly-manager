@@ -48,7 +48,7 @@
   </fieldset>
 
   <!-- bare: the box, its error and its actions, for a line of the settings table, which names the setting itself. -->
-  <div v-else class="field" :class="{ overridden, readonly: readOnly, invalid: !!error }" :data-path="key">
+  <div v-else class="field" :class="{ overridden, readonly: readOnly && !dead, invalid: !!error }" :data-path="key">
     <template v-if="!bare">
       <div class="field-head">
         <label :for="inputId">{{ label }}</label>
