@@ -18,11 +18,19 @@ func checkInputModeBeforeWrite(live json.RawMessage, apiConfig map[string]interf
 	if mode, _ := effectiveLightMode(apiConfig, live); mode != "roller" {
 		return nil
 	}
+	return &refusedBeforeWriteError{fmt.Errorf("%w: %s (the mode is roller: the inputs belong to the roller, set roller.button_type, roller.button_reverse, roller.swap_inputs and roller.input_mode instead), so nothing was written",
+		ErrUnsupportedSettings, strings.Join(rollerInputPaths(config, deviceType), ", "))}
+}
+
+// rollerInputPaths are the desired inputs that a model does not take in roller mode.
+func rollerInputPaths(config *DeviceConfiguration, deviceType string) []string {
+	if !HasRollerMode(deviceType) || config.Input == nil {
+		return nil
+	}
 	// Named by the desired list: the converted one also holds the channels no entry names.
 	var paths []string
 	for _, channel := range gen1Channels(config.Input.Inputs, gen1InputCount(deviceType)) {
 		paths = append(paths, fmt.Sprintf("input.inputs[%d]", channel))
 	}
-	return &refusedBeforeWriteError{fmt.Errorf("%w: %s (the mode is roller: the inputs belong to the roller, set roller.button_type, roller.button_reverse, roller.swap_inputs and roller.input_mode instead), so nothing was written",
-		ErrUnsupportedSettings, strings.Join(paths, ", "))}
+	return paths
 }

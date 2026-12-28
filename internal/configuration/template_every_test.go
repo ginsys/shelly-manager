@@ -153,6 +153,31 @@ func TestFitEveryDevice_PartsOfSomeDevices(t *testing.T) {
 	}
 }
 
+// Apply also checks the device mode before it writes: the answer counts what the template alone decides.
+func TestFitEveryDevice_ModeOfTheTemplate(t *testing.T) {
+	for _, c := range []struct{ name, mode, settings, path, model string }{
+		{"white has no effect", "white", `"light":{"lights":[{"id":0,"effect":1}]}`,
+			"light.lights.0.effect", "Shelly RGBW2"},
+		{"color has one channel", "color", `"light":{"lights":[{"id":1,"default_state":"off"}]}`,
+			"light.lights.1.default_state", "Shelly RGBW2"},
+		{"the inputs belong to the roller", "roller", `"input":{"inputs":[{"id":0,"mode":"momentary"}]}`,
+			"input.inputs.0.mode", "Shelly 2.5"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fit := every(`{"system":{"device":{"mode":"` + c.mode + `"}},` + c.settings + `}`)
+			assert.Contains(t, refusing(t, fit, c.path).Models, c.model)
+		})
+	}
+}
+
+// A list the template holds as one setting is named once.
+func TestFitEveryDevice_NamesAListOnce(t *testing.T) {
+	fit := every(`{"system":{"device":{"eco_mode":true,"lat_lon":[50.1,4.2]}}}`)
+	require.NotNil(t, fit)
+	require.Len(t, fit.Refused, 1, "%+v", fit.Refused)
+	assert.Equal(t, "system.device.lat_lon", fit.Refused[0].Path)
+}
+
 func TestFitEveryDevice_WhatTwoDevicesCannotShare(t *testing.T) {
 	static := every(`{"wifi":{"ipv4mode":"static","static_ip":{"ip":"192.0.2.20","netmask":"255.255.255.0"}}}`)
 	assert.Equal(t, "address", refusing(t, static, "wifi.ipv4mode").Shared)

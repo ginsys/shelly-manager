@@ -44,6 +44,16 @@ func checkLightModeBeforeWrite(live json.RawMessage, apiConfig map[string]interf
 	if !known || (mode != "color" && mode != "white") {
 		return &refusedBeforeWriteError{fmt.Errorf("%w: %s: the device's mode is neither desired nor reported as color or white, so the channel endpoint is unknown and nothing was written", ErrUnsupportedSettings, gen1ModePath)}
 	}
+	paths := lightModePaths(mode, lights, config, deviceType)
+	if len(paths) == 0 {
+		return nil
+	}
+	return &refusedBeforeWriteError{fmt.Errorf("%w: %s", ErrUnsupportedSettings, strings.Join(paths, ", "))}
+}
+
+// lightModePaths are the settings that a light of this model does not take in the mode, each with its
+// channel. lights are the converted channels of a model that hasColorWhiteChannels.
+func lightModePaths(mode string, lights []map[string]interface{}, config *DeviceConfiguration, deviceType string) []string {
 	var paths []string
 	switch mode {
 	case "color":
@@ -65,10 +75,7 @@ func checkLightModeBeforeWrite(live json.RawMessage, apiConfig map[string]interf
 			}
 		}
 	}
-	if len(paths) == 0 {
-		return nil
-	}
-	return &refusedBeforeWriteError{fmt.Errorf("%w: %s", ErrUnsupportedSettings, strings.Join(paths, ", "))}
+	return paths
 }
 
 func applyRGBW2Lights(ctx context.Context, client ShellyClient, lights []map[string]interface{}, apiConfig map[string]interface{}, live json.RawMessage, result *ApplyResult) error {

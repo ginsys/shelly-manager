@@ -190,6 +190,10 @@ settings such as these, and read its **Every device** card:
   **Device Settings**).
 - Cloud, eco mode and discoverable.
 
+Leave the access point out of a base template. A second-generation device does not take "off" in one send with the
+Wi-Fi name or password while its access point is on. "On" needs a password with it, unless the access point already
+runs or has one. The card says neither.
+
 A fixed address does not fit, because two devices cannot share it. Parts such as a relay, a cover, a light or
 Ethernet do not fit, because some devices do not have them. "Second generation" on the card includes the later
 generations. The card goes by the model, so a device with old firmware can still refuse a setting
