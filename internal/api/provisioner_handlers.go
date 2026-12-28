@@ -505,7 +505,14 @@ func (h *Handler) PollTasks(w http.ResponseWriter, r *http.Request) {
 		h.logger.WithFields(map[string]any{"agent_id": agentID, "task_ids": taskIDs}).
 			Warn("A task waits: the poll did not carry this agent's token")
 	})
-	availableTasks, err := store.ClaimTasks(r.Context(), h.provisionerActor(r), agentID, time.Now())
+	// A template that cannot be read now costs the poll its session work, not its tasks.
+	session, err := h.pollSessionTemplate(r.Context())
+	if err != nil {
+		h.logger.WithFields(map[string]any{"agent_id": agentID, "error": err.Error()}).
+			Error("The template of the session could not be read")
+		session = nil
+	}
+	availableTasks, work, err := store.ClaimWork(r.Context(), h.provisionerActor(r), agentID, time.Now(), session)
 	if err != nil {
 		h.writeProvisionerError(w, r, err)
 		return
@@ -520,6 +527,9 @@ func (h *Handler) PollTasks(w http.ResponseWriter, r *http.Request) {
 		"agent_id": agentID,
 		"tasks":    availableTasks,
 		"count":    len(availableTasks),
+	}
+	if work != nil {
+		response["session"] = work
 	}
 
 	h.responseWriter().WriteSuccess(w, r, response)

@@ -19,6 +19,7 @@ var ownTransactions = map[string]int{
 	"database/upgrade_lock.go":                 1, // the upgrade, which repeats by itself
 	"database/upgrade.go":                      2, // the upgrade's steps
 	"database/provisioner_store.go":            1, // a savepoint inside a repeated transaction
+	"database/session_store.go":                1, // a savepoint inside a repeated transaction
 	"database/provider/repeat.go":              2, // the helper
 	"database/provider/locktest/locktest.go":   2, // the test double of a commit
 	"database/provider/sqlite_provider.go":     1, // BeginTransaction of the provider interface

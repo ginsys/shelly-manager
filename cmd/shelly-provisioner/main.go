@@ -191,6 +191,28 @@ func nextPollDelay(err error, pollInterval time.Duration) time.Duration {
 	return pollInterval
 }
 
+// sessionPollDelay shortens the wait while a session runs, as the manager asked.
+func sessionPollDelay(delay time.Duration, work *named.SessionWork) time.Duration {
+	if work == nil || work.PollAfterSeconds <= 0 {
+		return delay
+	}
+	return min(delay, time.Duration(work.PollAfterSeconds)*time.Second)
+}
+
+// scanForSession looks once for new devices and tells the manager, also when the look failed.
+func scanForSession(ctx context.Context, wifi string) error {
+	var report named.ScanReport
+	devices, seen, err := shellyProvisioner.ScanSession(ctx, wifi)
+	if err != nil {
+		report.Failure = err.Error()
+	}
+	report.WiFiSeen = seen
+	for _, device := range devices {
+		report.Devices = append(report.Devices, named.ScannedDevice{Network: device.SSID, Model: device.Model})
+	}
+	return apiClient.ReportScan(report)
+}
+
 // isNotEnrolled is an answer of the enrolment, which the client already logged: not a failure to warn about.
 func isNotEnrolled(err error) bool {
 	var notEnrolled *provisioning.NotEnrolledError
@@ -290,7 +312,7 @@ func runAgent() {
 					"component": "agent",
 				}).Warn("Failed to poll for tasks")
 			}
-			timer.Reset(nextPollDelay(err, pollInterval))
+			timer.Reset(sessionPollDelay(nextPollDelay(err, pollInterval), apiClient.SessionWork()))
 		}
 	}
 }
@@ -573,7 +595,7 @@ func getActualConfigPath(configFile string) string {
 func registrationDetails() (hostname string, capabilities []string, metadata map[string]string) {
 	hostname, _ = os.Hostname()
 	capabilities = []string{"wifi-provisioning", "device-discovery", "shelly-gen1", "shelly-gen2",
-		named.CapabilityReportsDevice}
+		named.CapabilityReportsDevice, named.CapabilitySession}
 	metadata = map[string]string{
 		"version":  version.Version,
 		"platform": "golang",
@@ -608,6 +630,9 @@ func pollForTasks(ctx context.Context) error {
 	}
 
 	if len(tasks) == 0 {
+		if work := apiClient.SessionWork(); work != nil && work.Scan {
+			return scanForSession(ctx, work.WiFi)
+		}
 		return nil // No tasks available
 	}
 
@@ -738,7 +763,7 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 	// Create provisioning request from task config
 	request := provisioning.ProvisioningRequest{
 		SSID:    task.TargetSSID,
-		Timeout: 300, // 5 minutes default
+		Timeout: int(named.RunLimit / time.Second),
 	}
 
 	// Extract additional configuration from task

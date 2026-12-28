@@ -15,6 +15,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/agentkey"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/provisioning/named"
 	"github.com/ginsys/shelly-manager/internal/version"
 )
 
@@ -35,6 +36,21 @@ type APIClient struct {
 	strict bool
 	// lastEnrolStatus is the last `pending` or `rejected` answer, so each change is logged once, not every retry.
 	lastEnrolStatus string
+	// session is what the last answered poll said of a running session, or nil.
+	session *named.SessionWork
+}
+
+// SessionWork is what the last poll said of a running session, or nil.
+func (c *APIClient) SessionWork() *named.SessionWork { return c.session }
+
+// ReportScan tells the manager what a scan of the session saw.
+func (c *APIClient) ReportScan(report named.ScanReport) error {
+	endpoint := fmt.Sprintf("/api/v1/provisioner/agents/%s/session-scan", c.agentID)
+	if err := c.makeRequest("POST", endpoint, report, nil); err != nil {
+		c.dropRegistration(err, http.StatusUnauthorized, http.StatusNotFound)
+		return fmt.Errorf("failed to report a scan: %w", err)
+	}
+	return nil
 }
 
 // AgentRegistrationRequest represents the agent registration payload. PublicKey and Signature are the two steps
@@ -104,6 +120,8 @@ type TaskPollResponse struct {
 	AgentID string              `json:"agent_id"`
 	Tasks   []*ProvisioningTask `json:"tasks"`
 	Count   int                 `json:"count"`
+	// Session is set while a session runs that this agent works for.
+	Session *named.SessionWork `json:"session,omitempty"`
 }
 
 // TaskStatusUpdateRequest represents a task status update payload
@@ -311,6 +329,7 @@ func (c *APIClient) PollTasks() ([]*ProvisioningTask, error) {
 	endpoint := fmt.Sprintf("/api/v1/provisioner/agents/%s/tasks", c.agentID)
 
 	var response TaskPollResponse
+	c.session = nil
 	if err := c.makeRequest("GET", endpoint, nil, &response); err != nil {
 		c.dropRegistration(err, http.StatusUnauthorized, http.StatusNotFound)
 		c.logger.WithFields(map[string]any{
@@ -325,6 +344,7 @@ func (c *APIClient) PollTasks() ([]*ProvisioningTask, error) {
 		"task_count": response.Count,
 	}).Debug("Polled tasks from API server")
 
+	c.session = response.Session
 	return response.Tasks, nil
 }
 

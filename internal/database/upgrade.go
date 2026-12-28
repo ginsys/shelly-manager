@@ -62,6 +62,7 @@ var upgradeSteps = func() []upgradeStep {
 		// needs stays 0: an older server only leaves the table alone. A template it deletes can
 		// leave its row behind, which reads as no mark.
 		{number: 9, name: "base template", run: createBaseTemplate},
+		{number: 10, name: "provisioning sessions", run: createProvisioningSessions},
 	}
 }
 
@@ -83,6 +84,11 @@ func createSettingsSentAt(db *gorm.DB, _ *logging.Logger) error {
 	return provider.SealOperationError(db.Exec(
 		"UPDATE devices SET settings_sent_at = ? WHERE config_applied = ? AND settings_sent_at IS NULL",
 		time.Now(), true).Error)
+}
+
+// createProvisioningSessions is step 10: a session that sets up new devices, and the devices it saw.
+func createProvisioningSessions(db *gorm.DB, _ *logging.Logger) error {
+	return provider.SealOperationError(db.AutoMigrate(&ProvisioningSession{}, &ProvisioningSessionDevice{}))
 }
 
 // createDeviceSearch is step 7: the row of the last search for devices. Step 1 builds its table on
@@ -163,6 +169,8 @@ func baseModels() []any {
 		&ProvisioningTask{},
 		&WebSocketKey{},
 		&DeviceSearch{},
+		&ProvisioningSession{},
+		&ProvisioningSessionDevice{},
 	}, configuration.Models()...)
 }
 

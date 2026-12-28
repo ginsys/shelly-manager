@@ -13,7 +13,16 @@ type TestMockNetworkInterface struct {
 	logger            *logging.Logger
 	currentNetwork    *WiFiNetwork
 	availableNetworks []WiFiNetwork
+	scanError         error
 }
+
+// SetNetworks replaces what a scan lists.
+func (ni *TestMockNetworkInterface) SetNetworks(networks []WiFiNetwork) {
+	ni.availableNetworks = networks
+}
+
+// SetScanError makes every scan fail, or with nil work again.
+func (ni *TestMockNetworkInterface) SetScanError(err error) { ni.scanError = err }
 
 // NewTestMockNetworkInterface creates a new test mock network interface
 func NewTestMockNetworkInterface(logger *logging.Logger) *TestMockNetworkInterface {
@@ -75,7 +84,7 @@ func (ni *TestMockNetworkInterface) GetAvailableNetworks(ctx context.Context) ([
 	// Simulate scan delay
 	time.Sleep(100 * time.Millisecond)
 
-	return ni.availableNetworks, nil
+	return ni.availableNetworks, ni.scanError
 }
 
 // ConnectToNetwork simulates connecting to a WiFi network

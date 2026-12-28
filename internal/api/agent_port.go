@@ -51,12 +51,13 @@ func SetupAgentRoutes(handler *Handler, logger *logging.Logger, securityConfig *
 	return r
 }
 
-// registerAgentRequests registers the five requests the provisioner agent makes, each behind wrap: the one
+// registerAgentRequests registers the six requests the provisioner agent makes, each behind wrap: the one
 // list of them for both ports.
 func registerAgentRequests(api *mux.Router, handler *Handler, wrap func(http.HandlerFunc) http.HandlerFunc) {
 	api.HandleFunc("/provisioner/agents/register", wrap(handler.RegisterAgent)).Methods("POST")
 	api.HandleFunc("/provisioner/agents/"+agentIDVar+"/tasks", wrap(handler.PollTasks)).Methods("GET")
 	api.HandleFunc("/provisioner/tasks/{id}/status", wrap(handler.UpdateTaskStatus)).Methods("PUT")
+	api.HandleFunc("/provisioner/agents/"+agentIDVar+"/session-scan", wrap(handler.ReportSessionScan)).Methods("POST")
 	api.HandleFunc("/provisioner/discovered-devices", wrap(handler.ReportDiscoveredDevices)).Methods("POST")
 	api.HandleFunc("/provisioner/health", wrap(handler.ProvisionerHealthCheck)).Methods("GET")
 }

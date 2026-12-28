@@ -1,0 +1,459 @@
+package database
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/provisioning/named"
+)
+
+// ginsys/shelly-manager#1121: what a session is after a restart, a stop, a silent agent and time.
+
+var sessionTemplate = SessionTemplate{ID: 1, Name: "all", WiFi: "HomeNet", Password: "made-up-password"}
+
+// sessionBench drives one database as servers and agents do. The clock is now; nothing waits.
+type sessionBench struct {
+	t     *testing.T
+	cfg   provider.DatabaseConfig
+	db    *Manager
+	store *ProvisionerStore
+	now   time.Time
+}
+
+func newSessionBench(t *testing.T, target upgradeTarget) *sessionBench {
+	b := &sessionBench{t: t, cfg: target.open(t), now: time.Now().Truncate(time.Second)}
+	b.restart()
+	return b
+}
+
+// restart is a server that stopped and another that starts on the same database.
+func (b *sessionBench) restart() {
+	b.t.Helper()
+	if b.db != nil {
+		require.NoError(b.t, b.db.Close())
+	}
+	b.db = openServer(b.t, b.cfg)
+	b.store = NewProvisionerStore(b.db.GetDB())
+}
+
+func (b *sessionBench) actor(agent string) ProvisionerActor {
+	return ProvisionerActor{TokenHash: HashAgentToken("token-" + agent)}
+}
+
+func (b *sessionBench) register(agent string) {
+	b.t.Helper()
+	_, _, err := b.store.RegisterAgent(context.Background(), b.actor(agent), ProvisionerAgent{
+		AgentID: agent, TokenHash: b.actor(agent).TokenHash, LastSeen: b.now, RegisteredAt: b.now,
+		Capabilities: []string{named.CapabilityReportsDevice, named.CapabilitySession},
+	}, 5*time.Minute)
+	require.NoError(b.t, err)
+}
+
+func (b *sessionBench) start() {
+	b.t.Helper()
+	require.NoError(b.t, b.store.StartSession(context.Background(), sessionTemplate, b.now))
+}
+
+func (b *sessionBench) poll(agent string) ([]ProvisioningTask, *named.SessionWork) {
+	b.t.Helper()
+	tasks, work, err := b.store.ClaimWork(context.Background(), b.actor(agent), agent, b.now, &sessionTemplate)
+	require.NoError(b.t, err)
+	return tasks, work
+}
+
+// device polls and requires one setup task, and returns it.
+func (b *sessionBench) device(agent string) ProvisioningTask {
+	b.t.Helper()
+	tasks, work := b.poll(agent)
+	require.Len(b.t, tasks, 1)
+	require.Nil(b.t, work)
+	return tasks[0]
+}
+
+func (b *sessionBench) scan(agent string, networks ...string) {
+	b.t.Helper()
+	report := named.ScanReport{WiFiSeen: true}
+	for _, network := range networks {
+		report.Devices = append(report.Devices, named.ScannedDevice{Network: network})
+	}
+	skipped, err := b.store.ReportScan(context.Background(), b.actor(agent), agent, report, b.now)
+	require.NoError(b.t, err)
+	require.Empty(b.t, skipped)
+}
+
+func (b *sessionBench) status(agent string, task ProvisioningTask, status string) {
+	b.t.Helper()
+	_, err := b.store.UpdateTaskStatus(context.Background(), b.actor(agent), task.TaskID, status, nil, b.now)
+	require.NoError(b.t, err)
+}
+
+func (b *sessionBench) read() (*ProvisioningSession, map[string]string) {
+	b.t.Helper()
+	session, devices, err := b.store.ReadSession(context.Background(), b.now)
+	require.NoError(b.t, err)
+	states := map[string]string{}
+	for _, d := range devices {
+		states[d.Network] = d.State
+	}
+	return session, states
+}
+
+func network(task ProvisioningTask) string {
+	name, _ := task.Config[named.DeviceSSIDKey].(string)
+	return name
+}
+
+// A restarted server and a restarted agent go on with the session, and no device is handed out twice.
+func TestProvisioningSession_GoesOnAfterRestarts(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	_, work := b.poll("a")
+	require.NotNil(t, work)
+	assert.True(t, work.Scan)
+	b.scan("a", "shelly-1", "shelly-2", "shelly-3")
+
+	b.restart() // every device waiting
+	first := b.device("a")
+	assert.Equal(t, "shelly-1", network(first))
+	b.restart() // one setting up
+	b.status("a", first, "completed")
+	b.restart() // one done
+	second := b.device("a")
+	assert.Equal(t, "shelly-2", network(second))
+
+	// The agent restarts with the device in work and asks again: that one is not known, and not handed again.
+	b.register("a")
+	third := b.device("a")
+	assert.Equal(t, "shelly-3", network(third))
+	b.restart()
+	b.status("a", third, "failed")
+	b.restart()
+	b.register("a") // every device ended
+
+	tasks, work := b.poll("a")
+	assert.Empty(t, tasks)
+	assert.NotNil(t, work)
+	b.scan("a", "shelly-1", "shelly-2", "shelly-3") // still on the air
+	tasks, _ = b.poll("a")
+	assert.Empty(t, tasks)
+	_, states := b.read()
+	assert.Equal(t, map[string]string{"shelly-1": SessionDone, "shelly-2": SessionNotKnown, "shelly-3": SessionFailed}, states)
+	all, err := b.store.ListTasks(context.Background())
+	require.NoError(t, err)
+	assert.Len(t, all, 3)
+}
+
+func TestProvisioningSession_StopWithADeviceInWork(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	b.scan("a", "shelly-1", "shelly-2") // before any agent holds the session: nothing is kept
+	_, states := b.read()
+	assert.Empty(t, states)
+	b.poll("a")
+	b.scan("a", "shelly-1", "shelly-2")
+	task := b.device("a")
+
+	require.NoError(t, b.store.StopSession(context.Background(), b.now))
+	b.status("a", task, "completed")
+	session, states := b.read()
+	assert.Equal(t, "Stopped", session.EndReason)
+	assert.Equal(t, map[string]string{"shelly-1": SessionDone, "shelly-2": SessionWaiting}, states)
+	tasks, work := b.poll("a")
+	assert.Empty(t, tasks)
+	assert.Nil(t, work)
+	assert.ErrorIs(t, b.store.StopSession(context.Background(), b.now), ErrNoSession)
+}
+
+// A new device and a person's press keep a session going. Devices that only wait do not: without an agent the
+// session ends.
+func TestProvisioningSession_EndsAfterThirtyMinutesWithNothingToSetUp(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	b.poll("a")
+	b.now = b.now.Add(20 * time.Minute)
+	b.scan("a", "shelly-1", "shelly-2")
+	b.status("a", b.device("a"), "failed")
+	_, devices, err := b.store.ReadSession(context.Background(), b.now)
+	require.NoError(t, err)
+
+	b.now = b.now.Add(29 * time.Minute)
+	session, _ := b.read()
+	require.NotNil(t, session.Running, "29 minutes after the last setup ended")
+	require.NoError(t, b.store.SetUpSessionDevice(context.Background(), devices[0].ID, b.now))
+
+	b.now = b.now.Add(29 * time.Minute)
+	session, states := b.read()
+	require.NotNil(t, session.Running, "29 minutes after a person's press")
+	assert.Equal(t, map[string]string{"shelly-1": SessionWaiting, "shelly-2": SessionWaiting}, states)
+
+	b.now = b.now.Add(time.Minute)
+	session, _ = b.read() // no agent asks any more
+	assert.Nil(t, session.Running)
+	assert.Equal(t, "Nothing to set up for 30 minutes", session.EndReason)
+	assert.ErrorIs(t, b.store.SetUpSessionDevice(context.Background(), devices[0].ID, b.now), ErrNoSession)
+	b.start()
+}
+
+func TestProvisioningSession_WaitingDevicesAllGetTheirTurn(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	b.poll("a")
+	b.scan("a", "shelly-0", "shelly-1", "shelly-2", "shelly-3", "shelly-4", "shelly-5", "shelly-6", "shelly-7")
+	for range 8 {
+		task := b.device("a")
+		b.now = b.now.Add(named.RunLimit)
+		b.status("a", task, "completed")
+	}
+	session, states := b.read()
+	assert.NotNil(t, session.Running, "40 minutes after the last new device")
+	assert.Len(t, states, 8)
+	for name, state := range states {
+		assert.Equal(t, SessionDone, state, name)
+	}
+}
+
+// A device found in the list ends its setup there, and that keeps the session going too.
+func TestProvisioningSession_ADeviceInTheListKeepsItGoing(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	require.NoError(t, b.db.AddDevice(&Device{Name: "Porch", Type: "SHSW-1", IP: "192.0.2.10", MAC: "A4CF12AABBCC"}))
+	b.register("a")
+	b.start()
+	b.poll("a")
+	b.scan("a", "shelly-1")
+	task := b.device("a")
+	b.now = b.now.Add(29 * time.Minute)
+	_, err := b.store.UpdateTaskStatus(context.Background(), b.actor("a"), task.TaskID, "in_progress",
+		map[string]interface{}{TaskDeviceReport: map[string]interface{}{"mac": "A4CF12AABBCC"}}, b.now)
+	require.NoError(t, err)
+	b.now = b.now.Add(29 * time.Minute)
+	session, states := b.read()
+	assert.NotNil(t, session.Running)
+	assert.Equal(t, map[string]string{"shelly-1": SessionInList}, states)
+}
+
+// A result that comes after the session was due to end does not bring it back.
+func TestProvisioningSession_ALateResultDoesNotReviveIt(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	b.poll("a")
+	b.scan("a", "shelly-1")
+	task := b.device("a")
+	b.now = b.now.Add(2 * time.Hour)
+	b.status("a", task, "completed")
+	session, states := b.read()
+	assert.Nil(t, session.Running)
+	assert.Equal(t, map[string]string{"shelly-1": SessionDone}, states)
+}
+
+// One network name the database refuses is left out alone.
+func checkRefusedNetworkName(t *testing.T, target upgradeTarget, refused string) {
+	b := newSessionBench(t, target)
+	b.register("a")
+	b.start()
+	b.poll("a")
+	if refused == "shelly-refused" { // SQLite stores any bytes, so a trigger stands in
+		require.NoError(t, b.db.GetDB().Exec(`CREATE TRIGGER refuse_name BEFORE INSERT ON provisioning_session_devices
+			WHEN NEW.network = 'shelly-refused' BEGIN SELECT RAISE(ABORT, 'refused'); END`).Error)
+	}
+	skipped, err := b.store.ReportScan(context.Background(), b.actor("a"), "a", named.ScanReport{WiFiSeen: true,
+		Devices: []named.ScannedDevice{{Network: refused}, {Network: "shelly-good"}}}, b.now)
+	require.NoError(t, err)
+	assert.Len(t, skipped, 1)
+	_, states := b.read()
+	assert.Equal(t, map[string]string{"shelly-good": SessionWaiting}, states)
+}
+
+func TestProvisioningSession_ARefusedNameDoesNotBlockTheOthers(t *testing.T) {
+	checkRefusedNetworkName(t, sqliteUpgradeTargets()[0], "shelly-refused")
+}
+
+func TestProvisioningSessionProviders_RefusedName(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		t.Run(target.name, func(t *testing.T) { checkRefusedNetworkName(t, target, "shelly-\xff") })
+	}
+}
+
+func TestProvisioningSession_WaitsForOtherTasks(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	require.NoError(t, b.store.CreateTask(context.Background(), &ProvisioningTask{
+		TaskID: "asked", Type: "discover_devices", Status: "pending", CreatedAt: b.now, UpdatedAt: b.now,
+	}))
+	tasks, work := b.poll("a")
+	require.Len(t, tasks, 1)
+	assert.Equal(t, "asked", tasks[0].TaskID)
+	assert.Nil(t, work)
+}
+
+func TestProvisioningSession_AnAgentThatCannotRunItGetsNothing(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	_, _, err := b.store.RegisterAgent(context.Background(), b.actor("old"), ProvisionerAgent{
+		AgentID: "old", TokenHash: b.actor("old").TokenHash, LastSeen: b.now, RegisteredAt: b.now,
+		Capabilities: []string{named.CapabilityReportsDevice},
+	}, 5*time.Minute)
+	require.NoError(t, err)
+	b.start()
+	tasks, work := b.poll("old")
+	assert.Empty(t, tasks)
+	assert.Nil(t, work)
+}
+
+func TestProvisioningSession_AnotherAgentTakesOverOnlyFromASilentOne(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.register("b")
+	b.start()
+	b.poll("a")
+	b.scan("a", "shelly-1", "shelly-2")
+	first := b.device("a")
+
+	b.now = b.now.Add(2*named.RunLimit - time.Second)
+	tasks, work := b.poll("b")
+	assert.Empty(t, tasks)
+	assert.Nil(t, work)
+
+	b.now = b.now.Add(time.Second)
+	second := b.device("b")
+	assert.Equal(t, "shelly-2", network(second), "the device in work is not handed again")
+	_, states := b.read()
+	assert.Equal(t, SessionNotKnown, states["shelly-1"])
+
+	b.status("a", first, "completed") // a late result still counts
+	_, states = b.read()
+	assert.Equal(t, SessionDone, states["shelly-1"])
+	tasks, work = b.poll("a")
+	assert.Empty(t, tasks)
+	assert.Nil(t, work)
+}
+
+func TestProvisioningSession_CleanUpKeepsTheLastSessionAndTheEndOfEachDevice(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	for range 2 {
+		b.start()
+		b.poll("a")
+		b.scan("a", "shelly-1")
+		b.status("a", b.device("a"), "completed")
+		require.NoError(t, b.store.StopSession(context.Background(), b.now))
+		b.now = b.now.Add(time.Minute)
+	}
+	// Nothing read the rows since their tasks ended.
+	require.NoError(t, b.db.GetDB().Model(&ProvisioningSessionDevice{}).Where("1 = 1").
+		Update("state", SessionSettingUp).Error)
+
+	b.now = b.now.Add(48 * time.Hour)
+	_, err := b.store.Purge(context.Background(), b.now, 24*time.Hour*365, 24*time.Hour*365, time.Hour)
+	require.NoError(t, err)
+
+	var sessions, rows int64
+	require.NoError(t, b.db.GetDB().Model(&ProvisioningSession{}).Count(&sessions).Error)
+	require.NoError(t, b.db.GetDB().Model(&ProvisioningSessionDevice{}).Count(&rows).Error)
+	assert.EqualValues(t, 1, sessions)
+	assert.EqualValues(t, 1, rows)
+	_, states := b.read()
+	assert.Equal(t, map[string]string{"shelly-1": SessionDone}, states, "the row took the end before the task went")
+}
+
+func checkTwoStarts(t *testing.T, target upgradeTarget) {
+	b := newSessionBench(t, target)
+	other := NewProvisionerStore(openServer(t, b.cfg).GetDB())
+	for round := range 5 {
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i, store := range []*ProvisionerStore{b.store, other} {
+			wg.Go(func() { errs[i] = store.StartSession(context.Background(), sessionTemplate, b.now) })
+		}
+		wg.Wait()
+		assert.ElementsMatch(t, []error{nil, ErrSessionRunning}, errs, "round %d", round)
+		require.NoError(t, b.store.StopSession(context.Background(), b.now))
+	}
+}
+
+func checkTwoPolls(t *testing.T, target upgradeTarget) {
+	b := newSessionBench(t, target)
+	other := NewProvisionerStore(openServer(t, b.cfg).GetDB())
+	b.register("a")
+	b.register("b")
+	b.start()
+	var mu sync.Mutex
+	handed, scans := 0, 0
+	var wg sync.WaitGroup
+	for agent, store := range map[string]*ProvisionerStore{"a": b.store, "b": other} {
+		wg.Go(func() {
+			tasks, work, err := store.ClaimWork(context.Background(), b.actor(agent), agent, b.now, &sessionTemplate)
+			assert.NoError(t, err)
+			mu.Lock()
+			defer mu.Unlock()
+			handed += len(tasks)
+			if work != nil {
+				scans++
+			}
+		})
+	}
+	wg.Wait()
+	assert.Equal(t, 1, scans, "one agent holds the session")
+	assert.Zero(t, handed)
+}
+
+func TestProvisioningSession_TwoStarts(t *testing.T) { checkTwoStarts(t, sqliteUpgradeTargets()[0]) }
+
+func TestProvisioningSession_TwoPolls(t *testing.T) { checkTwoPolls(t, sqliteUpgradeTargets()[0]) }
+
+func TestProvisioningSessionProviders_TwoStarts(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		t.Run(target.name, func(t *testing.T) { checkTwoStarts(t, target) })
+	}
+}
+
+func TestProvisioningSessionProviders_TwoPolls(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		t.Run(target.name, func(t *testing.T) { checkTwoPolls(t, target) })
+	}
+}
+
+// A database from before the step gets the two tables.
+func checkProvisioningSessionStep(t *testing.T, targets []upgradeTarget) {
+	for _, target := range targets {
+		t.Run(target.name, func(t *testing.T) {
+			cfg := target.open(t)
+			var before []upgradeStep
+			for _, step := range upgradeSteps() {
+				if step.number < 10 {
+					before = append(before, step)
+				}
+			}
+			require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), before, time.Minute))
+			// Step 1 builds the current models, so the tables of this step are taken away again.
+			require.NoError(t, openTarget(t, cfg).Migrator().DropTable(&ProvisioningSessionDevice{}, &ProvisioningSession{}))
+
+			require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), upgradeSteps(), time.Minute))
+			require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), upgradeSteps(), time.Minute))
+
+			assertEveryStepRecordedOnce(t, cfg)
+			db := openTarget(t, cfg)
+			assert.True(t, db.Migrator().HasTable(&ProvisioningSession{}))
+			assert.True(t, db.Migrator().HasTable(&ProvisioningSessionDevice{}))
+			assert.True(t, db.Migrator().HasIndex(&ProvisioningSessionDevice{}, "idx_session_network"))
+		})
+	}
+}
+
+func TestUpgrade_ProvisioningSessionStep(t *testing.T) {
+	checkProvisioningSessionStep(t, sqliteUpgradeTargets())
+}
+
+func TestUpgradeProviders_ProvisioningSessionStep(t *testing.T) {
+	checkProvisioningSessionStep(t, serverUpgradeTargets())
+}

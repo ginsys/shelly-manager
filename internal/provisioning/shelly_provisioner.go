@@ -44,6 +44,37 @@ func NewShellyProvisioner(logger *logging.Logger, netIface NetworkInterface, car
 	}
 }
 
+// shellyAPPattern is what the network of a new Shelly device is called, in small letters.
+var shellyAPPattern = regexp.MustCompile(`^shelly[a-zA-Z0-9\-_]*$`)
+
+// ScanSession looks once, for a session: the new devices it sees, and whether the network wifi is listed. A
+// rescan the card was refused is a failure here, as the list may be an old one; right after another scan it is
+// not.
+func (sp *ShellyProvisioner) ScanSession(ctx context.Context, wifi string) ([]UnprovisionedDevice, bool, error) {
+	if sp.netIface == nil {
+		return nil, false, fmt.Errorf("network interface not available")
+	}
+	networks, err := sp.netIface.GetAvailableNetworks(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if card, ok := sp.netIface.(interface{ RescanRefusal() string }); ok && card.RescanRefusal() != "" {
+		return nil, false, errors.New(card.RescanRefusal())
+	}
+	var devices []UnprovisionedDevice
+	seen := false
+	for _, network := range networks {
+		seen = seen || network.SSID == wifi
+		if !shellyAPPattern.MatchString(strings.ToLower(network.SSID)) {
+			continue
+		}
+		if device, err := sp.identifyShellyDevice(ctx, network); err == nil {
+			devices = append(devices, *device)
+		}
+	}
+	return devices, seen, nil
+}
+
 // DiscoverUnprovisionedDevices scans for Shelly devices in AP mode
 func (sp *ShellyProvisioner) DiscoverUnprovisionedDevices(ctx context.Context) ([]UnprovisionedDevice, error) {
 	if sp.netIface == nil {
@@ -125,9 +156,6 @@ func (sp *ShellyProvisioner) DiscoverUnprovisionedDevices(ctx context.Context) (
 	}
 
 	var devices []UnprovisionedDevice
-
-	// Look for Shelly AP SSIDs
-	shellyAPPattern := regexp.MustCompile(`^shelly[a-zA-Z0-9\-_]*$`)
 
 	fmt.Printf("Analyzing networks for Shelly devices...\n")
 	shellyNetworksFound := 0

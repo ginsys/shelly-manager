@@ -14,10 +14,10 @@ import (
 )
 
 // An agent id can hold a "/": a keyless id is any printable ASCII without a space, and an id that starts with
-// "provisioner-" may hold any byte. Each of the five per-agent routes takes the id as one segment of the
-// path, so each must reach an agent whose id holds a slash, sent as it is or escaped. The cases walk all five
-// routes in the order an operator meets them: the agent polls, the page reads its status, the operator
-// approves, rejects and deletes it.
+// "provisioner-" may hold any byte. Each of the six per-agent routes takes the id as one segment of the
+// path, so each must reach an agent whose id holds a slash, sent as it is or escaped. The cases walk all six
+// routes in the order an operator meets them: the agent polls and reports a scan, the page reads its status,
+// the operator approves, rejects and deletes it.
 func TestProvisionerAgentRoutes_ReachAnIdWithASlash(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -43,6 +43,8 @@ func TestProvisionerAgentRoutes_ReachAnIdWithASlash(t *testing.T) {
 
 				code, body := idCall(t, srv, "GET", agents+"/tasks", "", idAgentHdr(token))
 				require.Equal(t, http.StatusOK, code, "poll: %s", body)
+				code, body = idCall(t, srv, "POST", agents+"/session-scan", "{}", idAgentHdr(token))
+				require.Equal(t, http.StatusOK, code, "session scan: %s", body)
 
 				code, body = idCall(t, srv, "GET", "/api/v1/provisioning/agents/"+seg+"/status", "", idAdminHdr())
 				require.Equal(t, http.StatusOK, code, "status: %s", body)
@@ -119,7 +121,7 @@ func jsonString(s string) string {
 	return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"`
 }
 
-// A "provisioner-" id may hold any byte, a newline included, with or without a slash. The five routes must
+// A "provisioner-" id may hold any byte, a newline included, with or without a slash. The six routes must
 // reach such a row: the id pattern of a route matches every byte, not only the ones a dot matches.
 func TestProvisionerAgentRoutes_ReachAnIdWithANewline(t *testing.T) {
 	for _, id := range []string{"provisioner-pi\n2", "provisioner-lab/pi\n1"} {
@@ -127,13 +129,16 @@ func TestProvisionerAgentRoutes_ReachAnIdWithANewline(t *testing.T) {
 			srv, db := idServer(t)
 			now := time.Now()
 			pending := database.EnrolmentPending
-			row := database.ProvisionerAgent{AgentID: id, TokenHash: database.HashAgentToken("t-" + id), Hostname: "h", Status: "pending",
+			const token = "made-up-token" // the id has a newline, which no header value holds
+			row := database.ProvisionerAgent{AgentID: id, TokenHash: database.HashAgentToken(token), Hostname: "h", Status: "pending",
 				LastSeen: now, RegisteredAt: now, EnrolmentState: &pending}
 			require.NoError(t, db.GetDB().Create(&row).Error)
 			agents := "/api/v1/provisioner/agents/" + url.PathEscape(id)
 
 			code, body := idCall(t, srv, "GET", agents+"/tasks", "", idAdminHdr())
 			require.Equal(t, http.StatusOK, code, "poll: %s", body)
+			code, body = idCall(t, srv, "POST", agents+"/session-scan", "{}", idAgentHdr(token))
+			require.Equal(t, http.StatusOK, code, "session scan: %s", body)
 			code, body = idCall(t, srv, "GET", "/api/v1/provisioning/agents/"+url.PathEscape(id)+"/status", "", idAdminHdr())
 			require.Equal(t, http.StatusOK, code, "status: %s", body)
 			code, body = idCall(t, srv, "POST", agents+"/approve", "{}", idAdminHdr())

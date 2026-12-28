@@ -202,7 +202,7 @@ SHELLY_SECURITY_AGENT_API_KEY=a-different-key-for-the-provisioner-agent
 When an admin key is set, every `/api/v1` route needs it (`Authorization: Bearer <key>` or `X-API-Key: <key>`),
 including the device and notification routes, except `GET /api/v1/version` and `GET /api/v1/metrics/prometheus`. The Prometheus address never takes the admin key:
 it opens with `SHELLY_SECURITY_METRICS_API_KEY` alone, and is open while that key is unset.
-The five provisioner agent routes also accept the scoped agent key (`SHELLY_SECURITY_AGENT_API_KEY`); each agent proves
+The six provisioner agent routes also accept the scoped agent key (`SHELLY_SECURITY_AGENT_API_KEY`); each agent proves
 its own identity with a token it receives when it registers.
 With no key set the routes are open. The web UI asks for the key in a dialog the first time the server answers 401,
 and the browser keeps it until you choose **Forget key** or the server refuses it; a build with `VITE_ADMIN_KEY`
@@ -212,7 +212,7 @@ An installation can also say that it has no key: `SHELLY_SECURITY_ADMIN_AUTH=non
 server can use it, and the Wi-Fi agent is off unless it has a port of its own, below (see
 `docs/security/SECURITY_SECRETS.md`, "Without an admin key").
 
-`server.agent_port` (`SHELLY_SERVER_AGENT_PORT`) gives the Wi-Fi agent a port of its own. The five agent routes are then
+`server.agent_port` (`SHELLY_SERVER_AGENT_PORT`) gives the Wi-Fi agent a port of its own. The six agent routes are then
 answered there and nowhere else, each needs the agent key, and the admin key counts for nothing there. Point the agent's
 `api.url` (`SHELLY_API_URL`) at that port. With the port set, the server does not start without an agent key, or with
 `security.admin_auth: none` and an enrolment other than `strict`.

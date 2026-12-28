@@ -16,8 +16,8 @@ import (
 	"github.com/ginsys/shelly-manager/internal/provisioning"
 )
 
-// The agent's own port (ginsys/shelly-manager#1128): only the agent's five requests are answered there and
-// nobody is the administrator; the first port refuses those five.
+// The agent's own port (ginsys/shelly-manager#1128): only the agent's requests are answered there and
+// nobody is the administrator; the first port refuses those.
 
 type agentPortSetup struct {
 	admin  string // empty: security.admin_auth "none"
@@ -78,17 +78,23 @@ func apTaskRow(t *testing.T, db *database.Manager, taskID, agentID string) {
 
 type apRequest struct{ method, path, body string }
 
-// apAgentRequests are the five requests the agent makes, as agent a1. Keyed by the route's template.
+// apAgentRequests are the requests the agent makes, as agent a1. Keyed by the route's template.
 var apAgentRequests = map[string]apRequest{
-	"POST /api/v1/provisioner/agents/register":         {"POST", "/api/v1/provisioner/agents/register", `{}`},
-	"GET /api/v1/provisioner/agents/{id:(?s).+}/tasks": {"GET", "/api/v1/provisioner/agents/a1/tasks", ""},
-	"PUT /api/v1/provisioner/tasks/{id}/status":        {"PUT", "/api/v1/provisioner/tasks/t1/status", `{"status":"in_progress"}`},
-	"POST /api/v1/provisioner/discovered-devices":      {"POST", "/api/v1/provisioner/discovered-devices", `{"agent_id":"a1","devices":[{"mac":"A4:CF:12:00:00:01","ssid":"shellyplug-000001"}]}`},
-	"GET /api/v1/provisioner/health":                   {"GET", "/api/v1/provisioner/health", ""},
+	"POST /api/v1/provisioner/agents/register":                 {"POST", "/api/v1/provisioner/agents/register", `{}`},
+	"GET /api/v1/provisioner/agents/{id:(?s).+}/tasks":         {"GET", "/api/v1/provisioner/agents/a1/tasks", ""},
+	"PUT /api/v1/provisioner/tasks/{id}/status":                {"PUT", "/api/v1/provisioner/tasks/t1/status", `{"status":"in_progress"}`},
+	"POST /api/v1/provisioner/discovered-devices":              {"POST", "/api/v1/provisioner/discovered-devices", `{"agent_id":"a1","devices":[{"mac":"A4:CF:12:00:00:01","ssid":"shellyplug-000001"}]}`},
+	"GET /api/v1/provisioner/health":                           {"GET", "/api/v1/provisioner/health", ""},
+	"POST /api/v1/provisioner/agents/{id:(?s).+}/session-scan": {"POST", "/api/v1/provisioner/agents/a1/session-scan", `{}`},
 }
 
 // apPageRequests are the other requests of the provisioning routes: the web page's and the administrator's.
 var apPageRequests = map[string]apRequest{
+	"GET /api/v1/provisioning/session":       {"GET", "/api/v1/provisioning/session", ""},
+	"POST /api/v1/provisioning/session":      {"POST", "/api/v1/provisioning/session", `{}`},
+	"POST /api/v1/provisioning/session/stop": {"POST", "/api/v1/provisioning/session/stop", `{}`},
+	"POST /api/v1/provisioning/session/devices/{id}/set-up-again": {"POST",
+		"/api/v1/provisioning/session/devices/1/set-up-again", `{}`},
 	"GET /api/v1/provisioning/status":                     {"GET", "/api/v1/provisioning/status", ""},
 	"POST /api/v1/provisioning/provision":                 {"POST", "/api/v1/provisioning/provision", `{}`},
 	"GET /api/v1/provisioning/tasks":                      {"GET", "/api/v1/provisioning/tasks", ""},
@@ -164,11 +170,11 @@ func TestAgentPort_EveryProvisioningRequestOnBothPorts(t *testing.T) {
 			apAgentRow(t, s.db, "b1", database.EnrolmentApproved)
 			apTaskRow(t, s.db, "t1", "a1")
 
-			var five []string
+			var agents []string
 			for key := range apAgentRequests {
-				five = append(five, key)
+				agents = append(agents, key)
 			}
-			assert.ElementsMatch(t, five, apProvisioningRoutes(t, s.agent), "the agent's port has these routes and no other")
+			assert.ElementsMatch(t, agents, apProvisioningRoutes(t, s.agent), "the agent's port has these routes and no other")
 			all := apProvisioningRoutes(t, s.main)
 			assert.Len(t, all, len(apAgentRequests)+len(apPageRequests))
 

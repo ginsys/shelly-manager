@@ -15,6 +15,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/api"
 	"github.com/ginsys/shelly-manager/internal/config"
+	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
 	"github.com/ginsys/shelly-manager/internal/testutil"
@@ -80,16 +81,39 @@ func agentAtFakes(t *testing.T, devices map[string]*fakeShelly,
 	wrap ...func(http.Handler) http.Handler,
 ) func(method, path, body string) (map[string]any, string) {
 	t.Helper()
-	const adminKey, agentKey = "admin-key", "agent-key"
-
-	testLogger, err := logging.New(logging.Config{Level: "error", Format: "text", Output: "stdout"})
-	require.NoError(t, err)
 	db, cleanup := testutil.TestDatabase(t)
 	t.Cleanup(cleanup)
+	_, web := agentAtFakesOn(t, db, devices, wrap...)
+	return web
+}
+
+// managerOn is one server on db, with the admin and the agent key of these tests.
+func managerOn(t *testing.T, db *database.Manager) http.Handler {
+	t.Helper()
+	testLogger, err := logging.New(logging.Config{Level: testLogLevel, Format: "text", Output: "stdout"})
+	require.NoError(t, err)
 	handler := api.NewHandlerWithLogger(db, nil, nil, nil, testLogger)
-	handler.SetAdminAPIKey(adminKey)
-	handler.SetAgentAPIKey(agentKey)
-	var routes http.Handler = api.SetupRoutesWithLogger(handler, testLogger)
+	handler.SetAdminAPIKey(testAdminKey)
+	handler.SetAgentAPIKey(testAgentKey)
+	return api.SetupRoutesWithLogger(handler, testLogger)
+}
+
+const testAdminKey, testAgentKey = "admin-key", "agent-key"
+
+// testLogLevel is the level of the loggers these tests make.
+var testLogLevel = "error"
+
+// testNetwork is the mock card of the agent the last agentAtFakesOn made.
+var testNetwork *provisioning.TestMockNetworkInterface
+
+// agentAtFakesOn is agentAtFakes on a database of the test's own. It also returns the server's address.
+func agentAtFakesOn(t *testing.T, db *database.Manager, devices map[string]*fakeShelly,
+	wrap ...func(http.Handler) http.Handler,
+) (string, func(method, path, body string) (map[string]any, string)) {
+	t.Helper()
+	testLogger, err := logging.New(logging.Config{Level: testLogLevel, Format: "text", Output: "stdout"})
+	require.NoError(t, err)
+	routes := managerOn(t, db)
 	for _, around := range wrap {
 		routes = around(routes)
 	}
@@ -101,8 +125,9 @@ func agentAtFakes(t *testing.T, devices map[string]*fakeShelly,
 		apiClient, logger, provisioningManager, shellyProvisioner = savedClient, savedLogger, savedManager, savedShelly
 	})
 	logger = testLogger
-	apiClient = provisioning.NewAPIClient(manager.URL, agentKey, "office", testLogger)
+	apiClient = provisioning.NewAPIClient(manager.URL, testAgentKey, "office", testLogger)
 	network := provisioning.NewTestMockNetworkInterface(testLogger)
+	testNetwork = network
 	shellyProvisioner = provisioning.NewShellyProvisioner(testLogger, network, "")
 	provisioningManager = provisioning.NewProvisioningManager(&config.Config{}, testLogger)
 	provisioningManager.SetNetworkInterface(network)
@@ -110,11 +135,11 @@ func agentAtFakes(t *testing.T, devices map[string]*fakeShelly,
 
 	require.NoError(t, apiClient.RegisterAgent(registrationDetails()))
 
-	return func(method, path, body string) (map[string]any, string) {
+	return manager.URL, func(method, path, body string) (map[string]any, string) {
 		t.Helper()
 		req, err := http.NewRequest(method, manager.URL+path, strings.NewReader(body))
 		require.NoError(t, err)
-		req.Header.Set("Authorization", "Bearer "+adminKey)
+		req.Header.Set("Authorization", "Bearer "+testAdminKey)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)

@@ -23,7 +23,7 @@ func (h *Handler) adminOnly(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// agentOrAdmin is adminOnly for the five routes the provisioner agent calls: they also accept the
+// agentOrAdmin is adminOnly for the six routes the provisioner agent calls: they also accept the
 // agent key. Every other route, the other provisioner routes included, takes the admin key alone.
 func (h *Handler) agentOrAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -230,15 +230,19 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	api.HandleFunc("/provisioning/tasks", handler.CreateProvisioningTaskUI).Methods("POST")
 	api.HandleFunc("/provisioning/tasks/{id}", handler.GetProvisioningTaskUI).Methods("GET")
 	api.HandleFunc("/provisioning/tasks/{id}/cancel", handler.CancelProvisioningTaskUI).Methods("POST")
+	api.HandleFunc("/provisioning/session", handler.GetProvisioningSession).Methods("GET")
+	api.HandleFunc("/provisioning/session", handler.StartProvisioningSession).Methods("POST")
+	api.HandleFunc("/provisioning/session/stop", handler.StopProvisioningSession).Methods("POST")
+	api.HandleFunc("/provisioning/session/devices/{id}/set-up-again", handler.SetUpSessionDeviceAgain).Methods("POST")
 	api.HandleFunc("/provisioning/agents", handler.ListProvisioningAgentsUI).Methods("GET")
 	api.HandleFunc("/provisioning/agents/"+agentIDVar+"/status", handler.GetProvisioningAgentStatusUI).Methods("GET")
 
-	// Provisioner agent management routes. The agent calls five of them (register, poll, task status,
-	// report discovered devices, health; registerAgentRequests) with its own key or the admin key; the rest
+	// Provisioner agent management routes. The agent calls six of them (register, poll, task status,
+	// session scan, report discovered devices, health; registerAgentRequests) with its own key or the admin key; the rest
 	// create tasks and list what the agents reported, so they take the admin key alone. The shared agent key
-	// is enough for register and health. Poll, task status and report act for one agent, so their handlers
-	// also need the token issued at registration (X-Agent-Token); the admin key needs none. With an agent
-	// port, the five are answered there and refused here.
+	// is enough for register and health. Poll, task status, scan and report act for one agent, so their handlers
+	// also need the token issued at registration (X-Agent-Token); the admin key needs none, except for a
+	// scan. With an agent port, the six are answered there and refused here.
 	agent := handler.agentOrAdmin
 	if handler.agentPort != 0 {
 		agent = handler.onItsOwnPort
