@@ -115,7 +115,7 @@ its values change, sets `config_applied` to false. A template edit instead recom
 uses the template* (`RecomputeAffectedDevices`, `config_service.go:785`).
 
 The override routes are `GET|PUT|PATCH|DELETE /devices/{id}/overrides/new`
-(`router_routes.go:146-149`). They validate the body against the device model
+(`router_routes.go:148-151`). They validate the body against the device model
 (`writeOverrideFieldErrors`, `handlers_config_device.go:288`; `ValidateConfigBody`,
 `internal/configuration/schema_validate.go:30`, which "checks a stored configuration body", not the
 merged result), keep a secret sent back as the mask (`restoreMaskedSecrets`,
