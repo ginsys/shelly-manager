@@ -711,8 +711,10 @@ components:
         device_type:
           type: string
         config:
-          type: object
-          description: The template without its saved passwords.
+          type: [object, 'null']
+          description: >-
+            The template without its saved passwords. Null where the stored template cannot be
+            read.
         created_at:
           type: string
           format: date-time
@@ -734,6 +736,18 @@ components:
           description: Only on the list and the read of one template.
           allOf:
             - $ref: '#/components/schemas/EveryDevice'
+        base_template:
+          type: boolean
+          description: >-
+            This is the base template. On the list, the read of one template and the answer of
+            marking it.
+        base_refused:
+          type: array
+          description: >-
+            Why the template cannot be the base template; left out where it can. On the same
+            answers as base_template. It holds no configured value.
+          items:
+            type: string
 
     ConfigTemplateCreate:
       type: object
@@ -3199,6 +3213,61 @@ paths:
         '409':
           description: A template with this name already exists
 
+  /api/v1/config/templates/new/{id}/base:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+
+    put:
+      tags: [Templates]
+      summary: Mark a template as the base template
+      description: >-
+        One template holds the mark, so marking another moves it. Marking the marked one again
+        succeeds.
+      operationId: markBaseTemplate
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: data.template, and data.previous, the name of the template that had the mark
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          template:
+                            $ref: '#/components/schemas/ConfigTemplate'
+                          previous:
+                            type: string
+        '400':
+          description: The id is no number
+        '404':
+          description: No template has this id
+        '409':
+          description: It cannot be the base template; error.details.reasons says why
+
+    delete:
+      tags: [Templates]
+      summary: Take the base template mark off a template
+      operationId: unmarkBaseTemplate
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '204':
+          description: The template does not have the mark, whether or not it had it
+        '400':
+          description: The id is no number
+
   /api/v1/config/templates/new/{id}:
     parameters:
       - name: id
@@ -3229,6 +3298,8 @@ paths:
                         properties:
                           template:
                             $ref: '#/components/schemas/ConfigTemplate'
+        '400':
+          description: The id is no number
         '404':
           description: No template has this id
 

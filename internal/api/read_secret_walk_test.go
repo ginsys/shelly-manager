@@ -54,6 +54,9 @@ const minReadRoutes = 75
 
 // mustShow names the routes that answer with records of a store that holds a password, and a text each
 // answer holds: an empty list would show no password whatever the route did.
+//
+// Two routes answer an empty list here, so the walk proves nothing of them: the task poll of the agent,
+// which the walk asks without the agent's token, and the runs of a drift schedule that never ran.
 var mustShow = map[string]string{
 	"/api/v1/config/drift-reports":                   `"report_type":"device"`,
 	"/api/v1/config/drift-trends":                    `"path":`,
@@ -236,6 +239,10 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 	walk.seed("POST", "/config/templates/new",
 		`{"name":"Global","scope":"global","config":`+walk.secretFields("template-")+`}`)
 	walk.seed("PUT", "/devices/1/templates/new", `{"template_ids":[1]}`)
+	// A base template, so that the exports below are of a database that holds the mark.
+	walk.seed("POST", "/config/templates/new", `{"name":"Base","scope":"global","config":{"cloud":{"enable":true}}}`)
+	code, marked := walk.call("PUT", "/api/v1/config/templates/new/2/base", "")
+	require.Equal(t, http.StatusOK, code, marked)
 	walk.seed("PUT", "/devices/1/overrides/new", walk.secretFields("override-"))
 	walk.seed("POST", "/devices/1/tags/new", `{"tag":"walk-tag"}`)
 
@@ -265,6 +272,7 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 		walk.password("page-task")))
 	code, out := walk.call("GET", "/api/v1/provisioner/tasks", "")
 	require.Equal(t, http.StatusOK, code, out)
+
 	var tasks struct {
 		Data struct {
 			Tasks []struct {
@@ -300,6 +308,8 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 		code, out = walk.call("GET", "/api/v1/export/"+id+"/download", "")
 		require.Equal(t, http.StatusOK, code)
 		require.Contains(t, strings.ToUpper(strings.ReplaceAll(out, ":", "")), walkMAC, "the walk cannot read this export file")
+		// The mark is in no export (ginsys/shelly-manager#1120). The database backup is the database.
+		require.NotContains(t, out, "base_template")
 	}
 
 	// The paths of the routes whose sample path ("1") reads nothing. The two routes that take any

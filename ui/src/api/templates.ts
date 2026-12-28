@@ -22,6 +22,9 @@ export interface ConfigTemplate {
   // Schema paths of the secrets the template holds, for example "wifi.ap.pass". The API never
   // returns their values. A save that leaves one out keeps it; an empty string clears it.
   stored_secrets?: string[]
+  // On the list and the read of one template: whether this is the base template, and why it cannot be.
+  base_template?: boolean
+  base_refused?: string[]
   // Whether every device takes all the settings. The list and the read of one template carry it,
   // for a template of no one model that holds a setting.
   every_device?: EveryDevice
@@ -165,6 +168,28 @@ export async function updateTemplate(id: number | string, data: UpdateTemplateRe
   }
 
   return res.data.data
+}
+
+// Marks the template as the base template. previous names another template that had the mark.
+export async function markBaseTemplate(id: number | string): Promise<{ previous?: string }> {
+  let res
+  try {
+    res = await api.put<APIResponse<{ previous?: string }>>(`/config/templates/new/${id}/base`)
+  } catch (e: any) {
+    // The refusal of a template that cannot be it names why.
+    const reasons = e?.response?.data?.error?.details?.reasons
+    throw Array.isArray(reasons) ? new Error(reasons.join(' ')) : e
+  }
+  if (!res.data.success) throw new Error(res.data.error?.message || 'Failed to mark the base template')
+  return res.data.data ?? {}
+}
+
+export async function unmarkBaseTemplate(id: number | string): Promise<void> {
+  const res = await api.delete(`/config/templates/new/${id}/base`)
+  if (res.status !== 204) {
+    const msg = (res.data as any)?.error?.message || 'Failed to take the base template mark off'
+    throw new Error(msg)
+  }
 }
 
 export async function deleteTemplate(id: number | string): Promise<void> {

@@ -31,7 +31,7 @@ type Service struct {
 // Models lists this package's tables that only it names. The database upgrade creates them: a
 // service changes no schema.
 func Models() []any {
-	return []any{&DeviceConfig{}, &ConfigHistory{}, &DriftReport{}, &DriftTrend{}}
+	return []any{&DeviceConfig{}, &ConfigHistory{}, &DriftReport{}, &DriftTrend{}, &BaseTemplateMark{}}
 }
 
 // NewService creates a new configuration service

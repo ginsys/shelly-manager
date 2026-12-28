@@ -56,15 +56,28 @@ type TemplateResponse struct {
 	// EveryDevice says whether every device takes all the settings. The list and the read of one
 	// template carry it, for a template of no one model that holds a setting.
 	EveryDevice *configuration.EveryDevice `json:"every_device,omitempty"`
+	// IsBase marks the base template. BaseRefused says why a template cannot be it, and is left out
+	// where it can. The list, the read of one template and the marking carry both.
+	IsBase      bool     `json:"base_template,omitempty"`
+	BaseRefused []string `json:"base_refused,omitempty"`
 }
 
-// everyDevice checks a stored template with the service apply uses: only that one holds the login
-// hooks, and the check depends on them.
-func (h *Handler) everyDevice(tmpl *configuration.ServiceConfigTemplate) *configuration.EveryDevice {
+// applyConfig is the configuration service apply uses: only that one holds the login hooks, which
+// the check of every device depends on.
+func (h *Handler) applyConfig() *configuration.ConfigurationService {
 	if h.Service == nil || h.Service.ConfigSvc == nil {
 		return nil
 	}
-	return h.Service.ConfigSvc.ConfigurationSvc.FitEveryDevice(tmpl)
+	return h.Service.ConfigSvc.ConfigurationSvc
+}
+
+// describeForSetup adds whether every device takes a stored template, and whether it is or can be
+// the base template.
+func (h *Handler) describeForSetup(resp *TemplateResponse, tmpl *configuration.ServiceConfigTemplate, baseID uint) {
+	if svc := h.applyConfig(); svc != nil {
+		resp.EveryDevice, resp.BaseRefused = svc.BaseCheck(tmpl)
+		resp.IsBase = tmpl.ID == baseID
+	}
 }
 
 // ListTemplatesResponse represents the response for listing templates
@@ -91,11 +104,17 @@ func (h *Handler) GetNewConfigTemplates(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	baseID, err := h.ConfigService.ConfigurationSvc.BaseTemplateID()
+	if err != nil {
+		rw.WriteInternalError(w, r, err)
+		return
+	}
+
 	// Convert to response format with secret redaction
 	responses := make([]TemplateResponse, 0, len(templates))
 	for _, tmpl := range templates {
 		resp := templateToResponse(&tmpl)
-		resp.EveryDevice = h.everyDevice(&tmpl)
+		h.describeForSetup(&resp, &tmpl, baseID)
 		responses = append(responses, resp)
 	}
 
@@ -242,8 +261,13 @@ func (h *Handler) GetNewConfigTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	baseID, err := h.ConfigService.ConfigurationSvc.BaseTemplateID()
+	if err != nil {
+		rw.WriteInternalError(w, r, err)
+		return
+	}
 	resp := templateToResponse(template)
-	resp.EveryDevice = h.everyDevice(template)
+	h.describeForSetup(&resp, template, baseID)
 	rw.WriteSuccess(w, r, map[string]any{
 		"template": resp,
 	})
@@ -359,6 +383,65 @@ func (h *Handler) UpdateNewConfigTemplate(w http.ResponseWriter, r *http.Request
 		"template":         templateToResponse(existing),
 		"affected_devices": len(affected),
 	})
+}
+
+// MarkBaseTemplate handles PUT /api/v1/config/templates/new/{id}/base
+func (h *Handler) MarkBaseTemplate(w http.ResponseWriter, r *http.Request) {
+	rw := h.responseWriter()
+
+	id, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
+	if err != nil {
+		rw.WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeBadRequest, "Invalid template ID", nil)
+		return
+	}
+	svc := h.applyConfig()
+	if svc == nil {
+		rw.WriteInternalError(w, r, errors.New("no configuration service"))
+		return
+	}
+
+	template, err := svc.GetTemplate(uint(id))
+	var previous string
+	if err == nil {
+		previous, err = svc.MarkBaseTemplate(template)
+	}
+	var notBase *configuration.NotBaseError
+	switch {
+	case errors.Is(err, configuration.ErrTemplateNotFound):
+		rw.WriteNotFoundError(w, r, "Template")
+		return
+	case errors.As(err, &notBase):
+		rw.WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict,
+			"This template cannot be the base template", map[string]any{"reasons": notBase.Reasons})
+		return
+	case err != nil:
+		rw.WriteInternalError(w, r, err)
+		return
+	}
+
+	resp := templateToResponse(template)
+	h.describeForSetup(&resp, template, template.ID)
+	body := map[string]any{"template": resp}
+	if previous != "" {
+		body["previous"] = previous
+	}
+	rw.WriteSuccess(w, r, body)
+}
+
+// UnmarkBaseTemplate handles DELETE /api/v1/config/templates/new/{id}/base
+func (h *Handler) UnmarkBaseTemplate(w http.ResponseWriter, r *http.Request) {
+	rw := h.responseWriter()
+
+	id, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
+	if err != nil {
+		rw.WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeBadRequest, "Invalid template ID", nil)
+		return
+	}
+	if err := h.ConfigService.ConfigurationSvc.UnmarkBaseTemplate(uint(id)); err != nil {
+		rw.WriteInternalError(w, r, err)
+		return
+	}
+	rw.WriteNoContent(w, r)
 }
 
 // DeleteNewConfigTemplate handles DELETE /api/v1/config/templates/new/{id}

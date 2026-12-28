@@ -65,15 +65,31 @@
       </div>
 
       <!-- Of the saved template, so not beside a form that changes it. -->
-      <div v-if="template.every_device && !editMode" class="card" data-testid="every-device">
+      <div v-if="forSetup && !editMode" class="card" data-testid="every-device">
         <h2 class="h2">Every device</h2>
-        <p v-if="template.every_device.check_failed">
-          {{ everyDeviceMark(template.every_device) }}: {{ template.every_device.check_failed }}.
-        </p>
-        <p v-else>{{ everyDeviceMark(template.every_device) }}.</p>
-        <ul v-if="template.every_device.refused.length > 0">
-          <li v-for="refusal in template.every_device.refused" :key="refusal.path">{{ everyDeviceLine(refusal) }}</li>
+        <template v-if="template.every_device">
+          <p v-if="template.every_device.check_failed">
+            {{ everyDeviceMark(template.every_device) }}: {{ template.every_device.check_failed }}.
+          </p>
+          <p v-else>{{ everyDeviceMark(template.every_device) }}.</p>
+          <ul v-if="template.every_device.refused.length > 0">
+            <li v-for="refusal in template.every_device.refused" :key="refusal.path">{{ everyDeviceLine(refusal) }}</li>
+          </ul>
+        </template>
+        <p v-if="baseState" data-testid="base-state">{{ baseState }}</p>
+        <ul v-if="template.base_refused" data-testid="base-refused">
+          <li v-for="reason in template.base_refused" :key="reason">{{ reason }}</li>
         </ul>
+        <p v-if="moved" data-testid="base-moved">{{ moved }}</p>
+        <p class="hint" data-testid="base-note">
+          Setting up new devices will use the base template; nothing uses it yet.
+        </p>
+        <button v-if="template.base_template" class="btn" data-testid="stop-base" :disabled="busy" @click="stopBase">
+          Stop using as base template
+        </button>
+        <button v-else class="btn" data-testid="use-base" :disabled="busy || !!template.base_refused" @click="useAsBase">
+          Use as base template
+        </button>
       </div>
 
       <div class="card">
@@ -129,6 +145,8 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   deleteTemplate,
   getTemplate,
+  markBaseTemplate,
+  unmarkBaseTemplate,
   updateTemplate,
   TemplateSaveError,
   type ConfigTemplate,
@@ -179,9 +197,13 @@ const savedSecrets = computed(() => (template.value ? savedSecretBaseline(templa
 const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError()
 const reportLate = useLateFailure()
 
+// Which template had the base template mark before this one, after a press that moved it.
+const moved = ref('')
+
 // A new action starts: the outcome of the one before it is obsolete.
 function startAction() {
   clearActionError()
+  moved.value = ''
 }
 
 function reportFailure(e: unknown, action: string) {
@@ -313,9 +335,50 @@ async function handleSave() {
   }
 }
 
+// The card of what setting up devices takes from the template. A template for one model has none.
+const forSetup = computed(() => {
+  const t = template.value
+  return Boolean(t && t.scope !== 'device_type' && (t.every_device || t.base_refused || t.base_template))
+})
+
+const baseState = computed(() => {
+  const marked = template.value?.base_template
+  if (template.value?.base_refused) {
+    return marked ? 'This is the base template, but it can no longer be one:' : 'Cannot be the base template:'
+  }
+  return marked ? 'This is the base template.' : ''
+})
+
+// One press sets or takes off the mark, and the page then reads the template again.
+async function changeBase(change: (t: ConfigTemplate) => Promise<void>, action: string) {
+  if (!template.value || busy.value) return
+  startAction()
+  saving.value = true
+  try {
+    await change(template.value)
+    await load()
+  } catch (e) {
+    reportFailure(e, action)
+  } finally {
+    saving.value = false
+  }
+}
+
+function useAsBase() {
+  return changeBase(async (t) => {
+    const { previous } = await markBaseTemplate(t.id)
+    if (previous) moved.value = `Base template: ${t.name}. It was ${previous}.`
+  }, 'Use as base template')
+}
+
+function stopBase() {
+  return changeBase(t => unmarkBaseTemplate(t.id), 'Stop using as base template')
+}
+
 async function handleDelete() {
   if (!template.value || busy.value) return
-  if (!confirm('Delete this template?')) return
+  const marked = template.value.base_template ? ' It is the base template.' : ''
+  if (!confirm(`Delete this template?${marked}`)) return
   startAction()
 
   try {

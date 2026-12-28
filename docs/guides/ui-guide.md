@@ -185,24 +185,34 @@ except other saved passwords and saved action addresses.
 
 The list of templates has a column **Devices**, and the page of a template has a card **Every device**. It says
 **Fits every device**, or **Does not fit every device** and one line for each setting that some device would refuse,
-with what refuses it. A template made for one model and a template with no setting say nothing. A template that does
-not fit can still be saved and used on the devices that take it.
+with what refuses it. A template made for one model has neither, and a template with no setting is not marked in the
+column. A template that does not fit can still be saved and used on the devices that take it.
+
+**Use as base template** on that card marks the template as the base template: setting up new devices will use it,
+and nothing uses it yet. One template holds the mark, so marking another moves it. **Stop using as base template**
+takes it off, and the list shows **Base template** beside the name. The button is off, with the reason, for a
+template that holds no setting, does not fit every device or could not be checked, names a Wi-Fi network without a
+saved password, or switches the access point off and also gives a Wi-Fi name or password.
+
+A later change to the marked template is saved as any other and keeps the mark. The card then says that it can no
+longer be the base template, and why. Deleting the template removes the mark.
 
 To make a base template that every new device can take, make a template for all devices or for a group with only
 settings such as these, and read its **Every device** card:
 
 - Wi-Fi: the network name and its password, with DHCP. Give the password with the name. A send that moves a device
   to another network is refused without one, and the card does not say so.
-- The login, with the user name `admin` and a password. A second-generation device does not take a login change
-  and a move to another network in one send.
+- The login, with the user name `admin` and a password. A first-generation device takes a password of at most
+  50 characters. A second-generation device does not take a login change and a move to another network in one send.
 - MQTT: on or off, server, port, user and password. Leave the client ID out.
 - The time server, and time zone and coordinates under **Location** (not under **System Settings** or
   **Device Settings**).
 - Cloud, eco mode and discoverable.
 
-Leave the access point out of a base template. A new second-generation device has its access point on. It does not
-take "off" in one send with a new Wi-Fi name or with a password. "On" needs a password with it, unless the access
-point already runs or has one. The card says neither.
+Leave the access point out of a base template. A new second-generation device has its access point on and no
+network yet, so it refuses "off". A device that is on a network does not take "off" in one send with a new Wi-Fi
+name or with a password. "On" needs a password with it, unless the access point already runs or has one. The lines about
+every device say neither.
 
 A fixed address does not fit, because two devices cannot share it. Leave out a static Wi-Fi mode without an
 address too: the card does not refuse it, because a send passes it on, and what a device then does is not known.
@@ -211,7 +221,8 @@ because some devices do not have them. "Second generation" on the card includes 
 
 The card goes by the template and the model. It cannot see the state of a device, so a send can still refuse:
 
-- a setting that old firmware does not know (ginsys/shelly-manager#1107);
+- on the second generation, a setting that old firmware does not know (a first-generation send leaves it out and
+  names it);
 - a setting that does not go with the mode or profile the device is in, such as an input setting on a device that
   is in roller mode;
 - a setting for a part, input or light the device does not report;

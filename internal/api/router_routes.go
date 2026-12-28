@@ -131,6 +131,8 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	api.HandleFunc("/config/templates/new/{id}", admin(handler.GetNewConfigTemplate)).Methods("GET")
 	api.HandleFunc("/config/templates/new/{id}", admin(handler.UpdateNewConfigTemplate)).Methods("PUT")
 	api.HandleFunc("/config/templates/new/{id}", admin(handler.DeleteNewConfigTemplate)).Methods("DELETE")
+	api.HandleFunc("/config/templates/new/{id}/base", admin(handler.MarkBaseTemplate)).Methods("PUT")
+	api.HandleFunc("/config/templates/new/{id}/base", admin(handler.UnmarkBaseTemplate)).Methods("DELETE")
 
 	// Device template assignment routes
 	api.HandleFunc("/devices/{id}/templates/new", admin(handler.GetDeviceNewTemplates)).Methods("GET")

@@ -307,6 +307,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
 - **Whether every device takes a template** (ginsys/shelly-manager#1120): the template list has a mark and the
   template page a card with one line per refused setting, from the `every_device` field of the template. The words
   are in `utils/everyDevice.ts`; the server decides.
+- **The base template** (ginsys/shelly-manager#1120): the same card marks a template as the base template or takes
+  the mark off (`PUT` and `DELETE /config/templates/new/{id}/base`), and the list shows it beside the name. The
+  reasons a template cannot be it are sentences from the server (`base_refused`).
 - **The templates of a device** (ginsys/shelly-manager#1056): one line on the Settings tab
   (`components/config/DeviceTemplatesLine.vue`) names them in their order and adds or removes one at once, without
   sending. Its choice comes from `GET /config/template-fit?device_id=`, and both pages word an answer with
