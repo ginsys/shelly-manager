@@ -166,6 +166,9 @@ func TestBaseTemplate_RefusedWithTheReason(t *testing.T) {
 	)
 	cases := []struct{ name, scope, config, stored, reason string }{
 		{name: "no setting", scope: "global", config: `{}`, reason: "It holds no setting."},
+		// Neither is ever sent.
+		{name: "only empty Wi-Fi values", scope: "global", config: `{"wifi":{"ssid":"","password":""}}`,
+			reason: "It holds no setting."},
 		{name: "not fitting", scope: "global", config: `{"mqtt":{"keep_alive":60}}`, reason: notFitting},
 		{name: "unreadable", scope: "global", config: cloudOn, stored: `{`,
 			reason: "It could not be checked against every device."},
@@ -242,6 +245,9 @@ func TestBaseTemplate_AChangeKeepsTheMarkAndSaysWhy(t *testing.T) {
 	row := b.one(id)
 	assert.True(t, row.IsBase)
 	assert.Equal(t, []string{"It does not fit every device."}, row.BaseRefused)
+
+	// Marking the marked one again succeeds, whatever a later change made of it.
+	assert.NotContains(t, b.mustMark(id), `"previous"`)
 }
 
 func TestBaseTemplate_Delete(t *testing.T) {

@@ -77,9 +77,10 @@ type ConfigRepository interface {
 	GetTemplatesByDeviceType(deviceType string) ([]ServiceConfigTemplate, error)
 
 	// BaseTemplateID is the template the base template mark names, or 0. SetBaseTemplate returns
-	// the id it named before. DeleteTemplate takes the mark along.
+	// the id it named before, after judge passed the stored template. DeleteTemplate takes the mark
+	// along.
 	BaseTemplateID() (uint, error)
-	SetBaseTemplate(id uint) (uint, error)
+	SetBaseTemplate(id uint, judge func(stored *ServiceConfigTemplate, previous uint) error) (uint, error)
 	ClearBaseTemplate(id uint) error
 
 	GetDevice(id uint) (*ServiceDevice, error)

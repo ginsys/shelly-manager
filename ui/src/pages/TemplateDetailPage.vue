@@ -348,16 +348,17 @@ const baseState = computed(() => {
   return template.value.base_refused ? 'This is the base template, but it can no longer be one:' : 'This is the base template.'
 })
 
-// One press sets or takes off the mark, and the page then reads the template again.
+// One press sets or takes off the mark. The page then reads the template again, after a refusal too:
+// the server judged what is stored, which the card may not show. Nothing is read for a person who has
+// left the page.
 async function changeBase(change: (t: ConfigTemplate) => Promise<void>, action: string) {
   if (!template.value || busy.value) return
+  const shown = route.params.id
   startAction()
   saving.value = true
   try {
-    await change(template.value)
-    await load()
-  } catch (e) {
-    reportFailure(e, action)
+    await change(template.value).catch(e => reportFailure(e, action))
+    if (route.params.id === shown) await load()
   } finally {
     saving.value = false
   }

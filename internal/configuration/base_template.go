@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"gorm.io/gorm"
@@ -60,6 +61,9 @@ func (s *ConfigurationService) BaseCheck(template *ServiceConfigTemplate) (*Ever
 	if every.CheckFailed != "" || json.Unmarshal(template.Config, &config) != nil {
 		return every, []string{notBaseNotChecked}
 	}
+	if !sendsSetting(config) {
+		return every, []string{notBaseNoSetting}
+	}
 	var reasons []string
 	if !every.Fits {
 		reasons = append(reasons, notBaseNotFitting)
@@ -77,6 +81,23 @@ func (s *ConfigurationService) BaseCheck(template *ServiceConfigTemplate) (*Ever
 		}
 	}
 	return every, reasons
+}
+
+// sendsSetting says that the configuration holds a setting a send writes: an empty Wi-Fi name or
+// password is never written.
+func sendsSetting(config DeviceConfiguration) bool {
+	if config.WiFi != nil {
+		wifi := *config.WiFi
+		if wifi.SSID != nil && *wifi.SSID == "" {
+			wifi.SSID = nil
+		}
+		if wifi.Password != nil && !usableWiFiSecret(*wifi.Password) {
+			wifi.Password = nil
+		}
+		config.WiFi = &wifi
+	}
+	dropEmptySections(reflect.ValueOf(&config).Elem())
+	return len(settingsHeld(&config)) > 0
 }
 
 // BaseTemplate is the marked template and why it cannot be the base template any more; a change to
@@ -101,13 +122,21 @@ func (s *ConfigurationService) BaseTemplate() (*ServiceConfigTemplate, []string,
 // BaseTemplateID is the id the mark names, or 0.
 func (s *ConfigurationService) BaseTemplateID() (uint, error) { return s.repo.BaseTemplateID() }
 
-// MarkBaseTemplate makes the template the base template. It returns the name of another template
-// that had the mark, or "". A template that cannot be it is refused with a NotBaseError.
+// MarkBaseTemplate makes the template the base template and leaves in template what is stored of it.
+// It returns the name of another template that had the mark, or "". A template that cannot be it is
+// refused with a NotBaseError; the one that has the mark already keeps it.
 func (s *ConfigurationService) MarkBaseTemplate(template *ServiceConfigTemplate) (string, error) {
-	if _, reasons := s.BaseCheck(template); len(reasons) > 0 {
-		return "", &NotBaseError{Reasons: reasons}
-	}
-	previous, err := s.repo.SetBaseTemplate(template.ID)
+	// The check reads the template and the models alone, so it may run under the lock.
+	previous, err := s.repo.SetBaseTemplate(template.ID, func(stored *ServiceConfigTemplate, previous uint) error {
+		*template = *stored
+		if previous == stored.ID {
+			return nil
+		}
+		if _, reasons := s.BaseCheck(stored); len(reasons) > 0 {
+			return &NotBaseError{Reasons: reasons}
+		}
+		return nil
+	})
 	if err != nil {
 		return "", fmt.Errorf("failed to mark the base template: %w", err)
 	}
@@ -140,21 +169,41 @@ func (r *GormConfigRepository) BaseTemplateID() (uint, error) {
 	return marks[0].TemplateID, nil
 }
 
-// SetBaseTemplate writes the mark and returns the id it held before. The template is locked while the
-// mark is written, so that a delete cannot leave a mark that names no template.
-func (r *GormConfigRepository) SetBaseTemplate(id uint) (previous uint, err error) {
+// SetBaseTemplate writes the mark and returns the id it held before. judge gets the template as it is
+// stored and that id; its error leaves the mark where it was. The template and the mark stay locked
+// until the mark is written: no save or delete comes between the judgement and the mark, and of two
+// marks at once the later one reads what the earlier one wrote. judge must not use the database.
+func (r *GormConfigRepository) SetBaseTemplate(id uint,
+	judge func(stored *ServiceConfigTemplate, previous uint) error) (previous uint, err error) {
 	err = provider.RepeatTransaction(r.db, func(tx *gorm.DB) error {
+		locked := clause.Locking{Strength: "UPDATE"}
 		var ids []uint
-		found := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Model(&DbConfigTemplate{}).
-			Where("id = ?", id).Pluck("id", &ids)
+		found := tx.Clauses(locked).Model(&DbConfigTemplate{}).Where("id = ?", id).Pluck("id", &ids)
 		if found.Error != nil {
 			return found.Error
 		}
 		if len(ids) == 0 {
 			return ErrTemplateNotFound
 		}
-		if previous, err = NewGormConfigRepositoryOn(tx, r.logger).BaseTemplateID(); err != nil {
-			return err
+		// The row is made where there is none, so that two first marks wait for each other too.
+		made := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&BaseTemplateMark{ID: baseTemplateMarkID})
+		if made.Error != nil {
+			return made.Error
+		}
+		var marks []BaseTemplateMark
+		if read := tx.Clauses(locked).Where("id = ?", baseTemplateMarkID).Find(&marks); read.Error != nil {
+			return read.Error
+		}
+		previous = 0
+		if len(marks) > 0 {
+			previous = marks[0].TemplateID
+		}
+		stored, readErr := NewGormConfigRepositoryOn(tx, r.logger).GetTemplate(id)
+		if readErr != nil {
+			return readErr
+		}
+		if refused := judge(stored, previous); refused != nil {
+			return refused
 		}
 		return tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "id"}},

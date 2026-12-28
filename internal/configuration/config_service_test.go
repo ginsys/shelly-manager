@@ -87,8 +87,16 @@ func (m *mockRepository) DeleteTemplate(id uint) error {
 
 func (m *mockRepository) BaseTemplateID() (uint, error) { return m.baseTemplateID, nil }
 
-func (m *mockRepository) SetBaseTemplate(id uint) (uint, error) {
+func (m *mockRepository) SetBaseTemplate(id uint,
+	judge func(*ServiceConfigTemplate, uint) error) (uint, error) {
+	stored, err := m.GetTemplate(id)
+	if err != nil {
+		return 0, err
+	}
 	previous := m.baseTemplateID
+	if err := judge(stored, previous); err != nil {
+		return 0, err
+	}
 	m.baseTemplateID = id
 	return previous, nil
 }
