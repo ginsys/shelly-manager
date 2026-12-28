@@ -11,6 +11,11 @@ info:
     - Real-time metrics via WebSocket
     - Multi-channel notifications
     - Provisioner agent management
+
+    With `server.agent_port` set, the five requests of the provisioner agent (register, poll tasks, update task
+    status, report discovered devices, provisioner health) are answered only on that port, and the server's own
+    port answers them 403. On the agent's port nothing else exists (404), only the agent key is accepted and
+    nobody is the administrator: the admin key counts for nothing, and the agent's token is always checked.
   # The version of this API document, kept by hand. The application's version is not set here: the root
   # VERSION file names the next release, and a binary reports the version it was built as
   # (`shelly-manager --version`, GET /api/v1/version).
@@ -67,7 +72,8 @@ components:
       required: false
       description: >-
         The agent's own token, returned as `agent_token` when it registered. Needed with the agent key on the
-        routes that act for one agent; the admin key needs none. Not checked when the manager has no admin key.
+        routes that act for one agent; the admin key needs none. Not checked when the manager has no admin key,
+        except on the agent's own port, which always checks it.
       schema:
         type: string
 
@@ -1391,7 +1397,10 @@ components:
         admin_auth:
           type: string
           enum: [key, none]
-          description: The server's `security.admin_auth`. With `none` no route asks for an admin key (the Prometheus address keeps its own metrics key), the provisioner and provisioning routes and the key rotation answer 403, and so does a request that another website makes a browser send, unless its origin is listed (`GET /version` and the Prometheus address are not checked). Not in `required`, so a client written for an older server stays valid.
+          description: The server's `security.admin_auth`. With `none` no route asks for an admin key (the Prometheus address keeps its own metrics key), the provisioner and provisioning routes (unless `server.agent_port` is set) and the key rotation answer 403, and so does a request that another website makes a browser send, unless its origin is listed (`GET /version` and the Prometheus address are not checked). Not in `required`, so a client written for an older server stays valid.
+        provisioning_open:
+          type: boolean
+          description: '`false` only when the server has no admin key (`security.admin_auth: none`) and no port of its own for the provisioner agent (`server.agent_port`), so it cannot provision. Not in `required`.'
 
 paths:
   # Health Endpoints

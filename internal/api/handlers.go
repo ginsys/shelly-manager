@@ -54,6 +54,8 @@ type Handler struct {
 	managed    bool
 	// noAdminAuth is security.admin_auth "none": there is no admin key; set once at start-up.
 	noAdminAuth bool
+	// agentPort is server.agent_port, the agent's own port; 0 is none. Set once at start-up.
+	agentPort int
 	// strictEnrolment is security.agent_enrolment "strict"; set once at start-up.
 	strictEnrolment bool
 	// driftSchedulerEnabled is whether this process runs the drift scheduler; set once at start-up.
@@ -129,6 +131,10 @@ func (h *Handler) SetManagedDeployment(managed bool) { h.managed = managed }
 // SetNoAdminAuth says the installation runs without an admin key. Call it before the routes are set up.
 func (h *Handler) SetNoAdminAuth(none bool) { h.noAdminAuth = none }
 
+// SetAgentPort says on which port the agent's requests are answered; 0 is none. Call it before the
+// routes are set up.
+func (h *Handler) SetAgentPort(port int) { h.agentPort = port }
+
 // SetAgentEnrolment sets who may enrol a provisioner agent: "strict" lets in only an approved agent (no keyless
 // register, and the token of a row that is not approved authorizes nothing), any other value leaves enrolment
 // open as it was. The config check has refused any other value at start-up.
@@ -166,11 +172,7 @@ func (h *Handler) metricsKeyOnly(next http.Handler) http.HandlerFunc {
 
 // requireAdmin checks Authorization or X-API-Key against the admin key.
 func (h *Handler) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
-	key := h.adminKey.Get()
-	if key == "" {
-		return true
-	}
-	if !apikey.Authorized(r, key) {
+	if !h.holdsAdminKey(r) {
 		h.responseWriter().WriteError(w, r, http.StatusUnauthorized, apiresp.ErrCodeUnauthorized, "Admin authorization required", nil)
 		return false
 	}
@@ -179,13 +181,9 @@ func (h *Handler) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 
 // requireAgentOrAdmin is requireAdmin for the routes the provisioner agent calls: it accepts the agent
 // key as well. With no admin key set the route stays open, as every guarded route does; an unset agent
-// key adds no credential.
+// key adds no credential. On the agent's port only the agent key passes.
 func (h *Handler) requireAgentOrAdmin(w http.ResponseWriter, r *http.Request) bool {
-	key := h.adminKey.Get()
-	if key == "" {
-		return true
-	}
-	if !apikey.Authorized(r, key, h.AgentAPIKey) {
+	if !h.holdsAdminKey(r) && !apikey.Authorized(r, h.AgentAPIKey) {
 		h.responseWriter().WriteError(w, r, http.StatusUnauthorized, apiresp.ErrCodeUnauthorized, "Authorization required", nil)
 		return false
 	}
@@ -222,6 +220,12 @@ func (h *Handler) RotateAdminKey(w http.ResponseWriter, r *http.Request) {
 
 	if h.metricsKey != "" && body.NewKey == h.metricsKey {
 		h.responseWriter().WriteValidationError(w, r, "new_key must differ from security.metrics_api_key")
+		return
+	}
+
+	// The start refuses these two to be equal beside an agent port (config.ValidateAgentPort).
+	if h.agentPort != 0 && body.NewKey == h.AgentAPIKey {
+		h.responseWriter().WriteValidationError(w, r, "new_key must differ from security.agent_api_key")
 		return
 	}
 
@@ -314,6 +318,8 @@ func (h *Handler) Version(w http.ResponseWriter, r *http.Request) {
 	if h.noAdminAuth {
 		resp["admin_auth"] = config.AdminAuthNone
 	}
+	// Without an admin key, anybody could approve an agent, so the agent needs its own port.
+	resp["provisioning_open"] = !h.noAdminAuth || h.agentPort != 0
 	// Try to include database provider info if available
 	if mgr, ok := h.DB.(interface{ GetProviderInfo() (string, string) }); ok {
 		name, ver := mgr.GetProviderInfo()

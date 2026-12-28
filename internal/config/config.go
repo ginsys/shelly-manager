@@ -18,6 +18,9 @@ import (
 type ServerConfig struct {
 	Port int    `mapstructure:"port"`
 	Host string `mapstructure:"host"`
+	// AgentPort is a second port that answers the provisioner agent's requests and nothing else; 0 is none.
+	// See ValidateAgentPort.
+	AgentPort int `mapstructure:"agent_port"`
 	// TLS makes the server speak HTTPS. Both files or neither; a renewed pair is picked up
 	// without a restart.
 	TLS struct {
@@ -274,9 +277,10 @@ func (c *Config) ValidateAgentEnrolment() error {
 	if err := checkEnrolmentMode("security.agent_enrolment", c.Security.AgentEnrolment); err != nil {
 		return err
 	}
-	// With security.admin_auth "none" the agent routes are closed, so nobody can approve an agent.
+	// With security.admin_auth "none" the agent routes are closed, so nobody can approve an agent, unless the
+	// agent has its own port: then ValidateAgentPort demands "strict".
 	if c.Security.AgentEnrolment == EnrolmentStrict && c.Security.AdminAPIKey == "" && c.Security.AdminAuth != AdminAuthNone {
-		return fmt.Errorf("security.agent_enrolment is %q, which needs an admin key (security.admin_api_key): with no key, every admin route is open and anybody could approve an agent. Set a key, or write security.admin_auth %q, which closes the agent routes", EnrolmentStrict, AdminAuthNone)
+		return fmt.Errorf("security.agent_enrolment is %q, which needs an admin key (security.admin_api_key): with no key, every admin route is open and anybody could approve an agent. Set a key, or write security.admin_auth %q, which closes the agent routes unless server.agent_port is set", EnrolmentStrict, AdminAuthNone)
 	}
 	return nil
 }
@@ -314,6 +318,29 @@ func (c *Config) ValidateManagedDeployment() error {
 	return nil
 }
 
+// ValidateAgentPort stops the start on an agent port that would not guard the agent's requests: without a port
+// nothing is checked. It runs after the secret overrides, which supply the keys. No message quotes a key.
+func (c *Config) ValidateAgentPort() error {
+	port, s := c.Server.AgentPort, c.Security
+	switch {
+	case port == 0:
+		return nil
+	case port < 0 || port > 65535:
+		return errors.New("server.agent_port must be 0 (none) or a port from 1 to 65535")
+	case port == c.Server.Port:
+		return errors.New("server.agent_port and server.port are the same: give the agent a port of its own")
+	case strings.TrimSpace(s.AgentAPIKey) == "":
+		return errors.New("server.agent_port is set, which needs an agent key (security.agent_api_key)")
+	case headerCannotCarry(s.AgentAPIKey):
+		return errors.New("server.agent_port is set, and security.agent_api_key starts or ends with a blank, or holds a line end or another control character: the agent could not present it")
+	case s.AgentAPIKey == s.AdminAPIKey:
+		return errors.New("server.agent_port is set, and security.agent_api_key and security.admin_api_key are the same: give the agent a key of its own")
+	case s.AdminAuth == AdminAuthNone && s.AgentEnrolment != EnrolmentStrict:
+		return fmt.Errorf("server.agent_port is set with security.admin_auth %q, which needs security.agent_enrolment %q: in %q anybody who holds the agent key could register an agent", AdminAuthNone, EnrolmentStrict, EnrolmentOpen)
+	}
+	return nil
+}
+
 // headerCannotCarry tells that no request header could present the key: a header loses blanks at the ends
 // and cannot carry a line end. A key file with CRLF keeps the CR, one of two lines the line end between.
 func headerCannotCarry(key string) bool {
@@ -337,6 +364,7 @@ func setDefaults() {
 	// Server defaults
 	viper.SetDefault("server.port", 8080)
 	viper.SetDefault("server.host", "0.0.0.0")
+	viper.SetDefault("server.agent_port", 0)
 	viper.SetDefault("server.tls.cert_file", "")
 	viper.SetDefault("server.tls.key_file", "")
 

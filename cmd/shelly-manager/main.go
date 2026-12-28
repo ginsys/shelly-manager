@@ -354,6 +354,7 @@ func startServer() {
 		apiHandler.SetMetricsAPIKey(cfg.Security.MetricsAPIKey)
 		apiHandler.SetManagedDeployment(cfg.Security.ManagedDeployment)
 		apiHandler.SetNoAdminAuth(cfg.Security.AdminAuth == config.AdminAuthNone)
+		apiHandler.SetAgentPort(cfg.Server.AgentPort)
 	}
 	// The status route reports this, so the UI can say a stored schedule is not running here.
 	apiHandler.SetDriftSchedulerEnabled(cfg != nil && cfg.Drift.SchedulerEnabled)
@@ -583,7 +584,17 @@ func startServer() {
 	}
 	server := newHTTPServer(address, router)
 	server.TLSConfig = tlsConfig
-	if err := serve(serveCtx, server, stopScheduler, shutdownTimeout); err != nil {
+	// The agent's own port: the same host and certificate, its own router.
+	var agentServers []*http.Server
+	if port := cfg.Server.AgentPort; port != 0 {
+		agentAddress := fmt.Sprintf("%s:%d", cfg.Server.Host, port)
+		agent := newHTTPServer(agentAddress, api.SetupAgentRoutes(apiHandler, logger, secCfg, valCfg))
+		agent.TLSConfig = tlsConfig.Clone() // nil stays nil; serving may change its own copy
+		agentServers = append(agentServers, agent)
+		logger.WithFields(map[string]any{"address": agentAddress, "component": "server"}).Info("The Wi-Fi agent has its own port")
+		fmt.Printf("Wi-Fi agent port: %s://%s\n", scheme, agentAddress)
+	}
+	if err := serve(serveCtx, server, stopScheduler, shutdownTimeout, agentServers...); err != nil {
 		logger.WithFields(map[string]any{
 			"address":   address,
 			"error":     err.Error(),
@@ -659,6 +670,9 @@ func initApp() {
 		log.Fatalf("Invalid configuration: %v", err)
 	}
 	if err = cfg.ValidateManagedDeployment(); err != nil {
+		log.Fatalf("Invalid configuration: %v", err)
+	}
+	if err = cfg.ValidateAgentPort(); err != nil {
 		log.Fatalf("Invalid configuration: %v", err)
 	}
 
