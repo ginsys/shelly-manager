@@ -53,7 +53,7 @@ const LongestRequestDeadline = 5 * time.Minute
 // Entry statuses.
 const (
 	bulkApplyApplied     = "applied"     // written and read back equal
-	bulkApplyPending     = "pending"     // written and read back, but the desired configuration moved meanwhile
+	bulkApplyPending     = "pending"     // written and read back, but not marked applied
 	bulkApplyUnconfirmed = "unconfirmed" // written; the device stopped answering after a network change
 	bulkApplyRefused     = "refused"     // nothing was written to the device
 	bulkApplyFailed      = "failed"      // the call did not end in a recorded, verified write
@@ -71,7 +71,7 @@ const (
 	reasonBlocked         = "not written: the settings are not valid for another selected device"
 	reasonStopped         = "not contacted: an earlier device did not end applied and stop_on_error is set"
 	reasonCallEnded       = configuration.ReasonCallEnded
-	reasonPending         = "the desired configuration changed while it was applied; the device stays pending"
+	reasonPending         = "the settings changed meanwhile, or the time of the send could not be stored; the device stays pending"
 	reasonUnconfirmed     = "the device stopped answering after a network change, so the write was not verified; the device stays pending"
 	reasonRefusedWrite    = "the device refused a write; the device stays pending"
 	reasonDifferent       = "the device holds a different value than asked; the device stays pending"
@@ -361,7 +361,8 @@ func bulkApplyOutcome(entry bulkApplyEntry, result *configuration.ApplyVerifyRes
 		return bulkApplyStoredEntry(entry, bulkApplyApplied, true, "")
 	case apply != nil && apply.Success && verify != nil && verify.Match:
 		// Written and equal on read-back; the only thing missing is the applied flag, which the
-		// apply leaves unset when the desired configuration changed while it ran.
+		// apply leaves unset when the desired configuration changed while it ran, or when the time
+		// of the send could not be stored.
 		return bulkApplyStoredEntry(entry, bulkApplyPending, true, reasonPending)
 	}
 

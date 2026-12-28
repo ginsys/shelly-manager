@@ -13,6 +13,7 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
@@ -526,6 +527,31 @@ func TestBulkApply_ADeviceThatReadsBackEqualIsApplied(t *testing.T) {
 	assert.Empty(t, e.Reason)
 	assert.Empty(t, e.Failures)
 	assert.Equal(t, 1, res.Applied)
+}
+
+// Where the time of the end of a send cannot be stored, the device stays pending though what was
+// written read back equal, and the reason names that cause too (ginsys/shelly-manager#1112).
+func TestBulkApply_ASendWhoseEndTimeCannotBeStoredIsPending(t *testing.T) {
+	db, cleanup := testutil.TestDatabase(t)
+	defer cleanup()
+	handler := exportHandler(t, db)
+	// The first write of the time works: the flag is set only once the device is written to.
+	var written atomic.Bool
+	require.NoError(t, db.GetDB().Callback().Update().Before("gorm:update").Register("test:end_time_fails",
+		func(tx *gorm.DB) {
+			values, ok := tx.Statement.Dest.(map[string]interface{})
+			if _, sent := values["settings_sent_at"]; ok && sent && written.Load() {
+				_ = tx.AddError(errors.New("database is locked"))
+			}
+		}))
+	device := deviceAt(t, db, settingsDevice(t, reportedMAC, func() { written.Store(true) }), storedMAC)
+
+	res := decodeApply(t, postApply(handler, applyBody(applyNamePatch, false, device.ID)))
+
+	require.Len(t, res.Results, 1)
+	e := res.Results[0]
+	assert.Equal(t, bulkApplyPending, e.Status, "%+v", e)
+	assert.Equal(t, "the settings changed meanwhile, or the time of the send could not be stored; the device stays pending", e.Reason)
 }
 
 // A desired configuration that moves while the apply runs leaves the device pending, though what

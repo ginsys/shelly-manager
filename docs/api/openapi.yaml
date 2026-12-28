@@ -398,7 +398,8 @@ components:
                 description: >-
                   `applied`: written and read back equal, or nothing to write because the device
                   has none of what is set. `pending`: the same,
-                  but the desired configuration changed while it ran, so the device stays pending.
+                  but the settings changed meanwhile, or the time of the send could not be stored,
+                  so the device stays pending.
                   `unconfirmed`: written, then the device stopped answering after a network change,
                   so it is not verified; it stays pending. `refused`: nothing was written to the
                   device. `failed`: the call did not end in a recorded, verified write. `skipped`:
