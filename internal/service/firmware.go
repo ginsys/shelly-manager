@@ -78,6 +78,10 @@ func (s *ShellyService) firmwareClient(deviceID uint, agreed string) (*database.
 	if err != nil {
 		return device, nil, unansweredOr(device, fmt.Errorf("failed to create client: %w", err))
 	}
+	// The lookup reads the record again, so what it holds now is compared too.
+	if agreed != "" && device.MAC != agreed {
+		return device, nil, ErrFirmwareOtherDevice
+	}
 	// A stale address leads to another device.
 	if err := s.checkStoredIdentity(device); err != nil {
 		return device, nil, unansweredOr(device, err)

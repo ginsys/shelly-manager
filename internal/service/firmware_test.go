@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
@@ -267,6 +268,41 @@ func TestStartFirmwareUpdate_ARecordThatBecameAnotherDevice(t *testing.T) {
 			plug.onProbe = func() { t.Error("the device was asked who it is") }
 
 			err = service.StartFirmwareUpdate(context.Background(), id, checked.MAC, oldVersion, newVersion)
+
+			assert.ErrorIs(t, err, ErrFirmwareOtherDevice)
+			updates, _ := plug.counts()
+			assert.Zero(t, updates)
+		})
+	}
+}
+
+// repointedAfterFirstRead is a database whose record is given another device's MAC between the first
+// read of it and the next, as a second caller's edit would be.
+type repointedAfterFirstRead struct {
+	database.DatabaseInterface
+	reads  atomic.Int32
+	change func(*database.Device)
+}
+
+func (d *repointedAfterFirstRead) GetDevice(id uint) (*database.Device, error) {
+	device, err := d.DatabaseInterface.GetDevice(id)
+	if err == nil && d.reads.Add(1) > 1 {
+		d.change(device)
+	}
+	return device, err
+}
+
+// The client is looked up with a second read of the record, which replaces the MAC that was compared.
+func TestStartFirmwareUpdate_ARecordRepointedDuringTheStart(t *testing.T) {
+	for _, gen := range []int{1, 2} {
+		t.Run(fmt.Sprintf("generation %d", gen), func(t *testing.T) {
+			plug := newFirmwarePlug(gen)
+			service, id := storedPlug(t, plug)
+			service.DB = &repointedAfterFirstRead{DatabaseInterface: service.DB, change: func(device *database.Device) {
+				device.MAC, plug.mac = "AABBCC000000", "AABBCC000000"
+			}}
+
+			err := service.StartFirmwareUpdate(context.Background(), id, plugMAC, oldVersion, newVersion)
 
 			assert.ErrorIs(t, err, ErrFirmwareOtherDevice)
 			updates, _ := plug.counts()
