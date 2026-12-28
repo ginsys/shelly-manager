@@ -108,11 +108,11 @@ otherwise `writeDeviceReadError` (502 for a rejected stored login).
 ### 2.4 What a device applies: desired configuration
 
 The apply writes the *desired configuration*, which is the merge of the device's templates and its
-overrides (`RecomputeDesiredConfig`, `internal/configuration/config_service.go:578-637`). Overrides
-belong to one device. Saving them (`SetDeviceOverrides`, `config_service.go:360`;
-`PatchDeviceOverrides`, `:402`) stores them, recomputes that device's desired configuration and, where
-its text changes, sets `config_applied` to false. A template edit instead recomputes *every device that uses the template*
-(`RecomputeAffectedDevices`, `config_service.go:662`).
+overrides (`RecomputeDesiredConfig`, `internal/configuration/config_service.go:675-728`). Overrides
+belong to one device. Saving them (`SetDeviceOverrides`, `config_service.go:390`;
+`PatchDeviceOverrides`, `:441`) stores them, recomputes that device's desired configuration and, where
+its values change, sets `config_applied` to false. A template edit instead recomputes *every device that
+uses the template* (`RecomputeAffectedDevices`, `config_service.go:785`).
 
 The override routes are `GET|PUT|PATCH|DELETE /devices/{id}/overrides/new`
 (`router_routes.go:146-149`). They validate the body against the device model

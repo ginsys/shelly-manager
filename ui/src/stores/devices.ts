@@ -225,7 +225,9 @@ export const useDevicesStore = defineStore('devices', {
       this.page = 1
     },
 
+    // Turning the view on clears the search: it shows every device that the line above counts.
     showNotSentOnly(on: boolean) {
+      if (on) this.search = ''
       this.notSentOnly = on
       this.page = 1
     },
