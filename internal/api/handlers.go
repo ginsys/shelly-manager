@@ -1160,34 +1160,6 @@ func (h *Handler) BulkDetectConfigDrift(w http.ResponseWriter, r *http.Request) 
 	h.responseWriter().WriteSuccess(w, r, result)
 }
 
-// GetConfigTemplates handles GET /api/v1/config/templates
-func (h *Handler) GetConfigTemplates(w http.ResponseWriter, r *http.Request) {
-	templates, err := h.Service.ConfigSvc.GetTemplates()
-	if err != nil {
-		h.logger.WithFields(map[string]any{
-			"error": err.Error(),
-		}).Error("Failed to get config templates")
-		h.responseWriter().WriteInternalError(w, r, err)
-		return
-	}
-	h.responseWriter().WriteSuccess(w, r, templates)
-}
-
-// CreateConfigTemplate handles POST /api/v1/config/templates
-// writeTemplateScopeError maps a violation of the template scope invariant to a
-// 400. These handlers previously funnelled every error into a 500, which let a
-// client's malformed scope look like a server fault — and, worse, left the
-// invariant unenforced on this write path (see #275). Matching with errors.Is
-// keeps the mapping intact if the services later wrap these errors with context.
-// Reports whether the error was handled.
-func (h *Handler) writeTemplateScopeError(w http.ResponseWriter, r *http.Request, err error) bool {
-	if !errors.Is(err, configuration.ErrInvalidScope) && !errors.Is(err, configuration.ErrDeviceTypeRequired) {
-		return false
-	}
-	h.responseWriter().WriteValidationError(w, r, err.Error())
-	return true
-}
-
 // writeTemplateNameConflict maps a template name that is in use to a 409. A duplicated key can also be
 // the id, and the database seals the driver text that would tell the two apart, so the database is asked
 // whether a template other than id has the name. It compares as its unique index does.
@@ -1203,82 +1175,6 @@ func (h *Handler) writeTemplateNameConflict(w http.ResponseWriter, r *http.Reque
 	}
 	h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "Template with this name already exists", nil)
 	return true
-}
-
-func (h *Handler) CreateConfigTemplate(w http.ResponseWriter, r *http.Request) {
-	var template configuration.ConfigTemplate
-	if err := json.NewDecoder(r.Body).Decode(&template); err != nil {
-		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
-		return
-	}
-	// The server gives the id. A sent one that is in use would read as a name in use.
-	template.ID = 0
-
-	if err := h.Service.ConfigSvc.CreateTemplate(&template); err != nil {
-		if h.writeTemplateScopeError(w, r, err) || h.writeTemplateNameConflict(w, r, err, template.Name, 0) {
-			return
-		}
-		h.logger.WithFields(map[string]any{
-			"error": err.Error(),
-		}).Error("Failed to create config template")
-		h.responseWriter().WriteInternalError(w, r, err)
-		return
-	}
-	h.responseWriter().WriteCreated(w, r, template)
-}
-
-// UpdateConfigTemplate handles PUT /api/v1/config/templates/{id}
-func (h *Handler) UpdateConfigTemplate(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id, err := strconv.ParseUint(vars["id"], 10, 32)
-	if err != nil {
-		h.responseWriter().WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeBadRequest, "Invalid template ID", nil)
-		return
-	}
-
-	var template configuration.ConfigTemplate
-	if err := json.NewDecoder(r.Body).Decode(&template); err != nil {
-		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
-		return
-	}
-
-	template.ID = uint(id)
-	if err := h.Service.ConfigSvc.UpdateTemplate(&template); err != nil {
-		if h.writeTemplateScopeError(w, r, err) || h.writeTemplateNameConflict(w, r, err, template.Name, template.ID) {
-			return
-		}
-		if errors.Is(err, configuration.ErrTemplateNotFound) {
-			h.responseWriter().WriteNotFoundError(w, r, "Template")
-			return
-		}
-		h.logger.WithFields(map[string]any{
-			"template_id": id,
-			"error":       err.Error(),
-		}).Error("Failed to update config template")
-		h.responseWriter().WriteInternalError(w, r, err)
-		return
-	}
-	h.responseWriter().WriteSuccess(w, r, template)
-}
-
-// DeleteConfigTemplate handles DELETE /api/v1/config/templates/{id}
-func (h *Handler) DeleteConfigTemplate(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id, err := strconv.ParseUint(vars["id"], 10, 32)
-	if err != nil {
-		h.responseWriter().WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeBadRequest, "Invalid template ID", nil)
-		return
-	}
-
-	if err := h.Service.ConfigSvc.DeleteTemplate(uint(id)); err != nil {
-		h.logger.WithFields(map[string]any{
-			"template_id": id,
-			"error":       err.Error(),
-		}).Error("Failed to delete config template")
-		h.responseWriter().WriteInternalError(w, r, err)
-		return
-	}
-	h.responseWriter().WriteNoContent(w, r)
 }
 
 // ApplyConfigTemplate handles POST /api/v1/devices/{id}/config/apply-template

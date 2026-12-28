@@ -157,19 +157,22 @@ func load(ctx context.Context, url string, keep bool, holds string) error {
 		if !next() {
 			break
 		}
-		content, ok := l.send(ctx, http.MethodPost, "/api/v1/config/templates",
+		content, ok := l.send(ctx, http.MethodPost, "/api/v1/config/templates/new",
 			fmt.Sprintf(`{"name":"load-%s-%d-%d","scope":"global","config":{}}`, host, started, n), http.StatusCreated, "")
 		if !ok {
 			continue
 		}
-		var created struct{ Data struct{ ID uint } }
-		if err = json.Unmarshal(content, &created); err != nil || created.Data.ID == 0 {
+		var created struct {
+			Data struct{ Template struct{ ID uint } }
+		}
+		if err = json.Unmarshal(content, &created); err != nil || created.Data.Template.ID == 0 {
 			return fmt.Errorf("the answer to a new template has no id: %.200s", content)
 		}
 		if !next() {
 			break
 		}
-		l.send(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/config/templates/%d", created.Data.ID), "", http.StatusNoContent, "")
+		l.send(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/config/templates/new/%d", created.Data.Template.ID), "",
+			http.StatusNoContent, "")
 	}
 	fmt.Println("stopped")
 	<-ctx.Done()

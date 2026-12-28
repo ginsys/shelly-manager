@@ -595,34 +595,6 @@ func (s *Service) UpdateDeviceConfig(deviceID uint, configUpdate map[string]inte
 	return s.db.Save(&config).Error
 }
 
-// GetTemplates gets all configuration templates
-func (s *Service) GetTemplates() ([]ConfigTemplate, error) {
-	var templates []ConfigTemplate
-	err := s.db.Find(&templates).Error
-	return templates, err
-}
-
-// CreateTemplate creates a new configuration template
-func (s *Service) CreateTemplate(template *ConfigTemplate) error {
-	if err := ValidateTemplateScope(template.Scope, template.DeviceType); err != nil {
-		return err
-	}
-	return s.db.Create(template).Error
-}
-
-// UpdateTemplate updates an existing template
-func (s *Service) UpdateTemplate(template *ConfigTemplate) error {
-	if err := ValidateTemplateScope(template.Scope, template.DeviceType); err != nil {
-		return err
-	}
-	return saveTemplate(s.db, template.ID, &template.CreatedAt, template)
-}
-
-// DeleteTemplate deletes a template
-func (s *Service) DeleteTemplate(templateID uint) error {
-	return s.db.Delete(&ConfigTemplate{}, templateID).Error
-}
-
 // GetConfigHistory gets the configuration history for a device
 func (s *Service) GetConfigHistory(deviceID uint, limit int) ([]ConfigHistory, error) {
 	var history []ConfigHistory

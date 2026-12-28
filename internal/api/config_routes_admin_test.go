@@ -18,10 +18,6 @@ import (
 // set. A route that never calls requireAdmin answers anyone, so the test goes through the router
 // and not through the handler: a guard that sits in the route table is what it checks.
 var adminGuardedConfigRoutes = []struct{ method, path string }{
-	{"GET", "/api/v1/config/templates"},
-	{"POST", "/api/v1/config/templates"},
-	{"PUT", "/api/v1/config/templates/1"},
-	{"DELETE", "/api/v1/config/templates/1"},
 	{"GET", "/api/v1/config/templates/new"},
 	{"POST", "/api/v1/config/templates/new"},
 	{"GET", "/api/v1/config/templates/new/1"},
