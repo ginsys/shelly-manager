@@ -400,6 +400,28 @@ describe('client admin-key handling', () => {
     expect(JSON.stringify([err.config, err.response?.config])).not.toContain('s3cret')
   })
 
+  it('drops the refused key from a retry to a server that now runs without one', async () => {
+    const { api, key, calls, server, setAnswer } = await load()
+    key.setAdminKey('old')
+    setAnswer((auth) => (auth ? unauthorized : ok))
+    const pending = api.get('/devices')
+    await vi.waitFor(() => expect(key.promptOpen.value).toBe(true))
+    server.adminAuth = 'none'
+    key.submitAdminKey('typed')
+    await pending
+    expect(calls.map((c) => c.auth)).toEqual(['Bearer old', undefined])
+  })
+
+  it('hands a page no new key in the error of a failed rotation', async () => {
+    const { key, setAnswer } = await load()
+    const { rotateAdminKey } = await import('../admin')
+    key.setAdminKey('old-key')
+    setAnswer(() => ({ status: 500, body: { success: false } }))
+    const err: any = await rotateAdminKey('proposed-key').catch((e) => e)
+    expect(err.config).toBeDefined()
+    expect(JSON.stringify([err, err.config, err.response?.config])).not.toContain('proposed-key')
+  })
+
   it('does not prompt for a 401 whose body is not the admin guard', async () => {
     const { api, key, setAnswer } = await load()
     setAnswer(() => ({ status: 401, body: { success: false, error: { code: 'DEVICE_AUTH', message: 'device said no' } } }))

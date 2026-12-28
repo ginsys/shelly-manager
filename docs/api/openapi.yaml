@@ -1388,7 +1388,7 @@ components:
         admin_auth:
           type: string
           enum: [key, none]
-          description: The server's `security.admin_auth`. With `none` no route asks for an admin key (the Prometheus address keeps its own metrics key), the provisioner and provisioning routes and the key rotation answer 403, and so does a request that another website makes a browser send. Not in `required`, so a client written for an older server stays valid.
+          description: The server's `security.admin_auth`. With `none` no route asks for an admin key (the Prometheus address keeps its own metrics key), the provisioner and provisioning routes and the key rotation answer 403, and so does a request that another website makes a browser send, unless its origin is listed (`GET /version` and the Prometheus address are not checked). Not in `required`, so a client written for an older server stays valid.
 
 paths:
   # Health Endpoints

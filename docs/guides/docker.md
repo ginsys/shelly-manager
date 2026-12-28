@@ -133,7 +133,7 @@ such as ufw ([Docker's page](https://docs.docker.com/engine/network/packet-filte
 
 Then open `http://<your computer>:8080`, or `http://localhost:8080` on the computer itself. With HTTPS, open
 the `https://` address that your certificate or your proxy covers instead. With an admin key, the page asks for
-it, and the browser keeps it until you choose **Forget key**.
+it, and the browser keeps it until you choose **Forget key** or the server refuses it.
 
 ## Find your devices
 
@@ -278,7 +278,8 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
    ```
 
 3. Set `TAG` in `.env` back to the old version. Where that release has its own `compose.yaml`, download it.
-   Then check the version, as in [Upgrade](#upgrade) step 3.
+   Then check the version, as in [Upgrade](#upgrade) step 3. `v0.7.0-beta.0` starts with an empty admin key and
+   then asks for none: before you go back to it, write a key in `SHELLY_SECURITY_ADMIN_API_KEY`.
 
    ```sh
    docker compose config --images

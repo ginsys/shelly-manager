@@ -22,7 +22,8 @@ endpoint). The device and tag routes, the notification routes, the export plugin
 (ginsys/shelly-manager#611); they were open before. If no admin key is configured, every route is open.
 **No admin key, on purpose.** With `security.admin_auth: none` the routes need no key, the provisioner and
 provisioning routes and the key rotation answer 403 `FORBIDDEN`, and so does a request another website makes a
-browser send ([Without an admin key](../security/SECURITY_SECRETS.md#without-an-admin-key)).
+browser send, unless its origin is listed, apart from `GET /version` and the Prometheus address
+([Without an admin key](../security/SECURITY_SECRETS.md#without-an-admin-key)).
 `GET /api/v1/version` names the setting as `admin_auth`, `key` or `none`.
 **A write request with no key at all is refused before its body is read.** With an admin key set, a `POST`, `PUT`,
 `PATCH` or `DELETE` that has a body and sends neither `Authorization: Bearer` nor `X-API-Key` answers 401
@@ -32,7 +33,8 @@ route refuses it, as does a `GET` with a body, and the header, content-type and 
 a request that fails one of them can still answer 400 without the key. Nothing changes when no admin key is
 configured.
 **The web UI sends the key only when it holds one** (entered in its key dialog and kept by the browser until you
-choose **Forget key**, a build-time `VITE_ADMIN_KEY`, or a `window.__ADMIN_KEY__` set by hand): with a key set on
+choose **Forget key** or the server refuses it, a build-time `VITE_ADMIN_KEY`, or a `window.__ADMIN_KEY__` set by
+hand): with a key set on
 the server and none in the UI, the device list answers 401 and the UI opens the key dialog.
 
 ---

@@ -124,6 +124,13 @@ export function cancelAdminKeyPrompt(): void {
  * dropped, but the dialog stays closed: a refused retry is no reason to ask again.
  */
 export function rejectAdminKey(sentKey: string): void {
+  // Another tab may have stored a newer key whose event is still to come: that one stays.
+  try {
+    const stored = localStorage.getItem(STORAGE_NAME)
+    if (stored && stored !== sentKey) memoryKey = undefined
+  } catch {
+    // no storage, so no other tab's key
+  }
   if (readStored() !== sentKey) return
   forgetAdminKey()
   if (declined) return

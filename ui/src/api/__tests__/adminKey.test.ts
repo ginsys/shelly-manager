@@ -103,6 +103,16 @@ describe('adminKey store', () => {
     expect(m.hasStoredKey.value).toBe(true)
   })
 
+  it('a late refusal keeps a newer key that another tab stored', async () => {
+    const m = await load()
+    m.setAdminKey('old')
+    localStorage.setItem('shelly_admin_key', 'new') // saved by another tab, its event still to come
+    m.rejectAdminKey('old')
+    expect(localStorage.getItem('shelly_admin_key')).toBe('new')
+    expect(m.getAdminKey()).toBe('new')
+    expect(m.promptOpen.value).toBe(false)
+  })
+
   it('prefers the entered key over VITE_ADMIN_KEY, and that over the window global', async () => {
     const m = await load()
     ;(window as any).__ADMIN_KEY__ = 'window-key'

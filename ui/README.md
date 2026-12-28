@@ -53,7 +53,7 @@ The key dialog
 - The key is kept in this browser's `localStorage`: new tabs and a restarted browser have it, until "Forget key" in the header clears it or the server refuses it. It is never part of the built bundle. On a computer that others use, press "Forget key" when you are done.
 - After you enter a key, the request that was refused is sent again once. A key that the server refuses is forgotten: the UI shows "That key was not accepted." and opens the dialog again; reload the page or press Refresh after you enter the right key. Cancel closes the dialog and leaves later refused requests quiet until you open it again from the header.
 - A key you enter in the dialog wins over `VITE_ADMIN_KEY`, and that wins over `window.__ADMIN_KEY__`. `VITE_ADMIN_KEY` is read at build time and ends up in the bundle, so set it for local builds only.
-- The metrics WebSocket sends the same key as `?token=`, because a browser cannot set headers on a socket. A socket that the server refuses at the handshake shows no 401 to the page, so open the dialog from the header on the Metrics page if it stays offline.
+- A browser cannot set headers on a socket, so before the metrics WebSocket opens the UI asks the server for a one-use connection key and sends that as `?key=`; the admin key is in no address. A socket that the server refuses at the handshake shows no 401 to the page, so open the dialog from the header on the Metrics page if it stays offline.
 - All tabs of the browser use the one key. This is an interim route; a login with a session token is tracked in ginsys/shelly-manager#82.
 - After you rotate the key on the Admin page, the new key replaces the one the browser kept.
 
