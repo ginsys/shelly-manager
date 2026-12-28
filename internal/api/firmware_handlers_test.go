@@ -142,6 +142,39 @@ func TestFirmwareRoutes(t *testing.T) {
 	assert.NotContains(t, log(), madeUpPassword)
 }
 
+// from_list takes the version from Shelly's list. An address or a model that the browser names is not read.
+func TestFirmwareRoutes_FromTheList(t *testing.T) {
+	list := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"isok":true,"data":{"SHPLG-S":{"version":%q,"url":"http://firmware.shelly.cloud/a.zip"}}}`,
+			firmwareOffered)
+	}))
+	t.Cleanup(list.Close)
+	was := service.FirmwareListURL
+	service.FirmwareListURL = list.URL
+	t.Cleanup(func() { service.FirmwareListURL = was })
+	call, updates, _ := firmwareRoutes(t, false)
+	body := func(version string) string {
+		return fmt.Sprintf(`{"mac":%q,"from":%q,"version":%q,"from_list":true,`+
+			`"url":"http://example.com/b.zip","model":"SHSW-1"}`, firmwareMAC, firmwareNow, version)
+	}
+
+	code, answer := call("POST", "/update", "made-up-admin-key", body("20240101-000000/v9.0.0"))
+	assert.Equal(t, http.StatusConflict, code, answer)
+	assert.Contains(t, answer,
+		"Shelly's list no longer has that version for this device. Press Check for update again.")
+	assert.Zero(t, updates.Load())
+
+	code, answer = call("POST", "/update", "made-up-admin-key", body(firmwareOffered))
+	assert.Equal(t, http.StatusOK, code, answer)
+	assert.Equal(t, int32(1), updates.Load())
+
+	service.FirmwareListURL = list.URL + "\n"
+	code, answer = call("POST", "/update", "made-up-admin-key", body(firmwareOffered))
+	assert.Equal(t, http.StatusConflict, code, answer)
+	assert.Contains(t, answer, "Shelly's list could not be read")
+	assert.Equal(t, int32(1), updates.Load())
+}
+
 func TestFirmwareRoutes_ARefusedLogin(t *testing.T) {
 	call, updates, log := firmwareRoutes(t, true)
 

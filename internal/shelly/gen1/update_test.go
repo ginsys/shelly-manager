@@ -53,13 +53,18 @@ func TestClient_PerformUpdateSendsOnce(t *testing.T) {
 			defer server.Close()
 			client := NewClient(server.URL[len("http://"):], WithRetry(3, time.Millisecond))
 
-			err := client.PerformUpdate(context.Background())
+			for i, ask := range []func() error{
+				func() error { return client.PerformUpdate(context.Background()) },
+				func() error { return client.PerformUpdateFrom(context.Background(), "http://example.com/a.zip") },
+			} {
+				err := ask()
 
-			if (err != nil) != answer.fails {
-				t.Fatalf("error = %v, want an error: %v", err, answer.fails)
-			}
-			if got := asked.Load(); got != 1 {
-				t.Fatalf("the device was asked %d times, want 1", got)
+				if (err != nil) != answer.fails {
+					t.Fatalf("error = %v, want an error: %v", err, answer.fails)
+				}
+				if got := asked.Load(); got != int32(i+1) {
+					t.Fatalf("the device was asked %d times, want %d", got, i+1)
+				}
 			}
 		})
 	}

@@ -25,6 +25,12 @@ type Firmware struct {
 	MAC      string           `json:"mac"`
 	Updating bool             `json:"updating"`
 	Offered  *FirmwareVersion `json:"offered,omitempty"`
+	// FromList says that Offered is the version in Shelly's list, not one that the device offers.
+	FromList bool `json:"from_list,omitempty"`
+	// Model is the model that the list offer is for, as the device named it.
+	Model string `json:"model,omitempty"`
+	// ListUnread says that Shelly's list was needed and could not be read.
+	ListUnread bool `json:"list_unread,omitempty"`
 }
 
 // Why an update was not asked of the device.
@@ -34,6 +40,9 @@ var (
 	ErrFirmwareLockLost  = errors.New("the lock on the device was lost before the update was asked for")
 	// The record was given another device's MAC since the person agreed.
 	ErrFirmwareOtherDevice = errors.New("the record belongs to another device now")
+	ErrFirmwareNoList      = errors.New("only a first generation device takes a version from Shelly's list")
+	ErrFirmwareListUnread  = errors.New("the list of firmware could not be read")
+	ErrFirmwareListGone    = errors.New("the list of firmware no longer has that version for this model")
 )
 
 // The lock an apply holds, so that a send and an update do not start at the same time. A variable so
@@ -125,10 +134,10 @@ func (s *ShellyService) ReadFirmware(ctx context.Context, deviceID uint, check b
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, firmwareReadTimeout)
+	readCtx, cancel := context.WithTimeout(ctx, firmwareReadTimeout)
 	defer cancel()
 	if !check && !firstGeneration {
-		info, infoErr := client.GetInfo(ctx)
+		info, infoErr := client.GetInfo(readCtx)
 		if infoErr != nil {
 			return nil, unansweredOr(device, s.whoAnswered(device, infoErr))
 		}
@@ -139,13 +148,50 @@ func (s *ShellyService) ReadFirmware(ctx context.Context, deviceID uint, check b
 		}
 		return &Firmware{FirmwareVersion: FirmwareVersion{Version: info.Version, Build: info.FirmwareID}, MAC: device.MAC}, nil
 	}
-	firmware, err := offeredFirmware(ctx, client)
+	firmware, err := offeredFirmware(readCtx, client)
 	// Here the answer does not say who gave it, so the device is asked again.
 	if err = s.whoAnswered(device, err); err != nil {
 		return nil, unansweredOr(device, err)
 	}
 	firmware.MAC = device.MAC
+	if check && firstGeneration && firmware.Offered == nil && !firmware.Updating {
+		model, err := modelOf(readCtx, device, client)
+		if errors.Is(err, configuration.ErrDeviceIdentity) {
+			return nil, err
+		}
+		if err != nil {
+			// What the device said stands without the list.
+			s.logger.WithFields(map[string]any{"device_id": deviceID, "error": err.Error()}).
+				Warn("The device did not say its model, so the list of firmware was not read")
+			return firmware, nil
+		}
+		s.offerListed(ctx, model, firmware)
+	}
 	return firmware, nil
+}
+
+// modelOf is the model that the device names, in an answer that the stored device gave.
+func modelOf(ctx context.Context, device *database.Device, client shelly.Client) (string, error) {
+	info, err := client.GetInfo(ctx)
+	if err != nil {
+		return "", err
+	}
+	return info.Model, configuration.CheckReportedIdentity(device.MAC, info)
+}
+
+// offerListed adds the version of Shelly's list to the answer of a device that offers none.
+func (s *ShellyService) offerListed(ctx context.Context, model string, firmware *Firmware) {
+	list, err := readFirmwareList(ctx)
+	if err != nil {
+		s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).
+			Warn("Could not read the list of firmware")
+		firmware.ListUnread = true
+		return
+	}
+	if entry, ok := list.offer(model, firmware.Version); ok {
+		firmware.Offered = &FirmwareVersion{Version: entry.Version}
+		firmware.FromList, firmware.Model = true, model
+	}
 }
 
 func offeredFirmware(ctx context.Context, client shelly.Client) (*Firmware, error) {
@@ -164,11 +210,48 @@ func offeredFirmware(ctx context.Context, client shelly.Client) (*Firmware, erro
 	return firmware, nil
 }
 
+// addressUpdater is a client that can be given the address of a firmware file: the first generation.
+type addressUpdater interface {
+	PerformUpdateFrom(ctx context.Context, fileURL string) error
+}
+
+// StartListFirmwareUpdate is StartFirmwareUpdate for the version that Shelly's list has for the model:
+// the device is given the address of that file, which only the list names.
+func (s *ShellyService) StartListFirmwareUpdate(ctx context.Context, deviceID uint, mac, from, version string) error {
+	return s.startFirmwareUpdate(ctx, deviceID, mac, from, version, true)
+}
+
 // StartFirmwareUpdate asks the device, once, to install the offered version in place of from, the one
 // it had when the person agreed, on the device that has the MAC they agreed to. An error means that the
 // device was not asked, or refused the login. Without one the device may or may not install it: only the
 // version read afterwards says.
 func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, mac, from, version string) error {
+	return s.startFirmwareUpdate(ctx, deviceID, mac, from, version, false)
+}
+
+// listForStart reads the list for an update of a stored first-generation device.
+func (s *ShellyService) listForStart(ctx context.Context, deviceID uint) (firmwareList, error) {
+	device, err := s.DB.GetDevice(deviceID)
+	if err != nil {
+		return nil, fmt.Errorf("device not found: %w", err)
+	}
+	settings, err := parseClientSettings(device.Settings)
+	if err != nil {
+		return nil, err
+	}
+	if settings.Gen != 1 {
+		return nil, ErrFirmwareNoList
+	}
+	list, err := readFirmwareList(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFirmwareListUnread, err)
+	}
+	return list, nil
+}
+
+func (s *ShellyService) startFirmwareUpdate(
+	ctx context.Context, deviceID uint, mac, from, version string, fromList bool,
+) error {
 	// While one start runs, a second one in this server process is refused, not queued behind it: the
 	// device may offer the same version still when the first is done. A start that comes later, or
 	// reaches another replica, is not held back by this: the server keeps no state of an update.
@@ -176,6 +259,14 @@ func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, 
 		return configuration.ErrApplyInProgress
 	}
 	defer s.firmwareStarts.Delete(deviceID)
+	// Read before the lock: another server's silence must not hold the device.
+	var list firmwareList
+	if fromList {
+		var err error
+		if list, err = s.listForStart(ctx, deviceID); err != nil {
+			return err
+		}
+	}
 	unlock, stillLocked, err := firmwareLock(s.ConfigSvc.ConfigurationSvc, ctx, deviceID, firmwareLockWait)
 	if err != nil {
 		return err
@@ -199,12 +290,33 @@ func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, 
 		return ErrFirmwareUpdating
 	case now.Version != from:
 		return &FirmwareChangedError{Now: now.FirmwareVersion}
-	case now.Offered == nil || now.Offered.Version != version:
+	case !fromList && (now.Offered == nil || now.Offered.Version != version):
 		return ErrFirmwareOfferGone
+	}
+	send := client.PerformUpdate
+	if fromList {
+		// The model picks the entry, so it is asked of the device again.
+		model, err := modelOf(readCtx, device, client)
+		if err != nil {
+			return unansweredOr(device, err)
+		}
+		entry, ok := list.offer(model, now.Version)
+		if !ok || entry.Version != version {
+			return ErrFirmwareListGone
+		}
+		updater, ok := client.(addressUpdater)
+		if !ok {
+			return ErrFirmwareNoList
+		}
+		send = func(ctx context.Context) error { return updater.PerformUpdateFrom(ctx, entry.URL) }
 	}
 	// Asked last, so that the answer is as fresh as it can be.
 	if err := stillLocked(); err != nil {
 		return fmt.Errorf("%w: %v", ErrFirmwareLockLost, err)
+	}
+	// A device removed from the manager since the start gets no request.
+	if _, err := s.DB.GetDevice(deviceID); err != nil {
+		return fmt.Errorf("device not found: %w", err)
 	}
 
 	// Not the request's context: a closed page must not cut the request to the device short.
@@ -212,9 +324,10 @@ func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, 
 	defer cancel()
 	log := s.logger.WithFields(map[string]any{
 		"device_id": deviceID, "device_ip": device.IP, "from": now.Version, "to": version, "component": "service",
+		"from_list": fromList,
 	})
 	log.Info("Asking the device to update its firmware")
-	if err := client.PerformUpdate(sendCtx); err != nil {
+	if err := send(sendCtx); err != nil {
 		if shelly.IsAuthError(err) {
 			return err
 		}

@@ -13,8 +13,10 @@
   <template v-if="state?.offered && state.read && !state.busy">
     <template v-if="asking">
       <p>
-        Update {{ device.name || device.ip }} from {{ shortVersion(state.read) }} to {{ shortVersion(state.offered) }}?
+        Update {{ device.name || device.ip }} from {{ shortVersion(state.read) }} to {{ shortVersion(state.offered) }}{{
+          state.fromList ? ", the version in Shelly's list" : '' }}?
         The device restarts, and its output can go off. It must stay powered until this is done.
+        {{ state.fromList ? NOT_TAKEN : '' }}
       </p>
       <div class="line">
         <button type="button" class="btn primary" @click="update">Update firmware</button>
@@ -29,7 +31,9 @@
 import { computed, onBeforeUnmount, ref, watchEffect } from 'vue'
 import type { Device } from '../../api/types'
 import { datedVersion, shortVersion } from '../../utils/firmwareLabel'
-import { checkFirmwareOf, firmwareStateOf, firmwareStates, updateFirmwareOf, type FirmwareState } from './firmwareUpdate'
+import {
+  checkFirmwareOf, firmwareStateOf, firmwareStates, NOT_TAKEN, updateFirmwareOf, type FirmwareState,
+} from './firmwareUpdate'
 
 // The page makes one of these per device, and keeps it, out of sight, while another tab is shown.
 const props = defineProps<{ device: Device; visible: boolean }>()
@@ -46,15 +50,24 @@ onBeforeUnmount(() => {
   if (seen && seen === state.value) firmwareStates.value.delete(props.device.id)
 })
 
-// A check's result goes where the record has since been read with another firmware. How an update ended
-// stays.
+// A check's result goes where the record has since been read with another firmware, or with another
+// device. How an update ended stays.
 watchEffect(() => {
   const found = state.value
-  const now = props.device.firmware ?? ''
+  const now = record()
   // Only the result of a check has over.
-  if (!found || found.over === undefined) return
-  if (now !== found.over && now !== found.read?.version) firmwareStates.value.delete(props.device.id)
+  if (!found?.over) return
+  // Once the record names what the device answered, only that counts as unchanged: an older version
+  // that the record held before means a rollback.
+  if (now.firmware === found.read?.version) found.over.firmware = now.firmware
+  const moved = now.mac !== found.over.mac && now.mac !== found.mac
+  const other = now.firmware !== found.over.firmware && now.firmware !== found.read?.version
+  if (moved || other) firmwareStates.value.delete(props.device.id)
 })
+
+function record() {
+  return { firmware: props.device.firmware ?? '', mac: props.device.mac }
+}
 
 const shown = computed(() =>
   state.value?.read ?? (props.device.firmware ? { version: props.device.firmware } : undefined))
@@ -62,7 +75,7 @@ const asking = ref(false)
 
 function check() {
   asking.value = false
-  void checkFirmwareOf(props.device.id, props.device.firmware ?? '')
+  void checkFirmwareOf(props.device.id, record)
 }
 
 function update() {

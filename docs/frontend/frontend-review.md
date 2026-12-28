@@ -374,7 +374,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
 - **Firmware update:** the Firmware line of the Overview tab (`components/devices/FirmwareRow.vue`) checks for
   newer firmware on request and asks for an update once (`GET /devices/{id}/firmware`,
   `POST /devices/{id}/firmware/update`). The page follows it by reading the device; the state is kept outside the
-  page in `components/devices/firmwareUpdate.ts` (ginsys/shelly-manager#1109).
+  page in `components/devices/firmwareUpdate.ts` (ginsys/shelly-manager#1109). Where a first-generation device
+  offers nothing, the check's answer can carry the version of Shelly's list (`from_list`, `model`, `list_unread`);
+  the start then sends `from_list`, never an address.
 - **Device login:** **change** beside **Login** on the Overview tab of the device page opens the Device Login card
   for the device's own credentials (`PUT /devices/{id}/config/auth`). **Read settings from device**, in the Settings
   card of that tab,

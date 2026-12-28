@@ -42,13 +42,19 @@ func (h *Handler) StartFirmwareUpdate(w http.ResponseWriter, r *http.Request) {
 		MAC     string `json:"mac"`
 		From    string `json:"from"`
 		Version string `json:"version"`
+		// FromList says that the version is the one of Shelly's list.
+		FromList bool `json:"from_list"`
 	}
 	err = json.NewDecoder(r.Body).Decode(&req)
 	if err != nil || req.MAC == "" || req.From == "" || req.Version == "" {
 		h.responseWriter().WriteValidationError(w, r, "MAC, from and version are required")
 		return
 	}
-	if err := h.Service.StartFirmwareUpdate(r.Context(), uint(id), req.MAC, req.From, req.Version); err != nil {
+	start := h.Service.StartFirmwareUpdate
+	if req.FromList {
+		start = h.Service.StartListFirmwareUpdate
+	}
+	if err := start(r.Context(), uint(id), req.MAC, req.From, req.Version); err != nil {
 		h.writeFirmwareError(w, r, id, err)
 		return
 	}
@@ -73,6 +79,12 @@ func (h *Handler) writeFirmwareError(w http.ResponseWriter, r *http.Request, id 
 		refusal = "This entry now belongs to another device. Press Check for update again."
 	case errors.Is(err, service.ErrFirmwareOfferGone):
 		refusal = "The device no longer offers that version"
+	case errors.Is(err, service.ErrFirmwareListGone):
+		refusal = "Shelly's list no longer has that version for this device. Press Check for update again."
+	case errors.Is(err, service.ErrFirmwareListUnread):
+		refusal = "Shelly's list could not be read."
+	case errors.Is(err, service.ErrFirmwareNoList):
+		refusal = "Shelly's list is only for first-generation devices."
 	case errors.Is(err, service.ErrFirmwareUpdating):
 		refusal = "The device is already updating"
 	case errors.Is(err, configuration.ErrApplyInProgress):

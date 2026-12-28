@@ -106,7 +106,7 @@ describe('the firmware line', () => {
     const w = open()
     await update(w)
     // The MAC is the one the check answered for, not the page's copy of the record.
-    expect(startFirmwareUpdate).toHaveBeenCalledExactlyOnceWith(7, 'AA', OLD, NEW)
+    expect(startFirmwareUpdate).toHaveBeenCalledExactlyOnceWith(7, 'AA', OLD, NEW, false)
     expect(button(w, 'Update firmware')).toBeUndefined()
     expect(button(w, 'Check for update')!.attributes('disabled')).toBeDefined()
     w.unmount()
@@ -119,13 +119,13 @@ describe('the firmware line', () => {
     const w = open()
     await update(w)
     expect(w.text()).toContain(asked)
-    vi.mocked(readFirmware).mockResolvedValueOnce({ version: OLD, updating: true })
+    vi.mocked(readFirmware).mockResolvedValueOnce({ mac: 'AA', version: OLD, updating: true })
       .mockRejectedValueOnce(refusal(504, 'did not answer'))
     await pass(0.1)
     expect(w.text()).toContain(asked)
     await pass(0.1)
     expect(w.text()).toContain('The device does not answer now. It may be restarting.')
-    vi.mocked(readFirmware).mockResolvedValue({ version: NEW, updating: false })
+    vi.mocked(readFirmware).mockResolvedValue({ mac: 'AA', version: NEW, updating: false })
     await pass(10)
     expect(w.text()).toContain('Updated to 1.14.0 (2023-09-13).')
     expect(w.find(`[title="${NEW}"]`).exists()).toBe(true)
@@ -136,7 +136,7 @@ describe('the firmware line', () => {
   it('keeps Updated where the settings cannot be read after it, and says so', async () => {
     const w = open()
     await update(w)
-    vi.mocked(readFirmware).mockResolvedValue({ version: NEW, updating: false })
+    vi.mocked(readFirmware).mockResolvedValue({ mac: 'AA', version: NEW, updating: false })
     vi.mocked(readDeviceSettings).mockRejectedValue(refusal(504, 'did not answer'))
     await pass(1)
     expect(w.text()).toContain('Updated to 1.14.0 (2023-09-13).')
@@ -147,7 +147,7 @@ describe('the firmware line', () => {
     const w = open()
     await update(w)
     applyStarted(device.id, undefined)
-    vi.mocked(readFirmware).mockResolvedValue({ version: NEW, updating: false })
+    vi.mocked(readFirmware).mockResolvedValue({ mac: 'AA', version: NEW, updating: false })
     await pass(1)
     expect(w.text()).toContain('Updated to 1.14.0 (2023-09-13).')
     // A read now could hold what the send replaces, and the send would take it for its own.
@@ -160,13 +160,13 @@ describe('the firmware line', () => {
     applyStarted(device.id, undefined)
     // The read that follows every send, a refused or failed one too.
     await readSettingsOf(device.id)
-    vi.mocked(readFirmware).mockResolvedValue({ version: NEW, updating: false })
+    vi.mocked(readFirmware).mockResolvedValue({ mac: 'AA', version: NEW, updating: false })
     await pass(1)
     expect(readDeviceSettings).toHaveBeenCalledTimes(2)
   })
 
   it('keeps the version read last where a later check fails', async () => {
-    vi.mocked(readFirmware).mockResolvedValueOnce({ version: NEW, updating: false })
+    vi.mocked(readFirmware).mockResolvedValueOnce({ mac: 'AA', version: NEW, updating: false })
       .mockRejectedValue(refusal(504, 'did not answer'))
     const w = open()
     await press(w, 'Check for update')
@@ -213,7 +213,7 @@ describe('the firmware line', () => {
   it('calls a version that is neither the old nor the offered one an update too', async () => {
     const w = open()
     await update(w)
-    vi.mocked(readFirmware).mockResolvedValue({ version: '20210101-000000/v1.9.4', updating: false })
+    vi.mocked(readFirmware).mockResolvedValue({ mac: 'AA', version: '20210101-000000/v1.9.4', updating: false })
     await pass(1)
     expect(w.text()).toContain('Updated to 1.9.4 (2021-01-01).')
     expect(w.text()).not.toContain('Not updated')
@@ -245,7 +245,7 @@ describe('the firmware line', () => {
   it('says Not known where the device still says that it is updating', async () => {
     const w = open()
     await update(w)
-    vi.mocked(readFirmware).mockResolvedValue({ version: OLD, updating: true })
+    vi.mocked(readFirmware).mockResolvedValue({ mac: 'AA', version: OLD, updating: true })
     await pass(6)
     expect(w.text()).toContain('Not known: the device still says that it is updating. Wait, then press Check for update.')
   })
@@ -253,7 +253,7 @@ describe('the firmware line', () => {
   it('does not end on a changed version while the device still says that it is updating', async () => {
     const w = open()
     await update(w)
-    vi.mocked(readFirmware).mockResolvedValue({ version: NEW, updating: true })
+    vi.mocked(readFirmware).mockResolvedValue({ mac: 'AA', version: NEW, updating: true })
     await pass(1)
     expect(w.text()).not.toContain('Updated to')
     expect(readDeviceSettings).not.toHaveBeenCalled()
@@ -266,7 +266,7 @@ describe('the firmware line', () => {
   it('keeps the version read last where the device then falls silent', async () => {
     const w = open()
     await update(w)
-    vi.mocked(readFirmware).mockResolvedValueOnce({ version: NEW, updating: true })
+    vi.mocked(readFirmware).mockResolvedValueOnce({ mac: 'AA', version: NEW, updating: true })
       .mockRejectedValue(refusal(504, 'did not answer'))
     await pass(6)
     expect(w.text()).toContain('Not known: the device does not answer.')
@@ -303,7 +303,7 @@ describe('the firmware line', () => {
     await update(w)
     expect(w.text()).toContain(asked)
     expect(w.text()).not.toContain('Network Error')
-    vi.mocked(readFirmware).mockResolvedValue({ version: NEW, updating: false })
+    vi.mocked(readFirmware).mockResolvedValue({ mac: 'AA', version: NEW, updating: false })
     await pass(1)
     expect(w.text()).toContain('Updated to 1.14.0 (2023-09-13).')
   })
@@ -339,5 +339,79 @@ describe('the firmware line', () => {
     const reads = vi.mocked(readFirmware).mock.calls.length
     await pass(6)
     expect(readFirmware).toHaveBeenCalledTimes(reads)
+  })
+
+  const listed: Firmware = { ...offered, from_list: true, model: 'SHPLG-S' }
+  const notTaken = "Some old firmware cannot take the file from Shelly's server."
+
+  it("names Shelly's list and the model, asks with its version, and says so to the server", async () => {
+    vi.mocked(readFirmware).mockResolvedValueOnce(listed)
+    const w = open()
+    await press(w, 'Check for update')
+    expect(w.text()).toContain('The device finds no newer firmware itself. ' +
+      "Shelly's list has 1.14.0 (2023-09-13) for this model (SHPLG-S).")
+    expect(w.text()).not.toContain('The device offers')
+    await press(w, 'Update firmware')
+    expect(w.text()).toContain("Update Porch from 1.5.0 to 1.14.0, the version in Shelly's list? " +
+      'The device restarts, and its output can go off. It must stay powered until this is done. ' + notTaken)
+    await press(w, 'Update firmware')
+    expect(startFirmwareUpdate).toHaveBeenCalledExactlyOnceWith(7, 'AA', OLD, NEW, true)
+    await pass(6)
+    expect(w.text()).toContain('Not updated. The device still answers and has 1.5.0 (2019-05-16). ' + notTaken)
+    expect(w.text()).not.toContain('You can try again.')
+  })
+
+  it("says that Shelly's list could not be read", async () => {
+    vi.mocked(readFirmware).mockResolvedValueOnce({ ...old, list_unread: true })
+    const w = open()
+    await press(w, 'Check for update')
+    expect(w.text()).toContain("The device knows of no newer firmware. Shelly's list could not be read.")
+    expect(button(w, 'Update firmware')).toBeUndefined()
+  })
+
+  it('does not take the answers of another device for the end of an update', async () => {
+    const w = open()
+    await update(w)
+    vi.mocked(readFirmware).mockResolvedValue({ mac: 'CC', version: NEW, updating: false })
+    await pass(1)
+    expect(w.text()).toContain('Not known: this entry now belongs to another device. Press Check for update again.')
+    expect(w.text()).not.toContain('Updated to')
+    expect(readDeviceSettings).not.toHaveBeenCalled()
+  })
+
+  it('drops an offer when the record moves to another device with the same firmware', async () => {
+    vi.mocked(readFirmware).mockResolvedValueOnce(offered)
+    const w = open()
+    await press(w, 'Check for update')
+    await w.setProps({ device: { ...device, mac: 'CC' } })
+    await flushPromises()
+    expect(button(w, 'Update firmware')).toBeUndefined()
+    expect(w.text()).not.toContain('The device offers')
+  })
+
+  it('drops an offer when the record is read with the old firmware again', async () => {
+    // The record is behind the device: it names an older version than the device answers with.
+    const behind = '20180101-000000/v1.0.0'
+    vi.mocked(readFirmware).mockResolvedValueOnce(offered)
+    const w = mount(FirmwareRow, { props: { device: { ...device, firmware: behind }, visible: true } })
+    await press(w, 'Check for update')
+    await w.setProps({ device: { ...device, firmware: OLD } })
+    await flushPromises()
+    expect(button(w, 'Update firmware')).toBeDefined()
+    // Rolled back on the device, then read again.
+    await w.setProps({ device: { ...device, firmware: behind } })
+    await flushPromises()
+    expect(button(w, 'Update firmware')).toBeUndefined()
+  })
+
+  it('keeps an answer where the record is read again while the check runs', async () => {
+    let fail: (e: unknown) => void = () => {}
+    vi.mocked(readFirmware).mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+    const w = open()
+    await press(w, 'Check for update')
+    await w.setProps({ device: { ...device, firmware: '20210101-000000/v1.9.4' } })
+    fail(refusal(504, 'did not answer'))
+    await flushPromises()
+    expect(w.text()).toContain('The device could not be read')
   })
 })

@@ -1882,7 +1882,10 @@ paths:
           description: >-
             data holds mac (of the record that was asked), version, build (second generation), updating (only a first-generation
             device says so) and offered (version and build) where the device offers a newer
-            version. A second-generation device gives offered only with check=true.
+            version. A second-generation device gives offered only with check=true. With
+            check=true, a first-generation device that offers nothing is looked up by its model in
+            Shelly's list of firmware; a newer version there is offered with from_list true and
+            model. list_unread true says that the list was needed and could not be read.
           content:
             application/json:
               schema:
@@ -1948,6 +1951,12 @@ paths:
                 version:
                   type: string
                   description: The offered version, as that read gave it.
+                from_list:
+                  type: boolean
+                  description: >-
+                    True where that read gave from_list. The server reads Shelly's list again and
+                    gives the device the address of the file named there for its model. The request
+                    names no address and no model.
       responses:
         '200':
           description: >-
@@ -1976,7 +1985,8 @@ paths:
             from; details holds it. Error code CONFLICT: the record has another MAC than mac by
             now, the device no longer offers this version, it says that it is already updating, another send to it is running, the lock on the
             device was lost, or the identity of the device at the stored address could not be
-            confirmed.
+            confirmed. With from_list, also where the list cannot be read, no longer has this
+            version for the model, or the device is not of the first generation.
           content:
             application/json:
               schema:
