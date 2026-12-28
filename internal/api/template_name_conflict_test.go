@@ -54,6 +54,12 @@ func checkTemplateNameConflict(t *testing.T, handler *Handler) {
 	// A template that keeps its own name is saved.
 	w := rename(otherID, "other-0")
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	w = rename(otherID, "renamed-0")
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	stored, err := handler.ConfigService.ConfigurationSvc.GetTemplate(otherID)
+	require.NoError(t, err)
+	assert.Equal(t, "renamed-0", stored.Name)
 }
 
 func assertNameConflict(t *testing.T, w *httptest.ResponseRecorder) {

@@ -96,6 +96,16 @@ func (s *secretWalk) password(place string) string {
 	return planted + place + plantedEnd
 }
 
+// secretFields is a configuration with a password in every secret field a template or an override has.
+func (s *secretWalk) secretFields(prefix string) string {
+	return fmt.Sprintf(`{"wifi":{"password":%q,"ap":{"pass":%q,"key":%q}},`+
+		`"network":{"wifi":{"sta":{"pass":%q},"ap":{"pass":%q}}},"mqtt":{"pass":%q},"auth":{"pass":%q},`+
+		`"actions":[{"name":"btn_on_url","index":0,"secret_urls":["http://hook.example/%s"]}]}`,
+		s.password(prefix+"wifi"), s.password(prefix+"ap"), s.password(prefix+"ap-key"),
+		s.password(prefix+"station"), s.password(prefix+"network-ap"), s.password(prefix+"mqtt"),
+		s.password(prefix+"login"), s.password(prefix+"action"))
+}
+
 // shown names the places whose password body holds.
 func (s *secretWalk) shown(body string) []string {
 	var found []string
@@ -220,15 +230,10 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 		`"auth":{"username":"admin","password":%q}}`, walk.password("device-login"), walk.password("device-login-nested"))
 	require.NoError(t, h.DB.AddDevice(device))
 
-	walk.seed("POST", "/config/templates/new", fmt.Sprintf(
-		`{"name":"Global","scope":"global","config":{"wifi":{"password":%q,"ap":{"pass":%q,"key":%q}},`+
-			`"network":{"wifi":{"sta":{"pass":%q},"ap":{"pass":%q}}},"mqtt":{"pass":%q},"auth":{"pass":%q},`+
-			`"actions":[{"name":"btn_on_url","index":0,"secret_urls":["http://hook.example/%s"]}]}}`,
-		walk.password("template-wifi"), walk.password("template-ap"), walk.password("template-ap-key"),
-		walk.password("template-station"), walk.password("template-network-ap"), walk.password("template-mqtt"),
-		walk.password("template-login"), walk.password("template-action")))
+	walk.seed("POST", "/config/templates/new",
+		`{"name":"Global","scope":"global","config":`+walk.secretFields("template-")+`}`)
 	walk.seed("PUT", "/devices/1/templates/new", `{"template_ids":[1]}`)
-	walk.seed("PUT", "/devices/1/overrides/new", fmt.Sprintf(`{"mqtt":{"pass":%q}}`, walk.password("override-mqtt")))
+	walk.seed("PUT", "/devices/1/overrides/new", walk.secretFields("override-"))
 	walk.seed("POST", "/devices/1/tags/new", `{"tag":"walk-tag"}`)
 
 	// The stored reading, its history and what drift keeps of both.
