@@ -514,9 +514,21 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 			assert.Equal(t, late.want, stored.Config["_result"], id)
 		}
 
+		// A late copy of a report of the run takes nothing from the result that the task keeps.
+		kept, err := s.GetTask(ctx, "lc-0")
+		require.NoError(t, err)
+		for _, status := range []string{"in_progress", "running", "assigned"} {
+			_, err = s.UpdateTaskStatus(ctx, tokenActor("tok-lc-a"), "lc-0", status,
+				map[string]interface{}{TaskDeviceReport: map[string]interface{}{"model": "made-up"}}, now)
+			assert.ErrorIs(t, err, ErrTaskEnded, status)
+		}
+		stored, err := s.GetTask(ctx, "lc-0")
+		require.NoError(t, err)
+		assert.Equal(t, kept.Config, stored.Config)
+
 		// The bound holds for the result as stored: the mask that hides a secret is longer than a short one.
 		require.NoError(t, s.CreateTask(ctx, newTask("lc-long", "assigned", "lc-a", 0, now)))
-		_, err := s.CancelTask(ctx, "lc-long", now)
+		_, err = s.CancelTask(ctx, "lc-long", now)
 		require.NoError(t, err)
 		long, err := s.UpdateTaskStatus(ctx, adminActor, "lc-long", "completed", map[string]interface{}{
 			"_result": map[string]interface{}{"password": "x", "blob": strings.Repeat("b", 3966)}}, now)
