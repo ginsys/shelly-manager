@@ -9,6 +9,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The run unpacks an archive of an old commit, and no env file may come with it.
+func TestEnvFiles(t *testing.T) {
+	assert.Equal(t, []string{".env", "deploy/docker-compose/.env.example", "a/.env/b"},
+		envFiles("go.mod\n.env\ndeploy/docker-compose/.env.example\na/.env/b\nui/src/env.d.ts\nenvironment.go\n"))
+	assert.Empty(t, envFiles("go.mod\ntest/cluster/environment.go\n"))
+}
+
 func TestKilledWhileWaiting(t *testing.T) {
 	const waits = "level=INFO msg=\"Database upgrade is " + waiting + "\"\n"
 	for _, code := range []int{137, 143, 2} {

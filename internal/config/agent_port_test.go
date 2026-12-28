@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +49,31 @@ func TestEnrolmentRefusalsQuoteNoValue(t *testing.T) {
 	checkRefusal(t, c.ValidateAgentEnrolment(), []string{"security.agent_enrolment", `"open"`, `"strict"`}, "k3y-")
 	c.Provisioning.Enrolment = misplaced
 	checkRefusal(t, c.ValidateProvisioningEnrolment(), []string{"provisioning.enrolment", `"open"`, `"strict"`}, "k3y-")
+}
+
+// A fraction would be cut to a whole number, and the server would answer on a port nobody wrote.
+func TestLoad_PortWithAFraction(t *testing.T) {
+	load := func(t *testing.T, server string) (*Config, error) {
+		path := filepath.Join(t.TempDir(), "shelly-manager.yaml")
+		if err := os.WriteFile(path, []byte("server:\n"+server), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	for key, line := range map[string]string{"server.port": "  port: 8080.5\n", "server.agent_port": "  agent_port: 8081.5\n"} {
+		t.Run(key, func(t *testing.T) {
+			if _, err := load(t, line); err == nil || !strings.Contains(err.Error(), key+" must be a whole number") {
+				t.Errorf("Load: %v, want a refusal of %s", err, key)
+			}
+		})
+	}
+	c, err := load(t, "  port: 9090.0\n  agent_port: 9091\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Server.Port != 9090 || c.Server.AgentPort != 9091 {
+		t.Errorf("ports are %d and %d, want 9090 and 9091", c.Server.Port, c.Server.AgentPort)
+	}
 }
 
 func TestLoad_AgentPortFromTheEnvironment(t *testing.T) {

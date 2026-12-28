@@ -164,7 +164,9 @@ trust everybody.
 - The server refuses requests that another website makes your browser send. A website that points its own name at
   your server's address (DNS rebinding) gets past that check; a sign-in proxy stops it, a closed network does not.
 - A proxy in front keeps the `Host` header, or the address your browser uses is the `hostname` parameter.
-- The Wi-Fi agent does not work without a key: the server closes its addresses, and `agent.enabled` is refused.
+- The Wi-Fi agent needs [a port of its own](#the-agents-own-port) here. Without it the server closes the agent's
+  addresses, and `agent.enabled` is refused. With it, **anybody who reaches the first port can approve an agent and
+  start a provisioning task.**
 
 ## Change
 
@@ -182,7 +184,8 @@ when you no longer need them. Your Secrets and the prerequisites stay too.
 
 The agent gives a new device its first settings over Wi-Fi, as [Run the Wi-Fi agent in a container](wifi-agent.md)
 describes. The package can run one agent in the cluster, on a node near your new devices. An agent outside the
-cluster works as well, and needs only `agentKeySecret` here.
+cluster works as well, and needs only `agentKeySecret` here. With `adminAuth: none`, both need
+[the agent's own port](#the-agents-own-port).
 
 Before you choose the cluster:
 
@@ -259,6 +262,44 @@ wait for the old agent to stop either: only once you are sure that the node is o
 `kubectl -n shelly-manager delete pod shelly-agent-0 --force --grace-period=0`.
 
 `agent.enabled: false` removes the agent and changes nothing else.
+
+## The agent's own port
+
+The Wi-Fi agent can have a port of its own. That port takes the agent's requests and nothing else: no web page and no
+approval. So the first port can stand behind a sign-in proxy that the agent does not pass. Without an admin key, the
+agent works only this way.
+
+| Service and port | What it is for | Who may reach it |
+|---|---|---|
+| `shelly-manager`, 8080 | the web page and the API, approval included | you; without an admin key, through your sign-in proxy only |
+| `shelly-manager-agent`, 8081 | the agent's requests, with the agent key | your agent |
+
+To switch it on:
+
+1. Create the agent's key in the Secret `shelly-agent-key`, as in step 2 of [The Wi-Fi agent](#the-wi-fi-agent).
+2. **First** give the certificate of the pod its second name, and wait until the Secret holds the new certificate.
+   An agent in the cluster uses `shelly-manager-agent.shelly-manager.svc`; for an agent outside it, add the name or
+   address that it will use. On an installation that already runs the agent's pod, the pod moves to the new name as
+   soon as the port is on.
+3. Add to your parameters:
+
+   ```yaml
+   internalTLSSecret: shelly-manager-tls
+   agentKeySecret: shelly-agent-key
+   agentPort:
+     enabled: true
+   ```
+
+An agent in the cluster uses the new port by itself. For an agent outside the cluster, set
+`agentPort.serviceType: LoadBalancer`, with `agentPort.annotations` where your load balancer needs them, or point a
+route of your own that speaks HTTPS to the Service. `kubectl -n shelly-manager get service shelly-manager-agent`
+shows the address; the installation reads ready also when your cluster gives none. The agent's address is then
+`https://<name>:8081`.
+
+`internalTLSSecret` also makes the first port HTTPS: a proxy of your own and `port-forward` reach it with `https://`.
+
+**The package makes no network policy.** Every pod of your cluster can reach both ports. Without an admin key, any of
+them can approve an agent: restrict port 8080 with a NetworkPolicy of your own.
 
 ## Coming from the old Kustomize files
 

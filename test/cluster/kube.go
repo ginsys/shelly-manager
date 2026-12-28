@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -320,12 +322,28 @@ func (k *kube) uids(ctx context.Context) (string, error) {
 
 var forwarding = regexp.MustCompile(`Forwarding from 127\.0\.0\.1:(\d+)`)
 
+// endpoint is one port of a Service of the installation; tls is nil where it speaks plain HTTP.
+type endpoint struct {
+	service string
+	port    int
+	tls     *tls.Config
+}
+
 // api sends one request to the server through "kubectl port-forward", as the guide does.
 func (k *kube) api(ctx context.Context, method, path, key string, body []byte) (int, http.Header, []byte, error) {
+	header := http.Header{}
+	if key != "" {
+		header.Set("X-API-Key", key)
+	}
+	return k.send(ctx, endpoint{service: "shelly-manager", port: 8080}, method, path, header, body)
+}
+
+// send sends one request to an endpoint through "kubectl port-forward".
+func (k *kube) send(ctx context.Context, to endpoint, method, path string, header http.Header, body []byte) (int, http.Header, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	forward := exec.CommandContext(ctx, "mise", k.e.pinned(kubectlTool, "kubectl",
-		append(k.own(), "--namespace", namespace, "port-forward", "service/shelly-manager", ":8080"))...)
+		append(k.own(), "--namespace", namespace, "port-forward", "service/"+to.service, ":"+strconv.Itoa(to.port)))...)
 	forward.Dir = k.e.repo
 	forward.Env = append(os.Environ(), ownPreferences)
 	output, err := forward.StdoutPipe()
@@ -353,15 +371,18 @@ func (k *kube) api(ctx context.Context, method, path, key string, body []byte) (
 	}
 	go func() { _, _ = io.Copy(io.Discard, output) }()
 
-	request, err := http.NewRequestWithContext(ctx, method, "http://127.0.0.1:"+port+path, bytes.NewReader(body))
+	scheme, client := "http://", http.DefaultClient
+	if to.tls != nil {
+		scheme = "https://"
+		client = &http.Client{Transport: &http.Transport{TLSClientConfig: to.tls, DisableKeepAlives: true}}
+	}
+	request, err := http.NewRequestWithContext(ctx, method, scheme+"127.0.0.1:"+port+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, nil, err
 	}
+	request.Header = header.Clone()
 	request.Header.Set("Content-Type", "application/json")
-	if key != "" {
-		request.Header.Set("X-API-Key", key)
-	}
-	response, err := http.DefaultClient.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return 0, nil, nil, err
 	}

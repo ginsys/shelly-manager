@@ -60,7 +60,7 @@ func TestKeylessRefusals(t *testing.T) {
 		{without(minimal(with("adminAuth", false)), "adminKeySecret"), "adminAuth: must be text"},
 		{minimal(with("adminAuth", "none")), "adminKeySecret: not with adminAuth none"},
 		{merge(keyless(), with("adminKeySecret", "")), "adminKeySecret: must not be empty"},
-		{keyless(agentOn), "agent.enabled: not with adminAuth none"},
+		{keyless(agentOn), "agent.enabled: with adminAuth none it needs agentPort.enabled"},
 	} {
 		t.Run(c.want, func(t *testing.T) {
 			assert.Contains(t, Refusal(t, c.params), c.want)

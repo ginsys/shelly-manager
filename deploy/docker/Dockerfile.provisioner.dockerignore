@@ -1,0 +1,2 @@
+# Only this Dockerfile reads this file. An env file can hold keys: none goes into the build.
+**/.env*
