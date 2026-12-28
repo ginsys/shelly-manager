@@ -62,6 +62,13 @@ describe('AdminKeyDialog', () => {
     await p
   })
 
+  it('says how long the browser keeps the key', async () => {
+    mountDialog()
+    openAdminKeyPrompt()
+    await nextTick()
+    expect(dialog()!.textContent).toContain('This browser remembers it until you choose Forget key.')
+  })
+
   it('hands the typed key to the waiting request and closes', async () => {
     mountDialog()
     const p = requestAdminKey()

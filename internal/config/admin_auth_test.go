@@ -20,17 +20,20 @@ func TestValidateAdminAuth(t *testing.T) {
 		testMode string
 		want     []string // empty: the start goes on
 	}{
-		"key":                   {config: adminAuthConfig(AdminAuthKey, "k3y-admin", false, "open")},
-		"key without a key":     {config: adminAuthConfig(AdminAuthKey, "", false, "open")},
-		"key with a star":       {config: adminAuthConfig(AdminAuthKey, "k3y-admin", false, "open", "*")},
-		"none":                  {config: adminAuthConfig(AdminAuthNone, "", false, "open")},
-		"none with origins":     {config: adminAuthConfig(AdminAuthNone, "", false, "open", "https://ui.example.org", "http://localhost:5173")},
-		"empty word":            {config: adminAuthConfig("", "", false, "open"), want: []string{"security.admin_auth", `"key"`, `"none"`}},
-		"misspelled":            {config: adminAuthConfig("off", "", false, "open"), want: []string{"security.admin_auth", `"off"`}},
+		"key":               {config: adminAuthConfig(AdminAuthKey, "k3y-admin", false, "open")},
+		"key without a key": {config: adminAuthConfig(AdminAuthKey, "", false, "open")},
+		"key with a star":   {config: adminAuthConfig(AdminAuthKey, "k3y-admin", false, "open", "*")},
+		"none":              {config: adminAuthConfig(AdminAuthNone, "", false, "open")},
+		"none with origins": {config: adminAuthConfig(AdminAuthNone, "", false, "open", "https://ui.example.org", "http://localhost:5173")},
+		"empty word":        {config: adminAuthConfig("", "", false, "open"), want: []string{"security.admin_auth", `"key"`, `"none"`}},
+		"misspelled":        {config: adminAuthConfig("off", "", false, "open"), want: []string{"security.admin_auth", `"key"`, `"none"`}},
+		// No refusal repeats the written value: it can be a key put in the wrong place.
+		"a key as the word":     {config: adminAuthConfig("k3y-admin", "", false, "open"), want: []string{"security.admin_auth"}},
+		"a key as an origin":    {config: adminAuthConfig(AdminAuthNone, "", false, "open", "https://a.example.org", "k3y-admin"), want: []string{"security.cors.allowed_origins entry 2"}},
 		"other case":            {config: adminAuthConfig("None", "", false, "open"), want: []string{"security.admin_auth"}},
 		"none with a key":       {config: adminAuthConfig(AdminAuthNone, "k3y-admin", false, "open"), want: []string{"security.admin_auth", "security.admin_api_key"}},
 		"none with a blank key": {config: adminAuthConfig(AdminAuthNone, " ", false, "open"), want: []string{"security.admin_api_key"}},
-		"none with a star":      {config: adminAuthConfig(AdminAuthNone, "", false, "open", "*"), want: []string{"security.cors.allowed_origins", `"*"`}},
+		"none with a star":      {config: adminAuthConfig(AdminAuthNone, "", false, "open", "*"), want: []string{"security.cors.allowed_origins entry 1"}},
 		"none with a path":      {config: adminAuthConfig(AdminAuthNone, "", false, "open", "https://ui.example.org/"), want: []string{"security.cors.allowed_origins"}},
 		"none in test mode":     {config: adminAuthConfig(AdminAuthNone, "", false, "open"), testMode: "true", want: []string{"security.admin_auth", "SHELLY_SECURITY_VALIDATION_TEST_MODE"}},
 	} {

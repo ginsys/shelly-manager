@@ -201,7 +201,7 @@ describe('client admin-key handling', () => {
     expect(key.promptMessage.value).toBe('That key was not accepted.')
   })
 
-  it('after Cancel, a late 401 from an older key whose retry is refused stays quiet', async () => {
+  it('after Cancel, a late 401 from an older key stays quiet and retries with no refused key', async () => {
     const { api, key, calls, setAnswer } = await load()
     let release: () => void = () => {}
     const gate = new Promise<void>((resolve) => (release = resolve))
@@ -218,11 +218,11 @@ describe('client admin-key handling', () => {
     key.cancelAdminKeyPrompt()
     await fresh
 
-    release() // /old's 401 arrives; its one retry goes out with newer and is refused too
+    release() // /old's 401 arrives; newer is forgotten and the dialog was cancelled, so no retry
     const err: any = await old
 
     expect(err.response.status).toBe(401)
-    expect(calls.map((c) => c.auth)).toEqual(['Bearer old', 'Bearer newer', 'Bearer newer'])
+    expect(calls.map((c) => c.auth)).toEqual(['Bearer old', 'Bearer newer'])
     expect(key.promptOpen.value).toBe(false)
     expect(key.promptMessage.value).toBe('')
     expect(key.getAdminKey()).toBeUndefined() // the server refused it, so it is forgotten
@@ -360,6 +360,44 @@ describe('client admin-key handling', () => {
     expect(key.hasStoredKey.value).toBe(false)
     expect(key.promptOpen.value).toBe(true)
     expect(key.promptMessage.value).toBe('That key was not accepted.')
+  })
+
+  it('forgets a refused key at the first 401, also when the prompt is then cancelled', async () => {
+    const { api, key, setAnswer } = await load()
+    key.setAdminKey('wrong')
+    setAnswer(() => unauthorized)
+    const settled = api.get('/devices').catch((e) => e)
+    await vi.waitFor(() => expect(key.promptOpen.value).toBe(true))
+    expect(key.getAdminKey()).toBeUndefined()
+    expect(key.hasStoredKey.value).toBe(false)
+    expect(key.promptMessage.value).toBe('That key was not accepted.')
+    key.cancelAdminKeyPrompt()
+    await settled
+  })
+
+  // Pages log a failed request whole, so no error that reaches them may hold the key.
+  it.each([
+    ['a refusal that is thrown on', unauthorized],
+    ['another status', { status: 500, body: { success: false } }],
+    ['no answer at all', null],
+  ])('hands a page no key in the error of %s', async (_name, failure) => {
+    const { api, key, calls, setAnswer } = await load()
+    key.setAdminKey('s3cret')
+    key.cancelAdminKeyPrompt()
+    setAnswer(() => {
+      if (!failure) throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, sent)
+      return failure
+    })
+    let sent: InternalAxiosRequestConfig | undefined
+    const adapter = api.defaults.adapter as (c: InternalAxiosRequestConfig) => Promise<any>
+    api.defaults.adapter = (config: InternalAxiosRequestConfig) => {
+      sent = config
+      return adapter(config)
+    }
+    const err: any = await api.get('/devices').catch((e) => e)
+    expect(calls[0].auth).toBe('Bearer s3cret')
+    expect(err.config).toBeDefined()
+    expect(JSON.stringify([err.config, err.response?.config])).not.toContain('s3cret')
   })
 
   it('does not prompt for a 401 whose body is not the admin guard', async () => {

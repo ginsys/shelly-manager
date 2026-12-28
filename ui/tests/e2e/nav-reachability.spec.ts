@@ -210,7 +210,7 @@ test.describe('navigation reachability', () => {
   for (const width of [393, 800]) {
     test(`at ${width} px the page fits the screen and every menu stays inside it`, async ({ page }) => {
       // with a key set the bar has both key buttons, its widest state
-      await page.addInitScript(() => sessionStorage.setItem('shelly_admin_key', 'test-key'))
+      await page.addInitScript(() => localStorage.setItem('shelly_admin_key', 'test-key'))
       await page.setViewportSize({ width, height: 727 })
       const firstOfEachMenu = menuEntries.filter((entry, i) => entry[0] !== menuEntries[i - 1]?.[0])
       for (const [menu, item, path, heading] of firstOfEachMenu) {
@@ -237,7 +237,7 @@ test.describe('navigation reachability', () => {
   }
 
   test('the header stays one row at 1280 px with a key set', async ({ page }) => {
-    await page.addInitScript(() => sessionStorage.setItem('shelly_admin_key', 'test-key'))
+    await page.addInitScript(() => localStorage.setItem('shelly_admin_key', 'test-key'))
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/')
     await expect(page.getByRole('button', { name: 'Forget key' })).toBeVisible()

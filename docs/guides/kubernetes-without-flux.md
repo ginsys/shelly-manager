@@ -153,8 +153,8 @@ server connects in plain text when the database offers no TLS. A CA of your own 
 
 ## Install
 
-1. Create the namespace and `shelly-manager-keys`, and read the key back: steps 1 and 3 of
-   [the Flux route](kubernetes.md#install) are the same here.
+1. Create the namespace, and with an admin key also `shelly-manager-keys`, and read the key back: steps 1 and 3
+   of [the Flux route](kubernetes.md#install) are the same here.
 2. Apply the volume, then the server. With an external database, leave out the first command.
 
    ```sh
@@ -163,7 +163,7 @@ server connects in plain text when the database offers no TLS. A CA of your own 
      kubectl -n shelly-manager rollout status deployment/shelly-manager
    ```
 
-3. Open `http://localhost:8080` while this runs, and give the admin key:
+3. Open `http://localhost:8080` while this runs, and give the admin key if there is one:
 
    ```sh
    kubectl -n shelly-manager port-forward service/shelly-manager 8080

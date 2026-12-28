@@ -19,6 +19,8 @@ function memoryStorage() {
 
 // What another tab of the same browser causes here when it writes or removes the key.
 function fromAnotherTab(newValue: string | null) {
+  if (newValue === null) localStorage.removeItem('shelly_admin_key')
+  else localStorage.setItem('shelly_admin_key', newValue)
   window.dispatchEvent(new StorageEvent('storage', { key: 'shelly_admin_key', newValue }))
 }
 
@@ -59,26 +61,36 @@ describe('adminKey store', () => {
     expect(Object.values({ ...sessionStorage })).toHaveLength(0)
   })
 
-  it('moves the key that an open tab still holds for itself into the browser', async () => {
+  // A tab that was open before an upgrade could otherwise write a forgotten key back.
+  it('does not take over the key that a tab still holds for itself', async () => {
     sessionStorage.setItem('shelly_admin_key', 'from-the-tab')
     const m = await load()
-    expect(m.getAdminKey()).toBe('from-the-tab')
-    expect(localStorage.getItem('shelly_admin_key')).toBe('from-the-tab')
-    expect(sessionStorage.getItem('shelly_admin_key')).toBeNull()
-  })
-
-  it('keeps the remembered key over an older one of the tab', async () => {
-    localStorage.setItem('shelly_admin_key', 'remembered')
-    sessionStorage.setItem('shelly_admin_key', 'old-tab-key')
-    const m = await load()
-    expect(m.getAdminKey()).toBe('remembered')
-    expect(sessionStorage.getItem('shelly_admin_key')).toBeNull()
+    expect(m.getAdminKey()).toBeUndefined()
+    expect(localStorage.getItem('shelly_admin_key')).toBeNull()
   })
 
   it('drops the key when another tab forgets it or has it refused', async () => {
     const m = await load()
     m.setAdminKey('s3cret')
     fromAnotherTab(null)
+    expect(m.getAdminKey()).toBeUndefined()
+    expect(m.hasStoredKey.value).toBe(false)
+  })
+
+  it('a late event of an earlier save does not bring a forgotten key back', async () => {
+    const m = await load()
+    m.setAdminKey('s3cret')
+    m.forgetAdminKey()
+    window.dispatchEvent(new StorageEvent('storage', { key: 'shelly_admin_key', newValue: 's3cret' }))
+    expect(m.getAdminKey()).toBeUndefined()
+    expect(m.hasStoredKey.value).toBe(false)
+  })
+
+  it('drops the key when another tab clears the storage', async () => {
+    const m = await load()
+    m.setAdminKey('s3cret')
+    localStorage.clear()
+    window.dispatchEvent(new StorageEvent('storage', { key: null }))
     expect(m.getAdminKey()).toBeUndefined()
     expect(m.hasStoredKey.value).toBe(false)
   })

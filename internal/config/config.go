@@ -242,7 +242,7 @@ const (
 // ValidateAdminAuth stops the start on a security.admin_auth that would not mean what its owner wrote:
 // an unknown word, or "none" beside a setting that contradicts it or would undo the protection against other
 // websites. It runs after the secret overrides, which can supply the key, and before the other two checks,
-// which "none" lets pass without a key.
+// which "none" lets pass without a key. No message quotes a written value: it can be a key in the wrong place.
 func (c *Config) ValidateAdminAuth() error {
 	s := c.Security
 	switch s.AdminAuth {
@@ -250,7 +250,7 @@ func (c *Config) ValidateAdminAuth() error {
 		return nil
 	case AdminAuthNone:
 	default:
-		return fmt.Errorf("security.admin_auth is %q: it must be %q or %q", s.AdminAuth, AdminAuthKey, AdminAuthNone)
+		return fmt.Errorf("security.admin_auth must be %q or %q", AdminAuthKey, AdminAuthNone)
 	}
 	if s.AdminAPIKey != "" {
 		return errors.New(`security.admin_auth is "none", but an admin key is set (security.admin_api_key): remove one of the two`)
@@ -259,9 +259,9 @@ func (c *Config) ValidateAdminAuth() error {
 	if os.Getenv("SHELLY_SECURITY_VALIDATION_TEST_MODE") == "true" {
 		return errors.New(`security.admin_auth is "none" and SHELLY_SECURITY_VALIDATION_TEST_MODE is "true": unset one of the two`)
 	}
-	for _, origin := range s.CORS.AllowedOrigins {
+	for i, origin := range s.CORS.AllowedOrigins {
 		if err := http.NewCrossOriginProtection().AddTrustedOrigin(origin); err != nil {
-			return fmt.Errorf(`security.admin_auth is "none": security.cors.allowed_origins entry %q is not one origin such as "https://shelly.example.org"`, origin)
+			return fmt.Errorf(`security.admin_auth is "none": security.cors.allowed_origins entry %d is not one origin such as "https://shelly.example.org"`, i+1)
 		}
 	}
 	return nil

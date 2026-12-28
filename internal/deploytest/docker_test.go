@@ -2,6 +2,7 @@ package deploytest
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -54,8 +55,42 @@ func TestDockerServerCompose(t *testing.T) {
 	assert.Equal(t, []any{"data:/data"}, server["volumes"])
 
 	environment, _ := server["environment"].(map[string]any)
-	assert.Equal(t, "${SHELLY_SECURITY_ADMIN_API_KEY:-}", environment["SHELLY_SECURITY_ADMIN_API_KEY"])
+	// "?" without a colon: an unset key is refused, an empty one is the owner's word that there is none.
+	assert.Regexp(t, `^\$\{SHELLY_SECURITY_ADMIN_API_KEY\?[^}]+\}$`, environment["SHELLY_SECURITY_ADMIN_API_KEY"])
 	assert.Equal(t, "true", environment["SHELLY_SECURITY_MANAGED_DEPLOYMENT"])
 	assert.Equal(t, "8080", environment["SHELLY_SERVER_PORT"])
 	assert.Equal(t, "/data/exports", environment["SHELLY_EXPORT_OUTPUT_DIRECTORY"])
+}
+
+// An installation that names no key and no "none" does not come up, whatever image TAG names.
+func TestDockerServerComposeAsksForAKeyOrNone(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+	// A folder of its own, so that no .env file is read.
+	dir := t.TempDir()
+	file := filepath.Join(dir, "compose.yaml")
+	require.NoError(t, os.WriteFile(file, []byte(repoFile(t, "deploy/docker/server/compose.yaml")), 0o600))
+
+	for name, c := range map[string]struct {
+		env    []string
+		starts bool
+	}{
+		"nothing":            {},
+		"none, no key line":  {env: []string{"SHELLY_SECURITY_ADMIN_AUTH=none"}},
+		"none and empty key": {env: []string{"SHELLY_SECURITY_ADMIN_AUTH=none", "SHELLY_SECURITY_ADMIN_API_KEY="}, starts: true},
+		"a key":              {env: []string{"SHELLY_SECURITY_ADMIN_API_KEY=made-up-test-key"}, starts: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cmd := exec.Command("docker", "compose", "--file", file, "config", "--quiet")
+			cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TAG=v0.0.0"}, c.env...)
+			out, err := cmd.CombinedOutput()
+			if c.starts {
+				assert.NoError(t, err, string(out))
+				return
+			}
+			assert.Error(t, err)
+			assert.Contains(t, string(out), "SHELLY_SECURITY_ADMIN_AUTH=none")
+		})
+	}
 }
