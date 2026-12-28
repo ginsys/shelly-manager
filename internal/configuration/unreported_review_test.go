@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -30,6 +31,33 @@ func TestUnreported_AnAnswerOfOnlyTheFirmwareHoldsNoSettings(t *testing.T) {
 	assert.Empty(t, dev.configs)
 }
 
+// A part of an answer is no reading: it shows nothing to be missing.
+func TestUnreported_APartOfAnAnswerHoldsNoSettings(t *testing.T) {
+	desired := &DeviceConfiguration{System: &SystemConfiguration{Device: &TypedDeviceConfig{EcoMode: BoolPtr(true)}}}
+	for _, raw := range []string{
+		`{"error":"busy"}`, `{"name":"plug"}`,
+		`{"_metadata":{},"device_info":{},"fw":"20190516-073020/v1.5.6@c30657ba","name":"plug"}`,
+	} {
+		_, left := withoutUnreported(desired, json.RawMessage(raw), nil)
+
+		assert.Empty(t, left.Settings, raw)
+	}
+}
+
+// A section the device does not report has its line although no value of it can be shown.
+func TestDifferenceLines_AMissingSectionOfOnlyAPasswordHasItsLine(t *testing.T) {
+	for _, d := range []ConfigDifference{
+		{Path: "auth", Expected: &AuthConfiguration{Password: StringPtr("s3cret-login")}},
+		{Path: "mqtt", Expected: &MQTTConfiguration{Password: StringPtr("s3cret-mqtt")}},
+		{Path: "wifi.ap", Expected: &AccessPointConfig{}},
+	} {
+		lines := DifferenceLines(nil, d)
+
+		require.NotEmpty(t, lines, d.Path)
+		assert.NotContains(t, strings.Join(lines, " "), "s3cret", d.Path)
+	}
+}
+
 // A send refuses what the model does not have, so a comparison does not leave it out either.
 func TestUnreported_ASettingTheModelRefusesStaysADifference(t *testing.T) {
 	dev := newOldPlug()
@@ -44,14 +72,14 @@ func TestUnreported_ASettingTheModelRefusesStaysADifference(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, got.Match)
-	assert.Contains(t, resultPaths(got), "wifi")
+	assert.Contains(t, resultPaths(got), "wifi.recovery_reboot")
 	assert.NotContains(t, resultPaths(got), "system.device.eco_mode", "a setting the model takes is still left out")
 }
 
 func TestUnreported_ATimeServerObjectWithoutTheServerIsLeftOut(t *testing.T) {
 	desired := &DeviceConfiguration{System: &SystemConfiguration{SNTP: &SNTPConfig{Server: "time.example.net"}}}
 
-	_, left := withoutUnreported(desired, json.RawMessage(`{"name":"plug","sntp":{}}`), nil)
+	_, left := withoutUnreported(desired, json.RawMessage(`{"wifi_sta":{},"name":"plug","sntp":{}}`), nil)
 
 	assert.Equal(t, []string{"Time server"}, left.Settings)
 }
@@ -82,7 +110,7 @@ func TestRefusedWriteLine_SaysTheFormsTitles(t *testing.T) {
 func TestUnreported_AnMQTTSettingWithoutAnMQTTObjectIsSent(t *testing.T) {
 	desired := &DeviceConfiguration{MQTT: &MQTTConfiguration{UpdatePeriod: IntPtr(30)}}
 
-	got, left := withoutUnreported(desired, json.RawMessage(`{"name":"plug"}`), nil)
+	got, left := withoutUnreported(desired, json.RawMessage(`{"wifi_sta":{},"name":"plug"}`), nil)
 
 	assert.Same(t, desired, got)
 	assert.Empty(t, left.Settings)

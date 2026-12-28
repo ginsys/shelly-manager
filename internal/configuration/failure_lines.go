@@ -79,7 +79,10 @@ func DifferenceLines(desired *DeviceConfiguration, d ConfigDifference) []string 
 	if v := reflect.Indirect(reflect.ValueOf(d.Expected)); d.Actual == nil && v.Kind() == reflect.Struct && !isOpaqueStruct(v.Type()) {
 		section := &CompareResult{}
 		NewConfigComparator().listDeviceOnly(v, d.Path, section)
-		diffs = diffs[:0]
+		// A section with no value to show, such as one whose password was taken out, keeps its line.
+		if len(section.values) > 0 {
+			diffs = diffs[:0]
+		}
 		for _, value := range section.values {
 			diffs = append(diffs, ConfigDifference{Path: value.path, Expected: value.actual})
 		}
