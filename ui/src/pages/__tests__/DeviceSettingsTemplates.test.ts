@@ -118,7 +118,7 @@ async function mountTab(): Promise<Page> {
   const host = document.createElement('div')
   document.body.append(host)
   const wrapper = mount(RouterView, {
-    global: { plugins: [router], stubs: { RouterLink: { template: '<span><slot /></span>' } } },
+    global: { plugins: [router], stubs: { RouterLink: { props: ['to'], template: '<span :data-to="to"><slot /></span>' } } },
     attachTo: host,
   })
   await flushPromises()
@@ -195,9 +195,9 @@ describe('the choice of a template', () => {
       row(1, HOUSE.name, { assigned: true }),
       row(2, 'Plugs'),
       row(3, 'Relays', { other_model: true, device_type: 'SHSW-25' }),
-      row(4, 'Broker port', { blocked: [{ path: 'mqtt.port', name: 'MQTT server port' }] }),
+      row(4, 'Broker port', { blocked: [{ path: 'mqtt.port', name: 'MQTT server port', in_template: true }] }),
       row(5, 'Old', { check_failed: 'the template cannot be read' }),
-      row(6, 'Lights', { already_refused: [{ path: 'wifi.ap.pass', name: 'Wi-Fi AP password' }] }),
+      row(6, 'Lights', { already_refused: [{ path: 'wifi.ap.pass', name: 'Wi-Fi AP password', in_template: false }] }),
       row(7, 'Stale', { unknown_generation: true }),
     ]
   })
@@ -209,12 +209,22 @@ describe('the choice of a template', () => {
     expect(list(wrapper).findAll('li button').map(b => b.text()))
       .toEqual(['Plugs', 'Relays', 'Broker port', 'Old', 'Lights', 'Stale'])
     expect(entry(wrapper, 'Plugs').attributes('aria-disabled')).toBeUndefined()
-    expect(reason(wrapper, 'Relays')).toBe('This template is made for SHSW-25')
-    expect(reason(wrapper, 'Broker port')).toBe('Apply refuses with this template: MQTT server port')
-    expect(reason(wrapper, 'Old')).toBe('Could not be checked: the template cannot be read')
-    expect(reason(wrapper, 'Stale')).toBe('Its stored settings give no generation that Apply works with')
-    expect(reason(wrapper, 'Lights')).toBe('Apply refuses this device already, also without this template: Wi-Fi AP password')
+    expect(reason(wrapper, 'Relays')).toBe('This template is made for SHSW-25.')
+    expect(reason(wrapper, 'Broker port')).toBe('This device cannot take: MQTT server port. Remove it from the template.')
+    expect(reason(wrapper, 'Old')).toBe('Could not be checked: the template cannot be read.')
+    expect(reason(wrapper, 'Stale'))
+      .toBe('Its stored settings give no device generation that Shelly Manager can send settings to.')
+    expect(reason(wrapper, 'Lights')).toBe('This device already cannot take, also without this template: Wi-Fi AP password.')
     expect(entry(wrapper, 'Lights').attributes('aria-disabled')).toBeUndefined()
+  })
+
+  it('links to the template whose settings the device cannot take, and to no other', async () => {
+    const wrapper = await mountTab()
+    await press(choice(wrapper))
+
+    const links = list(wrapper).findAll('[data-testid="open-template"]')
+    expect(links.map(link => [link.text(), link.attributes('data-to')]))
+      .toEqual([['Open the template', '/templates/4']])
   })
 
   it('adds nothing when one that cannot be picked is pressed', async () => {

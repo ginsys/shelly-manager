@@ -247,6 +247,51 @@ export function subtreeApplicable(schema: SchemaProperty): boolean {
   return isApplicable(schema)
 }
 
+// holdsAt is true when a template holds a value at path: in its body, or as a saved password, which
+// the body leaves out and saved holds a mask for. A null in the body removes a saved password.
+export function holdsAt(
+  body: ConfigBody | null | undefined,
+  saved: ConfigBody | null | undefined,
+  path: ConfigPath,
+): boolean {
+  const own = getAt(body, path)
+  return own === undefined ? hasAt(saved, path) : own !== null
+}
+
+// offeredSections are the sections a template form shows. A setting apply writes on no model the schema
+// covers is left out unless the template holds a value there, so nothing saved is hidden. A group, list
+// or section with nothing left goes too.
+export function offeredSections(
+  sections: Record<string, SchemaProperty>,
+  body: ConfigBody,
+  saved: ConfigBody | null | undefined,
+): Record<string, SchemaProperty> {
+  const all = (properties: Record<string, SchemaProperty>, path: ConfigPath): Record<string, SchemaProperty> =>
+    Object.fromEntries(Object.entries(properties).flatMap(([key, child]) => {
+      const kept = offered(child, [...path, key])
+      return kept ? [[key, kept]] : []
+    }))
+  const offered = (schema: SchemaProperty, path: ConfigPath): SchemaProperty | null => {
+    const own = getAt(body, path)
+    if (schema.type === 'object' && schema.properties) {
+      const properties = all(schema.properties, path)
+      if (Object.keys(properties).length > 0) return { ...schema, properties }
+      // A value that is no object where settings belong stays in sight, with its error.
+      return own !== undefined && !isPlainObject(own) ? schema : null
+    }
+    if (schema.type === 'array' && schema.items?.properties) {
+      // A field of an entry stays when any entry holds it. The id names the entry and is no setting.
+      const entries = [own, getAt(saved, path)].flatMap(list => (Array.isArray(list) ? list : []))
+      const properties = Object.fromEntries(Object.entries(schema.items.properties).filter(([key, field]) =>
+        key === 'id' || subtreeApplicable(field) || entries.some(entry => hasAt(entry, [key]))))
+      if (Object.keys(properties).some(key => key !== 'id')) return { ...schema, items: { ...schema.items, properties } }
+      return own !== undefined ? schema : null
+    }
+    return subtreeApplicable(schema) || holdsAt(body, saved, path) ? schema : null
+  }
+  return all(sections, [])
+}
+
 // IPV4 is four decimal parts of 0 to 255 with no leading zero, as Go's netip.ParseAddr reads one.
 const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
 
@@ -426,6 +471,8 @@ export function validateOverrides(
       return
     }
     const value = getAt(overrides, path)
+    // A template sends null to remove a saved password of a field apply never writes.
+    if (value === null && !subtreeApplicable(schema)) return
     const error = validateValue(schema, value)
     if (error) errors[pathKey(path)] = error
   }
@@ -549,12 +596,13 @@ export function savedAddressErrors(edited: ConfigBody, saved: ConfigBody | null 
 // countOverrides counts the leaf values set in the override body under path.
 export function countOverrides(body: ConfigBody, path: ConfigPath): number {
   const node = getAt(body, path)
-  if (node === undefined) return 0
+  // A null removes what was saved and sets nothing.
+  if (node === undefined || node === null) return 0
   if (Array.isArray(node)) {
     const ids = node.length > 0 ? listIds(node) : null
     return ids ? ids.reduce((sum, id) => sum + countOverrides(body, [...path, itemKey(id)]), 0) : 1
   }
-  if (node === null || typeof node !== 'object') return 1
+  if (typeof node !== 'object') return 1
   // The id of an item names it and is no override.
   const fields = Object.keys(node).filter(key => !(isItem(path[path.length - 1] ?? '') && key === 'id'))
   return fields.reduce((sum, key) => sum + countOverrides(body, [...path, key]), 0)

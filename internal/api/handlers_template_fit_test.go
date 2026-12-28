@@ -162,6 +162,65 @@ func TestGetTemplateFit_ByDeviceRefusals(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, both.Code, both.Body.String())
 }
 
+// ginsys/shelly-manager#1105: the template form sends null for a saved password that no device can
+// take, once a person removed it. A save that does not touch it keeps it.
+func TestUpdateTemplate_RemovingADeadPasswordLeavesNothingRefused(t *testing.T) {
+	handler, cleanup := setupTemplateScopeHandler(t)
+	defer cleanup()
+	id := newKeepTemplate(t, handler,
+		`{"network":{"wifi":{"sta":{"pass":"made-up-pass"}}},"system":{"device":{"name":"porch"}}}`)
+	require.NoError(t, handler.DB.AddDevice(
+		&database.Device{Name: "Porch plug", Type: "SHPLG-S", IP: "192.0.2.10", MAC: "AABBCC000001"}))
+	blocked := func() any {
+		rows := fitRows(t, getTemplateFit(handler, "?template_id="+strconv.Itoa(int(id))), "devices")
+		require.Len(t, rows, 1)
+		for _, row := range rows {
+			return row["blocked"]
+		}
+		return nil
+	}
+
+	w := putKeepTemplate(t, handler, id, `{"config":{"system":{"device":{"name":"porch"}}}}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, storedTemplateConfig(t, handler, id), "made-up-pass")
+	assert.NotEmpty(t, blocked())
+
+	w = putKeepTemplate(t, handler, id,
+		`{"config":{"system":{"device":{"name":"porch"}},"network":{"wifi":{"sta":{"pass":null}}}}}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.NotContains(t, storedTemplateConfig(t, handler, id), "made-up-pass")
+	assert.Empty(t, blocked())
+}
+
+// The same when the removed setting was all the template held: nothing is left that apply refuses.
+func TestUpdateTemplate_RemovingTheOnlySettingLeavesNothingRefused(t *testing.T) {
+	for name, tc := range map[string]struct{ stored, sent string }{
+		"a saved password": {
+			`{"network":{"wifi":{"sta":{"pass":"made-up-pass"}}}}`,
+			`{"config":{"network":{"wifi":{"sta":{"pass":null}}}}}`,
+		},
+		"a time zone": {`{"system":{"device":{"tz":"Made-up/Zone"}}}`, `{"config":{}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler, cleanup := setupTemplateScopeHandler(t)
+			defer cleanup()
+			id := newKeepTemplate(t, handler, tc.stored)
+			require.NoError(t, handler.DB.AddDevice(
+				&database.Device{Name: "Porch plug", Type: "SHPLG-S", IP: "192.0.2.10", MAC: "AABBCC000001"}))
+
+			w := putKeepTemplate(t, handler, id, tc.sent)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+			rows := fitRows(t, getTemplateFit(handler, "?template_id="+strconv.Itoa(int(id))), "devices")
+			require.Len(t, rows, 1)
+			for _, row := range rows {
+				assert.Empty(t, row["blocked"], storedTemplateConfig(t, handler, id))
+				assert.Empty(t, row["already_refused"])
+			}
+		})
+	}
+}
+
 // The device row keeps no time of an apply, so the status does not claim one.
 func TestGetDeviceConfigStatus_HasNoLastApplied(t *testing.T) {
 	handler, cleanup := setupTemplateScopeHandler(t)

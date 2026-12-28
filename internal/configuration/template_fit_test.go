@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -157,6 +158,55 @@ func TestFitTemplate_AssignedTemplateIsJudgedAtItsStoredPosition(t *testing.T) {
 	fit, err = svc.FitTemplate(first, plug())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"system.sntp.server"}, fitPaths(fit.Blocked))
+}
+
+// ginsys/shelly-manager#1105: apply names a whole section; the answer names each setting this template
+// holds under it, and never a value.
+func TestFitTemplate_NamesEachHeldSettingOfARefusedSection(t *testing.T) {
+	svc, repo := fitService(ServiceDevice{})
+	template := fitTemplate(t, repo, "tz", ScopeGlobal, "", `{"system":{"device":{"tz":"Made-up/Zone"}}}`)
+
+	fit, err := svc.FitTemplate(template, plug())
+	require.NoError(t, err)
+	raw, err := json.Marshal(fit.Blocked)
+	require.NoError(t, err)
+
+	assert.JSONEq(t, `[{"path":"system","name":"System Settings","in_template":true,
+		"settings":["System Settings › Device Settings › Timezone"]}]`, string(raw))
+}
+
+// A setting refused only because of what another template holds is not marked as one of this template.
+func TestFitTemplate_MarksASettingTheTemplateDoesNotHold(t *testing.T) {
+	svc, repo := fitService(ServiceDevice{})
+	svc.SetLoginHooks(&fakeLoginHooks{}) // the server always has them, so apply can write a login
+	first := fitTemplate(t, repo, "name only", ScopeGlobal, "", `{"auth":{"user":"made-up-user"}}`)
+	second := fitTemplate(t, repo, "off", ScopeGlobal, "", `{"auth":{"enable":false}}`)
+	repo.devices[1].TemplateIDs = fmt.Sprintf("[%d]", first.ID)
+
+	fit, err := svc.FitTemplate(second, plug())
+	require.NoError(t, err)
+	raw, err := json.Marshal(fit.Blocked)
+	require.NoError(t, err)
+
+	require.Equal(t, []string{"auth.user"}, fitPaths(fit.Blocked))
+	assert.Contains(t, string(raw), `"in_template":false`)
+	assert.NotContains(t, string(raw), "made-up-user")
+}
+
+// A setting in a list is named with its number; the entry's id is not a setting.
+func TestFitTemplate_NamesTheSettingsOfAListEntry(t *testing.T) {
+	svc, repo := fitService(ServiceDevice{})
+	template := fitTemplate(t, repo, "channels", ScopeGlobal, "", `{"relay":{"relays":[{"id":0,"name":"made-up-channel"}]}}`)
+
+	fit, err := svc.FitTemplate(template, FitDevice{ID: 1, Model: "SHDM-2", Generation: 1})
+	require.NoError(t, err)
+	require.NotEmpty(t, fit.Blocked)
+	raw, err := json.Marshal(fit.Blocked)
+	require.NoError(t, err)
+
+	assert.Contains(t, string(raw), "#1")
+	assert.NotContains(t, string(raw), "made-up-channel")
+	assert.NotContains(t, string(raw), "› ID")
 }
 
 // A Gen2 device takes an MQTT password only with a user, which an override can hold.

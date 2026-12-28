@@ -31,10 +31,10 @@ const device = (id: number, name: string, over: Partial<TemplateFitDevice> = {})
 const fleet = () => [
   device(1, 'Porch plug', { assigned: true }),
   device(2, 'Hall switch'),
-  device(3, 'Attic plug', { already_refused: [{ path: 'mqtt.keep_alive', name: 'MQTT › Keep Alive' }] }),
+  device(3, 'Attic plug', { already_refused: [{ path: 'mqtt.keep_alive', name: 'MQTT › Keep Alive', in_template: false }] }),
   device(4, 'Desk lamp', { model: 'SHDM-2', other_model: true }),
   device(5, 'Shed relay', { check_failed: 'its overrides cannot be read' }),
-  device(6, 'Gate relay', { blocked: [{ path: 'system.sntp.server', name: 'System › NTP Server' }] }),
+  device(6, 'Gate relay', { blocked: [{ path: 'system.sntp.server', name: 'System › NTP Server', in_template: true }] }),
 ]
 
 async function mountList() {
@@ -66,11 +66,13 @@ describe('TemplateDevices', () => {
     expect(group(wrapper, 'uses').text()).toContain('Porch plug (SHSW-1)')
     expect(group(wrapper, 'can').text()).toContain('Hall switch (SHSW-1)')
     expect(group(wrapper, 'can').text()).toContain(
-      'Apply refuses this device already, also without this template: MQTT › Keep Alive',
+      'This device already cannot take, also without this template: Keep Alive (MQTT).',
     )
     expect(group(wrapper, 'cannot').text()).toContain('Desk lamp (SHDM-2)')
     expect(group(wrapper, 'cannot').text()).toContain('This template is made for SHSW-1')
-    expect(group(wrapper, 'cannot').text()).toContain('Apply refuses with this template: System › NTP Server')
+    expect(group(wrapper, 'cannot').text())
+      .toContain('This device cannot take: NTP Server (System). Remove it from the template.')
+    expect(wrapper.find('[data-testid="open-template"]').exists()).toBe(false)
     expect(group(wrapper, 'unchecked').text()).toContain('Shed relay')
     expect(group(wrapper, 'unchecked').text()).toContain('its overrides cannot be read')
   })
@@ -203,12 +205,12 @@ describe('TemplateDevices', () => {
     vi.mocked(getTemplateFit).mockResolvedValue([
       device(4, 'Desk lamp', {
         other_model: true,
-        already_refused: [{ path: 'cloud.server', name: 'Cloud › Server' }],
+        already_refused: [{ path: 'cloud.server', name: 'Cloud › Server', in_template: false }],
       }),
     ])
     const wrapper = await mountList()
 
-    expect(group(wrapper, 'cannot').text()).toContain('Apply refuses this device already: Cloud › Server')
+    expect(group(wrapper, 'cannot').text()).toContain('This device already cannot take: Server (Cloud).')
     expect(group(wrapper, 'cannot').text()).not.toContain('without this template')
   })
 

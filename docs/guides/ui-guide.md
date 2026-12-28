@@ -141,6 +141,15 @@ setting on one device. For a second-generation type the note goes by what Apply 
 the parts a model has. A device whose type Shelly Manager cannot tell is named nowhere, and the form says how many
 there are. The JSON View has no notes, and neither have the fields inside a list that the form shows as JSON.
 
+#### Settings no device can take
+
+The form of a template leaves out a setting that Apply writes on no model, and a group or section with nothing
+left. A template made for one model that Apply supports leaves out what Apply cannot write on that model. Where
+the template holds a value there, the form shows it, says that the template cannot be used until you remove it,
+and has **Remove**. For the time zone under **Device Settings** and the settings under **System Settings ›
+Location** it adds that the same setting under **Location** works. The JSON View shows everything the template
+holds, except saved passwords.
+
 #### The devices of a template
 
 The template page (`/templates/:id`) lists every device under **Devices for this template**:
@@ -149,14 +158,15 @@ The template page (`/templates/:id`) lists every device under **Devices for this
 - **Can take it**: tick one or more and press **Assign selected**. The template is added last: it is merged after
   the device's other templates, and the device's overrides after it.
 - **Cannot take it**: the template is made for another model, adding it would make Apply refuse a setting it does
-  not refuse now, or the device's stored settings give no generation. The line says which.
+  not refuse now, or the device's stored settings give no generation. The line says which, names each setting and
+  says what to do: remove it from the template, or complete a half filled in login.
 - **Could not be checked**: a stored record of the device or of one of its templates cannot be read, or the check
   itself fails. The line says which. A device that already uses the template stays under **Uses it** with the same
   line.
 
-A line that starts **Apply refuses this device already, also without this template** names settings Apply refuses
+A line that starts **This device already cannot take, also without this template** names settings Apply refuses
 with and without it. A device of another model that does not use the template is not checked against it: where
-Apply refuses one of its settings today, it has a line that reads **Apply refuses this device already**. What a
+Apply refuses one of its settings today, it has a line that starts **This device already cannot take**. What a
 device has today is its stored configuration, which is what Apply sends.
 
 Assigning and removing only change what is stored: nothing is sent to a device before Apply, and Apply reads the
@@ -208,8 +218,8 @@ The line at the top of the Settings tab says where the values come from: the dev
 order, then what is set on this device. A later template wins over an earlier one, and the device wins over all.
 
 - **Add a template…** lists the templates the device does not use. It is added last. One the device cannot take
-  cannot be picked, and the line under it says why, in the words of the template page. The list is checked each time
-  it opens; the device is not contacted.
+  cannot be picked, and the line under it says why, in the words of the template page. Where settings are the
+  reason, **Open the template** goes to it. The list is checked each time it opens; the device is not contacted.
 - **×** takes a template off the device.
 
 Both are stored at once, and nothing is sent to the device before **Send to device**. Changes not saved in the table

@@ -1,5 +1,5 @@
 <template>
-  <div class="config-editor">
+  <div ref="root" class="config-editor">
     <div v-if="loading" class="loading">Loading schema...</div>
 
     <div v-else class="editor-content">
@@ -48,7 +48,7 @@
           <p v-if="uncounted" class="type-check" data-testid="type-check-unknown">{{ uncounted }}</p>
           <div class="sections">
             <div
-              v-for="(sectionSchema, sectionKey) in schema.properties"
+              v-for="(sectionSchema, sectionKey) in sections"
               :key="sectionKey"
               class="section"
               :data-section="sectionKey"
@@ -56,8 +56,13 @@
               :aria-label="notOnText(sectionSchema['x-not-on']) ? sectionSchema.title : undefined"
               :aria-describedby="notOnText(sectionSchema['x-not-on']) ? `cfg-${sectionKey}-not-on` : undefined"
             >
-              <div class="section-header" @click="toggleSection(String(sectionKey))">
-                <span class="section-icon">{{ getSectionIcon(String(sectionKey)) }}</span>
+              <button
+                type="button"
+                class="section-header"
+                :aria-expanded="!!expandedSections[sectionKey]"
+                @click="toggleSection(String(sectionKey))"
+              >
+                <span class="section-icon" aria-hidden="true">{{ getSectionIcon(String(sectionKey)) }}</span>
                 <span class="section-title">{{ sectionSchema.title || formatLabel(String(sectionKey)) }}</span>
                 <span v-if="countOverrides(localConfig, [String(sectionKey)]) > 0" class="section-count">
                   {{ countOverrides(localConfig, [String(sectionKey)]) }} override(s)
@@ -65,8 +70,8 @@
                 <span v-if="sectionErrorCount(String(sectionKey)) > 0" class="section-errors">
                   {{ sectionErrorCount(String(sectionKey)) }} error(s)
                 </span>
-                <span class="expand-icon">{{ expandedSections[sectionKey] ? '−' : '+' }}</span>
-              </div>
+                <span class="expand-icon" aria-hidden="true">{{ expandedSections[sectionKey] ? '−' : '+' }}</span>
+              </button>
               <p
                 v-if="notOnText(sectionSchema['x-not-on'])"
                 :id="`cfg-${sectionKey}-not-on`"
@@ -78,7 +83,7 @@
 
               <div v-if="expandedSections[sectionKey]" class="section-content">
                 <div
-                  v-if="schema['x-apply-supported'] !== false && !subtreeApplicable(sectionSchema)"
+                  v-if="!refusal && schema['x-apply-supported'] !== false && !subtreeApplicable(sectionSchema)"
                   class="apply-note"
                   data-testid="section-not-applied"
                 >
@@ -96,8 +101,10 @@
                     :sources="sources"
                     :layer="layer"
                     :errors="errors"
+                    :refusal="refusal"
                     @set="setField"
                     @reset="resetField"
+                    @remove="removeField"
                   />
                 </template>
                 <ConfigSchemaField
@@ -110,8 +117,10 @@
                   :sources="sources"
                   :layer="layer"
                   :errors="errors"
+                  :refusal="refusal"
                   @set="setField"
                   @reset="resetField"
+                  @remove="removeField"
                 />
               </div>
             </div>
@@ -127,7 +136,7 @@
 // inherited value (from the templates) as the baseline. Reset removes a field from the
 // body; "use default" sets the schema default. Schema validation runs on every change, and the
 // editor reports validity through update:valid so the page can block save.
-import { ref, watch, computed, onMounted } from 'vue'
+import { ref, watch, computed, onMounted, nextTick } from 'vue'
 import { useTypedConfigStore } from '@/stores/typedConfig'
 import type { ConfigSchema } from '@/api/typedConfig'
 import ConfigSchemaField from './ConfigSchemaField.vue'
@@ -135,7 +144,11 @@ import {
   clone,
   countOverrides,
   deleteAt,
+  getAt,
   notOnText,
+  offeredSections,
+  SAVED_SECRET_MASK,
+  setAt,
   setOverride,
   subtreeApplicable,
   validateOverrides,
@@ -201,6 +214,20 @@ const errors = computed<Record<string, string>>(() =>
     : {},
 )
 
+// A template form of a model apply supports offers what apply can write, plus what the template holds.
+const offering = computed(() => !!props.layer && schema.value?.['x-apply-supported'] !== false)
+const sections = computed(() => {
+  const all = schema.value?.properties ?? {}
+  return offering.value ? offeredSections(all, localConfig.value, baseline.value) : all
+})
+// Who cannot take a setting the form shows only because the template holds it.
+const refusal = computed(() => {
+  if (!offering.value) return undefined
+  return props.deviceType
+    ? 'A device of this model cannot take this setting.'
+    : 'No device can take this setting.'
+})
+
 // The devices no note counts, because the server cannot tell what their type takes.
 const uncounted = computed(() => {
   const unknown = schema.value?.['x-type-check']?.unknown
@@ -239,9 +266,10 @@ async function loadSchema() {
     if (request !== schemaRequest) return
     schema.value = loaded
     if (loaded?.properties) {
-      Object.keys(loaded.properties).forEach(key => {
-        // Open the sections that already hold overrides.
-        expandedSections.value[key] = countOverrides(localConfig.value, [key]) > 0
+      Object.entries(loaded.properties).forEach(([key, section]) => {
+        // Open the sections that already hold overrides, and one whose saved password must be removed.
+        expandedSections.value[key] = countOverrides(localConfig.value, [key]) > 0 ||
+          (!!props.layer && !subtreeApplicable(section) && countOverrides(baseline.value, [key]) > 0)
       })
     }
   } catch (e: any) {
@@ -269,6 +297,23 @@ function setField(path: ConfigPath, value: any) {
 function resetField(path: ConfigPath) {
   localConfig.value = deleteAt(localConfig.value, path)
   emitChange()
+}
+
+const root = ref<HTMLElement | null>(null)
+
+// Removes a setting no device can take, and moves the focus to the next control: the button goes with it.
+// The server keeps a saved password that a body leaves out, so only a null removes that.
+async function removeField(path: ConfigPath, button: HTMLElement) {
+  const controls = [...root.value!.querySelectorAll<HTMLElement>('button, input, select, textarea')]
+  const at = controls.indexOf(button)
+  localConfig.value = getAt(baseline.value, path) === SAVED_SECRET_MASK
+    ? setAt(localConfig.value, path, null)
+    : deleteAt(localConfig.value, path)
+  emitChange()
+  await nextTick()
+  const usable = (control: HTMLElement) => control.isConnected && !control.matches(':disabled')
+  const next = controls.slice(at + 1).find(usable) ?? controls.slice(0, at).reverse().find(usable)
+  next?.focus()
 }
 
 function handleJsonChange() {
@@ -455,6 +500,16 @@ watch(() => [props.deviceType, props.deviceId, props.scope], () => {
   background: #f9fafb;
   cursor: pointer;
   user-select: none;
+  width: 100%;
+  border: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+.section-header:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
 }
 
 .section-header:hover {

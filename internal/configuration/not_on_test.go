@@ -148,6 +148,36 @@ func TestNotOn_NoNoteOnAFieldNoModelWrites(t *testing.T) {
 	}
 }
 
+// A template form leaves out a field with no mark, and says of one that holds a value that no device can
+// take it (ginsys/shelly-manager#1105): every Gen1 model and Gen2 must refuse each such field.
+func TestEveryModelRefusesAnUnmarkedTemplateField(t *testing.T) {
+	template := map[string]map[string]interface{}{}
+	schemaLeaves("", GetTemplateConfigurationSchema(), template)
+	types := []FitDevice{plus1}
+	for _, model := range NewGen1Converter(nil).SupportedDeviceTypes() {
+		types = append(types, FitDevice{Model: model, Generation: 1})
+	}
+
+	unmarked := 0
+	for path, leaf := range template {
+		if leaf[SchemaKeyApplicable] == true || strings.HasSuffix(path, "[].id") {
+			continue
+		}
+		unmarked++
+		for _, device := range types {
+			for _, value := range gen2Samples(leaf) {
+				if len(refusedAlone(t, device, path, value, leaf)) == 0 {
+					t.Errorf("%s: %s takes %v, but the form says no device can", path, device.Model, value)
+				}
+			}
+		}
+	}
+	if unmarked == 0 {
+		t.Fatal("no unmarked field: the check proves nothing")
+	}
+	t.Logf("%d unmarked fields, each refused by %d types", unmarked, len(types))
+}
+
 // notOnExceptions are the places where the marks and apply's refusal check disagree, each with its
 // reason. A new disagreement fails TestNotOnMatchesApply until somebody decides it and names it here.
 var notOnExceptions = map[string]struct {
