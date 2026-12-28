@@ -111,7 +111,8 @@ async function follow(id: number, from: FirmwareVersion): Promise<void> {
       ? `Not known: ${reason(failure)}`
       : 'Not known: the device does not answer. Check that it has power and Wi-Fi, then press Check for update.'
   }
-  show(id, { busy: false, failed: true, text, read: from })
+  // The line shows what the device said last, where it said a version at the end.
+  show(id, { busy: false, failed: true, text, read: last?.version ? last : from })
 }
 
 async function updated(id: number, now: Firmware): Promise<void> {

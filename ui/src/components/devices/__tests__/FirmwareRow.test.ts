@@ -22,8 +22,9 @@ const refusal = (status: number, message: string) => ({
 
 const asked = 'The update was asked for. Waiting for the device to report the new version. This can take about 5 minutes.'
 
-function open(): VueWrapper {
-  return mount(FirmwareRow, { props: { device } })
+// visible is false where the page shows another tab, which keeps the line out of sight.
+function open(visible = true): VueWrapper {
+  return mount(FirmwareRow, { props: { device, visible } })
 }
 const button = (w: VueWrapper, name: string) => w.findAll('button').find((b) => b.text() === name)
 async function press(w: VueWrapper, name: string) {
@@ -189,6 +190,21 @@ describe('the firmware line', () => {
     expect(readDeviceSettings).not.toHaveBeenCalled()
     await pass(5)
     expect(w.text()).toContain('Not known: the device still says that it is updating.')
+    // The line shows what the device said last, not the version it had before.
+    expect(w.find(`[title="${NEW}"]`).exists()).toBe(true)
+  })
+
+  it('keeps an end that was never visible, also after the page was left from another tab', async () => {
+    const w = open()
+    await update(w)
+    await w.setProps({ visible: false })
+    await pass(6)
+    w.unmount()
+    open(false).unmount()
+    const back = open()
+    expect(back.text()).toContain('Not updated.')
+    back.unmount()
+    expect(open().text()).not.toContain('Not updated.')
   })
 
   it('keeps an end reached while the page was closed until it has been shown', async () => {
