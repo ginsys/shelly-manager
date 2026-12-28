@@ -159,8 +159,10 @@ export interface TemplateFitSetting {
   path: string
   name: string
   // The template holds a value at or under the path; settings names each one under a section.
+  // elsewhere: it holds none, and another template or the device's own settings do.
   in_template: boolean
   settings?: string[]
+  elsewhere?: boolean
 }
 
 // What the check of one template on one device says.

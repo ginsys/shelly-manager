@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 )
 
@@ -219,6 +220,38 @@ func TestUpdateTemplate_RemovingTheOnlySettingLeavesNothingRefused(t *testing.T)
 			}
 		})
 	}
+}
+
+// A removal takes the sections it emptied with it, and no section the body sends empty.
+func TestUpdateTemplate_ARemovalLeavesNoEmptiedSection(t *testing.T) {
+	for name, tc := range map[string]struct{ sent, stored string }{
+		"the last value": {`{"config":{"network":{"wifi":{"sta":{"pass":null}}}}}`, `{}`},
+		"beside a section sent empty": {
+			`{"config":{"mqtt":{},"network":{"wifi":{"sta":{"pass":null}}}}}`, `{"mqtt":{}}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler, cleanup := setupTemplateScopeHandler(t)
+			defer cleanup()
+			id := newKeepTemplate(t, handler, `{"network":{"wifi":{"sta":{"pass":"made-up-pass"}}}}`)
+
+			w := putKeepTemplate(t, handler, id, tc.sent)
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.JSONEq(t, tc.stored, storedTemplateConfig(t, handler, id))
+		})
+	}
+}
+
+// An empty saved password holds no secret. The answer keeps it, so the form can offer to remove it.
+func TestTemplateResponse_KeepsAnEmptySavedPassword(t *testing.T) {
+	response := templateToResponse(&configuration.ServiceConfigTemplate{Config: json.RawMessage(
+		`{"mqtt":{"pass":"made-up-pass"},"network":{"wifi":{"sta":{"pass":""}}}}`)})
+
+	raw, err := json.Marshal(response.Config)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"mqtt":{},"network":{"wifi":{"sta":{"pass":""}}}}`, string(raw))
+	assert.Equal(t, []string{"mqtt.pass"}, response.StoredSecrets)
 }
 
 // The device row keeps no time of an apply, so the status does not claim one.

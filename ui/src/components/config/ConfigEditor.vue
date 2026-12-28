@@ -144,10 +144,8 @@ import {
   clone,
   countOverrides,
   deleteAt,
-  getAt,
   notOnText,
   offeredSections,
-  SAVED_SECRET_MASK,
   setAt,
   setOverride,
   subtreeApplicable,
@@ -269,7 +267,7 @@ async function loadSchema() {
       Object.entries(loaded.properties).forEach(([key, section]) => {
         // Open the sections that already hold overrides, and one whose saved password must be removed.
         expandedSections.value[key] = countOverrides(localConfig.value, [key]) > 0 ||
-          (!!props.layer && !subtreeApplicable(section) && countOverrides(baseline.value, [key]) > 0)
+          (offering.value && !subtreeApplicable(section) && countOverrides(baseline.value, [key]) > 0)
       })
     }
   } catch (e: any) {
@@ -302,11 +300,12 @@ function resetField(path: ConfigPath) {
 const root = ref<HTMLElement | null>(null)
 
 // Removes a setting no device can take, and moves the focus to the next control: the button goes with it.
-// The server keeps a saved password that a body leaves out, so only a null removes that.
-async function removeField(path: ConfigPath, button: HTMLElement) {
+// The server keeps a saved password that a body leaves out, also an empty one, so only a null
+// removes it.
+async function removeField(path: ConfigPath, button: HTMLElement, secret: boolean) {
   const controls = [...root.value!.querySelectorAll<HTMLElement>('button, input, select, textarea')]
   const at = controls.indexOf(button)
-  localConfig.value = getAt(baseline.value, path) === SAVED_SECRET_MASK
+  localConfig.value = secret
     ? setAt(localConfig.value, path, null)
     : deleteAt(localConfig.value, path)
   emitChange()

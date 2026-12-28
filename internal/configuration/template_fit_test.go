@@ -209,6 +209,111 @@ func TestFitTemplate_NamesTheSettingsOfAListEntry(t *testing.T) {
 	assert.NotContains(t, string(raw), "› ID")
 }
 
+// Apply numbers a list entry by its place in the merged list, a template by its place in its own.
+func TestFitTemplate_PairsListEntriesByChannel(t *testing.T) {
+	i3 := FitDevice{ID: 1, Model: "SHIX3-1", Generation: 1}
+	roller := FitDevice{ID: 1, Model: "SHSW-25", Generation: 1}
+	for name, tc := range map[string]struct {
+		other, this, path string
+		held              bool
+		device            FitDevice
+	}{
+		"an entry behind another template's": {
+			`{"input":{"inputs":[{"id":0,"mode":"momentary"}]}}`, `{"input":{"inputs":[{"id":1,"mode":"made-up"}]}}`,
+			"input.inputs[1].mode", true, i3,
+		},
+		"ids the template repeats": {
+			``, `{"input":{"inputs":[{"id":1,"name":"a"},{"id":1,"mode":"made-up"}]}}`,
+			"input.inputs[1].mode", true, i3,
+		},
+		"an entry another template holds": {
+			`{"input":{"inputs":[{"id":0,"mode":"made-up"}]}}`, `{"input":{"inputs":[{"id":1,"mode":"momentary"}]}}`,
+			"input.inputs[0].mode", false, i3,
+		},
+		"a channel the model does not have": {
+			``, `{"relay":{"relays":[{"id":4}]}}`, "relay.relays[4].id", true, plug(),
+		},
+		"a refusal with its reason": {
+			``, `{"system":{"device":{"mode":"roller"}},"relay":{"relays":[{"id":0,"name":"made-up"}]}}`,
+			"relay.relays (the mode is roller)", true, roller,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, repo := fitService(ServiceDevice{})
+			if tc.other != "" {
+				first := fitTemplate(t, repo, "other", ScopeGlobal, "", tc.other)
+				repo.devices[1].TemplateIDs = fmt.Sprintf("[%d]", first.ID)
+			}
+
+			fit, err := svc.FitTemplate(fitTemplate(t, repo, "this", ScopeGlobal, "", tc.this), tc.device)
+			require.NoError(t, err)
+
+			for _, got := range fit.Blocked {
+				if got.Path == tc.path {
+					assert.Equal(t, tc.held, got.InTemplate, got.Name)
+					assert.NotContains(t, got.Name, "[")
+					return
+				}
+			}
+			t.Errorf("%s is not refused: %+v", tc.path, fit.Blocked)
+		})
+	}
+}
+
+// A refused setting is said to come from elsewhere only where another layer holds it.
+func TestFitTemplate_SaysAnotherTemplateHoldsARefusedSetting(t *testing.T) {
+	svc, repo := fitService(ServiceDevice{})
+	first := fitTemplate(t, repo, "other", ScopeGlobal, "", `{"wifi":{"ap":{"ssid":"made-up"}}}`)
+	repo.devices[1].TemplateIDs = fmt.Sprintf("[%d]", first.ID)
+	repo.devices[1].DesiredConfig = `{}`
+
+	fit, err := svc.FitTemplate(fitTemplate(t, repo, "this", ScopeGlobal, "", `{"system":{"device":{"name":"porch"}}}`), plug())
+	require.NoError(t, err)
+
+	require.Equal(t, []string{"wifi.ap.ssid"}, fitPaths(fit.Blocked))
+	assert.True(t, fit.Blocked[0].Elsewhere)
+}
+
+// The same for the device's own settings, and not for this template.
+func TestFitTemplate_SaysWhichRefusalAnotherLayerHolds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		overrides, this, path string
+		elsewhere             bool
+	}{
+		"held by the device's own settings": {
+			`{"wifi":{"ap":{"ssid":"made-up"}}}`, `{"system":{"device":{"name":"porch"}}}`, "wifi.ap.ssid", true,
+		},
+		"held by this template": {``, `{"wifi":{"ap":{"ssid":"made-up"}}}`, "wifi.ap.ssid", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, repo := fitService(ServiceDevice{Overrides: tc.overrides})
+
+			fit, err := svc.FitTemplate(fitTemplate(t, repo, "this", ScopeGlobal, "", tc.this), plug())
+			require.NoError(t, err)
+
+			for _, got := range fit.Blocked {
+				if got.Path == tc.path {
+					assert.Equal(t, tc.elsewhere, got.Elsewhere, got.Name)
+					return
+				}
+			}
+			t.Errorf("%s is not refused: %+v", tc.path, fit.Blocked)
+		})
+	}
+}
+
+// What apply refuses without the template is not this template's doing, so none of its settings is named.
+func TestFitTemplate_NamesNoSettingOfASectionRefusedWithoutTheTemplate(t *testing.T) {
+	svc, repo := fitService(ServiceDevice{DesiredConfig: `{"system":{"debug":{"level":2}}}`})
+	template := fitTemplate(t, repo, "tz", ScopeGlobal, "", `{"system":{"device":{"tz":"Made-up/Zone"}}}`)
+
+	fit, err := svc.FitTemplate(template, plug())
+	require.NoError(t, err)
+
+	require.Equal(t, []string{"system"}, fitPaths(fit.AlreadyRefused))
+	assert.Empty(t, fit.AlreadyRefused[0].Settings)
+}
+
 // A Gen2 device takes an MQTT password only with a user, which an override can hold.
 func TestFitTemplate_ChecksTheMergedResult(t *testing.T) {
 	device := FitDevice{ID: 1, Model: "SNSW-001X16EU", Generation: 2}

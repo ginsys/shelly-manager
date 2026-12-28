@@ -29,7 +29,7 @@ export function fitNotes(fit: TemplateFit, deviceType?: string): string[] {
   }
   const rest = fit.blocked.filter(refusal => !halfLogin(refusal))
   if (rest.length < fit.blocked.length) {
-    notes.push('The login is half filled in: turn it on with a user name and a password, or take both out of the template.')
+    notes.push('The login is half filled in: turn it on with a user name and a password, or leave the login out.')
   }
   const own = settingsOf(rest.filter(refusal => refusal.in_template))
   if (own.length > 0) {
@@ -37,7 +37,13 @@ export function fitNotes(fit: TemplateFit, deviceType?: string): string[] {
   }
   // Another template or an override brings these, so removing from this template would not help.
   const brought = settingsOf(rest.filter(refusal => !refusal.in_template))
-  if (brought.length > 0) notes.push(`This device cannot take with this template: ${brought.join(', ')}.`)
+  if (brought.length > 0) {
+    // Said only where the server found each of them in another layer.
+    const from = rest.every(refusal => refusal.in_template || refusal.elsewhere)
+      ? ` ${brought.length > 1 ? 'They come' : 'It comes'} from another template or from the device's own settings.`
+      : ''
+    notes.push(`This device cannot take with this template: ${brought.join(', ')}.${from}`)
+  }
   if (fit.already_refused.length > 0) {
     // A template of another model that is not assigned was not put to the check.
     const also = fit.other_model && !fit.assigned ? '' : ', also without this template'

@@ -8,7 +8,7 @@ const fit = (more: Partial<TemplateFit>): TemplateFit =>
 const setting = (path: string, name: string, more: Partial<TemplateFitSetting> = {}): TemplateFitSetting =>
   ({ path, name, in_template: true, ...more })
 
-const LOGIN = 'The login is half filled in: turn it on with a user name and a password, or take both out of the template.'
+const LOGIN = 'The login is half filled in: turn it on with a user name and a password, or leave the login out.'
 const timezone = setting('system', 'System Settings', { settings: ['System Settings › Device Settings › Timezone'] })
 const enable = setting('auth.enable', 'Authentication › Enable Authentication', { in_template: false })
 
@@ -50,6 +50,17 @@ describe('the line at a refused template', () => {
   it('does not say to remove a setting the template does not hold', () => {
     expect(fitNotes(fit({ blocked: [setting('mqtt.port', 'MQTT Settings › Port', { in_template: false })] })))
       .toEqual(['This device cannot take with this template: Port (MQTT Settings).'])
+  })
+
+  it.each([
+    ['one setting', ['mqtt.port'], 'Port (MQTT Settings). It comes'],
+    ['two settings', ['mqtt.port', 'mqtt.server'], 'Port (MQTT Settings), Server (MQTT Settings). They come'],
+  ])('says where %s another layer holds comes from', (_, paths, start) => {
+    const names: Record<string, string> = { 'mqtt.port': 'MQTT Settings › Port', 'mqtt.server': 'MQTT Settings › Server' }
+    const blocked = paths.map(path => setting(path, names[path], { in_template: false, elsewhere: true }))
+
+    expect(fitNotes(fit({ blocked })))
+      .toEqual([`This device cannot take with this template: ${start} from another template or from the device's own settings.`])
   })
 
   it('has no line that calls a part of this program Apply', () => {

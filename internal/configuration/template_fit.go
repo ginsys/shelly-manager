@@ -3,6 +3,7 @@ package configuration
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,10 +25,12 @@ type FitDevice struct {
 type FitPath struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
-	// InTemplate says the template holds a value at or under the path; without one, another template or
-	// an override brings the setting. Settings names each one the template holds under a section.
+	// InTemplate says the template holds a value at or under the path. Settings names each one the
+	// template holds under a section. Elsewhere says the template holds none and another template or
+	// the device's own settings do.
 	InTemplate bool     `json:"in_template"`
 	Settings   []string `json:"settings,omitempty"`
+	Elsewhere  bool     `json:"elsewhere,omitempty"`
 }
 
 // TemplateFit says how one template goes with one device.
@@ -72,7 +75,7 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 
 	// The chain is read here and not with GetDeviceTemplates, which leaves an unreadable template out.
 	var with, without []ConfigLayer
-	var own []string
+	var own, others []string
 	for _, id := range ids {
 		tmpl := template
 		if id != template.ID {
@@ -94,6 +97,7 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 		with = append(with, layer)
 		if id != template.ID {
 			without = append(without, layer)
+			others = append(others, heldSettings(&config)...)
 		} else {
 			own = heldSettings(&config)
 		}
@@ -105,6 +109,7 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 	if layer, ok := overrideLayer(record.Overrides); ok {
 		with = append(with, layer)
 		without = append(without, layer)
+		others = append(others, heldSettings(layer.Config)...)
 	}
 
 	if device.Generation < 1 || device.Generation > 3 {
@@ -122,6 +127,16 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 	}
 
 	_, check := s.checkFor(device.Generation, s.loginHooks != nil)
+	// What apply refuses of a configuration, with a list entry by its channel: its place moves between
+	// layers.
+	refused := func(config *DeviceConfiguration) ([]string, error) {
+		paths, checkErr := check(config, device.Model)
+		channels := listChannels(config)
+		for i := range paths {
+			paths[i] = byChannel(paths[i], channels)
+		}
+		return paths, checkErr
+	}
 	// What apply would refuse once an add or a remove has stored these layers: the recompute's and
 	// apply's own steps.
 	refusedAfterStoring := func(layers []ConfigLayer) ([]string, error) {
@@ -133,7 +148,7 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 		if parseErr != nil {
 			return nil, parseErr
 		}
-		return check(desired, device.Model)
+		return refused(desired)
 	}
 
 	// The error is not passed on or logged: its text can quote a stored value.
@@ -143,7 +158,7 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 		fit.CheckFailed = "the settings check could not run"
 		return fit, nil
 	}
-	today, err := check(stored, device.Model)
+	today, err := refused(stored)
 	if err != nil {
 		return failed()
 	}
@@ -163,7 +178,10 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 	names := GetDeviceConfigurationSchema("")
 	for _, path := range after {
 		named := fitPath(names, path, own)
+		named.Elsewhere = !named.InTemplate && fitPath(names, path, others).InTemplate
 		if slices.Contains(before, path) {
+			// Which of a section's settings are refused without the template is not known.
+			named.Settings = nil
 			fit.AlreadyRefused = append(fit.AlreadyRefused, named)
 		} else {
 			fit.Blocked = append(fit.Blocked, named)
@@ -175,22 +193,62 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 // fitPath names a refused path, and what of it is among the settings held. It gives names only, never
 // a value.
 func fitPath(schema map[string]interface{}, path string, held []string) FitPath {
-	named := FitPath{Path: path, Name: settingName(schema, path)}
-	at := strings.NewReplacer("[", ".", "]", "").Replace(path)
+	// A reason, such as "(the mode is roller)", is no part of the setting.
+	plain, _, _ := strings.Cut(path, " (")
+	named := FitPath{Path: path, Name: settingName(schema, plain) + strings.TrimPrefix(path, plain)}
+	at := strings.NewReplacer("[", ".", "]", "").Replace(plain)
 	for _, setting := range held {
 		switch {
 		case setting == at:
 			named.InTemplate = true
 		case strings.HasPrefix(setting, at+"."):
 			named.InTemplate = true
-			named.Settings = append(named.Settings, settingName(schema, setting))
+			// An entry's id says which entry it is and is no setting to name.
+			if !strings.HasSuffix(setting, ".id") {
+				named.Settings = append(named.Settings, settingName(schema, setting))
+			}
 		}
 	}
 	return named
 }
 
+// listChannels are the channel ids of the lists the merge pairs by channel. A list that repeats an id
+// has none, and its entries keep their places.
+func listChannels(config *DeviceConfiguration) map[string][]int {
+	channels := map[string][]int{}
+	add := func(path string, list any) {
+		if ids, ok := channelIDs(reflect.ValueOf(list)); ok {
+			channels[path] = ids
+		}
+	}
+	if config.Relay != nil {
+		add("relay.relays", config.Relay.Relays)
+	}
+	if config.Input != nil {
+		add("input.inputs", config.Input.Inputs)
+	}
+	if config.Light != nil {
+		add("light.lights", config.Light.Lights)
+	}
+	return channels
+}
+
+// byChannel puts the channel of a list entry in a path, "list[2]" or "list.2", where its place was.
+func byChannel(path string, channels map[string][]int) string {
+	list, rest, bracketed := strings.Cut(path, "[")
+	if !bracketed {
+		return originalChannelPath(path, channels)
+	}
+	place, tail, _ := strings.Cut(rest, "]")
+	n, err := strconv.Atoi(place)
+	if ids := channels[list]; err == nil && n >= 0 && n < len(ids) {
+		return fmt.Sprintf("%s[%d]%s", list, ids[n], tail)
+	}
+	return path
+}
+
 // heldSettings are the paths of the values a configuration holds, sorted, with a list entry by its
-// position. An entry's id says which entry it is and is no setting.
+// channel.
 func heldSettings(config *DeviceConfiguration) []string {
 	var tree map[string]any
 	raw, err := json.Marshal(config)
@@ -217,7 +275,6 @@ func heldSettings(config *DeviceConfiguration) []string {
 					held = append(held, path)
 					return
 				}
-				delete(entry, "id")
 				walk(fmt.Sprintf("%s.%d", path, i), entry)
 			}
 		default:
@@ -225,6 +282,10 @@ func heldSettings(config *DeviceConfiguration) []string {
 		}
 	}
 	walk("", tree)
+	channels := listChannels(config)
+	for i := range held {
+		held[i] = byChannel(held[i], channels)
+	}
 	slices.Sort(held)
 	return held
 }
@@ -253,9 +314,13 @@ func settingName(schema map[string]interface{}, path string) string {
 			node = items
 		}
 		child, _ := schemaProperties(node)[segment].(map[string]interface{})
+		if child == nil {
+			return path
+		}
 		title, ok := child["title"].(string)
 		if !ok {
-			return path
+			// The form's own label for a field without a title.
+			title = strings.ToUpper(segment[:1]) + strings.ReplaceAll(segment[1:], "_", " ")
 		}
 		titles = append(titles, title)
 		node = child
