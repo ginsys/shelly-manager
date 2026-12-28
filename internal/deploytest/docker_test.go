@@ -2,6 +2,7 @@ package deploytest
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,23 +83,26 @@ func TestDockerGuideAgentPort(t *testing.T) {
 	require.NoError(t, os.WriteFile(extra, override, 0o600))
 
 	cmd := exec.Command("docker", "compose", "--file", base, "--file", extra, "config", "--format", "json")
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TAG=v0.0.0", "SHELLY_SECURITY_ADMIN_API_KEY=made-up-test-key"}
+	// With the address of a proxy on the same computer, only the first port moves there.
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TAG=v0.0.0",
+		"SHELLY_SECURITY_ADMIN_API_KEY=made-up-test-key", "PUBLISH_ADDRESS=127.0.0.1"}
 	out, err := cmd.Output()
 	require.NoError(t, err)
 	var config struct {
 		Services map[string]struct {
 			Ports []struct {
+				HostIP    string `json:"host_ip"`
 				Published string `json:"published"`
 				Target    int    `json:"target"`
 			} `json:"ports"`
 		} `json:"services"`
 	}
 	require.NoError(t, json.Unmarshal(out, &config))
-	published := map[string]int{}
+	published := []string{}
 	for _, port := range config.Services["shelly-manager"].Ports {
-		published[port.Published] = port.Target
+		published = append(published, fmt.Sprintf("%s:%s:%d", port.HostIP, port.Published, port.Target))
 	}
-	assert.Equal(t, map[string]int{"8080": 8080, "8081": 8081}, published)
+	assert.ElementsMatch(t, []string{"127.0.0.1:8080:8080", ":8081:8081"}, published)
 }
 
 // An installation that names no key and no "none" does not come up, whatever image TAG names.

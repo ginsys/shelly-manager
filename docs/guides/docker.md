@@ -187,22 +187,31 @@ certificate authority, `--cacert`.
 
 [The Wi-Fi agent](wifi-agent.md) can have a port of its own, 8081. It takes the agent's requests and nothing else:
 no web page and no approval. Port 8080 keeps the web page and the API, and approval happens there. So port 8080 can
-stand behind a sign-in proxy that the agent does not pass. Without an admin key, the agent works only this way, and
-port 8080 must then be reachable through the proxy only.
+stand behind a sign-in proxy that the agent does not pass. Without an admin key, the agent works only this way.
 
-1. Set up [HTTPS in the server](#https) first. The agent's task carries your Wi-Fi password, and both ports use this
+**Without an admin key, close port 8080 first** to everybody except your sign-in proxy or the people you trust, and
+try it from another computer. With a proxy on the same computer, add `PUBLISH_ADDRESS=127.0.0.1` to `.env`: it
+moves port 8080 only, so port 8081 stays open to your network. After step 1 the proxy speaks `https://` to port 8080.
+
+1. Set up [HTTPS in the server](#https). The agent's task carries your Wi-Fi password, and both ports use this
    certificate. It must cover the name or address that the agent uses. Over plain HTTP, the agent key and the Wi-Fi
    password cross your network readable.
-2. Write these lines in `.env`, in this order. The agent key is not the admin key. Without `strict`, a server with no
-   admin key does not start.
+2. Make the agent's key, another one than the admin key. The agent gets the same value.
+
+   ```sh
+   openssl rand -hex 32
+   ```
+
+3. Write these lines in `.env`, in this order, with that key. Without `strict`, a server with no admin key does not
+   start.
 
    ```text
-   SHELLY_SECURITY_AGENT_API_KEY=a-second-long-random-key
+   SHELLY_SECURITY_AGENT_API_KEY=<the agent's key>
    SHELLY_SECURITY_AGENT_ENROLMENT=strict
    SHELLY_SERVER_AGENT_PORT=8081
    ```
 
-3. Publish the port in `compose.override.yaml`. Keep the `volumes` lines that the file already holds:
+4. Publish the port in `compose.override.yaml`. Keep the `volumes` lines that the file already holds:
 
    ```yaml
    services:
@@ -211,11 +220,8 @@ port 8080 must then be reachable through the proxy only.
          - "8081:8081"
    ```
 
-4. Run `docker compose up -d --wait`.
-5. Point [the agent](wifi-agent.md) at `https://<your computer>:8081`.
-
-`PUBLISH_ADDRESS` and `PUBLISH_PORT` move port 8080 only. With a proxy on the same computer and
-`PUBLISH_ADDRESS=127.0.0.1`, port 8081 stays open to your network. The proxy then speaks `https://` to port 8080.
+5. Run `docker compose up -d --wait`.
+6. Point [the agent](wifi-agent.md) at `https://<your computer>:8081`.
 
 ## Where your data is
 

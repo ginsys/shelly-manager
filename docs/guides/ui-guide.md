@@ -1026,7 +1026,7 @@ The UI is designed to meet WCAG 2.1 AA accessibility standards:
 3. The browser remembers the key: a new tab or a restarted browser does not ask again. "Forget key" in the header removes it, for every open tab. So does a refusal of the key by the server. On a shared computer, use "Forget key" when you are done.
 4. On the Metrics page, a socket the server refuses at the handshake shows no error; open the dialog from the header, then reload.
 
-A server can run without an admin key (`security.admin_auth: none`, see the installation guides). Then the header has no "Admin key" or "Forget key" button, the Admin page offers no key rotation, and the provisioning pages only say that the Wi-Fi agent is switched off.
+A server can run without an admin key (`security.admin_auth: none`, see the installation guides). Then the header has no "Admin key" or "Forget key" button, the Admin page offers no key rotation, and the provisioning pages only say that the Wi-Fi agent is switched off, unless the agent has [a port of its own](docker.md#the-agents-own-port): then they work, and anybody who reaches the page can approve an agent.
 
 ### Debug Information
 

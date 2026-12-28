@@ -271,16 +271,20 @@ agent works only this way.
 
 | Service and port | What it is for | Who may reach it |
 |---|---|---|
-| `shelly-manager`, 8080 | the web page and the API, approval included | you; without an admin key, through your sign-in proxy only |
+| `shelly-manager`, 8080 | the web page and the API, approval included | you; without an admin key, only those you trust, such as your sign-in proxy |
 | `shelly-manager-agent`, 8081 | the agent's requests, with the agent key | your agent |
+
+**The package makes no network policy.** Every pod of your cluster can reach both ports. Without an admin key, any of
+them can approve an agent: **before you switch the port on**, restrict port 8080 with a NetworkPolicy of your own, and
+try it from another pod.
 
 To switch it on:
 
 1. Create the agent's key in the Secret `shelly-agent-key`, as in step 2 of [The Wi-Fi agent](#the-wi-fi-agent).
 2. **First** give the certificate of the pod its second name, and wait until the Secret holds the new certificate.
    An agent in the cluster uses `shelly-manager-agent.shelly-manager.svc`; for an agent outside it, add the name or
-   address that it will use. On an installation that already runs the agent's pod, the pod moves to the new name as
-   soon as the port is on.
+   address that it will use, and `localhost` if you open the web page with `port-forward`. On an installation that
+   already runs the agent's pod, the pod moves to the new name as soon as the port is on.
 3. Add to your parameters:
 
    ```yaml
@@ -294,12 +298,9 @@ An agent in the cluster uses the new port by itself. For an agent outside the cl
 `agentPort.serviceType: LoadBalancer`, with `agentPort.annotations` where your load balancer needs them, or point a
 route of your own that speaks HTTPS to the Service. `kubectl -n shelly-manager get service shelly-manager-agent`
 shows the address; the installation reads ready also when your cluster gives none. The agent's address is then
-`https://<name>:8081`.
+`https://<name>:8081`, or the address of your own route.
 
 `internalTLSSecret` also makes the first port HTTPS: a proxy of your own and `port-forward` reach it with `https://`.
-
-**The package makes no network policy.** Every pod of your cluster can reach both ports. Without an admin key, any of
-them can approve an agent: restrict port 8080 with a NetworkPolicy of your own.
 
 ## Coming from the old Kustomize files
 

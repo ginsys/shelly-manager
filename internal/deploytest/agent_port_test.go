@@ -88,6 +88,10 @@ func TestAgentPortSwitchedOff(t *testing.T) {
 	// An empty YAML value reads as not set.
 	assert.Equal(t, without, Render(t, minimal(map[string]any{"agentPort": map[string]any{"annotations": nil}})))
 	assert.Len(t, objects(off, "Service"), 1)
+	dep := off.Find("Deployment", "shelly-manager")
+	require.NotNil(t, dep)
+	assert.Equal(t, []any{map[string]any{"name": "http", "containerPort": 8080}},
+		dep.Get("spec", "template", "spec", "containers", 0, "ports"))
 	file, _ := settingsMap(t, off).Get("data", "shelly-manager.yaml").(string)
 	assert.NotContains(t, file, "agent_port")
 }

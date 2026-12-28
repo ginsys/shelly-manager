@@ -170,7 +170,8 @@ server connects in plain text when the database offers no TLS. A CA of your own 
    kubectl -n shelly-manager port-forward service/shelly-manager 8080
    ```
 
-   With [a route](#a-route) the pod speaks HTTPS only: open the address of your route instead.
+   With [a route](#a-route) the pod speaks HTTPS only: open the address of your route instead. With
+   [the agent's own port](#the-agents-own-port) and no route, open `https://localhost:8080`.
 
 ## Change a setting
 
@@ -293,7 +294,8 @@ components:
   - ../release/direct/pod-tls
 ```
 
-Replace in `mine/shelly-manager.yaml`, with your host name:
+Replace in `mine/shelly-manager.yaml`, with your host name. [Without an admin key](#without-an-admin-key), keep
+`admin_auth: none` in this `security`:
 
 <!-- direct: route set mine/shelly-manager.yaml -->
 ```yaml
@@ -394,14 +396,15 @@ The agent can have a port of its own, 8081, at the Service `shelly-manager-agent
 nothing else. So port 8080 can stand behind a sign-in proxy that the agent does not pass.
 [What each port is for](kubernetes.md#the-agents-own-port). [Without an admin key](#without-an-admin-key), the agent
 works only this way, and **anybody who reaches port 8080 can approve an agent and start a provisioning task.** Every
-pod of your cluster can reach it: restrict it with a NetworkPolicy of your own.
+pod of your cluster can reach it: there, **first** restrict it with a NetworkPolicy of your own, and try it from
+another pod.
 
 First:
 
 1. Do [An agent outside the cluster](#an-agent-outside-the-cluster) for the agent key.
-2. Create the certificate of the pod in `shelly-manager-tls`. It covers `shelly-manager.shelly-manager.svc` and the
-   name or address that the agent will use. With [a route](#a-route) you have this Secret already: add that name,
-   and wait until the Secret holds the new certificate.
+2. Create the certificate of the pod in `shelly-manager-tls`. It covers `shelly-manager.shelly-manager.svc`, the
+   name or address that the agent will use and, without a route, `localhost`. With [a route](#a-route) you have this
+   Secret already: add the agent's name, and wait until the Secret holds the new certificate.
 
 Without a route, add the certificate to `mine/kustomization.yaml`; with a route it is there already:
 
@@ -432,11 +435,12 @@ server:
 
 Apply with `kubectl apply -k mine`. Both ports then speak HTTPS only. The Service is `ClusterIP`: for an agent outside
 the cluster, change its type to `LoadBalancer` with a patch, or point a route of your own that speaks HTTPS to it.
-The agent's address is `https://<name>:8081`.
+The agent's address is `https://<name>:8081`, or the address of your own route.
 
-**To go back to a release without this port:** it has no `direct/agent-port`. Take that line and `server.agent_port`
-out of your folder, delete the Service with `kubectl -n shelly-manager delete service shelly-manager-agent`, and
-point the agent back at your route, which needs an admin key.
+**To go back to a release without this port:** it has no `direct/agent-port`. Take that line, any patch of that
+Service and `server.agent_port` out of your folder, delete the Service with
+`kubectl -n shelly-manager delete service shelly-manager-agent` and any route of your own to it, and point the agent
+back at your route, which needs an admin key.
 
 ## Upgrade
 
