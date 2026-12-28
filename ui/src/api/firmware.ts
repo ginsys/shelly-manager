@@ -25,8 +25,9 @@ export async function readFirmware(id: number | string, check: boolean): Promise
   return res.data.data
 }
 
-export async function startFirmwareUpdate(id: number | string, version: string): Promise<void> {
-  const res = await api.post<APIResponse<{ status: string }>>(`/devices/${id}/firmware/update`, { version },
+// from is the version the person agreed to leave; the server refuses when the device has another by now.
+export async function startFirmwareUpdate(id: number | string, from: string, version: string): Promise<void> {
+  const res = await api.post<APIResponse<{ status: string }>>(`/devices/${id}/firmware/update`, { from, version },
     { timeout: DEVICE_CALL_TIMEOUT_MS })
   if (!res.data.success) {
     throw new Error(res.data.error?.message || 'Failed to start the update')

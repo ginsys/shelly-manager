@@ -278,15 +278,16 @@ addresses `/devices/:id/config` and `/devices/:id/config/history` open the tab t
 #### Firmware update
 
 **Check for update** asks the device whether it finds newer firmware. The device may ask Shelly's servers for that.
-**The device finds no newer firmware.** is what the device says, not proof that there is none. Where the device
+**The device knows of no newer firmware.** is what the device says, not proof that there is none. Where the device
 offers a version, **Update firmware** asks you once more, and then asks the device one time to install it. The
 device restarts, its output can go off, and it must stay powered.
 
-The page then reads the device every 5 seconds, for up to 5 minutes. Only the version the device reports says how
-the update ended:
+Nothing is sent where the device has another version or offers another one by then. The page then reads the device
+every 5 seconds, for about 5 minutes. Only the version the device reports says how the update ended:
 
-- **Updated to …**: the device reports another version. Its settings are read again.
-- **Not updated.**: it still reports the old version at the end. You can try again.
+- **Updated to …**: the device reports another version and no longer says that it is updating. Its settings are read
+  again.
+- **Not updated.**: it still answers and reports the old version at the end. You can try again.
 - **Not known**: it does not answer, or it still says that it is updating. Check power and Wi-Fi, then press
   **Check for update**.
 

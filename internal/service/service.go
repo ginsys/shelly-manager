@@ -117,6 +117,9 @@ type ShellyService struct {
 	clientOwner map[string]uint
 	clientAddr  map[uint]string
 
+	// firmwareStarts holds the devices whose update is being asked for right now.
+	firmwareStarts sync.Map
+
 	// discover runs the network discovery. Nil means discovery.CombinedDiscoveryWith, with mDNS
 	// as discovery.enable_mdns says.
 	discover DiscoverFunc

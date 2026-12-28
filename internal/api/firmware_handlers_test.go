@@ -87,7 +87,7 @@ func firmwareRoutes(t *testing.T, refuse bool) (call func(method, path, key, bod
 // ginsys/shelly-manager#1109
 func TestFirmwareRoutes(t *testing.T) {
 	call, updates, log := firmwareRoutes(t, false)
-	start := fmt.Sprintf(`{"version":%q}`, firmwareOffered)
+	start := fmt.Sprintf(`{"from":%q,"version":%q}`, firmwareNow, firmwareOffered)
 
 	for _, route := range []struct{ method, path, body string }{{"GET", "", ""}, {"POST", "/update", start}} {
 		// A request with no key is refused before the route; one with a wrong key only by the route.
@@ -106,9 +106,17 @@ func TestFirmwareRoutes(t *testing.T) {
 
 	code, body = call("POST", "/update", "made-up-admin-key", `{}`)
 	assert.Equal(t, http.StatusBadRequest, code, body)
-	code, body = call("POST", "/update", "made-up-admin-key", `{"version":"20240101-000000/v9"}`)
+	code, body = call("POST", "/update", "made-up-admin-key", fmt.Sprintf(`{"version":%q}`, firmwareOffered))
+	assert.Equal(t, http.StatusBadRequest, code, body)
+	code, body = call("POST", "/update", "made-up-admin-key",
+		fmt.Sprintf(`{"from":%q,"version":"20240101-000000/v9"}`, firmwareNow))
 	assert.Equal(t, http.StatusConflict, code, body)
 	assert.Contains(t, body, "The device no longer offers that version")
+	code, body = call("POST", "/update", "made-up-admin-key",
+		fmt.Sprintf(`{"from":"20180101-000000/v1.0.0","version":%q}`, firmwareOffered))
+	assert.Equal(t, http.StatusConflict, code, body)
+	assert.Contains(t, body, `"code":"FIRMWARE_CHANGED"`)
+	assert.Contains(t, body, fmt.Sprintf(`"details":{"version":%q}`, firmwareNow))
 	assert.Zero(t, updates.Load())
 
 	code, body = call("POST", "/update", "made-up-admin-key", start)
@@ -122,7 +130,8 @@ func TestFirmwareRoutes(t *testing.T) {
 func TestFirmwareRoutes_ARefusedLogin(t *testing.T) {
 	call, updates, log := firmwareRoutes(t, true)
 
-	code, body := call("POST", "/update", "made-up-admin-key", fmt.Sprintf(`{"version":%q}`, firmwareOffered))
+	code, body := call("POST", "/update", "made-up-admin-key",
+		fmt.Sprintf(`{"from":%q,"version":%q}`, firmwareNow, firmwareOffered))
 
 	assert.Equal(t, http.StatusBadGateway, code, body)
 	assert.Contains(t, body, "The device rejected the stored credentials")

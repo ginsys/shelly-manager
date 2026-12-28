@@ -1863,7 +1863,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIResponse'
         '409':
-          description: The device at the stored address is not the stored device (error code CONFLICT).
+          description: >-
+            The identity of the device at the stored address could not be confirmed (error code
+            CONFLICT). The message says why.
           content:
             application/json:
               schema:
@@ -1903,22 +1905,26 @@ paths:
           application/json:
             schema:
               type: object
-              required: [version]
+              required: [from, version]
               properties:
+                from:
+                  type: string
+                  description: The installed version, as GET /api/v1/devices/{id}/firmware gave it.
                 version:
                   type: string
-                  description: The offered version, as GET /api/v1/devices/{id}/firmware gave it.
+                  description: The offered version, as that read gave it.
       responses:
         '200':
           description: >-
-            The request was sent once. This proves nothing about the update: the device may have
-            refused it or the answer may be lost. Read the version to see how it ended.
+            One attempt was made to send the request. This proves nothing about the update: the
+            request may not have reached the device, the device may have refused it, or the answer
+            may be lost. Read the version to see how it ended.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIResponse'
         '400':
-          description: No version in the body, or an id that is no number.
+          description: From or version missing in the body, or an id that is no number.
           content:
             application/json:
               schema:
@@ -1931,9 +1937,11 @@ paths:
                 $ref: '#/components/schemas/APIResponse'
         '409':
           description: >-
-            Nothing was sent (error code CONFLICT): the device no longer offers this version, it
-            says that it is already updating, another send to it is running, or the device at the
-            stored address is not the stored device.
+            Nothing was sent. Error code FIRMWARE_CHANGED: the device has another version than
+            from; details holds it. Error code CONFLICT: the device no longer offers this version,
+            it says that it is already updating, another send to it is running, the lock on the
+            device was lost, or the identity of the device at the stored address could not be
+            confirmed.
           content:
             application/json:
               schema:

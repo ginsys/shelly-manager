@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
@@ -28,7 +29,17 @@ type Firmware struct {
 var (
 	ErrFirmwareOfferGone = errors.New("the device no longer offers that version")
 	ErrFirmwareUpdating  = errors.New("the device is already updating")
+	ErrFirmwareLockLost  = errors.New("the lock on the device was lost before the update was asked for")
 )
+
+// The lock an apply holds, so that a send and an update do not start at the same time. A variable so
+// that a test can lose it.
+var firmwareLock = (*configuration.ConfigurationService).LockDevice
+
+// FirmwareChangedError refuses an update that was agreed to while the device had another firmware.
+type FirmwareChangedError struct{ Now FirmwareVersion }
+
+func (e *FirmwareChangedError) Error() string { return "the device now has " + e.Now.Version }
 
 // How long a device that was asked to look for newer firmware gets before it is asked what it found.
 // A variable so that a test can shorten it.
@@ -114,12 +125,17 @@ func offeredFirmware(ctx context.Context, client shelly.Client) (*Firmware, erro
 	return firmware, nil
 }
 
-// StartFirmwareUpdate asks the device, once, to install the offered version. An error means that the
-// device was not asked, or refused the login. Without one the device may or may not install it: only
-// the version read afterwards says.
-func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, version string) error {
-	// The lock an apply holds, so that the two do not start at the same time.
-	unlock, err := s.ConfigSvc.ConfigurationSvc.LockDevice(ctx, deviceID, firmwareLockWait)
+// StartFirmwareUpdate asks the device, once, to install the offered version in place of from, the one
+// it had when the person agreed. An error means that the device was not asked, or refused the login.
+// Without one the device may or may not install it: only the version read afterwards says.
+func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, from, version string) error {
+	// A second start is refused, never queued behind the first: the device may offer the same version
+	// still when the first is done.
+	if _, running := s.firmwareStarts.LoadOrStore(deviceID, struct{}{}); running {
+		return configuration.ErrApplyInProgress
+	}
+	defer s.firmwareStarts.Delete(deviceID)
+	unlock, stillLocked, err := firmwareLock(s.ConfigSvc.ConfigurationSvc, ctx, deviceID, firmwareLockWait)
 	if err != nil {
 		return err
 	}
@@ -137,8 +153,18 @@ func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, 
 		return unansweredOr(device, err)
 	case now.Updating:
 		return ErrFirmwareUpdating
+	case now.Version != from:
+		return &FirmwareChangedError{Now: now.FirmwareVersion}
 	case now.Offered == nil || now.Offered.Version != version:
 		return ErrFirmwareOfferGone
+	}
+	// The address can have changed hands during that read, and the lock can be gone. Both are asked
+	// last: the request names only an address.
+	if err := s.checkStoredIdentity(device); err != nil {
+		return unansweredOr(device, err)
+	}
+	if err := stillLocked(); err != nil {
+		return fmt.Errorf("%w: %v", ErrFirmwareLockLost, err)
 	}
 
 	// Not the request's context: a closed page must not cut the request to the device short.

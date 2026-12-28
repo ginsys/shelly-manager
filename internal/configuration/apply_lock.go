@@ -119,14 +119,16 @@ func (s *ConfigurationService) lockApplyAcrossReplicas(parent context.Context, d
 }
 
 // LockDevice takes the lock that an apply to the device holds, for a caller that sends something else
-// to the device, and returns what releases it. It waits at most wait, then fails with
-// ErrApplyInProgress.
-func (s *ConfigurationService) LockDevice(ctx context.Context, deviceID uint, wait time.Duration) (func(), error) {
+// to the device. It waits at most wait, then fails with ErrApplyInProgress. release frees the lock;
+// check fails when the lock against the other replicas is gone, so ask it just before the send.
+func (s *ConfigurationService) LockDevice(
+	ctx context.Context, deviceID uint, wait time.Duration,
+) (release func(), check func() error, err error) {
 	held, err := s.lockDeviceWithin(ctx, deviceID, wait)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return held.Unlock, nil
+	return held.Unlock, func() error { return stillHeld(ctx, held) }, nil
 }
 
 // lockDeviceWithin is lockApplyAcrossReplicas with its own wait.
