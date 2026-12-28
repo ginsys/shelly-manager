@@ -4,6 +4,47 @@ All notable changes to this project are documented here. The project follows Con
 
 ## [Unreleased]
 
+## [0.7.0-beta.5] - 2026-12-28
+
+### Added
+- The browser now remembers the admin key until you choose **Forget key** or the server refuses it; you type
+  it once more after the upgrade. An installation can also run without a key when it says so: `security.admin_auth: none`, or
+  `adminAuth: none` on Kubernetes. Then anybody who reaches the server can use it, and the Wi-Fi agent is off.
+  With Compose, a keyless `.env` holds `SHELLY_SECURITY_ADMIN_API_KEY=` with nothing after it. Fixes
+  ginsys/shelly-manager#1106.
+- The devices page shows which devices still need their settings sent: a Saved settings column that reads
+  Sent to device, Not sent yet or None, their number and a filter. A save that changes nothing in a
+  device's settings no longer marks it as Not sent yet. Search and sort cover all devices, and the sort
+  arrow shows in the built app.
+  Fixes ginsys/shelly-manager#1110.
+- `server.agent_port` (`SHELLY_SERVER_AGENT_PORT`) gives the Wi-Fi agent a port of its own, where only the
+  agent's requests are answered and nobody is the administrator. With it, a server without an admin key
+  (`security.admin_auth: none`) can provision devices, given an agent key and strict enrolment. The agent's
+  `api.url` then points at that port. A wrong enrolment setting no longer has its value printed at start. The
+  Kubernetes package and the Docker files follow. Refs ginsys/shelly-manager#1128.
+
+### Fixed
+- A template form leaves out settings that no device can take, and offers **Remove** for one the
+  template holds. The line at a template a device cannot take names each setting and says what to do.
+  A keyboard now opens the sections of the form. Fixes ginsys/shelly-manager#1105.
+- After a reading of a device, its page shows the firmware version the device
+  has now. The energy it counted is named "Used since the last start" for a
+  first-generation device and "Energy used" otherwise. Part of
+  ginsys/shelly-manager#1107.
+- A setting that a first-generation device does not have, such as eco mode or CoIoT on old firmware, no longer
+  stops a send: it is left out, the other settings are sent, and the page names it before and after. Failures
+  now name settings as the forms do. Fixes ginsys/shelly-manager#1107.
+
+### Security
+- The PostgreSQL driver is updated to pgx 5.14.0. With `sslmode=verify-ca` and no root certificate
+  configured (`sslrootcert`, `PGSSLROOTCERT`, `~/.postgresql/root.crt` or a service file), it now also
+  checks that the database's certificate is for the host name you connect to (GHSA-w722-7wvf-5whx).
+  A connection that worked before can be refused: set `sslrootcert`, or connect with a name that the
+  certificate holds. Refs ginsys/shelly-manager#1099.
+- The older template routes, `/api/v1/config/templates` and `/api/v1/config/templates/{id}`, are removed:
+  their answers held saved passwords. A script uses `/api/v1/config/templates/new`: the list is in
+  `data.templates` and one template in `data.template`. Fixes ginsys/shelly-manager#1135.
+
 ## [0.7.0-beta.4] - 2026-12-27
 
 ### Added
