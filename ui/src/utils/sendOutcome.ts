@@ -53,7 +53,8 @@ export function sendAnswered(result: ConfigApplyData, saved: boolean): SendEnd {
   const text = result.failed_count > 0 ? `${saidSaved(saved)}The device did not confirm all of it:`
     : result.applied_count === 0 ? `${saidSaved(saved)}Nothing was written to the device, and reading it back does not match:`
     : lines.length > 0 ? `${sent}, but reading the device back does not match:`
-      : `${sent}, but the settings changed here meanwhile. Send again.`
+      // Settings edited meanwhile, or the time of the send not stored; the server's warning says which.
+      : `${sent}, but Shelly Manager still counts these settings as not sent. Send again.`
   return { kind: 'failed', text, lines, warnings: besides(warnings) }
 }
 

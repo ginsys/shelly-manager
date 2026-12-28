@@ -6,6 +6,7 @@ const MATCHES = 'to the device. What the device shows matches.'
 const UNCONFIRMED = 'Not known whether the device took it: it may have changed network and has not answered since. ' +
   'Find it on its new network. Read the device again and look at the table.'
 const NOT_CONFIRMED = 'The device did not confirm all of it:'
+const STILL = 'but Shelly Manager still counts these settings as not sent. Send again.'
 
 const REFUSED = 'MQTT Settings: the device did not confirm the write'
 const DIFFERS = 'MQTT Settings › Server: wanted a, the device has b.'
@@ -20,7 +21,7 @@ const ANSWERED = [
   { end: 'success', success: true, applied: 2, failed: 0, failures: [], kind: 'success', alone: `Sent ${MATCHES}`, after: `Saved here and sent ${MATCHES}`, lines: [], warnings: RESTARTED },
   { end: 'success, nothing set here', success: true, applied: 0, failed: 0, failures: [], kind: 'success', alone: NOTHING, after: `Saved here. ${NOTHING}`, lines: [], warnings: RESTARTED },
   { end: 'nothing set here, edited elsewhere meanwhile', success: false, applied: 0, failed: 0, failures: [], kind: 'failed', alone: NOTHING, after: `Saved here. ${NOTHING}`, lines: [], warnings: RESTARTED },
-  { end: 'edited elsewhere meanwhile', success: false, applied: 2, failed: 0, failures: [], kind: 'failed', alone: 'Sent, but the settings changed here meanwhile. Send again.', after: 'Saved here and sent, but the settings changed here meanwhile. Send again.', lines: [], warnings: RESTARTED },
+  { end: 'edited elsewhere meanwhile', success: false, applied: 2, failed: 0, failures: [], kind: 'failed', alone: `Sent, ${STILL}`, after: `Saved here and sent, ${STILL}`, lines: [], warnings: RESTARTED },
   { end: 'read back differs', success: false, applied: 2, failed: 0, failures: [DIFFERS], kind: 'failed', alone: 'Sent, but reading the device back does not match:', after: 'Saved here and sent, but reading the device back does not match:', lines: [DIFFERS], warnings: RESTARTED },
   { end: 'nothing written, read back differs', success: false, applied: 0, failed: 0, failures: [DIFFERS], kind: 'failed', alone: 'Nothing was written to the device, and reading it back does not match:', after: 'Saved here. Nothing was written to the device, and reading it back does not match:', lines: [DIFFERS], warnings: RESTARTED },
   { end: 'every write failed',success: false, applied: 0, failed: 1, failures: [REFUSED], kind: 'failed', alone: NOT_CONFIRMED, after: `Saved here. ${NOT_CONFIRMED}`, lines: [REFUSED], warnings: ASKED },
@@ -41,6 +42,15 @@ describe('what came of a send (ginsys/shelly-manager#1067)', () => {
     }, row.saved)
 
     expect(end).toEqual({ kind: row.kind, text: row.saved ? row.after : row.alone, lines: row.lines, warnings: row.warnings })
+  })
+
+  // The server says why in a warning: it could not store the time of the send (ginsys/shelly-manager#1112).
+  it('keeps the warning that says why, where the end time of a send could not be stored', () => {
+    const why = 'The time of this send could not be stored; the device stays pending. Send the settings again.'
+
+    const end = sendAnswered({ success: false, applied_count: 2, failed_count: 0, warnings: [why] }, false)
+
+    expect(end).toEqual({ kind: 'failed', text: `Sent, ${STILL}`, lines: [], warnings: [why] })
   })
 
   it('drops the server line that repeats "unconfirmed"', () => {

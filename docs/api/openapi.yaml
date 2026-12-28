@@ -2568,9 +2568,9 @@ paths:
         '200':
           description: >-
             data holds success, applied_count, failed_count, requires_reboot, unconfirmed,
-            failures (one line for each setting that was not confirmed, where on Gen1 MQTT and
-            CoIoT give one line for the section, and so does the login, and one per read-back
-            difference, with the setting's name, no secret value), warnings and, on Gen1 where
+            failures (one line for each setting that was not confirmed, where the login gives one
+            line and on Gen1 so do MQTT and CoIoT, and one for each setting that reads back
+            different, with the setting's name, no secret value), warnings and, on Gen1 where
             settings were left out, not_sent (settings, their names; firmware, where the reading
             names one). unconfirmed is true when a Wi-Fi write changed the station network and
             the device stopped answering (Gen1, Gen2 and Gen3); it is neither a success nor a failure, and the device
