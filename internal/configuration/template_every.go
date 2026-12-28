@@ -78,16 +78,24 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 	under := func(generation int, model string) ([]string, error) {
 		converter, check := s.checkFor(generation, s.loginHooks != nil)
 		paths, checkErr := check(desired, model)
+		// A refused section stands for what apply compares of it: not a value that apply moves to
+		// the channels.
+		compared := settingsHeld(withoutRoutedMaxPower(desired, model))
 		var settings []string
 		for _, path := range paths {
-			settings = append(settings, settingsUnder(byChannel(path, channels), held)...)
+			settings = append(settings, settingsUnder(byChannel(path, channels), compared)...)
 		}
 		if generation == 1 && checkErr == nil {
 			var moded []string
 			moded, checkErr = modeRefused(converter, desired, model)
-			// These name a list entry by its channel already.
+			// These name a list entry by its channel already. Ids that are not the channels can put
+			// a setting on an entry that does not hold it; the ids are refused then.
 			for _, path := range moded {
-				settings = append(settings, settingsUnder(path, held)...)
+				for _, setting := range settingsUnder(path, held) {
+					if holds(held, setting) {
+						settings = append(settings, setting)
+					}
+				}
 			}
 		}
 		slices.Sort(settings)
@@ -161,6 +169,13 @@ func settingsHeld(config *DeviceConfiguration) []string {
 		held = slices.DeleteFunc(held, func(setting string) bool { return setting == "system.device.ble.enable" })
 	}
 	return held
+}
+
+// holds says that the settings held have one at the path or under it.
+func holds(held []string, path string) bool {
+	return slices.ContainsFunc(held, func(setting string) bool {
+		return setting == path || strings.HasPrefix(setting, path+".")
+	})
 }
 
 // settingsUnder are the settings a refused path stands for: those held under it, the list it is a
