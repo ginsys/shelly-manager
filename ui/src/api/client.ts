@@ -55,6 +55,8 @@ api.interceptors.response.use(
       if (!(await requestAdminKey())) throw error
     }
     config._adminKeyRetried = true
+    // The request interceptor puts the current key back, or none for a server that now has none.
+    delete (config.headers as any)?.Authorization
     return api.request(error.config)
   },
 )
@@ -63,6 +65,8 @@ api.interceptors.response.use(
 // the retry above, which still needs the header to know which key was refused.
 api.interceptors.response.use(undefined, (error) => {
   delete error?.config?.headers?.Authorization
+  // The rotation request carries the new key in its body.
+  if (error?.config?.url === '/admin/rotate-admin-key') delete error.config.data
   return Promise.reject(error)
 })
 

@@ -205,7 +205,8 @@ it opens with `SHELLY_SECURITY_METRICS_API_KEY` alone, and is open while that ke
 The five provisioner agent routes also accept the scoped agent key (`SHELLY_SECURITY_AGENT_API_KEY`); each agent proves
 its own identity with a token it receives when it registers.
 With no key set the routes are open. The web UI asks for the key in a dialog the first time the server answers 401,
-and the browser keeps it until you choose **Forget key**; a build with `VITE_ADMIN_KEY` already holds one.
+and the browser keeps it until you choose **Forget key** or the server refuses it; a build with `VITE_ADMIN_KEY`
+already holds one.
 
 An installation can also say that it has no key: `SHELLY_SECURITY_ADMIN_AUTH=none`. Then anybody who reaches the
 server can use it, and the Wi-Fi agent is off (see `docs/security/SECURITY_SECRETS.md`, "Without an admin key").

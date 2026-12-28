@@ -66,7 +66,7 @@ describe('AdminKeyDialog', () => {
     mountDialog()
     openAdminKeyPrompt()
     await nextTick()
-    expect(dialog()!.textContent).toContain('This browser remembers it until you choose Forget key.')
+    expect(dialog()!.textContent).toContain('This browser remembers it until you choose Forget key or the server refuses it.')
   })
 
   it('hands the typed key to the waiting request and closes', async () => {

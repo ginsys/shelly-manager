@@ -31,7 +31,7 @@
     <p class="note" data-testid="admin-rotate-note">
       The new key applies to the running server only and is kept in memory: when the server restarts, the key from
       its configuration is back. Other browsers and tools that use the old key stop working until they are given the
-      new key. This browser remembers the new key until you choose Forget key.
+      new key. This browser remembers the new key until you choose Forget key or the server refuses it.
     </p>
     <p
       :class="{ ok: ok, err: !ok }"

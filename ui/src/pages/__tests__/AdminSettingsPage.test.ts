@@ -33,7 +33,7 @@ describe('AdminSettingsPage', () => {
 
   it('says that the browser remembers the new key', () => {
     const text = mount(AdminSettingsPage).get('[data-testid="admin-rotate-note"]').text()
-    expect(text).toContain('This browser remembers the new key until you choose Forget key.')
+    expect(text).toContain('This browser remembers the new key until you choose Forget key or the server refuses it.')
   })
 
   it('takes the key in two password fields', () => {

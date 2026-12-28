@@ -169,8 +169,8 @@ HTTP, so the key crosses that network unencrypted.
 
 Then open `http://<your computer>:8080`, or `http://localhost:8080` on the computer itself. With HTTPS, open the
 `https://` address that your certificate or your proxy covers instead. With an admin key, the page asks for it,
-and the browser keeps it until you choose **Forget key**. If your computer has a firewall, other computers reach
-the page only when the port is open to them.
+and the browser keeps it until you choose **Forget key** or the server refuses it. If your computer has a
+firewall, other computers reach the page only when the port is open to them.
 
 ## Find your devices
 
