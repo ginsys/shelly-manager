@@ -114,16 +114,40 @@ the device showed:
 - **In sync, checked 10 minutes ago**: a reading of the last 24 hours agreed with the saved settings.
 - **None**: Shelly Manager has no saved settings for the device.
 
-A check is a reading that Shelly Manager stored: a search, a read on the page of one device or a Bulk Import makes one.
-Only a reading made after the last send counts. The list itself reads no device, so a change made on a device shows only
-after the next reading. Passwords, actions, switched-off values and the settings that a send leaves out are not
-compared.
+A check is a reading that Shelly Manager stored: **Check all devices**, a search, a read on the page of one device or a
+Bulk Import makes one. Only a reading that began after the last send counts. The list itself reads no device, so a change
+made on a device shows only after the next reading. Passwords, actions, switched-off values and the settings that a send
+leaves out are not compared.
 
-Above the table, a line says how many devices are **not sent yet** and how many are **drifted**, each with **Show only
-these**, or **Show only this one** where it is one. The button clears the search box, so the list holds every device that
-the line counts. In that view the words in the **Saved settings** column lead to the device's **Settings** tab, where
-**Send to device** is. **Show all devices** goes back and clears the search box.
+Above the table, a line says how many devices are **not sent yet**, how many are **drifted** and how many **could not be
+checked**, each with **Show only these**, or **Show only this one** where it is one. One device can be in two of these
+counts. The button clears the search box, so the list holds every device that the line counts. In that view the words in
+the **Saved settings** column lead to the device's **Settings** tab, where **Send to device** is. **Show all devices**
+goes back and clears the search box.
 The page reads the list when you open it or return to it, and on **Refresh**.
+
+#### Check all devices
+
+**Check all devices** on the Devices page reads every device in the list once, five at a time, and compares what it
+reads with the saved settings. It changes nothing on a device. It tries the login stored for a device, or else the
+configured one, as a search does, and it asks you for none. A device that answers counts as seen; one that does not is
+not marked offline.
+
+The page shows how far the check is, and the list reloads when it ends. The line then says how many devices were checked
+and how many could not be checked. Somebody who leaves the page and comes back sees the same. A check and a search do
+not run at the same time.
+
+Where the check could not read a device, the **Saved settings** column says why, until a later reading of the device:
+
+- **No answer**: the device did not answer.
+- **Login needed**: the device asks for a login and none is stored or configured. Search again with its password.
+- **Login refused**: the device refused the configured login.
+- **Saved login refused**: the device refused its stored login. Change it on the device's page.
+- **Could not be read**: open the device and read its settings to see why.
+
+These words take the place of **In sync** and of the **Sent to device** words. A device that is **Drifted**, **Not sent
+yet** or **None** keeps that word, and the reason follows it, for example "Drifted, 2 settings, checked 3 days ago; no
+answer 5 minutes ago".
 
 #### Search for devices
 

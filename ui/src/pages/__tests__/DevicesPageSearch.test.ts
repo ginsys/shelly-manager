@@ -232,6 +232,91 @@ describe('Devices page: search for devices', () => {
     expect(w.get('[data-testid="search-problems"]').findComponent(RouterLinkStub).exists()).toBe(false)
   })
 
+  const checking = (over: Partial<DeviceSearch> = {}) =>
+    answer(search({ kind: 'check', status: 'running', phase: 'checking', found: 40, read: 12, ...over }))
+  const pressCheck = async (w: VueWrapper) => {
+    await w.get('[data-testid="check-devices-btn"]').trigger('click')
+    await flushPromises()
+  }
+  const disabled = (w: VueWrapper, button: string) => w.get(`[data-testid="${button}"]`).attributes('disabled')
+
+  it('checks all devices, says how far it is and what it did, and loads the list again', async () => {
+    const w = await mountPage()
+    expect(api.post).not.toHaveBeenCalled()
+
+    vi.mocked(api.get).mockResolvedValue(checking())
+    await pressCheck(w)
+
+    expect(api.post).toHaveBeenCalledWith('/devices/check')
+    expect(text(w)).toContain('Checking devices: 12 of 40.')
+    expect(disabled(w, 'check-devices-btn')).toBeDefined()
+    expect(disabled(w, 'search-devices-btn')).toBeDefined()
+
+    const loads = vi.mocked(listDevices).mock.calls.length
+    const ended_at = '2026-12-25T12:00:00Z'
+    const problems = [{ device_id: 1, name: 'Alpha', ip: '10.0.0.1', reason: 'no_answer' as const }]
+    vi.mocked(api.get).mockResolvedValue(checking({ status: 'done', phase: undefined, ended_at, read: 40, problems }))
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+
+    expect(text(w)).toContain(`Checked 40 devices at ${new Date(ended_at).toLocaleString()}. 1 could not be checked.`)
+    expect(text(w)).not.toContain('Last search')
+    expect(w.find('[data-testid="search-problems"]').exists()).toBe(false)
+    expect(vi.mocked(listDevices).mock.calls.length).toBe(loads + 1)
+    expect(disabled(w, 'check-devices-btn')).toBeUndefined()
+  })
+
+  it.each([
+    [1, 'Checked 1 device at', 'All answered.'],
+    [0, 'no devices to check.', 'no devices to check.']
+  ])('says the end of a check of %i devices', async (found, first, second) => {
+    vi.mocked(api.get).mockResolvedValue(checking({ status: 'done', found, read: found, ended_at: '2026-12-25T12:00:00Z' }))
+    const w = await mountPage()
+    expect(text(w)).toContain(first)
+    expect(text(w)).toContain(second)
+  })
+
+  it('shows a running check to somebody who comes back, and that it stopped', async () => {
+    vi.mocked(api.get).mockResolvedValue(checking())
+    const w = await mountPage()
+    expect(text(w)).toContain('Checking devices: 12 of 40.')
+
+    vi.mocked(api.get).mockResolvedValue(checking({ status: 'stopped' }))
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(text(w)).toContain('The last check stopped before it finished. Start it again.')
+  })
+
+  it.each([
+    ['search', 'A search for devices is running. Check the devices when it has finished.'],
+    ['check', 'A check was already running.']
+  ] as const)('says that a %s already ran when the check was pressed', async (kind, words) => {
+    const w = await mountPage()
+    vi.mocked(api.post).mockResolvedValue(answer({ already_running: true }))
+    vi.mocked(api.get).mockResolvedValue(answer(search({ kind, status: 'running' })))
+    await pressCheck(w)
+    expect(text(w)).toContain(words)
+  })
+
+  it('says that a check runs when a search was started during it', async () => {
+    const w = await mountPage()
+    await w.get('[data-testid="search-devices-btn"]').trigger('click')
+    vi.mocked(api.post).mockResolvedValue(answer({ already_running: true }))
+    vi.mocked(api.get).mockResolvedValue(checking())
+    await w.get('[data-testid="search-password"]').setValue(MARKER)
+    await w.get('[data-testid="search-dialog"]').trigger('submit')
+    await flushPromises()
+    expect(text(w)).toContain('A check of the devices is running. Search when it has finished.')
+    expect(text(w)).toContain('The login you entered was not used.')
+  })
+
+  it('says why the check did not start', async () => {
+    const w = await mountPage()
+    vi.mocked(api.post).mockRejectedValue(new Error('Network Error'))
+    await pressCheck(w)
+    expect(w.get('[role="alert"]').text()).toBe('Network Error')
+  })
+
   it('keeps the password out of the error of a failed start', async () => {
     vi.mocked(api.post).mockRejectedValue(
       Object.assign(new Error('Request failed with status code 500'), {

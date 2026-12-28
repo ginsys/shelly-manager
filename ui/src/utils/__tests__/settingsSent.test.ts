@@ -66,6 +66,7 @@ describe('the words of the Saved settings column', () => {
     const inOrder = [
       device(undefined, { config_applied: false }),
       device({ read_at: ago(MINUTE), differs: 1 }),
+      device(undefined, { check_failed: { at: ago(MINUTE), reason: 'no_answer' } }),
       device(),
       device({ read_at: ago(2 * DAY), differs: 0 }),
       device({ differs: 0, reason: 'why' }),

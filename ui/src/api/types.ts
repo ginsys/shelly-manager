@@ -1,5 +1,7 @@
 // Generic API response types matching backend standard format
 
+import type { SearchProblemReason } from './discovery'
+
 export interface PaginationMeta {
   page: number
   page_size: number
@@ -57,6 +59,9 @@ export interface Device {
   // applied has it, and only where it was read since the last send; saved settings that cannot be
   // read give a reason without that.
   settings_check?: SettingsCheck
+  // Only in the device list: the last check of all devices could not read this one, and nothing has
+  // read it since.
+  check_failed?: { at: string; reason: SearchProblemReason }
   created_at?: string
   updated_at?: string
 }

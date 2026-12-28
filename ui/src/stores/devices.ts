@@ -6,8 +6,8 @@ import { shownDeviceStatus } from '@/utils/deviceStatus'
 
 type SortField = keyof Device | 'last_seen' | 'settings'
 type SortDir = 'asc' | 'desc'
-// The devices that the two buttons above the table can show alone.
-export type SettingsFilter = 'not-sent' | 'drifted'
+// The devices that the buttons above the table can show alone.
+export type SettingsFilter = 'not-sent' | 'drifted' | 'check-failed'
 
 // What the bulk dialog shows about a picked device. It is taken from the row at the moment of
 // the tick, so a device on another page or filtered out of the list is still named.
@@ -26,7 +26,8 @@ interface DevicesState {
   error: string | null
   search: string
   sort: { field: SortField; dir: SortDir } | null
-  // Show only the devices whose saved settings were not sent, or only the drifted ones.
+  // Show only the devices whose saved settings were not sent, only the drifted ones, or only those
+  // that the last check could not read.
   shownOnly: SettingsFilter | null
   // Devices picked for a bulk operation, by id, in the order they were ticked. The list is paged,
   // so the selection outlives a page change.
@@ -107,9 +108,20 @@ export const useDevicesStore = defineStore('devices', {
       return state.items.filter((d) => settingsKind(d) === 'drifted')
     },
 
+    // Whatever the column says about them: a drifted or a not sent device can be one too.
+    checkFailedItems(state): Device[] {
+      return state.items.filter((d) => d.check_failed)
+    },
+
+    // Every device, or those that the pressed button shows alone.
+    shownItems(state): Device[] {
+      if (!state.shownOnly) return state.items
+      const only = { 'not-sent': this.notSentItems, drifted: this.driftedItems, 'check-failed': this.checkFailedItems }
+      return only[state.shownOnly]
+    },
+
     filteredItems(state): Device[] {
-      const items: Device[] =
-        state.shownOnly === 'not-sent' ? this.notSentItems : state.shownOnly === 'drifted' ? this.driftedItems : state.items
+      const items: Device[] = this.shownItems
       if (!state.search) return items
       const s = state.search.toLowerCase()
       // A MAC is stored without separators and typed with them, so both sides are also compared
@@ -199,8 +211,7 @@ export const useDevicesStore = defineStore('devices', {
         }
         // Nothing left to show ends the filter; the page never points past the end.
         // The typed search stays.
-        const left = this.shownOnly === 'drifted' ? this.driftedItems : this.notSentItems
-        if (this.shownOnly && left.length === 0) {
+        if (this.shownOnly && this.shownItems.length === 0) {
           this.shownOnly = null
           this.page = 1
         }

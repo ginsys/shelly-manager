@@ -71,6 +71,10 @@ func (s *Service) ReadFromDevice(deviceID uint, client shelly.Client) (*DeviceCo
 
 // ImportFromDevice imports configuration from a physical device
 func (s *Service) ImportFromDevice(deviceID uint, client shelly.Client) (*DeviceConfig, error) {
+	// The reading's time is when the read began: what was read while a send ran does not count,
+	// though it is stored after the send ended (ginsys/shelly-manager#1112).
+	now := time.Now()
+
 	configData, err := s.readDeviceConfigData(deviceID, client)
 	if err != nil {
 		return nil, err
@@ -79,8 +83,6 @@ func (s *Service) ImportFromDevice(deviceID uint, client shelly.Client) (*Device
 	// Check if config already exists
 	var existingConfig DeviceConfig
 	err = s.db.Where("device_id = ?", deviceID).First(&existingConfig).Error
-
-	now := time.Now()
 
 	if err == gorm.ErrRecordNotFound {
 		// Create new config
