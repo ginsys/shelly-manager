@@ -64,7 +64,7 @@ So give nobody else write access to your parameter file, and use the namespace f
      kubectl -n shelly-manager create secret generic shelly-manager-keys --from-file=admin-api-key=/dev/stdin
    ```
 
-   The web page asks for this key. Read it back with:
+   With a key, the web page asks for it. Read it back with:
 
    ```sh
    kubectl -n shelly-manager get secret shelly-manager-keys -o jsonpath='{.data.admin-api-key}' | base64 -d
@@ -157,8 +157,9 @@ Without a route, reach the server from your machine with
 Set `adminAuth: none` in your parameters and leave `adminKeySecret` out. Then you need no `shelly-manager-keys`
 Secret, and the web page asks for no key.
 
-**Anybody who reaches the server can use it.** Do this only where something else decides who reaches it: a sign-in
-proxy that is the only way in, or a network where you trust everybody.
+**Anybody who reaches the server can use it, and can download a backup that holds the saved passwords.** Do this
+only where something else decides who reaches it: a sign-in proxy that is the only way in, or a network where you
+trust everybody.
 
 - The server refuses requests that another website makes your browser send. A website that points its own name at
   your server's address (DNS rebinding) gets past that check; a sign-in proxy stops it, a closed network does not.

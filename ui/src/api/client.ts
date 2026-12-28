@@ -50,10 +50,20 @@ api.interceptors.response.use(
     // A request sent before the operator entered a key (or with an older one) is refused late: the
     // current key is the one retry, with no second dialog.
     const current = getAdminKey()
-    if (!(current && current !== sentKey) && !(await requestAdminKey())) throw error
+    if (!(current && current !== sentKey)) {
+      rejectAdminKey(sentKey) // the key is the refused one: it is not kept, whatever the dialog gets
+      if (!(await requestAdminKey())) throw error
+    }
     config._adminKeyRetried = true
     return api.request(error.config)
   },
 )
+
+// Pages log a failed request whole, so the error that leaves here carries no key. Registered after
+// the retry above, which still needs the header to know which key was refused.
+api.interceptors.response.use(undefined, (error) => {
+  delete error?.config?.headers?.Authorization
+  return Promise.reject(error)
+})
 
 export default api

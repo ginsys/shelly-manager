@@ -10,7 +10,7 @@
     <form ref="panel" class="akd-panel" @submit.prevent="submit">
       <h2 id="akd-title" class="akd-title">Admin key</h2>
       <p class="akd-help">
-        Enter the admin key for this server. It is kept for this browser tab only and is forgotten when the tab closes.
+        Enter the admin key for this server. This browser remembers it until you choose Forget key.
       </p>
       <label class="akd-label" for="akd-input">Admin key</label>
       <input

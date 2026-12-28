@@ -86,11 +86,19 @@ After a change to `.env` on a running server, run `docker compose up -d --wait`.
 
 ## Without an admin key
 
-Write `SHELLY_SECURITY_ADMIN_AUTH=none` in `.env`, with no `SHELLY_SECURITY_ADMIN_API_KEY` line. The web page
-then asks for no key, and in the `curl` commands on this page you leave out the `Authorization` header.
+Write these two lines in `.env`, the first with nothing after the `=`:
 
-**Anybody who reaches the server can use it.** Do this only where something else decides who reaches it: a sign-in
-proxy that is the only way in, or a network where you trust everybody.
+```text
+SHELLY_SECURITY_ADMIN_API_KEY=
+SHELLY_SECURITY_ADMIN_AUTH=none
+```
+
+The web page then asks for no key, and in the `curl` commands on this page you leave out the `Authorization`
+header. Without the first line Compose does not start the server.
+
+**Anybody who reaches the server can use it, and can download a backup that holds the saved passwords.** Do this
+only where something else decides who reaches it: a sign-in proxy that is the only way in, or a network where you
+trust everybody.
 
 - The server refuses requests that another website makes your browser send. A website that points its own name at
   your server's address (DNS rebinding) gets past that check; a sign-in proxy stops it, a closed network does not.
@@ -124,8 +132,8 @@ such as ufw ([Docker's page](https://docs.docker.com/engine/network/packet-filte
   can still reach it ([Docker's page](https://docs.docker.com/engine/network/port-publishing/)).
 
 Then open `http://<your computer>:8080`, or `http://localhost:8080` on the computer itself. With HTTPS, open
-the `https://` address that your certificate or your proxy covers instead. The page asks for the admin key. The
-browser keeps it until you choose **Forget key**.
+the `https://` address that your certificate or your proxy covers instead. With an admin key, the page asks for
+it, and the browser keeps it until you choose **Forget key**.
 
 ## Find your devices
 

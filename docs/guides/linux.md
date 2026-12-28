@@ -128,8 +128,9 @@ use your address and port there.
 Write `SHELLY_SECURITY_ADMIN_AUTH=none` in your file, with no `SHELLY_SECURITY_ADMIN_API_KEY` line. The web page
 then asks for no key, and in the `curl` commands on this page you leave out the `Authorization` header.
 
-**Anybody who reaches the server can use it.** Do this only where something else decides who reaches it: a sign-in
-proxy that is the only way in, or a network where you trust everybody.
+**Anybody who reaches the server can use it, and can download a backup that holds the saved passwords.** Do this
+only where something else decides who reaches it: a sign-in proxy that is the only way in, or a network where you
+trust everybody.
 
 - The server refuses requests that another website makes your browser send. A website that points its own name at
   your server's address (DNS rebinding) gets past that check; a sign-in proxy stops it, a closed network does not.
@@ -167,9 +168,9 @@ HTTP, so the key crosses that network unencrypted.
   `sudo systemctl restart shelly-manager`.
 
 Then open `http://<your computer>:8080`, or `http://localhost:8080` on the computer itself. With HTTPS, open the
-`https://` address that your certificate or your proxy covers instead. The page asks for the admin key. The
-browser keeps it until you choose **Forget key**. If your computer has a firewall, other computers reach the page
-only when the port is open to them.
+`https://` address that your certificate or your proxy covers instead. With an admin key, the page asks for it,
+and the browser keeps it until you choose **Forget key**. If your computer has a firewall, other computers reach
+the page only when the port is open to them.
 
 ## Find your devices
 

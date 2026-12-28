@@ -15,9 +15,11 @@ services:
       - path: .env
         required: false
     environment:
-      # A long random key, set in .env. To run without one, .env says SHELLY_SECURITY_ADMIN_AUTH=none.
-      SHELLY_SECURITY_ADMIN_API_KEY: ${SHELLY_SECURITY_ADMIN_API_KEY:-}
-      # The server refuses to start with neither, and nothing changes the key while it runs.
+      # A long random key, set in .env. To run without one, .env holds this name with an empty value and
+      # SHELLY_SECURITY_ADMIN_AUTH=none. Without the name Compose stops, whatever version TAG names: an
+      # older server knows no refusal of its own.
+      SHELLY_SECURITY_ADMIN_API_KEY: ${SHELLY_SECURITY_ADMIN_API_KEY?set SHELLY_SECURITY_ADMIN_API_KEY in .env to a long random key, or to nothing beside SHELLY_SECURITY_ADMIN_AUTH=none}
+      # Nothing changes the key while the server runs.
       SHELLY_SECURITY_MANAGED_DEPLOYMENT: "true"
       # The port inside the container. PUBLISH_PORT moves the one on your computer.
       SHELLY_SERVER_PORT: "8080"

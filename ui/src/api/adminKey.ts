@@ -15,17 +15,6 @@ const REJECTED_MESSAGE = 'That key was not accepted.'
 // never leave an older stored key in charge; `null` is a deliberate forget.
 let memoryKey: string | null | undefined
 
-// A tab that was open before the key moved to localStorage still holds it for itself: move it over once.
-try {
-  const tabKey = sessionStorage.getItem(STORAGE_NAME)
-  if (tabKey) {
-    if (!localStorage.getItem(STORAGE_NAME)) localStorage.setItem(STORAGE_NAME, tabKey)
-    sessionStorage.removeItem(STORAGE_NAME)
-  }
-} catch {
-  // blocked storage: there is nothing to move to
-}
-
 function readStored(): string | null {
   if (memoryKey !== undefined) return memoryKey
   try {
@@ -63,11 +52,12 @@ export function forgetAdminKey(): void {
   hasStoredKey.value = false
 }
 
-// Another tab saved, forgot or had refused the key: this tab follows.
+// Another tab saved, forgot or had refused the key, or cleared the storage: this tab follows. It reads
+// what is stored now, so a late event does not undo what this tab did since.
 window.addEventListener('storage', (event) => {
-  if (event.key !== STORAGE_NAME) return
-  memoryKey = event.newValue
-  hasStoredKey.value = event.newValue !== null
+  if (event.key !== null && event.key !== STORAGE_NAME) return
+  memoryKey = undefined
+  hasStoredKey.value = readStored() !== null
 })
 
 // --- the prompt ---------------------------------------------------------------------------------
