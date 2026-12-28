@@ -53,6 +53,18 @@ type TemplateResponse struct {
 	// StoredSecrets lists the JSON path of every secret the template holds, for example
 	// "wifi.ap.pass". The flags above cannot tell the two Wi-Fi passwords apart.
 	StoredSecrets []string `json:"stored_secrets"`
+	// EveryDevice says whether every device takes all the settings. The list and the read of one
+	// template carry it, for a template of no one model that holds a setting.
+	EveryDevice *configuration.EveryDevice `json:"every_device,omitempty"`
+}
+
+// everyDevice checks a stored template with the service apply uses: only that one holds the login
+// hooks, and the check depends on them.
+func (h *Handler) everyDevice(tmpl *configuration.ServiceConfigTemplate) *configuration.EveryDevice {
+	if h.Service == nil || h.Service.ConfigSvc == nil {
+		return nil
+	}
+	return h.Service.ConfigSvc.ConfigurationSvc.FitEveryDevice(tmpl)
 }
 
 // ListTemplatesResponse represents the response for listing templates
@@ -83,6 +95,7 @@ func (h *Handler) GetNewConfigTemplates(w http.ResponseWriter, r *http.Request) 
 	responses := make([]TemplateResponse, 0, len(templates))
 	for _, tmpl := range templates {
 		resp := templateToResponse(&tmpl)
+		resp.EveryDevice = h.everyDevice(&tmpl)
 		responses = append(responses, resp)
 	}
 
@@ -229,8 +242,10 @@ func (h *Handler) GetNewConfigTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	resp := templateToResponse(template)
+	resp.EveryDevice = h.everyDevice(template)
 	rw.WriteSuccess(w, r, map[string]any{
-		"template": templateToResponse(template),
+		"template": resp,
 	})
 }
 

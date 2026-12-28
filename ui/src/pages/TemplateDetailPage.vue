@@ -64,6 +64,18 @@
         </div>
       </div>
 
+      <!-- Of the saved template, so not beside a form that changes it. -->
+      <div v-if="template.every_device && !editMode" class="card" data-testid="every-device">
+        <h2 class="h2">Every device</h2>
+        <p v-if="template.every_device.check_failed">
+          {{ everyDeviceMark(template.every_device) }}: {{ template.every_device.check_failed }}.
+        </p>
+        <p v-else>{{ everyDeviceMark(template.every_device) }}.</p>
+        <ul v-if="template.every_device.refused.length > 0">
+          <li v-for="refusal in template.every_device.refused" :key="refusal.path">{{ everyDeviceLine(refusal) }}</li>
+        </ul>
+      </div>
+
       <div class="card">
         <div class="header-row">
           <h2 class="h2">Config</h2>
@@ -129,6 +141,7 @@ import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import TemplateDevices from '@/components/templates/TemplateDevices.vue'
 import { usePageError, useLateFailure } from '@/composables/useNotice'
 import { clone, sameValue, savedSecretBaseline, templateSchemaTarget, type ConfigBody } from '@/utils/config-form'
+import { everyDeviceLine, everyDeviceMark } from '@/utils/everyDevice'
 
 const route = useRoute()
 const router = useRouter()

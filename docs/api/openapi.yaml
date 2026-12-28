@@ -80,6 +80,49 @@ components:
         type: string
 
   schemas:
+    # The every_device field of a template (GET /api/v1/config/templates/new and /{id})
+    EveryDevice:
+      type: object
+      description: >-
+        Whether every device takes all the settings of the template. Left out for a device_type
+        template and for a template with no setting. It holds no configured value.
+      properties:
+        fits:
+          type: boolean
+        refused:
+          type: array
+          items:
+            $ref: '#/components/schemas/EveryDeviceRefusal'
+        check_failed:
+          type: string
+          description: Why the check did not run
+
+    EveryDeviceRefusal:
+      type: object
+      properties:
+        path:
+          type: string
+        name:
+          type: string
+        models:
+          type: array
+          items:
+            type: string
+          description: Names of the first generation models that refuse the setting
+        all_first_gen:
+          type: boolean
+          description: Every first generation model refuses it
+        second_gen:
+          type: string
+          enum: [every, some]
+          description: >-
+            "every" second or later generation device refuses it, or only "some" have the part it
+            sets. Left out where all take it.
+        shared:
+          type: string
+          enum: [address, client_id]
+          description: Two devices cannot both hold it
+
     # What the check of one template on one device says (GET /api/v1/config/template-fit)
     TemplateFit:
       type: object
@@ -3129,6 +3172,78 @@ paths:
                               take carries it once; for devices of one generation, nothing below names that
                               type again.
                             additionalProperties: true
+
+  /api/v1/config/templates/new:
+    get:
+      tags: [Templates]
+      summary: List templates
+      operationId: listConfigTemplatesNew
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [global, group, device_type]
+      responses:
+        '200':
+          description: data.templates holds the templates, saved passwords left out
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          templates:
+                            type: array
+                            items:
+                              type: object
+                              additionalProperties: true
+                              properties:
+                                every_device:
+                                  $ref: '#/components/schemas/EveryDevice'
+
+  /api/v1/config/templates/new/{id}:
+    get:
+      tags: [Templates]
+      summary: Get one template
+      operationId: getConfigTemplateNew
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: data.template holds the template, saved passwords left out
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          template:
+                            type: object
+                            additionalProperties: true
+                            properties:
+                              every_device:
+                                $ref: '#/components/schemas/EveryDevice'
+        '404':
+          description: No template with that id
 
   /api/v1/config/template-fit:
     get:

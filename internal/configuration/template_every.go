@@ -1,0 +1,186 @@
+package configuration
+
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// EveryDevice says whether every device takes all the settings of one template.
+type EveryDevice struct {
+	Fits    bool            `json:"fits"`
+	Refused []EveryRefusing `json:"refused"`
+	// CheckFailed says why the check did not run. It holds no stored value.
+	CheckFailed string `json:"check_failed,omitempty"`
+}
+
+// EveryRefusing is one setting that not every device takes: its path, the name the forms give it, and why.
+type EveryRefusing struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+	// Models are the names of the first generation models that refuse it. AllFirstGen says all do.
+	Models      []string `json:"models,omitempty"`
+	AllFirstGen bool     `json:"all_first_gen,omitempty"`
+	// SecondGen is "every", "some" or empty.
+	SecondGen string `json:"second_gen,omitempty"`
+	// Shared is "address" or "client_id" for a setting that two devices cannot both hold.
+	Shared string `json:"shared,omitempty"`
+}
+
+// secondGenParts are the parts only some second generation devices have. The Gen2 check knows no
+// model, so it accepts them.
+var secondGenParts = []string{"relay.", "input.", "light.", "roller.", "network.eth.", "system.device.ble."}
+
+// FitEveryDevice checks a template that is bound to no one model: with the check a send uses, for each
+// first generation model and once for the second generation, and then for what only some second
+// generation devices have and what two devices cannot share. It returns nil for a template of one model
+// and for one that holds no setting.
+func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *EveryDevice {
+	if template.Scope == ScopeDeviceType {
+		return nil
+	}
+	// The errors are not passed on or logged: their text can quote a stored value.
+	failed := func(why string) *EveryDevice {
+		s.logger.WithFields(map[string]any{"template_id": template.ID, "component": "config_service"}).
+			Warn("Could not check a template against every device")
+		return &EveryDevice{Refused: []EveryRefusing{}, CheckFailed: why}
+	}
+
+	var config DeviceConfiguration
+	if json.Unmarshal(template.Config, &config) != nil {
+		return failed("the template cannot be read")
+	}
+	// What a send to a device with only this template would check.
+	raw, err := s.desiredFromLayers([]ConfigLayer{{Name: template.Name, Config: &config}})
+	if err != nil {
+		return failed("the template cannot be read")
+	}
+	desired, err := parseComparableDesiredConfig(string(raw))
+	if err != nil {
+		return failed("the template cannot be read")
+	}
+	held := settingsHeld(desired)
+	if len(held) == 0 {
+		return nil
+	}
+
+	schema := GetDeviceConfigurationSchema("")
+	channels := listChannels(desired)
+	refused := map[string]*EveryRefusing{}
+	entry := func(setting string) *EveryRefusing {
+		if refused[setting] == nil {
+			refused[setting] = &EveryRefusing{Path: setting, Name: settingName(schema, setting, channels)}
+		}
+		return refused[setting]
+	}
+	// under runs one generation's check and returns the settings it refuses, each once.
+	under := func(generation int, model string) ([]string, error) {
+		_, check := s.checkFor(generation, s.loginHooks != nil)
+		paths, checkErr := check(desired, model)
+		var settings []string
+		for _, path := range paths {
+			settings = append(settings, settingsUnder(byChannel(path, channels), held)...)
+		}
+		slices.Sort(settings)
+		return slices.Compact(settings), checkErr
+	}
+
+	models := SupportedDeviceTypeInfos()
+	for _, model := range models {
+		settings, checkErr := under(1, model.DeviceType)
+		if checkErr != nil {
+			return failed("the settings check could not run")
+		}
+		for _, setting := range settings {
+			r := entry(setting)
+			r.Models = append(r.Models, model.Name)
+			r.AllFirstGen = len(r.Models) == len(models)
+		}
+	}
+	second, err := under(2, "")
+	if err != nil {
+		return failed("the settings check could not run")
+	}
+	for _, setting := range second {
+		entry(setting).SecondGen = "every"
+	}
+	for _, setting := range held {
+		ofSome := slices.ContainsFunc(secondGenParts, func(part string) bool { return strings.HasPrefix(setting, part) })
+		if ofSome && !strings.HasSuffix(setting, ".id") && !slices.Contains(second, setting) {
+			entry(setting).SecondGen = "some"
+		}
+	}
+	for setting, why := range oneDeviceOnly(desired) {
+		entry(setting).Shared = why
+	}
+
+	fit := &EveryDevice{Fits: len(refused) == 0, Refused: []EveryRefusing{}}
+	for _, setting := range slices.Sorted(maps.Keys(refused)) {
+		fit.Refused = append(fit.Refused, *refused[setting])
+	}
+	return fit
+}
+
+// settingsHeld are the settings a configuration holds. The Bluetooth switch has no unset form, so a
+// configuration that leaves it out holds it as off.
+func settingsHeld(config *DeviceConfiguration) []string {
+	held := heldSettings(config)
+	s := config.System
+	if s != nil && s.Device != nil && s.Device.BleConfig != nil && !s.Device.BleConfig.Enable {
+		held = slices.DeleteFunc(held, func(setting string) bool { return setting == "system.device.ble.enable" })
+	}
+	return held
+}
+
+// settingsUnder are the settings a refused path stands for: those held under it, or the path itself.
+func settingsUnder(path string, held []string) []string {
+	// A reason, such as "(the mode is roller)", is no part of the setting.
+	plain, _, _ := strings.Cut(path, " (")
+	at := strings.NewReplacer("[", ".", "]", "").Replace(plain)
+	var under []string
+	for _, setting := range held {
+		if strings.HasPrefix(setting, at+".") && !strings.HasSuffix(setting, ".id") {
+			under = append(under, setting)
+		}
+	}
+	if len(under) == 0 {
+		return []string{at}
+	}
+	return under
+}
+
+// oneDeviceOnly are the settings of a configuration that two devices cannot both hold: a fixed address
+// and an MQTT client id.
+func oneDeviceOnly(config *DeviceConfiguration) map[string]string {
+	shared := map[string]string{}
+	set := func(value *string) bool { return value != nil && *value != "" }
+	// An address the DHCP mode leaves unused is no fixed address.
+	address := func(prefix string, mode *string, ip *StaticIPConfig) {
+		if mode != nil && *mode == "static" {
+			shared[prefix+".ipv4mode"] = "address"
+		}
+		if (mode == nil || *mode != "dhcp") && ip != nil && set(ip.IP) {
+			field := ".static_ip.ip"
+			if prefix != "wifi" {
+				field = ".ip.ip"
+			}
+			shared[prefix+field] = "address"
+		}
+	}
+	if w := config.WiFi; w != nil {
+		address("wifi", w.IPv4Mode, w.StaticIP)
+	}
+	if n := config.Network; n != nil {
+		if e := n.Ethernet; e != nil {
+			address("network.eth", e.IPv4Mode, e.StaticIP)
+		}
+		if n.WiFi != nil && n.WiFi.STA != nil {
+			address("network.wifi.sta", n.WiFi.STA.IPv4Mode, n.WiFi.STA.StaticIP)
+		}
+	}
+	if m := config.MQTT; m != nil && set(m.ClientID) {
+		shared["mqtt.id"] = "client_id"
+	}
+	return shared
+}

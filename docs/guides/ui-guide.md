@@ -172,6 +172,30 @@ Location** it adds that the same setting under **Location** works. A saved passw
 value the template holds where no device can take the field. The JSON View shows everything the template holds,
 except other saved passwords and saved action addresses.
 
+#### A base template for every new device
+
+The list of templates has a column **Devices**, and the page of a template has a card **Every device**. It says
+**Fits every device**, or **Does not fit every device** and one line for each setting that some device would refuse,
+with what refuses it. A template made for one model and a template with no setting say nothing. A template that does
+not fit can still be saved and used on the devices that take it.
+
+To make a base template that every new device can take, make a template for all devices or for a group with only
+settings such as these, and read its **Every device** card:
+
+- Wi-Fi: the network name and its password, with DHCP. Give the password with the name. A send that moves a device
+  to another network is refused without one, and the card does not say so.
+- The login, with the user name `admin`. A second-generation device does not take a login change and a move to
+  another network in one send.
+- MQTT: on or off, server, port, user and password. Leave the client ID out.
+- The time server, and time zone and coordinates under **Location** (not under **System Settings** or
+  **Device Settings**).
+- Cloud, eco mode and discoverable.
+
+A fixed address does not fit, because two devices cannot share it. Parts such as a relay, a cover, a light or
+Ethernet do not fit, because some devices do not have them. "Second generation" on the card includes the later
+generations. The card goes by the model, so a device with old firmware can still refuse a setting
+(ginsys/shelly-manager#1107).
+
 #### The devices of a template
 
 The template page (`/templates/:id`) lists every device under **Devices for this template**:

@@ -44,6 +44,7 @@
             <th>Device Type</th>
             <th>Updated</th>
             <th>Secrets</th>
+            <th>Devices</th>
             <th>Actions</th>
           </tr>
         </thead>
@@ -58,6 +59,14 @@
             <td>
               <span v-if="hasSecrets(template)" class="pill warning">has secrets</span>
               <span v-else class="pill">none</span>
+            </td>
+            <td>
+              <span
+                v-if="template.every_device"
+                class="pill"
+                :class="{ warning: !template.every_device.fits }"
+                data-testid="every-device-mark"
+              >{{ everyDeviceMark(template.every_device) }}</span>
             </td>
             <td>
               <div class="actions">
@@ -181,6 +190,7 @@ import ConfigEditor from '@/components/config/ConfigEditor.vue'
 import { clone, sameValue, savedSecretBaseline, templateSchemaTarget, type ConfigBody } from '@/utils/config-form'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useLateFailure, usePageError } from '@/composables/useNotice'
+import { everyDeviceMark } from '@/utils/everyDevice'
 
 const store = useTemplatesStore()
 const reportLate = useLateFailure()
