@@ -301,6 +301,9 @@ func (h *Handler) UpdateNewConfigTemplate(w http.ResponseWriter, r *http.Request
 		}
 		restoreMaskedSecrets(req.Config, &stored)
 		keepOmittedSecrets(req.Config, &stored, removed)
+		for path := range removed {
+			configuration.DropEmptied(req.Config, strings.Split(path, "."))
+		}
 
 		configJSON, err := json.Marshal(req.Config)
 		if err != nil {
@@ -483,8 +486,13 @@ func templateToResponse(tmpl *configuration.ServiceConfigTemplate) TemplateRespo
 
 			resp.StoredSecrets = storedSecretPaths(&config)
 
-			// Redact secrets before returning
-			redactSecrets(&config)
+			// Redact secrets before returning. An empty password holds no secret, and the form has to
+			// show it to offer Remove.
+			for _, slot := range secretSlots(&config) {
+				if slot.get() != "" {
+					slot.set("")
+				}
+			}
 			resp.Config = &config
 		}
 	}

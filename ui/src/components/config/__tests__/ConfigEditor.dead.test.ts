@@ -192,6 +192,57 @@ describe('a template form and a setting no device can take', () => {
     expect(field(o, 'relay.relays.0.icon').exists()).toBe(false)
   })
 
+  const channels = {
+    type: 'array',
+    title: 'Channels',
+    items: group('Channel', {
+      id: { type: 'integer', 'x-applicable': true },
+      name: text('Name', true),
+      label: text('Label', false),
+    }),
+  }
+
+  it('shows a field only in the list entry that holds it', async () => {
+    const o = await open({ relay: { relays: [{ id: 0, label: 'porch' }, { id: 1, name: 'hall' }] } }, {},
+      { ...template, properties: { relay: group('Relay', { relays: channels }) } } as unknown as ConfigSchema)
+
+    expect(removeButton(o, 'relay.relays.0.label').text()).toBe('Remove')
+    expect(field(o, 'relay.relays.1.name').exists()).toBe(true)
+    expect(field(o, 'relay.relays.1.label').exists()).toBe(false)
+  })
+
+  it('offers Remove for an empty saved password, and removes it with a null', async () => {
+    const o = await open({ network: { sta: { pass: '' } } })
+
+    await press(o, 'network.sta.pass')
+
+    expect(o.body.value).toEqual({ network: { sta: { pass: null } } })
+    expect(o.wrapper.find('[data-section="network"]').exists()).toBe(false)
+    expect(o.editor.emitted('update:valid')!.at(-1)![0]).toBe(true)
+  })
+
+  it('shows an empty saved password that apply writes as a field that is not set', async () => {
+    const o = await open({ network: { sta: { pass: '' } } }, {}, { ...template, properties: {
+      network: group('Network', { sta: group('Station', { pass: text('Password', true, { format: 'password' }) }) }),
+    } } as unknown as ConfigSchema)
+
+    expect(field(o, 'network.sta.pass').text()).not.toContain('Override')
+    expect(field(o, 'network.sta.pass').find('[data-action="reset"]').exists()).toBe(false)
+  })
+
+  it('takes no null for a setting that is no password', async () => {
+    const o = await open({ system: { debug: { level: null } } })
+
+    expect(o.editor.emitted('update:valid')!.at(-1)![0]).toBe(false)
+  })
+
+  it('opens no section of a model apply does not support for a saved password alone', async () => {
+    const o = await open({}, { inherited: { network: { sta: { pass: MASK } } } },
+      { ...template, 'x-apply-supported': false })
+
+    expect(header(o, 'network').attributes('aria-expanded')).toBe('false')
+  })
+
   it('writes no password in the text or in a title', async () => {
     const o = await open({ network: { sta: { pass: 'made-up-secret' } } })
 

@@ -472,7 +472,7 @@ export function validateOverrides(
     }
     const value = getAt(overrides, path)
     // A template sends null to remove a saved password of a field apply never writes.
-    if (value === null && !subtreeApplicable(schema)) return
+    if (value === null && schema.format === 'password' && !subtreeApplicable(schema)) return
     const error = validateValue(schema, value)
     if (error) errors[pathKey(path)] = error
   }

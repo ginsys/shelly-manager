@@ -115,7 +115,10 @@ components:
           type: array
           items:
             type: string
-          description: "Where the path is a section: the names of the settings the template holds under it, without values"
+          description: "Where the path is a section: the names of the settings the template holds under it, without values. Left out in already_refused"
+        elsewhere:
+          type: boolean
+          description: "The template holds no value there, and another template or the device's own settings do"
 
     # Common Response Wrapper
     APIResponse:

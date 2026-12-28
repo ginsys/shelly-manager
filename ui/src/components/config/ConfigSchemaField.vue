@@ -17,7 +17,7 @@
       :refusal="refusal"
       @set="(p, v) => emit('set', p, v)"
       @reset="p => emit('reset', p)"
-      @remove="(p, button) => emit('remove', p, button)"
+      @remove="(p, button, secret) => emit('remove', p, button, secret)"
     />
   </fieldset>
 
@@ -40,7 +40,7 @@
       :refusal="refusal"
       @set="(p, v) => emit('set', p, v)"
       @reset="p => emit('reset', p)"
-      @remove="(p, button) => emit('remove', p, button)"
+      @remove="(p, button, secret) => emit('remove', p, button, secret)"
     />
     <p v-if="itemIds.length === 0" class="field-note" data-note="no-items">
       The number of items is set by the device or a template.
@@ -139,7 +139,7 @@
     <p v-if="error" :id="bare ? errorId : undefined" class="field-error" role="alert">{{ error }}</p>
 
     <div v-if="dead || overridden || (!bare && canUseDefault) || keepsSecret || canEmptyList" class="field-actions">
-      <button v-if="dead" type="button" class="link-btn" data-action="remove" :aria-label="`Remove ${label}`" :aria-describedby="`${inputId}-dead`" :disabled="disabled" @click="emit('remove', path, $event.currentTarget as HTMLElement)">Remove</button>
+      <button v-if="dead" type="button" class="link-btn" data-action="remove" :aria-label="`Remove ${label}`" :aria-describedby="`${inputId}-dead`" :disabled="disabled" @click="emit('remove', path, $event.currentTarget as HTMLElement, schema.format === 'password')">Remove</button>
       <button v-if="canEmptyList" type="button" class="link-btn" data-action="empty-list" :disabled="disabled" @click="onEmptyList">Use an empty list</button>
       <button v-if="keepsSecret && !dead" type="button" class="link-btn" data-action="clear-secret" @click="emit('set', path, '')">Clear stored password</button>
       <button v-if="overridden && !dead" type="button" class="link-btn" data-action="reset" :aria-label="bare ? `Reset ${label}` : undefined" :disabled="disabled" @click="onReset">Reset</button>
@@ -201,7 +201,7 @@ const emit = defineEmits<{
   set: [path: ConfigPath, value: any]
   reset: [path: ConfigPath]
   incomplete: [path: ConfigPath, now: boolean]
-  remove: [path: ConfigPath, button: HTMLElement]
+  remove: [path: ConfigPath, button: HTMLElement, secret: boolean]
 }>()
 
 const key = computed(() => pathKey(props.path))
@@ -225,7 +225,9 @@ const isGroup = computed(() => props.schema.type === 'object' && !!props.schema.
 const fields = computed(() => {
   const all = props.schema.properties ?? {}
   if (!isItem(props.path[props.path.length - 1] ?? '')) return all
-  return Object.fromEntries(Object.entries(all).filter(([name]) => name !== 'id'))
+  // In a template form, a setting no device can take shows only in the entry that holds it.
+  return Object.fromEntries(Object.entries(all).filter(([name, field]) => name !== 'id' &&
+    (!props.refusal || subtreeApplicable(field) || holdsAt(props.overrides, props.inherited, [...props.path, name]))))
 })
 
 // A list of objects with an id (relays) is one fieldset per item, each item addressed by its id
@@ -257,7 +259,10 @@ function itemLegend(id: number): string {
 // A list of text values is one value per line, never JSON.
 const isLineList = computed(() => props.schema.type === 'array' && props.schema.items?.type === 'string')
 
-const overridden = computed(() => hasAt(props.overrides, props.path))
+// A template keeps an empty saved password in its body; where apply writes the field it reads as not set.
+const overridden = computed(() => hasAt(props.overrides, props.path) && !(
+  props.layer && props.schema.format === 'password' && subtreeApplicable(props.schema) &&
+  inheritedValue.value === undefined && getAt(props.overrides, props.path) === ''))
 const override = computed(() => getAt(props.overrides, props.path))
 const inheritedValue = computed(() => getAt(props.inherited, props.path))
 // A yes/no field is a choice like a list field, so that "not set", yes and no can each be picked.

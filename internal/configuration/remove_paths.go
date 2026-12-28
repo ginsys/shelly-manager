@@ -114,6 +114,27 @@ func RemovePaths(config *DeviceConfiguration, paths [][]string) {
 	}
 }
 
+// DropEmptied removes each section on the way to path that holds nothing, the innermost first. It is
+// for a field the decoder has already left out, which RemovePaths sees no removal of.
+func DropEmptied(config *DeviceConfiguration, path []string) {
+	dropEmptied(reflect.ValueOf(config), path)
+}
+
+func dropEmptied(v reflect.Value, path []string) {
+	v = reflect.Indirect(v)
+	if len(path) < 2 || v.Kind() != reflect.Struct {
+		return
+	}
+	field, ok := fieldByJSONName(v, path[0])
+	if !ok || field.Kind() != reflect.Pointer || field.IsNil() {
+		return
+	}
+	dropEmptied(field, path[1:])
+	if writesNothing(field.Interface()) {
+		field.SetZero()
+	}
+}
+
 // removeAt reports whether it removed a field below v.
 func removeAt(v reflect.Value, path []string) bool {
 	for v.Kind() == reflect.Pointer {
