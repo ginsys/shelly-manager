@@ -254,9 +254,9 @@ without a key now, first set one and take `SHELLY_SECURITY_ADMIN_AUTH=none` out.
 
 **Then, to run without an admin key**, close port 8080 before you take the key out:
 
-1. Let only your sign-in proxy or the people you trust reach port 8080, with your firewall. Where the proxy and the
-   agent both run on this computer, `SHELLY_SERVER_HOST=127.0.0.1` does it.
-2. Try it from a computer that must not get in: port 8080 does not answer there, or your proxy asks for a sign-in.
+1. Let only your sign-in proxy or the people you trust reach port 8080, with your firewall.
+2. From a computer that must not get in, try both: port 8080 on the server's own address does not answer, and your
+   proxy, if you have one, asks for a sign-in.
 3. Only then write the line of [Without an admin key](#without-an-admin-key), take the
    `SHELLY_SECURITY_ADMIN_API_KEY` line out, and restart.
 
@@ -326,8 +326,8 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
 3. Point the link back at the old version and take its service file. A release that does not know
    `SHELLY_SECURITY_ADMIN_AUTH` needs an admin key: before you go back to one, write a key in
    `SHELLY_SECURITY_ADMIN_API_KEY` in `/etc/shelly-manager/environment`. A release that does not know
-   `SHELLY_SERVER_AGENT_PORT` has no [port for the agent](#the-agents-own-port) and serves it on port 8080, with an
-   admin key only. Set a key, take `SHELLY_SECURITY_ADMIN_AUTH=none` out, and point the agent at an address of port
+   `SHELLY_SERVER_AGENT_PORT` has no [port for the agent](#the-agents-own-port) and serves it on port 8080, only
+   where an admin key is set; the agent keeps its own key. Set a key, take `SHELLY_SECURITY_ADMIN_AUTH=none` out, and point the agent at an address of port
    8080 that it reaches without a sign-in. Where there is none, stop the agent.
 
    ```sh

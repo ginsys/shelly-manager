@@ -228,7 +228,8 @@ without a key now, first set one and take `SHELLY_SECURITY_ADMIN_AUTH=none` out.
 1. Let only your sign-in proxy or the people you trust reach port 8080. With a proxy on the same computer, add
    `PUBLISH_ADDRESS=127.0.0.1` to `.env` and run `docker compose up -d --wait`. That moves port 8080 only, so port
    8081 stays open to your network.
-2. Try it from a computer that must not get in: port 8080 does not answer there, or your proxy asks for a sign-in.
+2. From a computer that must not get in, try both: port 8080 on the server's own address does not answer, and your
+   proxy, if you have one, asks for a sign-in.
 3. Only then write the two lines of [Without an admin key](#without-an-admin-key) and run
    `docker compose up -d --wait`.
 
@@ -333,7 +334,7 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
    `SHELLY_SECURITY_ADMIN_AUTH` needs an admin key: before you go back to one, write a key in
    `SHELLY_SECURITY_ADMIN_API_KEY`. (`v0.7.0-beta.0` would start without one, open to everybody.) A release that
    does not know `SHELLY_SERVER_AGENT_PORT` has no [port for the agent](#the-agents-own-port) and serves it on port
-   8080, with an admin key only. Take the `8081` line out of `compose.override.yaml`, set a key and take
+   8080, only where an admin key is set; the agent keeps its own key. Take the `8081` line out of `compose.override.yaml`, set a key and take
    `SHELLY_SECURITY_ADMIN_AUTH=none` out, and point the agent at an address of port 8080 that it reaches without a
    sign-in. Where there is none, stop the agent.
 

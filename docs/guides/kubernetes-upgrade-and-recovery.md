@@ -103,8 +103,8 @@ know `adminAuth` needs an admin key: before you go back to one, create `shelly-m
 ([Install](kubernetes.md#install), step 3) and set `adminKeySecret: shelly-manager-keys`. A release that does not
 know `agentPort` refuses it: take `agentPort` out in the same change as the older tag. With `adminAuth: none`, also
 set `agent.enabled: false` where you have an `agent` map, or take `adminAuth` out and set an admin key as above. An
-agent outside the cluster goes back to port 8080, which needs an admin key: point it at an address of that port that it
-reaches without a sign-in, or stop it. The older server checks this itself: where it may not use the database, it does
+agent goes back to port 8080, which needs an admin key: let the package's own agent through your NetworkPolicy to that
+port, and point an agent outside the cluster at an address of it that it reaches without a sign-in, or stop it. The older server checks this itself: where it may not use the database, it does
 not become ready. Then restore the backup you made before the upgrade. Everything written after it is lost.
 
 1. [Stop](#stop-change-start). The server does not need to work for this.
