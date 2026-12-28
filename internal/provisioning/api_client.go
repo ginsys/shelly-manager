@@ -2,6 +2,7 @@ package provisioning
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -363,6 +364,70 @@ func (c *APIClient) UpdateTaskStatus(taskID, status string, result map[string]in
 	return nil
 }
 
+// DeviceReport is what a new device said about itself, sent before anything is written to it.
+type DeviceReport struct {
+	MAC        string `json:"mac"`
+	Model      string `json:"model"`
+	Generation int    `json:"generation"`
+}
+
+// The three tries of a device report: the path to the manager can break for a moment when the card joins a
+// device network. With their waits they end within about 20 seconds.
+var reportWaits = []time.Duration{2 * time.Second, 4 * time.Second}
+
+const reportTryLimit = 4 * time.Second
+
+// The ends of a device report that stop a run. Each says that the device got nothing.
+var (
+	ErrManagerUnreachable = errors.New("The agent could not reach the server while it was on the network of the " + //nolint:staticcheck // the page shows it as written
+		"device. Its computer needs a second connection, such as a cable. Nothing was sent to the device.")
+	ErrReportNotTaken = errors.New("The server did not take what the device said. Nothing was sent to the device.") //nolint:staticcheck // the page shows it as written
+)
+
+// ReportDevice tells the manager what the device of a task is, and returns nil only when the manager keeps
+// the task running. A refusal and a canceled task stop at once.
+func (c *APIClient) ReportDevice(ctx context.Context, taskID string, device DeviceReport) error {
+	if !c.registered {
+		return ErrReportNotTaken
+	}
+	req := TaskStatusUpdateRequest{
+		Status:  "in_progress",
+		AgentID: c.agentID,
+		Result:  map[string]interface{}{"device": device},
+	}
+	for try := 0; ; try++ {
+		var response struct {
+			Status string `json:"status"`
+		}
+		tryCtx, cancel := context.WithTimeout(ctx, reportTryLimit)
+		err := c.makeRequestContext(tryCtx, "PUT", fmt.Sprintf("/api/v1/provisioner/tasks/%s/status", taskID), req, &response)
+		cancel()
+		if err == nil {
+			if response.Status != req.Status {
+				return ErrReportNotTaken
+			}
+			return nil
+		}
+		var answer *HTTPError
+		answered := errors.As(err, &answer)
+		if answered && answer.StatusCode != http.StatusRequestTimeout && answer.StatusCode != http.StatusTooManyRequests &&
+			answer.StatusCode < http.StatusInternalServerError {
+			c.dropRegistration(err, http.StatusUnauthorized)
+			return ErrReportNotTaken
+		}
+		if try == len(reportWaits) || ctx.Err() != nil {
+			if answered {
+				return ErrReportNotTaken
+			}
+			return ErrManagerUnreachable
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(reportWaits[try]):
+		}
+	}
+}
+
 // TestConnectivity tests connectivity to the API server
 func (c *APIClient) TestConnectivity() error {
 	var response HealthCheckResponse
@@ -441,6 +506,11 @@ func (c *APIClient) ReportDiscoveredDevices(taskID string, devices []*Discovered
 
 // makeRequest is a helper method to make HTTP requests to the API server
 func (c *APIClient) makeRequest(method, endpoint string, requestBody interface{}, responseBody interface{}) error {
+	return c.makeRequestContext(context.Background(), method, endpoint, requestBody, responseBody)
+}
+
+// makeRequestContext is makeRequest that also ends when ctx does.
+func (c *APIClient) makeRequestContext(ctx context.Context, method, endpoint string, requestBody interface{}, responseBody interface{}) error {
 	url := c.baseURL + endpoint
 
 	// Enhanced logging to show exact URL being called
@@ -462,7 +532,7 @@ func (c *APIClient) makeRequest(method, endpoint string, requestBody interface{}
 		body = bytes.NewBuffer(jsonBody)
 	}
 
-	req, err := http.NewRequest(method, url, body)
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
 		return fmt.Errorf("failed to create HTTP request: %w", err)
 	}

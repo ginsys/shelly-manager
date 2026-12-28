@@ -373,11 +373,11 @@ func (sp *ShellyProvisioner) ConnectToDeviceAP(ctx context.Context, device *Unpr
 	time.Sleep(2 * time.Second)
 
 	// Verify the connection by asking the device what it is
-	generation, err := sp.askGeneration(ctx, device.IP)
+	said, err := sp.askDevice(ctx, device.IP)
 	if err != nil {
 		return fmt.Errorf("device not reachable after connecting to AP: %w", err)
 	}
-	device.Generation = generation
+	device.Generation, device.AnsweredMAC, device.AnsweredModel = said.generation, said.mac, said.model
 
 	sp.logger.WithFields(map[string]any{
 		"component":   "shelly_provisioner",
@@ -565,36 +565,45 @@ func (sp *ShellyProvisioner) RebootDevice(ctx context.Context, device Unprovisio
 // maxDeviceAnswer is the most of a device's answer that is read.
 const maxDeviceAnswer = 64 << 10
 
-// askGeneration asks the device at ip what it is. Every generation answers GET /shelly: the second and
-// later ones with "gen", the first one with "type" and no "gen".
-func (sp *ShellyProvisioner) askGeneration(ctx context.Context, ip string) (int, error) {
+// deviceAnswer is what a device says about itself.
+type deviceAnswer struct {
+	generation int
+	mac, model string
+}
+
+// askDevice asks the device at ip what it is. Every generation answers GET /shelly with "mac": the second
+// and later ones with "gen" and "model", the first one with "type" and no "gen".
+func (sp *ShellyProvisioner) askDevice(ctx context.Context, ip string) (deviceAnswer, error) {
+	var none deviceAnswer
 	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://%s/shelly", ip), nil)
 	if err != nil {
-		return 0, err
+		return none, err
 	}
 
 	resp, err := sp.httpClient.Do(req)
 	if err != nil {
-		return 0, sendError(err)
+		return none, sendError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("device returned status %d", resp.StatusCode)
+		return none, fmt.Errorf("device returned status %d", resp.StatusCode)
 	}
 
 	var about struct {
-		Gen  int    `json:"gen"`
-		Type string `json:"type"`
+		Gen   int    `json:"gen"`
+		Type  string `json:"type"`
+		MAC   string `json:"mac"`
+		Model string `json:"model"`
 	}
 	err = json.NewDecoder(io.LimitReader(resp.Body, maxDeviceAnswer)).Decode(&about)
 	switch {
 	case err == nil && about.Gen >= 2:
-		return about.Gen, nil
+		return deviceAnswer{generation: about.Gen, mac: about.MAC, model: about.Model}, nil
 	case err == nil && about.Type != "":
-		return 1, nil
+		return deviceAnswer{generation: 1, mac: about.MAC, model: about.Type}, nil
 	}
-	return 0, errors.New("the device does not say which generation it is, so no settings were sent")
+	return none, errors.New("the device does not say which generation it is, so no settings were sent")
 }
 
 // errNoAnswer marks a request that got no answer: the device may or may not have acted on it.

@@ -519,6 +519,27 @@ func (h *Handler) PollTasks(w http.ResponseWriter, r *http.Request) {
 	h.responseWriter().WriteSuccess(w, r, response)
 }
 
+// maxDeviceModelLen bounds the model name a device report may hold.
+const maxDeviceModelLen = 64
+
+// deviceReport checks what an agent says a device is and returns what the task keeps of it.
+func deviceReport(said interface{}) (map[string]interface{}, bool) {
+	fields, _ := said.(map[string]interface{})
+	mac, _ := fields["mac"].(string)
+	model, _ := fields["model"].(string)
+	generation, _ := fields["generation"].(float64)
+	if raw, err := hex.DecodeString(mac); err != nil || len(raw) != 6 {
+		return nil, false
+	}
+	if generation < 1 || generation > 9 || generation != float64(int(generation)) {
+		return nil, false
+	}
+	if runes := []rune(model); len(runes) > maxDeviceModelLen {
+		model = string(runes[:maxDeviceModelLen])
+	}
+	return map[string]interface{}{"mac": strings.ToUpper(mac), "model": model, "generation": int(generation)}, true
+}
+
 // taskReport is what the task keeps of a status report, or nil when the report carries neither field.
 func (h *Handler) taskReport(taskID string, result map[string]interface{}, message string) map[string]interface{} {
 	if result == nil && message == "" {
@@ -571,8 +592,19 @@ func (h *Handler) UpdateTaskStatus(w http.ResponseWriter, r *http.Request) {
 	if runes := []rune(req.Error); len(runes) > database.MaxTaskErrorLen {
 		req.Error = string(runes[:database.MaxTaskErrorLen])
 	}
+	report := h.taskReport(taskID, req.Result, req.Error)
+	// The report before the first write says what the device is. It is kept beside the task, and nothing else of it.
+	if said, ok := req.Result["device"]; ok && req.Status == "in_progress" {
+		device, ok := deviceReport(said)
+		if !ok {
+			h.responseWriter().WriteValidationError(w, r,
+				"A device report needs a hardware address of 12 hexadecimal digits and a generation from 1 to 9")
+			return
+		}
+		report = map[string]interface{}{database.TaskDeviceReport: device}
+	}
 	task, err := h.provisionerStore().UpdateTaskStatus(r.Context(), h.provisionerActor(r), taskID, req.Status,
-		h.taskReport(taskID, req.Result, req.Error), time.Now())
+		report, time.Now())
 	if err != nil {
 		h.writeProvisionerError(w, r, err)
 		return

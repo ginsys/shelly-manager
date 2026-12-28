@@ -505,7 +505,7 @@ func TestOneCard_AnErrorCarriesNothingTheDeviceSent(t *testing.T) {
 	assert.NotContains(t, err.Error(), echoed)
 
 	// The first request of a connect goes another way through the code.
-	_, err = sp.askGeneration(context.Background(), target.IP)
+	_, err = sp.askDevice(context.Background(), target.IP)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), echoed)
 

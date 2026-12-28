@@ -21,24 +21,25 @@ import (
 )
 
 // fakeShelly is a Gen1 device on its own network. It keeps every request it gets, as "METHOD path body".
-// answer, when set, answers the requests after /shelly.
+// about answers /shelly; answer, when set, answers the requests after it.
 type fakeShelly struct {
 	server   *httptest.Server
 	mu       sync.Mutex
 	requests []string
+	about    string
 	answer   http.HandlerFunc
 }
 
 func newFakeShelly(t *testing.T) *fakeShelly {
 	t.Helper()
-	d := &fakeShelly{}
+	d := &fakeShelly{about: `{"type":"SHDM-1","mac":"A4CF12112233"}`}
 	d.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		d.mu.Lock()
 		d.requests = append(d.requests, strings.TrimSpace(r.Method+" "+r.URL.Path+" "+string(body)))
 		d.mu.Unlock()
 		if r.URL.Path == "/shelly" {
-			_, _ = w.Write([]byte(`{"type":"SHDM-1"}`))
+			_, _ = w.Write([]byte(d.about))
 			return
 		}
 		if d.answer != nil {
@@ -107,7 +108,7 @@ func agentAtFakes(t *testing.T, devices map[string]*fakeShelly,
 	provisioningManager.SetNetworkInterface(network)
 	provisioningManager.SetDeviceProvisioner(atFakeDevices{shellyProvisioner, devices})
 
-	require.NoError(t, apiClient.RegisterAgent("office", nil, nil))
+	require.NoError(t, apiClient.RegisterAgent(registrationDetails()))
 
 	return func(method, path, body string) (map[string]any, string) {
 		t.Helper()

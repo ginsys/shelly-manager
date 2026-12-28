@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,6 +18,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/provisioning/named"
 	"github.com/ginsys/shelly-manager/internal/redact"
 )
 
@@ -304,14 +306,25 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 		if err := tx.Model(agent).Updates(map[string]interface{}{"last_seen": now, "status": "online"}).Error; err != nil {
 			return err
 		}
+		reads := slices.Contains(agent.Capabilities, named.CapabilityReportsDevice)
+		ownToken := holdsToken(actor.TokenHash, agent.TokenHash)
+		// Only the agent's own poll says that it left a task: the admin key may poll while the agent works.
+		if reads && ownToken {
+			if err := endLeftTasks(tx, agentID, now); err != nil {
+				return err
+			}
+		}
 		var candidates []ProvisioningTask
 		if err := tx.Where("status = ? AND (agent_id = ? OR agent_id = ?)", "pending", "", agentID).
 			Order("priority DESC, created_at, id").Find(&candidates).Error; err != nil {
 			return err
 		}
-		ownToken := holdsToken(actor.TokenHash, agent.TokenHash)
 		var won []uint
 		for _, candidate := range candidates {
+			// A named task waits for an agent that reports the device before it writes to it.
+			if candidate.Type == named.TaskType && !reads {
+				continue
+			}
 			if held, _ := secretsOf(candidate.Config); held && !ownToken {
 				waiting = append(waiting, candidate.TaskID)
 				continue
@@ -336,6 +349,7 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 		for i := range claimed {
 			before := len(claimed[i].Config)
 			dropOutcome(&claimed[i])
+			delete(claimed[i].Config, TaskDeviceReport)
 			if len(claimed[i].Config) == before {
 				continue
 			}
@@ -353,6 +367,39 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 		s.held(waiting)
 	}
 	return claimed, nil
+}
+
+// TaskDeviceReport is the config key of a named task for what its device said, before the first write. It
+// stays through later reports, and a new claim removes it.
+const TaskDeviceReport = "_device"
+
+// endLeftTasks fails the named tasks that the agent took and did not end. An agent runs its tasks one after
+// the other before it asks for more, so one that asks again has left them. A task whose device the agent had
+// read may have sent the Wi-Fi settings; one that was only claimed reached no device. A result that the agent
+// still holds replaces this one.
+func endLeftTasks(tx *gorm.DB, agentID string, now time.Time) error {
+	var left []ProvisioningTask
+	if err := tx.Clauses(forUpdate()).Where("agent_id = ? AND type = ? AND status IN ?", agentID,
+		named.TaskType, []string{"assigned", "in_progress"}).Find(&left).Error; err != nil {
+		return err
+	}
+	for i := range left {
+		dropOutcome(&left[i])
+		if left[i].Config == nil {
+			left[i].Config = map[string]interface{}{}
+		}
+		if left[i].Status == "assigned" {
+			left[i].Config["_error"] = named.NeverReadMessage
+		} else {
+			left[i].Config["_result"] = named.NotKnownResult()
+		}
+		left[i].Status, left[i].UpdatedAt = "failed", now
+		removeSecrets(&left[i])
+		if err := tx.Model(&left[i]).Select("Status", "Config", "UpdatedAt").UpdateColumns(&left[i]).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // UpdateTaskStatus sets a task's status. An agent may update only a task assigned to it: an unassigned

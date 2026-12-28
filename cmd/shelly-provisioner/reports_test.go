@@ -263,9 +263,10 @@ func TestAResultWhoseAnswerWasLostIsSentTwice(t *testing.T) {
 	var reports int
 	lost := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// The report before the first write is the first one; the result is the one after it.
 			if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/status") {
 				reports++
-				if reports == 1 {
+				if reports == 2 {
 					next.ServeHTTP(httptest.NewRecorder(), r)
 					cut(w)
 					return
@@ -286,7 +287,7 @@ func TestAResultWhoseAnswerWasLostIsSentTwice(t *testing.T) {
 	require.Equal(t, "completed", stored["status"], "%v", stored["error"])
 
 	require.NoError(t, pollForTasks(context.Background()))
-	require.Equal(t, 2, reports)
+	require.Equal(t, 3, reports)
 	again, _ := web(http.MethodGet, "/api/v1/provisioning/tasks/"+id, "")
 	delete(stored, "updatedAt")
 	delete(again, "updatedAt")

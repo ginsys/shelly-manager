@@ -18,7 +18,7 @@
           <template #row="{ row }">
             <td><router-link :to="`/provisioning/tasks/${row.id}`" class="link">{{ row.deviceName }}</router-link></td>
             <td><span class="badge">{{ row.taskType }}</span></td>
-            <td><span :class="['status-badge', `status-${row.status}`]">{{ row.status }}</span></td>
+            <td><TaskStatusBadge :task="row" /></td>
             <td>{{ new Date(row.updatedAt).toLocaleString() }}</td>
           </template>
         </DataTable>
@@ -53,6 +53,7 @@ import { useProvisioningStore } from '@/stores/provisioning'
 import DataTable from '@/components/DataTable.vue'
 import StatusDashboard from '@/components/provisioning/StatusDashboard.vue'
 import NewDeviceSetup from '@/components/provisioning/NewDeviceSetup.vue'
+import TaskStatusBadge from '@/components/provisioning/TaskStatusBadge.vue'
 
 const store = useProvisioningStore()
 
@@ -74,10 +75,6 @@ onMounted(() => {
 .card { border: 1px solid #e5e7eb; padding: 16px; border-radius: 8px; background: white; }
 .badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; background: #e5e7eb; }
 .status-badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; }
-.status-pending { background: #fef3c7; color: #92400e; }
-.status-running { background: #dbeafe; color: #1e40af; }
-.status-completed { background: #d1fae5; color: #065f46; }
-.status-failed { background: #fee2e2; color: #991b1b; }
 .status-online { background: #d1fae5; color: #065f46; }
 .status-busy { background: #fef3c7; color: #92400e; }
 .status-offline { background: #f3f4f6; color: #4b5563; }
