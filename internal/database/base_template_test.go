@@ -1,6 +1,8 @@
 package database
 
 import (
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -50,17 +52,74 @@ func checkBaseTemplateMark(t *testing.T, repo *configuration.GormConfigRepositor
 	}
 	first, second := create("made-up a"), create("made-up b")
 
-	previous, err := repo.SetBaseTemplate(first)
+	// The pause holds each judgement open, so that two writers meet.
+	mark := func(id uint) (uint, error) {
+		return repo.SetBaseTemplate(id, func(*configuration.ServiceConfigTemplate, uint) error {
+			time.Sleep(20 * time.Millisecond)
+			return nil
+		})
+	}
+	together := func(one, other func()) {
+		var wg sync.WaitGroup
+		for _, do := range []func(){one, other} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				do()
+			}()
+		}
+		wg.Wait()
+	}
+
+	previous, err := mark(first)
 	require.NoError(t, err)
 	assert.Zero(t, previous)
-	previous, err = repo.SetBaseTemplate(second)
+	previous, err = mark(second)
 	require.NoError(t, err)
 	assert.Equal(t, first, previous)
 	require.NoError(t, repo.ClearBaseTemplate(first))
 	assert.Equal(t, second, marked())
+
+	// Two marks at once, as two servers make them: each names the template it took the mark from.
+	third := create("made-up c")
+	for range 5 {
+		_, err = mark(first)
+		require.NoError(t, err)
+		var fromSecond, fromThird uint
+		together(func() {
+			var failed error
+			fromSecond, failed = mark(second)
+			assert.NoError(t, failed)
+		}, func() {
+			var failed error
+			fromThird, failed = mark(third)
+			assert.NoError(t, failed)
+		})
+		if marked() == third {
+			assert.Equal(t, []uint{first, second}, []uint{fromSecond, fromThird})
+		} else {
+			assert.Equal(t, []uint{third, first}, []uint{fromSecond, fromThird})
+		}
+	}
+
+	// A mark and a delete at once leave no mark on the deleted template.
+	for i := range 5 {
+		gone := create(fmt.Sprintf("made-up gone %d", i))
+		together(func() {
+			if _, failed := mark(gone); failed != nil {
+				assert.ErrorIs(t, failed, configuration.ErrTemplateNotFound)
+			}
+		}, func() {
+			assert.NoError(t, repo.DeleteTemplate(gone))
+		})
+		assert.NotEqual(t, gone, marked())
+	}
+
+	_, err = mark(second)
+	require.NoError(t, err)
 	require.NoError(t, repo.DeleteTemplate(second))
 	assert.Zero(t, marked())
-	_, err = repo.SetBaseTemplate(second)
+	_, err = mark(second)
 	assert.ErrorIs(t, err, configuration.ErrTemplateNotFound)
 }
 

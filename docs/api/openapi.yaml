@@ -732,7 +732,9 @@ components:
           items:
             type: string
         every_device:
-          description: Only on the list and the read of one template.
+          description: >-
+            Only on the list, the read of one template and the answer of marking it as the base
+            template.
           allOf:
             - $ref: '#/components/schemas/EveryDevice'
         base_template:

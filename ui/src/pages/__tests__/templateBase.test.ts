@@ -4,8 +4,10 @@ import { setActivePinia, createPinia } from 'pinia'
 
 // ginsys/shelly-manager#1120: one template is marked as the base template.
 
+const route = vi.hoisted(() => ({ params: { id: '1' } as { id?: string } }))
+
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { id: '1' } }),
+  useRoute: () => route,
   useRouter: () => ({ push: vi.fn() }),
 }))
 
@@ -52,6 +54,7 @@ const page = async (stored: Row) => {
 const card = '[data-testid="every-device"] '
 
 beforeEach(() => {
+  route.params = { id: '1' }
   setActivePinia(createPinia())
   vi.mocked(listDeviceTypes).mockResolvedValue([])
   vi.mocked(getTemplateFit).mockResolvedValue([])
@@ -148,6 +151,33 @@ describe('the base template on the page of one template', () => {
 
     expect(wrapper.find('[data-testid="template-action-error"]').text())
       .toContain('It does not fit every device.')
+  })
+
+  it('reads the template again after a refusal, so the card says what the server found', async () => {
+    base.mark.mockRejectedValue(new Error('It does not fit every device.'))
+    const wrapper = await page(template(1))
+
+    vi.mocked(getTemplate).mockResolvedValue(template(1, { base_refused: ['It does not fit every device.'] }))
+    await wrapper.find(card + '[data-testid="use-base"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find(card + '[data-testid="use-base"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="template-action-error"]').text())
+      .toContain('It does not fit every device.')
+  })
+
+  it('reads nothing when the person has left the page before the mark is written', async () => {
+    let written = () => {}
+    base.mark.mockReturnValue(new Promise(resolve => { written = () => resolve({}) }))
+    const wrapper = await page(template(1))
+
+    await wrapper.find(card + '[data-testid="use-base"]').trigger('click')
+    vi.mocked(getTemplate).mockClear()
+    route.params = {}
+    written()
+    await flushPromises()
+
+    expect(getTemplate).not.toHaveBeenCalled()
   })
 
   it.each([

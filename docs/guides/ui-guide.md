@@ -201,9 +201,11 @@ To make a base template that every new device can take, make a template for all 
 settings such as these, and read its **Every device** card:
 
 - Wi-Fi: the network name and its password, with DHCP. Give the password with the name. A send that moves a device
-  to another network is refused without one, and the card does not say so.
+  to another network is refused without one. **Fits every device** does not say so, but **Use as base template** is
+  off.
 - The login, with the user name `admin` and a password. A first-generation device takes a password of at most
-  50 characters. A second-generation device does not take a login change and a move to another network in one send.
+  50 bytes: 50 plain letters and digits, fewer with letters such as é, which take two. A second-generation device
+  does not take a login change and a move to another network in one send.
 - MQTT: on or off, server, port, user and password. Leave the client ID out.
 - The time server, and time zone and coordinates under **Location** (not under **System Settings** or
   **Device Settings**).
@@ -221,8 +223,8 @@ because some devices do not have them. "Second generation" on the card includes 
 
 The card goes by the template and the model. It cannot see the state of a device, so a send can still refuse:
 
-- on the second generation, a setting that old firmware does not know (a first-generation send leaves it out and
-  names it);
+- on the second generation, a setting that old firmware does not know (on the first generation, a send leaves out
+  and names the ones Shelly Manager knows old firmware lacks, such as eco mode);
 - a setting that does not go with the mode or profile the device is in, such as an input setting on a device that
   is in roller mode;
 - a setting for a part, input or light the device does not report;
