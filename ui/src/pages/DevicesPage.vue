@@ -81,6 +81,7 @@
           type="button"
           class="btn"
           :data-testid="c.testid"
+          :aria-label="store.shownOnly === c.filter ? undefined : `${c.button}: ${c.words}`"
           @click="store.showOnly(store.shownOnly === c.filter ? null : c.filter)"
         >
           {{ c.button }}

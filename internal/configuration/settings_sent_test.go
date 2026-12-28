@@ -3,6 +3,9 @@ package configuration
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,7 +14,7 @@ import (
 )
 
 // ginsys/shelly-manager#1112: every send that wrote, or was confirmed, stores its time, so that an
-// older reading stops counting. A send that stopped before its first write leaves the time alone.
+// older reading stops counting. A send that was refused before the time is stored leaves it alone.
 
 var longAgo = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
@@ -19,31 +22,60 @@ var longAgo = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 // fake device whose writes call onWrite.
 type sendCase struct {
 	name string
-	new  func(t *testing.T) (*ConfigurationService, *mockRepository, func(onWrite func()) error)
+	new  func(t *testing.T) (*ConfigurationService, *mockRepository, sendFunc)
 }
+
+type sendFunc func(onWrite func()) (*ApplyVerifyResult, error)
 
 func sendCases() []sendCase {
 	return []sendCase{
-		{"gen1", func(t *testing.T) (*ConfigurationService, *mockRepository, func(func()) error) {
+		{"gen1", func(t *testing.T) (*ConfigurationService, *mockRepository, sendFunc) {
 			svc, repo := newServiceWithDesiredName(t, "tv-office")
 			dev := newFakeGen1Device()
-			return svc, repo, func(onWrite func()) error {
+			return svc, repo, func(onWrite func()) (*ApplyVerifyResult, error) {
 				dev.onWrite = onWrite
-				_, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHPLG-S")
-				return err
+				return svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHPLG-S")
 			}
 		}},
-		{"gen2", func(t *testing.T) (*ConfigurationService, *mockRepository, func(func()) error) {
+		{"gen2", func(t *testing.T) (*ConfigurationService, *mockRepository, sendFunc) {
 			svc, repo := newGen2Service(t, &DeviceConfiguration{
 				System: &SystemConfiguration{Device: &TypedDeviceConfig{Name: StringPtr("tv-office")}},
 			})
 			dev := fakeGen2DeviceWithChannels()
-			return svc, repo, func(onWrite func()) error {
+			return svc, repo, func(onWrite func()) (*ApplyVerifyResult, error) {
 				dev.onWrite = onWrite
-				_, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SNSW-001X16EU")
-				return err
+				return svc.ApplyDesiredConfig(context.Background(), 1, dev, "SNSW-001X16EU")
 			}
 		}},
+	}
+}
+
+// Without the time of the end of a send, a reading made while it ran would count, so the device
+// stays pending.
+func TestApplyDesiredConfig_StaysPendingWhenTheEndTimeCannotBeStored(t *testing.T) {
+	for _, tc := range sendCases() {
+		for _, fails := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s end time fails %t", tc.name, fails), func(t *testing.T) {
+				_, repo, send := tc.new(t)
+				written := false
+
+				result, err := send(func() {
+					written = true
+					if fails {
+						repo.sentAtErr = errors.New("database is locked")
+					}
+				})
+
+				require.NoError(t, err)
+				require.True(t, written, "nothing was written")
+				assert.Equal(t, !fails, result.ConfigApplied)
+				assert.Equal(t, !fails, repo.devices[1].ConfigApplied)
+				warned := slices.ContainsFunc(result.ApplyResult.Warnings, func(w string) bool {
+					return strings.Contains(w, "time of this send")
+				})
+				assert.Equal(t, fails, warned, result.ApplyResult.Warnings)
+			})
+		}
 	}
 }
 
@@ -54,12 +86,13 @@ func TestApplyDesiredConfig_StoresTheTimeOfTheSendBeforeTheFirstWrite(t *testing
 			repo.devices[1].SettingsSentAt = &longAgo
 			started := time.Now()
 			var atFirstWrite time.Time
-			require.NoError(t, send(func() {
+			_, err := send(func() {
 				if atFirstWrite.IsZero() {
 					atFirstWrite = *repo.devices[1].SettingsSentAt
 				}
-			}))
+			})
 
+			require.NoError(t, err)
 			require.False(t, atFirstWrite.IsZero(), "nothing was written")
 			assert.False(t, atFirstWrite.Before(started), "a send that stops here leaves the old reading standing")
 			assert.True(t, repo.devices[1].SettingsSentAt.After(atFirstWrite), "the end of the send stores its time too")

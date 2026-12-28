@@ -1541,10 +1541,11 @@ paths:
                                       description: >-
                                         The last stored reading against the saved settings, by the
                                         comparison of GET /api/v1/devices/{id}/desired-config.
-                                        Listing contacts no device. Present for a device with saved
-                                        settings that is marked applied and has a reading made
-                                        after its last send, or whose saved settings cannot be
-                                        read.
+                                        Listing contacts no device. Present only for a device with
+                                        saved settings that is marked applied. It then needs a
+                                        reading made after its last send, except where the saved
+                                        settings cannot be read: then it holds reason and no
+                                        read_at, with or without a reading.
                                       properties:
                                         read_at:
                                           type: string
@@ -2567,8 +2568,8 @@ paths:
         '200':
           description: >-
             data holds success, applied_count, failed_count, requires_reboot, unconfirmed,
-            failures (one line for each setting that was not confirmed, where MQTT, CoIoT and
-            the login give one line for the section, and one per read-back
+            failures (one line for each setting that was not confirmed, where on Gen1 MQTT and
+            CoIoT give one line for the section, and so does the login, and one per read-back
             difference, with the setting's name, no secret value), warnings and, on Gen1 where
             settings were left out, not_sent (settings, their names; firmware, where the reading
             names one). unconfirmed is true when a Wi-Fi write changed the station network and

@@ -602,9 +602,10 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 	}
 	// Once more at the end of every send that passed the guard: a reading made while it ran does
 	// not count.
+	var endTimeErr error
 	if begun {
-		if sentErr := s.repo.SetDeviceSettingsSentAt(deviceID, time.Now()); sentErr != nil {
-			s.logger.WithFields(map[string]any{"error": sentErr.Error(), "device_id": deviceID}).
+		if endTimeErr = s.repo.SetDeviceSettingsSentAt(deviceID, time.Now()); endTimeErr != nil {
+			s.logger.WithFields(map[string]any{"error": endTimeErr.Error(), "device_id": deviceID}).
 				Warn("Could not store the time of the send")
 		}
 	}
@@ -630,6 +631,16 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 			return nil, err
 		}
 		return nil, marked(err)
+	}
+
+	// Without the time of the end of the send, a reading made while it ran would count, so the
+	// device is not marked applied.
+	if result.ConfigApplied && endTimeErr != nil {
+		result.ConfigApplied = false
+		if result.ApplyResult != nil {
+			result.ApplyResult.Warnings = append(result.ApplyResult.Warnings,
+				"The time of this send could not be stored; the device stays pending. Send the settings again.")
+		}
 	}
 
 	if result.ConfigApplied {

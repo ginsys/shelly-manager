@@ -165,7 +165,8 @@ type SettingsCheck struct {
 
 // CheckKeptReadings gives the comparison of CompareKeptReading, as a number, for the devices of a
 // list that are marked applied. A device has no entry where no reading made after its last send
-// is stored. It contacts no device, stores nothing and reads the stored readings once.
+// is stored, except where its saved settings cannot be read: that entry says why, reading or not.
+// It contacts no device, stores nothing and reads the stored readings once.
 func (s *Service) CheckKeptReadings(devices []ListedDevice) (map[uint]*SettingsCheck, error) {
 	checks := map[uint]*SettingsCheck{}
 	type pending struct {
@@ -175,10 +176,14 @@ func (s *Service) CheckKeptReadings(devices []ListedDevice) (map[uint]*SettingsC
 	var waiting []pending
 	var ids []uint
 	for _, device := range devices {
-		if !device.ConfigApplied || device.DesiredConfig == "" || device.DesiredConfig == "{}" || device.DesiredConfig == "null" {
+		if !device.ConfigApplied || !hasDesiredConfig(device.DesiredConfig) {
 			continue
 		}
 		desired, err := parseComparableDesiredConfig(device.DesiredConfig)
+		// The parser stops after the first value of a text; the Settings tab reads all of it.
+		if err == nil && !json.Valid([]byte(device.DesiredConfig)) {
+			err = errors.New("the saved settings are not one JSON document")
+		}
 		if err != nil {
 			s.logNotCompared(device.ID, err)
 			checks[device.ID] = &SettingsCheck{Reason: reasonDesired}
