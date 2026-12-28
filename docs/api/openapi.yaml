@@ -108,6 +108,14 @@ components:
           type: string
         name:
           type: string
+        in_template:
+          type: boolean
+          description: The template holds a value at or under the path
+        settings:
+          type: array
+          items:
+            type: string
+          description: "Where the path is a section: the names of the settings the template holds under it, without values"
 
     # Common Response Wrapper
     APIResponse:

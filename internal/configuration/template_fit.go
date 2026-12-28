@@ -24,6 +24,10 @@ type FitDevice struct {
 type FitPath struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
+	// InTemplate says the template holds a value at or under the path; without one, another template or
+	// an override brings the setting. Settings names each one the template holds under a section.
+	InTemplate bool     `json:"in_template"`
+	Settings   []string `json:"settings,omitempty"`
 }
 
 // TemplateFit says how one template goes with one device.
@@ -68,6 +72,7 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 
 	// The chain is read here and not with GetDeviceTemplates, which leaves an unreadable template out.
 	var with, without []ConfigLayer
+	var own []string
 	for _, id := range ids {
 		tmpl := template
 		if id != template.ID {
@@ -89,6 +94,8 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 		with = append(with, layer)
 		if id != template.ID {
 			without = append(without, layer)
+		} else {
+			own = heldSettings(&config)
 		}
 	}
 	if record.Overrides != "" && json.Unmarshal([]byte(record.Overrides), &DeviceConfiguration{}) != nil {
@@ -155,7 +162,7 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 
 	names := GetDeviceConfigurationSchema("")
 	for _, path := range after {
-		named := FitPath{Path: path, Name: settingName(names, path)}
+		named := fitPath(names, path, own)
 		if slices.Contains(before, path) {
 			fit.AlreadyRefused = append(fit.AlreadyRefused, named)
 		} else {
@@ -163,6 +170,63 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 		}
 	}
 	return fit, nil
+}
+
+// fitPath names a refused path, and what of it is among the settings held. It gives names only, never
+// a value.
+func fitPath(schema map[string]interface{}, path string, held []string) FitPath {
+	named := FitPath{Path: path, Name: settingName(schema, path)}
+	at := strings.NewReplacer("[", ".", "]", "").Replace(path)
+	for _, setting := range held {
+		switch {
+		case setting == at:
+			named.InTemplate = true
+		case strings.HasPrefix(setting, at+"."):
+			named.InTemplate = true
+			named.Settings = append(named.Settings, settingName(schema, setting))
+		}
+	}
+	return named
+}
+
+// heldSettings are the paths of the values a configuration holds, sorted, with a list entry by its
+// position. An entry's id says which entry it is and is no setting.
+func heldSettings(config *DeviceConfiguration) []string {
+	var tree map[string]any
+	raw, err := json.Marshal(config)
+	if err != nil || json.Unmarshal(raw, &tree) != nil {
+		return nil
+	}
+	var held []string
+	var walk func(path string, value any)
+	walk = func(path string, value any) {
+		switch node := value.(type) {
+		case nil:
+		case map[string]any:
+			for key, child := range node {
+				walk(strings.TrimPrefix(path+"."+key, "."), child)
+			}
+		case []any:
+			if len(node) == 0 {
+				held = append(held, path)
+				return
+			}
+			for i, child := range node {
+				entry, ok := child.(map[string]any)
+				if !ok {
+					held = append(held, path)
+					return
+				}
+				delete(entry, "id")
+				walk(fmt.Sprintf("%s.%d", path, i), entry)
+			}
+		default:
+			held = append(held, path)
+		}
+	}
+	walk("", tree)
+	slices.Sort(held)
+	return held
 }
 
 // settingName is the name the forms give a path, such as "MQTT Settings › Port", with the number of

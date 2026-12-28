@@ -46,7 +46,8 @@
             :title="off"
             @click="add(row)"
           >{{ row.name }}</button>
-          <span v-if="notes(row).length" :id="`template-why-${row.id}`" class="why">{{ notes(row).join('. ') }}</span>
+          <span v-if="notes(row).length" :id="`template-why-${row.id}`" class="why">{{ notes(row).join(' ') }}</span>
+          <router-link v-if="row.blocked.length" :to="`/templates/${row.id}`" class="why" data-testid="open-template">Open the template</router-link>
         </li>
       </ul>
     </div>

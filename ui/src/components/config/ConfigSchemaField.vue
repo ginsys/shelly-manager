@@ -14,8 +14,10 @@
       :sources="sources"
       :layer="layer"
       :errors="errors"
+      :refusal="refusal"
       @set="(p, v) => emit('set', p, v)"
       @reset="p => emit('reset', p)"
+      @remove="(p, button) => emit('remove', p, button)"
     />
   </fieldset>
 
@@ -35,8 +37,10 @@
       :sources="sources"
       :layer="layer"
       :errors="errors"
+      :refusal="refusal"
       @set="(p, v) => emit('set', p, v)"
       @reset="p => emit('reset', p)"
+      @remove="(p, button) => emit('remove', p, button)"
     />
     <p v-if="itemIds.length === 0" class="field-note" data-note="no-items">
       The number of items is set by the device or a template.
@@ -49,7 +53,7 @@
       <div class="field-head">
         <label :for="inputId">{{ label }}</label>
         <span v-if="overridden" class="tag override">Override</span>
-        <span v-if="readOnly" class="tag readonly-tag">Not applied</span>
+        <span v-if="readOnly && !dead" class="tag readonly-tag">Not applied</span>
       </div>
       <p v-if="notOn" :id="noteId" class="field-not-on" data-note="not-on">{{ notOn }}</p>
       <p v-if="schema.description" class="field-hint">{{ schema.description }}</p>
@@ -130,13 +134,15 @@
       Inherited: {{ schema.format === 'password' ? '••••' : inheritedText }}<span v-if="source"> from {{ source }}</span>
     </p>
     <p v-if="clearsSecret" class="field-note" data-note="clears-secret">The stored password is removed when you save.</p>
-    <p v-if="readOnly" class="field-note">Apply cannot write this field to the device yet.</p>
+    <p v-if="readOnly && !dead" class="field-note">Apply cannot write this field to the device yet.</p>
+    <p v-if="dead" :id="`${inputId}-dead`" class="field-dead" data-note="dead">{{ deadText }}</p>
     <p v-if="error" :id="bare ? errorId : undefined" class="field-error" role="alert">{{ error }}</p>
 
-    <div v-if="overridden || (!bare && canUseDefault) || keepsSecret || canEmptyList" class="field-actions">
+    <div v-if="dead || overridden || (!bare && canUseDefault) || keepsSecret || canEmptyList" class="field-actions">
+      <button v-if="dead" type="button" class="link-btn" data-action="remove" :aria-label="`Remove ${label}`" :aria-describedby="`${inputId}-dead`" :disabled="disabled" @click="emit('remove', path, $event.currentTarget as HTMLElement)">Remove</button>
       <button v-if="canEmptyList" type="button" class="link-btn" data-action="empty-list" :disabled="disabled" @click="onEmptyList">Use an empty list</button>
-      <button v-if="keepsSecret" type="button" class="link-btn" data-action="clear-secret" @click="emit('set', path, '')">Clear stored password</button>
-      <button v-if="overridden" type="button" class="link-btn" data-action="reset" :aria-label="bare ? `Reset ${label}` : undefined" :disabled="disabled" @click="onReset">Reset</button>
+      <button v-if="keepsSecret && !dead" type="button" class="link-btn" data-action="clear-secret" @click="emit('set', path, '')">Clear stored password</button>
+      <button v-if="overridden && !dead" type="button" class="link-btn" data-action="reset" :aria-label="bare ? `Reset ${label}` : undefined" :disabled="disabled" @click="onReset">Reset</button>
       <button v-if="!bare && canUseDefault" type="button" class="link-btn" data-action="use-default" @click="onUseDefault">
         Use default ({{ formatValue(schema.default) }})
       </button>
@@ -152,6 +158,7 @@ import {
   formatValue,
   getAt,
   hasAt,
+  holdsAt,
   isItem,
   itemKey,
   listIds,
@@ -180,6 +187,9 @@ interface Props {
   bare?: boolean
   // True while a save runs: what is typed then would be lost.
   disabled?: boolean
+  // In a template form, who cannot take a setting apply never writes there: the field says so and
+  // offers Remove. Absent elsewhere.
+  refusal?: string
   // What is saved on this device at this place.
   saved?: unknown
   // True while the page counts this line's box as holding no complete number.
@@ -191,6 +201,7 @@ const emit = defineEmits<{
   set: [path: ConfigPath, value: any]
   reset: [path: ConfigPath]
   incomplete: [path: ConfigPath, now: boolean]
+  remove: [path: ConfigPath, button: HTMLElement]
 }>()
 
 const key = computed(() => pathKey(props.path))
@@ -257,6 +268,14 @@ const source = computed(() => {
 })
 const readOnly = computed(() => !subtreeApplicable(props.schema))
 const off = computed(() => readOnly.value || !!props.disabled)
+const dead = computed(() => !!props.refusal && readOnly.value && holdsAt(props.overrides, props.inherited, props.path))
+// The settings under Location do what these no longer can.
+const deadText = computed(() => {
+  const text = `${props.refusal} The template cannot be used until you remove it.`
+  return /^system\.(device\.tz|location\.)/.test(key.value)
+    ? `${text} The same setting under Location works.`
+    : text
+})
 // A list the form cannot split into items is one JSON box, which shows the errors of what is in it.
 const error = computed(() => {
   if (props.errors[key.value] !== undefined) return props.errors[key.value]
@@ -470,6 +489,7 @@ function onJsonInput(text: string) {
 .field-hint, .field-inherited, .field-note { color: #64748b; }
 .field-not-on { font-size: 12px; margin: 0; color: #92400e; }
 .field-error { color: #b91c1c; }
+.field-dead { font-size: 12px; margin: 0; color: #92400e; }
 .field-actions { display: flex; gap: 12px; }
 .link-btn { border: none; background: none; padding: 0; color: #2563eb; cursor: pointer; font-size: 12px; }
 .link-btn:hover { text-decoration: underline; }

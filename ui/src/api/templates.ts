@@ -158,6 +158,9 @@ export async function deleteTemplate(id: number | string): Promise<void> {
 export interface TemplateFitSetting {
   path: string
   name: string
+  // The template holds a value at or under the path; settings names each one under a section.
+  in_template: boolean
+  settings?: string[]
 }
 
 // What the check of one template on one device says.

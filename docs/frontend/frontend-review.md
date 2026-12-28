@@ -293,6 +293,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   only the relays and fields changed. It offers no add or remove: the schema fixes no length. A list
   whose items share an id stays one JSON box. A save the server refuses shows each field error under
   its field. The template detail page is unchanged.
+- **A template form offers what Apply can write** (ginsys/shelly-manager#1105): `offeredSections` in
+  `utils/config-form.ts` drops every other field the schema marks, unless the template holds a value there, which
+  the field then offers to **Remove**. The override editor of a device is unchanged.
 - **The devices of a template** (ginsys/shelly-manager#1056): the template page
   (`components/templates/TemplateDevices.vue`) lists the devices by name in four groups (uses it, can take
   it, cannot take it, could not be checked), from `GET /config/template-fit`. The operator ticks devices and
