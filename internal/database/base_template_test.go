@@ -31,8 +31,37 @@ func checkBaseTemplateStep(t *testing.T, targets []upgradeTarget) {
 			assertEveryStepRecordedOnce(t, cfg)
 			assert.True(t, openTarget(t, cfg).Migrator().HasTable("base_templates"))
 			require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), before, time.Minute))
+			checkBaseTemplateMark(t, configuration.NewGormConfigRepository(openTarget(t, cfg), testLogger(t)))
 		})
 	}
+}
+
+// The mark is written, moved and deleted with each provider's own SQL.
+func checkBaseTemplateMark(t *testing.T, repo *configuration.GormConfigRepository) {
+	create := func(name string) uint {
+		template := &configuration.ServiceConfigTemplate{Name: name, Scope: "global", Config: []byte(`{}`)}
+		require.NoError(t, repo.CreateTemplate(template))
+		return template.ID
+	}
+	marked := func() uint {
+		id, err := repo.BaseTemplateID()
+		require.NoError(t, err)
+		return id
+	}
+	first, second := create("made-up a"), create("made-up b")
+
+	previous, err := repo.SetBaseTemplate(first)
+	require.NoError(t, err)
+	assert.Zero(t, previous)
+	previous, err = repo.SetBaseTemplate(second)
+	require.NoError(t, err)
+	assert.Equal(t, first, previous)
+	require.NoError(t, repo.ClearBaseTemplate(first))
+	assert.Equal(t, second, marked())
+	require.NoError(t, repo.DeleteTemplate(second))
+	assert.Zero(t, marked())
+	_, err = repo.SetBaseTemplate(second)
+	assert.ErrorIs(t, err, configuration.ErrTemplateNotFound)
 }
 
 func TestUpgrade_BaseTemplate(t *testing.T) {
