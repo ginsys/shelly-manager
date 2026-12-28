@@ -133,9 +133,9 @@ reads with the saved settings. It changes nothing on a device. It tries the logi
 configured one, as a search does, and it asks you for none. A device that answers counts as seen; one that does not is
 not marked offline.
 
-The page shows how far the check is, and the list reloads when it ends. The line then says how many devices were checked
-and how many could not be checked. Somebody who leaves the page and comes back sees the same. A check and a search do
-not run at the same time.
+The page shows how far the check is, and the list reloads when it ends. The line then says when the check finished, how
+many of the devices it checked and how many it could not. Somebody who leaves the page and comes back sees the same. A
+check and a search do not run at the same time, and the page says when one did not start for that reason.
 
 Where the check could not read a device, the **Saved settings** column says why, until a later reading of the device:
 
