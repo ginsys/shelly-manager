@@ -6,7 +6,7 @@ import { applyViewOf } from '@/api/bulkApply'
 // ginsys/shelly-manager#1107: a setting the device does not report is not sent, and the page says so.
 const THREE = { settings: ['Eco mode', 'Discoverable', 'CoIoT'], firmware: '1.5.6' }
 const BEFORE = 'This device does not have these settings, so they are not sent: Eco mode, Discoverable, CoIoT. ' +
-  'Its firmware is 1.5.6; a newer one may have them. Or take them out of the template.'
+  "Its firmware is 1.5.6; a newer one may have them. Or take them out of the template or this device's own settings."
 const AFTER = BEFORE.replace('are not sent', 'were not sent')
 
 describe('settings the device does not have (ginsys/shelly-manager#1107)', () => {
@@ -18,7 +18,7 @@ describe('settings the device does not have (ginsys/shelly-manager#1107)', () =>
   it('speaks of one setting as one, and without a firmware version', () => {
     expect(notSentWords({ settings: ['Eco mode'] }, false)).toBe(
       'This device does not have this setting, so it is not sent: Eco mode. ' +
-      'A newer firmware may have it. Or take it out of the template.')
+      "A newer firmware may have it. Or take it out of the template or this device's own settings.")
   })
 
   it('says nothing where nothing was left out', () => {

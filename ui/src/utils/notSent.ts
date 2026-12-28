@@ -12,5 +12,5 @@ export function notSentWords(notSent: NotSent | null | undefined, sent: boolean)
     ? `Its firmware is ${notSent!.firmware}; a newer one may have ${it}.`
     : `A newer firmware may have ${it}.`
   return `This device does not have ${one ? 'this setting' : 'these settings'}, so ${were} not sent: ` +
-    `${names.join(', ')}. ${newer} Or take ${it} out of the template.`
+    `${names.join(', ')}. ${newer} Or take ${it} out of the template or this device's own settings.`
 }
