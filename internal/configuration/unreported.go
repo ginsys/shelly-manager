@@ -120,11 +120,12 @@ func readingOf(raw json.RawMessage) map[string]json.RawMessage {
 	return doc
 }
 
-// unreportedExcept is the choice of withoutUnreported without the settings under a refused path.
+// unreportedExcept is the choice of withoutUnreported without the settings a refused path touches.
 func unreportedExcept(refused []string) *NotSent {
 	only := &NotSent{}
+	under := func(path, parent string) bool { return path == parent || strings.HasPrefix(path, parent+".") }
 	for _, s := range unreportedSettings {
-		if !slices.ContainsFunc(refused, func(r string) bool { return s.path == r || strings.HasPrefix(s.path, r+".") }) {
+		if !slices.ContainsFunc(refused, func(r string) bool { return under(s.path, r) || under(r, s.path) }) {
 			only.paths = append(only.paths, s.path)
 		}
 	}
