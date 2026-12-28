@@ -78,6 +78,9 @@ in `.env` changes nothing: `SHELLY_SERVER_PORT` (8080 inside the container), `SH
 | `SHELLY_SECURITY_AGENT_API_KEY` | a second key, for [the Wi-Fi agent](wifi-agent.md). Use another value than the admin key |
 | `SHELLY_SECURITY_METRICS_API_KEY` | opens the Prometheus address, which is closed without it |
 
+This page writes 8080 for the web page's port. If you set `PUBLISH_PORT`, use yours in its place, in the commands
+and in the steps.
+
 The file runs the server as a [managed deployment](../security/SECURITY_SECRETS.md#managed-deployment): it
 does not start without an admin key, unless you say there is none, and you change the key in `.env`, not on the
 web page.
@@ -223,12 +226,12 @@ without a key now, first set one and take `SHELLY_SECURITY_ADMIN_AUTH=none` out.
 5. Run `docker compose up -d --wait`.
 6. Point [the agent](wifi-agent.md) at `https://<your computer>:8081`.
 
-**Then, to run without an admin key**, close port 8080 before you take the key out:
+**Then, to run without an admin key**, close the web page's port before you take the key out:
 
-1. Let only your sign-in proxy or the people you trust reach port 8080. With a proxy on the same computer, add
-   `PUBLISH_ADDRESS=127.0.0.1` to `.env` and run `docker compose up -d --wait`. That moves port 8080 only, so port
-   8081 stays open to your network.
-2. From a computer that must not get in, try both: port 8080 on the server's own address does not answer, and your
+1. Let only your sign-in proxy or the people you trust reach the web page's port: 8080, or your `PUBLISH_PORT`.
+   With a proxy on the same computer, add `PUBLISH_ADDRESS=127.0.0.1` to `.env` and run `docker compose up -d --wait`.
+   That moves the web page's port only, so port 8081 stays open to your network.
+2. From a computer that must not get in, try both: that port on the server's own address does not answer, and your
    proxy, if you have one, asks for a sign-in.
 3. Only then write the two lines of [Without an admin key](#without-an-admin-key) and run
    `docker compose up -d --wait`.

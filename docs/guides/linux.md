@@ -120,8 +120,8 @@ one in `configs` first.
 
 After a change to your file on a running server, run `sudo systemctl restart shelly-manager`.
 
-The `curl` commands on this page use `localhost:8080`. If you set `SHELLY_SERVER_HOST` or `SHELLY_SERVER_PORT`,
-use your address and port there.
+This page writes `localhost:8080`, or port 8080, for the web page. If you set `SHELLY_SERVER_HOST` or
+`SHELLY_SERVER_PORT`, use your address and port in their place, in the commands and in the steps.
 
 ## Without an admin key
 
@@ -252,10 +252,11 @@ without a key now, first set one and take `SHELLY_SECURITY_ADMIN_AUTH=none` out.
 4. Run `sudo systemctl restart shelly-manager`.
 5. Point [the agent](wifi-agent.md) at `https://<your computer>:8081`.
 
-**Then, to run without an admin key**, close port 8080 before you take the key out:
+**Then, to run without an admin key**, close the web page's port before you take the key out:
 
-1. Let only your sign-in proxy or the people you trust reach port 8080, with your firewall.
-2. From a computer that must not get in, try both: port 8080 on the server's own address does not answer, and your
+1. Let only your sign-in proxy or the people you trust reach the web page's port, 8080 or your `SHELLY_SERVER_PORT`,
+   with your firewall.
+2. From a computer that must not get in, try both: that port on the server's own address does not answer, and your
    proxy, if you have one, asks for a sign-in.
 3. Only then write the line of [Without an admin key](#without-an-admin-key), take the
    `SHELLY_SECURITY_ADMIN_API_KEY` line out, and restart.
