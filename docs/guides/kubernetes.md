@@ -11,7 +11,9 @@ This works from the first release that publishes the package `oci://ghcr.io/gins
 - [All parameters](kubernetes-parameters.md)
 - [Upgrade, back up and restore](kubernetes-upgrade-and-recovery.md)
 
-The commands below use the namespace `shelly-manager`, and `vX.Y.Z` for the version you install.
+This page uses the namespace `shelly-manager`, also as the second part of names such as
+`shelly-manager.shelly-manager.svc`, and `vX.Y.Z` for the version you install. With another namespace, write yours in
+both places.
 
 ## What you need first
 
@@ -278,9 +280,11 @@ agent works only this way.
 them can approve an agent. So switch the port on with your admin key still set (`adminKeySecret`), and set
 `adminAuth: none` **last**: when a NetworkPolicy of your own closes port 8080 and leaves 8081 to your agent, a try
 from another pod gets no answer, and any route of yours asks for a sign-in. Where you run without a key now, first
-set `adminKeySecret` and take `adminAuth: none` out, in one change.
+create the Secret `shelly-manager-keys` ([Install](#install), step 3). Then set `adminKeySecret: shelly-manager-keys`
+and take `adminAuth: none` out, in one change.
 
-To switch it on:
+To switch it on. Where your parameters name a Secret for the certificate or the agent's key already, keep that Secret
+and its name in these steps:
 
 1. Create the agent's key in the Secret `shelly-agent-key`, as in step 2 of [The Wi-Fi agent](#the-wi-fi-agent).
 2. **First** create the certificate of the pod in the Secret `shelly-manager-tls`, or add to the one you have, and
