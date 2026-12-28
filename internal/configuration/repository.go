@@ -64,14 +64,16 @@ func (DbDeviceTag) TableName() string {
 
 // DbDevice contains only the config-related fields we need
 type DbDevice struct {
-	ID            uint      `gorm:"primaryKey"`
-	MAC           string    `gorm:"column:mac"`
-	TemplateIDs   string    `gorm:"column:template_ids"`
-	Overrides     string    `gorm:"column:overrides"`
-	DesiredConfig string    `gorm:"column:desired_config"`
-	ConfigApplied bool      `gorm:"column:config_applied"`
-	PendingReboot bool      `gorm:"column:pending_reboot"`
-	UpdatedAt     time.Time `gorm:"column:updated_at"`
+	ID            uint   `gorm:"primaryKey"`
+	MAC           string `gorm:"column:mac"`
+	TemplateIDs   string `gorm:"column:template_ids"`
+	Overrides     string `gorm:"column:overrides"`
+	DesiredConfig string `gorm:"column:desired_config"`
+	ConfigApplied bool   `gorm:"column:config_applied"`
+	PendingReboot bool   `gorm:"column:pending_reboot"`
+	// SettingsSentAt is the time of the last send of the saved settings.
+	SettingsSentAt *time.Time `gorm:"column:settings_sent_at"`
+	UpdatedAt      time.Time  `gorm:"column:updated_at"`
 }
 
 func (DbDevice) TableName() string {
@@ -255,14 +257,15 @@ func (r *GormConfigRepository) GetDevice(id uint) (*ServiceDevice, error) {
 	}
 
 	return &ServiceDevice{
-		ID:            dbDevice.ID,
-		MAC:           dbDevice.MAC,
-		TemplateIDs:   dbDevice.TemplateIDs,
-		Overrides:     dbDevice.Overrides,
-		DesiredConfig: dbDevice.DesiredConfig,
-		ConfigApplied: dbDevice.ConfigApplied,
-		PendingReboot: dbDevice.PendingReboot,
-		UpdatedAt:     dbDevice.UpdatedAt,
+		ID:             dbDevice.ID,
+		MAC:            dbDevice.MAC,
+		TemplateIDs:    dbDevice.TemplateIDs,
+		Overrides:      dbDevice.Overrides,
+		DesiredConfig:  dbDevice.DesiredConfig,
+		ConfigApplied:  dbDevice.ConfigApplied,
+		PendingReboot:  dbDevice.PendingReboot,
+		SettingsSentAt: dbDevice.SettingsSentAt,
+		UpdatedAt:      dbDevice.UpdatedAt,
 	}, nil
 }
 
@@ -485,6 +488,15 @@ func (r *GormConfigRepository) SetDevicePendingReboot(deviceID uint, pending boo
 	return nil
 }
 
+// SetDeviceSettingsSentAt stores the time of the last send. It does not move updated_at: the
+// writes of config_applied beside it do that, and a second move would refuse more open edits.
+func (r *GormConfigRepository) SetDeviceSettingsSentAt(deviceID uint, at time.Time) error {
+	if err := r.db.Model(&DbDevice{}).Where("id = ?", deviceID).UpdateColumn("settings_sent_at", at).Error; err != nil {
+		return fmt.Errorf("failed to store the time of the send: %w", err)
+	}
+	return nil
+}
+
 // SetDeviceConfigAppliedIfDesired marks the device applied only while its stored desired
 // configuration still equals desiredConfig, in one UPDATE. It reports whether the flag was set.
 // A template or override edit that landed during an apply changes desired_config, so the
@@ -596,13 +608,14 @@ func dbTemplateToService(t *DbConfigTemplate) *ServiceConfigTemplate {
 
 func dbDeviceToService(d DbDevice) ServiceDevice {
 	return ServiceDevice{ //nolint:staticcheck
-		ID:            d.ID,
-		MAC:           d.MAC,
-		TemplateIDs:   d.TemplateIDs,
-		Overrides:     d.Overrides,
-		DesiredConfig: d.DesiredConfig,
-		ConfigApplied: d.ConfigApplied,
-		PendingReboot: d.PendingReboot,
-		UpdatedAt:     d.UpdatedAt,
+		ID:             d.ID,
+		MAC:            d.MAC,
+		TemplateIDs:    d.TemplateIDs,
+		Overrides:      d.Overrides,
+		DesiredConfig:  d.DesiredConfig,
+		ConfigApplied:  d.ConfigApplied,
+		PendingReboot:  d.PendingReboot,
+		SettingsSentAt: d.SettingsSentAt,
+		UpdatedAt:      d.UpdatedAt,
 	}
 }

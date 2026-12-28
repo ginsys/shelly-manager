@@ -47,6 +47,7 @@ Flow B. Apply the desired configuration (Gen1 and Gen2)
 4. It writes the settings one section at a time, then reads the device back and compares.
 5. It marks the device "applied" only when the read-back matches and the desired configuration did not change meanwhile.
 6. A send to one device goes on when the client leaves. It ends at the latest 110 s after it began, inside a request of 2 minutes (`ApplyDeviceNewConfig`). Where that time ends it after a write had begun and the outcome is not known, the answer is 504 and the device stays pending (`applyOutcomeOpen`).
+7. A send stores its time (`settings_sent_at`) before its first write and again when it ends. Where the first cannot be stored, nothing is written. The stored reading stays, and the device list counts it only where it is newer than that time (`CheckKeptReadings`).
 
 The template page asks the same refusal check of step 3 for every device, and the device page for every template, with a template and without it (a device of another model that does not use it is checked only without; stored data of a device or a template that does not parse, or an unknown generation, ends that device's check, with the reason in its row), from the stored records only (`FitTemplate` in `internal/configuration/template_fit.go`). The side a device has today is its stored desired configuration, which apply sends; the other is built from its templates and overrides, as an add or a remove would store it. It takes the check by the device's stored generation (`checkFor`), which apply takes by its client's.
 Flow C. Drift detection
@@ -55,6 +56,7 @@ Flow C. Drift detection
 2. The scheduler claims each due run with one database update. Only one server copy wins a claim, so a schedule does not run twice.
 3. `BulkDetectDrift` calls `DetectDrift` for each device. That calls `VerifyDesiredConfig`, the same comparison as apply, and changes nothing on the device. A device with no desired configuration is an error, never "no drift". The drift check and the drift report of one device (`service.DetectConfigDrift`, `service.GenerateDeviceDriftReport`) start a 25 s deadline (`singleDriftDeadline`) before the client is set up and end the comparison's device reads at it, so that a silent device is answered before the request ends at 30 s. The setup keeps its own shorter timeouts and is not cut at the deadline. Bulk and scheduled checks have no such deadline.
 4. When a device differs, a notifier (set up in `main.go`) sends a `drift_detected` event to `notification`.
+5. The device list is not such a check and contacts no device: `GET /devices` compares the stored reading of each device of the page with its saved settings (`settings_check`).
 
 Flow D. Import an SMA archive
 

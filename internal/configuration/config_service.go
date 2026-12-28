@@ -61,8 +61,10 @@ type ServiceDevice struct {
 	ConfigApplied bool   `json:"config_applied"`
 	// PendingReboot is set once an apply has written a setting the device only runs after a
 	// reboot, and cleared once that reboot happened.
-	PendingReboot bool      `json:"pending_reboot"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	PendingReboot bool `json:"pending_reboot"`
+	// SettingsSentAt is the time of the last send, nil where none is known.
+	SettingsSentAt *time.Time `json:"settings_sent_at,omitempty"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
 type ConfigRepository interface {
@@ -97,6 +99,8 @@ type ConfigRepository interface {
 	// SetDevicePendingReboot writes the pending-reboot flag with one targeted UPDATE of that
 	// column, so no whole-row device write can race it.
 	SetDevicePendingReboot(deviceID uint, pending bool) error
+	// SetDeviceSettingsSentAt stores the time of a send; a reading made before it does not count.
+	SetDeviceSettingsSentAt(deviceID uint, at time.Time) error
 
 	AddDeviceTag(deviceID uint, tag string) error
 	RemoveDeviceTag(deviceID uint, tag string) error

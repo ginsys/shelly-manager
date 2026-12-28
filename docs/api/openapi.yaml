@@ -1532,7 +1532,35 @@ paths:
                           devices:
                             type: array
                             items:
-                              $ref: '#/components/schemas/Device'
+                              allOf:
+                                - $ref: '#/components/schemas/Device'
+                                - type: object
+                                  properties:
+                                    settings_check:
+                                      type: object
+                                      description: >-
+                                        The last stored reading against the saved settings, by the
+                                        comparison of GET /api/v1/devices/{id}/desired-config.
+                                        Listing contacts no device. Present for a device with saved
+                                        settings that is marked applied and has a reading made
+                                        after its last send, or whose saved settings cannot be
+                                        read.
+                                      properties:
+                                        read_at:
+                                          type: string
+                                          format: date-time
+                                          description: >-
+                                            When the reading was made. Absent where the saved
+                                            settings cannot be read.
+                                        differs:
+                                          type: integer
+                                          description: The number of settings that differ.
+                                        reason:
+                                          type: string
+                                          description: >-
+                                            Present where nothing was compared: a fixed sentence
+                                            that says why. differs is then 0.
+                                      required: [differs]
 
     post:
       tags: [Devices]
@@ -2539,8 +2567,8 @@ paths:
         '200':
           description: >-
             data holds success, applied_count, failed_count, requires_reboot, unconfirmed,
-            failures (one line per write the device did not confirm, where MQTT, CoIoT and the
-            login are each one write of several settings, and one per read-back
+            failures (one line for each setting that was not confirmed, where MQTT, CoIoT and
+            the login give one line for the section, and one per read-back
             difference, with the setting's name, no secret value), warnings and, on Gen1 where
             settings were left out, not_sent (settings, their names; firmware, where the reading
             names one). unconfirmed is true when a Wi-Fi write changed the station network and

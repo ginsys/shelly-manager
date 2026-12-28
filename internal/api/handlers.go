@@ -374,12 +374,18 @@ func (h *Handler) GetDevices(w http.ResponseWriter, r *http.Request) {
 	if start != 0 || end != total {
 		pageDevices = devices[start:end]
 	}
-	// The saved secrets inside Settings, Overrides and DesiredConfig never leave the API.
-	masked := make([]database.Device, len(pageDevices))
-	for i, d := range pageDevices {
-		masked[i] = maskDeviceSecrets(d)
+	// Only the devices of this answer are compared with their stored readings, before the
+	// secrets are masked.
+	checks, err := h.settingsChecks(pageDevices)
+	if err != nil {
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
 	}
-	pageDevices = masked
+	// The saved secrets inside Settings, Overrides and DesiredConfig never leave the API.
+	answer := make([]listedDevice, len(pageDevices))
+	for i, d := range pageDevices {
+		answer[i] = listedDevice{Device: maskDeviceSecrets(d), SettingsCheck: checks[d.ID]}
+	}
 
 	// Build pagination meta
 	totalPages := 1
@@ -405,7 +411,25 @@ func (h *Handler) GetDevices(w http.ResponseWriter, r *http.Request) {
 		TotalCount: intPtr(total),
 	}
 
-	h.responseWriter().WriteSuccessWithMeta(w, r, map[string]interface{}{"devices": pageDevices}, meta)
+	h.responseWriter().WriteSuccessWithMeta(w, r, map[string]interface{}{"devices": answer}, meta)
+}
+
+// listedDevice is a device of the list, with what its stored reading shows of the saved settings.
+type listedDevice struct {
+	database.Device
+	SettingsCheck *configuration.SettingsCheck `json:"settings_check,omitempty"`
+}
+
+// settingsChecks compares the devices with their stored readings. It contacts none of them.
+func (h *Handler) settingsChecks(devices []database.Device) (map[uint]*configuration.SettingsCheck, error) {
+	listed := make([]configuration.ListedDevice, len(devices))
+	for i, d := range devices {
+		listed[i] = configuration.ListedDevice{
+			ID: d.ID, Type: d.Type, Settings: d.Settings, DesiredConfig: d.DesiredConfig,
+			ConfigApplied: d.ConfigApplied, SettingsSentAt: d.SettingsSentAt,
+		}
+	}
+	return h.ConfigService.CheckKeptReadings(listed)
 }
 
 // badDeviceAddress answers an address that configuration.ValidDeviceAddress refuses. It does not

@@ -65,6 +65,8 @@ const (
 	reasonDesired    = "The settings stored here hold something that cannot be compared. The server log says why."
 	reasonReading    = "The reading cannot be compared. The server log says why."
 	reasonGeneration = "The reading does not say which generation the device is."
+	// reasonNothingCompared is for the device list only: the Settings tab shows each line.
+	reasonNothingCompared = "Nothing set here can be compared with a reading."
 )
 
 var errNoGeneration = errors.New("the reading does not say which generation the device is")
@@ -106,34 +108,118 @@ func (s *Service) CompareKeptReading(deviceID uint) (*KeptComparison, error) {
 	}
 	// Only what a read stored is a reading: an edit and a restore leave the row "pending".
 	read := err == nil && stored.SyncStatus == "synced" && stored.LastSynced != nil
-	if read && answer.Reason == "" && rawtext.IsUnreadable(stored.Config) {
-		s.logNotCompared(deviceID, errors.New("the stored reading is unreadable"))
-		answer.Reason = reasonReading
+	if read {
+		answer.ReadAt = stored.LastSynced
+		if answer.Reason == "" {
+			s.compareStored(answer, deviceID, desired, sources, stored.Config, DeviceModel(device.Settings, device.Type))
+		}
 	}
 	if !read || answer.Reason != "" {
 		state := LineNotRead
 		if answer.Reason != "" {
 			state = LineNotChecked
 		}
-		if read {
-			answer.ReadAt = stored.LastSynced
-		}
 		answer.listSet(desired, state, sources)
-		return answer, nil
-	}
-	answer.ReadAt = stored.LastSynced
-
-	_, err = s.compareReading(answer, desired, sources, stored.Config, DeviceModel(device.Settings, device.Type))
-	if err != nil {
-		s.logNotCompared(deviceID, err)
-		answer.Reason = reasonReading
-		if errors.Is(err, errNoGeneration) {
-			answer.Reason = reasonGeneration
-		}
-		answer.Lines, answer.Differs = []ComparisonLine{}, 0
-		answer.listSet(desired, LineNotChecked, sources)
 	}
 	return answer, nil
+}
+
+// compareStored fills answer from a stored reading. Where nothing can be compared, answer says why
+// and holds no line and no difference.
+func (s *Service) compareStored(answer *KeptComparison, deviceID uint, desired *DeviceConfiguration,
+	sources map[string]string, raw json.RawMessage, deviceType string) {
+	var err error
+	if rawtext.IsUnreadable(raw) {
+		err = errors.New("the stored reading is unreadable")
+	} else {
+		_, err = s.compareReading(answer, desired, sources, raw, deviceType)
+	}
+	if err == nil {
+		return
+	}
+	s.logNotCompared(deviceID, err)
+	answer.Reason = reasonReading
+	if errors.Is(err, errNoGeneration) {
+		answer.Reason = reasonGeneration
+	}
+	answer.Lines, answer.Differs = []ComparisonLine{}, 0
+}
+
+// ListedDevice is what CheckKeptReadings needs of one device of the device list.
+type ListedDevice struct {
+	ID             uint
+	Type           string
+	Settings       string
+	DesiredConfig  string
+	ConfigApplied  bool
+	SettingsSentAt *time.Time
+}
+
+// SettingsCheck is what the device list says of a stored reading against the saved settings.
+type SettingsCheck struct {
+	ReadAt  *time.Time `json:"read_at,omitempty"`
+	Differs int        `json:"differs"`
+	// Reason says why nothing was compared. It is one of the fixed sentences of KeptComparison.
+	Reason string `json:"reason,omitempty"`
+}
+
+// CheckKeptReadings gives the comparison of CompareKeptReading, as a number, for the devices of a
+// list that are marked applied. A device has no entry where no reading made after its last send
+// is stored. It contacts no device, stores nothing and reads the stored readings once.
+func (s *Service) CheckKeptReadings(devices []ListedDevice) (map[uint]*SettingsCheck, error) {
+	checks := map[uint]*SettingsCheck{}
+	type pending struct {
+		device  ListedDevice
+		desired *DeviceConfiguration
+	}
+	var waiting []pending
+	var ids []uint
+	for _, device := range devices {
+		if !device.ConfigApplied || device.DesiredConfig == "" || device.DesiredConfig == "{}" || device.DesiredConfig == "null" {
+			continue
+		}
+		desired, err := parseComparableDesiredConfig(device.DesiredConfig)
+		if err != nil {
+			s.logNotCompared(device.ID, err)
+			checks[device.ID] = &SettingsCheck{Reason: reasonDesired}
+			continue
+		}
+		if device.SettingsSentAt == nil {
+			continue
+		}
+		waiting = append(waiting, pending{device, desired})
+		ids = append(ids, device.ID)
+	}
+	if len(waiting) == 0 {
+		return checks, nil
+	}
+
+	var rows []DeviceConfig
+	if err := s.db.Where("device_id IN ?", ids).Order("id").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("failed to get the stored readings: %w", err)
+	}
+	// As GetDeviceConfig does, the first row of a device is its reading.
+	stored := make(map[uint]DeviceConfig, len(rows))
+	for _, row := range rows {
+		if _, seen := stored[row.DeviceID]; !seen {
+			stored[row.DeviceID] = row
+		}
+	}
+	for _, p := range waiting {
+		row, ok := stored[p.device.ID]
+		if !ok || row.SyncStatus != "synced" || row.LastSynced == nil || !row.LastSynced.After(*p.device.SettingsSentAt) {
+			continue
+		}
+		answer := &KeptComparison{}
+		s.compareStored(answer, p.device.ID, p.desired, nil, row.Config, DeviceModel(p.device.Settings, p.device.Type))
+		// Without a difference the list says "In sync", which needs one setting found equal.
+		if answer.Reason == "" && answer.Differs == 0 &&
+			!slices.ContainsFunc(answer.Lines, func(line ComparisonLine) bool { return line.State == LineSame }) {
+			answer.Reason = reasonNothingCompared
+		}
+		checks[p.device.ID] = &SettingsCheck{ReadAt: row.LastSynced, Differs: answer.Differs, Reason: answer.Reason}
+	}
+	return checks, nil
 }
 
 // logNotCompared logs why nothing was compared. A decoder quotes a number that it cannot hold, so

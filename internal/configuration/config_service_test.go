@@ -24,6 +24,7 @@ type mockRepository struct {
 
 	pendingRebootErr error // fails SetDevicePendingReboot
 	setAppliedErr    error // fails SetDeviceConfigApplied only
+	sentAtErr        error // fails SetDeviceSettingsSentAt
 	getDeviceCalls   int
 	afterGetDevice   func(call int) // runs after each GetDevice, to simulate a concurrent edit
 }
@@ -199,6 +200,17 @@ func (m *mockRepository) SetDeviceConfigApplied(deviceID uint, applied bool) err
 		return ErrDeviceNotFound
 	}
 	m.devices[deviceID].ConfigApplied = applied
+	return nil
+}
+
+func (m *mockRepository) SetDeviceSettingsSentAt(deviceID uint, at time.Time) error {
+	if _, ok := m.devices[deviceID]; !ok {
+		return ErrDeviceNotFound
+	}
+	if m.sentAtErr != nil {
+		return m.sentAtErr
+	}
+	m.devices[deviceID].SettingsSentAt = &at
 	return nil
 }
 

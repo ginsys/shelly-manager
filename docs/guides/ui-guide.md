@@ -100,20 +100,28 @@ A new page needs an entry there, or a link from a page that has one.
 The Devices page (`/`) lists every device. Search and the sortable column headers work on all of them, not only on
 the page shown; **Columns** picks what the table shows.
 
-The **Saved settings** column says whether the settings saved in Shelly Manager were sent:
+The **Saved settings** column says whether the settings saved in Shelly Manager were sent, and what the last reading of
+the device showed:
 
-- **Sent to device**: the last send of the saved settings was confirmed. It does not say what the device holds now: a
-  change made on the device itself is not seen here. The **Settings** tab of the device offers **Send to device** where
-  its last reading differs. A device that does not have one of the settings is **Sent to device** too: everything it can
-  take was sent.
 - **Not sent yet**: no send of the saved settings is confirmed. A save of a template or of the device's own settings
   does this only where the device's merged settings change.
+- **Drifted, 2 settings, checked 10 minutes ago**: the last reading differed from the saved settings. The words lead to
+  the device's **Settings** tab, which shows where.
+- **Sent to device, not checked since**: the last send was confirmed, and no reading made after it is stored.
+- **Sent to device, last checked 3 days ago**: the last reading agreed, but it is more than 24 hours old.
+- **Sent to device, not checked**: the last reading could not be compared. The text that shows when you point at the
+  words says why.
+- **In sync, checked 10 minutes ago**: a reading of the last 24 hours agreed with the saved settings.
 - **None**: Shelly Manager has no saved settings for the device.
 
-Where a device reads **Not sent yet**, a line above the table says how many do, with **Show only these**, or **Show only
-this one** where it is one. It clears the search box, so the list holds every device that the line counts. In that view
-the words **Not sent yet** in the **Saved settings** column lead to the device's **Settings** tab, where **Send to
-device** is. **Show all devices** goes back and clears the search box.
+A check is a reading that Shelly Manager stored: a search, a read on the page of one device or a Bulk Import makes one.
+Only a reading made after the last send counts. The list itself reads no device, so a change made on a device shows only
+after the next reading. Passwords, actions, switched-off values and settings that the device lacks are not compared.
+
+Above the table, a line says how many devices are **not sent yet** and how many are **drifted**, each with **Show only
+these**, or **Show only this one** where it is one. The button clears the search box, so the list holds every device that
+the line counts. In that view the words in the **Saved settings** column lead to the device's **Settings** tab, where
+**Send to device** is. **Show all devices** goes back and clears the search box.
 The page reads the list when you open it or return to it, and on **Refresh**.
 
 #### Search for devices

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // ErrUnsupportedGeneration is returned when the device has no apply path. Gen1 devices and
@@ -561,6 +562,11 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
+		// From here a reading made earlier says nothing (ginsys/shelly-manager#1112). The time is
+		// stored before the first write, so that a send that stops half way leaves it too.
+		if sentErr := s.repo.SetDeviceSettingsSentAt(deviceID, time.Now()); sentErr != nil {
+			return sentErr
+		}
 		begun = true
 		return nil
 	})
@@ -593,6 +599,14 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 	result, err := verifier.ApplyAndVerify(ctx, client, desired, deviceType)
 	if lostBeforeWrite {
 		return nil, err
+	}
+	// Once more at the end of every send that passed the guard: a reading made while it ran does
+	// not count.
+	if begun {
+		if sentErr := s.repo.SetDeviceSettingsSentAt(deviceID, time.Now()); sentErr != nil {
+			s.logger.WithFields(map[string]any{"error": sentErr.Error(), "device_id": deviceID}).
+				Warn("Could not store the time of the send")
+		}
 	}
 	// A lock lost during the apply lets another replica write in between: the device writes cannot
 	// be undone, but the other replica's flags are not left standing over a device that may hold

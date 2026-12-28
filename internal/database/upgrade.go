@@ -57,7 +57,23 @@ var upgradeSteps = func() []upgradeStep {
 		{number: 6, name: "one form of a MAC address", run: storeMACsInOneForm},
 		// needs stays 0: an older server only leaves the table alone.
 		{number: 7, name: "last device search", run: createDeviceSearch},
+		// needs stays 0: an older server leaves the column alone.
+		{number: 8, name: "time of the last send", run: createSettingsSentAt},
 	}
+}
+
+// createSettingsSentAt is step 8: the column of the time of the last send. A device that is marked
+// applied gets the time of the upgrade, because it may have been sent since its last reading. The
+// version of the record stays as it is.
+func createSettingsSentAt(db *gorm.DB, _ *logging.Logger) error {
+	if !db.Migrator().HasColumn(&Device{}, "settings_sent_at") {
+		if err := db.Migrator().AddColumn(&Device{}, "SettingsSentAt"); err != nil {
+			return provider.SealOperationError(err)
+		}
+	}
+	return provider.SealOperationError(db.Exec(
+		"UPDATE devices SET settings_sent_at = ? WHERE config_applied = ? AND settings_sent_at IS NULL",
+		time.Now(), true).Error)
 }
 
 // createDeviceSearch is step 7: the row of the last search for devices. Step 1 builds its table on

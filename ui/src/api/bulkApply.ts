@@ -122,7 +122,7 @@ function consequence(status: BulkApplyStatus, stored: boolean | null): string {
       return 'Written to the device and read back equal.' + (stored === null ? unknownStored : '')
     case 'pending':
       return (
-        'Written and read back, but not marked applied.' + (stored === null ? unknownStored : storedPending)
+        'The device holds these settings, but is not marked applied.' + (stored === null ? unknownStored : storedPending)
       )
     case 'unconfirmed':
       return (
@@ -154,7 +154,7 @@ function applyMessage(entry: BulkApplyEntry): string {
   const parts = [entry.not_sent
     ? said
       .replace('Written to the device and read back equal.', 'The other settings match.')
-      .replace('Written and read back, but not marked applied.', 'The other settings match, but the device is not marked applied.')
+      .replace('The device holds these settings, but is not marked applied.', 'The other settings match, but the device is not marked applied.')
     : said]
   if (cause) parts.push(`Cause: ${cause}.`)
   if (entry.failures?.length) parts.push(`Settings: ${entry.failures.join('; ')}.`)

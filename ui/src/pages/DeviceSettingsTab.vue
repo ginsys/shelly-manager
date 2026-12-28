@@ -6,7 +6,7 @@
         {{ changed ? 'Save or discard your changes first.' : 'Send to device is off until the read of the device is done.' }}
       </span>
       <span v-else-if="sendOffered && !changed" class="writes" data-testid="send-writes">
-        {{ store.comparison?.not_sent ? 'Writes everything set here that this device has.' : 'Writes everything set here to the device.' }}
+        Writes everything set here that the device has.
       </span>
       <button
         v-if="sendOffered"

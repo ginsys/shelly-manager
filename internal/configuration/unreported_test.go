@@ -187,6 +187,10 @@ func TestUnreported_TheListIsClosed(t *testing.T) {
 	before, err := json.Marshal(everything)
 	require.NoError(t, err)
 
+	// The mark of a whole answer is the wifi_sta object: a null or a number is none.
+	for _, mark := range []string{`null`, `1`, `[]`, `"home"`} {
+		assert.Nil(t, readingOf(json.RawMessage(`{"wifi_sta":`+mark+`,"name":"n"}`)), "wifi_sta %s", mark)
+	}
 	got, left := withoutUnreported(everything, json.RawMessage(`{"wifi_sta":{},"name":"n","mqtt":{}}`), nil)
 
 	assert.Equal(t, []string{
