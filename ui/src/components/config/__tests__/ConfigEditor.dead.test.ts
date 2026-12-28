@@ -221,15 +221,6 @@ describe('a template form and a setting no device can take', () => {
     expect(o.editor.emitted('update:valid')!.at(-1)![0]).toBe(true)
   })
 
-  it('shows an empty saved password that apply writes as a field that is not set', async () => {
-    const o = await open({ network: { sta: { pass: '' } } }, {}, { ...template, properties: {
-      network: group('Network', { sta: group('Station', { pass: text('Password', true, { format: 'password' }) }) }),
-    } } as unknown as ConfigSchema)
-
-    expect(field(o, 'network.sta.pass').text()).not.toContain('Override')
-    expect(field(o, 'network.sta.pass').find('[data-action="reset"]').exists()).toBe(false)
-  })
-
   it('takes no null for a setting that is no password', async () => {
     const o = await open({ system: { debug: { level: null } } })
 

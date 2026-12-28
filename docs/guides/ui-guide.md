@@ -148,8 +148,8 @@ left. A template made for one model that Apply supports leaves out what Apply ca
 the template holds a value there, the form shows it, says that the template cannot be used until you remove it,
 and has **Remove**. For the time zone under **Device Settings** and the settings under **System Settings ›
 Location** it adds that the same setting under **Location** works. A saved password that is empty counts as a
-value the template holds. The JSON View shows everything the template holds, except saved passwords that are not
-empty.
+value the template holds where no device can take the field. The JSON View shows everything the template holds,
+except other saved passwords.
 
 #### The devices of a template
 
@@ -161,7 +161,8 @@ The template page (`/templates/:id`) lists every device under **Devices for this
 - **Cannot take it**: the template is made for another model, adding it would make Apply refuse a setting it does
   not refuse now, or the device's stored settings give no generation. The line says which, names each setting and
   says what to do: remove it from the template, or complete a half filled in login or leave the login out. Where
-  the template does not hold the setting and another template or the device's own settings do, the line says that.
+  the template does not hold a setting and another template or the device's own settings do, the line says that,
+  but only when this is known for every such setting on the line.
 - **Could not be checked**: a stored record of the device or of one of its templates cannot be read, or the check
   itself fails. The line says which. A device that already uses the template stays under **Uses it** with the same
   line.

@@ -204,9 +204,68 @@ func TestFitTemplate_NamesTheSettingsOfAListEntry(t *testing.T) {
 	raw, err := json.Marshal(fit.Blocked)
 	require.NoError(t, err)
 
-	assert.Contains(t, string(raw), "#1")
+	assert.Contains(t, string(raw), "› Item 0")
 	assert.NotContains(t, string(raw), "made-up-channel")
 	assert.NotContains(t, string(raw), "› ID")
+}
+
+// A list entry is named as the form labels it; where a list pairs no channels, by its place.
+func TestFitTemplate_NamesAListEntryAsTheFormDoes(t *testing.T) {
+	for name, tc := range map[string]struct{ this, want string }{
+		"by its channel": {`{"input":{"inputs":[{"id":1,"mode":"made-up"}]}}`, "› Item 1 › Mode"},
+		"by its place where ids repeat": {
+			`{"input":{"inputs":[{"id":1,"name":"a"},{"id":1,"mode":"made-up"}]}}`, "› Mode #2",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, repo := fitService(ServiceDevice{})
+
+			fit, err := svc.FitTemplate(fitTemplate(t, repo, "this", ScopeGlobal, "", tc.this),
+				FitDevice{ID: 1, Model: "SHIX3-1", Generation: 1})
+
+			require.NoError(t, err)
+			for _, got := range fit.Blocked {
+				if got.Path == "input.inputs[1].mode" {
+					assert.True(t, strings.HasSuffix(got.Name, tc.want), got.Name)
+					return
+				}
+			}
+			t.Errorf("the mode is not refused: %+v", fit.Blocked)
+		})
+	}
+}
+
+// An entry that holds its id only is no cause where another layer holds a setting of the refused list.
+func TestFitTemplate_AnIDAloneIsNoCauseBesideAnotherLayer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		other string
+		held  bool
+	}{
+		"another template holds a setting there": {`{"relay":{"relays":[{"id":0,"name":"made-up"}]}}`, false},
+		"no other layer holds anything there":    {``, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, repo := fitService(ServiceDevice{})
+			if tc.other != "" {
+				first := fitTemplate(t, repo, "other", ScopeGlobal, "", tc.other)
+				repo.devices[1].TemplateIDs = fmt.Sprintf("[%d]", first.ID)
+			}
+			this := `{"system":{"device":{"mode":"roller"}},"relay":{"relays":[{"id":0}]}}`
+
+			fit, err := svc.FitTemplate(fitTemplate(t, repo, "this", ScopeGlobal, "", this),
+				FitDevice{ID: 1, Model: "SHSW-25", Generation: 1})
+
+			require.NoError(t, err)
+			for _, got := range fit.Blocked {
+				if strings.HasPrefix(got.Path, "relay.relays") {
+					assert.Equal(t, tc.held, got.InTemplate, got.Path)
+					assert.Equal(t, !tc.held, got.Elsewhere, got.Path)
+					return
+				}
+			}
+			t.Errorf("the relay list is not refused: %+v", fit.Blocked)
+		})
+	}
 }
 
 // Apply numbers a list entry by its place in the merged list, a template by its place in its own.

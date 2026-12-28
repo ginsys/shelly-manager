@@ -486,12 +486,19 @@ func templateToResponse(tmpl *configuration.ServiceConfigTemplate) TemplateRespo
 
 			resp.StoredSecrets = storedSecretPaths(&config)
 
-			// Redact secrets before returning. An empty password holds no secret, and the form has to
-			// show it to offer Remove.
-			for _, slot := range secretSlots(&config) {
-				if slot.get() != "" {
-					slot.set("")
+			// Redact secrets before returning. An empty password holds no secret: where apply writes the
+			// field on no model, it stays so that the form can offer to remove it. A live one does not, or
+			// a body sent back would clear a password saved meanwhile.
+			var dead []secretSlot
+			for path, slot := range secretSlots(&config) {
+				if !strings.HasPrefix(path, "actions.") && !configuration.ApplyWrites(path) &&
+					slot.present() && slot.get() == "" {
+					dead = append(dead, slot)
 				}
+			}
+			redactSecrets(&config)
+			for _, slot := range dead {
+				slot.put("")
 			}
 			resp.Config = &config
 		}

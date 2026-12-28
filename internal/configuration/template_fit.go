@@ -3,6 +3,7 @@ package configuration
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -128,10 +129,12 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 
 	_, check := s.checkFor(device.Generation, s.loginHooks != nil)
 	// What apply refuses of a configuration, with a list entry by its channel: its place moves between
-	// layers.
+	// layers. paired are the lists named that way.
+	paired := map[string][]int{}
 	refused := func(config *DeviceConfiguration) ([]string, error) {
 		paths, checkErr := check(config, device.Model)
 		channels := listChannels(config)
+		maps.Copy(paired, channels)
 		for i := range paths {
 			paths[i] = byChannel(paths[i], channels)
 		}
@@ -177,8 +180,13 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 
 	names := GetDeviceConfigurationSchema("")
 	for _, path := range after {
-		named := fitPath(names, path, own)
-		named.Elsewhere = !named.InTemplate && fitPath(names, path, others).InTemplate
+		named := fitPath(names, path, own, paired)
+		brought := fitPath(names, path, others, paired)
+		// An entry's id alone is no cause where another layer holds a setting there.
+		if len(named.Settings) == 0 && len(brought.Settings) > 0 {
+			named.InTemplate = false
+		}
+		named.Elsewhere = !named.InTemplate && brought.InTemplate
 		if slices.Contains(before, path) {
 			// Which of a section's settings are refused without the template is not known.
 			named.Settings = nil
@@ -192,10 +200,10 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 
 // fitPath names a refused path, and what of it is among the settings held. It gives names only, never
 // a value.
-func fitPath(schema map[string]interface{}, path string, held []string) FitPath {
+func fitPath(schema map[string]interface{}, path string, held []string, paired map[string][]int) FitPath {
 	// A reason, such as "(the mode is roller)", is no part of the setting.
 	plain, _, _ := strings.Cut(path, " (")
-	named := FitPath{Path: path, Name: settingName(schema, plain) + strings.TrimPrefix(path, plain)}
+	named := FitPath{Path: path, Name: settingName(schema, plain, paired) + strings.TrimPrefix(path, plain)}
 	at := strings.NewReplacer("[", ".", "]", "").Replace(plain)
 	for _, setting := range held {
 		switch {
@@ -205,7 +213,7 @@ func fitPath(schema map[string]interface{}, path string, held []string) FitPath 
 			named.InTemplate = true
 			// An entry's id says which entry it is and is no setting to name.
 			if !strings.HasSuffix(setting, ".id") {
-				named.Settings = append(named.Settings, settingName(schema, setting))
+				named.Settings = append(named.Settings, settingName(schema, setting, paired))
 			}
 		}
 	}
@@ -290,12 +298,12 @@ func heldSettings(config *DeviceConfiguration) []string {
 	return held
 }
 
-// settingName is the name the forms give a path, such as "MQTT Settings › Port", with the number of
-// the channel or entry in a list. A path the schema does not have, such as a key of the Gen1 API,
-// stays as it is.
-func settingName(schema map[string]interface{}, path string) string {
+// settingName is the name the forms give a path, such as "MQTT Settings › Port". An entry of a list
+// paired by channel is "Item" and its channel, as the forms label it; an entry of another list is
+// numbered by its place. A path the schema does not have, such as a key of the Gen1 API, stays as it is.
+func settingName(schema map[string]interface{}, path string, paired map[string][]int) string {
 	node, number := schema, ""
-	var titles []string
+	var keys, titles []string
 	for _, part := range strings.Split(path, ".") {
 		segment, index, indexed := strings.Cut(part, "[")
 		if indexed {
@@ -304,26 +312,29 @@ func settingName(schema map[string]interface{}, path string) string {
 			index, indexed = segment, true
 			segment = ""
 		}
+		if segment != "" {
+			if items, ok := node["items"].(map[string]interface{}); ok {
+				node = items
+			}
+			child, _ := schemaProperties(node)[segment].(map[string]interface{})
+			if child == nil {
+				return path
+			}
+			title, ok := child["title"].(string)
+			if !ok {
+				// The form's own label for a field without a title.
+				title = strings.ToUpper(segment[:1]) + strings.ReplaceAll(segment[1:], "_", " ")
+			}
+			keys, titles = append(keys, segment), append(titles, title)
+			node = child
+		}
 		if n, err := strconv.Atoi(index); indexed && err == nil {
-			number = fmt.Sprintf(" #%d", n+1)
+			if _, byID := paired[strings.Join(keys, ".")]; byID {
+				titles = append(titles, fmt.Sprintf("Item %d", n))
+			} else {
+				number = fmt.Sprintf(" #%d", n+1)
+			}
 		}
-		if segment == "" {
-			continue
-		}
-		if items, ok := node["items"].(map[string]interface{}); ok {
-			node = items
-		}
-		child, _ := schemaProperties(node)[segment].(map[string]interface{})
-		if child == nil {
-			return path
-		}
-		title, ok := child["title"].(string)
-		if !ok {
-			// The form's own label for a field without a title.
-			title = strings.ToUpper(segment[:1]) + strings.ReplaceAll(segment[1:], "_", " ")
-		}
-		titles = append(titles, title)
-		node = child
 	}
 	return strings.Join(titles, " › ") + number
 }
