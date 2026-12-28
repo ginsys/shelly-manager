@@ -309,7 +309,7 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 		reads := slices.Contains(agent.Capabilities, named.CapabilityReportsDevice)
 		ownToken := holdsToken(actor.TokenHash, agent.TokenHash)
 		// Only the agent's own poll says that it left a task: the admin key may poll while the agent works.
-		if reads && ownToken {
+		if ownToken {
 			if err := endLeftTasks(tx, agentID, now); err != nil {
 				return err
 			}
@@ -322,10 +322,12 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 		var won []uint
 		for _, candidate := range candidates {
 			// A named task waits for an agent that reports the device before it writes to it.
-			if candidate.Type == named.TaskType && !reads {
+			isNamed := candidate.Type == named.TaskType
+			if isNamed && !reads {
 				continue
 			}
-			if held, _ := secretsOf(candidate.Config); held && !ownToken {
+			// A task with a password, and a named task, go only to the agent's own poll.
+			if held, _ := secretsOf(candidate.Config); (held || isNamed) && !ownToken {
 				waiting = append(waiting, candidate.TaskID)
 				continue
 			}
@@ -374,9 +376,9 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 const TaskDeviceReport = "_device"
 
 // endLeftTasks fails the named tasks that the agent took and did not end. An agent runs its tasks one after
-// the other before it asks for more, so one that asks again has left them. A task whose device the agent had
-// read may have sent the Wi-Fi settings; one that was only claimed reached no device. A result that the agent
-// still holds replaces this one.
+// the other before it asks for more, so one that asks again has left them. Each may have sent the Wi-Fi
+// settings: an agent from before the device report writes while its task reads assigned. A result that the
+// agent still holds replaces this one.
 func endLeftTasks(tx *gorm.DB, agentID string, now time.Time) error {
 	var left []ProvisioningTask
 	if err := tx.Clauses(forUpdate()).Where("agent_id = ? AND type = ? AND status IN ?", agentID,
@@ -388,11 +390,7 @@ func endLeftTasks(tx *gorm.DB, agentID string, now time.Time) error {
 		if left[i].Config == nil {
 			left[i].Config = map[string]interface{}{}
 		}
-		if left[i].Status == "assigned" {
-			left[i].Config["_error"] = named.NeverReadMessage
-		} else {
-			left[i].Config["_result"] = named.NotKnownResult()
-		}
+		left[i].Config["_result"] = named.NotKnownResult()
 		left[i].Status, left[i].UpdatedAt = "failed", now
 		removeSecrets(&left[i])
 		if err := tx.Model(&left[i]).Select("Status", "Config", "UpdatedAt").UpdateColumns(&left[i]).Error; err != nil {

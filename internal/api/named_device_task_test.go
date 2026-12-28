@@ -7,10 +7,12 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
@@ -312,6 +314,28 @@ func TestCreateTask_BothRoutesCheckTheTypeAndTheNetworkValues(t *testing.T) {
 			}
 		})
 	}
+}
+
+// In strict enrolment a keyless row takes no task, so it says nothing about which agent can take one.
+func TestNamedDeviceTask_InStrictEnrolmentOnlyApprovedAgentsCountForTheUpdateHint(t *testing.T) {
+	db, cleanup := testutil.TestDatabase(t)
+	t.Cleanup(cleanup)
+	_, handler := configRoutesHandlerOn(t, db, "admin-secret", "agent-secret")
+	store := database.NewProvisionerStore(db.GetDB())
+	for id, capabilities := range map[string][]string{"keyless": {named.CapabilityReportsDevice}, "approved": nil} {
+		_, _, err := store.RegisterAgent(t.Context(), database.ProvisionerActor{Privileged: true}, database.ProvisionerAgent{
+			AgentID: id, TokenHash: database.HashAgentToken(id), Capabilities: capabilities,
+			LastSeen: time.Now(), RegisteredAt: time.Now(),
+		}, time.Minute)
+		require.NoError(t, err)
+	}
+	require.NoError(t, db.GetDB().Model(&database.ProvisionerAgent{}).Where("agent_id = ?", "approved").
+		UpdateColumn("enrolment_state", database.EnrolmentApproved).Error)
+	task := &database.ProvisioningTask{Type: named.TaskType, Status: "pending"}
+
+	assert.False(t, handler.waitsForAgentUpdate(t.Context(), task), "open enrolment: the keyless agent can take it")
+	handler.SetAgentEnrolment(config.EnrolmentStrict)
+	assert.True(t, handler.waitsForAgentUpdate(t.Context(), task))
 }
 
 // A named task sets up the device of its network name, so the page names that one and no stored device.

@@ -441,7 +441,8 @@ func (pm *ProvisioningManager) executeProvisioningWorkflow(ctx context.Context, 
 		if step.name == "reboot_device" && settingsSent && errors.Is(err, errNoAnswer) {
 			err = nil
 		}
-		if step.name == "configure_wifi" && errors.Is(err, errNoAnswer) {
+		// A run that was stopped while it waited for the answer knows no more than one that got none.
+		if step.name == "configure_wifi" && (errors.Is(err, errNoAnswer) || errors.Is(err, context.Canceled)) {
 			err = fmt.Errorf("%w; the device may already have the settings, so look for it on your network first", err)
 			result.NotKnown = true
 		}

@@ -9,12 +9,9 @@ const TaskType = "provision_named_device"
 // anything to it. The manager gives a named task to no other agent.
 const CapabilityReportsDevice = "report-device-first"
 
-// What the page says about a task whose end nobody saw, and about one that never reached the device.
-const (
-	NotKnownMessage = "The Wi-Fi settings may have reached the device. Look for the device on your network first. " +
-		"Only if it is not there, set it up again."
-	NeverReadMessage = "The agent asked for new work before it read the device. Nothing was sent to the device."
-)
+// NotKnownMessage is what the page says about a task whose end nobody saw.
+const NotKnownMessage = "The Wi-Fi settings may have reached the device. Look for the device on your network first. " +
+	"Only if it is not there, set it up again."
 
 // NotKnownResult is the result of a task when the Wi-Fi settings may have reached the device and nothing says
 // how that ended.

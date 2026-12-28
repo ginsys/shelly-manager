@@ -250,6 +250,10 @@ func (h *Handler) waitsForAgentUpdate(ctx context.Context, task *database.Provis
 		switch agents[i].State() {
 		case database.EnrolmentPending, database.EnrolmentPreapproved, database.EnrolmentRejected:
 			continue
+		case database.EnrolmentLegacy:
+			if h.strictEnrolment {
+				continue // a keyless agent takes no task there
+			}
 		}
 		if task.AgentID != "" && agents[i].AgentID != task.AgentID {
 			continue

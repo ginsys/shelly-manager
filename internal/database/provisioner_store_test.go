@@ -303,6 +303,14 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 		row.Capabilities = []string{named.CapabilityReportsDevice}
 		_, _, err = s.RegisterAgent(ctx, tokenActor("tok-older"), row, testOfflineAfter)
 		require.NoError(t, err)
+
+		// Without the agent's own token the task waits, with or without a password.
+		var held []string
+		claimed, err = s.OnHeldTasks(func(ids []string) { held = ids }).ClaimTasks(ctx, adminActor, "older", now)
+		require.NoError(t, err)
+		assert.NotContains(t, taskIDs(claimed), "nm-1")
+		assert.Contains(t, held, "nm-1")
+
 		claimed, err = s.ClaimTasks(ctx, tokenActor("tok-older-2"), "older", now)
 		require.NoError(t, err)
 		assert.Contains(t, taskIDs(claimed), "nm-1")
@@ -314,7 +322,9 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 		_, _, err := s.RegisterAgent(ctx, adminActor, row, testOfflineAfter)
 		require.NoError(t, err)
 		register(t, s, adminActor, "busy", "tok-busy", now)
+		register(t, s, adminActor, "downgraded", "tok-downgraded", now) // an older binary under an id that had tasks
 		for id, state := range map[string]struct{ kind, status, agent string }{
+			"lf-older":   {named.TaskType, "assigned", "downgraded"},
 			"lf-claimed": {named.TaskType, "assigned", "left"},
 			"lf-read":    {named.TaskType, "in_progress", "left"},
 			"lf-other":   {"provision_device", "in_progress", "left"},
@@ -338,15 +348,19 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 		_, err = s.ClaimTasks(ctx, tokenActor("tok-left"), "left", now)
 		require.NoError(t, err)
 
-		assert.Equal(t, "failed", stored("lf-claimed").Status)
-		assert.Equal(t, named.NeverReadMessage, stored("lf-claimed").Config["_error"])
-		assert.Equal(t, "failed", stored("lf-read").Status)
-		assert.Equal(t, map[string]interface{}{"not_known": true, "message": named.NotKnownMessage}, stored("lf-read").Config["_result"])
+		notKnown := map[string]interface{}{"not_known": true, "message": named.NotKnownMessage}
 		for _, id := range []string{"lf-claimed", "lf-read"} {
+			assert.Equal(t, "failed", stored(id).Status, id)
+			assert.Equal(t, notKnown, stored(id).Config["_result"], id)
 			assert.NotEqual(t, "home-network-password", stored(id).Config["password"], "%s: an ended task keeps no password", id)
 		}
 		assert.Equal(t, "in_progress", stored("lf-other").Status, "only a named task")
 		assert.Equal(t, "in_progress", stored("lf-theirs").Status, "only the agent's own")
+
+		_, err = s.ClaimTasks(ctx, tokenActor("tok-downgraded"), "downgraded", now)
+		require.NoError(t, err)
+		assert.Equal(t, "failed", stored("lf-older").Status, "whatever the agent can do now")
+		assert.Equal(t, notKnown, stored("lf-older").Config["_result"])
 
 		// The result the agent still held is the truth about that run.
 		late, err := s.UpdateTaskStatus(ctx, tokenActor("tok-left"), "lf-read", "completed",
