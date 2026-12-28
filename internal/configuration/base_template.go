@@ -83,8 +83,8 @@ func (s *ConfigurationService) BaseCheck(template *ServiceConfigTemplate) (*Ever
 	return every, reasons
 }
 
-// sendsSetting says that the configuration holds a setting a send writes: an empty Wi-Fi name or
-// password is never written.
+// sendsSetting says that the configuration holds a setting a send writes: an empty Wi-Fi name, or
+// an empty password of the network or the access point, is never written.
 func sendsSetting(config DeviceConfiguration) bool {
 	if config.WiFi != nil {
 		wifi := *config.WiFi
@@ -93,6 +93,11 @@ func sendsSetting(config DeviceConfiguration) bool {
 		}
 		if wifi.Password != nil && !usableWiFiSecret(*wifi.Password) {
 			wifi.Password = nil
+		}
+		if ap := wifi.AccessPoint; ap != nil && ap.Password != nil && !usableWiFiSecret(*ap.Password) {
+			open := *ap
+			open.Password = nil
+			wifi.AccessPoint = &open
 		}
 		config.WiFi = &wifi
 	}
@@ -185,8 +190,13 @@ func (r *GormConfigRepository) SetBaseTemplate(id uint,
 		if len(ids) == 0 {
 			return ErrTemplateNotFound
 		}
-		// The row is made where there is none, so that two first marks wait for each other too.
-		made := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&BaseTemplateMark{ID: baseTemplateMarkID})
+		// The row is made where there is none and held where there is one, so that two first marks
+		// wait for each other too and nobody takes it away before the read. Its template_id stays:
+		// PostgreSQL locks no row that it leaves alone, so the id is written to itself.
+		made := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"id"}),
+		}).Create(&BaseTemplateMark{ID: baseTemplateMarkID})
 		if made.Error != nil {
 			return made.Error
 		}

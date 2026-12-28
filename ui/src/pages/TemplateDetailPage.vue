@@ -353,12 +353,12 @@ const baseState = computed(() => {
 // left the page.
 async function changeBase(change: (t: ConfigTemplate) => Promise<void>, action: string) {
   if (!template.value || busy.value) return
-  const shown = route.params.id
+  const shown = route.path
   startAction()
   saving.value = true
   try {
     await change(template.value).catch(e => reportFailure(e, action))
-    if (route.params.id === shown) await load()
+    if (route.path === shown) await load()
   } finally {
     saving.value = false
   }
