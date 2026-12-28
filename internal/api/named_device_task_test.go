@@ -102,8 +102,8 @@ func TestNamedDeviceTask_TheServerChecksWhatTheAgentSaysTheDeviceIs(t *testing.T
 		"half a generation": map[string]any{"mac": "A4CF12AABBCC", "generation": 1.5},
 		"not an object":     "SHSW-1",
 	} {
-		err := agent.UpdateTaskStatus(id, "in_progress", map[string]interface{}{"device": device}, "")
-		assert.ErrorContains(t, err, "400", name)
+		refused := agent.UpdateTaskStatus(id, "in_progress", map[string]interface{}{"device": device}, "")
+		assert.ErrorContains(t, refused, "400", name)
 	}
 	assert.Equal(t, "assigned", s.stored(id).Status, "a refused report changes nothing")
 
@@ -118,6 +118,13 @@ func TestNamedDeviceTask_TheServerChecksWhatTheAgentSaysTheDeviceIs(t *testing.T
 
 	require.NoError(t, agent.UpdateTaskStatus(id, "completed", map[string]interface{}{"wifi_settings_sent": true}, ""))
 	assert.Contains(t, s.stored(id).Config, "_device", "it stays through the result")
+
+	// The report is sent again when a try got no answer in time, and that try may arrive after the result.
+	err = agent.UpdateTaskStatus(id, "in_progress",
+		map[string]interface{}{"device": map[string]any{"mac": "A4CF12AABBCC", "generation": 2}}, "")
+	assert.ErrorContains(t, err, "409")
+	assert.ErrorContains(t, err, "The task has ended")
+	assert.Equal(t, "completed", s.stored(id).Status)
 }
 
 func (s *taskServer) stored(taskID string) database.ProvisioningTask {

@@ -135,6 +135,8 @@ func (h *Handler) writeProvisionerError(w http.ResponseWriter, r *http.Request, 
 		h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "The task ended and its password was removed: create a new task", nil)
 	case errors.Is(err, database.ErrTaskNotClaimed):
 		h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "The task waits to be claimed: there is no run to report", nil)
+	case errors.Is(err, database.ErrTaskEnded):
+		h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "The task has ended: there is no run to report", nil)
 	case errors.Is(err, database.ErrStatusTooLong):
 		h.responseWriter().WriteValidationError(w, r, fmt.Sprintf("Task status must be at most %d characters", maxProvisionerValueLen))
 	default:

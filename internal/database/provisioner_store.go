@@ -45,6 +45,8 @@ var (
 	ErrStatusTooLong = errors.New("task status is too long")
 	// ErrTaskNotClaimed refuses an agent's report on a task that waits: nothing runs it.
 	ErrTaskNotClaimed = errors.New("the task waits to be claimed")
+	// ErrTaskEnded refuses an agent's report of a run under way on a task that ended.
+	ErrTaskEnded = errors.New("the task has ended")
 	// ErrAgentIDUnroutable is a keyless register that would create a row for an id that a per-agent route
 	// cannot reach cleanly, or that the request validator refuses in the agent_id query value of the
 	// discovered-devices route.
@@ -452,6 +454,9 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 		// The token and not Privileged says that an agent reports: with no admin key every caller is privileged.
 		case actor.TokenHash != "" && task.Status == "pending" && status != "pending":
 			return ErrTaskNotClaimed
+		// An agent's report of a run under way may arrive after the run's result, and opens nothing again.
+		case actor.TokenHash != "" && ended(task.Status) && !ended(status):
+			return ErrTaskEnded
 		default:
 			// The outcome belongs to the status it came with: a new report or a new status replaces it. It
 			// goes before the check below, so that a secret of the outcome blocks no rerun.
@@ -462,6 +467,7 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 				if _, removed := secretsOf(task.Config); removed {
 					return ErrSecretRemoved
 				}
+				delete(task.Config, TaskDeviceReport) // the page shows no device of the run before
 			}
 			if report != nil {
 				if task.Config == nil {
@@ -485,6 +491,11 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 func dropOutcome(task *ProvisioningTask) {
 	delete(task.Config, "_result")
 	delete(task.Config, "_error")
+}
+
+// ended says whether a task of that status has its result.
+func ended(status string) bool {
+	return status == "completed" || status == "failed"
 }
 
 // canceled says whether CancelTask ended the task.

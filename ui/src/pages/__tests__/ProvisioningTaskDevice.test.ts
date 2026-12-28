@@ -60,6 +60,12 @@ describe('a new device setup on the task pages', () => {
     expect(page.text()).toContain(notKnown)
   })
 
+  it('keeps a canceled setup "failed" when the late result says that the end is not known', async () => {
+    const page = await detail({ ...task, error: 'canceled', result: { not_known: true, message: notKnown } })
+    expect(page.get('.status-badge').text()).toBe('failed')
+    expect(page.text()).toContain(notKnown)
+  })
+
   it('says "Not known" in the list too, and "failed" for a known failure', async () => {
     const rows = [{ ...task, result: { not_known: true } }, { ...task, id: 't-2' }]
     const page = await mountWith(ProvisioningTasksPage, { tasks: rows, tasksLoading: false, tasksError: '' })
