@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -18,6 +19,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
+	"github.com/ginsys/shelly-manager/internal/provisioning/named"
 	"github.com/ginsys/shelly-manager/internal/security/secrets"
 	"github.com/ginsys/shelly-manager/internal/version"
 )
@@ -570,7 +572,8 @@ func getActualConfigPath(configFile string) string {
 // registrationDetails is what the agent tells the manager about itself when it registers.
 func registrationDetails() (hostname string, capabilities []string, metadata map[string]string) {
 	hostname, _ = os.Hostname()
-	capabilities = []string{"wifi-provisioning", "device-discovery", "shelly-gen1", "shelly-gen2"}
+	capabilities = []string{"wifi-provisioning", "device-discovery", "shelly-gen1", "shelly-gen2",
+		named.CapabilityReportsDevice}
 	metadata = map[string]string{
 		"version":  version.Version,
 		"platform": "golang",
@@ -624,7 +627,7 @@ func pollForTasks(ctx context.Context) error {
 				"component": "agent",
 			}).Error("Failed to process task")
 
-			unsent[task.ID] = report{status: "failed", failure: err.Error()}
+			unsent[task.ID] = report{status: "failed", result: outcome, failure: err.Error()}
 		} else {
 			logger.WithFields(map[string]any{
 				"task_id":   task.ID,
@@ -688,14 +691,14 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 		return nil, fmt.Errorf("failed to discover devices: %w", err)
 	}
 
-	named := task.Type == provisioning.TaskNamedDevice
-	if len(devices) == 0 && !named {
+	byName := task.Type == provisioning.TaskNamedDevice
+	if len(devices) == 0 && !byName {
 		return nil, fmt.Errorf("no unprovisioned devices found")
 	}
 
 	var targetDevice provisioning.UnprovisionedDevice
 	var found bool
-	if named {
+	if byName {
 		// The one device with this network name, and never another in its place
 		name, _ := task.Config[provisioning.TaskDeviceSSID].(string)
 		for _, device := range devices {
@@ -760,18 +763,31 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 		}
 	}
 
-	// Generate device name if not provided
-	if request.DeviceName == "" && named {
-		request.DeviceName = targetDevice.SSID
-	}
-	if request.DeviceName == "" {
+	// A named task writes a name only when it holds one. Any other task gets one.
+	if request.DeviceName == "" && !byName {
 		request.DeviceName = fmt.Sprintf("Shelly-%s", targetDevice.MAC[len(targetDevice.MAC)-6:])
+	}
+
+	// A named task writes nothing before the manager has what the device says it is.
+	var notReported error
+	if byName {
+		request.BeforeWrite = func(ctx context.Context, device provisioning.UnprovisionedDevice) error {
+			notReported = reportDevice(ctx, task.ID, device)
+			return notReported
+		}
 	}
 
 	// Execute provisioning
 	result, err := provisioningManager.ProvisionDevice(ctx, targetDevice, request)
+	if notReported != nil {
+		return nil, notReported // the page shows it as written
+	}
 	if err != nil {
-		return nil, fmt.Errorf("device provisioning failed: %w", err)
+		var unknown map[string]interface{}
+		if byName && result != nil && result.NotKnown {
+			unknown = named.NotKnownResult()
+		}
+		return unknown, fmt.Errorf("device provisioning failed: %w", err)
 	}
 
 	outcome := provisioning.SettingsSentResult(result.NotTaken)
@@ -784,6 +800,17 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 	}).Info(fmt.Sprint(outcome["message"]))
 
 	return outcome, nil
+}
+
+// reportDevice sends the manager what a named task's device says it is. Without an address in it nothing is
+// sent, and nothing is written to the device.
+func reportDevice(ctx context.Context, taskID string, device provisioning.UnprovisionedDevice) error {
+	if raw, err := hex.DecodeString(device.AnsweredMAC); err != nil || len(raw) != 6 {
+		return errors.New("The device did not say its hardware address. Nothing was sent to the device.") //nolint:staticcheck // the page shows it as written
+	}
+	return apiClient.ReportDevice(ctx, taskID, provisioning.DeviceReport{
+		MAC: device.AnsweredMAC, Model: device.AnsweredModel, Generation: device.Generation,
+	})
 }
 
 // processDeviceDiscoveryTask handles device discovery tasks

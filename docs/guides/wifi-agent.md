@@ -17,7 +17,9 @@ the device's network and to leave it. What the agent then does is in
   (1.42) and Debian 13 (1.52), without a Wi-Fi card: that the agent joins a device's network is untried.
 - One Wi-Fi card that nothing else needs. The agent takes it off whatever network it is on. Read "Name the Wi-Fi
   card" in [the status guide](provisioner-status.md) before you choose it.
-- The card within reach of the new devices, and a network path to the server.
+- The card within reach of the new devices.
+- A network path to the server that does not use that card, such as a cable. The agent reports to the server
+  while the card is on a device's network.
 
 ## 1. Make the agent's user
 
@@ -146,17 +148,22 @@ check that NetworkManager runs and that the user of step 1 exists.
 4. Press **Set up device**, then follow the link to the task.
 
 The agent takes the task at its next poll, scans, and works only with the device of that name. It asks the
-device which generation it is, sends the settings and the Wi-Fi settings last, and asks for a restart. The task
-is named after the device's network name, and the agent asks the device to take that name.
+device for its generation, model and hardware address and reports them to the server **before it writes
+anything**. Then it sends the Wi-Fi settings and asks for a restart. It gives the device no name. The task is
+named after the device's network name, and the task page shows the model, the hardware address and the
+generation. If the report does not reach the server, the task reads `failed` and nothing is sent to the device.
 
 The task reads `completed` with "Wi-Fi settings sent to the device. Not checked: whether it joined your
-network." Look for the device on your network, for example by a discovery. If the task says that the device gave
-no answer to the Wi-Fi settings, **look on your home network first**: the device may already have them and have
-left its own network. Only if it is not there, create the task again.
+network." Look for the device on your network, for example by a discovery. If the device gave no answer to the
+Wi-Fi settings, the task reads "Not known" (in the API: `failed`, with `not_known` in its result): **look on
+your home network first**, because the device may already have the settings and have left its own network. Only
+if it is not there, create the task again. A step that fails after the device took the Wi-Fi settings reads
+`failed` and says the same.
 
 What the task says when the device did not take something:
 
-- **A setting other than the login** (the device name, for example): the Wi-Fi settings are still sent. The
+- **A setting other than the login** (a device name that a task created through the API gives, for example):
+  the Wi-Fi settings are still sent. The
   message goes on with "Not set on the device:" and names each one, with the reason: the device refused it, it
   gave no answer (it may be set), or its generation is not supported.
 - **The login** (the web page asks for none; a task created through the API, and the `provision` command, can):
@@ -172,7 +179,9 @@ shown in the task's result.
 
 **A result can come late.** While the agent cannot send it, the task can read as still running (`assigned` in the
 API), also when the device is set up. The agent keeps the result and sends it at a later poll, and the task then
-reads `completed` or `failed`. An agent that is restarted before that loses the result. A result that the server
+reads `completed` or `failed`. An agent that is restarted before that loses the result; when it comes back under
+the same id, its next poll ends the task: "Not known" if it had read the device, else `failed` with nothing sent.
+A result that the server
 rejects for good (for example, because the task is no longer this agent's) is not sent again. In both cases, if the
 task stays as it is, look for the device, then cancel the task. If you set a task to `pending` again before its old
 result arrives, the server refuses the old result and the agent runs the task again.
@@ -180,4 +189,5 @@ result arrives, the server refuses the old result and the agent runs the task ag
 The server keeps the password only until the task ends, and no answer to you, in the web page or through the
 API, shows it. A
 task whose password was removed cannot be made pending again: create a new one. An agent gets a task with a password only when
-its poll carries the agent's own token. Update server and agent together: an older agent refuses this task.
+its poll carries the agent's own token. Update server and agent together: the server gives a task for one new
+device only to an agent that reports the device first, and the task page says that the agent needs an update.

@@ -33,7 +33,7 @@
       <template #row="{ row }">
         <td>{{ row.deviceName }}</td>
         <td><span class="badge">{{ row.taskType }}</span></td>
-        <td><span :class="['status-badge', `status-${row.status}`]">{{ row.status }}</span></td>
+        <td><TaskStatusBadge :task="row" /></td>
         <td>{{ new Date(row.createdAt).toLocaleString() }}</td>
         <td>{{ new Date(row.updatedAt).toLocaleString() }}</td>
         <td>
@@ -62,6 +62,7 @@ import { useProvisioningStore } from '@/stores/provisioning'
 import DataTable from '@/components/DataTable.vue'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { usePageError } from '@/composables/useNotice'
+import TaskStatusBadge from '@/components/provisioning/TaskStatusBadge.vue'
 
 const store = useProvisioningStore()
 // The failure of a cancel, above the table. The store keeps no action failure (ginsys/shelly-manager#701).
@@ -90,11 +91,6 @@ async function handleCancel(id: string) {
 
 <style scoped>
 .badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; background: #e5e7eb; }
-.status-badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; }
-.status-pending { background: #fef3c7; color: #92400e; }
-.status-running { background: #dbeafe; color: #1e40af; }
-.status-completed { background: #d1fae5; color: #065f46; }
-.status-failed { background: #fee2e2; color: #991b1b; }
 .stats { display: flex; gap: 12px; }
 .card { border: 1px solid #e5e7eb; padding: 8px 12px; border-radius: 6px; }
 .link-button { color: #2563eb; cursor: pointer; background: none; border: none; text-decoration: underline; }

@@ -17,6 +17,10 @@
     <div v-else-if="!task" class="error">Task not found</div>
 
     <div v-else class="card">
+      <p v-if="task.waitingForAgentUpdate" class="waiting-box" data-testid="waiting-for-update">
+        Waiting: the Wi-Fi agent needs an update before it can do this task.
+      </p>
+
       <section class="detail-section">
         <h2>Task Information</h2>
         <dl class="detail-list">
@@ -29,11 +33,22 @@
             <span v-else>{{ task.deviceName }}</span>
           </dd>
 
+          <template v-if="task.device">
+            <dt>Model</dt>
+            <dd>{{ task.device.model }}</dd>
+
+            <dt>Hardware address</dt>
+            <dd><code>{{ task.device.mac }}</code></dd>
+
+            <dt>Generation</dt>
+            <dd>{{ task.device.generation }}</dd>
+          </template>
+
           <dt>Task Type</dt>
           <dd><span class="badge">{{ task.taskType }}</span></dd>
 
           <dt>Status</dt>
-          <dd><span :class="['status-badge', `status-${task.status}`]">{{ task.status }}</span></dd>
+          <dd><TaskStatusBadge :task="task" /></dd>
 
           <dt>Created</dt>
           <dd>{{ new Date(task.createdAt).toLocaleString() }}</dd>
@@ -79,6 +94,7 @@ import { useRoute } from 'vue-router'
 import { useProvisioningStore } from '@/stores/provisioning'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { usePageError } from '@/composables/useNotice'
+import TaskStatusBadge from '@/components/provisioning/TaskStatusBadge.vue'
 
 const route = useRoute()
 const store = useProvisioningStore()
@@ -127,11 +143,7 @@ dd { margin: 0; color: #6b7280; }
 .error-box { background: #fee2e2; color: #991b1b; padding: 12px; border-radius: 6px; }
 .actions { display: flex; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid #e5e7eb; }
 .badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; background: #e5e7eb; }
-.status-badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; }
-.status-pending { background: #fef3c7; color: #92400e; }
-.status-running { background: #dbeafe; color: #1e40af; }
-.status-completed { background: #d1fae5; color: #065f46; }
-.status-failed { background: #fee2e2; color: #991b1b; }
+.waiting-box { background: #fef3c7; color: #92400e; padding: 12px; border-radius: 6px; }
 .link { color: #2563eb; text-decoration: underline; }
 .back-button { color: #2563eb; text-decoration: none; }
 .secondary-button { padding: 8px 16px; background: #e5e7eb; border: none; border-radius: 6px; cursor: pointer; }

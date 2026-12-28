@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
+	"github.com/ginsys/shelly-manager/internal/provisioning/named"
 	"github.com/ginsys/shelly-manager/internal/redact"
 )
 
@@ -36,6 +38,16 @@ type uiProvisioningTask struct {
 	Error         string                 `json:"error,omitempty"`
 	CreatedAt     time.Time              `json:"createdAt"`
 	UpdatedAt     time.Time              `json:"updatedAt"`
+	// Device is what the agent read from the device of a named task.
+	Device *uiTaskDevice `json:"device,omitempty"`
+	// WaitingForAgentUpdate: a named task waits, and no agent that could take it can do it.
+	WaitingForAgentUpdate bool `json:"waitingForAgentUpdate,omitempty"`
+}
+
+type uiTaskDevice struct {
+	MAC        string `json:"mac"`
+	Model      string `json:"model"`
+	Generation int    `json:"generation"`
 }
 
 // uiProvisioningAgent is an agent as the page shows it. EnrolmentState is the row's state (a keyless row is
@@ -111,6 +123,13 @@ func (h *Handler) toUITask(task *database.ProvisioningTask) uiProvisioningTask {
 
 	if name, ok := task.Config[provisioning.TaskDeviceSSID].(string); ok && out.DeviceName == "" {
 		out.DeviceName = name
+	}
+
+	if said, ok := task.Config[database.TaskDeviceReport].(map[string]interface{}); ok {
+		mac, _ := said["mac"].(string)
+		model, _ := said["model"].(string)
+		generation, _ := said["generation"].(float64)
+		out.Device = &uiTaskDevice{MAC: configuration.ColonMAC(mac), Model: model, Generation: int(generation)}
 	}
 
 	if result, ok := task.Config["_result"].(map[string]interface{}); ok {
@@ -211,7 +230,36 @@ func (h *Handler) GetProvisioningTaskUI(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	h.responseWriter().WriteSuccess(w, r, h.toUITask(&task))
+	out := h.toUITask(&task)
+	out.WaitingForAgentUpdate = h.waitsForAgentUpdate(r.Context(), &task)
+	h.responseWriter().WriteSuccess(w, r, out)
+}
+
+// waitsForAgentUpdate says whether a named task waits and no agent that could take it can read the device
+// first. With no agent at all, or when the agents cannot be read, it says nothing.
+func (h *Handler) waitsForAgentUpdate(ctx context.Context, task *database.ProvisioningTask) bool {
+	if task.Type != provisioning.TaskNamedDevice || task.Status != "pending" {
+		return false
+	}
+	agents, err := h.provisionerStore().ListAgents(ctx)
+	if err != nil {
+		return false
+	}
+	older := false
+	for i := range agents {
+		switch agents[i].State() {
+		case database.EnrolmentPending, database.EnrolmentPreapproved, database.EnrolmentRejected:
+			continue
+		}
+		if task.AgentID != "" && agents[i].AgentID != task.AgentID {
+			continue
+		}
+		if slices.Contains(agents[i].Capabilities, named.CapabilityReportsDevice) {
+			return false
+		}
+		older = true
+	}
+	return older
 }
 
 // CreateProvisioningTaskUI handles POST /api/v1/provisioning/tasks

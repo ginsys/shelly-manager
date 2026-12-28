@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
 	"github.com/ginsys/shelly-manager/internal/redact"
 )
@@ -11,6 +12,8 @@ import (
 // taskRefusal says why a task may not be created, or returns "". Both routes that create a task use it.
 // It trims the device's network name in config.
 func taskRefusal(taskType, targetSSID string, config map[string]interface{}) string {
+	// Only the agent's report says what a device is.
+	delete(config, database.TaskDeviceReport)
 	for key, value := range config {
 		if redact.IsKey(key) && value == redact.Placeholder {
 			return "A password of the task must not be " + redact.Placeholder + ", the text that hides a removed one"

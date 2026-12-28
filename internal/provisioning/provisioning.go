@@ -37,6 +37,9 @@ type ProvisioningRequest struct {
 	EnableMQTT   bool   `json:"enable_mqtt"`
 	MQTTServer   string `json:"mqtt_server"`
 	Timeout      int    `json:"timeout"` // seconds
+	// BeforeWrite, when set, runs after the card joined the device network and the device said what it is,
+	// and before the first write. An error ends the run with nothing written.
+	BeforeWrite func(context.Context, UnprovisionedDevice) error `json:"-"`
 }
 
 // ProvisioningResult contains the outcome of a provisioning operation
@@ -51,6 +54,8 @@ type ProvisioningResult struct {
 	Steps      []ProvisioningStep `json:"steps"`
 	// NotTaken names each setting beside Wi-Fi and login that was asked for and the device did not confirm.
 	NotTaken []string `json:"not_taken,omitempty"`
+	// NotKnown: the Wi-Fi settings were written and got no answer.
+	NotKnown bool `json:"not_known,omitempty"`
 }
 
 // NameTaken says whether the device has DeviceName: false when NotTaken lists the name.
@@ -78,6 +83,10 @@ type UnprovisionedDevice struct {
 	IP         string    `json:"ip"`         // IP in AP mode (usually 192.168.33.1)
 	Signal     int       `json:"signal"`     // WiFi signal strength
 	Discovered time.Time `json:"discovered"`
+	// AnsweredMAC and AnsweredModel are what the device said after the card joined it. MAC and Model above are
+	// guesses from the network name.
+	AnsweredMAC   string `json:"-"`
+	AnsweredModel string `json:"-"`
 }
 
 // WiFiNetwork represents an available WiFi network
@@ -379,7 +388,11 @@ func (pm *ProvisioningManager) executeProvisioningWorkflow(ctx context.Context, 
 			description: fmt.Sprintf("Connect to device AP: %s", device.SSID),
 			execute: func() error {
 				pm.updateStatus(StatusConnecting, result)
-				return pm.provisioner.ConnectToDeviceAP(ctx, &device)
+				err := pm.provisioner.ConnectToDeviceAP(ctx, &device)
+				if err != nil || request.BeforeWrite == nil {
+					return err
+				}
+				return request.BeforeWrite(ctx, device)
 			},
 		},
 		{
@@ -430,6 +443,7 @@ func (pm *ProvisioningManager) executeProvisioningWorkflow(ctx context.Context, 
 		}
 		if step.name == "configure_wifi" && errors.Is(err, errNoAnswer) {
 			err = fmt.Errorf("%w; the device may already have the settings, so look for it on your network first", err)
+			result.NotKnown = true
 		}
 
 		stepResult.EndTime = time.Now()
@@ -449,7 +463,8 @@ func (pm *ProvisioningManager) executeProvisioningWorkflow(ctx context.Context, 
 			}).Error("Provisioning step failed")
 
 			if settingsSent {
-				return fmt.Errorf("the Wi-Fi settings were sent, then step %s failed: %w", step.name, err)
+				return fmt.Errorf("the Wi-Fi settings were sent, then step %s failed: %w; look for the device on your network first",
+					step.name, err)
 			}
 			return fmt.Errorf("step %s failed: %w", step.name, err)
 		}

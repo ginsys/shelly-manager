@@ -13,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/provisioning/named"
 )
 
 // Every store test runs under a context with a deadline. On SQLite the pool has one connection, so a
@@ -283,6 +285,75 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 		assert.ErrorIs(t, err, ErrForbidden)
 		_, _, err = s.ReportDiscovered(ctx, adminActor, "rp-missing", "", []DiscoveredDevice{device("AA:04", "192.0.2.6")}, now)
 		assert.ErrorIs(t, err, ErrAgentNotFound)
+	})
+
+	t.Run("a named task goes only to an agent that reads the device first", func(t *testing.T) {
+		register(t, s, adminActor, "older", "tok-older", now)
+		task := newTask("nm-1", "pending", "older", 0, now)
+		task.Type = named.TaskType
+		require.NoError(t, s.CreateTask(ctx, task))
+
+		claimed, err := s.ClaimTasks(ctx, tokenActor("tok-older"), "older", now)
+		require.NoError(t, err)
+		assert.NotContains(t, taskIDs(claimed), "nm-1")
+
+		// Updated, it registers again under its id, with a new token as the manager issues one, and the row
+		// takes what it can do now.
+		row := agentRow("older", "tok-older-2", now)
+		row.Capabilities = []string{named.CapabilityReportsDevice}
+		_, _, err = s.RegisterAgent(ctx, tokenActor("tok-older"), row, testOfflineAfter)
+		require.NoError(t, err)
+		claimed, err = s.ClaimTasks(ctx, tokenActor("tok-older-2"), "older", now)
+		require.NoError(t, err)
+		assert.Contains(t, taskIDs(claimed), "nm-1")
+	})
+
+	t.Run("an agent that asks again ends the named tasks it left", func(t *testing.T) {
+		row := agentRow("left", "tok-left", now)
+		row.Capabilities = []string{named.CapabilityReportsDevice}
+		_, _, err := s.RegisterAgent(ctx, adminActor, row, testOfflineAfter)
+		require.NoError(t, err)
+		register(t, s, adminActor, "busy", "tok-busy", now)
+		for id, state := range map[string]struct{ kind, status, agent string }{
+			"lf-claimed": {named.TaskType, "assigned", "left"},
+			"lf-read":    {named.TaskType, "in_progress", "left"},
+			"lf-other":   {"provision_device", "in_progress", "left"},
+			"lf-theirs":  {named.TaskType, "in_progress", "busy"},
+		} {
+			task := newTask(id, state.status, state.agent, 0, now)
+			task.Type = state.kind
+			task.Config = map[string]interface{}{"password": "home-network-password"}
+			require.NoError(t, s.CreateTask(ctx, task))
+		}
+
+		stored := func(id string) ProvisioningTask {
+			task, getErr := s.GetTask(ctx, id)
+			require.NoError(t, getErr)
+			return task
+		}
+		_, err = s.ClaimTasks(ctx, adminActor, "left", now)
+		require.NoError(t, err)
+		assert.Equal(t, "in_progress", stored("lf-read").Status, "the admin key's poll ends nothing")
+
+		_, err = s.ClaimTasks(ctx, tokenActor("tok-left"), "left", now)
+		require.NoError(t, err)
+
+		assert.Equal(t, "failed", stored("lf-claimed").Status)
+		assert.Equal(t, named.NeverReadMessage, stored("lf-claimed").Config["_error"])
+		assert.Equal(t, "failed", stored("lf-read").Status)
+		assert.Equal(t, map[string]interface{}{"not_known": true, "message": named.NotKnownMessage}, stored("lf-read").Config["_result"])
+		for _, id := range []string{"lf-claimed", "lf-read"} {
+			assert.NotEqual(t, "home-network-password", stored(id).Config["password"], "%s: an ended task keeps no password", id)
+		}
+		assert.Equal(t, "in_progress", stored("lf-other").Status, "only a named task")
+		assert.Equal(t, "in_progress", stored("lf-theirs").Status, "only the agent's own")
+
+		// The result the agent still held is the truth about that run.
+		late, err := s.UpdateTaskStatus(ctx, tokenActor("tok-left"), "lf-read", "completed",
+			map[string]interface{}{"_result": map[string]interface{}{"wifi_settings_sent": true}}, now)
+		require.NoError(t, err)
+		assert.Equal(t, "completed", late.Status)
+		assert.NotContains(t, late.Config["_result"], "not_known")
 	})
 
 	t.Run("a claim drops the report of an earlier run", func(t *testing.T) {

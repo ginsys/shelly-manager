@@ -54,7 +54,8 @@ func TestTheTaskSaysWhatTheDeviceDidNotTake(t *testing.T) {
 		assert.NotContains(t, request, "/settings/sta")
 	}
 
-	task, _ = run("shellydimmer-112233", "")
+	// The agent writes a name only when the task gives one.
+	task, _ = run("shellydimmer-112233", `,"device_name":"kitchen"`)
 	assert.Equal(t, "completed", task["status"], "%v", task["error"])
 	result, _ := task["result"].(map[string]any)
 	assert.Equal(t, []any{"device name (the device refused it)"}, result["not_taken"])

@@ -14,6 +14,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
+	"github.com/ginsys/shelly-manager/internal/provisioning/named"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
 
@@ -65,8 +66,56 @@ func (s *taskServer) create(body string) (string, string) {
 func (s *taskServer) agent(id string) *provisioning.APIClient {
 	s.t.Helper()
 	client := provisioning.NewAPIClient(s.srv.URL, "agent-secret", id, logging.GetDefault())
-	require.NoError(s.t, client.RegisterAgent(id, nil, nil))
+	require.NoError(s.t, client.RegisterAgent(id, []string{named.CapabilityReportsDevice}, nil))
 	return client
+}
+
+// The server keeps of a device report what it checked, and a task cannot bring its own.
+func TestNamedDeviceTask_TheServerChecksWhatTheAgentSaysTheDeviceIs(t *testing.T) {
+	s := newTaskServer(t)
+	agent := provisioning.NewAPIClient(s.srv.URL, "agent-secret", "office", logging.GetDefault())
+	require.NoError(t, agent.RegisterAgent("office", []string{named.CapabilityReportsDevice}, nil))
+
+	code, answer := s.admin(http.MethodPost, "/api/v1/provisioner/tasks",
+		`{"type":"provision_named_device","target_ssid":"HomeNet","config":{"device_ssid":"shelly1-AABBCC","_device":{"mac":"000000000000"}}}`)
+	require.Equal(t, http.StatusCreated, code, answer)
+	var made struct {
+		Data struct {
+			ID string `json:"task_id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(answer), &made))
+	id := made.Data.ID
+	// Read before the claim, which drops it too.
+	assert.NotContains(t, s.stored(id).Config, "_device", "brought by the task")
+	tasks, err := agent.PollTasks()
+	require.NoError(t, err)
+	require.Len(t, tasks, 1)
+
+	for name, device := range map[string]any{
+		"no address":        map[string]any{"generation": 1},
+		"short address":     map[string]any{"mac": "A4CF12", "generation": 1},
+		"not hexadecimal":   map[string]any{"mac": "A4CF12ZZZZZZ", "generation": 1},
+		"no generation":     map[string]any{"mac": "A4CF12AABBCC"},
+		"half a generation": map[string]any{"mac": "A4CF12AABBCC", "generation": 1.5},
+		"not an object":     "SHSW-1",
+	} {
+		err := agent.UpdateTaskStatus(id, "in_progress", map[string]interface{}{"device": device}, "")
+		assert.ErrorContains(t, err, "400", name)
+	}
+	assert.Equal(t, "assigned", s.stored(id).Status, "a refused report changes nothing")
+
+	require.NoError(t, agent.UpdateTaskStatus(id, "in_progress", map[string]interface{}{
+		"device": map[string]any{"mac": "a4cf12aabbcc", "model": strings.Repeat("m", 100), "generation": 2, "other": "x"},
+		"more":   "y",
+	}, ""))
+	stored := s.stored(id)
+	assert.Equal(t, map[string]interface{}{"mac": "A4CF12AABBCC", "model": strings.Repeat("m", 64), "generation": float64(2)},
+		stored.Config["_device"])
+	assert.NotContains(t, stored.Config, "_result")
+
+	require.NoError(t, agent.UpdateTaskStatus(id, "completed", map[string]interface{}{"wifi_settings_sent": true}, ""))
+	assert.Contains(t, s.stored(id).Config, "_device", "it stays through the result")
 }
 
 func (s *taskServer) stored(taskID string) database.ProvisioningTask {

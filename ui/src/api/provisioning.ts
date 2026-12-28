@@ -12,6 +12,10 @@ export interface ProvisioningTask {
   error?: string
   createdAt: string
   updatedAt: string
+  // What the agent read from the new device before it wrote to it.
+  device?: { mac: string; model: string; generation: number }
+  // The task waits, and no agent that could take it reads a device first.
+  waitingForAgentUpdate?: boolean
 }
 
 // How an agent got in. A keyless agent is `legacy`; an agent that enrols by key waits as `pending` until the
