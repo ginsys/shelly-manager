@@ -181,7 +181,9 @@ func (m *mockRepository) SetDeviceDesiredConfigPending(deviceID uint, read Desir
 		return ErrDeviceNotFound
 	}
 	m.devices[deviceID].DesiredConfig = string(config)
-	m.devices[deviceID].ConfigApplied = false
+	if string(config) != read.Desired {
+		m.devices[deviceID].ConfigApplied = false
+	}
 	m.devices[deviceID].UpdatedAt = time.Now()
 	return nil
 }

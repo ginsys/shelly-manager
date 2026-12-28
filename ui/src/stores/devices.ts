@@ -1,8 +1,9 @@
 import { defineStore } from 'pinia'
 import { listDevices } from '@/api/devices'
 import type { Device } from '@/api/types'
+import { SETTINGS_ORDER, settingsState } from '@/utils/settingsSent'
 
-type SortField = keyof Device | 'last_seen'
+type SortField = keyof Device | 'last_seen' | 'settings'
 type SortDir = 'asc' | 'desc'
 
 // What the bulk dialog shows about a picked device. It is taken from the row at the moment of
@@ -14,17 +15,18 @@ export interface SelectedDevice {
 }
 
 interface DevicesState {
+  // Every device. Filter, search, sort and pages are applied here, in the browser, in that order.
   items: Device[]
   page: number
   pageSize: number
-  totalPages: number | null
-  hasNext: boolean
   loading: boolean
   error: string | null
   search: string
   sort: { field: SortField; dir: SortDir } | null
-  // Devices picked for a bulk operation, by id, in the order they were ticked. The paging is
-  // server-side, so the selection outlives a page change.
+  // Show only the devices whose saved settings were not sent.
+  notSentOnly: boolean
+  // Devices picked for a bulk operation, by id, in the order they were ticked. The list is paged,
+  // so the selection outlives a page change.
   selected: Map<number, { name: string; ip: string }>
   // True while `checkSelection` waits for the server, and how many ticked devices its last pass
   // removed because the server no longer has them. The bulk dialog shows both.
@@ -38,6 +40,7 @@ interface DevicesState {
     mac: boolean
     type: boolean
     status: boolean
+    settings: boolean
     last_seen: boolean
     firmware: boolean
     actions: boolean
@@ -57,12 +60,11 @@ export const useDevicesStore = defineStore('devices', {
     items: [],
     page: 1,
     pageSize: 25,
-    totalPages: null,
-    hasNext: false,
     loading: false,
     error: null,
     search: '',
     sort: null,
+    notSentOnly: false,
     selected: new Map(),
     checkingSelection: false,
     removedFromSelection: 0,
@@ -74,6 +76,7 @@ export const useDevicesStore = defineStore('devices', {
       mac: true,
       type: true,
       status: true,
+      settings: true,
       last_seen: true,
       firmware: true,
       actions: true
@@ -93,15 +96,20 @@ export const useDevicesStore = defineStore('devices', {
       return [...state.selected].map(([id, d]) => ({ id, name: d.name, ip: d.ip }))
     },
 
+    notSentItems(state): Device[] {
+      return state.items.filter((d) => settingsState(d) === 'not sent')
+    },
+
     filteredItems(state): Device[] {
-      if (!state.search) return state.items
+      const items: Device[] = state.notSentOnly ? this.notSentItems : state.items
+      if (!state.search) return items
       const s = state.search.toLowerCase()
       // A MAC is stored without separators and typed with them, so both sides are also compared
       // without. Only for a search that can be a MAC. Dots count only after a first group of four,
       // which no IP address has.
       const bare = (text: string) => text.replace(/[:.\- ]/g, '')
       const mac = /^([0-9a-f:\- ]+|[0-9a-f]{4}\.[0-9a-f.]*)$/.test(s) ? bare(s) : ''
-      return state.items.filter(d => {
+      return items.filter(d => {
         return (
           d.name?.toLowerCase().includes(s) ||
           d.ip?.toLowerCase().includes(s) ||
@@ -121,6 +129,11 @@ export const useDevicesStore = defineStore('devices', {
         let aVal: any = a[field as keyof Device]
         let bVal: any = b[field as keyof Device]
 
+        if (field === 'settings') {
+          aVal = SETTINGS_ORDER.indexOf(settingsState(a))
+          bVal = SETTINGS_ORDER.indexOf(settingsState(b))
+        }
+
         // Handle last_seen special case
         if (field === 'last_seen') {
           aVal = a.last_seen ? new Date(a.last_seen).getTime() : 0
@@ -137,31 +150,42 @@ export const useDevicesStore = defineStore('devices', {
 
         return dir === 'asc' ? (aVal > bVal ? 1 : -1) : (aVal < bVal ? 1 : -1)
       })
+    },
+
+    totalPages(state): number {
+      return Math.max(1, Math.ceil(this.sortedItems.length / state.pageSize))
+    },
+
+    hasNext(state): boolean {
+      return state.page < this.totalPages
+    },
+
+    // The rows on screen.
+    pageItems(state): Device[] {
+      const start = (state.page - 1) * state.pageSize
+      return this.sortedItems.slice(start, start + state.pageSize)
     }
   },
 
   actions: {
     async fetchDevices() {
-      // Only the newest load may land: a page change or a refresh while an older load is still
-      // running must not be overwritten by the older answer.
+      // Only the newest load may land: a refresh while an older load is still running must not be
+      // overwritten by the older answer.
       const mine = ++latestLoad
       this.loading = true
       this.error = null
       try {
-        const { items, meta } = await listDevices({
-          page: this.page,
-          pageSize: this.pageSize
-        })
+        const { items } = await listDevices({ all: true })
         if (mine !== latestLoad) return
         this.items = items
         loadsLanded++
-        // A device ticked earlier may have been renamed or moved: the row on this page is the newest word.
+        // A device ticked earlier may have been renamed or moved: its row is the newest word.
         for (const d of items) {
           if (this.selected.has(d.id)) this.selected.set(d.id, { name: d.name || '', ip: d.ip || '' })
         }
-        const p = meta?.pagination
-        this.totalPages = p?.total_pages ?? null
-        this.hasNext = !!p?.has_next
+        // Nothing left to send ends the filter; the page never points past the end.
+        if (this.notSentOnly && this.notSentItems.length === 0) this.showNotSentOnly(false)
+        this.page = Math.min(this.page, this.totalPages)
       } catch (e: any) {
         if (mine !== latestLoad) return
         this.error = e?.message || 'Failed to load devices'
@@ -198,6 +222,12 @@ export const useDevicesStore = defineStore('devices', {
 
     setSearch(search: string) {
       this.search = search
+      this.page = 1
+    },
+
+    showNotSentOnly(on: boolean) {
+      this.notSentOnly = on
+      this.page = 1
     },
 
     toggleSort(field: SortField) {
@@ -236,7 +266,7 @@ export const useDevicesStore = defineStore('devices', {
     },
 
     // Run when the bulk dialog opens, the one place the selection is sent. A ticked device that is not
-    // on the loaded page may be on another page, so only the server can say it is gone: ask for the
+    // on the shown page may have gone since the list was read, so only the server can say: ask for the
     // whole list once (page size 0), drop the ticked devices it no longer lists, and refresh the name
     // and address of the others. A failed request keeps every device (the bulk answer reports them).
     // A device unticked or cleared while the answer was pending stays out.
@@ -247,7 +277,7 @@ export const useDevicesStore = defineStore('devices', {
       // drop a device, so then every ticked device is asked about. And once a load has landed while
       // the check waited, its rows beat the check's answer for the devices they list.
       const landedAtStart = loadsLanded
-      const onPage = this.loading ? new Set<number>() : new Set(this.items.map((d) => d.id))
+      const onPage = this.loading ? new Set<number>() : new Set(this.pageItems.map((d) => d.id))
       const ids = [...this.selected.keys()].filter((id) => !onPage.has(id))
       if (ids.length === 0) {
         this.checkingSelection = false

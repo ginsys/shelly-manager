@@ -90,11 +90,11 @@ func TestRecomputeDesiredConfig_HistoryNoRowWhenNothingChanged(t *testing.T) {
 	assert.Len(t, historyRows(t, db, 1), 1)
 	assert.False(t, deviceRow(t, db, 1).ConfigApplied)
 
-	// The same text on an applied device: the flag is cleared as before, and still no row.
+	// The same text on an applied device: it stays applied, and still no row.
 	require.NoError(t, db.Model(&DbDevice{}).Where("id = ?", 1).Update("config_applied", true).Error)
 	require.NoError(t, svc.RecomputeDesiredConfig(1))
 	assert.Len(t, historyRows(t, db, 1), 1)
-	assert.False(t, deviceRow(t, db, 1).ConfigApplied, "a recompute still marks the device pending")
+	assert.True(t, deviceRow(t, db, 1).ConfigApplied, "nothing changed for the device")
 }
 
 func TestRecomputeDesiredConfig_HistoryMasksSecrets(t *testing.T) {

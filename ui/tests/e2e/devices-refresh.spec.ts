@@ -23,7 +23,7 @@ test('the refresh button and the R key reload the device list', async ({ page })
   await page.route('**/api/v1/version', route =>
     route.fulfill({ contentType: 'application/json', body: JSON.stringify(envelope({})) }),
   )
-  await page.route('**/api/v1/devices?*', async route => {
+  await page.route(/\/api\/v1\/devices(\?[^/]*)?$/, async route => {
     listRequests += 1
     // A held answer shows the loading state; the first load and the third are answered at once.
     if (hold) await hold

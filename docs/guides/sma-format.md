@@ -163,8 +163,8 @@ it writes the archived addresses. An archived address that another device still
 holds, one outside the archive or one whose entry has no address, fails the
 import and writes nothing (see "Device addresses" below). When `force_overwrite`
 replaces a template, every device that uses it gets its desired configuration
-recomputed from the new template and is marked pending, as saving the template
-does. Its stored configuration row follows the same value. A device the archive restored with its own desired configuration keeps
+recomputed from the new template, and where that changes it the device is marked
+pending, as saving the template does. Its stored configuration row follows the same value. A device the archive restored with its own desired configuration keeps
 exactly that configuration. If any recompute fails, the import fails and writes
 nothing. The result lists every change and a warning for anything that was not
 done.

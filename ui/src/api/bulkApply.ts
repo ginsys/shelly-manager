@@ -127,12 +127,12 @@ function consequence(status: BulkApplyStatus, stored: boolean | null): string {
         (stored === null ? unknownStored : storedPending)
       )
     case 'refused':
-      if (stored) return 'Nothing was written to the device.' + storedPending
+      if (stored) return 'Nothing was written to the device. The new settings are stored.'
       if (stored === false) return 'Nothing was written to the device and nothing was stored.'
       return 'Nothing was written to the device.' + unknownStored
     case 'failed':
       if (stored) {
-        return 'The write did not end in a verified result: check the device.' + storedPending
+        return 'The write did not end in a verified result: check the device. The new settings are stored.'
       }
       if (stored === false) return 'Nothing was stored and nothing was written to the device.'
       return 'The new settings could not be stored, and it is not known whether they were. Nothing was written to the device.'

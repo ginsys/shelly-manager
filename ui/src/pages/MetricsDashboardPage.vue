@@ -191,20 +191,9 @@ import type {
   ResolutionMetrics
 } from '@/api/metricsContract'
 
-// Lazy load chart components only when needed with loading states
-const LineChart = defineAsyncComponent({
-  loader: () => import('@/components/charts/LineChart.vue'),
-  loadingComponent: { template: '<div class="chart-loading">Loading chart...</div>' },
-  delay: 200,              // 200ms delay before showing spinner
-  timeout: 5000,           // 5s timeout for loading
-})
-
-const BarChart = defineAsyncComponent({
-  loader: () => import('@/components/charts/BarChart.vue'),
-  loadingComponent: { template: '<div class="chart-loading">Loading chart...</div>' },
-  delay: 200,
-  timeout: 5000,
-})
+// Lazy load chart components only when needed. The Suspense around each shows the loading text.
+const LineChart = defineAsyncComponent(() => import('@/components/charts/LineChart.vue'))
+const BarChart = defineAsyncComponent(() => import('@/components/charts/BarChart.vue'))
 
 const chartsLoaded = ref(true) // Allow charts to render when loaded
 

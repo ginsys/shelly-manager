@@ -168,12 +168,12 @@ describe('the message of a device', () => {
       null: 'Written, but not verified. Find the device on its new network. It is not known whether the new settings were stored.'
     },
     refused: {
-      true: 'Nothing was written to the device. The new settings are stored and the device stays pending.',
+      true: 'Nothing was written to the device. The new settings are stored.',
       false: 'Nothing was written to the device and nothing was stored.',
       null: 'Nothing was written to the device. It is not known whether the new settings were stored.'
     },
     failed: {
-      true: 'The write did not end in a verified result: check the device. The new settings are stored and the device stays pending.',
+      true: 'The write did not end in a verified result: check the device. The new settings are stored.',
       false: 'Nothing was stored and nothing was written to the device.',
       null: 'The new settings could not be stored, and it is not known whether they were. Nothing was written to the device.'
     },
@@ -202,7 +202,7 @@ describe('the message of a device', () => {
   it('adds the cause up to its first semicolon, the settings by name and the restart line', () => {
     const msg = applyMessage(
       entry({
-        status: 'refused',
+        status: 'unconfirmed',
         stored: true,
         reason: 'the device refused a write; the device stays pending',
         failures: ['wifi.sta.pass', 'name'],

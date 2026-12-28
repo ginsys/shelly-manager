@@ -110,8 +110,8 @@ otherwise `writeDeviceReadError` (502 for a rejected stored login).
 The apply writes the *desired configuration*, which is the merge of the device's templates and its
 overrides (`RecomputeDesiredConfig`, `internal/configuration/config_service.go:578-637`). Overrides
 belong to one device. Saving them (`SetDeviceOverrides`, `config_service.go:360`;
-`PatchDeviceOverrides`, `:402`) stores them, recomputes that device's desired configuration and sets
-`config_applied` to false. A template edit instead recomputes *every device that uses the template*
+`PatchDeviceOverrides`, `:402`) stores them, recomputes that device's desired configuration and, where
+its text changes, sets `config_applied` to false. A template edit instead recomputes *every device that uses the template*
 (`RecomputeAffectedDevices`, `config_service.go:662`).
 
 The override routes are `GET|PUT|PATCH|DELETE /devices/{id}/overrides/new`
@@ -134,8 +134,8 @@ proposed constraints on the new route and dialog.
    `TestBulkRoutes_ActOnlyOnTheNamedDevices` (`internal/api/bulk_contract_test.go:122`) pins this for
    the existing routes.
 2. **The JSON is never a template.** Overrides are stored per device. A template edit recomputes the
-   stored desired configuration of every device that uses the template and marks each one pending
-   (section 2.4), including devices that are not selected; a later apply then writes it to those
+   stored desired configuration of every device that uses the template and marks each one it changes
+   pending (section 2.4), including devices that are not selected; a later apply then writes it to those
    physical devices. So the operator's JSON must become device overrides and nothing wider.
 3. **Identity check per device.** The apply compares the MAC of the device that answers at the stored
    address with the stored MAC before the first write (section 2.3, step 4). A stale IP that now
@@ -476,8 +476,8 @@ Each has one recommendation. The lead decides.
    `skipped`, with setting names only (a new setting-only formatter, not `applyFailureMessages`) and a
    `stored` flag (4.3).
 4. **What stays stored when the apply does not succeed?** Recommend: the new overrides stay stored and
-   the entry says `stored: true`; the device stays pending when the patch succeeded and the apply did
-   not (4.4, option 1). A storage error in the patch itself is the last row of the 4.4 table and has
+   the entry says `stored: true`; the device stays pending when the patch changed its merged settings
+   and the apply did not succeed (4.4, option 1). A storage error in the patch itself is the last row of the 4.4 table and has
    no such guarantee. **And what does validation
    cover?** Recommend: the typed JSON per device model before the first write, in the first slice; a
    dry merge for the merged result later.

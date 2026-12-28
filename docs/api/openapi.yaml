@@ -357,8 +357,8 @@ components:
                 description: >-
                   Whether the new overrides are stored. `null` where the storage call failed part
                   way and it is not known. A `refused` entry with `stored: true` was refused by the
-                  apply after the overrides were stored: the device was not written to, and it
-                  stays pending.
+                  apply after the overrides were stored: the device was not written to. It stays
+                  pending where the new overrides changed its merged settings.
               reason:
                 type: string
                 description: >-

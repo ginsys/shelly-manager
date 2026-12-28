@@ -124,17 +124,14 @@ describe('devices store selection', () => {
 
   it('keeps a device selected on another page, with its name, after the page changes', async () => {
     const store = useDevicesStore()
-    vi.mocked(listDevices).mockResolvedValue({
-      items: [c],
-      meta: { pagination: { total_pages: 2, has_next: false } }
-    } as any)
-    store.items = [a, b]
+    vi.mocked(listDevices).mockResolvedValue({ items: [a, b, c] } as any)
+    store.pageSize = 2
+    await store.fetchDevices()
     store.toggleSelect(a)
 
     store.setPage(2)
-    await store.fetchDevices()
 
-    expect(store.items.map((d) => d.id)).toEqual([3])
+    expect(store.pageItems.map((d) => d.id)).toEqual([3])
     expect(store.selectedDevices).toEqual([{ id: 1, name: 'Alpha', ip: '10.0.0.1' }])
   })
 

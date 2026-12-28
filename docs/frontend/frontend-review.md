@@ -317,6 +317,13 @@ page imports still counts. The Playwright spec is what proves the links are rend
   staged restore at its next start. The page shows the staged restore with Cancel (`DELETE`) and the
   last result (`GET /import/restore`); a 501 on a database that is not SQLite keeps the check and
   withholds staging (ginsys/shelly-manager#748). Export to the device was retired in favour of apply (ginsys/shelly-manager#604).
+- **The devices page reads the whole list** in one request (`listDevices({ all: true })`) and applies
+  filter, search, sort and pages in the browser, in that order (`stores/devices.ts`). Its **Settings**
+  column reads `config_applied` and `desired_config` of each row (`utils/settingsSent.ts`), and a line
+  above the table counts and filters the devices whose settings were not sent
+  (ginsys/shelly-manager#1112).
+- **No component has a `template` text**: the built app has no template compiler, so it renders nothing
+  there (ginsys/shelly-manager#1110). `src/__tests__/noTemplateStrings.test.ts` checks it.
 - **The add form of the devices page** takes what the device routes take: any type (the names a
   search gives are suggestions), an address as the server judges it, and a MAC address of 12
   hexadecimal digits with or without separators. A refused save shows the server's reason. The list
@@ -331,9 +338,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
 - **Bulk operations** work from the devices page: a select column, a select-all for the visible rows
   and a Bulk Operations button that opens the dialog for exactly the picked ids
   (ginsys/shelly-manager#136). The selection is kept by device id across page changes. Opening the
-  dialog checks the ticked devices that are not on the loaded page with one unpaged list request
+  dialog checks the ticked devices that are not on the shown page with one unpaged list request
   (`page_size` 0) and drops those the server no longer lists, with one line under the selection
-  count. A failed request keeps every device. Ticked devices on the loaded page are not asked about:
+  count. A failed request keeps every device. Ticked devices on the shown page are not asked about:
   the loaded rows are the truth for them (ginsys/shelly-manager#618). A fourth card, Download
   Configuration, saves the desired configuration of the picked devices as one JSON file through
   `POST /api/v1/config/bulk-download`. It reads the database and contacts no device, every secret in the
@@ -347,7 +354,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
   confirmed. The dialog takes at most 10 devices, forgets the typed text when an answer arrives, when the
   outcome is unknown or when the window closes, and offers no second apply while an earlier call is
   still running (closing the window does not stop it). The result says per device what was written and whether the new settings are
-  stored and the device stays pending. Only a refusal the route gives before it touches a device (400,
+  stored. Only a refusal the route gives before it touches a device (400,
   401, 403, 413, 415, 429) is reported as "nothing was written"; any other outcome (a 408, a 5xx, no
   answer) is reported as unknown, with "check each device before sending again". The browser waits 310
   s, just over the route's own 5 minute deadline (ginsys/shelly-manager#725). Not in the dialog:

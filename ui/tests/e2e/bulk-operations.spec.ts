@@ -17,7 +17,7 @@ const devices = [
 ]
 
 async function stubDeviceList(page: Page) {
-  await page.route('**/api/v1/devices?*', route =>
+  await page.route(/\/api\/v1\/devices(\?[^/]*)?$/, route =>
     route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify(envelope(

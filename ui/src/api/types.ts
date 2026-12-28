@@ -50,6 +50,9 @@ export interface Device {
   status: string
   last_seen: string
   settings?: string
+  // The saved settings, secrets masked, and whether the last send of them was confirmed.
+  desired_config?: string
+  config_applied?: boolean
   created_at?: string
   updated_at?: string
 }
