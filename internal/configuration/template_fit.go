@@ -32,6 +32,8 @@ type FitPath struct {
 	InTemplate bool     `json:"in_template"`
 	Settings   []string `json:"settings,omitempty"`
 	Elsewhere  bool     `json:"elsewhere,omitempty"`
+	// setting says that what is held there is more than entry ids.
+	setting bool
 }
 
 // TemplateFit says how one template goes with one device.
@@ -183,7 +185,7 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 		named := fitPath(names, path, own, paired)
 		brought := fitPath(names, path, others, paired)
 		// An entry's id alone is no cause where another layer holds a setting there.
-		if len(named.Settings) == 0 && len(brought.Settings) > 0 {
+		if !named.setting && brought.setting {
 			named.InTemplate = false
 		}
 		named.Elsewhere = !named.InTemplate && brought.InTemplate
@@ -208,11 +210,12 @@ func fitPath(schema map[string]interface{}, path string, held []string, paired m
 	for _, setting := range held {
 		switch {
 		case setting == at:
-			named.InTemplate = true
+			named.InTemplate, named.setting = true, true
 		case strings.HasPrefix(setting, at+"."):
 			named.InTemplate = true
 			// An entry's id says which entry it is and is no setting to name.
 			if !strings.HasSuffix(setting, ".id") {
+				named.setting = true
 				named.Settings = append(named.Settings, settingName(schema, setting, paired))
 			}
 		}

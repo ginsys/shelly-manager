@@ -361,6 +361,41 @@ func TestFitTemplate_SaysWhichRefusalAnotherLayerHolds(t *testing.T) {
 	}
 }
 
+// An empty list is a setting of its own and no entry's id: the template that holds it brings the refusal.
+func TestFitTemplate_AnEmptyListTheTemplateHoldsIsItsOwn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		other, this, path, model string
+	}{
+		"in place of another template's list": {
+			`{"actions":[{"name":"btn_on_url","index":0,"enabled":false}]}`, `{"actions":[]}`, "actions", "SHIX3-1",
+		},
+		"beside an entry's id": {
+			`{"relay":{"relays":[{"id":0,"name":"made-up"}]}}`,
+			`{"system":{"device":{"mode":"roller"}},"relay":{"relays":[{"id":0,"schedule_rules":[]}]}}`,
+			"relay.relays", "SHSW-25",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, repo := fitService(ServiceDevice{})
+			first := fitTemplate(t, repo, "other", ScopeGlobal, "", tc.other)
+			repo.devices[1].TemplateIDs = fmt.Sprintf("[%d]", first.ID)
+
+			fit, err := svc.FitTemplate(fitTemplate(t, repo, "this", ScopeGlobal, "", tc.this),
+				FitDevice{ID: 1, Model: tc.model, Generation: 1})
+
+			require.NoError(t, err)
+			for _, got := range fit.Blocked {
+				if path, _, _ := strings.Cut(got.Path, " ("); path == tc.path {
+					assert.True(t, got.InTemplate, got.Path)
+					assert.False(t, got.Elsewhere, got.Path)
+					return
+				}
+			}
+			t.Errorf("%s is not refused: %+v", tc.path, fit.Blocked)
+		})
+	}
+}
+
 // What apply refuses without the template is not this template's doing, so none of its settings is named.
 func TestFitTemplate_NamesNoSettingOfASectionRefusedWithoutTheTemplate(t *testing.T) {
 	svc, repo := fitService(ServiceDevice{DesiredConfig: `{"system":{"debug":{"level":2}}}`})
