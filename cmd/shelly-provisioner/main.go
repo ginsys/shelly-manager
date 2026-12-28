@@ -808,7 +808,7 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 // sent, and nothing is written to the device.
 func reportDevice(ctx context.Context, taskID string, device provisioning.UnprovisionedDevice) error {
 	if raw, err := hex.DecodeString(device.AnsweredMAC); err != nil || len(raw) != 6 {
-		return errors.New("The device did not say its hardware address. Nothing was sent to the device.") //nolint:staticcheck // the page shows it as written
+		return errors.New("The device did not say its hardware address. No settings were sent to the device.") //nolint:staticcheck // the page shows it as written
 	}
 	return apiClient.ReportDevice(ctx, taskID, provisioning.DeviceReport{
 		MAC: device.AnsweredMAC, Model: device.AnsweredModel, Generation: device.Generation,

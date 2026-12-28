@@ -370,6 +370,47 @@ func checkProvisionerStore(t *testing.T, manager *Manager) {
 		assert.NotContains(t, late.Config["_result"], "not_known")
 	})
 
+	// A report is sent again when a try got no answer in time, and that try may arrive after the result.
+	t.Run("an agent cannot open an ended task again", func(t *testing.T) {
+		register(t, s, adminActor, "late", "tok-late", now)
+		withToken := ProvisionerActor{Privileged: true, TokenHash: HashAgentToken("tok-late")}
+		device := map[string]interface{}{"mac": "AABBCCDDEEFF"}
+		for id, end := range map[string]struct {
+			status string
+			result map[string]interface{}
+		}{
+			"end-completed": {"completed", map[string]interface{}{"wifi_settings_sent": true}},
+			"end-failed":    {"failed", map[string]interface{}{"step": "one"}},
+			"end-not-known": {"failed", named.NotKnownResult()},
+		} {
+			task := newTask(id, end.status, "late", 0, now)
+			task.Type = named.TaskType
+			task.Config = map[string]interface{}{"_result": end.result, TaskDeviceReport: device}
+			require.NoError(t, s.CreateTask(ctx, task))
+			for name, actor := range map[string]ProvisionerActor{"agent": tokenActor("tok-late"), "no admin key": withToken} {
+				for _, status := range []string{"in_progress", "running", "assigned", "pending"} {
+					_, err := s.UpdateTaskStatus(ctx, actor, id, status,
+						map[string]interface{}{TaskDeviceReport: map[string]interface{}{"mac": "000000000000"}}, now)
+					assert.ErrorIs(t, err, ErrTaskEnded, "%s %s %s", id, name, status)
+				}
+			}
+			stored, err := s.GetTask(ctx, id)
+			require.NoError(t, err)
+			assert.Equal(t, end.status, stored.Status, id)
+			assert.Equal(t, end.result, stored.Config["_result"], id)
+			assert.Equal(t, device, stored.Config[TaskDeviceReport], id)
+		}
+
+		// The operator, who sends no agent token, sets it to run again: the last run's device goes.
+		again, err := s.UpdateTaskStatus(ctx, adminActor, "end-failed", "pending", nil, now)
+		require.NoError(t, err)
+		assert.Equal(t, "pending", again.Status)
+		assert.NotContains(t, again.Config, TaskDeviceReport)
+		stored, err := s.GetTask(ctx, "end-failed")
+		require.NoError(t, err)
+		assert.NotContains(t, stored.Config, TaskDeviceReport)
+	})
+
 	t.Run("a claim drops the report of an earlier run", func(t *testing.T) {
 		register(t, s, adminActor, "again", "tok-again", now)
 		task := newTask("ag-1", "assigned", "again", 0, now)

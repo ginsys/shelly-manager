@@ -380,8 +380,8 @@ const reportTryLimit = 4 * time.Second
 // The ends of a device report that stop a run. Each says that the device got nothing.
 var (
 	ErrManagerUnreachable = errors.New("The agent could not reach the server while it was on the network of the " + //nolint:staticcheck // the page shows it as written
-		"device. Its computer needs a second connection, such as a cable. Nothing was sent to the device.")
-	ErrReportNotTaken = errors.New("The server did not take what the device said. Nothing was sent to the device.") //nolint:staticcheck // the page shows it as written
+		"device. Its computer needs a second connection, such as a cable. No settings were sent to the device.")
+	ErrReportNotTaken = errors.New("The server did not take what the device said. No settings were sent to the device.") //nolint:staticcheck // the page shows it as written
 )
 
 // ReportDevice tells the manager what the device of a task is, and returns nil only when the manager keeps

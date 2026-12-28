@@ -151,8 +151,8 @@ The agent takes the task at its next poll, scans, and works only with the device
 device for its generation, model and hardware address and reports them to the server **before it writes
 anything**. Then it sends the Wi-Fi settings and asks for a restart. It gives the device no name. The task is
 named after the device's network name, and the task page shows the model, the hardware address and the
-generation. If the report does not reach the server, nothing is sent to the device, and the task reads `failed`
-once the agent can send that result.
+generation. If the report does not reach the server, no settings are sent to the device, and the task reads
+`failed` once the agent can send that result.
 
 The task reads `completed` with "Wi-Fi settings sent to the device. Not checked: whether it joined your
 network." Look for the device on your network, for example by a discovery. If the device gave no answer to the

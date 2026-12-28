@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	nothingSent  = "Nothing was sent to the device."
+	nothingSent  = "No settings were sent to the device."
 	notKnownText = "The Wi-Fi settings may have reached the device. Look for the device on your network first. " +
 		"Only if it is not there, set it up again."
 	wifiWrite = "POST /settings/sta enabled=1&key=home-network-password&ssid=HomeNet"

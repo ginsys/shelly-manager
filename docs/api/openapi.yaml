@@ -5234,7 +5234,9 @@ paths:
       description: >-
         A canceled task stays `failed` with the error `canceled`, and the report is kept in its result. Where
         an admin key is configured, only that key sets it to `pending` again. A `pending` task takes no other
-        status from a request with an agent token. Secret values in `result`, found by their key name, are
+        status from a request with an agent token. A `completed` or `failed` task takes only `completed` or
+        `failed` from such a request. A task set back to `pending` loses the device report of its last run.
+        Secret values in `result`, found by their key name, are
         replaced before it is stored. An `in_progress` report with `result.device` (`mac`, 12 hexadecimal
         digits; `model`; `generation`, 1 to 9) keeps those three fields beside the task, not as its result,
         and an invalid one is refused with 400.
@@ -5258,7 +5260,7 @@ paths:
               properties:
                 status:
                   type: string
-                  enum: [pending, running, completed, failed]
+                  enum: [pending, in_progress, running, completed, failed]
                 result:
                   type: object
                   description: >-
@@ -5277,7 +5279,8 @@ paths:
         '409':
           description: >-
             The task ended and its password was removed, so it cannot be made pending again; or the task is
-            `pending` and the request carries an agent token, so there is no run to report
+            `pending` and the request carries an agent token, so there is no run to report; or the task has
+            ended and such a request reports another status than `completed` or `failed`
         '200':
           description: Status updated
           content:
