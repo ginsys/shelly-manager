@@ -42,7 +42,7 @@ The server does not start with `none` beside an admin key, with `SHELLY_SECURITY
 
 - Anybody who reaches the server can download a backup, and a backup holds the saved passwords: those of devices and templates, and the Wi-Fi password of a task that was made before the switch to `none` and has not ended.
 - The routes of the Wi-Fi agent (`/api/v1/provisioner/`, `/api/v1/provisioning/`) and the key rotation answer `403`.
-- On the other `/api/v1` routes, `GET` included, a request that another website makes a browser send answers `403`. `GET /api/v1/version` and `GET /api/v1/metrics/prometheus` are not checked. A request with no `Sec-Fetch-Site` and no `Origin` header passes, as from a script, or from a browser that reads over plain HTTP.
+- On the other `/api/v1` routes, `GET` included, a request that another website makes a browser send answers `403`, unless its origin is in `security.cors.allowed_origins`. `GET /api/v1/version` and `GET /api/v1/metrics/prometheus` are not checked. A request with no `Sec-Fetch-Site` and no `Origin` header passes, as from a script, or from a browser that reads over plain HTTP.
 - A proxy in front must keep the `Host` header, or the address the browser uses must be in `security.cors.allowed_origins`.
 - A website that points its own name at the server's address (DNS rebinding) gets past the check. A sign-in proxy stops it; a closed network does not.
 - An empty `security.cors.allowed_origins` allows no other origin, as in a managed deployment.
