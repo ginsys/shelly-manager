@@ -291,7 +291,7 @@ func TestBulkApply_AnUnknownIDIsRefusedAndDoesNotBlockTheOthers(t *testing.T) {
 }
 
 // A device at the stored address that is another device is refused before any write to it, and the
-// entry says what did change: the new settings are stored and the device stays pending.
+// entry says what did change: the new settings are stored.
 func TestBulkApply_AWrongDeviceAtTheAddressIsRefusedAndTheEntryNamesWhatIsStored(t *testing.T) {
 	db, cleanup := testutil.TestDatabase(t)
 	defer cleanup()
@@ -308,9 +308,42 @@ func TestBulkApply_AWrongDeviceAtTheAddressIsRefusedAndTheEntryNamesWhatIsStored
 	assert.True(t, *e.Stored)
 	assert.Contains(t, e.Reason, "not the stored device")
 	assert.Contains(t, e.Reason, "nothing was written to the device")
-	assert.Contains(t, e.Reason, "the new settings are stored and the device stays pending")
+	assert.Contains(t, e.Reason, "the new settings are stored")
 	assert.Zero(t, other.Load(), "the device that answered was read or written after the identity check")
 	assert.Contains(t, storedOverrides(t, db, device.ID), "bulk-name")
+}
+
+// Overrides that leave the merged settings as they were do not mark the device. A send that ends
+// before its first write leaves it applied, so the reason must not call it pending.
+func TestBulkApply_UnchangedSettingsNotSentLeaveTheDeviceApplied(t *testing.T) {
+	// It answers no identity read, as a device that is off: it just answers at once.
+	silent := httptest.NewServer(http.NotFoundHandler())
+	defer silent.Close()
+	wrong, _ := quietDevice(t, otherDeviceID)
+
+	for name, row := range map[string]struct{ addr, status string }{
+		"another device answers": {wrong, bulkApplyRefused},
+		"no identity to read":    {strings.TrimPrefix(silent.URL, "http://"), bulkApplyFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, cleanup := testutil.TestDatabase(t)
+			defer cleanup()
+			handler := exportHandler(t, db)
+			device := deviceAt(t, db, row.addr, storedMAC)
+			setOverrides(t, db, device.ID, applyNamePatch)
+			require.NoError(t, handler.ConfigService.ConfigurationSvc.RecomputeDesiredConfig(device.ID))
+			require.NoError(t, db.GetDB().Exec("UPDATE devices SET config_applied = ? WHERE id = ?", true, device.ID).Error)
+
+			res := decodeApply(t, postApply(handler, applyBody(applyNamePatch, false, device.ID)))
+
+			require.Len(t, res.Results, 1)
+			assert.Equal(t, row.status, res.Results[0].Status)
+			assert.NotContains(t, res.Results[0].Reason, "pending")
+			var applied bool
+			require.NoError(t, db.GetDB().Raw("SELECT config_applied FROM devices WHERE id = ?", device.ID).Scan(&applied).Error)
+			assert.True(t, applied)
+		})
+	}
 }
 
 // stop_on_error: the first device that does not end applied stops the run; the rest are not contacted.
@@ -399,7 +432,7 @@ func TestBulkApplyOutcome_OneRowPerResult(t *testing.T) {
 			{Path: "mqtt.server", Expected: "wanted-value", Actual: "device-value"},
 		}},
 	}
-	const storedTail = "nothing was written to the device, the new settings are stored and the device stays pending"
+	const storedTail = "nothing was written to the device; the new settings are stored"
 
 	rows := []struct {
 		name         string

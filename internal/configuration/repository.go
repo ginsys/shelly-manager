@@ -296,11 +296,12 @@ func (r *GormConfigRepository) UpdateDeviceOverrides(deviceID uint, overrides js
 	return nil
 }
 
-// SetDeviceDesiredConfigPending stores a new desired configuration and marks the device pending in
-// one UPDATE. Two statements would leave a window in which the flag still reads applied against a
-// changed configuration, after a failed second write or while an apply's compare-and-set
-// (SetDeviceConfigAppliedIfDesired) lands between them. The map form writes config_applied even
-// though false is its zero value.
+// SetDeviceDesiredConfigPending stores a desired configuration and, where its text differs from the one
+// read, marks the device pending in one UPDATE. Two statements would leave a window in which the flag
+// still reads applied against a changed configuration, after a failed second write or while an apply's
+// compare-and-set (SetDeviceConfigAppliedIfDesired) lands between them. The map form writes
+// config_applied even though false is its zero value. The same text leaves the flag as it is: a template
+// change that a device's own settings override changes nothing for it (ginsys/shelly-manager#1112).
 //
 // The write applies only while the device still holds what the recompute read (the template ids, the
 // overrides and the desired text, compared byte for byte), otherwise nothing is written and
@@ -311,7 +312,14 @@ func (r *GormConfigRepository) SetDeviceDesiredConfigPending(deviceID uint, read
 	text := string(config)
 	return provider.RepeatTransaction(r.db, func(tx *gorm.DB) error {
 		dialect := tx.Name()
-		updates := map[string]any{"desired_config": text, "config_applied": false}
+		updates := map[string]any{"desired_config": text}
+		wanted := deviceReadCondition(dialect)
+		wantedArgs := []any{deviceID, read.TemplateIDs, read.Overrides, text}
+		if text != read.Desired {
+			updates["config_applied"] = false
+			wanted += " AND config_applied = ?"
+			wantedArgs = append(wantedArgs, false)
+		}
 		res := tx.Model(&DbDevice{}).
 			Where(deviceReadCondition(dialect), deviceID, read.TemplateIDs, read.Overrides, read.Desired).
 			Updates(updates)
@@ -323,9 +331,9 @@ func (r *GormConfigRepository) SetDeviceDesiredConfigPending(deviceID uint, read
 		}
 
 		// MySQL without clientFoundRows reports changed rows, so an UPDATE that changes no column
-		// reports none. A row that already holds what was wanted (the read inputs, the new text, pending)
-		// is done and is no miss.
-		held, err := deviceRowExists(tx, deviceReadCondition(dialect)+" AND config_applied = ?", deviceID, read.TemplateIDs, read.Overrides, text, false)
+		// reports none. A row that already holds what was wanted (the read inputs, the text, and pending
+		// where the text changed) is done and is no miss.
+		held, err := deviceRowExists(tx, wanted, wantedArgs...)
 		if err != nil {
 			return fmt.Errorf("failed to store device desired config as pending: %w", err)
 		}

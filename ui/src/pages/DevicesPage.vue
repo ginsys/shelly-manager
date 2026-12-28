@@ -45,12 +45,18 @@
       </button>
       <input
         class="search"
-        v-model="store.search"
+        :value="store.search"
         type="text"
         placeholder="Search (name, IP, MAC, type)"
         data-testid="device-search"
+        @input="store.setSearch(($event.target as HTMLInputElement).value)"
       />
-      <select v-model.number="store.pageSize" class="select" data-testid="page-size-select">
+      <select
+        :value="store.pageSize"
+        class="select"
+        data-testid="page-size-select"
+        @change="store.setPageSize(Number(($event.target as HTMLSelectElement).value))"
+      >
         <option :value="10">10</option>
         <option :value="25">25</option>
         <option :value="50">50</option>
@@ -66,6 +72,15 @@
     />
 
     <DeviceSearch ref="deviceSearch" @finished="store.fetchDevices()" />
+
+    <!-- The same button element in both states, so a press keeps the focus on it. -->
+    <div v-if="!store.error && store.notSentItems.length > 0" class="unsent" data-testid="unsent-banner">
+      <span>{{ unsentLine }}</span>
+      <button type="button" class="btn" data-testid="unsent-toggle" @click="store.showNotSentOnly(!store.notSentOnly)">
+        {{ unsentButtonLabel }}
+      </button>
+      <span role="status" class="small" data-testid="unsent-state">{{ store.notSentOnly ? 'Only these are shown.' : '' }}</span>
+    </div>
 
     <div class="card" data-testid="device-list">
       <!-- A refresh keeps the rows on screen until the new answer lands; only a page with nothing yet says Loading. -->
@@ -108,30 +123,24 @@
                 @change="handleToggleVisible"
               />
             </th>
-            <th v-if="store.visibleColumns.name" @click="store.toggleSort('name')">
-              Name <SortIcon :field="'name'" :sort="store.sort" />
-            </th>
-            <th v-if="store.visibleColumns.ip" @click="store.toggleSort('ip')">
-              IP <SortIcon :field="'ip'" :sort="store.sort" />
-            </th>
-            <th v-if="store.visibleColumns.mac" @click="store.toggleSort('mac')">
-              MAC <SortIcon :field="'mac'" :sort="store.sort" />
-            </th>
-            <th v-if="store.visibleColumns.type" @click="store.toggleSort('type')">
-              Type <SortIcon :field="'type'" :sort="store.sort" />
-            </th>
-            <th v-if="store.visibleColumns.status" @click="store.toggleSort('status')">
-              Status <SortIcon :field="'status'" :sort="store.sort" />
-            </th>
-            <th v-if="store.visibleColumns.last_seen" @click="store.toggleSort('last_seen')">
-              Last Seen <SortIcon :field="'last_seen'" :sort="store.sort" />
-            </th>
+            <!-- The click is on the cell only: a press on the button, by key or pointer, reaches it. -->
+            <template v-for="c in sortableColumns" :key="c.key">
+              <th
+                v-if="store.visibleColumns[c.key]"
+                :data-column="c.key"
+                :aria-sort="ariaSort(c.key)"
+                @click="store.toggleSort(c.key)"
+              >
+                <button type="button" class="sort-button">{{ c.label }}</button>
+                <span v-if="store.sort?.field === c.key" class="sort" aria-hidden="true">{{ store.sort.dir === 'asc' ? '▲' : '▼' }}</span>
+              </th>
+            </template>
             <th v-if="store.visibleColumns.firmware">Firmware</th>
             <th v-if="store.visibleColumns.actions">Actions</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="d in store.sortedItems" :key="d.id" data-testid="device-row">
+          <tr v-for="d in store.pageItems" :key="d.id" data-testid="device-row">
             <td v-if="store.visibleColumns.select" class="select-col">
               <input
                 type="checkbox"
@@ -150,6 +159,16 @@
             <td v-if="store.visibleColumns.status">
               <span :class="['chip', shownDeviceStatus(d).cssClass]" :title="shownDeviceStatus(d).title" data-testid="device-status">{{ shownDeviceStatus(d).label }}</span>
             </td>
+            <td v-if="store.visibleColumns.settings" data-testid="device-settings">
+              <!-- In the filtered view every row is "not sent", and the word leads to where it is sent. -->
+              <router-link
+                v-if="store.notSentOnly"
+                :to="`/devices/${d.id}/settings`"
+                class="rowlink"
+                :title="SETTINGS_TITLES[settingsState(d)]"
+              >{{ settingsState(d) }}</router-link>
+              <span v-else :title="SETTINGS_TITLES[settingsState(d)]">{{ settingsState(d) }}</span>
+            </td>
             <td v-if="store.visibleColumns.last_seen">{{ formatDate(d.last_seen) }}</td>
             <td v-if="store.visibleColumns.firmware" class="mono small">{{ d.firmware || '-' }}</td>
             <td v-if="store.visibleColumns.actions">
@@ -167,7 +186,7 @@
 
     <div class="pagination" data-testid="pagination">
       <button class="btn" :disabled="store.page <= 1" @click="store.prevPage()" data-testid="prev-page">Prev</button>
-      <span>Page {{ store.page }} / {{ store.totalPages || 1 }}</span>
+      <span>Page {{ store.page }} / {{ store.totalPages }}</span>
       <button class="btn" :disabled="!store.hasNext" @click="store.nextPage()" data-testid="next-page">Next</button>
     </div>
 
@@ -201,7 +220,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { createDevice, updateDevice, deleteDevice, controlDevice, isAbortError } from '../api/devices'
 import type { Device } from '../api/types'
 import { useDevicesStore } from '../stores/devices'
@@ -215,6 +234,7 @@ import ColumnToggle from '../components/shared/ColumnToggle.vue'
 import BulkOperationsDialog from '../components/bulk/BulkOperationsDialog.vue'
 import { usePageError } from '../composables/useNotice'
 import { shownDeviceStatus } from '../utils/deviceStatus'
+import { settingsState, SETTINGS_TITLES } from '../utils/settingsSent'
 
 const store = useDevicesStore()
 const deviceSearch = ref<InstanceType<typeof DeviceSearch> | null>(null)
@@ -237,10 +257,37 @@ const columnOptions = [
   { key: 'mac', label: 'MAC Address' },
   { key: 'type', label: 'Type' },
   { key: 'status', label: 'Status' },
+  { key: 'settings', label: 'Settings' },
   { key: 'last_seen', label: 'Last Seen' },
   { key: 'firmware', label: 'Firmware' },
   { key: 'actions', label: 'Actions' }
 ]
+
+const sortableColumns = [
+  { key: 'name', label: 'Name' },
+  { key: 'ip', label: 'IP' },
+  { key: 'mac', label: 'MAC' },
+  { key: 'type', label: 'Type' },
+  { key: 'status', label: 'Status' },
+  { key: 'settings', label: 'Settings' },
+  { key: 'last_seen', label: 'Last Seen' }
+] as const
+
+function ariaSort(key: string) {
+  if (store.sort?.field !== key) return undefined
+  return store.sort.dir === 'asc' ? 'ascending' : 'descending'
+}
+
+const unsentLine = computed(() => {
+  const count = store.notSentItems.length
+  return count === 1
+    ? '1 device still needs its settings sent.'
+    : `${count} devices still need their settings sent.`
+})
+const unsentButtonLabel = computed(() => {
+  if (store.notSentOnly) return 'Show all devices'
+  return store.notSentItems.length === 1 ? 'Show only this one' : 'Show only these'
+})
 
 // The button and the R key share this: a load that is already running is not started twice.
 function handleRefresh() {
@@ -275,13 +322,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleRefreshKey)
 })
 
-// Watch for page/pageSize changes and refetch
-watch(() => store.page, () => store.fetchDevices())
-watch(() => store.pageSize, () => {
-  store.setPageSize(store.pageSize)
-  store.fetchDevices()
-})
-
 // The dialog is the one place the selection is sent, so it is checked against the server here: a
 // device deleted elsewhere is dropped before an operation can be started on it.
 function openBulkDialog() {
@@ -304,15 +344,15 @@ const bulkHint = computed(() => {
   return 'Tick one or more devices to enable bulk operations.'
 })
 const allVisibleSelected = computed(
-  () => store.sortedItems.length > 0 && store.sortedItems.every((d) => store.isSelected(d.id))
+  () => store.pageItems.length > 0 && store.pageItems.every((d) => store.isSelected(d.id))
 )
-const someVisibleSelected = computed(() => store.sortedItems.some((d) => store.isSelected(d.id)))
+const someVisibleSelected = computed(() => store.pageItems.some((d) => store.isSelected(d.id)))
 
 function handleToggleVisible(event: Event) {
   if ((event.target as HTMLInputElement).checked) {
-    store.selectAll(store.sortedItems)
+    store.selectAll(store.pageItems)
   } else {
-    store.deselect(store.sortedItems.map((d) => d.id))
+    store.deselect(store.pageItems.map((d) => d.id))
   }
 }
 
@@ -408,18 +448,6 @@ async function handleControl(id: number, action: string) {
 
 </script>
 
-<script lang="ts">
-// Local presentational helper (inline component)
-export default {
-  components: {
-    SortIcon: {
-      props: { field: { type: String, required: true }, sort: { type: Object, required: false } },
-      template: `<span class="sort" v-if="sort && sort.field === field">{{ sort.dir === 'asc' ? '▲' : '▼' }}</span>`
-    }
-  }
-}
-</script>
-
 <style scoped>
 .page { display: flex; flex-direction: column; gap: 12px; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -442,6 +470,8 @@ export default {
 .chip.offline { background: #fee2e2; color: #991b1b; }
 .chip.stale { background: #fef3c7; color: #92400e; }
 .sort { margin-left: 4px; font-size: 12px; color: #64748b; }
+.sort-button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.unsent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pagination { display: flex; align-items: center; gap: 8px; justify-content: center; padding: 8px; color: #334155; }
 .btn { padding: 6px 10px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }

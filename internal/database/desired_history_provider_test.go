@@ -58,6 +58,19 @@ func checkDesiredHistory(t *testing.T, manager *Manager) {
 		assert.Zero(t, rows())
 	})
 
+	t.Run("an unchanged applied row is done and stays applied", func(t *testing.T) {
+		applied := func(value bool) {
+			require.NoError(t, db.Model(&Device{}).Where("id = ?", device.ID).Update("config_applied", value).Error)
+		}
+		applied(true)
+		defer applied(false)
+		require.NoError(t, repo.SetDeviceDesiredConfigPending(device.ID, read, json.RawMessage(`{"a":1}`)))
+		var got Device
+		require.NoError(t, db.First(&got, device.ID).Error)
+		assert.True(t, got.ConfigApplied)
+		assert.Zero(t, rows())
+	})
+
 	t.Run("a stale read is a miss and writes nothing", func(t *testing.T) {
 		stale := read
 		stale.Overrides = `{"x":1}`

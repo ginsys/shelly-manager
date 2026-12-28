@@ -477,7 +477,7 @@ describe('BulkOperationsDialog', () => {
           device_ip: '10.0.0.9',
           status: 'failed',
           stored: true,
-          reason: 'the apply did not end in a verified, recorded write; the device stays pending',
+          reason: 'the apply did not end in a verified, recorded write; the new settings are stored',
           failures: ['wifi.sta.pass'],
           requires_reboot: false
         }
@@ -565,7 +565,7 @@ describe('BulkOperationsDialog', () => {
       expect(results).toContain('Kitchen')
       expect(results).toContain('Written to the device and read back equal.')
       expect(results).toContain('The write did not end in a verified result: check the device.')
-      expect(results).toContain('The new settings are stored and the device stays pending.')
+      expect(results).toContain('The new settings are stored.')
       expect(results).toContain('Settings: wifi.sta.pass.')
       expect(wrapper.emitted('complete')).toHaveLength(1)
       // The typed secret is in no part of the dialog any more.

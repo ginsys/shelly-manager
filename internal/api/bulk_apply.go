@@ -75,9 +75,9 @@ const (
 	reasonUnconfirmed     = "the device stopped answering after a network change, so the write was not verified; the device stays pending"
 	reasonRefusedWrite    = "the device refused a write; the device stays pending"
 	reasonDifferent       = "the device holds a different value than asked; the device stays pending"
-	reasonRejectedLogin   = "the device rejected the stored login; the device stays pending"
-	reasonNotRecorded     = "the apply did not end in a verified, recorded write; the device stays pending"
-	refusedAfterStoreTag  = "nothing was written to the device, the new settings are stored and the device stays pending"
+	reasonRejectedLogin   = "the device rejected the stored login; the new settings are stored"
+	reasonNotRecorded     = "the apply did not end in a verified, recorded write; the new settings are stored"
+	refusedAfterStoreTag  = "nothing was written to the device; the new settings are stored"
 )
 
 // bulkApplyEntry is one device of the answer. Stored says whether the new overrides are stored; it is
@@ -321,7 +321,8 @@ func (h *Handler) bulkApplyDevice(ctx context.Context, entry bulkApplyEntry, raw
 
 // bulkApplyOutcome maps the result of the per-device apply, run after the overrides were stored, to
 // the entry. Each refusal says that the device was not written to and that the new settings are
-// stored and the device stays pending: "refused" alone reads as "nothing changed".
+// stored: "refused" alone reads as "nothing changed". It says nothing of pending: a device whose
+// merged settings the overrides left as they were stays applied.
 func bulkApplyOutcome(entry bulkApplyEntry, result *configuration.ApplyVerifyResult, err error) bulkApplyEntry {
 	if err != nil {
 		switch {

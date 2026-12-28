@@ -8,6 +8,73 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// A recompute that ends with the text the device already has changes nothing for that device, so the
+// applied flag stays as it was (ginsys/shelly-manager#1112).
+func TestSetDeviceDesiredConfigPending_UnchangedTextKeepsTheFlag(t *testing.T) {
+	read := DesiredRead{TemplateIDs: "[]", Overrides: "{}", Desired: `{"a":1}`}
+	cases := []struct {
+		name            string
+		applied, mysql  bool
+		text            string
+		expectedApplied bool
+	}{
+		{name: "applied, same text", applied: true, text: `{"a":1}`, expectedApplied: true},
+		{name: "applied, same text, no changed row", applied: true, mysql: true, text: `{"a":1}`, expectedApplied: true},
+		{name: "applied, other text", applied: true, text: `{"a":2}`},
+		{name: "pending, same text", text: `{"a":1}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			db := historyDB(t)
+			addHistoryDevice(t, db, 1, `{"a":1}`, "{}")
+			require.NoError(t, db.Model(&DbDevice{}).Where("id = ?", 1).Update("config_applied", c.applied).Error)
+			if c.mysql {
+				zeroRowsAffected(t, db)
+			}
+			repo := NewGormConfigRepository(db, nil)
+
+			require.NoError(t, repo.SetDeviceDesiredConfigPending(1, read, json.RawMessage(c.text)))
+
+			assert.Equal(t, c.expectedApplied, deviceRow(t, db, 1).ConfigApplied)
+		})
+	}
+
+	t.Run("applied, same text, stale read", func(t *testing.T) {
+		db := historyDB(t)
+		addHistoryDevice(t, db, 1, `{"a":1}`, "{}")
+		require.NoError(t, db.Model(&DbDevice{}).Where("id = ?", 1).Update("config_applied", true).Error)
+		stale := read
+		stale.Overrides = `{"x":1}`
+
+		err := NewGormConfigRepository(db, nil).SetDeviceDesiredConfigPending(1, stale, json.RawMessage(`{"a":1}`))
+
+		assert.ErrorIs(t, err, ErrDesiredChanged)
+		assert.True(t, deviceRow(t, db, 1).ConfigApplied)
+	})
+}
+
+// A template change reaches a device only where the device does not set the same value itself.
+func TestUpdateTemplate_DeviceWhoseOwnSettingWinsStaysApplied(t *testing.T) {
+	db := historyDB(t)
+	require.NoError(t, db.AutoMigrate(&DbConfigTemplate{}))
+	svc := NewConfigurationService(NewGormConfigRepository(db, nil), Engine{}, nil)
+	template := &ServiceConfigTemplate{Name: "Global MQTT", Scope: "global",
+		Config: json.RawMessage(`{"mqtt":{"server":"first.broker"}}`)}
+	require.NoError(t, svc.CreateTemplate(template))
+	addHistoryDevice(t, db, 1, "{}", `{"mqtt":{"server":"own.broker"}}`)
+	addHistoryDevice(t, db, 2, "{}", "{}")
+	for _, id := range []uint{1, 2} {
+		require.NoError(t, svc.SetDeviceTemplates(id, []uint{template.ID}))
+	}
+	require.NoError(t, db.Model(&DbDevice{}).Where("id IN ?", []uint{1, 2}).Update("config_applied", true).Error)
+
+	template.Config = json.RawMessage(`{"mqtt":{"server":"second.broker"}}`)
+	require.NoError(t, svc.UpdateTemplate(template))
+
+	assert.True(t, deviceRow(t, db, 1).ConfigApplied, "its own server wins, so nothing changed for it")
+	assert.False(t, deviceRow(t, db, 2).ConfigApplied, "the new server has not reached it")
+}
+
 // The desired configuration and the applied flag change in one statement (ginsys/shelly-manager#716),
 // so a read never sees the new configuration with the flag still true, and an apply's compare-and-set
 // against the old configuration cannot mark the new one applied.

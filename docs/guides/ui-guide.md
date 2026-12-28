@@ -95,6 +95,24 @@ Top bar:
 The menus are listed in `ui/src/layouts/MainLayout.vue` and drawn by `ui/src/components/NavMenu.vue`.
 A new page needs an entry there, or a link from a page that has one.
 
+#### The device list
+
+The Devices page (`/`) lists every device. Search and the sortable column headers work on all of them, not only on
+the page shown; **Columns** picks what the table shows.
+
+The **Settings** column says whether the settings saved in Shelly Manager were sent:
+
+- **sent**: the last send of the saved settings was confirmed. It does not say what the device holds now: a change made
+  on the device itself is not seen here, and no **Send to device** is offered for it until something in its saved
+  settings changes.
+- **not sent**: no send of the saved settings is confirmed. A save of a template or of the device's own settings does
+  this only where the device's merged settings change.
+- **-**: the device has no saved settings.
+
+Where a device is **not sent**, a line above the table says how many are, with **Show only these**. In that view the
+words **not sent** lead to the device's **Settings** tab, where **Send to device** is. **Show all devices** goes back.
+The page reads the list when you open it or return to it, and on **Refresh**.
+
 #### Search for devices
 
 **Search for devices** on the Devices page (`/`) opens a dialog that names the networks in `discovery.networks`.

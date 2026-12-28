@@ -23,7 +23,7 @@ test('the UI asks for the admin key, remembers it in the browser, and forgets it
   await context.route('**/api/v1/version', route =>
     route.fulfill({ contentType: 'application/json', body: JSON.stringify(envelope({})) }),
   )
-  await context.route('**/api/v1/devices?*', async route => {
+  await context.route(/\/api\/v1\/devices(\?[^/]*)?$/, async route => {
     const auth = route.request().headers()['authorization']
     seen.push(auth)
     if (auth === `Bearer ${goodKey}`) {

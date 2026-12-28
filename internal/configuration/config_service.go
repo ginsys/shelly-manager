@@ -78,9 +78,9 @@ type ConfigRepository interface {
 	GetDevices() ([]ServiceDevice, error)
 	UpdateDeviceTemplates(deviceID uint, templateIDs []uint) error
 	UpdateDeviceOverrides(deviceID uint, overrides json.RawMessage) error
-	// SetDeviceDesiredConfigPending stores the desired configuration and clears the applied flag
-	// in one write, so no failure or concurrent apply can leave the flag true against a changed
-	// configuration.
+	// SetDeviceDesiredConfigPending stores the desired configuration and, where its text differs from
+	// read.Desired, clears the applied flag in the same write, so no failure or concurrent apply can
+	// leave the flag true against a changed configuration. The same text leaves the flag as it is.
 	SetDeviceDesiredConfigPending(deviceID uint, read DesiredRead, config json.RawMessage) error
 	// GetDesiredHistory returns one version of the device's desired configuration, or
 	// ErrHistoryNotFound when the id is not one of this device's.
