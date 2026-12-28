@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -132,13 +133,20 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 		}
 	}
 	// A send refuses a light the device does not report, also for an entry that holds only its id.
-	if desired.Light != nil && len(desired.Light.Lights) > 0 && !slices.ContainsFunc(held, func(setting string) bool {
-		return strings.HasPrefix(setting, "light.") && !strings.HasSuffix(setting, ".id")
-	}) {
-		entry("light").SecondGen = "some"
+	if desired.Light != nil {
+		for i := range desired.Light.Lights {
+			light := byChannel(fmt.Sprintf("light.lights.%d", i), channels)
+			if !slices.ContainsFunc(held, func(setting string) bool {
+				return strings.HasPrefix(setting, light+".") && setting != light+".id"
+			}) {
+				entry(light).SecondGen = "some"
+			}
+		}
 	}
-	for _, setting := range coverSafetyUnderDual(desired.Roller) {
-		entry(setting).SecondGen = "every"
+	// No cover takes an enabled safety switch with two inputs, and a send names the switch.
+	if r := desired.Roller; r != nil && r.InputMode != nil && *r.InputMode == rollerInputDual &&
+		r.SafetyMode != nil && gen2CoverDirections[*r.SafetyMode] != "" {
+		entry("roller.safety_mode").SecondGen = "every"
 	}
 	for setting, why := range oneDeviceOnly(desired) {
 		entry(setting).Shared = why

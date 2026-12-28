@@ -195,10 +195,10 @@ Leave the access point out of a base template. A new second-generation device ha
 take "off" in one send with a new Wi-Fi name or with a password. "On" needs a password with it, unless the access
 point already runs or has one. The card says neither.
 
-A fixed address does not fit, because two devices cannot share it. Leave out a static mode without an address
-too: the card does not refuse it, because a send passes it on, and what a device then does is not known. Parts
-such as a relay, a cover, a light or Ethernet do not fit, because some devices do not have them. "Second
-generation" on the card includes the later generations.
+A fixed address does not fit, because two devices cannot share it. Leave out a static Wi-Fi mode without an
+address too: the card does not refuse it, because a send passes it on, and what a device then does is not known.
+The card does name a static Ethernet mode. Parts such as a relay, a cover, a light or Ethernet do not fit,
+because some devices do not have them. "Second generation" on the card includes the later generations.
 
 The card goes by the template and the model. It cannot see the state of a device, so a send can still refuse:
 
