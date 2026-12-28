@@ -275,15 +275,18 @@ agent works only this way.
 | `shelly-manager-agent`, 8081 | the agent's requests, with the agent key | your agent |
 
 **The package makes no network policy.** Every pod of your cluster can reach both ports. Without an admin key, any of
-them can approve an agent: **before you switch the port on**, restrict port 8080 with a NetworkPolicy of your own, and
-try it from another pod.
+them can approve an agent. So switch the port on with your admin key still set (`adminKeySecret`), and set
+`adminAuth: none` **last**: when a NetworkPolicy of your own closes port 8080 and leaves 8081 to your agent, a try
+from another pod gets no answer, and any route of yours asks for a sign-in. Where you run without a key now, set one
+for these steps.
 
 To switch it on:
 
 1. Create the agent's key in the Secret `shelly-agent-key`, as in step 2 of [The Wi-Fi agent](#the-wi-fi-agent).
 2. **First** give the certificate of the pod its second name, and wait until the Secret holds the new certificate.
    An agent in the cluster uses `shelly-manager-agent.shelly-manager.svc`; for an agent outside it, add the name or
-   address that it will use, and `localhost` if you open the web page with `port-forward`. On an installation that
+   address that it will use, `localhost` if you open the web page with `port-forward`, and the name your own proxy
+   connects to, if it checks it. On an installation that
    already runs the agent's pod, the pod moves to the new name as soon as the port is on.
 3. Add to your parameters:
 
