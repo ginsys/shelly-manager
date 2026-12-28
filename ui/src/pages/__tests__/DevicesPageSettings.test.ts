@@ -104,40 +104,48 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('Devices page: the Settings column', () => {
+describe('Devices page: the Saved settings column', () => {
   it('asks for the whole list', async () => {
     await mountPage(fleet(2))
 
     expect(listDevices).toHaveBeenCalledWith({ all: true })
   })
 
-  it('says sent, not sent or nothing, each with what the word means', async () => {
+  it('says sent, not sent or none, each with what the words mean', async () => {
     const w = await mountPage([
       device(1),
       device(2, { config_applied: false }),
       device(3, { config_applied: false, desired_config: '' })
     ])
 
-    expect(header(w, 'settings').text()).toBe('Settings')
-    expect(cells(w).map((c) => c.text())).toEqual(['sent', 'not sent', '-'])
+    expect(header(w, 'settings').text()).toBe('Saved settings')
+    expect(cells(w).map((c) => c.text())).toEqual(['Sent to device', 'Not sent yet', 'None'])
     expect(cells(w).map((c) => c.find('[title]').attributes('title'))).toEqual([
       'The last send of the saved settings was confirmed. This does not say what the device holds now.',
       'No send of the saved settings is confirmed.',
-      'This device has no saved settings.'
+      'Shelly Manager has no saved settings for this device: there is nothing to send.'
     ])
+  })
+
+  it('names the column under Columns as its header does', async () => {
+    const w = await mountPage(fleet(1))
+
+    await w.get('[data-testid="toggle-btn"]').trigger('click')
+
+    expect(w.get('[data-testid="column-settings"]').text()).toBe('Saved settings')
   })
 
   it.each(['', '  ', 'null', '{}'])('counts no device whose saved settings are %j', async (desired) => {
     const w = await mountPage([device(1, { config_applied: false, desired_config: desired })])
 
-    expect(cells(w)[0].text()).toBe('-')
+    expect(cells(w)[0].text()).toBe('None')
     expect(line(w).exists()).toBe(false)
   })
 
   it('counts saved settings it cannot read, which the server shows as a mask', async () => {
     const w = await mountPage([device(1, { config_applied: false, desired_config: '********' })])
 
-    expect(cells(w)[0].text()).toBe('not sent')
+    expect(cells(w)[0].text()).toBe('Not sent yet')
   })
 
   it('shows the column in a browser that stored its column choices before', async () => {
@@ -215,14 +223,14 @@ describe('Devices page: the devices that still need their settings sent', () => 
     expect(rows(w)).toHaveLength(25)
   })
 
-  it('links "not sent" to the Settings tab in the filtered view only', async () => {
+  it('links "Not sent yet" to the Settings tab in the filtered view only', async () => {
     const w = await mountPage(fleet(3, [2]))
     expect(cells(w)[1].find('[data-to]').exists()).toBe(false)
 
     await toggle(w).trigger('click')
 
     expect(cells(w)[0].get('[data-to]').attributes('data-to')).toBe('/devices/2/settings')
-    expect(cells(w)[0].text()).toBe('not sent')
+    expect(cells(w)[0].text()).toBe('Not sent yet')
   })
 
   it('pages the filtered devices like the whole list', async () => {
@@ -353,7 +361,7 @@ describe('Devices page: sortable headers', () => {
     expect(withButton.every((th) => th.get('button').attributes('type') === 'button')).toBe(true)
   })
 
-  it('sorts by settings: not sent, then sent, then none', async () => {
+  it('sorts by saved settings: not sent, then sent, then none', async () => {
     const w = await mountPage([
       device(1),
       device(2, { desired_config: '{}' }),

@@ -160,7 +160,7 @@
               <span :class="['chip', shownDeviceStatus(d).cssClass]" :title="shownDeviceStatus(d).title" data-testid="device-status">{{ shownDeviceStatus(d).label }}</span>
             </td>
             <td v-if="store.visibleColumns.settings" data-testid="device-settings">
-              <!-- In the filtered view every row is "not sent", and the word leads to where it is sent. -->
+              <!-- In the filtered view every row is "Not sent yet", and the words lead to where it is sent. -->
               <router-link
                 v-if="store.notSentOnly"
                 :to="`/devices/${d.id}/settings`"
@@ -257,7 +257,7 @@ const columnOptions = [
   { key: 'mac', label: 'MAC Address' },
   { key: 'type', label: 'Type' },
   { key: 'status', label: 'Status' },
-  { key: 'settings', label: 'Settings' },
+  { key: 'settings', label: 'Saved settings' },
   { key: 'last_seen', label: 'Last Seen' },
   { key: 'firmware', label: 'Firmware' },
   { key: 'actions', label: 'Actions' }
@@ -269,7 +269,7 @@ const sortableColumns = [
   { key: 'mac', label: 'MAC' },
   { key: 'type', label: 'Type' },
   { key: 'status', label: 'Status' },
-  { key: 'settings', label: 'Settings' },
+  { key: 'settings', label: 'Saved settings' },
   { key: 'last_seen', label: 'Last Seen' }
 ] as const
 

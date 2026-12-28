@@ -100,19 +100,19 @@ A new page needs an entry there, or a link from a page that has one.
 The Devices page (`/`) lists every device. Search and the sortable column headers work on all of them, not only on
 the page shown; **Columns** picks what the table shows.
 
-The **Settings** column says whether the settings saved in Shelly Manager were sent:
+The **Saved settings** column says whether the settings saved in Shelly Manager were sent:
 
-- **sent**: the last send of the saved settings was confirmed. It does not say what the device holds now: a change made
-  on the device itself is not seen here, and no **Send to device** is offered for it until something in its saved
-  settings changes.
-- **not sent**: no send of the saved settings is confirmed. A save of a template or of the device's own settings does
-  this only where the device's merged settings change.
-- **-**: the device has no saved settings.
+- **Sent to device**: the last send of the saved settings was confirmed. It does not say what the device holds now: a
+  change made on the device itself is not seen here, and no **Send to device** is offered for it until something in its
+  saved settings changes.
+- **Not sent yet**: no send of the saved settings is confirmed. A save of a template or of the device's own settings
+  does this only where the device's merged settings change.
+- **None**: Shelly Manager has no saved settings for the device.
 
-Where a device is **not sent**, a line above the table says how many are, with **Show only these**. It clears the search
-box, so the list holds every device that the line counts. In that view the words **not sent** in the **Settings** column
-lead to the device's **Settings** tab, where **Send to device** is. **Show all devices** goes back and clears the search
-box.
+Where a device reads **Not sent yet**, a line above the table says how many do, with **Show only these**, or **Show only
+this one** where it is one. It clears the search box, so the list holds every device that the line counts. In that view
+the words **Not sent yet** in the **Saved settings** column lead to the device's **Settings** tab, where **Send to
+device** is. **Show all devices** goes back and clears the search box.
 The page reads the list when you open it or return to it, and on **Refresh**.
 
 #### Search for devices
