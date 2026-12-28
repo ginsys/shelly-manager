@@ -107,6 +107,15 @@ func (s *installation) agent(ctx context.Context) (string, error) {
 	if err := s.agentSecrets(ctx); err != nil {
 		return "", err
 	}
+	// The run went back to the older server before this proof, which is of this tree's server: it alone knows
+	// "adminAuth: none" and the agent's own port.
+	s.tag = next
+	if err := s.applyObjects(ctx); err != nil {
+		return "", err
+	}
+	if _, err := s.waitRunning(ctx, s.tag); err != nil {
+		return "", err
+	}
 	s.parameters["internalTLSSecret"] = "shelly-manager-tls"
 	s.parameters["internalTLSCAConfigMap"] = "shelly-manager-ca"
 	s.parameters["agentKeySecret"] = "shelly-agent-key"

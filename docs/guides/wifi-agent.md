@@ -106,7 +106,8 @@ it restarts, so after the key of your CA leaked, run `docker compose up -d --for
 The Compose file starts the agent in `strict` enrolment: it signs in with its own key, and the server lets it
 in only after you approve that key. Set the server to `strict` too, so that the agent key alone lets nobody in.
 The server then needs `SHELLY_SECURITY_AGENT_ENROLMENT=strict` and an admin key
-(`SHELLY_SECURITY_ADMIN_API_KEY`), and does not start without the admin key.
+(`SHELLY_SECURITY_ADMIN_API_KEY`); without the key it does not start, unless `SHELLY_SECURITY_ADMIN_AUTH=none`
+says there is none.
 
 The server can also give the agent a port of its own, so that the web page's port can stand behind a sign-in proxy:
 [with Docker](docker.md#the-agents-own-port), [on Linux](linux.md#the-agents-own-port) or
