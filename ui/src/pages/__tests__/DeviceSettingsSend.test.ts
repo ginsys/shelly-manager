@@ -589,6 +589,54 @@ describe('what a send writes beside the changes (ginsys/shelly-manager#1067)', (
   })
 })
 
+describe('settings the device does not have (ginsys/shelly-manager#1107)', () => {
+  const leftOut = () => {
+    comparison = {
+      read_at: READ_AT, differs: 0, not_sent: { settings: ['Port'], firmware: '1.5.6' },
+      lines: [line('mqtt.server'), line('mqtt.port', { state: 'not_checked', why: 'not_reported', set: 8883, device: undefined })],
+    }
+  }
+
+  it('says before a send which are not sent, and offers no send for them alone', async () => {
+    leftOut()
+    const { wrapper } = await mountTab()
+    await wrapper.get('[data-group="mqtt"] button.toggle').trigger('click')
+
+    expect(at(wrapper, 'settings-not-sent').text()).toContain('is not sent: Port. Its firmware is 1.5.6')
+    expect(wrapper.get('tr[data-path="mqtt.port"] [data-cell="state"]').text()).toBe('Not sent')
+    expect(wrapper.get('tr[data-path="mqtt.port"] [data-cell="device"]').text()).toBe('Not on this device')
+    expect(at(wrapper, 'settings-summary').text()).not.toContain('not checked')
+    expect(at(wrapper, 'send-to-device').exists()).toBe(false)
+  })
+
+  it('does not count them as settings a send writes unseen', async () => {
+    leftOut()
+    saved = { mqtt: { server: 'broker.example', port: 8883 } }
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'other.example')
+
+    expect(at(wrapper, 'change-bar').text()).not.toContain('could not be compared')
+  })
+
+  it('offers the send, with the network warning, where the device differs although nothing is pending', async () => {
+    comparison = { read_at: READ_AT, differs: 1, lines: [line('wifi.ssid', { state: 'differs', device: 'y' })] }
+    const { wrapper } = await mountTab()
+
+    expect(at(wrapper, 'send-to-device').attributes('disabled')).toBeUndefined()
+    expect(at(wrapper, 'send-writes').text()).toBe('Writes everything set here to the device.')
+    expect(at(wrapper, 'send-network-warning').text()).toContain('This changes how the device joins your network.')
+    expect(at(wrapper, 'settings-apply-will').text()).toContain('Send to device writes everything set here.')
+  })
+
+  it('warns of a saved Wi-Fi password where another setting differs and nothing is pending', async () => {
+    saved = { ...SAVED, wifi: { password: '********' } }
+    comparison = { read_at: READ_AT, differs: 1, lines: [line('mqtt.server', { state: 'differs', device: 'y' })] }
+    const { wrapper } = await mountTab()
+
+    expect(at(wrapper, 'send-network-warning').text()).toContain('Wi-Fi settings set here are sent too.')
+  })
+})
+
 describe('Send to device without an open change (ginsys/shelly-manager#1067)', () => {
   it('asks nothing, saves nothing and says what came of it', async () => {
     pending = true

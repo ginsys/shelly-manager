@@ -263,6 +263,7 @@ func TestApplyDimmerSettings_StatusLEDIsWrittenAndPowerLEDRefused(t *testing.T) 
 	svc, repo := newServiceWithDesiredName(t, "dimmer")
 	setDesired(t, repo, &DeviceConfiguration{LED: &LEDConfig{NetworkIndication: BoolPtr(false)}})
 	dev := newDimmerDevice()
+	dev.settings["led_status_disable"] = false
 
 	result, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHDM-1")
 
@@ -319,6 +320,7 @@ func TestApplyDimmerSettings_OtherModelsKeepTheirResults(t *testing.T) {
 
 	setDesired(t, repo, &DeviceConfiguration{LED: &LEDConfig{PowerIndication: BoolPtr(false), NetworkIndication: BoolPtr(false)}})
 	dev = newFakeGen1Device()
+	dev.settings["led_power_disable"], dev.settings["led_status_disable"] = false, false
 	result, err = svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHPLG-S")
 	require.NoError(t, err)
 	assert.True(t, result.ConfigApplied, "verify: %+v", result.VerifyResult)

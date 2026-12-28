@@ -29,6 +29,9 @@ type ApplyResult struct {
 	// failure nor a success, so verify does not run and the device stays pending.
 	Unconfirmed bool `json:"unconfirmed"`
 
+	// NotSent holds the settings the device does not report, which this Gen1 apply did not write.
+	NotSent NotSent `json:"not_sent"`
+
 	// stationMoves is set by a Gen2 apply that writes a station network change. The device then
 	// reconnects about a second later, so a read that gets no answer means it may sit on another
 	// network (Unconfirmed), where Gen1 decides this inside its own apply.
@@ -141,6 +144,13 @@ func (a *ConfigApplier) ApplyConfig(ctx context.Context, client ShellyClient, co
 		}).Warn("Could not get current config for comparison")
 	}
 
+	var liveRaw json.RawMessage
+	if currentConfig != nil {
+		liveRaw = currentConfig.Raw
+	}
+	// A setting the device does not report is not sent: from here on it is not part of config.
+	config, result.NotSent = withoutUnreported(config, liveRaw, nil)
+
 	// Convert internal config to API format
 	apiJSON, err := a.converter.ToAPIConfig(config, deviceType)
 	if err != nil {
@@ -153,10 +163,6 @@ func (a *ConfigApplier) ApplyConfig(ctx context.Context, client ShellyClient, co
 		return nil, fmt.Errorf("failed to parse API config: %w", err)
 	}
 
-	var liveRaw json.RawMessage
-	if currentConfig != nil {
-		liveRaw = currentConfig.Raw
-	}
 	routeGen1MaxPower(apiConfig, liveRaw, deviceType)
 
 	// Count settings

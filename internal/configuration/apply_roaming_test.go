@@ -11,7 +11,7 @@ import (
 // Gen1 Wi-Fi roaming and the recovery reboot flag. Both ride the one POST /settings as flat
 // parameters (ap_roaming_enabled, ap_roaming_threshold, wifirecovery_reboot_enabled) and are read
 // back from GET /settings as the ap_roaming object and a flat flag. A device whose GET does not
-// report a key does not have it, so the apply is refused before anything is written.
+// report a key does not have it, so the setting is left out of the send.
 
 // gen1RecoveryModels are the supported models the reference lists for wifirecovery_reboot_enabled.
 var gen1RecoveryModels = []string{"SHSW-1", "SHSW-PM", "SHSW-25", "SHPLG-S", "SHPLG-1"}
@@ -140,24 +140,23 @@ func TestApplyDesiredConfig_RecoveryFlagOnTheI3IsRefusedBeforeAnyWrite(t *testin
 }
 
 // A device whose GET /settings reports no ap_roaming object, or no recovery flag, predates the
-// key (reference changelog v1.10.0). Whether it ignores or refuses the parameter is not stated,
-// and a refusal would fail the name and the timezone that ride the same POST, so nothing is sent.
-func TestApplyConfig_AKeyTheDeviceDoesNotReportIsRefusedBeforeAnyWrite(t *testing.T) {
+// key (reference changelog v1.10.0). The setting is left out and the name is still sent.
+func TestApplyConfig_AKeyTheDeviceDoesNotReportIsLeftOut(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		live   func(d *fakeWiFiDevice)
-		wifi   *WiFiConfiguration
-		wantIn string
+		name string
+		live func(d *fakeWiFiDevice)
+		wifi *WiFiConfiguration
+		want string
 	}{
 		{"no ap_roaming object, a threshold", func(d *fakeWiFiDevice) { delete(d.settings, "ap_roaming") },
-			&WiFiConfiguration{RoamThreshold: IntPtr(-70)}, "wifi.roam_threshold (ap_roaming.threshold)"},
+			&WiFiConfiguration{RoamThreshold: IntPtr(-70)}, "Roaming threshold"},
 		{"no ap_roaming object, the enable flag", func(d *fakeWiFiDevice) { delete(d.settings, "ap_roaming") },
-			&WiFiConfiguration{RoamEnable: BoolPtr(true)}, "wifi.roam_enable (ap_roaming.enabled)"},
+			&WiFiConfiguration{RoamEnable: BoolPtr(true)}, "Roaming"},
 		{"an ap_roaming object without a threshold, a threshold", func(d *fakeWiFiDevice) {
 			d.settings["ap_roaming"] = map[string]interface{}{"enabled": false}
-		}, &WiFiConfiguration{RoamThreshold: IntPtr(-70)}, "wifi.roam_threshold (ap_roaming.threshold)"},
+		}, &WiFiConfiguration{RoamThreshold: IntPtr(-70)}, "Roaming threshold"},
 		{"no recovery flag", func(d *fakeWiFiDevice) { delete(d.settings, "wifirecovery_reboot_enabled") },
-			&WiFiConfiguration{RecoveryReboot: BoolPtr(true)}, "wifi.recovery_reboot (wifirecovery_reboot_enabled)"},
+			&WiFiConfiguration{RecoveryReboot: BoolPtr(true)}, "Wi-Fi recovery restart"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dev := newRoamingDevice()
@@ -169,13 +168,11 @@ func TestApplyConfig_AKeyTheDeviceDoesNotReportIsRefusedBeforeAnyWrite(t *testin
 
 			result, err := applyWiFiAs(t, "SHSW-1", dev, desired)
 
-			require.ErrorIs(t, err, ErrUnsupportedSettings)
-			var refused *refusedBeforeWriteError
-			require.ErrorAs(t, err, &refused, "the device still holds what it held")
-			assert.Nil(t, result)
-			assert.Contains(t, err.Error(), tc.wantIn)
-			assert.Contains(t, err.Error(), "firmware")
-			assert.Zero(t, dev.setCalls, "the name rides the same POST and must not be sent")
+			require.NoError(t, err)
+			assert.True(t, result.Success, "failures: %+v", result.Failures)
+			require.Len(t, dev.posted, 1)
+			assert.Equal(t, map[string]interface{}{"name": "renamed"}, dev.posted[0])
+			assert.Equal(t, []string{tc.want}, result.NotSent.Settings)
 		})
 	}
 }

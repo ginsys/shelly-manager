@@ -272,6 +272,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   sent" only for a status it gives before it writes (not 409), and every other failure is "not known". The apply
   request waits `APPLY_TIMEOUT_MS`, longer than the client's default.
 
+- **Settings a device does not have** (ginsys/shelly-manager#1107). The server names them in `not_sent`;
+  `utils/notSent.ts` words the one sentence the table, the end of a send and a bulk row use.
+
 - **Open changes survive a refresh** (ginsys/shelly-manager#855). The page reloads the saved overrides into its body
   only while nothing is changed. If the saved overrides change under open changes (a rollback does this), they are
   kept, a notice says so, and saving is off until Discard loads the saved overrides. A save reads them again first,

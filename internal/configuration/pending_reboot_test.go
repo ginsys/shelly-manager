@@ -25,6 +25,7 @@ func mqttAndSNTP() *DeviceConfiguration {
 func newDeviceWithMQTT() *fakeGen1Device {
 	dev := newFakeGen1Device()
 	dev.settings["mqtt"] = map[string]interface{}{"update_period": float64(30)}
+	dev.settings["sntp"] = map[string]interface{}{"server": ""}
 	return dev
 }
 

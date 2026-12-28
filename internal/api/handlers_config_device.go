@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -58,6 +57,8 @@ type ConfigApplyResponse struct {
 	Unconfirmed bool     `json:"unconfirmed"`
 	Failures    []string `json:"failures,omitempty"`
 	Warnings    []string `json:"warnings,omitempty"`
+	// NotSent names the settings a Gen1 device does not report, which were not written.
+	NotSent *configuration.NotSent `json:"not_sent,omitempty"`
 }
 
 type ConfigStatusResponse struct {
@@ -653,6 +654,7 @@ func configApplyResponse(result *configuration.ApplyVerifyResult) ConfigApplyRes
 		resp.RequiresReboot = result.ApplyResult.RequiresReboot
 		resp.Unconfirmed = result.ApplyResult.Unconfirmed
 		resp.Warnings = result.ApplyResult.Warnings
+		resp.NotSent = result.ApplyResult.NotSent.Named()
 	}
 	return resp
 }
@@ -664,14 +666,12 @@ func applyFailureMessages(result *configuration.ApplyVerifyResult) []string {
 	failures := []string{}
 	if result.ApplyResult != nil {
 		for _, f := range result.ApplyResult.Failures {
-			failures = append(failures, f.Path+": the device refused the write")
+			failures = append(failures, configuration.RefusedWriteLine(f.Path))
 		}
 	}
 	if result.VerifyResult != nil {
 		for _, d := range result.VerifyResult.Differences {
-			d = configuration.MaskDifference(d)
-			failures = append(failures,
-				fmt.Sprintf("verify %s: expected %v, device has %v", d.Path, d.Expected, d.Actual))
+			failures = append(failures, configuration.DifferenceLines(result.VerifyResult.Desired, d)...)
 		}
 	}
 	return failures

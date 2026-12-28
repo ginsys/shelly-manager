@@ -1,0 +1,166 @@
+package configuration
+
+import (
+	"encoding/json"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// A Gen1 firmware can lack a setting that came later. It takes the write without an error and does
+// not report the key, so a send leaves the setting out and sends the rest, and a comparison does not
+// count it (ginsys/shelly-manager#1107).
+
+// NotSent names the settings left out because the device does not report them.
+type NotSent struct {
+	Settings []string `json:"settings"`
+	Firmware string   `json:"firmware,omitempty"`
+	paths    []string
+}
+
+// Named is n for an answer, or nil when nothing was left out.
+func (n NotSent) Named() *NotSent {
+	if len(n.Settings) == 0 {
+		return nil
+	}
+	return &n
+}
+
+type unreportedSetting struct {
+	path string // desired configuration path
+	name string // as a person reads it
+	key  string // key in GET /settings, "object.key" for a nested one
+	// whole names the setting when the device reports not even the object of the key.
+	whole string
+	// inObject marks a setting that is left out only inside an object the device does report.
+	inObject bool
+}
+
+// unreportedSettings is every setting that may be left out. Nothing that signs in, joins a network,
+// holds a password or names the device is on it: a missing key there stays a difference.
+var unreportedSettings = []unreportedSetting{
+	{path: "system.device.eco_mode", name: "Eco mode", key: "eco_mode_enabled"},
+	{path: "system.device.discoverable", name: "Discoverable", key: "discoverable"},
+	{path: "led.power_indication", name: "Power indication", key: "led_power_disable"},
+	{path: "led.network_indication", name: "Network indication", key: "led_status_disable"},
+	{path: "coiot.enable", name: "Enable CoIoT", key: "coiot.enabled", whole: "CoIoT"},
+	{path: "coiot.update_period", name: "CoIoT update period", key: "coiot.update_period", whole: "CoIoT"},
+	{path: "coiot.peer", name: "CoIoT peer", key: "coiot.peer", whole: "CoIoT"},
+	{path: "system.sntp", name: "Time server", key: "sntp"},
+	{path: "mqtt.clean_session", name: "MQTT clean session", key: "mqtt.clean_session", inObject: true},
+	{path: "mqtt.keep_alive", name: "MQTT keep alive", key: "mqtt.keep_alive", inObject: true},
+	{path: "mqtt.update_period", name: "MQTT update period", key: "mqtt.update_period", inObject: true},
+	{path: "wifi.roam_enable", name: "Roaming", key: "ap_roaming.enabled"},
+	{path: "wifi.roam_threshold", name: "Roaming threshold", key: "ap_roaming.threshold"},
+	{path: "wifi.recovery_reboot", name: "Wi-Fi recovery restart", key: "wifirecovery_reboot_enabled"},
+}
+
+// withoutUnreported is desired without the settings that the answer to GET /settings does not
+// report, with their names. With no reading nothing is left out. only, when set, narrows the choice
+// to what a send left out: a key the device reported before a write and not after it is a failure.
+// The caller's configuration is never changed.
+func withoutUnreported(desired *DeviceConfiguration, raw json.RawMessage, only *NotSent) (*DeviceConfiguration, NotSent) {
+	var left NotSent
+	doc := readingOf(raw)
+	if desired == nil || doc == nil {
+		return desired, left
+	}
+	encoded, err := json.Marshal(desired)
+	if err != nil {
+		return desired, left
+	}
+	kept := &DeviceConfiguration{}
+	if err := json.Unmarshal(encoded, kept); err != nil {
+		return desired, left
+	}
+	// An empty section sets nothing, so it names nothing.
+	dropEmptySections(reflect.ValueOf(kept).Elem())
+
+	for _, s := range unreportedSettings {
+		if only != nil && !slices.Contains(only.paths, s.path) {
+			continue
+		}
+		object, _, nested := strings.Cut(s.key, ".")
+		_, hasObject := doc[object]
+		if !lacksKey(doc, strings.Split(s.key, ".")) || (s.inObject && !hasObject) ||
+			!unsetAt(reflect.ValueOf(kept).Elem(), strings.Split(s.path, ".")) {
+			continue
+		}
+		name := s.name
+		if nested && !hasObject && s.whole != "" {
+			name = s.whole
+		}
+		left.paths = append(left.paths, s.path)
+		if !slices.Contains(left.Settings, name) {
+			left.Settings = append(left.Settings, name)
+		}
+	}
+	if len(left.paths) == 0 {
+		return desired, left
+	}
+	dropEmptySections(reflect.ValueOf(kept).Elem())
+	left.Firmware = firmwareOf(doc)
+	return kept, left
+}
+
+// readingOf is the device's settings in raw, or nil when raw holds none. A stored reading carries
+// _metadata and device_info, which are not settings the device reported.
+func readingOf(raw json.RawMessage) map[string]json.RawMessage {
+	var doc map[string]json.RawMessage
+	if json.Unmarshal(raw, &doc) != nil {
+		return nil
+	}
+	delete(doc, "_metadata")
+	delete(doc, "device_info")
+	if len(doc) == 0 {
+		return nil
+	}
+	return doc
+}
+
+// lacksKey reports whether the key is absent. An object of another shape counts as reported.
+func lacksKey(doc map[string]json.RawMessage, key []string) bool {
+	value, ok := doc[key[0]]
+	if !ok || len(key) == 1 {
+		return !ok
+	}
+	var object map[string]json.RawMessage
+	if json.Unmarshal(value, &object) != nil || object == nil {
+		return false
+	}
+	return lacksKey(object, key[1:])
+}
+
+// unsetAt empties the field at the configuration path and reports whether it was set.
+func unsetAt(v reflect.Value, path []string) bool {
+	for i := 0; i < v.NumField(); i++ {
+		if name, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ","); name != path[0] {
+			continue
+		}
+		f := v.Field(i)
+		if f.IsZero() {
+			return false
+		}
+		if len(path) == 1 {
+			f.SetZero()
+			return true
+		}
+		return unsetAt(f.Elem(), path[1:])
+	}
+	return false
+}
+
+var firmwareVersion = regexp.MustCompile(`/v(\d+\.\d+\.\d+)`)
+
+// firmwareOf is the version in the reading's "fw", such as "20230913-112234/v1.14.0-gcb84623".
+func firmwareOf(doc map[string]json.RawMessage) string {
+	var fw string
+	if json.Unmarshal(doc["fw"], &fw) != nil {
+		return ""
+	}
+	if m := firmwareVersion.FindStringSubmatch(fw); m != nil {
+		return m[1]
+	}
+	return ""
+}

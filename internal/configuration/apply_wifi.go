@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
@@ -113,17 +112,16 @@ func checkWiFiBeforeWrite(live json.RawMessage, haveLive bool, readErr error, ap
 	if err := wifiPrecheck(live, haveLive, readErr, apiConfig); err != nil {
 		return &refusedBeforeWriteError{err}
 	}
-	if err := unreportedWiFiKeys(live, haveLive, readErr, apiConfig); err != nil {
+	if err := unreadWiFiKeys(live, haveLive, readErr, apiConfig); err != nil {
 		return &refusedBeforeWriteError{err}
 	}
 	return nil
 }
 
-// unreportedWiFiKeys refuses a roaming or recovery write for a key that the device's GET /settings
-// does not report. Such firmware predates the key (the reference adds both in v1.10.0), the
-// reference does not say what it does with the parameter, and the parameter rides the same POST as
-// the name and the location, so a refusal there would fail those too. Nothing is sent.
-func unreportedWiFiKeys(live json.RawMessage, haveLive bool, readErr error, apiConfig map[string]interface{}) error {
+// unreadWiFiKeys refuses a roaming or recovery write when the device's settings could not be read:
+// its firmware may predate the key (the reference adds both in v1.10.0), and the parameter rides
+// the same POST as the name and the location. A key missing from a reading is left out before this.
+func unreadWiFiKeys(live json.RawMessage, haveLive bool, readErr error, apiConfig map[string]interface{}) error {
 	roaming, _ := apiConfig["ap_roaming"].(map[string]interface{})
 	_, recovery := apiConfig["wifirecovery_reboot_enabled"]
 	if len(roaming) == 0 && !recovery {
@@ -132,29 +130,10 @@ func unreportedWiFiKeys(live json.RawMessage, haveLive bool, readErr error, apiC
 	if !haveLive {
 		return fmt.Errorf("could not read the device's settings, nothing was written: %w", readErr)
 	}
-	var missing []string
-	reported := liveWiFiSection(live, "ap_roaming")
-	// The refusal names the desired path, with the device key it could not find beside it.
-	for _, key := range []struct{ device, path string }{
-		{"enabled", "wifi.roam_enable"}, {"threshold", "wifi.roam_threshold"},
-	} {
-		if _, wanted := roaming[key.device]; !wanted {
-			continue
-		}
-		if _, ok := reported[key.device]; !ok {
-			missing = append(missing, key.path+" (ap_roaming."+key.device+")")
-		}
+	if readingOf(live) == nil {
+		return errors.New("the device's answer holds no settings, nothing was written")
 	}
-	var doc map[string]json.RawMessage
-	_ = json.Unmarshal(live, &doc)
-	if _, ok := doc["wifirecovery_reboot_enabled"]; recovery && !ok {
-		missing = append(missing, "wifi.recovery_reboot (wifirecovery_reboot_enabled)")
-	}
-	if len(missing) == 0 {
-		return nil
-	}
-	return fmt.Errorf("%w: %s: the device's firmware does not report it, so nothing was written",
-		ErrUnsupportedSettings, strings.Join(missing, ", "))
+	return nil
 }
 
 // refusedBeforeWriteError marks an apply that stopped before the first write. The device still

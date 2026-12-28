@@ -61,7 +61,7 @@ func TestApplyFailureMessages_HideDeviceErrorText(t *testing.T) {
 	failures := applyFailureMessages(result)
 
 	require.Len(t, failures, 1)
-	assert.Equal(t, "mqtt: the device refused the write", failures[0])
+	assert.Equal(t, "MQTT Settings: the device did not confirm the write", failures[0])
 	assert.NotContains(t, failures[0], "s3cret")
 	assert.NotContains(t, failures[0], "10.0.0.5")
 }
@@ -73,14 +73,17 @@ func TestApplyFailureMessages_EmptyIsNotNil(t *testing.T) {
 	assert.Empty(t, failures)
 }
 
-// A read-back difference is printed with both values: secrets masked, numbers as written.
+// A read-back difference says no secret and no code form, and numbers as written.
 func TestApplyFailureMessages_MaskReadBackDifferences(t *testing.T) {
 	failures := applyFailureMessages(&configuration.ApplyVerifyResult{
-		VerifyResult: &configuration.VerifyResult{Differences: []configuration.ConfigDifference{{
-			Path: "mqtt", Expected: map[string]any{"pass": "made-up-mqtt", "port": 1000000},
-		}}},
+		VerifyResult: &configuration.VerifyResult{Differences: []configuration.ConfigDifference{
+			{Path: "mqtt", Expected: map[string]any{"pass": "made-up-mqtt", "port": 1000000}},
+			{Path: "mqtt.port", Expected: 1000000, Actual: 2000000},
+		}},
 	})
 
-	require.Len(t, failures, 1)
-	assert.Equal(t, "verify mqtt: expected map[pass:"+redact.Placeholder+" port:1000000], device has <nil>", failures[0])
+	assert.Equal(t, []string{
+		"MQTT Settings: the device does not report it.",
+		"MQTT Settings › Port: wanted 1000000, the device has 2000000.",
+	}, failures)
 }

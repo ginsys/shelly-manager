@@ -91,6 +91,8 @@ type bulkApplyEntry struct {
 	Reason         string   `json:"reason,omitempty"`
 	Failures       []string `json:"failures,omitempty"`
 	RequiresReboot bool     `json:"requires_reboot"`
+	// NotSent names the settings the device does not report, which were not written.
+	NotSent *configuration.NotSent `json:"not_sent,omitempty"`
 }
 
 type bulkApplyResult struct {
@@ -350,6 +352,7 @@ func bulkApplyOutcome(entry bulkApplyEntry, result *configuration.ApplyVerifyRes
 	apply, verify := result.ApplyResult, result.VerifyResult
 	if apply != nil {
 		entry.RequiresReboot = apply.RequiresReboot
+		entry.NotSent = apply.NotSent.Named()
 	}
 	switch {
 	case apply != nil && apply.Unconfirmed:
@@ -373,18 +376,19 @@ func bulkApplyOutcome(entry bulkApplyEntry, result *configuration.ApplyVerifyRes
 	return entry
 }
 
-// bulkApplyFailures lists the settings by path only: the device's own error text and the values on
-// both sides stay out, unlike applyFailureMessages, which prints a read-back difference's values.
+// bulkApplyFailures lists the settings by name only: the device's own error text and the values on
+// both sides stay out, unlike applyFailureMessages, which says a read-back difference's values.
 func bulkApplyFailures(result *configuration.ApplyVerifyResult) []string {
 	var failures []string
 	if result.ApplyResult != nil {
 		for _, f := range result.ApplyResult.Failures {
-			failures = append(failures, f.Path+": the device refused the write")
+			failures = append(failures, configuration.RefusedWriteLine(f.Path))
 		}
 	}
 	if result.VerifyResult != nil {
 		for _, d := range result.VerifyResult.Differences {
-			failures = append(failures, d.Path+": the device holds a different value")
+			failures = append(failures,
+				configuration.SettingName(result.VerifyResult.Desired, d.Path)+": the device holds a different value")
 		}
 	}
 	return failures

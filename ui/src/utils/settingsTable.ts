@@ -313,7 +313,8 @@ export const joinsNetwork = (change: { path: string }): boolean =>
 // send writes, so a setting the server lists no line for is not left out.
 export function goesAlong(schema: ConfigSchema | null, comparison: KeptComparison | null, changed: string[], set: ConfigBody[] = []) {
   const rows = tableGroups(schema, comparison, null, set, [], set)
-    .flatMap((group) => group.rows.map((row) => ({ path: row.path, state: row.state, name: `${group.title} › ${row.name}` })))
+    .flatMap((group) => group.rows.filter((row) => !isNotSent(row))
+      .map((row) => ({ path: row.path, state: row.state, name: `${group.title} › ${row.name}` })))
     .filter((row) => !changed.some((path) => row.path === path || row.path.startsWith(`${path}.`)))
   const differs = rows.filter((row) => row.state === 'differs')
   return {
@@ -324,6 +325,9 @@ export function goesAlong(schema: ConfigSchema | null, comparison: KeptCompariso
 }
 
 export const isSetHere = (row: TableRow): boolean => row.line !== undefined && row.line.state !== 'not_set'
+
+// Set here and left out of a send: the device does not report it.
+export const isNotSent = (row: TableRow): boolean => row.line?.why === 'not_reported'
 
 // A list of action addresses is secret too and no password. `why` does not tell the two apart where
 // nothing was compared, so the path does.
@@ -336,11 +340,15 @@ export function groupState(rows: TableRow[]): string {
   const differs = count('differs')
   if (differs > 0) return `${differs} ${differs === 1 ? 'differs' : 'differ'}`
   if (count('not_read') > 0) return 'Not read yet'
-  const unchecked = rows.filter((row) => row.state === 'not_checked')
+  const unchecked = rows.filter((row) => row.state === 'not_checked' && !isNotSent(row))
   const passwords = unchecked.every((row) => isPassword(row.line))
-  const left = unchecked.length === 0 ? ''
-    : passwords ? (unchecked.length === 1 ? 'password not checked' : `${unchecked.length} passwords not checked`)
-      : `${unchecked.length} not checked`
+  const notSent = rows.filter(isNotSent).length
+  const left = [
+    unchecked.length === 0 ? ''
+      : passwords ? (unchecked.length === 1 ? 'password not checked' : `${unchecked.length} passwords not checked`)
+        : `${unchecked.length} not checked`,
+    notSent ? `${notSent} not sent` : '',
+  ].filter(Boolean).join(' · ')
   if (count('same') > 0) return left ? `Same · ${left}` : 'Same'
   return left ? formatState(left) : '—'
 }

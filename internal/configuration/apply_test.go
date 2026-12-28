@@ -111,7 +111,8 @@ func newApplyTestClient() *applyTestClient {
 		mac:        testDeviceMAC,
 		generation: 1,
 		configs:    []map[string]interface{}{},
-		currentRaw: json.RawMessage(`{"name":"test"}`),
+		// The keys a current firmware reports: a setting with no key is left out of a send.
+		currentRaw: json.RawMessage(`{"name":"test","sntp":{"server":""},"coiot":{"enabled":false,"update_period":15,"peer":""}}`),
 	}
 }
 

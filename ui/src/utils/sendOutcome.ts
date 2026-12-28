@@ -1,4 +1,5 @@
 import type { ConfigApplyData } from '@/api/configNew'
+import { notSentWords } from '@/utils/notSent'
 
 // What came of a send, in words. "Sent" is said only where the server answered that it wrote.
 export interface SendEnd {
@@ -19,17 +20,18 @@ const notKnown = (reason: string, saved: boolean) =>
 
 // saved: the send followed a save, so the text says what became of both.
 export function sendAnswered(result: ConfigApplyData, saved: boolean): SendEnd {
-  // The server calls every failed write refused, also one whose reply was lost.
-  const lines = (result.failures ?? [])
-    .map((line) => line.replace(/: the device refused the write$/, ': the device did not confirm the write'))
+  const lines = result.failures ?? []
   let warnings = result.warnings ?? []
+  const leftOut = notSentWords(result.not_sent, true)
+  // Where the text does not say what was left out, it stands with the warnings.
+  const besides = (kept: string[]) => (leftOut ? [leftOut, ...kept] : kept)
   if (result.unconfirmed) {
     return {
       kind: 'unconfirmed',
       text: notKnown('it may have changed network and has not answered since. Find it on its new network', saved),
       lines,
       // The server's own line on this says what the text says.
-      warnings: warnings.filter((warning) => !warning.startsWith('Applied, unconfirmed')),
+      warnings: besides(warnings.filter((warning) => !warning.startsWith('Applied, unconfirmed'))),
     }
   }
   // The server restarts a device only after a write without failures, and reads it back afterwards.
@@ -40,18 +42,19 @@ export function sendAnswered(result: ConfigApplyData, saved: boolean): SendEnd {
   // Nothing set here any more, so nothing was written: the device keeps a setting that was removed. Without a
   // success this is a send of nothing that an edit elsewhere overtook, which a warning of the server says.
   if (result.applied_count === 0 && result.failed_count === 0 && lines.length === 0) {
-    const text = `${saidSaved(saved)}Nothing was written to the device; it keeps what it has.`
+    const text = `${saidSaved(saved)}Nothing was written to the device${leftOut ? `. ${leftOut}` : '; it keeps what it has.'}`
     return { kind: result.success ? 'success' : 'failed', text, lines, warnings }
   }
   if (result.success) {
-    return { kind: 'success', text: `${sent} to the device. What the device shows matches.`, lines: [], warnings }
+    const match = leftOut ? `The other settings match. ${leftOut}` : 'What the device shows matches.'
+    return { kind: 'success', text: `${sent} to the device. ${match}`, lines: [], warnings }
   }
   // A write whose reply was lost counts as failed too, so "did not take" could be false.
   const text = result.failed_count > 0 ? `${saidSaved(saved)}The device did not confirm all of it:`
     : result.applied_count === 0 ? `${saidSaved(saved)}Nothing was written to the device, and reading it back does not match:`
     : lines.length > 0 ? `${sent}, but reading the device back does not match:`
       : `${sent}, but the settings changed here meanwhile. Send again.`
-  return { kind: 'failed', text, lines, warnings }
+  return { kind: 'failed', text, lines, warnings: besides(warnings) }
 }
 
 export function sendFailed(error: any, saved: boolean): SendEnd {

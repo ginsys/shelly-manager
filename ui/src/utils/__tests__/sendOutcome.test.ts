@@ -7,9 +7,8 @@ const UNCONFIRMED = 'Not known whether the device took it: it may have changed n
   'Find it on its new network. Read the device again and look at the table.'
 const NOT_CONFIRMED = 'The device did not confirm all of it:'
 
-const REFUSED = 'mqtt: the device refused the write'
-const SHOWN = 'mqtt: the device did not confirm the write'
-const DIFFERS = 'verify mqtt.server: expected a, device has b'
+const REFUSED = 'MQTT Settings: the device did not confirm the write'
+const DIFFERS = 'MQTT Settings › Server: wanted a, the device has b.'
 
 // The server's warnings on a send that needs a restart, and what stands under a result with and without one.
 const ASKED = ['Device reboot required to take effect', 'Other']
@@ -24,10 +23,10 @@ const ANSWERED = [
   { end: 'edited elsewhere meanwhile', success: false, applied: 2, failed: 0, failures: [], kind: 'failed', alone: 'Sent, but the settings changed here meanwhile. Send again.', after: 'Saved here and sent, but the settings changed here meanwhile. Send again.', lines: [], warnings: RESTARTED },
   { end: 'read back differs', success: false, applied: 2, failed: 0, failures: [DIFFERS], kind: 'failed', alone: 'Sent, but reading the device back does not match:', after: 'Saved here and sent, but reading the device back does not match:', lines: [DIFFERS], warnings: RESTARTED },
   { end: 'nothing written, read back differs', success: false, applied: 0, failed: 0, failures: [DIFFERS], kind: 'failed', alone: 'Nothing was written to the device, and reading it back does not match:', after: 'Saved here. Nothing was written to the device, and reading it back does not match:', lines: [DIFFERS], warnings: RESTARTED },
-  { end: 'every write failed',success: false, applied: 0, failed: 1, failures: [REFUSED], kind: 'failed', alone: NOT_CONFIRMED, after: `Saved here. ${NOT_CONFIRMED}`, lines: [SHOWN], warnings: ASKED },
-  { end: 'one write of several failed', success: false, applied: 2, failed: 1, failures: [REFUSED], kind: 'failed', alone: NOT_CONFIRMED, after: `Saved here. ${NOT_CONFIRMED}`, lines: [SHOWN], warnings: ASKED },
+  { end: 'every write failed',success: false, applied: 0, failed: 1, failures: [REFUSED], kind: 'failed', alone: NOT_CONFIRMED, after: `Saved here. ${NOT_CONFIRMED}`, lines: [REFUSED], warnings: ASKED },
+  { end: 'one write of several failed', success: false, applied: 2, failed: 1, failures: [REFUSED], kind: 'failed', alone: NOT_CONFIRMED, after: `Saved here. ${NOT_CONFIRMED}`, lines: [REFUSED], warnings: ASKED },
   { end: 'unconfirmed', success: false, unconfirmed: true, applied: 2, failed: 0, failures: [], kind: 'unconfirmed', alone: UNCONFIRMED, after: `Saved here. ${UNCONFIRMED}`, lines: [], warnings: ASKED },
-  { end: 'unconfirmed after a failed write', success: false, unconfirmed: true, applied: 0, failed: 1, failures: [REFUSED], kind: 'unconfirmed', alone: UNCONFIRMED, after: `Saved here. ${UNCONFIRMED}`, lines: [SHOWN], warnings: ASKED },
+  { end: 'unconfirmed after a failed write', success: false, unconfirmed: true, applied: 0, failed: 1, failures: [REFUSED], kind: 'unconfirmed', alone: UNCONFIRMED, after: `Saved here. ${UNCONFIRMED}`, lines: [REFUSED], warnings: ASKED },
 ]
 
 // An error answer. The server writes nothing before it sends one of the first seven.

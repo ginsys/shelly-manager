@@ -98,6 +98,12 @@ func stationUnanswered(applyResult *ApplyResult, err error, fromRead bool) bool 
 
 // VerifyConfig imports config from device and compares to desired
 func (v *ConfigVerifier) VerifyConfig(ctx context.Context, client ShellyClient, desired *DeviceConfiguration, deviceType string) (*VerifyResult, error) {
+	return v.verifyConfig(ctx, client, desired, deviceType, nil)
+}
+
+// verifyConfig is VerifyConfig. sent, when set, holds what a send just left out, the only settings
+// the read-back may leave out too.
+func (v *ConfigVerifier) verifyConfig(ctx context.Context, client ShellyClient, desired *DeviceConfiguration, deviceType string, sent *NotSent) (*VerifyResult, error) {
 	startTime := time.Now()
 
 	result := &VerifyResult{
@@ -130,7 +136,7 @@ func (v *ConfigVerifier) VerifyConfig(ctx context.Context, client ShellyClient, 
 		}
 	}
 
-	compareResult := v.compareRead(comparableSettings(desired), imported, deviceConfig.Raw, deviceType)
+	compareResult, _ := v.compareRead(comparableSettings(desired), imported, deviceConfig.Raw, deviceType, sent)
 	result.Match = compareResult.Match
 	result.Differences = compareResult.Differences
 	result.Duration = time.Since(startTime)
@@ -155,10 +161,15 @@ func comparableSettings(desired *DeviceConfiguration) *DeviceConfiguration {
 }
 
 // compareRead compares settings from comparableSettings with what the device answered. Verify and
-// the table of the settings both compare through it.
-func (v *ConfigVerifier) compareRead(settings, imported *DeviceConfiguration, raw json.RawMessage, deviceType string) *CompareResult {
+// the table of the settings both compare through it. A Gen1 setting the device does not report is
+// not compared, and is returned; sent narrows that as for withoutUnreported.
+func (v *ConfigVerifier) compareRead(settings, imported *DeviceConfiguration, raw json.RawMessage, deviceType string, sent *NotSent) (*CompareResult, NotSent) {
+	var left NotSent
+	if _, gen1 := v.converter.(*Gen1Converter); gen1 {
+		settings, left = withoutUnreported(settings, raw, sent)
+	}
 	wanted := comparableChannelMaxPower(comparableDesired(settings), raw, deviceType)
-	return v.comparator.Compare(wanted, imported)
+	return v.comparator.Compare(wanted, imported), left
 }
 
 // withoutLoginPassword returns desired as the verify result reports it: the device login password
@@ -275,7 +286,7 @@ func (v *ConfigVerifier) ApplyAndVerify(ctx context.Context, client ShellyClient
 
 	time.Sleep(500 * time.Millisecond)
 
-	verifyResult, err := v.VerifyConfig(ctx, client, config, deviceType)
+	verifyResult, err := v.verifyConfig(ctx, client, config, deviceType, &applyResult.NotSent)
 	if err != nil {
 		result.Duration = time.Since(startTime)
 		var readErr *deviceReadError

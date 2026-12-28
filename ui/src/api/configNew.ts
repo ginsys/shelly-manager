@@ -153,7 +153,7 @@ export type LineState = 'same' | 'differs' | 'not_set' | 'not_checked' | 'not_re
 export interface ComparisonLine {
   path: string
   state: LineState
-  why?: 'not_in_reading' | 'not_on_device'
+  why?: 'not_in_reading' | 'not_on_device' | 'not_reported'
   set?: unknown
   device?: unknown
   secret?: boolean
@@ -164,7 +164,15 @@ export interface ComparisonLine {
   name?: string
 }
 
+// Settings a send leaves out because the device does not report them, by their names, and the firmware of the
+// reading where it names one.
+export interface NotSent {
+  settings: string[]
+  firmware?: string
+}
+
 export interface KeptComparison {
+  not_sent?: NotSent
   // Null: the device has no reading.
   read_at: string | null
   // Why nothing could be compared.
@@ -220,6 +228,7 @@ export interface ConfigApplyData {
   unconfirmed?: boolean
   failures?: string[]
   warnings?: string[]
+  not_sent?: NotSent
 }
 
 export async function applyDeviceConfigNew(deviceId: number | string): Promise<ConfigApplyData> {
