@@ -90,6 +90,8 @@ database:
 
 For `verify-ca` and `verify-full` modes:
 
+With no root certificate configured (`sslrootcert`, `PGSSLROOTCERT`, `~/.postgresql/root.crt` or a service file), `verify-ca` also checks the host name in the certificate, as `verify-full` does.
+
 **Root CA Certificate** (`sslrootcert`):
 ```bash
 # Must be readable by the application
