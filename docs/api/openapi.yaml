@@ -1823,6 +1823,138 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIResponse'
 
+  /api/v1/devices/{id}/firmware:
+    get:
+      tags: [Devices]
+      summary: Read the firmware of a device
+      operationId: getDeviceFirmware
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: check
+          in: query
+          required: false
+          description: >-
+            With true the device is first asked to look for newer firmware, which can make it
+            ask Shelly's servers.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: >-
+            data holds version, build (second generation), updating (only a first-generation
+            device says so) and offered (version and build) where the device offers a newer
+            version. A second-generation device gives offered only with check=true.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '404':
+          description: No device has this id (error code NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '409':
+          description: The device at the stored address is not the stored device (error code CONFLICT).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '502':
+          description: >-
+            The device rejected the login the manager sent, or asks for a login where the manager
+            sends none (error code EXTERNAL_SERVICE_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '504':
+          description: The device did not answer (error code DEVICE_UNREACHABLE).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+
+  /api/v1/devices/{id}/firmware/update:
+    post:
+      tags: [Devices]
+      summary: Ask a device once to install the offered firmware
+      operationId: startDeviceFirmwareUpdate
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version:
+                  type: string
+                  description: The offered version, as GET /api/v1/devices/{id}/firmware gave it.
+      responses:
+        '200':
+          description: >-
+            The request was sent once. This proves nothing about the update: the device may have
+            refused it or the answer may be lost. Read the version to see how it ended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '400':
+          description: No version in the body, or an id that is no number.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '404':
+          description: No device has this id (error code NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '409':
+          description: >-
+            Nothing was sent (error code CONFLICT): the device no longer offers this version, it
+            says that it is already updating, another send to it is running, or the device at the
+            stored address is not the stored device.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '502':
+          description: >-
+            The device rejected the login the manager sent, on the reads before the request or on
+            the request itself (error code EXTERNAL_SERVICE_ERROR). The update did not start.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '504':
+          description: >-
+            The device did not answer the reads before the request, so nothing was sent (error
+            code DEVICE_UNREACHABLE).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+
   /api/v1/devices/{id}/energy:
     get:
       tags: [Devices]

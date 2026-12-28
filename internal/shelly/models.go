@@ -261,6 +261,11 @@ type UpdateInfo struct {
 	NewVersion   string `json:"new_version,omitempty"`
 	OldVersion   string `json:"old_version,omitempty"`
 	ReleaseNotes string `json:"release_notes,omitempty"`
+	// The build ids, where the device gives them beside the versions.
+	OldBuild string `json:"old_build,omitempty"`
+	NewBuild string `json:"new_build,omitempty"`
+	// The device says that it is installing firmware. Only the first generation says so.
+	Updating bool `json:"updating,omitempty"`
 }
 
 // DeviceMetrics represents device performance metrics

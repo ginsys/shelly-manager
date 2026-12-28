@@ -1,0 +1,34 @@
+import api from './client'
+import { DEVICE_CALL_TIMEOUT_MS } from './deviceCallTimeout'
+import type { APIResponse } from './types'
+
+// One firmware as the device names it. A first generation device has the build id as its version.
+export interface FirmwareVersion {
+  version: string
+  build?: string
+}
+
+export interface Firmware extends FirmwareVersion {
+  updating: boolean
+  offered?: FirmwareVersion
+}
+
+// check also asks the device to look for newer firmware, which can make it ask Shelly's servers.
+export async function readFirmware(id: number | string, check: boolean): Promise<Firmware> {
+  const res = await api.get<APIResponse<Firmware>>(`/devices/${id}/firmware`, {
+    params: check ? { check: true } : undefined,
+    timeout: DEVICE_CALL_TIMEOUT_MS,
+  })
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error?.message || 'Failed to read the firmware')
+  }
+  return res.data.data
+}
+
+export async function startFirmwareUpdate(id: number | string, version: string): Promise<void> {
+  const res = await api.post<APIResponse<{ status: string }>>(`/devices/${id}/firmware/update`, { version },
+    { timeout: DEVICE_CALL_TIMEOUT_MS })
+  if (!res.data.success) {
+    throw new Error(res.data.error?.message || 'Failed to start the update')
+  }
+}

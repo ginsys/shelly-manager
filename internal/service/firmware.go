@@ -1,0 +1,158 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/shelly"
+)
+
+// FirmwareVersion names one firmware as the device names it. Build is empty where the version itself
+// is the build id (first generation).
+type FirmwareVersion struct {
+	Version string `json:"version"`
+	Build   string `json:"build,omitempty"`
+}
+
+// Firmware is what a device says about its own firmware.
+type Firmware struct {
+	FirmwareVersion
+	Updating bool             `json:"updating"`
+	Offered  *FirmwareVersion `json:"offered,omitempty"`
+}
+
+// Why an update was not asked of the device.
+var (
+	ErrFirmwareOfferGone = errors.New("the device no longer offers that version")
+	ErrFirmwareUpdating  = errors.New("the device is already updating")
+)
+
+// How long a device that was asked to look for newer firmware gets before it is asked what it found.
+// A variable so that a test can shorten it.
+var firmwareCheckWait = 3 * time.Second
+
+// The time the calls to the device get. Together they stay under the time a request gets.
+const (
+	firmwareReadTimeout  = 8 * time.Second
+	firmwareCheckTimeout = 2 * time.Second
+	firmwareSendTimeout  = 10 * time.Second
+	firmwareLockWait     = time.Second
+)
+
+// updateChecker is a client that has to be told to look for newer firmware before it can say what it
+// found: the first generation. It names its version, the offer and whether it updates in one answer.
+type updateChecker interface {
+	RequestUpdateCheck(ctx context.Context) error
+}
+
+// firmwareClient is a client for the stored device. There is no "offline" pre-check: a device that
+// restarts after an update reads as offline for a while and must still be read.
+func (s *ShellyService) firmwareClient(deviceID uint) (*database.Device, shelly.Client, error) {
+	device, err := s.DB.GetDevice(deviceID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("device not found: %w", err)
+	}
+	client, err := s.getClient(device)
+	if err != nil {
+		return device, nil, unansweredOr(device, fmt.Errorf("failed to create client: %w", err))
+	}
+	// A stale address leads to another device.
+	if err := s.checkStoredIdentity(device); err != nil {
+		return device, nil, unansweredOr(device, err)
+	}
+	return device, client, nil
+}
+
+// ReadFirmware asks the device for its firmware version. check also asks it what newer firmware it
+// finds, which can make the device ask Shelly's servers.
+func (s *ShellyService) ReadFirmware(ctx context.Context, deviceID uint, check bool) (*Firmware, error) {
+	device, client, err := s.firmwareClient(deviceID)
+	if err != nil {
+		return nil, err
+	}
+	checker, firstGeneration := client.(updateChecker)
+	if check && firstGeneration {
+		checkCtx, cancel := context.WithTimeout(ctx, firmwareCheckTimeout)
+		defer cancel()
+		// A failure is not the end: the device still says what it last found.
+		if checkErr := checker.RequestUpdateCheck(checkCtx); checkErr != nil {
+			s.logger.WithFields(map[string]any{"device_id": deviceID, "error": checkErr.Error()}).
+				Debug("The device did not take the request to look for newer firmware")
+		} else if !shelly.SleepContext(ctx, firmwareCheckWait) {
+			return nil, unansweredOr(device, ctx.Err())
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, firmwareReadTimeout)
+	defer cancel()
+	if !check && !firstGeneration {
+		info, infoErr := client.GetInfo(ctx)
+		if infoErr != nil {
+			return nil, unansweredOr(device, infoErr)
+		}
+		return &Firmware{FirmwareVersion: FirmwareVersion{Version: info.Version, Build: info.FirmwareID}}, nil
+	}
+	firmware, err := offeredFirmware(ctx, client)
+	return firmware, unansweredOr(device, err)
+}
+
+func offeredFirmware(ctx context.Context, client shelly.Client) (*Firmware, error) {
+	update, err := client.CheckUpdate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	firmware := &Firmware{
+		FirmwareVersion: FirmwareVersion{Version: update.OldVersion, Build: update.OldBuild},
+		Updating:        update.Updating,
+	}
+	if update.HasUpdate && update.NewVersion != "" {
+		firmware.Offered = &FirmwareVersion{Version: update.NewVersion, Build: update.NewBuild}
+	}
+	return firmware, nil
+}
+
+// StartFirmwareUpdate asks the device, once, to install the offered version. An error means that the
+// device was not asked, or refused the login. Without one the device may or may not install it: only
+// the version read afterwards says.
+func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, version string) error {
+	// The lock an apply holds, so that the two do not start at the same time.
+	unlock, err := s.ConfigSvc.ConfigurationSvc.LockDevice(ctx, deviceID, firmwareLockWait)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	device, client, err := s.firmwareClient(deviceID)
+	if err != nil {
+		return err
+	}
+	readCtx, cancelRead := context.WithTimeout(ctx, firmwareReadTimeout)
+	defer cancelRead()
+	now, err := offeredFirmware(readCtx, client)
+	switch {
+	case err != nil:
+		return unansweredOr(device, err)
+	case now.Updating:
+		return ErrFirmwareUpdating
+	case now.Offered == nil || now.Offered.Version != version:
+		return ErrFirmwareOfferGone
+	}
+
+	// Not the request's context: a closed page must not cut the request to the device short.
+	sendCtx, cancel := context.WithTimeout(s.ctx, firmwareSendTimeout)
+	defer cancel()
+	log := s.logger.WithFields(map[string]any{
+		"device_id": deviceID, "device_ip": device.IP, "from": now.Version, "to": version, "component": "service",
+	})
+	log.Info("Asking the device to update its firmware")
+	if err := client.PerformUpdate(sendCtx); err != nil {
+		if shelly.IsAuthError(err) {
+			return err
+		}
+		log.WithFields(map[string]any{"error": err.Error()}).Warn("No clear answer to the update request")
+	}
+	return nil
+}

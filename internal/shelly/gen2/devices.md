@@ -261,8 +261,8 @@
 - ✅ `Shelly.GetConfig` - Full configuration
 - ⚠️ `Shelly.SetConfig` - Update configuration
 - ❌ `Shelly.ListMethods` - List available methods
-- ❌ `Shelly.CheckForUpdate` - Check firmware
-- ❌ `Shelly.Update` - Update firmware
+- ✅ `Shelly.CheckForUpdate` - Check firmware
+- ✅ `Shelly.Update` - Update firmware (stable only, sent once)
 - ❌ `Shelly.Reboot` - Reboot device
 - ❌ `Shelly.FactoryReset` - Factory reset
 - ❌ `Shelly.ResetWiFiConfig` - Reset WiFi

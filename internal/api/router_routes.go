@@ -69,6 +69,8 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	api.HandleFunc("/devices/{id}/control", admin(handler.ControlDevice)).Methods("POST")
 	api.HandleFunc("/devices/{id}/status", admin(handler.GetDeviceStatus)).Methods("GET")
 	api.HandleFunc("/devices/{id}/energy", admin(handler.GetDeviceEnergy)).Methods("GET")
+	api.HandleFunc("/devices/{id}/firmware", admin(handler.GetDeviceFirmware)).Methods("GET")
+	api.HandleFunc("/devices/{id}/firmware/update", admin(handler.StartFirmwareUpdate)).Methods("POST")
 
 	// Device configuration routes
 	api.HandleFunc("/devices/{id}/config", admin(handler.GetDeviceConfig)).Methods("GET")

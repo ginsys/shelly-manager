@@ -256,7 +256,8 @@ reading with its date and why there is none newer, and the Settings tab shows no
   - **Settings**: how many settings differ. For up to three of them it says what is **set here** (what Shelly
     Manager is set to send) and what the device has. Of a secret it names the setting and shows no value.
   - **How Shelly Manager reaches it**: the address and the stored login, which **change** opens.
-  - **About**: the firmware, when the device was added, when it was last seen and what it can do.
+  - **About**: the firmware, with its date where the device gives one, when the device was added, when it was last
+    seen and what it can do. **Check for update** is beside the firmware, see [Firmware update](#firmware-update).
 - **Settings** (`/devices/:id/settings`): the templates in use, the settings table, **Send to device** and the
   section **On the device**.
 - **History** (`/devices/:id/history`): two columns.
@@ -273,6 +274,26 @@ reading with its date and why there is none newer, and the Settings tab shows no
 
 A change that is not saved stays while you look at another tab. It is dropped when you leave the device page. The old
 addresses `/devices/:id/config` and `/devices/:id/config/history` open the tab that holds what they showed.
+
+#### Firmware update
+
+**Check for update** asks the device whether it finds newer firmware. The device may ask Shelly's servers for that.
+**The device finds no newer firmware.** is what the device says, not proof that there is none. Where the device
+offers a version, **Update firmware** asks you once more, and then asks the device one time to install it. The
+device restarts, its output can go off, and it must stay powered.
+
+The page then reads the device every 5 seconds, for up to 5 minutes. Only the version the device reports says how
+the update ended:
+
+- **Updated to …**: the device reports another version. Its settings are read again.
+- **Not updated.**: it still reports the old version at the end. You can try again.
+- **Not known**: it does not answer, or it still says that it is updating. Check power and Wi-Fi, then press
+  **Check for update**.
+
+Do not use **Send to device** before the page says how the update ended: a send is not stopped during an update.
+Closing or reloading the browser stops the following, not the update; **Check for update** then shows the version
+the device has. A second-generation device does not say that it is updating, so after a reload, or from a second
+browser, wait 5 minutes before you ask for the update again. One update does not always bring the newest version.
 
 #### The templates of a device
 

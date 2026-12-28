@@ -147,7 +147,7 @@
           <h2>About <span class="hint">read only</span></h2>
           <dl>
             <dt>Firmware</dt>
-            <dd class="mono">{{ d.firmware || '-' }}</dd>
+            <dd data-testid="firmware"><FirmwareRow v-if="d.id" :key="d.id" :device="d" /><template v-else>-</template></dd>
             <dt>Added</dt>
             <dd>{{ formatDate(d.created_at) }}</dd>
             <dt>Last seen</dt>
@@ -193,6 +193,7 @@ import { getConfigSchema, getDeviceCapabilities } from '../api/typedConfig'
 import DeviceLoginCard from '../components/devices/DeviceLoginCard.vue'
 import DeviceNameField from '../components/devices/DeviceNameField.vue'
 import DeviceNowCard from '../components/devices/DeviceNowCard.vue'
+import FirmwareRow from '../components/devices/FirmwareRow.vue'
 import { deviceBusy, forgetSettingsRead, lateWritesOf, readSettingsOf, settingsReadOf } from '../components/devices/settingsReads'
 import ErrorDisplay from '../components/shared/ErrorDisplay.vue'
 import DeviceHistoryTab from './DeviceHistoryTab.vue'
