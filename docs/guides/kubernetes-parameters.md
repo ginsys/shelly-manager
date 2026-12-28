@@ -33,12 +33,14 @@ combination, and a misspelled name, stop the ResourceSet with a message, such as
 | `exposure.gateway.name`, `namespace`, `sectionName` | required for `httproute` | `sectionName` is the HTTPS listener. The package cannot check that it is one |
 | `exposure.ingressClassName`, `tlsSecret`, `annotations` | cluster default; required; none | For `ingress`. Most controllers need an annotation to speak HTTPS to the pod |
 | `exposure.trustedProxies` | none | Addresses of the gateway, so that request limits count the real client. Without it, all users behind the gateway share one limit |
-| `internalTLSSecret` | required with a route or `agent.enabled` | Certificate of the pod, for the traffic from the gateway and from the agent. It covers `shelly-manager.<namespace>.svc` |
+| `internalTLSSecret` | required with a route, `agent.enabled` or `agentPort.enabled` | Certificate of the pod, for the traffic from the gateway and from the agent. It covers `shelly-manager.<namespace>.svc`, and with `agentPort.enabled` also the name the agent uses, in the cluster `shelly-manager-agent.<namespace>.svc` |
 | `internalTLSCAConfigMap` | required for `httproute` and `agent.enabled` | The CA that signed it, as `ca.crt`. The Gateway API and the agent read it from a ConfigMap |
 | `caBundleSecret` | none | Private CA of an external PostgreSQL. A renewed CA in the Secret is used for new connections without a restart |
 | `agent.enabled` | `false` | Runs one [Wi-Fi agent](kubernetes.md#the-wi-fi-agent) in the cluster. A task carries your Wi-Fi password, so the package gives the agent an `https://` address of the server |
 | `agent.nodeSelector`, `interface`, `seedSecret` | required with `agent.enabled` | Labels of the node; the one Wi-Fi card of that node the agent may use, such as `wlan1`; the Secret with the agent's seed. With the agent off they do nothing |
-| `agentKeySecret` | required with `agent.enabled` | Secret with the agent key, for an agent in the cluster or outside it |
+| `agentKeySecret` | required with `agent.enabled` or `agentPort.enabled` | Secret with the agent key, for an agent in the cluster or outside it |
+| `agentPort.enabled` | `false` | Gives the Wi-Fi agent [a port of its own](kubernetes.md#the-agents-own-port), 8081, at the Service `shelly-manager-agent`. With `adminAuth: none`, `agent.enabled` needs it |
+| `agentPort.serviceType`, `annotations` | `ClusterIP`, none | `ClusterIP` or `LoadBalancer`, and the annotations of that Service. Only with `agentPort.enabled` |
 | `metrics.keySecret` | none | Opens the Prometheus address `/api/v1/metrics/prometheus` for this key |
 | `metrics.serviceMonitor` | `false` | Creates a Prometheus ServiceMonitor. Needs `metrics.keySecret`, and with `internalTLSSecret` also `internalTLSCAConfigMap` |
 | `smtpSecret` | none | Password for mail |

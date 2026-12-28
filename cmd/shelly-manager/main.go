@@ -677,7 +677,7 @@ func initApp() {
 		log.Fatalf("Invalid configuration: %v", err)
 	}
 	// The agent sends the key in this header, and the header check must let it through.
-	if cfg.Server.AgentPort != 0 && !middleware.AcceptsHeaderValue("Bearer "+cfg.Security.AgentAPIKey) {
+	if cfg.Server.AgentPort != 0 && !middleware.AcceptsHeaderValue("Bearer "+cfg.Security.AgentAPIKey, cfg.Security.ValidationTestMode) {
 		log.Fatal("Invalid configuration: server.agent_port is set, and the server's header check refuses requests that carry security.agent_api_key (too long, or text it takes for an attack): use a random key of letters and digits")
 	}
 

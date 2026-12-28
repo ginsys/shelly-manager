@@ -218,7 +218,7 @@ func TestTextParametersTakeTextOnly(t *testing.T) {
 		"replicas", "stopped", "database.port", "database.maxOpenConns", "database.instances", "discovery.networks",
 		"discovery.mdns", "exposure.annotations", "exposure.trustedProxies", "metrics.serviceMonitor", "settings",
 		"source.verify", "resources.server", "resources.agent",
-		"agent.enabled", "agent.nodeSelector",
+		"agent.enabled", "agent.nodeSelector", "agentPort.enabled", "agentPort.annotations",
 	}
 	for _, name := range tableNames(t) {
 		if slices.Contains(notText, name) {

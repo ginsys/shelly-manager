@@ -47,6 +47,10 @@ func directFolders() []directFolder {
 		"type": "ingress", "tlsSecret": "shelly-manager-public-tls", "ingressClassName": "nginx",
 		"annotations": map[string]any{"nginx.ingress.kubernetes.io/backend-protocol": "HTTPS"},
 	}}
+	agentPort := map[string]any{
+		"internalTLSSecret": "shelly-manager-tls", "agentKeySecret": "shelly-agent-key",
+		"agentPort": map[string]any{"enabled": true},
+	}
 	return []directFolder{
 		{"sqlite", []string{"settings", "sqlite"}, true, with()},
 		{"postgresql", []string{"settings", "database", "postgresql"}, false, with(db(postgres), two)},
@@ -75,6 +79,21 @@ func directFolders() []directFolder {
 			"sqlite without an admin key",
 			[]string{"settings", "sqlite", "no-key"}, true,
 			without(with(map[string]any{"adminAuth": "none"}), "adminKeySecret"),
+		},
+		{
+			"sqlite with the agent's own port",
+			[]string{"settings", "sqlite", "agent-key", "pod-certificate", "agent-port"}, true,
+			with(agentPort),
+		},
+		{
+			"sqlite with the agent's own port, without an admin key",
+			[]string{"settings", "sqlite", "agent-key", "pod-certificate", "agent-port", "no-key"}, true,
+			without(with(agentPort, map[string]any{"adminAuth": "none"}), "adminKeySecret"),
+		},
+		{
+			"gateway with the agent's own port",
+			[]string{"settings", "sqlite", "route", "gateway", "agent-key", "agent-port"}, true,
+			with(route, gateway, agentPort),
 		},
 	}
 }

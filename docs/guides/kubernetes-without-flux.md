@@ -99,7 +99,8 @@ with no key of its own that you approved.
 ### Without an admin key
 
 **Anybody who reaches such a server can use it.** Read [when this is safe](kubernetes.md#without-an-admin-key)
-first. Add these two changes to your folder, and create no `shelly-manager-keys` Secret.
+first. Add these two changes to your folder, and create no `shelly-manager-keys` Secret. The Wi-Fi agent then needs
+[a port of its own](#the-agents-own-port), and with it **anybody who reaches port 8080 can approve an agent.**
 
 <!-- direct: no-key set mine/shelly-manager.yaml -->
 ```yaml
@@ -146,7 +147,7 @@ Your folder holds no secret. Create the Secrets in the cluster, with these names
 | `shelly-manager-database-ca` | `ca.crt` | a PostgreSQL certificate of your own CA |
 | `shelly-manager-tls` | `tls.crt`, `tls.key` | a route |
 | `shelly-manager-public-tls` | `tls.crt`, `tls.key` | a route by Ingress |
-| `shelly-agent-key` | `agent-api-key` | an agent outside the cluster |
+| `shelly-agent-key` | `agent-api-key` | an agent outside the cluster, or [the agent's own port](#the-agents-own-port) |
 
 The `dsn` of MySQL reads like `user:password@tcp(db.example.org:3306)/shelly?tls=true`. Without `tls=true` the
 server connects in plain text when the database offers no TLS. A CA of your own cannot be given for MySQL.
@@ -387,6 +388,56 @@ patches:
                         key: agent-api-key
 ```
 
+## The agent's own port
+
+The agent can have a port of its own, 8081, at the Service `shelly-manager-agent`. It takes the agent's requests and
+nothing else. So port 8080 can stand behind a sign-in proxy that the agent does not pass.
+[What each port is for](kubernetes.md#the-agents-own-port). [Without an admin key](#without-an-admin-key), the agent
+works only this way, and **anybody who reaches port 8080 can approve an agent and start a provisioning task.** Every
+pod of your cluster can reach it: restrict it with a NetworkPolicy of your own.
+
+First:
+
+1. Do [An agent outside the cluster](#an-agent-outside-the-cluster) for the agent key.
+2. Create the certificate of the pod in `shelly-manager-tls`. It covers `shelly-manager.shelly-manager.svc` and the
+   name or address that the agent will use. With [a route](#a-route) you have this Secret already: add that name,
+   and wait until the Secret holds the new certificate.
+
+Without a route, add the certificate to `mine/kustomization.yaml`; with a route it is there already:
+
+<!-- direct: pod-certificate add mine/kustomization.yaml -->
+```yaml
+components:
+  - ../release/direct/pod-tls
+```
+
+Add the port to `mine/kustomization.yaml`, under the key of the same name:
+
+<!-- direct: agent-port add mine/kustomization.yaml -->
+```yaml
+components:
+  - ../release/direct/agent-port
+```
+
+Replace `server` in `mine/shelly-manager.yaml`:
+
+<!-- direct: agent-port set mine/shelly-manager.yaml -->
+```yaml
+server:
+  host: 0.0.0.0
+  port: 8080
+  agent_port: 8081
+  tls: {cert_file: /etc/shelly-tls/tls.crt, key_file: /etc/shelly-tls/tls.key}
+```
+
+Apply with `kubectl apply -k mine`. Both ports then speak HTTPS only. The Service is `ClusterIP`: for an agent outside
+the cluster, change its type to `LoadBalancer` with a patch, or point a route of your own that speaks HTTPS to it.
+The agent's address is `https://<name>:8081`.
+
+**To go back to a release without this port:** it has no `direct/agent-port`. Take that line and `server.agent_port`
+out of your folder, delete the Service with `kubectl -n shelly-manager delete service shelly-manager-agent`, and
+point the agent back at your route, which needs an admin key.
+
 ## Upgrade
 
 Upgrade one release at a time, and read its release notes.
@@ -415,6 +466,8 @@ log level `info`: with the level `warn` or `error` it does not appear, so set `i
 
 A release that does not know `admin_auth` needs an admin key: before you go back to one, create
 `shelly-manager-keys` and take the two changes of [Without an admin key](#without-an-admin-key) out of your folder.
+
+With [the agent's own port](#the-agents-own-port), read its last paragraph first.
 
 First get the files of the older version and `kubectl apply -k mine`. The older server checks by itself whether
 it may use the database. If it may, it becomes ready, and you are done.

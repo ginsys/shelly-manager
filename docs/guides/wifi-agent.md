@@ -108,6 +108,11 @@ in only after you approve that key. Set the server to `strict` too, so that the 
 The server then needs `SHELLY_SECURITY_AGENT_ENROLMENT=strict` and an admin key
 (`SHELLY_SECURITY_ADMIN_API_KEY`), and does not start without the admin key.
 
+The server can also give the agent a port of its own, so that the web page's port can stand behind a sign-in proxy:
+[with Docker](docker.md#the-agents-own-port), [on Linux](linux.md#the-agents-own-port) or
+[on Kubernetes](kubernetes.md#the-agents-own-port). `SHELLY_API_URL` then names that port. A server without an admin
+key takes an agent only this way, and there **anybody who reaches the web page's port can approve an agent.**
+
 With a server [installed with Docker](docker.md), add these lines to its `.env`, then run
 `docker compose up -d` in its folder:
 

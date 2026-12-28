@@ -431,9 +431,9 @@ func isJSONRequest(r *http.Request) bool {
 }
 
 // AcceptsHeaderValue tells that the default header check lets a request carry value: it is not too long and
-// holds no pattern that check takes for an attack.
-func AcceptsHeaderValue(value string) bool {
-	return len(value) <= DefaultValidationConfig().MaxHeaderSize && !containsSuspiciousContent(value)
+// holds no pattern that check takes for an attack. Validation test mode skips the patterns, not the length.
+func AcceptsHeaderValue(value string, testMode bool) bool {
+	return len(value) <= DefaultValidationConfig().MaxHeaderSize && (testMode || !containsSuspiciousContent(value))
 }
 
 func containsSuspiciousContent(value string) bool {

@@ -62,14 +62,21 @@ func freeAddrs(t *testing.T) (string, string) {
 // A key that the header check turns away would fail every request of the agent: the start says so.
 func TestServerProcess_AgentPortRefusesAKeyNoRequestCanCarry(t *testing.T) {
 	binary := buildTestBinary(t)
-	for name, key := range map[string]string{
-		"a pattern the check takes for an attack": "agent-data:lab",
-		"longer than a header may be":             "agent-" + strings.Repeat("x", 8200),
+	long := "agent-" + strings.Repeat("x", 8200)
+	for name, c := range map[string]struct {
+		key string
+		env []string
+	}{
+		"a pattern the check takes for an attack": {key: "agent-data:lab"},
+		"longer than a header may be":             {key: long},
+		"too long in validation test mode too":    {key: long, env: []string{"SHELLY_SECURITY_VALIDATION_TEST_MODE=true"}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			key := c.key
 			addr, agentAddr := freeAddrs(t)
 			cmd, output := serverCommand(t, binary, addr, agentPortSection)
 			cmd.Env = append(cmd.Env, "SHELLY_SERVER_AGENT_PORT="+portOf(t, agentAddr), "SHELLY_SECURITY_AGENT_API_KEY="+key)
+			cmd.Env = append(cmd.Env, c.env...)
 			if err := cmd.Start(); err != nil {
 				t.Fatalf("start: %v", err)
 			}
@@ -89,6 +96,40 @@ func TestServerProcess_AgentPortRefusesAKeyNoRequestCanCarry(t *testing.T) {
 				t.Errorf("the start message must name the setting and not the key; it has %d bytes", len(out))
 			}
 		})
+	}
+}
+
+// Validation test mode skips the check of a header's content, so the start takes such a key and the agent can
+// use it.
+func TestServerProcess_AgentPortTakesAKeyTestModeLetsThrough(t *testing.T) {
+	const key = "agent-data:lab"
+	addr, agentAddr := freeAddrs(t)
+	cmd, output := serverCommand(t, buildTestBinary(t), addr, agentPortSection)
+	cmd.Env = append(cmd.Env, "SHELLY_SERVER_AGENT_PORT="+portOf(t, agentAddr),
+		"SHELLY_SECURITY_AGENT_API_KEY="+key, "SHELLY_SECURITY_VALIDATION_TEST_MODE=true")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		if t.Failed() {
+			t.Logf("server output:\n%s", output.String())
+		}
+	})
+	waitForListener(t, agentAddr, true, 30*time.Second)
+	req, err := http.NewRequest(http.MethodGet, "http://"+agentAddr+"/api/v1/provisioner/health", nil)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("health: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("health with the agent key: %d", resp.StatusCode)
 	}
 }
 

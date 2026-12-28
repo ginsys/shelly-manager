@@ -137,7 +137,7 @@ With `sqlite` also:
 | --- | --- |
 | refused parameter | the ResourceSet says why; no pod changes |
 | refused upgrade | a release that refuses the parameters changes nothing |
-| the Wi-Fi agent's pod | on nodes without a Wi-Fi card: it is `Pending` while no node fits, and the installation reads ready; with the selector corrected a new pod runs, says that the card cannot be used and waits for approval; `agent.enabled: false` removes it, and the server's pods stay |
+| the Wi-Fi agent's pod | on nodes without a Wi-Fi card: it is `Pending` while no node fits, and the installation reads ready; with the selector corrected a new pod runs, says that the card cannot be used and waits for approval; `agent.enabled: false` removes it, and the server's pods stay. Then with `adminAuth: none` and `agentPort.enabled` the agent registers on port 8081 and port 8080 lists it as `pending`; port 8080 refuses the agent's health request with `403`, and port 8081 answers it and has neither the web page nor the agent list |
 
 With `postgres`, `cnpg` and `mysql` also:
 

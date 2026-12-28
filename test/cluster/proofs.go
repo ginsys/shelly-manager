@@ -85,6 +85,7 @@ type installation struct {
 	tag        string
 	parameters map[string]any
 	backups    int
+	agentKey   string
 	dumped     string // the row written before the last backup
 }
 

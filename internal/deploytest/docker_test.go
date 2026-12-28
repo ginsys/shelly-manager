@@ -1,9 +1,11 @@
 package deploytest
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -60,6 +62,43 @@ func TestDockerServerCompose(t *testing.T) {
 	assert.Equal(t, "true", environment["SHELLY_SECURITY_MANAGED_DEPLOYMENT"])
 	assert.Equal(t, "8080", environment["SHELLY_SERVER_PORT"])
 	assert.Equal(t, "/data/exports", environment["SHELLY_EXPORT_OUTPUT_DIRECTORY"])
+}
+
+// The file that the Docker guide puts beside compose.yaml for the agent's own port publishes both ports.
+func TestDockerGuideAgentPort(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+	var override []byte
+	for _, block := range yamlBlock.FindAllStringSubmatch(guide(t, "docker.md"), -1) {
+		if body := unindent(block); strings.Contains(string(body), "8081:8081") {
+			override = body
+		}
+	}
+	require.NotEmpty(t, override, "the guide shows no file that publishes the agent's port")
+	dir := t.TempDir()
+	base, extra := filepath.Join(dir, "compose.yaml"), filepath.Join(dir, "compose.override.yaml")
+	require.NoError(t, os.WriteFile(base, []byte(repoFile(t, "deploy/docker/server/compose.yaml")), 0o600))
+	require.NoError(t, os.WriteFile(extra, override, 0o600))
+
+	cmd := exec.Command("docker", "compose", "--file", base, "--file", extra, "config", "--format", "json")
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TAG=v0.0.0", "SHELLY_SECURITY_ADMIN_API_KEY=made-up-test-key"}
+	out, err := cmd.Output()
+	require.NoError(t, err)
+	var config struct {
+		Services map[string]struct {
+			Ports []struct {
+				Published string `json:"published"`
+				Target    int    `json:"target"`
+			} `json:"ports"`
+		} `json:"services"`
+	}
+	require.NoError(t, json.Unmarshal(out, &config))
+	published := map[string]int{}
+	for _, port := range config.Services["shelly-manager"].Ports {
+		published[port.Published] = port.Target
+	}
+	assert.Equal(t, map[string]int{"8080": 8080, "8081": 8081}, published)
 }
 
 // An installation that names no key and no "none" does not come up, whatever image TAG names.

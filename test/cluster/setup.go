@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -210,6 +211,17 @@ func (e *environment) startRegistry(ctx context.Context) error {
 	})
 }
 
+// envFiles returns, from the names of an archive, one a line, those that are env files or lie in one.
+func envFiles(names string) []string {
+	var found []string
+	for name := range strings.SplitSeq(names, "\n") {
+		if slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return strings.HasPrefix(part, ".env") }) {
+			found = append(found, name)
+		}
+	}
+	return found
+}
+
 // buildImages builds with a builder of this run, so that its cache goes away with it.
 func (e *environment) buildImages(ctx context.Context) error {
 	if err := e.remember(ctx, buildkitImage); err != nil {
@@ -224,9 +236,18 @@ func (e *environment) buildImages(ctx context.Context) error {
 	if err := os.MkdirAll(old, 0o700); err != nil {
 		return err
 	}
-	archive, err := e.execute(ctx, command{name: "git", args: []string{"archive", "--format=tar", previousCommit}})
+	// No env file is unpacked, the tracked examples included.
+	archive, err := e.execute(ctx, command{name: "git", args: []string{"archive", "--format=tar", previousCommit,
+		"--", ".", ":(exclude,glob)**/.env*"}})
 	if err != nil {
 		return err
+	}
+	names, err := e.execute(ctx, command{name: "tar", args: []string{"-t"}, stdin: []byte(archive)})
+	if err != nil {
+		return err
+	}
+	if found := envFiles(names); len(found) > 0 {
+		return fmt.Errorf("the archive holds env files: %s", strings.Join(found, " "))
 	}
 	if _, err = e.execute(ctx, command{name: "tar", args: []string{"-x", "-C", old}, stdin: []byte(archive)}); err != nil {
 		return err

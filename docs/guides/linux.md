@@ -136,7 +136,9 @@ trust everybody.
   your server's address (DNS rebinding) gets past that check; a sign-in proxy stops it, a closed network does not.
 - A proxy in front keeps the `Host` header, or you list the address your browser uses in
   `SHELLY_SECURITY_CORS_ALLOWED_ORIGINS`, such as `https://shelly.example.org`.
-- [The Wi-Fi agent](wifi-agent.md) does not work without a key: the server closes its addresses.
+- [The Wi-Fi agent](wifi-agent.md) needs [a port of its own](#the-agents-own-port) here; without it the server
+  closes the agent's addresses. With that port, **anybody who reaches the first port, 8080, can approve an agent and
+  start a provisioning task.**
 
 ## Start it
 
@@ -216,6 +218,32 @@ SHELLY_SERVER_TLS_KEY_FILE=/etc/shelly-manager/tls/tls.key
 The `curl` commands on this page then take `https://`, a name that your certificate covers and, for your own
 certificate authority, `--cacert`.
 
+## The agent's own port
+
+[The Wi-Fi agent](wifi-agent.md) can have a port of its own, 8081. It takes the agent's requests and nothing else:
+no web page and no approval. Port 8080 keeps the web page and the API, and approval happens there. So port 8080 can
+stand behind a sign-in proxy that the agent does not pass. Without an admin key, the agent works only this way, and
+port 8080 must then be reachable through the proxy only.
+
+1. Set up [HTTPS in the server](#https) first. The agent's task carries your Wi-Fi password, and both ports use this
+   certificate. It must cover the name or address that the agent uses. Over plain HTTP, the agent key and the Wi-Fi
+   password cross your network readable.
+2. Write these lines in `/etc/shelly-manager/environment`, in this order. The agent key is not the admin key. Without
+   `strict`, a server with no admin key does not start.
+
+   ```text
+   SHELLY_SECURITY_AGENT_API_KEY=a-second-long-random-key
+   SHELLY_SECURITY_AGENT_ENROLMENT=strict
+   SHELLY_SERVER_AGENT_PORT=8081
+   ```
+
+3. Run `sudo systemctl restart shelly-manager`.
+4. Point [the agent](wifi-agent.md) at `https://<your computer>:8081`.
+
+Both ports listen on `SHELLY_SERVER_HOST`. With `127.0.0.1`, an agent on another computer cannot reach port 8081.
+With a proxy on this computer and an agent on another, leave `SHELLY_SERVER_HOST` unset and let your firewall close
+port 8080 to other computers. The proxy then speaks `https://` to port 8080.
+
 ## Start at boot
 
 ```sh
@@ -281,7 +309,9 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
 
 3. Point the link back at the old version and take its service file. A release that does not know
    `SHELLY_SECURITY_ADMIN_AUTH` needs an admin key: before you go back to one, write a key in
-   `SHELLY_SECURITY_ADMIN_API_KEY` in `/etc/shelly-manager/environment`.
+   `SHELLY_SECURITY_ADMIN_API_KEY` in `/etc/shelly-manager/environment`. A release that does not know
+   `SHELLY_SERVER_AGENT_PORT` has no [port for the agent](#the-agents-own-port): point the agent at port 8080, and
+   give the server an admin key for it.
 
    ```sh
    sudo ln -sfn shelly-manager_vX.Y.Z_linux_amd64 /opt/shelly-manager/current

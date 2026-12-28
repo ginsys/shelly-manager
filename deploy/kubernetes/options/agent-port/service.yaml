@@ -1,0 +1,16 @@
+# The agent's own port (server.agent_port). It answers the Wi-Fi agent's requests and nothing else, so it can be
+# offered where the web page must not be.
+apiVersion: v1
+kind: Service
+metadata:
+  name: shelly-manager-agent
+  labels:
+    app.kubernetes.io/name: shelly-manager
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: shelly-manager
+  ports:
+    - name: agent
+      port: 8081
+      targetPort: agent

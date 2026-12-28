@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -217,6 +218,12 @@ func LoadWithName(configFile string, configName string) (*Config, error) {
 	var config Config
 	if err := viper.Unmarshal(&config); err != nil {
 		return nil, notValid(viper.ConfigFileUsed())
+	}
+	// Unmarshal cuts a fraction off, and the server would answer on a port nobody wrote.
+	for _, key := range []string{"server.port", "server.agent_port"} {
+		if port, ok := viper.Get(key).(float64); ok && port != math.Trunc(port) {
+			return nil, fmt.Errorf("%s must be a whole number", key)
+		}
 	}
 
 	return &config, nil

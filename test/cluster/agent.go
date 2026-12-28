@@ -5,9 +5,12 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -59,12 +62,11 @@ func (e *environment) ownRun(ctx context.Context, nodes ...string) error {
 // that the agent trusts, and the agent's key and seed.
 func (s *installation) agentSecrets(ctx context.Context) error {
 	name := "shelly-manager." + namespace + ".svc"
-	certificate, key, err := s.e.ca.issue(name, []string{name}, nil)
+	certificate, key, err := s.e.ca.issue(name, []string{name, agentPortName}, nil)
 	if err != nil {
 		return err
 	}
-	agentKey, err := newKey()
-	if err != nil {
+	if s.agentKey, err = newKey(); err != nil {
 		return err
 	}
 	// The seed goes to standard output, which the run does not log.
@@ -79,7 +81,7 @@ func (s *installation) agentSecrets(ctx context.Context) error {
 	}
 	return errors.Join(
 		s.secret(ctx, namespace, "shelly-manager-tls", map[string][]byte{"tls.crt": certificate, "tls.key": key}),
-		s.secret(ctx, namespace, "shelly-agent-key", map[string][]byte{"agent-api-key": []byte(agentKey)}),
+		s.secret(ctx, namespace, "shelly-agent-key", map[string][]byte{"agent-api-key": []byte(s.agentKey)}),
 		s.secret(ctx, namespace, "shelly-agent-seed", map[string][]byte{"agent-seed": []byte(seed)}),
 		s.k.apply(ctx, string(authority)),
 	)
@@ -217,5 +219,114 @@ func (s *installation) agent(ctx context.Context) (string, error) {
 	if err == nil && after != servers {
 		err = fmt.Errorf("the server's pods changed: %s, then %s", servers, after)
 	}
-	return "waited for a node, then ran without a Wi-Fi card and waited for approval; switched off, the server's pods stayed", err
+	if err != nil {
+		return "", err
+	}
+	if err = s.agentPort(ctx, worker); err != nil {
+		return "", err
+	}
+	return "waited for a node, then ran without a Wi-Fi card and waited for approval; switched off, the server's pods stayed; " +
+		"without an admin key it registered on its own port", nil
+}
+
+// agentPortName is the name of the agent's Service inside the cluster.
+const agentPortName = "shelly-manager-agent." + namespace + ".svc"
+
+// agents are the agents that the first port lists.
+func (s *installation) agents(ctx context.Context, first endpoint, admin http.Header) ([]listedAgent, error) {
+	status, _, content, err := s.k.send(ctx, first, http.MethodGet, "/api/v1/provisioner/agents", admin, nil)
+	if err == nil && status != http.StatusOK {
+		err = fmt.Errorf("the agent list answered %d: %.300s", status, content)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Data struct {
+			Agents []listedAgent `json:"agents"`
+		} `json:"data"`
+	}
+	err = json.Unmarshal(content, &list)
+	return list.Data.Agents, err
+}
+
+type listedAgent struct {
+	ID             string `json:"id"`
+	EnrolmentState string `json:"enrolment_state"`
+}
+
+// agentPort takes the admin key away and gives the agent its own port: the agent must register there, and the first
+// port must list it as pending.
+func (s *installation) agentPort(ctx context.Context, node string) error {
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(s.e.ca.pem)
+	to := func(service string, port int) endpoint {
+		return endpoint{service: service, port: port, tls: &tls.Config{
+			RootCAs: roots, ServerName: service + "." + namespace + ".svc", MinVersion: tls.VersionTLS12}}
+	}
+	first, own := to("shelly-manager", 8080), to("shelly-manager-agent", 8081)
+
+	// The agent registered on the first port before: forget it, so that only the new port can bring it back.
+	admin := http.Header{}
+	admin.Set("X-API-Key", s.key)
+	known, err := s.agents(ctx, first, admin)
+	if err != nil {
+		return err
+	}
+	if len(known) != 1 {
+		return fmt.Errorf("want the one agent of before, got %+v", known)
+	}
+	status, _, content, err := s.k.send(ctx, first, http.MethodDelete, "/api/v1/provisioner/agents/"+known[0].ID, admin, nil)
+	if err == nil && status != http.StatusOK {
+		err = fmt.Errorf("deleting the agent answered %d: %.300s", status, content)
+	}
+	if err != nil {
+		return err
+	}
+
+	s.parameters["adminAuth"] = "none"
+	delete(s.parameters, "adminKeySecret")
+	s.parameters["agentPort"] = map[string]any{"enabled": true}
+	if err = s.agentOn(ctx, true, node); err != nil {
+		return err
+	}
+	bearer := http.Header{}
+	bearer.Set("Authorization", "Bearer "+s.agentKey)
+	err = waitFor(ctx, 12*time.Minute, "the agent is pending, having registered on its own port", func(ctx context.Context) (err error) {
+		log, err := s.k.ns(ctx, "logs", agentPod)
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(log, "Waiting for the operator to approve this agent") {
+			return errors.New("the agent's log does not say that it waits for approval")
+		}
+		list, err := s.agents(ctx, first, nil)
+		if err == nil && (len(list) != 1 || list[0].EnrolmentState != "pending") {
+			err = fmt.Errorf("the first port lists %+v", list)
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, c := range []struct {
+		to     endpoint
+		path   string
+		header http.Header
+		want   int
+	}{
+		{first, "/api/v1/provisioner/health", bearer, http.StatusForbidden},
+		{own, "/api/v1/provisioner/health", bearer, http.StatusOK},
+		{own, "/", nil, http.StatusNotFound},
+		{own, "/api/v1/provisioner/agents", bearer, http.StatusNotFound},
+	} {
+		status, _, content, err := s.k.send(ctx, c.to, http.MethodGet, c.path, c.header, nil)
+		if err != nil {
+			return err
+		}
+		if status != c.want {
+			return fmt.Errorf("port %d, %s answered %d, not %d: %.300s", c.to.port, c.path, status, c.want, content)
+		}
+	}
+	return nil
 }
