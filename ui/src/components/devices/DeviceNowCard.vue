@@ -36,6 +36,8 @@ const props = defineProps<{
   energyRead: ReadState
   // When the status on screen was read.
   askedAt: string | null
+  // The generation in words, empty where it is not known.
+  generation: string
 }>()
 const emit = defineEmits<{ refresh: [] }>()
 
@@ -63,7 +65,9 @@ const tiles = computed(() => {
   add('Power', e?.power, (v) => `${v.toFixed(1)} W`)
   add('Voltage', e?.voltage, (v) => `${v.toFixed(1)} V`)
   add('Current', e?.current, (v) => `${v.toFixed(2)} A`)
-  add('Used in total', e?.total, (v) => `${v.toFixed(2)} kWh`)
+  // A first-generation device counts from its last start. For a later one Shelly does not say.
+  const used = props.generation === 'first generation' ? 'Used since the last start' : 'Energy used'
+  add(used, e?.total, (v) => `${v.toFixed(2)} kWh`)
   add('Total Returned', e?.total_returned, (v) => `${v.toFixed(2)} kWh`)
   // A status with no temperature of the device itself says 0; a second-generation device reports them
   // per switch.
