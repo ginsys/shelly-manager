@@ -251,6 +251,8 @@ func TestAgentPort_AnswersNothingElse(t *testing.T) {
 				{method: "GET", path: "/api/v1/provisioner/discovered-devices"},
 				{method: "DELETE", path: "/api/v1/provisioner/agents/register"},
 				{method: "OPTIONS", path: "/api/v1/provisioner/health"},
+				// Not redirected to the tidy form either.
+				{method: "GET", path: "/unused//path"}, {method: "GET", path: "/api/v1//provisioner/health"},
 			} {
 				w := call(s.agent, req.method, req.path, req.body, header)
 				assert.Equal(t, http.StatusNotFound, w.Code, "%s %s: %s", req.method, req.path, w.Body.String())
@@ -322,6 +324,9 @@ func TestAgentPort_RefusesAKeylessRequestBeforeItsBody(t *testing.T) {
 	for mode, admin := range map[string]string{"with an admin key": idAdminKey, "with admin_auth none": ""} {
 		s := agentPortRouters(t, agentPortSetup{admin: admin, strict: true})
 		w := call(s.agent, "POST", "/api/v1/provisioner/agents/register", `{not json`, nil)
+		assert.Equal(t, http.StatusUnauthorized, w.Code, "%s: %s", mode, w.Body.String())
+		// Every request there needs a key, a GET too.
+		w = call(s.agent, "GET", "/api/v1/provisioner/health", `{not json`, nil)
 		assert.Equal(t, http.StatusUnauthorized, w.Code, "%s: %s", mode, w.Body.String())
 	}
 }

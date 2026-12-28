@@ -589,7 +589,8 @@ func startServer() {
 	if port := cfg.Server.AgentPort; port != 0 {
 		agentAddress := fmt.Sprintf("%s:%d", cfg.Server.Host, port)
 		agent := newHTTPServer(agentAddress, api.SetupAgentRoutes(apiHandler, logger, secCfg, valCfg))
-		agent.TLSConfig = tlsConfig.Clone() // nil stays nil; serving may change its own copy
+		agent.TLSConfig = tlsConfig.Clone()       // nil stays nil; serving may change its own copy
+		agent.DisableGeneralOptionsHandler = true // or the server answers "OPTIONS *" itself
 		agentServers = append(agentServers, agent)
 		logger.WithFields(map[string]any{"address": agentAddress, "component": "server"}).Info("The Wi-Fi agent has its own port")
 		fmt.Printf("Wi-Fi agent port: %s://%s\n", scheme, agentAddress)

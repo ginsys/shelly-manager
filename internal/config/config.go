@@ -228,10 +228,11 @@ const (
 	EnrolmentStrict = "strict"
 )
 
-// checkEnrolmentMode is the one check of an enrolment mode, for the manager's setting and the agent's.
+// checkEnrolmentMode is the one check of an enrolment mode, for the manager's setting and the agent's. The
+// message does not quote the written value: it can be a key in the wrong place.
 func checkEnrolmentMode(key, mode string) error {
 	if mode != EnrolmentOpen && mode != EnrolmentStrict {
-		return fmt.Errorf("%s is %q: it must be %q or %q", key, mode, EnrolmentOpen, EnrolmentStrict)
+		return fmt.Errorf("%s must be %q or %q", key, EnrolmentOpen, EnrolmentStrict)
 	}
 	return nil
 }

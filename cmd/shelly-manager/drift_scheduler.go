@@ -30,7 +30,7 @@ func startScheduler(ctx context.Context, cfg *config.Config, db *gorm.DB, svc *c
 	return scheduler, nil
 }
 
-// serve runs server, and more beside it, until one fails or ctx ends. A failure of one closes the others: no
+// serve runs server, and more beside it, until one ends or ctx ends. The end of one closes the others: no
 // server runs on with one of its ports. When ctx ends every listener closes at once and the requests in
 // flight get the timeout to finish. stop (the scheduler: the run in flight stops between devices, waiting at
 // most configuration.DriftStopWait for a device read already started) runs beside that, and serve waits for
@@ -52,11 +52,14 @@ func serve(ctx context.Context, server *http.Server, stop func(), timeout time.D
 
 	select {
 	case err := <-failed:
+		// No server runs on beside one that ended. A lone server is left as it is: its bind can be tried again.
+		if len(more) > 0 {
+			for _, s := range servers {
+				_ = s.Close()
+			}
+		}
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
-		}
-		for _, s := range servers {
-			_ = s.Close()
 		}
 		return err
 	case <-ctx.Done():

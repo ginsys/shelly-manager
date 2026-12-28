@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"io"
@@ -83,6 +84,23 @@ func TestServerProcess_AgentPort(t *testing.T) {
 	}
 	if code, body := agentPortStatus(t, "https://"+addr+"/api/v1/provisioner/health"); code != http.StatusForbidden || !strings.Contains(body, "server.agent_port") {
 		t.Errorf("first port, health: %d %s", code, body)
+	}
+	// Go answers "OPTIONS *" itself unless told otherwise, and nothing but the agent's requests answers there.
+	conn, err := tls.Dial("tcp", agentAddr, &tls.Config{InsecureSkipVerify: true}) // #nosec G402 -- as above
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := io.WriteString(conn, "OPTIONS * HTTP/1.1\r\nHost: agent\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n"); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if resp, err := http.ReadResponse(bufio.NewReader(conn), nil); err != nil {
+		t.Errorf("agent port, OPTIONS *: %v", err)
+	} else {
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("agent port, OPTIONS *: %d", resp.StatusCode)
+		}
 	}
 	if !strings.Contains(output.String(), "Wi-Fi agent port: https://127.0.0.1:"+portOf(t, agentAddr)) {
 		t.Errorf("the start does not name the agent port")
@@ -198,6 +216,50 @@ func TestServe_AStopClosesBothAndWaitsForBoth(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("serve did not return")
+	}
+}
+
+func TestServe_OneClosedClosesTheOther(t *testing.T) {
+	firstAddr, secondAddr := freeAddr(t), freeAddr(t)
+	first := newHTTPServerWith(firstAddr, http.NewServeMux(), testHeaderTimeout, testIdleTimeout)
+	second := newHTTPServerWith(secondAddr, http.NewServeMux(), testHeaderTimeout, testIdleTimeout)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, first, func() {}, time.Second, second) }()
+	waitForListener(t, firstAddr, true, 5*time.Second)
+	waitForListener(t, secondAddr, true, 2*time.Second)
+	_ = second.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("serve gave %v for a closed server", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve runs on with one port")
+	}
+	waitForListener(t, firstAddr, false, time.Second)
+}
+
+func TestServe_AFailedBindCanBeTriedAgain(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := taken.Addr().String()
+	server := newHTTPServerWith(addr, http.NewServeMux(), testHeaderTimeout, testIdleTimeout)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := serve(ctx, server, func() {}, time.Second); err == nil {
+		t.Fatal("serve gave no error for a taken port")
+	}
+	_ = taken.Close()
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, server, func() {}, time.Second) }()
+	waitForListener(t, addr, true, 5*time.Second)
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("the second try ended with %v", err)
 	}
 }
 
