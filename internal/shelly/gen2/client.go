@@ -638,13 +638,15 @@ func (c *Client) CheckUpdate(ctx context.Context) (*shelly.UpdateInfo, error) {
 	}
 
 	updateInfo := &shelly.UpdateInfo{
-		OldVersion: info.FW,
-		HasUpdate:  result.Stable.Version != "" && result.Stable.Version != info.FW,
+		OldVersion: info.Version,
+		OldBuild:   info.FirmwareID,
+		HasUpdate:  result.Stable.Version != "" && result.Stable.Version != info.Version,
 	}
 
 	if updateInfo.HasUpdate {
 		updateInfo.NewVersion = result.Stable.Version
-		if result.Beta.Version != "" && result.Beta.Version != info.FW {
+		updateInfo.NewBuild = result.Stable.Build
+		if result.Beta.Version != "" && result.Beta.Version != info.Version {
 			updateInfo.ReleaseNotes = fmt.Sprintf("Beta version %s also available", result.Beta.Version)
 		}
 	}
@@ -652,12 +654,13 @@ func (c *Client) CheckUpdate(ctx context.Context) (*shelly.UpdateInfo, error) {
 	return updateInfo, nil
 }
 
-// PerformUpdate initiates a firmware update
+// PerformUpdate asks the device, once, to install the newest stable firmware. A lost or bad answer is
+// no reason to ask again: the device may be installing it.
 func (c *Client) PerformUpdate(ctx context.Context) error {
 	params := map[string]interface{}{
 		"stage": "stable",
 	}
-	return c.rpcCall(ctx, "Shelly.Update", params, nil)
+	return c.rpcCallRetrying(ctx, 0, "Shelly.Update", params, nil)
 }
 
 // GetMetrics retrieves device metrics

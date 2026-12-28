@@ -424,6 +424,7 @@ func (c *Client) CheckUpdate(ctx context.Context) (*shelly.UpdateInfo, error) {
 	url := fmt.Sprintf("http://%s/ota", c.ip)
 
 	var result struct {
+		Status       string `json:"status"`
 		HasUpdate    bool   `json:"has_update"`
 		NewVersion   string `json:"new_version"`
 		OldVersion   string `json:"old_version"`
@@ -439,16 +440,22 @@ func (c *Client) CheckUpdate(ctx context.Context) (*shelly.UpdateInfo, error) {
 		NewVersion:   result.NewVersion,
 		OldVersion:   result.OldVersion,
 		ReleaseNotes: result.ReleaseNotes,
+		Updating:     result.Status == "pending" || result.Status == "updating",
 	}, nil
 }
 
-// PerformUpdate triggers a firmware update
+// RequestUpdateCheck asks the device to look for newer firmware. /ota then tells what it found.
+// Firmware before 1.10.0 has no such call.
+func (c *Client) RequestUpdateCheck(ctx context.Context) error {
+	var result map[string]interface{}
+	return c.getJSON(ctx, fmt.Sprintf("http://%s/ota/check", c.ip), &result)
+}
+
+// PerformUpdate asks the device, once, to install the firmware it offers. A lost or bad answer is no
+// reason to ask again: the device may be installing it.
 func (c *Client) PerformUpdate(ctx context.Context) error {
 	url := fmt.Sprintf("http://%s/ota", c.ip)
-	params := map[string]interface{}{
-		"update": true,
-	}
-	return c.postForm(ctx, url, params)
+	return c.postValuesRetrying(ctx, 0, url, map[string][]string{"update": {"true"}})
 }
 
 // GetMetrics retrieves device performance metrics
@@ -846,9 +853,14 @@ func (c *Client) postForm(ctx context.Context, endpoint string, params map[strin
 // postValues posts an already built form. A key that holds several values goes out once per value,
 // which postForm's map cannot express.
 func (c *Client) postValues(ctx context.Context, endpoint string, formData url.Values) error {
+	return c.postValuesRetrying(ctx, c.config.retryAttempts, endpoint, formData)
+}
+
+// postValuesRetrying is postValues that sends again up to retries times.
+func (c *Client) postValuesRetrying(ctx context.Context, retries int, endpoint string, formData url.Values) error {
 	// Retry logic
 	var lastErr error
-	for attempt := 0; attempt <= c.config.retryAttempts; attempt++ {
+	for attempt := 0; attempt <= retries; attempt++ {
 		if attempt > 0 && !shelly.SleepContext(ctx, c.config.retryDelay) {
 			return lastErr
 		}
@@ -999,18 +1011,6 @@ func (c *Client) SetDeviceName(ctx context.Context, name string) error {
 		"name": name,
 	}
 	return c.postForm(ctx, url, params)
-}
-
-// StartOTAUpdate initiates OTA firmware update
-func (c *Client) StartOTAUpdate(ctx context.Context, url string) error {
-	updateURL := fmt.Sprintf("http://%s/ota", c.ip)
-	params := map[string]interface{}{
-		"update": true,
-	}
-	if url != "" {
-		params["url"] = url
-	}
-	return c.postForm(ctx, updateURL, params)
 }
 
 // GetSystemInfo gets extended system information

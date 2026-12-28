@@ -1,0 +1,73 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/gorilla/mux"
+	"gorm.io/gorm"
+
+	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/service"
+)
+
+// GetDeviceFirmware handles GET /api/v1/devices/{id}/firmware. With check=true the device is asked
+// to look for newer firmware.
+func (h *Handler) GetDeviceFirmware(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
+	if err != nil {
+		h.responseWriter().WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeBadRequest, "Invalid device ID", nil)
+		return
+	}
+	firmware, err := h.Service.ReadFirmware(r.Context(), uint(id), r.URL.Query().Get("check") == "true")
+	if err != nil {
+		h.writeFirmwareError(w, r, id, err)
+		return
+	}
+	h.responseWriter().WriteSuccess(w, r, firmware)
+}
+
+// StartFirmwareUpdate handles POST /api/v1/devices/{id}/firmware/update. The body names the offered
+// version that the caller agreed to.
+func (h *Handler) StartFirmwareUpdate(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
+	if err != nil {
+		h.responseWriter().WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeBadRequest, "Invalid device ID", nil)
+		return
+	}
+	var req struct {
+		Version string `json:"version"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Version == "" {
+		h.responseWriter().WriteValidationError(w, r, "Version is required")
+		return
+	}
+	if err := h.Service.StartFirmwareUpdate(r.Context(), uint(id), req.Version); err != nil {
+		h.writeFirmwareError(w, r, id, err)
+		return
+	}
+	h.responseWriter().WriteSuccess(w, r, map[string]interface{}{"status": "sent", "device_id": id})
+}
+
+func (h *Handler) writeFirmwareError(w http.ResponseWriter, r *http.Request, id uint64, err error) {
+	h.logger.WithFields(map[string]any{"device_id": id, "error": err.Error()}).Warn("Firmware request failed")
+	var refusal string
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		h.responseWriter().WriteError(w, r, http.StatusNotFound, apiresp.ErrCodeNotFound, "Device not found", nil)
+		return
+	case errors.Is(err, service.ErrFirmwareOfferGone):
+		refusal = "The device no longer offers that version"
+	case errors.Is(err, service.ErrFirmwareUpdating):
+		refusal = "The device is already updating"
+	case errors.Is(err, configuration.ErrApplyInProgress):
+		refusal = "Another send to this device is running"
+	default:
+		h.writeDeviceReadError(w, r, err)
+		return
+	}
+	h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, refusal, nil)
+}

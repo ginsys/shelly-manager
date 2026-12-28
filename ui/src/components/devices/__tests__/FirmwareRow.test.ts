@@ -1,0 +1,213 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount, type VueWrapper } from '@vue/test-utils'
+import FirmwareRow from '../FirmwareRow.vue'
+import { firmwareStates } from '../firmwareUpdate'
+import { settingsReads } from '../settingsReads'
+
+vi.mock('../../../api/firmware', () => ({ readFirmware: vi.fn(), startFirmwareUpdate: vi.fn() }))
+vi.mock('../../../api/deviceConfig', () => ({ readDeviceSettings: vi.fn() }))
+
+import { readFirmware, startFirmwareUpdate, type Firmware } from '../../../api/firmware'
+import { readDeviceSettings } from '../../../api/deviceConfig'
+
+const OLD = '20190516-000000/v1.5.0'
+const NEW = '20230913-114008/v1.14.0-gcb84623'
+const old: Firmware = { version: OLD, updating: false }
+const offered: Firmware = { ...old, offered: { version: NEW } }
+const device = { id: 7, ip: '10.0.0.7', mac: 'AA', type: 'SHPLG-S', name: 'Porch', firmware: OLD, status: 'online', last_seen: '' }
+
+const refusal = (status: number, message: string) => ({
+  response: { status, data: { success: false, error: { code: 'X', message } } },
+})
+
+const asked = 'The update was asked for. Waiting for the device to report the new version. This can take up to 5 minutes.'
+
+function open(): VueWrapper {
+  return mount(FirmwareRow, { props: { device } })
+}
+const button = (w: VueWrapper, name: string) => w.findAll('button').find((b) => b.text() === name)
+async function press(w: VueWrapper, name: string) {
+  const b = button(w, name)
+  expect(b, `button "${name}"`).toBeDefined()
+  await b!.trigger('click')
+  await flushPromises()
+}
+async function pass(minutes: number) {
+  await vi.advanceTimersByTimeAsync(minutes * 60_000)
+  await flushPromises()
+}
+// Checks, and agrees to the offered update.
+async function update(w: VueWrapper) {
+  vi.mocked(readFirmware).mockResolvedValueOnce(offered)
+  await press(w, 'Check for update')
+  await press(w, 'Update firmware')
+  await press(w, 'Update firmware')
+}
+
+enableAutoUnmount(afterEach)
+
+describe('the firmware line', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    firmwareStates.value.clear()
+    settingsReads.value.clear()
+    vi.resetAllMocks()
+    vi.mocked(readFirmware).mockResolvedValue(old)
+    vi.mocked(startFirmwareUpdate).mockResolvedValue()
+    vi.mocked(readDeviceSettings).mockResolvedValue()
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('shows the version short, with the date and the full name, and asks the device nothing by itself', async () => {
+    const w = open()
+    await pass(10)
+    expect(w.text()).toContain('1.5.0 (2019-05-16)')
+    expect(w.find(`[title="${OLD}"]`).exists()).toBe(true)
+    expect(readFirmware).not.toHaveBeenCalled()
+    expect(startFirmwareUpdate).not.toHaveBeenCalled()
+  })
+
+  it('dates a second generation version by its build', async () => {
+    vi.mocked(readFirmware).mockResolvedValue({ version: '1.0.3', build: '20231031-165617/1.0.3-geb51a17', updating: false })
+    const w = open()
+    await press(w, 'Check for update')
+    expect(w.text()).toContain('1.0.3 (2023-10-31)')
+    expect(w.text()).toContain('The device finds no newer firmware.')
+    expect(readFirmware).toHaveBeenCalledWith(7, true)
+    expect(button(w, 'Update firmware')).toBeUndefined()
+  })
+
+  it('says that nothing is known where the device cannot be read', async () => {
+    vi.mocked(readFirmware).mockRejectedValue(refusal(504, 'device "Porch" (10.0.0.7) did not answer'))
+    const w = open()
+    await press(w, 'Check for update')
+    expect(w.text()).toContain('The device could not be read, so nothing is known about newer firmware.')
+    expect(w.text()).toContain('did not answer')
+    expect(w.text()).not.toContain('finds no newer')
+  })
+
+  it('asks before it updates, and Cancel sends nothing', async () => {
+    vi.mocked(readFirmware).mockResolvedValue(offered)
+    const w = open()
+    await press(w, 'Check for update')
+    expect(w.text()).toContain('The device offers 1.14.0 (2023-09-13).')
+    await press(w, 'Update firmware')
+    expect(w.text()).toContain('Update Porch from 1.5.0 to 1.14.0? The device restarts, and its output can go off. ' +
+      'It must stay powered until this is done.')
+    await press(w, 'Cancel')
+    expect(startFirmwareUpdate).not.toHaveBeenCalled()
+    expect(w.text()).not.toContain('Update Porch')
+  })
+
+  it('sends one request, and none for a second press or a return to the page', async () => {
+    vi.mocked(startFirmwareUpdate).mockReturnValue(new Promise(() => {}))
+    const w = open()
+    await update(w)
+    expect(startFirmwareUpdate).toHaveBeenCalledExactlyOnceWith(7, NEW)
+    expect(button(w, 'Update firmware')).toBeUndefined()
+    expect(button(w, 'Check for update')!.attributes('disabled')).toBeDefined()
+    w.unmount()
+    const again = open()
+    expect(button(again, 'Check for update')!.attributes('disabled')).toBeDefined()
+    expect(button(again, 'Update firmware')).toBeUndefined()
+  })
+
+  it('says Updated once the device reports the new version, and reads the settings once', async () => {
+    const w = open()
+    await update(w)
+    expect(w.text()).toContain(asked)
+    vi.mocked(readFirmware).mockResolvedValueOnce({ version: OLD, updating: true })
+      .mockRejectedValueOnce(refusal(504, 'did not answer'))
+    await pass(0.1)
+    expect(w.text()).toContain(asked)
+    await pass(0.1)
+    expect(w.text()).toContain('The device does not answer now. It may be restarting.')
+    vi.mocked(readFirmware).mockResolvedValue({ version: NEW, updating: false })
+    await pass(10)
+    expect(w.text()).toContain('Updated to 1.14.0 (2023-09-13).')
+    expect(w.find(`[title="${NEW}"]`).exists()).toBe(true)
+    expect(readDeviceSettings).toHaveBeenCalledExactlyOnceWith(7)
+    expect(readFirmware).toHaveBeenLastCalledWith(7, false)
+  })
+
+  it('keeps Updated where the settings cannot be read after it, and says so', async () => {
+    const w = open()
+    await update(w)
+    vi.mocked(readFirmware).mockResolvedValue({ version: NEW, updating: false })
+    vi.mocked(readDeviceSettings).mockRejectedValue(refusal(504, 'did not answer'))
+    await pass(1)
+    expect(w.text()).toContain('Updated to 1.14.0 (2023-09-13).')
+    expect(w.text()).toContain('The settings could not be read from the device after the update.')
+  })
+
+  it('calls a version that is neither the old nor the offered one an update too', async () => {
+    const w = open()
+    await update(w)
+    vi.mocked(readFirmware).mockResolvedValue({ version: '20210101-000000/v1.9.4', updating: false })
+    await pass(1)
+    expect(w.text()).toContain('Updated to 1.9.4 (2021-01-01).')
+    expect(w.text()).not.toContain('Not updated')
+  })
+
+  it('says Not updated where the device answers with the old version until the end', async () => {
+    const w = open()
+    await update(w)
+    await pass(4.8)
+    expect(w.text()).not.toContain('Not updated')
+    await pass(1)
+    expect(w.text()).toContain('Not updated. The device still has 1.5.0 (2019-05-16) and works as before. You can try again.')
+    expect(readDeviceSettings).not.toHaveBeenCalled()
+    expect(startFirmwareUpdate).toHaveBeenCalledOnce()
+    const reads = vi.mocked(readFirmware).mock.calls.length
+    await pass(5)
+    expect(readFirmware).toHaveBeenCalledTimes(reads)
+  })
+
+  it('says Not known where the device does not come back', async () => {
+    const w = open()
+    await update(w)
+    vi.mocked(readFirmware).mockRejectedValue(refusal(504, 'did not answer'))
+    await pass(6)
+    expect(w.text()).toContain('Not known: the device does not answer. Check that it has power and Wi-Fi, then press Check for update.')
+    expect(w.text()).not.toContain('Not updated')
+  })
+
+  it('says Not known where the device still says that it is updating', async () => {
+    const w = open()
+    await update(w)
+    vi.mocked(readFirmware).mockResolvedValue({ version: OLD, updating: true })
+    await pass(6)
+    expect(w.text()).toContain('Not known: the device still says that it is updating. Wait, then press Check for update.')
+  })
+
+  it('follows an update whose answer was lost, and shows no error first', async () => {
+    vi.mocked(startFirmwareUpdate).mockRejectedValue(new Error('Network Error'))
+    const w = open()
+    await update(w)
+    expect(w.text()).toContain(asked)
+    expect(w.text()).not.toContain('Network Error')
+    vi.mocked(readFirmware).mockResolvedValue({ version: NEW, updating: false })
+    await pass(1)
+    expect(w.text()).toContain('Updated to 1.14.0 (2023-09-13).')
+  })
+
+  it('shows a refusal at once and follows nothing', async () => {
+    vi.mocked(startFirmwareUpdate).mockRejectedValue(refusal(409, 'The device no longer offers that version'))
+    const w = open()
+    await update(w)
+    expect(w.text()).toContain('Nothing was sent. The device no longer offers that version')
+    const reads = vi.mocked(readFirmware).mock.calls.length
+    await pass(6)
+    expect(readFirmware).toHaveBeenCalledTimes(reads)
+  })
+
+  it('shows a refused login at once and follows nothing', async () => {
+    vi.mocked(startFirmwareUpdate).mockRejectedValue(refusal(502, 'The device rejected the stored credentials'))
+    const w = open()
+    await update(w)
+    expect(w.text()).toContain('The update did not start. The device rejected the stored credentials')
+    const reads = vi.mocked(readFirmware).mock.calls.length
+    await pass(6)
+    expect(readFirmware).toHaveBeenCalledTimes(reads)
+  })
+})

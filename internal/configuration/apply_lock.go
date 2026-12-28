@@ -115,7 +115,23 @@ func (s *ConfigurationService) markPendingAfterLockLoss(deviceID uint) {
 // spent on the in-process lock is not left over for the database lock. Past it the apply is refused
 // with ErrApplyInProgress. A request that ends first gets its own context error instead.
 func (s *ConfigurationService) lockApplyAcrossReplicas(parent context.Context, deviceID uint) (*heldApply, error) {
-	ctx, cancel := context.WithTimeout(parent, applyLockWait)
+	return s.lockDeviceWithin(parent, deviceID, applyLockWait)
+}
+
+// LockDevice takes the lock that an apply to the device holds, for a caller that sends something else
+// to the device, and returns what releases it. It waits at most wait, then fails with
+// ErrApplyInProgress.
+func (s *ConfigurationService) LockDevice(ctx context.Context, deviceID uint, wait time.Duration) (func(), error) {
+	held, err := s.lockDeviceWithin(ctx, deviceID, wait)
+	if err != nil {
+		return nil, err
+	}
+	return held.Unlock, nil
+}
+
+// lockDeviceWithin is lockApplyAcrossReplicas with its own wait.
+func (s *ConfigurationService) lockDeviceWithin(parent context.Context, deviceID uint, wait time.Duration) (*heldApply, error) {
+	ctx, cancel := context.WithTimeout(parent, wait)
 	defer cancel()
 	// refused tells the end of the wait from the end of the request: only the first is a refusal.
 	refused := func(err error) error {

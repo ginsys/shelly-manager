@@ -1,0 +1,235 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/shelly"
+)
+
+// firmwarePlug is a made-up device with firmware to report and to update.
+type firmwarePlug struct {
+	gen     int
+	mac     string // the MAC address the device reports
+	version string
+	offered string
+	status  string                                       // of /ota, first generation
+	answer  func(w http.ResponseWriter, r *http.Request) // to the update request
+
+	mu      sync.Mutex
+	updates int // update requests received
+	checks  int // times the device was asked to look for newer firmware
+}
+
+func newFirmwarePlug(gen int) *firmwarePlug {
+	return &firmwarePlug{gen: gen, mac: "68C63A123456", version: oldVersion, offered: newVersion, status: "idle"}
+}
+
+func (p *firmwarePlug) counts() (updates, checks int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.updates, p.checks
+}
+
+func (p *firmwarePlug) count(n *int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	*n++
+}
+
+func (p *firmwarePlug) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	info := fmt.Sprintf(`{"type":"SHPLG-S","mac":%q,"auth":false,"fw":%q}`, p.mac, p.version)
+	if p.gen == 2 {
+		info = fmt.Sprintf(`{"id":"plug","mac":%q,"gen":2,"model":"SNPL-00112EU","fw_id":"20231031-165617/x","ver":%q}`,
+			p.mac, p.version)
+	}
+	update := func() {
+		p.count(&p.updates)
+		if p.answer != nil {
+			p.answer(w, r)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"id":1}`)
+	}
+	switch {
+	case r.URL.Path == "/shelly":
+		_, _ = fmt.Fprint(w, info)
+	case r.URL.Path == "/ota/check":
+		p.count(&p.checks)
+		_, _ = fmt.Fprint(w, `{"status":"ok"}`)
+	case r.URL.Path == "/ota" && r.Method == http.MethodPost:
+		update()
+	case r.URL.Path == "/ota":
+		offered := p.offered
+		if offered == "" {
+			offered = p.version
+		}
+		_, _ = fmt.Fprintf(w, `{"status":%q,"has_update":%v,"new_version":%q,"old_version":%q}`,
+			p.status, p.offered != "", offered, p.version)
+	case r.URL.Path == "/rpc":
+		var call struct{ Method string }
+		_ = json.NewDecoder(r.Body).Decode(&call)
+		switch call.Method {
+		case "Shelly.GetDeviceInfo":
+			_, _ = fmt.Fprintf(w, `{"id":1,"result":%s}`, info)
+		case "Shelly.CheckForUpdate":
+			p.count(&p.checks)
+			if p.offered == "" {
+				_, _ = fmt.Fprint(w, `{"id":1,"result":{}}`)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"id":1,"result":{"stable":{"version":%q,"build_id":"20231101-000000/y"}}}`, p.offered)
+		case "Shelly.Update":
+			update()
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+// storedPlug serves the plug and stores a record of it.
+func storedPlug(t *testing.T, plug *firmwarePlug) (*ShellyService, uint) {
+	t.Helper()
+	wait := firmwareCheckWait
+	firmwareCheckWait = 0
+	t.Cleanup(func() { firmwareCheckWait = wait })
+	server := httptest.NewServer(plug)
+	t.Cleanup(server.Close)
+	db := createTestDB(t)
+	record := createTestDevice(t, db, server.URL[len("http://"):])
+	record.Settings = fmt.Sprintf(`{"gen":%d,"auth_enabled":false}`, plug.gen)
+	// A device that restarts reads as offline for a while, and must still be read.
+	record.Status = "offline"
+	require.NoError(t, saveDevice(db, record))
+	return NewService(db, createTestConfig()), record.ID
+}
+
+func TestReadFirmware(t *testing.T) {
+	for _, gen := range []int{1, 2} {
+		t.Run(fmt.Sprintf("generation %d", gen), func(t *testing.T) {
+			plug := newFirmwarePlug(gen)
+			service, id := storedPlug(t, plug)
+
+			plain, err := service.ReadFirmware(context.Background(), id, false)
+			require.NoError(t, err)
+			assert.Equal(t, oldVersion, plain.Version)
+			_, checks := plug.counts()
+			assert.Zero(t, checks, "a plain read asks for no search for newer firmware")
+
+			checked, err := service.ReadFirmware(context.Background(), id, true)
+			require.NoError(t, err)
+			assert.Equal(t, oldVersion, checked.Version)
+			require.NotNil(t, checked.Offered)
+			assert.Equal(t, newVersion, checked.Offered.Version)
+			updates, checks := plug.counts()
+			assert.Equal(t, 1, checks)
+			assert.Zero(t, updates)
+		})
+	}
+}
+
+func TestReadFirmware_NoNewerFirmware(t *testing.T) {
+	for _, gen := range []int{1, 2} {
+		t.Run(fmt.Sprintf("generation %d", gen), func(t *testing.T) {
+			plug := newFirmwarePlug(gen)
+			plug.offered = ""
+			service, id := storedPlug(t, plug)
+
+			checked, err := service.ReadFirmware(context.Background(), id, true)
+			require.NoError(t, err)
+			assert.Equal(t, oldVersion, checked.Version)
+			assert.Nil(t, checked.Offered)
+		})
+	}
+}
+
+func TestStartFirmwareUpdate_AsksOnce(t *testing.T) {
+	for _, gen := range []int{1, 2} {
+		for name, answer := range map[string]func(http.ResponseWriter, *http.Request){
+			"an answer":       nil,
+			"an error status": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
+			"a lost answer":   func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+		} {
+			t.Run(fmt.Sprintf("generation %d, %s", gen, name), func(t *testing.T) {
+				plug := newFirmwarePlug(gen)
+				plug.answer = answer
+				service, id := storedPlug(t, plug)
+
+				require.NoError(t, service.StartFirmwareUpdate(context.Background(), id, newVersion))
+
+				updates, _ := plug.counts()
+				assert.Equal(t, 1, updates)
+			})
+		}
+		t.Run(fmt.Sprintf("generation %d, a refused login", gen), func(t *testing.T) {
+			plug := newFirmwarePlug(gen)
+			plug.answer = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }
+			service, id := storedPlug(t, plug)
+
+			err := service.StartFirmwareUpdate(context.Background(), id, newVersion)
+
+			assert.True(t, shelly.IsAuthError(err), "%v", err)
+			updates, _ := plug.counts()
+			assert.Equal(t, 1, updates)
+		})
+	}
+}
+
+func TestStartFirmwareUpdate_SendsNothing(t *testing.T) {
+	lockHeld := func(t *testing.T, s *ShellyService, id uint) {
+		unlock, err := s.ConfigSvc.ConfigurationSvc.LockDevice(context.Background(), id, time.Second)
+		require.NoError(t, err)
+		t.Cleanup(unlock)
+	}
+	for _, gen := range []int{1, 2} {
+		cases := map[string]struct {
+			change func(*firmwarePlug)
+			before func(*testing.T, *ShellyService, uint)
+			want   error
+		}{
+			"the offer changed": {change: func(p *firmwarePlug) { p.offered = "20240101-000000/v1.15.0" }, want: ErrFirmwareOfferGone},
+			"the offer is gone": {change: func(p *firmwarePlug) { p.offered = "" }, want: ErrFirmwareOfferGone},
+			"a send is running": {before: lockHeld, want: configuration.ErrApplyInProgress},
+			"another device":    {change: func(p *firmwarePlug) { p.mac = "AABBCC000000" }, want: configuration.ErrDeviceIdentity},
+		}
+		if gen == 1 {
+			// The second generation does not say that it is updating.
+			cases["the device is updating"] = struct {
+				change func(*firmwarePlug)
+				before func(*testing.T, *ShellyService, uint)
+				want   error
+			}{change: func(p *firmwarePlug) { p.status = "updating" }, want: ErrFirmwareUpdating}
+		}
+		for name, test := range cases {
+			t.Run(fmt.Sprintf("generation %d, %s", gen, name), func(t *testing.T) {
+				plug := newFirmwarePlug(gen)
+				if test.change != nil {
+					test.change(plug)
+				}
+				service, id := storedPlug(t, plug)
+				if test.before != nil {
+					test.before(t, service, id)
+				}
+
+				err := service.StartFirmwareUpdate(context.Background(), id, newVersion)
+
+				assert.ErrorIs(t, err, test.want)
+				updates, _ := plug.counts()
+				assert.Zero(t, updates)
+			})
+		}
+	}
+}
