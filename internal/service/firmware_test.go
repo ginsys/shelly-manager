@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -34,10 +35,13 @@ type firmwarePlug struct {
 	onOffer func()                                       // runs as the device is asked what it offers
 	onProbe func()                                       // runs as an identity check is answered
 	locked  bool                                         // asks for a login to say what it offers
+	noInfo  bool                                         // does not say what it is, except to an identity check
+	asked   atomic.Int32                                 // requests received
 
 	mu      sync.Mutex
-	updates int // update requests received
-	checks  int // times the device was asked to look for newer firmware
+	updates int        // update requests received
+	checks  int        // times the device was asked to look for newer firmware
+	form    url.Values // of the last update request, first generation
 }
 
 func newFirmwarePlug(gen int) *firmwarePlug {
@@ -76,13 +80,21 @@ func (p *firmwarePlug) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = fmt.Fprint(w, `{"id":1}`)
 	}
+	p.asked.Add(1)
 	switch {
 	case r.URL.Path == "/shelly":
+		if p.noInfo && r.UserAgent() != configuration.IdentityProbeUserAgent {
+			info = "not an answer"
+		}
 		_, _ = fmt.Fprint(w, info)
 	case r.URL.Path == "/ota/check":
 		p.count(&p.checks)
 		_, _ = fmt.Fprint(w, `{"status":"ok"}`)
 	case r.URL.Path == "/ota" && r.Method == http.MethodPost:
+		_ = r.ParseForm()
+		p.mu.Lock()
+		p.form = r.PostForm
+		p.mu.Unlock()
 		update()
 	case r.URL.Path == "/ota":
 		if p.locked {
@@ -134,6 +146,8 @@ func storedPlug(t *testing.T, plug *firmwarePlug) (*ShellyService, uint) {
 	wait := firmwareCheckWait
 	firmwareCheckWait = 0
 	t.Cleanup(func() { firmwareCheckWait = wait })
+	// A list with no model that the plug is, so that no test reads Shelly's.
+	madeUpList(t, listBody(`{"isok":true,"data":{"SHSW-1":{"version":"v0","url":""}}}`))
 	server := httptest.NewServer(plug)
 	t.Cleanup(server.Close)
 	db := createTestDB(t)

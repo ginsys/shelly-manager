@@ -18,10 +18,20 @@ export interface FirmwareState {
   offered?: FirmwareVersion
   // The MAC that the offer was made for.
   mac?: string
-  // Set on the result of a check: the firmware the record named then. It no longer holds where the record
-  // names another one.
-  over?: string
+  // The offer is the version of Shelly's list.
+  fromList?: boolean
+  // Set on the result of a check: what the record named when the answer arrived. The result no longer
+  // holds where the record then names another firmware or another device.
+  over?: RecordNames
 }
+
+export interface RecordNames {
+  firmware: string
+  mac: string
+}
+
+export const NOT_TAKEN = "Some old firmware cannot take the file from Shelly's server."
+const OTHER_DEVICE = 'Not known: this entry now belongs to another device. Press Check for update again.'
 
 // How long an update is followed, and how often the device is read in that time.
 export const FOLLOW_MS = 5 * 60_000
@@ -46,15 +56,24 @@ function refused(e: any): boolean {
   return status !== 408 && status !== 500 && e?.response?.data?.success === false && !!e.response.data.error
 }
 
-// over is the firmware the record names now.
-export async function checkFirmwareOf(id: number, over: string): Promise<void> {
+function foundText(found: Firmware): string {
+  if (found.updating) return 'The device is already updating.'
+  if (found.offered && found.from_list) {
+    return `The device finds no newer firmware itself. Shelly's list has ${datedVersion(found.offered)} for this model (${found.model}).`
+  }
+  if (found.offered) return `The device offers ${datedVersion(found.offered)}.`
+  const none = 'The device knows of no newer firmware.'
+  return found.list_unread ? `${none} Shelly's list could not be read.` : none
+}
+
+// record gives what the record names at the moment it is asked.
+export async function checkFirmwareOf(id: number, record: () => RecordNames): Promise<void> {
   if (firmwareStateOf(id)?.busy) return
   show(id, { busy: true, checking: true, text: 'Asking the device…', read: firmwareStateOf(id)?.read })
   try {
     const found = await readFirmware(id, true)
-    let text = found.offered ? `The device offers ${datedVersion(found.offered)}.` : 'The device knows of no newer firmware.'
-    if (found.updating) text = 'The device is already updating.'
-    show(id, { busy: false, text, read: found, offered: found.updating ? undefined : found.offered, mac: found.mac, over })
+    const offered = found.updating ? undefined : found.offered
+    show(id, { busy: false, text: foundText(found), read: found, offered, mac: found.mac, fromList: found.from_list, over: record() })
   } catch (e) {
     show(id, {
       busy: false,
@@ -62,7 +81,7 @@ export async function checkFirmwareOf(id: number, over: string): Promise<void> {
       text: 'The device could not be read, so nothing is known about newer firmware.',
       note: reason(e),
       read: firmwareStateOf(id)?.read,
-      over,
+      over: record(),
     })
   }
 }
@@ -73,9 +92,10 @@ export async function updateFirmwareOf(id: number): Promise<void> {
   const from = state.read
   const to = state.offered
   const mac = state.mac
+  const fromList = !!state.fromList
   show(id, { busy: true, text: 'Asking the device to update…', read: from })
   try {
-    await startFirmwareUpdate(id, mac, from.version, to.version)
+    await startFirmwareUpdate(id, mac, from.version, to.version, fromList)
   } catch (e: any) {
     if (refused(e)) {
       const { code, details } = e.response.data.error
@@ -89,11 +109,11 @@ export async function updateFirmwareOf(id: number): Promise<void> {
       return
     }
   }
-  await follow(id, from)
+  await follow(id, from, mac, fromList)
 }
 
-// Only the version read from the device says how an update ended.
-async function follow(id: number, from: FirmwareVersion): Promise<void> {
+// Only the version read from the device says how an update ended. mac is that of the device that was asked.
+async function follow(id: number, from: FirmwareVersion, mac: string, fromList: boolean): Promise<void> {
   const state = show(id, { busy: true, text: ASKED, read: from })
   const end = Date.now() + FOLLOW_MS
   let last: Firmware | undefined
@@ -104,6 +124,11 @@ async function follow(id: number, from: FirmwareVersion): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, FOLLOW_EVERY_MS))
     try {
       last = await readFirmware(id, false)
+      // The record was given another device: what that one has says nothing of this update.
+      if (last.mac !== mac) {
+        show(id, { busy: false, failed: true, text: OTHER_DEVICE })
+        return
+      }
       state.note = undefined
       if (last.version) said = last
       // While it says that it is updating, a changed version is not the end yet.
@@ -114,7 +139,7 @@ async function follow(id: number, from: FirmwareVersion): Promise<void> {
       state.note = 'The device does not answer now. It may be restarting.'
     }
   }
-  let text = `Not updated. The device still answers and has ${datedVersion(from)}. You can try again.`
+  let text = `Not updated. The device still answers and has ${datedVersion(from)}. ${fromList ? NOT_TAKEN : 'You can try again.'}`
   if (last?.updating) {
     text = 'Not known: the device still says that it is updating. Wait, then press Check for update.'
   } else if (!last?.version) {

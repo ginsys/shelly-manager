@@ -463,6 +463,13 @@ func (c *Client) PerformUpdate(ctx context.Context) error {
 	return c.postValuesRetrying(ctx, 0, url, map[string][]string{"update": {"true"}})
 }
 
+// PerformUpdateFrom asks the device, once, to install the file at fileURL. It is not repeated, for the
+// reason that PerformUpdate is not.
+func (c *Client) PerformUpdateFrom(ctx context.Context, fileURL string) error {
+	url := fmt.Sprintf("http://%s/ota", c.ip)
+	return c.postValuesRetrying(ctx, 0, url, map[string][]string{"url": {fileURL}})
+}
+
 // GetMetrics retrieves device performance metrics
 func (c *Client) GetMetrics(ctx context.Context) (*shelly.DeviceMetrics, error) {
 	// Get device status for metrics
