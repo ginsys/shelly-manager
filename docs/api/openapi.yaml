@@ -1959,7 +1959,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIResponse'
         '400':
-          description: From or version missing in the body, or an id that is no number.
+          description: Mac, from or version missing in the body, or an id that is no number.
           content:
             application/json:
               schema:
@@ -1973,8 +1973,8 @@ paths:
         '409':
           description: >-
             Nothing was sent. Error code FIRMWARE_CHANGED: the device has another version than
-            from; details holds it. Error code CONFLICT: the device no longer offers this version,
-            it says that it is already updating, another send to it is running, the lock on the
+            from; details holds it. Error code CONFLICT: the record has another MAC than mac by
+            now, the device no longer offers this version, it says that it is already updating, another send to it is running, the lock on the
             device was lost, or the identity of the device at the stored address could not be
             confirmed.
           content:
