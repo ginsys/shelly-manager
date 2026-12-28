@@ -115,6 +115,7 @@ defineExpose({ focus })
 .end.unconfirmed { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
 .end.failed { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
 .end p { margin: 0; }
+.end > .btn { flex-shrink: 0; }
 .change-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 12px 16px; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.08); font-size: 14px; }
 .list { flex: 1 1 320px; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
 ul { margin: 4px 0 0; padding-left: 20px; }
