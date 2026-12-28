@@ -104,17 +104,16 @@ func withoutUnreported(desired *DeviceConfiguration, raw json.RawMessage, only *
 	return kept, left
 }
 
-// readingOf is the device's settings in raw, or nil when raw holds none. A stored reading carries
-// _metadata and device_info, which are not settings the device reported, and an answer of only the
-// firmware version holds none either.
+// readingOf is the device's settings in raw, or nil when raw holds none. The mark is wifi_sta:
+// every first-generation sample of GET /settings holds it, and it is what a Wi-Fi write must not be
+// blind to. An answer without it is an error or a part of an answer and shows nothing to be
+// missing, so a setting stays a failure.
 func readingOf(raw json.RawMessage) map[string]json.RawMessage {
 	var doc map[string]json.RawMessage
 	if json.Unmarshal(raw, &doc) != nil {
 		return nil
 	}
-	delete(doc, "_metadata")
-	delete(doc, "device_info")
-	if _, fw := doc["fw"]; len(doc) == 0 || (fw && len(doc) == 1) {
+	if _, ok := doc["wifi_sta"]; !ok {
 		return nil
 	}
 	return doc

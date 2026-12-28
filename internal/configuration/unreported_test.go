@@ -17,6 +17,7 @@ import (
 func newOldPlug() *fakeGen1Device {
 	d := newFakeGen1Device()
 	d.settings["fw"] = "20190516-073020/v1.5.6@c30657ba"
+	d.settings["wifi_sta"] = map[string]interface{}{"enabled": true, "ssid": "home", "ipv4_method": "dhcp"}
 	d.settings["mqtt"] = map[string]interface{}{"enable": false, "server": "broker.local:1883", "user": ""}
 	return d
 }
@@ -186,7 +187,7 @@ func TestUnreported_TheListIsClosed(t *testing.T) {
 	before, err := json.Marshal(everything)
 	require.NoError(t, err)
 
-	got, left := withoutUnreported(everything, json.RawMessage(`{"name":"n","mqtt":{}}`), nil)
+	got, left := withoutUnreported(everything, json.RawMessage(`{"wifi_sta":{},"name":"n","mqtt":{}}`), nil)
 
 	assert.Equal(t, []string{
 		"system.device.eco_mode", "system.device.discoverable", "led.power_indication", "led.network_indication",
@@ -268,7 +269,7 @@ func TestUnreported_TheStoredReadingListsThemAsNotReported(t *testing.T) {
 			Device: &TypedDeviceConfig{Discoverable: BoolPtr(true)},
 			SNTP:   &SNTPConfig{Server: "time.example.net"},
 		},
-	}), `{"_metadata":{"generation":1},"fw":"20190516-073020/v1.5.6@c30657ba","name":"plug"}`)
+	}), `{"_metadata":{"generation":1},"fw":"20190516-073020/v1.5.6@c30657ba","wifi_sta":{},"name":"plug"}`)
 
 	assert.Zero(t, got.Differs, "%+v", got.Lines)
 	require.NotNil(t, got.NotSent)
