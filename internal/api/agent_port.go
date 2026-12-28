@@ -34,7 +34,8 @@ func markAgentPort(next http.Handler) http.Handler {
 // SetupAgentRoutes is the router of the agent's own port: the first port's protections around the agent's
 // requests. It has no test mode.
 func SetupAgentRoutes(handler *Handler, logger *logging.Logger, securityConfig *middleware.SecurityConfig, validationConfig *middleware.ValidationConfig) *mux.Router {
-	r := mux.NewRouter()
+	// SkipClean: a path such as "//x" is not there either, rather than a redirect to its tidy form.
+	r := mux.NewRouter().SkipClean(true)
 	// The mark comes first: the step that refuses a request with no credential asks for it.
 	r.Use(markAgentPort)
 	if securityConfig != nil {

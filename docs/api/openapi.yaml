@@ -14,8 +14,9 @@ info:
 
     With `server.agent_port` set, the five requests of the provisioner agent (register, poll tasks, update task
     status, report discovered devices, provisioner health) are answered only on that port, and the server's own
-    port answers them 403. On the agent's port nothing else exists (404), only the agent key is accepted and
-    nobody is the administrator: the admin key counts for nothing, and the agent's token is always checked.
+    port refuses them with 403 (a request with no key or a broken body may get 401 or 400 first). On the agent's
+    port nothing else exists (404), only the agent key is accepted and nobody is the administrator: the admin key
+    counts for nothing, and the agent's token is checked as it is with an admin key.
   # The version of this API document, kept by hand. The application's version is not set here: the root
   # VERSION file names the next release, and a binary reports the version it was built as
   # (`shelly-manager --version`, GET /api/v1/version).
@@ -73,7 +74,7 @@ components:
       description: >-
         The agent's own token, returned as `agent_token` when it registered. Needed with the agent key on the
         routes that act for one agent; the admin key needs none. Not checked when the manager has no admin key,
-        except on the agent's own port, which always checks it.
+        except on the agent's own port, which checks it as with an admin key.
       schema:
         type: string
 

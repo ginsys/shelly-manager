@@ -41,6 +41,15 @@ func TestValidateAgentPort(t *testing.T) {
 	}
 }
 
+// A key wired to the wrong variable must not reach the log through the start message.
+func TestEnrolmentRefusalsQuoteNoValue(t *testing.T) {
+	const misplaced = "k3y-in-the-wrong-place"
+	c := agentPortConfig(0, "k3y-admin", "k3y-agent", AdminAuthKey, misplaced)
+	checkRefusal(t, c.ValidateAgentEnrolment(), []string{"security.agent_enrolment", `"open"`, `"strict"`}, "k3y-")
+	c.Provisioning.Enrolment = misplaced
+	checkRefusal(t, c.ValidateProvisioningEnrolment(), []string{"provisioning.enrolment", `"open"`, `"strict"`}, "k3y-")
+}
+
 func TestLoad_AgentPortFromTheEnvironment(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "shelly-manager.yaml")
 	if err := os.WriteFile(path, []byte("logging:\n  level: info\n"), 0o600); err != nil {
