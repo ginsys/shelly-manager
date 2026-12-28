@@ -73,8 +73,9 @@ components:
       required: false
       description: >-
         The agent's own token, returned as `agent_token` when it registered. Needed with the agent key on the
-        routes that act for one agent; the admin key needs none. Not checked when the manager has no admin key,
-        except on the agent's own port, which checks it as with an admin key.
+        routes that act for one agent; the admin key needs none. When the manager has no admin key no route asks
+        for it, though a task that holds a password is still handed only to a poll that sends it. The agent's own
+        port checks it as with an admin key.
       schema:
         type: string
 

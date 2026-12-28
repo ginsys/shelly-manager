@@ -430,6 +430,12 @@ func isJSONRequest(r *http.Request) bool {
 	return mediaType == "application/json"
 }
 
+// AcceptsHeaderValue tells that the default header check lets a request carry value: it is not too long and
+// holds no pattern that check takes for an attack.
+func AcceptsHeaderValue(value string) bool {
+	return len(value) <= DefaultValidationConfig().MaxHeaderSize && !containsSuspiciousContent(value)
+}
+
 func containsSuspiciousContent(value string) bool {
 	lower := strings.ToLower(value)
 

@@ -39,9 +39,57 @@ func agentPortStatus(t *testing.T, url string) (int, string) {
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		t.Fatalf("read: %v", err)
+		return -1, err.Error() // no t.Fatalf: tests call this from their own goroutines
 	}
 	return resp.StatusCode, string(body)
+}
+
+// freeAddrs gives two addresses that differ: both are held while the kernel picks them.
+func freeAddrs(t *testing.T) (string, string) {
+	t.Helper()
+	var addrs [2]string
+	for i := range addrs {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		defer func() { _ = l.Close() }()
+		addrs[i] = l.Addr().String()
+	}
+	return addrs[0], addrs[1]
+}
+
+// A key that the header check turns away would fail every request of the agent: the start says so.
+func TestServerProcess_AgentPortRefusesAKeyNoRequestCanCarry(t *testing.T) {
+	binary := buildTestBinary(t)
+	for name, key := range map[string]string{
+		"a pattern the check takes for an attack": "agent-data:lab",
+		"longer than a header may be":             "agent-" + strings.Repeat("x", 8200),
+	} {
+		t.Run(name, func(t *testing.T) {
+			addr, agentAddr := freeAddrs(t)
+			cmd, output := serverCommand(t, binary, addr, agentPortSection)
+			cmd.Env = append(cmd.Env, "SHELLY_SERVER_AGENT_PORT="+portOf(t, agentAddr), "SHELLY_SECURITY_AGENT_API_KEY="+key)
+			if err := cmd.Start(); err != nil {
+				t.Fatalf("start: %v", err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Error("the server ended without an error")
+				}
+			case <-time.After(30 * time.Second):
+				_ = cmd.Process.Kill()
+				t.Fatalf("the server started with the key: %v", <-done)
+			}
+			out := output.String()
+			if !strings.Contains(out, "security.agent_api_key") || strings.Contains(out, key) {
+				t.Errorf("the start message must name the setting and not the key; it has %d bytes", len(out))
+			}
+		})
+	}
 }
 
 func portOf(t *testing.T, addr string) string {
@@ -55,7 +103,7 @@ func portOf(t *testing.T, addr string) string {
 
 func TestServerProcess_AgentPort(t *testing.T) {
 	certFile, keyFile := writePair(t, testutil.TempDir(t), newPair(t, "both"))
-	addr, agentAddr := freeAddr(t), freeAddr(t)
+	addr, agentAddr := freeAddrs(t)
 	cmd, output := serverCommand(t, buildTestBinary(t), addr, agentPortSection)
 	cmd.Env = append(cmd.Env, "SHELLY_SERVER_AGENT_PORT="+portOf(t, agentAddr),
 		"SHELLY_SERVER_TLS_CERT_FILE="+certFile, "SHELLY_SERVER_TLS_KEY_FILE="+keyFile)
@@ -131,10 +179,14 @@ func TestServerProcess_AgentPortStopsTheStart(t *testing.T) {
 
 	for name, c := range map[string]struct{ section, port, want string }{
 		"a taken port": {agentPortSection, portOf(t, taken.Addr().String()), "address already in use"},
-		"no agent key": {"", portOf(t, freeAddr(t)), "server.agent_port is set, which needs an agent key"},
+		"no agent key": {"", "", "server.agent_port is set, which needs an agent key"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			cmd, output := serverCommand(t, binary, freeAddr(t), c.section)
+			addr, agentAddr := freeAddrs(t)
+			if c.port == "" {
+				c.port = portOf(t, agentAddr)
+			}
+			cmd, output := serverCommand(t, binary, addr, c.section)
 			cmd.Env = append(cmd.Env, "SHELLY_SERVER_AGENT_PORT="+c.port)
 			if err := cmd.Start(); err != nil {
 				t.Fatalf("start: %v", err)
@@ -158,21 +210,20 @@ func TestServerProcess_AgentPortStopsTheStart(t *testing.T) {
 }
 
 // heldServer is a server whose one request waits for release.
-func heldServer(t *testing.T, release <-chan struct{}) (*http.Server, string, chan struct{}) {
-	t.Helper()
-	addr := freeAddr(t)
+func heldServer(addr string, release <-chan struct{}) (*http.Server, chan struct{}) {
 	entered := make(chan struct{})
 	return newHTTPServerWith(addr, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		close(entered)
 		<-release
 		_, _ = w.Write([]byte("finished"))
-	}), testHeaderTimeout, testIdleTimeout), addr, entered
+	}), testHeaderTimeout, testIdleTimeout), entered
 }
 
 func TestServe_AStopClosesBothAndWaitsForBoth(t *testing.T) {
 	release := make(chan struct{})
-	first, firstAddr, firstIn := heldServer(t, release)
-	second, secondAddr, secondIn := heldServer(t, release)
+	firstAddr, secondAddr := freeAddrs(t)
+	first, firstIn := heldServer(firstAddr, release)
+	second, secondIn := heldServer(secondAddr, release)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -220,7 +271,7 @@ func TestServe_AStopClosesBothAndWaitsForBoth(t *testing.T) {
 }
 
 func TestServe_OneClosedClosesTheOther(t *testing.T) {
-	firstAddr, secondAddr := freeAddr(t), freeAddr(t)
+	firstAddr, secondAddr := freeAddrs(t)
 	first := newHTTPServerWith(firstAddr, http.NewServeMux(), testHeaderTimeout, testIdleTimeout)
 	second := newHTTPServerWith(secondAddr, http.NewServeMux(), testHeaderTimeout, testIdleTimeout)
 	ctx, cancel := context.WithCancel(context.Background())
