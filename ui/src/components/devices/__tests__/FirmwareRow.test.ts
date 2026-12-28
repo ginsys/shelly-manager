@@ -194,6 +194,16 @@ describe('the firmware line', () => {
     expect(w.find(`[title="${NEW}"]`).exists()).toBe(true)
   })
 
+  it('keeps the version read last where the device then falls silent', async () => {
+    const w = open()
+    await update(w)
+    vi.mocked(readFirmware).mockResolvedValueOnce({ version: NEW, updating: true })
+      .mockRejectedValue(refusal(504, 'did not answer'))
+    await pass(6)
+    expect(w.text()).toContain('Not known: the device does not answer.')
+    expect(w.find(`[title="${NEW}"]`).exists()).toBe(true)
+  })
+
   it('keeps an end that was never visible, also after the page was left from another tab', async () => {
     const w = open()
     await update(w)

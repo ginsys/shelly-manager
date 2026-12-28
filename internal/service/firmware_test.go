@@ -29,6 +29,7 @@ type firmwarePlug struct {
 	answer  func(w http.ResponseWriter, r *http.Request) // to the update request
 	onOffer func()                                       // runs as the device is asked what it offers
 	onProbe func()                                       // runs as an identity check is answered
+	locked  bool                                         // asks for a login to say what it offers
 
 	mu      sync.Mutex
 	updates int // update requests received
@@ -80,6 +81,10 @@ func (p *firmwarePlug) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/ota" && r.Method == http.MethodPost:
 		update()
 	case r.URL.Path == "/ota":
+		if p.locked {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		offered := p.offered
 		if offered == "" {
 			offered = p.version
@@ -96,6 +101,10 @@ func (p *firmwarePlug) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "Shelly.GetDeviceInfo":
 			_, _ = fmt.Fprintf(w, `{"id":1,"result":%s}`, info)
 		case "Shelly.CheckForUpdate":
+			if p.locked {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			p.count(&p.checks)
 			if p.onOffer != nil {
 				defer p.onOffer()
@@ -273,6 +282,41 @@ func TestReadFirmware_AnotherDeviceDuringTheRead(t *testing.T) {
 
 				assert.ErrorIs(t, err, configuration.ErrDeviceIdentity)
 				assert.Nil(t, firmware)
+			})
+		}
+	}
+}
+
+// Another device at the address refuses a login that it never had: the answer names the identity,
+// not the stored login. The stored device that refuses it is still a refused login.
+func TestFirmware_ARefusedLoginOnTheRead(t *testing.T) {
+	for _, gen := range []int{1, 2} {
+		for name, takenOver := range map[string]bool{"by another device": true, "by the stored device": false} {
+			t.Run(fmt.Sprintf("generation %d, %s", gen, name), func(t *testing.T) {
+				plug := newFirmwarePlug(gen)
+				service, id := storedPlug(t, plug)
+				// The client is built first, so that the one identity check left is the one before the read.
+				_, err := service.ReadFirmware(context.Background(), id, false)
+				require.NoError(t, err)
+				plug.onProbe = func() {
+					plug.locked = true
+					if takenOver {
+						plug.mac = "AABBCC000000"
+					}
+				}
+				assertRefusal := func(err error) {
+					t.Helper()
+					assert.Equal(t, takenOver, errors.Is(err, configuration.ErrDeviceIdentity), "%v", err)
+					assert.Equal(t, !takenOver, shelly.IsAuthError(err), "%v", err)
+				}
+
+				_, checkErr := service.ReadFirmware(context.Background(), id, true)
+				assertRefusal(checkErr)
+				plug.locked, plug.mac = false, "68C63A123456"
+				assertRefusal(service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion))
+
+				updates, _ := plug.counts()
+				assert.Zero(t, updates)
 			})
 		}
 	}

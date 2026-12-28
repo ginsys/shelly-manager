@@ -77,6 +77,22 @@ func (s *ShellyService) firmwareClient(deviceID uint) (*database.Device, shelly.
 	return device, client, nil
 }
 
+// whoAnswered asks who is at the address, once a read was answered or its login was refused: what
+// another device says, and what it refuses, is not the stored device's. err is what the read gave.
+func (s *ShellyService) whoAnswered(device *database.Device, err error) error {
+	if err != nil && !shelly.IsAuthError(err) {
+		return err
+	}
+	idErr := s.checkStoredIdentity(device)
+	switch {
+	case err == nil:
+		return idErr
+	case errors.Is(idErr, configuration.ErrDeviceIdentity):
+		return loginRefusedBy(err, idErr)
+	}
+	return err
+}
+
 // ReadFirmware asks the device for its firmware version. check also asks it what newer firmware it
 // finds, which can make the device ask Shelly's servers.
 func (s *ShellyService) ReadFirmware(ctx context.Context, deviceID uint, check bool) (*Firmware, error) {
@@ -102,7 +118,7 @@ func (s *ShellyService) ReadFirmware(ctx context.Context, deviceID uint, check b
 	if !check && !firstGeneration {
 		info, infoErr := client.GetInfo(ctx)
 		if infoErr != nil {
-			return nil, unansweredOr(device, infoErr)
+			return nil, unansweredOr(device, s.whoAnswered(device, infoErr))
 		}
 		// The address can have changed hands since the check before the read; this answer says who
 		// gave it.
@@ -112,11 +128,8 @@ func (s *ShellyService) ReadFirmware(ctx context.Context, deviceID uint, check b
 		return &Firmware{FirmwareVersion: FirmwareVersion{Version: info.Version, Build: info.FirmwareID}}, nil
 	}
 	firmware, err := offeredFirmware(ctx, client)
-	if err == nil {
-		// Here the answer does not say who gave it, so the device is asked again.
-		err = s.checkStoredIdentity(device)
-	}
-	if err != nil {
+	// Here the answer does not say who gave it, so the device is asked again.
+	if err = s.whoAnswered(device, err); err != nil {
 		return nil, unansweredOr(device, err)
 	}
 	return firmware, nil
@@ -162,11 +175,9 @@ func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, 
 	readCtx, cancelRead := context.WithTimeout(ctx, firmwareReadTimeout)
 	defer cancelRead()
 	now, err := offeredFirmware(readCtx, client)
-	if err == nil {
-		// The address can have changed hands during that read, and the request names only an address:
-		// nothing of the answer is used before this.
-		err = s.checkStoredIdentity(device)
-	}
+	// The address can have changed hands during that read, and the request names only an address:
+	// nothing of the answer is used before this.
+	err = s.whoAnswered(device, err)
 	switch {
 	case err != nil:
 		return unansweredOr(device, err)
