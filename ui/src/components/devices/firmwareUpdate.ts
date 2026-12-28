@@ -88,12 +88,15 @@ async function follow(id: number, from: FirmwareVersion): Promise<void> {
   const state = show(id, { busy: true, text: ASKED, read: from })
   const end = Date.now() + FOLLOW_MS
   let last: Firmware | undefined
+  // The last answer that named a version. A later silence does not take it back.
+  let said: Firmware | undefined
   let failure: any
   while (Date.now() < end) {
     await new Promise((resolve) => setTimeout(resolve, FOLLOW_EVERY_MS))
     try {
       last = await readFirmware(id, false)
       state.note = undefined
+      if (last.version) said = last
       // While it says that it is updating, a changed version is not the end yet.
       if (!last.updating && last.version && last.version !== from.version) return updated(id, last)
     } catch (e) {
@@ -111,8 +114,7 @@ async function follow(id: number, from: FirmwareVersion): Promise<void> {
       ? `Not known: ${reason(failure)}`
       : 'Not known: the device does not answer. Check that it has power and Wi-Fi, then press Check for update.'
   }
-  // The line shows what the device said last, where it said a version at the end.
-  show(id, { busy: false, failed: true, text, read: last?.version ? last : from })
+  show(id, { busy: false, failed: true, text, read: said ?? from })
 }
 
 async function updated(id: number, now: Firmware): Promise<void> {
