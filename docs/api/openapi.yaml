@@ -5232,10 +5232,11 @@ paths:
       tags: [Provisioning]
       summary: Update task status
       description: >-
-        A canceled task stays `failed` with the error `canceled`, and the report is kept in its result. Where
+        A canceled task stays `failed` with the error `canceled`, and a late result is kept in its result. Where
         an admin key is configured, only that key sets it to `pending` again. A `pending` task takes no other
         status from a request with an agent token. A `completed` or `failed` task takes only `completed` or
-        `failed` from such a request. A task set back to `pending` loses the device report of its last run.
+        `failed` from such a request (where an admin key is configured, a canceled task also keeps a `pending`
+        report in its result). A task set back to `pending` loses the device report of its last run.
         Secret values in `result`, found by their key name, are
         replaced before it is stored. An `in_progress` report with `result.device` (`mac`, 12 hexadecimal
         digits; `model`; `generation`, 1 to 9) keeps those three fields beside the task, not as its result,
@@ -5260,7 +5261,7 @@ paths:
               properties:
                 status:
                   type: string
-                  enum: [pending, in_progress, running, completed, failed]
+                  enum: [pending, assigned, in_progress, running, completed, failed]
                 result:
                   type: object
                   description: >-

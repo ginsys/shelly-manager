@@ -406,9 +406,10 @@ func endLeftTasks(tx *gorm.DB, agentID string, now time.Time) error {
 // or unknown task is nobody's, so an agent gets ErrForbidden for both and learns nothing about which
 // ids exist. The admin key gets ErrTaskNotFound for an unknown task. A non-nil report replaces what an
 // earlier one left in config["_result"] and config["_error"]; a nil one leaves both. A canceled task stays
-// canceled, with the report kept beside the cancel, unless the admin key sets it to pending. A pending task
+// canceled, with a late result kept beside the cancel, unless the admin key sets it to pending. A pending task
 // takes no other status from a request that carries an agent token (ErrTaskNotClaimed): it is the report of
-// an earlier run, which must not end the next one.
+// an earlier run, which must not end the next one. An ended task takes no status of a run under way from such
+// a request (ErrTaskEnded).
 func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor ProvisionerActor, taskID, status string, report map[string]interface{}, now time.Time) (ProvisioningTask, error) {
 	var task ProvisioningTask
 	err := s.tx(ctx, func(tx *gorm.DB) error {
@@ -448,15 +449,18 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 		if utf8.RuneCountInString(status) > MaxProvisionerValueLen {
 			return ErrStatusTooLong
 		}
+		// The token and not Privileged says that an agent reports: with no admin key every caller is privileged.
+		byAgent := actor.TokenHash != ""
 		switch {
+		// An agent's report of a run under way may arrive after the run's result. It opens nothing again and
+		// replaces no late result of a canceled task, which keeps an agent's "pending" as one.
+		case byAgent && ended(task.Status) && !ended(status) &&
+			(actor.Privileged || status != "pending" || !canceled(task)):
+			return ErrTaskEnded
 		case canceled(task) && (!actor.Privileged || status != "pending"):
 			keepLateReport(&task, status, report)
-		// The token and not Privileged says that an agent reports: with no admin key every caller is privileged.
-		case actor.TokenHash != "" && task.Status == "pending" && status != "pending":
+		case byAgent && task.Status == "pending" && status != "pending":
 			return ErrTaskNotClaimed
-		// An agent's report of a run under way may arrive after the run's result, and opens nothing again.
-		case actor.TokenHash != "" && ended(task.Status) && !ended(status):
-			return ErrTaskEnded
 		default:
 			// The outcome belongs to the status it came with: a new report or a new status replaces it. It
 			// goes before the check below, so that a secret of the outcome blocks no rerun.
