@@ -19,8 +19,10 @@ async function load() {
   let answer: (auth: string | undefined) => Answer = () => ({ status: 200, body: { success: true } })
   api.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
     const auth = (config.headers as any)?.Authorization as string | undefined
-    calls.push({ auth, url: config.url, data: config.data })
-    const a = answer(auth)
+    // The client reads /version before it sends a key; that read is not one of the calls under test.
+    const version = config.url === '/version'
+    if (!version) calls.push({ auth, url: config.url, data: config.data })
+    const a = version ? { status: 200, body: { success: true, data: { admin_auth: 'key' } } } : answer(auth)
     if (a === 'no-answer') throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config, null)
     const response = { data: a.body, status: a.status, statusText: '', headers: {}, config } as any
     if (a.status >= 200 && a.status < 300) return response
@@ -46,6 +48,7 @@ async function failure(p: Promise<unknown>): Promise<any> {
 describe('desired configuration versions and rollback client', () => {
   beforeEach(() => {
     sessionStorage.clear()
+    globalThis.localStorage?.clear()
     delete (window as any).__ADMIN_KEY__
   })
 

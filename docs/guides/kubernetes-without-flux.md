@@ -92,9 +92,37 @@ sync: {export_base_dir: /data/exports}
 ```
 
 Keep `managed_deployment: true` and `agent_enrolment: strict`. Each of them stops the start when there is no
-admin key, which would leave the whole API open. Without the first, any website may also call the API from a
-browser, and the Prometheus address is open. Without the second, an agent can register with no key of its own
-that you approved.
+admin key and no `admin_auth: none`, which would leave the whole API open. Without the first, any website may
+also call the API from a browser, and the Prometheus address is open. Without the second, an agent can register
+with no key of its own that you approved.
+
+### Without an admin key
+
+**Anybody who reaches such a server can use it.** Read [when this is safe](kubernetes.md#without-an-admin-key)
+first. Add these two changes to your folder, and create no `shelly-manager-keys` Secret.
+
+<!-- direct: no-key set mine/shelly-manager.yaml -->
+```yaml
+security: {admin_auth: none, managed_deployment: true, agent_enrolment: strict}
+```
+
+<!-- direct: no-key add mine/kustomization.yaml -->
+```yaml
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: shelly-manager
+      spec:
+        template:
+          spec:
+            containers:
+              - name: server
+                env:
+                  - name: SHELLY_SECURITY_ADMIN_API_KEY
+                    $patch: delete
+```
 
 `mine/storage/kustomization.yaml`
 
@@ -113,7 +141,7 @@ Your folder holds no secret. Create the Secrets in the cluster, with these names
 
 | Secret | Keys | When |
 |---|---|---|
-| `shelly-manager-keys` | `admin-api-key` | always |
+| `shelly-manager-keys` | `admin-api-key` | always, except [without an admin key](#without-an-admin-key) |
 | `shelly-manager-database` | `password` (PostgreSQL) or `dsn` (MySQL, the whole connection text) | external database |
 | `shelly-manager-database-ca` | `ca.crt` | a PostgreSQL certificate of your own CA |
 | `shelly-manager-tls` | `tls.crt`, `tls.key` | a route |

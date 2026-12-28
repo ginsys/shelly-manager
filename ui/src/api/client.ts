@@ -1,6 +1,7 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios'
 import { getAdminKey, requestAdminKey, rejectAdminKey } from './adminKey'
 import { errorEnvelopeCode } from './errorBody'
+import { noAdminKey, readAdminAuth, forgetAdminAuth } from './serverAuth'
 
 const env: any = (import.meta as any)?.env || {}
 const runtimeBase: string | undefined = (globalThis as any)?.window?.__API_BASE__
@@ -10,10 +11,13 @@ export const api = axios.create({
   timeout: 10000,
 })
 
-// Inject bearer admin key if known (interim auth): the key the operator entered for this session,
-// else the development sources. See ./adminKey.
-api.interceptors.request.use((config) => {
-  const adminKey = getAdminKey()
+// Inject bearer admin key if known (interim auth): the key the operator entered in this browser, else
+// the development sources. See ./adminKey. A server that runs without a key gets none, so it is asked
+// first; /version itself needs no key.
+api.interceptors.request.use(async (config) => {
+  if (config.url === '/version' || !getAdminKey()) return config
+  await readAdminAuth()
+  const adminKey = noAdminKey.value ? undefined : getAdminKey()
   if (adminKey) {
     config.headers = config.headers || {}
     ;(config.headers as any)['Authorization'] = `Bearer ${adminKey}`
@@ -34,6 +38,8 @@ api.interceptors.response.use(
     if ((await errorEnvelopeCode(error.response.data)) !== 'UNAUTHORIZED') throw error
     // The route contract test allows one use of the instance here: api.request(<ident>.config).
 
+    // A server that asks for a key has one, whatever it said before.
+    forgetAdminAuth()
     const sentKey = String((config.headers as any)?.Authorization ?? '').replace(/^Bearer /, '')
     if (config._adminKeyRetried) {
       // The key we just sent was refused: no loop, the next key is the operator's act.

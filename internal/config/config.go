@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -106,6 +107,8 @@ type Config struct {
 			AllowedHeaders []string `mapstructure:"allowed_headers"`
 			MaxAge         int      `mapstructure:"max_age"`
 		} `mapstructure:"cors"`
+		// AdminAuth is AdminAuthKey (the default) or AdminAuthNone: see ValidateAdminAuth.
+		AdminAuth string `mapstructure:"admin_auth"`
 		// Simple admin API key for protecting sensitive endpoints until full auth is implemented
 		AdminAPIKey string `mapstructure:"admin_api_key"`
 		// AgentAPIKey is the key the provisioner agents send. It opens the agent routes only, so a
@@ -230,6 +233,40 @@ func checkEnrolmentMode(key, mode string) error {
 	return nil
 }
 
+// The values of security.admin_auth.
+const (
+	AdminAuthKey  = "key"
+	AdminAuthNone = "none"
+)
+
+// ValidateAdminAuth stops the start on a security.admin_auth that would not mean what its owner wrote:
+// an unknown word, or "none" beside a setting that contradicts it or would undo the protection against other
+// websites. It runs after the secret overrides, which can supply the key, and before the other two checks,
+// which "none" lets pass without a key.
+func (c *Config) ValidateAdminAuth() error {
+	s := c.Security
+	switch s.AdminAuth {
+	case AdminAuthKey:
+		return nil
+	case AdminAuthNone:
+	default:
+		return fmt.Errorf("security.admin_auth is %q: it must be %q or %q", s.AdminAuth, AdminAuthKey, AdminAuthNone)
+	}
+	if s.AdminAPIKey != "" {
+		return errors.New(`security.admin_auth is "none", but an admin key is set (security.admin_api_key): remove one of the two`)
+	}
+	// The test-mode router has no check against other websites.
+	if os.Getenv("SHELLY_SECURITY_VALIDATION_TEST_MODE") == "true" {
+		return errors.New(`security.admin_auth is "none" and SHELLY_SECURITY_VALIDATION_TEST_MODE is "true": unset one of the two`)
+	}
+	for _, origin := range s.CORS.AllowedOrigins {
+		if err := http.NewCrossOriginProtection().AddTrustedOrigin(origin); err != nil {
+			return fmt.Errorf(`security.admin_auth is "none": security.cors.allowed_origins entry %q is not one origin such as "https://shelly.example.org"`, origin)
+		}
+	}
+	return nil
+}
+
 // ValidateAgentEnrolment stops the start on a security.agent_enrolment that is neither "open" nor "strict",
 // and on "strict" with no admin key: without an admin key every admin route is open, so anybody could approve
 // an agent and the mode would guard nothing. It runs after the secret overrides, which can supply the key.
@@ -237,8 +274,9 @@ func (c *Config) ValidateAgentEnrolment() error {
 	if err := checkEnrolmentMode("security.agent_enrolment", c.Security.AgentEnrolment); err != nil {
 		return err
 	}
-	if c.Security.AgentEnrolment == EnrolmentStrict && c.Security.AdminAPIKey == "" {
-		return fmt.Errorf("security.agent_enrolment is %q, which needs an admin key (security.admin_api_key): with none, every admin route is open and anybody could approve an agent", EnrolmentStrict)
+	// With security.admin_auth "none" the agent routes are closed, so nobody can approve an agent.
+	if c.Security.AgentEnrolment == EnrolmentStrict && c.Security.AdminAPIKey == "" && c.Security.AdminAuth != AdminAuthNone {
+		return fmt.Errorf("security.agent_enrolment is %q, which needs an admin key (security.admin_api_key): with no key, every admin route is open and anybody could approve an agent. Set a key, or write security.admin_auth %q, which closes the agent routes", EnrolmentStrict, AdminAuthNone)
 	}
 	return nil
 }
@@ -263,8 +301,8 @@ func (c *Config) ValidateManagedDeployment() error {
 	if !s.ManagedDeployment {
 		return nil
 	}
-	if strings.TrimSpace(s.AdminAPIKey) == "" {
-		return errors.New("security.managed_deployment is on, which needs an admin key (security.admin_api_key): with none, the whole API is open")
+	if strings.TrimSpace(s.AdminAPIKey) == "" && s.AdminAuth != AdminAuthNone {
+		return fmt.Errorf("security.managed_deployment is on, which needs an admin key (security.admin_api_key): with no key, the whole API is open. Set a key, or write security.admin_auth %q to run without one", AdminAuthNone)
 	}
 	if headerCannotCarry(s.AdminAPIKey) {
 		return errors.New("security.managed_deployment is on, and security.admin_api_key starts or ends with a blank, or holds a line end or another control character: no request could present it")
@@ -370,7 +408,8 @@ func setDefaults() {
 	// Security defaults
 	viper.SetDefault("security.use_proxy_headers", false)
 	viper.SetDefault("security.trusted_proxies", []string{})
-	viper.SetDefault("security.cors.allowed_origins", []string{}) // empty => *, or none when managed
+	viper.SetDefault("security.cors.allowed_origins", []string{}) // empty => *, or none when managed or keyless
+	viper.SetDefault("security.admin_auth", AdminAuthKey)
 	viper.SetDefault("security.cors.allowed_methods", []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"})
 	viper.SetDefault("security.cors.allowed_headers", []string{"Content-Type", "Authorization", "X-Requested-With"})
 	viper.SetDefault("security.cors.max_age", 86400)

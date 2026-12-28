@@ -1,6 +1,6 @@
 <template>
   <div class="layout-root" data-testid="app">
-    <header class="topbar" :class="{ 'has-key': hasSessionKey }" data-testid="header">
+    <header class="topbar" :class="{ 'has-key': hasStoredKey && !noAdminKey }" data-testid="header">
       <div class="brand" data-testid="brand">Shelly Manager</div>
       <nav class="nav" data-testid="navigation">
         <router-link
@@ -56,7 +56,7 @@
           Admin
         </router-link>
       </nav>
-      <div class="key-actions">
+      <div v-if="!noAdminKey" class="key-actions">
         <button
           type="button"
           class="key-btn"
@@ -66,7 +66,7 @@
           Admin key
         </button>
         <button
-          v-if="hasSessionKey"
+          v-if="hasStoredKey"
           type="button"
           class="key-btn"
           data-testid="admin-key-forget-btn"
@@ -101,7 +101,11 @@
     </nav>
     
     <main class="content" data-testid="main-content">
-      <router-view :key="pageKey" />
+      <p v-if="noAdminKey && $route.meta.category === 'provisioning'" class="agent-off" data-testid="agent-off">
+        The Wi-Fi agent is switched off on this server. It runs without an admin key (security.admin_auth: none), so
+        anybody who reaches it could approve an agent. Set an admin key to provision devices.
+      </p>
+      <router-view v-else :key="pageKey" />
     </main>
 
     <AppNotice />
@@ -109,13 +113,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { hasSessionKey, openAdminKeyPrompt, forgetAdminKey } from '@/api/adminKey'
+import { hasStoredKey, openAdminKeyPrompt, forgetAdminKey } from '@/api/adminKey'
+import { noAdminKey, readAdminAuth } from '@/api/serverAuth'
 import NavMenu, { type NavMenuSection } from '@/components/NavMenu.vue'
 import AppNotice from '@/components/shared/AppNotice.vue'
 
 const route = useRoute()
+
+onMounted(readAdminAuth)
 
 // Another address makes the page anew. The tabs of a device are one page: it lasts until the device changes.
 const pageKey = computed(() => (route.meta.devicePage ? `/devices/${route.params.id}` : route.path))

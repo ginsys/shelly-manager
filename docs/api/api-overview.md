@@ -20,6 +20,10 @@ The five provisioner agent routes also accept the scoped agent key (`security.ag
 endpoint). The device and tag routes, the notification routes, the export plugin reads,
 `GET /api/v1/provisioning/status` and `GET /api/v1/dhcp/reservations` need the key too
 (ginsys/shelly-manager#611); they were open before. If no admin key is configured, every route is open.
+**No admin key, on purpose.** With `security.admin_auth: none` the routes need no key, the provisioner and
+provisioning routes and the key rotation answer 403 `FORBIDDEN`, and so does a request another website makes a
+browser send ([Without an admin key](../security/SECURITY_SECRETS.md#without-an-admin-key)).
+`GET /api/v1/version` names the setting as `admin_auth`, `key` or `none`.
 **A write request with no key at all is refused before its body is read.** With an admin key set, a `POST`, `PUT`,
 `PATCH` or `DELETE` that has a body and sends neither `Authorization: Bearer` nor `X-API-Key` answers 401
 `UNAUTHORIZED` ("Authorization required") at once, so a malformed JSON body no longer draws a 400 first
@@ -27,9 +31,9 @@ endpoint). The device and tag routes, the notification routes, the export plugin
 route refuses it, as does a `GET` with a body, and the header, content-type and query checks still run first, so
 a request that fails one of them can still answer 400 without the key. Nothing changes when no admin key is
 configured.
-**The web UI sends the key only when it holds one** (entered in its key dialog and kept for the browser tab, a
-build-time `VITE_ADMIN_KEY`, or a `window.__ADMIN_KEY__` set by hand): with a key set on the server and none in the
-UI, the device list answers 401 and the UI opens the key dialog.
+**The web UI sends the key only when it holds one** (entered in its key dialog and kept by the browser until you
+choose **Forget key**, a build-time `VITE_ADMIN_KEY`, or a `window.__ADMIN_KEY__` set by hand): with a key set on
+the server and none in the UI, the device list answers 401 and the UI opens the key dialog.
 
 ---
 
@@ -42,7 +46,7 @@ UI, the device list answers 401 and the UI opens the key dialog.
 | GET | `/livez` | Liveness probe, asks no database | - | `{"status": "ok"}` |
 | GET | `/healthz` | Health, database included | - | `{"status": "ok"}` or `{"status": "degraded"}` |
 | GET | `/readyz` | Readiness probe | - | Standard envelope; `data` is `{"ready": true}`, or `503` while the database does not answer |
-| GET | `/version`, `/api/v1/version` | API version info. The UI uses the `/api/v1` path. | - | Standard envelope; `data` holds `version` (the application version the binary was stamped with at build time, `dev` when it was not; a `-dev` build such as `v0.6.0-alpha.1-dev` is not ordered before its release, and the template variable `System.Version` carries the same value), `api_version`, `server_started_at`, `git_sha` (the revision the server was built from, empty when the build has none) and, when known, `database_provider_name` and `database_provider_version` |
+| GET | `/version`, `/api/v1/version` | API version info. The UI uses the `/api/v1` path. | - | Standard envelope; `data` holds `version` (the application version the binary was stamped with at build time, `dev` when it was not; a `-dev` build such as `v0.6.0-alpha.1-dev` is not ordered before its release, and the template variable `System.Version` carries the same value), `api_version`, `server_started_at`, `git_sha` (the revision the server was built from, empty when the build has none) and, `admin_auth` (`key` or `none`) and, when known, `database_provider_name` and `database_provider_version` |
 
 ---
 

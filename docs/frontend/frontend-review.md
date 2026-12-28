@@ -364,14 +364,17 @@ page imports still counts. The Playwright spec is what proves the links are rend
   notification and resolution answers; `ui/src/api/metrics.ts` types the test-alert answer from its
   Go struct. The dashboard page loads its three REST panels with `Promise.allSettled`, so one
   failing endpoint empties only its own panel.
-- **Admin key:** `ui/src/api/client.ts` reads the admin key from `VITE_ADMIN_KEY` (set at build
-  time) or `window.__ADMIN_KEY__`. A production build has no supported way to get it today
-  (ginsys/shelly-manager#619).
+- **Admin key:** the dialog's key is kept in `localStorage` (`ui/src/api/adminKey.ts`) until "Forget
+  key" or a refusal by the server, and every open tab follows. `VITE_ADMIN_KEY` (set at build time)
+  and `window.__ADMIN_KEY__` are development sources; a production build has no supported way to get
+  the key that way (ginsys/shelly-manager#619). `/version` says `admin_auth`: with `none` the client
+  sends no key, the header has no key buttons and the provisioning pages show only why the Wi-Fi
+  agent is switched off (`ui/src/api/serverAuth.ts`, `ui/src/layouts/MainLayout.vue`).
 - **Admin key rotation:** the `/admin` page (`ui/src/pages/AdminSettingsPage.vue`) takes the new key
   in two password fields and rotates only when both match. A key that starts or ends with a space is
   refused on the page, because the key travels in a header that drops such spaces and the server
   would store it as typed. After a rotation `rotateAdminKey` (`ui/src/api/admin.ts`) stores the new key as
-  the entered key, so this tab sends it at once, ahead of `VITE_ADMIN_KEY` and `window.__ADMIN_KEY__`.
+  the entered key, so this browser sends it at once, ahead of `VITE_ADMIN_KEY` and `window.__ADMIN_KEY__`.
   The page says the change is in memory only: a server restart brings back the configured key, and
   other clients keep failing until they are given the new key. The server has no rule about what
   counts as a usable key, and making a rotation durable needs a storage decision that no ticket

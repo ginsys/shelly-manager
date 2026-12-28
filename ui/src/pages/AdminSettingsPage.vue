@@ -1,6 +1,10 @@
 <template>
   <main style="padding:16px">
     <h1>Admin Settings</h1>
+    <p v-if="noAdminKey" class="note">
+      This server runs without an admin key (security.admin_auth: none), so there is no key to rotate.
+    </p>
+    <template v-else>
     <form @submit.prevent="onRotate">
       <label for="admin-new-key">New admin key</label>
       <input
@@ -27,19 +31,21 @@
     <p class="note" data-testid="admin-rotate-note">
       The new key applies to the running server only and is kept in memory: when the server restarts, the key from
       its configuration is back. Other browsers and tools that use the old key stop working until they are given the
-      new key. This tab keeps using the new key until it is closed.
+      new key. This browser remembers the new key until you choose Forget key.
     </p>
     <p
       :class="{ ok: ok, err: !ok }"
       data-testid="admin-rotate-message"
       aria-live="polite"
     >{{ message }}</p>
+    </template>
   </main>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { rotateAdminKey } from '@/api/admin'
+import { noAdminKey } from '@/api/serverAuth'
 import { errorEnvelopeDetails, errorEnvelopeMessage } from '@/api/errorBody'
 
 const newKey = ref('')
@@ -49,7 +55,7 @@ const message = ref('')
 const ok = ref(false)
 
 // The key reaches the server in a header, which loses leading and trailing whitespace. The server
-// would store " k3y " as typed and then refuse every client that sends it, this tab included, so
+// would store " k3y " as typed and then refuse every client that sends it, this browser included, so
 // such a key is never sent. Spaces inside the key are fine and the key is otherwise sent as typed.
 const edgeSpace = computed(() => newKey.value !== '' && newKey.value !== newKey.value.trim())
 const mismatch = computed(() => repeatKey.value !== '' && repeatKey.value !== newKey.value)
@@ -65,7 +71,7 @@ async function onRotate() {
   try {
     await rotateAdminKey(newKey.value)
     ok.value = true
-    message.value = 'Admin key rotated. This tab now uses the new key.'
+    message.value = 'Admin key rotated. This browser now uses the new key.'
     newKey.value = ''
     repeatKey.value = ''
   } catch (e:any) {

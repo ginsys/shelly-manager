@@ -944,8 +944,10 @@ The UI is designed to meet WCAG 2.1 AA accessibility standards:
 **Solutions**:
 1. Open the "Admin key" dialog from the header and enter the current key. The dialog also opens by itself on the first refused request.
 2. If the dialog says "That key was not accepted.", the server does not know that key; check it with the administrator, then enter it again and reload the page.
-3. Use "Forget key" in the header to clear a key kept for the tab. The key is kept in this browser tab only and is forgotten when the tab closes, so each new tab asks once.
+3. The browser remembers the key: a new tab or a restarted browser does not ask again. "Forget key" in the header removes it, for every open tab. So does a refusal of the key by the server. On a shared computer, use "Forget key" when you are done.
 4. On the Metrics page, a socket the server refuses at the handshake shows no error; open the dialog from the header, then reload.
+
+A server can run without an admin key (`security.admin_auth: none`, see the installation guides). Then the header has no "Admin key" or "Forget key" button, the Admin page offers no key rotation, and the provisioning pages only say that the Wi-Fi agent is switched off.
 
 ### Debug Information
 

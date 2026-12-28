@@ -52,6 +52,8 @@ type Handler struct {
 	// metricsKey and managed are security.metrics_api_key and security.managed_deployment; set once at start-up.
 	metricsKey string
 	managed    bool
+	// noAdminAuth is security.admin_auth "none": there is no admin key; set once at start-up.
+	noAdminAuth bool
 	// strictEnrolment is security.agent_enrolment "strict"; set once at start-up.
 	strictEnrolment bool
 	// driftSchedulerEnabled is whether this process runs the drift scheduler; set once at start-up.
@@ -123,6 +125,9 @@ func (h *Handler) SetMetricsAPIKey(key string) { h.metricsKey = key }
 
 // SetManagedDeployment says the installation is managed from outside. Call it before the routes are set up.
 func (h *Handler) SetManagedDeployment(managed bool) { h.managed = managed }
+
+// SetNoAdminAuth says the installation runs without an admin key. Call it before the routes are set up.
+func (h *Handler) SetNoAdminAuth(none bool) { h.noAdminAuth = none }
 
 // SetAgentEnrolment sets who may enrol a provisioner agent: "strict" lets in only an approved agent (no keyless
 // register, and the token of a row that is not approved authorizes nothing), any other value leaves enrolment
@@ -303,6 +308,11 @@ func (h *Handler) Version(w http.ResponseWriter, r *http.Request) {
 		"api_version":       "dev",
 		"server_started_at": h.serverStartedAt.Format(time.RFC3339),
 		"git_sha":           h.gitSHA,
+		// Says whether the page asks for an admin key at all.
+		"admin_auth": config.AdminAuthKey,
+	}
+	if h.noAdminAuth {
+		resp["admin_auth"] = config.AdminAuthNone
 	}
 	// Try to include database provider info if available
 	if mgr, ok := h.DB.(interface{ GetProviderInfo() (string, string) }); ok {

@@ -17,6 +17,7 @@ func securityConfigFrom(cfg *config.Config) *middleware.SecurityConfig {
 	secCfg.TrustedProxies = cfg.Security.TrustedProxies
 	secCfg.CORSAllowedOrigins = cfg.Security.CORS.AllowedOrigins
 	secCfg.ManagedDeployment = cfg.Security.ManagedDeployment
+	secCfg.NoAdminAuth = cfg.Security.AdminAuth == config.AdminAuthNone
 	if len(cfg.Security.CORS.AllowedMethods) > 0 {
 		secCfg.CORSAllowedMethods = cfg.Security.CORS.AllowedMethods
 	}

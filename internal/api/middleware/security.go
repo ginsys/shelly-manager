@@ -47,6 +47,7 @@ type SecurityConfig struct {
 	// CORS
 	CORSAllowedOrigins []string // allowed origins; if empty, uses "*" (dev)
 	ManagedDeployment  bool     // with no allowed origin listed, allow none (the server's own page needs none)
+	NoAdminAuth        bool     // no admin key: with no allowed origin listed, allow none, as managed
 	CORSAllowedMethods []string // allowed methods
 	CORSAllowedHeaders []string // allowed headers
 	CORSMaxAge         int      // preflight cache seconds

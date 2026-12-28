@@ -25,7 +25,7 @@ spec:
 
         <<- /* Every name an administrator can write: the table in docs/guides/kubernetes-parameters.md. */>>
         <<- $params := list
-              "adminKeySecret" "hostname" "replicas" "stopped"
+              "adminAuth" "adminKeySecret" "hostname" "replicas" "stopped"
               "database.type" "database.provisioning" "database.host" "database.port" "database.name" "database.user"
               "database.sslMode" "database.passwordSecret" "database.dsnSecret" "database.maxOpenConns"
               "database.instances" "database.storage.size" "database.storage.class"
@@ -106,7 +106,7 @@ spec:
 
         <<- /* These hold text and nothing else: a number would render as "%!s(int64=1)", "true" as a YAML boolean. */>>
         <<- range $path := list
-              "adminKeySecret" "hostname" "database.type" "database.provisioning" "database.host" "database.name"
+              "adminAuth" "adminKeySecret" "hostname" "database.type" "database.provisioning" "database.host" "database.name"
               "database.user" "database.sslMode" "database.passwordSecret" "database.dsnSecret" "database.storage.size"
               "database.storage.class" "database.backup.objectStore" "database.backup.schedule" "storage.size"
               "storage.class" "exposure.type" "exposure.gateway.name" "exposure.gateway.namespace"
@@ -127,7 +127,12 @@ spec:
         <<- end >>
 
         <<- /* Values. */>>
-        <<- if not (get $p "adminKeySecret") >><<- fail "adminKeySecret: required" >><<- end >>
+        <<- /* Only the word none runs the server without a key; left out, a key is required. */>>
+        <<- $adminAuth := get $p "adminAuth" | default "key" >>
+        <<- if not (has $adminAuth (list "key" "none")) >><<- fail "adminAuth: must be key or none" >><<- end >>
+        <<- $keyless := eq $adminAuth "none" >>
+        <<- if and $keyless (hasKey $p "adminKeySecret") >><<- fail "adminKeySecret: not with adminAuth none" >><<- end >>
+        <<- if not (or $keyless (get $p "adminKeySecret")) >><<- fail "adminKeySecret: required" >><<- end >>
         <<- if not (get $discovery "networks") >><<- fail "discovery.networks: required" >><<- end >>
 
         <<- $replicas := ternary (get $p "replicas") 1 (hasKey $p "replicas") >>
@@ -283,6 +288,8 @@ spec:
         <<- if and (eq $exposureType "ingress") (not (get $exposure "tlsSecret")) >><<- fail "exposure.tlsSecret: required with exposure.type ingress" >><<- end >>
         <<- /* The agent's task carries the Wi-Fi password, so it reaches the server over HTTPS only. */>>
         <<- if $agentOn >>
+          <<- /* Without a key the server closes the agent's routes: anybody who reached them could approve an agent. */>>
+          <<- if $keyless >><<- fail "agent.enabled: not with adminAuth none" >><<- end >>
           <<- range $key := list "internalTLSSecret" "internalTLSCAConfigMap" >>
             <<- if not (get $p $key) >><<- fail (printf "agent.enabled: needs %s" $key) >><<- end >>
           <<- end >>
@@ -330,6 +337,7 @@ spec:
         <<- range $key, $value := get $settings "discovery" | default dict >><<- $_ := set $scan $key $value >><<- end >>
 
         <<- $security := dict "managed_deployment" true "agent_enrolment" "strict" >>
+        <<- if $keyless >><<- $_ := set $security "admin_auth" "none" >><<- end >>
         <<- if $hostname >><<- $_ := set $security "cors" (dict "allowed_origins" (list (printf "https://%s" $hostname))) >><<- end >>
         <<- if $proxies >>
           <<- $_ := set $security "use_proxy_headers" true >>
@@ -346,7 +354,7 @@ spec:
         <<- /* The server: patches on base/. */>>
         <<- $env := list >>
         <<- $secretEnv := list
-              (list "SHELLY_SECURITY_ADMIN_API_KEY" $p.adminKeySecret "admin-api-key")
+              (list "SHELLY_SECURITY_ADMIN_API_KEY" (get $p "adminKeySecret") "admin-api-key")
               (list "SHELLY_SECURITY_AGENT_API_KEY" (get $p "agentKeySecret") "agent-api-key")
               (list "SHELLY_SECURITY_METRICS_API_KEY" (get $metrics "keySecret") "metrics-api-key")
               (list "SHELLY_DATABASE_PASSWORD" (get $db "passwordSecret") "password")
@@ -359,6 +367,8 @@ spec:
             <<- $env = append $env (dict "name" (index . 0) "valueFrom" (dict "secretKeyRef" (dict "name" (index . 1) "key" (index . 2)))) >>
           <<- end >>
         <<- end >>
+        <<- /* base/ names a Secret for the admin key: without a key the pod must not ask for one. */>>
+        <<- if $keyless >><<- $env = append $env (dict "name" "SHELLY_SECURITY_ADMIN_API_KEY" "$patch" "delete") >><<- end >>
 
         <<- $volumes := list (dict "name" "settings" "configMap" (dict "name" $settingsName)) >>
         <<- $mounts := list >>

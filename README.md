@@ -205,7 +205,10 @@ it opens with `SHELLY_SECURITY_METRICS_API_KEY` alone, and is open while that ke
 The five provisioner agent routes also accept the scoped agent key (`SHELLY_SECURITY_AGENT_API_KEY`); each agent proves
 its own identity with a token it receives when it registers.
 With no key set the routes are open. The web UI asks for the key in a dialog the first time the server answers 401,
-and keeps it for the browser tab (see `ui/README.md`); a build with `VITE_ADMIN_KEY` already holds one.
+and the browser keeps it until you choose **Forget key**; a build with `VITE_ADMIN_KEY` already holds one.
+
+An installation can also say that it has no key: `SHELLY_SECURITY_ADMIN_AUTH=none`. Then anybody who reaches the
+server can use it, and the Wi-Fi agent is off (see `docs/security/SECURITY_SECRETS.md`, "Without an admin key").
 
 Provisioner agents can also enrol by key: an agent that sends an Ed25519 `public_key` waits as `pending` until the
 admin key holder approves its fingerprint (`POST /api/v1/provisioner/agents/{id}/approve`, or pre-approve one with
@@ -216,12 +219,12 @@ signs a challenge to receive its token. `security.agent_enrolment`
 that is not approved stops working, so every existing keyless agent must be pre-approved and re-enrolled by key first.
 The provisioner agent enrols by key when it has a seed (`shelly-provisioner seed` makes one, `SHELLY_PROVISIONING_AGENT_SEED`
 holds it; see `docs/guides/provisioner-status.md`, "Enrolling by key"). An agent with no seed is keyless, so `strict` locks it out.
-`strict` needs an admin key and the manager refuses to start without one (see `docs/api/api-overview.md`, "Strict
-enrolment").
+`strict` needs an admin key, or `security.admin_auth: none`, and the manager refuses to start with neither (see
+`docs/api/api-overview.md`, "Strict enrolment").
 
 An installation that is set up from outside, for example on Kubernetes, sets `security.managed_deployment`
-(`SHELLY_SECURITY_MANAGED_DEPLOYMENT=true`). The server then needs an admin key to start, refuses run-time changes of
-that key and of metrics, keeps the Prometheus address closed until the metrics key is set, allows no other web origin
+(`SHELLY_SECURITY_MANAGED_DEPLOYMENT=true`). The server then needs an admin key to start (or
+`security.admin_auth: none`), refuses run-time changes of that key and of metrics, keeps the Prometheus address closed until the metrics key is set, allows no other web origin
 while `security.cors.allowed_origins` is empty, and needs MySQL 8.0.17 or later (see
 `docs/security/SECURITY_SECRETS.md`, "Managed deployment").
 
