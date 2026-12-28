@@ -197,6 +197,23 @@ describe('Devices page: the devices that still need their settings sent', () => 
     expect(toggle(w).text()).toBe('Show only this one')
   })
 
+  it('shows every device it counts, so a press clears the search', async () => {
+    const w = await mountPage(fleet(30, [3, 28]))
+    const search = w.get('[data-testid="device-search"]')
+    await search.setValue('Dev 03')
+
+    await toggle(w).trigger('click')
+
+    expect((search.element as HTMLInputElement).value).toBe('')
+    expect(names(w)).toEqual(['Dev 03', 'Dev 28'])
+
+    // A search inside the view stays, also when the view is left.
+    await search.setValue('Dev 28')
+    expect(names(w)).toEqual(['Dev 28'])
+    await toggle(w).trigger('click')
+    expect(names(w)).toEqual(['Dev 28'])
+  })
+
   it('links "not sent" to the Settings tab in the filtered view only', async () => {
     const w = await mountPage(fleet(3, [2]))
     expect(cells(w)[1].find('[data-to]').exists()).toBe(false)
@@ -238,6 +255,7 @@ describe('Devices page: the devices that still need their settings sent', () => 
 
   it('shows no number when the list could not be read', async () => {
     const w = await mountPage(fleet(3, [2]))
+    expect(line(w).exists()).toBe(true)
     vi.mocked(listDevices).mockRejectedValue(new Error('boom'))
 
     await w.get('[data-testid="refresh-btn"]').trigger('click')

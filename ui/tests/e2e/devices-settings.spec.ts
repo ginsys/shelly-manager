@@ -4,6 +4,13 @@ import { expect, test } from '@playwright/test'
 // nothing here (ginsys/shelly-manager#1110). The list answer comes from `page.route`, so no device is
 // contacted and nothing is written.
 
+// The server of the built app passes these paths on to a backend: none may reach one. A route that a
+// test adds later comes first.
+test.beforeEach(async ({ page }) => {
+  await page.route(/^https?:\/\/[^/]+\/(api|metrics|app-config\.js)(\/|\?|$)/, route => route.abort())
+  await page.routeWebSocket(/.*/, () => {})
+})
+
 const envelope = (data: unknown) => ({ success: true, data, timestamp: '2026-11-18T20:00:00Z' })
 const json = (data: unknown) => ({ contentType: 'application/json', body: JSON.stringify(envelope(data)) })
 

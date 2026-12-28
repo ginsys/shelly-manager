@@ -323,7 +323,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
   above the table counts and filters the devices whose settings were not sent
   (ginsys/shelly-manager#1112).
 - **No component has a `template` text**: the built app has no template compiler, so it renders nothing
-  there (ginsys/shelly-manager#1110). `src/__tests__/noTemplateStrings.test.ts` checks it.
+  there (ginsys/shelly-manager#1110). `src/__tests__/noTemplateStrings.test.ts` fails on a `template:`
+  that is written as a text in a source file.
 - **The add form of the devices page** takes what the device routes take: any type (the names a
   search gives are suggestions), an address as the server judges it, and a MAC address of 12
   hexadecimal digits with or without separators. A refused save shows the server's reason. The list

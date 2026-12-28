@@ -41,7 +41,7 @@ Flow A. Discover devices and read their configuration
 
 Flow B. Apply the desired configuration (Gen1 and Gen2)
 
-1. A change to a template or to the overrides of a device calls `RecomputeDesiredConfig`. It merges the template layers, then the device overrides (`merge.go`), and stores the result with `SetDeviceDesiredConfigPending`. Where the stored text changed, the device is now "pending"; where it did not, for example because the device's own setting wins over the changed one, its "applied" flag stays as it was.
+1. A change to a template or to the overrides of a device calls `RecomputeDesiredConfig`; the older `PUT /api/v1/config/templates/{id}`, which no page uses, does not. It merges the template layers, then the device overrides (`merge.go`), and stores the result with `SetDeviceDesiredConfigPending`. Where the values changed, the device is now "pending"; where they did not, for example because the device's own setting wins over the changed one, its "applied" flag stays as it was.
 2. `ConfigurationService.ApplyDesiredConfig` picks the Gen1 path or the Gen2 path (`applyPathFor`). It takes a lock for the device. In one server, the lock is in memory. With PostgreSQL or MySQL and more than one connection in the pool, it is also a database lock, so it holds across server copies. SQLite has one server and no database lock.
 3. It refuses a setting that it cannot write, before it sends anything. It compares the MAC address of the device with the stored one. A different MAC means a different device, so nothing is written.
 4. It writes the settings one section at a time, then reads the device back and compares.

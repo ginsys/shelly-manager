@@ -173,7 +173,7 @@ describe('the message of a device', () => {
       null: 'Nothing was written to the device. It is not known whether the new settings were stored.'
     },
     failed: {
-      true: 'The write did not end in a verified result: check the device. The new settings are stored.',
+      true: 'The write did not end in a verified, recorded result: check the device. The new settings are stored.',
       false: 'Nothing was stored and nothing was written to the device.',
       null: 'The new settings could not be stored, and it is not known whether they were. Nothing was written to the device.'
     },

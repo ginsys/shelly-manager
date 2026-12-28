@@ -564,7 +564,7 @@ describe('BulkOperationsDialog', () => {
       const results = byId(wrapper, 'bulk-results').text()
       expect(results).toContain('Kitchen')
       expect(results).toContain('Written to the device and read back equal.')
-      expect(results).toContain('The write did not end in a verified result: check the device.')
+      expect(results).toContain('The write did not end in a verified, recorded result: check the device.')
       expect(results).toContain('The new settings are stored.')
       expect(results).toContain('Settings: wifi.sta.pass.')
       expect(wrapper.emitted('complete')).toHaveLength(1)

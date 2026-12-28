@@ -11,22 +11,26 @@ import (
 // A recompute that ends with the text the device already has changes nothing for that device, so the
 // applied flag stays as it was (ginsys/shelly-manager#1112).
 func TestSetDeviceDesiredConfigPending_UnchangedTextKeepsTheFlag(t *testing.T) {
-	read := DesiredRead{TemplateIDs: "[]", Overrides: "{}", Desired: `{"a":1}`}
+	const saved = `{"a":1,"b":2}`
+	read := DesiredRead{TemplateIDs: "[]", Overrides: "{}", Desired: saved}
 	cases := []struct {
 		name            string
 		applied, mysql  bool
 		text            string
 		expectedApplied bool
 	}{
-		{name: "applied, same text", applied: true, text: `{"a":1}`, expectedApplied: true},
-		{name: "applied, same text, no changed row", applied: true, mysql: true, text: `{"a":1}`, expectedApplied: true},
-		{name: "applied, other text", applied: true, text: `{"a":2}`},
-		{name: "pending, same text", text: `{"a":1}`},
+		{name: "applied, same text", applied: true, text: saved, expectedApplied: true},
+		{name: "applied, same text, no changed row", applied: true, mysql: true, text: saved, expectedApplied: true},
+		{name: "applied, other value", applied: true, text: `{"a":1,"b":3}`},
+		{name: "pending, same text", text: saved},
+		{name: "applied, keys in another order", applied: true, text: `{"b":2,"a":1}`, expectedApplied: true},
+		{name: "applied, another order and another value", applied: true, text: `{"b":3,"a":1}`},
+		{name: "pending, keys in another order", text: `{"b":2,"a":1}`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			db := historyDB(t)
-			addHistoryDevice(t, db, 1, `{"a":1}`, "{}")
+			addHistoryDevice(t, db, 1, saved, "{}")
 			require.NoError(t, db.Model(&DbDevice{}).Where("id = ?", 1).Update("config_applied", c.applied).Error)
 			if c.mysql {
 				zeroRowsAffected(t, db)
@@ -41,12 +45,12 @@ func TestSetDeviceDesiredConfigPending_UnchangedTextKeepsTheFlag(t *testing.T) {
 
 	t.Run("applied, same text, stale read", func(t *testing.T) {
 		db := historyDB(t)
-		addHistoryDevice(t, db, 1, `{"a":1}`, "{}")
+		addHistoryDevice(t, db, 1, saved, "{}")
 		require.NoError(t, db.Model(&DbDevice{}).Where("id = ?", 1).Update("config_applied", true).Error)
 		stale := read
 		stale.Overrides = `{"x":1}`
 
-		err := NewGormConfigRepository(db, nil).SetDeviceDesiredConfigPending(1, stale, json.RawMessage(`{"a":1}`))
+		err := NewGormConfigRepository(db, nil).SetDeviceDesiredConfigPending(1, stale, json.RawMessage(saved))
 
 		assert.ErrorIs(t, err, ErrDesiredChanged)
 		assert.True(t, deviceRow(t, db, 1).ConfigApplied)

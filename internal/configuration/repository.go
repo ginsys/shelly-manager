@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -296,11 +298,29 @@ func (r *GormConfigRepository) UpdateDeviceOverrides(deviceID uint, overrides js
 	return nil
 }
 
-// SetDeviceDesiredConfigPending stores a desired configuration and, where its text differs from the one
+// sameJSONValues says whether two texts hold the same JSON values. An import stores its keys sorted, a
+// recompute in the order of the fields. A number keeps its text, and a text that is not JSON equals only
+// itself.
+func sameJSONValues(a, b string) bool {
+	if a == b {
+		return true
+	}
+	var values [2]any
+	for i, text := range []string{a, b} {
+		decoder := json.NewDecoder(strings.NewReader(text))
+		decoder.UseNumber()
+		if !json.Valid([]byte(text)) || decoder.Decode(&values[i]) != nil {
+			return false
+		}
+	}
+	return reflect.DeepEqual(values[0], values[1])
+}
+
+// SetDeviceDesiredConfigPending stores a desired configuration and, where its values differ from the ones
 // read, marks the device pending in one UPDATE. Two statements would leave a window in which the flag
 // still reads applied against a changed configuration, after a failed second write or while an apply's
 // compare-and-set (SetDeviceConfigAppliedIfDesired) lands between them. The map form writes
-// config_applied even though false is its zero value. The same text leaves the flag as it is: a template
+// config_applied even though false is its zero value. The same values leave the flag as it is: a template
 // change that a device's own settings override changes nothing for it (ginsys/shelly-manager#1112).
 //
 // The write applies only while the device still holds what the recompute read (the template ids, the
@@ -315,7 +335,7 @@ func (r *GormConfigRepository) SetDeviceDesiredConfigPending(deviceID uint, read
 		updates := map[string]any{"desired_config": text}
 		wanted := deviceReadCondition(dialect)
 		wantedArgs := []any{deviceID, read.TemplateIDs, read.Overrides, text}
-		if text != read.Desired {
+		if !sameJSONValues(text, read.Desired) {
 			updates["config_applied"] = false
 			wanted += " AND config_applied = ?"
 			wantedArgs = append(wantedArgs, false)
@@ -332,7 +352,7 @@ func (r *GormConfigRepository) SetDeviceDesiredConfigPending(deviceID uint, read
 
 		// MySQL without clientFoundRows reports changed rows, so an UPDATE that changes no column
 		// reports none. A row that already holds what was wanted (the read inputs, the text, and pending
-		// where the text changed) is done and is no miss.
+		// where the values changed) is done and is no miss.
 		held, err := deviceRowExists(tx, wanted, wantedArgs...)
 		if err != nil {
 			return fmt.Errorf("failed to store device desired config as pending: %w", err)
