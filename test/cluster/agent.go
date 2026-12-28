@@ -110,6 +110,9 @@ func (s *installation) agent(ctx context.Context) (string, error) {
 	// The run went back to the older server before this proof, which is of this tree's server: it alone knows
 	// "adminAuth: none" and the agent's own port.
 	s.tag = next
+	if err := s.prerequisites(ctx); err != nil {
+		return "", err
+	}
 	if err := s.applyObjects(ctx); err != nil {
 		return "", err
 	}
