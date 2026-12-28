@@ -40,6 +40,10 @@ func TestSetDeviceDesiredConfigPending_UnchangedTextKeepsTheFlag(t *testing.T) {
 			require.NoError(t, repo.SetDeviceDesiredConfigPending(1, read, json.RawMessage(c.text)))
 
 			assert.Equal(t, c.expectedApplied, deviceRow(t, db, 1).ConfigApplied)
+			// The same values keep the stored text, which an apply under way compares byte for byte.
+			if c.expectedApplied {
+				assert.Equal(t, saved, deviceRow(t, db, 1).DesiredConfig)
+			}
 		})
 	}
 

@@ -184,7 +184,11 @@ export const useDevicesStore = defineStore('devices', {
           if (this.selected.has(d.id)) this.selected.set(d.id, { name: d.name || '', ip: d.ip || '' })
         }
         // Nothing left to send ends the filter; the page never points past the end.
-        if (this.notSentOnly && this.notSentItems.length === 0) this.showNotSentOnly(false)
+        // The typed search stays.
+        if (this.notSentOnly && this.notSentItems.length === 0) {
+          this.notSentOnly = false
+          this.page = 1
+        }
         this.page = Math.min(this.page, this.totalPages)
       } catch (e: any) {
         if (mine !== latestLoad) return
@@ -225,9 +229,10 @@ export const useDevicesStore = defineStore('devices', {
       this.page = 1
     },
 
-    // Turning the view on clears the search: it shows every device that the line above counts.
+    // The button of the line above the table clears the search both ways: each view then holds
+    // what the button says, every device that the line counts or every device.
     showNotSentOnly(on: boolean) {
-      if (on) this.search = ''
+      this.search = ''
       this.notSentOnly = on
       this.page = 1
     },

@@ -341,8 +341,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
   (ginsys/shelly-manager#136). The selection is kept by device id across page changes. Opening the
   dialog checks the ticked devices that are not on the shown page with one unpaged list request
   (`page_size` 0) and drops those the server no longer lists, with one line under the selection
-  count. A failed request keeps every device. Ticked devices on the shown page are not asked about:
-  the loaded rows are the truth for them (ginsys/shelly-manager#618). A fourth card, Download
+  count. A failed request keeps every device. Ticked devices on the shown page are not asked about,
+  unless a load is running: the loaded rows are the truth for them (ginsys/shelly-manager#618). A fourth card, Download
   Configuration, saves the desired configuration of the picked devices as one JSON file through
   `POST /api/v1/config/bulk-download`. It reads the database and contacts no device, every secret in the
   file is masked, and the dialog says so and never shows a configuration itself. A device that
