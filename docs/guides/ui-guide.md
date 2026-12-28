@@ -194,10 +194,20 @@ Leave the access point out of a base template. A new second-generation device ha
 take "off" in one send with a new Wi-Fi name or with a password. "On" needs a password with it, unless the access
 point already runs or has one. The card says neither.
 
-A fixed address does not fit, because two devices cannot share it. Parts such as a relay, a cover, a light or
-Ethernet do not fit, because some devices do not have them. "Second generation" on the card includes the later
-generations. The card goes by the model, so a device with old firmware can still refuse a setting
-(ginsys/shelly-manager#1107).
+A fixed address does not fit, because two devices cannot share it. Leave out a static mode without an address
+too: the card does not refuse it, because a send passes it on, and what a device then does is not known. Parts
+such as a relay, a cover, a light or Ethernet do not fit, because some devices do not have them. "Second
+generation" on the card includes the later generations.
+
+The card goes by the template and the model. It cannot see the state of a device, so a send can still refuse:
+
+- a setting that old firmware does not know (ginsys/shelly-manager#1107);
+- a setting that does not go with the mode or profile the device is in, such as an input setting on a device that
+  is in roller mode;
+- a setting for a part, input or light the device does not report;
+- an input mode on a device where the inputs and switches are wired another way;
+- **Leading Edge** on a Dimmer 2 that has not detected its pulse mode;
+- an Ethernet setting that could cut Shelly Manager off from the device.
 
 #### The devices of a template
 

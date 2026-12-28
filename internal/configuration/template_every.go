@@ -3,6 +3,7 @@ package configuration
 import (
 	"encoding/json"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -81,16 +82,19 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 		// A refused section stands for what apply compares of it: not a value that apply moves to
 		// the channels.
 		compared := settingsHeld(withoutRoutedMaxPower(desired, model))
+		if generation != 1 {
+			// The second generation check compares no write-only password, so none is in a refused section.
+			compared = slices.DeleteFunc(compared, func(s string) bool { return s == "wifi.password" || s == "wifi.ap.pass" })
+		}
 		var settings []string
 		for _, path := range paths {
 			settings = append(settings, settingsUnder(byChannel(path, channels), compared)...)
 		}
 		if generation == 1 && checkErr == nil {
-			var moded []string
-			moded, checkErr = modeRefused(converter, desired, model)
-			// These name a list entry by its channel already. Ids that are not the channels can put
-			// a setting on an entry that does not hold it; the ids are refused then.
-			for _, path := range moded {
+			var early []string
+			early, checkErr = refusedBeforeWrite(converter, desired, model)
+			// These name a list entry by its channel already.
+			for _, path := range early {
 				for _, setting := range settingsUnder(path, held) {
 					if holds(held, setting) {
 						settings = append(settings, setting)
@@ -127,6 +131,15 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 			entry(setting).SecondGen = "some"
 		}
 	}
+	// A send refuses a light the device does not report, also for an entry that holds only its id.
+	if desired.Light != nil && len(desired.Light.Lights) > 0 && !slices.ContainsFunc(held, func(setting string) bool {
+		return strings.HasPrefix(setting, "light.") && !strings.HasSuffix(setting, ".id")
+	}) {
+		entry("light").SecondGen = "some"
+	}
+	for _, setting := range coverSafetyUnderDual(desired.Roller) {
+		entry(setting).SecondGen = "every"
+	}
 	for setting, why := range oneDeviceOnly(desired) {
 		entry(setting).Shared = why
 	}
@@ -138,9 +151,10 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 	return fit
 }
 
-// modeRefused is what a first generation apply refuses, before it writes, because of the mode that the
-// configuration itself sets. A mode that only the device reports is not known here.
-func modeRefused(converter ConfigConverter, config *DeviceConfiguration, deviceType string) ([]string, error) {
+// refusedBeforeWrite is what a first generation apply refuses before it writes and the configuration
+// and the model alone decide: the mode the configuration sets, and a setting the model never takes.
+// What hangs on the state of a device is not known here.
+func refusedBeforeWrite(converter ConfigConverter, config *DeviceConfiguration, deviceType string) ([]string, error) {
 	raw, err := converter.ToAPIConfig(config, deviceType)
 	if err != nil {
 		return nil, err
@@ -151,13 +165,26 @@ func modeRefused(converter ConfigConverter, config *DeviceConfiguration, deviceT
 	}
 	mode, _ := apiConfig["mode"].(string)
 	var paths []string
-	if lights := relayMaps(apiConfig["lights"]); hasColorWhiteChannels(deviceType) && len(lights) > 0 {
+	// Ids that are not the channels would put a mode's refusal on an entry that does not hold the
+	// setting. A send refuses the ids before it looks at the mode.
+	if lights := relayMaps(apiConfig["lights"]); hasColorWhiteChannels(deviceType) && len(lights) > 0 &&
+		idsAreChannels(config.Light.Lights, gen1LightCount(deviceType)) {
 		paths = lightModePaths(mode, lights, config, deviceType)
 	}
 	if mode == "roller" {
 		paths = append(paths, rollerInputPaths(config, deviceType)...)
 	}
+	// A Dimmer 1 never reports the flag that apply asks for (checkPulseModeBeforeWrite).
+	if _, wanted := apiConfig["pulse_mode"]; wanted && deviceType == "SHDM-1" {
+		paths = append(paths, "dimming.leading_edge")
+	}
 	return paths, nil
+}
+
+// idsAreChannels says that apply writes each entry of a list on the channel its id names.
+func idsAreChannels(list any, count int) bool {
+	ids, ok := channelIDs(reflect.ValueOf(list))
+	return ok && slices.Equal(ids, gen1Channels(list, count))
 }
 
 // settingsHeld are the settings a configuration holds. The Bluetooth switch has no unset form, so a
@@ -206,18 +233,19 @@ func settingsUnder(path string, held []string) []string {
 func oneDeviceOnly(config *DeviceConfiguration) map[string]string {
 	shared := map[string]string{}
 	set := func(value *string) bool { return value != nil && *value != "" }
-	// An address the DHCP mode leaves unused is no fixed address.
+	// An address the DHCP mode leaves unused is no fixed address, and the static mode alone names none.
 	address := func(prefix string, mode *string, ip *StaticIPConfig) {
+		if (mode != nil && *mode == "dhcp") || ip == nil || !set(ip.IP) {
+			return
+		}
 		if mode != nil && *mode == "static" {
 			shared[prefix+".ipv4mode"] = "address"
 		}
-		if (mode == nil || *mode != "dhcp") && ip != nil && set(ip.IP) {
-			field := ".static_ip.ip"
-			if prefix != "wifi" {
-				field = ".ip.ip"
-			}
-			shared[prefix+field] = "address"
+		field := ".static_ip.ip"
+		if prefix != "wifi" {
+			field = ".ip.ip"
 		}
+		shared[prefix+field] = "address"
 	}
 	if w := config.WiFi; w != nil {
 		address("wifi", w.IPv4Mode, w.StaticIP)
