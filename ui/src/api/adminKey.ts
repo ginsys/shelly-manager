@@ -1,32 +1,42 @@
 import { ref } from 'vue'
 
-// The admin key for this browser tab. Every reader (the request interceptor, the metrics socket URL,
-// the rotation call) goes through this module, so no component touches sessionStorage or
-// window.__ADMIN_KEY__ itself.
+// The admin key of this browser. Every reader (the request interceptor, the rotation call) goes through
+// this module, so no component touches localStorage or window.__ADMIN_KEY__ itself.
 //
-// The key an operator types lives in sessionStorage: gone when the tab closes, never written to
-// localStorage and never part of the bundle. VITE_ADMIN_KEY and window.__ADMIN_KEY__ (from
-// /app-config.js) stay as development sources and rank below an entered key.
+// The key an operator types is kept in localStorage: it stays for new tabs and after a browser restart,
+// until "Forget key" or until the server refuses it. It is never part of the bundle. VITE_ADMIN_KEY and
+// window.__ADMIN_KEY__ (from /app-config.js) stay as development sources and rank below an entered key.
 
 const STORAGE_NAME = 'shelly_admin_key'
 const REJECTED_MESSAGE = 'That key was not accepted.'
 
-// The key this page set or forgot. `undefined` means nothing was set or forgotten yet, so a reload
-// reads sessionStorage. Once set, memory wins over storage, so a blocked or failing write can never
-// leave an older stored key in charge; `null` is a deliberate forget.
+// The key this page set or forgot, or that another tab did. `undefined` means none of that happened yet,
+// so a reload reads localStorage. Once set, memory wins over storage, so a blocked or failing write can
+// never leave an older stored key in charge; `null` is a deliberate forget.
 let memoryKey: string | null | undefined
+
+// A tab that was open before the key moved to localStorage still holds it for itself: move it over once.
+try {
+  const tabKey = sessionStorage.getItem(STORAGE_NAME)
+  if (tabKey) {
+    if (!localStorage.getItem(STORAGE_NAME)) localStorage.setItem(STORAGE_NAME, tabKey)
+    sessionStorage.removeItem(STORAGE_NAME)
+  }
+} catch {
+  // blocked storage: there is nothing to move to
+}
 
 function readStored(): string | null {
   if (memoryKey !== undefined) return memoryKey
   try {
-    return sessionStorage.getItem(STORAGE_NAME) || null
+    return localStorage.getItem(STORAGE_NAME) || null
   } catch {
     return null
   }
 }
 
 /** True while an operator-entered key exists; drives the header's "Forget key" button. */
-export const hasSessionKey = ref(readStored() !== null)
+export const hasStoredKey = ref(readStored() !== null)
 
 export function getAdminKey(): string | undefined {
   const env: any = (import.meta as any)?.env || {}
@@ -36,22 +46,29 @@ export function getAdminKey(): string | undefined {
 export function setAdminKey(key: string): void {
   memoryKey = key
   try {
-    sessionStorage.setItem(STORAGE_NAME, key)
+    localStorage.setItem(STORAGE_NAME, key)
   } catch {
     // the in-memory copy carries it
   }
-  hasSessionKey.value = true
+  hasStoredKey.value = true
 }
 
 export function forgetAdminKey(): void {
   memoryKey = null
   try {
-    sessionStorage.removeItem(STORAGE_NAME)
+    localStorage.removeItem(STORAGE_NAME)
   } catch {
     // nothing stored to remove
   }
-  hasSessionKey.value = false
+  hasStoredKey.value = false
 }
+
+// Another tab saved, forgot or had refused the key: this tab follows.
+window.addEventListener('storage', (event) => {
+  if (event.key !== STORAGE_NAME) return
+  memoryKey = event.newValue
+  hasStoredKey.value = event.newValue !== null
+})
 
 // --- the prompt ---------------------------------------------------------------------------------
 

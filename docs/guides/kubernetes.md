@@ -56,7 +56,8 @@ So give nobody else write access to your parameter file, and use the namespace f
    ```
 
 3. Create the Secrets your parameters name. Each needs the keys listed under
-   [Secrets you create](kubernetes-parameters.md#secrets-you-create). The smallest installation needs one:
+   [Secrets you create](kubernetes-parameters.md#secrets-you-create). The smallest installation needs one, or
+   none [without an admin key](#without-an-admin-key):
 
    ```sh
    openssl rand -hex 32 | tr -d '\n' |
@@ -150,6 +151,19 @@ Without a route, reach the server from your machine with
 `kubectl -n shelly-manager port-forward service/shelly-manager 8080`.
 
 **Network.** The pods must reach your Shelly devices over HTTP.
+
+## Without an admin key
+
+Set `adminAuth: none` in your parameters and leave `adminKeySecret` out. Then you need no `shelly-manager-keys`
+Secret, and the web page asks for no key.
+
+**Anybody who reaches the server can use it.** Do this only where something else decides who reaches it: a sign-in
+proxy that is the only way in, or a network where you trust everybody.
+
+- The server refuses requests that another website makes your browser send. A website that points its own name at
+  your server's address (DNS rebinding) gets past that check; a sign-in proxy stops it, a closed network does not.
+- A proxy in front keeps the `Host` header, or the address your browser uses is the `hostname` parameter.
+- The Wi-Fi agent does not work without a key: the server closes its addresses, and `agent.enabled` is refused.
 
 ## Change
 

@@ -113,7 +113,9 @@ func SetupRoutesWithSecurity(handler *Handler, logger *logging.Logger, securityC
 		if securityConfig != nil {
 			if hub := handler.MetricsHandler.GetWebSocketHub(); hub != nil {
 				hub.SetAllowedOrigins(securityConfig.CORSAllowedOrigins)
-				if securityConfig.ManagedDeployment {
+				// Without a key, a page of the same domain may hold a sign-in proxy's cookie, so only the
+				// server's own page may connect.
+				if securityConfig.ManagedDeployment || securityConfig.NoAdminAuth {
 					hub.RequireSameOriginWhenNoneListed()
 				}
 			}
@@ -169,6 +171,10 @@ func SetupRoutesWithSecurity(handler *Handler, logger *logging.Logger, securityC
 	// API routes. Test mode calls registerAPIRoutes on its own subrouter;
 	// the middleware above is the only difference.
 	api := protected.PathPrefix("/api/v1").Subrouter()
+	// Test mode needs no such guard: the start refuses it without an admin key (config.ValidateAdminAuth).
+	if handler != nil && securityConfig.NoAdminAuth {
+		api.Use(handler.keylessGuard(securityConfig.CORSAllowedOrigins))
+	}
 	registerAPIRoutes(api, handler)
 
 	// Static file serving removed (Phase 8): legacy UI is deleted; SPA will be served by the new UI build.
@@ -183,13 +189,14 @@ func setCORSHeaders(w http.ResponseWriter, r *http.Request, config *middleware.S
 	origin := r.Header.Get("Origin")
 	w.Header().Set("Vary", "Origin")
 
-	// A managed deployment with no listed origin allows none: the server's own page needs no header.
+	// A managed or keyless installation with no listed origin allows none: the server's own page needs no
+	// header.
 	// Else, with no allowlist or no Origin header: "*". With an allowlist, an Origin
 	// outside it is refused (allowedOrigin ""): it gets no Access-Control-*
 	// header, so a browser blocks its preflight and will not let the page read
 	// the response. The request itself is still served.
 	allowedOrigin := "*"
-	if config != nil && config.ManagedDeployment && len(config.CORSAllowedOrigins) == 0 {
+	if config != nil && (config.ManagedDeployment || config.NoAdminAuth) && len(config.CORSAllowedOrigins) == 0 {
 		allowedOrigin = ""
 	} else if config != nil && len(config.CORSAllowedOrigins) > 0 && origin != "" {
 		allowedOrigin = ""

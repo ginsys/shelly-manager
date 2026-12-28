@@ -11,7 +11,8 @@ combination, and a misspelled name, stop the ResourceSet with a message, such as
 
 | Name | Default | What it sets |
 |---|---|---|
-| `adminKeySecret` | required | Secret with the admin key |
+| `adminAuth` | `key` | `key` or `none`. `none` runs the server without an admin key: anybody who reaches it can use it. See [Without an admin key](kubernetes.md#without-an-admin-key) |
+| `adminKeySecret` | required, except with `adminAuth: none` | Secret with the admin key. Not with `adminAuth: none` |
 | `hostname` | required with a route | Host name of the route, and the only web origin the server accepts |
 | `replicas` | `1` | Number of server pods. SQLite supports exactly 1 |
 | `stopped` | `false` | `true` runs no server pod, for a restore or an upgrade that needs a stop |

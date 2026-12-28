@@ -28,11 +28,23 @@ Two keys, two jobs. The admin key opens every guarded route. The agent key opens
 
 Set `security.managed_deployment` (`SHELLY_SECURITY_MANAGED_DEPLOYMENT=true`) when the installation is set up from outside, for example by Kubernetes. Off is the default. When it is on:
 
-- The server does not start without an admin key, with one that no request header can carry (the rule of the metrics key above), nor with `SHELLY_SECURITY_VALIDATION_TEST_MODE=true`.
+- The server does not start without an admin key (unless [`security.admin_auth` is `none`](#without-an-admin-key)), with one that no request header can carry (the rule of the metrics key above), nor with `SHELLY_SECURITY_VALIDATION_TEST_MODE=true`.
 - `POST /api/v1/admin/rotate-admin-key`, `POST /api/v1/metrics/enable` and `POST /api/v1/metrics/disable` answer `403` (`MANAGED_DEPLOYMENT`) and change nothing. Change the secret or `metrics.enabled` where the server gets it, and restart.
 - `GET /api/v1/metrics/prometheus` is closed (`403`) until a metrics key is set.
 - An empty `security.cors.allowed_origins` allows no other origin, for HTTP and for the live metrics connection. The server's own page still works, as long as the browser's `Origin` host equals the `Host` header the server receives. Behind a proxy that replaces `Host`, list the public origin.
 - MySQL must be 8.0.17 or later; MariaDB is refused. The server checks before it reads or changes the schema.
+
+## Without an admin key
+
+`security.admin_auth` (`SHELLY_SECURITY_ADMIN_AUTH`) is `key` by default. `none` runs the server with no admin key, and **anybody who reaches it can use it**. Do this only where something else decides who reaches it: a sign-in proxy that is the only way in, or a network where you trust everybody.
+
+The server does not start with `none` beside an admin key, with `SHELLY_SECURITY_VALIDATION_TEST_MODE=true`, or with a `security.cors.allowed_origins` entry that is not one origin. Any other word than `key` or `none` stops the start too. With `none`:
+
+- The routes of the Wi-Fi agent (`/api/v1/provisioner/`, `/api/v1/provisioning/`) and the key rotation answer `403`.
+- On the other `/api/v1` routes, `GET` included, a request that another website makes a browser send answers `403`. `GET /api/v1/version` and `GET /api/v1/metrics/prometheus` are not checked. A request with no `Sec-Fetch-Site` and no `Origin` header passes, as from a script, or from a browser that reads over plain HTTP.
+- A proxy in front must keep the `Host` header, or the address the browser uses must be in `security.cors.allowed_origins`.
+- A website that points its own name at the server's address (DNS rebinding) gets past the check. A sign-in proxy stops it; a closed network does not.
+- An empty `security.cors.allowed_origins` allows no other origin, as in a managed deployment.
 
 Other relevant config keys:
 - SHELLY_EXPORT_OUTPUT_DIRECTORY (safe download base directory)

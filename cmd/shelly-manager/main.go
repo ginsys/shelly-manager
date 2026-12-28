@@ -353,6 +353,7 @@ func startServer() {
 		apiHandler.SetAgentEnrolment(cfg.Security.AgentEnrolment)
 		apiHandler.SetMetricsAPIKey(cfg.Security.MetricsAPIKey)
 		apiHandler.SetManagedDeployment(cfg.Security.ManagedDeployment)
+		apiHandler.SetNoAdminAuth(cfg.Security.AdminAuth == config.AdminAuthNone)
 	}
 	// The status route reports this, so the UI can say a stored schedule is not running here.
 	apiHandler.SetDriftSchedulerEnabled(cfg != nil && cfg.Drift.SchedulerEnabled)
@@ -651,6 +652,9 @@ func initApp() {
 	if err = secrets.ApplyToConfig(cfg); err != nil {
 		log.Fatalf("Failed to read secrets: %v", err)
 	}
+	if err = cfg.ValidateAdminAuth(); err != nil {
+		log.Fatalf("Invalid configuration: %v", err)
+	}
 	if err = cfg.ValidateAgentEnrolment(); err != nil {
 		log.Fatalf("Invalid configuration: %v", err)
 	}
@@ -673,6 +677,10 @@ func initApp() {
 
 	// Log configuration load
 	logger.LogConfigLoad(configFile, nil)
+
+	if cfg.Security.AdminAuth == config.AdminAuthNone {
+		logger.Warn("security.admin_auth is none: anybody who can reach this server can use it without a key")
+	}
 
 	// A warning, not a refused start: the server has run with such an entry until now.
 	if refused := service.CheckConfiguredNetworks(cfg.Discovery.Networks); refused != nil {

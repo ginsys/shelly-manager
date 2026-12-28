@@ -485,7 +485,8 @@ step 4 adds `kubernetes.md`, `kubernetes-parameters.md` and `kubernetes-upgrade-
 1. SQLite is the default. PostgreSQL can be existing or created. MySQL must exist already.
 2. A created PostgreSQL has one instance unless you ask for more, is created once, and is then yours.
 3. Exports live in the database, and only SQLite has a volume.
-4. An admin key is always required, and it is changed in its Secret, not in the web page.
+4. An admin key is always required, and it is changed in its Secret, not in the web page. Changed on 2026-12-28
+   (ginsys/shelly-manager#1106): `adminAuth: none` runs without a key, for an installation whose owner writes it.
 5. With a route, the traffic up to the pod is always encrypted. This costs you one certificate.
 6. Every agent needs your approval. There is no switch to turn that off.
 7. The new manifests replace the present Kustomize files.

@@ -1,5 +1,6 @@
 # The Shelly Manager server, for people who install it with Docker. It needs no copy of the repository.
-# Read docs/guides/docker.md first: the .env file beside this one holds the version and the admin key.
+# Read docs/guides/docker.md first: the .env file beside this one holds the version and the admin key,
+# or says that there is no key.
 
 # A fixed name, so that the data volume is shelly-manager_data whatever the folder is called.
 name: shelly-manager
@@ -14,8 +15,9 @@ services:
       - path: .env
         required: false
     environment:
-      SHELLY_SECURITY_ADMIN_API_KEY: ${SHELLY_SECURITY_ADMIN_API_KEY:?set SHELLY_SECURITY_ADMIN_API_KEY in .env to a long random key}
-      # The server refuses to start without the key, and nothing changes it while it runs.
+      # A long random key, set in .env. To run without one, .env says SHELLY_SECURITY_ADMIN_AUTH=none.
+      SHELLY_SECURITY_ADMIN_API_KEY: ${SHELLY_SECURITY_ADMIN_API_KEY:-}
+      # The server refuses to start with neither, and nothing changes the key while it runs.
       SHELLY_SECURITY_MANAGED_DEPLOYMENT: "true"
       # The port inside the container. PUBLISH_PORT moves the one on your computer.
       SHELLY_SERVER_PORT: "8080"

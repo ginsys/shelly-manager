@@ -17,13 +17,13 @@ const devices = [
   { id: 31, name: 'Hall', ip: '10.0.0.31', mac: 'AA:BB:CC:00:00:31', type: 'SHSW-1', firmware: '1.0.0', status: 'online', last_seen: '2026-11-19T00:00:00Z' },
 ]
 
-test('the UI asks for the admin key, keeps it for the tab, and forgets it on request', async ({ page }) => {
+test('the UI asks for the admin key, remembers it in the browser, and forgets it on request', async ({ page, context }) => {
   const seen: (string | undefined)[] = []
 
-  await page.route('**/api/v1/version', route =>
+  await context.route('**/api/v1/version', route =>
     route.fulfill({ contentType: 'application/json', body: JSON.stringify(envelope({})) }),
   )
-  await page.route('**/api/v1/devices?*', async route => {
+  await context.route('**/api/v1/devices?*', async route => {
     const auth = route.request().headers()['authorization']
     seen.push(auth)
     if (auth === `Bearer ${goodKey}`) {
@@ -61,7 +61,7 @@ test('the UI asks for the admin key, keeps it for the tab, and forgets it on req
   await expect(dialog).toBeVisible()
   expect(seen).toEqual([undefined, 'Bearer wrong-key'])
 
-  // The right key closes it and is kept for this tab only.
+  // The right key closes it and is remembered in the browser.
   await input.fill(goodKey)
   await page.getByTestId('admin-key-submit').click()
   await expect(dialog).toBeHidden()
@@ -69,14 +69,21 @@ test('the UI asks for the admin key, keeps it for the tab, and forgets it on req
     session: Object.values(sessionStorage),
     local: Object.values(localStorage),
   }))
-  expect(stored.session).toContain(goodKey)
-  expect(stored.local).not.toContain(goodKey)
+  expect(stored.local).toContain(goodKey)
+  expect(stored.session).not.toContain(goodKey)
 
-  // A reload keeps the session: the list loads with no dialog.
+  // A reload keeps it: the list loads with no dialog.
   await page.reload()
   await expect(page.getByTestId('devices-table')).toBeVisible()
   await expect(dialog).toBeHidden()
   expect(seen[seen.length - 1]).toBe(`Bearer ${goodKey}`)
+
+  // A second tab uses it too.
+  const tab = await context.newPage()
+  await tab.goto('/')
+  await expect(tab.getByTestId('devices-table')).toBeVisible()
+  await expect(tab.getByTestId('admin-key-dialog')).toBeHidden()
+  await tab.close()
 
   // "Forget key" clears it, and the next load asks again.
   await page.getByTestId('admin-key-forget-btn').click()

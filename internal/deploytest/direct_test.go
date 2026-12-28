@@ -71,6 +71,11 @@ func directFolders() []directFolder {
 			[]string{"settings", "database", "postgresql", "route", "gateway"}, false,
 			with(db(postgres), two, route, gateway),
 		},
+		{
+			"sqlite without an admin key",
+			[]string{"settings", "sqlite", "no-key"}, true,
+			without(with(map[string]any{"adminAuth": "none"}), "adminKeySecret"),
+		},
 	}
 }
 

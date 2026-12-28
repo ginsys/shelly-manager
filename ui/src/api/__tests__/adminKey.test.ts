@@ -6,17 +6,23 @@ async function load() {
   return await import('../adminKey')
 }
 
-// Some Node versions leave localStorage undefined under jsdom, so the test supplies its own and
-// records every write: the key must never reach it.
-const localWrites: string[] = []
-const fakeLocalStorage = {
-  getItem: () => null,
-  setItem: (k: string) => void localWrites.push(k),
-  removeItem: () => {},
-  clear: () => {},
+// Some Node versions leave localStorage undefined under jsdom, so the test supplies its own.
+function memoryStorage() {
+  const items = new Map<string, string>()
+  return {
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => void items.set(k, v),
+    removeItem: (k: string) => void items.delete(k),
+    clear: () => items.clear(),
+  }
 }
 
-// jsdom's sessionStorage is not reachable through Storage.prototype spies, so a failing storage is a
+// What another tab of the same browser causes here when it writes or removes the key.
+function fromAnotherTab(newValue: string | null) {
+  window.dispatchEvent(new StorageEvent('storage', { key: 'shelly_admin_key', newValue }))
+}
+
+// jsdom's storage is not reachable through Storage.prototype spies, so a failing storage is a
 // stand-in global with the same three methods.
 function failingStorage(opts: { get?: boolean; set?: boolean; remove?: boolean; initial?: string }) {
   let stored: string | null = opts.initial ?? null
@@ -34,8 +40,7 @@ function failingStorage(opts: { get?: boolean; set?: boolean; remove?: boolean; 
 describe('adminKey store', () => {
   beforeEach(() => {
     sessionStorage.clear()
-    localWrites.length = 0
-    vi.stubGlobal('localStorage', fakeLocalStorage)
+    vi.stubGlobal('localStorage', memoryStorage())
     delete (window as any).__ADMIN_KEY__
   })
   afterEach(() => {
@@ -44,20 +49,46 @@ describe('adminKey store', () => {
     vi.restoreAllMocks()
   })
 
-  it('keeps an entered key in sessionStorage and never in localStorage', async () => {
-    const m = await load()
-    m.setAdminKey('s3cret')
-    expect(m.getAdminKey()).toBe('s3cret')
-    expect(Object.values({ ...sessionStorage })).toContain('s3cret')
-    expect(localWrites).toEqual([])
-  })
-
-  it('reads the key back after a page reload (a new module copy, same tab)', async () => {
+  it('remembers an entered key in the browser: a new tab or a restarted browser has it', async () => {
     const first = await load()
     first.setAdminKey('s3cret')
+    sessionStorage.clear() // a new tab starts with none
     const second = await load()
     expect(second.getAdminKey()).toBe('s3cret')
-    expect(second.hasSessionKey.value).toBe(true)
+    expect(second.hasStoredKey.value).toBe(true)
+    expect(Object.values({ ...sessionStorage })).toHaveLength(0)
+  })
+
+  it('moves the key that an open tab still holds for itself into the browser', async () => {
+    sessionStorage.setItem('shelly_admin_key', 'from-the-tab')
+    const m = await load()
+    expect(m.getAdminKey()).toBe('from-the-tab')
+    expect(localStorage.getItem('shelly_admin_key')).toBe('from-the-tab')
+    expect(sessionStorage.getItem('shelly_admin_key')).toBeNull()
+  })
+
+  it('keeps the remembered key over an older one of the tab', async () => {
+    localStorage.setItem('shelly_admin_key', 'remembered')
+    sessionStorage.setItem('shelly_admin_key', 'old-tab-key')
+    const m = await load()
+    expect(m.getAdminKey()).toBe('remembered')
+    expect(sessionStorage.getItem('shelly_admin_key')).toBeNull()
+  })
+
+  it('drops the key when another tab forgets it or has it refused', async () => {
+    const m = await load()
+    m.setAdminKey('s3cret')
+    fromAnotherTab(null)
+    expect(m.getAdminKey()).toBeUndefined()
+    expect(m.hasStoredKey.value).toBe(false)
+  })
+
+  it('uses the key that another tab saved', async () => {
+    const m = await load()
+    m.setAdminKey('old')
+    fromAnotherTab('new')
+    expect(m.getAdminKey()).toBe('new')
+    expect(m.hasStoredKey.value).toBe(true)
   })
 
   it('prefers the entered key over VITE_ADMIN_KEY, and that over the window global', async () => {
@@ -76,8 +107,8 @@ describe('adminKey store', () => {
     m.setAdminKey('entered')
     m.forgetAdminKey()
     expect(m.getAdminKey()).toBe('window-key')
-    expect(m.hasSessionKey.value).toBe(false)
-    expect(Object.values({ ...sessionStorage })).toHaveLength(0)
+    expect(m.hasStoredKey.value).toBe(false)
+    expect(localStorage.getItem('shelly_admin_key')).toBeNull()
   })
 
   it('has no key when nothing is set', async () => {
@@ -85,8 +116,8 @@ describe('adminKey store', () => {
     expect(m.getAdminKey()).toBeUndefined()
   })
 
-  it('keeps the key in memory when sessionStorage throws', async () => {
-    vi.stubGlobal('sessionStorage', failingStorage({ get: true, set: true, remove: true }))
+  it('keeps the key in memory when localStorage throws', async () => {
+    vi.stubGlobal('localStorage', failingStorage({ get: true, set: true, remove: true }))
     const m = await load()
     m.setAdminKey('mem-key')
     expect(m.getAdminKey()).toBe('mem-key')
@@ -112,7 +143,7 @@ describe('adminKey store', () => {
     m.cancelAdminKeyPrompt()
     await expect(p).resolves.toBeNull()
     expect(m.promptOpen.value).toBe(false)
-    expect(m.hasSessionKey.value).toBe(false)
+    expect(m.hasStoredKey.value).toBe(false)
   })
 
   it('after cancel a later request does not reopen the prompt', async () => {
@@ -168,7 +199,7 @@ describe('adminKey store', () => {
     m.cancelAdminKeyPrompt()
     m.rejectAdminKey('newer')
     expect(m.getAdminKey()).toBeUndefined()
-    expect(m.hasSessionKey.value).toBe(false)
+    expect(m.hasStoredKey.value).toBe(false)
     expect(m.promptOpen.value).toBe(false)
     expect(m.promptMessage.value).toBe('')
   })
@@ -196,7 +227,7 @@ describe('adminKey store', () => {
   })
 
   it('a new key wins when the storage write fails and an older key is still stored', async () => {
-    vi.stubGlobal('sessionStorage', failingStorage({ set: true, initial: 'old' }))
+    vi.stubGlobal('localStorage', failingStorage({ set: true, initial: 'old' }))
     const m = await load()
     expect(m.getAdminKey()).toBe('old') // a reload still reads what was stored
     m.setAdminKey('new')
@@ -204,12 +235,12 @@ describe('adminKey store', () => {
   })
 
   it('forget wins when the storage removal fails and the key is still stored', async () => {
-    vi.stubGlobal('sessionStorage', failingStorage({ remove: true }))
+    vi.stubGlobal('localStorage', failingStorage({ remove: true }))
     const m = await load()
     m.setAdminKey('k')
     m.forgetAdminKey()
     expect(m.getAdminKey()).toBeUndefined()
-    expect(m.hasSessionKey.value).toBe(false)
+    expect(m.hasStoredKey.value).toBe(false)
   })
 
   it('submitting clears the rejection message', async () => {
@@ -233,7 +264,7 @@ describe('adminKey store', () => {
     const p = m.requestAdminKey()
     m.submitAdminKey('   ')
     expect(m.promptOpen.value).toBe(true)
-    expect(m.hasSessionKey.value).toBe(false)
+    expect(m.hasStoredKey.value).toBe(false)
     m.cancelAdminKeyPrompt()
     await p
   })

@@ -18,10 +18,21 @@ async function load() {
     status: 200,
     body: { success: true },
   })
+  // The client reads /version before it sends a key. Those reads are kept apart from the calls a test makes.
+  const server = { adminAuth: 'key', versionDown: false }
+  const versionReads: (string | undefined)[] = []
   api.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
     const auth = (config.headers as any)?.Authorization as string | undefined
-    calls.push({ auth, url: config.url, data: config.data, responseType: config.responseType })
-    const a = await answer(auth, config.url)
+    let a: Answer
+    if (config.url === '/version') {
+      versionReads.push(auth)
+      a = server.versionDown
+        ? { status: 500, body: { success: false } }
+        : { status: 200, body: { success: true, data: { admin_auth: server.adminAuth } } }
+    } else {
+      calls.push({ auth, url: config.url, data: config.data, responseType: config.responseType })
+      a = await answer(auth, config.url)
+    }
     const response = { data: a.body, status: a.status, statusText: '', headers: {}, config } as any
     if (a.status >= 200 && a.status < 300) return response
     throw new AxiosError(
@@ -32,7 +43,7 @@ async function load() {
       response,
     )
   }
-  return { key, api, calls, setAnswer: (f: typeof answer) => (answer = f) }
+  return { key, api, calls, server, versionReads, setAnswer: (f: typeof answer) => (answer = f) }
 }
 
 const unauthorized = { status: 401, body: { success: false, error: { code: 'UNAUTHORIZED', message: 'Admin authorization required' } } }
@@ -41,6 +52,7 @@ const ok = { status: 200, body: { success: true, data: { ok: true } } }
 describe('client admin-key handling', () => {
   beforeEach(() => {
     sessionStorage.clear()
+    globalThis.localStorage?.clear()
     delete (window as any).__ADMIN_KEY__
   })
   afterEach(() => {
@@ -58,6 +70,40 @@ describe('client admin-key handling', () => {
     key.setAdminKey('abc')
     await api.get('/devices')
     expect(calls[0].auth).toBe('Bearer abc')
+  })
+
+  it('sends no remembered key to a server that runs without one, and asks that once', async () => {
+    const { api, key, calls, server, versionReads } = await load()
+    server.adminAuth = 'none'
+    key.setAdminKey('abc')
+    await api.get('/devices')
+    await api.get('/devices')
+    expect(calls.map((c) => c.auth)).toEqual([undefined, undefined])
+    expect(versionReads).toEqual([undefined])
+  })
+
+  it('treats a failed version read as a server with a key, and asks again', async () => {
+    const { api, key, calls, server, versionReads } = await load()
+    server.versionDown = true
+    key.setAdminKey('abc')
+    await api.get('/devices')
+    server.versionDown = false
+    server.adminAuth = 'none'
+    await api.get('/devices')
+    expect(calls.map((c) => c.auth)).toEqual(['Bearer abc', undefined])
+    expect(versionReads).toHaveLength(2)
+  })
+
+  it('asks again after an admin 401: the server may have been given a key', async () => {
+    const { api, key, calls, server, setAnswer } = await load()
+    server.adminAuth = 'none'
+    key.setAdminKey('remembered')
+    await api.get('/devices')
+    server.adminAuth = 'key'
+    setAnswer((auth) => (auth === 'Bearer remembered' ? ok : unauthorized))
+    await api.get('/devices')
+    expect(calls.map((c) => c.auth)).toEqual([undefined, undefined, 'Bearer remembered'])
+    expect(key.promptOpen.value).toBe(false)
   })
 
   // The rotation call goes through the real client: the request that rotates carries the old key, and
@@ -292,7 +338,7 @@ describe('client admin-key handling', () => {
     release() // now /b's retry, sent with the wrong key, is refused
     await b
     expect(key.getAdminKey()).toBe('good')
-    expect(key.hasSessionKey.value).toBe(true)
+    expect(key.hasStoredKey.value).toBe(true)
   })
 
   it('a second 401 forgets the key, reopens the prompt with a message and rejects; no loop', async () => {
@@ -311,7 +357,7 @@ describe('client admin-key handling', () => {
     expect(err.response.status).toBe(401)
     expect(calls).toHaveLength(2) // the original and exactly one retry
     expect(key.getAdminKey()).toBeUndefined()
-    expect(key.hasSessionKey.value).toBe(false)
+    expect(key.hasStoredKey.value).toBe(false)
     expect(key.promptOpen.value).toBe(true)
     expect(key.promptMessage.value).toBe('That key was not accepted.')
   })

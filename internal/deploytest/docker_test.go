@@ -32,6 +32,8 @@ func TestDockerExportFolderIsOnTheVolume(t *testing.T) {
 
 // The Compose file for people who install needs no copy of the repository, starts with no version or
 // admin key that nobody chose, and names its project, so that a renamed folder keeps the data volume.
+// The key has no default: the managed server refuses to start without one, unless .env says that there
+// is none (SHELLY_SECURITY_ADMIN_AUTH=none).
 func TestDockerServerCompose(t *testing.T) {
 	text := repoFile(t, "deploy/docker/server/compose.yaml")
 	assert.NotContains(t, text, "latest")
@@ -52,7 +54,7 @@ func TestDockerServerCompose(t *testing.T) {
 	assert.Equal(t, []any{"data:/data"}, server["volumes"])
 
 	environment, _ := server["environment"].(map[string]any)
-	assert.Regexp(t, `^\$\{SHELLY_SECURITY_ADMIN_API_KEY:\?[^}]+\}$`, environment["SHELLY_SECURITY_ADMIN_API_KEY"])
+	assert.Equal(t, "${SHELLY_SECURITY_ADMIN_API_KEY:-}", environment["SHELLY_SECURITY_ADMIN_API_KEY"])
 	assert.Equal(t, "true", environment["SHELLY_SECURITY_MANAGED_DEPLOYMENT"])
 	assert.Equal(t, "8080", environment["SHELLY_SERVER_PORT"])
 	assert.Equal(t, "/data/exports", environment["SHELLY_EXPORT_OUTPUT_DIRECTORY"])

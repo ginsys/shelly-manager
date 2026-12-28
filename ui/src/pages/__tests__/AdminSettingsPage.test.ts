@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import AdminSettingsPage from '../AdminSettingsPage.vue'
 import { rotateAdminKey } from '@/api/admin'
+import { noAdminKey } from '@/api/serverAuth'
 
 vi.mock('@/api/admin', () => ({ rotateAdminKey: vi.fn() }))
 
@@ -20,6 +21,19 @@ const submitDisabled = (w: ReturnType<typeof mount>) =>
 describe('AdminSettingsPage', () => {
   beforeEach(() => {
     rotate.mockReset()
+    noAdminKey.value = false
+  })
+
+  it('offers no rotation on a server that runs without an admin key', () => {
+    noAdminKey.value = true
+    const w = mount(AdminSettingsPage)
+    expect(w.find('form').exists()).toBe(false)
+    expect(w.text()).toContain('This server runs without an admin key (security.admin_auth: none)')
+  })
+
+  it('says that the browser remembers the new key', () => {
+    const text = mount(AdminSettingsPage).get('[data-testid="admin-rotate-note"]').text()
+    expect(text).toContain('This browser remembers the new key until you choose Forget key.')
   })
 
   it('takes the key in two password fields', () => {
@@ -108,7 +122,7 @@ describe('AdminSettingsPage', () => {
     expect((byId(w, 'admin-new-key').element as HTMLInputElement).value).toBe('')
     expect((byId(w, 'admin-new-key-confirm').element as HTMLInputElement).value).toBe('')
     expect(byId(w, 'admin-rotate-message').text()).toMatch(/rotated/i)
-    expect(byId(w, 'admin-rotate-message').text()).toMatch(/this tab/i)
+    expect(byId(w, 'admin-rotate-message').text()).toMatch(/this browser/i)
   })
 
   it('keeps the fields and shows the error when the rotation fails', async () => {

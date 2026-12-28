@@ -79,9 +79,24 @@ in `.env` changes nothing: `SHELLY_SERVER_PORT` (8080 inside the container), `SH
 | `SHELLY_SECURITY_METRICS_API_KEY` | opens the Prometheus address, which is closed without it |
 
 The file runs the server as a [managed deployment](../security/SECURITY_SECRETS.md#managed-deployment): it
-does not start without an admin key, and you change the key in `.env`, not on the web page.
+does not start without an admin key, unless you say there is none, and you change the key in `.env`, not on the
+web page.
 
 After a change to `.env` on a running server, run `docker compose up -d --wait`.
+
+## Without an admin key
+
+Write `SHELLY_SECURITY_ADMIN_AUTH=none` in `.env`, with no `SHELLY_SECURITY_ADMIN_API_KEY` line. The web page
+then asks for no key, and in the `curl` commands on this page you leave out the `Authorization` header.
+
+**Anybody who reaches the server can use it.** Do this only where something else decides who reaches it: a sign-in
+proxy that is the only way in, or a network where you trust everybody.
+
+- The server refuses requests that another website makes your browser send. A website that points its own name at
+  your server's address (DNS rebinding) gets past that check; a sign-in proxy stops it, a closed network does not.
+- A proxy in front keeps the `Host` header, or you list the address your browser uses in
+  `SHELLY_SECURITY_CORS_ALLOWED_ORIGINS`, such as `https://shelly.example.org`.
+- [The Wi-Fi agent](wifi-agent.md) does not work without a key: the server closes its addresses.
 
 ## Start it
 
@@ -109,8 +124,8 @@ such as ufw ([Docker's page](https://docs.docker.com/engine/network/packet-filte
   can still reach it ([Docker's page](https://docs.docker.com/engine/network/port-publishing/)).
 
 Then open `http://<your computer>:8080`, or `http://localhost:8080` on the computer itself. With HTTPS, open
-the `https://` address that your certificate or your proxy covers instead. The page asks for the admin key. It
-keeps the key for that browser tab.
+the `https://` address that your certificate or your proxy covers instead. The page asks for the admin key. The
+browser keeps it until you choose **Forget key**.
 
 ## Find your devices
 
