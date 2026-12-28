@@ -54,6 +54,8 @@ const check = (differs: number, minutes = 10) => ({
 })
 
 const Nothing = defineComponent({ setup: () => () => null })
+// The page asks the search component to read again on a refresh.
+const NoSearch = defineComponent({ setup: (_, { expose }) => (expose({ read: () => {} }), () => null) })
 // The global test setup replaces `createElement('a')`, so the link is a span that keeps its target.
 const RouterLinkStub = defineComponent({
   props: { to: { type: String, required: true } },
@@ -76,7 +78,7 @@ let mounted: VueWrapper | null = null
 let host: HTMLElement | null = null
 
 // `append`, not `appendChild`: the global test setup mocks the latter.
-async function mountPage(items: Device[], stubs: Record<string, unknown> = { DeviceSearch: Nothing }) {
+async function mountPage(items: Device[], stubs: Record<string, unknown> = { DeviceSearch: NoSearch }) {
   vi.mocked(listDevices).mockResolvedValue(answer(items))
   host = document.createElement('div')
   document.body.append(host)
@@ -392,7 +394,7 @@ describe('Devices page: the devices that the last check could not read', () => {
     expect(titles[1]).toContain('Search for devices again with its password.')
     expect(titles[2]).toContain('the device refused the configured login.')
     expect(titles[3]).toContain("Change it on the device's page.")
-    expect(titles[4]).toContain("Open the device and read its settings to see why.")
+    expect(titles[4]).toContain("where that names no cause, see the server log.")
     expect(line(w).text()).toContain('5 could not be checked')
   })
 

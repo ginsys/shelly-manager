@@ -43,7 +43,7 @@
       <button
         class="primary-button"
         :disabled="deviceSearch?.running"
-        title="Read every device and compare it with its saved settings. Nothing is changed on a device."
+        title="Read every device and compare it with the saved settings that were sent to it. Nothing is changed on a device."
         data-testid="check-devices-btn"
         @click="deviceSearch?.check()"
       >
@@ -317,6 +317,8 @@ const counted = computed(() =>
 function handleRefresh() {
   if (store.loading) return
   store.fetchDevices()
+  // The line about the last search or check goes with the list it stands above.
+  void deviceSearch.value?.read()
 }
 
 function isTypingTarget(target: EventTarget | null) {

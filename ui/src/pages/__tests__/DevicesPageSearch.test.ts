@@ -311,6 +311,17 @@ describe('Devices page: search for devices', () => {
     expect(text(w)).toContain('The login you entered was not used.')
   })
 
+  it.each(['button', 'R key'])('reads the last check again on a refresh by %s', async (how) => {
+    const w = await mountPage()
+    vi.mocked(api.get).mockResolvedValue(checking({ status: 'done', found: 3, read: 3, ended_at: '2026-12-25T12:00:00Z' }))
+
+    if (how === 'button') await w.get('[data-testid="refresh-btn"]').trigger('click')
+    else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r' }))
+    await flushPromises()
+
+    expect(text(w)).toContain('3 of 3 devices checked.')
+  })
+
   it('says why the check did not start', async () => {
     const w = await mountPage()
     vi.mocked(api.post).mockRejectedValue(new Error('Network Error'))

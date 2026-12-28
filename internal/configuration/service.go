@@ -200,9 +200,10 @@ func (s *Service) readDeviceConfigData(deviceID uint, client shelly.Client) (jso
 
 	// Enhance with additional device metadata
 	enhancedConfig := map[string]interface{}{}
-	if unmarshalErr := json.Unmarshal(configData, &enhancedConfig); unmarshalErr != nil {
-		// If unmarshaling fails, create a basic structure
-		enhancedConfig = make(map[string]interface{})
+	// An answer without settings is no reading, so it does not replace the last one. A "null" leaves
+	// the map nil without an error.
+	if unmarshalErr := json.Unmarshal(configData, &enhancedConfig); unmarshalErr != nil || enhancedConfig == nil {
+		return nil, errors.New("the device answered without settings")
 	}
 
 	// Determine firmware version (Gen1 uses FW, Gen2+ uses Version)

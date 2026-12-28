@@ -181,8 +181,10 @@ func TestCheckDevices_TheListSaysWhatEachDeviceAnswered(t *testing.T) {
 		"127.0.0.1:4": silentDial,
 	})
 	sent := time.Now().Add(-48 * time.Hour)
-	for _, device := range []*database.Device{agrees, differs, drifted} {
-		sentAndRead(t, db, device.ID, sent, sent.Add(time.Hour), "another-name")
+	// The reading of before says the opposite of what a device answers now, so only the check's own
+	// read gives the difference asserted below.
+	for device, before := range map[*database.Device]string{agrees: "another-name", differs: "bulk-name", drifted: "another-name"} {
+		sentAndRead(t, db, device.ID, sent, sent.Add(time.Hour), before)
 	}
 	require.NoError(t, db.GetDB().Exec("UPDATE devices SET desired_config = ?, config_applied = ? WHERE id = ?",
 		`{"system":{"device":{"name":"bulk-name"}}}`, false, notSent.ID).Error)
@@ -247,6 +249,42 @@ func TestImportDeviceConfig_AReadBegunBeforeASendEndedDoesNotCount(t *testing.T)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	assert.Empty(t, listed(t, handler)[id].SettingsCheck)
+}
+
+// A device that answers its settings with nothing could not be read, and its last reading stays.
+func TestCheckDevices_AnAnswerWithoutSettingsKeepsTheLastReading(t *testing.T) {
+	handler, db := checkHandler(t)
+	// Gen1 answers null; Gen2 answers without a result.
+	gen1 := deviceAt(t, db, standIn(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/shelly" {
+			_, _ = w.Write([]byte(`{"type":"SHPLG-S","mac":"020000000061","auth":false,"fw":"1.14.0"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`null`))
+	}), "02:00:00:00:00:61")
+	gen2 := gen2At(t, db, standIn(t, func(w http.ResponseWriter, r *http.Request) {
+		var call struct {
+			Method string `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&call)
+		if call.Method == "Shelly.GetDeviceInfo" {
+			_, _ = w.Write([]byte(`{"id":1,"result":{"id":"shellyplus1","mac":"020000000062","gen":2,"model":"SNSW-001X16EU"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":1}`))
+	}), "02:00:00:00:00:62")
+	sent := time.Now().Add(-48 * time.Hour)
+	for _, device := range []*database.Device{gen1, gen2} {
+		sentAndRead(t, db, device.ID, sent, sent.Add(time.Hour), "another-name")
+	}
+
+	checkAll(t, handler)
+
+	got := listed(t, handler)
+	for _, device := range []*database.Device{gen1, gen2} {
+		assert.Equal(t, database.ProblemReadFailed, failedReason(got[device.ID]), "device %d", device.ID)
+		assert.Contains(t, string(got[device.ID].SettingsCheck), `"differs":1`, "device %d", device.ID)
+	}
 }
 
 // A search and a check never run at the same moment, and the refusal says which one runs.

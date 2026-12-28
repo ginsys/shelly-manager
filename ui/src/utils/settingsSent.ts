@@ -64,7 +64,7 @@ const FAILED: Record<SearchProblemReason, [string, string]> = {
   login_needed: ['Login needed', 'the device asks for a login and none is saved. Search for devices again with its password.'],
   login_refused: ['Login refused', 'the device refused the configured login.'],
   stored_login_refused: ['Saved login refused', "the device refused the saved login. Change it on the device's page."],
-  read_failed: ['Could not be read', 'the check could not read the settings. Open the device and read its settings to see why.'],
+  read_failed: ['Could not be read', 'the check could not read the settings. Open the device and read its settings; where that names no cause, see the server log.'],
   // Only a search meets this one.
   not_saved: ['Could not be read', 'the check could not read the settings.']
 }

@@ -39,7 +39,7 @@ func (s *ShellyService) runDeviceCheck(check *database.DeviceSearch, devices []d
 	defer end()
 
 	// The address is unique among the records and each record is read by one worker, so no address
-	// gets two requests at once.
+	// gets two requests of the check at once, unless addresses are moved while it runs.
 	logins := s.loginsToTry("", "")
 	queue := make(chan database.Device, len(devices))
 	for _, device := range devices {
