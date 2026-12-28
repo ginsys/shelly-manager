@@ -136,6 +136,9 @@ func SettingName(desired *DeviceConfiguration, path string) string {
 	NewConfigComparator().listDeviceOnly(reflect.ValueOf(desired), "", listed)
 
 	node := GetConfigurationSchema()
+	// The device's form has a light section that this schema lacks.
+	sections, _ := node["properties"].(map[string]interface{})
+	sections["light"] = getLightSchema()
 	keys := strings.Split(path, ".")
 	var names []string
 	for i, key := range keys {

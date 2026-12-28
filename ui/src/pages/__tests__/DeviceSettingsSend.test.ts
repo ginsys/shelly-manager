@@ -548,7 +548,7 @@ describe('what a send writes beside the changes (ginsys/shelly-manager#1067)', (
     const { wrapper } = await mountTab()
     await type(wrapper, 'mqtt.server', 'other.example')
 
-    expect(also(wrapper)).toBe('What else differs on the device is not known. Everything set here is sent.')
+    expect(also(wrapper)).toBe('What else differs on the device is not known. Everything set here that the device has is sent.')
     expect(at(wrapper, 'network-warning').text()).toContain('Wi-Fi settings set here are sent too.')
   })
 
@@ -559,7 +559,7 @@ describe('what a send writes beside the changes (ginsys/shelly-manager#1067)', (
 
     await press(wrapper, 'settings-read')
 
-    expect(also(wrapper)).toBe('What else differs on the device is not known. Everything set here is sent.')
+    expect(also(wrapper)).toBe('What else differs on the device is not known. Everything set here that the device has is sent.')
   })
 
   it('says that it is not known where the read after a send failed', async () => {

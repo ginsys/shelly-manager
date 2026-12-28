@@ -322,7 +322,7 @@ const along = computed(() => goesAlong(schema.value, store.comparison ?? null,
   changes.value.map((change) => change.path.replace(/#/g, '')), [overridesData.value, store.inherited ?? {}]))
 const NAMED = 5
 const alsoSent = computed(() => {
-  if (!comparisonKnown.value) return 'What else differs on the device is not known. Everything set here is sent.'
+  if (!comparisonKnown.value) return 'What else differs on the device is not known. Everything set here that the device has is sent.'
   const { names, unchecked } = along.value
   const more = names.length > NAMED ? `, and ${names.length - NAMED} more` : ''
   return [

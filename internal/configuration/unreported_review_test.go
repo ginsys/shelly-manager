@@ -56,6 +56,28 @@ func TestUnreported_ATimeServerObjectWithoutTheServerIsLeftOut(t *testing.T) {
 	assert.Equal(t, []string{"Time server"}, left.Settings)
 }
 
+// The refusal can name a leaf under the listed path.
+func TestUnreported_ATimeServerASendRefusesStaysADifference(t *testing.T) {
+	dev := newOldPlug()
+	svc, repo := newServiceWithDesiredName(t, "desk plug")
+	dev.settings["name"] = "desk plug"
+	setDesired(t, repo, &DeviceConfiguration{System: &SystemConfiguration{SNTP: &SNTPConfig{Server: "not a host"}}})
+
+	got, err := svc.VerifyDesiredConfig(context.Background(), 1, dev, "SHPLG-S")
+
+	require.NoError(t, err)
+	assert.False(t, got.Match)
+}
+
+func TestRefusedWriteLine_SaysTheFormsTitles(t *testing.T) {
+	for write, named := range map[string]string{
+		"lights[0].btn_type":  "Light 0 › Button Type",
+		"rollers[0].btn_type": SettingName(nil, "roller") + " › Button Type",
+	} {
+		assert.Equal(t, named+": the device did not confirm the write", RefusedWriteLine(write), write)
+	}
+}
+
 // A device that reports no mqtt object at all is no old MQTT firmware: the setting is sent.
 func TestUnreported_AnMQTTSettingWithoutAnMQTTObjectIsSent(t *testing.T) {
 	desired := &DeviceConfiguration{MQTT: &MQTTConfiguration{UpdatePeriod: IntPtr(30)}}
