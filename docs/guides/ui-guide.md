@@ -103,8 +103,9 @@ the page shown; **Columns** picks what the table shows.
 The **Saved settings** column says whether the settings saved in Shelly Manager were sent:
 
 - **Sent to device**: the last send of the saved settings was confirmed. It does not say what the device holds now: a
-  change made on the device itself is not seen here, and no **Send to device** is offered for it until something in its
-  saved settings changes.
+  change made on the device itself is not seen here. The **Settings** tab of the device offers **Send to device** where
+  its last reading differs. A device that does not have one of the settings is **Sent to device** too: everything it can
+  take was sent.
 - **Not sent yet**: no send of the saved settings is confirmed. A save of a template or of the device's own settings
   does this only where the device's merged settings change.
 - **None**: Shelly Manager has no saved settings for the device.
