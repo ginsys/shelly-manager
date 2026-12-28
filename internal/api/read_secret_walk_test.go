@@ -338,6 +338,7 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 		if !ok {
 			paths = []string{route.path}
 		}
+		assert.NotEmpty(t, paths, "GET %s has no path to read", route.template)
 		for _, path := range paths {
 			// The answer itself stays out of every message: it may hold a password.
 			var match mux.RouteMatch
