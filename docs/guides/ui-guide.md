@@ -291,7 +291,8 @@ password"). **Save and send to device** saves here and then sends. **Save only**
 device. **Discard** drops the changes. A save reads the saved settings again and is refused when they changed since the
 page read them; a password changed elsewhere cannot be seen. A refused save sends nothing.
 
-**Sending.** A send writes everything set here to the device, not only the changes. The bar names up to five other
+**Sending.** A send writes everything set here to the device, not only the changes, except a setting the device does
+not have (below). The bar names up to five other
 settings that differ on the device by its last reading and counts the rest, or says that this is not known. It warns
 where a change, or a setting that goes along, can cut the device off from Shelly Manager. The device never shows its
 Wi-Fi password, so a password set here is warned about only while something saved here was not sent yet, the device is

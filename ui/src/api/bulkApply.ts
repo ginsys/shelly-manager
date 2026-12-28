@@ -151,7 +151,11 @@ function applyMessage(entry: BulkApplyEntry): string {
   const cause = entry.reason?.split(';')[0].trim()
   // Where settings were left out, "written" could be false: there may have been nothing else to write.
   const said = consequence(entry.status, entry.stored)
-  const parts = [entry.not_sent ? said.replace('Written to the device and read back equal.', 'The other settings match.') : said]
+  const parts = [entry.not_sent
+    ? said
+      .replace('Written to the device and read back equal.', 'The other settings match.')
+      .replace('Written and read back, but not marked applied.', 'The other settings match, but the device is not marked applied.')
+    : said]
   if (cause) parts.push(`Cause: ${cause}.`)
   if (entry.failures?.length) parts.push(`Settings: ${entry.failures.join('; ')}.`)
   if (entry.not_sent) parts.push(notSentWords(entry.not_sent, true))

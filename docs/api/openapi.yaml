@@ -2030,8 +2030,8 @@ paths:
         configuration. It writes nothing to the device and removes no stored login.
         A read that finds the settings of the read before adds no history entry.
         A read that succeeds also stores the firmware version the device reports
-        on its record; `updated_at` moves only when the version differs, and a
-        failure to store it does not fail the read.
+        on its record; the firmware write moves `updated_at` only when the version
+        differs, and a failure to store it does not fail the read.
         A device that asks for a login and has none stored is tried with the
         configured login, which is saved when the device takes it.
         POST /api/v1/config/bulk-import does the same for each device it names.

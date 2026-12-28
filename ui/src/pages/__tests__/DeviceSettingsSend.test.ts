@@ -609,6 +609,15 @@ describe('settings the device does not have (ginsys/shelly-manager#1107)', () =>
     expect(at(wrapper, 'send-to-device').exists()).toBe(false)
   })
 
+  it('does not promise that a send writes everything set here', async () => {
+    leftOut()
+    comparison = { ...comparison!, differs: 1, lines: [line('mqtt.server', { state: 'differs', device: 'y' })] }
+    const { wrapper } = await mountTab()
+
+    expect(at(wrapper, 'send-writes').text()).toBe('Writes everything set here that this device has.')
+    expect(at(wrapper, 'settings-apply-will').text()).toContain('Send to device writes everything set here that this device has.')
+  })
+
   it('does not count them as settings a send writes unseen', async () => {
     leftOut()
     saved = { mqtt: { server: 'broker.example', port: 8883 } }
