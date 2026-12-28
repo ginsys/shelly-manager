@@ -279,7 +279,9 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
    sudo systemctl stop shelly-manager
    ```
 
-3. Point the link back at the old version and take its service file.
+3. Point the link back at the old version and take its service file. A release that does not know
+   `SHELLY_SECURITY_ADMIN_AUTH` needs an admin key: before you go back to one, write a key in
+   `SHELLY_SECURITY_ADMIN_API_KEY` in `/etc/shelly-manager/environment`.
 
    ```sh
    sudo ln -sfn shelly-manager_vX.Y.Z_linux_amd64 /opt/shelly-manager/current

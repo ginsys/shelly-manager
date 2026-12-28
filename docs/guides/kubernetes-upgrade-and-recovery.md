@@ -98,7 +98,9 @@ Changing to another database moves no data.
 ## Go back
 
 If the older version may still use the database, set the older tag, together with `images.server` and
-`images.agent` if you set them, and remove parameters that only the newer version knows. The older server checks
+`images.agent` if you set them, and remove parameters that only the newer version knows. A release that does not
+know `adminAuth` needs an admin key: before you go back to one, create `shelly-manager-keys`
+([Install](kubernetes.md#install), step 3). The older server checks
 this itself: where it may not use the database, it does not become ready. Then restore the backup you made before
 the upgrade. Everything written after it is lost.
 
