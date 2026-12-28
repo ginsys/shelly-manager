@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -211,9 +212,12 @@ func TestFitEveryDevice_WhatTwoDevicesCannotShare(t *testing.T) {
 	alone := every(`{"wifi":{"static_ip":{"ip":"192.0.2.20"}}}`)
 	assert.Equal(t, "address", refusing(t, alone, "wifi.static_ip.ip").Shared)
 
-	wired := refusing(t, every(`{"network":{"eth":{"ipv4mode":"static"}}}`), "network.eth.ipv4mode")
+	wired := refusing(t, every(`{"network":{"eth":{"ipv4mode":"static","ip":{"ip":"192.0.2.20"}}}}`), "network.eth.ipv4mode")
 	assert.Equal(t, "address", wired.Shared)
 	assert.True(t, wired.AllFirstGen)
+
+	// The static mode alone gives no address that two devices could share.
+	assert.Empty(t, refusing(t, every(`{"network":{"eth":{"ipv4mode":"static"}}}`), "network.eth.ipv4mode").Shared)
 
 	client := refusing(t, every(`{"mqtt":{"id":"porch"}}`), "mqtt.id")
 	assert.Equal(t, "client_id", client.Shared)
@@ -229,6 +233,98 @@ func TestFitEveryDevice_WhatTwoDevicesCannotShare(t *testing.T) {
 		fit := every(config)
 		require.NotNil(t, fit)
 		assert.True(t, fit.Fits, "%s: %+v", config, fit.Refused)
+	}
+}
+
+// Every place where apply refuses before its first write: the card says what the template alone
+// decides, and the guide names what hangs on the state of a device.
+func TestFitEveryDevice_EveryRefusalBeforeTheFirstWrite(t *testing.T) {
+	raw, err := os.ReadFile("../../docs/guides/ui-guide.md")
+	require.NoError(t, err)
+	guide := strings.Join(strings.Fields(string(raw)), " ")
+
+	mode := func(mode, settings string) string {
+		return `{"system":{"device":{"mode":"` + mode + `"}},` + settings + `}`
+	}
+	unordered := mode("white", `"light":{"lights":[{"id":1,"btn_reverse":true},{"id":0,"btn_reverse":true}]}`)
+	const firmware = "a setting that old firmware does not know"
+
+	for _, c := range []struct {
+		name, config string
+		// path is a row the card holds, with the second generation mark and a model it lists or not.
+		path, second, model, notModel string
+		// absent is a row the card does not hold.
+		absent string
+		fits   bool
+		// guide is what the guide says about a refusal that the card cannot know.
+		guide string
+	}{
+		{name: "first generation check", config: `{"auth":{"enable":true,"user":"admin"}}`,
+			path: "auth.pass", second: "every", model: "Shelly 1"},
+		{name: "second generation check", config: `{"mqtt":{"keep_alive":60}}`, path: "mqtt.keep_alive", second: "every"},
+		{name: "empty network name", config: `{"wifi":{"ssid":"","password":"made-up-secret"}}`,
+			path: "wifi.ssid", second: "every", absent: "wifi.password"},
+		{name: "color has one channel", config: mode("color", `"light":{"lights":[{"id":1,"default_state":"off"}]}`),
+			path: "light.lights.1.default_state", second: "some", model: "Shelly RGBW2"},
+		{name: "white has no effect", config: mode("white", `"light":{"lights":[{"id":0,"effect":1}]}`),
+			path: "light.lights.0.effect", second: "every", model: "Shelly RGBW2"},
+		{name: "white button on the first channel only", config: mode("white", `"light":{"lights":[{"id":1,"btn_type":"toggle"}]}`),
+			path: "light.lights.1.btn_type", second: "every", model: "Shelly RGBW2"},
+		{name: "light ids out of order", config: unordered,
+			path: "light.lights.1.btn_reverse", second: "every", notModel: "Shelly RGBW2"},
+		{name: "light ids out of order, the ids", config: unordered, path: "light.lights.1.id", model: "Shelly RGBW2"},
+		{name: "inputs of a roller", config: mode("roller", `"input":{"inputs":[{"id":0,"mode":"momentary"}]}`),
+			path: "input.inputs.0.mode", second: "some", model: "Shelly 2.5"},
+		{name: "leading edge", config: `{"dimming":{"leading_edge":true}}`,
+			path: "dimming.leading_edge", second: "every", model: "Shelly Dimmer", notModel: "Shelly Dimmer 2"},
+		{name: "a light the device does not report", config: `{"light":{"lights":[{"id":0}]}}`,
+			path: "light", second: "some", model: "Shelly 1", guide: "a part, input or light the device does not report"},
+		{name: "no cover profile", config: `{"roller":{"max_open_time":20}}`, path: "roller.max_open_time", second: "some",
+			guide: "the mode or profile the device is in"},
+		{name: "safety switch with two inputs", config: `{"roller":{"input_mode":"dual","safety_mode":"while_closing"}}`,
+			path: "roller.safety_mode", second: "every"},
+		{name: "two inputs with a safety switch", config: `{"roller":{"input_mode":"dual","safety_mode":"while_closing"}}`,
+			path: "roller.input_mode", second: "every"},
+		{name: "two inputs, safety switch off", config: `{"roller":{"input_mode":"dual","safety_mode":"disabled"}}`,
+			path: "roller.input_mode", second: "some"},
+		{name: "a static mode alone is passed on", config: `{"wifi":{"ipv4mode":"static"}}`, fits: true,
+			guide: "a static mode without an address"},
+		{name: "a new network without a password", guide: "moves a device to another network is refused without one"},
+		{name: "a login with a new network", guide: "a login change and a move to another network in one send"},
+		{name: "access point off", guide: `take "off" in one send`},
+		{name: "access point on", guide: `"On" needs a password`},
+		{name: "keys the firmware does not report", guide: firmware},
+		{name: "input wiring", guide: "the inputs and switches are wired another way"},
+		{name: "pulse mode of a Dimmer 2", guide: "a Dimmer 2 that has not detected its pulse mode"},
+		{name: "Ethernet", guide: "could cut Shelly Manager off"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.guide != "" {
+				assert.Contains(t, guide, c.guide)
+			}
+			if c.config == "" {
+				return
+			}
+			fit := every(c.config)
+			require.NotNil(t, fit)
+			assert.Equal(t, c.fits, fit.Fits, "refused: %+v", fit.Refused)
+			if c.absent != "" {
+				for _, r := range fit.Refused {
+					assert.NotEqual(t, c.absent, r.Path)
+				}
+			}
+			if c.path == "" {
+				return
+			}
+			got := refusing(t, fit, c.path)
+			assert.Equal(t, c.second, got.SecondGen)
+			if c.model != "" {
+				assert.Contains(t, got.Models, c.model)
+			}
+			if c.notModel != "" {
+				assert.NotContains(t, got.Models, c.notModel)
+			}
+		})
 	}
 }
 
