@@ -44,7 +44,7 @@ describe('the words of the Saved settings column', () => {
     expect(words({ read_at: ago(DAY), differs: 0 })).toEqual({
       text: 'In sync, checked 1 day ago',
       title: `${dated(DAY)}: the reading agreed with the saved settings. ` +
-        'Passwords, actions, switched-off values and settings the device lacks are not compared.'
+        'Passwords, actions, switched-off values and the settings that a send leaves out are not compared.'
     })
     expect(words({ read_at: ago(DAY + 1), differs: 0 })).toEqual({
       text: 'Sent to device, last checked 1 day ago',

@@ -491,8 +491,21 @@ func (r *GormConfigRepository) SetDevicePendingReboot(deviceID uint, pending boo
 // SetDeviceSettingsSentAt stores the time of the last send. It does not move updated_at: the
 // writes of config_applied beside it do that, and a second move would refuse more open edits.
 func (r *GormConfigRepository) SetDeviceSettingsSentAt(deviceID uint, at time.Time) error {
-	if err := r.db.Model(&DbDevice{}).Where("id = ?", deviceID).UpdateColumn("settings_sent_at", at).Error; err != nil {
+	res := r.db.Model(&DbDevice{}).Where("id = ?", deviceID).UpdateColumn("settings_sent_at", at)
+	if res.Error != nil {
+		return fmt.Errorf("failed to store the time of the send: %w", res.Error)
+	}
+	if res.RowsAffected > 0 {
+		return nil
+	}
+	// A device deleted meanwhile has no row: the time is not stored, so nothing may be sent. MySQL
+	// also reports no row where it already held this time.
+	held, err := deviceRowExists(r.db, "id = ?", deviceID)
+	if err != nil {
 		return fmt.Errorf("failed to store the time of the send: %w", err)
+	}
+	if !held {
+		return ErrDeviceNotFound
 	}
 	return nil
 }

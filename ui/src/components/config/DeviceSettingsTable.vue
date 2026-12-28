@@ -334,7 +334,7 @@ function showName(path: string) {
 
 const NAMED = 5
 const applyWill = computed(() => {
-  const all = `Send to device writes everything set here${notSent.value ? ' that this device has' : ''}.`
+  const all = 'Send to device writes everything set here that the device has.'
   const passwords = lines.value.some((line) => isPassword(line) && line.state !== 'not_set')
     ? ' Passwords set here are written too, although nobody can see whether they change.'
     : ''

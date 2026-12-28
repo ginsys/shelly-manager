@@ -113,7 +113,7 @@ func TestCheckKeptReadings_HasNoEntryWithoutAReadingOrASend(t *testing.T) {
 		device.ConfigApplied = false
 		assert.Nil(t, checkOf(t, service, device))
 	})
-	for _, none := range []string{"", "{}", "null"} {
+	for _, none := range []string{"", "{}", "null", "  ", "{ }", " null "} {
 		t.Run("no saved settings "+none, func(t *testing.T) {
 			service, _, db := newDriftService(t, none)
 			storeReading(t, db, keptGen1, "synced")
@@ -155,6 +155,33 @@ func TestCheckKeptReadings_SaysWhyNothingWasCompared(t *testing.T) {
 		assert.Equal(t, reasonDesired, got.Reason)
 		assert.Nil(t, got.ReadAt)
 	})
+}
+
+// The Settings tab reads the saved settings as a whole text, so the list compares no part of one.
+func TestCheckKeptReadings_ComparesNoPartOfATextThatDoesNotParse(t *testing.T) {
+	desired := wantedNames(t, "porch", "") + " x"
+	service, _, db := newDriftService(t, desired)
+	storeReading(t, db, keptGen1, "synced")
+
+	got := checkOf(t, service, listedDevice(desired))
+
+	require.NotNil(t, got)
+	assert.Equal(t, reasonDesired, got.Reason)
+	assert.Zero(t, got.Differs)
+}
+
+// A device that was deleted has no row to take the time, so the send must not go on.
+func TestSetDeviceSettingsSentAt_RefusesADeviceThatIsGone(t *testing.T) {
+	db := historyDB(t)
+	addHistoryDevice(t, db, 1, "{}", "{}")
+	repo := NewGormConfigRepository(db, nil)
+
+	require.NoError(t, repo.SetDeviceSettingsSentAt(1, readingTime))
+	assert.ErrorIs(t, repo.SetDeviceSettingsSentAt(99, readingTime), ErrDeviceNotFound)
+
+	// MySQL reports no changed row where the time was already stored.
+	zeroRowsAffected(t, db)
+	require.NoError(t, repo.SetDeviceSettingsSentAt(1, readingTime))
 }
 
 // "Agrees" needs one setting that was compared and found equal.

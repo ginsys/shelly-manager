@@ -76,13 +76,13 @@ let mounted: VueWrapper | null = null
 let host: HTMLElement | null = null
 
 // `append`, not `appendChild`: the global test setup mocks the latter.
-async function mountPage(items: Device[]) {
+async function mountPage(items: Device[], stubs: Record<string, unknown> = { DeviceSearch: Nothing }) {
   vi.mocked(listDevices).mockResolvedValue(answer(items))
   host = document.createElement('div')
   document.body.append(host)
   mounted = mount(DevicesPage, {
     attachTo: host,
-    global: { stubs: { BulkOperationsDialog: Nothing, DeviceSearch: Nothing, RouterLink: RouterLinkStub } }
+    global: { stubs: { BulkOperationsDialog: Nothing, RouterLink: RouterLinkStub, ...stubs } }
   })
   await flushPromises()
   return mounted
@@ -158,12 +158,16 @@ describe('Devices page: the Saved settings column', () => {
     expect(cells(w)[1].get('[data-to]').attributes('data-to')).toBe('/devices/2/settings')
   })
 
-  it('sends no request but the one for the list when it opens', async () => {
-    await mountPage([device(1, { settings_check: check(1) }), device(2)])
+  // GET /discover reads the state of the last search; only a POST starts one.
+  it('contacts no device when it opens: it reads the list and the state of the last search', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { success: true, data: { status: 'never', networks: [], configured_networks: [], problems: [] } } })
+
+    await mountPage([device(1, { settings_check: check(1) }), device(2)], {})
 
     expect(listDevices).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(api.get).mock.calls.map((call) => call[0])).toEqual(['/discover'])
     for (const call of [createDevice, updateDevice, deleteDevice, controlDevice]) expect(call).not.toHaveBeenCalled()
-    for (const method of [api.get, api.post, api.put, api.patch, api.delete]) expect(method).not.toHaveBeenCalled()
+    for (const method of [api.post, api.put, api.patch, api.delete]) expect(method).not.toHaveBeenCalled()
   })
 
   it('names the column under Columns as its header does', async () => {
@@ -237,10 +241,14 @@ describe('Devices page: the devices that still need their settings sent', () => 
     expect(line(w).text()).toContain('1 drifted')
     expect(line(w).text()).toContain('1 not sent yet')
     expect(driftedToggle(w).text()).toBe('Show only this one')
+    // The two buttons show the same words, so each names its group for a screen reader.
+    expect(driftedToggle(w).attributes('aria-label')).toBe('Show only this one: drifted')
+    expect(toggle(w).attributes('aria-label')).toBe('Show only this one: not sent yet')
 
     await driftedToggle(w).trigger('click')
     expect(names(w)).toEqual(['Dev 01'])
     expect(driftedToggle(w).text()).toBe('Show all devices')
+    expect(driftedToggle(w).attributes('aria-label')).toBeUndefined()
     expect(toggle(w).text()).toBe('Show only this one')
 
     // From one filter straight to the other.

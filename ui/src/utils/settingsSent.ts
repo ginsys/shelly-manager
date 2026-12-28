@@ -60,7 +60,7 @@ export function settingsWords(device: Device, now: number = Date.now()): { text:
         text: `In sync, checked ${ageOf(read, now)}`,
         title:
           `${date()}: the reading agreed with the saved settings. ` +
-          'Passwords, actions, switched-off values and settings the device lacks are not compared.'
+          'Passwords, actions, switched-off values and the settings that a send leaves out are not compared.'
       }
     case 'none':
       return { text: 'None', title: 'Shelly Manager has no saved settings for this device: there is nothing to send.' }

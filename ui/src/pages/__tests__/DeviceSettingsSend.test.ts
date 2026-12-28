@@ -615,7 +615,7 @@ describe('settings the device does not have (ginsys/shelly-manager#1107)', () =>
     const { wrapper } = await mountTab()
 
     expect(at(wrapper, 'send-writes').text()).toBe('Writes everything set here that the device has.')
-    expect(at(wrapper, 'settings-apply-will').text()).toContain('Send to device writes everything set here that this device has.')
+    expect(at(wrapper, 'settings-apply-will').text()).toContain('Send to device writes everything set here that the device has.')
   })
 
   it('does not count them as settings a send writes unseen', async () => {
@@ -634,7 +634,7 @@ describe('settings the device does not have (ginsys/shelly-manager#1107)', () =>
     expect(at(wrapper, 'send-to-device').attributes('disabled')).toBeUndefined()
     expect(at(wrapper, 'send-writes').text()).toBe('Writes everything set here that the device has.')
     expect(at(wrapper, 'send-network-warning').text()).toContain('This changes how the device joins your network.')
-    expect(at(wrapper, 'settings-apply-will').text()).toContain('Send to device writes everything set here.')
+    expect(at(wrapper, 'settings-apply-will').text()).toContain('Send to device writes everything set here that the device has.')
   })
 
   it('warns of a saved Wi-Fi password where another setting differs and nothing is pending', async () => {

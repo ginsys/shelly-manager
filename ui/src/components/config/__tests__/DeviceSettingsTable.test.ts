@@ -239,7 +239,7 @@ describe('DeviceSettingsTable', () => {
     expect(group(failed, 'mqtt').text()).toContain('2 settings')
     expect(failed.text()).not.toContain('nothing set here')
     const none = await table(null, { applyOffered: true })
-    expect(none.get('[data-testid="settings-apply-will"]').text()).toContain('Send to device writes everything set here.')
+    expect(none.get('[data-testid="settings-apply-will"]').text()).toContain('Send to device writes everything set here that the device has.')
     expect(none.text()).not.toContain('nothing set here')
   })
 

@@ -116,7 +116,8 @@ the device showed:
 
 A check is a reading that Shelly Manager stored: a search, a read on the page of one device or a Bulk Import makes one.
 Only a reading made after the last send counts. The list itself reads no device, so a change made on a device shows only
-after the next reading. Passwords, actions, switched-off values and settings that the device lacks are not compared.
+after the next reading. Passwords, actions, switched-off values and the settings that a send leaves out are not
+compared.
 
 Above the table, a line says how many devices are **not sent yet** and how many are **drifted**, each with **Show only
 these**, or **Show only this one** where it is one. The button clears the search box, so the list holds every device that
