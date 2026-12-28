@@ -235,8 +235,9 @@ a `failures` list. **The reason and the failures name the setting, never the dev
 and never a value.** Two things follow from section 2.3. The new route must not copy the
 `entry.Error = err.Error()` line of `runBulkConfig`, because a device error can echo a secret. And it
 cannot reuse `applyFailureMessages` as it is, because that function prints values for read-back
-differences; the route needs a small formatter that gives the setting path only. Each entry also says
-whether the overrides were stored (`stored`), which 4.4 needs.
+differences; the route needs a small formatter that gives the setting only, by its name. Each entry also
+says whether the overrides were stored (`stored`), which 4.4 needs, and in `not_sent` the Gen1 settings
+left out because the device does not report them.
 
 How the per-device route reports each case, and how the bulk entry maps it. A write the device
 refused and a read-back difference are *results*: the per-device route answers 200 with them in

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ const (
 const (
 	WhyNotInReading = "not_in_reading" // a read of the device does not ask for this setting
 	WhyNotOnDevice  = "not_on_device"  // the device has no such channel or section
+	WhyNotReported  = "not_reported"   // the device's firmware lacks it, so a send leaves it out
 )
 
 // KeptComparison is the desired configuration of a device against its last reading.
@@ -37,6 +39,8 @@ type KeptComparison struct {
 	Reason  string           `json:"reason,omitempty"`
 	Differs int              `json:"differs"`
 	Lines   []ComparisonLine `json:"lines"`
+	// NotSent names the settings a Gen1 device does not report, which a send leaves out.
+	NotSent *NotSent `json:"not_sent,omitempty"`
 }
 
 // ComparisonLine is one setting, or one channel or section that the device does not have.
@@ -184,7 +188,8 @@ func (s *Service) compareReading(answer *KeptComparison, desired *DeviceConfigur
 	compared := *comparableSettings(desired)
 	compared.Actions = nil
 	imported.Actions = nil
-	result := NewConfigVerifier(converter, s.logger).compareRead(&compared, imported, raw, deviceType)
+	result, notSent := NewConfigVerifier(converter, s.logger).compareRead(&compared, imported, raw, deviceType, nil)
+	answer.NotSent = notSent.Named()
 
 	listed, onDevice := map[string]bool{}, map[string]int{}
 	for _, value := range result.values {
@@ -218,6 +223,12 @@ func (s *Service) compareReading(answer *KeptComparison, desired *DeviceConfigur
 		}
 		if strings.HasPrefix(line.Path, "actions.") {
 			line.Why = WhyNotInReading
+		}
+		// system.sntp is left out as a whole section, so its server line lies under the path.
+		if slices.ContainsFunc(notSent.paths, func(path string) bool {
+			return line.Path == path || strings.HasPrefix(line.Path, path+".")
+		}) {
+			line.Why = WhyNotReported
 		}
 		if at, ok := onDevice[line.Path]; ok {
 			line.Device = answer.Lines[at].Device

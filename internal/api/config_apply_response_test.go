@@ -56,6 +56,6 @@ func TestConfigApplyResponse_ALostLoginAnswerIsAWarningNotAFailureText(t *testin
 		},
 	})
 
-	assert.Equal(t, []string{"auth: the device refused the write"}, resp.Failures)
+	assert.Equal(t, []string{"Authentication: the device did not confirm the write"}, resp.Failures)
 	assert.Equal(t, []string{warning}, resp.Warnings)
 }

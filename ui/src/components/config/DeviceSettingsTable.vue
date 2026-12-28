@@ -20,6 +20,7 @@
     <p v-if="schemaFailed" class="failed" role="alert">The list of settings could not be loaded. Press Read again to try again.</p>
     <p v-if="note" class="will" role="status">{{ note }}</p>
     <p v-if="readError" class="failed" role="alert" data-testid="settings-read-error">{{ readError }}</p>
+    <p v-if="notSent && !readBusy" class="will" data-testid="settings-not-sent">{{ notSent }}</p>
     <p v-if="applyOffered" class="will" data-testid="settings-apply-will">{{ applyWill }}</p>
 
     <table v-if="groups.length > 0">
@@ -89,7 +90,7 @@
               </template>
             </td>
             <td data-cell="device">{{ readBusy ? '—' : deviceText(row) }}</td>
-            <td data-cell="state" :class="{ warn: unsaved(row) || (!readBusy && row.state === 'differs') }">{{ unsaved(row) ? 'Not saved' : readBusy || row.holder ? '—' : STATE_WORDS[row.state] }}</td>
+            <td data-cell="state" :class="{ warn: unsaved(row) || (!readBusy && row.state === 'differs') }">{{ unsaved(row) ? 'Not saved' : readBusy || row.holder ? '—' : stateWords(row) }}</td>
           </tr>
         </template>
       </tbody>
@@ -117,8 +118,9 @@ import {
   getAt, isIPv6Literal, isSettings, pathKey, sameValue, SAVED_SECRET_MASK, setAt, sourceKey, type ConfigBody, type ConfigPath,
 } from '@/utils/config-form'
 import { CHECKING, differsWords, verdict } from '@/utils/differences'
+import { notSentWords } from '@/utils/notSent'
 import {
-  ALSO_REPORTED, allChannelsLimit, groupState, isChannelLimit, isPassword, isSetHere, STATE_WORDS, tableGroups, valueText,
+  ALSO_REPORTED, allChannelsLimit, groupState, isChannelLimit, isNotSent, isPassword, isSetHere, STATE_WORDS, tableGroups, valueText,
   type TableGroup, type TableRow,
 } from '@/utils/settingsTable'
 
@@ -276,9 +278,12 @@ function deviceText(row: TableRow): string {
   if (isPassword(row.line)) return 'The device never shows it'
   if (row.line?.why === 'not_on_device') return 'Not on the device'
   if (row.line?.why === 'not_in_reading') return 'Not in the reading'
+  if (isNotSent(row)) return 'Not on this device'
   if (shown.value && !shown.value.read_at) return 'Not read yet'
   return valueText(row.line?.device)
 }
+const stateWords = (row: TableRow) => (isNotSent(row) ? 'Not sent' : STATE_WORDS[row.state])
+const notSent = computed(() => notSentWords(shown.value?.not_sent, false))
 
 const groups = computed(() =>
   tableGroups(

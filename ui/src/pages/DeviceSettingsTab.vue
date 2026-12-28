@@ -2,14 +2,14 @@
   <div class="tab" data-testid="tab-settings">
     <div class="toolbar">
       <div class="spacer" />
-      <span v-if="store.status?.pending_changes && !sending && (changed || deviceBeingRead)" class="why" data-testid="apply-off-why">
+      <span v-if="sendOffered && !sending && (changed || deviceBeingRead)" class="why" data-testid="apply-off-why">
         {{ changed ? 'Save or discard your changes first.' : 'Send to device is off until the read of the device is done.' }}
       </span>
-      <span v-else-if="store.status?.pending_changes && !changed" class="writes" data-testid="send-writes">
+      <span v-else-if="sendOffered && !changed" class="writes" data-testid="send-writes">
         Writes everything set here to the device.
       </span>
       <button
-        v-if="store.status?.pending_changes"
+        v-if="sendOffered"
         class="btn primary"
         data-testid="send-to-device"
         @click="handleSend"
@@ -19,7 +19,7 @@
         Send to device
       </button>
     </div>
-    <p v-if="store.status?.pending_changes && !changed && networkWarning" class="warn" data-testid="send-network-warning">
+    <p v-if="sendOffered && !changed && networkWarning" class="warn" data-testid="send-network-warning">
       {{ networkWarning }}
     </p>
 
@@ -48,7 +48,7 @@
       :comparison="store.comparison"
       :not-read="notRead"
       :extra="readingExtra"
-      :apply-offered="!!store.status?.pending_changes"
+      :apply-offered="sendOffered"
       :note="shownAfterApply?.note"
       :read-busy="!!lastRead?.busy || !!shownAfterApply?.busy || store.comparing > 0"
       :read-error="lastRead?.failed ? lastRead.reason : undefined"
@@ -314,6 +314,10 @@ const savedText = computed(() => {
 // and read after the last send.
 const comparisonKnown = computed(() => !deviceBeingRead.value && !!store.comparison?.read_at &&
   !store.comparison.reason && !shownAfterApply.value && !lastRead.value?.failed)
+// A send is offered while something saved here was not sent, and where the device is known to differ: a send
+// that left settings out ends with nothing pending, and the device may still drift from the rest.
+const sendOffered = computed(() => !!store.status?.pending_changes ||
+  (comparisonKnown.value && (store.comparison?.differs ?? 0) > 0))
 const along = computed(() => goesAlong(schema.value, store.comparison ?? null,
   changes.value.map((change) => change.path.replace(/#/g, '')), [overridesData.value, store.inherited ?? {}]))
 const NAMED = 5
@@ -339,10 +343,11 @@ const networkWarning = computed(() => {
   const wifiSetHere = [overridesData.value, store.inherited]
     .some((body) => Object.keys(body?.wifi ?? {}).some((key) => joinsNetwork({ path: `wifi.${key}` })))
   // The device never shows its Wi-Fi password, so a password set here can never be compared. It can be a new
-  // one only while something saved here was not sent yet: without that, the device already took it.
+  // one only while something saved here was not sent yet: without that, the device already took it. Where the
+  // device differs, a send is offered anyway and writes the password again.
   const passwordSet = [overridesData.value, store.inherited].some((body) => Object.keys(body?.wifi ?? {}).includes('password'))
   const unsure = comparisonKnown.value
-    ? passwordSet && store.status?.pending_changes !== false
+    ? passwordSet && (store.status?.pending_changes !== false || sendOffered.value)
     : wifiSetHere
   return unsure ? `Wi-Fi settings set here are sent too. ${CUT_OFF}` : ''
 })

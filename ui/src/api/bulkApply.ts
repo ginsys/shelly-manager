@@ -1,5 +1,7 @@
 import { ref } from 'vue'
 import api from './client'
+import type { NotSent } from './configNew'
+import { notSentWords } from '@/utils/notSent'
 import type { APIResponse } from './types'
 import type { BulkRequest, BulkTone, BulkView } from './bulk'
 
@@ -43,6 +45,7 @@ export interface BulkApplyEntry {
   reason?: string
   // Setting paths only.
   failures?: string[]
+  not_sent?: NotSent
   requires_reboot: boolean
 }
 
@@ -146,9 +149,12 @@ function consequence(status: BulkApplyStatus, stored: boolean | null): string {
 function applyMessage(entry: BulkApplyEntry): string {
   // The route puts the cause first and the consequence after a `;`: the consequence is said above.
   const cause = entry.reason?.split(';')[0].trim()
-  const parts = [consequence(entry.status, entry.stored)]
+  // Where settings were left out, "written" could be false: there may have been nothing else to write.
+  const said = consequence(entry.status, entry.stored)
+  const parts = [entry.not_sent ? said.replace('Written to the device and read back equal.', 'The other settings match.') : said]
   if (cause) parts.push(`Cause: ${cause}.`)
   if (entry.failures?.length) parts.push(`Settings: ${entry.failures.join('; ')}.`)
+  if (entry.not_sent) parts.push(notSentWords(entry.not_sent, true))
   if (entry.requires_reboot) parts.push('This change requires the device to restart.')
   return parts.join(' ')
 }
