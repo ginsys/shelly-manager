@@ -694,16 +694,6 @@ components:
       required:
         - template_id
 
-    PreviewTemplateRequest:
-      type: object
-      properties:
-        template:
-          type: string
-        variables:
-          type: object
-      required:
-        - template
-
     # Drift Models
     ConfigDrift:
       type: object
@@ -2969,6 +2959,18 @@ paths:
       responses:
         '200':
           description: data.template, without saved passwords
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          template:
+                            $ref: '#/components/schemas/ConfigTemplate'
         '404':
           description: No template has this id
 
@@ -2998,6 +3000,20 @@ paths:
       responses:
         '200':
           description: data.template and data.affected_devices
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          template:
+                            $ref: '#/components/schemas/ConfigTemplate'
+                          affected_devices:
+                            type: integer
         '400':
           description: A setting the template cannot hold
         '404':
@@ -3147,55 +3163,6 @@ paths:
           description: Not exactly one of template_id and device_id, or not a number
         '404':
           description: No template or no device has this id
-
-  /api/v1/configuration/preview-template:
-    post:
-      tags: [Templates]
-      summary: Preview template rendering
-      operationId: previewTemplate
-      security:
-        - BearerAuth: []
-        - ApiKeyAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PreviewTemplateRequest'
-      responses:
-        '200':
-          description: Template preview
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIResponse'
-
-  /api/v1/configuration/validate-template:
-    post:
-      tags: [Templates]
-      summary: Validate template syntax
-      operationId: validateTemplate
-      security:
-        - BearerAuth: []
-        - ApiKeyAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                template:
-                  type: string
-              required:
-                - template
-      responses:
-        '200':
-          description: Validation result
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIResponse'
 
   # Drift Detection Endpoints
   /api/v1/config/drift-schedules:
