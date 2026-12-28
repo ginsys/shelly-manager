@@ -17,6 +17,7 @@ type mockRepository struct {
 	deviceTags     map[uint][]string
 	tagDevices     map[string][]uint
 	nextTemplateID uint
+	baseTemplateID uint
 	createErr      error
 	getErr         error
 	updateErr      error
@@ -81,6 +82,21 @@ func (m *mockRepository) DeleteTemplate(id uint) error {
 		return ErrTemplateNotFound
 	}
 	delete(m.templates, id)
+	return m.ClearBaseTemplate(id)
+}
+
+func (m *mockRepository) BaseTemplateID() (uint, error) { return m.baseTemplateID, nil }
+
+func (m *mockRepository) SetBaseTemplate(id uint) (uint, error) {
+	previous := m.baseTemplateID
+	m.baseTemplateID = id
+	return previous, nil
+}
+
+func (m *mockRepository) ClearBaseTemplate(id uint) error {
+	if m.baseTemplateID == id {
+		m.baseTemplateID = 0
+	}
 	return nil
 }
 

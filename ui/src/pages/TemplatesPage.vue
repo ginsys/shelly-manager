@@ -51,7 +51,7 @@
         <tbody>
           <tr v-for="template in store.filteredTemplates" :key="template.id">
             <td>
-              <router-link :to="`/templates/${template.id}`" class="link">{{ template.name }}</router-link>
+              <router-link :to="`/templates/${template.id}`" class="link">{{ template.name }}</router-link> <span v-if="template.base_template" class="pill">Base template</span>
             </td>
             <td><span class="pill">{{ template.scope }}</span></td>
             <td><span class="pill">{{ template.device_type || '-' }}</span></td>
@@ -385,7 +385,8 @@ async function handleSave() {
 
 async function handleDelete(id: number) {
   if (busy.value) return
-  if (!confirm('Delete this template? This will fail if assigned to devices.')) return
+  const marked = store.filteredTemplates.find(t => t.id === id)?.base_template ? ' It is the base template.' : ''
+  if (!confirm(`Delete this template?${marked} This will fail if assigned to devices.`)) return
 
   clearActionError()
   try {

@@ -135,6 +135,10 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 	// A send refuses a light the device does not report, also for an entry that holds only its id.
 	if desired.Light != nil {
 		for i := range desired.Light.Lights {
+			// A negative number is refused as such, on its id: no second row for the entry.
+			if desired.Light.Lights[i].ID < 0 {
+				continue
+			}
 			light := byChannel(fmt.Sprintf("light.lights.%d", i), channels)
 			if !slices.ContainsFunc(held, func(setting string) bool {
 				return strings.HasPrefix(setting, light+".") && setting != light+".id"

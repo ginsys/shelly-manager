@@ -59,7 +59,16 @@ var upgradeSteps = func() []upgradeStep {
 		{number: 7, name: "last device search", run: createDeviceSearch},
 		// needs stays 0: an older server leaves the column alone.
 		{number: 8, name: "time of the last send", run: createSettingsSentAt},
+		// needs stays 0: an older server only leaves the table alone. A template it deletes can
+		// leave its row behind, which reads as no mark.
+		{number: 9, name: "base template", run: createBaseTemplate},
 	}
+}
+
+// createBaseTemplate is step 9: the row that names the base template. Step 1 builds its table on a
+// new database.
+func createBaseTemplate(db *gorm.DB, _ *logging.Logger) error {
+	return provider.SealOperationError(db.AutoMigrate(&configuration.BaseTemplateMark{}))
 }
 
 // createSettingsSentAt is step 8: the column of the time of the last send. A device that is marked

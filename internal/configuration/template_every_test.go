@@ -285,6 +285,8 @@ func TestFitEveryDevice_EveryRefusalBeforeTheFirstWrite(t *testing.T) {
 			path: "light.lights.0", second: "some", label: "Item 0"},
 		{name: "a light with only its id beside one with a setting", config: `{"light":{"lights":[{"id":0,"default_state":"off"},{"id":1}]}}`,
 			path: "light.lights.1", second: "some", label: "Item 1"},
+		{name: "a light with a negative number has one row", config: `{"light":{"lights":[{"id":-1}]}}`,
+			path: "light.lights.-1.id", second: "every", absent: "light.lights.-1"},
 		{name: "no cover profile", config: `{"roller":{"max_open_time":20}}`, path: "roller.max_open_time", second: "some",
 			guide: "the mode or profile the device is in"},
 		{name: "safety switch with two inputs", config: `{"roller":{"input_mode":"dual","safety_mode":"while_closing"}}`,

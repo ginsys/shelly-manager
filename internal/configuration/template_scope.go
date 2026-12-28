@@ -12,11 +12,10 @@ const (
 // invariant: the scope must be one of the three known values, and a device-type
 // scope must name a concrete device type.
 //
-// Every writer of the table calls this — ConfigurationService (the repository
-// path), Service.CreateTemplate/UpdateTemplate (the legacy path) and the
-// upgrade preflight in internal/database/migrations.go. Keeping them on one
-// rule is what stops the API from writing rows that the next startup refuses to
-// migrate; see issue #275.
+// ConfigurationService, the import in internal/sync and the upgrade preflight
+// in internal/database/migrations.go call this. Keeping them on one rule is what
+// stops a writer from storing rows that the next startup refuses to migrate; see
+// issue #275.
 func ValidateTemplateScope(scope, deviceType string) error {
 	switch scope {
 	case ScopeGlobal, ScopeGroup:

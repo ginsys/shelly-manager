@@ -196,14 +196,20 @@ func templateCreatedAt(db *gorm.DB, id uint) (time.Time, error) {
 }
 
 func (r *GormConfigRepository) DeleteTemplate(id uint) error {
-	result := r.db.Delete(&DbConfigTemplate{}, id)
-	if result.Error != nil {
-		return fmt.Errorf("failed to delete template: %w", result.Error)
-	}
-	if result.RowsAffected == 0 {
-		return ErrTemplateNotFound
-	}
-	return nil
+	// One transaction, so that the base template mark never names a deleted template.
+	return provider.RepeatTransaction(r.db, func(tx *gorm.DB) error {
+		result := tx.Delete(&DbConfigTemplate{}, id)
+		if result.Error != nil {
+			return fmt.Errorf("failed to delete template: %w", result.Error)
+		}
+		if result.RowsAffected == 0 {
+			return ErrTemplateNotFound
+		}
+		if err := clearBaseTemplate(tx, id); err != nil {
+			return fmt.Errorf("failed to delete the base template mark: %w", err)
+		}
+		return nil
+	})
 }
 
 func (r *GormConfigRepository) ListTemplates() ([]ServiceConfigTemplate, error) {
