@@ -384,6 +384,10 @@ func (a *ConfigApplier) applyMQTTSettings(ctx context.Context, client ShellyClie
 	}
 
 	if err := client.SetConfig(ctx, form); err != nil {
+		// A device can echo what it was sent, and the caller logs the returned error.
+		if _, carried := form["mqtt_pass"]; carried {
+			err = &withheldError{cause: err, carried: "the MQTT password"}
+		}
 		// Value names the keys only: the form can hold the broker password.
 		result.Failures = append(result.Failures, ApplyFailure{
 			Path:  "mqtt",
@@ -480,13 +484,6 @@ type redactedError struct {
 func (e *redactedError) Error() string { return e.msg }
 func (e *redactedError) Unwrap() error { return e.err }
 
-func redact(err error, secret string) error {
-	if secret == "" || !strings.Contains(err.Error(), secret) {
-		return err
-	}
-	return &redactedError{msg: strings.ReplaceAll(err.Error(), secret, "***"), err: err}
-}
-
 // applyLoginSettings writes the login with POST /settings/login, never as part of POST /settings.
 // The device never returns the password, so verify cannot confirm it. A rejected write returns
 // the error with the password removed, and records no login change.
@@ -523,7 +520,9 @@ func (a *ConfigApplier) applyLoginSettings(ctx context.Context, client ShellyCli
 		err = loginClient.ResetAuth(ctx)
 	}
 	if err != nil {
-		err = redact(err, password)
+		if enabled && password != "" {
+			err = &withheldError{cause: err, carried: "the device login password"}
+		}
 		failure.Error = err.Error()
 		result.Failures = append(result.Failures, failure)
 		result.FailedCount += len(login)

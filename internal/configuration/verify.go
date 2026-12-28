@@ -162,10 +162,16 @@ func comparableSettings(desired *DeviceConfiguration) *DeviceConfiguration {
 
 // compareRead compares settings from comparableSettings with what the device answered. Verify and
 // the table of the settings both compare through it. A Gen1 setting the device does not report is
-// not compared, and is returned; sent narrows that as for withoutUnreported.
+// not compared, and is returned; sent narrows that as for withoutUnreported. With no send behind it,
+// a setting that a send would refuse is compared.
 func (v *ConfigVerifier) compareRead(settings, imported *DeviceConfiguration, raw json.RawMessage, deviceType string, sent *NotSent) (*CompareResult, NotSent) {
 	var left NotSent
 	if _, gen1 := v.converter.(*Gen1Converter); gen1 {
+		if sent == nil && settings != nil {
+			if refused, err := unsupportedApplySettings(v.converter, settings, deviceType, true); err == nil {
+				sent = unreportedExcept(refused)
+			}
+		}
 		settings, left = withoutUnreported(settings, raw, sent)
 	}
 	wanted := comparableChannelMaxPower(comparableDesired(settings), raw, deviceType)

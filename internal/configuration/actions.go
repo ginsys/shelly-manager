@@ -345,12 +345,15 @@ func failActionEntry(result *ApplyResult, position int, entry ActionConfig, mess
 	}
 }
 
-// withheldError replaces the text of a device error that may echo a URL. The cause stays reachable
-// for errors.Is, so an authentication failure is still told apart.
-type withheldError struct{ cause error }
+// withheldError replaces the text of a device error that may echo what the request carried. The
+// cause stays reachable for errors.Is, so an authentication failure is still told apart.
+type withheldError struct {
+	cause   error
+	carried string
+}
 
 func (e *withheldError) Error() string {
-	return "the device answer is withheld because the request carried action URLs"
+	return "the device answer is withheld because the request carried " + e.carried
 }
 
 func (e *withheldError) Unwrap() error { return e.cause }
@@ -362,7 +365,7 @@ func hideActionURLs(err error, entry ActionConfig) error {
 	if entry.SecretURLs == nil || !slices.ContainsFunc(*entry.SecretURLs, func(u string) bool { return u != "" }) {
 		return err
 	}
-	return &withheldError{cause: err}
+	return &withheldError{cause: err, carried: "action URLs"}
 }
 
 // applyActionSettings writes each listed action with POST /settings/actions and reads it back with

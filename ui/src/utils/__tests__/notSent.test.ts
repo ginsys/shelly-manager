@@ -53,4 +53,12 @@ describe('settings the device does not have (ginsys/shelly-manager#1107)', () =>
     // Not "written": where nothing else is set, nothing was.
     expect(view.rows[0].message).toBe(`The other settings match. ${AFTER}`)
   })
+
+  it('claims no write on a pending bulk entry either', () => {
+    const row = { device_id: 1, status: 'pending' as const, stored: true, requires_reboot: false, not_sent: THREE }
+    const view = applyViewOf({ total: 1, applied: 0, pending: 1, unconfirmed: 0, refused: 0, failed: 0, skipped: 0, results: [row] })
+
+    expect(view.rows[0].message).toBe(
+      `The other settings match, but the device is not marked applied. The new settings are stored and the device stays pending. ${AFTER}`)
+  })
 })

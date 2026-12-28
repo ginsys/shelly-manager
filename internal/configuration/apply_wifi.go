@@ -131,7 +131,7 @@ func unreadWiFiKeys(live json.RawMessage, haveLive bool, readErr error, apiConfi
 		return fmt.Errorf("could not read the device's settings, nothing was written: %w", readErr)
 	}
 	if readingOf(live) == nil {
-		return errors.New("the device's answer holds no settings, nothing was written")
+		return fmt.Errorf("%w: wifi: the device's answer holds no settings, so nothing was written", ErrUnsupportedSettings)
 	}
 	return nil
 }
@@ -214,9 +214,10 @@ func (a *ConfigApplier) applyWiFiSettings(ctx context.Context, client ShellyClie
 			continue
 		}
 		if err := route.write(ctx, route.form); err != nil {
-			// The caller logs the returned error, so the returned one is redacted too.
-			secret, _ := route.form["key"].(string)
-			err = redact(err, secret)
+			// A device can echo what it was sent, and the caller logs the returned error.
+			if secret, _ := route.form["key"].(string); secret != "" {
+				err = &withheldError{cause: err, carried: "the Wi-Fi password"}
+			}
 			if route.section == "wifi_sta" && networkChanged && !deviceAnswered(err) {
 				// No answer is not a refusal: the device may have applied the new network and left
 				// this address before it replied. Read it back; silence there is unconfirmed.

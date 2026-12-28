@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,14 +25,51 @@ var writtenAs = map[string]string{
 	"led_power_disable": "led.power_indication", "led_status_disable": "led.network_indication",
 	"ap_roaming_enabled": "wifi.roam_enable", "ap_roaming_threshold": "wifi.roam_threshold",
 	"wifirecovery_reboot_enabled": "wifi.recovery_reboot",
+	"wifi_sta.enabled":            "wifi.enable", "wifi_sta.ssid": "wifi.ssid", "wifi_sta.key": "wifi.password",
+	"wifi_sta.ipv4_method": "wifi.ipv4mode", "wifi_sta.ip": "wifi.static_ip.ip",
+	"wifi_sta.netmask": "wifi.static_ip.netmask", "wifi_sta.gateway": "wifi.static_ip.gw",
+	"wifi_sta.dns": "wifi.static_ip.nameserver", "wifi_ap.enabled": "wifi.ap.enable", "wifi_ap.key": "wifi.ap.pass",
+	"night_mode.enabled": "dimming.night_mode", "night_mode.brightness": "dimming.night_mode_brightness",
+	"night_mode.start_time": "dimming.night_mode_start", "night_mode.end_time": "dimming.night_mode_end",
+	"warm_up.enabled": "dimming.warmup_enabled", "warm_up.brightness": "dimming.warmup_brightness",
+	"warm_up.time": "dimming.warmup_time", "min_brightness": "dimming.min_brightness",
+	"fade_rate": "dimming.fade_rate", "transition": "dimming.transition",
+	"zcross_debounce": "dimming.zcross_debounce", "pulse_mode": "dimming.leading_edge",
+}
+
+// channelWrite is the path of a write to one channel, such as "relays[1].auto_off".
+var channelWrite = regexp.MustCompile(`^(relays|lights|inputs|rollers)\[(\d+)\]\.(\w+)$`)
+
+// channelKeys are the device keys that the form names otherwise.
+var channelKeys = map[string]string{
+	"inputs.btn_type": "mode", "inputs.btn_reverse": "inverted",
+	"rollers.maxtime_open": "max_open_time", "rollers.maxtime_close": "max_close_time",
+	"rollers.swap": "motor_direction", "rollers.btn_type": "button_type", "rollers.btn_reverse": "button_reverse",
+}
+
+// formPath is the setting a refused write stands for, as the forms know it.
+func formPath(path string) string {
+	if setting, ok := writtenAs[path]; ok {
+		return setting
+	}
+	m := channelWrite.FindStringSubmatch(path)
+	if m == nil {
+		return path
+	}
+	section, channel, key := m[1], m[2], m[3]
+	if renamed, ok := channelKeys[section+"."+key]; ok {
+		key = renamed
+	}
+	if section == "rollers" { // the form holds one roller
+		return "roller." + key
+	}
+	one := strings.TrimSuffix(section, "s")
+	return one + "." + section + "." + channel + "." + key
 }
 
 // RefusedWriteLine says that the device did not confirm the write of an ApplyFailure.Path.
 func RefusedWriteLine(path string) string {
-	if setting, ok := writtenAs[path]; ok {
-		path = setting
-	}
-	return SettingName(nil, path) + ": the device did not confirm the write"
+	return SettingName(nil, formPath(path)) + ": the device did not confirm the write"
 }
 
 // DifferenceLines says what a read-back difference is: one line, or one for each setting of a

@@ -47,7 +47,7 @@ var unreportedSettings = []unreportedSetting{
 	{path: "coiot.enable", name: "Enable CoIoT", key: "coiot.enabled", whole: "CoIoT"},
 	{path: "coiot.update_period", name: "CoIoT update period", key: "coiot.update_period", whole: "CoIoT"},
 	{path: "coiot.peer", name: "CoIoT peer", key: "coiot.peer", whole: "CoIoT"},
-	{path: "system.sntp", name: "Time server", key: "sntp"},
+	{path: "system.sntp", name: "Time server", key: "sntp.server"},
 	{path: "mqtt.clean_session", name: "MQTT clean session", key: "mqtt.clean_session", inObject: true},
 	{path: "mqtt.keep_alive", name: "MQTT keep alive", key: "mqtt.keep_alive", inObject: true},
 	{path: "mqtt.update_period", name: "MQTT update period", key: "mqtt.update_period", inObject: true},
@@ -105,7 +105,8 @@ func withoutUnreported(desired *DeviceConfiguration, raw json.RawMessage, only *
 }
 
 // readingOf is the device's settings in raw, or nil when raw holds none. A stored reading carries
-// _metadata and device_info, which are not settings the device reported.
+// _metadata and device_info, which are not settings the device reported, and an answer of only the
+// firmware version holds none either.
 func readingOf(raw json.RawMessage) map[string]json.RawMessage {
 	var doc map[string]json.RawMessage
 	if json.Unmarshal(raw, &doc) != nil {
@@ -113,10 +114,21 @@ func readingOf(raw json.RawMessage) map[string]json.RawMessage {
 	}
 	delete(doc, "_metadata")
 	delete(doc, "device_info")
-	if len(doc) == 0 {
+	if _, fw := doc["fw"]; len(doc) == 0 || (fw && len(doc) == 1) {
 		return nil
 	}
 	return doc
+}
+
+// unreportedExcept is the choice of withoutUnreported without the settings under a refused path.
+func unreportedExcept(refused []string) *NotSent {
+	only := &NotSent{}
+	for _, s := range unreportedSettings {
+		if !slices.ContainsFunc(refused, func(r string) bool { return s.path == r || strings.HasPrefix(s.path, r+".") }) {
+			only.paths = append(only.paths, s.path)
+		}
+	}
+	return only
 }
 
 // lacksKey reports whether the key is absent. An object of another shape counts as reported.
