@@ -209,7 +209,13 @@ and the browser keeps it until you choose **Forget key** or the server refuses i
 already holds one.
 
 An installation can also say that it has no key: `SHELLY_SECURITY_ADMIN_AUTH=none`. Then anybody who reaches the
-server can use it, and the Wi-Fi agent is off (see `docs/security/SECURITY_SECRETS.md`, "Without an admin key").
+server can use it, and the Wi-Fi agent is off unless it has a port of its own, below (see
+`docs/security/SECURITY_SECRETS.md`, "Without an admin key").
+
+`server.agent_port` (`SHELLY_SERVER_AGENT_PORT`) gives the Wi-Fi agent a port of its own. The five agent routes are then
+answered there and nowhere else, each needs the agent key, and the admin key counts for nothing there. Point the agent's
+`api.url` (`SHELLY_API_URL`) at that port. With the port set, the server does not start without an agent key, or with
+`security.admin_auth: none` and an enrolment other than `strict`.
 
 Provisioner agents can also enrol by key: an agent that sends an Ed25519 `public_key` waits as `pending` until the
 admin key holder approves its fingerprint (`POST /api/v1/provisioner/agents/{id}/approve`, or pre-approve one with
