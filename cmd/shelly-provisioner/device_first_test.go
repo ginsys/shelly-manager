@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -302,10 +303,37 @@ func TestNamedTask_AnAgentThatAsksAgainEndsTheTaskItLeft(t *testing.T) {
 		require.NoError(t, pollForTasks(context.Background()))
 
 		task := read()
+		// The server cannot tell this from a run that wrote, so it says the same.
 		assert.Equal(t, "failed", task["status"])
-		assert.Contains(t, errorOf(task), "The agent asked for new work before it read the device. "+nothingSent)
+		assert.Equal(t, true, resultOf(task)["not_known"])
+		assert.Equal(t, notKnownText, resultOf(task)["message"])
 		assert.Empty(t, device.got())
 	})
+}
+
+// An agent that is stopped while it waits for the answer to the Wi-Fi settings does not know what the device did.
+func TestNamedTask_AStopDuringTheWiFiWriteIsNotKnown(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	device := newFakeShelly(t)
+	device.answer = func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/settings/sta" {
+			stop()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}
+	web := agentAtFakes(t, map[string]*fakeShelly{"shelly1-AABBCC": device})
+	_, read := setUpOf(t, web, "shelly1-AABBCC")
+
+	require.NoError(t, pollForTasks(ctx))
+
+	task := read()
+	require.Contains(t, device.got(), wifiWrite, "control: the settings were sent")
+	assert.Equal(t, "failed", task["status"])
+	assert.Equal(t, true, resultOf(task)["not_known"], "%v", task["error"])
 }
 
 // A result that the server could not take is sent after the next poll has marked the task, and it wins.

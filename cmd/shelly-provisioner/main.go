@@ -771,8 +771,10 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 	// A named task writes nothing before the manager has what the device says it is.
 	var notReported error
 	if byName {
+		// The manager keeps the request after the run, so the callback holds the id and not the task.
+		id := task.ID
 		request.BeforeWrite = func(ctx context.Context, device provisioning.UnprovisionedDevice) error {
-			notReported = reportDevice(ctx, task.ID, device)
+			notReported = reportDevice(ctx, id, device)
 			return notReported
 		}
 	}

@@ -497,7 +497,7 @@ func (h *Handler) PollTasks(w http.ResponseWriter, r *http.Request) {
 	// cannot keep an agent id looking online, then claims every pending task that is unassigned or the agent's.
 	store := h.provisionerStore().OnHeldTasks(func(taskIDs []string) {
 		h.logger.WithFields(map[string]any{"agent_id": agentID, "task_ids": taskIDs}).
-			Warn("A task with a password waits: the poll did not carry this agent's token")
+			Warn("A task waits: the poll did not carry this agent's token")
 	})
 	availableTasks, err := store.ClaimTasks(r.Context(), h.provisionerActor(r), agentID, time.Now())
 	if err != nil {

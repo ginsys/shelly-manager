@@ -5081,6 +5081,10 @@ paths:
     get:
       tags: [Provisioning]
       summary: Poll tasks for agent
+      description: >-
+        A `provision_named_device` task, like a task that holds a secret, is handed only to a poll that carries
+        the agent's own token. Such a poll also ends the named tasks the agent still holds, as `failed` with
+        `result.not_known`.
       operationId: pollAgentTasks
       security:
         - BearerAuth: []

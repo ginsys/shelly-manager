@@ -151,14 +151,16 @@ The agent takes the task at its next poll, scans, and works only with the device
 device for its generation, model and hardware address and reports them to the server **before it writes
 anything**. Then it sends the Wi-Fi settings and asks for a restart. It gives the device no name. The task is
 named after the device's network name, and the task page shows the model, the hardware address and the
-generation. If the report does not reach the server, the task reads `failed` and nothing is sent to the device.
+generation. If the report does not reach the server, nothing is sent to the device, and the task reads `failed`
+once the agent can send that result.
 
 The task reads `completed` with "Wi-Fi settings sent to the device. Not checked: whether it joined your
 network." Look for the device on your network, for example by a discovery. If the device gave no answer to the
 Wi-Fi settings, the task reads "Not known" (in the API: `failed`, with `not_known` in its result): **look on
 your home network first**, because the device may already have the settings and have left its own network. Only
 if it is not there, create the task again. A step that fails after the device took the Wi-Fi settings reads
-`failed` and says the same.
+`failed` and says the same; a restart request that gets no answer is not such a failure, because the device may
+have joined your network before it answers.
 
 What the task says when the device did not take something:
 
@@ -177,10 +179,10 @@ What the task says when the device did not take something:
 A task that you cancel stays canceled. An agent that already has it finishes its run, and what it reports is
 shown in the task's result.
 
-**A result can come late.** While the agent cannot send it, the task can read as still running (`assigned` in the
-API), also when the device is set up. The agent keeps the result and sends it at a later poll, and the task then
-reads `completed` or `failed`. An agent that is restarted before that loses the result; when it comes back under
-the same id, its next poll ends the task: "Not known" if it had read the device, else `failed` with nothing sent.
+**A result can come late.** While the agent cannot send it, the task can read as still running (`assigned` or
+`in_progress` in the API), also when the device is set up. The agent keeps the result and sends it at a later
+poll, and the task then reads `completed` or `failed`. An agent that is restarted before that loses the result;
+when it comes back under the same id, its next poll ends the task as "Not known".
 A result that the server
 rejects for good (for example, because the task is no longer this agent's) is not sent again. In both cases, if the
 task stays as it is, look for the device, then cancel the task. If you set a task to `pending` again before its old
@@ -189,5 +191,5 @@ result arrives, the server refuses the old result and the agent runs the task ag
 The server keeps the password only until the task ends, and no answer to you, in the web page or through the
 API, shows it. A
 task whose password was removed cannot be made pending again: create a new one. An agent gets a task with a password only when
-its poll carries the agent's own token. Update server and agent together: the server gives a task for one new
+its poll carries the agent's own token, and the same holds for a task for one new device. Update server and agent together: the server gives a task for one new
 device only to an agent that reports the device first, and the task page says that the agent needs an update.
