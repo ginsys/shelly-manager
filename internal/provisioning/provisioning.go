@@ -10,6 +10,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/provisioning/named"
 )
 
 // ProvisioningStatus represents the current status of a provisioning operation
@@ -130,7 +131,7 @@ func RequireCard(card string) error {
 // name the task's config holds under TaskDeviceSSID.
 const (
 	TaskNamedDevice = "provision_named_device"
-	TaskDeviceSSID  = "device_ssid"
+	TaskDeviceSSID  = named.DeviceSSIDKey
 )
 
 // SettingsSentMessage is all that a finished run can claim.

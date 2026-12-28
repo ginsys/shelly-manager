@@ -294,10 +294,20 @@ func (s *ProvisionerStore) RegisterAgent(ctx context.Context, actor ProvisionerA
 // task cannot both get it. A task that holds a secret is claimed only by a caller that presents the
 // agent's own token, not by the admin key alone; otherwise it stays pending.
 func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActor, agentID string, now time.Time) ([]ProvisioningTask, error) {
+	claimed, _, err := s.ClaimWork(ctx, actor, agentID, now, nil)
+	return claimed, err
+}
+
+// ClaimWork is ClaimTasks with the running session: where the poll hands out no other task, the agent of the
+// session gets its next device as a task, or the scan to make (see sessionWork). A nil session gives neither.
+func (s *ProvisionerStore) ClaimWork(ctx context.Context, actor ProvisionerActor, agentID string, now time.Time,
+	session *SessionTemplate,
+) ([]ProvisioningTask, *named.SessionWork, error) {
 	var claimed []ProvisioningTask
 	var waiting []string
+	var work *named.SessionWork
 	err := s.tx(ctx, func(tx *gorm.DB) error {
-		claimed, waiting = []ProvisioningTask{}, nil
+		claimed, waiting, work = []ProvisioningTask{}, nil, nil
 		agent, err := s.lockAgent(tx, actor, agentID)
 		if err != nil {
 			return err
@@ -344,7 +354,15 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 			}
 		}
 		if len(won) == 0 {
-			return nil
+			if session == nil || !reads || !ownToken || !slices.Contains(agent.Capabilities, named.CapabilitySession) {
+				return nil
+			}
+			task, look, err := sessionWork(tx, agentID, *session, now)
+			if task != nil {
+				claimed = append(claimed, *task)
+			}
+			work = look
+			return err
 		}
 		if err := tx.Where("id IN ?", won).Order("priority DESC, created_at, id").Find(&claimed).Error; err != nil {
 			return err
@@ -365,12 +383,12 @@ func (s *ProvisionerStore) ClaimTasks(ctx context.Context, actor ProvisionerActo
 	})
 	// A rolled-back claim is no claim: the tasks are still pending in the database.
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(waiting) > 0 && s.held != nil {
 		s.held(waiting)
 	}
-	return claimed, nil
+	return claimed, work, nil
 }
 
 // TaskDeviceReport is the config key of a named task for what its device said, before the first write. It
@@ -480,6 +498,11 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 				maps.Copy(task.Config, report)
 			}
 			task.Status = status
+			if said, ok := report[TaskDeviceReport].(map[string]interface{}); ok && task.Type == named.TaskType {
+				if err := takeSessionReport(tx, &task, said, now); err != nil {
+					return err
+				}
+			}
 		}
 		if !taskCanRun(task.Status) {
 			removeSecrets(&task)
@@ -853,6 +876,11 @@ func (s *ProvisionerStore) Purge(ctx context.Context, now time.Time, silentFor, 
 		case removed:
 			res.Agents++
 		}
+	}
+	// A device of a session takes the end of its task before that task goes. Where that fails, the tasks stay.
+	if err := s.purgeSessions(ctx, now, now.Add(-keepFinished)); err != nil {
+		note(err)
+		return res, first
 	}
 	done := s.db.WithContext(ctx).Where("status IN ? AND updated_at < ?", []string{"completed", "failed"}, now.Add(-keepFinished)).Delete(&ProvisioningTask{})
 	res.Tasks = done.RowsAffected

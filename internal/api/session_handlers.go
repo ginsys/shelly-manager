@@ -1,0 +1,294 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gorilla/mux"
+
+	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/provisioning"
+	"github.com/ginsys/shelly-manager/internal/provisioning/named"
+)
+
+// The session that sets up every new device an agent sees (ginsys/shelly-manager#1121). The work it hands an
+// agent is in database.ProvisionerStore.
+
+// wifiMissesToWarn is how many scans in a row must not list the Wi-Fi before the session says so.
+const wifiMissesToWarn = 3
+
+type sessionDeviceView struct {
+	ID      uint   `json:"id"`
+	Network string `json:"network"`
+	Model   string `json:"model"`
+	MAC     string `json:"mac,omitempty"`
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+type sessionView struct {
+	ID           uint                `json:"id"`
+	TemplateName string              `json:"templateName"`
+	WiFiName     string              `json:"wifiName"`
+	LoginSet     bool                `json:"loginSet"`
+	AgentID      string              `json:"agentId,omitempty"`
+	Running      bool                `json:"running"`
+	StartedAt    time.Time           `json:"startedAt"`
+	EndedAt      *time.Time          `json:"endedAt,omitempty"`
+	EndReason    string              `json:"endReason,omitempty"`
+	Warnings     []string            `json:"warnings"`
+	Devices      []sessionDeviceView `json:"devices"`
+}
+
+// sessionTemplate reads what a session takes from the template, or why it cannot use it.
+func (h *Handler) sessionTemplate(id uint) (database.SessionTemplate, error) {
+	out := database.SessionTemplate{ID: id}
+	service := h.ConfigService.ConfigurationSvc
+	template, err := service.GetTemplate(id)
+	if errors.Is(err, configuration.ErrTemplateNotFound) {
+		out.Refusal = "There is no such template."
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	out.Name = template.Name
+	if _, reasons := service.BaseCheck(template); len(reasons) > 0 {
+		out.Refusal = strings.Join(reasons, " ")
+		return out, nil
+	}
+	var config configuration.DeviceConfiguration
+	if err := json.Unmarshal(template.Config, &config); err != nil {
+		return out, err
+	}
+	if wifi := config.WiFi; wifi != nil && wifi.SSID != nil && wifi.Password != nil {
+		out.WiFi, out.Password = *wifi.SSID, *wifi.Password
+	}
+	out.Login = config.Auth != nil && config.Auth.Password != nil && *config.Auth.Password != ""
+	// The rule of a task for one device, and here the network is never open.
+	if out.Password == "" || taskRefusal(provisioning.TaskNamedDevice, out.WiFi,
+		map[string]interface{}{provisioning.TaskDeviceSSID: "-", "password": out.Password}) != "" {
+		out.Refusal = "The template has no Wi-Fi name and password."
+	}
+	return out, nil
+}
+
+// noSessionHere says why no agent could work for a session on this server, or returns "".
+func (h *Handler) noSessionHere() string {
+	switch {
+	case h.AgentAPIKey == "":
+		return "This server has no agent key."
+	case h.noAdminAuth && h.agentPort == 0:
+		return "No agent can reach this server: set server.agent_port."
+	case !h.noAdminAuth && h.adminKey.Get() == "":
+		return "This server has no admin key."
+	}
+	return ""
+}
+
+// StartProvisioningSession handles POST /api/v1/provisioning/session
+func (h *Handler) StartProvisioningSession(w http.ResponseWriter, r *http.Request) {
+	if !h.requireAdmin(w, r) {
+		return
+	}
+	var req struct {
+		TemplateID uint `json:"templateId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
+		return
+	}
+	if refusal := h.noSessionHere(); refusal != "" {
+		h.responseWriter().WriteValidationError(w, r, refusal)
+		return
+	}
+	if req.TemplateID == 0 {
+		id, err := h.ConfigService.ConfigurationSvc.BaseTemplateID()
+		if err != nil {
+			h.responseWriter().WriteInternalError(w, r, err)
+			return
+		}
+		if req.TemplateID = id; id == 0 {
+			h.responseWriter().WriteValidationError(w, r, "No base template is marked: choose a template.")
+			return
+		}
+	}
+	template, err := h.sessionTemplate(req.TemplateID)
+	if err != nil {
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
+	}
+	if template.Refusal != "" {
+		h.responseWriter().WriteValidationError(w, r, template.Refusal)
+		return
+	}
+	if err := h.provisionerStore().StartSession(r.Context(), template, time.Now()); err != nil {
+		h.writeSessionError(w, r, err)
+		return
+	}
+	h.logger.WithFields(map[string]any{"template_id": template.ID, "component": "provisioning_ui"}).
+		Info("Provisioning session started")
+	h.writeSession(w, r, h.responseWriter().WriteCreated)
+}
+
+// GetProvisioningSession handles GET /api/v1/provisioning/session
+func (h *Handler) GetProvisioningSession(w http.ResponseWriter, r *http.Request) {
+	if !h.requireAdmin(w, r) {
+		return
+	}
+	h.writeSession(w, r, h.responseWriter().WriteSuccess)
+}
+
+// StopProvisioningSession handles POST /api/v1/provisioning/session/stop
+func (h *Handler) StopProvisioningSession(w http.ResponseWriter, r *http.Request) {
+	if !h.requireAdmin(w, r) {
+		return
+	}
+	if err := h.provisionerStore().StopSession(r.Context(), time.Now()); err != nil {
+		h.writeSessionError(w, r, err)
+		return
+	}
+	h.writeSession(w, r, h.responseWriter().WriteSuccess)
+}
+
+// SetUpSessionDeviceAgain handles POST /api/v1/provisioning/session/devices/{id}/set-up-again, for a device
+// that failed, is not known or is in the list.
+func (h *Handler) SetUpSessionDeviceAgain(w http.ResponseWriter, r *http.Request) {
+	if !h.requireAdmin(w, r) {
+		return
+	}
+	id, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
+	if err != nil {
+		h.responseWriter().WriteValidationError(w, r, "Invalid device id")
+		return
+	}
+	if err := h.provisionerStore().SetUpSessionDevice(r.Context(), uint(id), time.Now()); err != nil {
+		h.writeSessionError(w, r, err)
+		return
+	}
+	h.writeSession(w, r, h.responseWriter().WriteSuccess)
+}
+
+func (h *Handler) writeSessionError(w http.ResponseWriter, r *http.Request, err error) {
+	message := ""
+	switch {
+	case errors.Is(err, database.ErrSessionRunning):
+		message = "A session is running already."
+	case errors.Is(err, database.ErrNoSession):
+		message = "No session is running."
+	case errors.Is(err, database.ErrSessionDevice):
+		message = "This device cannot be set up again now."
+	default:
+		h.writeProvisionerError(w, r, err)
+		return
+	}
+	h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, message, nil)
+}
+
+// writeSession answers with the running session or the last one, or with null.
+func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request,
+	write func(http.ResponseWriter, *http.Request, interface{}),
+) {
+	session, devices, err := h.provisionerStore().ReadSession(r.Context(), time.Now())
+	if err != nil {
+		h.writeProvisionerError(w, r, err)
+		return
+	}
+	if session == nil {
+		write(w, r, map[string]interface{}{"session": nil})
+		return
+	}
+	out := sessionView{
+		ID: session.ID, TemplateName: session.TemplateName, WiFiName: session.WiFiName, LoginSet: session.LoginSet,
+		AgentID: session.AgentID, Running: session.Running != nil, StartedAt: session.StartedAt,
+		EndedAt: session.EndedAt, EndReason: session.EndReason, Warnings: []string{},
+		Devices: make([]sessionDeviceView, 0, len(devices)),
+	}
+	if out.Running {
+		out.Warnings = h.sessionWarnings(r.Context(), session, time.Now())
+	}
+	for _, d := range devices {
+		out.Devices = append(out.Devices, sessionDeviceView{
+			ID: d.ID, Network: d.Network, Model: d.Model, MAC: d.MAC, State: d.State, Reason: d.Reason,
+		})
+	}
+	write(w, r, map[string]interface{}{"session": out})
+}
+
+// sessionWarnings says what keeps a running session from getting on.
+func (h *Handler) sessionWarnings(ctx context.Context, session *database.ProvisioningSession, now time.Time) []string {
+	warnings := []string{}
+	agents, err := h.provisionerStore().ListAgents(ctx)
+	if err != nil {
+		return warnings
+	}
+	online, able, holderSilent := false, false, session.AgentID != ""
+	for i := range agents {
+		state := agents[i].State()
+		usable := state == database.EnrolmentApproved || (state == database.EnrolmentLegacy && !h.strictEnrolment)
+		if !usable || now.Sub(agents[i].LastSeen) > agentOfflineAfter {
+			continue
+		}
+		online = true
+		able = able || slices.Contains(agents[i].Capabilities, named.CapabilitySession) &&
+			slices.Contains(agents[i].Capabilities, named.CapabilityReportsDevice)
+		if agents[i].AgentID == session.AgentID {
+			holderSilent = false
+		}
+	}
+	switch {
+	case !online:
+		warnings = append(warnings, "No approved agent is online.")
+	case !able:
+		warnings = append(warnings, "The agent needs an update before it can run a session.")
+	}
+	if holderSilent {
+		warnings = append(warnings, "The agent of this session is silent.")
+	}
+	if session.ScanProblem != "" {
+		warnings = append(warnings, "The agent cannot scan: "+session.ScanProblem)
+	}
+	if session.WiFiMissed >= wifiMissesToWarn {
+		warnings = append(warnings, "The agent does not see the Wi-Fi of the template. A hidden network is not seen either.")
+	}
+	return warnings
+}
+
+// pollSessionTemplate reads the template of the running session for a poll, before the store's transaction.
+func (h *Handler) pollSessionTemplate(ctx context.Context) (*database.SessionTemplate, error) {
+	session, err := h.provisionerStore().RunningSession(ctx)
+	if err != nil || session == nil {
+		return nil, err
+	}
+	template, err := h.sessionTemplate(session.TemplateID)
+	return &template, err
+}
+
+// ReportSessionScan handles POST /api/v1/provisioner/agents/{id}/session-scan
+func (h *Handler) ReportSessionScan(w http.ResponseWriter, r *http.Request) {
+	var report named.ScanReport
+	if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
+		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
+		return
+	}
+	skipped, err := h.provisionerStore().ReportScan(r.Context(), h.provisionerActor(r), mux.Vars(r)["id"], report,
+		time.Now())
+	if err != nil {
+		h.writeProvisionerError(w, r, err)
+		return
+	}
+	for _, left := range skipped {
+		h.logger.WithFields(map[string]any{"component": "api", "error": left.Error()}).
+			Warn("A network of a session scan was not kept")
+	}
+	h.responseWriter().WriteSuccess(w, r, map[string]interface{}{})
+}

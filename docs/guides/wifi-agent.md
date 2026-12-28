@@ -185,6 +185,13 @@ What the task says when the device did not take something:
 A task that you cancel stays canceled. An agent that already has it finishes its run, and what it reports is
 shown in the task's result.
 
+**During a session.** A session, which today only the API starts, sets up every new device without a task per
+device from you. While it runs, the agent looks for new devices when it has nothing else to do, about every 5
+seconds, and sets them up one at a time: it gives each the Wi-Fi of the session's template, and no name or login.
+It looks only, and writes to no device, when the device is already in your device list. A device that failed or
+reads "Not known" is left alone until you ask to set it up again. An agent from before sessions gets no work from
+one.
+
 **A result can come late.** While the agent cannot send it, the task can read as still running (`assigned` or
 `in_progress` in the API), also when the device is set up. The agent keeps the result and sends it at a later
 poll, and the task then reads `completed` or `failed`. An agent that is restarted before that loses the result;

@@ -123,6 +123,40 @@ func TestGetAvailableNetworks_AFailedRescanOnAUsableDeviceStillReadsTheList(t *t
 	require.Len(t, networks, 1)
 }
 
+// A session may not read an old list as what is on the air: every refused rescan is its scan's failure, but for
+// the one right after another scan (ginsys/shelly-manager#1121). The command line and a named task go on as before.
+func TestScanSession_FailsOnARefusedRescan(t *testing.T) {
+	cases := []struct {
+		refusal string
+		fails   bool
+	}{
+		{"Error: not authorized, in words nobody has measured", true},
+		{"Error: Scanning not allowed immediately following previous scan", false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.refusal, func(t *testing.T) {
+			nmcliStandIn(t, "wlo1:wifi:connected", tc.refusal, "HomeNet:WPA2:80:1:2412")
+			card := newTestLinuxInterface(t)
+			provisioner := &ShellyProvisioner{netIface: card, logger: card.logger}
+
+			devices, seen, err := provisioner.ScanSession(context.Background(), "HomeNet")
+
+			if tc.fails {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.refusal)
+				networks, listErr := card.GetAvailableNetworks(context.Background())
+				require.NoError(t, listErr, "the list is still read for everything else")
+				assert.Len(t, networks, 1)
+				return
+			}
+			require.NoError(t, err)
+			assert.True(t, seen)
+			assert.Empty(t, devices)
+		})
+	}
+}
+
 // A warning that nmcli writes beside the list is no network, whatever it looks like. A client in a
 // container and the host's NetworkManager differ in version, and nmcli says so.
 func TestGetAvailableNetworks_AWarningBesideTheListIsNoNetwork(t *testing.T) {

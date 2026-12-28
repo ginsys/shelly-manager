@@ -1,0 +1,142 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// ginsys/shelly-manager#1121: what keeps a session from starting.
+
+const sessionRoute = "/api/v1/provisioning/session"
+
+const wifiConfig = `{"wifi":{"ssid":"HomeNet","password":"made-up-password"}}`
+
+// newSessionHarness is a server that can run a session, unless setup takes that away.
+func newSessionHarness(t *testing.T, setup func(*Handler)) *baseHarness {
+	t.Helper()
+	handler, cleanup := setupTemplateScopeHandler(t)
+	t.Cleanup(cleanup)
+	handler.SetAdminAPIKey("admin-secret")
+	handler.SetAgentAPIKey("agent-secret")
+	if setup != nil {
+		setup(handler)
+	}
+	return &baseHarness{t: t, h: handler, router: SetupRoutes(handler)}
+}
+
+// admin is b.call with the admin key.
+func (b *baseHarness) admin(method, path, body string) (int, string) {
+	header := map[string]string{"Content-Type": "application/json", "User-Agent": "made-up-client"}
+	if key := b.h.AdminAPIKey(); key != "" {
+		header["Authorization"] = "Bearer " + key
+	}
+	w := call(b.router, method, path, body, header)
+	return w.Code, w.Body.String()
+}
+
+func (b *baseHarness) adminTemplate(name, scope, config string) string {
+	b.t.Helper()
+	extra := ""
+	if scope == "device_type" {
+		extra = `,"device_type":"SHSW-1"`
+	}
+	code, out := b.admin(http.MethodPost, templatesPath,
+		`{"name":"`+name+`","scope":"`+scope+`"`+extra+`,"config":`+config+`}`)
+	require.Equal(b.t, http.StatusCreated, code, out)
+	var created struct {
+		Data struct {
+			Template struct {
+				ID uint `json:"id"`
+			} `json:"template"`
+		} `json:"data"`
+	}
+	require.NoError(b.t, json.Unmarshal([]byte(out), &created))
+	return strconv.Itoa(int(created.Data.Template.ID))
+}
+
+func TestSessionStart_Refusals(t *testing.T) {
+	servers := map[string]struct {
+		setup func(*Handler)
+		want  string
+	}{
+		"no agent key": {func(h *Handler) { h.SetAgentAPIKey("") }, "This server has no agent key."},
+		"admin_auth none without an agent port": {func(h *Handler) {
+			h.SetAdminAPIKey("")
+			h.SetNoAdminAuth(true)
+		}, "No agent can reach this server: set server.agent_port."},
+		"no admin key set": {func(h *Handler) { h.SetAdminAPIKey("") }, "This server has no admin key."},
+	}
+	for name, c := range servers {
+		t.Run(name, func(t *testing.T) {
+			b := newSessionHarness(t, c.setup)
+			code, out := b.admin(http.MethodPost, sessionRoute, "")
+			assert.Equal(t, http.StatusBadRequest, code, out)
+			assert.Contains(t, out, c.want)
+		})
+	}
+
+	t.Run("admin_auth none with an agent port starts", func(t *testing.T) {
+		b := newSessionHarness(t, func(h *Handler) {
+			h.SetAdminAPIKey("")
+			h.SetNoAdminAuth(true)
+			h.SetAgentPort(8081)
+		})
+		code, out := b.admin(http.MethodPost, sessionRoute,
+			`{"templateId":`+b.adminTemplate("all", "global", wifiConfig)+`}`)
+		assert.Equal(t, http.StatusCreated, code, out)
+	})
+
+	t.Run("the template", func(t *testing.T) {
+		b := newSessionHarness(t, nil)
+		refused := func(body, want string) {
+			t.Helper()
+			code, out := b.admin(http.MethodPost, sessionRoute, body)
+			assert.Equal(t, http.StatusBadRequest, code, out)
+			assert.Contains(t, out, want)
+		}
+		refused("", "No base template is marked: choose a template.")
+		refused(`{"templateId":4711}`, "There is no such template.")
+		refused(`{"templateId":`+b.adminTemplate("one", "device_type", wifiConfig)+`}`, "It is made for one model.")
+		refused(`{"templateId":`+b.adminTemplate("quiet", "global", `{"cloud":{"enable":false}}`)+`}`,
+			"The template has no Wi-Fi name and password.")
+
+		base := b.adminTemplate("all", "global", wifiConfig)
+		code, out := b.admin(http.MethodPut, templatesPath+"/"+base+"/base", "")
+		require.Equal(t, http.StatusOK, code, out)
+		code, out = b.admin(http.MethodPost, sessionRoute, "")
+		require.Equal(t, http.StatusCreated, code, out)
+		assert.Contains(t, out, `"templateName":"all"`)
+		assert.Contains(t, out, `"warnings":["No approved agent is online."]`)
+		assert.NotContains(t, out, "made-up-password")
+
+		code, out = b.admin(http.MethodPost, sessionRoute, "")
+		assert.Equal(t, http.StatusConflict, code, out)
+		assert.Contains(t, out, "A session is running already.")
+		code, out = b.admin(http.MethodPost, sessionRoute+"/devices/1/set-up-again", "")
+		assert.Equal(t, http.StatusConflict, code, out)
+		code, out = b.admin(http.MethodPost, sessionRoute+"/stop", "")
+		require.Equal(t, http.StatusOK, code, out)
+		assert.Contains(t, out, `"endReason":"Stopped"`)
+		code, out = b.admin(http.MethodPost, sessionRoute+"/stop", "")
+		assert.Equal(t, http.StatusConflict, code, out)
+		assert.Contains(t, out, "No session is running.")
+	})
+}
+
+func TestSession_NeedsTheAdminKey(t *testing.T) {
+	b := newSessionHarness(t, nil)
+	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, sessionRoute},
+		{http.MethodPost, sessionRoute},
+		{http.MethodPost, sessionRoute + "/stop"},
+		{http.MethodPost, sessionRoute + "/devices/1/set-up-again"},
+	} {
+		w := call(b.router, route.method, route.path, "", keyHeader("agent-secret"))
+		assert.Equal(t, http.StatusUnauthorized, w.Code, "%s %s: %s", route.method, route.path, w.Body.String())
+	}
+}

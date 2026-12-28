@@ -3,6 +3,7 @@
 package provisioning
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +25,15 @@ type LinuxNetworkInterface struct {
 	card   string
 	// profileUUID is the profile this run added and has not deleted yet.
 	profileUUID string
+	// rescanRefusal is what nmcli wrote when it refused the last rescan, unless that is rescanTooSoon.
+	rescanRefusal string
 }
+
+// rescanTooSoon is nmcli's refusal of a rescan right after another one: the list is then a recent one.
+const rescanTooSoon = "Scanning not allowed immediately following previous scan"
+
+// RescanRefusal says why the last scan could not ask for a new list, or returns "".
+func (ni *LinuxNetworkInterface) RescanRefusal() string { return ni.rescanRefusal }
 
 // nmcliCommand builds an nmcli command that runs in the C.UTF-8 locale. nmcli translates its states and
 // messages, and this file compares them in English. Plain C would also print every non-ASCII character of
@@ -135,6 +144,11 @@ func (ni *LinuxNetworkInterface) GetAvailableNetworks(ctx context.Context) (netw
 	// Request a fresh scan
 	scanCmd := nmcliCommand(ctx, "device", "wifi", "rescan", "ifname", ni.card)
 	scanOutput, scanErr := scanCmd.CombinedOutput()
+	ni.rescanRefusal = ""
+	if scanErr != nil && !strings.Contains(string(scanOutput), rescanTooSoon) {
+		// With no output, the error is all there is to say.
+		ni.rescanRefusal = "the Wi-Fi card did not rescan: " + cmp.Or(strings.TrimSpace(string(scanOutput)), scanErr.Error())
+	}
 	if scanErr != nil {
 		ni.logger.WithFields(map[string]any{
 			"component":   "network_interface",

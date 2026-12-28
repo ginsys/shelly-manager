@@ -12,8 +12,9 @@ info:
     - Multi-channel notifications
     - Provisioner agent management
 
-    With `server.agent_port` set, the five requests of the provisioner agent (register, poll tasks, update task
-    status, report discovered devices, provisioner health) are answered only on that port, and the server's own
+    With `server.agent_port` set, the six requests of the provisioner agent (register, poll tasks, update task
+    status, report discovered devices, report a session scan, provisioner health) are answered only on that port,
+    and the server's own
     port refuses them with 403 (a request with no key or a broken body may get 401 or 400 first). On the agent's
     port nothing else exists (404), only the agent key is accepted and nobody is the administrator: the admin key
     counts for nothing, and the agent's token is checked as it is with an admin key.
@@ -172,6 +173,68 @@ components:
           description: "Not in_template, and another template or the device's own settings hold a value there"
 
     # Common Response Wrapper
+    ProvisioningSession:
+      type: object
+      description: A session that sets up every new device an agent sees, one at a time. It holds no password.
+      properties:
+        id:
+          type: integer
+        templateName:
+          type: string
+        wifiName:
+          type: string
+        loginSet:
+          type: boolean
+          description: The template has a device login. A session does not send it.
+        agentId:
+          type: string
+        running:
+          type: boolean
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+        endReason:
+          type: string
+        warnings:
+          type: array
+          description: What keeps a running session from getting on, as sentences to show.
+          items:
+            type: string
+        devices:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              network:
+                type: string
+              model:
+                type: string
+              mac:
+                type: string
+              state:
+                type: string
+                enum: [waiting, setting_up, done, failed, not_known, in_list]
+              reason:
+                type: string
+    SessionAnswer:
+      description: The running session, or the last one, or null when there never was one.
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                session:
+                  nullable: true
+                  allOf:
+                    - $ref: '#/components/schemas/ProvisioningSession'
+
     APIResponse:
       type: object
       description: >-
@@ -5464,7 +5527,10 @@ paths:
       description: >-
         A `provision_named_device` task, like a task that holds a secret, is handed only to a poll that carries
         the agent's own token. Such a poll also ends the named tasks the agent still holds, as `failed` with
-        `result.not_known`.
+        `result.not_known`. While a session runs, a poll with no other task gives an agent that registered
+        `provisioning-session` one device of the session as a `provision_named_device` task, or `session` beside
+        the tasks: `scan` (look for new devices once and report them), `wifi` (the network the session puts them
+        on) and `poll_after_seconds`.
       operationId: pollAgentTasks
       security:
         - BearerAuth: []
@@ -5495,6 +5561,150 @@ paths:
                         type: array
                         items:
                           $ref: '#/components/schemas/ProvisioningTask'
+
+  /api/v1/provisioner/agents/{id}/session-scan:
+    post:
+      tags: [Provisioning]
+      summary: Report what one scan of a session saw
+      description: >-
+        Only the report of the agent that holds the running session counts. A network name the database refuses
+        is left out and logged.
+      operationId: reportSessionScan
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The agent id.
+          schema:
+            type: string
+        - $ref: '#/components/parameters/AgentToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                devices:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      network:
+                        type: string
+                      model:
+                        type: string
+                wifi_seen:
+                  type: boolean
+                  description: The scan listed the Wi-Fi of the session.
+                failure:
+                  type: string
+                  description: Why the scan failed.
+      responses:
+        '200':
+          description: Taken
+        '401':
+          description: No known agent token, so the agent registers again
+        '403':
+          description: The token belongs to another agent than the path id
+        '404':
+          description: Unknown agent
+
+  /api/v1/provisioning/session:
+    get:
+      tags: [Provisioning]
+      summary: Read the provisioning session
+      operationId: getProvisioningSession
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: The session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionAnswer'
+    post:
+      tags: [Provisioning]
+      summary: Start a session that sets up every new device
+      description: >-
+        One session runs at a time. It gives each new device the Wi-Fi of the template, and no name, login or
+        other setting. It ends on a stop, when its template can no longer be used, or after 30 minutes with
+        nothing to set up.
+      operationId: startProvisioningSession
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                templateId:
+                  type: integer
+                  description: The template. Without it, the base template.
+      responses:
+        '201':
+          description: Session started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionAnswer'
+        '400':
+          description: No template to use, or no agent can work for this server
+        '409':
+          description: A session is running already
+
+  /api/v1/provisioning/session/stop:
+    post:
+      tags: [Provisioning]
+      summary: Stop the running session
+      description: A setup under way runs to its end.
+      operationId: stopProvisioningSession
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: The stopped session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionAnswer'
+        '409':
+          description: No session is running
+
+  /api/v1/provisioning/session/devices/{id}/set-up-again:
+    post:
+      tags: [Provisioning]
+      summary: Set up a device of the running session again
+      description: >-
+        For a device that is failed, not_known or in_list. A device from in_list is then set up although the
+        list holds it.
+      operationId: setUpSessionDeviceAgain
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The session, with the device waiting
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionAnswer'
+        '409':
+          description: No session is running, or the device cannot be set up again from its state
 
   /api/v1/provisioning/tasks:
     post:

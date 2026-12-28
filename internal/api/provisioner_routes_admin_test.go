@@ -15,7 +15,7 @@ import (
 // set. The test goes through the router: a guard in the route table is what it checks.
 type routeCase struct{ method, path string }
 
-// agentProvisionerRoutes are the five routes the provisioner agent calls. They accept the agent key
+// agentProvisionerRoutes are routes the provisioner agent calls. They accept the agent key
 // as well as the admin key.
 var agentProvisionerRoutes = []routeCase{
 	{"POST", "/api/v1/provisioner/agents/register"},
