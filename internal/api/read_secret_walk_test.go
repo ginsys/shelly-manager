@@ -181,6 +181,9 @@ func (s *secretWalk) fakeDevice() *httptest.Server {
 		_, _ = fmt.Fprintf(w, `{"type":"SHSW-25","mac":%q,"auth":false,"fw":"1.14.0"}`, walkMAC)
 	})
 	device.HandleFunc("/settings", func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, settings) })
+	device.HandleFunc("/ota", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"status":"idle","has_update":false,"old_version":"1.14.0"}`)
+	})
 	device.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprint(w, `{"wifi_sta":{"connected":true,"ssid":"net"},"relays":[],"meters":[{"power":1,"total":60}],"uptime":1}`)
 	})
