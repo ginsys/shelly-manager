@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	firmwareMAC     = "68C63A123456"
 	firmwareNow     = "20190516-000000/v1.5.0"
 	firmwareOffered = "20230913-000000/v1.14.0"
 	madeUpPassword  = "made-up-device-password"
@@ -84,10 +85,14 @@ func firmwareRoutes(t *testing.T, refuse bool) (call func(method, path, key, bod
 	return call, updates, log
 }
 
+func startBody(mac, from, version string) string {
+	return fmt.Sprintf(`{"mac":%q,"from":%q,"version":%q}`, mac, from, version)
+}
+
 // ginsys/shelly-manager#1109
 func TestFirmwareRoutes(t *testing.T) {
 	call, updates, log := firmwareRoutes(t, false)
-	start := fmt.Sprintf(`{"from":%q,"version":%q}`, firmwareNow, firmwareOffered)
+	start := startBody(firmwareMAC, firmwareNow, firmwareOffered)
 
 	for _, route := range []struct{ method, path, body string }{{"GET", "", ""}, {"POST", "/update", start}} {
 		// A request with no key is refused before the route; one with a wrong key only by the route.
@@ -106,14 +111,24 @@ func TestFirmwareRoutes(t *testing.T) {
 
 	code, body = call("POST", "/update", "made-up-admin-key", `{}`)
 	assert.Equal(t, http.StatusBadRequest, code, body)
-	code, body = call("POST", "/update", "made-up-admin-key", fmt.Sprintf(`{"version":%q}`, firmwareOffered))
-	assert.Equal(t, http.StatusBadRequest, code, body)
+	for _, without := range []string{
+		startBody("", firmwareNow, firmwareOffered),
+		startBody(firmwareMAC, "", firmwareOffered),
+		startBody(firmwareMAC, firmwareNow, ""),
+	} {
+		code, body = call("POST", "/update", "made-up-admin-key", without)
+		assert.Equal(t, http.StatusBadRequest, code, body)
+	}
 	code, body = call("POST", "/update", "made-up-admin-key",
-		fmt.Sprintf(`{"from":%q,"version":"20240101-000000/v9"}`, firmwareNow))
+		startBody("AABBCC000000", firmwareNow, firmwareOffered))
+	assert.Equal(t, http.StatusConflict, code, body)
+	assert.Contains(t, body, "This entry now belongs to another device. Press Check for update again.")
+	code, body = call("POST", "/update", "made-up-admin-key",
+		startBody(firmwareMAC, firmwareNow, "20240101-000000/v9"))
 	assert.Equal(t, http.StatusConflict, code, body)
 	assert.Contains(t, body, "The device no longer offers that version")
 	code, body = call("POST", "/update", "made-up-admin-key",
-		fmt.Sprintf(`{"from":"20180101-000000/v1.0.0","version":%q}`, firmwareOffered))
+		startBody(firmwareMAC, "20180101-000000/v1.0.0", firmwareOffered))
 	assert.Equal(t, http.StatusConflict, code, body)
 	assert.Contains(t, body, `"code":"FIRMWARE_CHANGED"`)
 	assert.Contains(t, body, fmt.Sprintf(`"details":{"version":%q}`, firmwareNow))
@@ -130,8 +145,7 @@ func TestFirmwareRoutes(t *testing.T) {
 func TestFirmwareRoutes_ARefusedLogin(t *testing.T) {
 	call, updates, log := firmwareRoutes(t, true)
 
-	code, body := call("POST", "/update", "made-up-admin-key",
-		fmt.Sprintf(`{"from":%q,"version":%q}`, firmwareNow, firmwareOffered))
+	code, body := call("POST", "/update", "made-up-admin-key", startBody(firmwareMAC, firmwareNow, firmwareOffered))
 
 	assert.Equal(t, http.StatusBadGateway, code, body)
 	assert.Contains(t, body, "The device rejected the stored credentials")

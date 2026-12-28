@@ -30,8 +30,8 @@ func (h *Handler) GetDeviceFirmware(w http.ResponseWriter, r *http.Request) {
 	h.responseWriter().WriteSuccess(w, r, firmware)
 }
 
-// StartFirmwareUpdate handles POST /api/v1/devices/{id}/firmware/update. The body names the installed
-// version and the offered one, as the caller agreed to them.
+// StartFirmwareUpdate handles POST /api/v1/devices/{id}/firmware/update. The body names the device by
+// its MAC, the installed version and the offered one, as the caller agreed to them.
 func (h *Handler) StartFirmwareUpdate(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
 	if err != nil {
@@ -39,14 +39,16 @@ func (h *Handler) StartFirmwareUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		MAC     string `json:"mac"`
 		From    string `json:"from"`
 		Version string `json:"version"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.From == "" || req.Version == "" {
-		h.responseWriter().WriteValidationError(w, r, "From and version are required")
+	err = json.NewDecoder(r.Body).Decode(&req)
+	if err != nil || req.MAC == "" || req.From == "" || req.Version == "" {
+		h.responseWriter().WriteValidationError(w, r, "MAC, from and version are required")
 		return
 	}
-	if err := h.Service.StartFirmwareUpdate(r.Context(), uint(id), req.From, req.Version); err != nil {
+	if err := h.Service.StartFirmwareUpdate(r.Context(), uint(id), req.MAC, req.From, req.Version); err != nil {
 		h.writeFirmwareError(w, r, id, err)
 		return
 	}
@@ -67,6 +69,8 @@ func (h *Handler) writeFirmwareError(w http.ResponseWriter, r *http.Request, id 
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		h.responseWriter().WriteError(w, r, http.StatusNotFound, apiresp.ErrCodeNotFound, "Device not found", nil)
 		return
+	case errors.Is(err, service.ErrFirmwareOtherDevice):
+		refusal = "This entry now belongs to another device. Press Check for update again."
 	case errors.Is(err, service.ErrFirmwareOfferGone):
 		refusal = "The device no longer offers that version"
 	case errors.Is(err, service.ErrFirmwareUpdating):

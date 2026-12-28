@@ -19,6 +19,9 @@ import (
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
+// plugMAC is the MAC of the made-up device and of its record.
+const plugMAC = "68C63A123456"
+
 // firmwarePlug is a made-up device with firmware to report and to update.
 type firmwarePlug struct {
 	gen     int
@@ -39,7 +42,7 @@ type firmwarePlug struct {
 func newFirmwarePlug(gen int) *firmwarePlug {
 	// "pending" beside has_update is how a first-generation device with a waiting update answers in
 	// the reference's example. The reference defines neither word.
-	return &firmwarePlug{gen: gen, mac: "68C63A123456", version: oldVersion, offered: newVersion, status: "pending"}
+	return &firmwarePlug{gen: gen, mac: plugMAC, version: oldVersion, offered: newVersion, status: "pending"}
 }
 
 func (p *firmwarePlug) counts() (updates, checks int) {
@@ -193,7 +196,7 @@ func TestStartFirmwareUpdate_AsksOnce(t *testing.T) {
 				plug.answer = answer
 				service, id := storedPlug(t, plug)
 
-				require.NoError(t, service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion))
+				require.NoError(t, service.StartFirmwareUpdate(context.Background(), id, plugMAC, oldVersion, newVersion))
 
 				updates, _ := plug.counts()
 				assert.Equal(t, 1, updates)
@@ -204,7 +207,7 @@ func TestStartFirmwareUpdate_AsksOnce(t *testing.T) {
 			plug.answer = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }
 			service, id := storedPlug(t, plug)
 
-			err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
+			err := service.StartFirmwareUpdate(context.Background(), id, plugMAC, oldVersion, newVersion)
 
 			assert.True(t, shelly.IsAuthError(err), "%v", err)
 			updates, _ := plug.counts()
@@ -228,19 +231,46 @@ func TestStartFirmwareUpdate_ASecondWhileOneRuns(t *testing.T) {
 			}
 			service, id := storedPlug(t, plug)
 			first := make(chan error, 1)
-			go func() { first <- service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion) }()
+			go func() {
+				first <- service.StartFirmwareUpdate(context.Background(), id, plugMAC, oldVersion, newVersion)
+			}()
 			select {
 			case <-arrived:
 			case err := <-first:
 				t.Fatalf("the first start ended without asking the device: %v", err)
 			}
 
-			err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
+			err := service.StartFirmwareUpdate(context.Background(), id, plugMAC, oldVersion, newVersion)
 
 			assert.ErrorIs(t, err, configuration.ErrApplyInProgress)
 			require.NoError(t, <-first)
 			updates, _ := plug.counts()
 			assert.Equal(t, 1, updates)
+		})
+	}
+}
+
+// The person agreed to one device. A record that was given another one's MAC since is refused, and
+// the device at its address is asked nothing.
+func TestStartFirmwareUpdate_ARecordThatBecameAnotherDevice(t *testing.T) {
+	for _, gen := range []int{1, 2} {
+		t.Run(fmt.Sprintf("generation %d", gen), func(t *testing.T) {
+			plug := newFirmwarePlug(gen)
+			service, id := storedPlug(t, plug)
+			checked, err := service.ReadFirmware(context.Background(), id, true)
+			require.NoError(t, err)
+			assert.Equal(t, plugMAC, checked.MAC)
+			record, err := service.DB.GetDevice(id)
+			require.NoError(t, err)
+			record.MAC, plug.mac = "AABBCC000000", "AABBCC000000"
+			require.NoError(t, service.DB.UpdateDeviceIfVersion(record, record.UpdatedAt))
+			plug.onProbe = func() { t.Error("the device was asked who it is") }
+
+			err = service.StartFirmwareUpdate(context.Background(), id, checked.MAC, oldVersion, newVersion)
+
+			assert.ErrorIs(t, err, ErrFirmwareOtherDevice)
+			updates, _ := plug.counts()
+			assert.Zero(t, updates)
 		})
 	}
 }
@@ -256,7 +286,7 @@ func TestStartFirmwareUpdate_AnotherDeviceAfterTheOfferRead(t *testing.T) {
 				plug.onOffer = func() { plug.mac = "AABBCC000000" }
 				service, id := storedPlug(t, plug)
 
-				err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
+				err := service.StartFirmwareUpdate(context.Background(), id, plugMAC, oldVersion, newVersion)
 
 				assert.ErrorIs(t, err, configuration.ErrDeviceIdentity)
 				updates, _ := plug.counts()
@@ -313,7 +343,7 @@ func TestFirmware_ARefusedLoginOnTheRead(t *testing.T) {
 				_, checkErr := service.ReadFirmware(context.Background(), id, true)
 				assertRefusal(checkErr)
 				plug.locked, plug.mac = false, "68C63A123456"
-				assertRefusal(service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion))
+				assertRefusal(service.StartFirmwareUpdate(context.Background(), id, plugMAC, oldVersion, newVersion))
 
 				updates, _ := plug.counts()
 				assert.Zero(t, updates)
@@ -334,7 +364,7 @@ func TestFirmware_TheInstalledVersionIsNoOffer(t *testing.T) {
 			require.NoError(t, err)
 			assert.Nil(t, checked.Offered)
 
-			err = service.StartFirmwareUpdate(context.Background(), id, oldVersion, oldVersion)
+			err = service.StartFirmwareUpdate(context.Background(), id, plugMAC, oldVersion, oldVersion)
 
 			assert.ErrorIs(t, err, ErrFirmwareOfferGone)
 			updates, _ := plug.counts()
@@ -379,7 +409,7 @@ func TestStartFirmwareUpdate_SendsNothing(t *testing.T) {
 					test.before(t, service, id)
 				}
 
-				err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
+				err := service.StartFirmwareUpdate(context.Background(), id, plugMAC, oldVersion, newVersion)
 
 				assert.ErrorIs(t, err, test.want)
 				updates, _ := plug.counts()
@@ -410,7 +440,7 @@ func TestStartFirmwareUpdate_TheLockLostBeforeTheSend(t *testing.T) {
 			plug.onOffer = func() { lost.Store(true) }
 			service, id := storedPlug(t, plug)
 
-			err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
+			err := service.StartFirmwareUpdate(context.Background(), id, plugMAC, oldVersion, newVersion)
 
 			assert.ErrorIs(t, err, ErrFirmwareLockLost)
 			updates, _ := plug.counts()
@@ -428,7 +458,7 @@ func TestStartFirmwareUpdate_TheInstalledVersionChanged(t *testing.T) {
 			plug.version = since
 			service, id := storedPlug(t, plug)
 
-			err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
+			err := service.StartFirmwareUpdate(context.Background(), id, plugMAC, oldVersion, newVersion)
 
 			var changed *FirmwareChangedError
 			require.ErrorAs(t, err, &changed)

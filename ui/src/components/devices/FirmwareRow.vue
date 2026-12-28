@@ -46,13 +46,23 @@ onBeforeUnmount(() => {
   if (seen && seen === state.value) firmwareStates.value.delete(props.device.id)
 })
 
+// A check's result goes where the record has since been read with another firmware. How an update ended
+// stays.
+watchEffect(() => {
+  const found = state.value
+  const now = props.device.firmware ?? ''
+  // Only the result of a check has over.
+  if (!found || found.over === undefined) return
+  if (now !== found.over && now !== found.read?.version) firmwareStates.value.delete(props.device.id)
+})
+
 const shown = computed(() =>
   state.value?.read ?? (props.device.firmware ? { version: props.device.firmware } : undefined))
 const asking = ref(false)
 
 function check() {
   asking.value = false
-  void checkFirmwareOf(props.device.id)
+  void checkFirmwareOf(props.device.id, props.device.firmware ?? '')
 }
 
 function update() {

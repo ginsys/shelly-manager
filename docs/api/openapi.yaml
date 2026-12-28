@@ -1850,7 +1850,7 @@ paths:
       responses:
         '200':
           description: >-
-            data holds version, build (second generation), updating (only a first-generation
+            data holds mac (of the record that was asked), version, build (second generation), updating (only a first-generation
             device says so) and offered (version and build) where the device offers a newer
             version. A second-generation device gives offered only with check=true.
           content:
@@ -1906,8 +1906,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [from, version]
+              required: [mac, from, version]
               properties:
+                mac:
+                  type: string
+                  description: >-
+                    The mac of that read. Nothing is sent (409) where the record has another one by now.
                 from:
                   type: string
                   description: The installed version, as GET /api/v1/devices/{id}/firmware gave it.

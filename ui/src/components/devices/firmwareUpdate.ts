@@ -16,6 +16,11 @@ export interface FirmwareState {
   read?: FirmwareVersion
   // What the device offered at the last check, until it is asked to install it.
   offered?: FirmwareVersion
+  // The MAC that the offer was made for.
+  mac?: string
+  // Set on the result of a check: the firmware the record named then. It no longer holds where the record
+  // names another one.
+  over?: string
 }
 
 // How long an update is followed, and how often the device is read in that time.
@@ -41,14 +46,15 @@ function refused(e: any): boolean {
   return status !== 408 && status !== 500 && e?.response?.data?.success === false && !!e.response.data.error
 }
 
-export async function checkFirmwareOf(id: number): Promise<void> {
+// over is the firmware the record names now.
+export async function checkFirmwareOf(id: number, over: string): Promise<void> {
   if (firmwareStateOf(id)?.busy) return
   show(id, { busy: true, checking: true, text: 'Asking the device…', read: firmwareStateOf(id)?.read })
   try {
     const found = await readFirmware(id, true)
     let text = found.offered ? `The device offers ${datedVersion(found.offered)}.` : 'The device knows of no newer firmware.'
     if (found.updating) text = 'The device is already updating.'
-    show(id, { busy: false, text, read: found, offered: found.updating ? undefined : found.offered })
+    show(id, { busy: false, text, read: found, offered: found.updating ? undefined : found.offered, mac: found.mac, over })
   } catch (e) {
     show(id, {
       busy: false,
@@ -56,18 +62,20 @@ export async function checkFirmwareOf(id: number): Promise<void> {
       text: 'The device could not be read, so nothing is known about newer firmware.',
       note: reason(e),
       read: firmwareStateOf(id)?.read,
+      over,
     })
   }
 }
 
 export async function updateFirmwareOf(id: number): Promise<void> {
   const state = firmwareStateOf(id)
-  if (!state || state.busy || !state.read || !state.offered) return
+  if (!state || state.busy || !state.read || !state.offered || !state.mac) return
   const from = state.read
   const to = state.offered
+  const mac = state.mac
   show(id, { busy: true, text: 'Asking the device to update…', read: from })
   try {
-    await startFirmwareUpdate(id, from.version, to.version)
+    await startFirmwareUpdate(id, mac, from.version, to.version)
   } catch (e: any) {
     if (refused(e)) {
       const { code, details } = e.response.data.error
