@@ -28,6 +28,7 @@ type firmwarePlug struct {
 	status  string                                       // of /ota, first generation
 	answer  func(w http.ResponseWriter, r *http.Request) // to the update request
 	onOffer func()                                       // runs as the device is asked what it offers
+	onProbe func()                                       // runs as an identity check is answered
 
 	mu      sync.Mutex
 	updates int // update requests received
@@ -54,6 +55,9 @@ func (p *firmwarePlug) count(n *int) {
 
 func (p *firmwarePlug) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	if p.onProbe != nil && r.UserAgent() == configuration.IdentityProbeUserAgent {
+		defer p.onProbe()
+	}
 	info := fmt.Sprintf(`{"type":"SHPLG-S","mac":%q,"auth":false,"fw":%q}`, p.mac, p.version)
 	if p.gen == 2 {
 		info = fmt.Sprintf(`{"id":"plug","mac":%q,"gen":2,"model":"SNPL-00112EU","fw_id":"20231031-165617/x","ver":%q}`,
@@ -232,17 +236,63 @@ func TestStartFirmwareUpdate_ASecondWhileOneRuns(t *testing.T) {
 	}
 }
 
-// The address can change hands while the offer is read.
+// The address can change hands while the offer is read. Nothing of that answer is used, also not to
+// say which version "the device" has.
 func TestStartFirmwareUpdate_AnotherDeviceAfterTheOfferRead(t *testing.T) {
+	for _, gen := range []int{1, 2} {
+		for name, version := range map[string]string{"the agreed version": oldVersion, "another version": newVersion} {
+			t.Run(fmt.Sprintf("generation %d, %s", gen, name), func(t *testing.T) {
+				plug := newFirmwarePlug(gen)
+				plug.version = version
+				plug.onOffer = func() { plug.mac = "AABBCC000000" }
+				service, id := storedPlug(t, plug)
+
+				err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
+
+				assert.ErrorIs(t, err, configuration.ErrDeviceIdentity)
+				updates, _ := plug.counts()
+				assert.Zero(t, updates)
+			})
+		}
+	}
+}
+
+// The address can change hands while the device is read: what another device says is not given.
+func TestReadFirmware_AnotherDeviceDuringTheRead(t *testing.T) {
+	for _, gen := range []int{1, 2} {
+		for name, check := range map[string]bool{"a plain read": false, "a check": true} {
+			t.Run(fmt.Sprintf("generation %d, %s", gen, name), func(t *testing.T) {
+				plug := newFirmwarePlug(gen)
+				service, id := storedPlug(t, plug)
+				// The client is built first, so that the one identity check left is the one before the read.
+				_, err := service.ReadFirmware(context.Background(), id, false)
+				require.NoError(t, err)
+				plug.onProbe = func() { plug.mac = "AABBCC000000" }
+
+				firmware, err := service.ReadFirmware(context.Background(), id, check)
+
+				assert.ErrorIs(t, err, configuration.ErrDeviceIdentity)
+				assert.Nil(t, firmware)
+			})
+		}
+	}
+}
+
+// An update to the installed version could never be seen to work.
+func TestFirmware_TheInstalledVersionIsNoOffer(t *testing.T) {
 	for _, gen := range []int{1, 2} {
 		t.Run(fmt.Sprintf("generation %d", gen), func(t *testing.T) {
 			plug := newFirmwarePlug(gen)
-			plug.onOffer = func() { plug.mac = "AABBCC000000" }
+			plug.offered = oldVersion
 			service, id := storedPlug(t, plug)
 
-			err := service.StartFirmwareUpdate(context.Background(), id, oldVersion, newVersion)
+			checked, err := service.ReadFirmware(context.Background(), id, true)
+			require.NoError(t, err)
+			assert.Nil(t, checked.Offered)
 
-			assert.ErrorIs(t, err, configuration.ErrDeviceIdentity)
+			err = service.StartFirmwareUpdate(context.Background(), id, oldVersion, oldVersion)
+
+			assert.ErrorIs(t, err, ErrFirmwareOfferGone)
 			updates, _ := plug.counts()
 			assert.Zero(t, updates)
 		})

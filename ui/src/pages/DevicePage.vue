@@ -147,7 +147,7 @@
           <h2>About <span class="hint">read only</span></h2>
           <dl>
             <dt>Firmware</dt>
-            <dd data-testid="firmware"><FirmwareRow v-if="d.id" :key="d.id" :device="d" /><template v-else>-</template></dd>
+            <dd data-testid="firmware"><FirmwareRow v-if="d.id" :key="d.id" :device="d" :visible="tab === 'overview'" /><template v-else>-</template></dd>
             <dt>Added</dt>
             <dd>{{ formatDate(d.created_at) }}</dd>
             <dt>Last seen</dt>

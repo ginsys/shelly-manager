@@ -104,10 +104,22 @@ func (s *ShellyService) ReadFirmware(ctx context.Context, deviceID uint, check b
 		if infoErr != nil {
 			return nil, unansweredOr(device, infoErr)
 		}
+		// The address can have changed hands since the check before the read; this answer says who
+		// gave it.
+		if idErr := configuration.CheckReportedIdentity(device.MAC, info); idErr != nil {
+			return nil, idErr
+		}
 		return &Firmware{FirmwareVersion: FirmwareVersion{Version: info.Version, Build: info.FirmwareID}}, nil
 	}
 	firmware, err := offeredFirmware(ctx, client)
-	return firmware, unansweredOr(device, err)
+	if err == nil {
+		// Here the answer does not say who gave it, so the device is asked again.
+		err = s.checkStoredIdentity(device)
+	}
+	if err != nil {
+		return nil, unansweredOr(device, err)
+	}
+	return firmware, nil
 }
 
 func offeredFirmware(ctx context.Context, client shelly.Client) (*Firmware, error) {
@@ -119,7 +131,8 @@ func offeredFirmware(ctx context.Context, client shelly.Client) (*Firmware, erro
 		FirmwareVersion: FirmwareVersion{Version: update.OldVersion, Build: update.OldBuild},
 		Updating:        update.Updating,
 	}
-	if update.HasUpdate && update.NewVersion != "" {
+	// An update to the installed version could never be seen to work, so it is no offer.
+	if update.HasUpdate && update.NewVersion != "" && update.NewVersion != update.OldVersion {
 		firmware.Offered = &FirmwareVersion{Version: update.NewVersion, Build: update.NewBuild}
 	}
 	return firmware, nil
@@ -129,8 +142,9 @@ func offeredFirmware(ctx context.Context, client shelly.Client) (*Firmware, erro
 // it had when the person agreed. An error means that the device was not asked, or refused the login.
 // Without one the device may or may not install it: only the version read afterwards says.
 func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, from, version string) error {
-	// A second start is refused, never queued behind the first: the device may offer the same version
-	// still when the first is done.
+	// While one start runs, a second one in this server process is refused, not queued behind it: the
+	// device may offer the same version still when the first is done. A start that comes later, or
+	// reaches another replica, is not held back by this: the server keeps no state of an update.
 	if _, running := s.firmwareStarts.LoadOrStore(deviceID, struct{}{}); running {
 		return configuration.ErrApplyInProgress
 	}
@@ -148,6 +162,11 @@ func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, 
 	readCtx, cancelRead := context.WithTimeout(ctx, firmwareReadTimeout)
 	defer cancelRead()
 	now, err := offeredFirmware(readCtx, client)
+	if err == nil {
+		// The address can have changed hands during that read, and the request names only an address:
+		// nothing of the answer is used before this.
+		err = s.checkStoredIdentity(device)
+	}
 	switch {
 	case err != nil:
 		return unansweredOr(device, err)
@@ -158,11 +177,7 @@ func (s *ShellyService) StartFirmwareUpdate(ctx context.Context, deviceID uint, 
 	case now.Offered == nil || now.Offered.Version != version:
 		return ErrFirmwareOfferGone
 	}
-	// The address can have changed hands during that read, and the lock can be gone. Both are asked
-	// last: the request names only an address.
-	if err := s.checkStoredIdentity(device); err != nil {
-		return unansweredOr(device, err)
-	}
+	// Asked last, so that the answer is as fresh as it can be.
 	if err := stillLocked(); err != nil {
 		return fmt.Errorf("%w: %v", ErrFirmwareLockLost, err)
 	}

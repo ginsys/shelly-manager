@@ -26,21 +26,26 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watchEffect } from 'vue'
 import type { Device } from '../../api/types'
 import { datedVersion, shortVersion } from '../../utils/firmwareLabel'
-import { checkFirmwareOf, firmwareStateOf, firmwareStates, updateFirmwareOf } from './firmwareUpdate'
+import { checkFirmwareOf, firmwareStateOf, firmwareStates, updateFirmwareOf, type FirmwareState } from './firmwareUpdate'
 
-// The page makes one of these per device.
-const props = defineProps<{ device: Device }>()
-
-// A result that was on the page is not shown again on a later visit. One reached while the page was
-// closed stays until it has been.
-onBeforeUnmount(() => {
-  if (!firmwareStateOf(props.device.id)?.busy) firmwareStates.value.delete(props.device.id)
-})
+// The page makes one of these per device, and keeps it, out of sight, while another tab is shown.
+const props = defineProps<{ device: Device; visible: boolean }>()
 
 const state = computed(() => firmwareStateOf(props.device.id))
+
+// A result that was visible is not shown again on a later visit. One reached while the reader was
+// away stays until it has been.
+let seen: FirmwareState | undefined
+watchEffect(() => {
+  if (props.visible && state.value && !state.value.busy) seen = state.value
+})
+onBeforeUnmount(() => {
+  if (seen && seen === state.value) firmwareStates.value.delete(props.device.id)
+})
+
 const shown = computed(() =>
   state.value?.read ?? (props.device.firmware ? { version: props.device.firmware } : undefined))
 const asking = ref(false)

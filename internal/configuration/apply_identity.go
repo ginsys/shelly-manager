@@ -107,6 +107,12 @@ func CheckDeviceIdentity(ctx context.Context, client IdentityReader, storedMAC s
 	return checkReportedMAC(storedMAC, reportedMAC(info))
 }
 
+// CheckReportedIdentity is CheckDeviceIdentity for an answer that was already read: it refuses
+// unless info comes from the stored device.
+func CheckReportedIdentity(storedMAC string, info *shelly.DeviceInfo) error {
+	return checkReportedMAC(storedMAC, reportedMAC(info))
+}
+
 func reportedMAC(info *shelly.DeviceInfo) string {
 	if info == nil {
 		return ""
