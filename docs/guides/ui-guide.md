@@ -149,7 +149,7 @@ the template holds a value there, the form shows it, says that the template cann
 and has **Remove**. For the time zone under **Device Settings** and the settings under **System Settings ›
 Location** it adds that the same setting under **Location** works. A saved password that is empty counts as a
 value the template holds where no device can take the field. The JSON View shows everything the template holds,
-except other saved passwords.
+except other saved passwords and saved action addresses.
 
 #### The devices of a template
 
