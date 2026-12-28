@@ -77,6 +77,8 @@
           </ul>
         </template>
         <p v-if="baseState" data-testid="base-state">{{ baseState }}</p>
+        <!-- In the markup: in a script string, its last words read as a component's template text. -->
+        <p v-else-if="template.base_refused" data-testid="base-state">Cannot be the base template:</p>
         <ul v-if="template.base_refused" data-testid="base-refused">
           <li v-for="reason in template.base_refused" :key="reason">{{ reason }}</li>
         </ul>
@@ -342,11 +344,8 @@ const forSetup = computed(() => {
 })
 
 const baseState = computed(() => {
-  const marked = template.value?.base_template
-  if (template.value?.base_refused) {
-    return marked ? 'This is the base template, but it can no longer be one:' : 'Cannot be the base template:'
-  }
-  return marked ? 'This is the base template.' : ''
+  if (!template.value?.base_template) return ''
+  return template.value.base_refused ? 'This is the base template, but it can no longer be one:' : 'This is the base template.'
 })
 
 // One press sets or takes off the mark, and the page then reads the template again.
