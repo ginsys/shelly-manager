@@ -208,15 +208,6 @@ func unmappedRollerSettings(roller *RollerConfig) ([]string, *RollerConfig) {
 	return paths, &rest
 }
 
-// coverSafetyUnderDual are the settings of a roller that no cover takes together: an enabled safety
-// switch works only in the single input mode, which refuseUncoverableRoller holds an apply to.
-func coverSafetyUnderDual(r *RollerConfig) []string {
-	if r == nil || r.InputMode == nil || *r.InputMode != rollerInputDual || r.SafetyMode == nil || gen2CoverDirections[*r.SafetyMode] == "" {
-		return nil
-	}
-	return []string{"roller.input_mode", "roller.safety_mode"}
-}
-
 // refuseUncoverableRoller stops an apply, before the first write, whose cover write the live device
 // cannot take. It takes the live document that the apply read once for every pre-write check, and
 // does nothing when the configuration does not write cover:0. A device

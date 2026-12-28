@@ -253,6 +253,8 @@ func TestFitEveryDevice_EveryRefusalBeforeTheFirstWrite(t *testing.T) {
 		name, config string
 		// path is a row the card holds, with the second generation mark and a model it lists or not.
 		path, second, model, notModel string
+		// label is in the name the page shows for that row.
+		label string
 		// absent is a row the card does not hold.
 		absent string
 		fits   bool
@@ -278,17 +280,21 @@ func TestFitEveryDevice_EveryRefusalBeforeTheFirstWrite(t *testing.T) {
 		{name: "leading edge", config: `{"dimming":{"leading_edge":true}}`,
 			path: "dimming.leading_edge", second: "every", model: "Shelly Dimmer", notModel: "Shelly Dimmer 2"},
 		{name: "a light the device does not report", config: `{"light":{"lights":[{"id":0}]}}`,
-			path: "light", second: "some", model: "Shelly 1", guide: "a part, input or light the device does not report"},
+			path: "light", model: "Shelly 1", guide: "a part, input or light the device does not report"},
+		{name: "a light with only its id", config: `{"light":{"lights":[{"id":0}]}}`,
+			path: "light.lights.0", second: "some", label: "Item 0"},
+		{name: "a light with only its id beside one with a setting", config: `{"light":{"lights":[{"id":0,"default_state":"off"},{"id":1}]}}`,
+			path: "light.lights.1", second: "some", label: "Item 1"},
 		{name: "no cover profile", config: `{"roller":{"max_open_time":20}}`, path: "roller.max_open_time", second: "some",
 			guide: "the mode or profile the device is in"},
 		{name: "safety switch with two inputs", config: `{"roller":{"input_mode":"dual","safety_mode":"while_closing"}}`,
 			path: "roller.safety_mode", second: "every"},
 		{name: "two inputs with a safety switch", config: `{"roller":{"input_mode":"dual","safety_mode":"while_closing"}}`,
-			path: "roller.input_mode", second: "every"},
+			path: "roller.input_mode", second: "some"},
 		{name: "two inputs, safety switch off", config: `{"roller":{"input_mode":"dual","safety_mode":"disabled"}}`,
 			path: "roller.input_mode", second: "some"},
 		{name: "a static mode alone is passed on", config: `{"wifi":{"ipv4mode":"static"}}`, fits: true,
-			guide: "a static mode without an address"},
+			guide: "a static Wi-Fi mode without an address"},
 		{name: "a new network without a password", guide: "moves a device to another network is refused without one"},
 		{name: "a login with a new network", guide: "a login change and a move to another network in one send"},
 		{name: "access point off", guide: `take "off" in one send`},
@@ -321,6 +327,7 @@ func TestFitEveryDevice_EveryRefusalBeforeTheFirstWrite(t *testing.T) {
 			if c.model != "" {
 				assert.Contains(t, got.Models, c.model)
 			}
+			assert.Contains(t, got.Name, c.label)
 			if c.notModel != "" {
 				assert.NotContains(t, got.Models, c.notModel)
 			}
