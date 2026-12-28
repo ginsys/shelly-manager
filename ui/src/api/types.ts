@@ -53,8 +53,19 @@ export interface Device {
   // The saved settings, secrets masked, and whether the last send of them was confirmed.
   desired_config?: string
   config_applied?: boolean
+  // Only in the device list: the last reading against the saved settings. Left out where the device
+  // was not read since the last send.
+  settings_check?: SettingsCheck
   created_at?: string
   updated_at?: string
+}
+
+export interface SettingsCheck {
+  read_at?: string
+  // The number of settings that differ, as on the Settings tab.
+  differs: number
+  // Why nothing was compared.
+  reason?: string
 }
 
 // Device Status Types

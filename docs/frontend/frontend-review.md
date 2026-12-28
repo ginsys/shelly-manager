@@ -325,9 +325,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   withholds staging (ginsys/shelly-manager#748). Export to the device was retired in favour of apply (ginsys/shelly-manager#604).
 - **The devices page reads the whole list** in one request (`listDevices({ all: true })`) and applies
   filter, search, sort and pages in the browser, in that order (`stores/devices.ts`). Its **Saved settings**
-  column reads `config_applied` and `desired_config` of each row (`utils/settingsSent.ts`), and a line
-  above the table counts and filters the devices whose settings were not sent
-  (ginsys/shelly-manager#1112).
+  column reads `config_applied`, `desired_config` and `settings_check` of each row
+  (`utils/settingsSent.ts`), and a line above the table counts and filters the devices whose settings
+  were not sent and the drifted ones (ginsys/shelly-manager#1112).
 - **No component has a `template` text**: the built app has no template compiler, so it renders nothing
   there (ginsys/shelly-manager#1110). `src/__tests__/noTemplateStrings.test.ts` fails on a `template:`
   that is written as a text in a source file.

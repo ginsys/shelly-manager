@@ -74,12 +74,19 @@
     <DeviceSearch ref="deviceSearch" @finished="store.fetchDevices()" />
 
     <!-- The same button element in both states, so a press keeps the focus on it. -->
-    <div v-if="!store.error && store.notSentItems.length > 0" class="unsent" data-testid="unsent-banner">
-      <span>{{ unsentLine }}</span>
-      <button type="button" class="btn" data-testid="unsent-toggle" @click="store.showNotSentOnly(!store.notSentOnly)">
-        {{ unsentButtonLabel }}
-      </button>
-      <span role="status" class="small" data-testid="unsent-state">{{ store.notSentOnly ? 'Only these are shown.' : '' }}</span>
+    <div v-if="!store.error && counted.length > 0" class="unsent" data-testid="unsent-banner">
+      <template v-for="c in counted" :key="c.filter">
+        <span>{{ c.line }}</span>
+        <button
+          type="button"
+          class="btn"
+          :data-testid="c.testid"
+          @click="store.showOnly(store.shownOnly === c.filter ? null : c.filter)"
+        >
+          {{ c.button }}
+        </button>
+      </template>
+      <span role="status" class="small" data-testid="unsent-state">{{ store.shownOnly ? 'Only these are shown.' : '' }}</span>
     </div>
 
     <div class="card" data-testid="device-list">
@@ -160,14 +167,14 @@
               <span :class="['chip', shownDeviceStatus(d).cssClass]" :title="shownDeviceStatus(d).title" data-testid="device-status">{{ shownDeviceStatus(d).label }}</span>
             </td>
             <td v-if="store.visibleColumns.settings" data-testid="device-settings">
-              <!-- In the filtered view every row is "Not sent yet", and the words lead to where it is sent. -->
+              <!-- The words of a drifted device, and of every row of a filtered view, lead to the Settings tab. -->
               <router-link
-                v-if="store.notSentOnly"
+                v-if="store.shownOnly || settingsKind(d) === 'drifted'"
                 :to="`/devices/${d.id}/settings`"
                 class="rowlink"
-                :title="SETTINGS_TITLES[settingsState(d)]"
-              >{{ settingsState(d) }}</router-link>
-              <span v-else :title="SETTINGS_TITLES[settingsState(d)]">{{ settingsState(d) }}</span>
+                :title="settingsWords(d).title"
+              >{{ settingsWords(d).text }}</router-link>
+              <span v-else :title="settingsWords(d).title">{{ settingsWords(d).text }}</span>
             </td>
             <td v-if="store.visibleColumns.last_seen">{{ formatDate(d.last_seen) }}</td>
             <td v-if="store.visibleColumns.firmware" class="mono small">{{ d.firmware || '-' }}</td>
@@ -234,7 +241,7 @@ import ColumnToggle from '../components/shared/ColumnToggle.vue'
 import BulkOperationsDialog from '../components/bulk/BulkOperationsDialog.vue'
 import { usePageError } from '../composables/useNotice'
 import { shownDeviceStatus } from '../utils/deviceStatus'
-import { settingsState, SETTINGS_TITLES } from '../utils/settingsSent'
+import { settingsKind, settingsWords } from '../utils/settingsSent'
 
 const store = useDevicesStore()
 const deviceSearch = ref<InstanceType<typeof DeviceSearch> | null>(null)
@@ -278,16 +285,21 @@ function ariaSort(key: string) {
   return store.sort.dir === 'asc' ? 'ascending' : 'descending'
 }
 
-const unsentLine = computed(() => {
-  const count = store.notSentItems.length
-  return count === 1
-    ? '1 device still needs its settings sent.'
-    : `${count} devices still need their settings sent.`
-})
-const unsentButtonLabel = computed(() => {
-  if (store.notSentOnly) return 'Show all devices'
-  return store.notSentItems.length === 1 ? 'Show only this one' : 'Show only these'
-})
+// The line above the table: what waits for a send and what differs, each with its filter.
+const counted = computed(() =>
+  (
+    [
+      { filter: 'not-sent', testid: 'unsent-toggle', words: 'not sent yet', count: store.notSentItems.length },
+      { filter: 'drifted', testid: 'drifted-toggle', words: 'drifted', count: store.driftedItems.length }
+    ] as const
+  )
+    .filter((c) => c.count > 0)
+    .map((c) => ({
+      ...c,
+      line: `${c.count} ${c.words}`,
+      button: store.shownOnly === c.filter ? 'Show all devices' : c.count === 1 ? 'Show only this one' : 'Show only these'
+    }))
+)
 
 // The button and the R key share this: a load that is already running is not started twice.
 function handleRefresh() {

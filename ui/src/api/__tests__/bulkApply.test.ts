@@ -158,9 +158,9 @@ describe('the message of a device', () => {
       null: 'Written to the device and read back equal. It is not known whether the new settings were stored.'
     },
     pending: {
-      true: 'Written and read back, but not marked applied. The new settings are stored and the device stays pending.',
-      false: 'Written and read back, but not marked applied. The new settings are stored and the device stays pending.',
-      null: 'Written and read back, but not marked applied. It is not known whether the new settings were stored.'
+      true: 'The device holds these settings, but is not marked applied. The new settings are stored and the device stays pending.',
+      false: 'The device holds these settings, but is not marked applied. The new settings are stored and the device stays pending.',
+      null: 'The device holds these settings, but is not marked applied. It is not known whether the new settings were stored.'
     },
     unconfirmed: {
       true: 'Written, but not verified. Find the device on its new network. The new settings are stored and the device stays pending.',

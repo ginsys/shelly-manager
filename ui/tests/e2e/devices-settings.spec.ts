@@ -47,7 +47,7 @@ test('the devices page shows the sort arrow and filters what was not sent', asyn
   await expect(header).toHaveAttribute('aria-sort', 'descending')
   await expect(header.locator('.sort')).toHaveText('▼')
 
-  await expect(page.getByTestId('unsent-banner')).toContainText('1 device still needs its settings sent.')
+  await expect(page.getByTestId('unsent-banner')).toContainText('1 not sent yet')
   await page.getByTestId('unsent-toggle').press('Enter')
   await expect(names).toHaveText(['Garage'])
   await expect(page.getByTestId('unsent-toggle')).toBeFocused()

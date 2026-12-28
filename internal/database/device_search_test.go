@@ -16,7 +16,7 @@ func checkDeviceSearch(t *testing.T, targets []upgradeTarget) {
 	for _, target := range targets {
 		t.Run(target.name, func(t *testing.T) {
 			cfg := target.open(t)
-			before := upgradeSteps()[:len(upgradeSteps())-1]
+			before := upgradeSteps()[:6] // the steps before the search's own
 			require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), before, time.Minute))
 			// Step 1 builds the current models, so the table is taken away again.
 			first := openTarget(t, cfg)

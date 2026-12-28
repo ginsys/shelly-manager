@@ -42,6 +42,11 @@ type Device struct {
 	// Save of a row read before the flag was set cannot write false over it. Only the config
 	// repository's targeted UPDATE writes it. It is not part of the API or an export.
 	PendingReboot bool `json:"-" gorm:"default:false;->"`
+
+	// SettingsSentAt is the time of the last send of the saved settings. A reading made before it
+	// says nothing about what the device holds, and nil means that no reading counts. It is
+	// read-only here, as PendingReboot is, and is not part of the API or an export.
+	SettingsSentAt *time.Time `json:"-" gorm:"->"`
 }
 
 // BeforeSave writes the MAC address in its stored form (devices_mac.go). It also

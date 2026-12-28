@@ -4,8 +4,14 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import DevicesPage from '../DevicesPage.vue'
 import { useDevicesStore } from '@/stores/devices'
-import { listDevices } from '@/api/devices'
+import { listDevices, createDevice, updateDevice, deleteDevice, controlDevice } from '@/api/devices'
+import api from '@/api/client'
 import type { Device } from '@/api/types'
+
+vi.mock('@/api/client', () => {
+  const client = { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }
+  return { default: client, api: client }
+})
 
 vi.mock('@/api/devices', () => ({
   listDevices: vi.fn(),
@@ -40,6 +46,12 @@ const fleet = (count: number, unsent: number[] = []) =>
   Array.from({ length: count }, (_, i) => device(i + 1, { config_applied: !unsent.includes(i + 1) }))
 
 const answer = (items: Device[]) => ({ items, meta: undefined }) as any
+
+// A reading made `minutes` ago with `differs` settings that differ.
+const check = (differs: number, minutes = 10) => ({
+  read_at: new Date(Date.now() - minutes * 60_000).toISOString(),
+  differs
+})
 
 const Nothing = defineComponent({ setup: () => () => null })
 // The global test setup replaces `createElement('a')`, so the link is a span that keeps its target.
@@ -79,6 +91,7 @@ async function mountPage(items: Device[]) {
 const rows = (w: VueWrapper) => w.findAll('[data-testid="device-row"]')
 const names = (w: VueWrapper) => w.findAll('[data-testid="device-link"]').map((l) => l.text())
 const cells = (w: VueWrapper) => w.findAll('[data-testid="device-settings"]')
+const driftedToggle = (w: VueWrapper) => w.get('[data-testid="drifted-toggle"]')
 const line = (w: VueWrapper) => w.find('[data-testid="unsent-banner"]')
 const toggle = (w: VueWrapper) => w.get('[data-testid="unsent-toggle"]')
 const pageText = (w: VueWrapper) => w.get('[data-testid="pagination"]').text().replace(/\s+/g, ' ')
@@ -111,20 +124,46 @@ describe('Devices page: the Saved settings column', () => {
     expect(listDevices).toHaveBeenCalledWith({ all: true })
   })
 
-  it('says sent, not sent or none, each with what the words mean', async () => {
+  it('says how each device stands, each with what the words mean', async () => {
     const w = await mountPage([
       device(1),
       device(2, { config_applied: false }),
-      device(3, { config_applied: false, desired_config: '' })
+      device(3, { config_applied: false, desired_config: '' }),
+      device(4, { settings_check: check(0) }),
+      device(5, { settings_check: check(2) })
     ])
 
     expect(header(w, 'settings').text()).toBe('Saved settings')
-    expect(cells(w).map((c) => c.text())).toEqual(['Sent to device', 'Not sent yet', 'None'])
-    expect(cells(w).map((c) => c.find('[title]').attributes('title'))).toEqual([
-      'The last send of the saved settings was confirmed. This does not say what the device holds now.',
+    expect(cells(w).map((c) => c.text())).toEqual([
+      'Sent to device, not checked since',
+      'Not sent yet',
+      'None',
+      'In sync, checked 10 minutes ago',
+      'Drifted, 2 settings, checked 10 minutes ago'
+    ])
+    const titles = cells(w).map((c) => c.find('[title]').attributes('title'))
+    expect(titles.slice(0, 3)).toEqual([
+      'The last send was confirmed. The device has not been read since.',
       'No send of the saved settings is confirmed.',
       'Shelly Manager has no saved settings for this device: there is nothing to send.'
     ])
+    expect(titles[3]).toContain('the reading agreed with the saved settings.')
+    expect(titles[4]).toContain('The Settings tab shows where.')
+  })
+
+  it('links a drifted device to its Settings tab, and no other', async () => {
+    const w = await mountPage([device(1, { settings_check: check(0) }), device(2, { settings_check: check(1) })])
+
+    expect(cells(w)[0].find('[data-to]').exists()).toBe(false)
+    expect(cells(w)[1].get('[data-to]').attributes('data-to')).toBe('/devices/2/settings')
+  })
+
+  it('sends no request but the one for the list when it opens', async () => {
+    await mountPage([device(1, { settings_check: check(1) }), device(2)])
+
+    expect(listDevices).toHaveBeenCalledTimes(1)
+    for (const call of [createDevice, updateDevice, deleteDevice, controlDevice]) expect(call).not.toHaveBeenCalled()
+    for (const method of [api.get, api.post, api.put, api.patch, api.delete]) expect(method).not.toHaveBeenCalled()
   })
 
   it('names the column under Columns as its header does', async () => {
@@ -170,7 +209,7 @@ describe('Devices page: the devices that still need their settings sent', () => 
   it('counts and shows the devices of every page', async () => {
     const w = await mountPage(fleet(30, [3, 28]))
 
-    expect(line(w).text()).toContain('2 devices still need their settings sent.')
+    expect(line(w).text()).toContain('2 not sent yet')
     expect(toggle(w).text()).toBe('Show only these')
 
     await toggle(w).trigger('click')
@@ -181,8 +220,44 @@ describe('Devices page: the devices that still need their settings sent', () => 
   it('speaks of one device in the singular', async () => {
     const w = await mountPage(fleet(30, [28]))
 
-    expect(line(w).text()).toContain('1 device still needs its settings sent.')
+    expect(line(w).text()).toContain('1 not sent yet')
     expect(toggle(w).text()).toBe('Show only this one')
+    expect(w.find('[data-testid="drifted-toggle"]').exists()).toBe(false)
+  })
+
+  it('counts and shows the drifted devices, and leaves out a row that was not checked', async () => {
+    const reason = 'Nothing set here can be compared with a reading.'
+    const w = await mountPage([
+      device(1, { settings_check: check(1) }),
+      device(2, { settings_check: { ...check(0), reason } }),
+      device(3, { settings_check: check(0) }),
+      device(4, { config_applied: false, settings_check: check(3) })
+    ])
+
+    expect(line(w).text()).toContain('1 drifted')
+    expect(line(w).text()).toContain('1 not sent yet')
+    expect(driftedToggle(w).text()).toBe('Show only this one')
+
+    await driftedToggle(w).trigger('click')
+    expect(names(w)).toEqual(['Dev 01'])
+    expect(driftedToggle(w).text()).toBe('Show all devices')
+    expect(toggle(w).text()).toBe('Show only this one')
+
+    // From one filter straight to the other.
+    await toggle(w).trigger('click')
+    expect(names(w)).toEqual(['Dev 04'])
+    expect(driftedToggle(w).text()).toBe('Show only this one')
+  })
+
+  it('ends the drifted view when no device is drifted any more', async () => {
+    const w = await mountPage([device(1, { settings_check: check(1) }), device(2)])
+    await driftedToggle(w).trigger('click')
+
+    // A device that waits for a send does not hold the drifted view open.
+    await refresh(w, [device(1), device(2, { config_applied: false })])
+
+    expect(rows(w)).toHaveLength(2)
+    expect(w.find('[data-testid="drifted-toggle"]').exists()).toBe(false)
   })
 
   it('says that the filter is on, keeps the focus on its button, and goes back', async () => {
@@ -361,17 +436,32 @@ describe('Devices page: sortable headers', () => {
     expect(withButton.every((th) => th.get('button').attributes('type') === 'button')).toBe(true)
   })
 
-  it('sorts by saved settings: not sent, then sent, then none', async () => {
+  it('sorts by saved settings: what waits first, "None" last', async () => {
     const w = await mountPage([
-      device(1),
+      device(1, { settings_check: check(0) }),
       device(2, { desired_config: '{}' }),
-      device(3, { config_applied: false })
+      device(3, { config_applied: false }),
+      device(4),
+      device(5, { settings_check: check(1) })
     ])
 
     await header(w, 'settings').get('button').trigger('click')
-    expect(names(w)).toEqual(['Dev 03', 'Dev 01', 'Dev 02'])
+    expect(names(w)).toEqual(['Dev 03', 'Dev 05', 'Dev 04', 'Dev 01', 'Dev 02'])
 
     await header(w, 'settings').get('button').trigger('click')
-    expect(names(w)).toEqual(['Dev 02', 'Dev 01', 'Dev 03'])
+    expect(names(w)).toEqual(['Dev 02', 'Dev 01', 'Dev 04', 'Dev 05', 'Dev 03'])
+  })
+
+  it('sorts by the status word it shows', async () => {
+    const w = await mountPage([
+      device(1, { last_seen: '2026-01-01T00:00:00Z' }),
+      device(2, { status: 'offline' }),
+      device(3, { last_seen: new Date().toISOString() })
+    ])
+
+    await header(w, 'status').get('button').trigger('click')
+
+    // "not seen recently", "offline", "online"
+    expect(names(w)).toEqual(['Dev 01', 'Dev 02', 'Dev 03'])
   })
 })

@@ -1,10 +1,13 @@
 import { defineStore } from 'pinia'
 import { listDevices } from '@/api/devices'
 import type { Device } from '@/api/types'
-import { SETTINGS_ORDER, settingsState } from '@/utils/settingsSent'
+import { SETTINGS_ORDER, settingsKind } from '@/utils/settingsSent'
+import { shownDeviceStatus } from '@/utils/deviceStatus'
 
 type SortField = keyof Device | 'last_seen' | 'settings'
 type SortDir = 'asc' | 'desc'
+// The devices that the two buttons above the table can show alone.
+export type SettingsFilter = 'not-sent' | 'drifted'
 
 // What the bulk dialog shows about a picked device. It is taken from the row at the moment of
 // the tick, so a device on another page or filtered out of the list is still named.
@@ -23,8 +26,8 @@ interface DevicesState {
   error: string | null
   search: string
   sort: { field: SortField; dir: SortDir } | null
-  // Show only the devices whose saved settings were not sent.
-  notSentOnly: boolean
+  // Show only the devices whose saved settings were not sent, or only the drifted ones.
+  shownOnly: SettingsFilter | null
   // Devices picked for a bulk operation, by id, in the order they were ticked. The list is paged,
   // so the selection outlives a page change.
   selected: Map<number, { name: string; ip: string }>
@@ -64,7 +67,7 @@ export const useDevicesStore = defineStore('devices', {
     error: null,
     search: '',
     sort: null,
-    notSentOnly: false,
+    shownOnly: null,
     selected: new Map(),
     checkingSelection: false,
     removedFromSelection: 0,
@@ -97,11 +100,16 @@ export const useDevicesStore = defineStore('devices', {
     },
 
     notSentItems(state): Device[] {
-      return state.items.filter((d) => settingsState(d) === 'Not sent yet')
+      return state.items.filter((d) => settingsKind(d) === 'not-sent')
+    },
+
+    driftedItems(state): Device[] {
+      return state.items.filter((d) => settingsKind(d) === 'drifted')
     },
 
     filteredItems(state): Device[] {
-      const items: Device[] = state.notSentOnly ? this.notSentItems : state.items
+      const items: Device[] =
+        state.shownOnly === 'not-sent' ? this.notSentItems : state.shownOnly === 'drifted' ? this.driftedItems : state.items
       if (!state.search) return items
       const s = state.search.toLowerCase()
       // A MAC is stored without separators and typed with them, so both sides are also compared
@@ -130,8 +138,14 @@ export const useDevicesStore = defineStore('devices', {
         let bVal: any = b[field as keyof Device]
 
         if (field === 'settings') {
-          aVal = SETTINGS_ORDER.indexOf(settingsState(a))
-          bVal = SETTINGS_ORDER.indexOf(settingsState(b))
+          aVal = SETTINGS_ORDER.indexOf(settingsKind(a))
+          bVal = SETTINGS_ORDER.indexOf(settingsKind(b))
+        }
+
+        // The word on screen, which can differ from the stored status.
+        if (field === 'status') {
+          aVal = shownDeviceStatus(a).label
+          bVal = shownDeviceStatus(b).label
         }
 
         // Handle last_seen special case
@@ -183,10 +197,11 @@ export const useDevicesStore = defineStore('devices', {
         for (const d of items) {
           if (this.selected.has(d.id)) this.selected.set(d.id, { name: d.name || '', ip: d.ip || '' })
         }
-        // Nothing left to send ends the filter; the page never points past the end.
+        // Nothing left to show ends the filter; the page never points past the end.
         // The typed search stays.
-        if (this.notSentOnly && this.notSentItems.length === 0) {
-          this.notSentOnly = false
+        const left = this.shownOnly === 'drifted' ? this.driftedItems : this.notSentItems
+        if (this.shownOnly && left.length === 0) {
+          this.shownOnly = null
           this.page = 1
         }
         this.page = Math.min(this.page, this.totalPages)
@@ -229,11 +244,11 @@ export const useDevicesStore = defineStore('devices', {
       this.page = 1
     },
 
-    // The button of the line above the table clears the search both ways: each view then holds
+    // The buttons of the line above the table clear the search both ways: each view then holds
     // what the button says, every device that the line counts or every device.
-    showNotSentOnly(on: boolean) {
+    showOnly(filter: SettingsFilter | null) {
       this.search = ''
-      this.notSentOnly = on
+      this.shownOnly = filter
       this.page = 1
     },
 

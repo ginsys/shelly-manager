@@ -38,6 +38,8 @@ type fakeGen2Device struct {
 
 	getsBeforeFirstWrite int // the GetConfig calls made when the first write arrived
 
+	onWrite func() // runs as each write arrives
+
 	// limitMax is the highest value the device takes for a switch key, such as power_limit. The
 	// official documentation names no bound or error, so the text of the refusal is the fake's own.
 	limitMax map[string]float64
@@ -83,6 +85,9 @@ func (d *fakeGen2Device) GetConfig(context.Context) (*shelly.DeviceConfig, error
 }
 
 func (d *fakeGen2Device) CallConfigSetter(_ context.Context, method string, params map[string]interface{}) (bool, error) {
+	if d.onWrite != nil {
+		d.onWrite()
+	}
 	if d.refuse != nil {
 		return false, d.refuse
 	}
