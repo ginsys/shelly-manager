@@ -434,6 +434,9 @@ func (c *Client) CheckUpdate(ctx context.Context) (*shelly.UpdateInfo, error) {
 	if err := c.getJSON(ctx, url, &result); err != nil {
 		return nil, err
 	}
+	if result.OldVersion == "" {
+		return nil, fmt.Errorf("%w: it named no installed version", shelly.ErrInvalidResponse)
+	}
 
 	return &shelly.UpdateInfo{
 		HasUpdate:    result.HasUpdate,

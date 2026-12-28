@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { readFirmware, startFirmwareUpdate, type Firmware, type FirmwareVersion } from '@/api/firmware'
 import { datedVersion } from '../../utils/firmwareLabel'
-import { readSettingsOf, settingsReadOf } from './settingsReads'
+import { afterApplyOf, readSettingsOf, settingsReadOf } from './settingsReads'
 
 // What the device page knows about the firmware of each device. It is kept outside the page, as the reads in
 // settingsReads are, so a person who leaves during an update and comes back cannot ask for a second one.
@@ -55,6 +55,7 @@ export async function checkFirmwareOf(id: number): Promise<void> {
       failed: true,
       text: 'The device could not be read, so nothing is known about newer firmware.',
       note: reason(e),
+      read: firmwareStateOf(id)?.read,
     })
   }
 }
@@ -122,6 +123,8 @@ async function updated(id: number, now: Firmware): Promise<void> {
   // A read that already runs may have started before the device restarted.
   const running = settingsReadOf(id)
   if (running?.busy) await running.done
+  // A send that still runs reads the device when it ends, and that read is the later one.
+  if (afterApplyOf(id)?.busy) return
   await readSettingsOf(id)
   if (settingsReadOf(id)?.failed) state.note = 'The settings could not be read from the device after the update.'
 }
