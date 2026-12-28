@@ -110,7 +110,7 @@ components:
           type: string
         in_template:
           type: boolean
-          description: The template holds a value at or under the path
+          description: "The template holds a value at or under the path. A list entry's id alone does not count where another layer holds a setting there"
         settings:
           type: array
           items:
@@ -118,7 +118,7 @@ components:
           description: "Where the path is a section: the names of the settings the template holds under it, without values. Left out in already_refused"
         elsewhere:
           type: boolean
-          description: "The template holds no value there, and another template or the device's own settings do"
+          description: "Not in_template, and another template or the device's own settings hold a value there"
 
     # Common Response Wrapper
     APIResponse:

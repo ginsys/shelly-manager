@@ -259,10 +259,7 @@ function itemLegend(id: number): string {
 // A list of text values is one value per line, never JSON.
 const isLineList = computed(() => props.schema.type === 'array' && props.schema.items?.type === 'string')
 
-// A template keeps an empty saved password in its body; where apply writes the field it reads as not set.
-const overridden = computed(() => hasAt(props.overrides, props.path) && !(
-  props.layer && props.schema.format === 'password' && subtreeApplicable(props.schema) &&
-  inheritedValue.value === undefined && getAt(props.overrides, props.path) === ''))
+const overridden = computed(() => hasAt(props.overrides, props.path))
 const override = computed(() => getAt(props.overrides, props.path))
 const inheritedValue = computed(() => getAt(props.inherited, props.path))
 // A yes/no field is a choice like a list field, so that "not set", yes and no can each be picked.

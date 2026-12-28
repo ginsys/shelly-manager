@@ -108,10 +108,13 @@ func GetDeviceConfigurationSchemaFor(deviceType string, generation int) map[stri
 func GetTemplateConfigurationSchema() map[string]interface{} {
 	schema := GetDeviceConfigurationSchema("")
 	schema[SchemaKeyApplySupported] = true
-	markApplicable(schema, "", func(path string) bool {
-		return gen1ApplicablePaths[path] || gen2ApplicablePaths[path]
-	}, gen1FieldDefaults)
+	markApplicable(schema, "", ApplyWrites, gen1FieldDefaults)
 	return schema
+}
+
+// ApplyWrites reports whether apply writes the field to a device of at least one model.
+func ApplyWrites(path string) bool {
+	return gen1ApplicablePaths[path] || gen2ApplicablePaths[path]
 }
 
 // getInputModes narrows the input mode enum of a supported model to the modes apply accepts for

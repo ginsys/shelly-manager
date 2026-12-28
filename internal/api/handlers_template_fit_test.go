@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -243,15 +244,68 @@ func TestUpdateTemplate_ARemovalLeavesNoEmptiedSection(t *testing.T) {
 	}
 }
 
-// An empty saved password holds no secret. The answer keeps it, so the form can offer to remove it.
-func TestTemplateResponse_KeepsAnEmptySavedPassword(t *testing.T) {
-	response := templateToResponse(&configuration.ServiceConfigTemplate{Config: json.RawMessage(
-		`{"mqtt":{"pass":"made-up-pass"},"network":{"wifi":{"sta":{"pass":""}}}}`)})
+// An answer keeps an empty password only where apply writes the field on no model, so that the form
+// can offer to remove it. A live one stays out: a body sent back must not clear a password.
+func TestTemplateResponse_KeepsOnlyAnEmptyPasswordThatApplyWritesNowhere(t *testing.T) {
+	sections := configuration.GetTemplateConfigurationSchema()
+	var kept []string
+	for _, path := range allSecretPaths() {
+		if strings.HasPrefix(path, "actions.") {
+			continue
+		}
+		keys := strings.Split(path, ".")
+		body := `""`
+		for i := len(keys) - 1; i >= 0; i-- {
+			body = `{"` + keys[i] + `":` + body + `}`
+		}
 
-	raw, err := json.Marshal(response.Config)
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"mqtt":{},"network":{"wifi":{"sta":{"pass":""}}}}`, string(raw))
-	assert.Equal(t, []string{"mqtt.pass"}, response.StoredSecrets)
+		response := templateToResponse(&configuration.ServiceConfigTemplate{Config: json.RawMessage(body)})
+		raw, err := json.Marshal(response.Config)
+		require.NoError(t, err)
+
+		stays := strings.Contains(string(raw), `""`)
+		if stays {
+			kept = append(kept, path)
+		}
+		node := sections
+		for _, key := range keys {
+			properties, _ := node["properties"].(map[string]interface{})
+			node, _ = properties[key].(map[string]interface{})
+		}
+		if node != nil {
+			assert.Equal(t, node[configuration.SchemaKeyApplicable] == false, stays, path)
+		}
+	}
+	// The template schema has no access point group under "wifi", so these are named.
+	sort.Strings(kept)
+	assert.Equal(t, []string{"network.wifi.ap.pass", "network.wifi.sta.pass", "wifi.ap.key"}, kept)
+}
+
+// A template read before a password was saved must not clear that password when it is sent back.
+func TestUpdateTemplate_AnEarlierReadClearsNoPassword(t *testing.T) {
+	handler, cleanup := setupTestHandler(t)
+	defer cleanup()
+	id := newKeepTemplate(t, handler, `{"mqtt":{"user":"iot","pass":""}}`)
+
+	get := httptest.NewRecorder()
+	handler.GetNewConfigTemplate(get, mux.SetURLVars(
+		httptest.NewRequest(http.MethodGet, "/", nil), map[string]string{"id": strconv.Itoa(int(id))}))
+	var read struct {
+		Data struct {
+			Template struct {
+				Config json.RawMessage `json:"config"`
+			} `json:"template"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(get.Body.Bytes(), &read), get.Body.String())
+	require.NotEmpty(t, read.Data.Template.Config, get.Body.String())
+
+	w := putKeepTemplate(t, handler, id, `{"config":{"mqtt":{"user":"iot","pass":"made-up-new"}}}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	w = putKeepTemplate(t, handler, id, `{"config":`+string(read.Data.Template.Config)+`}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	assert.Contains(t, storedTemplateConfig(t, handler, id), "made-up-new")
 }
 
 // The device row keeps no time of an apply, so the status does not claim one.
