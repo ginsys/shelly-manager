@@ -18,7 +18,7 @@ func TestTemplateCreatedAt_SQLite(t *testing.T) {
 
 func TestTemplateCreatedAtProviders(t *testing.T) { testTemplateCreatedAt(t, serverUpgradeTargets()) }
 
-// templateUpdate is one of the two ways a template is updated. A caller has no creation time to give,
+// templateUpdate is a way a template is updated. A caller has no creation time to give,
 // or whatever its request held: sent. update returns the one the updated struct has afterwards.
 type templateUpdate struct {
 	name   string
@@ -31,12 +31,6 @@ func templateUpdates() []templateUpdate {
 			template := &configuration.ServiceConfigTemplate{ID: id, Name: "kept", Scope: "global",
 				Description: description, Config: json.RawMessage(`{"a":2}`), CreatedAt: sent}
 			err := configuration.NewGormConfigRepository(db, testLogger(t)).UpdateTemplate(template)
-			return template.CreatedAt, err
-		}},
-		{"service", func(t *testing.T, db *gorm.DB, id uint, description string, sent time.Time) (time.Time, error) {
-			template := &configuration.ConfigTemplate{ID: id, Name: "kept", Scope: "global",
-				Description: description, Config: json.RawMessage(`{"a":2}`), CreatedAt: sent}
-			err := configuration.NewService(db, testLogger(t)).UpdateTemplate(template)
 			return template.CreatedAt, err
 		}},
 	}

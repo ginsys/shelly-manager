@@ -98,6 +98,18 @@ func TestCreateNewConfigTemplate(t *testing.T) {
 	assert.NotZero(t, response.Data.Template.ID)
 }
 
+func TestCreateNewConfigTemplate_InvalidJSON(t *testing.T) {
+	handler, cleanup := setupTestHandler(t)
+	defer cleanup()
+
+	w := httptest.NewRecorder()
+	handler.CreateNewConfigTemplate(w,
+		httptest.NewRequest("POST", "/api/v1/config/templates/new", bytes.NewReader([]byte("invalid json"))))
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "Invalid JSON request body")
+}
+
 func TestCreateNewConfigTemplate_ValidationErrors(t *testing.T) {
 	handler, cleanup := setupTestHandler(t)
 	defer cleanup()

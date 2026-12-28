@@ -59,7 +59,7 @@ type rows struct {
 	body func(name string) string
 }
 
-var templateRows = rows{"/api/v1/config/templates", func(name string) string {
+var templateRows = rows{"/api/v1/config/templates/new", func(name string) string {
 	return `{"name":"` + name + `","scope":"global","config":{}}`
 }}
 

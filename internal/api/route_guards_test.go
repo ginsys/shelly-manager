@@ -40,7 +40,7 @@ var openReads = map[string]string{
 // guardWalkRequired are routes the walk must have visited: one guarded in the table, one guarded in
 // its handler, one provisioner route, one listed route. An empty or partial walk cannot pass.
 var guardWalkRequired = []string{
-	"GET /api/v1/config/templates",
+	"GET /api/v1/config/templates/new",
 	"POST /api/v1/admin/rotate-admin-key",
 	"POST /api/v1/provisioner/agents/register",
 	"GET /api/v1/version", // a listed route

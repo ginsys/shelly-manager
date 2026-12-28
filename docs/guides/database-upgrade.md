@@ -200,8 +200,8 @@ UPDATE config_templates SET device_type = 'SHSW-1' WHERE id = 3;
 DELETE FROM config_templates WHERE id = 7;
 ```
 
-The API can no longer create these rows: `POST` and `PUT /api/v1/config/templates`
-now reject an invalid scope with a `400` instead of storing it.
+The API can no longer create these rows: `POST /api/v1/config/templates/new`
+rejects an invalid scope with a `400`, and an update keeps the stored scope.
 
 ## What is guaranteed if something fails
 

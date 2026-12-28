@@ -15,74 +15,45 @@ import (
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
+// createdTemplateID returns the id a create answer gives.
+func createdTemplateID(t *testing.T, w *httptest.ResponseRecorder) uint {
+	t.Helper()
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var envelope struct {
+		Data struct {
+			Template struct {
+				ID uint `json:"id"`
+			} `json:"template"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &envelope))
+	require.NotZero(t, envelope.Data.Template.ID)
+	return envelope.Data.Template.ID
+}
+
 // A template name that is in use is a conflict, not a server fault (ginsys/shelly-manager#1005).
-// The web page saves through the /config/templates/new routes, so both families are checked.
 func checkTemplateNameConflict(t *testing.T, handler *Handler) {
 	t.Helper()
-	families := []struct {
-		name           string
-		create, update http.HandlerFunc
-		createdID      func(t *testing.T, data json.RawMessage) uint
-	}{
-		{
-			name: "templates", create: handler.CreateConfigTemplate, update: handler.UpdateConfigTemplate,
-			createdID: func(t *testing.T, data json.RawMessage) uint {
-				var created struct {
-					ID uint `json:"id"`
-				}
-				require.NoError(t, json.Unmarshal(data, &created))
-				return created.ID
-			},
-		},
-		{
-			name: "templates/new", create: handler.CreateNewConfigTemplate, update: handler.UpdateNewConfigTemplate,
-			createdID: func(t *testing.T, data json.RawMessage) uint {
-				var created struct {
-					Template struct {
-						ID uint `json:"id"`
-					} `json:"template"`
-				}
-				require.NoError(t, json.Unmarshal(data, &created))
-				return created.Template.ID
-			},
-		},
+	body := func(name string) string {
+		return `{"name":"` + name + `","scope":"global","config":{}}`
+	}
+	create := func(name string) *httptest.ResponseRecorder {
+		return serve(handler.CreateNewConfigTemplate, "POST", "/api/v1/config/templates/new", "", body(name))
+	}
+	rename := func(id uint, name string) *httptest.ResponseRecorder {
+		text := strconv.FormatUint(uint64(id), 10)
+		return serve(handler.UpdateNewConfigTemplate, "PUT", "/api/v1/config/templates/new/"+text, text, body(name))
 	}
 
-	for i, family := range families {
-		t.Run(family.name, func(t *testing.T) {
-			taken, other := "taken-"+strconv.Itoa(i), "other-"+strconv.Itoa(i)
-			body := func(name string) string {
-				return `{"name":"` + name + `","scope":"global","config":{}}`
-			}
-			create := func(name string) *httptest.ResponseRecorder {
-				return serve(family.create, "POST", "/api/v1/config/"+family.name, "", body(name))
-			}
-			rename := func(id uint, name string) *httptest.ResponseRecorder {
-				text := strconv.FormatUint(uint64(id), 10)
-				return serve(family.update, "PUT", "/api/v1/config/"+family.name+"/"+text, text, body(name))
-			}
-			id := func(w *httptest.ResponseRecorder) uint {
-				require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-				var envelope struct {
-					Data json.RawMessage `json:"data"`
-				}
-				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &envelope))
-				created := family.createdID(t, envelope.Data)
-				require.NotZero(t, created)
-				return created
-			}
+	createdTemplateID(t, create("taken-0"))
+	otherID := createdTemplateID(t, create("other-0"))
 
-			id(create(taken))
-			otherID := id(create(other))
+	assertNameConflict(t, create("taken-0"))
+	assertNameConflict(t, rename(otherID, "taken-0"))
 
-			assertNameConflict(t, create(taken))
-			assertNameConflict(t, rename(otherID, taken))
-
-			// A template that keeps its own name is saved.
-			w := rename(otherID, other)
-			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		})
-	}
+	// A template that keeps its own name is saved.
+	w := rename(otherID, "other-0")
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 
 func assertNameConflict(t *testing.T, w *httptest.ResponseRecorder) {
@@ -104,28 +75,23 @@ func assertNameConflict(t *testing.T, w *httptest.ResponseRecorder) {
 func TestTemplateName_CreateIgnoresASentID(t *testing.T) {
 	handler, cleanup := typedHandler(t)
 	defer cleanup()
-	create := func(body string) configuration.ConfigTemplate {
-		w := serve(handler.CreateConfigTemplate, "POST", "/api/v1/config/templates", "", body)
-		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-		var envelope struct {
-			Data configuration.ConfigTemplate `json:"data"`
-		}
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &envelope))
-		return envelope.Data
+	create := func(body string) uint {
+		return createdTemplateID(t,
+			serve(handler.CreateNewConfigTemplate, "POST", "/api/v1/config/templates/new", "", body))
 	}
 
 	first := create(`{"name":"first","scope":"global","config":{}}`)
-	second := create(`{"id":` + strconv.FormatUint(uint64(first.ID), 10) + `,"name":"second","scope":"global","config":{}}`)
+	second := create(`{"id":` + strconv.FormatUint(uint64(first), 10) + `,"name":"second","scope":"global","config":{}}`)
 
-	assert.NotEqual(t, first.ID, second.ID)
-	stored, err := handler.Service.ConfigSvc.GetTemplates()
+	assert.NotEqual(t, first, second)
+	stored, err := handler.ConfigService.ConfigurationSvc.ListTemplates("")
 	require.NoError(t, err)
 	names := map[uint]string{}
 	for _, template := range stored {
 		names[template.ID] = template.Name
 	}
-	assert.Equal(t, "first", names[first.ID])
-	assert.Equal(t, "second", names[second.ID])
+	assert.Equal(t, "first", names[first])
+	assert.Equal(t, "second", names[second])
 }
 
 func TestTemplateName_ConflictSQLite(t *testing.T) {
@@ -153,7 +119,7 @@ func TestTemplateNameProviders_Conflict(t *testing.T) {
 			switch name {
 			case "mysql":
 				// MySQL compares names without regard to case, as its unique index does.
-				assertNameConflict(t, serve(handler.CreateConfigTemplate, "POST", "/api/v1/config/templates", "",
+				assertNameConflict(t, serve(handler.CreateNewConfigTemplate, "POST", "/api/v1/config/templates/new", "",
 					`{"name":"TAKEN-0","scope":"global","config":{}}`))
 			case "postgresql":
 				checkTemplateIDCollision(t, handler)
@@ -171,13 +137,11 @@ func checkTemplateIDCollision(t *testing.T, handler *Handler) {
 		require.NoError(t, handler.DB.GetDB().Create(&template).Error)
 		return template.ID
 	}
-	for i, create := range []http.HandlerFunc{handler.CreateConfigTemplate, handler.CreateNewConfigTemplate} {
-		n := strconv.Itoa(i)
-		last := store(configuration.ConfigTemplate{Name: "before-" + n})
-		store(configuration.ConfigTemplate{ID: last + 1, Name: "holds-the-next-id-" + n})
+	last := store(configuration.ConfigTemplate{Name: "before"})
+	store(configuration.ConfigTemplate{ID: last + 1, Name: "holds-the-next-id"})
 
-		w := serve(create, "POST", "/api/v1/config/templates", "", `{"name":"free-`+n+`","scope":"global","config":{}}`)
+	w := serve(handler.CreateNewConfigTemplate, "POST", "/api/v1/config/templates/new", "",
+		`{"name":"free","scope":"global","config":{}}`)
 
-		assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
-	}
+	assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
 }

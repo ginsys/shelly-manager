@@ -80,12 +80,6 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	// Device login route (the device login card uses it)
 	api.HandleFunc("/devices/{id}/config/auth", admin(handler.UpdateDeviceAuth)).Methods("PUT")
 
-	// Configuration template routes
-	api.HandleFunc("/config/templates", admin(handler.GetConfigTemplates)).Methods("GET")
-	api.HandleFunc("/config/templates", admin(handler.CreateConfigTemplate)).Methods("POST")
-	api.HandleFunc("/config/templates/{id}", admin(handler.UpdateConfigTemplate)).Methods("PUT")
-	api.HandleFunc("/config/templates/{id}", admin(handler.DeleteConfigTemplate)).Methods("DELETE")
-
 	// Typed configuration routes
 	api.HandleFunc("/devices/{id}/config/typed", admin(handler.GetTypedDeviceConfig)).Methods("GET")
 	api.HandleFunc("/devices/{id}/config/typed", admin(handler.UpdateTypedDeviceConfig)).Methods("PUT")
