@@ -439,8 +439,8 @@ Apply with `kubectl apply -k mine`. Both ports then speak HTTPS only. The Servic
 the cluster, change its type to `LoadBalancer` with a patch, or point a route of your own that speaks HTTPS to it.
 The agent's address is `https://<name>:8081`, or the address of your own route.
 
-**To go back to a release without this port:** it has no `direct/agent-port` and serves an agent on port 8080, with an
-admin key only. Without one, first create `shelly-manager-keys` and take the two changes of
+**To go back to a release without this port:** it has no `direct/agent-port` and serves an agent on port 8080, only
+where an admin key is set. Without one, first create `shelly-manager-keys` and take the two changes of
 [Without an admin key](#without-an-admin-key) out of your folder. Take that line, any patch of that Service and
 `server.agent_port` out too, and delete the Service with
 `kubectl -n shelly-manager delete service shelly-manager-agent` and any route of your own to it. Then point the agent
