@@ -527,16 +527,23 @@ func (m *Manager) UpdateDeviceDiscovery(id uint, update DiscoveryUpdate) error {
 // UpdateDeviceFirmware stores the firmware version that a reading of a device holds, and no other
 // column: a change made to the record while the device was read stays. An equal version writes
 // nothing, so updated_at, the version of the record that a client edits, moves only with the
-// firmware. It reports gorm.ErrRecordNotFound when no device has that id.
+// firmware: the write names the version it compared with, and compares again when another writer
+// moved it first. It reports gorm.ErrRecordNotFound when no device has that id and
+// ErrDeviceVersionChanged when every attempt lost to another writer.
 func (m *Manager) UpdateDeviceFirmware(id uint, firmware string) error {
-	var stored Device
-	if err := m.GetDB().Select("firmware").Where("id = ?", id).First(&stored).Error; err != nil {
-		return err
+	for range deviceColumnsAttempts {
+		var stored Device
+		err := m.GetDB().Select("firmware", "updated_at").Where("id = ?", id).First(&stored).Error
+		if err != nil || stored.Firmware == firmware {
+			return err
+		}
+		result := m.GetDB().Model(&Device{}).Where("id = ? AND updated_at = ?", id, stored.UpdatedAt).
+			UpdateColumns(map[string]any{"firmware": firmware, "updated_at": NextDeviceVersion(stored.UpdatedAt)})
+		if result.Error != nil || result.RowsAffected > 0 {
+			return result.Error
+		}
 	}
-	if stored.Firmware == firmware {
-		return nil
-	}
-	return m.updateDeviceColumns(id, "update-firmware", map[string]any{"firmware": firmware}, true)
+	return ErrDeviceVersionChanged
 }
 
 // deviceColumnsAttempts bounds the retries of a versioned column write that keeps meeting another

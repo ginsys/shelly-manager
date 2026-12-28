@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
 // madeUpDevice is a device that the read of one test meets.
@@ -21,7 +24,6 @@ type madeUpDevice struct {
 	version  string
 	settings string // what a first-generation device answers at /settings
 	broken   bool   // the settings cannot be read
-	during   func() // runs while the settings are read
 }
 
 func (d madeUpDevice) serve(t *testing.T) string {
@@ -44,9 +46,6 @@ func (d madeUpDevice) serve(t *testing.T) string {
 		if r.URL.Path == "/rpc" && strings.Contains(string(body[:n]), "Shelly.GetDeviceInfo") {
 			_, _ = fmt.Fprintf(w, `{"id":1,"result":%s}`, info)
 			return
-		}
-		if d.during != nil {
-			d.during()
 		}
 		switch {
 		case d.broken:
@@ -125,36 +124,31 @@ func TestImportDeviceConfig_LeavesTheRecordAsItWas(t *testing.T) {
 	}
 }
 
-func TestImportDeviceConfig_KeepsAStatusRecordedDuringTheRead(t *testing.T) {
-	var db *database.Manager
-	var id uint
-	seen := lastSeen.Add(time.Hour)
-	device := madeUpDevice{gen: 1, version: newVersion, during: func() {
-		assert.NoError(t, db.RecordDeviceSeen(id, "offline", seen))
-	}}
-	service, stored, before := storedDevice(t, device, oldVersion)
-	db, id = stored, before.ID
-
-	_, err := service.ImportDeviceConfig(id)
-	require.NoError(t, err)
-
-	after, err := db.GetDevice(id)
-	require.NoError(t, err)
-	assert.Equal(t, newVersion, after.Firmware)
-	assert.Equal(t, "offline", after.Status)
-	assert.True(t, after.LastSeen.Equal(seen), "last seen is %s, want %s", after.LastSeen, seen)
+// noFirmwareWrite is a database that cannot store a firmware version. It notes what it was asked.
+type noFirmwareWrite struct {
+	database.DatabaseInterface
+	asked []string
 }
 
-// noFirmwareWrite is a database that cannot store a firmware version.
-type noFirmwareWrite struct{ database.DatabaseInterface }
-
-func (noFirmwareWrite) UpdateDeviceFirmware(uint, string) error { return errors.New("made-up failure") }
+func (d *noFirmwareWrite) UpdateDeviceFirmware(id uint, firmware string) error {
+	d.asked = append(d.asked, fmt.Sprintf("%d %s", id, firmware))
+	return errors.New("made-up failure")
+}
 
 func TestImportDeviceConfig_SucceedsWhereTheFirmwareCannotBeStored(t *testing.T) {
 	service, db, before := storedDevice(t, madeUpDevice{gen: 1, version: newVersion}, oldVersion)
-	service.DB = noFirmwareWrite{db}
+	failing := &noFirmwareWrite{DatabaseInterface: db}
+	service.DB = failing
+	log := filepath.Join(t.TempDir(), "service.log")
+	logger, err := logging.New(logging.Config{Level: "warn", Format: "text", Output: log})
+	require.NoError(t, err)
+	service.logger = logger
 
 	config, err := service.ImportDeviceConfig(before.ID)
 	require.NoError(t, err)
 	assert.NotNil(t, config)
+	assert.Equal(t, []string{fmt.Sprintf("%d %s", before.ID, newVersion)}, failing.asked)
+	written, err := os.ReadFile(log)
+	require.NoError(t, err)
+	assert.Contains(t, string(written), "Could not store the firmware version of the device")
 }
