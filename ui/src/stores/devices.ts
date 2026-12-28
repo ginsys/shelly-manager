@@ -97,7 +97,7 @@ export const useDevicesStore = defineStore('devices', {
     },
 
     notSentItems(state): Device[] {
-      return state.items.filter((d) => settingsState(d) === 'not sent')
+      return state.items.filter((d) => settingsState(d) === 'Not sent yet')
     },
 
     filteredItems(state): Device[] {
