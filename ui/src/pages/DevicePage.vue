@@ -75,6 +75,7 @@
           :energy="energy"
           :energy-read="energyRead"
           :asked-at="status ? liveSeenAt : null"
+          :generation="generationName(d.settings)"
           @refresh="fetchData()"
         />
 

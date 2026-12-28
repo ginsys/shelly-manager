@@ -289,11 +289,23 @@ describe('the Overview of a device', () => {
     expect(tiles).toEqual([
       'Switch On',
       'Power 12.4 W',
-      'Used in total 3.21 kWh',
+      'Used since the last start 3.21 kWh',
       'Temperature 31°C',
       'Wi-Fi homenet (-55 dBm)',
       'Running since 3 days 4 h',
     ])
+  })
+
+  // ginsys/shelly-manager#1107: a first-generation device starts its count again with each start.
+  // For a later generation Shelly does not say, so the words are true either way.
+  it.each([
+    ['a second-generation device', '{"gen":2}'],
+    ['a device of no known generation', '{}'],
+  ])('does not say since when the energy of %s counts', async (_what, settings) => {
+    vi.mocked(getDevice).mockResolvedValue({ ...device, settings })
+    const { card } = await open()
+
+    expect(tile(card, 'Energy used')).toEqual(['Energy used 3.21 kWh'])
   })
 
   it('names each switch where the device has more than one', async () => {

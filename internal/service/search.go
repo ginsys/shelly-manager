@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -252,6 +253,7 @@ func (s *ShellyService) readDeviceSettings(id uint, logins []deviceLogin) (*conf
 	reason := database.ProblemReadFailed
 	switch {
 	case err == nil:
+		s.storeReadFirmware(id, config)
 		return config, "", nil
 	case shelly.IsAuthError(err) && sent: // the record's login, one that this read saved too
 		reason = database.ProblemStoredLoginRefused
@@ -265,6 +267,34 @@ func (s *ShellyService) readDeviceSettings(id uint, logins []deviceLogin) (*conf
 		reason = database.ProblemNoAnswer
 	}
 	return nil, reason, err
+}
+
+// storeReadFirmware stores the firmware version that a reading holds, in the form a search stores,
+// so that an update made by hand shows without a search. A reading that names no version changes
+// nothing. The record is read again for its address, status and last seen time, so that an edit
+// made while the device was read is not written back. A failure leaves the reading as it is.
+func (s *ShellyService) storeReadFirmware(id uint, config *configuration.DeviceConfig) {
+	var reading struct {
+		Metadata struct {
+			Firmware string `json:"firmware"`
+		} `json:"_metadata"`
+	}
+	err := json.Unmarshal(config.Config, &reading)
+	if err == nil && reading.Metadata.Firmware == "" {
+		return
+	}
+	var device *database.Device
+	if err == nil {
+		device, err = s.DB.GetDevice(id)
+	}
+	if err == nil {
+		err = s.DB.UpdateDeviceDiscovery(id, database.DiscoveryUpdate{IP: device.IP,
+			Firmware: reading.Metadata.Firmware, Status: device.Status, LastSeen: device.LastSeen})
+	}
+	if err != nil {
+		s.logger.WithFields(map[string]any{"device_id": id, "error": err.Error(), "component": "service"}).
+			Warn("Could not store the firmware version of the device")
+	}
 }
 
 // importWithStoredLogin imports the settings with the login that the record holds now, or with none,
