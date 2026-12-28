@@ -170,6 +170,29 @@ func TestFitEveryDevice_ModeOfTheTemplate(t *testing.T) {
 	}
 }
 
+// A value apply moves to the channels is not refused because another one of its section is.
+func TestFitEveryDevice_RoutedSettingOfARefusedSection(t *testing.T) {
+	fit := every(`{"system":{"device":{"mode":"relay"}},"power_metering":{"max_power":100,"max_voltage":250}}`)
+	assert.NotContains(t, refusing(t, fit, "power_metering.max_power").Models, "Shelly 2.5")
+	assert.Contains(t, refusing(t, fit, "power_metering.max_voltage").Models, "Shelly 2.5")
+}
+
+// Ids that are not the channels are refused as ids: no setting the template does not hold is named.
+func TestFitEveryDevice_NamesOnlyHeldSettings(t *testing.T) {
+	fit := every(`{"system":{"device":{"mode":"white"}},` +
+		`"light":{"lights":[{"id":1,"effect":1},{"id":0,"default_state":"off"}]}}`)
+	require.NotNil(t, fit)
+	for _, r := range fit.Refused {
+		assert.NotEqual(t, "light.lights.0.effect", r.Path)
+	}
+}
+
+// An entry that only has its id is still an input that a 2.5 in roller mode refuses.
+func TestFitEveryDevice_RollerInputWithOnlyAnID(t *testing.T) {
+	fit := every(`{"system":{"device":{"mode":"roller"}},"input":{"inputs":[{"id":0}]}}`)
+	assert.Contains(t, refusing(t, fit, "input.inputs.0").Models, "Shelly 2.5")
+}
+
 // A list the template holds as one setting is named once.
 func TestFitEveryDevice_NamesAListOnce(t *testing.T) {
 	fit := every(`{"system":{"device":{"eco_mode":true,"lat_lon":[50.1,4.2]}}}`)

@@ -183,16 +183,16 @@ settings such as these, and read its **Every device** card:
 
 - Wi-Fi: the network name and its password, with DHCP. Give the password with the name. A send that moves a device
   to another network is refused without one, and the card does not say so.
-- The login, with the user name `admin`. A second-generation device does not take a login change and a move to
-  another network in one send.
+- The login, with the user name `admin` and a password. A second-generation device does not take a login change
+  and a move to another network in one send.
 - MQTT: on or off, server, port, user and password. Leave the client ID out.
 - The time server, and time zone and coordinates under **Location** (not under **System Settings** or
   **Device Settings**).
 - Cloud, eco mode and discoverable.
 
-Leave the access point out of a base template. A second-generation device does not take "off" in one send with the
-Wi-Fi name or password while its access point is on. "On" needs a password with it, unless the access point already
-runs or has one. The card says neither.
+Leave the access point out of a base template. A new second-generation device has its access point on. It does not
+take "off" in one send with a new Wi-Fi name or with a password. "On" needs a password with it, unless the access
+point already runs or has one. The card says neither.
 
 A fixed address does not fit, because two devices cannot share it. Parts such as a relay, a cover, a light or
 Ethernet do not fit, because some devices do not have them. "Second generation" on the card includes the later
