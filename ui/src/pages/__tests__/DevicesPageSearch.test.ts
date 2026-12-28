@@ -259,7 +259,8 @@ describe('Devices page: search for devices', () => {
     await vi.advanceTimersByTimeAsync(2000)
     await flushPromises()
 
-    expect(text(w)).toContain(`Checked 40 devices at ${new Date(ended_at).toLocaleString()}. 1 could not be checked.`)
+    const at = new Date(ended_at).toLocaleString()
+    expect(text(w)).toContain(`Last check finished ${at}: 39 of 40 devices checked. 1 could not be checked.`)
     expect(text(w)).not.toContain('Last search')
     expect(w.find('[data-testid="search-problems"]').exists()).toBe(false)
     expect(vi.mocked(listDevices).mock.calls.length).toBe(loads + 1)
@@ -267,13 +268,13 @@ describe('Devices page: search for devices', () => {
   })
 
   it.each([
-    [1, 'Checked 1 device at', 'All answered.'],
-    [0, 'no devices to check.', 'no devices to check.']
-  ])('says the end of a check of %i devices', async (found, first, second) => {
+    [1, '1 of 1 device checked.'],
+    [0, 'no devices to check.']
+  ])('says the end of a check of %i devices', async (found, words) => {
     vi.mocked(api.get).mockResolvedValue(checking({ status: 'done', found, read: found, ended_at: '2026-12-25T12:00:00Z' }))
     const w = await mountPage()
-    expect(text(w)).toContain(first)
-    expect(text(w)).toContain(second)
+    expect(text(w)).toContain(words)
+    expect(text(w)).not.toContain('could not be checked')
   })
 
   it('shows a running check to somebody who comes back, and that it stopped', async () => {
@@ -288,7 +289,7 @@ describe('Devices page: search for devices', () => {
   })
 
   it.each([
-    ['search', 'A search for devices is running. Check the devices when it has finished.'],
+    ['search', 'A search for devices was running, so the check did not start.'],
     ['check', 'A check was already running.']
   ] as const)('says that a %s already ran when the check was pressed', async (kind, words) => {
     const w = await mountPage()
@@ -306,7 +307,7 @@ describe('Devices page: search for devices', () => {
     await w.get('[data-testid="search-password"]').setValue(MARKER)
     await w.get('[data-testid="search-dialog"]').trigger('submit')
     await flushPromises()
-    expect(text(w)).toContain('A check of the devices is running. Search when it has finished.')
+    expect(text(w)).toContain('A check of the devices was running, so the search did not start.')
     expect(text(w)).toContain('The login you entered was not used.')
   })
 

@@ -270,12 +270,12 @@ func TestCheckDevices_SaysWhatAlreadyRuns(t *testing.T) {
 	close(release)
 	handler.WaitBackground()
 	assert.Equal(t, startAnswer{true, "A check was already running."}, again)
-	assert.Equal(t, startAnswer{true, "A check of the devices is running. Search when it has finished."}, search)
+	assert.Equal(t, startAnswer{true, "A check of the devices was running, so the search did not start."}, search)
 
 	_, err := handler.Service.StartDeviceSearch("auto", "", "")
 	require.NoError(t, err) // claimed and not run: it reads as running
 	refused := start(t, handler.CheckDevicesHandler, "/api/v1/devices/check")
-	assert.Equal(t, startAnswer{true, "A search for devices is running. Check the devices when it has finished."}, refused)
+	assert.Equal(t, startAnswer{true, "A search for devices was running, so the check did not start."}, refused)
 }
 
 func TestCheckDevices_WithNoDevice(t *testing.T) {

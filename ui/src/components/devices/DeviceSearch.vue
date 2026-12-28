@@ -2,13 +2,13 @@
   <div v-if="shown" class="search-state" role="status" data-testid="search-state">
     <p v-if="unread" data-testid="search-unread">The state of the {{ isCheck ? 'check' : 'search' }} could not be read.</p>
     <p v-if="notUsed !== null" data-testid="search-already-running">
-      <template v-if="isCheck">A check of the devices is running. Search when it has finished.</template>
+      <template v-if="isCheck">A check of the devices was running, so the search did not start.</template>
       <template v-else>A search was already running.</template>
       <template v-if="notUsed"> The login you entered was not used.</template>
     </p>
     <p v-if="checkRefused" data-testid="check-already-running">
       <template v-if="isCheck">A check was already running.</template>
-      <template v-else>A search for devices is running. Check the devices when it has finished.</template>
+      <template v-else>A search for devices was running, so the check did not start.</template>
     </p>
     <p v-if="checkError" class="error" role="alert">{{ checkError }}</p>
 
@@ -20,9 +20,9 @@
       <p v-else-if="state?.status === 'done'" data-testid="check-result">
         <template v-if="state.found === 0">Last check finished {{ finished }}: no devices to check.</template>
         <template v-else>
-          Checked {{ devices(state.found) }} at {{ finished }}.
+          Last check finished {{ finished }}: {{ state.found - state.problems.length }} of
+          {{ devices(state.found) }} checked.
           <template v-if="state.problems.length">{{ state.problems.length }} could not be checked.</template>
-          <template v-else>All answered.</template>
         </template>
       </p>
       <p v-else-if="state?.status === 'stopped'">The last check stopped before it finished. Start it again.</p>

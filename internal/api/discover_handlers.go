@@ -47,7 +47,7 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if running.Phase == database.SearchChecking {
-			message = "A check of the devices is running. Search when it has finished."
+			message = "A check of the devices was running, so the search did not start."
 		}
 	} else {
 		// WaitBackground waits for it, so a caller that closes the database never leaves a
@@ -90,7 +90,7 @@ func (h *Handler) CheckDevicesHandler(w http.ResponseWriter, r *http.Request) {
 			h.responseWriter().WriteInternalError(w, r, err)
 			return
 		}
-		message = "A search for devices is running. Check the devices when it has finished."
+		message = "A search for devices was running, so the check did not start."
 		if running.Phase == database.SearchChecking {
 			message = "A check was already running."
 		}
