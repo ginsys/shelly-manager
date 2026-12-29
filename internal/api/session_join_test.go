@@ -189,6 +189,14 @@ func (s *joinServer) read() string {
 	return out
 }
 
+// applied says whether the device reads as having what it is configured with.
+func (s *joinServer) applied(device uint) bool {
+	s.t.Helper()
+	listed, err := s.db.GetDevice(device)
+	require.NoError(s.t, err)
+	return listed.ConfigApplied
+}
+
 func (s *joinServer) assigned(device uint) []uint {
 	s.t.Helper()
 	templates, err := s.h.applyConfig().GetDeviceTemplates(device)
@@ -228,6 +236,7 @@ func TestSessionJoin_ADeviceThatJoinedIsConfigured(t *testing.T) {
 	listed, err := s.db.GetDevice(row.DeviceID)
 	require.NoError(t, err)
 	assert.Contains(t, listed.Settings, joinLoginPassword, "the login is stored")
+	assert.True(t, s.applied(row.DeviceID))
 	answer := s.read()
 	assert.Contains(t, answer, `"state":"configured"`)
 	assert.Contains(t, answer, fmt.Sprintf(`"deviceId":%d`, row.DeviceID))
@@ -265,7 +274,68 @@ func TestSessionJoin_ASendThatDoesNotArriveIsNotConfigured(t *testing.T) {
 			assert.Contains(t, row.Reason, c.reason)
 			assert.NotContains(t, row.Reason, joinWiFiPassword)
 			assert.NotContains(t, row.Reason, joinLoginPassword)
+			if row.DeviceID != 0 {
+				assert.False(t, s.applied(row.DeviceID), "it does not read as applied")
+			}
 			s.read()
+		})
+	}
+}
+
+// A Gen1 firmware can lack a setting: the send leaves it out, and the row names it.
+func TestSessionJoin_ASettingTheDeviceDoesNotHaveIsNotConfigured(t *testing.T) {
+	s := newJoinServer(t, strings.Replace(joinTemplate, `"made-up plug"`, `"made-up plug","eco_mode":true`, 1))
+	d := newJoinDevice(t)
+	s.answers(d)
+	id := s.joins(database.SessionDone, time.Second)
+
+	s.look()
+	s.look()
+
+	row := s.row(id)
+	assert.Equal(t, database.SessionPartly, row.State)
+	assert.Contains(t, row.Reason, "Eco mode")
+}
+
+// A found device that cannot be sent to waits for its time and then ends: it is not tried for ever.
+func TestSessionJoin_AFoundDeviceThatCannotBeSentToEnds(t *testing.T) {
+	for name, c := range map[string]struct {
+		block  func(*testing.T, *joinServer, uint)
+		waits  bool
+		reason string
+	}{
+		"the template cannot be read": {waits: true, reason: "template",
+			block: func(t *testing.T, s *joinServer, _ uint) {
+				require.NoError(t, s.db.GetDB().Exec("ALTER TABLE config_templates RENAME TO gone").Error)
+			}},
+		// No case within the time: each wait for the lock takes applyLockWait.
+		"another send holds the device": {reason: "busy",
+			block: func(t *testing.T, s *joinServer, device uint) {
+				unlock, _, err := s.h.applyConfig().LockDevice(context.Background(), device, time.Second)
+				require.NoError(t, err)
+				t.Cleanup(unlock)
+			}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newJoinServer(t, joinTemplate)
+			d := newJoinDevice(t)
+			listed := addStandIn(t, s.h, d.address, standInMAC, "")
+			require.NoError(t, s.db.GetDB().Model(&database.Device{}).Where("id = ?", listed.ID).
+				Update("last_seen", time.Now().Add(time.Hour)).Error)
+			id := s.joins(database.SessionDone, time.Second)
+			c.block(t, s, listed.ID)
+			if c.waits {
+				s.look()
+				require.Equal(t, database.SessionDone, s.row(id).State)
+			}
+			require.NoError(t, s.db.GetDB().Model(&database.ProvisioningSessionDevice{}).Where("id = ?", id).
+				Update("join_since", time.Now().Add(-joinLimit).UnixMilli()).Error)
+
+			s.look()
+
+			row := s.row(id)
+			assert.Equal(t, database.SessionPartly, row.State)
+			assert.Contains(t, row.Reason, c.reason)
 		})
 	}
 }
@@ -351,6 +421,7 @@ func TestSessionJoin_TwoServersSendOnce(t *testing.T) {
 	s.h.LookForJoined()
 	other.LookForJoined()
 	assert.Equal(t, database.SessionSending, s.row(id).State)
+	assert.Zero(t, s.row(id).ClaimedAt%1000, "the claim is on the database's clock, in whole seconds")
 	assert.Contains(t, s.read(), `"state":"sending"`)
 	close(hold)
 	s.h.WaitBackground()
@@ -433,6 +504,7 @@ func TestSessionJoin_AnotherWiFiPasswordIsNotConfigured(t *testing.T) {
 	assert.Equal(t, database.SessionPartly, row.State)
 	assert.Contains(t, row.Reason, "another Wi-Fi password")
 	assert.NotContains(t, row.Reason, "another-made-up-one")
+	assert.False(t, s.applied(row.DeviceID))
 }
 
 // The claim of a dead server ran out and the list no longer shows the device: it is not sent to for ever.
@@ -446,7 +518,30 @@ func TestSessionJoin_ADeadServersDeviceThatIsGoneReadsNotSeen(t *testing.T) {
 	assert.Equal(t, database.SessionNotSeen, s.row(id).State)
 }
 
-// A listed device that is set up again keeps its templates.
+// The session's template goes first, so a device's own template wins, also over the Wi-Fi: that one is
+// not written.
+func TestSessionJoin_AListedDevicesOwnTemplateNamesAnotherWiFi(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	listed := addStandIn(t, s.h, d.address, standInMAC, "")
+	own, err := strconv.Atoi(s.adminTemplate("own", "global",
+		`{"wifi":{"ssid":"OtherNet","password":"another-made-up-one"}}`))
+	require.NoError(t, err)
+	require.NoError(t, s.h.applyConfig().AddTemplateToDevice(listed.ID, uint(own), -1))
+	s.answers(d)
+	id := s.joins(database.SessionDone, 0)
+
+	s.look()
+	s.look()
+
+	row := s.row(id)
+	assert.Equal(t, database.SessionPartly, row.State)
+	assert.NotContains(t, row.Reason, "another-made-up-one")
+	assert.NotContains(t, d.written(), "/settings/sta")
+	assert.False(t, s.applied(listed.ID))
+}
+
+// A listed device that is set up again keeps its templates, and they win over the session's.
 func TestSessionJoin_AListedDeviceKeepsItsTemplates(t *testing.T) {
 	s := newJoinServer(t, joinTemplate)
 	d := newJoinDevice(t)
@@ -455,7 +550,6 @@ func TestSessionJoin_AListedDeviceKeepsItsTemplates(t *testing.T) {
 	require.NoError(t, err)
 	template, err := strconv.Atoi(s.template)
 	require.NoError(t, err)
-	require.NoError(t, s.h.applyConfig().AddTemplateToDevice(listed.ID, uint(template), -1))
 	require.NoError(t, s.h.applyConfig().AddTemplateToDevice(listed.ID, uint(own), -1))
 	s.answers(d)
 	id := s.joins(database.SessionDone, 0)

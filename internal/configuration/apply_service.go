@@ -467,6 +467,11 @@ func (e *WritesBegunError) Error() string { return e.Err.Error() }
 // Unwrap gives the carried error.
 func (e *WritesBegunError) Unwrap() error { return e.Err }
 
+// MarkNotApplied says that the device does not have what it is configured with.
+func (s *ConfigurationService) MarkNotApplied(deviceID uint) error {
+	return s.repo.SetDeviceConfigApplied(deviceID, false)
+}
+
 // ApplyDesiredConfig sends the device's desired configuration to the device,
 // then reads it back and compares. The device is marked config_applied only
 // when the read-back matches and the desired configuration did not change

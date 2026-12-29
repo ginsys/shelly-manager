@@ -140,7 +140,7 @@ const words: Record<SessionDeviceState, string> = {
   configured: 'Configured',
   partly: 'Some settings did not arrive',
   not_seen:
-    'Not seen on your network. Check the Wi-Fi password, and that this server can reach that network. The device has no login yet.',
+    'Not seen on your network. Check the Wi-Fi password, and that this server can reach that network. A new device has no login yet.',
   failed: 'Failed',
   not_known: 'Not known',
   in_list: 'Already in your list',

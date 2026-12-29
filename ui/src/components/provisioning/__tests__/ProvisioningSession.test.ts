@@ -265,7 +265,7 @@ describe('the devices of a session', () => {
       'Sending the settings',
       'Configured',
       'Some settings did not arrive: the login was refused',
-      'Not seen on your network. Check the Wi-Fi password, and that this server can reach that network. The device has no login yet.',
+      'Not seen on your network. Check the Wi-Fi password, and that this server can reach that network. A new device has no login yet.',
     ])
   })
 })
