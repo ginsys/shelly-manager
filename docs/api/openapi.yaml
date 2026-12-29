@@ -258,6 +258,31 @@ components:
                   description: >-
                     Why no agent could work for a session now, as a sentence to show. Only while no session runs; a
                     running one carries it in its warnings.
+                devicesSetUp:
+                  type: array
+                  description: >-
+                    The devices of the list that the sessions set up, the newest setup first, each once. Empty when
+                    there are none.
+                  items:
+                    type: object
+                    required: [deviceId, name, hostname, model, state, updatedAt]
+                    properties:
+                      deviceId:
+                        type: integer
+                      name:
+                        type: string
+                      hostname:
+                        type: string
+                        description: Empty until a reading of the device held one.
+                      model:
+                        type: string
+                      state:
+                        type: string
+                        enum: [configured, partly]
+                      updatedAt:
+                        type: string
+                        format: date-time
+                        description: Send it as `updated_at` with a new name.
 
     APIResponse:
       type: object

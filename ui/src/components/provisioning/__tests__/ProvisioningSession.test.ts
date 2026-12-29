@@ -3,6 +3,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import ProvisioningSession from '../ProvisioningSession.vue'
 import { getSession, lookAgain, setUpAgain, startSession, stopSession, type SessionAnswer } from '@/api/session'
 import { listTemplates } from '@/api/templates'
+import { updateDevice } from '@/api/devices'
 import { dismissNotice, notice } from '@/composables/useNotice'
 
 vi.mock('@/api/session', () => ({
@@ -13,6 +14,7 @@ vi.mock('@/api/session', () => ({
   lookAgain: vi.fn(),
 }))
 vi.mock('@/api/templates', () => ({ listTemplates: vi.fn() }))
+vi.mock('@/api/devices', () => ({ updateDevice: vi.fn() }))
 
 const template = (id: number, name: string, more: Record<string, unknown> = {}) =>
   ({ id, name, scope: 'global', config: { wifi: { ssid: 'HomeNet' } }, ...more }) as any
@@ -319,6 +321,163 @@ describe('the devices of a session', () => {
         /^Not seen on your network\. Check the Wi-Fi password, and that this server can reach that network\.\s+Look again$/,
       ),
     ])
+  })
+})
+
+// ginsys/shelly-manager#1123
+describe('the devices set up lately', () => {
+  const setUp = (deviceId: number, more: Record<string, unknown> = {}) => ({
+    deviceId,
+    name: `shellyplug-s-00000${deviceId}`,
+    hostname: `shellyplug-s-00000${deviceId}`,
+    model: 'SHPLG-S',
+    state: 'configured' as const,
+    updatedAt: `2026-01-02T10:00:0${deviceId}Z`,
+    ...more,
+  })
+  const answer = (...devicesSetUp: ReturnType<typeof setUp>[]) =>
+    ({ session: session({ running: false }), devicesSetUp }) as SessionAnswer
+  const saved = (id: number, name: string) => ({ id, name, updated_at: '2026-01-02T11:00:00Z' }) as any
+  const rows = (w: VueWrapper) => w.findAll('[data-testid="set-up"] tbody tr')
+  const field = (w: VueWrapper, row: number) => rows(w)[row].find('input')
+  const value = (w: VueWrapper, row: number) => (field(w, row).element as HTMLInputElement).value
+  const submit = async (w: VueWrapper, row: number) => {
+    await rows(w)[row].find('form').trigger('submit')
+    await flushPromises()
+  }
+
+  it('lists them with their names and says where the name is kept', async () => {
+    const w = await show(answer(setUp(2, { state: 'partly', hostname: '' }), setUp(1)))
+    expect(w.text()).toContain('Devices set up lately')
+    expect(w.text()).toContain('The name is kept in Shelly Manager. The device and its host name stay as they are.')
+    expect([value(w, 0), value(w, 1)]).toEqual(['shellyplug-s-000002', 'shellyplug-s-000001'])
+    expect(rows(w)[0].findAll('td').slice(1, 4).map((td) => td.text())).toEqual([
+      'Not known',
+      'SHPLG-S',
+      'Some settings did not arrive',
+    ])
+    expect(rows(w)[1].findAll('td')[3].text()).toBe('Configured')
+    expect(rows(w)[0].find('router-link-stub').attributes('to')).toBe('/devices/2')
+    expect(button(w, 'Save')).toBeUndefined()
+  })
+
+  it('is not there without a device, also in the answer of an older server', async () => {
+    let w = await show({ session: session(), devicesSetUp: [] } as SessionAnswer)
+    expect(w.find('[data-testid="set-up"]').exists()).toBe(false)
+    w.unmount()
+    w = await show({ session: session() })
+    expect(w.find('[data-testid="set-up"]').exists()).toBe(false)
+  })
+
+  it('saves the name over the version the typing started on, and nothing else', async () => {
+    const w = await show(answer(setUp(1)))
+    await field(w, 0).setValue('Kitchen plug')
+    vi.mocked(getSession).mockResolvedValue(answer(setUp(1, { updatedAt: '2026-01-02T10:30:00Z' })))
+    await pass(60_000)
+    vi.mocked(updateDevice).mockResolvedValue(saved(1, 'Kitchen plug'))
+    vi.mocked(getSession).mockResolvedValue(answer(setUp(1, { name: 'Kitchen plug' })))
+    const focus = vi.spyOn(field(w, 0).element as HTMLInputElement, 'focus')
+    await submit(w, 0)
+    expect(focus).toHaveBeenCalled()
+    expect(updateDevice).toHaveBeenCalledWith('1', { name: 'Kitchen plug', updated_at: '2026-01-02T10:00:01Z' })
+    expect(value(w, 0)).toBe('Kitchen plug')
+    expect(button(w, 'Save')).toBeUndefined()
+  })
+
+  it('keeps a saved name when an older read ends after the save', async () => {
+    const w = await show(answer(setUp(1)))
+    await field(w, 0).setValue('Kitchen plug')
+    let late: (a: SessionAnswer) => void = () => {}
+    vi.mocked(getSession)
+      .mockImplementationOnce(() => new Promise((resolve) => { late = resolve }))
+      .mockRejectedValue(new Error('no'))
+    await pass(60_000)
+    vi.mocked(updateDevice).mockResolvedValue(saved(1, 'Kitchen plug'))
+    // Somebody who looks elsewhere after Enter: no new read replaces the one under way.
+    setVisibility('hidden')
+    await submit(w, 0)
+    late(answer(setUp(1)))
+    await flushPromises()
+    expect(value(w, 0)).toBe('Kitchen plug')
+  })
+
+  it('keeps typed texts over a read and over the save of another row', async () => {
+    const w = await show(answer(setUp(2), setUp(1)))
+    await field(w, 0).setValue('Hall plug')
+    await field(w, 1).setValue('Kitchen plug')
+    vi.mocked(getSession).mockResolvedValue(answer(setUp(3), setUp(2), setUp(1)))
+    await pass(60_000)
+    expect([value(w, 1), value(w, 2)]).toEqual(['Hall plug', 'Kitchen plug'])
+    vi.mocked(updateDevice).mockResolvedValue(saved(2, 'Hall plug'))
+    vi.mocked(getSession).mockResolvedValue(answer(setUp(3), setUp(2, { name: 'Hall plug' }), setUp(1)))
+    await submit(w, 1)
+    expect([value(w, 1), value(w, 2)]).toEqual(['Hall plug', 'Kitchen plug'])
+    expect(updateDevice).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the text after a refusal for a newer record, and Cancel shows the present name', async () => {
+    const w = await show(answer(setUp(1)))
+    await field(w, 0).setValue('Kitchen plug')
+    vi.mocked(updateDevice).mockRejectedValue(
+      Object.assign(new Error('Reload it and try again.'), { response: { status: 409 } }),
+    )
+    vi.mocked(getSession).mockResolvedValue(answer(setUp(1, { name: 'shellyplug-s-123456' })))
+    await submit(w, 0)
+    expect(getSession).toHaveBeenCalledTimes(2)
+    expect(value(w, 0)).toBe('Kitchen plug')
+    expect(rows(w)[0].find('[role="alert"]').text()).toBe(
+      'The device changed while you typed. Press Cancel to see its present name, then type the name again.',
+    )
+    await field(w, 0).setValue('Kitchen plug 2')
+    expect(rows(w)[0].find('[role="alert"]').exists()).toBe(true)
+    const focus = vi.spyOn(field(w, 0).element as HTMLInputElement, 'focus')
+    await button(w, 'Cancel')!.trigger('click')
+    expect(focus).toHaveBeenCalled()
+    expect(value(w, 0)).toBe('shellyplug-s-123456')
+    expect(rows(w)[0].find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('says why a save failed and sends it again on the next press', async () => {
+    const w = await show(answer(setUp(1)))
+    await field(w, 0).setValue('Kitchen plug')
+    vi.mocked(updateDevice).mockRejectedValueOnce(new Error('the server is busy'))
+    await submit(w, 0)
+    expect(rows(w)[0].find('[role="alert"]').text()).toBe('the server is busy')
+    expect(value(w, 0)).toBe('Kitchen plug')
+    vi.mocked(updateDevice).mockResolvedValue(saved(1, 'Kitchen plug'))
+    await submit(w, 0)
+    expect(updateDevice).toHaveBeenCalledTimes(2)
+    expect(rows(w)[0].find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('sends no empty name', async () => {
+    const w = await show(answer(setUp(1)))
+    await field(w, 0).setValue('  ')
+    await submit(w, 0)
+    expect(updateDevice).not.toHaveBeenCalled()
+    expect(rows(w)[0].find('[role="alert"]').text()).toBe('Enter a name.')
+  })
+
+  it('shows a host name that arrives in a field nobody typed in', async () => {
+    const w = await show(answer(setUp(1, { name: 'shelly-made-up', hostname: '' })))
+    vi.mocked(getSession).mockResolvedValue(answer(setUp(1)))
+    await pass(60_000)
+    expect(value(w, 0)).toBe('shellyplug-s-000001')
+  })
+
+  it('says a failed save in the app notice when the page was left', async () => {
+    let refuse: (e: Error) => void = () => {}
+    vi.mocked(updateDevice).mockImplementation(() => new Promise((_, reject) => { refuse = reject }))
+    const w = await show(answer(setUp(1)))
+    await field(w, 0).setValue('Kitchen plug')
+    await rows(w)[0].find('form').trigger('submit')
+    await rows(w)[0].find('form').trigger('submit')
+    expect(updateDevice).toHaveBeenCalledTimes(1)
+    w.unmount()
+    wrapper = undefined
+    refuse(new Error('no save'))
+    await flushPromises()
+    expect(notice.value).not.toBeNull()
   })
 })
 

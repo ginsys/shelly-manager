@@ -103,7 +103,7 @@ type ProvisioningSessionDevice struct {
 	// Again is set when a person asked to set up a device the list holds.
 	Again bool
 	// See session_join.go. JoinSince is in milliseconds and 0 on a row that does not wait; DeviceID is the
-	// device of the list that was sent to.
+	// device of the list that the row is about.
 	JoinSince int64
 	Claim     string `gorm:"size:32"`
 	ClaimedAt int64

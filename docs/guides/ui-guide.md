@@ -303,8 +303,8 @@ except other saved passwords and saved action addresses.
 #### Set up new devices
 
 The **Provisioning** page starts and stops a session that gives every new device a Wi-Fi agent sees the Wi-Fi of one
-template, and lists each device with its state. See
-[Set up new devices in the web page](wifi-agent.md#6-set-up-new-devices-in-the-web-page).
+template, and lists each device with its state. Under **Devices set up lately** you name the devices that were
+set up. See [Set up new devices in the web page](wifi-agent.md#6-set-up-new-devices-in-the-web-page).
 
 #### A base template for every new device
 
