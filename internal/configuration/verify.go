@@ -201,7 +201,7 @@ func comparableDesired(desired *DeviceConfiguration) *DeviceConfiguration {
 		return desired
 	}
 	parts := strings.Split(*desired.MQTT.Server, ":")
-	if len(parts) != 2 {
+	if len(parts) != 2 || strings.Contains(*desired.MQTT.Server, "@") {
 		return desired
 	}
 	var port int

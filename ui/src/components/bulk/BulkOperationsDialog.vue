@@ -77,7 +77,7 @@
           >
             <span class="operation-icon">🔬</span>
             <h3>Drift Report</h3>
-            <p>Compare each device with its saved settings and report</p>
+            <p>Compare devices with their saved settings and report</p>
           </button>
 
           <button
@@ -136,10 +136,10 @@
         <h3>Drift Report</h3>
         <form @submit.prevent="handleDriftDetectEnhanced">
           <p class="form-note">
-            Reads each selected device that has saved settings, compares the two and answers with a
+            Reads the selected devices that have saved settings, compares the two and answers with a
             report. With "stop on first error" the devices after the first error are not contacted
-            and are not in the report. A run that reaches its time limit answers one result per
-            device and keeps no report.
+            and are not in the report. A long run can end before every device is read; no report
+            is kept then.
           </p>
 
           <div class="form-field checkbox">

@@ -274,6 +274,10 @@ func (c *Gen1Converter) convertMQTT(gen1 map[string]interface{}, config *DeviceC
 	// Split server "host:port" into separate fields
 	if server, ok := mqttData["server"].(string); ok && server != "" {
 		parts := strings.Split(server, ":")
+		// An address with a login typed in front stays whole: a part of it could be the password.
+		if strings.Contains(server, "@") {
+			parts = []string{server}
+		}
 		if len(parts) >= 1 {
 			mqtt.Server = StringPtr(parts[0])
 		}

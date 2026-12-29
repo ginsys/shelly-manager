@@ -43,7 +43,7 @@ const KINDS = [
   {
     kind: 'not_sent',
     title: 'Not sent yet',
-    words: 'Saved here, not confirmed on the device. Shown is the last reading against what is saved here.',
+    words: 'Saved here, not confirmed on the device. Where the last reading can be compared, its differences are shown.',
   },
 ] as const
 

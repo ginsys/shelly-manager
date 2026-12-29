@@ -179,23 +179,39 @@ func TestKeptDifferences_DatesTheReadingBesideSettingsThatCannotBeRead(t *testin
 	assert.True(t, found[0].BeforeSend)
 }
 
-// A broker address typed with a login in front leaves the server without it.
+// A broker address typed with a login in front leaves the server without it, however it is split.
 func TestKeptDifferences_GivesNoLoginOfABrokerAddress(t *testing.T) {
-	desired := desiredJSON(t, &DeviceConfiguration{
-		MQTT: &MQTTConfiguration{Server: StringPtr("someone:hidden-one@broker.example:1883")},
-	})
-	service, _, db := newDriftService(t, desired)
-	storeReadingFor(t, db, 1,
-		`{"_metadata":{"generation":2},"mqtt":{"server":"other:hidden-two@broker.example:1883"}}`)
+	for name, c := range map[string]struct{ saved, reading string }{
+		"a second generation reading": {
+			"someone:90901@broker.example:1883",
+			`{"_metadata":{"generation":2},"mqtt":{"server":"other:90902@broker.example:1883"}}`,
+		},
+		"a first generation reading": {
+			"broker.example:1883",
+			`{"_metadata":{"generation":1},"mqtt":{"server":"other:90902@broker.example:1883"}}`,
+		},
+		"a saved address without a port": {
+			"someone:90901@broker.example",
+			`{"_metadata":{"generation":1},"mqtt":{"server":"broker.example:1883"}}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			desired := desiredJSON(t, &DeviceConfiguration{MQTT: &MQTTConfiguration{Server: StringPtr(c.saved)}})
+			service, _, db := newDriftService(t, desired)
+			storeReadingFor(t, db, 1, c.reading)
 
-	found, _ := keptDifferences(t, service, waitingDevice(1, desired))
+			found, _ := keptDifferences(t, service, waitingDevice(1, desired))
 
-	require.Len(t, found, 1)
-	require.Len(t, found[0].Lines, 1)
-	answered, err := json.Marshal(found[0].Lines)
-	require.NoError(t, err)
-	assert.NotContains(t, string(answered), "hidden")
-	assert.Contains(t, string(answered), "********@broker.example:1883")
+			require.Len(t, found, 1)
+			require.NotEmpty(t, found[0].Lines)
+			answered, err := json.Marshal(found[0].Lines)
+			require.NoError(t, err)
+			assert.NotContains(t, string(answered), "9090")
+			assert.NotContains(t, string(answered), "other")
+			assert.NotContains(t, string(answered), "someone")
+			assert.Contains(t, string(answered), "********@broker.example")
+		})
+	}
 }
 
 // One read gives the readings of all devices.
