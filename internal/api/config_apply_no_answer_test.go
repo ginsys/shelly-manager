@@ -47,6 +47,7 @@ func TestNoAnswerBeforeWrite(t *testing.T) {
 
 	assert.True(t, noAnswerBeforeWrite(fmt.Errorf("read: %w", call(context.DeadlineExceeded))))
 	assert.True(t, noAnswerBeforeWrite(call(syscall.ECONNREFUSED)))
+	assert.True(t, noAnswerBeforeWrite(call(syscall.EHOSTUNREACH)))
 	assert.False(t, noAnswerBeforeWrite(&configuration.WritesBegunError{Err: call(context.DeadlineExceeded)}))
 	assert.False(t, noAnswerBeforeWrite(errors.Join(shelly.ErrAuthFailed, call(context.DeadlineExceeded))))
 	assert.False(t, noAnswerBeforeWrite(errors.New("boom")))

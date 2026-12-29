@@ -642,7 +642,7 @@ func noAnswerBeforeWrite(err error) bool {
 	var begun *configuration.WritesBegunError
 	var call *url.Error
 	return errors.As(err, &call) && !errors.As(err, &begun) && !shelly.IsAuthError(err) &&
-		(shelly.IsUnanswered(err) || errors.Is(err, syscall.ECONNREFUSED))
+		(shelly.IsNoAnswer(err) || errors.Is(err, syscall.ECONNREFUSED))
 }
 
 const applyUnknownMessage = "The device did not finish in time, so it is not known whether it took " +
