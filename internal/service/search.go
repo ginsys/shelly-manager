@@ -240,7 +240,10 @@ func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network s
 			}
 		}
 	})
-	s.keepChange(devices)
+	// A run that lost its row says nothing of what changed: the run that has it does.
+	if ctx.Err() == nil {
+		s.keepChange(devices)
+	}
 
 	for _, device := range devices {
 		if ctx.Err() != nil {

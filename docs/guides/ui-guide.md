@@ -197,9 +197,9 @@ the last result.
 With **Search by itself every 15 minutes** ticked, the server does the same search without a button: new devices
 appear, a device that changed its address gets the new one, and the settings of each device found are read. It types
 no login: it uses the stored one, or else the one a search tries without a typed login. The switch is on for a new
-installation and off after an update of one that holds devices or ran a search before. The setting
-`discovery.automatic: false` (`SHELLY_DISCOVERY_AUTOMATIC=false`) takes the switch away, and the server never searches
-by itself.
+installation and off after an update of one that holds devices, or ran a search or a check of all devices before. The
+setting `discovery.automatic: false` (`SHELLY_DISCOVERY_AUTOMATIC=false`) takes the switch away, and the server never
+searches by itself.
 
 A device that refuses the login gets it again at each search, so 96 times a day, and a first-generation device gets it
 unencrypted each time. Where the base template cannot be read, no search starts by itself, and the page says so.

@@ -1581,7 +1581,8 @@ components:
           type: boolean
           description: >-
             Whether the server searches by itself every 15 minutes. Absent where the setting
-            discovery.automatic is false, so that it never does.
+            discovery.automatic is false on the server that answers, so that this one never does.
+            It is a setting of each server.
         last_search_at:
           type: string
           format: date-time

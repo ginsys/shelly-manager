@@ -165,6 +165,29 @@ func TestSearchByItself_StartsNoneThatIsNotAskedFor(t *testing.T) {
 	}
 }
 
+// ginsys/shelly-manager#1126: a search whose row another run has taken keeps no change summary.
+func TestSearchByItself_ARunThatLostItsRowKeepsNoChange(t *testing.T) {
+	service := NewService(createTestDB(t), byItselfConfig())
+	device := newMadeUp(t, "68C63A000001", false)
+	service.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
+		if err := service.DB.GetDB().Exec("UPDATE device_searches SET run_id = ?", "another").Error; err != nil {
+			t.Error(err)
+		}
+		return []discovery.ShellyDevice{{
+			ID: "made-up a", IP: device.address, MAC: device.mac, Model: "SHPLG-S", Generation: 1,
+			Discovered: time.Now(),
+		}}, nil
+	})
+
+	if !due(t, service) {
+		t.Fatal("no search started")
+	}
+
+	if state := schedule(t, service); state.ChangedAt != 0 {
+		t.Errorf("a search that was taken over kept its change: %v", state.NewNames)
+	}
+}
+
 // A search that was running when the switch went off ends, and leaves the switch off.
 func TestSearchByItself_EndsAfterASwitchOffAndStaysOff(t *testing.T) {
 	service := NewService(createTestDB(t), byItselfConfig())

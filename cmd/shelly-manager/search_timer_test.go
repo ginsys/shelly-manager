@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,4 +29,31 @@ func TestStartSearchTimer(t *testing.T) {
 	stopped := looks.Load()
 	time.Sleep(20 * time.Millisecond)
 	assert.Equal(t, stopped, looks.Load(), "the timer runs on after its stop")
+}
+
+func TestSearchTimerStopDoesNotWaitForALookThatHangs(t *testing.T) {
+	was := searchStopWait
+	searchStopWait = 10 * time.Millisecond
+	t.Cleanup(func() { searchStopWait = was })
+	looking, release := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var once sync.Once
+	cfg := &config.Config{}
+	cfg.Discovery.Automatic = true
+	stop := startSearchTimer(cfg, time.Millisecond, func() {
+		once.Do(func() { close(looking) })
+		<-release
+	})
+	<-looking
+
+	stopped := make(chan struct{})
+	go func() {
+		stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stop waits for a look that hangs")
+	}
 }
