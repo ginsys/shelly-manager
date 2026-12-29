@@ -243,6 +243,11 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 			if err := tx.Save(&devices[i]).Error; err != nil {
 				return session, nil, err
 			}
+			if devices[i].JoinSince > 0 {
+				if err := endOlderSetups(tx, devices[i]); err != nil {
+					return session, nil, err
+				}
+			}
 			if !slices.Contains(stale, task.TaskID) && task.UpdatedAt.After(last) &&
 				task.UpdatedAt.Sub(last) < sessionIdleLimit {
 				last = task.UpdatedAt

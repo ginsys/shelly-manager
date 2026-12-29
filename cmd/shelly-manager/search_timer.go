@@ -16,6 +16,19 @@ const joinLook = 5 * time.Second
 // must not hold the stop of the server.
 var searchStopWait = 5 * time.Second
 
+// joiner looks for the devices that joined; the API handler is one.
+type joiner interface {
+	SettleSessions()
+	LookForJoined()
+}
+
+// startJoins settles the sessions before the server listens, so that no poll or late report gives a task that
+// was silent while the server was off a new time, and then starts the looks.
+func startJoins(h joiner) (stop func()) {
+	h.SettleSessions()
+	return startTimer(joinLook, h.LookForJoined)
+}
+
 // startSearchTimer is startTimer for the searches of the server itself. It builds nothing and returns nil
 // where discovery.automatic is false.
 func startSearchTimer(cfg *config.Config, interval time.Duration, look func()) (stop func()) {

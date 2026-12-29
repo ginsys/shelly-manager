@@ -324,8 +324,10 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 	if session != nil {
 		return "", refused(http.StatusConflict, "End the setup of new devices first.")
 	}
+	// A report since the last look is not on its row yet, and the closed gate holds the next look off.
+	settled := store.SettleSessions(ctx, time.Now())
 	joining, err := store.JoiningDevices(ctx)
-	if err != nil {
+	if err = errors.Join(settled, err); err != nil {
 		return "", fmt.Errorf("read the devices that wait to be configured: %w", err)
 	}
 	if len(joining) > 0 {
