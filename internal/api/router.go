@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"strconv"
@@ -43,7 +44,7 @@ const (
 
 // backupDeadline covers a backup of a database without a file of its own, which is first copied, and
 // the download of a large file.
-const backupDeadline = 5 * time.Minute
+var backupDeadline = 5 * time.Minute // a test shortens it
 
 // routeDeadline is the request deadline of the route the request matched, where it has one of its
 // own: only a route that carries one of the names above, or restoreRouteName, set where the routes
@@ -68,6 +69,25 @@ func routeDeadline(r *http.Request) (time.Duration, bool) {
 func hasOwnBodyLimit(r *http.Request) bool {
 	route := mux.CurrentRoute(r)
 	return route != nil && route.GetName() == backupUploadRouteName
+}
+
+// cutStalledUpload gives the connection of the upload route a read deadline. The deadline of the
+// request ends the handler's context, which does not end a read that waits for the client, and the
+// upload holds its lock and the request gate while it reads. It needs the writer of the server, so it
+// is the first middleware. net/http sets the deadline anew for the next request on the connection.
+func cutStalledUpload(config *middleware.SecurityConfig, logger *logging.Logger) mux.MiddlewareFunc {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if config.RequestTimeout > 0 && hasOwnBodyLimit(r) {
+				deadline, _ := routeDeadline(r)
+				err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(deadline))
+				if err != nil && !errors.Is(err, http.ErrNotSupported) { // a test's recorder has no connection
+					logger.Warn("The upload has no read deadline", "error", err)
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // SetupRoutes configures all API routes
@@ -160,7 +180,9 @@ func SetupRoutesWithSecurity(handler *Handler, logger *logging.Logger, securityC
 
 // protect puts the security middleware on protected, for both ports.
 func protect(protected *mux.Router, handler *Handler, logger *logging.Logger, securityConfig *middleware.SecurityConfig, validationConfig *middleware.ValidationConfig) {
-	// Apply security middleware in proper order:
+	// Apply security middleware in proper order. Before any of them wraps the writer:
+	protected.Use(cutStalledUpload(securityConfig, logger))
+
 	// 1. Recovery middleware (catch panics first)
 	protected.Use(logging.RecoveryMiddleware(logger))
 

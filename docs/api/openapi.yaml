@@ -4724,7 +4724,7 @@ paths:
       description: >
         Adds a backup file (`.sqlite`, `.sqlite.gz` or `.sqlite.zip`, at most 32 MiB as sent) to the
         list of backups. It restores nothing. The server checks the file before it stores it, and a
-        refused upload adds nothing. One upload runs at a time.
+        refused upload adds nothing. Each server takes one upload at a time.
       operationId: uploadBackupFile
       security:
         - BearerAuth: []

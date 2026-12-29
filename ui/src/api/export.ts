@@ -217,13 +217,13 @@ export async function createBackup(req: BackupRequest): Promise<{ backup_id: str
 export const UPLOAD_LIMIT_MB = 32
 
 // uploadBackup sends a backup file from this computer and returns the name it has in the list. The
-// server adds it to the list and restores nothing. sqlite: a file that is too large for the page can
-// still be put back on the server itself.
-export async function uploadBackup(file: File, sqlite: boolean): Promise<string> {
+// server adds it to the list and restores nothing. byCommand: the server restores into a file, so a
+// file that is too large for the page can still be put back on the server itself.
+export async function uploadBackup(file: File, byCommand: boolean): Promise<string> {
   if (file.size > UPLOAD_LIMIT_MB * 1024 * 1024) {
-    const byCommand = ' To put it back, stop the server and run this on the server itself: shelly-manager restore <file>'
+    const command = ' To put it back, stop the server and run this on the server itself: shelly-manager restore <file>'
     throw new Error(
-      `This file is larger than ${UPLOAD_LIMIT_MB} MiB, the most the page takes. Nothing was added.${sqlite ? byCommand : ''}`,
+      `This file is larger than ${UPLOAD_LIMIT_MB} MiB, the most the page takes. Nothing was added.${byCommand ? command : ''}`,
     )
   }
   const form = new FormData()

@@ -91,12 +91,19 @@ func receiveUpload(r *http.Request, dir string, limit int64) (sync.Upload, error
 	if err != nil {
 		return upload, errNoFile
 	}
+	// The whole request is read before anything is kept of it: the limit is on all of it, and a
+	// request that was cut adds nothing.
+	received := false
 	for {
 		part, partErr := parts.NextPart()
+		// Not errors.Is: a form that was cut wraps io.EOF, and only the end of a whole one is io.EOF.
+		if received && partErr == io.EOF {
+			break
+		}
 		if partErr != nil {
 			return upload, readFailure(partErr)
 		}
-		if part.FormName() != "file" {
+		if received || part.FormName() != "file" {
 			continue
 		}
 		upload.Name = uploadName(part.FileName())
@@ -104,14 +111,17 @@ func receiveUpload(r *http.Request, dir string, limit int64) (sync.Upload, error
 		if openErr != nil {
 			return upload, openErr
 		}
-		n, copyErr := io.Copy(out, io.LimitReader(part, limit+1))
-		if copyErr = errors.Join(copyErr, out.Close()); copyErr != nil {
-			return upload, readFailure(copyErr)
+		n, copyErr := savePart(out, io.LimitReader(part, limit+1))
+		if copyErr != nil {
+			return upload, copyErr
 		}
 		if n > limit {
 			return upload, errUploadTooLarge
 		}
-		break
+		received = true
+	}
+	if _, err = io.Copy(io.Discard, r.Body); err != nil { // what follows the form
+		return upload, readFailure(err)
 	}
 	// The name the file is sent under decides nothing: its first bytes say how it is packed.
 	head := make([]byte, 4)
@@ -131,6 +141,32 @@ func receiveUpload(r *http.Request, dir string, limit int64) (sync.Upload, error
 	err = os.Rename(upload.Path, packed)
 	upload.Path = packed
 	return upload, err
+}
+
+// savePart writes a part of the request to out and closes it. An error of the request is a file that
+// did not arrive or is too large; an error of out is the server's.
+func savePart(out io.WriteCloser, part io.Reader) (int64, error) {
+	sent := &notingReader{from: part}
+	n, err := io.Copy(out, sent)
+	err = errors.Join(err, out.Close())
+	if sent.failed != nil {
+		return n, readFailure(sent.failed)
+	}
+	return n, err
+}
+
+// notingReader keeps the error that from answered with.
+type notingReader struct {
+	from   io.Reader
+	failed error
+}
+
+func (r *notingReader) Read(p []byte) (int, error) {
+	n, err := r.from.Read(p)
+	if err != nil && err != io.EOF {
+		r.failed = err
+	}
+	return n, err
 }
 
 // readFailure tells a body above the limit from one that did not arrive.
@@ -168,7 +204,7 @@ func (ih *ImportHandlers) refuseUploadError(w http.ResponseWriter, r *http.Reque
 	switch {
 	case errors.Is(err, errUploadTooLarge), errors.Is(err, sync.ErrExportTooLarge):
 		reason = fmt.Sprintf("This file is larger than %d MiB, the most the page takes. Nothing was added.", ih.syncEngine.UploadLimit()>>20)
-		if ih.onSQLite {
+		if ih.restoreLive != "" {
 			reason += " To put it back, stop the server and run this on the server itself: shelly-manager restore <file>"
 		}
 		apiresp.NewResponseWriter(ih.logger).WriteError(w, r, http.StatusRequestEntityTooLarge, apiresp.ErrCodeRequestTooLarge, reason, nil)
@@ -178,7 +214,7 @@ func (ih *ImportHandlers) refuseUploadError(w http.ResponseWriter, r *http.Reque
 	case errors.Is(err, database.ErrNewerDatabase):
 		reason = "This file is from a newer version of Shelly Manager."
 	case errors.Is(err, database.ErrNotWholeBackup):
-		reason = "This file is not a whole backup, or it is from a version before 0.7.0."
+		reason = "This file is not a whole backup, or it is from a version before 0.7.0-beta.0."
 	case errors.Is(err, database.ErrForeignObject):
 		reason = "This file holds something a backup never holds."
 	case errors.As(err, &refused) && refused.TooLarge:

@@ -247,7 +247,8 @@ func finishedSteps(db *gorm.DB) (map[int]bool, error) {
 		return nil, nil
 	}
 	var numbers []int
-	if err := db.Raw("SELECT number FROM schema_steps").Scan(&numbers).Error; err != nil {
+	// DISTINCT: an uploaded file can name a step any number of times.
+	if err := db.Raw("SELECT DISTINCT number FROM schema_steps").Scan(&numbers).Error; err != nil {
 		return nil, fmt.Errorf("failed to read the finished upgrade steps: %w", err)
 	}
 	done := make(map[int]bool, len(numbers))

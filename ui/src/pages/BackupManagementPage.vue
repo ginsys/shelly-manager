@@ -476,7 +476,8 @@ watch(
 )
 
 async function refreshAfterUpload() {
-  await Promise.all([fetchBackups(), fetchStatistics()])
+  // The content exports too: the history keeps the newest 50, so an upload can push one out.
+  await Promise.all([fetchBackups(), fetchStatistics(), fetchContentExports()])
 }
 
 /**

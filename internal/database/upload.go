@@ -2,7 +2,6 @@ package database
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -42,18 +41,14 @@ func checkUpload(ctx context.Context, path string) error {
 	}
 	db = db.WithContext(ctx)
 
-	var objects []struct {
-		Type string
-		SQL  sql.NullString `gorm:"column:sql"`
-	}
-	if err = db.Raw("SELECT type, sql FROM sqlite_master").Scan(&objects).Error; err != nil {
+	// Counted in the file: its catalog can be large. A table without a page of its own is virtual.
+	var foreign int64
+	if err = db.Raw("SELECT count(*) FROM sqlite_master WHERE type NOT IN ('table', 'index') " +
+		"OR type = 'table' AND coalesce(rootpage, 0) = 0").Scan(&foreign).Error; err != nil {
 		return fmt.Errorf("read what the file holds: %w", err)
 	}
-	for _, object := range objects {
-		virtual := strings.HasPrefix(strings.ToUpper(object.SQL.String), "CREATE VIRTUAL")
-		if object.Type != "table" && object.Type != "index" || virtual {
-			return ErrForeignObject
-		}
+	if foreign > 0 {
+		return ErrForeignObject
 	}
 
 	recorded, err := finishedSteps(db)
@@ -67,12 +62,13 @@ func checkUpload(ctx context.Context, path string) error {
 	}
 	for table, columns := range asked {
 		var held []string
-		if err := db.Raw("SELECT name FROM pragma_table_info(?)", table).Scan(&held).Error; err != nil {
+		// lower() of SQLite folds what SQLite takes as the same name: A to Z only.
+		if err := db.Raw("SELECT lower(name) FROM pragma_table_info(?)", table).Scan(&held).Error; err != nil {
 			return fmt.Errorf("read the columns of %s: %w", table, err)
 		}
 		found := 0
 		for _, name := range held {
-			if columns[strings.ToLower(name)] {
+			if columns[name] {
 				found++
 			}
 		}

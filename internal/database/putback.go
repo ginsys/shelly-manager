@@ -92,17 +92,16 @@ func notNewer(ctx context.Context, path string) error {
 	if !db.Migrator().HasTable("schema_steps") {
 		return nil // from before the steps were recorded
 	}
-	var found, known []int
-	if err := db.Raw("SELECT number FROM schema_steps").Scan(&found).Error; err != nil {
-		return fmt.Errorf("read the finished upgrade steps: %w", err)
-	}
+	var known, unknown []int
 	for _, step := range upgradeSteps() {
 		known = append(known, step.number)
 	}
-	for _, number := range found {
-		if !slices.Contains(known, number) {
-			return ErrNewerDatabase
-		}
+	// One row is enough, and a file can hold any number of them.
+	if err := db.Raw("SELECT number FROM schema_steps WHERE number NOT IN ? LIMIT 1", known).Scan(&unknown).Error; err != nil {
+		return fmt.Errorf("read the finished upgrade steps: %w", err)
+	}
+	if len(unknown) > 0 {
+		return ErrNewerDatabase
 	}
 	return nil
 }
