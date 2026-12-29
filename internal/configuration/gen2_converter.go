@@ -6,7 +6,6 @@ import (
 	"net"
 	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
@@ -152,14 +151,17 @@ func gen2MQTTFromDoc(section interface{}) *MQTTConfiguration {
 		mqtt.Enable = BoolPtr(enable)
 	}
 	if server, ok := raw["server"].(string); ok && server != "" {
-		// A login typed in front stays with the host, as brokerParts keeps it.
-		at := strings.LastIndex(server, "@") + 1
-		host, port, err := net.SplitHostPort(server[at:])
+		host, port, err := net.SplitHostPort(server)
+		// A login typed on the device's own page has no brackets, which SplitHostPort refuses. Split it
+		// as comparableDesired splits the saved address.
+		if parts := brokerParts(server); err != nil && len(parts) == 2 {
+			host, port, err = parts[0], parts[1], nil
+		}
 		portNumber, convErr := strconv.Atoi(port)
 		if err != nil || convErr != nil {
 			mqtt.Server = StringPtr(server)
 		} else {
-			mqtt.Server = StringPtr(server[:at] + host)
+			mqtt.Server = StringPtr(host)
 			mqtt.Port = IntPtr(portNumber)
 		}
 	}

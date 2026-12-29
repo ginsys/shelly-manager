@@ -226,33 +226,53 @@ func TestKeptDifferences_ReadsBackASentBrokerAddressWithALogin(t *testing.T) {
 	} {
 		for _, generation := range []int{1, 2} {
 			t.Run(fmt.Sprintf("%s, generation %d", name, generation), func(t *testing.T) {
-				config := &DeviceConfiguration{MQTT: saved}
-				reading := map[string]any{}
-				if generation == 1 {
-					written, err := NewGen1Converter(nil).ToAPIConfig(config, "SHSW-1")
-					require.NoError(t, err)
-					require.NoError(t, json.Unmarshal(written, &reading))
-				} else {
-					address := *saved.Server
-					if saved.Port != nil {
-						address = fmt.Sprintf("%s:%d", address, *saved.Port)
-					}
-					reading["mqtt"] = map[string]any{"server": address}
+				converter := ConfigConverter(NewGen1Converter(nil))
+				if generation == 2 {
+					converter = NewGen2Converter(nil)
 				}
-				reading["_metadata"] = map[string]any{"generation": generation}
-				read, err := json.Marshal(reading)
+				written, err := converter.ToAPIConfig(&DeviceConfiguration{MQTT: saved}, "SHSW-1")
 				require.NoError(t, err)
-				desired := desiredJSON(t, config)
-				service, _, db := newDriftService(t, desired)
-				storeReadingFor(t, db, 1, string(read))
 
-				found, notCompared := keptDifferences(t, service, sentDevice(1, desired))
-
-				assert.Empty(t, found)
-				assert.Zero(t, notCompared)
+				assertReadsBackAsSaved(t, saved, generation, written)
 			})
 		}
 	}
+	// A device set up on its own web page holds the address as it was typed, without brackets.
+	for name, saved := range map[string]*MQTTConfiguration{
+		"a password, the port apart":  {Server: StringPtr("someone:90901@broker.example"), Port: &apart},
+		"no password, the port apart": {Server: StringPtr("someone@broker.example"), Port: &apart},
+	} {
+		t.Run("typed on the device: "+name, func(t *testing.T) {
+			typed := fmt.Sprintf(`{"mqtt":{"server":"%s:%d"}}`, *saved.Server, apart)
+
+			assertReadsBackAsSaved(t, saved, 2, []byte(typed))
+		})
+	}
+	// Neither side cuts an address with an IPv6 host behind a login.
+	t.Run("an IPv6 host behind a login, generation 2", func(t *testing.T) {
+		saved := &MQTTConfiguration{Server: StringPtr("someone:90901@[2001:db8::1]:1883")}
+		written, err := NewGen2Converter(nil).ToAPIConfig(&DeviceConfiguration{MQTT: saved}, "SHSW-1")
+		require.NoError(t, err)
+
+		assertReadsBackAsSaved(t, saved, 2, written)
+	})
+}
+
+func assertReadsBackAsSaved(t *testing.T, saved *MQTTConfiguration, generation int, written []byte) {
+	t.Helper()
+	reading := map[string]any{}
+	require.NoError(t, json.Unmarshal(written, &reading))
+	reading["_metadata"] = map[string]any{"generation": generation}
+	read, err := json.Marshal(reading)
+	require.NoError(t, err)
+	desired := desiredJSON(t, &DeviceConfiguration{MQTT: saved})
+	service, _, db := newDriftService(t, desired)
+	storeReadingFor(t, db, 1, string(read))
+
+	found, notCompared := keptDifferences(t, service, sentDevice(1, desired))
+
+	assert.Empty(t, found)
+	assert.Zero(t, notCompared)
 }
 
 // One read gives the readings of all devices.
