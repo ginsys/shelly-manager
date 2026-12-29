@@ -75,7 +75,7 @@
               <td>
                 {{ stateText(device) }}
                 <button
-                  v-if="shown.running && again[device.state]"
+                  v-if="shown.running && canRetry(device)"
                   type="button"
                   class="secondary-button"
                   :disabled="busy"
@@ -130,7 +130,11 @@ const again: Partial<Record<SessionDeviceState, string>> = {
   failed: 'Try again',
   not_known: 'Try again',
   in_list: 'Set up again',
+  not_seen: 'Try again',
 }
+// One that was not seen only where its setup was not known to have worked: the server says so with a reason.
+const canRetry = (device: SessionDevice) =>
+  again[device.state] && (device.state !== 'not_seen' || device.reason)
 
 const words: Record<SessionDeviceState, string> = {
   waiting: 'Waiting',

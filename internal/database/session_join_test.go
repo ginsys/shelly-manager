@@ -137,6 +137,91 @@ func checkJoin(t *testing.T, target upgradeTarget) {
 	assert.Equal(t, SessionPartly, states[row.Network])
 }
 
+// The outcome of an earlier setup can arrive after the device was set up again: it does not start to wait then,
+// unless the later setup failed.
+func checkLateOutcome(t *testing.T, target upgradeTarget) {
+	t.Helper()
+	for later, want := range map[string]string{
+		SessionDone: SessionPartly, SessionConfigured: SessionPartly, SessionFailed: SessionDone,
+		// Here the earlier one waited without a known outcome, and failed: it keeps its own end.
+		SessionSettingUp: SessionFailed,
+	} {
+		t.Run("the later setup is "+later, func(t *testing.T) {
+			ctx := context.Background()
+			b := newSessionBench(t, target)
+			// setUp is a session of its own in which agent takes the one device, without an end yet.
+			setUp := func(agent string) (ProvisioningTask, uint) {
+				t.Helper()
+				b.register(agent)
+				b.start()
+				b.poll(agent)
+				b.scan(agent, "shelly-1")
+				task := b.device(agent)
+				require.NoError(t, b.said(agent, task, "A4CF12AABB01"))
+				require.NoError(t, b.store.StopSession(ctx, b.now))
+				var row ProvisioningSessionDevice
+				require.NoError(t, b.db.GetDB().Last(&row).Error)
+				return task, row.ID
+			}
+			stored := func(id uint) (row ProvisioningSessionDevice) {
+				t.Helper()
+				require.NoError(t, b.db.GetDB().First(&row, id).Error)
+				return row
+			}
+			end := func(agent, status string, task ProvisioningTask) {
+				t.Helper()
+				b.status(agent, task, status)
+				require.NoError(t, b.store.SettleSessions(ctx, b.now))
+			}
+
+			first, older := setUp("a")
+			if later == SessionSettingUp {
+				require.NoError(t, b.db.GetDB().Model(&ProvisioningSessionDevice{}).Where("id = ?", older).
+					Updates(map[string]any{"state": SessionNotKnown, "join_since": b.now.UnixMilli()}).Error)
+			}
+			second, newer := setUp("b")
+			switch later {
+			case SessionFailed:
+				end("b", "failed", second)
+			case SessionDone, SessionConfigured:
+				end("b", "completed", second)
+			}
+			if later == SessionConfigured {
+				claimed, err := b.store.ClaimJoined(ctx, newer, stored(newer).JoinSince, "made-up")
+				require.NoError(t, err)
+				require.True(t, claimed)
+				require.NoError(t, b.store.EndJoined(ctx, newer, "made-up", SessionConfigured, "", 1))
+			}
+
+			if want == SessionFailed {
+				end("a", "failed", first)
+			} else {
+				end("a", "completed", first)
+			}
+
+			row := stored(older)
+			assert.Equal(t, want, row.State, row.Reason)
+			if want != SessionFailed {
+				assert.Equal(t, want == SessionDone, row.JoinSince > 0)
+			}
+			if want == SessionPartly {
+				assert.Contains(t, row.Reason, "set up again later")
+			}
+			assert.Equal(t, later, stored(newer).State, "the later setup is left as it was")
+		})
+	}
+}
+
+func TestProvisioningSession_LateOutcome(t *testing.T) {
+	checkLateOutcome(t, sqliteUpgradeTargets()[0])
+}
+
+func TestProvisioningSessionProviders_LateOutcome(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		t.Run(target.name, func(t *testing.T) { checkLateOutcome(t, target) })
+	}
+}
+
 func TestProvisioningSession_LaterSetup(t *testing.T) { checkLaterSetup(t, sqliteUpgradeTargets()[0]) }
 
 func TestProvisioningSessionProviders_LaterSetup(t *testing.T) {

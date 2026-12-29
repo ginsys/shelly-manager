@@ -248,6 +248,18 @@ describe('the devices of a session', () => {
     expect(cells).not.toContain('Waiting')
   })
 
+  it('offers Try again for a device not seen whose setup is not known to have worked', async () => {
+    const w = await show({
+      session: session({ devices: [device(1, 'not_seen', 'no report'), device(2, 'not_seen')] }),
+    })
+    const buttons = w.findAll('tbody tr').map((row) => row.find('button').exists())
+    expect(buttons).toEqual([true, false])
+
+    await button(w, 'Try again')!.trigger('click')
+    await flushPromises()
+    expect(setUpAgain).toHaveBeenCalledWith(1)
+  })
+
   it('says how far a device that got the Wi-Fi is', async () => {
     const w = await show({
       session: session({

@@ -637,22 +637,31 @@ func TestSessionJoin_AfterAPutBackNothingIsSent(t *testing.T) {
 	assert.Empty(t, d.written())
 }
 
-// A server died between storing the template on the device and computing its settings: the one that takes
-// over sends the template's settings, not the old ones.
+// A server died, or was stopped, during a send: the one that takes over sends the template's settings, not the
+// old ones, also where the login was set already and the list holds none.
 func TestSessionJoin_ATakeOverComputesTheSettingsAgain(t *testing.T) {
-	s := newJoinServer(t, joinTemplate)
-	d := newJoinDevice(t)
-	listed := addStandIn(t, s.h, d.address, standInMAC, "")
-	require.NoError(t, s.db.GetDB().Model(&database.Device{}).Where("id = ?", listed.ID).
-		Updates(map[string]any{"template_ids": "[" + s.template + "]", "last_seen": time.Now().Add(time.Hour)}).Error)
-	s.answers(d)
-	id := s.joins(database.SessionSending, 0) // its claim ran out
+	for name, login := range map[string]string{
+		"before the login": "", "after the login was set": joinLoginPassword,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newJoinServer(t, joinTemplate)
+			d := newJoinDevice(t)
+			if login != "" {
+				d.user, d.password = "admin", login
+			}
+			listed := addStandIn(t, s.h, d.address, standInMAC, "")
+			require.NoError(t, s.db.GetDB().Model(&database.Device{}).Where("id = ?", listed.ID).Updates(map[string]any{
+				"template_ids": "[" + s.template + "]", "last_seen": time.Now().Add(time.Hour)}).Error)
+			s.answers(d)
+			id := s.joins(database.SessionSending, 0) // its claim ran out
 
-	s.look()
+			s.look()
 
-	assert.Equal(t, database.SessionConfigured, s.row(id).State, s.row(id).Reason)
-	assert.Equal(t, "made-up plug", d.name)
-	assert.Equal(t, joinLoginPassword, d.password)
+			assert.Equal(t, database.SessionConfigured, s.row(id).State, s.row(id).Reason)
+			assert.Equal(t, "made-up plug", d.name)
+			assert.Equal(t, joinLoginPassword, d.password)
+		})
+	}
 }
 
 // A setup whose task nobody ended is ended by the server. Where the task was silent for longer than a row may
