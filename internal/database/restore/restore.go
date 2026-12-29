@@ -450,6 +450,17 @@ func sideNames(path string) []string {
 	return names
 }
 
+// maxUnpacked bounds the database that Unpack writes; a stored backup is at most 32 MiB.
+const maxUnpacked = 1 << 30
+
+// Unpack writes the database of the backup file at src to dst, and runs the checks of a restore on it.
+func Unpack(ctx context.Context, src, dst string) error {
+	if err := expand(src, dst, maxUnpacked); err != nil {
+		return err
+	}
+	return checkFile(ctx, dst)
+}
+
 // expand writes the backup's database bytes to dst: a .gz or a .zip with one file is unpacked, any
 // other name is copied as it is. It stops at budget bytes, so a small archive cannot fill the disk.
 func expand(src, dst string, budget uint64) error {

@@ -65,7 +65,7 @@ func copyRows(ctx context.Context, from, to *gorm.DB) error {
 		}
 		return to.Transaction(func(write *gorm.DB) error {
 			for _, model := range baseModels() {
-				if err := copyTable(read, write, model); err != nil {
+				if err := copyTable(read, write, model, nil); err != nil {
 					return err
 				}
 			}
@@ -98,8 +98,8 @@ func knownSteps(db *gorm.DB) error {
 
 // copyTable replaces the rows of the model's table in to, where an upgrade step may have written
 // some, by those in from. ExportContent's table stays empty, and the history rows of those exports
-// stay behind too.
-func copyTable(from, to *gorm.DB, model any) error {
+// stay behind too. A zero time is written as NULL into the columns named in nullForZero.
+func copyTable(from, to *gorm.DB, model any, nullForZero map[string]bool) error {
 	statement := &gorm.Statement{DB: from}
 	if err := statement.Parse(model); err != nil {
 		return err
@@ -143,9 +143,12 @@ func copyTable(from, to *gorm.DB, model any) error {
 		}
 		for i, name := range names {
 			values[i] = asSQLiteStores(statement.Schema.FieldsByDBName[name], values[i])
+			if at, ok := values[i].(time.Time); ok && at.IsZero() && nullForZero[name] {
+				values[i] = nil
+			}
 		}
 		if err := to.Exec(insert, values...).Error; err != nil {
-			return fmt.Errorf("write %s: %w", table, err)
+			return &RefusedRowError{Table: table, err: err}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -170,6 +173,11 @@ func asSQLiteStores(field *schema.Field, value any) any {
 	bytes := field.IndirectFieldType.Kind() == reflect.Slice && field.IndirectFieldType.Elem().Kind() == reflect.Uint8 &&
 		field.TagSettings["SERIALIZER"] != "json"
 	switch v := value.(type) {
+	case int64:
+		// SQLite and MySQL hand out a yes or no as a number, which PostgreSQL does not take.
+		if field.DataType == schema.Bool {
+			return v != 0
+		}
 	case []byte:
 		if !bytes {
 			return string(v)
