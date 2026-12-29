@@ -384,6 +384,10 @@ func (h *Handler) SetDeviceNewOverrides(w http.ResponseWriter, r *http.Request) 
 		rw.WriteInternalError(w, r, readErr)
 		return
 	}
+	if refusal := lostActionAddresses(&overrides, stored, removed, "device settings"); refusal != "" {
+		rw.WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeValidationFailed, refusal, nil)
+		return
+	}
 	restoreMaskedSecrets(&overrides, stored)
 	keepOmittedSecrets(&overrides, stored, removed)
 
@@ -444,8 +448,13 @@ func (h *Handler) PatchDeviceNewOverrides(w http.ResponseWriter, r *http.Request
 	// field, so an unreadable record costs them nothing. An action list replaces the stored one whole,
 	// so a patch that carries actions is refused and nothing is stored when the record cannot be read.
 	if stored, err := h.ConfigService.ConfigurationSvc.GetDeviceOverrides(uint(id)); err == nil {
+		nulls := matchSecretNulls(removed)
+		if refusal := lostActionAddresses(&patch, stored, nulls, "device settings"); refusal != "" {
+			rw.WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeValidationFailed, refusal, nil)
+			return
+		}
 		restoreMaskedSecrets(&patch, stored)
-		keepOmittedActionURLs(&patch, stored, matchSecretNulls(removed))
+		keepOmittedActionURLs(&patch, stored, nulls)
 	} else if patch.Actions != nil {
 		if errors.Is(err, configuration.ErrDeviceNotFound) {
 			rw.WriteNotFoundError(w, r, "Device")

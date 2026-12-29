@@ -300,8 +300,12 @@ func (h *Handler) bulkApplyDevice(ctx context.Context, entry bulkApplyEntry, raw
 		h.logBulkApply(id, entry.DeviceIP, err, "Could not read the stored overrides for bulk-apply")
 		return bulkApplyStoredEntry(entry, bulkApplyFailed, false, reasonOverridesUnread)
 	}
+	nulls := matchSecretNulls(removed)
+	if refusal := lostActionAddresses(patch, stored, nulls, "device settings"); refusal != "" {
+		return bulkApplyStoredEntry(entry, bulkApplyRefused, false, refusal)
+	}
 	restoreMaskedSecrets(patch, stored)
-	keepOmittedActionURLs(patch, stored, matchSecretNulls(removed))
+	keepOmittedActionURLs(patch, stored, nulls)
 
 	if err = h.ConfigService.ConfigurationSvc.PatchDeviceOverrides(id, patch, removed); err != nil {
 		if errors.Is(err, configuration.ErrDeviceNotFound) {
