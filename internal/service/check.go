@@ -63,11 +63,11 @@ func (s *ShellyService) runDeviceCheck(check *database.DeviceSearch, devices []d
 	workers.Wait()
 
 	// Before the run ends, so that a page that sees it ended finds the column filled.
-	record(func(time.Time) {
+	record(func(now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := database.SaveLastCheck(s.DB.GetDB(), *check); err != nil {
+		if _, err := database.SaveLastCheck(s.DB.GetDB(), check, now); err != nil {
 			s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).
 				Warn("Failed to keep the result of the device check")
 			check.Failed = true

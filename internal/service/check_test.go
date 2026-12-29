@@ -141,11 +141,14 @@ func TestDeviceCheck_AFailureIsNotShownForALaterRecord(t *testing.T) {
 	db := createTestDB(t)
 	service := NewService(db, createTestConfig())
 	at := time.Now()
-	kept := database.DeviceSearch{Problems: []database.SearchProblem{
+	kept := &database.DeviceSearch{RunID: "kept", Problems: []database.SearchProblem{
 		{DeviceID: 1, Reason: database.ProblemNoAnswer, At: at.UnixMilli()},
 	}}
-	if err := database.SaveLastCheck(db.GetDB(), kept); err != nil {
-		t.Fatal(err)
+	if claimed, err := database.ClaimDeviceSearch(db.GetDB(), kept, at); err != nil || !claimed {
+		t.Fatal(claimed, err)
+	}
+	if stored, err := database.SaveLastCheck(db.GetDB(), kept, at); err != nil || !stored {
+		t.Fatal(stored, err)
 	}
 
 	for _, c := range []struct {
