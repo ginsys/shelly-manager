@@ -263,8 +263,13 @@ func (h *Handler) sessionWarnings(ctx context.Context, session *database.Provisi
 	return warnings
 }
 
-// pollSessionTemplate reads the template of the running session for a poll, before the store's transaction.
+// pollSessionTemplate reads the template of the running session for a poll, before the store's transaction. A
+// server that cannot start a session hands out no work of one either: with no agent key it asks no token of a
+// poll, and the work holds a password.
 func (h *Handler) pollSessionTemplate(ctx context.Context) (*database.SessionTemplate, error) {
+	if h.noSessionHere() != "" {
+		return nil, nil
+	}
 	session, err := h.provisionerStore().RunningSession(ctx)
 	if err != nil || session == nil {
 		return nil, err

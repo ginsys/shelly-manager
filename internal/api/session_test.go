@@ -128,6 +128,35 @@ func TestSessionStart_Refusals(t *testing.T) {
 	})
 }
 
+// A server on the same database that has no agent key asks no token of a poll, so its poll gets no session work.
+func TestSession_AServerThatCannotRunItHandsOutNoWork(t *testing.T) {
+	b := newSessionHarness(t, nil)
+	w := call(b.router, http.MethodPost, "/api/v1/provisioner/agents/register",
+		`{"id":"agent-1","hostname":"h","capabilities":["report-device-first","provisioning-session"]}`,
+		map[string]string{"Content-Type": "application/json", "User-Agent": "made-up-agent", "X-API-Key": "agent-secret"})
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var registered struct {
+		Data struct {
+			Token string `json:"agent_token"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &registered))
+	status, out := b.admin(http.MethodPost, sessionRoute,
+		`{"templateId":`+b.adminTemplate("all", "global", wifiConfig)+`}`)
+	require.Equal(t, http.StatusCreated, status, out)
+
+	poll := func(key string) string {
+		t.Helper()
+		w := call(b.router, http.MethodGet, "/api/v1/provisioner/agents/agent-1/tasks", "",
+			map[string]string{"User-Agent": "made-up-agent", "X-API-Key": key, "X-Agent-Token": registered.Data.Token})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		return w.Body.String()
+	}
+	assert.Contains(t, poll("agent-secret"), `"scan":true`, "control")
+	b.h.SetAgentAPIKey("")
+	assert.NotContains(t, poll("admin-secret"), `"session"`)
+}
+
 func TestSession_NeedsTheAdminKey(t *testing.T) {
 	b := newSessionHarness(t, nil)
 	for _, route := range []struct{ method, path string }{
