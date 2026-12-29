@@ -286,26 +286,32 @@ func (h *Handler) bulkApplyRun(reqCtx, runCtx context.Context, entries []bulkApp
 // bulkApplyDevice stores the patch for one device, as PatchDeviceNewOverrides does, and applies.
 func (h *Handler) bulkApplyDevice(ctx context.Context, entry bulkApplyEntry, raw json.RawMessage) bulkApplyEntry {
 	id := entry.DeviceID
-	patch, removed, err := decodeBulkApplyConfig(raw)
-	if err != nil {
+	if _, _, err := decodeBulkApplyConfig(raw); err != nil {
 		// A guard: the same bytes decoded in the handler, so this cannot fail today, and a later
 		// change must not be able to store an unchecked patch.
 		return bulkApplyStoredEntry(entry, bulkApplyRefused, false, reasonInvalid)
 	}
 	// A secret sent back as the mask leaves the stored one as it is. Without the stored overrides the
 	// mask would become an empty secret, and this route applies it to the device in the same call, so
-	// an unreadable record is a refusal and not the PATCH route's fallback.
-	stored, err := h.ConfigService.ConfigurationSvc.GetDeviceOverrides(id)
+	// an unreadable record is a refusal and not the PATCH route's fallback. Secret restoration, merge
+	// and write run atomically on the locked device row.
+	_, _, err := h.ConfigService.ConfigurationSvc.PatchDeviceOverridesVersioned(id, nil,
+		func(stored *configuration.DeviceConfiguration) (*configuration.DeviceConfiguration, [][]string, error) {
+			patch, removed, err := decodeBulkApplyConfig(raw)
+			if err != nil {
+				return nil, nil, err
+			}
+			restoreMaskedSecrets(patch, stored)
+			keepOmittedActionURLs(patch, stored, matchSecretNulls(removed))
+			return patch, removed, nil
+		})
 	if err != nil {
-		h.logBulkApply(id, entry.DeviceIP, err, "Could not read the stored overrides for bulk-apply")
-		return bulkApplyStoredEntry(entry, bulkApplyFailed, false, reasonOverridesUnread)
-	}
-	restoreMaskedSecrets(patch, stored)
-	keepOmittedActionURLs(patch, stored, matchSecretNulls(removed))
-
-	if err = h.ConfigService.ConfigurationSvc.PatchDeviceOverrides(id, patch, removed); err != nil {
 		if errors.Is(err, configuration.ErrDeviceNotFound) {
 			return bulkApplyStoredEntry(entry, bulkApplyRefused, false, reasonNotFound)
+		}
+		if errors.Is(err, configuration.ErrOverridesUnreadable) {
+			h.logBulkApply(id, entry.DeviceIP, err, "Could not read the stored overrides for bulk-apply")
+			return bulkApplyStoredEntry(entry, bulkApplyFailed, false, reasonOverridesUnread)
 		}
 		// The overrides may or may not be stored, and the desired configuration is not: unknown.
 		h.logBulkApply(id, entry.DeviceIP, err, "Could not store the bulk-apply overrides")

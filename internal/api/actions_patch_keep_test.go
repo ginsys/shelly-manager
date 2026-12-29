@@ -272,8 +272,8 @@ func TestKeepOmittedActionURLs_NilSidesAreLeftAlone(t *testing.T) {
 }
 
 // failDeviceReadNumber makes the nth read of the devices table after the call fail once, and returns
-// how many times it fired. The PATCH route reads the device to check the body, then reads the stored
-// overrides, then the service reads them again: the second is the one that must not be skipped.
+// how many times it fired. Both PUT and PATCH read the device once to validate against its model
+// schema, then read the stored overrides and revision once inside ModifyDeviceOverrides.
 func failDeviceReadNumber(t *testing.T, handler *Handler, n int) *int {
 	t.Helper()
 	const name = "test:fail-device-read"
@@ -294,12 +294,11 @@ func failDeviceReadNumber(t *testing.T, handler *Handler, n int) *int {
 
 // When the stored overrides cannot be read, a PATCH or a PUT that carries actions is refused: the
 // action list replaces the stored one whole, so a store that went on would drop the URLs the body
-// only masks or leaves out. A body without actions goes on as before. The read under test is the
-// stored-overrides read of the route: the first read of the devices table on PUT, the second on
-// PATCH, after the check of the body.
+// only masks or leaves out. Because ModifyDeviceOverrides now reads the row once for both secret
+// restoration and revision checking (ginsys/shelly-manager#1163), a database read failure refuses
+// the write and stores nothing; a corrupt overrides text still lets a PUT without actions replace it.
 func TestActionURLs_AWriteWithActionsIsRefusedWhenTheStoredOverridesCannotBeRead(t *testing.T) {
-	routes := map[string]int{"PUT": 1, "PATCH": 2}
-	for method, read := range routes {
+	for _, method := range []string{"PUT", "PATCH"} {
 		for name, body := range map[string]string{
 			"an action sent without its list": `{"actions":[{"name":"out_on_url","index":0,"enabled":false}]}`,
 			"an action sent as the mask":      `{"actions":[{"name":"out_on_url","index":0,"secret_urls":["********"]}]}`,
@@ -308,7 +307,7 @@ func TestActionURLs_AWriteWithActionsIsRefusedWhenTheStoredOverridesCannotBeRead
 				handler, cleanup := setupTestHandler(t)
 				defer cleanup()
 				id := keepOverrideDevice(t, handler, storedActionOverrides)
-				fired := failDeviceReadNumber(t, handler, read)
+				fired := failDeviceReadNumber(t, handler, 2)
 
 				w := sendOverrides(t, handler, method, id, body)
 
@@ -319,23 +318,32 @@ func TestActionURLs_AWriteWithActionsIsRefusedWhenTheStoredOverridesCannotBeRead
 			})
 		}
 
-		t.Run(method+" without actions goes on", func(t *testing.T) {
+		t.Run(method+" without actions refuses on database read failure and stores nothing", func(t *testing.T) {
 			handler, cleanup := setupTestHandler(t)
 			defer cleanup()
 			id := keepOverrideDevice(t, handler, storedActionOverrides)
-			fired := failDeviceReadNumber(t, handler, read)
+			fired := failDeviceReadNumber(t, handler, 2)
 
 			w := sendOverrides(t, handler, method, id, `{"mqtt":{"user":"iot"}}`)
 
 			require.Equal(t, 1, *fired, "the injected failure did not reach the read under test")
-			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
-			if method == "PATCH" {
-				// A PATCH merges field by field, so the actions it does not name stay as stored. A PUT
-				// replaces the whole record, so it holds no such claim.
-				assert.Equal(t, []string{"http://admin:hunter2@192.168.1.4/on?token=s3cr3t"}, storedActionURLs(t, handler, id))
-			}
+			assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+			assert.Equal(t, []string{"http://admin:hunter2@192.168.1.4/on?token=s3cr3t"}, storedActionURLs(t, handler, id))
 		})
 	}
+
+	t.Run("PUT without actions can still replace corrupt stored overrides", func(t *testing.T) {
+		handler, cleanup := setupTestHandler(t)
+		defer cleanup()
+		id := keepOverrideDevice(t, handler, storedActionOverrides)
+		require.NoError(t, handler.DB.GetDB().Exec("UPDATE devices SET overrides = '{broken' WHERE id = ?", id).Error)
+
+		w := sendOverrides(t, handler, "PUT", id, `{"actions":[{"name":"out_on_url","index":0,"enabled":false}]}`)
+		assert.Equal(t, http.StatusInternalServerError, w.Code, "PUT with actions is refused on corrupt stored overrides")
+
+		w = sendOverrides(t, handler, "PUT", id, `{"mqtt":{"user":"iot"}}`)
+		assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	})
 }
 
 // The bulk apply route stores its patch as the PATCH route does, so an action sent without its list

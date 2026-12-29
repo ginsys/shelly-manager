@@ -27,6 +27,7 @@ import {
   listDeviceTypes,
   listTemplates,
   updateTemplate,
+  StaleTemplateError,
   TemplateSaveError,
 } from '@/api/templates'
 import { dismissNotice, notice } from '@/composables/useNotice'
@@ -645,5 +646,31 @@ describe('TemplatesPage template form', () => {
     fail(new Error('server down'))
     await flushPromises()
     expect(notice.value?.message).toContain('server down')
+  })
+
+  // ginsys/shelly-manager#1163: editing a template from the list sends its revision; a stale
+  // refusal keeps the dialog open with what was typed and disables Save.
+  it('sends revision from the edit dialog and keeps typed changes when refused as stale', async () => {
+    const initial = { ...plainTemplate(1, 'Original'), revision: 3 }
+    const latest = { ...plainTemplate(1, 'Changed elsewhere'), revision: 4 }
+    vi.mocked(listTemplates).mockResolvedValue([initial] as any)
+    vi.mocked(updateTemplate).mockRejectedValueOnce(
+      new StaleTemplateError('The template changed after you read it. Reload it and try again.', latest as any),
+    )
+    const wrapper = mountPage()
+    await flushPromises()
+    await clickEdit(wrapper, 0)
+    await wrapper.find('.modal .form-input[type="text"]').setValue('My typed name')
+    await wrapper.find('[data-testid="save-template"]').trigger('click')
+    await flushPromises()
+
+    expect(updateTemplate).toHaveBeenCalledWith(1, expect.objectContaining({
+      name: 'My typed name',
+      revision: 3,
+    }))
+    expect(wrapper.find('.modal').exists()).toBe(true)
+    expect((wrapper.find('.modal .form-input[type="text"]').element as HTMLInputElement).value).toBe('My typed name')
+    expect(wrapper.find('[data-testid="template-dialog-error"]').text()).toContain('The template changed after you read it')
+    expect(wrapper.find('[data-testid="save-template"]').attributes('disabled')).toBeDefined()
   })
 })

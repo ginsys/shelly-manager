@@ -47,6 +47,10 @@ type Device struct {
 	// says nothing about what the device holds, and nil means that no reading counts. It is
 	// read-only here, as PendingReboot is, and is not part of the API or an export.
 	SettingsSentAt *time.Time `json:"-" gorm:"->"`
+
+	// OverridesRevision counts writes of overrides, so a save from an older copy is refused
+	// (ginsys/shelly-manager#1163). Read-only here, as PendingReboot is, and not part of an export.
+	OverridesRevision int `json:"-" gorm:"default:0;->"`
 }
 
 // BeforeSave writes the MAC address in its stored form (devices_mac.go). It also

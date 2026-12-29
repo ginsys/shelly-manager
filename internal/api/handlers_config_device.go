@@ -270,7 +270,7 @@ func (h *Handler) GetDeviceNewOverrides(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	overrides, err := h.ConfigService.ConfigurationSvc.GetDeviceOverrides(uint(id))
+	overrides, revision, err := h.ConfigService.ConfigurationSvc.GetDeviceOverridesVersioned(uint(id))
 	if err != nil {
 		if errors.Is(err, configuration.ErrDeviceNotFound) {
 			rw.WriteNotFoundError(w, r, "Device")
@@ -284,7 +284,34 @@ func (h *Handler) GetDeviceNewOverrides(w http.ResponseWriter, r *http.Request) 
 	// write that sends the mask back keeps the stored value.
 	maskSecrets(overrides)
 
-	rw.WriteSuccess(w, r, map[string]any{"overrides": overrides})
+	rw.WriteSuccess(w, r, map[string]any{"overrides": overrides, "revision": revision})
+}
+
+func parseOverridesRevision(raw []byte) (*int, error) {
+	var meta struct {
+		Revision *int `json:"revision"`
+	}
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return nil, err
+	}
+	return meta.Revision, nil
+}
+
+func (h *Handler) writeOverridesConflict(w http.ResponseWriter, r *http.Request, id uint) {
+	rw := h.responseWriter()
+	current, rev, err := h.ConfigService.ConfigurationSvc.GetDeviceOverridesVersioned(id)
+	if err != nil {
+		if errors.Is(err, configuration.ErrDeviceNotFound) {
+			rw.WriteNotFoundError(w, r, "Device")
+			return
+		}
+		rw.WriteInternalError(w, r, err)
+		return
+	}
+	maskSecrets(current)
+	rw.WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict,
+		"The device settings changed after you read them. Reload them and try again.",
+		map[string]any{"overrides": current, "revision": rev})
 }
 
 // writeOverrideFieldErrors checks the values of a device override body against the device schema
@@ -357,14 +384,12 @@ func (h *Handler) SetDeviceNewOverrides(w http.ResponseWriter, r *http.Request) 
 		rw.WriteValidationError(w, r, "Invalid JSON request body")
 		return
 	}
-
-	// The body replaces the stored overrides, so a secret sent back as the mask or left out is the
-	// stored one. An explicit "" clears it, and null removes the override so the device inherits the
-	// template secret again.
-	stored, readErr := h.ConfigService.ConfigurationSvc.GetDeviceOverrides(uint(id))
-	if readErr != nil {
-		stored = nil
+	expectedRev, revErr := parseOverridesRevision(raw)
+	if revErr != nil {
+		rw.WriteValidationError(w, r, "Invalid JSON request body")
+		return
 	}
+
 	removed, nullErr := nullSecretPaths(raw)
 	if nullErr != nil {
 		rw.WriteValidationError(w, r, "Invalid JSON request body: "+nullErr.Error())
@@ -373,30 +398,39 @@ func (h *Handler) SetDeviceNewOverrides(w http.ResponseWriter, r *http.Request) 
 	if h.writeOverrideFieldErrors(rw, w, r, uint(id), &overrides) {
 		return
 	}
-	// The other secrets are kept field by field and a record that cannot be read can still be
-	// replaced. An action list is replaced whole, so a body that carries actions is refused and
-	// nothing is stored when the record cannot be read, as PATCH does.
-	if readErr != nil && overrides.Actions != nil {
-		if errors.Is(readErr, configuration.ErrDeviceNotFound) {
+
+	// The body replaces the stored overrides, so a secret sent back as the mask or left out is the
+	// stored one. An explicit "" clears it, and null removes the override so the device inherits the
+	// template secret again. Check, secret restore and write run on the locked device row.
+	savedOverrides, newRev, err := h.ConfigService.ConfigurationSvc.SetDeviceOverridesVersioned(uint(id), expectedRev,
+		func(stored *configuration.DeviceConfiguration, readErr error) (*configuration.DeviceConfiguration, error) {
+			var candidate configuration.DeviceConfiguration
+			if err := json.Unmarshal(raw, &candidate); err != nil {
+				return nil, err
+			}
+			// The other secrets are kept field by field and a record that cannot be read can still
+			// be replaced. An action list is replaced whole, so a body that carries actions is
+			// refused and nothing is stored when the record cannot be read, as PATCH does.
+			if readErr != nil && candidate.Actions != nil {
+				return nil, readErr
+			}
+			restoreMaskedSecrets(&candidate, stored)
+			keepOmittedSecrets(&candidate, stored, removed)
+			return &candidate, nil
+		})
+	if err != nil {
+		if errors.Is(err, configuration.ErrDeviceNotFound) {
 			rw.WriteNotFoundError(w, r, "Device")
 			return
 		}
-		rw.WriteInternalError(w, r, readErr)
-		return
-	}
-	restoreMaskedSecrets(&overrides, stored)
-	keepOmittedSecrets(&overrides, stored, removed)
-
-	if err := h.ConfigService.ConfigurationSvc.SetDeviceOverrides(uint(id), &overrides); err != nil {
-		if errors.Is(err, configuration.ErrDeviceNotFound) {
-			rw.WriteNotFoundError(w, r, "Device")
+		if errors.Is(err, configuration.ErrOverridesChanged) {
+			h.writeOverridesConflict(w, r, uint(id))
 			return
 		}
 		rw.WriteInternalError(w, r, err)
 		return
 	}
 
-	savedOverrides, _ := h.ConfigService.ConfigurationSvc.GetDeviceOverrides(uint(id))
 	desiredConfig, _, _ := h.ConfigService.ConfigurationSvc.GetDesiredConfig(uint(id))
 
 	maskSecrets(savedOverrides)
@@ -407,6 +441,7 @@ func (h *Handler) SetDeviceNewOverrides(w http.ResponseWriter, r *http.Request) 
 	rw.WriteSuccess(w, r, map[string]any{
 		"overrides":      savedOverrides,
 		"desired_config": desiredConfig,
+		"revision":       newRev,
 	})
 }
 
@@ -427,6 +462,11 @@ func (h *Handler) PatchDeviceNewOverrides(w http.ResponseWriter, r *http.Request
 		rw.WriteValidationError(w, r, "Invalid JSON request body")
 		return
 	}
+	expectedRev, revErr := parseOverridesRevision(raw)
+	if revErr != nil {
+		rw.WriteValidationError(w, r, "Invalid JSON request body")
+		return
+	}
 
 	// A field sent as null is removed, so the device inherits it again. A decoded struct cannot
 	// tell null from a field that is left out, so the raw body is read.
@@ -440,36 +480,34 @@ func (h *Handler) PatchDeviceNewOverrides(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// A secret sent back as the mask leaves the stored one as it is. The other secrets merge field by
-	// field, so an unreadable record costs them nothing. An action list replaces the stored one whole,
-	// so a patch that carries actions is refused and nothing is stored when the record cannot be read.
-	if stored, err := h.ConfigService.ConfigurationSvc.GetDeviceOverrides(uint(id)); err == nil {
-		restoreMaskedSecrets(&patch, stored)
-		keepOmittedActionURLs(&patch, stored, matchSecretNulls(removed))
-	} else if patch.Actions != nil {
+	// Check, secret restore, merge and write run atomically on the locked device row.
+	secretNulls := matchSecretNulls(removed)
+	overrides, newRev, err := h.ConfigService.ConfigurationSvc.PatchDeviceOverridesVersioned(uint(id), expectedRev,
+		func(stored *configuration.DeviceConfiguration) (*configuration.DeviceConfiguration, [][]string, error) {
+			var candidate configuration.DeviceConfiguration
+			if err := json.Unmarshal(raw, &candidate); err != nil {
+				return nil, nil, err
+			}
+			restoreMaskedSecrets(&candidate, stored)
+			keepOmittedActionURLs(&candidate, stored, secretNulls)
+			return &candidate, removed, nil
+		})
+	if err != nil {
 		if errors.Is(err, configuration.ErrDeviceNotFound) {
 			rw.WriteNotFoundError(w, r, "Device")
 			return
 		}
-		rw.WriteInternalError(w, r, err)
-		return
-	} else {
-		restoreMaskedSecrets(&patch, nil)
-	}
-
-	if err := h.ConfigService.ConfigurationSvc.PatchDeviceOverrides(uint(id), &patch, removed); err != nil {
-		if errors.Is(err, configuration.ErrDeviceNotFound) {
-			rw.WriteNotFoundError(w, r, "Device")
+		if errors.Is(err, configuration.ErrOverridesChanged) {
+			h.writeOverridesConflict(w, r, uint(id))
 			return
 		}
 		rw.WriteInternalError(w, r, err)
 		return
 	}
 
-	overrides, _ := h.ConfigService.ConfigurationSvc.GetDeviceOverrides(uint(id))
 	maskSecrets(overrides)
 
-	rw.WriteSuccess(w, r, map[string]any{"overrides": overrides})
+	rw.WriteSuccess(w, r, map[string]any{"overrides": overrides, "revision": newRev})
 }
 
 func (h *Handler) DeleteDeviceNewOverrides(w http.ResponseWriter, r *http.Request) {
@@ -482,9 +520,23 @@ func (h *Handler) DeleteDeviceNewOverrides(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := h.ConfigService.ConfigurationSvc.ClearDeviceOverrides(uint(id)); err != nil {
+	var expectedRev *int
+	if revStr := r.URL.Query().Get("revision"); revStr != "" {
+		rev, parseErr := strconv.Atoi(revStr)
+		if parseErr != nil {
+			rw.WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeBadRequest, "Invalid revision", nil)
+			return
+		}
+		expectedRev = &rev
+	}
+
+	if _, err := h.ConfigService.ConfigurationSvc.ClearDeviceOverridesVersioned(uint(id), expectedRev); err != nil {
 		if errors.Is(err, configuration.ErrDeviceNotFound) {
 			rw.WriteNotFoundError(w, r, "Device")
+			return
+		}
+		if errors.Is(err, configuration.ErrOverridesChanged) {
+			h.writeOverridesConflict(w, r, uint(id))
 			return
 		}
 		rw.WriteInternalError(w, r, err)

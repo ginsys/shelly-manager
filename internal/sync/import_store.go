@@ -410,6 +410,7 @@ func importTemplates(tx *gorm.DB, data *ExportData, opts ImportOptions, result *
 				"description": in.Description,
 				"device_type": in.DeviceType, "generation": in.Generation, "is_default": in.IsDefault,
 				"config": json.RawMessage(config), "variables": json.RawMessage(variables),
+				"revision": gorm.Expr("COALESCE(revision, 0) + 1"),
 			}
 			if err := tx.Model(&existing).Updates(updates).Error; err != nil {
 				return fmt.Errorf("update template %s: %w", in.Name, err)

@@ -30,6 +30,7 @@ import {
   deleteTemplate,
   getTemplate,
   updateTemplate,
+  StaleTemplateError,
   TemplateSaveError,
   assignTemplateToDevice,
   getTemplateFit,
@@ -456,6 +457,44 @@ describe('TemplateDetailPage outcomes of its actions', () => {
     await flushPromises()
 
     expect(notice.value).toBeNull()
+    wrapper.unmount()
+  })
+
+  // ginsys/shelly-manager#1163: a stale save is refused with a plain message, keeps what was typed
+  // in the open form, disables Save, and returns to the current template on Cancel.
+  it('sends revision and keeps typed changes when a save is refused as stale', async () => {
+    const initial = { ...stored, revision: 2, name: 'plugs', description: 'old desc' }
+    const latest = { ...stored, revision: 3, name: 'changed-elsewhere', description: 'new desc' }
+    vi.mocked(getTemplate).mockResolvedValueOnce(initial as any).mockResolvedValueOnce(latest as any)
+    vi.mocked(updateTemplate).mockRejectedValueOnce(
+      new StaleTemplateError('The template changed after you read it. Reload it and try again.', latest as any),
+    )
+
+    const wrapper = mountPage()
+    await flushPromises()
+    await toolbarButton(wrapper, 'Edit').trigger('click')
+    await flushPromises()
+
+    await wrapper.find('input.form-input').setValue('my-typed-name')
+    await wrapper.find('textarea.form-input').setValue('my-typed-description')
+    await wrapper.find('[data-testid="save-template"]').trigger('click')
+    await flushPromises()
+
+    expect(updateTemplate).toHaveBeenCalledWith(1, expect.objectContaining({
+      name: 'my-typed-name',
+      description: 'my-typed-description',
+      revision: 2,
+    }))
+    // Edit stays open and keeps everything the user typed.
+    expect((wrapper.find('input.form-input').element as HTMLInputElement).value).toBe('my-typed-name')
+    expect((wrapper.find('textarea.form-input').element as HTMLTextAreaElement).value).toBe('my-typed-description')
+    expect(panel(wrapper).text()).toContain('The template changed after you read it')
+    expect(wrapper.find('[data-testid="save-template"]').attributes('disabled')).toBeDefined()
+
+    // Cancel leaves edit mode and shows the latest template from the server.
+    await toolbarButton(wrapper, 'Cancel').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.title').text()).toBe('changed-elsewhere')
     wrapper.unmount()
   })
 })

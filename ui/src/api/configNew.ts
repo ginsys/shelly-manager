@@ -2,6 +2,9 @@ import api from './client'
 import { APPLY_TIMEOUT_MS } from './deviceCallTimeout'
 import type { APIResponse } from './types'
 import { toSaveError, type ConfigTemplate } from './templates'
+import { StaleOverridesError } from './staleErrors'
+
+export { StaleOverridesError }
 
 export interface DeviceConfiguration {
   [key: string]: any
@@ -83,8 +86,22 @@ export async function removeDeviceTemplateNew(
   return res.data.data?.templates || []
 }
 
+function toOverridesSaveError(e: any, fallback: string): Error {
+  const error = e?.response?.data?.error
+  const details = error?.details
+  if (e?.response?.status === 409 && details && typeof details === 'object' && typeof details.revision === 'number') {
+    return new StaleOverridesError(
+      error?.message || 'The device settings changed after you read them. Reload them and try again.',
+      details.overrides ?? null,
+      details.revision,
+    )
+  }
+  return toSaveError(e, fallback)
+}
+
 export interface GetDeviceOverridesNewResult {
   overrides: DeviceConfiguration | null
+  revision?: number
 }
 
 export async function getDeviceOverridesNew(deviceId: number | string): Promise<GetDeviceOverridesNewResult> {
@@ -99,17 +116,20 @@ export async function getDeviceOverridesNew(deviceId: number | string): Promise<
 export interface SetDeviceOverridesNewResult {
   overrides: DeviceConfiguration | null
   desired_config?: DeviceConfiguration
+  revision?: number
 }
 
 export async function setDeviceOverridesNew(
   deviceId: number | string,
   overrides: DeviceConfiguration,
+  revision?: number,
 ): Promise<SetDeviceOverridesNewResult> {
   let res
   try {
-    res = await api.put<APIResponse<SetDeviceOverridesNewResult>>(`/devices/${deviceId}/overrides/new`, overrides)
+    const body = revision !== undefined ? { ...overrides, revision } : overrides
+    res = await api.put<APIResponse<SetDeviceOverridesNewResult>>(`/devices/${deviceId}/overrides/new`, body)
   } catch (e) {
-    throw toSaveError(e, 'Failed to save device overrides')
+    throw toOverridesSaveError(e, 'Failed to save device overrides')
   }
   if (!res.data.success || !res.data.data) {
     const msg = res.data.error?.message || 'Failed to save device overrides'
@@ -121,15 +141,17 @@ export async function setDeviceOverridesNew(
 export async function patchDeviceOverridesNew(
   deviceId: number | string,
   patch: DeviceConfiguration,
+  revision?: number,
 ): Promise<DeviceConfiguration | null> {
   let res
   try {
-    res = await api.patch<APIResponse<{ overrides: DeviceConfiguration | null }>>(
+    const body = revision !== undefined ? { ...patch, revision } : patch
+    res = await api.patch<APIResponse<{ overrides: DeviceConfiguration | null; revision?: number }>>(
       `/devices/${deviceId}/overrides/new`,
-      patch,
+      body,
     )
   } catch (e) {
-    throw toSaveError(e, 'Failed to patch device overrides')
+    throw toOverridesSaveError(e, 'Failed to patch device overrides')
   }
   if (!res.data.success) {
     const msg = res.data.error?.message || 'Failed to patch device overrides'
@@ -138,8 +160,15 @@ export async function patchDeviceOverridesNew(
   return res.data.data?.overrides ?? null
 }
 
-export async function deleteDeviceOverridesNew(deviceId: number | string): Promise<void> {
-  const res = await api.delete(`/devices/${deviceId}/overrides/new`)
+export async function deleteDeviceOverridesNew(deviceId: number | string, revision?: number): Promise<void> {
+  let res
+  try {
+    res = revision !== undefined
+      ? await api.delete(`/devices/${deviceId}/overrides/new`, { params: { revision } })
+      : await api.delete(`/devices/${deviceId}/overrides/new`)
+  } catch (e) {
+    throw toOverridesSaveError(e, 'Failed to clear device overrides')
+  }
   if (res.status !== 204) {
     const msg = (res.data as any)?.error?.message || 'Failed to clear device overrides'
     throw new Error(msg)

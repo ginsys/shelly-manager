@@ -19,12 +19,14 @@ import {
   type KeptComparison,
 } from '@/api/configNew'
 import type { ConfigTemplate } from '@/api/templates'
+import { StaleOverridesError } from '@/api/staleErrors'
 import { describeReadFailure } from '@/utils/readFailure'
 
 export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
   const templates = ref<ConfigTemplate[]>([])
   const templateIds = ref<number[]>([])
   const overrides = ref<DeviceConfiguration | null>(null)
+  const overridesRevision = ref<number | undefined>(undefined)
   const desiredConfig = ref<DeviceConfiguration | null>(null)
   const sources = ref<Record<string, string>>({})
   // The template layers alone: what a field falls back to when its override is removed.
@@ -76,6 +78,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
       templates.value = t.templates
       templateIds.value = t.template_ids
       overrides.value = o.overrides
+      overridesRevision.value = o.revision
       desiredConfig.value = d.config
       sources.value = d.sources || {}
       inherited.value = d.inherited ?? null
@@ -151,48 +154,76 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     }
   }
 
-  async function saveOverrides(deviceId: number | string, overridesNew: DeviceConfiguration) {
+  async function saveOverrides(deviceId: number | string, overridesNew: DeviceConfiguration, revision?: number) {
     const epoch = deviceEpoch
     loading.value = true
     error.value = null
 
     try {
-      const result = await setDeviceOverridesNew(deviceId, overridesNew)
+      const result = revision !== undefined
+        ? await setDeviceOverridesNew(deviceId, overridesNew, revision)
+        : await setDeviceOverridesNew(deviceId, overridesNew)
       if (epoch !== deviceEpoch) return
       // A refresh asked before this save would put the values from before it back.
       refreshSeq++
       overrides.value = result.overrides
+      overridesRevision.value = result.revision
       if (result.desired_config !== undefined) desiredConfig.value = result.desired_config
+    } catch (e) {
+      if (e instanceof StaleOverridesError && epoch === deviceEpoch) {
+        overrides.value = e.current
+        overridesRevision.value = e.revision
+      }
+      throw e
     } finally {
       if (epoch === deviceEpoch) loading.value = false
     }
   }
 
-  async function patchOverrides(deviceId: number | string, patch: DeviceConfiguration) {
+  async function patchOverrides(deviceId: number | string, patch: DeviceConfiguration, revision?: number) {
     const epoch = deviceEpoch
     loading.value = true
     error.value = null
 
     try {
-      const result = await patchDeviceOverridesNew(deviceId, patch)
+      const result = revision !== undefined
+        ? await patchDeviceOverridesNew(deviceId, patch, revision)
+        : await patchDeviceOverridesNew(deviceId, patch)
       if (epoch !== deviceEpoch) return
       overrides.value = result
+    } catch (e) {
+      if (e instanceof StaleOverridesError && epoch === deviceEpoch) {
+        overrides.value = e.current
+        overridesRevision.value = e.revision
+      }
+      throw e
     } finally {
       if (epoch === deviceEpoch) loading.value = false
     }
   }
 
-  async function clearOverrides(deviceId: number | string) {
+  async function clearOverrides(deviceId: number | string, revision?: number) {
     const epoch = deviceEpoch
     loading.value = true
     error.value = null
 
     try {
-      await deleteDeviceOverridesNew(deviceId)
+      if (revision !== undefined) {
+        await deleteDeviceOverridesNew(deviceId, revision)
+      } else {
+        await deleteDeviceOverridesNew(deviceId)
+      }
       if (epoch !== deviceEpoch) return
       // A refresh asked before this would put the values from before it back.
       refreshSeq++
       overrides.value = null
+      overridesRevision.value = revision !== undefined ? revision + 1 : undefined
+    } catch (e) {
+      if (e instanceof StaleOverridesError && epoch === deviceEpoch) {
+        overrides.value = e.current
+        overridesRevision.value = e.revision
+      }
+      throw e
     } finally {
       if (epoch === deviceEpoch) loading.value = false
     }
@@ -274,6 +305,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     templates.value = []
     templateIds.value = []
     overrides.value = null
+    overridesRevision.value = undefined
     desiredConfig.value = null
     sources.value = {}
     inherited.value = null
@@ -291,6 +323,7 @@ export const useDeviceConfigNewStore = defineStore('deviceConfigNew', () => {
     templates,
     templateIds,
     overrides,
+    overridesRevision,
     desiredConfig,
     sources,
     inherited,

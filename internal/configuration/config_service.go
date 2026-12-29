@@ -25,6 +25,15 @@ var (
 	// configuration: there is nothing to compare the device with, which is not the same as no drift
 	// or a match.
 	ErrNoDesiredConfig = errors.New("no desired configuration is set for this device, so there is nothing to compare it with")
+	// ErrTemplateChanged is returned when a template update names a revision other than the stored
+	// one: nothing was written.
+	ErrTemplateChanged = errors.New("the template changed after you read it")
+	// ErrOverridesChanged is returned when an overrides write names a revision other than the
+	// stored one: nothing was written.
+	ErrOverridesChanged = errors.New("the device settings changed after you read them")
+	// ErrOverridesUnreadable is returned when the stored overrides text of a device cannot be
+	// decoded as JSON.
+	ErrOverridesUnreadable = errors.New("stored overrides cannot be read")
 )
 
 // ErrDesiredChanged is returned by SetDeviceDesiredConfigPending when the stored template ids, overrides
@@ -46,6 +55,7 @@ type ServiceConfigTemplate struct {
 	Scope       string          `json:"scope"`
 	DeviceType  string          `json:"device_type,omitempty"`
 	Config      json.RawMessage `json:"config"`
+	Revision    int             `json:"revision"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
@@ -54,11 +64,12 @@ type ServiceDevice struct {
 	ID uint `json:"id"`
 	// MAC is the stored hardware address, in whatever spelling it was entered. Apply compares it
 	// with the MAC the device reports before it writes anything.
-	MAC           string `json:"mac"`
-	TemplateIDs   string `json:"template_ids"`
-	Overrides     string `json:"overrides"`
-	DesiredConfig string `json:"desired_config"`
-	ConfigApplied bool   `json:"config_applied"`
+	MAC               string `json:"mac"`
+	TemplateIDs       string `json:"template_ids"`
+	Overrides         string `json:"overrides"`
+	OverridesRevision int    `json:"overrides_revision"`
+	DesiredConfig     string `json:"desired_config"`
+	ConfigApplied     bool   `json:"config_applied"`
 	// PendingReboot is set once an apply has written a setting the device only runs after a
 	// reboot, and cleared once that reboot happened.
 	PendingReboot bool `json:"pending_reboot"`
@@ -71,6 +82,7 @@ type ConfigRepository interface {
 	CreateTemplate(template *ServiceConfigTemplate) error
 	GetTemplate(id uint) (*ServiceConfigTemplate, error)
 	UpdateTemplate(template *ServiceConfigTemplate) error
+	ModifyTemplate(id uint, expectedRevision *int, apply func(stored *ServiceConfigTemplate) error) (*ServiceConfigTemplate, error)
 	DeleteTemplate(id uint) error
 	ListTemplates() ([]ServiceConfigTemplate, error)
 	GetTemplatesByScope(scope string) ([]ServiceConfigTemplate, error)
@@ -87,6 +99,7 @@ type ConfigRepository interface {
 	GetDevices() ([]ServiceDevice, error)
 	UpdateDeviceTemplates(deviceID uint, templateIDs []uint) error
 	UpdateDeviceOverrides(deviceID uint, overrides json.RawMessage) error
+	ModifyDeviceOverrides(deviceID uint, expectedRevision *int, apply func(stored string) (json.RawMessage, error)) (json.RawMessage, int, error)
 	// SetDeviceDesiredConfigPending stores the desired configuration and, where its values differ from
 	// read.Desired, clears the applied flag in the same write, so no failure or concurrent apply can
 	// leave the flag true against a changed configuration. The same values leave the flag as it is.
@@ -222,6 +235,33 @@ func (s *ConfigurationService) UpdateTemplate(template *ServiceConfigTemplate) e
 		return fmt.Errorf("failed to update template: %w", err)
 	}
 
+	s.afterTemplateUpdated(template)
+	return nil
+}
+
+// UpdateTemplateVersioned locks the stored template, verifies expectedRevision (when non-nil), runs
+// apply to produce the updated template, validates scope, writes the update bumping revision, and
+// recomputes affected devices.
+func (s *ConfigurationService) UpdateTemplateVersioned(
+	id uint,
+	expectedRevision *int,
+	apply func(stored *ServiceConfigTemplate) error,
+) (*ServiceConfigTemplate, error) {
+	updated, err := s.repo.ModifyTemplate(id, expectedRevision, func(stored *ServiceConfigTemplate) error {
+		if err := apply(stored); err != nil {
+			return err
+		}
+		return s.validateTemplateScope(stored)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to update template: %w", err)
+	}
+
+	s.afterTemplateUpdated(updated)
+	return updated, nil
+}
+
+func (s *ConfigurationService) afterTemplateUpdated(template *ServiceConfigTemplate) {
 	affectedCount, err := s.RecomputeAffectedDevices(template.ID)
 	if err != nil {
 		s.logger.WithFields(map[string]any{
@@ -237,8 +277,6 @@ func (s *ConfigurationService) UpdateTemplate(template *ServiceConfigTemplate) e
 		"affected_devices": affectedCount,
 		"component":        "config_service",
 	}).Info("Template updated")
-
-	return nil
 }
 
 func (s *ConfigurationService) DeleteTemplate(id uint) error {
@@ -398,18 +436,52 @@ func (s *ConfigurationService) ListAllTags() ([]string, error) {
 	return s.repo.ListAllTags()
 }
 
-func (s *ConfigurationService) SetDeviceOverrides(deviceID uint, overrides *DeviceConfiguration) error {
-	overridesJSON, err := json.Marshal(overrides)
-	if err != nil {
-		return fmt.Errorf("failed to marshal overrides: %w", err)
+func parseDeviceOverrides(raw string) (*DeviceConfiguration, error) {
+	if raw == "" || raw == "{}" {
+		return &DeviceConfiguration{}, nil
 	}
+	var overrides DeviceConfiguration
+	if err := json.Unmarshal([]byte(raw), &overrides); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrOverridesUnreadable, err)
+	}
+	return &overrides, nil
+}
 
-	if err := s.repo.UpdateDeviceOverrides(deviceID, overridesJSON); err != nil {
-		return fmt.Errorf("failed to update overrides: %w", err)
+func (s *ConfigurationService) SetDeviceOverrides(deviceID uint, overrides *DeviceConfiguration) error {
+	_, _, err := s.SetDeviceOverridesVersioned(deviceID, nil, func(*DeviceConfiguration, error) (*DeviceConfiguration, error) {
+		return overrides, nil
+	})
+	return err
+}
+
+// SetDeviceOverridesVersioned atomically replaces a device's overrides when expectedRevision matches
+// (or unconditionally when nil). build receives the locked stored overrides (and any parse error if
+// the stored text was corrupt) and returns the configuration to store.
+func (s *ConfigurationService) SetDeviceOverridesVersioned(
+	deviceID uint,
+	expectedRevision *int,
+	build func(stored *DeviceConfiguration, readErr error) (*DeviceConfiguration, error),
+) (*DeviceConfiguration, int, error) {
+	var saved *DeviceConfiguration
+	_, rev, err := s.repo.ModifyDeviceOverrides(deviceID, expectedRevision, func(storedRaw string) (json.RawMessage, error) {
+		stored, readErr := parseDeviceOverrides(storedRaw)
+		next, err := build(stored, readErr)
+		if err != nil {
+			return nil, err
+		}
+		overridesJSON, err := json.Marshal(next)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal overrides: %w", err)
+		}
+		saved = next
+		return overridesJSON, nil
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to update overrides: %w", err)
 	}
 
 	if err := s.RecomputeDesiredConfig(deviceID); err != nil {
-		return fmt.Errorf("failed to recompute desired config: %w", err)
+		return nil, 0, fmt.Errorf("failed to recompute desired config: %w", err)
 	}
 
 	s.logger.WithFields(map[string]any{
@@ -417,7 +489,7 @@ func (s *ConfigurationService) SetDeviceOverrides(deviceID uint, overrides *Devi
 		"component": "config_service",
 	}).Info("Device overrides updated")
 
-	return nil
+	return saved, rev, nil
 }
 
 // ListDesiredHistory returns the device's desired configuration versions, newest first, with the stored
@@ -430,57 +502,108 @@ func (s *ConfigurationService) ListDesiredHistory(deviceID uint) ([]DesiredConfi
 }
 
 func (s *ConfigurationService) GetDeviceOverrides(deviceID uint) (*DeviceConfiguration, error) {
+	overrides, _, err := s.GetDeviceOverridesVersioned(deviceID)
+	return overrides, err
+}
+
+// GetDeviceOverridesVersioned returns the device's overrides and its current overrides revision
+// from one read of the device row.
+func (s *ConfigurationService) GetDeviceOverridesVersioned(deviceID uint) (*DeviceConfiguration, int, error) {
 	device, err := s.repo.GetDevice(deviceID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get device: %w", err)
+		return nil, 0, fmt.Errorf("failed to get device: %w", err)
 	}
 
-	if device.Overrides == "" || device.Overrides == "{}" {
-		return &DeviceConfiguration{}, nil
+	overrides, err := parseDeviceOverrides(device.Overrides)
+	if err != nil {
+		return nil, 0, err
 	}
 
-	var overrides DeviceConfiguration
-	if err := json.Unmarshal([]byte(device.Overrides), &overrides); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal overrides: %w", err)
-	}
-
-	return &overrides, nil
+	return overrides, device.OverridesRevision, nil
 }
 
-// PatchDeviceOverrides merges patch into the stored overrides. A path in removed was sent as JSON
-// null: the merge leaves it out, and it is removed from the result so the device inherits it again.
+// PatchDeviceOverrides merges patch into the stored overrides atomically. A path in removed was
+// sent as JSON null: the merge leaves it out, and it is removed from the result so the device
+// inherits it again.
 func (s *ConfigurationService) PatchDeviceOverrides(deviceID uint, patch *DeviceConfiguration, removed [][]string) error {
-	existing, err := s.GetDeviceOverrides(deviceID)
-	if err != nil {
-		return err
-	}
-
-	layers := []ConfigLayer{
-		{Name: "existing", Config: existing},
-		{Name: "patch", Config: patch},
-	}
-
-	// Not s.merger: its result is a desired configuration, which has no section nothing was set in, and
-	// these overrides are stored as they are.
-	result, err := mergeStored(layers)
-	if err != nil {
-		return fmt.Errorf("failed to merge overrides: %w", err)
-	}
-
-	// A path through a channel list holds the index in the patch body, and the merge puts a channel
-	// where its id is.
-	RemovePaths(result.Config, remapChannelPaths(removed, existing, patch))
-
-	return s.SetDeviceOverrides(deviceID, result.Config)
+	_, _, err := s.PatchDeviceOverridesVersioned(deviceID, nil, func(*DeviceConfiguration) (*DeviceConfiguration, [][]string, error) {
+		return patch, removed, nil
+	})
+	return err
 }
 
-func (s *ConfigurationService) ClearDeviceOverrides(deviceID uint) error {
-	if err := s.repo.UpdateDeviceOverrides(deviceID, json.RawMessage("{}")); err != nil {
-		return fmt.Errorf("failed to clear overrides: %w", err)
+// PatchDeviceOverridesVersioned atomically reads the locked stored overrides, checks
+// expectedRevision (when non-nil), runs build to produce the patch and removed paths against the
+// locked stored copy, merges them, writes the result bumping overrides_revision, and recomputes the
+// desired configuration.
+func (s *ConfigurationService) PatchDeviceOverridesVersioned(
+	deviceID uint,
+	expectedRevision *int,
+	build func(stored *DeviceConfiguration) (*DeviceConfiguration, [][]string, error),
+) (*DeviceConfiguration, int, error) {
+	var saved *DeviceConfiguration
+	_, rev, err := s.repo.ModifyDeviceOverrides(deviceID, expectedRevision, func(storedRaw string) (json.RawMessage, error) {
+		existing, err := parseDeviceOverrides(storedRaw)
+		if err != nil {
+			return nil, err
+		}
+		patch, removed, err := build(existing)
+		if err != nil {
+			return nil, err
+		}
+		layers := []ConfigLayer{
+			{Name: "existing", Config: existing},
+			{Name: "patch", Config: patch},
+		}
+		// Not s.merger: its result is a desired configuration, which has no section nothing was set in, and
+		// these overrides are stored as they are.
+		result, err := mergeStored(layers)
+		if err != nil {
+			return nil, fmt.Errorf("failed to merge overrides: %w", err)
+		}
+		// A path through a channel list holds the index in the patch body, and the merge puts a channel
+		// where its id is.
+		RemovePaths(result.Config, remapChannelPaths(removed, existing, patch))
+		overridesJSON, err := json.Marshal(result.Config)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal overrides: %w", err)
+		}
+		saved = result.Config
+		return overridesJSON, nil
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to update overrides: %w", err)
 	}
 
 	if err := s.RecomputeDesiredConfig(deviceID); err != nil {
-		return fmt.Errorf("failed to recompute desired config: %w", err)
+		return nil, 0, fmt.Errorf("failed to recompute desired config: %w", err)
+	}
+
+	s.logger.WithFields(map[string]any{
+		"device_id": deviceID,
+		"component": "config_service",
+	}).Info("Device overrides updated")
+
+	return saved, rev, nil
+}
+
+func (s *ConfigurationService) ClearDeviceOverrides(deviceID uint) error {
+	_, err := s.ClearDeviceOverridesVersioned(deviceID, nil)
+	return err
+}
+
+// ClearDeviceOverridesVersioned atomically clears a device's overrides when expectedRevision
+// matches (or unconditionally when nil).
+func (s *ConfigurationService) ClearDeviceOverridesVersioned(deviceID uint, expectedRevision *int) (int, error) {
+	_, rev, err := s.repo.ModifyDeviceOverrides(deviceID, expectedRevision, func(string) (json.RawMessage, error) {
+		return json.RawMessage("{}"), nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("failed to clear overrides: %w", err)
+	}
+
+	if err := s.RecomputeDesiredConfig(deviceID); err != nil {
+		return 0, fmt.Errorf("failed to recompute desired config: %w", err)
 	}
 
 	s.logger.WithFields(map[string]any{
@@ -488,7 +611,7 @@ func (s *ConfigurationService) ClearDeviceOverrides(deviceID uint) error {
 		"component": "config_service",
 	}).Info("Device overrides cleared")
 
-	return nil
+	return rev, nil
 }
 
 func (s *ConfigurationService) GetDesiredConfig(deviceID uint) (*DeviceConfiguration, map[string]string, error) {

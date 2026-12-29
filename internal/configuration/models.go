@@ -65,6 +65,7 @@ type ConfigTemplate struct {
 	Config    json.RawMessage `json:"config" gorm:"type:text;not null;serializer:rawtext"`
 	Variables json.RawMessage `json:"variables" gorm:"type:text;serializer:rawtext"` // Variable definitions for template
 	IsDefault bool            `json:"is_default"`                                    // Default template for device type
+	Revision  int             `json:"revision" gorm:"default:0"`                     // Bumped on every update so a save from an old copy is refused
 	CreatedAt time.Time       `json:"created_at"`
 	UpdatedAt time.Time       `json:"updated_at"`
 }

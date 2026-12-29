@@ -28,7 +28,7 @@
         <p v-if="alsoSent" class="also" data-testid="also-sent">{{ alsoSent }}</p>
         <p v-if="networkWarning" class="warn" data-testid="network-warning">{{ networkWarning }}</p>
         <p v-if="stale" class="failed" role="alert" data-testid="overrides-stale">
-          The saved overrides changed while you were editing (a rollback does this). Your changes are kept, but saving is off:
+          The saved overrides changed while you were editing. Your changes are kept, and nothing was saved:
           Discard loads the saved overrides, and you can enter your changes again.
         </p>
         <ul v-if="errors.length > 0" class="failed" data-testid="override-save-errors">
