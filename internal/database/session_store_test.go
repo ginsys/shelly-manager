@@ -63,9 +63,22 @@ func (b *sessionBench) start() {
 
 func (b *sessionBench) poll(agent string) ([]ProvisioningTask, *named.SessionWork) {
 	b.t.Helper()
-	tasks, work, err := b.store.ClaimWork(context.Background(), b.actor(agent), agent, b.now, &sessionTemplate)
+	template := b.template()
+	tasks, work, err := b.store.ClaimWork(context.Background(), b.actor(agent), agent, b.now, &template)
 	require.NoError(b.t, err)
 	return tasks, work
+}
+
+// template is the template as a server reads it for the running session.
+func (b *sessionBench) template() SessionTemplate {
+	b.t.Helper()
+	out := sessionTemplate
+	running, err := b.store.RunningSession(context.Background())
+	require.NoError(b.t, err)
+	if running != nil {
+		out.Session = running.ID
+	}
+	return out
 }
 
 // device polls and requires one setup task, and returns it. The agent is still told to ask again soon.
@@ -307,7 +320,7 @@ func TestProvisioningSession_ShowsTheTemplateAsItIsNow(t *testing.T) {
 	b := newSessionBench(t, sqliteUpgradeTargets()[0])
 	b.register("a")
 	b.start()
-	changed := sessionTemplate
+	changed := b.template()
 	changed.Name, changed.WiFi, changed.Login = "renamed", "OtherNet", true
 	_, _, err := b.store.ClaimWork(context.Background(), b.actor("a"), "a", b.now, &changed)
 	require.NoError(t, err)
@@ -315,6 +328,22 @@ func TestProvisioningSession_ShowsTheTemplateAsItIsNow(t *testing.T) {
 	assert.Equal(t, "renamed", session.TemplateName)
 	assert.Equal(t, "OtherNet", session.WiFiName)
 	assert.True(t, session.LoginSet)
+}
+
+// A poll that read the template for one session does nothing to the session that followed it.
+func TestProvisioningSession_APollForAnEarlierSessionChangesNothing(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	earlier := b.template()
+	earlier.Refusal = "made-up refusal"
+	require.NoError(t, b.store.StopSession(context.Background(), b.now))
+	b.start()
+	_, work, err := b.store.ClaimWork(context.Background(), b.actor("a"), "a", b.now, &earlier)
+	require.NoError(t, err)
+	assert.Nil(t, work)
+	session, _ := b.read()
+	assert.NotNil(t, session.Running)
 }
 
 // A server from before sessions removes finished tasks without reading the session.
@@ -467,12 +496,13 @@ func checkTwoPolls(t *testing.T, target upgradeTarget) {
 	b.register("a")
 	b.register("b")
 	b.start()
+	template := b.template()
 	var mu sync.Mutex
 	handed, scans := 0, 0
 	var wg sync.WaitGroup
 	for agent, store := range map[string]*ProvisionerStore{"a": b.store, "b": other} {
 		wg.Go(func() {
-			tasks, work, err := store.ClaimWork(context.Background(), b.actor(agent), agent, b.now, &sessionTemplate)
+			tasks, work, err := store.ClaimWork(context.Background(), b.actor(agent), agent, b.now, &template)
 			assert.NoError(t, err)
 			mu.Lock()
 			defer mu.Unlock()

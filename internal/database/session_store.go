@@ -83,6 +83,8 @@ type ProvisioningSessionDevice struct {
 // SessionTemplate is what a session takes from its template, read before the transaction that needs it.
 // Refusal says why the template can no longer be used.
 type SessionTemplate struct {
+	// Session is the running session the template was read for.
+	Session  uint
 	ID       uint
 	Name     string
 	WiFi     string
@@ -240,7 +242,7 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 	}
 	session, devices, err := settleSession(tx, id, now)
 	// Another session may have started since the handler read the template.
-	if err != nil || session.Running == nil || session.TemplateID != t.ID {
+	if err != nil || session.Running == nil || session.ID != t.Session {
 		return nil, nil, err
 	}
 	if t.Refusal != "" {
@@ -257,7 +259,8 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 		// The first agent that asks holds the session. Another takes over only when that one is silent for
 		// twice the longest setup, and cannot say how the device in work ended.
 		var holder ProvisionerAgent
-		found := tx.Where("agent_id = ?", session.AgentID).Limit(1).Find(&holder)
+		// A locking read: on MySQL a plain one gives the last time it was seen as of the start of this transaction.
+		found := tx.Clauses(forUpdate()).Where("agent_id = ?", session.AgentID).Limit(1).Find(&holder)
 		if found.Error != nil || (found.RowsAffected == 1 && now.Sub(holder.LastSeen) < 2*named.RunLimit) {
 			return nil, nil, found.Error
 		}

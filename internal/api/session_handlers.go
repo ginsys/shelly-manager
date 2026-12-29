@@ -275,6 +275,7 @@ func (h *Handler) pollSessionTemplate(ctx context.Context) (*database.SessionTem
 		return nil, err
 	}
 	template, err := h.sessionTemplate(session.TemplateID)
+	template.Session = session.ID
 	return &template, err
 }
 
