@@ -246,8 +246,8 @@ with what refuses it. A template made for one model has neither, and a template 
 column. A template that does not fit can still be saved and used on the devices that take it.
 
 A template that holds a setting name Shelly Manager does not know, as an import can bring, **Could not be checked**;
-the card names it. Such a template cannot be the base template, and one that already is the base template is not used
-until the name is gone.
+the card names it. Such a template cannot be made the base template. One that already is keeps the mark, and its card
+says why; a search, a check and a read still try its login.
 
 **Use as base template** on that card marks the template as the base template. A search, a check and a read of a
 device try its login (see [Search for devices](#search-for-devices)). Setting up new devices will use the whole

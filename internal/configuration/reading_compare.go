@@ -106,8 +106,7 @@ func (s *Service) CompareKeptReading(deviceID uint) (*KeptComparison, error) {
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("failed to get the stored reading: %w", err)
 	}
-	// Only what a read stored is a reading: an edit and a restore leave the row "pending".
-	read := err == nil && stored.SyncStatus == "synced" && stored.LastSynced != nil
+	read := err == nil && holdsReading(*stored)
 	if read {
 		answer.ReadAt = stored.LastSynced
 		if answer.Reason == "" {
@@ -217,20 +216,13 @@ func (s *Service) compareListed(devices []ListedDevice) (map[uint]*KeptCompariso
 		return compared, nil
 	}
 
-	var rows []DeviceConfig
-	if err := s.db.Where("device_id IN ?", ids).Order("id").Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("failed to get the stored readings: %w", err)
-	}
-	// As GetDeviceConfig does, the first row of a device is its reading.
-	stored := make(map[uint]DeviceConfig, len(rows))
-	for _, row := range rows {
-		if _, seen := stored[row.DeviceID]; !seen {
-			stored[row.DeviceID] = row
-		}
+	stored, err := s.storedRows(ids)
+	if err != nil {
+		return nil, err
 	}
 	for _, p := range waiting {
 		row, ok := stored[p.device.ID]
-		if !ok || row.SyncStatus != "synced" || row.LastSynced == nil ||
+		if !ok || !holdsReading(row) ||
 			p.device.ConfigApplied && !row.LastSynced.After(*p.device.SettingsSentAt) {
 			continue
 		}
@@ -257,7 +249,7 @@ func (s *Service) ReadingTimes(ids []uint) (map[uint]time.Time, error) {
 	seen := make(map[uint]bool, len(rows))
 	// As GetDeviceConfig does, the first row of a device is its reading.
 	for _, row := range rows {
-		if !seen[row.DeviceID] && row.SyncStatus == "synced" && row.LastSynced != nil {
+		if !seen[row.DeviceID] && holdsReading(row) {
 			read[row.DeviceID] = *row.LastSynced
 		}
 		seen[row.DeviceID] = true
@@ -268,20 +260,40 @@ func (s *Service) ReadingTimes(ids []uint) (map[uint]time.Time, error) {
 // StoredReadings gives, for each of the devices that has one, its stored reading. It reads the
 // stored readings once.
 func (s *Service) StoredReadings(ids []uint) (map[uint]json.RawMessage, error) {
+	rows, err := s.storedRows(ids)
+	if err != nil {
+		return nil, err
+	}
+	readings := make(map[uint]json.RawMessage, len(rows))
+	for id, row := range rows {
+		if holdsReading(row) {
+			readings[id] = row.Config
+		}
+	}
+	return readings, nil
+}
+
+// storedRows gives, for each of the devices that has one, the row that holds its stored reading. It
+// reads them once.
+func (s *Service) storedRows(ids []uint) (map[uint]DeviceConfig, error) {
 	var rows []DeviceConfig
 	if err := s.db.Where("device_id IN ?", ids).Order("id").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("failed to get the stored readings: %w", err)
 	}
-	readings := make(map[uint]json.RawMessage, len(rows))
-	seen := make(map[uint]bool, len(rows))
 	// As GetDeviceConfig does, the first row of a device is its reading.
+	first := make(map[uint]DeviceConfig, len(rows))
 	for _, row := range rows {
-		if !seen[row.DeviceID] && row.SyncStatus == "synced" && row.LastSynced != nil {
-			readings[row.DeviceID] = row.Config
+		if _, seen := first[row.DeviceID]; !seen {
+			first[row.DeviceID] = row
 		}
-		seen[row.DeviceID] = true
 	}
-	return readings, nil
+	return first, nil
+}
+
+// holdsReading says that the row holds what a read of the device stored: an edit and a restore leave
+// it "pending".
+func holdsReading(row DeviceConfig) bool {
+	return row.SyncStatus == "synced" && row.LastSynced != nil
 }
 
 // logNotCompared logs why nothing was compared. A decoder quotes a number that it cannot hold, so
