@@ -405,9 +405,18 @@ func endLeftTasks(tx *gorm.DB, agentID string, now time.Time) error {
 
 // endNamedTasks fails the named tasks the condition picks that are under way, as not known.
 func endNamedTasks(tx *gorm.DB, now time.Time, condition string, value any) error {
+	underWay := func(q *gorm.DB) *gorm.DB {
+		return q.Where(condition, value).Where("type = ? AND status IN ?", named.TaskType,
+			[]string{"assigned", "in_progress"})
+	}
+	// A plain read first, then a lock by id: on MySQL a locking read that finds nothing holds the gap a new
+	// task goes into, and two polls deadlock. The lock asks again, as a task may have ended in between.
+	var ids []uint
+	if err := underWay(tx.Model(&ProvisioningTask{})).Pluck("id", &ids).Error; err != nil || len(ids) == 0 {
+		return err
+	}
 	var left []ProvisioningTask
-	if err := tx.Clauses(forUpdate()).Where(condition, value).Where("type = ? AND status IN ?",
-		named.TaskType, []string{"assigned", "in_progress"}).Find(&left).Error; err != nil {
+	if err := underWay(tx.Clauses(forUpdate()).Where("id IN ?", ids)).Find(&left).Error; err != nil {
 		return err
 	}
 	for i := range left {

@@ -5736,7 +5736,7 @@ paths:
         '401':
           description: No known agent token, so the agent registers again
         '403':
-          description: The token belongs to another agent than the path id
+          description: The token belongs to another agent than the path id, or the admin key came without an agent token
         '404':
           description: Unknown agent
 

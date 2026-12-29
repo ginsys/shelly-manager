@@ -37,7 +37,9 @@ const (
 	sessionPollSeconds = 5
 	// maxScannedDevices bounds what one scan may add.
 	maxScannedDevices = 64
-	alreadyInList     = "Already in your list"
+	// maxTriedNames bounds the names one scan tries to add, refused ones included.
+	maxTriedNames = 4 * maxScannedDevices
+	alreadyInList = "Already in your list"
 )
 
 var (
@@ -272,7 +274,8 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 		// twice the longest setup, and cannot say how the device in work ended, or can no longer run a session.
 		// Where the holder changed while this poll waited, the next one judges it.
 		if session.AgentID != heldBy || (holder.AgentID != "" && now.Sub(holder.LastSeen) < 2*named.RunLimit &&
-			slices.Contains(holder.Capabilities, named.CapabilitySession)) {
+			slices.Contains(holder.Capabilities, named.CapabilitySession) &&
+			slices.Contains(holder.Capabilities, named.CapabilityReportsDevice)) {
 			return nil, nil, nil
 		}
 		var left []string
@@ -396,15 +399,16 @@ func (s *ProvisionerStore) ReportScan(ctx context.Context, actor ProvisionerActo
 		for _, device := range devices {
 			known[strings.ToLower(device.Network)] = true
 		}
-		added := 0
+		added, tried := 0, 0
 		for _, seen := range report.Devices {
-			if added == maxScannedDevices {
+			if added == maxScannedDevices || tried == maxTriedNames {
 				break
 			}
 			if seen.Network == "" || len(seen.Network) > 32 || known[strings.ToLower(seen.Network)] {
 				continue
 			}
 			known[strings.ToLower(seen.Network)] = true
+			tried++
 			// A savepoint per name: one the database refuses (bytes that are no UTF-8, on PostgreSQL also a NUL)
 			// or holds to be equal to another (MySQL ignores accents) is left out alone.
 			refused := tx.Transaction(func(inner *gorm.DB) error {

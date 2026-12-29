@@ -529,8 +529,8 @@ func TestProvisioningSessionProviders_TwoStarts(t *testing.T) {
 	}
 }
 
-// The holder and another agent that poll at once do not lock each other out. A transaction repeats after a
-// deadlock, so the statements are watched for one.
+// The holder and another agent that poll at once do not lock each other out, while the holder is handed a
+// device. A transaction repeats after a deadlock, so the statements are watched for one.
 func TestProvisioningSessionProviders_HolderAndAnother(t *testing.T) {
 	for _, target := range serverUpgradeTargets() {
 		t.Run(target.name, func(t *testing.T) {
@@ -546,41 +546,101 @@ func TestProvisioningSessionProviders_HolderAndAnother(t *testing.T) {
 			for _, db := range []*gorm.DB{b.db.GetDB(), second} {
 				require.NoError(t, db.Callback().Query().After("gorm:query").Register("count_locks", count))
 				require.NoError(t, db.Callback().Update().After("gorm:update").Register("count_locks", count))
+				require.NoError(t, db.Callback().Create().After("gorm:create").Register("count_locks", count))
 			}
 			b.register("a")
 			b.register("b")
 			b.start()
 			b.poll("a")
+			b.scan("a", "shelly1-aabbcc")
 			template := b.template()
+			var handedOut atomic.Int32
 			for round := range 20 {
+				// The device waits again, and no task is left of the round before.
+				require.NoError(t, b.db.GetDB().Exec("DELETE FROM provisioning_tasks").Error)
+				require.NoError(t, b.db.GetDB().Exec(
+					"UPDATE provisioning_session_devices SET state = ?, task_id = ''", SessionWaiting).Error)
 				var wg sync.WaitGroup
 				for agent, store := range map[string]*ProvisionerStore{"a": b.store, "b": other} {
 					wg.Go(func() {
-						_, _, err := store.ClaimWork(context.Background(), b.actor(agent), agent, b.now, &template)
+						tasks, _, err := store.ClaimWork(context.Background(), b.actor(agent), agent, b.now, &template)
 						assert.NoError(t, err, "round %d, agent %s", round, agent)
+						handedOut.Add(int32(len(tasks)))
 					})
 				}
 				wg.Wait()
 			}
+			assert.EqualValues(t, 20, handedOut.Load(), "control: each round hands the device out")
 			assert.Zero(t, locked.Load(), "statements that ran into a lock")
 		})
 	}
 }
 
-// An agent that was put back to a version from before sessions does not keep one to itself.
+// An agent that was put back to a version that cannot run a session does not keep one to itself.
 func TestProvisioningSession_AHolderThatCannotRunItIsReplaced(t *testing.T) {
+	for _, only := range []string{named.CapabilityReportsDevice, named.CapabilitySession} {
+		t.Run("only "+only, func(t *testing.T) {
+			b := newSessionBench(t, sqliteUpgradeTargets()[0])
+			b.register("a")
+			b.register("b")
+			b.start()
+			b.poll("a")
+			_, _, err := b.store.RegisterAgent(context.Background(), b.actor("a"), ProvisionerAgent{
+				AgentID: "a", TokenHash: HashAgentToken("token-after-restart"), LastSeen: b.now, RegisteredAt: b.now,
+				Capabilities: []string{only},
+			}, 5*time.Minute)
+			require.NoError(t, err)
+			_, work := b.poll("b")
+			assert.NotNil(t, work)
+		})
+	}
+}
+
+// The task may end between the read that finds it and the lock: it keeps that end.
+func TestProvisioningSession_ATaskThatJustEndedIsNotMadeUnknown(t *testing.T) {
 	b := newSessionBench(t, sqliteUpgradeTargets()[0])
 	b.register("a")
-	b.register("b")
 	b.start()
 	b.poll("a")
-	_, _, err := b.store.RegisterAgent(context.Background(), b.actor("a"), ProvisionerAgent{
-		AgentID: "a", TokenHash: HashAgentToken("token-after-restart"), LastSeen: b.now, RegisteredAt: b.now,
-		Capabilities: []string{named.CapabilityReportsDevice},
-	}, 5*time.Minute)
+	b.scan("a", "shelly1-aabbcc")
+	task := b.device("a")
+	ended := false
+	require.NoError(t, b.db.GetDB().Callback().Query().After("gorm:query").Register("end_it", func(tx *gorm.DB) {
+		if _, found := tx.Statement.Dest.(*[]uint); !found || ended || tx.Statement.Table != provisioningTasksTable {
+			return
+		}
+		ended = true
+		require.NoError(t, tx.Session(&gorm.Session{NewDB: true}).
+			Exec("UPDATE provisioning_tasks SET status = 'completed' WHERE task_id = ?", task.TaskID).Error)
+	}))
+
+	b.poll("a")
+
+	require.True(t, ended, "control: the read was seen")
+	var status string
+	require.NoError(t, b.db.GetDB().Model(&ProvisioningTask{}).Where("task_id = ?", task.TaskID).
+		Select("status").Scan(&status).Error)
+	assert.Equal(t, "completed", status)
+}
+
+// Each name tried costs a savepoint in the transaction that holds the agent's row.
+func TestProvisioningSession_AReportTriesABoundedNumberOfNames(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	b.poll("a")
+	require.NoError(t, b.db.GetDB().Exec(`CREATE TRIGGER refuse_name BEFORE INSERT ON provisioning_session_devices
+		WHEN NEW.network LIKE 'no-%' BEGIN SELECT RAISE(ABORT, 'refused'); END`).Error)
+	var report named.ScanReport
+	for i := range 4 * maxScannedDevices {
+		report.Devices = append(report.Devices, named.ScannedDevice{Network: fmt.Sprintf("no-%d", i)})
+	}
+	report.Devices = append(report.Devices, named.ScannedDevice{Network: "shelly-past-the-bound"})
+	skipped, err := b.store.ReportScan(context.Background(), b.actor("a"), "a", report, b.now)
 	require.NoError(t, err)
-	_, work := b.poll("b")
-	assert.NotNil(t, work)
+	assert.Len(t, skipped, 4*maxScannedDevices)
+	_, states := b.read()
+	assert.Empty(t, states)
 }
 
 func TestProvisioningSession_RefusedNamesDoNotUseUpAScan(t *testing.T) {

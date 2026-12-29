@@ -701,6 +701,9 @@ func processTask(ctx context.Context, task *provisioning.ProvisioningTask) (map[
 	}
 }
 
+// runLimit is named.RunLimit; a test shortens it.
+var runLimit = named.RunLimit
+
 // processDeviceProvisioningTask handles device provisioning tasks
 func processDeviceProvisioningTask(ctx context.Context, task *provisioning.ProvisioningTask) (map[string]interface{}, error) {
 	if task.TargetSSID == "" {
@@ -714,8 +717,14 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 	}
 
 	// First discover available devices. A card tool that hangs may not hold the agent.
-	lookCtx, cancel := context.WithTimeout(ctx, named.RunLimit)
+	lookCtx, cancel := context.WithTimeout(ctx, runLimit)
 	defer cancel()
+	// A named task has one limit over the look and the setup: another agent takes over from one that is silent
+	// for twice it.
+	setupCtx := ctx
+	if task.Type == provisioning.TaskNamedDevice {
+		setupCtx = lookCtx
+	}
 	devices, err := provisioningManager.DiscoverUnprovisionedDevices(lookCtx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to discover devices: %w", err)
@@ -768,7 +777,7 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 	// Create provisioning request from task config
 	request := provisioning.ProvisioningRequest{
 		SSID:    task.TargetSSID,
-		Timeout: int(named.RunLimit / time.Second),
+		Timeout: int(runLimit / time.Second),
 	}
 
 	// Extract additional configuration from task
@@ -810,7 +819,7 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 	}
 
 	// Execute provisioning
-	result, err := provisioningManager.ProvisionDevice(ctx, targetDevice, request)
+	result, err := provisioningManager.ProvisionDevice(setupCtx, targetDevice, request)
 	if notReported != nil {
 		return nil, notReported // the page shows it as written
 	}

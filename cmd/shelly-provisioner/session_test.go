@@ -6,14 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -273,6 +276,60 @@ func (c deadlineCard) GetAvailableNetworks(ctx context.Context) ([]provisioning.
 	_, ends := ctx.Deadline()
 	*c.ends = append(*c.ends, ends)
 	return c.NetworkInterface.GetAvailableNetworks(ctx)
+}
+
+// slowCard takes a while to list the networks.
+type slowCard struct {
+	provisioning.NetworkInterface
+	takes time.Duration
+}
+
+func (c slowCard) GetAvailableNetworks(ctx context.Context) ([]provisioning.WiFiNetwork, error) {
+	time.Sleep(c.takes)
+	return c.NetworkInterface.GetAvailableNetworks(ctx)
+}
+
+// leftCard records, for each time the card leaves a device network, whether it had time to.
+type leftCard struct {
+	provisioning.NetworkInterface
+	left *[]error
+}
+
+func (c leftCard) DisconnectFromNetwork(ctx context.Context) error {
+	*c.left = append(*c.left, ctx.Err())
+	return c.NetworkInterface.DisconnectFromNetwork(ctx)
+}
+
+// The look and the setup of one device share the limit: another agent takes over from one that is silent for
+// twice it. A setup the limit ends while the Wi-Fi settings are on their way is not known.
+func TestASetupAndItsLookShareOneLimit(t *testing.T) {
+	devices := newSessionDevices(t)
+	for _, device := range devices {
+		device.answer = func(_ http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/settings/sta" {
+				time.Sleep(4 * time.Second)
+			}
+		}
+	}
+	db, cleanup := testutil.TestDatabase(t)
+	t.Cleanup(cleanup)
+	_, web := agentAtFakesOn(t, db, devices)
+	web(http.MethodPost, sessionPath, `{"templateId":`+wifiTemplate(t, web)+`}`)
+	polls(t, 1)
+	saved := runLimit
+	t.Cleanup(func() { runLimit = saved })
+	runLimit = 8 * time.Second
+	shellyProvisioner = provisioning.NewShellyProvisioner(logger, slowCard{testNetwork, 4 * time.Second}, "")
+	provisioningManager.SetDeviceProvisioner(atFakeDevices{shellyProvisioner, devices})
+	var left []error
+	provisioningManager.SetNetworkInterface(leftCard{testNetwork, &left})
+
+	polls(t, 1)
+
+	states := readSession(t, web).states()
+	assert.Contains(t, slices.Collect(maps.Values(states)), "not_known", "%v", states)
+	assert.NotContains(t, slices.Collect(maps.Values(states)), "done", "%v", states)
+	assert.Equal(t, []error{nil}, left, "the card left the device network")
 }
 
 // A card tool that hangs may not stop the agent: the session is taken over from a silent one. A poll that scans
