@@ -76,7 +76,9 @@ func (s *ProvisionerStore) RenewClaim(ctx context.Context, row uint, claim strin
 	if err != nil {
 		return false, err
 	}
-	return s.changeRows(ctx, map[string]any{"claimed_at": now.UnixMilli()},
+	// Another value than the stored one, always: MySQL counts a row that kept its values as not changed.
+	later := gorm.Expr("CASE WHEN claimed_at < ? THEN ? ELSE claimed_at + 1 END", now.UnixMilli(), now.UnixMilli())
+	return s.changeRows(ctx, map[string]any{"claimed_at": later},
 		"id = ? AND state = ? AND claim = ?", row, SessionSending, claim)
 }
 

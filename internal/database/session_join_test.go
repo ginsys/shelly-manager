@@ -74,6 +74,12 @@ func checkJoin(t *testing.T, target upgradeTarget) {
 		holder, loser = "two", "one"
 	}
 
+	// Renewals within one second of the database: MySQL counts a row that kept its values as not changed.
+	for range 3 {
+		renewed, renewErr := b.store.RenewClaim(ctx, row.ID, holder)
+		require.NoError(t, renewErr)
+		assert.True(t, renewed, "the holder keeps its claim")
+	}
 	held, err := b.store.RenewClaim(ctx, row.ID, loser)
 	require.NoError(t, err)
 	assert.False(t, held)
