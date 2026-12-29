@@ -126,7 +126,7 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 | Route | Page | Linked from |
 |-------|------|-------------|
 | `/` | Devices | top bar, Device page |
-| `/devices/differences` | Settings that differ (the drifted devices and those not sent, each with the settings that differ in its last reading) | Devices |
+| `/devices/differences` | Settings that differ (the drifted devices and those not sent, each with the settings that differ in its last reading; ticked devices get their saved settings sent, one after another) | Devices |
 | `/devices/:id` | Device page, Overview tab (facts, name, live state, differences, login, control) | Devices, Drift reports, Task details |
 | `/devices/:id/settings` | Device page, Settings tab (templates in use, settings table, overrides, apply, last reading of the device and create template from it) | the tabs of the device page |
 | `/devices/:id/history` | Device page, History tab (what was set here with rollback, what the device had) | the tabs of the device page |

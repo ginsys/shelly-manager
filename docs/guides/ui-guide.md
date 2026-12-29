@@ -130,7 +130,18 @@ Where a device is drifted or not sent, that line also links **Show which setting
 **Settings that differ** (`/devices/differences`), lists the drifted devices and then those not sent yet, each with
 what is set here and what its last reading holds, for the settings that differ. A device that waits for a send and
 cannot be compared says why, with the age of its stored reading where there is one. A reading from before the last send
-is marked as that. The page reads no device.
+is marked as that. Opening the page reads no device.
+
+To send from this page, tick devices, or **Tick all** for one of the two groups, and press **Send to device**. One
+confirmation names the devices. It also names those where a listed line changes how the device joins the network, and
+those where nothing could be compared. Each device gets what is saved for it at that moment and that it has, not only
+the lines on the page, a saved Wi-Fi password included.
+
+The devices are sent to one after another, and each is read again after its send. A box above the list says what came
+of each. A device that is being read or sent to is left out. **Stop** lets the current device finish and starts no
+other; leaving the page does the same, and the result then shows in the notice at the top. The run also ends where the
+server refuses more requests or the admin key. When it ends, no device is ticked. Reloading the browser ends a run
+without a summary.
 
 #### What a drift schedule run found
 

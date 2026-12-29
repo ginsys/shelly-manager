@@ -101,7 +101,7 @@ describe('the page of the settings that differ', () => {
     expect(text(page, 'differences-device-1')).toContain('Read 3 hours ago')
     expect(text(page, 'differences-device-1')).not.toContain('before the last send')
     expect(text(page, 'differences-intro')).toBe(
-      'From the last reading of each device. No device is contacted here: to read them again, ' +
+      'From the last reading of each device. No device is contacted until you send. To read them all again, ' +
       'press Check all devices on the Devices page.')
     expect(text(page, 'differences-legend')).toBe(
       'Passwords, actions, switched-off values and the settings that a send leaves out are not compared.')
