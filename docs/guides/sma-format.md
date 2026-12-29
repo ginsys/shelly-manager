@@ -170,16 +170,21 @@ nothing. The result lists every change and a warning for anything that was not
 done.
 
 A restored configuration is also kept as the device's own settings, so that a
-template the device has or gets, the template of a setup session included, does
-not replace it: the device's own settings win. A value that a template of the
-device already gives is not made its own and follows that template; a list, such
-as the relay channels, is compared as a whole. A setting that a template has and
-the archive does not is absent right after the import, and the next time the
+template the device has or gets does not replace it: the device's own settings
+win. A value that a template of the device already gives is not made its own and
+follows that template; a list, such as the relay channels, is compared as a
+whole. Where a password is made the device's own, the settings that say where it
+is sent (such as the MQTT server, port and user, or the name of a Wi-Fi network)
+are made its own with it. A plain `false`, `0` or `""` counts as not set in some
+settings, so there a template's value wins over it. A setting that a template has
+and the archive does not is absent right after the import, and the next time the
 saved settings are computed (a template is saved or assigned, or the device's own
-settings are saved) the template's value is back. A configuration with a name
-this version does not know, such as a stored reading that an export holds for a
-device without saved settings, is restored but not made own settings: the next
-computation uses only the templates and the own settings the device had before.
+settings are saved) the template's value is back. A forced import whose
+configuration is `{}` empties the own settings. A configuration that this version
+cannot read whole, with a name it does not know or a value of the wrong type, is
+restored but not made own settings: the next computation uses only the templates
+and the own settings the device had before. A stored reading, which an export
+holds for a device without saved settings, is such a configuration.
 
 ### Device addresses
 

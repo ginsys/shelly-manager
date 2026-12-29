@@ -189,6 +189,40 @@ func testImportOwnSettings(t *testing.T, base ownSettingsFixture) {
 		}
 	})
 
+	t.Run("a password keeps the fields that say where it is sent", func(t *testing.T) {
+		f := base
+		f.t = t
+		f.imports(ownSettingsArchive("AABBCCDD1108", "192.0.2.108", nil), false)
+		id := f.device("AABBCCDD1108").ID
+		template := f.template("shared-login", `{"mqtt":{"server":"broker-a.example","port":1883,"user":"shared","pass":"template-pass"},
+			"wifi":{"ssid":"made-up-net","password":"template-wifi"}}`)
+		require.NoError(t, f.service.SetDeviceTemplates(id, []uint{template.ID}))
+
+		f.imports(ownSettingsArchive("AABBCCDD1108", "192.0.2.108", map[string]interface{}{
+			"mqtt": map[string]interface{}{"server": "broker-a.example", "port": 1883, "user": "shared", "pass": "device-pass"},
+			"wifi": map[string]interface{}{"ssid": "made-up-net", "password": "device-wifi"},
+		}), true)
+		f.save(template, `{"mqtt":{"server":"broker-b.example","port":8883,"user":"other","pass":"new-pass"},
+			"wifi":{"ssid":"other-net","password":"new-wifi"}}`)
+
+		assert.JSONEq(t, `{"mqtt":{"server":"broker-a.example","port":1883,"user":"shared","pass":"device-pass"},
+			"wifi":{"ssid":"made-up-net","password":"device-wifi"}}`, f.device("AABBCCDD1108").DesiredConfig)
+	})
+
+	t.Run("a forced import with empty settings empties the own settings", func(t *testing.T) {
+		f := base
+		f.t = t
+		f.imports(ownSettingsArchive("AABBCCDD1109", "192.0.2.109",
+			mqttSettings(map[string]interface{}{"server": "imported.example", "pass": "device-pass"})), false)
+		require.NotEqual(t, "{}", f.device("AABBCCDD1109").Overrides)
+
+		f.imports(ownSettingsArchive("AABBCCDD1109", "192.0.2.109", map[string]interface{}{}), true)
+
+		device := f.device("AABBCCDD1109")
+		assert.Equal(t, "{}", device.DesiredConfig)
+		assert.Equal(t, "{}", device.Overrides)
+	})
+
 	t.Run("an archive without settings changes neither", func(t *testing.T) {
 		f := base
 		f.t = t
