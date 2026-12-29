@@ -19,7 +19,9 @@ func checkSearchScheduleStep(t *testing.T, targets []upgradeTarget) {
 	}{
 		{name: "new", on: true},
 		{name: "with a device", filled: func(t *testing.T, db *gorm.DB) {
-			require.NoError(t, db.Create(&Device{MAC: "68C63A000001", IP: "192.0.2.1", Name: "made-up"}).Error)
+			// MySQL refuses the zero time, so the row is given one.
+			require.NoError(t, db.Create(&Device{MAC: "68C63A000001", IP: "192.0.2.1", Name: "made-up",
+				LastSeen: time.Now()}).Error)
 		}},
 		{name: "a search ran", filled: func(t *testing.T, db *gorm.DB) {
 			claimed, err := ClaimDeviceSearch(db, &DeviceSearch{RunID: "one"}, time.Now())
@@ -103,6 +105,30 @@ func checkSearchScheduleRow(t *testing.T, targets []upgradeTarget) {
 			require.NoError(t, SetSearchByItself(second, true))
 			assert.False(t, claim(first, now.Add(2*time.Second)))
 			assert.Equal(t, []string{"made-up a"}, state().NewNames, "the switch keeps the last change")
+
+			// Two servers that ask at the same moment: one gets the turn, every time.
+			for round := range 20 {
+				at := now.Add(time.Duration(10+round) * every)
+				start := make(chan struct{})
+				type answer struct {
+					due bool
+					err error
+				}
+				answers := make(chan answer)
+				// A second apart: MySQL counts no changed row for the same value written twice.
+				for i, db := range []*gorm.DB{first, second} {
+					go func() {
+						<-start
+						due, err := ClaimDueSearch(db, at.Add(time.Duration(i)*time.Second), every)
+						answers <- answer{due, err}
+					}()
+				}
+				close(start)
+				a, b := <-answers, <-answers
+				require.NoError(t, a.err)
+				require.NoError(t, b.err)
+				require.NotEqual(t, a.due, b.due, "round %d: one of the two gets the turn", round)
+			}
 		})
 	}
 }
