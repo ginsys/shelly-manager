@@ -5,20 +5,25 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	secrets "github.com/ginsys/shelly-manager/internal/redact"
 )
 
 // OwnSettings gives the text an import stores as a device's own settings, so that a template does not replace
 // what the import brought (ginsys/shelly-manager#1171): the saved settings without what the device's templates
-// already give. It reports false where the device has no saved settings, or has ones the typed model does not
-// hold whole: as own settings such a text would lose names or could not be read.
+// already give, but with every field that says where a kept password is sent. Empty saved settings give "{}".
+// It reports false where the device has no saved settings, or has ones the typed model does not hold whole:
+// as own settings such a text would lose names or could not be read.
 func (s *ConfigurationService) OwnSettings(deviceID uint) (string, bool, error) {
 	device, err := s.repo.GetDevice(deviceID)
 	if err != nil {
 		return "", false, fmt.Errorf("failed to get device: %w", err)
 	}
 	if _, parseErr := StoredDesiredConfig(device.DesiredConfig); parseErr != nil {
+		if errors.Is(parseErr, ErrNoDesiredConfig) && device.DesiredConfig != "" {
+			return "{}", true, nil
+		}
 		return "", false, nil
 	}
 
@@ -38,11 +43,13 @@ func (s *ConfigurationService) OwnSettings(deviceID uint) (string, bool, error) 
 		return device.DesiredConfig, true, nil
 	}
 
-	own, ok := decodeObject([]byte(device.DesiredConfig))
-	if !ok {
+	saved, savedOK := decodeObject([]byte(device.DesiredConfig))
+	own, ownOK := decodeObject([]byte(device.DesiredConfig))
+	if !savedOK || !ownOK {
 		return "", false, errors.New("failed to read the saved settings")
 	}
 	takeOut(own, given)
+	keepDestinations(own, saved)
 	encoded, err = secrets.EncodeJSON(own)
 	if err != nil {
 		return "", false, fmt.Errorf("failed to encode the own settings: %w", err)
@@ -54,6 +61,35 @@ func decodeObject(raw []byte) (map[string]any, bool) {
 	doc, ok := secrets.DecodeJSON(raw)
 	object, isObject := doc.(map[string]any)
 	return object, ok && isObject
+}
+
+// keepDestinations puts back, for each password that own holds, the saved fields that say where it is sent
+// (secretBindings), so that a later change of a template cannot send that password somewhere else.
+func keepDestinations(own, saved map[string]any) {
+	for slot, bound := range secretBindings {
+		if _, held := valueAt(own, strings.Split(slot, ".")); !held {
+			continue
+		}
+		for _, field := range bound {
+			path := strings.Split(field, ".")
+			if value, ok := valueAt(saved, path); ok {
+				putAt(own, path, value)
+			}
+		}
+	}
+}
+
+// putAt stores value at path, and makes the objects on the way that tree does not have.
+func putAt(tree map[string]any, path []string, value any) {
+	for _, step := range path[:len(path)-1] {
+		child, ok := tree[step].(map[string]any)
+		if !ok {
+			child = map[string]any{}
+			tree[step] = child
+		}
+		tree = child
+	}
+	tree[path[len(path)-1]] = value
 }
 
 // takeOut removes from own every value that given holds equally: objects key by key, a list as a whole.
