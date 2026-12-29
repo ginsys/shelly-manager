@@ -65,8 +65,8 @@ func (s *Service) storeHostname(deviceID uint, reading json.RawMessage) {
 }
 
 // writeHostname stores host. The first one of a device also becomes its name, where the record still
-// has the name that a search gave it (ginsys/shelly-manager#1127). Only that write moves updated_at,
-// the version of the record that a client edits.
+// has the name that a search gave it, or has no name at all (ginsys/shelly-manager#1127). Only a write
+// that changes the name moves updated_at, the version of the record that a client edits.
 func (s *Service) writeHostname(deviceID uint, host string) error {
 	row := func() *gorm.DB { return s.db.Table("devices").Where("id = ?", deviceID) }
 	for range hostnameAttempts {
@@ -87,9 +87,11 @@ func (s *Service) writeHostname(deviceID uint, host string) error {
 		columns := map[string]any{"hostname": host, "first_hostname": host}
 		write := row().Where("first_hostname = ?", "")
 		// The names are compared here too: MySQL takes two that differ in case for equal.
-		if stored.SearchName != "" && stored.Name == stored.SearchName {
+		// A record without a mark and without a name reads as equal: nobody typed an empty name.
+		if stored.Name == stored.SearchName && stored.Name != host {
 			columns["name"], columns["updated_at"] = host, NextDeviceVersion(stored.UpdatedAt)
-			write = write.Where("updated_at = ? AND name = search_name", stored.UpdatedAt)
+			// An old table can hold NULL as a name.
+			write = write.Where("updated_at = ? AND COALESCE(name, '') = search_name", stored.UpdatedAt)
 		}
 		result := write.UpdateColumns(columns)
 		if result.Error != nil || result.RowsAffected > 0 {

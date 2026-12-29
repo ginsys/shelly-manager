@@ -262,22 +262,59 @@ func checkHostname(t *testing.T, db *database.Manager) {
 		assert.Equal(t, long, f.shown(t, found.ID)["name"])
 	})
 
-	t.Run("a device that no search named keeps its name, also an empty one", func(t *testing.T) {
-		for _, name := range []string{"Kettle", ""} {
-			f.found(t, hostSettings("kettle-plug"))
-			require.NoError(t, db.GetDB().Where("1 = 1").Delete(&database.Device{}).Error)
-			// Added as by hand, with a time: MySQL refuses the zero one.
-			device := &database.Device{IP: "192.0.2.21", MAC: hostMAC, Type: "switch", Name: name, LastSeen: lastSeen,
-				Settings: `{"gen":1,"auth_enabled":false}`}
-			require.NoError(t, db.AddDevice(device))
-			id := device.ID
-			f.points(t, id, hostSettings("kettle-plug"))
+	// added is a record that no search made, as a person or a server of before the step left it.
+	added := func(t *testing.T, name string) uint {
+		t.Helper()
+		f.found(t, hostSettings("kettle-plug"))
+		require.NoError(t, db.GetDB().Where("1 = 1").Delete(&database.Device{}).Error)
+		// With a time: MySQL refuses the zero one.
+		device := &database.Device{IP: "192.0.2.21", MAC: hostMAC, Type: "switch", Name: name, LastSeen: lastSeen,
+			Settings: `{"gen":1,"auth_enabled":false}`}
+		require.NoError(t, db.AddDevice(device))
+		f.points(t, device.ID, hostSettings("kettle-plug"))
+		return device.ID
+	}
 
-			f.read(t, id)
+	t.Run("a device that no search named keeps its name", func(t *testing.T) {
+		id := added(t, "Kettle")
 
-			assert.Equal(t, "kettle-plug", f.shown(t, id)["hostname"])
-			assert.Equal(t, name, f.shown(t, id)["name"])
-		}
+		f.read(t, id)
+
+		assert.Equal(t, "kettle-plug", f.shown(t, id)["hostname"])
+		assert.Equal(t, "Kettle", f.shown(t, id)["name"])
+	})
+
+	// Nobody typed an empty name, so the first host name takes its place.
+	t.Run("an empty name gets the first host name", func(t *testing.T) {
+		id := added(t, "")
+
+		f.read(t, id)
+
+		assert.Equal(t, "kettle-plug", f.shown(t, id)["name"])
+	})
+
+	t.Run("so does a name that an old table holds as NULL", func(t *testing.T) {
+		id := added(t, "")
+		exec(t, "UPDATE devices SET name = NULL WHERE id = ?", id)
+
+		f.read(t, id)
+
+		assert.Equal(t, "kettle-plug", f.shown(t, id)["name"])
+	})
+
+	t.Run("a first host name that is the name already leaves the version", func(t *testing.T) {
+		id := f.found(t, hostSettings(searchName))
+		before := f.shown(t, id)["updated_at"]
+
+		f.read(t, id)
+
+		assert.Equal(t, searchName, f.shown(t, id)["hostname"])
+		assert.Equal(t, searchName, f.firstHostname(t, id))
+		assert.Equal(t, before, f.shown(t, id)["updated_at"], "a save of the version read before would be refused")
+
+		f.points(t, id, hostSettings("other-plug"))
+		f.read(t, id)
+		assert.Equal(t, searchName, f.shown(t, id)["name"])
 	})
 
 	t.Run("a reading without a host name it can keep changes nothing", func(t *testing.T) {

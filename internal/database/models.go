@@ -50,8 +50,8 @@ type Device struct {
 
 	// Hostname is the host name of the last reading that held one, and FirstHostname the first one.
 	// SearchName is the name a search gave the device: the first host name takes its place where the
-	// name is still that one. A save of the row writes none of the three, so a row read earlier
-	// brings none back.
+	// name is still that one, and the place of an empty name without a mark. A save of the row writes
+	// none of the three, so a row read earlier brings none back.
 	Hostname      string `json:"hostname" gorm:"size:255;not null;default:'';->"`
 	FirstHostname string `json:"-" gorm:"size:255;not null;default:'';->"`
 	SearchName    string `json:"-" gorm:"size:255;not null;default:'';<-:create"`

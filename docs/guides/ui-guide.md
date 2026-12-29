@@ -213,8 +213,9 @@ For a device that still needs a login, search again with its password. One searc
 leaves the page and comes back sees the running search or the last result.
 
 A search names a new device by its discovery id. The first time Shelly Manager reads a host name from it, the host name
-becomes its name, once, unless you saved a name before that. Devices that were in the list already keep their names. A
-second-generation device normally reports no host name, so it keeps the first name and its page says **Not known**.
+becomes its name, once, unless you saved a name before that. A device without any name gets its first host name too.
+Devices that were in the list already and have a name keep it. A second-generation device normally reports no host name,
+so it keeps the name it has and its page says **Not known**.
 
 A device that got the old address of another device takes that address. The other record keeps its name, login and
 settings and has no address until its device is found again. The list shows **Not known** as its address, its page
