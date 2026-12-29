@@ -1,0 +1,230 @@
+package database
+
+import (
+	"compress/gzip"
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
+)
+
+// backupFileOf writes what db holds to a backup file, as the backup plugin does.
+func backupFileOf(t *testing.T, db *gorm.DB) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "backup.sqlite")
+	copied, err := CopyToSQLite(context.Background(), db, path, testLogger(t))
+	require.NoError(t, err)
+	require.NoError(t, copied.Close())
+	return path
+}
+
+func openBackup(t *testing.T, path string) *gorm.DB {
+	t.Helper()
+	opened, err := OpenBackup(context.Background(), path, t.TempDir(), testLogger(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = opened.Close() })
+	return opened.GetDB()
+}
+
+func sqliteConfig(t *testing.T) provider.DatabaseConfig {
+	return provider.DatabaseConfig{Provider: "sqlite", DSN: filepath.Join(t.TempDir(), "made.db")}
+}
+
+// everyTable is the content of the table of every model.
+func everyTable(t *testing.T, db *gorm.DB) map[string][]string {
+	t.Helper()
+	tables := map[string][]string{}
+	for _, model := range baseModels() {
+		table, rows := tableContent(t, db, model)
+		tables[table] = rows
+	}
+	return tables
+}
+
+// changeSeeded makes a seeded database differ from the file that is made from another seeded one.
+func changeSeeded(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	for _, statement := range []string{
+		"UPDATE devices SET name = 'here' WHERE id = 7",
+		"UPDATE export_histories SET export_id = 'here'",
+		"UPDATE export_contents SET export_id = 'here'",
+		"UPDATE provisioner_agents SET hostname = 'here'",
+		"UPDATE provisioning_tasks SET status = 'here'",
+		"UPDATE websocket_keys SET hash = 'here'",
+		"INSERT INTO devices (id, mac, name, created_at, updated_at) VALUES (9, 'AA0000000009', 'only here', '2026-01-01', '2026-01-01')",
+	} {
+		require.NoError(t, db.Exec(statement).Error, statement)
+	}
+}
+
+func TestPutBack_EveryTableAndColumn(t *testing.T) {
+	for _, target := range copySources() {
+		t.Run(target.name, func(t *testing.T) {
+			from := openServer(t, sqliteConfig(t)).GetDB()
+			seed(t, from)
+			file := openBackup(t, backupFileOf(t, from))
+			live := openServer(t, target.open(t)).GetDB()
+			seed(t, live)
+			changeSeeded(t, live)
+			before, wanted := everyTable(t, live), everyTable(t, file)
+
+			require.NoError(t, PutBack(context.Background(), live, file))
+
+			after := everyTable(t, live)
+			for _, model := range baseModels() {
+				table, _ := tableContent(t, live, model)
+				if keptOnPutBack(model) {
+					assert.Equal(t, before[table], after[table], "kept: %s", table)
+				} else {
+					assert.Equal(t, wanted[table], after[table], "put back: %s", table)
+				}
+			}
+			// The database goes on numbering where the file's rows end.
+			added := Device{MAC: "AA0000000010", IP: "192.0.2.10", Name: "added after", LastSeen: time.Now()}
+			require.NoError(t, live.Create(&added).Error)
+			assert.Greater(t, added.ID, uint(8))
+			require.NoError(t, live.Create(&ConfigTemplate{Name: "added after", Scope: "global", DeviceType: "all", Config: []byte(`{}`)}).Error)
+			require.NoError(t, live.Create(&configuration.DriftDetectionSchedule{Name: "added after", CronSpec: "0 3 * * *"}).Error)
+		})
+	}
+}
+
+// The file of one server database goes into another.
+func TestPutBack_FromPostgreSQLIntoMySQL(t *testing.T) {
+	targets := serverUpgradeTargets()
+	from := openServer(t, targets[0].open(t)).GetDB()
+	seed(t, from)
+	file := openBackup(t, backupFileOf(t, from))
+	live := openServer(t, targets[1].open(t)).GetDB()
+
+	require.NoError(t, PutBack(context.Background(), live, file))
+
+	wanted, after := everyTable(t, from), everyTable(t, live)
+	for _, model := range baseModels() {
+		if table, _ := tableContent(t, live, model); !keptOnPutBack(model) {
+			assert.Equal(t, wanted[table], after[table], table)
+		}
+	}
+}
+
+// A row the database refuses half way leaves everything as it was.
+func TestPutBack_ARefusedRowChangesNothing(t *testing.T) {
+	refusals := map[string]func(t *testing.T, live, from *gorm.DB){
+		"sqlite": func(t *testing.T, live, _ *gorm.DB) {
+			require.NoError(t, live.Exec("CREATE TRIGGER refuse BEFORE INSERT ON config_templates BEGIN SELECT RAISE(ABORT, 'no'); END").Error)
+		},
+		"postgresql": func(t *testing.T, _, from *gorm.DB) {
+			require.NoError(t, from.Exec("UPDATE config_templates SET name = 'a' || char(0) || 'b'").Error)
+		},
+		"mysql": func(t *testing.T, _, from *gorm.DB) {
+			require.NoError(t, from.Exec("INSERT INTO config_templates (name, scope, config) VALUES ('Twin', 'global', '{}'), ('twin', 'global', '{}')").Error)
+		},
+	}
+	for _, target := range copySources() {
+		t.Run(target.name, func(t *testing.T) {
+			from := openServer(t, sqliteConfig(t)).GetDB()
+			seed(t, from)
+			live := openServer(t, target.open(t)).GetDB()
+			seed(t, live)
+			changeSeeded(t, live)
+			refusals[target.name](t, live, from)
+			file := openBackup(t, backupFileOf(t, from))
+			before := everyTable(t, live)
+
+			err := PutBack(context.Background(), live, file)
+
+			var refused *RefusedRowError
+			require.ErrorAs(t, err, &refused)
+			assert.Equal(t, "config_templates", refused.Table)
+			assert.Equal(t, before, everyTable(t, live))
+		})
+	}
+}
+
+// A device added by hand was never seen. MySQL takes no zero time.
+func TestPutBack_ADeviceThatWasNeverSeen(t *testing.T) {
+	for _, target := range copySources() {
+		t.Run(target.name, func(t *testing.T) {
+			from := openServer(t, sqliteConfig(t)).GetDB()
+			require.NoError(t, from.Create(&Device{MAC: "AA0000000001", IP: "192.0.2.1", Name: "by hand"}).Error)
+			file := openBackup(t, backupFileOf(t, from))
+			live := openServer(t, target.open(t)).GetDB()
+
+			require.NoError(t, PutBack(context.Background(), live, file))
+
+			var got Device
+			require.NoError(t, live.First(&got, "mac = ?", "AA0000000001").Error)
+			assert.True(t, got.LastSeen.IsZero(), got.LastSeen)
+			assert.Equal(t, "by hand", got.Name)
+		})
+	}
+}
+
+func TestOpenBackup(t *testing.T) {
+	db := openServer(t, sqliteConfig(t)).GetDB()
+	require.NoError(t, db.Create(&Device{MAC: "AA0000000001", IP: "192.0.2.1", Name: "kitchen"}).Error)
+
+	t.Run("compressed", func(t *testing.T) {
+		data, err := os.ReadFile(backupFileOf(t, db))
+		require.NoError(t, err)
+		path := filepath.Join(t.TempDir(), "backup.sqlite.gz")
+		out, err := os.Create(path)
+		require.NoError(t, err)
+		zip := gzip.NewWriter(out)
+		_, err = zip.Write(data)
+		require.NoError(t, err)
+		require.NoError(t, zip.Close())
+		require.NoError(t, out.Close())
+		var devices int64
+		require.NoError(t, openBackup(t, path).Model(&Device{}).Count(&devices).Error)
+		assert.EqualValues(t, 1, devices)
+	})
+
+	t.Run("of a newer version", func(t *testing.T) {
+		path := backupFileOf(t, db)
+		file := openBackup(t, path)
+		require.NoError(t, file.Exec("INSERT INTO schema_steps (number, name, finished_at) VALUES (999, 'later', ?)", time.Now()).Error)
+		newer := backupFileOf(t, db)
+		require.NoError(t, os.Remove(newer))
+		require.NoError(t, file.Exec("VACUUM INTO ?", newer).Error)
+
+		_, err := OpenBackup(context.Background(), newer, t.TempDir(), testLogger(t))
+		assert.ErrorIs(t, err, ErrNewerDatabase)
+	})
+
+	t.Run("no backup", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "backup.sqlite")
+		require.NoError(t, os.WriteFile(path, []byte("not a database"), 0o600))
+		_, err := OpenBackup(context.Background(), path, t.TempDir(), testLogger(t))
+		var check *restore.CheckError
+		assert.ErrorAs(t, err, &check)
+	})
+}
+
+func TestCompareBackup(t *testing.T) {
+	from := openServer(t, sqliteConfig(t)).GetDB()
+	for i, mac := range []string{"AA0000000001", "AA0000000002", "AA0000000003"} {
+		require.NoError(t, from.Create(&Device{MAC: mac, IP: "192.0.2." + strconv.Itoa(i+1), Name: mac}).Error)
+	}
+	require.NoError(t, from.Create(&ConfigTemplate{Name: "wall", Scope: "global", DeviceType: "all", Config: []byte(`{}`)}).Error)
+	file := openBackup(t, backupFileOf(t, from))
+	live := openServer(t, sqliteConfig(t)).GetDB()
+	for i, mac := range []string{"AA0000000001", "AA0000000009"} {
+		require.NoError(t, live.Create(&Device{MAC: mac, IP: "192.0.2." + strconv.Itoa(i+1), Name: mac}).Error)
+	}
+
+	content, err := CompareBackup(context.Background(), live, file)
+
+	require.NoError(t, err)
+	assert.Equal(t, BackupContent{Devices: 3, Templates: 1, OnlyHere: 1, OnlyInFile: 2}, content)
+}
