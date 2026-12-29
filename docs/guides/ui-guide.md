@@ -217,9 +217,11 @@ View has no notes, and neither have the fields inside a list that the form shows
 
 The firmware of a first-generation device is known from the last reading of its settings. A device with no reading
 or with one that cannot be used is never called unable for its firmware, and the form says how many there are of a
-known type. A firmware update shows after the next reading. Where the last reading of a device lacks a setting of a
-template that its model has and that Apply does not refuse, **Devices for this template** and **Add a template…**
-say so. A send leaves a setting that the device still lacks out and sends the rest.
+known type. A firmware update shows after the next reading. Older firmware is judged only by the settings that a send
+may leave out: eco mode, discoverable, the two LEDs, CoIoT, the time server, MQTT clean session, keep alive and
+update period, Wi-Fi roaming and the Wi-Fi recovery restart. Where the last reading of a device lacks one of these in
+a template, its model has it and Apply does not refuse it, **Devices for this template** and **Add a template…** say
+so. A send leaves a setting that the device still lacks out and sends the rest.
 
 #### Settings no device can take
 

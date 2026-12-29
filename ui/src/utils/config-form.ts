@@ -320,15 +320,16 @@ export function devicesTake(
       return set(path, value => !isPlainObject(value)) ? schema : null
     }
     if (schema.type === 'array' && schema.items?.properties) {
-      const entries = [...held, saved].flatMap(body => {
-        const list = getAt(body, path)
-        return Array.isArray(list) ? list : []
-      })
+      const lists = [...held, saved].map(body => getAt(body, path)).filter(list => list !== undefined)
+      const entries = lists.flatMap(list => (Array.isArray(list) ? list : []))
       const properties = Object.fromEntries(Object.entries(schema.items.properties).filter(([key, field]) =>
         key === 'id' || !field['x-no-device'] || entries.some(entry => hasAt(entry, [key]))))
-      if (Object.keys(properties).some(key => key !== 'id')) return { ...schema, items: { ...schema.items, properties } }
-      // A list with an entry, or a value that is no list, stays in sight. An empty list holds no setting.
-      return set(path, value => !Array.isArray(value) || value.length > 0) ? schema : null
+      const filtered = { ...schema, items: { ...schema.items, properties } }
+      if (Object.keys(properties).some(key => key !== 'id')) return filtered
+      // An empty list holds no setting.
+      if (!set(path, value => !Array.isArray(value) || value.length > 0)) return null
+      // A list whose entries can all be addressed by id shows the filtered fields; any other list shows as it is.
+      return lists.every(list => Array.isArray(list) && listIds(list) !== null) ? filtered : schema
     }
     // A null is held too: it has an error where a value belongs.
     return !schema['x-no-device'] || set(path) || holds(path) ? schema : null

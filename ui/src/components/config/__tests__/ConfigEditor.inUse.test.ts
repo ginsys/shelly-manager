@@ -119,7 +119,8 @@ describe('ConfigEditor settings the devices in use can take', () => {
               title: 'Relays',
               items: {
                 type: 'object',
-                properties: { id: { type: 'integer' }, limit: { type: 'integer', 'x-applicable': true, 'x-no-device': true } },
+                // The server marks the id of an entry as a field apply does not write.
+                properties: { id: { type: 'integer', 'x-applicable': false }, limit: { type: 'integer', 'x-applicable': true, 'x-no-device': true } },
               },
             },
           },
@@ -131,11 +132,18 @@ describe('ConfigEditor settings the devices in use can take', () => {
     expect(wrapper.find('[data-section="relay"]').exists()).toBe(false)
     expect(switchRow(wrapper).text()).toContain('(3)')
 
-    // A list with an entry stays in sight, also where the entry holds no setting.
-    for (const relays of [[{ id: 1 }, { id: 1 }], [{ id: 'first' }]]) {
-      const held = await open({ relay: { relays } }, lists)
-      expect(held.find('[data-section="relay"]').exists()).toBe(true)
-    }
+    // A list with an entry stays in sight, also where the entry holds no setting. Entries addressed
+    // by id show the filtered fields: nothing comes back with them.
+    const byId = await open({ relay: { relays: [{ id: 1 }] } }, lists)
+    await expand(byId, 'relay')
+    expect(byId.find('[data-path="relay.relays"]').exists()).toBe(true)
+    expect(byId.find('[data-path$=".limit"]').exists()).toBe(false)
+    expect(switchRow(byId).text()).toContain('(3)')
+
+    // Any other list shows as it is, in a box that can be edited.
+    const twice = await open({ relay: { relays: [{ id: 1 }, { id: 1 }] } }, lists)
+    await expand(twice, 'relay')
+    expect(twice.get('[data-path="relay.relays"] textarea').attributes('disabled')).toBeUndefined()
   })
 
   it('has no switch where nothing is left out', async () => {
