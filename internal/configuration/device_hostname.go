@@ -87,11 +87,11 @@ func (s *Service) writeHostname(deviceID uint, host string) error {
 		columns := map[string]any{"hostname": host, "first_hostname": host}
 		write := row().Where("first_hostname = ?", "")
 		// The names are compared here too: MySQL takes two that differ in case for equal.
-		// A record without a mark and without a name reads as equal: nobody typed an empty name.
-		if stored.Name == stored.SearchName && stored.Name != host {
+		// Nobody typed an empty name, so it gives way with or without a mark.
+		if (stored.Name == "" || stored.Name == stored.SearchName) && stored.Name != host {
 			columns["name"], columns["updated_at"] = host, NextDeviceVersion(stored.UpdatedAt)
 			// An old table can hold NULL as a name.
-			write = write.Where("updated_at = ? AND COALESCE(name, '') = search_name", stored.UpdatedAt)
+			write = write.Where("updated_at = ? AND (COALESCE(name, '') = '' OR name = search_name)", stored.UpdatedAt)
 		}
 		result := write.UpdateColumns(columns)
 		if result.Error != nil || result.RowsAffected > 0 {
