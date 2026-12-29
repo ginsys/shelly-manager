@@ -160,7 +160,8 @@ stored, the search tries them first and then the login of the
 (`provisioning.auth_user` and `auth_password`, with `auth_enabled`) is tried only where no base template holds a
 login. A template holds one when it switches the login on and gives a user and a password, also when it no longer
 fits every device. The login a device accepts is saved for it. A stored login is never replaced, and a login goes only
-to a device that shows the MAC address of its record.
+to a device that shows the MAC address of its record. Until a search, a check or a read has saved a login, the page of
+a device and a command to it still use the configured login.
 
 A first-generation device receives a login unencrypted, also from **Check all devices**, so something on the device
 network that imitates a locked Shelly could receive the base template's login. Where the base template cannot be read,
@@ -184,9 +185,10 @@ until the read ends, and the result of a read that ended while you were away is 
 that the settings were read, or why not:
 
 - A login is needed, or the saved login or the one Shelly Manager tried was refused: enter the device's login under
-  **Login** (**change**, card **How Shelly Manager reaches it**) and press the button again. A refused login stays
-  stored. Where none is stored, the read tries the one a search tries without a typed login.
-- The base template could not be read: no device is asked. See the server log.
+  **Login** (**change**, card **How Shelly Manager reaches it**) and press the button again. A refused saved login stays
+  stored. Where none is stored and the device is recorded as asking for one, the read tries the one a search tries
+  without a typed login.
+- The base template could not be read: no settings are read. See the server log.
 - No answer: the device did not answer in time.
 - The record has no MAC address, or another device answers at its address: nothing is read. So it is where what answers
   asks for a login before it says who it is, which no Shelly does. **Search for devices** on the Devices page corrects
