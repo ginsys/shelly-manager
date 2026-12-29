@@ -13,8 +13,9 @@ export interface SettingsRead {
   failed?: boolean
   // The read failed because the device gave no answer, or none in time.
   unanswered?: boolean
-  // The server's own words for a failed read.
+  // The server's own words for a failed read, and the status of its answer.
   reason?: string
+  status?: number
   // What a read answered with.
   row?: StoredDeviceConfig
   done?: Promise<void>
@@ -85,7 +86,8 @@ async function read(id: DeviceId): Promise<void> {
     const reason: string = e?.response?.data?.error?.message || e?.message || 'Unknown error'
     const unanswered = e?.response?.status === 408 ||
       (await errorEnvelopeDetails(e?.response?.data)) === 'no_answer'
-    settingsReads.value.set(keyOf(id), { failed: true, unanswered, reason, text: await failureText(e) })
+    const status: number | undefined = e?.response?.status
+    settingsReads.value.set(keyOf(id), { failed: true, unanswered, reason, status, text: await failureText(e) })
     const apply = afterApplyOf(id)
     if (apply) {
       apply.busy = false
@@ -114,6 +116,9 @@ export const wroteLate = (id: DeviceId): void => { lateWrites.value.set(keyOf(id
 export function applyStarted(id: DeviceId, over: string | null | undefined): void {
   afterApply.value.set(keyOf(id), { busy: true, note: 'Read before the last send, reading again...', over })
 }
+
+// The server refused the apply before it did anything, so the reading is not old.
+export const applyRefused = (id: DeviceId): void => { afterApply.value.delete(keyOf(id)) }
 
 // The page shows a reading of this date. The reading made after the apply ends the note, and so does any other
 // later one than the apply was started over, whoever read it.

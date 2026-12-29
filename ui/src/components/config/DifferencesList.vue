@@ -2,8 +2,27 @@
   <section v-for="group in groups" :key="group.kind" :data-testid="`differences-${group.kind}`">
     <h2>{{ group.title }}</h2>
     <p class="words">{{ group.words }}</p>
+    <label v-if="selectable" class="tick">
+      <input
+        type="checkbox"
+        :data-testid="`tick-all-${group.kind}`"
+        :disabled="disabled"
+        :checked="group.devices.every((d) => selected.includes(d.id))"
+        @change="tick(group.devices.map((d) => d.id), $event)"
+      />
+      Tick all
+    </label>
     <article v-for="d in group.devices" :key="d.id" class="card" :data-testid="`differences-device-${d.id}`">
       <h3>
+        <input
+          v-if="selectable"
+          type="checkbox"
+          :data-testid="`tick-${d.id}`"
+          :aria-label="`Tick ${d.name || `Device ${d.id}`}`"
+          :disabled="disabled"
+          :checked="selected.includes(d.id)"
+          @change="tick([d.id], $event)"
+        />
         <template v-if="d.gone">{{ d.name || `Device ${d.id}` }} (deleted since this run)</template>
         <router-link v-else :to="`/devices/${d.id}/settings`" class="rowlink">{{ d.name || `Device ${d.id}` }}</router-link>
       </h3>
@@ -35,11 +54,22 @@ import { ageOf } from '@/utils/settingsSent'
 import { deviceText, differingRows, setText } from '@/utils/settingsTable'
 
 // Devices with their settings that differ. It loads nothing: the caller gives the devices, their
-// differing lines and the schemas that name them.
-const props = defineProps<{
+// differing lines and the schemas that name them. A caller that sends asks for tick boxes and holds the
+// ticked ids; without that there is nothing to tick.
+const props = withDefaults(defineProps<{
   devices: DifferingDevice[]
   schemas: Record<string, ConfigSchema>
-}>()
+  selectable?: boolean
+  disabled?: boolean
+  selected?: number[]
+}>(), { selected: () => [] })
+const emit = defineEmits<{ 'update:selected': [ids: number[]] }>()
+
+function tick(ids: number[], event: Event) {
+  const on = (event.target as HTMLInputElement).checked
+  const others = props.selected.filter((id) => !ids.includes(id))
+  emit('update:selected', on ? [...others, ...ids] : others)
+}
 
 const KINDS = [
   { kind: 'run', title: 'Drifted', words: 'At this run the device had something else than the saved settings.' },
@@ -67,6 +97,8 @@ p { margin: 4px 0; }
 .words { color: #475569; }
 .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; margin-top: 8px; overflow-x: auto; }
 .small { font-size: 12px; color: #475569; }
+.tick { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+h3 input { margin-right: 8px; }
 .rowlink { color: #2563eb; text-decoration: none; }
 .rowlink:hover { text-decoration: underline; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }

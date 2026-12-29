@@ -15,11 +15,13 @@ export interface SendEnd {
 const NOT_SENT = [400, 401, 403, 404, 422, 429, 501]
 
 const saidSaved = (saved: boolean) => (saved ? 'Saved here. ' : '')
-const notKnown = (reason: string, saved: boolean) =>
-  `${saidSaved(saved)}Not known whether the device took it: ${reason}. Read the device again and look at the table.`
+// What to do then, on the Settings tab of the device. Another page says its own.
+const LOOK = 'Read the device again and look at the table.'
+const notKnown = (reason: string, saved: boolean, next: string) =>
+  `${saidSaved(saved)}Not known whether the device took it: ${reason}. ${next}`
 
 // saved: the send followed a save, so the text says what became of both.
-export function sendAnswered(result: ConfigApplyData, saved: boolean): SendEnd {
+export function sendAnswered(result: ConfigApplyData, saved: boolean, next = LOOK): SendEnd {
   const lines = result.failures ?? []
   let warnings = result.warnings ?? []
   const leftOut = notSentWords(result.not_sent, true)
@@ -28,7 +30,7 @@ export function sendAnswered(result: ConfigApplyData, saved: boolean): SendEnd {
   if (result.unconfirmed) {
     return {
       kind: 'unconfirmed',
-      text: notKnown('it may have changed network and has not answered since. Find it on its new network', saved),
+      text: notKnown('it may have changed network and has not answered since. Find it on its new network', saved, next),
       lines,
       // The server's own line on this says what the text says.
       warnings: besides(warnings.filter((warning) => !warning.startsWith('Applied, unconfirmed'))),
@@ -58,13 +60,13 @@ export function sendAnswered(result: ConfigApplyData, saved: boolean): SendEnd {
   return { kind: 'failed', text, lines, warnings: besides(warnings) }
 }
 
-export function sendFailed(error: any, saved: boolean): SendEnd {
+export function sendFailed(error: any, saved: boolean, next = LOOK): SendEnd {
   const status = error?.response?.status
   const reason = String(error?.response?.data?.error?.message ||
     (error?.isAxiosError && !error.response ? 'no answer came back' : error?.message) || 'unknown error').replace(/\.$/, '')
   return NOT_SENT.includes(status)
     ? { kind: 'failed', text: `${saidSaved(saved)}Not sent to the device: ${reason}.`, lines: [], warnings: [] }
-    : { kind: 'unconfirmed', text: notKnown(reason, saved), lines: [], warnings: [] }
+    : { kind: 'unconfirmed', text: notKnown(reason, saved, next), lines: [], warnings: [] }
 }
 
 // A read started while the save ran.

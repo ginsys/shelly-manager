@@ -2,9 +2,43 @@
   <div class="page">
     <h1>Settings that differ</h1>
     <p data-testid="differences-intro">
-      From the last reading of each device. No device is contacted here: to read them again, press Check all devices
-      on the <router-link to="/">Devices page</router-link>.
+      From the last reading of each device. No device is contacted until you send. To read them all again, press Check
+      all devices on the <router-link to="/">Devices page</router-link>.
     </p>
+
+    <div v-if="found?.devices.length">
+      <button
+        class="btn primary"
+        data-testid="send-open"
+        :disabled="run.running.value || chosen.length === 0"
+        @click="confirming = true"
+      >
+        Send to device ({{ chosen.length }})
+      </button>
+    </div>
+    <SendConfirm v-if="confirming" :devices="chosen" @cancel="confirming = false" @send="send" />
+    <section v-if="run.rows.value.length" class="results" data-testid="send-results">
+      <div class="results-head">
+        <h2 role="status" data-testid="send-heading">{{ run.heading.value }}</h2>
+        <button
+          v-if="run.running.value"
+          class="btn"
+          data-testid="send-stop"
+          :disabled="run.stopped.value"
+          @click="run.stop"
+        >
+          Stop
+        </button>
+      </div>
+      <ul>
+        <li v-for="row in run.rows.value" :key="row.id" :data-testid="`send-row-${row.id}`">
+          <strong>{{ row.name }}</strong>: {{ row.words }}
+        </li>
+      </ul>
+      <p v-if="reloadFailed" data-testid="send-reload-failed">
+        The list could not be loaded again. Reload the page to see it.
+      </p>
+    </section>
 
     <div v-if="loading" class="state">Loading...</div>
     <ErrorState
@@ -15,7 +49,14 @@
       @retry="load"
     />
     <template v-else-if="found">
-      <DifferencesList v-if="found.devices.length" :devices="found.devices" :schemas="found.schemas" />
+      <DifferencesList
+        v-if="found.devices.length"
+        v-model:selected="selected"
+        selectable
+        :disabled="run.running.value"
+        :devices="found.devices"
+        :schemas="found.schemas"
+      />
       <p v-else-if="!found.not_compared" data-testid="differences-none">
         No device is drifted or waits for a send.
       </p>
@@ -31,6 +72,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { getDeviceDifferences, type DeviceDifferences } from '@/api/devices'
 import DifferencesList from '@/components/config/DifferencesList.vue'
+import SendConfirm from '@/components/config/SendConfirm.vue'
+import { useSendRun } from '@/components/devices/sendRun'
 import ErrorState from '@/components/shared/ErrorState.vue'
 
 const found = ref<DeviceDifferences | null>(null)
@@ -50,6 +93,29 @@ async function load() {
 }
 onMounted(load)
 
+const selected = ref<number[]>([])
+const chosen = computed(() => (found.value?.devices ?? []).filter((d) => selected.value.includes(d.id)))
+const confirming = ref(false)
+const reloadFailed = ref(false)
+
+// After a run the list is loaded in place: the old one stays where that fails.
+const run = useSendRun(async () => {
+  try {
+    found.value = await getDeviceDifferences()
+  } catch {
+    reloadFailed.value = true
+  }
+})
+
+function send() {
+  const devices = chosen.value
+  confirming.value = false
+  reloadFailed.value = false
+  // Nothing stays ticked, so that a second press never sends again to a device a person forgot.
+  selected.value = []
+  void run.start(devices)
+}
+
 const notCompared = computed(() => {
   const count = found.value?.not_compared ?? 0
   if (count === 0) return ''
@@ -65,4 +131,11 @@ h1 { font-size: 20px; margin: 0; }
 p { margin: 0; }
 .state { padding: 16px; text-align: center; color: #64748b; }
 .legend { font-size: 12px; color: #475569; }
+.btn { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; font-size: 14px; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn.primary { background: #2563eb; color: white; border-color: #2563eb; }
+.results { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; }
+.results-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+h2 { font-size: 16px; margin: 0; }
+ul { max-height: 320px; overflow-y: auto; margin: 8px 0 0; padding-left: 20px; }
 </style>

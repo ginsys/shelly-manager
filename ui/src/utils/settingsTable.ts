@@ -329,6 +329,9 @@ export function allChannelsLimit(
 
 export const isChannelLimit = (path: string) => /^relay\.relays\.\d+\.max_power$/.test(path)
 
+// The risk of a send that changes how a device joins the network.
+export const CUT_OFF = 'A wrong name, password or address cuts the device off from Shelly Manager.'
+
 // A change of one of these can cut the device off from Shelly Manager.
 export const joinsNetwork = (change: { path: string }): boolean =>
   /^wifi\.(enable|ssid|password|ipv4mode|static_ip(\..+)?)$/.test(change.path)

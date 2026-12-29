@@ -122,7 +122,7 @@ import {
   type ConfigPath,
 } from '@/utils/config-form'
 import { settingName, settingsChanges } from '@/utils/settingsChanges'
-import { allChannelsLimit, goesAlong, joinsNetwork } from '@/utils/settingsTable'
+import { allChannelsLimit, CUT_OFF, goesAlong, joinsNetwork } from '@/utils/settingsTable'
 import { notSentWhileRead, sendAnswered, sendFailed, type SendEnd } from '@/utils/sendOutcome'
 import { TemplateSaveError, type FieldError } from '@/api/templates'
 import {
@@ -335,7 +335,6 @@ const alsoSent = computed(() => {
 })
 
 // The risk of losing the device: a change of how it joins the network, or such a setting going along.
-const CUT_OFF = 'A wrong name, password or address cuts the device off from Shelly Manager.'
 const networkWarning = computed(() => {
   if (changes.value.some(joinsNetwork) || (comparisonKnown.value && along.value.joins)) {
     return `This changes how the device joins your network. ${CUT_OFF}`
