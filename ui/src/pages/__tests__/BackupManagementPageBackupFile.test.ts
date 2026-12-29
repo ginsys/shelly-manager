@@ -48,6 +48,10 @@ describe('the backup file on the backup page', () => {
   })
 
   it.each(['SQLite', 'PostgreSQL', 'MySQL'])('says what the file holds and how it comes back, on %s', async (database) => {
+    const content = { devices: 3, templates: 2, devices_only_here: 1, devices_only_in_file: 4 }
+    vi.mocked(api.post as any).mockResolvedValue({
+      data: { success: true, data: { backup_id: 'b1', name: 'nightly', valid: true, created_at: backup.created_at, content } },
+    })
     const wrapper = await page(database)
     const other = database !== 'SQLite'
 
@@ -69,6 +73,9 @@ describe('the backup file on the backup page', () => {
     expect(restore.includes('Everything in Shelly Manager is replaced by what this file holds')).toBe(other)
     expect(restore.includes('A restore is applied when the server next starts.')).toBe(!other)
     expect(restore).not.toContain('Restore is not available')
+    // A server database is checked as the window opens: the comparison is shown and Put back offered.
+    expect(restore.includes('4 devices in the file are not here')).toBe(other)
+    expect(wrapper.find('.stage-button').exists() && wrapper.get('.stage-button').text() === 'Put back').toBe(other)
     wrapper.unmount()
   })
 

@@ -4799,8 +4799,8 @@ paths:
         the backup back while the server runs: it keeps a backup of what is there, then replaces
         every table in one transaction except the list of backups and stored exports, the setup of
         new devices with what its scans found, the websocket keys and the server records. While the
-        tables are replaced, other requests answer 503, but for the health checks, the version, this
-        path and the metrics WebSocket. With `dry_run` true nothing is changed.
+        tables are replaced, other requests answer 503, but for the health checks, the version, GET
+        and POST on this path and the metrics WebSocket. With `dry_run` true nothing is changed.
       operationId: stageRestore
       security:
         - BearerAuth: []

@@ -252,7 +252,11 @@ func TestPutBack_ASettingThatIsNotPutBack(t *testing.T) {
 		t.Run(target.name, func(t *testing.T) {
 			from := openServer(t, sqliteConfig(t)).GetDB()
 			file := openBackup(t, backupFileOf(t, from))
-			live := openServer(t, target.open(t)).GetDB()
+			// Without a heartbeat, which would read the hook below while it is added.
+			opened, err := NewManagerKeepingRestore(target.open(t), testLogger(t))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = opened.Close() })
+			live := opened.GetDB()
 			sets := 0
 			failed := errors.New("made to fail")
 			require.NoError(t, live.Callback().Raw().Before("gorm:raw").Register("test:mode", func(tx *gorm.DB) {
