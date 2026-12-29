@@ -328,9 +328,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   for it. A stored backup can be checked from Backup Management (`POST /import/restore-preview`,
   the file's presence and size only), then staged (`POST /import/restore`); the server applies a
   staged restore at its next start. The page shows the staged restore with Cancel (`DELETE`) and the
-  last result (`GET /import/restore`). A database that is not SQLite answers 501 there
-  (ginsys/shelly-manager#748), and the list then has no Restore button, because a backup there has no file on the
-  server to check (ginsys/shelly-manager#1114). Export to the device was retired in favour of apply (ginsys/shelly-manager#604).
+  last result (`GET /import/restore`). With PostgreSQL or MySQL the status says `applies: now`: the
+  window checks the file as it opens, shows what it holds, and **Put back** replaces the data at once
+  (ginsys/shelly-manager#1114). Export to the device was retired in favour of apply (ginsys/shelly-manager#604).
 - **The devices page reads the whole list** in one request (`listDevices({ all: true })`) and applies
   filter, search, sort and pages in the browser, in that order (`stores/devices.ts`). Its **Saved settings**
   column reads `config_applied`, `desired_config`, `settings_check` and `check_failed` of each row
