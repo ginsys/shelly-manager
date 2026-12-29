@@ -34,13 +34,12 @@
     <p v-if="checkError" class="error" role="alert">{{ checkError }}</p>
 
     <!-- Only what the check did. What the devices are now is in the column and the line above the table. -->
+    <p v-if="someChecked" data-testid="check-ticked-result">
+      <template v-if="someChecked.found === 0">None of the ticked devices exists any more. Nothing was checked.</template>
+      <template v-else>Check of the ticked devices finished {{ outcome(someChecked) }}</template>
+    </p>
     <p v-if="lastCheck" data-testid="check-result">
-      <template v-if="lastCheck.found === 0">Last check finished {{ when(lastCheck.ended_at) }}: no devices to check.</template>
-      <template v-else>
-        Last check finished {{ when(lastCheck.ended_at) }}: {{ lastCheck.found - lastCheck.problems }} of
-        {{ devices(lastCheck.found) }} checked.
-        <template v-if="lastCheck.problems">{{ lastCheck.problems }} could not be checked.</template>
-      </template>
+      Last check{{ someChecked ? ' of all devices' : '' }} finished {{ outcome(lastCheck) }}
     </p>
 
     <template v-if="isCheck">
@@ -166,7 +165,7 @@ const checkRefused = ref(false)
 const checkError = ref('')
 
 const running = computed(() => state.value?.status === 'running')
-// The search and the check of all devices share one state: it says which of the two ran last.
+// The search and the check share one state: it says which of the two ran last.
 const isCheck = computed(() => state.value?.kind === 'check')
 const shown = computed(
   () =>
@@ -178,13 +177,33 @@ const shown = computed(
 )
 const when = (time?: string) => (time ? new Date(time).toLocaleString() : '')
 const finished = computed(() => when(state.value?.ended_at))
-// The check that just ended, or the one kept from before while a search is the last run.
-const lastCheck = computed(() => {
+interface Checked {
+  ended_at?: string
+  found: number
+  problems: number
+}
+
+// The check of the last run, where that run is a check that is done.
+const checked = computed<Checked | null>(() => {
+  const s = state.value
+  if (!s || !isCheck.value || s.status !== 'done') return null
+  return { ended_at: s.ended_at, found: s.found, problems: s.problems.length }
+})
+const someChecked = computed(() => (state.value?.some_devices ? checked.value : null))
+// The check of all devices: the one that just ended, or the one kept from before while a search or a
+// check of some devices is the last run.
+const lastCheck = computed<Checked | null>(() => {
   const s = state.value
   if (!s) return null
-  if (!isCheck.value) return s.last_check ?? null
-  return s.status === 'done' ? { ended_at: s.ended_at, found: s.found, problems: s.problems.length } : null
+  if (!isCheck.value || someChecked.value) return s.last_check ?? null
+  return checked.value
 })
+const outcome = (c: Checked) => {
+  const at = `${when(c.ended_at)}: `
+  if (c.found === 0) return `${at}no devices to check.`
+  const failed = c.problems ? ` ${c.problems} could not be checked.` : ''
+  return `${at}${c.found - c.problems} of ${devices(c.found)} checked.${failed}`
+}
 
 const switching = ref(false)
 const switchError = ref(false)
@@ -283,14 +302,15 @@ async function start() {
   }
 }
 
-async function check() {
+// check starts a check of the named devices, or of all of them.
+async function check(deviceIds?: number[]) {
   if (starting.value) return
   starting.value = true
   notUsed.value = null
   checkRefused.value = false
   checkError.value = ''
   try {
-    checkRefused.value = await startDeviceCheck()
+    checkRefused.value = await startDeviceCheck(deviceIds)
   } catch (e: any) {
     checkError.value = e?.response?.data?.error?.message || e?.message || 'The check could not be started'
   }

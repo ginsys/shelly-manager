@@ -14,6 +14,7 @@ interface StatusFields {
   ip?: string
   status?: string
   last_seen?: string
+  check_failed?: { at: string; reason: string }
 }
 
 export interface ShownStatus {
@@ -25,9 +26,15 @@ export interface ShownStatus {
 
 export function shownDeviceStatus(device: StatusFields, now: number = Date.now()): ShownStatus {
   if (device.ip === '') return { label: 'address not known', cssClass: 'stale', title: NO_ADDRESS }
+  const seen = Date.parse(device.last_seen ?? '')
+  // A check that got no answer says more than the contact before it (ginsys/shelly-manager#1169).
+  const failed = device.check_failed
+  if (failed?.reason === 'no_answer' && !(seen > Date.parse(failed.at))) {
+    const at = new Date(failed.at).toLocaleString()
+    return { label: 'no answer', cssClass: 'stale', title: `No answer to the check at ${at}` }
+  }
   const status = device.status || ''
   if (status !== 'online') return { label: status || 'unknown', cssClass: status }
-  const seen = Date.parse(device.last_seen ?? '')
   // An unreadable or zero time (the server's zero time is year 1) is older than any limit.
   if (Number.isNaN(seen) || now - seen > LAST_SEEN_FRESH_MS) {
     const when = Number.isNaN(seen) || seen < 0 ? 'never' : new Date(seen).toLocaleString()

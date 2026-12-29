@@ -41,6 +41,8 @@ export interface DeviceSearch {
   last_change?: { at: string; new: string[]; moved: { name: string; from: string; to: string }[] }
   // The last finished check of all devices.
   last_check?: { ended_at: string; found: number; problems: number }
+  // The check that is done checked some devices and not all of them.
+  some_devices?: boolean
 }
 
 export async function setSearchByItself(enabled: boolean): Promise<void> {
@@ -58,10 +60,14 @@ export async function getDeviceSearch(): Promise<DeviceSearch> {
   return res.data.data
 }
 
-// startDeviceCheck starts a check of all devices: each is read, none is written to. It answers true
-// when a search or a check was already running, so that nothing new started.
-export async function startDeviceCheck(): Promise<boolean> {
-  const res = await api.post<APIResponse<{ already_running?: boolean }>>('/devices/check')
+// startDeviceCheck starts a check of the named devices, or of all devices where none are named: each
+// is read, none is written to. It answers true when a search or a check was already running, so that
+// nothing new started.
+export async function startDeviceCheck(deviceIds?: number[]): Promise<boolean> {
+  type Answer = APIResponse<{ already_running?: boolean }>
+  const res = await (deviceIds
+    ? api.post<Answer>('/devices/check', { device_ids: deviceIds })
+    : api.post<Answer>('/devices/check'))
   if (!res.data.success) {
     throw new Error(res.data.error?.message || 'The check could not be started')
   }
