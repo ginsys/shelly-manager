@@ -28,11 +28,6 @@
           }}
         </p>
 
-        <p v-if="applyRunning" class="form-note" role="status" data-testid="bulk-apply-running">
-          An earlier apply is still running. Closing the window did not stop it. Apply Configuration
-          is off until it ends.
-        </p>
-
         <ul class="picked-devices" data-testid="bulk-picked-devices">
           <li
             v-for="d in selectedDevices"
@@ -93,13 +88,13 @@
 
           <button
             class="operation-card"
-            :disabled="selectedDevices.length === 0 || checking || applyRunning"
-            data-testid="bulk-op-apply"
-            @click="operation = 'apply'"
+            :disabled="selectedDevices.length === 0 || checking"
+            data-testid="bulk-op-send"
+            @click="sendSaved"
           >
-            <span class="operation-icon">✍️</span>
-            <h3>Apply Configuration</h3>
-            <p>Write one configuration to the selected devices</p>
+            <span class="operation-icon">📤</span>
+            <h3>Send saved settings</h3>
+            <p>See what differs on the selected devices, then send what is saved for them</p>
           </button>
         </div>
       </div>
@@ -110,7 +105,7 @@
         <form @submit.prevent="handleImport">
           <p class="form-note">
             Reads the current configuration of each selected device into the manager. Nothing is
-            written to the devices; to write a configuration to them, use Apply Configuration.
+            written to the devices; to send saved settings to them, use Send saved settings.
           </p>
 
           <div class="form-field checkbox">
@@ -217,23 +212,7 @@
           Contacting {{ contacting }} device(s). The answer arrives when every
           device has been tried.
         </p>
-        <p v-if="operation === 'apply'" class="progress-text" data-testid="bulk-apply-processing">
-          The devices are being written. Closing this window does not stop the call or undo what
-          was written. A call can last up to 5 minutes.
-        </p>
       </div>
-
-      <!-- Apply Configuration Form. Outside the chain above, so it stays mounted while the call
-           runs and a refused call returns to the confirmation with the text intact. -->
-      <BulkApplyForm
-        v-if="operation === 'apply'"
-        v-show="!isProcessing && !result"
-        ref="applyForm"
-        v-model="stopOnError"
-        :devices="selectedDevices"
-        @back="operation = null"
-        @submit="handleApply"
-      />
 
       <!-- Results -->
       <div v-if="view" class="results" data-testid="bulk-results">
@@ -284,6 +263,7 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   bulkImport,
   bulkDriftDetectEnhanced,
@@ -292,21 +272,10 @@ import {
   type BulkAnswer,
   type BulkRequest
 } from '@/api/bulk'
-import {
-  bulkApply,
-  applyViewOf,
-  isApplyResult,
-  NothingWrittenError,
-  applyRunning,
-  type BulkApplyResult
-} from '@/api/bulkApply'
 import { useError } from '@/composables/useError'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
-import BulkApplyForm from '@/components/bulk/BulkApplyForm.vue'
+import { handOver } from '@/components/devices/handOver'
 import type { SelectedDevice } from '@/stores/devices'
-
-// What a run can end in: the answer of one of the read routes, or the one of bulk-apply.
-type Answer = BulkAnswer | BulkApplyResult
 
 interface Props {
   isOpen: boolean
@@ -322,26 +291,18 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), { checking: false, removedCount: 0 })
 const emit = defineEmits<{
   close: []
-  complete: [result: Answer]
+  complete: [result: BulkAnswer]
   remove: [id: number]
 }>()
 
 const { error, setError, clearError } = useError()
 
-type Operation = 'import' | 'drift-enhanced' | 'download' | 'apply'
+type Operation = 'import' | 'drift-enhanced' | 'download'
 
 const operation = ref<Operation | null>(null)
 const isProcessing = ref(false)
-const result = ref<Answer | null>(null)
-const view = computed(() => {
-  const answer = result.value
-  if (!answer) return null
-  return isApplyResult(answer) ? applyViewOf(answer) : viewOf(answer)
-})
-
-// The apply form holds what the operator typed, which may be a secret: it is emptied when an answer
-// arrives and when the dialog closes.
-const applyForm = ref<InstanceType<typeof BulkApplyForm> | null>(null)
+const result = ref<BulkAnswer | null>(null)
+const view = computed(() => (result.value ? viewOf(result.value) : null))
 
 // The one option the routes read: after the first failed device the rest are skipped.
 const stopOnError = ref(false)
@@ -352,7 +313,6 @@ let currentRun = 0
 
 function close() {
   currentRun++
-  applyForm.value?.reset()
   operation.value = null
   isProcessing.value = false
   downloading.value = false
@@ -365,13 +325,8 @@ function close() {
 // How many devices the running call names: the live selection can change while it runs.
 const contacting = ref(0)
 
-// `ids` are the devices to name when they are not the live selection: apply names the ones the
-// operator confirmed.
-async function run(
-  call: (request: BulkRequest) => Promise<Answer>,
-  action: string,
-  ids: number[] = props.selectedDevices.map((d) => d.id)
-) {
+async function run(call: (request: BulkRequest) => Promise<BulkAnswer>, action: string) {
+  const ids = props.selectedDevices.map((d) => d.id)
   if (ids.length === 0) return
   clearError()
   const mine = ++currentRun
@@ -389,14 +344,10 @@ async function run(
     }
     result.value = answer
     isProcessing.value = false
-    applyForm.value?.reset()
     emit('complete', answer)
   } catch (e: unknown) {
     if (mine !== currentRun) return
     isProcessing.value = false
-    // After an answer that may follow writes, what was typed is forgotten, so the call cannot be sent
-    // again by a click on the same confirmation. After a refusal before any write it stays to correct.
-    if (!(e instanceof NothingWrittenError)) applyForm.value?.reset()
     // The panel names the call and how many devices it named, so a failure is not a bare error.
     setError(e, { action, resource: `${ids.length} ${ids.length === 1 ? 'device' : 'devices'}` })
   }
@@ -404,21 +355,13 @@ async function run(
 
 const handleImport = () => run(bulkImport, 'Bulk import')
 const handleDriftDetectEnhanced = () => run(bulkDriftDetectEnhanced, 'Drift report')
-// The devices are the ones the operator confirmed in the form, which can differ from the live
-// selection if the page removed a device meanwhile: a device that is gone is answered by the route.
-async function handleApply(p: { deviceIds: number[]; config: Record<string, unknown> }) {
-  // A second apply waits for the first, even one started by a dialog that was closed or unmounted.
-  if (applyRunning.value) return
-  applyRunning.value = true
-  try {
-    await run(
-      (request) => bulkApply({ ...request, config: p.config }),
-      'Bulk apply',
-      p.deviceIds
-    )
-  } finally {
-    applyRunning.value = false
-  }
+
+// The page Settings that differ shows what would change and sends on a press there: nothing is sent here.
+const router = useRouter()
+function sendSaved() {
+  handOver(props.selectedDevices)
+  close()
+  void router.push({ name: 'device-differences' })
 }
 
 function saveBlob(blob: Blob, name: string) {

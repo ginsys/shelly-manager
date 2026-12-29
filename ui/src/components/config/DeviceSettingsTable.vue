@@ -344,7 +344,7 @@ const applyWill = computed(() => {
 </script>
 
 <style scoped>
-.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; }
+.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; overflow-x: auto; }
 .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; background: #f1f5f9; border-radius: 6px; }
 .summary.differs { background: #fffbeb; color: #92400e; }
 .summary .btn { margin-left: auto; padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; font-size: 14px; }

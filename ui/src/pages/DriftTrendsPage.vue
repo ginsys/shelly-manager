@@ -110,7 +110,7 @@
         </div>
 
         <!-- Detailed Table -->
-        <div class="trends-table-container">
+        <div class="trends-table-container" tabindex="0" role="region" aria-label="Detailed Breakdown">
           <h2>Detailed Breakdown</h2>
           <table class="trends-table">
             <thead>
@@ -441,6 +441,7 @@ onMounted(() => {
   border: 1px solid #e5e7eb;
   border-radius: 8px;
   padding: 24px;
+  overflow-x: auto;
 }
 
 .trends-table-container h2 {

@@ -30,7 +30,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/devices/:id([0-9]+)/:tab(settings|history)?',
     name: 'device-detail',
     component: () => import('../pages/DevicePage.vue'),
-    meta: { title: 'Device Details', devicePage: true }
+    meta: { title: 'Device Details', devicePage: true, narrow: true }
   },
   // The addresses of the pages that are tabs now. A saved link lands on its tab, never on the device list the
   // not-found route shows.
@@ -58,14 +58,14 @@ export const routes: RouteRecordRaw[] = [
     path: '/templates/common-settings',
     name: 'template-common-settings',
     component: () => import('../pages/CommonSettingsPage.vue'),
-    meta: { title: 'Common Settings', category: 'templates' }
+    meta: { title: 'Common Settings', category: 'templates', narrow: true }
   },
 
   {
     path: '/templates/:id',
     name: 'template-detail',
     component: () => import('../pages/TemplateDetailPage.vue'),
-    meta: { title: 'Template Details', category: 'templates' }
+    meta: { title: 'Template Details', category: 'templates', narrow: true }
   },
 
   // Drift Detection
@@ -112,7 +112,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/export/:id',
     name: 'export-detail',
     component: () => import('../pages/ExportDetailPage.vue'),
-    meta: { title: 'Export Details', category: 'export' }
+    meta: { title: 'Export Details', category: 'export', narrow: true }
   },
   {
     path: '/import/history',
@@ -124,7 +124,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/import/:id',
     name: 'import-detail',
     component: () => import('../pages/ImportDetailPage.vue'),
-    meta: { title: 'Import Details', category: 'import' }
+    meta: { title: 'Import Details', category: 'import', narrow: true }
   },
 
   // The former Plugins page
@@ -143,7 +143,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/admin',
     name: 'admin',
     component: () => import('../pages/AdminSettingsPage.vue'),
-    meta: { title: 'Admin Settings' }
+    meta: { title: 'Admin Settings', narrow: true }
   },
 
   // Notifications
@@ -157,7 +157,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/notifications/channels/:id',
     name: 'notification-channel-detail',
     component: () => import('../pages/NotificationChannelDetailPage.vue'),
-    meta: { title: 'Channel Details', category: 'notifications' }
+    meta: { title: 'Channel Details', category: 'notifications', narrow: true }
   },
   {
     path: '/notifications/rules',
@@ -189,7 +189,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/provisioning/tasks/:id',
     name: 'provisioning-task-detail',
     component: () => import('../pages/ProvisioningTaskDetailPage.vue'),
-    meta: { title: 'Task Details', category: 'provisioning' }
+    meta: { title: 'Task Details', category: 'provisioning', narrow: true }
   },
   {
     path: '/provisioning/agents',

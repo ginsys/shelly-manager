@@ -34,7 +34,7 @@
           <span data-testid="count-update">Update: {{ counts.update }}</span>
           <span data-testid="count-delete">Delete: {{ counts.delete }}</span>
         </p>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Changes">
           <table>
             <thead><tr><th>Type</th><th>Resource</th><th>ID</th><th>Field</th></tr></thead>
             <tbody>

@@ -2,12 +2,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import BulkOperationsDialog from '../BulkOperationsDialog.vue'
 import { bulkImport, bulkDriftDetectEnhanced, bulkDownload } from '@/api/bulk'
-import { applyRunning, bulkApply, NothingWrittenError, OUTCOME_UNKNOWN } from '@/api/bulkApply'
+import { takeHandedOver } from '@/components/devices/handOver'
 
-vi.mock('@/api/bulkApply', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/api/bulkApply')>()
-  return { ...actual, bulkApply: vi.fn() }
-})
+const push = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 
 vi.mock('@/api/bulk', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/bulk')>()
@@ -46,8 +44,8 @@ describe('BulkOperationsDialog', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    // Module state outlives a component: a test that left a call pending must not reach the next one.
-    applyRunning.value = false
+    // Module state outlives a component.
+    takeHandedOver()
     alertSpy = vi.fn()
     vi.stubGlobal('alert', alertSpy)
   })
@@ -78,7 +76,27 @@ describe('BulkOperationsDialog', () => {
   it('offers four operations, and no Drift Detection', () => {
     const offered = open().findAll('[data-testid^="bulk-op-"]').map((card) => card.attributes('data-testid'))
 
-    expect(offered).toEqual(['bulk-op-import', 'bulk-op-drift-enhanced', 'bulk-op-download', 'bulk-op-apply'])
+    expect(offered).toEqual(['bulk-op-import', 'bulk-op-drift-enhanced', 'bulk-op-download', 'bulk-op-send'])
+  })
+
+  // ginsys/shelly-manager#1169: saved settings are sent from Settings that differ; no form for typed JSON.
+  it('hands exactly the picked devices to Settings that differ, and calls nothing', async () => {
+    const wrapper = open()
+
+    await byId(wrapper, 'bulk-op-send').trigger('click')
+
+    expect(takeHandedOver()).toEqual(picked)
+    expect(push).toHaveBeenCalledWith({ name: 'device-differences' })
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    expect([bulkImport, bulkDriftDetectEnhanced, bulkDownload].map((call) => vi.mocked(call).mock.calls.length)).toEqual([0, 0, 0])
+  })
+
+  it('names that card as the way to write, in the import form', async () => {
+    const wrapper = open()
+
+    await byId(wrapper, 'bulk-op-import').trigger('click')
+
+    expect(wrapper.text()).toContain('to send saved settings to them, use Send saved settings.')
   })
 
   it('asks the page to drop a device when its remove control is pressed', async () => {
@@ -178,7 +196,7 @@ describe('BulkOperationsDialog', () => {
     expect(byId(wrapper, 'bulk-op-import').attributes('disabled')).toBeDefined()
     expect(byId(wrapper, 'bulk-op-drift-enhanced').attributes('disabled')).toBeDefined()
     expect(byId(wrapper, 'bulk-op-download').attributes('disabled')).toBeDefined()
-    expect(byId(wrapper, 'bulk-op-apply').attributes('disabled')).toBeDefined()
+    expect(byId(wrapper, 'bulk-op-send').attributes('disabled')).toBeDefined()
 
     await byId(wrapper, 'bulk-op-import').trigger('click')
     expect(bulkImport).not.toHaveBeenCalled()
@@ -219,7 +237,7 @@ describe('BulkOperationsDialog', () => {
       'bulk-op-import',
       'bulk-op-drift-enhanced',
       'bulk-op-download',
-      'bulk-op-apply'
+      'bulk-op-send'
     ]
 
     it('says how many devices it is checking and offers no operation yet', () => {
@@ -461,289 +479,6 @@ describe('BulkOperationsDialog', () => {
       await byId(wrapper, 'bulk-op-download').trigger('click')
       expect(byId(wrapper, 'bulk-download-submit').exists()).toBe(true)
       expect(byId(wrapper, 'bulk-download-saved').exists()).toBe(false)
-    })
-  })
-
-  describe('apply configuration', () => {
-    const applyAnswer = {
-      total: 2,
-      applied: 1,
-      pending: 0,
-      unconfirmed: 0,
-      refused: 0,
-      failed: 1,
-      skipped: 0,
-      results: [
-        { device_id: 4, device_name: 'Kitchen', device_ip: '10.0.0.4', status: 'applied', stored: true, requires_reboot: false },
-        {
-          device_id: 9,
-          device_name: 'Garage',
-          device_ip: '10.0.0.9',
-          status: 'failed',
-          stored: true,
-          reason: 'the apply did not end in a verified, recorded write; the new settings are stored',
-          failures: ['wifi.sta.pass'],
-          requires_reboot: false
-        }
-      ]
-    }
-
-    // The form stays mounted while the call runs and is hidden with v-show, which sets display on its root.
-    const shown = (w: ReturnType<typeof mount>, id: string) =>
-      (byId(w, id).element as HTMLElement).style.display !== 'none'
-
-    // Opens the card and reviews the typed JSON, leaving the dialog on the confirmation.
-    async function confirmation(text = '{"name":"New","wifi":{"sta":{"pass":"s3cret"}}}', devices = picked) {
-      const wrapper = open(devices)
-      await byId(wrapper, 'bulk-op-apply').trigger('click')
-      await byId(wrapper, 'bulk-apply-json').setValue(text)
-      await wrapper.find('form').trigger('submit')
-      return wrapper
-    }
-
-    it('opens a form for the card, with the typed text and no call yet', async () => {
-      const wrapper = open()
-
-      await byId(wrapper, 'bulk-op-apply').trigger('click')
-
-      expect(shown(wrapper, 'bulk-apply-form')).toBe(true)
-      expect(bulkApply).not.toHaveBeenCalled()
-    })
-
-    it('shows the exact devices and JSON before anything is sent', async () => {
-      const wrapper = await confirmation()
-
-      expect(byId(wrapper, 'bulk-apply-confirm-devices').text()).toContain('Kitchen')
-      expect(byId(wrapper, 'bulk-apply-confirm-devices').text()).toContain('Garage')
-      expect(byId(wrapper, 'bulk-apply-confirm-json').text()).toBe(
-        JSON.stringify({ name: 'New', wifi: { sta: { pass: 's3cret' } } }, null, 2)
-      )
-      expect(bulkApply).not.toHaveBeenCalled()
-    })
-
-    it('sends invalid JSON nowhere', async () => {
-      const wrapper = await confirmation('{ nope')
-
-      expect(byId(wrapper, 'bulk-apply-problem').exists()).toBe(true)
-      expect(bulkApply).not.toHaveBeenCalled()
-    })
-
-    it('calls the route once with the confirmed ids, the confirmed JSON and the stop flag', async () => {
-      vi.mocked(bulkApply).mockResolvedValue(applyAnswer as any)
-      const wrapper = open()
-      await byId(wrapper, 'bulk-op-apply').trigger('click')
-      await byId(wrapper, 'bulk-apply-stop-on-error').setValue(true)
-      await byId(wrapper, 'bulk-apply-json').setValue('{"name":"New"}')
-      await wrapper.find('form').trigger('submit')
-
-      await byId(wrapper, 'bulk-apply-submit').trigger('click')
-      await flushPromises()
-
-      expect(bulkApply).toHaveBeenCalledTimes(1)
-      expect(bulkApply).toHaveBeenCalledWith({
-        device_ids: [4, 9],
-        config: { name: 'New' },
-        options: { stop_on_error: true }
-      })
-    })
-
-    it('sends the devices that were confirmed even when the page removed one meanwhile', async () => {
-      vi.mocked(bulkApply).mockResolvedValue(applyAnswer as any)
-      const wrapper = await confirmation('{"name":"New"}')
-
-      await wrapper.setProps({ selectedDevices: [picked[0]] })
-      await byId(wrapper, 'bulk-apply-submit').trigger('click')
-      await flushPromises()
-
-      expect(vi.mocked(bulkApply).mock.calls[0][0].device_ids).toEqual([4, 9])
-    })
-
-    it('shows what happened to each device, tells the page and forgets the typed secret', async () => {
-      vi.mocked(bulkApply).mockResolvedValue(applyAnswer as any)
-      const wrapper = await confirmation()
-
-      await byId(wrapper, 'bulk-apply-submit').trigger('click')
-      await flushPromises()
-
-      const results = byId(wrapper, 'bulk-results').text()
-      expect(results).toContain('Kitchen')
-      expect(results).toContain('Written to the device and read back equal.')
-      expect(results).toContain('The write did not end in a verified, recorded result: check the device.')
-      expect(results).toContain('The new settings are stored.')
-      expect(results).toContain('Settings: wifi.sta.pass.')
-      expect(wrapper.emitted('complete')).toHaveLength(1)
-      // The typed secret is in no part of the dialog any more.
-      expect(wrapper.html()).not.toContain('s3cret')
-    })
-
-    it('says the call cannot be stopped by closing the window while it runs', async () => {
-      vi.mocked(bulkApply).mockReturnValue(new Promise(() => {}) as any)
-      const wrapper = await confirmation('{"name":"New"}')
-
-      await byId(wrapper, 'bulk-apply-submit').trigger('click')
-
-      expect(byId(wrapper, 'bulk-apply-processing').text()).toContain('does not stop the call')
-      expect(shown(wrapper, 'bulk-apply-form')).toBe(false)
-    })
-
-    it('returns to the confirmation with the text intact after a refusal before any write', async () => {
-      vi.mocked(bulkApply).mockRejectedValue(
-        new NothingWrittenError('bulk-apply takes at most 10 devices, got 11. Nothing was written.')
-      )
-      const wrapper = await confirmation('{"name":"New"}')
-
-      await byId(wrapper, 'bulk-apply-submit').trigger('click')
-      await flushPromises()
-
-      expect(byId(wrapper, 'bulk-error').text()).toContain('Nothing was written.')
-      expect(shown(wrapper, 'bulk-apply-form')).toBe(true)
-      expect(byId(wrapper, 'bulk-apply-confirm').exists()).toBe(true)
-      expect(byId(wrapper, 'bulk-apply-confirm-json').text()).toContain('"name": "New"')
-      expect(wrapper.emitted('complete')).toBeUndefined()
-    })
-
-    // After an outcome that may follow writes the form is emptied: a click on the same confirmation
-    // cannot repeat the writes, and the typed secret does not stay in the dialog.
-    it('says an unknown outcome, never "failed", and forgets the typed text', async () => {
-      vi.mocked(bulkApply).mockRejectedValue(new Error(OUTCOME_UNKNOWN))
-      const wrapper = await confirmation('{"wifi":{"pass":"s3cret"}}')
-
-      await byId(wrapper, 'bulk-apply-submit').trigger('click')
-      await flushPromises()
-
-      const message = byId(wrapper, 'bulk-error').text()
-      expect(message).toContain('Check each device before sending again.')
-      expect(message).not.toMatch(/nothing was written/i)
-      expect(byId(wrapper, 'bulk-apply-confirm').exists()).toBe(false)
-      expect((byId(wrapper, 'bulk-apply-json').element as HTMLTextAreaElement).value).toBe('')
-      expect(wrapper.html()).not.toContain('s3cret')
-      expect(bulkApply).toHaveBeenCalledTimes(1)
-    })
-
-    // Closing does not stop the call, so a reopened dialog must not start a second one on the same devices.
-    it('offers no second apply while an earlier one is still running, even after close and reopen', async () => {
-      let answer!: (value: unknown) => void
-      vi.mocked(bulkApply).mockReturnValue(new Promise((resolve) => (answer = resolve)) as any)
-      const wrapper = await confirmation('{"name":"New"}')
-      await byId(wrapper, 'bulk-apply-submit').trigger('click')
-
-      await byId(wrapper, 'bulk-close').trigger('click')
-      await wrapper.setProps({ isOpen: true })
-
-      expect(byId(wrapper, 'bulk-apply-running').text()).toContain('still running')
-      expect(byId(wrapper, 'bulk-op-apply').attributes('disabled')).toBeDefined()
-      await byId(wrapper, 'bulk-op-apply').trigger('click')
-      expect(byId(wrapper, 'bulk-apply-form').exists()).toBe(false)
-      expect(bulkApply).toHaveBeenCalledTimes(1)
-
-      answer(applyAnswer)
-      await flushPromises()
-
-      expect(byId(wrapper, 'bulk-apply-running').exists()).toBe(false)
-      expect(byId(wrapper, 'bulk-op-apply').attributes('disabled')).toBeUndefined()
-    })
-
-    // Leaving the page unmounts the dialog; a dialog mounted again meanwhile is a new component.
-    it('offers no second apply to a dialog mounted again while the first call still runs', async () => {
-      let answer!: (value: unknown) => void
-      vi.mocked(bulkApply).mockReturnValue(new Promise((resolve) => (answer = resolve)) as any)
-      const first = await confirmation('{"name":"New"}')
-      await byId(first, 'bulk-apply-submit').trigger('click')
-
-      first.unmount()
-      const second = open()
-
-      expect(byId(second, 'bulk-apply-running').exists()).toBe(true)
-      expect(byId(second, 'bulk-op-apply').attributes('disabled')).toBeDefined()
-      expect(bulkApply).toHaveBeenCalledTimes(1)
-
-      answer(applyAnswer)
-      await flushPromises()
-
-      expect(byId(second, 'bulk-apply-running').exists()).toBe(false)
-      expect(byId(second, 'bulk-op-apply').attributes('disabled')).toBeUndefined()
-    })
-
-    it('offers apply again after a call that failed to answer', async () => {
-      vi.mocked(bulkApply).mockRejectedValue(new Error(OUTCOME_UNKNOWN))
-      const wrapper = await confirmation('{"name":"New"}')
-      await byId(wrapper, 'bulk-apply-submit').trigger('click')
-      await flushPromises()
-
-      await byId(wrapper, 'bulk-apply-back').trigger('click')
-
-      expect(byId(wrapper, 'bulk-apply-running').exists()).toBe(false)
-      expect(byId(wrapper, 'bulk-op-apply').attributes('disabled')).toBeUndefined()
-    })
-
-    it('forgets the typed text when the dialog is closed, and opens empty again', async () => {
-      const wrapper = await confirmation('{"wifi":{"pass":"s3cret"}}')
-
-      await byId(wrapper, 'bulk-close').trigger('click')
-      await wrapper.setProps({ isOpen: true })
-      await byId(wrapper, 'bulk-op-apply').trigger('click')
-
-      expect((byId(wrapper, 'bulk-apply-json').element as HTMLTextAreaElement).value).toBe('')
-      expect(byId(wrapper, 'bulk-apply-confirm').exists()).toBe(false)
-      expect(wrapper.html()).not.toContain('s3cret')
-    })
-
-    it('still tells the page when the dialog was closed while the call ran', async () => {
-      let answer!: (value: unknown) => void
-      vi.mocked(bulkApply).mockReturnValue(new Promise((resolve) => (answer = resolve)) as any)
-      const wrapper = await confirmation('{"name":"New"}')
-      await byId(wrapper, 'bulk-apply-submit').trigger('click')
-
-      await byId(wrapper, 'bulk-close').trigger('click')
-      answer(applyAnswer)
-      await flushPromises()
-
-      expect(wrapper.emitted('complete')).toHaveLength(1)
-      expect(byId(wrapper, 'bulk-results').exists()).toBe(false)
-    })
-
-    // The operator confirmed these devices: an emptied live selection neither drops the click silently
-    // nor changes what was confirmed.
-    it('sends the confirmed devices when the live selection emptied after the review', async () => {
-      vi.mocked(bulkApply).mockResolvedValue(applyAnswer as any)
-      const wrapper = await confirmation('{"name":"New"}')
-
-      await wrapper.setProps({ selectedDevices: [] })
-      await byId(wrapper, 'bulk-apply-submit').trigger('click')
-      await flushPromises()
-
-      expect(bulkApply).toHaveBeenCalledTimes(1)
-      expect(vi.mocked(bulkApply).mock.calls[0][0].device_ids).toEqual([4, 9])
-      expect(byId(wrapper, 'bulk-results').exists()).toBe(true)
-    })
-
-    it('says how many devices the call names, not how many are selected now', async () => {
-      vi.mocked(bulkApply).mockReturnValue(new Promise(() => {}) as any)
-      const wrapper = await confirmation('{"name":"New"}')
-
-      await wrapper.setProps({ selectedDevices: [] })
-      await byId(wrapper, 'bulk-apply-submit').trigger('click')
-
-      expect(wrapper.text()).toContain('Contacting 2 device(s)')
-    })
-
-    it('goes Back to the operation cards', async () => {
-      const wrapper = open()
-      await byId(wrapper, 'bulk-op-apply').trigger('click')
-
-      await byId(wrapper, 'bulk-apply-back').trigger('click')
-
-      expect(byId(wrapper, 'bulk-op-apply').exists()).toBe(true)
-      expect(byId(wrapper, 'bulk-apply-form').exists()).toBe(false)
-    })
-
-    it('says in the import form that apply is the way to write, not the device page', async () => {
-      const wrapper = open()
-
-      await byId(wrapper, 'bulk-op-import').trigger('click')
-
-      expect(wrapper.text()).toContain('use Apply Configuration')
-      expect(wrapper.text()).not.toContain("apply it from that device's page")
     })
   })
 

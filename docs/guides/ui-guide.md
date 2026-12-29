@@ -129,6 +129,10 @@ confirmation names the devices. It also names those where a listed line changes 
 those where nothing could be compared. Each device gets what is saved for it at that moment and that it has, not only
 the lines on the page, a saved Wi-Fi password included.
 
+**Send saved settings**, under **Bulk Operations** on the Devices page, opens this page and sends nothing. The devices
+you ticked there are ticked here where this page lists them; the others are named above the list. A reload of the page
+ticks nothing.
+
 The devices are sent to one after another, and each is read again after its send. A device that did not answer and
 got nothing is not read, and neither is one whose send the server refuses for its request limit or the admin key. A box
 above the list says what came of each. A device that is being read or sent to is left out. **Stop** lets the current device finish and starts no

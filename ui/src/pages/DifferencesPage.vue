@@ -5,6 +5,7 @@
       From the last reading of each device. No device is contacted until you send. To read them all again, press Check
       all devices on the <router-link to="/">Devices page</router-link>.
     </p>
+    <p v-if="nothing" data-testid="differences-nothing">{{ nothing }}</p>
 
     <div v-if="found?.devices.length">
       <button
@@ -74,17 +75,36 @@ import { getDeviceDifferences, type DeviceDifferences } from '@/api/devices'
 import DifferencesList from '@/components/config/DifferencesList.vue'
 import SendConfirm from '@/components/config/SendConfirm.vue'
 import { useSendRun } from '@/components/devices/sendRun'
+import { takeHandedOver } from '@/components/devices/handOver'
 import ErrorState from '@/components/shared/ErrorState.vue'
 
 const found = ref<DeviceDifferences | null>(null)
 const loading = ref(true)
 const error = ref('')
 
+const selected = ref<number[]>([])
+
+// Ticked on the Devices page: ticked here on the first list that loads, and named where it lists them not.
+let handed = takeHandedOver()
+const nothing = ref('')
+
+function tickHanded(listed: number[]) {
+  selected.value = handed.map((d) => d.id)
+  const names = handed.filter((d) => !listed.includes(d.id)).map((d) => d.name || `Device ${d.id}`)
+  handed = []
+  if (names.length === 0) return
+  const why = names.length === 1
+    ? 'it has no saved settings, or it was sent and no difference is known.'
+    : 'each has no saved settings, or was sent and no difference is known.'
+  nothing.value = `Nothing to send to ${names.join(', ')}: ${why}`
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
     found.value = await getDeviceDifferences()
+    tickHanded(found.value.devices.map((d) => d.id))
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -93,7 +113,6 @@ async function load() {
 }
 onMounted(load)
 
-const selected = ref<number[]>([])
 const chosen = computed(() => (found.value?.devices ?? []).filter((d) => selected.value.includes(d.id)))
 const confirming = ref(false)
 const reloadFailed = ref(false)
