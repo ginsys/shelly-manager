@@ -3,7 +3,10 @@
     <h2>{{ group.title }}</h2>
     <p class="words">{{ group.words }}</p>
     <article v-for="d in group.devices" :key="d.id" class="card" :data-testid="`differences-device-${d.id}`">
-      <h3><router-link :to="`/devices/${d.id}/settings`" class="rowlink">{{ d.name || `Device ${d.id}` }}</router-link></h3>
+      <h3>
+        <template v-if="d.gone">{{ d.name || `Device ${d.id}` }} (deleted since this run)</template>
+        <router-link v-else :to="`/devices/${d.id}/settings`" class="rowlink">{{ d.name || `Device ${d.id}` }}</router-link>
+      </h3>
       <p v-if="d.read_at" class="small">Read {{ ageOf(d.read_at) }}{{ d.before_send ? ', before the last send.' : '' }}</p>
       <p v-if="d.reason">{{ d.reason }}</p>
       <p v-else-if="!d.read_at">No reading of this device is stored, so nothing is compared.</p>
@@ -39,6 +42,7 @@ const props = defineProps<{
 }>()
 
 const KINDS = [
+  { kind: 'run', title: 'Drifted', words: 'At this run the device had something else than the saved settings.' },
   { kind: 'drifted', title: 'Drifted', words: 'The device has something else than what was sent to it.' },
   {
     kind: 'not_sent',

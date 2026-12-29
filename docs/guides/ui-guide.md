@@ -132,6 +132,15 @@ what is set here and what its last reading holds, for the settings that differ. 
 cannot be compared says why, with the age of its stored reading where there is one. A reading from before the last send
 is marked as that. The page reads no device.
 
+#### What a drift schedule run found
+
+**Recent runs** on a card of **Drift → Schedules** lists the runs of that schedule. A completed run says what it found:
+how many devices were in sync, drifted, could not be checked, have no saved settings or were left out by the time limit.
+
+**Show devices** opens a run that has drifted devices or devices that could not be checked. It lists, under the names
+they had then, the settings that differed and why a device could not be checked. It shows that run, not how the devices
+are now: **Settings that differ** does that. A device deleted since the run has no link.
+
 #### Check all devices
 
 **Check all devices** on the Devices page reads every device in the list once, five at a time. Where saved settings

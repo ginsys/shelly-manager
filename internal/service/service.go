@@ -1559,8 +1559,13 @@ func (s *ShellyService) ToggleDriftSchedule(scheduleID uint) (*configuration.Dri
 }
 
 // GetDriftScheduleRuns returns the newest runs of a drift detection schedule, without their results
-func (s *ShellyService) GetDriftScheduleRuns(scheduleID uint, limit int) ([]configuration.DriftDetectionRun, error) {
+func (s *ShellyService) GetDriftScheduleRuns(scheduleID uint, limit int) ([]configuration.DriftRunSummary, error) {
 	return s.ConfigSvc.ListDriftScheduleRuns(scheduleID, limit)
+}
+
+// GetDriftScheduleRun returns one run of a drift detection schedule with what it found
+func (s *ShellyService) GetDriftScheduleRun(scheduleID, runID uint) (*configuration.DriftRunDetail, error) {
+	return s.ConfigSvc.GetDriftScheduleRun(scheduleID, runID)
 }
 
 // DeleteDriftSchedule removes a drift detection schedule with its device list and runs

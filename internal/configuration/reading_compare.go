@@ -468,11 +468,7 @@ func (l *ComparisonLine) name(items map[string]listItem) {
 func (c *KeptComparison) listSet(desired *DeviceConfiguration, state string, sources map[string]string) {
 	result := &CompareResult{}
 	NewConfigComparator().listDeviceOnly(reflect.ValueOf(desired), "", result)
-	// Listed from the top, every path starts with the dot that joins it to nothing.
-	items := map[string]listItem{}
-	for path, item := range result.items {
-		items[strings.TrimPrefix(path, ".")] = item
-	}
+	items := listItems(desired)
 	for _, value := range result.values {
 		line := ComparisonLine{Path: strings.TrimPrefix(value.path, "."), State: state, Set: value.actual}
 		line.name(items)

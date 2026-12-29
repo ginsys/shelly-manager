@@ -100,12 +100,28 @@
                 <tr><th>Started</th><th>Status</th><th>Duration</th><th>Error</th></tr>
               </thead>
               <tbody>
-                <tr v-for="run in runsOf(schedule.id).runs" :key="run.id" class="run-row">
-                  <td>{{ formatDate(run.started_at) }}</td>
-                  <td>{{ run.status }}</td>
-                  <td>{{ formatDuration(run.duration) }}</td>
-                  <td>{{ run.error || '' }}</td>
-                </tr>
+                <template v-for="run in runsOf(schedule.id).runs" :key="run.id">
+                  <tr class="run-row">
+                    <td>{{ formatDate(run.started_at) }}</td>
+                    <td>
+                      <span class="run-words">{{ statusWords(run) }}</span>
+                      <button
+                        v-if="run.counts && run.counts.drifted + run.counts.errors > 0"
+                        class="btn-icon show-run"
+                        :aria-expanded="openRuns.has(run.id)"
+                        :data-testid="`run-show-${run.id}`"
+                        @click="toggleRun(run.id)"
+                      >
+                        {{ openRuns.has(run.id) ? 'Hide devices' : 'Show devices' }}
+                      </button>
+                    </td>
+                    <td>{{ formatDuration(run.duration) }}</td>
+                    <td>{{ run.error || '' }}</td>
+                  </tr>
+                  <tr v-if="openRuns.has(run.id)">
+                    <td colspan="4"><RunResult :schedule-id="schedule.id" :run-id="run.id" /></td>
+                  </tr>
+                </template>
               </tbody>
             </table>
           </div>
@@ -129,6 +145,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { useDriftStore } from '@/stores/drift'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import ScheduleForm from '@/components/drift/ScheduleForm.vue'
+import RunResult from '@/components/drift/RunResult.vue'
 import { usePageError } from '@/composables/useNotice'
 import { listDevices } from '@/api/devices'
 import type { DriftSchedule, DriftRun } from '@/api/drift'
@@ -254,6 +271,27 @@ async function toggleRuns(id: number) {
     runStates[id] = { open: true, loading: false, error: '', runs: [] }
   }
   await loadRuns(id)
+}
+
+// The runs whose devices are shown.
+const openRuns = reactive(new Set<number>())
+
+function toggleRun(id: number) {
+  if (!openRuns.delete(id)) openRuns.add(id)
+}
+
+// A completed run says what it found: one that could not check a device must not read as all well.
+function statusWords(run: DriftRun): string {
+  const counts = run.counts
+  if (run.status !== 'completed' || !counts) return run.status
+  const found = [
+    counts.in_sync ? `${counts.in_sync} in sync` : '',
+    counts.drifted ? `${counts.drifted} drifted` : '',
+    counts.errors ? `${counts.errors} could not be checked` : '',
+    counts.no_settings ? `${counts.no_settings} without saved settings` : '',
+    counts.time_limit ? `${counts.time_limit} left out (time limit)` : '',
+  ].filter(Boolean)
+  return `Completed: ${found.join(', ') || 'no devices'}`
 }
 
 // A run's duration comes in nanoseconds.
@@ -493,6 +531,10 @@ onMounted(async () => {
   padding: 6px 8px;
   text-align: left;
   border-bottom: 1px solid #f1f5f9;
+}
+
+.show-run {
+  margin-left: 8px;
 }
 
 .runs-table th {

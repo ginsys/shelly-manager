@@ -8,6 +8,7 @@ import {
   updateDriftSchedule,
   toggleDriftSchedule,
   listDriftScheduleRuns,
+  getDriftScheduleRun,
   getDriftSchedulerStatus,
   getDriftReports,
   getDriftTrends,
@@ -141,6 +142,10 @@ export const useDriftStore = defineStore('drift', () => {
     return listDriftScheduleRuns(id, limit)
   }
 
+  async function fetchRun(scheduleId: number | string, runId: number) {
+    return getDriftScheduleRun(scheduleId, runId)
+  }
+
   async function fetchReports(limit = 50, deviceId?: number, reportType?: string) {
     loading.value = true
     error.value = null
@@ -231,6 +236,7 @@ export const useDriftStore = defineStore('drift', () => {
     update,
     toggle,
     fetchRuns,
+    fetchRun,
     fetchReports,
     fetchTrends,
     resolveTrend,

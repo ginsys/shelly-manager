@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/netip"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
@@ -372,17 +371,10 @@ func (s *ShellyService) readDeviceSettings(id uint, logins []deviceLogin) (*conf
 		reason = database.ProblemLoginRefused
 	case shelly.IsAuthError(err):
 		reason = database.ProblemLoginNeeded
-	case shelly.IsUnanswered(err), unreachable(err):
+	case shelly.IsNoAnswer(err):
 		reason = database.ProblemNoAnswer
 	}
 	return nil, reason, err
-}
-
-// unreachable reports that no device could be reached at the address: a device without power mostly
-// ends so, before any deadline does.
-func unreachable(err error) bool {
-	return errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EHOSTDOWN) ||
-		errors.Is(err, syscall.ENETUNREACH)
 }
 
 // storeReadFirmware stores the firmware version that a reading holds, in the form a search stores,

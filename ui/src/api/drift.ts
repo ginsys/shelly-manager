@@ -1,6 +1,8 @@
 import api from './client'
 import { errorEnvelopeDetails, errorEnvelopeMessage } from './errorBody'
 import type { APIResponse, Metadata } from './types'
+import type { DifferingDevice } from './devices'
+import type { ConfigSchema } from './typedConfig'
 
 // Backend uses snake_case; these interfaces mirror `internal/configuration/models.go`.
 
@@ -53,6 +55,43 @@ export interface DriftRun {
   duration?: number | null
   error?: string
   created_at: string
+  // What the run found, in numbers. Absent where the run stored no result.
+  counts?: DriftRunCounts
+}
+
+export interface DriftRunCounts {
+  total: number
+  in_sync: number
+  drifted: number
+  // Devices that could not be checked.
+  errors: number
+  no_settings: number
+  time_limit: number
+}
+
+export type DriftRunFailure =
+  | 'login_needed'
+  | 'stored_login_refused'
+  | 'no_answer'
+  | 'read_failed'
+  | 'other_device'
+  | 'device_removed'
+
+// One run with what it found. `gone`: no record stands for that device any more.
+export interface DriftRunDetail extends DriftRun {
+  devices: DifferingDevice[]
+  unchecked: Array<{ id: number; name: string; reason: DriftRunFailure; gone?: boolean }>
+  schemas: Record<string, ConfigSchema>
+}
+
+export async function getDriftScheduleRun(scheduleId: number | string, runId: number): Promise<DriftRunDetail> {
+  const res = await api
+    .get<APIResponse<DriftRunDetail>>(`/config/drift-schedules/${scheduleId}/runs/${runId}`)
+    .catch(throwServerReason)
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error?.message || 'Failed to load the run of the drift schedule')
+  }
+  return res.data.data
 }
 
 // Aggregate report (summary + devices + recommendations). Backend model;

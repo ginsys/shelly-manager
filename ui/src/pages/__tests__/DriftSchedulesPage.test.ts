@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { defineComponent, h } from 'vue'
 import { createTestingPinia } from '@pinia/testing'
 import DriftSchedulesPage from '../DriftSchedulesPage.vue'
 import { useDriftStore } from '@/stores/drift'
-import type { DriftSchedule, DriftRun } from '@/api/drift'
+import type { DriftSchedule, DriftRun, DriftRunDetail } from '@/api/drift'
 import { listDevices } from '@/api/devices'
 
 vi.mock('@/api/devices', () => ({
@@ -34,6 +35,14 @@ interface MountOptions {
   toggling?: number[]
 }
 
+// A span: the test setup replaces every <a> element with a fake that holds no children.
+const RouterLinkStub = defineComponent({
+  props: { to: { type: String, required: true } },
+  setup(props, { slots }) {
+    return () => h('span', { 'data-to': props.to }, slots.default?.())
+  }
+})
+
 function mountPage({
   schedulerEnabled = true,
   statusFails = false,
@@ -49,7 +58,7 @@ function mountPage({
   if (statusFails) {
     vi.mocked(useDriftStore(pinia).fetchSchedulerStatus).mockRejectedValue(new Error('status is down'))
   }
-  return mount(DriftSchedulesPage, { global: { plugins: [pinia] } })
+  return mount(DriftSchedulesPage, { global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } } })
 }
 
 describe('DriftSchedulesPage', () => {
@@ -327,6 +336,105 @@ describe('DriftSchedulesPage', () => {
       await flushPromises()
       expect(store.fetchRuns).toHaveBeenCalledTimes(2)
       expect(wrapper.findAll('[data-testid="runs-1"] .run-row')).toHaveLength(3)
+    })
+  })
+
+  describe('what a run found', () => {
+    const counted: DriftRun = {
+      id: 20, schedule_id: 1, status: 'completed', started_at: '2026-07-02T03:00:00Z', duration: 1_000_000, created_at: 'x',
+      counts: { total: 15, in_sync: 8, drifted: 2, errors: 1, no_settings: 3, time_limit: 1 }
+    }
+    const clean: DriftRun = {
+      ...counted, id: 19, counts: { total: 2, in_sync: 2, drifted: 0, errors: 0, no_settings: 0, time_limit: 0 }
+    }
+    const empty: DriftRun = {
+      ...counted, id: 18, counts: { total: 0, in_sync: 0, drifted: 0, errors: 0, no_settings: 0, time_limit: 0 }
+    }
+    const drifted = (id: number, name: string, gone?: boolean) => ({
+      id, name, gone, kind: 'run' as const, read_at: '2026-07-02T03:00:00Z', differs: 1, schema: '/0',
+      lines: [{ path: 'system.device.name', state: 'differs' as const, set: 'tv-office', device: 'desk-old' }]
+    })
+    const detail: DriftRunDetail = {
+      ...counted,
+      devices: [drifted(2, 'Desk plug'), drifted(5, 'Hall lamp', true)],
+      unchecked: [
+        { id: 3, name: 'Shed relay', reason: 'no_answer' },
+        { id: 6, name: 'Attic light', reason: 'other_device' },
+        { id: 7, name: 'Porch plug', reason: 'device_removed', gone: true }
+      ],
+      schemas: {}
+    }
+
+    async function openRuns(list: DriftRun[]) {
+      const wrapper = mountPage()
+      await flushPromises()
+      vi.mocked(useDriftStore().fetchRuns).mockResolvedValue(list)
+      await wrapper.find('[data-testid="runs-toggle-1"]').trigger('click')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('says in the list what each run found, and leaves out what it found none of', async () => {
+      const wrapper = await openRuns([counted, clean, empty])
+      const rows = wrapper.findAll('[data-testid="runs-1"] .run-words').map(r => r.text())
+      expect(rows).toEqual([
+        'Completed: 8 in sync, 2 drifted, 1 could not be checked, 3 without saved settings, 1 left out (time limit)',
+        'Completed: 2 in sync',
+        'Completed: no devices'
+      ])
+      expect(wrapper.find('[data-testid="run-show-19"]').exists()).toBe(false)
+    })
+
+    it('opens a run with the devices that drifted and those that could not be checked', async () => {
+      const wrapper = await openRuns([counted])
+      vi.mocked(useDriftStore().fetchRun).mockResolvedValue(detail)
+      const show = wrapper.find('[data-testid="run-show-20"]')
+      expect(show.text()).toBe('Show devices')
+      await show.trigger('click')
+      await flushPromises()
+
+      expect(useDriftStore().fetchRun).toHaveBeenCalledWith(1, 20)
+      const panel = wrapper.find('[data-testid="run-result-20"]')
+      expect(panel.text()).toContain('What this run found. For how the devices are now, see Settings that differ.')
+      expect(panel.text()).toContain('At this run the device had something else than the saved settings.')
+      const desk = panel.find('[data-testid="differences-device-2"]')
+      expect(desk.text()).toContain('tv-office')
+      expect(desk.text()).toContain('desk-old')
+      const unchecked = panel.findAll('[data-testid="run-unchecked"] li').map(li => li.text())
+      expect(unchecked).toEqual([
+        'Shed relay: No answer',
+        'Attic light: Another device answers at its address, or it does not say which device it is.',
+        'Porch plug (deleted since this run): This device was removed.'
+      ])
+      expect(show.text()).toBe('Hide devices')
+    })
+
+    it('links no device that was deleted since the run, and keeps its rows', async () => {
+      const wrapper = await openRuns([counted])
+      vi.mocked(useDriftStore().fetchRun).mockResolvedValue(detail)
+      await wrapper.find('[data-testid="run-show-20"]').trigger('click')
+      await flushPromises()
+
+      const gone = wrapper.find('[data-testid="differences-device-5"]')
+      expect(gone.find('h3').text()).toBe('Hall lamp (deleted since this run)')
+      expect(gone.find('h3').findComponent(RouterLinkStub).exists()).toBe(false)
+      expect(gone.text()).toContain('desk-old')
+      expect(wrapper.find('[data-testid="differences-device-2"] h3').findComponent(RouterLinkStub).exists()).toBe(true)
+      const porch = wrapper.findAll('[data-testid="run-unchecked"] li')[2]
+      expect(porch.findComponent(RouterLinkStub).exists()).toBe(false)
+    })
+
+    it('shows a failed read of a run with a retry that reads again', async () => {
+      const wrapper = await openRuns([counted])
+      vi.mocked(useDriftStore().fetchRun).mockRejectedValueOnce(new Error('run is down')).mockResolvedValueOnce(detail)
+      await wrapper.find('[data-testid="run-show-20"]').trigger('click')
+      await flushPromises()
+      const panel = wrapper.find('[data-testid="run-result-20"]')
+      expect(panel.find('[role="alert"]').text()).toContain('The run could not be loaded: run is down')
+
+      await panel.find('[role="alert"] button').trigger('click')
+      await flushPromises()
+      expect(panel.text()).toContain('Shed relay')
     })
   })
 

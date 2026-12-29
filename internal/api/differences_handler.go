@@ -21,6 +21,8 @@ type differingDevice struct {
 	Lines      []configuration.ComparisonLine `json:"lines"`
 	// Schema is the key of the settings schema of this device in the schemas of the answer.
 	Schema string `json:"schema"`
+	// Gone says, of a device of a drift run, that no record stands for it now.
+	Gone bool `json:"gone,omitempty"`
 }
 
 // GetDeviceDifferences handles GET /api/v1/devices/differences: the settings that differ, for the

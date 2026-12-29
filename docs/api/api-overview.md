@@ -313,7 +313,7 @@ The call is not atomic: device 3 can be applied while device 4 is refused, and n
 
 ---
 
-### 8. Drift Detection Schedules (8 endpoints)
+### 8. Drift Detection Schedules (9 endpoints)
 
 > **Scheduler off by default (#279):** a stored schedule runs on its five-field
 > `cron_spec` only when the scheduler is on (`drift.scheduler_enabled`,
@@ -322,8 +322,7 @@ The call is not atomic: device 3 can be applied while device 4 is refused, and n
 > devices after 10 minutes, and its result is kept in the run history (the newest
 > 100 runs per schedule). `GET /api/v1/config/drift-scheduler` answers
 > `{"enabled": true|false}` for the server that answers it, so with several
-> replicas configured differently the answers differ too. The UI page offers no
-> create form yet: until it does, create a schedule through this API.
+> replicas configured differently the answers differ too.
 
 A body is `{"name", "description", "cron_spec", "enabled", "device_ids", "device_filter"}`
 with `name` and `cron_spec` required. `cron_spec` is exactly five fields, in the
@@ -354,7 +353,8 @@ no revision: it flips the stored flag.
 | PUT | `/api/v1/config/drift-schedules/{id}` | Update schedule | ✅ Functional |
 | DELETE | `/api/v1/config/drift-schedules/{id}` | Delete schedule | ✅ Functional |
 | POST | `/api/v1/config/drift-schedules/{id}/toggle` | Enable/disable schedule | ✅ Functional |
-| GET | `/api/v1/config/drift-schedules/{id}/runs?limit=N` | Run history, newest first, without each run's `results` (`limit` 1 to 100, default 20; 400 on any other value, 404 for an unknown schedule, `[]` before the first run; `duration` is integer nanoseconds) | ✅ Functional |
+| GET | `/api/v1/config/drift-schedules/{id}/runs?limit=N` | Run history, newest first, each with `counts` of what it found (`limit` 1 to 100, default 20; 400 on any other value, 404 for an unknown schedule, `[]` before the first run; `duration` is integer nanoseconds) | ✅ Functional |
+| GET | `/api/v1/config/drift-schedules/{id}/runs/{runId}` | What one run found: `devices` that drifted, `unchecked` devices with a `reason`, and `schemas` | ✅ Functional |
 | GET | `/api/v1/config/drift-scheduler` | Whether this server runs the scheduler (`{"enabled": bool}`) | ✅ Functional |
 
 ---
