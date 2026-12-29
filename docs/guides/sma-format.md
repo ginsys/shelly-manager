@@ -173,9 +173,11 @@ A restored configuration is also kept as the device's own settings, so that a
 template the device has or gets does not replace it: the device's own settings
 win. A value that a template of the device already gives is not made its own and
 follows that template; a list, such as the relay channels, is compared as a
-whole. Where a password is made the device's own, the settings that say where it
-is sent (such as the MQTT server, port and user, or the name of a Wi-Fi network)
-are made its own with it. A plain `false`, `0` or `""` counts as not set in some
+whole. Where the imported settings hold a password, it and the settings that say
+where it is sent (such as the MQTT server, port and user, or the name of a Wi-Fi
+network) are kept or given back together: where one of them differs from the
+templates, all of them are made the device's own. A plain `false`, `0` or `""`
+counts as not set in some
 settings, so there a template's value wins over it. A setting that a template has
 and the archive does not is absent right after the import, and the next time the
 saved settings are computed (a template is saved or assigned, or the device's own

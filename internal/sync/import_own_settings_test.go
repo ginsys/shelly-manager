@@ -209,6 +209,42 @@ func testImportOwnSettings(t *testing.T, base ownSettingsFixture) {
 			"wifi":{"ssid":"made-up-net","password":"device-wifi"}}`, f.device("AABBCCDD1108").DesiredConfig)
 	})
 
+	t.Run("another destination keeps the password that the template has too", func(t *testing.T) {
+		f := base
+		f.t = t
+		f.imports(ownSettingsArchive("AABBCCDD1110", "192.0.2.110", nil), false)
+		id := f.device("AABBCCDD1110").ID
+		template := f.template("same-pass", `{"mqtt":{"server":"broker-a.example","pass":"shared-pass"},
+			"wifi":{"ssid":"made-up-net","password":"shared-wifi"}}`)
+		require.NoError(t, f.service.SetDeviceTemplates(id, []uint{template.ID}))
+
+		f.imports(ownSettingsArchive("AABBCCDD1110", "192.0.2.110", map[string]interface{}{
+			"mqtt": map[string]interface{}{"server": "broker-b.example", "pass": "shared-pass"},
+			"wifi": map[string]interface{}{"ssid": "device-net", "password": "shared-wifi"},
+		}), true)
+		f.save(template, `{"mqtt":{"server":"broker-a.example","pass":"new-pass"},
+			"wifi":{"ssid":"made-up-net","password":"new-wifi"}}`)
+
+		assert.JSONEq(t, `{"mqtt":{"server":"broker-b.example","pass":"shared-pass"},
+			"wifi":{"ssid":"device-net","password":"shared-wifi"}}`, f.device("AABBCCDD1110").DesiredConfig)
+	})
+
+	t.Run("a password and destination that the template has follow the template", func(t *testing.T) {
+		f := base
+		f.t = t
+		f.imports(ownSettingsArchive("AABBCCDD1111", "192.0.2.111", nil), false)
+		id := f.device("AABBCCDD1111").ID
+		template := f.template("all-shared", `{"mqtt":{"server":"broker-a.example","pass":"shared-pass"}}`)
+		require.NoError(t, f.service.SetDeviceTemplates(id, []uint{template.ID}))
+
+		f.imports(ownSettingsArchive("AABBCCDD1111", "192.0.2.111",
+			mqttSettings(map[string]interface{}{"server": "broker-a.example", "pass": "shared-pass"})), true)
+		f.save(template, `{"mqtt":{"server":"broker-c.example","pass":"new-pass"}}`)
+
+		assert.JSONEq(t, `{"mqtt":{"server":"broker-c.example","pass":"new-pass"}}`,
+			f.device("AABBCCDD1111").DesiredConfig)
+	})
+
 	t.Run("a forced import with empty settings empties the own settings", func(t *testing.T) {
 		f := base
 		f.t = t
