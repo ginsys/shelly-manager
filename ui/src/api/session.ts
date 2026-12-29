@@ -46,18 +46,18 @@ export async function getSession(): Promise<SessionAnswer> {
   return answer(res.data, 'Failed to load the provisioning session')
 }
 
-export async function startSession(templateId: number): Promise<void> {
+export async function startSession(templateId: number): Promise<SessionAnswer> {
   const res = await api.post<APIResponse<SessionAnswer>>('/provisioning/session', { templateId })
-  answer(res.data, 'Failed to start the session')
+  return answer(res.data, 'Failed to start the session')
 }
 
-export async function stopSession(): Promise<void> {
+export async function stopSession(): Promise<SessionAnswer> {
   // Empty-body POST: pass {} so axios emits Content-Type, which the server asks for.
   const res = await api.post<APIResponse<SessionAnswer>>('/provisioning/session/stop', {})
-  answer(res.data, 'Failed to stop the session')
+  return answer(res.data, 'Failed to stop the session')
 }
 
-export async function setUpAgain(deviceId: number): Promise<void> {
+export async function setUpAgain(deviceId: number): Promise<SessionAnswer> {
   const res = await api.post<APIResponse<SessionAnswer>>(`/provisioning/session/devices/${deviceId}/set-up-again`, {})
-  answer(res.data, 'Failed to set the device up again')
+  return answer(res.data, 'Failed to set the device up again')
 }

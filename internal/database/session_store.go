@@ -248,8 +248,9 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 	return session, devices, nil
 }
 
-// takeOutcome gives an open row the end of its task, and says whether that changed the row. A row whose end
-// nobody saw still takes a result that arrives late.
+// takeOutcome gives an open row the end of its task, and says whether that is news: the row changed, or an agent
+// reported that it does not know, which reads like an end the server made. A row whose end nobody saw still takes
+// a result that arrives late.
 func (d *ProvisioningSessionDevice) takeOutcome(task ProvisioningTask) bool {
 	if d.State != SessionSettingUp && d.State != SessionNotKnown {
 		return false
@@ -266,7 +267,9 @@ func (d *ProvisioningSessionDevice) takeOutcome(task ProvisioningTask) bool {
 			d.State, d.Reason = SessionFailed, reason
 		}
 	}
-	return *d != was
+	// Only an agent's report has an error: an end the server makes has none.
+	_, reported := task.Config["_error"]
+	return *d != was || reported && d.State == SessionNotKnown
 }
 
 func endSession(tx *gorm.DB, session *ProvisioningSession, reason string, now time.Time) error {

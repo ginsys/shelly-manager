@@ -299,11 +299,15 @@ func TestSession_TheLimitsLetThePageRead(t *testing.T) {
 		`{"templateId":`+b.adminTemplate("all", "global", wifiConfig)+`}`)
 	require.Equal(t, http.StatusCreated, code, out)
 
-	for read := 1; read <= 60; read++ {
+	// The start counts as one of the 600.
+	for read := 1; read < 600; read++ {
 		code, out = b.admin(http.MethodGet, sessionRoute, "")
 		require.Equal(t, http.StatusOK, code, "read %d: %s", read, out)
 	}
+	code, out = b.admin(http.MethodGet, sessionRoute, "")
+	require.Equal(t, http.StatusTooManyRequests, code, out)
 
+	// Stop has its own count: two open pages use up the reads, and the session can still be stopped.
 	code, out = b.admin(http.MethodPost, sessionRoute+"/stop", "")
 	assert.Equal(t, http.StatusOK, code, out)
 }

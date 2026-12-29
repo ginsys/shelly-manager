@@ -146,6 +146,35 @@ describe('before a session', () => {
     expect(notice.value).toBeNull()
   })
 
+  it('shows what the press answered when the next read fails', async () => {
+    vi.mocked(startSession).mockResolvedValue({ session: session() })
+    const w = await show()
+    vi.mocked(getSession).mockRejectedValue(new Error('refused'))
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(button(w, 'Stop session')).toBeDefined()
+    expect(button(w, 'Start session')).toBeUndefined()
+  })
+
+  it('keeps the newer list of templates when an older read ends late', async () => {
+    const list = (ssid: string) => [template(7, 'all', { base_template: true, config: { wifi: { ssid } } })]
+    let late: (v: any) => void = () => {}
+    let fail: (e: Error) => void = () => {}
+    vi.mocked(listTemplates)
+      .mockImplementationOnce(() => new Promise((resolve) => { late = resolve }))
+      .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+      .mockResolvedValue(list('NewNet'))
+    const w = await show()
+    setVisibility('visible')
+    setVisibility('visible')
+    await flushPromises()
+    late(list('OldNet'))
+    fail(new Error('old'))
+    await flushPromises()
+    expect(w.text()).toContain('Wi-Fi: NewNet')
+    expect(w.text()).not.toContain('could not be read')
+  })
+
   it('sends one start for two presses', async () => {
     vi.mocked(startSession).mockImplementation(() => new Promise(() => {}))
     const w = await show()

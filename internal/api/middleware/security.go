@@ -71,7 +71,9 @@ func DefaultSecurityConfig() *SecurityConfig {
 			"/api/v1/devices/{id}/control": 100, // device control endpoints
 			"/api/v1/provisioning":         50,  // provisioning endpoints
 			"/api/v1/provisioning/session": 600, // the web page reads the session every 10 seconds
-			"/api/v1/config/bulk":          20,  // bulk operations
+			// Stop counts on its own: pages that used up the reads can still stop a session.
+			"/api/v1/provisioning/session/stop": 100,
+			"/api/v1/config/bulk":               20, // bulk operations
 		},
 		MaxRequestSize:     10 * 1024 * 1024, // 10MB
 		RequestTimeout:     30 * time.Second,

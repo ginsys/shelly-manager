@@ -175,10 +175,10 @@ from one.
 | Already in your list | Nothing was written to it. |
 
 The page does not do these; a task for one device through the [API](../api/api-overview.md#provisioning) does
-(`POST /api/v1/provisioning/tasks`, type `provision_named_device`): an open Wi-Fi network, one chosen device
-without the others, and a device whose network name does not start with `shelly`. Such a task also works with an
-agent from before sessions. A session needs a server with an agent key and an admin key (or `admin_auth: none`
-with a port of its own for the agent); where one is missing, the page says which.
+(`POST /api/v1/provisioning/tasks`, type `provision_named_device`): an open Wi-Fi network, and one chosen device
+without the others. Such a task also works with an agent from before sessions. A session needs a server with an
+agent key and an admin key (or `admin_auth: none` with a port of its own for the agent); where one is missing,
+the page says which.
 
 For each device the agent asks for its generation, model and hardware address and reports them to the server
 **before it writes anything**. Then it sends the Wi-Fi settings and asks for a restart. It gives the device no
