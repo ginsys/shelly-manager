@@ -18,6 +18,8 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/shelly"
+	"github.com/ginsys/shelly-manager/internal/shelly/gen1"
+	"github.com/ginsys/shelly-manager/internal/shelly/gen2"
 )
 
 // simDevice is a made-up first generation device on 127.0.0.1. It counts what it is asked.
@@ -236,6 +238,14 @@ func TestDriftRunResult_AScheduledRunStoresWhatItReadFromOneRead(t *testing.T) {
 	var stored int64
 	require.NoError(t, fleet.db.Model(&DeviceConfig{}).Where("device_id IN ?", []uint{3, 4}).Count(&stored).Error)
 	assert.Zero(t, stored, "a device that did not answer or was not checked keeps no reading")
+}
+
+// The comparison tells what a device can do by the methods of its client, so reading once hides none.
+func TestDriftRunResult_ReadingOnceKeepsWhatTheClientCanDo(t *testing.T) {
+	_, ok := readOnce(gen1.NewClient("127.0.0.1:1")).(ActionSettingsClient)
+	assert.True(t, ok, "a first generation device has actions")
+	_, ok = readOnce(gen2.NewClient("127.0.0.1:1")).(Gen2ConfigClient)
+	assert.True(t, ok, "a second generation device is set by its own calls")
 }
 
 // The path of a difference counts channels by their place in the saved settings, not by number.
