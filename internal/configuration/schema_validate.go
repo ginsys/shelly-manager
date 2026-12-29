@@ -15,6 +15,8 @@ import (
 type FieldError struct {
 	Path    string `json:"path"`
 	Message string `json:"message"`
+	// noSuchName marks a key that no setting has: the decoder drops it.
+	noSuchName bool
 }
 
 // ValidateConfigBody checks a stored configuration body (a template or a device override)

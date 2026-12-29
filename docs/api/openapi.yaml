@@ -154,8 +154,8 @@ components:
           items:
             type: string
           description: >-
-            Names of the template's settings that the device's firmware lacks, by its stored
-            reading. A send leaves them out. No refusal. First generation only
+            Names of the template's settings that the device's last stored reading does not report.
+            A send leaves out what the device still lacks. No refusal. First generation only
         check_failed:
           type: string
           description: "Why the check did not run: a stored record cannot be read, or the check itself failed"
@@ -3603,7 +3603,7 @@ paths:
                                 type: integer
                               unread:
                                 type: integer
-                                description: First generation devices with no stored reading of their settings
+                                description: First generation devices of a known type with no stored reading of their settings
                           properties:
                             type: object
                             description: >-

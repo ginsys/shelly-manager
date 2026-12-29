@@ -236,6 +236,46 @@ func TestFitTemplate_OlderFirmwareIsANoteAndNoRefusal(t *testing.T) {
 	assert.Empty(t, newer.OlderFirmware)
 }
 
+func TestFitTemplate_OlderFirmwareNoteOfAnAssignedTemplate(t *testing.T) {
+	older := madeUpReading(t, "mqtt.update_period", "led_power_disable")
+	fit := func(model, desired, config string) TemplateFit {
+		t.Helper()
+		svc, repo := fitService(ServiceDevice{TemplateIDs: "[1]", DesiredConfig: desired})
+		template := fitTemplate(t, repo, "t", ScopeGlobal, "", config)
+		got, err := svc.FitTemplate(template, FitDevice{ID: 1, Model: model, Generation: 1, Reading: older})
+		require.NoError(t, err)
+		return got
+	}
+
+	// The stored settings omit the light, so no check refuses it: the model still has no such light.
+	assert.Empty(t, fit("SHSW-1", "", `{"led":{"power_indication":true}}`).OlderFirmware)
+
+	// What is refused only without the template does not hide the note with it.
+	const period = `{"mqtt":{"enable":true,"server":"broker.local","update_period":30}}`
+	svc, repo := fitService(ServiceDevice{DesiredConfig: `{"mqtt":{"update_period":-1}}`})
+	template := fitTemplate(t, repo, "t", ScopeGlobal, "", period)
+	added, err := svc.FitTemplate(template, FitDevice{ID: 1, Model: "SHPLG-S", Generation: 1, Reading: older})
+	require.NoError(t, err)
+	assert.Empty(t, added.Blocked)
+	assert.Empty(t, added.AlreadyRefused)
+	assert.Equal(t, []string{"MQTT update period"}, added.OlderFirmware)
+}
+
+func TestFitEveryDevice_NamesBelowAnAppliedKeyAreChecked(t *testing.T) {
+	for name, config := range map[string]string{
+		"a key in another case": `{"SYSTEM":{"foo":1}}`,
+		"a repeated key":        `{"system":{},"system":{"foo":1}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := every(config)
+			require.NotNil(t, got)
+			assert.Contains(t, got.CheckFailed, ".foo")
+		})
+	}
+	// The words of the check's messages are no part of a name.
+	assert.Contains(t, every(`{"a; the key is b":1}`).CheckFailed, "a; the key is b")
+}
+
 func TestFitEveryDevice_AnUnknownSettingNameIsNamed(t *testing.T) {
 	const want = "the template holds settings Shelly Manager does not know: system.foo"
 	for name, config := range map[string]string{

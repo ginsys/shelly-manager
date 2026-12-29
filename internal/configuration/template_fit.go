@@ -205,10 +205,11 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 		}
 	}
 	// A send to a first generation device leaves out what its firmware does not have. What apply
-	// refuses is named above and not here, and a template of another model that is not assigned gets
-	// no such note.
+	// refuses with the template, and what the model does not have, is no such setting, and a template
+	// of another model that is not assigned gets no such note.
 	if device.Generation == 1 && (fit.Assigned || !fit.OtherModel) {
-		_, left := withoutUnreported(mine, device.Reading, unreportedExcept(slices.Concat(before, after)))
+		_, left := withoutUnreported(mine, device.Reading,
+			unreportedExcept(slices.Concat(after, modelLacks(device.Model))))
 		fit.OlderFirmware = left.Settings
 	}
 	return fit, nil

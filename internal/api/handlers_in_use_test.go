@@ -43,10 +43,15 @@ func TestConfigSchemaOfATemplateCountsTheStoredReadings(t *testing.T) {
 	addReadPlug(t, handler, 2, oldPlugReading, "pending")
 	addReadPlug(t, handler, 3, "", "")
 
+	// Neither is a row without the time of a read.
+	addReadPlug(t, handler, 4, oldPlugReading, "synced")
+	require.NoError(t, handler.DB.GetDB().Model(&configuration.DeviceConfig{}).
+		Where("device_id = ?", 4).Update("last_synced", nil).Error)
+
 	code, data := getSchema(t, handler, "?scope=global")
 	require.Equal(t, http.StatusOK, code)
 
-	assert.Equal(t, map[string]interface{}{"devices": 3.0, "unknown": 0.0, "unread": 2.0}, data["x-type-check"])
+	assert.Equal(t, map[string]interface{}{"devices": 4.0, "unknown": 0.0, "unread": 3.0}, data["x-type-check"])
 	system := data["properties"].(map[string]interface{})["system"].(map[string]interface{})
 	device := system["properties"].(map[string]interface{})["device"].(map[string]interface{})
 	eco := device["properties"].(map[string]interface{})["eco_mode"].(map[string]interface{})

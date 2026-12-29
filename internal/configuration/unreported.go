@@ -155,6 +155,26 @@ func unreportedExcept(refused []string) *NotSent {
 	return only
 }
 
+// modelLacks are the listed settings that apply cannot write on a first generation model, whatever
+// its firmware. A model the converter does not know has a schema that says nothing.
+func modelLacks(model string) []string {
+	if !IsSupportedDeviceType(model) {
+		return nil
+	}
+	own := GetDeviceConfigurationSchemaFor(model, 1)
+	var paths []string
+	for _, s := range unreportedSettings {
+		node := own
+		for _, field := range strings.Split(s.path, ".") {
+			node = childNodes(node)[field]
+		}
+		if !anyModelWrites(node) {
+			paths = append(paths, s.path)
+		}
+	}
+	return paths
+}
+
 // lacksKey reports whether the key is absent. An object of another shape counts as reported.
 func lacksKey(doc map[string]json.RawMessage, key []string) bool {
 	value, ok := doc[key[0]]
