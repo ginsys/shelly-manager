@@ -293,6 +293,17 @@ func checkHostname(t *testing.T, db *database.Manager) {
 		assert.Equal(t, "kettle-plug", f.shown(t, id)["name"])
 	})
 
+	// A server of before the step, or an archive, can empty the name and leave the mark of the search.
+	t.Run("so does a name emptied on a record of a search", func(t *testing.T) {
+		id := f.found(t, hostSettings("kettle-plug"))
+		olderSaves(t, id, "")
+
+		f.read(t, id)
+
+		assert.Equal(t, "kettle-plug", f.shown(t, id)["name"])
+		assert.Equal(t, "kettle-plug", f.firstHostname(t, id))
+	})
+
 	t.Run("so does a name that an old table holds as NULL", func(t *testing.T) {
 		id := added(t, "")
 		exec(t, "UPDATE devices SET name = NULL WHERE id = ?", id)
