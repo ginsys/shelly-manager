@@ -19,6 +19,19 @@ import (
 // MAC. The refused request is not sent. An earlier request of the same call can have been.
 var ErrDeviceIdentity = errors.New("the device at the stored address is not the stored device")
 
+// ErrNoAddress is returned in place of a request to a device whose record has no address
+// (ginsys/shelly-manager#1153): nothing is sent. It is an ErrDeviceIdentity too, as no device can be
+// shown to be the stored one, so where that is turned into words or a reason this one comes first.
+var ErrNoAddress error = noAddressError{}
+
+type noAddressError struct{}
+
+func (noAddressError) Error() string {
+	return "The address of this device is not known. Search for devices to find it."
+}
+
+func (noAddressError) Is(target error) bool { return target == ErrDeviceIdentity }
+
 // ErrLoginStored marks an apply that stopped after the device took a new login and the login was
 // stored. The device was written to, whatever else the error holds.
 var ErrLoginStored = errors.New("the new login was stored")
@@ -65,6 +78,9 @@ const IdentityProbeUserAgent = "shelly-manager/identity-probe"
 // read and closes its connection when the read is done: its transport is private, and an idle
 // connection would outlive the call.
 func CheckAddressIdentity(ctx context.Context, gen int, address, storedMAC string) error {
+	if address == "" {
+		return ErrNoAddress
+	}
 	var probe interface {
 		IdentityReader
 		CloseIdleConnections()

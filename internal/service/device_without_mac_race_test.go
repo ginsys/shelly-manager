@@ -2,6 +2,7 @@ package service
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,12 +18,13 @@ import (
 
 const foundMAC = "68C63A001023"
 
-// beforeNextUpdate runs hook once, before the next UPDATE that db starts.
-func beforeNextUpdate(t *testing.T, db *database.Manager, hook func()) {
+// afterNextAddressLookup runs hook once, after the next lookup of a device without a MAC that db
+// runs: what it finds there is not locked yet.
+func afterNextAddressLookup(t *testing.T, db *database.Manager, hook func()) {
 	t.Helper()
 	done := false
-	require.NoError(t, db.GetDB().Callback().Update().Before("gorm:begin_transaction").Register("test:race", func(*gorm.DB) {
-		if !done {
+	require.NoError(t, db.GetDB().Callback().Query().After("gorm:after_query").Register("test:race", func(d *gorm.DB) {
+		if !done && strings.Contains(d.Statement.SQL.String(), "mac IS NULL") {
 			done = true
 			hook()
 		}
@@ -42,12 +44,12 @@ func checkFillInRaces(t *testing.T, open func(t *testing.T) (*database.Manager, 
 		stored := &database.Device{IP: update.IP, Name: "Typed by hand", LastSeen: time.Now(), Settings: "{}"}
 		require.NoError(t, a.AddDevice(stored))
 		ran := false
-		beforeNextUpdate(t, a, func() {
+		afterNextAddressLookup(t, a, func() {
 			ran = true
 			time.Sleep(5 * time.Millisecond) // MySQL keeps milliseconds
 			write(t, b, stored.ID)
 		})
-		device, created, err := a.UpsertDeviceFromDiscovery(foundMAC, update, "shelly1-1023")
+		device, created, _, err := a.UpsertDeviceFromDiscovery(foundMAC, update, "shelly1-1023")
 		require.True(t, ran, "B did not write between A's lookup and its write")
 		return b, stored.ID, device, created, err
 	}
@@ -61,7 +63,7 @@ func checkFillInRaces(t *testing.T, open func(t *testing.T) (*database.Manager, 
 
 	t.Run("another search fills it first", func(t *testing.T) {
 		db, id, device, created, err := race(t, func(t *testing.T, b *database.Manager, _ uint) {
-			_, _, err := b.UpsertDeviceFromDiscovery(foundMAC, update, "shelly1-1023")
+			_, _, _, err := b.UpsertDeviceFromDiscovery(foundMAC, update, "shelly1-1023")
 			assert.NoError(t, err)
 		})
 		require.NoError(t, err)
@@ -72,13 +74,17 @@ func checkFillInRaces(t *testing.T, open func(t *testing.T) (*database.Manager, 
 	})
 
 	t.Run("another MAC is set first", func(t *testing.T) {
-		db, id, _, created, err := race(t, func(t *testing.T, b *database.Manager, id uint) {
+		db, id, device, created, err := race(t, func(t *testing.T, b *database.Manager, id uint) {
 			assert.NoError(t, b.GetDB().Model(&database.Device{}).Where("id = ?", id).Update("mac", "AABBCCDDEEFF").Error)
 		})
-		require.ErrorIs(t, err, gorm.ErrDuplicatedKey) // the address is taken, as for any other MAC
-		assert.False(t, created)
-		assert.Equal(t, id, only(t, db).ID)
-		assert.Equal(t, "AABBCCDDEEFF", only(t, db).MAC)
+		// It is another device now, so the one found takes the address, as from any other MAC.
+		require.NoError(t, err)
+		assert.True(t, created)
+		assert.Equal(t, update.IP, device.IP)
+		other, err := db.GetDevice(id)
+		require.NoError(t, err)
+		assert.Equal(t, "AABBCCDDEEFF", other.MAC)
+		assert.Empty(t, other.IP)
 	})
 
 	t.Run("another write lands before the fill-in", func(t *testing.T) {

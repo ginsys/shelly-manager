@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -430,12 +431,24 @@ func TestDeviceSearch_SavesNoLoginOnARecordThatChangedItsMAC(t *testing.T) {
 	}
 }
 
-// A found device that cannot be stored, here because another record holds its address, is counted
-// and listed, not dropped.
+// refusesDevice fails to store the device with this MAC.
+type refusesDevice struct {
+	database.DatabaseInterface
+	mac string
+}
+
+func (d refusesDevice) UpsertDeviceFromDiscovery(mac string, update database.DiscoveryUpdate, initialName string) (
+	*database.Device, bool, []database.ReleasedDevice, error,
+) {
+	if mac == d.mac {
+		return nil, false, nil, errors.New("made-up failure of the database")
+	}
+	return d.DatabaseInterface.UpsertDeviceFromDiscovery(mac, update, initialName)
+}
+
+// A found device that cannot be stored is counted and listed, not dropped.
 func TestDeviceSearch_ListsAFoundDeviceThatCannotBeSaved(t *testing.T) {
-	db := createTestDB(t)
-	service := NewService(db, createTestConfig())
-	createTestDevice(t, db, "192.0.2.9")
+	service := NewService(refusesDevice{createTestDB(t), "68C63A654321"}, createTestConfig())
 	service.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
 		return []discovery.ShellyDevice{{
 			ID: "plug", IP: "192.0.2.9", MAC: "68C63A654321", Model: "SHPLG-S",

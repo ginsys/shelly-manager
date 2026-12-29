@@ -81,7 +81,7 @@
             <router-link v-if="p.reason === 'stored_login_refused'" :to="`/devices/${p.device_id}`">
               {{ p.name }} ({{ p.ip }})
             </router-link>
-            <template v-else>{{ p.name }} ({{ p.ip }})</template>:
+            <template v-else>{{ p.name }}<template v-if="p.ip"> ({{ p.ip }})</template></template>:
             {{ reasons[p.reason] }}<template v-if="p.reason === 'stored_login_refused'">. Change it on the device's page.</template>
           </li>
         </ul>
@@ -98,7 +98,11 @@
     <div v-if="state?.last_change" data-testid="search-change">
       <p>Last change, {{ when(state.last_change.at) }}:</p>
       <p v-if="state.last_change.new.length">New: {{ state.last_change.new.join(', ') }}.</p>
-      <p v-for="(m, i) in state.last_change.moved" :key="i">New address: {{ m.name }}, {{ m.from }} → {{ m.to }}.</p>
+      <p v-for="(m, i) in state.last_change.moved" :key="i">
+        <template v-if="!m.to">Address not known: {{ m.name }} (was {{ m.from }}).</template>
+        <template v-else-if="!m.from">Address found again: {{ m.name }}, {{ m.to }}.</template>
+        <template v-else>New address: {{ m.name }}, {{ m.from }} → {{ m.to }}.</template>
+      </p>
     </div>
   </div>
 

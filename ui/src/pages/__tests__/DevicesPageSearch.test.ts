@@ -69,6 +69,21 @@ async function mountPage() {
 
 const text = (w: VueWrapper) => w.text().replace(/\s+/g, ' ')
 
+// ginsys/shelly-manager#1153
+describe('a record without an address', () => {
+  it('reads Not known in the list, and its problem line has no empty address', async () => {
+    vi.mocked(listDevices).mockResolvedValue(list([{ ...device(1, 'Alpha'), ip: '' }]))
+    const problems = [{ device_id: 1, name: 'Alpha', ip: '', reason: 'no_address' as const }]
+    vi.mocked(api.get).mockResolvedValue(answer(search({ status: 'done', found: 1, read: 1, problems })))
+
+    const w = await mountPage()
+
+    expect(w.get('tbody').text()).toContain('Not known')
+    expect(w.get('[data-testid="device-status"]').text()).toBe('address not known')
+    expect(w.get('[data-testid="search-problems"]').text().replace(/\s+/g, ' ')).toBe('Alpha: the address is not known')
+  })
+})
+
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.useFakeTimers()

@@ -1,7 +1,7 @@
 <template>
   <div class="line">
     <span class="mono" :title="shown?.build || shown?.version">{{ shown ? datedVersion(shown) : '-' }}</span>
-    <button type="button" class="btn" :disabled="state?.busy" @click="check">
+    <button type="button" class="btn" :disabled="state?.busy || noAddress" :title="why" @click="check">
       {{ state?.checking ? 'Checking…' : 'Check for update' }}
     </button>
   </div>
@@ -19,17 +19,18 @@
         {{ state.fromList ? NOT_TAKEN : '' }}
       </p>
       <div class="line">
-        <button type="button" class="btn primary" @click="update">Update firmware</button>
+        <button type="button" class="btn primary" :disabled="noAddress" :title="why" @click="update">Update firmware</button>
         <button type="button" class="btn" @click="asking = false">Cancel</button>
       </div>
     </template>
-    <button v-else type="button" class="btn" @click="asking = true">Update firmware</button>
+    <button v-else type="button" class="btn" :disabled="noAddress" :title="why" @click="asking = true">Update firmware</button>
   </template>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watchEffect } from 'vue'
 import type { Device } from '../../api/types'
+import { NO_ADDRESS } from '../../utils/deviceStatus'
 import { datedVersion, shortVersion } from '../../utils/firmwareLabel'
 import {
   checkFirmwareOf, firmwareStateOf, firmwareStates, NOT_TAKEN, updateFirmwareOf, type FirmwareState,
@@ -74,6 +75,8 @@ function record() {
 const shown = computed(() =>
   state.value?.read ?? (props.device.firmware ? { version: props.device.firmware } : undefined))
 const asking = ref(false)
+const noAddress = computed(() => props.device.ip === '')
+const why = computed(() => (noAddress.value ? NO_ADDRESS : undefined))
 
 function check() {
   asking.value = false

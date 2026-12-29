@@ -19,7 +19,8 @@ const (
 	ProblemNoAnswer           = configuration.FailureNoAnswer
 	ProblemReadFailed         = configuration.FailureReadFailed
 	// The found device could not be stored, so there is no record to read settings for.
-	ProblemNotSaved = "not_saved"
+	ProblemNotSaved  = "not_saved"
+	ProblemNoAddress = "no_address"
 )
 
 // What a running search is doing. SearchChecking is the phase of a check of all devices, which uses

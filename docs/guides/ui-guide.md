@@ -187,10 +187,14 @@ no search, check or read of a device starts.
 
 The page shows the search while it runs, and the list reloads when it ends. The result says how many devices were
 found and how many are new, for how many the settings were read, and each device for which they were not, with the
-reason. A device that was found but could not be saved, for example because another record holds its address, is
-listed with "could not be saved. See the server log." For a device that still needs a login, search again with its
-password. One search runs at a time, and somebody who leaves the page and comes back sees the running search or
-the last result.
+reason. A device that was found but could not be saved is listed with "could not be saved. See the server log."
+For a device that still needs a login, search again with its password. One search runs at a time, and somebody who
+leaves the page and comes back sees the running search or the last result.
+
+A device that got the old address of another device takes that address. The other record keeps its name, login and
+settings and has no address until its device is found again. The list shows **Not known** as its address, its page
+says "The address of this device is not known. Search for devices to find it.", the buttons that ask the device are
+off, and nothing is sent to it.
 
 #### Search by itself
 
@@ -205,10 +209,10 @@ A device that refuses the login gets it again at each search, so 96 times a day,
 unencrypted each time. Where the base template cannot be read, no search starts by itself, and the page says so.
 
 The page reads the state once a minute. **Last check finished** stays above the result of a later search. **Last
-change** names what a search last added and each device that got a new address, until a later search changes something.
+change** names what a search last added and each device whose address changed, was lost or was found again, until a
+later search changes something.
 A search that ran out of time did not ask some addresses. The page says so while that search is the last run; **Last
 search finished** below a later check gives only when it ended.
-A device that got the old address of another device cannot be saved yet (ginsys/shelly-manager#1153).
 
 #### Read settings from a device
 

@@ -30,7 +30,7 @@ type DatabaseInterface interface {
 	UpdateDeviceFirmware(id uint, firmware string) error
 	DeleteDevice(id uint) error
 	GetDeviceByMAC(mac string) (*Device, error)
-	UpsertDeviceFromDiscovery(mac string, update DiscoveryUpdate, initialName string) (device *Device, created bool, err error)
+	UpsertDeviceFromDiscovery(mac string, update DiscoveryUpdate, initialName string) (device *Device, created bool, released []ReleasedDevice, err error)
 
 	// Discovered device operations
 	AddDiscoveredDevice(device *DiscoveredDevice) error

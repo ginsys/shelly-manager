@@ -66,6 +66,9 @@ var upgradeSteps = func() []upgradeStep {
 		{number: 10, name: "provisioning sessions", run: createProvisioningSessions},
 		// needs stays 0: an older server only leaves the table alone.
 		{number: 11, name: "search by itself", run: createSearchSchedule},
+		// needs stays 0: an older server reads NULL as "". It can store one "" of its own, which is the
+		// limit it always had.
+		{number: 12, name: "devices without an address", run: storeNoAddressAsNull},
 	}
 }
 

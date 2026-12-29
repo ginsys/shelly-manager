@@ -66,7 +66,8 @@ export const FAILED: Record<SearchProblemReason, [string, string]> = {
   stored_login_refused: ['Saved login refused', "the device refused the saved login. Change it on the device's page."],
   read_failed: ['Could not be read', 'the check could not read the settings. Open the device and read its settings.'],
   // Only a search meets this one.
-  not_saved: ['Could not be read', 'the check could not read the settings.']
+  not_saved: ['Could not be read', 'the check could not read the settings.'],
+  no_address: ['Address not known', 'the check had no address for the device. Search for devices to find it.']
 }
 
 // The words of the column and what they mean, which shows on hover.

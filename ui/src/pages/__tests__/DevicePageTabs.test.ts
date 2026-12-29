@@ -150,6 +150,68 @@ beforeEach(() => {
   vi.mocked(getDeviceOverridesNew).mockResolvedValue({ overrides: {} } as never)
 })
 
+// ginsys/shelly-manager#1153: a record that lost its address has no device to ask.
+describe('Device page without an address', () => {
+  const why = 'The address of this device is not known. Search for devices to find it.'
+  beforeEach(() => {
+    vi.mocked(getDevice).mockResolvedValue({
+      id: 1, ip: '', mac: 'AA', type: 'SHPLG-S', name: 'Plug 1', firmware: '', status: 'online',
+      last_seen: new Date().toISOString(), settings: '{}',
+    } as never)
+  })
+
+  it('says why, turns off what would ask the device, and asks no status or energy', async () => {
+    const { wrapper } = await open('/devices/1')
+    expect(wrapper.get('[data-testid="no-address"]').text()).toBe(why)
+    expect(wrapper.get('[data-testid="device-status"]').text()).toBe('address not known')
+    expect(wrapper.get('[data-testid="this-device"]').text()).toContain('Not known')
+    expect(wrapper.get('[data-testid="reaches-card"] dd').text()).toBe('Not known')
+    for (const label of ['On', 'Off', 'Restart', 'Read settings from device', 'Check for update']) {
+      const button = wrapper.findAll('button').find((b) => b.text() === label)!
+      expect(button.attributes('disabled'), label).toBeDefined()
+      expect(button.attributes('title'), label).toBe(why)
+    }
+    expect(getDeviceStatus).not.toHaveBeenCalled()
+    expect(getDeviceEnergy).not.toHaveBeenCalled()
+  })
+
+  it('offers no send and no read on the Settings tab', async () => {
+    const { wrapper } = await open('/devices/1/settings')
+    await loaded()
+    const send = wrapper.findAll('button').find((b) => b.text() === 'Send to device')!
+    expect(send.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="apply-off-why"]').text()).toBe(why)
+    expect(wrapper.get('[data-testid="settings-read"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('drops what the device answered when Refresh finds the address gone', async () => {
+    const lost = await getDevice('1')
+    vi.mocked(getDevice).mockResolvedValue({ ...lost, ip: '192.0.2.41' } as never)
+    const { wrapper } = await open('/devices/1')
+    const card = () => wrapper.get('[data-testid="now-card"]').text()
+    expect(card()).toContain('asked from the device')
+    vi.mocked(getDevice).mockResolvedValue(lost as never)
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+
+    expect(card()).not.toContain('asked from the device')
+    expect(wrapper.findAll('[data-testid="tile"]')).toHaveLength(0)
+  })
+
+  it('asks no status or energy later either', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await open('/devices/1')
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(getDeviceStatus).not.toHaveBeenCalled()
+      expect(getDeviceEnergy).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('Device page tabs', () => {
   it('names the device, its state and its difference once, above the tabs', async () => {
     const { wrapper } = await open('/devices/7')

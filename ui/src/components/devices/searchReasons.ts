@@ -9,4 +9,5 @@ export const reasons: Record<SearchProblemReason, string> = {
   no_answer: 'no answer',
   read_failed: 'could not be read',
   not_saved: 'could not be saved. See the server log.',
+  no_address: 'the address is not known',
 }
