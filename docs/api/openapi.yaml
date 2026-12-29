@@ -3653,7 +3653,9 @@ paths:
       summary: Update a template
       description: >-
         A name, description or config left out keeps its value. A config replaces the stored one,
-        except that a saved password it leaves out is kept.
+        except that a saved password it leaves out is kept. The addresses of an action listed
+        twice (one `name` and `index`), in the stored config or in the body, cannot be kept: an
+        entry for it must send `secret_urls`, as addresses, an empty list or `null`.
       operationId: updateTemplate
       security:
         - BearerAuth: []
@@ -3689,7 +3691,7 @@ paths:
                           affected_devices:
                             type: integer
         '400':
-          description: A setting the template cannot hold
+          description: A setting the template cannot hold, or a save that would drop stored action addresses (`error.message` names the action); nothing is saved
         '404':
           description: No template has this id
         '409':
@@ -4323,7 +4325,9 @@ paths:
         that is not named is written. Before the first write `config` is checked against the model of
         every selected device; if any cannot take it, nothing is stored or written to any. The call
         is not atomic: it answers 200 with one entry per device, each with one of six statuses, and
-        rolls nothing back. The overrides stay stored when the apply does not succeed. At most 10
+        rolls nothing back. The overrides stay stored when the apply does not succeed. A device whose
+        stored action addresses the `config` would drop (an action listed twice) is `refused`, with
+        nothing stored for it. At most 10
         devices per call. The call has a request deadline of 5 minutes, not the 30 seconds of most
         routes, and a run budget of 4 minutes: once the budget is spent or the client has
         left, no later device is started and each is `skipped` with a reason that says so.
