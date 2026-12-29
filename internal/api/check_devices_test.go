@@ -443,7 +443,9 @@ func TestCheckDevices_SomeAreNamedByTheBody(t *testing.T) {
 
 	for _, body := range []string{`{"device_ids":[]}`, `{"device_ids":[0]}`, `{"device_ids":[-1]}`,
 		`{"device_id":[1]}`, `[1]`, `{"device_ids":[1]}{}`, `not json`,
-		`null`, `{"device_ids":null}`, "  \n"} {
+		`null`, `{"device_ids":null}`, "  \n",
+		// Every value of a repeated key counts, not only the last one.
+		`{"device_ids":"all","device_ids":[1]}`, `{"device_ids":null,"device_ids":[1]}`} {
 		w := serve(handler.CheckDevicesHandler, "POST", "/api/v1/devices/check", "", body)
 		assert.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", body, w.Body.String())
 	}

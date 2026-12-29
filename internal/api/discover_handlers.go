@@ -179,10 +179,9 @@ func checkedDevices(body io.Reader) ([]uint, error) {
 	if len(sent) == 0 {
 		return nil, nil
 	}
-	// A body of "null" leaves req nil, and "device_ids": null leaves "null" in DeviceIDs: neither
-	// asks for all devices.
+	// A body of "null" leaves req nil: it does not ask for all devices.
 	var req *struct {
-		DeviceIDs json.RawMessage `json:"device_ids"`
+		DeviceIDs sentDeviceIDs `json:"device_ids"`
 	}
 	if err = decodeBulkJSON(bytes.NewReader(sent), &req); err != nil {
 		return nil, err
@@ -193,12 +192,19 @@ func checkedDevices(body io.Reader) ([]uint, error) {
 	if req.DeviceIDs == nil {
 		return nil, nil
 	}
-	var ids []int64
-	if err = json.Unmarshal(req.DeviceIDs, &ids); err != nil {
-		return nil, fmt.Errorf("invalid request body: %w", err)
-	}
-	selection, err := bulkRequestBody{DeviceIDs: ids}.selection()
+	selection, err := bulkRequestBody{DeviceIDs: req.DeviceIDs}.selection()
 	return selection.IDs, err
+}
+
+// sentDeviceIDs is a device_ids a request holds: nil where it holds none. The decoder calls
+// UnmarshalJSON for every occurrence of the key, so no value is hidden by a later one.
+type sentDeviceIDs []int64
+
+func (ids *sentDeviceIDs) UnmarshalJSON(value []byte) error {
+	if string(value) == "null" {
+		return errors.New("device_ids must name at least one device")
+	}
+	return json.Unmarshal(value, (*[]int64)(ids))
 }
 
 // deviceSearchState is what GET /api/v1/discover answers.
