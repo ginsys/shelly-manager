@@ -238,6 +238,26 @@ func TestDriftRunResult_AScheduledRunStoresWhatItReadFromOneRead(t *testing.T) {
 	assert.Zero(t, stored, "a device that did not answer or was not checked keeps no reading")
 }
 
+// The path of a difference counts channels by their place in the saved settings, not by number.
+func TestDriftRunResult_ADifferenceOfAChannelKeepsItsNumber(t *testing.T) {
+	fleet := newSimFleet(t)
+	fleet.sims[1].settings = `{"name":"tv-office","relays":[{"name":"one"},{"name":"two as it was"}]}`
+	fleet.repo.devices[1].DesiredConfig = `{"relay":{"relays":[{"id":1,"name":"two"}]}}`
+	run := fleet.run(1)
+
+	detail, err := fleet.svc.GetDriftScheduleRun(run.ScheduleID, run.ID)
+
+	require.NoError(t, err)
+	require.Len(t, detail.Drifted, 1)
+	require.Len(t, detail.Drifted[0].Lines, 1)
+	line := detail.Drifted[0].Lines[0]
+	assert.Equal(t, "relay.relays.0.name", line.Path)
+	require.NotNil(t, line.Item, "the line belongs to a channel")
+	assert.Equal(t, 1, *line.Item)
+	assert.Equal(t, "two", line.Set)
+	assert.Equal(t, "two as it was", line.Device)
+}
+
 func TestDriftRunResult_AReadingThatCannotBeStoredDoesNotFailTheCheck(t *testing.T) {
 	fleet := newSimFleet(t)
 	tried := 0
