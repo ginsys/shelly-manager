@@ -130,6 +130,12 @@ describe('ConfigEditor settings the devices in use can take', () => {
     expect(wrapper.find('[data-section="roller"]').exists()).toBe(false)
     expect(wrapper.find('[data-section="relay"]').exists()).toBe(false)
     expect(switchRow(wrapper).text()).toContain('(3)')
+
+    // A list with an entry stays in sight, also where the entry holds no setting.
+    for (const relays of [[{ id: 1 }, { id: 1 }], [{ id: 'first' }]]) {
+      const held = await open({ relay: { relays } }, lists)
+      expect(held.find('[data-section="relay"]').exists()).toBe(true)
+    }
   })
 
   it('has no switch where nothing is left out', async () => {
