@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -26,7 +27,7 @@ const (
 // failureReason is the code of a failed check of the device with these record settings.
 func failureReason(err error, settings string) string {
 	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
+	case errors.Is(err, gorm.ErrRecordNotFound), errors.Is(err, ErrDeviceNotFound):
 		return FailureDeviceRemoved
 	case errors.Is(err, ErrDeviceIdentity):
 		return FailureOtherDevice
@@ -104,14 +105,15 @@ func listItems(desired *DeviceConfiguration) map[string]listItem {
 }
 
 // RunCounts says in numbers what a run found. Errors are the devices that could not be checked,
-// NoSettings those with no saved settings and TimeLimit those the run's time limit left out.
+// NoSettings those with no saved settings and LeftOut those not started because the run ended
+// early: its time limit, or a stop of the server.
 type RunCounts struct {
 	Total      int `json:"total"`
 	InSync     int `json:"in_sync"`
 	Drifted    int `json:"drifted"`
 	Errors     int `json:"errors"`
 	NoSettings int `json:"no_settings"`
-	TimeLimit  int `json:"time_limit"`
+	LeftOut    int `json:"left_out"`
 }
 
 // DriftRunSummary is a run with what it found in numbers, read from its result.
@@ -131,7 +133,7 @@ func readRunResult(raw json.RawMessage) (*BulkDriftResult, *RunCounts, error) {
 		switch {
 		case r.Status != BulkStatusSkipped:
 		case r.Error == ReasonCallEnded:
-			counts.TimeLimit++
+			counts.LeftOut++
 		default:
 			counts.NoSettings++
 		}
@@ -149,8 +151,9 @@ type UncheckedDevice struct {
 
 // DriftedDevice is a device that a run found drifted, with the settings that differed.
 type DriftedDevice struct {
-	ID   uint
-	Name string
+	ID         uint
+	Name       string
+	ComparedAt time.Time // when the run compared this device
 	KeptComparison
 }
 
@@ -187,8 +190,8 @@ func (s *Service) GetDriftScheduleRun(scheduleID, runID uint) (*DriftRunDetail, 
 			}
 			detail.Unchecked = append(detail.Unchecked, UncheckedDevice{ID: r.DeviceID, Name: r.DeviceName, Reason: reason})
 		case r.Drift != nil:
-			detail.Drifted = append(detail.Drifted,
-				DriftedDevice{ID: r.DeviceID, Name: r.DeviceName, KeptComparison: runLines(r)})
+			detail.Drifted = append(detail.Drifted, DriftedDevice{ID: r.DeviceID, Name: r.DeviceName,
+				ComparedAt: r.Drift.DriftDetected, KeptComparison: runLines(r)})
 		}
 	}
 	return detail, nil

@@ -60,6 +60,7 @@ type runAnswer struct {
 		ID     uint   `json:"id"`
 		Name   string `json:"name"`
 		Kind   string `json:"kind"`
+		ReadAt string `json:"read_at"`
 		Gone   bool   `json:"gone"`
 		Schema string `json:"schema"`
 		Lines  []struct {
@@ -96,11 +97,12 @@ func TestDriftScheduleRunRoute_AResultStoredBeforeReasonCodesOpens(t *testing.T)
 	w := runRequest(a, "", "", schedule, run)
 	got := decodeRun(t, w)
 
-	assert.Equal(t, map[string]int{"total": 4, "in_sync": 1, "drifted": 1, "errors": 1, "no_settings": 1, "time_limit": 0}, got.Counts)
+	assert.Equal(t, map[string]int{"total": 4, "in_sync": 1, "drifted": 1, "errors": 1, "no_settings": 1, "left_out": 0}, got.Counts)
 	require.Len(t, got.Devices, 1)
 	d := got.Devices[0]
 	assert.Equal(t, "Desk plug", d.Name, "the name at the time of the run")
 	assert.Equal(t, "run", d.Kind)
+	assert.Contains(t, d.ReadAt, "2026-12-29T05:29:11", "when this device was compared, not when the run started")
 	assert.False(t, d.Gone)
 	assert.Contains(t, got.Schemas, d.Schema)
 	require.Len(t, d.Lines, 1)
@@ -172,6 +174,6 @@ func TestDriftScheduleRunsRoute_SaysWhatARunStoredBeforeFound(t *testing.T) {
 
 	require.Len(t, runs, 1)
 	assert.Equal(t, map[string]any{
-		"total": 4.0, "in_sync": 1.0, "drifted": 1.0, "errors": 1.0, "no_settings": 1.0, "time_limit": 0.0,
+		"total": 4.0, "in_sync": 1.0, "drifted": 1.0, "errors": 1.0, "no_settings": 1.0, "left_out": 0.0,
 	}, runs[0]["counts"])
 }

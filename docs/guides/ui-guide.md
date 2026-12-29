@@ -135,7 +135,7 @@ is marked as that. The page reads no device.
 #### What a drift schedule run found
 
 **Recent runs** on a card of **Drift → Schedules** lists the runs of that schedule. A completed run says what it found:
-how many devices were in sync, drifted, could not be checked, have no saved settings or were left out by the time limit.
+how many devices were in sync, drifted, could not be checked, have no saved settings or were left out because the run ended early.
 
 **Show devices** opens a run that has drifted devices or devices that could not be checked. It lists, under the names
 they had then, the settings that differed and why a device could not be checked. It shows that run, not how the devices

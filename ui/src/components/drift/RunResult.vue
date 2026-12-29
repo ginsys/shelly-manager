@@ -41,8 +41,9 @@ const RUN_ONLY = {
   device_removed: 'This device was removed.',
 }
 
+// A server of a newer version, running beside this one during an update, can send another reason.
 const words = (reason: DriftRunFailure) =>
-  reason === 'other_device' || reason === 'device_removed' ? RUN_ONLY[reason] : FAILED[reason][0]
+  reason === 'other_device' || reason === 'device_removed' ? RUN_ONLY[reason] : (FAILED[reason] ?? FAILED.read_failed)[0]
 
 const store = useDriftStore()
 const run = ref<DriftRunDetail | null>(null)

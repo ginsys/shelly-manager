@@ -140,7 +140,7 @@ func TestDriftRunResult_TheListSaysWhatEachRunFound(t *testing.T) {
 
 	require.Len(t, got, 1)
 	assert.Equal(t, map[string]any{
-		"total": 4.0, "in_sync": 1.0, "drifted": 1.0, "errors": 1.0, "no_settings": 1.0, "time_limit": 0.0,
+		"total": 4.0, "in_sync": 1.0, "drifted": 1.0, "errors": 1.0, "no_settings": 1.0, "left_out": 0.0,
 	}, got[0]["counts"])
 	assert.NotContains(t, got[0], "results")
 }
@@ -190,6 +190,8 @@ func TestDriftRunResult_AnotherDeviceAndARemovedOneHaveTheirOwnCodes(t *testing.
 	results := storedResults(t, fx.runs(id)[0])
 	assert.Equal(t, "other_device", results[1]["reason"])
 	assert.Equal(t, "device_removed", results[9]["reason"])
+	// The record can also go between the run's own read of it and the comparison.
+	assert.Equal(t, FailureDeviceRemoved, failureReason(fmt.Errorf("%w: device 9", ErrDeviceNotFound), ""))
 }
 
 func TestMaskDifference_HidesALoginInFrontOfTheBrokerAddress(t *testing.T) {

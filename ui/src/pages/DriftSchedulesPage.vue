@@ -289,7 +289,7 @@ function statusWords(run: DriftRun): string {
     counts.drifted ? `${counts.drifted} drifted` : '',
     counts.errors ? `${counts.errors} could not be checked` : '',
     counts.no_settings ? `${counts.no_settings} without saved settings` : '',
-    counts.time_limit ? `${counts.time_limit} left out (time limit)` : '',
+    counts.left_out ? `${counts.left_out} left out (the run ended early)` : '',
   ].filter(Boolean)
   return `Completed: ${found.join(', ') || 'no devices'}`
 }
