@@ -18,6 +18,8 @@ type VerifyResult struct {
 	Imported    *DeviceConfiguration `json:"imported"`
 	Desired     *DeviceConfiguration `json:"desired"`
 	Duration    time.Duration        `json:"duration"`
+
+	items map[string]listItem // the channels and actions of the compared lists, by path
 }
 
 // ApplyVerifyResult combines apply and verify results
@@ -139,6 +141,7 @@ func (v *ConfigVerifier) verifyConfig(ctx context.Context, client ShellyClient, 
 	compareResult, _ := v.compareRead(comparableSettings(desired), imported, deviceConfig.Raw, deviceType, sent)
 	result.Match = compareResult.Match
 	result.Differences = compareResult.Differences
+	result.items = compareResult.items
 	result.Duration = time.Since(startTime)
 
 	v.logger.WithFields(map[string]any{

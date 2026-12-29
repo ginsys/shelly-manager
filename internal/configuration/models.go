@@ -113,6 +113,8 @@ type ConfigDrift struct {
 	DriftDetected  time.Time          `json:"drift_detected"`
 	Differences    []ConfigDifference `json:"differences"`
 	RequiresAction bool               `json:"requires_action"`
+
+	channels map[string]DriftChannel // for DriftResult.Channels
 }
 
 // ConfigDifference represents a single configuration difference
