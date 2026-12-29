@@ -41,13 +41,3 @@ query-filters:
       id: go/allocation-size-overflow
       paths:
         - internal/logging/logger.go
-
-  # Prototype pollution in plugin.ts is a false positive.
-  # The updateFormField function explicitly checks for and blocks
-  # dangerous property names (__proto__, constructor, prototype)
-  # before any dynamic property assignment occurs.
-  # See lines 489-497 of plugin.ts for the sanitization logic.
-  - exclude:
-      id: js/prototype-pollution-utility
-      paths:
-        - ui/src/stores/plugin.ts

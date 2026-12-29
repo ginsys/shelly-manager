@@ -55,15 +55,6 @@ async function testUIComponents() {
     results.forms.exportHistory = historyControls > 0;
     console.log(`  Export history controls present: ${historyControls > 0 ? '✅' : '❌'}`);
 
-    // Test Plugin Management page
-    await page.goto('http://localhost:5174/plugins', { waitUntil: 'networkidle' });
-    
-    const pluginStats = await page.locator('.stats .card').count();
-    const pluginFilters = await page.locator('.filter-group').count();
-    results.forms.plugins = { stats: pluginStats, filters: pluginFilters };
-    console.log(`  Plugin stats cards: ${pluginStats} cards`);
-    console.log(`  Plugin filters: ${pluginFilters} filter groups`);
-
     // Test interactive elements
     console.log('\n⚡ Testing Interactive Elements');
     
@@ -92,8 +83,6 @@ async function testUIComponents() {
     
     console.log('Forms & Content:');
     console.log(`  - Schedule forms: ${results.forms.schedules ? '✅' : '❌'}`);
-    console.log(`  - Plugin stats: ${results.forms.plugins?.stats} cards`);
-    console.log(`  - Plugin filters: ${results.forms.plugins?.filters} groups`);
     
     console.log('Interactions:');
     console.log(`  - Buttons: ${results.interactions.buttons} found`);
