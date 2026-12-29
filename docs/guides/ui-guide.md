@@ -128,9 +128,9 @@ The page reads the list when you open it or return to it, and on **Refresh**.
 
 Where a device is drifted or not sent, that line also links **Show which settings differ**. The page it opens,
 **Settings that differ** (`/devices/differences`), lists the drifted devices and then those not sent yet, each with
-what is set here and what its last reading holds, for the settings that differ. A device that waits for a send and has
-no reading that can be compared says why; one whose reading is from before the last send says that. The page reads no
-device.
+what is set here and what its last reading holds, for the settings that differ. A device that waits for a send and
+cannot be compared says why, with the age of its stored reading where there is one. A reading from before the last send
+is marked as that. The page reads no device.
 
 #### Check all devices
 

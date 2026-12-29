@@ -1758,7 +1758,8 @@ paths:
                               type: object
                           not_compared:
                             type: integer
-                            description: The sent devices that could not be compared.
+                            description: >-
+                              The sent devices with saved settings that could not be compared.
 
   /api/v1/devices/{id}:
     parameters:

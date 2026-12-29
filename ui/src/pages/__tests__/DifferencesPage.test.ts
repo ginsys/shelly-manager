@@ -76,7 +76,7 @@ const text = (page: Page, testid: string) => page.find(`[data-testid="${testid}"
 const cells = (page: Page, testid: string) =>
   page.findAll(`[data-testid="${testid}"] tbody tr`).map((row) => row.findAll('th, td').map((cell) => cell.text()))
 
-const NOTHING = 'No device has a setting that differs, and none waits for a send.'
+const NOTHING = 'No device is drifted or waits for a send.'
 
 beforeEach(() => vi.resetAllMocks())
 
@@ -91,7 +91,7 @@ describe('the page of the settings that differ', () => {
     expect(page.findAll('h2').map((head) => head.text())).toEqual(['Drifted', 'Not sent yet'])
     expect(text(page, 'differences-drifted')).toContain('The device has something else than what was sent to it.')
     expect(text(page, 'differences-not_sent')).toContain(
-      'Saved here, not confirmed on the device. Shown is the last reading against what is saved here.')
+      'Saved here, not confirmed on the device. Where the last reading can be compared, its differences are shown.')
     expect(page.findAll('[data-testid="differences-drifted"] thead th').map((head) => head.text()))
       .toEqual(['Setting', 'Set here', 'On the device'])
     expect(cells(page, 'differences-device-1')).toEqual([['MQTT › Server', 'broker-new:1883', 'broker-old:1883']])
