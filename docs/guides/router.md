@@ -1,0 +1,60 @@
+# The router
+
+The server can read the DHCP address reservations of an OPNsense router (Kea, IPv4). It sends only read requests
+and changes nothing on the router. Set the router up, then press **Test** under Admin, on the Router card.
+
+## What the router needs
+
+- An API key and secret of a user on the router.
+- For that user, the right **Services: DHCP: Kea(v4)**, and no other. OPNsense has no smaller right that lets the
+  key read reservations. It also lets the key change the Kea settings and restart Kea, for every network the router
+  serves, so keep the key as safe as a password of the router.
+
+The calls are those of the API of OPNsense 26.7.11.
+
+## What the server needs
+
+- A network path to the router's web port, over HTTPS.
+- The certificate of the authority that signed the router's web certificate, in a PEM file. For a self-signed web
+  certificate, that is the certificate itself. The certificate must name the host or address of `url` as a subject
+  alternative name. There is no switch that turns the check off.
+
+## Settings
+
+Set all seven or none. With only some of them set, the server does not start and names the missing ones.
+
+| Setting (`router:`) | Environment variable | What it holds |
+| --- | --- | --- |
+| `url` | `SHELLY_ROUTER_URL` | `https://host` or `https://host:port`, with nothing after it |
+| `api_key` | `SHELLY_ROUTER_API_KEY` or `_FILE` | the API key |
+| `api_secret` | `SHELLY_ROUTER_API_SECRET` or `_FILE` | the API secret |
+| `ca_file` | `SHELLY_ROUTER_CA_FILE` | path of the PEM file, as the server sees it |
+| `network` | `SHELLY_ROUTER_NETWORK` | the Kea subnet, such as `192.0.2.0/24` |
+| `range_start` | `SHELLY_ROUTER_RANGE_START` | first address to choose reservations from |
+| `range_end` | `SHELLY_ROUTER_RANGE_END` | last address |
+
+The range must lie in the network and outside the address pools that the router's Kea hands out.
+
+Keep the key and secret in the environment or in files, not in the settings file: see
+[secrets](../security/SECURITY_SECRETS.md). With Docker Compose, mount the certificate file into the server's
+container.
+
+## What Test answers
+
+| Answer | What to look at |
+| --- | --- |
+| Not set up. The server has no router in its settings. | Set the seven settings and restart the server. |
+| The router does not answer. | The host and port of `url`, and the network path. |
+| The router's certificate does not check out. | `ca_file`, the certificate's dates, and the name it holds. |
+| The router refuses the key. | The key and secret. |
+| The key may not read the Kea reservations. | The user's right. |
+| The router has no Kea network with the set address. | `network`, and the subnets of Kea on the router. |
+| The address range does not lie within the network. | `range_start`, `range_end` and `network`. |
+| The address range meets an address pool of the router. | The range, and the pools of that subnet. |
+| The router's answer cannot be read. | The server's log. The address may not be an OPNsense router. |
+| The router answers, the key may read, and the range is free of the router's pools. | Nothing. |
+
+The server's log says more when a test fails. It can name the router's address, and it holds neither the key nor
+the secret.
+
+Test reads what OPNsense has stored. It does not notice that Kea is switched off or runs from its own file.

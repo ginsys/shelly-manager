@@ -262,6 +262,7 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 
 	// DHCP routes
 	api.HandleFunc("/dhcp/reservations", admin(handler.GetDHCPReservations)).Methods("GET")
+	api.HandleFunc("/dhcp/router/test", admin(handler.TestDHCPRouter)).Methods("GET")
 
 	// Export/Import routes (if handlers are configured)
 	if handler.ExportHandlers != nil {

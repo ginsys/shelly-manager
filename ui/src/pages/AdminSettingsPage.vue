@@ -39,6 +39,7 @@
       aria-live="polite"
     >{{ message }}</p>
     </template>
+    <RouterCard />
   </main>
 </template>
 
@@ -47,6 +48,7 @@ import { computed, ref } from 'vue'
 import { rotateAdminKey } from '@/api/admin'
 import { noAdminKey } from '@/api/serverAuth'
 import { errorEnvelopeDetails, errorEnvelopeMessage } from '@/api/errorBody'
+import RouterCard from '../components/RouterCard.vue'
 
 const newKey = ref('')
 const repeatKey = ref('')

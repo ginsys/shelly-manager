@@ -1092,6 +1092,12 @@ The UI is designed to meet WCAG 2.1 AA accessibility standards:
 
 A server can run without an admin key (`security.admin_auth: none`, see the installation guides). Then the header has no "Admin key" or "Forget key" button, the Admin page offers no key rotation, and the provisioning pages only say that the Wi-Fi agent is switched off, unless the agent has [a port of its own](docker.md#the-agents-own-port): then they work, and anybody who reaches the page can approve an agent.
 
+### Admin page: Router
+
+The Router card on the Admin page has one button, **Test**. It asks the server to read the router of its settings
+and says in one sentence what it found. It changes nothing on the router. The sentences and the settings are in the
+[router guide](router.md).
+
 ### Debug Information
 
 #### Browser Developer Tools

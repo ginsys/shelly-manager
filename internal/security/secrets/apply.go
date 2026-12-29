@@ -23,6 +23,7 @@ import (
 // - SHELLY_SECURITY_METRICS_API_KEY (opens the Prometheus address, nothing else)
 // - SHELLY_API_KEY (used by provisioner agent config)
 // - SHELLY_PROVISIONING_AGENT_SEED (the provisioner agent's signing seed; the manager reads it and uses it nowhere)
+// - SHELLY_ROUTER_API_KEY and SHELLY_ROUTER_API_SECRET (the OPNsense router whose reservations are read)
 //
 // Note: Viper already supports direct env overrides (SHELLY_*). This function
 // adds the common *_FILE convention and centralizes sensitive-field handling.
@@ -40,6 +41,8 @@ func ApplyToConfig(cfg *config.Config) error {
 		{&cfg.Security.AgentAPIKey, "SHELLY_SECURITY_AGENT_API_KEY"},
 		{&cfg.API.Key, "SHELLY_API_KEY"},
 		{&cfg.Provisioning.AgentSeed, "SHELLY_PROVISIONING_AGENT_SEED"},
+		{&cfg.Router.APIKey, "SHELLY_ROUTER_API_KEY"},
+		{&cfg.Router.APISecret, "SHELLY_ROUTER_API_SECRET"},
 	} {
 		v, err := OverrideIfPresent(*s.target, s.key)
 		if err != nil {
