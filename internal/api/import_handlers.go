@@ -31,8 +31,9 @@ type ImportHandlers struct {
 	// directory export downloads are confined to (config.ExportRoot).
 	exportBaseDir string
 	// restoreLive is the SQLite file a restore replaces at the next start. Empty for any other
-	// database, which answers 501.
+	// database, which is restored while the server runs, as SetPutBack allows.
 	restoreLive string
+	live        *livePutBack
 }
 
 // NewImportHandlers creates new import handlers
@@ -75,9 +76,10 @@ func (ih *ImportHandlers) AddImportRoutes(api *mux.Router) {
 	// Backup check: a stored backup is named by its export id, and is never restored
 	api.HandleFunc("/import/restore-preview", ih.PreviewRestore).Methods("POST")
 
-	// Restore: stage a checked copy, and the server applies it at its next start
-	api.HandleFunc("/import/restore", ih.StageRestore).Methods("POST")
-	api.HandleFunc("/import/restore", ih.GetRestoreStatus).Methods("GET")
+	// Restore: with SQLite, stage a checked copy that the server applies at its next start; with
+	// another database, put the backup back now
+	api.HandleFunc("/import/restore", ih.StageRestore).Methods("POST").Name(restoreRouteName)
+	api.HandleFunc("/import/restore", ih.GetRestoreStatus).Methods("GET").Name(restoreStatusRouteName)
 	api.HandleFunc("/import/restore", ih.CancelRestore).Methods("DELETE")
 
 	// GitOps import endpoints
@@ -180,6 +182,10 @@ func (ih *ImportHandlers) PreviewRestore(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if ih.putsBackLive() {
+		ih.previewLive(w, r, requestBody.BackupID)
+		return
+	}
 	rec, path, ok := ih.storedBackup(w, r, requestBody.BackupID, "Restore preview")
 	if !ok {
 		return

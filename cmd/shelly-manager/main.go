@@ -409,10 +409,12 @@ func startServer() {
 	if cfg != nil && cfg.ExportRoot() != "" {
 		importHandlers.SetExportBaseDir(cfg.ExportRoot())
 	}
-	// A restore replaces the SQLite file at the next start; other databases answer 501
+	// A restore replaces the SQLite file at the next start; with another database it happens now
 	if cfg != nil {
 		importHandlers.SetRestoreDatabase(cfg.GetDatabaseConfig())
 	}
+	// The clients of devices are built from rows that a restore replaces.
+	importHandlers.SetPutBack(dbManager.GetDB(), apiHandler.Gate(), func() { shellyService.ClearClientCache("") })
 	apiHandler.ImportHandlers = importHandlers
 	// Protect the export, import and metrics endpoints with the one admin key
 	apiHandler.ShareAdminKey()
@@ -522,6 +524,10 @@ func startServer() {
 		}).Info("Starting discovered devices cleanup scheduler")
 
 		for range ticker.C {
+			leave, ok := apiHandler.Gate().Enter()
+			if !ok {
+				continue // a backup is being put back
+			}
 			if deleted, err := dbManager.CleanupExpiredDiscoveredDevices(); err != nil {
 				logger.WithFields(map[string]any{
 					"error":     err.Error(),
@@ -543,6 +549,7 @@ func startServer() {
 					"component": "cleanup",
 				}).Warn("Failed to settle the provisioning sessions")
 			}
+			leave()
 		}
 	}()
 

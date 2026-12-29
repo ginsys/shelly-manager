@@ -377,6 +377,11 @@ func (h *Handler) purgeRegistryIfDue(ctx context.Context) {
 	h.background.Add(1)
 	go func() {
 		defer h.background.Done()
+		leave, ok := h.gate.Enter()
+		if !ok {
+			return // a later request purges
+		}
+		defer leave()
 		purgeCtx, cancel := context.WithTimeout(detached, registryPurgeTimeout)
 		defer cancel()
 		res, err := store.Purge(purgeCtx, now, registryAgentSilentFor, registryPendingSilentFor, registryKeepFinished)
@@ -873,6 +878,11 @@ func (h *Handler) GetDiscoveredDevices(w http.ResponseWriter, r *http.Request) {
 	h.background.Add(1)
 	go func() {
 		defer h.background.Done()
+		leave, ok := h.gate.Enter()
+		if !ok {
+			return
+		}
+		defer leave()
 		if deleted, err := h.DB.CleanupExpiredDiscoveredDevices(); err != nil {
 			h.logger.WithFields(map[string]any{
 				"error":     err.Error(),
