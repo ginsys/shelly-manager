@@ -35,6 +35,24 @@ describe('shownDeviceStatus', () => {
     })
   })
 
+  // ginsys/shelly-manager#1169: a failed check is newer news than the last contact before it.
+  it('says no answer for a device that did not answer a check, though it was seen just before', () => {
+    const at = seenAgo(0)
+    const check_failed = { reason: 'no_answer', at }
+    const failed = { status: 'online', last_seen: seenAgo(60_000), check_failed }
+    expect(shownDeviceStatus(failed, now)).toEqual({
+      label: 'no answer',
+      cssClass: 'stale',
+      title: `No answer to the check at ${new Date(at).toLocaleString()}`,
+    })
+    // A contact after the check ends it, and only no answer says this: a refused login is an answer.
+    expect(shownDeviceStatus({ ...failed, last_seen: seenAgo(-1) }, now).label).toBe('online')
+    for (const reason of ['login_refused', 'login_needed', 'read_failed', 'no_address']) {
+      expect(shownDeviceStatus({ ...failed, check_failed: { reason, at } }, now).label, reason).toBe('online')
+    }
+    expect(shownDeviceStatus({ ...failed, ip: '' }, now).label).toBe('address not known')
+  })
+
   it('shows any other stored status as stored, whatever last seen says', () => {
     expect(shownDeviceStatus({ status: 'offline', last_seen: seenAgo(0) }, now)).toEqual({
       label: 'offline',

@@ -330,6 +330,41 @@ describe('Devices page: search for devices', () => {
     expect(text(w)).not.toContain('could not be checked')
   })
 
+  // ginsys/shelly-manager#1169: a check of the ticked devices keeps what the check of all devices said.
+  const ofSome = (found: number, problems: DeviceSearch['problems'] = []) =>
+    checking({
+      status: 'done',
+      some_devices: true,
+      found,
+      read: found,
+      problems,
+      ended_at: '2026-12-25T12:05:00Z',
+      last_check: { ended_at: '2026-12-25T12:00:00Z', found: 40, problems: 1 }
+    })
+  const some = new Date('2026-12-25T12:05:00Z').toLocaleString()
+  const all = new Date('2026-12-25T12:00:00Z').toLocaleString()
+
+  it('says what a check of the ticked devices did, and under it what the last check of all did', async () => {
+    const problems = [{ device_id: 1, name: 'Alpha', ip: '10.0.0.1', reason: 'no_answer' as const }]
+    vi.mocked(api.get).mockResolvedValue(ofSome(3, problems))
+
+    const w = await mountPage()
+
+    expect(text(w)).toContain(
+      `Check of the ticked devices finished ${some}: 2 of 3 devices checked. 1 could not be checked. ` +
+        `Last check of all devices finished ${all}: 39 of 40 devices checked. 1 could not be checked.`)
+  })
+
+  it('says that none of the ticked devices exists any more', async () => {
+    vi.mocked(api.get).mockResolvedValue(ofSome(0))
+
+    const w = await mountPage()
+
+    expect(text(w)).toContain('None of the ticked devices exists any more. Nothing was checked.')
+    expect(text(w)).not.toContain('0 of 0')
+    expect(text(w)).toContain(`Last check of all devices finished ${all}`)
+  })
+
   it('shows a running check to somebody who comes back, and that it stopped', async () => {
     vi.mocked(api.get).mockResolvedValue(checking())
     const w = await mountPage()
