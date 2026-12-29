@@ -5,7 +5,7 @@ vi.mock('axios', async () => await vi.importActual('axios'))
 
 import type { AxiosRequestConfig, AxiosResponse } from 'axios'
 import api from '../client'
-import { bulkDownload, bulkDriftDetect, bulkImport, type BulkConfigResult } from '../bulk'
+import { bulkDownload, bulkDriftDetectEnhanced, bulkImport, type BulkConfigResult } from '../bulk'
 import { DEVICE_CALL_TIMEOUT_MS } from '../deviceCallTimeout'
 
 // The real shared client, with a fake server in place of the network. The server answers a bulk read
@@ -92,7 +92,7 @@ describe('a bulk read that contacts devices', () => {
   })
 
   it('also waits for the drift read', async () => {
-    const outcome = bulkDriftDetect({ device_ids: [1, 2] }).then(
+    const outcome = bulkDriftDetectEnhanced({ device_ids: [1, 2] }).then(
       () => 'answered',
       () => 'failed'
     )

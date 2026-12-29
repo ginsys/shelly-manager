@@ -12,6 +12,12 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../pages/DevicesPage.vue'),
     meta: { title: 'Devices' }
   },
+  {
+    path: '/devices/differences',
+    name: 'device-differences',
+    component: () => import('../pages/DifferencesPage.vue'),
+    meta: { title: 'Settings that differ' }
+  },
   // One id per device: its reads are held by it, and the server takes 007 for 7. A route of its own, so that it
   // also holds for a move within the app.
   {

@@ -44,7 +44,7 @@ export interface BulkConfigResult {
   results: BulkConfigDeviceResult[]
 }
 
-// bulk-drift-detect
+// bulk-drift-detect-enhanced answers this where the report cannot be stored.
 export type BulkDriftStatus = 'synced' | 'drift' | 'error' | 'skipped'
 
 export interface BulkDriftDeviceResult {
@@ -146,7 +146,7 @@ async function unwrap<T>(call: Promise<{ data: APIResponse<T> }>, failure: strin
   return body.data
 }
 
-// The three routes below contact each named device, so they wait as long as the server does
+// The two routes below contact each named device, so they wait as long as the server does
 // (ginsys/shelly-manager#752). An unreachable device is one failed row of the answer.
 
 // Read each device's live configuration into the manager.
@@ -159,17 +159,7 @@ export function bulkImport(request: BulkRequest): Promise<BulkConfigResult> {
   )
 }
 
-// Compare stored and live configuration.
-export function bulkDriftDetect(request: BulkRequest): Promise<BulkDriftResult> {
-  return unwrap(
-    api.post<APIResponse<BulkDriftResult>>('/config/bulk-drift-detect', request, {
-      timeout: DEVICE_CALL_TIMEOUT_MS
-    }),
-    'Failed to execute bulk drift detection'
-  )
-}
-
-// The same selection, answered with the comprehensive report.
+// Compare stored and live configuration, answered with the comprehensive report.
 export function bulkDriftDetectEnhanced(
   request: BulkRequest
 ): Promise<BulkDriftReport | BulkDriftResult> {

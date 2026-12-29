@@ -97,6 +97,7 @@
         </button>
       </template>
       <span role="status" class="small" data-testid="unsent-state">{{ store.shownOnly ? 'Only these are shown.' : '' }}</span>
+      <router-link v-if="store.notSentItems.length || store.driftedItems.length" to="/devices/differences" class="rowlink">Show which settings differ</router-link>
     </div>
 
     <div class="card" data-testid="device-list">

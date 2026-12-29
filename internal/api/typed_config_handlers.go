@@ -455,14 +455,7 @@ func (h *Handler) GetConfigurationSchema(w http.ResponseWriter, r *http.Request)
 			}
 			return
 		}
-		deviceType = service.DeviceModel(device)
-		generation = deviceGeneration(device)
-		if deviceType == "" {
-			// An empty model would read as "no parameter" below and return the generic schema,
-			// whose fields are not all stored. A device without a model gets the unsupported-model
-			// schema instead.
-			deviceType = "unknown"
-		}
+		deviceType, generation = schemaModel(device)
 	}
 
 	if deviceType == "" {
@@ -470,6 +463,17 @@ func (h *Handler) GetConfigurationSchema(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	h.responseWriter().WriteSuccess(w, r, configuration.GetDeviceConfigurationSchemaFor(deviceType, generation))
+}
+
+// schemaModel gives what the settings schema of a device is made from. An empty model would read
+// as "no parameter" and give the generic schema, whose fields are not all stored: a device without a
+// model gets the unsupported-model schema instead.
+func schemaModel(device *database.Device) (model string, generation int) {
+	model = service.DeviceModel(device)
+	if model == "" {
+		model = "unknown"
+	}
+	return model, deviceGeneration(device)
 }
 
 // BulkValidateConfigs handles POST /api/v1/config/bulk-validate

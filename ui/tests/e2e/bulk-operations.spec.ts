@@ -109,7 +109,7 @@ test.describe('bulk operations on the devices page (mocked API)', () => {
 
   test('a device removed in the dialog is not sent', async ({ page }) => {
     let body: unknown
-    await page.route('**/api/v1/config/bulk-drift-detect', async route => {
+    await page.route('**/api/v1/config/bulk-drift-detect-enhanced', async route => {
       body = route.request().postDataJSON()
       await route.fulfill({
         contentType: 'application/json',
@@ -133,7 +133,7 @@ test.describe('bulk operations on the devices page (mocked API)', () => {
     await page.getByTestId('bulk-remove-device').nth(1).click() // Hallway, now second
 
     await expect(page.getByTestId('bulk-picked-device')).toHaveCount(1)
-    await page.getByTestId('bulk-op-drift').click()
+    await page.getByTestId('bulk-op-drift-enhanced').click()
     await page.getByTestId('bulk-submit').click()
 
     await expect(page.getByTestId('bulk-results')).toBeVisible()

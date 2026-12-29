@@ -15,7 +15,6 @@ vi.mock('../client', () => {
 import api from '../client'
 import {
   bulkImport,
-  bulkDriftDetect,
   bulkDriftDetectEnhanced,
   bulkDownload,
   viewOf,
@@ -222,29 +221,6 @@ describe('Bulk Operations API', () => {
       { device_ids: [9999, 1], options: { stop_on_error: true } },
       { timeout: DEVICE_CALL_TIMEOUT_MS }
     )
-  })
-
-  describe('bulkDriftDetect', () => {
-    it('posts to the drift route and returns the answer', async () => {
-      answer(driftAnswer)
-
-      const response = await bulkDriftDetect(request)
-
-      expect(response).toEqual(driftAnswer)
-      expect(api.post).toHaveBeenCalledWith('/config/bulk-drift-detect', request, {
-        timeout: DEVICE_CALL_TIMEOUT_MS
-      })
-    })
-
-    it('throws the default message when no data returned', async () => {
-      ;(api.post as any).mockResolvedValue({
-        data: { success: true, timestamp: new Date().toISOString() }
-      })
-
-      await expect(bulkDriftDetect(request)).rejects.toThrow(
-        'Failed to execute bulk drift detection'
-      )
-    })
   })
 
   describe('bulkDriftDetectEnhanced', () => {

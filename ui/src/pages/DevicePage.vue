@@ -204,7 +204,7 @@ import { shownDeviceStatus } from '../utils/deviceStatus'
 import { generationName, readLogin, unreadable } from '../utils/deviceSettings'
 import { CHECKING, readDate, verdict } from '../utils/differences'
 import { describeReadFailure } from '../utils/readFailure'
-import { tableGroups, valueText } from '../utils/settingsTable'
+import { differingRows, valueText } from '../utils/settingsTable'
 import type { Device } from '../api/types'
 import type { DeviceStatus, DeviceEnergy } from '../api/devices'
 import type { ConfigSchema } from '../api/typedConfig'
@@ -372,8 +372,7 @@ const difference = computed(() => {
   return notRead.value && date ? `${words} · read ${date}, ${notRead.value}` : words
 })
 // The first differences in words, under the names the table gives them.
-const differing = computed(() => tableGroups(schema.value, comparison.value ?? null).flatMap((group) =>
-  group.rows.filter((row) => row.state === 'differs').map((row) => ({ ...row, name: `${group.title} › ${row.name}` }))))
+const differing = computed(() => differingRows(schema.value, comparison.value ?? null))
 const spelled = computed(() => differing.value.slice(0, 3))
 watch(() => differing.value.length > 0, (some) => {
   if (some && !schema.value) void fetchSchema()

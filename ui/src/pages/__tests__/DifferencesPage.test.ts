@@ -1,0 +1,210 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import { afterEach } from 'vitest'
+import DifferencesPage from '../DifferencesPage.vue'
+import DeviceSettingsTable from '@/components/config/DeviceSettingsTable.vue'
+import { getDeviceDifferences, type DeviceDifferences, type DifferingDevice } from '@/api/devices'
+import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
+import type { ComparisonLine } from '@/api/configNew'
+
+vi.mock('@/api/devices', () => ({ getDeviceDifferences: vi.fn() }))
+vi.mock('@/api/typedConfig', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/typedConfig')>()),
+  getConfigSchema: vi.fn(),
+}))
+
+// ginsys/shelly-manager#1112: one page with every setting that differs. Every device here is made up,
+// and nothing leaves the test.
+enableAutoUnmount(afterEach)
+
+const field = (type: string, title: string) => ({ type, title, 'x-applicable': true })
+const schema = {
+  type: 'object',
+  properties: {
+    mqtt: { type: 'object', title: 'MQTT', properties: { server: field('string', 'Server') } },
+    relay: {
+      type: 'object',
+      title: 'Relay',
+      properties: {
+        relays: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { id: field('integer', 'Id'), name: field('string', 'Name'), auto_off: field('integer', 'Auto off') },
+          },
+        },
+      },
+    },
+  },
+} as unknown as ConfigSchema
+
+const line = (path: string, set: unknown, device: unknown, more: Partial<ComparisonLine> = {}): ComparisonLine =>
+  ({ path, state: 'differs', set, device, ...more })
+
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString()
+
+function device(id: number, over: Partial<DifferingDevice> = {}): DifferingDevice {
+  const lines = over.lines ?? [line('mqtt.server', 'broker-new:1883', 'broker-old:1883')]
+  return { id, name: `Lamp ${id}`, kind: 'drifted', read_at: hoursAgo(3), differs: lines.length, lines, schema: 'SHSW-25/1', ...over }
+}
+
+const RouterLinkStub = defineComponent({
+  props: { to: { type: String, required: true } },
+  setup(props, { slots }) {
+    return () => h('span', { 'data-to': props.to }, slots.default?.())
+  }
+})
+
+function answer(devices: DifferingDevice[], notCompared = 0): DeviceDifferences {
+  return { devices, schemas: { 'SHSW-25/1': schema }, not_compared: notCompared }
+}
+
+async function mountPage() {
+  const page = mount(DifferencesPage, { global: { stubs: { RouterLink: RouterLinkStub } } })
+  await flushPromises()
+  return page
+}
+
+async function show(devices: DifferingDevice[], notCompared = 0) {
+  vi.mocked(getDeviceDifferences).mockResolvedValue(answer(devices, notCompared))
+  return mountPage()
+}
+
+type Page = Awaited<ReturnType<typeof mountPage>>
+const text = (page: Page, testid: string) => page.find(`[data-testid="${testid}"]`).text()
+const cells = (page: Page, testid: string) =>
+  page.findAll(`[data-testid="${testid}"] tbody tr`).map((row) => row.findAll('th, td').map((cell) => cell.text()))
+
+const NOTHING = 'No device has a setting that differs, and none waits for a send.'
+
+beforeEach(() => vi.resetAllMocks())
+
+describe('the page of the settings that differ', () => {
+  it('lists the drifted devices and then those not sent, with each setting that differs', async () => {
+    const page = await show([
+      device(2, { kind: 'not_sent', lines: [line('relay.relays.0.auto_off', 60, 0, { item: 0 })] }),
+      device(1),
+    ])
+
+    expect(page.find('h1').text()).toBe('Settings that differ')
+    expect(page.findAll('h2').map((head) => head.text())).toEqual(['Drifted', 'Not sent yet'])
+    expect(text(page, 'differences-drifted')).toContain('The device has something else than what was sent to it.')
+    expect(text(page, 'differences-not_sent')).toContain(
+      'Saved here, not confirmed on the device. Shown is the last reading against what is saved here.')
+    expect(page.findAll('[data-testid="differences-drifted"] thead th').map((head) => head.text()))
+      .toEqual(['Setting', 'Set here', 'On the device'])
+    expect(cells(page, 'differences-device-1')).toEqual([['MQTT › Server', 'broker-new:1883', 'broker-old:1883']])
+    expect(cells(page, 'differences-device-2')).toEqual([['Relay › Relay 0 › Auto off', '60', '0']])
+    expect(page.find('[data-testid="differences-device-1"] [data-to]').attributes('data-to')).toBe('/devices/1/settings')
+    expect(text(page, 'differences-device-1')).toContain('Lamp 1')
+    expect(text(page, 'differences-device-1')).toContain('Read 3 hours ago')
+    expect(text(page, 'differences-device-1')).not.toContain('before the last send')
+    expect(text(page, 'differences-intro')).toBe(
+      'From the last reading of each device. No device is contacted here: to read them again, ' +
+      'press Check all devices on the Devices page.')
+    expect(text(page, 'differences-legend')).toBe(
+      'Passwords, actions, switched-off values and the settings that a send leaves out are not compared.')
+    expect(page.text()).not.toContain(NOTHING)
+    expect(getConfigSchema).not.toHaveBeenCalled()
+  })
+
+  it('leaves out the heading that has no device', async () => {
+    const page = await show([device(1, { kind: 'not_sent' })])
+
+    expect(page.findAll('h2').map((head) => head.text())).toEqual(['Not sent yet'])
+  })
+
+  it('says of a reading from before the last send that it is one', async () => {
+    const page = await show([device(1, { kind: 'not_sent', before_send: true })])
+
+    expect(text(page, 'differences-device-1')).toContain('Read 3 hours ago, before the last send.')
+  })
+
+  it('says why a device that waits for a send shows no setting', async () => {
+    const why = 'The reading cannot be compared. The server log says why.'
+    const page = await show([
+      device(1, { kind: 'not_sent', read_at: null, lines: [] }),
+      device(2, { kind: 'not_sent', reason: why, lines: [] }),
+      device(3, { kind: 'not_sent', lines: [] }),
+      device(4, { kind: 'not_sent', read_at: null, reason: 'The settings stored here hold something else.', lines: [] }),
+    ])
+
+    expect(text(page, 'differences-device-1')).toContain('Not read yet, so nothing is compared.')
+    expect(text(page, 'differences-device-2')).toContain(why)
+    expect(text(page, 'differences-device-2')).not.toContain('No difference found')
+    expect(text(page, 'differences-device-3')).toContain('No difference found in this reading.')
+    expect(text(page, 'differences-device-4')).toContain('The settings stored here hold something else.')
+    expect(text(page, 'differences-device-4')).not.toContain('Not read yet')
+    expect(page.find('table').exists()).toBe(false)
+  })
+
+  it('says in one sentence that no device differs', async () => {
+    const page = await show([])
+
+    expect(text(page, 'differences-none')).toBe(NOTHING)
+    expect(page.find('h2').exists()).toBe(false)
+  })
+
+  it('counts the sent devices it could not compare, and claims nothing of them', async () => {
+    const page = await show([], 2)
+
+    expect(text(page, 'differences-none')).toBe('No difference found in the devices that could be compared.')
+    expect(text(page, 'differences-not-compared')).toBe('2 sent devices could not be compared. The Devices page lists them.')
+  })
+
+  it('counts one such device beside the devices it lists', async () => {
+    const page = await show([device(1)], 1)
+
+    expect(text(page, 'differences-not-compared')).toBe('1 sent device could not be compared. The Devices page lists it.')
+    expect(page.find('[data-testid="differences-none"]').exists()).toBe(false)
+  })
+
+  it('says that the load failed, and loads again on Retry', async () => {
+    vi.mocked(getDeviceDifferences).mockRejectedValueOnce(new Error('server down'))
+      .mockResolvedValue(answer([device(1)]))
+    const page = await mountPage()
+
+    expect(page.text()).toContain('Could not load the differences')
+    expect(page.text()).toContain('server down')
+    expect(page.find('[data-testid="differences-none"]').exists()).toBe(false)
+
+    await page.find('[data-testid="retry-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(page.text()).not.toContain('Could not load the differences')
+    expect(page.find('[data-testid="differences-device-1"]').exists()).toBe(true)
+  })
+
+  it('gives a secret no value', async () => {
+    const page = await show([device(1, { lines: [line('mqtt.pass', undefined, undefined, { secret: true })] })])
+
+    expect(cells(page, 'differences-device-1')).toEqual([['MQTT › Pass', 'Set', 'The device never shows it']])
+  })
+
+  // The same setting reads the same here and on the Settings tab: a relay with a name and one without.
+  it('names the settings and writes the values as the Settings tab does', async () => {
+    const lines = [
+      line('relay.relays.0.name', 'porch', 'hall', { item: 0, name: 'lamp' }),
+      line('relay.relays.1.auto_off', 60, undefined, { item: 1 }),
+      line('relay.relays.2', undefined, undefined, { item: 2, why: 'not_on_device' }),
+    ]
+    const page = await show([device(1, { lines })])
+    vi.mocked(getConfigSchema).mockResolvedValue(schema)
+    const tab = mount(DeviceSettingsTable, {
+      props: { deviceId: 1, comparison: { read_at: hoursAgo(3), differs: 3, lines } },
+    })
+    await flushPromises()
+    const onTab = tab.findAll('tr.differs[data-path]').map((row) => [
+      // The tab names a row below the heading of its group, with the button for the technical name.
+      `Relay › ${row.find('th').text().replace(/\s*i$/, '')}`,
+      row.find('[data-cell="set"]').text(),
+      row.find('[data-cell="device"]').text(),
+    ])
+
+    expect(onTab).toHaveLength(3)
+    expect(cells(page, 'differences-device-1')).toEqual(onTab)
+    expect(onTab.map(([name]) => name)).toContain('Relay › Relay 0: lamp › Name')
+    expect(onTab.map(([name]) => name)).toContain('Relay › Relay 1 › Auto off')
+  })
+})

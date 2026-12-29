@@ -205,6 +205,27 @@ describe('Devices page: the Saved settings column', () => {
   })
 })
 
+describe('Devices page: the link to the settings that differ', () => {
+  const link = (w: VueWrapper) => w.find('[data-to="/devices/differences"]')
+
+  it.each([
+    ['a drifted device', { settings_check: check(2) }],
+    ['a device that waits for a send', { config_applied: false }]
+  ])('is there with %s', async (_, over) => {
+    const w = await mountPage([device(1, over), device(2, { settings_check: check(0) })])
+
+    expect(link(w).text()).toBe('Show which settings differ')
+  })
+
+  it('is not there when no device is drifted or waits for a send', async () => {
+    const failed = { at: new Date().toISOString(), reason: 'no_answer' as const }
+    const w = await mountPage([device(1, { settings_check: check(0), check_failed: failed })])
+
+    expect(w.find('[data-testid="unsent-banner"]').exists()).toBe(true)
+    expect(link(w).exists()).toBe(false)
+  })
+})
+
 describe('Devices page: the devices that still need their settings sent', () => {
   it('says nothing when no device waits', async () => {
     const w = await mountPage(fleet(3))
