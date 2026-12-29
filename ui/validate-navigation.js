@@ -11,7 +11,6 @@ const testRoutes = [
   { path: '/export/gitops', name: 'GitOps Export', shouldContain: 'GitOps' },
   { path: '/export/history', name: 'Export History', shouldContain: 'Export History' },
   { path: '/import/history', name: 'Import History', shouldContain: 'Import History' },
-  { path: '/plugins', name: 'Plugin Management', shouldContain: 'Plugin' },
   { path: '/dashboard', name: 'Metrics Dashboard', shouldContain: 'Metrics' },
   { path: '/admin', name: 'Admin Settings', shouldContain: 'Admin' }
 ];
@@ -46,7 +45,7 @@ async function validateNavigation() {
       links.map(link => link.textContent.trim())
     );
     
-    const expectedLinks = ['Devices', 'Export & Import', 'Plugins', 'Metrics', 'Admin'];
+    const expectedLinks = ['Devices', 'Export & Import', 'Metrics', 'Admin'];
     for (const expectedLink of expectedLinks) {
       if (navLinks.includes(expectedLink)) {
         console.log(`✅ Found nav link: ${expectedLink}`);
@@ -123,18 +122,6 @@ async function validateNavigation() {
     // Test active states
     console.log('\n🎯 Testing Active Navigation States...');
     
-    // Go to plugins page and check if nav link is active
-    await page.goto('http://localhost:5173/plugins', { waitUntil: 'networkidle2' });
-    
-    const pluginsLinkClasses = await page.$eval('a[href="/plugins"]', el => el.className);
-    if (pluginsLinkClasses.includes('active')) {
-      console.log('✅ Active state works for plugins link');
-      passed++;
-    } else {
-      console.log('❌ Active state not working for plugins link');
-      failed++;
-    }
-    
     // Test dropdown active state
     await page.goto('http://localhost:5173/export/backup', { waitUntil: 'networkidle2' });
     
@@ -204,7 +191,7 @@ try {
   
   console.log('\n📋 Manual Testing Checklist:');
   console.log('1. Navigate to http://localhost:5173');
-  console.log('2. Check that all main nav links are visible: Devices, Export & Import, Plugins, Metrics, Admin');
+  console.log('2. Check that all main nav links are visible: Devices, Export & Import, Metrics, Admin');
   console.log('3. Hover over "Export & Import" dropdown and verify all menu items appear');
   console.log('4. Click each nav link and verify pages load correctly');
   console.log('5. Check that breadcrumbs appear on non-home pages');

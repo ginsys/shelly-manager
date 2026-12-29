@@ -8,8 +8,7 @@ const viewports = [
 
 const routes = [
   '/',
-  '/export/backup',
-  '/plugins'
+  '/export/backup'
 ];
 
 async function testResponsive() {
