@@ -141,6 +141,9 @@ how many devices were in sync, drifted, could not be checked, have no saved sett
 they had then, the settings that differed and why a device could not be checked. It shows that run, not how the devices
 are now: **Settings that differ** does that. A device deleted since the run has no link.
 
+A scheduled run stores what it reads from a device it checks, so the Devices page and **Settings that differ** count that
+reading too.
+
 #### Check all devices
 
 **Check all devices** on the Devices page reads every device in the list once, five at a time. Where saved settings
