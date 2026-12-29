@@ -19,7 +19,6 @@ vi.mock('@/api/provisioning', async (importOriginal) => {
   return {
     ...actual,
     getTasks: vi.fn(),
-    createTask: vi.fn(),
     cancelTask: vi.fn(),
     getAgents: vi.fn(),
     getAgentStatus: vi.fn(),
@@ -128,7 +127,6 @@ describe('provisioning store', () => {
   const agent = { id: 'a-1', status: 'online' } as any
 
   it.each([
-    ['addTask', () => vi.mocked(provisioningApi.createTask), (s: any) => s.addTask({}) ],
     ['cancelProvisioningTask', () => vi.mocked(provisioningApi.cancelTask), (s: any) => s.cancelProvisioningTask('t-1')],
   ])('%s that fails keeps the tasks and sets no error', async (_name, api, run) => {
     const store = useProvisioningStore()

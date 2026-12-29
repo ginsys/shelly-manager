@@ -442,6 +442,15 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
   ![Provisioning dashboard with the form for one new device](images/provisioning-dashboard-after.png)
 
+- **The session page** (ginsys/shelly-manager#1121): the dashboard's **Set up new devices** card
+  (`ui/src/components/provisioning/ProvisioningSession.vue`, `ui/src/api/session.ts`) starts and stops a session
+  and lists its devices with their state. It reads the session every 10 seconds while one runs and every 60
+  otherwise, not while the page is hidden or left, and waits as long as a refused read says. It replaces the form
+  for one new device. Not in the UI: the device login and other settings, names, a question before each device,
+  and a task for one chosen device or an open Wi-Fi.
+
+  ![Provisioning dashboard with a running session](images/provisioning-session-running.png)
+
 ---
 
 ## 6. Phase 7 API integration issues (ginsys/shelly-manager#128 to ginsys/shelly-manager#139)

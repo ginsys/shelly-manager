@@ -84,8 +84,8 @@
         </ul>
         <p v-if="moved" data-testid="base-moved">{{ moved }}</p>
         <p class="hint" data-testid="base-note">
-          Searches, checks and reads of a device try the login of the base template. Setting up new devices will use
-          the whole template; nothing does that yet.
+          Searches, checks and reads of a device try the login of the base template. A session that sets up new devices
+          chooses this template first, and sends them only its Wi-Fi so far.
         </p>
         <button v-if="template.base_template" class="btn" data-testid="stop-base" :disabled="busy" @click="stopBase">
           Stop using as base template

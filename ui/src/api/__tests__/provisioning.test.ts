@@ -14,7 +14,6 @@ import api from '../client'
 import {
   getTasks,
   getTask,
-  createTask,
   cancelTask,
   getAgents,
   getAgentStatus,
@@ -97,37 +96,6 @@ describe('provisioning api', () => {
       const task = await getTask('1')
       expect(task).toEqual(mockTask)
       expect(api.get).toHaveBeenCalledWith('/provisioning/tasks/1')
-    })
-
-    it('createTask creates a new task', async () => {
-      const newTask: Partial<ProvisioningTask> = {
-        deviceId: 'dev-2',
-        taskType: 'configure',
-        config: { key: 'value' }
-      }
-
-      const createdTask: ProvisioningTask = {
-        id: '2',
-        deviceId: 'dev-2',
-        deviceName: 'Device 2',
-        status: 'pending',
-        taskType: 'configure',
-        config: { key: 'value' },
-        createdAt: '2023-01-01T00:00:00Z',
-        updatedAt: '2023-01-01T00:00:00Z'
-      }
-
-      ;(api.post as any).mockResolvedValue({
-        data: {
-          success: true,
-          data: createdTask,
-          timestamp: new Date().toISOString()
-        }
-      })
-
-      const task = await createTask(newTask)
-      expect(task).toEqual(createdTask)
-      expect(api.post).toHaveBeenCalledWith('/provisioning/tasks', newTask)
     })
 
     it('cancelTask cancels a running task', async () => {

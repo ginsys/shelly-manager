@@ -144,29 +144,49 @@ The lines are explained in [the status guide](provisioner-status.md). This comma
 If the log says `The Wi-Fi card cannot be used`, the `problem` field says why. For a card that cannot be read:
 check that NetworkManager runs and that the user of step 1 exists.
 
-## 6. Set up a new device in the web page
+## 6. Set up new devices in the web page
 
-1. Power the new device near the machine. Its own network has a name such as `shelly1-AABBCC`; the label or
-   the manual of the device shows it, and a phone shows it in its Wi-Fi list.
-2. On the web page, open **Provisioning** and press **New device**.
-3. Fill in the device's network name exactly as written, your Wi-Fi name and your Wi-Fi password. Leave the
-   password empty for an open network.
-4. Press **Set up device**, then follow the link to the task.
+A session gives every new device the agent sees the Wi-Fi of one template, one device at a time. It needs a
+template for all devices, or for a group that fits every device, with a Wi-Fi name and password; mark it as the
+[base template](ui-guide.md#a-base-template-for-every-new-device) and the page chooses it for you.
 
-The agent takes the task at its next poll, scans, and works only with the device of that name. It asks the
-device for its generation, model and hardware address and reports them to the server **before it writes
-anything**. Then it sends the Wi-Fi settings and asks for a restart. It gives the device no name. The task is
-named after the device's network name, and the task page shows the model, the hardware address and the
-generation. If the report does not reach the server, no settings are sent to the device, and the task reads
-`failed` once the agent can send that result.
+1. On the web page, open **Provisioning**. Under **Set up new devices**, check the template and its Wi-Fi name.
+2. Press **Start session**.
+3. Power a new device near the machine. Its own network has a name that starts with `shelly`, such as
+   `shelly1-AABBCC`. The list on the page shows what happens to it.
+4. Press **Stop session** when you are done. A session also ends after 30 minutes with nothing to set up.
 
-The task reads `completed` with "Wi-Fi settings sent to the device. Not checked: whether it joined your
-network." Look for the device on your network, for example by a discovery. If the device gave no answer to the
-Wi-Fi settings, the task reads "Not known" (in the API: `failed`, with `not_known` in its result): **look on
-your home network first**, because the device may already have the settings and have left its own network. Only
-if it is not there, create the task again. A step that fails after the device took the Wi-Fi settings reads
-`failed` and says the same; a restart request that gets no answer is not such a failure, because the device may
-have joined your network before it answers.
+**While a session runs, every new Shelly in range gets your Wi-Fi password, also a neighbour's.** Somebody nearby
+who imitates a Shelly network can get it too.
+
+The agent looks for new devices when it has nothing else to do, about every 15 seconds. It writes to no device
+that is already in your device list; **Set up again** overrides that for one device. A device that reads
+"Failed" or "Not known" is left alone until you press **Try again**. An agent from before sessions gets no work
+from one.
+
+| In the list | What it means |
+|---|---|
+| Waiting | The device's network was seen; the agent has not started on it. |
+| Setting up | The agent has it now. |
+| Wi-Fi settings sent | The device took them. Not checked: whether it joined your network. Look for it, for example by a discovery. |
+| Failed | The reason is beside it. |
+| Not known | The device may have the settings and have left its own network: **look on your home network first**. |
+| Already in your list | Nothing was written to it. |
+
+The page does not do these; a task for one device through the [API](../api/api-overview.md#provisioning) does
+(`POST /api/v1/provisioning/tasks`, type `provision_named_device`): an open Wi-Fi network, one chosen device
+without the others, and a device whose network name does not start with `shelly`. Such a task also works with an
+agent from before sessions. A session needs a server with an agent key and an admin key (or `admin_auth: none`
+with a port of its own for the agent); where one is missing, the page says which.
+
+For each device the agent asks for its generation, model and hardware address and reports them to the server
+**before it writes anything**. Then it sends the Wi-Fi settings and asks for a restart. It gives the device no
+name and no login. Each setup is also a task under **Provisioning > Tasks**, named after the device's network.
+If the report does not reach the server, no settings are sent to the device, and the task reads `failed` once
+the agent can send that result. A step that fails after the device took the Wi-Fi settings reads `failed` and
+says to look on your network; a restart request that gets no answer is not such a failure, because the device
+may have joined your network before it answers. A task reads "Not known" in the API as `failed`, with
+`not_known` in its result.
 
 What the task says when the device did not take something:
 
@@ -174,7 +194,7 @@ What the task says when the device did not take something:
   the Wi-Fi settings are still sent. The
   message goes on with "Not set on the device:" and names each one, with the reason: the device refused it, it
   gave no answer (it may be set), or its generation is not supported.
-- **The login** (the web page asks for none; a task created through the API, and the `provision` command, can):
+- **The login** (a session sends none; a task created through the API, and the `provision` command, can):
   if the device refuses it, or is of the second generation or later, the task reads `failed`, no Wi-Fi settings
   are sent and the device keeps its own network. If the device gave no answer to the login, it may have taken
   it: reset the device before you try again. A task with `enable_auth: true` needs `auth_user` and `auth_password` as
@@ -184,13 +204,6 @@ What the task says when the device did not take something:
 
 A task that you cancel stays canceled. An agent that already has it finishes its run, and what it reports is
 shown in the task's result.
-
-**During a session.** A session, which today only the API starts, sets up every new device without a task per
-device from you. While it runs, the agent looks for new devices when it has nothing else to do, about every 15
-seconds, and sets them up one at a time: it gives each the Wi-Fi of the session's template, and no name or login.
-It looks only, and writes to no device, when the device is already in your device list. A device that failed or
-reads "Not known" is left alone until you ask to set it up again. An agent from before sessions gets no work from
-one.
 
 **A result can come late.** While the agent cannot send it, the task can read as still running (`assigned` or
 `in_progress` in the API), also when the device is set up. The agent keeps the result and sends it at a later

@@ -3,6 +3,8 @@
     <h1>Provisioning Dashboard</h1>
     <p style="color:#6b7280;margin-bottom:16px">Overview of provisioning operations</p>
 
+    <ProvisioningSession style="margin-bottom:24px" />
+
     <StatusDashboard />
 
     <div class="grid" style="margin-top:24px">
@@ -42,8 +44,6 @@
         <router-link to="/provisioning/agents" class="secondary-button" style="margin-top:12px;display:inline-block">View All Agents</router-link>
       </section>
     </div>
-
-    <NewDeviceSetup style="margin-top:24px" />
   </main>
 </template>
 
@@ -52,7 +52,7 @@ import { computed, onMounted } from 'vue'
 import { useProvisioningStore } from '@/stores/provisioning'
 import DataTable from '@/components/DataTable.vue'
 import StatusDashboard from '@/components/provisioning/StatusDashboard.vue'
-import NewDeviceSetup from '@/components/provisioning/NewDeviceSetup.vue'
+import ProvisioningSession from '@/components/provisioning/ProvisioningSession.vue'
 import TaskStatusBadge from '@/components/provisioning/TaskStatusBadge.vue'
 
 const store = useProvisioningStore()

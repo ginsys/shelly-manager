@@ -1,0 +1,63 @@
+// The session that sets up every new device an agent sees, one at a time. No answer holds a password.
+import api from './client'
+import type { APIResponse } from './types'
+
+export type SessionDeviceState = 'waiting' | 'setting_up' | 'done' | 'failed' | 'not_known' | 'in_list'
+
+export interface SessionDevice {
+  id: number
+  network: string
+  model: string
+  mac?: string
+  state: SessionDeviceState
+  reason?: string
+}
+
+export interface ProvisioningSession {
+  id: number
+  templateName: string
+  wifiName: string
+  loginSet: boolean
+  agentId?: string
+  running: boolean
+  startedAt: string
+  endedAt?: string
+  endReason?: string
+  warnings: string[]
+  devices: SessionDevice[]
+}
+
+export interface SessionAnswer {
+  // The running session, else the last one, else null.
+  session: ProvisioningSession | null
+  // Why no session can work on this server.
+  cannotStart?: string
+  // Why no agent could work for one now. A running session says it in its warnings.
+  agentWarning?: string
+}
+
+function answer(body: APIResponse<SessionAnswer>, failure: string): SessionAnswer {
+  if (!body.success || !body.data) throw new Error(body.error?.message || failure)
+  return body.data
+}
+
+export async function getSession(): Promise<SessionAnswer> {
+  const res = await api.get<APIResponse<SessionAnswer>>('/provisioning/session')
+  return answer(res.data, 'Failed to load the provisioning session')
+}
+
+export async function startSession(templateId: number): Promise<void> {
+  const res = await api.post<APIResponse<SessionAnswer>>('/provisioning/session', { templateId })
+  answer(res.data, 'Failed to start the session')
+}
+
+export async function stopSession(): Promise<void> {
+  // Empty-body POST: pass {} so axios emits Content-Type, which the server asks for.
+  const res = await api.post<APIResponse<SessionAnswer>>('/provisioning/session/stop', {})
+  answer(res.data, 'Failed to stop the session')
+}
+
+export async function setUpAgain(deviceId: number): Promise<void> {
+  const res = await api.post<APIResponse<SessionAnswer>>(`/provisioning/session/devices/${deviceId}/set-up-again`, {})
+  answer(res.data, 'Failed to set the device up again')
+}

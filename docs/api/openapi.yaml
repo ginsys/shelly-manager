@@ -243,6 +243,14 @@ components:
                   oneOf:
                     - $ref: '#/components/schemas/ProvisioningSession'
                     - type: 'null'
+                cannotStart:
+                  type: string
+                  description: Why no session can work on this server, as a sentence to show. Absent when one can.
+                agentWarning:
+                  type: string
+                  description: >-
+                    Why no agent could work for a session now, as a sentence to show. Only while no session runs; a
+                    running one carries it in its warnings.
 
     APIResponse:
       type: object
