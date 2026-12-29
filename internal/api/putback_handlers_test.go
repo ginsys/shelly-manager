@@ -32,41 +32,32 @@ type putBackRig struct {
 	router  http.Handler
 	handler *Handler
 	manager *database.Manager
-	cfg     provider.DatabaseConfig
 	forgot  int
-}
-
-// ownHandle gives the put back a handle of its own on the same database, for a test that hooks its
-// statements. The server's heartbeat writes through the server's handle and reads that handle's Raw
-// hooks each time, so a test adds none there.
-func (rig *putBackRig) ownHandle(t *testing.T) *gorm.DB {
-	t.Helper()
-	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
-	require.NoError(t, err)
-	other, err := database.NewManagerKeepingRestore(rig.cfg, logger)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = other.Close() })
-	rig.handler.ImportHandlers.live.db = other.GetDB()
-	return other.GetDB()
 }
 
 func newPutBackRig(t *testing.T, cfg provider.DatabaseConfig, hideFile bool) *putBackRig {
 	t.Helper()
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 	require.NoError(t, err)
-	manager, err := database.NewManagerWithLogger(cfg, logger)
+	server, err := database.NewManagerWithLogger(cfg, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = server.Close() })
+	// The server's heartbeat reads the hooks of its handle, and a test adds hooks. So the handlers work
+	// on a second handle without a heartbeat, and only the server list is that of the listed server.
+	manager, err := database.NewManagerKeepingRestore(cfg, logger)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = manager.Close() })
 
 	root := t.TempDir()
 	engine := backupEngine(t, manager, hideFile, root, logger)
-	rig := &putBackRig{manager: manager, cfg: cfg}
+	rig := &putBackRig{manager: manager}
 	rig.handler = NewHandlerWithLogger(manager, testShellyService(t, manager), testNotificationHandler(t, manager), nil, logger)
 	t.Cleanup(rig.handler.WaitBackground)
 	rig.handler.ExportHandlers = NewSyncHandlers(engine, logger)
 	rig.handler.ExportHandlers.SetExportBaseDir(root)
 	rig.handler.ImportHandlers = NewImportHandlers(engine, logger)
 	rig.handler.ImportHandlers.SetPutBack(manager, rig.handler.Gate(), func() { rig.forgot++ })
+	rig.handler.ImportHandlers.live.servers = server.OtherServers
 	if !hideFile { // as a server is wired; a SQLite database stands in for another kind where it is hidden
 		rig.handler.ImportHandlers.SetRestoreDatabase(cfg)
 	}
@@ -212,7 +203,8 @@ func TestPutBack_Refusals(t *testing.T) {
 			t.Cleanup(leave)
 		}, http.StatusConflict, "Something is still running. Try again when it has ended. Nothing was changed."},
 		"this server is not listed": {func(t *testing.T, rig *putBackRig, _ provider.DatabaseConfig, _ string) {
-			require.NoError(t, rig.manager.GetDB().Exec("DELETE FROM running_servers").Error)
+			// The handlers' handle listed no server; the heartbeat would list a deleted row again.
+			rig.handler.ImportHandlers.live.servers = rig.manager.OtherServers
 		}, http.StatusConflict, "This server is not listed on the database. Try again in a moment. Nothing was changed."},
 		"a second put back": {func(_ *testing.T, rig *putBackRig, _ provider.DatabaseConfig, _ string) {
 			rig.handler.ImportHandlers.live.running = true
@@ -320,7 +312,7 @@ func TestPutBack_ItsOwnDeadline(t *testing.T) {
 				}
 				ended = tx.Statement.Context.Err()
 			}
-			written, read := rig.ownHandle(t).Callback().Raw(), rig.manager.GetDB().Callback().Row()
+			written, read := rig.manager.GetDB().Callback().Raw(), rig.manager.GetDB().Callback().Row()
 			if c.statement != "" {
 				require.NoError(t, written.Before("gorm:raw").Register("test:hang", func(tx *gorm.DB) {
 					if strings.HasPrefix(tx.Statement.SQL.String(), c.statement) {
@@ -365,16 +357,13 @@ func TestPutBack_EveryStatementHasTheDeadline(t *testing.T) {
 			without = append(without, tx.Statement.SQL.String())
 		}
 	}
-	own := rig.ownHandle(t)
-	require.NoError(t, own.Callback().Raw().After("gorm:raw").Register("test:note", note))
-	for _, db := range []*gorm.DB{own, rig.manager.GetDB()} {
-		callbacks := db.Callback()
-		require.NoError(t, callbacks.Query().After("gorm:query").Register("test:note", note))
-		require.NoError(t, callbacks.Row().After("gorm:row").Register("test:note", note))
-		require.NoError(t, callbacks.Create().After("gorm:create").Register("test:note", note))
-		require.NoError(t, callbacks.Update().After("gorm:update").Register("test:note", note))
-		require.NoError(t, callbacks.Delete().After("gorm:delete").Register("test:note", note))
-	}
+	callbacks := rig.manager.GetDB().Callback()
+	require.NoError(t, callbacks.Raw().After("gorm:raw").Register("test:note", note))
+	require.NoError(t, callbacks.Query().After("gorm:query").Register("test:note", note))
+	require.NoError(t, callbacks.Row().After("gorm:row").Register("test:note", note))
+	require.NoError(t, callbacks.Create().After("gorm:create").Register("test:note", note))
+	require.NoError(t, callbacks.Update().After("gorm:update").Register("test:note", note))
+	require.NoError(t, callbacks.Delete().After("gorm:delete").Register("test:note", note))
 
 	require.Equal(t, http.StatusOK, rig.putBack(t, id).Code)
 
@@ -535,7 +524,7 @@ func TestPutBack_WhileOneRuns(t *testing.T) {
 	rig.changeDevices(t)
 	inside, release := make(chan struct{}), make(chan struct{})
 	var once stdsync.Once
-	require.NoError(t, rig.ownHandle(t).Callback().Raw().Before("gorm:raw").Register("test:hold", func(tx *gorm.DB) {
+	require.NoError(t, rig.manager.GetDB().Callback().Raw().Before("gorm:raw").Register("test:hold", func(tx *gorm.DB) {
 		if strings.HasPrefix(tx.Statement.SQL.String(), "DELETE FROM `devices`") {
 			once.Do(func() {
 				close(inside)
