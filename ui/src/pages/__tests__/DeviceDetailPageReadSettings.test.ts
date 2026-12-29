@@ -140,6 +140,8 @@ describe('DeviceDetailPage "Read settings from device"', () => {
     ['the saved login is refused', failed(502, 'stored_login_refused'),
       `${could}: the saved login was refused. Change it under Login on the Overview tab.`],
     ['no answer', failed(504, 'no_answer'), `${could}: no answer.`],
+    ['the base template cannot be read', failed(500, 'base_template_unreadable'),
+      `${could}: the base template could not be read.`],
     ['any other failure', failed(500, 'read_failed'), `${could}.`],
     ['a failure without a reason', new Error('network'), `${could}.`],
     ['another device or no MAC', failed(409, 'read_failed'),

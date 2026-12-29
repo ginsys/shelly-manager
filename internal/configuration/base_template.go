@@ -14,7 +14,7 @@ import (
 )
 
 // The base template is the one template that setting up new devices will use
-// (ginsys/shelly-manager#1120).
+// (ginsys/shelly-manager#1120). A search and a read of a device try its login already (BaseLogin).
 
 // BaseTemplateMark is the one row that names it, so that marking another is one write, also with
 // several servers. The mark is not part of an export.
@@ -108,20 +108,49 @@ func sendsSetting(config DeviceConfiguration) bool {
 // BaseTemplate is the marked template and why it cannot be the base template any more; a change to
 // the template leaves the mark. It is nil where none is marked.
 func (s *ConfigurationService) BaseTemplate() (*ServiceConfigTemplate, []string, error) {
-	id, err := s.repo.BaseTemplateID()
-	if err != nil || id == 0 {
-		return nil, nil, err
-	}
-	template, err := s.repo.GetTemplate(id)
-	// A server from before the mark deletes a template and leaves the row.
-	if errors.Is(err, ErrTemplateNotFound) {
-		return nil, nil, nil
-	}
-	if err != nil {
+	template, err := s.markedTemplate()
+	if template == nil {
 		return nil, nil, err
 	}
 	_, reasons := s.BaseCheck(template)
 	return template, reasons, nil
+}
+
+// BaseLogin is the name of the marked template and the login it holds, also where the template cannot
+// be the base template any more. All three are empty where none is marked or it holds no whole login.
+// An error names no value of the template.
+func (s *ConfigurationService) BaseLogin() (name, user, password string, err error) {
+	template, err := s.markedTemplate()
+	if template == nil {
+		return "", "", "", err
+	}
+	var held struct {
+		Auth AuthConfiguration `json:"auth"`
+	}
+	// The parser's text can quote the stored settings, so it is left out.
+	if json.Unmarshal(template.Config, &held) != nil {
+		return "", "", "", fmt.Errorf("the settings of template %d cannot be parsed", template.ID)
+	}
+	a := held.Auth
+	if a.Enable == nil || !*a.Enable || a.Username == nil || *a.Username == "" ||
+		a.Password == nil || !gen2WiFiPasswordUsable(*a.Password) {
+		return "", "", "", nil
+	}
+	return template.Name, *a.Username, *a.Password, nil
+}
+
+// markedTemplate is the template that has the mark, or nil.
+func (s *ConfigurationService) markedTemplate() (*ServiceConfigTemplate, error) {
+	id, err := s.repo.BaseTemplateID()
+	if err != nil || id == 0 {
+		return nil, err
+	}
+	template, err := s.repo.GetTemplate(id)
+	// A server from before the mark deletes a template and leaves the row.
+	if errors.Is(err, ErrTemplateNotFound) {
+		return nil, nil
+	}
+	return template, err
 }
 
 // BaseTemplateID is the id the mark names, or 0.

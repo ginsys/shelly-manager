@@ -62,7 +62,7 @@ export function ageOf(iso: string, now: number = Date.now()): string {
 const FAILED: Record<SearchProblemReason, [string, string]> = {
   no_answer: ['No answer', 'the device did not answer the check.'],
   login_needed: ['Login needed', 'the device asks for a login and none is saved. Search for devices again with its password.'],
-  login_refused: ['Login refused', 'the device refused the configured login.'],
+  login_refused: ['Login refused', 'the device refused the login Shelly Manager tried.'],
   stored_login_refused: ['Saved login refused', "the device refused the saved login. Change it on the device's page."],
   read_failed: ['Could not be read', 'the check could not read the settings. Open the device and read its settings.'],
   // Only a search meets this one.

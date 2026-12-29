@@ -1282,9 +1282,13 @@ func (s *ShellyService) GetDeviceEnergy(deviceID uint, channel int) (*shelly.Ene
 
 // ImportDeviceConfig reads the settings of the device into the manager. It writes nothing to the
 // device and removes no stored login; a device that asks for a login and has none stored is tried
-// with the configured one, as a search does. A failed read of the device is a *SettingsReadError.
+// as a search tries it (loginsToTry). A failed read of the device is a *SettingsReadError.
 func (s *ShellyService) ImportDeviceConfig(deviceID uint) (*configuration.DeviceConfig, error) {
-	config, reason, err := s.readDeviceSettings(deviceID, s.loginsToTry("", ""))
+	logins, err := s.loginsToTry("", "")
+	if err != nil {
+		return nil, err
+	}
+	config, reason, err := s.readDeviceSettings(deviceID, logins)
 	if reason != "" {
 		return nil, &SettingsReadError{Reason: reason, Err: err}
 	}
