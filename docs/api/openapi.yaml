@@ -231,9 +231,9 @@ components:
               type: object
               properties:
                 session:
-                  nullable: true
-                  allOf:
+                  oneOf:
                     - $ref: '#/components/schemas/ProvisioningSession'
+                    - type: 'null'
 
     APIResponse:
       type: object
@@ -5528,9 +5528,9 @@ paths:
         A `provision_named_device` task, like a task that holds a secret, is handed only to a poll that carries
         the agent's own token. Such a poll also ends the named tasks the agent still holds, as `failed` with
         `result.not_known`. While a session runs, a poll with no other task gives an agent that registered
-        `provisioning-session` one device of the session as a `provision_named_device` task, or `session` beside
-        the tasks: `scan` (look for new devices once and report them), `wifi` (the network the session puts them
-        on) and `poll_after_seconds`.
+        `provisioning-session` one device of the session as a `provision_named_device` task, or the order to
+        scan. `data.session` comes with either: `scan` (look for new devices once and report them), `wifi` (the
+        network the session puts them on, with `scan`) and `poll_after_seconds`.
       operationId: pollAgentTasks
       security:
         - BearerAuth: []
@@ -5558,9 +5558,26 @@ paths:
                   - type: object
                     properties:
                       data:
-                        type: array
-                        items:
-                          $ref: '#/components/schemas/ProvisioningTask'
+                        type: object
+                        properties:
+                          agent_id:
+                            type: string
+                          count:
+                            type: integer
+                          tasks:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/ProvisioningTask'
+                          session:
+                            type: object
+                            description: Only while a session runs that this agent works for.
+                            properties:
+                              scan:
+                                type: boolean
+                              wifi:
+                                type: string
+                              poll_after_seconds:
+                                type: integer
 
   /api/v1/provisioner/agents/{id}/session-scan:
     post:
@@ -5580,7 +5597,12 @@ paths:
           description: The agent id.
           schema:
             type: string
-        - $ref: '#/components/parameters/AgentToken'
+        - name: X-Agent-Token
+          in: header
+          required: true
+          description: The agent's own token. This route needs it on every server, with the admin key too.
+          schema:
+            type: string
       requestBody:
         required: true
         content:

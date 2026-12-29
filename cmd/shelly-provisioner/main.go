@@ -202,7 +202,10 @@ func sessionPollDelay(delay time.Duration, work *named.SessionWork) time.Duratio
 // scanForSession looks once for new devices and tells the manager, also when the look failed.
 func scanForSession(ctx context.Context, wifi string) error {
 	var report named.ScanReport
-	devices, seen, err := shellyProvisioner.ScanSession(ctx, wifi)
+	// A card tool that hangs may not hold the agent: another takes over from one that is silent for twice this.
+	scanCtx, cancel := context.WithTimeout(ctx, named.RunLimit)
+	defer cancel()
+	devices, seen, err := shellyProvisioner.ScanSession(scanCtx, wifi)
 	if err != nil {
 		report.Failure = err.Error()
 	}

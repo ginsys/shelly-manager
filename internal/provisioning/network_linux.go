@@ -226,7 +226,7 @@ func (ni *LinuxNetworkInterface) parseNetworkList(output string) ([]WiFiNetwork,
 			continue
 		}
 
-		parts := strings.Split(line, ":")
+		parts := splitTerse(line)
 		ni.logger.WithFields(map[string]any{
 			"component":   "network_interface",
 			"line_index":  i,
@@ -294,6 +294,28 @@ func (ni *LinuxNetworkInterface) parseNetworkList(output string) ([]WiFiNetwork,
 	}).Debug("WiFi network scan completed")
 
 	return networks, nil
+}
+
+// splitTerse splits a line of `nmcli -t`, where a colon or a backslash inside a value has a backslash before it.
+func splitTerse(line string) []string {
+	var parts []string
+	var part strings.Builder
+	escaped := false
+	for _, r := range line {
+		switch {
+		case escaped:
+			part.WriteRune(r)
+			escaped = false
+		case r == '\\':
+			escaped = true
+		case r == ':':
+			parts = append(parts, part.String())
+			part.Reset()
+		default:
+			part.WriteRune(r)
+		}
+	}
+	return append(parts, part.String())
 }
 
 // ownProfileName is the name of the one profile this interface adds and deletes.

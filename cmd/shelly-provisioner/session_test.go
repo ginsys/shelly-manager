@@ -263,6 +263,31 @@ func TestASessionSaysWhatKeepsItFromFinding(t *testing.T) {
 	assert.Empty(t, sessionWarnings(t, web))
 }
 
+// deadlineCard records whether a scan came with an end.
+type deadlineCard struct {
+	provisioning.NetworkInterface
+	ends *bool
+}
+
+func (c deadlineCard) GetAvailableNetworks(ctx context.Context) ([]provisioning.WiFiNetwork, error) {
+	_, *c.ends = ctx.Deadline()
+	return c.NetworkInterface.GetAvailableNetworks(ctx)
+}
+
+// A card tool that hangs may not stop the agent: the session is taken over from a silent one.
+func TestASessionScanHasAnEnd(t *testing.T) {
+	db, cleanup := testutil.TestDatabase(t)
+	t.Cleanup(cleanup)
+	_, web := agentAtFakesOn(t, db, nil)
+	ends := false
+	shellyProvisioner = provisioning.NewShellyProvisioner(logger, deadlineCard{testNetwork, &ends}, "")
+	web(http.MethodPost, sessionPath, `{"templateId":`+wifiTemplate(t, web)+`}`)
+
+	polls(t, 1)
+
+	assert.True(t, ends)
+}
+
 // The password is in no answer, no log line, and no row once its task ended.
 func TestASessionKeepsThePasswordToItself(t *testing.T) {
 	output, err := os.CreateTemp(t.TempDir(), "log")

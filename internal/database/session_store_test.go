@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -67,13 +68,22 @@ func (b *sessionBench) poll(agent string) ([]ProvisioningTask, *named.SessionWor
 	return tasks, work
 }
 
-// device polls and requires one setup task, and returns it.
+// device polls and requires one setup task, and returns it. The agent is still told to ask again soon.
 func (b *sessionBench) device(agent string) ProvisioningTask {
 	b.t.Helper()
 	tasks, work := b.poll(agent)
 	require.Len(b.t, tasks, 1)
-	require.Nil(b.t, work)
+	require.NotNil(b.t, work, "the next poll comes soon")
+	require.False(b.t, work.Scan)
+	require.Positive(b.t, work.PollAfterSeconds)
 	return tasks[0]
+}
+
+// said is the report of the agent before it writes to the device of its task.
+func (b *sessionBench) said(agent string, task ProvisioningTask, mac string) error {
+	_, err := b.store.UpdateTaskStatus(context.Background(), b.actor(agent), task.TaskID, "in_progress",
+		map[string]interface{}{TaskDeviceReport: map[string]interface{}{"mac": mac}}, b.now)
+	return err
 }
 
 func (b *sessionBench) scan(agent string, networks ...string) {
@@ -254,6 +264,70 @@ func TestProvisioningSession_ALateResultDoesNotReviveIt(t *testing.T) {
 	session, states := b.read()
 	assert.Nil(t, session.Running)
 	assert.Equal(t, map[string]string{"shelly-1": SessionDone}, states)
+	require.NotNil(t, session.EndedAt)
+	assert.WithinDuration(t, b.now.Add(-90*time.Minute), *session.EndedAt, time.Second,
+		"ended 30 minutes after the start, not when somebody looked")
+}
+
+// The press for a listed device is for that device, not for another one under its network name.
+func TestProvisioningSession_SetUpAgainIsForThatDeviceOnly(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	require.NoError(t, b.db.AddDevice(&Device{Name: "Porch", Type: "SHSW-1", IP: "192.0.2.10", MAC: "A4CF12AABBCC"}))
+	require.NoError(t, b.db.AddDevice(&Device{Name: "Shed", Type: "SHSW-1", IP: "192.0.2.11", MAC: "A4CF12DDEEFF"}))
+	b.register("a")
+	b.start()
+	b.poll("a")
+	b.scan("a", "shelly-1")
+	require.NoError(t, b.said("a", b.device("a"), "A4CF12AABBCC"))
+	_, devices, err := b.store.ReadSession(context.Background(), b.now)
+	require.NoError(t, err)
+	require.NoError(t, b.store.SetUpSessionDevice(context.Background(), devices[0].ID, b.now))
+
+	require.NoError(t, b.said("a", b.device("a"), "A4CF12DDEEFF"))
+	_, states := b.read()
+	assert.Equal(t, map[string]string{"shelly-1": SessionInList}, states)
+}
+
+func TestProvisioningSession_DevicesPastOneScanGetIn(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	b.poll("a")
+	var names []string
+	for i := range maxScannedDevices + 1 {
+		names = append(names, fmt.Sprintf("shelly-%d", i))
+	}
+	b.scan("a", names...)
+	b.scan("a", names...)
+	_, states := b.read()
+	assert.Len(t, states, maxScannedDevices+1)
+}
+
+func TestProvisioningSession_ShowsTheTemplateAsItIsNow(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	changed := sessionTemplate
+	changed.Name, changed.WiFi, changed.Login = "renamed", "OtherNet", true
+	_, _, err := b.store.ClaimWork(context.Background(), b.actor("a"), "a", b.now, &changed)
+	require.NoError(t, err)
+	session, _ := b.read()
+	assert.Equal(t, "renamed", session.TemplateName)
+	assert.Equal(t, "OtherNet", session.WiFiName)
+	assert.True(t, session.LoginSet)
+}
+
+// A server from before sessions removes finished tasks without reading the session.
+func TestProvisioningSession_ADeviceWhoseTaskIsGoneIsNotKnown(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	b.poll("a")
+	b.scan("a", "shelly-1")
+	task := b.device("a")
+	require.NoError(t, b.db.GetDB().Where("task_id = ?", task.TaskID).Delete(&ProvisioningTask{}).Error)
+	_, states := b.read()
+	assert.Equal(t, map[string]string{"shelly-1": SessionNotKnown}, states)
 }
 
 // One network name the database refuses is left out alone.
@@ -329,6 +403,12 @@ func TestProvisioningSession_AnotherAgentTakesOverOnlyFromASilentOne(t *testing.
 	assert.Equal(t, "shelly-2", network(second), "the device in work is not handed again")
 	_, states := b.read()
 	assert.Equal(t, SessionNotKnown, states["shelly-1"])
+
+	// The former holder may be alive after all: it is refused before it writes, and its task holds no password.
+	assert.ErrorIs(t, b.said("a", first, "A4CF12AABBCC"), ErrTaskEnded)
+	old, err := b.store.GetTask(context.Background(), first.TaskID)
+	require.NoError(t, err)
+	assert.NotEqual(t, sessionTemplate.Password, old.Config["password"])
 
 	b.status("a", first, "completed") // a late result still counts
 	_, states = b.read()

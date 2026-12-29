@@ -159,6 +159,18 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 	if err := tx.Clauses(forUpdate()).Where("session_id = ?", id).Order("id").Find(&devices).Error; err != nil {
 		return session, nil, err
 	}
+	// A server from before sessions removes finished tasks without reading the session.
+	for i := range devices {
+		d := &devices[i]
+		if d.State != SessionSettingUp || !slices.Contains(taskIDs, d.TaskID) ||
+			slices.ContainsFunc(tasks, func(task ProvisioningTask) bool { return task.TaskID == d.TaskID }) {
+			continue
+		}
+		d.State, d.Reason = SessionNotKnown, named.NotKnownMessage
+		if err := tx.Save(d).Error; err != nil {
+			return session, nil, err
+		}
+	}
 	// When the last setup ended. One that ended after the session was due to end does not bring it back: an
 	// agent that returns hours later finds it over.
 	last := session.LastActivityAt
@@ -183,7 +195,9 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 		}
 	}
 	if session.Running != nil && now.Sub(session.LastActivityAt) >= sessionIdleLimit {
-		if err := endSession(tx, &session, "Nothing to set up for 30 minutes", now); err != nil {
+		// The time it was over, not the time somebody looked.
+		over := session.LastActivityAt.Add(sessionIdleLimit)
+		if err := endSession(tx, &session, "Nothing to set up for 30 minutes", over); err != nil {
 			return session, nil, err
 		}
 	}
@@ -232,6 +246,13 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 	if t.Refusal != "" {
 		return nil, nil, endSession(tx, &session, t.Refusal, now)
 	}
+	// The session shows the template as it is now, which is what a setup takes.
+	if session.TemplateName != t.Name || session.WiFiName != t.WiFi || session.LoginSet != t.Login {
+		session.TemplateName, session.WiFiName, session.LoginSet, session.WiFiMissed = t.Name, t.WiFi, t.Login, 0
+		if err := tx.Save(&session).Error; err != nil {
+			return nil, nil, err
+		}
+	}
 	if session.AgentID != agentID {
 		// The first agent that asks holds the session. Another takes over only when that one is silent for
 		// twice the longest setup, and cannot say how the device in work ended.
@@ -240,14 +261,20 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 		if found.Error != nil || (found.RowsAffected == 1 && now.Sub(holder.LastSeen) < 2*named.RunLimit) {
 			return nil, nil, found.Error
 		}
+		var left []string
 		for i := range devices {
 			if devices[i].State != SessionSettingUp {
 				continue
 			}
+			left = append(left, devices[i].TaskID)
 			devices[i].State, devices[i].Reason = SessionNotKnown, named.NotKnownMessage
 			if err := tx.Save(&devices[i]).Error; err != nil {
 				return nil, nil, err
 			}
+		}
+		// The silent one may be alive after all: with its task ended it is refused before it writes.
+		if err := endNamedTasks(tx, now, "task_id IN ?", left); err != nil {
+			return nil, nil, err
 		}
 		session.AgentID = agentID
 		if err := tx.Save(&session).Error; err != nil {
@@ -267,7 +294,7 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 			return nil, nil, err
 		}
 		devices[i].State, devices[i].TaskID = SessionSettingUp, task.TaskID
-		return task, nil, tx.Save(&devices[i]).Error
+		return task, &named.SessionWork{PollAfterSeconds: sessionPollSeconds}, tx.Save(&devices[i]).Error
 	}
 	return nil, &named.SessionWork{Scan: true, WiFi: t.WiFi, PollAfterSeconds: sessionPollSeconds}, nil
 }
@@ -291,11 +318,13 @@ func takeSessionReport(tx *gorm.DB, task *ProvisioningTask, said map[string]inte
 		return nil
 	}
 	mac, _ := said["mac"].(string)
+	// A person's press was for the device that was there then, not for another one under its network name.
+	asked := row.Again && strings.EqualFold(mac, row.MAC)
 	row.MAC = mac
 	if model, _ := said["model"].(string); model != "" {
 		row.Model = model
 	}
-	if !row.Again {
+	if !asked {
 		switch err := FirstDeviceByMAC(tx, &Device{}, mac); {
 		case err == nil:
 			row.State, row.Reason = SessionInList, alreadyInList
@@ -353,11 +382,16 @@ func (s *ProvisionerStore) ReportScan(ctx context.Context, actor ProvisionerActo
 		for _, device := range devices {
 			known[strings.ToLower(device.Network)] = true
 		}
-		for _, seen := range report.Devices[:min(len(report.Devices), maxScannedDevices)] {
+		added := 0
+		for _, seen := range report.Devices {
+			if added == maxScannedDevices {
+				break
+			}
 			if seen.Network == "" || len(seen.Network) > 32 || known[strings.ToLower(seen.Network)] {
 				continue
 			}
 			known[strings.ToLower(seen.Network)] = true
+			added++
 			// A savepoint per name: one the database refuses (bytes that are no UTF-8, on PostgreSQL also a NUL)
 			// or holds to be equal to another (MySQL ignores accents) is left out alone.
 			refused := tx.Transaction(func(inner *gorm.DB) error {
@@ -484,7 +518,9 @@ func (s *ProvisionerStore) purgeSessions(ctx context.Context, now, cutoff time.T
 			return err
 		}
 		var old []uint
-		if err := tx.Model(&ProvisioningSession{}).Where("ended_at < ? AND id <> ?", cutoff, last).Pluck("id", &old).Error; err != nil || len(old) == 0 {
+		// The sessions are locked before their devices, as everywhere.
+		if err := tx.Model(&ProvisioningSession{}).Clauses(forUpdate()).Where("ended_at < ? AND id <> ?", cutoff, last).
+			Pluck("id", &old).Error; err != nil || len(old) == 0 {
 			return err
 		}
 		if err := tx.Where("session_id IN ?", old).Delete(&ProvisioningSessionDevice{}).Error; err != nil {

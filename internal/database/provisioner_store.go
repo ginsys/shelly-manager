@@ -400,8 +400,13 @@ const TaskDeviceReport = "_device"
 // settings: an agent from before the device report writes while its task reads assigned. A result that the
 // agent still holds replaces this one.
 func endLeftTasks(tx *gorm.DB, agentID string, now time.Time) error {
+	return endNamedTasks(tx, now, "agent_id = ?", agentID)
+}
+
+// endNamedTasks fails the named tasks the condition picks that are under way, as not known.
+func endNamedTasks(tx *gorm.DB, now time.Time, condition string, value any) error {
 	var left []ProvisioningTask
-	if err := tx.Clauses(forUpdate()).Where("agent_id = ? AND type = ? AND status IN ?", agentID,
+	if err := tx.Clauses(forUpdate()).Where(condition, value).Where("type = ? AND status IN ?",
 		named.TaskType, []string{"assigned", "in_progress"}).Find(&left).Error; err != nil {
 		return err
 	}

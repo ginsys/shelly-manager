@@ -113,6 +113,18 @@ func TestGetAvailableNetworks_ScansADisconnectedDevice(t *testing.T) {
 	assert.Contains(t, standInCalls(t, callLog), "device wifi rescan", "control: the scan ran")
 }
 
+// nmcli writes a colon and a backslash of a network name with a backslash before them.
+func TestGetAvailableNetworks_ReadsAnEscapedName(t *testing.T) {
+	nmcliStandIn(t, "wlo1:wifi:connected", "", `Home\:Net\\2:WPA2:80:1:2412`)
+
+	networks, err := newTestLinuxInterface(t).GetAvailableNetworks(context.Background())
+
+	require.NoError(t, err)
+	require.Len(t, networks, 1)
+	assert.Equal(t, `Home:Net\2`, networks[0].SSID)
+	assert.Equal(t, "WPA2", networks[0].Security)
+}
+
 // A rescan that nmcli refuses right after another one is not a dead radio: the list is still read.
 func TestGetAvailableNetworks_AFailedRescanOnAUsableDeviceStillReadsTheList(t *testing.T) {
 	nmcliStandIn(t, "wlo1:wifi:connected", "Error: Scanning not allowed immediately following previous scan", "HomeNet:WPA2:80:1:2412")
