@@ -485,8 +485,9 @@ spelling. A saved address shows as `********`, which stands for
 the saved addresses only while the action keeps its name and channel. To add an address, rename the action or move
 it to another channel, enter all its addresses again; until then saving is off. To stop setting the addresses of one
 action, take its `secret_urls` out of the box. An action that is listed twice (one `name` and `index`) cannot keep its
-saved addresses, and the save says so: list it once and type the addresses again, or give it `"secret_urls": null` to
-save it without them. `"secret_urls": []` is different: a send then clears the addresses on the device.
+saved addresses: saving is off, or the save is refused with a message that names the action. List it once and type the
+addresses again, or give it `"secret_urls": null` to save it without them. `"secret_urls": []` is different: a send
+then clears the addresses on the device.
 
 Something set on this device that the table cannot edit still has its line, with **Reset** (**Reset the list** for a
 list whose channels cannot be told apart). **Reset everything set on this device** below the table marks all of it

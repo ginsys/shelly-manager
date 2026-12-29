@@ -12,8 +12,9 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database"
 )
 
-// Two stored entries of one action cannot be told apart, so a save that does not name the addresses of
-// that action is refused: it would drop them. These tests pin the refusal and what still saves.
+// Two entries of one action, stored or sent, cannot be told apart, so a save that does not name the
+// stored addresses of that action is refused: it would drop them. These tests pin the refusal and what
+// still saves.
 
 const (
 	twinActions = `{"actions":[` +

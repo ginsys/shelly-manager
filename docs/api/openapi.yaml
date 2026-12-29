@@ -495,9 +495,9 @@ components:
               reason:
                 type: string
                 description: >-
-                  A text per cause. It names what happened and never a value or the text of a
-                  device error. It is fixed, except where stored action addresses would be dropped:
-                  that one names the action and its number, never an address.
+                  A text per cause. It names what happened and never a setting's value or the text of
+                  a device error. It is fixed, except where stored action addresses would be dropped:
+                  that one also names the action and its number, never an address.
               failures:
                 type: array
                 description: >-
@@ -3658,9 +3658,10 @@ paths:
       summary: Update a template
       description: >-
         A name, description or config left out keeps its value. A config replaces the stored one,
-        except that a saved password it leaves out is kept. The addresses of an action listed
-        twice (one `name` and `index`), in the stored config or in the body, cannot be kept: an
-        entry for it must send `secret_urls`, as addresses, an empty list or `null`.
+        except that a saved password it leaves out is kept. Stored addresses of an action listed
+        twice (one `name` and `index`), in the stored config or in the body, cannot be kept: where
+        there are any, each entry sent for that action must send `secret_urls`, as addresses, an
+        empty list or `null`.
       operationId: updateTemplate
       security:
         - BearerAuth: []

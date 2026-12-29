@@ -161,7 +161,7 @@ func readActions(ctx context.Context, client ShellyClient, desired *DeviceConfig
 const redactedActionURL = "[redacted]"
 
 // scrubActionValue returns value as a ConfigDifference may hold it: no action URL in it. A value at
-// a path with a secret_urls segment becomes the fixed text, and an ActionConfig, a list of them, or
+// a path with a secret_urls segment becomes the fixed text (an empty text stays), and an ActionConfig, a list of them, or
 // a whole DeviceConfiguration (a difference of a config with a nil side) is returned as a copy whose
 // URL lists are the one-element list holding that text. nil stays nil, which means "absent".
 func scrubActionValue(path string, value interface{}) interface{} {
