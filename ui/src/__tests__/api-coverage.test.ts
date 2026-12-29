@@ -117,8 +117,8 @@ describe('measureApiCoverage on this repository', () => {
   const result = measureApiCoverage(repoRoot)
 
   // The four controls section 1 names. A measurement that gets one wrong is not trusted.
-  it('counts bulkImport, used by the bulk dialog, as referenced', () => {
-    expect(find(result, 'bulkImport')?.referenced).toBe(true)
+  it('counts bulkDriftDetectEnhanced, used by the bulk dialog, as referenced', () => {
+    expect(find(result, 'bulkDriftDetectEnhanced')?.referenced).toBe(true)
   })
 
   it('counts rotateAdminKey, used by the admin page, as referenced', () => {

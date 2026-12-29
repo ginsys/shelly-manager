@@ -61,7 +61,7 @@ printf 'TOTAL\t%d\t%d\n' "$total" "$used"
 
 **Controls.** The count is trusted only if these hold. Each was checked at this commit:
 
-- `bulkImport` (used by `components/bulk/BulkOperationsDialog.vue`) counts as referenced.
+- `bulkDriftDetectEnhanced` (used by `components/bulk/BulkOperationsDialog.vue`) counts as referenced.
 - `rotateAdminKey` (used by `pages/AdminSettingsPage.vue`) counts as referenced.
 - `getBackupResult` (named only in its own module and in a test) counts as unreferenced.
 - A fixture tree with a name that appears only in a `//` line, a name only in a `/* */` line, a name only
@@ -208,6 +208,10 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
 - **Check all devices** (ginsys/shelly-manager#1112) uses the same component, row and poll:
   `POST /api/v1/devices/check` starts it, and `kind` in `GET /api/v1/discover` says which of the two ran last.
+  **Check now** in the Bulk Operations dialog is the same call with `device_ids` (ginsys/shelly-manager#1169):
+  the dialog emits the ids and closes, and `DeviceSearch.check` starts it. `some_devices` in the state makes the page
+  show the ticked check above the last check of all devices. A device whose `check_failed` says `no_answer` reads
+  "no answer" in the Status column until it is seen again (`utils/deviceStatus.ts`).
 
 - **Drift schedules run only when the scheduler is on, and the page now says whether it is.** The
   scheduler is off by default (`drift.scheduler_enabled`). The create, update, toggle and run-list
@@ -357,7 +361,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   dialog checks the ticked devices that are not on the shown page with one unpaged list request
   (`page_size` 0) and drops those the server no longer lists, with one line under the selection
   count. A failed request keeps every device. Ticked devices on the shown page are not asked about,
-  unless a load is running: the loaded rows are the truth for them (ginsys/shelly-manager#618). The card Download
+  unless a load is running: the loaded rows are the truth for them (ginsys/shelly-manager#618). The card **Add to Drift
+  Reports** records each difference on the Drift Reports page through
+  `POST /api/v1/config/bulk-drift-detect-enhanced`. The card Download
   Configuration, saves the desired configuration of the picked devices as one JSON file through
   `POST /api/v1/config/bulk-download`. It reads the database and contacts no device, every secret in the
   file is masked, and the dialog says so and never shows a configuration itself. A device that

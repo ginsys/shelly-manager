@@ -5,7 +5,7 @@ vi.mock('axios', async () => await vi.importActual('axios'))
 
 import type { AxiosRequestConfig, AxiosResponse } from 'axios'
 import api from '../client'
-import { bulkDownload, bulkDriftDetectEnhanced, bulkImport, type BulkConfigResult } from '../bulk'
+import { bulkDownload, bulkDriftDetectEnhanced, type BulkDriftResult } from '../bulk'
 import { DEVICE_CALL_TIMEOUT_MS } from '../deviceCallTimeout'
 
 // The real shared client, with a fake server in place of the network. The server answers a bulk read
@@ -15,21 +15,25 @@ import { DEVICE_CALL_TIMEOUT_MS } from '../deviceCallTimeout'
 
 const SERVER_ANSWERS_AFTER_MS = 12_000
 
-const answer: BulkConfigResult = {
+const answer: BulkDriftResult = {
   total: 2,
-  success: 1,
-  failed: 1,
+  in_sync: 1,
+  drifted: 0,
+  errors: 1,
   skipped: 0,
   results: [
-    { device_id: 1, device_name: 'Kitchen', device_ip: '10.0.0.4', status: 'success', config_id: 1 },
+    { device_id: 1, device_name: 'Kitchen', device_ip: '10.0.0.4', status: 'synced' },
     {
       device_id: 2,
       device_name: 'Garage',
       device_ip: '10.0.0.5',
-      status: 'failed',
+      status: 'error',
       error: 'failed to get device info: context deadline exceeded'
     }
-  ]
+  ],
+  started_at: '2026-11-20T09:13:29Z',
+  completed_at: '2026-11-20T09:13:41Z',
+  duration: 12_000_000_000
 }
 
 let seen: AxiosRequestConfig[] = []
@@ -77,7 +81,7 @@ describe('a bulk read that contacts devices', () => {
   })
 
   it('shows a 12 s answer as a result, not as a timeout of 10000ms', async () => {
-    const pending = bulkImport({ device_ids: [1, 2] })
+    const pending = bulkDriftDetectEnhanced({ device_ids: [1, 2] })
     // Observe the outcome now, so a rejection at the 10 s mark is never an unhandled one.
     const outcome = pending.then(
       (value) => ({ value }),
@@ -89,17 +93,6 @@ describe('a bulk read that contacts devices', () => {
 
     expect(settled).toEqual({ value: answer })
     expect(seen[0].timeout).toBe(DEVICE_CALL_TIMEOUT_MS)
-  })
-
-  it('also waits for the drift read', async () => {
-    const outcome = bulkDriftDetectEnhanced({ device_ids: [1, 2] }).then(
-      () => 'answered',
-      () => 'failed'
-    )
-
-    await vi.advanceTimersByTimeAsync(SERVER_ANSWERS_AFTER_MS)
-
-    expect(await outcome).toBe('answered')
   })
 
   it('ends with the axios timeout error, not a plain Error, when nothing answers in time', async () => {
@@ -119,7 +112,7 @@ describe('a bulk read that contacts devices', () => {
       })
     }) as never
 
-    const outcome = bulkImport({ device_ids: [1, 2] }).catch((e: any) => e)
+    const outcome = bulkDriftDetectEnhanced({ device_ids: [1, 2] }).catch((e: any) => e)
     await vi.advanceTimersByTimeAsync(DEVICE_CALL_TIMEOUT_MS)
     const error = await outcome
 

@@ -56,12 +56,12 @@
           <button
             class="operation-card"
             :disabled="selectedDevices.length === 0 || checking"
-            data-testid="bulk-op-import"
-            @click="operation = 'import'"
+            data-testid="bulk-op-check"
+            @click="checkNow"
           >
-            <span class="operation-icon">📥</span>
-            <h3>Bulk Import</h3>
-            <p>Read the current configuration of the selected devices into the manager</p>
+            <span class="operation-icon">📡</span>
+            <h3>Check now</h3>
+            <p>Contact the selected devices, and compare them with what was sent to them. Nothing is changed on a device.</p>
           </button>
 
           <button
@@ -71,8 +71,12 @@
             @click="operation = 'drift-enhanced'"
           >
             <span class="operation-icon">🔬</span>
-            <h3>Drift Report</h3>
-            <p>Compare devices with their saved settings and report</p>
+            <h3>Add to Drift Reports</h3>
+            <p>
+              Compare the selected devices with their saved settings and record each difference on the
+              Drift Reports page. Also compares settings not sent yet, and sends the drift
+              notification. Nothing is changed on a device.
+            </p>
           </button>
 
           <button
@@ -99,36 +103,9 @@
         </div>
       </div>
 
-      <!-- Import Form -->
-      <div v-else-if="operation === 'import' && !isProcessing && !result">
-        <h3>Bulk Import Configuration</h3>
-        <form @submit.prevent="handleImport">
-          <p class="form-note">
-            Reads the current configuration of each selected device into the manager. Nothing is
-            written to the devices; to send saved settings to them, use Send saved settings.
-          </p>
-
-          <div class="form-field checkbox">
-            <input
-              id="stop-on-error"
-              v-model="stopOnError"
-              type="checkbox"
-              class="form-checkbox"
-              data-testid="bulk-stop-on-error"
-            />
-            <label for="stop-on-error">Stop on first error</label>
-          </div>
-
-          <div class="form-actions">
-            <button type="button" class="btn" @click="operation = null">Back</button>
-            <button type="submit" class="btn primary" data-testid="bulk-submit">Import</button>
-          </div>
-        </form>
-      </div>
-
       <!-- Enhanced Drift Detection Form -->
       <div v-else-if="operation === 'drift-enhanced' && !isProcessing && !result">
-        <h3>Drift Report</h3>
+        <h3>Add to Drift Reports</h3>
         <form @submit.prevent="handleDriftDetectEnhanced">
           <p class="form-note">
             Reads the selected devices that have saved settings, compares the two and answers with a
@@ -150,7 +127,7 @@
 
           <div class="form-actions">
             <button type="button" class="btn" @click="operation = null">Back</button>
-            <button type="submit" class="btn primary" data-testid="bulk-submit">Detect Drift</button>
+            <button type="submit" class="btn primary" data-testid="bulk-submit">Add to Drift Reports</button>
           </div>
         </form>
       </div>
@@ -265,7 +242,6 @@
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  bulkImport,
   bulkDriftDetectEnhanced,
   bulkDownload,
   viewOf,
@@ -293,18 +269,19 @@ const emit = defineEmits<{
   close: []
   complete: [result: BulkAnswer]
   remove: [id: number]
+  check: [ids: number[]]
 }>()
 
 const { error, setError, clearError } = useError()
 
-type Operation = 'import' | 'drift-enhanced' | 'download'
+type Operation = 'drift-enhanced' | 'download'
 
 const operation = ref<Operation | null>(null)
 const isProcessing = ref(false)
 const result = ref<BulkAnswer | null>(null)
 const view = computed(() => (result.value ? viewOf(result.value) : null))
 
-// The one option the routes read: after the first failed device the rest are skipped.
+// The one option the drift route reads: after the first failed device the rest are skipped.
 const stopOnError = ref(false)
 
 // The run whose answer may still be shown. Closing the dialog moves it on, so the answer of a
@@ -353,8 +330,13 @@ async function run(call: (request: BulkRequest) => Promise<BulkAnswer>, action: 
   }
 }
 
-const handleImport = () => run(bulkImport, 'Bulk import')
-const handleDriftDetectEnhanced = () => run(bulkDriftDetectEnhanced, 'Drift report')
+const handleDriftDetectEnhanced = () => run(bulkDriftDetectEnhanced, 'Add to Drift Reports')
+
+// The page runs the check and shows its progress and its result, so the window closes at once.
+function checkNow() {
+  emit('check', props.selectedDevices.map((d) => d.id))
+  close()
+}
 
 // The page Settings that differ shows what would change and sends on a press there: nothing is sent here.
 const router = useRouter()

@@ -14,13 +14,11 @@ vi.mock('../client', () => {
 
 import api from '../client'
 import {
-  bulkImport,
   bulkDriftDetectEnhanced,
   bulkDownload,
   viewOf,
   type BulkDownloadFile,
   type BulkRequest,
-  type BulkConfigResult,
   type BulkDriftResult,
   type BulkDriftReport
 } from '../bulk'
@@ -30,47 +28,6 @@ import { DEVICE_CALL_TIMEOUT_MS } from '../deviceCallTimeout'
 // device and one id that names no device (internal/api/bulk_contract_test.go in the backend, the
 // answer bodies as the handlers wrote them, with the volatile fields shortened). If a backend field
 // is renamed, these are the fixtures to refresh.
-
-const importAnswer: BulkConfigResult = {
-  total: 2,
-  success: 1,
-  failed: 1,
-  skipped: 0,
-  results: [
-    {
-      device_id: 1,
-      device_name: 'Test Device',
-      device_ip: '127.0.0.1:42185',
-      config_id: 1,
-      status: 'success'
-    },
-    {
-      device_id: 9999,
-      device_name: '',
-      device_ip: '',
-      status: 'failed',
-      error: 'device not found: record not found'
-    }
-  ]
-}
-
-// The same import with stop_on_error: the first device fails and the rest are skipped.
-const importStopAnswer: BulkConfigResult = {
-  total: 2,
-  success: 0,
-  failed: 1,
-  skipped: 1,
-  results: [
-    {
-      device_id: 9999,
-      device_name: '',
-      device_ip: '',
-      status: 'failed',
-      error: 'device not found: record not found'
-    },
-    { device_id: 1, device_name: 'Test Device', device_ip: '127.0.0.1:37707', status: 'skipped' }
-  ]
-}
 
 const driftAnswer: BulkDriftResult = {
   total: 2,
@@ -142,20 +99,7 @@ describe('Bulk Operations API', () => {
     vi.clearAllMocks()
   })
 
-  describe('bulkImport', () => {
-    it('posts the wire request and returns the answer', async () => {
-      answer(importAnswer)
-
-      const response = await bulkImport(request)
-
-      expect(response).toEqual(importAnswer)
-      expect(api.post).toHaveBeenCalledWith(
-        '/config/bulk-import',
-        { device_ids: [1, 9999], options: { stop_on_error: false } },
-        { timeout: DEVICE_CALL_TIMEOUT_MS }
-      )
-    })
-
+  describe('a refused or unanswered call', () => {
     it('throws the backend message when the answer is not a success', async () => {
       ;(api.post as any).mockResolvedValue({
         data: {
@@ -165,15 +109,7 @@ describe('Bulk Operations API', () => {
         }
       })
 
-      await expect(bulkImport(request)).rejects.toThrow('Something failed')
-    })
-
-    it('throws the default message when no data returned', async () => {
-      ;(api.post as any).mockResolvedValue({
-        data: { success: true, timestamp: new Date().toISOString() }
-      })
-
-      await expect(bulkImport(request)).rejects.toThrow('Failed to execute bulk import')
+      await expect(bulkDriftDetectEnhanced(request)).rejects.toThrow('Something failed')
     })
 
     it('throws the reason of a refused request', async () => {
@@ -191,7 +127,7 @@ describe('Bulk Operations API', () => {
         }
       })
 
-      await expect(bulkImport({ device_ids: [] })).rejects.toThrow(
+      await expect(bulkDriftDetectEnhanced({ device_ids: [] })).rejects.toThrow(
         'device_ids must name at least one device'
       )
     })
@@ -203,21 +139,17 @@ describe('Bulk Operations API', () => {
       })
       ;(api.post as any).mockRejectedValue(timeout)
 
-      await expect(bulkImport(request)).rejects.toBe(timeout)
+      await expect(bulkDriftDetectEnhanced(request)).rejects.toBe(timeout)
     })
   })
 
   it('sends the stop-on-error option as given', async () => {
-    answer(importStopAnswer)
+    answer(driftAnswer)
 
-    const response = await bulkImport({
-      device_ids: [9999, 1],
-      options: { stop_on_error: true }
-    })
+    await bulkDriftDetectEnhanced({ device_ids: [9999, 1], options: { stop_on_error: true } })
 
-    expect(response).toEqual(importStopAnswer)
     expect(api.post).toHaveBeenCalledWith(
-      '/config/bulk-import',
+      '/config/bulk-drift-detect-enhanced',
       { device_ids: [9999, 1], options: { stop_on_error: true } },
       { timeout: DEVICE_CALL_TIMEOUT_MS }
     )
@@ -247,26 +179,6 @@ describe('Bulk Operations API', () => {
   })
 
   describe('viewOf', () => {
-    it('shows an import answer with its failed and skipped counts', () => {
-      const view = viewOf(importStopAnswer)
-
-      expect(view.stats).toEqual([
-        { label: 'Success', value: 0, tone: 'success' },
-        { label: 'Failed', value: 1, tone: 'failure' },
-        { label: 'Skipped', value: 1, tone: 'skipped' }
-      ])
-      expect(view.rows).toEqual([
-        {
-          deviceId: 9999,
-          deviceName: '',
-          status: 'failed',
-          tone: 'failure',
-          message: 'device not found: record not found'
-        },
-        { deviceId: 1, deviceName: 'Test Device', status: 'skipped', tone: 'skipped', message: '' }
-      ])
-    })
-
     it('shows a drift answer', () => {
       const view = viewOf(driftAnswer)
 

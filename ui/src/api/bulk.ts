@@ -10,7 +10,6 @@ import type { APIResponse } from './types'
 // a device: the UI sends saved settings from the page Settings that differ. The bulk-export route is
 // not used: it is being retired (ginsys/shelly-manager#592).
 //
-//   bulk-import   reads each device's live configuration into the manager
 //   bulk-drift-*  compares stored and live configuration
 //   bulk-download saves the desired configuration of the named devices as one file, secrets masked;
 //                 it reads the database and contacts no device (ginsys/shelly-manager#595)
@@ -21,26 +20,6 @@ export interface BulkRequest {
     // After the first failed device the rest are reported `skipped` and are not contacted.
     stop_on_error?: boolean
   }
-}
-
-// bulk-import
-export type BulkConfigStatus = 'success' | 'failed' | 'skipped'
-
-export interface BulkConfigDeviceResult {
-  device_id: number
-  device_name: string
-  device_ip: string
-  config_id?: number
-  status: BulkConfigStatus
-  error?: string
-}
-
-export interface BulkConfigResult {
-  total: number
-  success: number
-  failed: number
-  skipped: number
-  results: BulkConfigDeviceResult[]
 }
 
 // bulk-drift-detect-enhanced answers this where the report cannot be stored.
@@ -122,7 +101,7 @@ export interface BulkView {
   rows: { deviceId: number; deviceName: string; status: string; tone: BulkTone; message: string }[]
 }
 
-export type BulkAnswer = BulkConfigResult | BulkDriftResult | BulkDriftReport
+export type BulkAnswer = BulkDriftResult | BulkDriftReport
 
 // Unwrap the envelope of a bulk call. Each route below keeps its own literal `api.post` URL, which
 // the route contract test reads.
@@ -145,20 +124,9 @@ async function unwrap<T>(call: Promise<{ data: APIResponse<T> }>, failure: strin
   return body.data
 }
 
-// The two routes below contact each named device, so they wait as long as the server does
-// (ginsys/shelly-manager#752). An unreachable device is one failed row of the answer.
-
-// Read each device's live configuration into the manager.
-export function bulkImport(request: BulkRequest): Promise<BulkConfigResult> {
-  return unwrap(
-    api.post<APIResponse<BulkConfigResult>>('/config/bulk-import', request, {
-      timeout: DEVICE_CALL_TIMEOUT_MS
-    }),
-    'Failed to execute bulk import'
-  )
-}
-
-// Compare stored and live configuration, answered with the comprehensive report.
+// Compare stored and live configuration, answered with the comprehensive report. The route contacts
+// each named device, so this waits as long as the server does (ginsys/shelly-manager#752). An
+// unreachable device is one failed row of the answer.
 export function bulkDriftDetectEnhanced(
   request: BulkRequest
 ): Promise<BulkDriftReport | BulkDriftResult> {
@@ -193,12 +161,6 @@ export async function bulkDownload(
   return { blob, filename, file }
 }
 
-const configTone: Record<BulkConfigStatus, BulkTone> = {
-  success: 'success',
-  failed: 'failure',
-  skipped: 'skipped'
-}
-
 const driftTone: Record<BulkDriftStatus, BulkTone> = {
   synced: 'success',
   drift: 'warning',
@@ -206,7 +168,7 @@ const driftTone: Record<BulkDriftStatus, BulkTone> = {
   skipped: 'skipped'
 }
 
-// Turn an answer of any of the three routes into the counts and rows the dialog shows.
+// Turn either answer of the drift route into the counts and rows the dialog shows.
 export function viewOf(answer: BulkAnswer): BulkView {
   if ('summary' in answer) {
     return {
@@ -224,35 +186,19 @@ export function viewOf(answer: BulkAnswer): BulkView {
       }))
     }
   }
-  if ('in_sync' in answer) {
-    return {
-      stats: [
-        { label: 'In sync', value: answer.in_sync, tone: 'success' },
-        { label: 'Drifted', value: answer.drifted, tone: 'warning' },
-        { label: 'Errors', value: answer.errors, tone: 'failure' },
-        { label: 'Skipped', value: answer.skipped, tone: 'skipped' }
-      ],
-      rows: answer.results.map((d) => ({
-        deviceId: d.device_id,
-        deviceName: d.device_name,
-        status: d.status,
-        tone: driftTone[d.status] ?? 'warning',
-        message: d.error || d.drift_summary || ''
-      }))
-    }
-  }
   return {
     stats: [
-      { label: 'Success', value: answer.success, tone: 'success' },
-      { label: 'Failed', value: answer.failed, tone: 'failure' },
+      { label: 'In sync', value: answer.in_sync, tone: 'success' },
+      { label: 'Drifted', value: answer.drifted, tone: 'warning' },
+      { label: 'Errors', value: answer.errors, tone: 'failure' },
       { label: 'Skipped', value: answer.skipped, tone: 'skipped' }
     ],
     rows: answer.results.map((d) => ({
       deviceId: d.device_id,
       deviceName: d.device_name,
       status: d.status,
-      tone: configTone[d.status] ?? 'failure',
-      message: d.error || ''
+      tone: driftTone[d.status] ?? 'warning',
+      message: d.error || d.drift_summary || ''
     }))
   }
 }
