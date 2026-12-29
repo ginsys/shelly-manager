@@ -340,7 +340,7 @@ func (h *Handler) UpdateNewConfigTemplate(w http.ResponseWriter, r *http.Request
 			return
 		}
 		if refusal := lostActionAddresses(req.Config, &stored, removed, "template"); refusal != "" {
-			// The sentence is the message itself: a page shows the message, not the details.
+			// The sentence is the message itself: a page does not show a detail that is only text.
 			rw.WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeValidationFailed, refusal, nil)
 			return
 		}
@@ -788,8 +788,8 @@ func restorableSlot(path string) bool {
 
 // lostActionAddresses says why a save would drop stored action addresses without naming them, or ""
 // when it would not. An action listed twice, stored or sent, cannot be paired by name and number, so
-// an entry for it must send its list or null. It reads the body as sent: run it before
-// restoreMaskedSecrets. where names what is stored.
+// where its stored entries hold an address, each entry sent for it must send its list or null. It
+// reads the body as sent: run it before restoreMaskedSecrets. where names what is stored.
 func lostActionAddresses(incoming, stored *configuration.DeviceConfiguration, removed map[string]bool, where string) string {
 	if incoming == nil || incoming.Actions == nil || stored == nil || stored.Actions == nil {
 		return ""
