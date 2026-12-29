@@ -330,8 +330,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   last result (`GET /import/restore`). With PostgreSQL or MySQL the status says `applies: now`: the
   window checks the file as it opens, shows what it holds, and **Put back** replaces the data at once
   (ginsys/shelly-manager#1114). **Upload a backup file** above the list sends a file from the person's
-  computer (`POST /import/backup-file`), which adds an entry and restores nothing; while a put back
-  runs, the page says so and reads the status again until it is done. Export to the device was retired in favour of apply (ginsys/shelly-manager#604).
+  computer (`POST /import/backup-file`), which adds an entry and restores nothing; where a read of
+  the status finds a put back running, the page says so and reads it again until it is done. Export
+  to the device was retired in favour of apply (ginsys/shelly-manager#604).
 - **The devices page reads the whole list** in one request (`listDevices({ all: true })`) and applies
   filter, search, sort and pages in the browser, in that order (`stores/devices.ts`). Its **Saved settings**
   column reads `config_applied`, `desired_config`, `settings_check` and `check_failed` of each row

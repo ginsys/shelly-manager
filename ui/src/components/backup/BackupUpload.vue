@@ -38,9 +38,10 @@ async function chosen() {
   uploading.value = true
   message.value = ''
   try {
-    const name = await uploadBackup(file, !!props.status && !props.status.live)
+    const name = await uploadBackup(file, !!props.status?.supported && !props.status.live)
     failed.value = false
-    message.value = `Uploaded "${name}". Restore it from the list.`
+    const restorable = props.status?.supported !== false
+    message.value = `Uploaded "${name}".${restorable ? ' Restore it from the list.' : ''}`
   } catch (err: any) {
     failed.value = true
     message.value = err.message

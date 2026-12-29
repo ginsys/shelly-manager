@@ -93,6 +93,33 @@ describe('uploading a backup file', () => {
     wrapper.unmount()
   })
 
+  it('neither names the command nor says to restore where the server cannot restore', async () => {
+    vi.mocked(api.get as any).mockImplementation((path: string) => {
+      if (path === '/export/backups') return ok({ backups: [] })
+      if (path === '/import/restore') return refusal(501, 'Restore is not available')
+      return ok({})
+    })
+    const wrapper = await open()
+
+    await choose(wrapper, 32 * 1024 * 1024 + 1)
+    expect(said(wrapper)).toBe('This file is larger than 32 MiB, the most the page takes. Nothing was added.')
+
+    await choose(wrapper)
+    expect(said(wrapper)).toBe('Uploaded "house".')
+    wrapper.unmount()
+  })
+
+  // The history keeps the newest 50, so an upload can push an older export out.
+  it('reads the content exports again', async () => {
+    const wrapper = await open()
+    const before = reads('/export/history')
+
+    await choose(wrapper)
+
+    expect(reads('/export/history')).toBe(before + 3)
+    wrapper.unmount()
+  })
+
   it('shows what the server said', async () => {
     answer = () => refusal(422, 'This file is damaged or is no backup. Nothing was added.')
     const wrapper = await open()

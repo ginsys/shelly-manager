@@ -188,7 +188,7 @@ func TestUpload_Refusals(t *testing.T) {
 		"one byte too large":  {func(*testing.T) []byte { return make([]byte, 32<<20+1) }, http.StatusRequestEntityTooLarge, larger},
 		"far too large":       {func(*testing.T) []byte { return make([]byte, 40<<20) }, http.StatusRequestEntityTooLarge, larger},
 		"a column is missing": {func(t *testing.T) []byte { return changedFile(t, "ALTER TABLE devices DROP COLUMN firmware") },
-			http.StatusUnprocessableEntity, "This file is not a whole backup, or it is from a version before 0.7.0. Nothing was added."},
+			http.StatusUnprocessableEntity, "This file is not a whole backup, or it is from a version before 0.7.0-beta.0. Nothing was added."},
 		"a trigger": {func(t *testing.T) []byte {
 			return changedFile(t, "CREATE TRIGGER t AFTER INSERT ON devices BEGIN DELETE FROM config_templates; END")
 		}, http.StatusUnprocessableEntity, "This file holds something a backup never holds. Nothing was added."},

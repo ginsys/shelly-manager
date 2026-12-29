@@ -67,6 +67,8 @@ func TestOpenUpload(t *testing.T) {
 		want   error
 	}{
 		"a column is missing": {[]string{"ALTER TABLE devices DROP COLUMN firmware"}, ErrNotWholeBackup},
+		// SQLite folds only A to Z, so this name is not "firmware" to it.
+		"a column that only looks like one": {[]string{`ALTER TABLE devices RENAME COLUMN firmware TO "fİrmware"`}, ErrNotWholeBackup},
 		// The upgrade writes to the record of the steps.
 		"the record of the steps is not whole": {[]string{"ALTER TABLE schema_steps DROP COLUMN finished_at"}, ErrNotWholeBackup},
 		"a table is missing":                   {[]string{"DROP TABLE config_templates"}, ErrNotWholeBackup},
