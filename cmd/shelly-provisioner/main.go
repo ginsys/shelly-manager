@@ -713,8 +713,10 @@ func processDeviceProvisioningTask(ctx context.Context, task *provisioning.Provi
 		}
 	}
 
-	// First discover available devices
-	devices, err := provisioningManager.DiscoverUnprovisionedDevices(ctx)
+	// First discover available devices. A card tool that hangs may not hold the agent.
+	lookCtx, cancel := context.WithTimeout(ctx, named.RunLimit)
+	defer cancel()
+	devices, err := provisioningManager.DiscoverUnprovisionedDevices(lookCtx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to discover devices: %w", err)
 	}

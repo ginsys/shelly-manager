@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/provisioning/named"
@@ -525,6 +527,92 @@ func TestProvisioningSessionProviders_TwoStarts(t *testing.T) {
 	for _, target := range serverUpgradeTargets() {
 		t.Run(target.name, func(t *testing.T) { checkTwoStarts(t, target) })
 	}
+}
+
+// The holder and another agent that poll at once do not lock each other out. A transaction repeats after a
+// deadlock, so the statements are watched for one.
+func TestProvisioningSessionProviders_HolderAndAnother(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		t.Run(target.name, func(t *testing.T) {
+			b := newSessionBench(t, target)
+			second := openServer(t, b.cfg).GetDB()
+			other := NewProvisionerStore(second)
+			var locked atomic.Int32
+			count := func(tx *gorm.DB) {
+				if provider.IsLockTimeout(tx.Error) {
+					locked.Add(1)
+				}
+			}
+			for _, db := range []*gorm.DB{b.db.GetDB(), second} {
+				require.NoError(t, db.Callback().Query().After("gorm:query").Register("count_locks", count))
+				require.NoError(t, db.Callback().Update().After("gorm:update").Register("count_locks", count))
+			}
+			b.register("a")
+			b.register("b")
+			b.start()
+			b.poll("a")
+			template := b.template()
+			for round := range 20 {
+				var wg sync.WaitGroup
+				for agent, store := range map[string]*ProvisionerStore{"a": b.store, "b": other} {
+					wg.Go(func() {
+						_, _, err := store.ClaimWork(context.Background(), b.actor(agent), agent, b.now, &template)
+						assert.NoError(t, err, "round %d, agent %s", round, agent)
+					})
+				}
+				wg.Wait()
+			}
+			assert.Zero(t, locked.Load(), "statements that ran into a lock")
+		})
+	}
+}
+
+// An agent that was put back to a version from before sessions does not keep one to itself.
+func TestProvisioningSession_AHolderThatCannotRunItIsReplaced(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.register("b")
+	b.start()
+	b.poll("a")
+	_, _, err := b.store.RegisterAgent(context.Background(), b.actor("a"), ProvisionerAgent{
+		AgentID: "a", TokenHash: HashAgentToken("token-after-restart"), LastSeen: b.now, RegisteredAt: b.now,
+		Capabilities: []string{named.CapabilityReportsDevice},
+	}, 5*time.Minute)
+	require.NoError(t, err)
+	_, work := b.poll("b")
+	assert.NotNil(t, work)
+}
+
+func TestProvisioningSession_RefusedNamesDoNotUseUpAScan(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	b.poll("a")
+	require.NoError(t, b.db.GetDB().Exec(`CREATE TRIGGER refuse_name BEFORE INSERT ON provisioning_session_devices
+		WHEN NEW.network LIKE 'no-%' BEGIN SELECT RAISE(ABORT, 'refused'); END`).Error)
+	var report named.ScanReport
+	for i := range maxScannedDevices {
+		report.Devices = append(report.Devices, named.ScannedDevice{Network: fmt.Sprintf("no-%d", i)})
+	}
+	report.Devices = append(report.Devices, named.ScannedDevice{Network: "shelly-good"})
+	_, err := b.store.ReportScan(context.Background(), b.actor("a"), "a", report, b.now)
+	require.NoError(t, err)
+	_, states := b.read()
+	assert.Equal(t, map[string]string{"shelly-good": SessionWaiting}, states)
+}
+
+// A scan that failed says nothing of the Wi-Fi, so the scans without it before and after are not in a row.
+func TestProvisioningSession_AFailedScanStartsTheWiFiCountAgain(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	b.poll("a")
+	for _, report := range []named.ScanReport{{}, {}, {Failure: "made-up card problem"}} {
+		_, err := b.store.ReportScan(context.Background(), b.actor("a"), "a", report, b.now)
+		require.NoError(t, err)
+	}
+	session, _ := b.read()
+	assert.Zero(t, session.WiFiMissed)
 }
 
 func TestProvisioningSessionProviders_TwoPolls(t *testing.T) {

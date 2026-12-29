@@ -240,6 +240,18 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 	if err != nil || id == 0 {
 		return nil, nil, err
 	}
+	// Another agent's row, where it holds the session, is locked before the tasks and the session: its own poll
+	// takes them in that order. A locking read also gives, on MySQL, when it was last seen as of now.
+	var heldBy string
+	if err = tx.Model(&ProvisioningSession{}).Where("id = ?", id).Select("agent_id").Scan(&heldBy).Error; err != nil {
+		return nil, nil, err
+	}
+	var holder ProvisionerAgent
+	if heldBy != "" && heldBy != agentID {
+		if err = tx.Clauses(forUpdate()).Where("agent_id = ?", heldBy).Limit(1).Find(&holder).Error; err != nil {
+			return nil, nil, err
+		}
+	}
 	session, devices, err := settleSession(tx, id, now)
 	// Another session may have started since the handler read the template.
 	if err != nil || session.Running == nil || session.ID != t.Session {
@@ -257,12 +269,11 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 	}
 	if session.AgentID != agentID {
 		// The first agent that asks holds the session. Another takes over only when that one is silent for
-		// twice the longest setup, and cannot say how the device in work ended.
-		var holder ProvisionerAgent
-		// A locking read: on MySQL a plain one gives the last time it was seen as of the start of this transaction.
-		found := tx.Clauses(forUpdate()).Where("agent_id = ?", session.AgentID).Limit(1).Find(&holder)
-		if found.Error != nil || (found.RowsAffected == 1 && now.Sub(holder.LastSeen) < 2*named.RunLimit) {
-			return nil, nil, found.Error
+		// twice the longest setup, and cannot say how the device in work ended, or can no longer run a session.
+		// Where the holder changed while this poll waited, the next one judges it.
+		if session.AgentID != heldBy || (holder.AgentID != "" && now.Sub(holder.LastSeen) < 2*named.RunLimit &&
+			slices.Contains(holder.Capabilities, named.CapabilitySession)) {
+			return nil, nil, nil
 		}
 		var left []string
 		for i := range devices {
@@ -373,7 +384,7 @@ func (s *ProvisionerStore) ReportScan(ctx context.Context, actor ProvisionerActo
 			return err
 		}
 		if report.Failure != "" {
-			session.ScanProblem = truncate(report.Failure, MaxTaskErrorLen)
+			session.ScanProblem, session.WiFiMissed = truncate(report.Failure, MaxTaskErrorLen), 0
 			return tx.Save(&session).Error
 		}
 		session.ScanProblem = ""
@@ -394,7 +405,6 @@ func (s *ProvisionerStore) ReportScan(ctx context.Context, actor ProvisionerActo
 				continue
 			}
 			known[strings.ToLower(seen.Network)] = true
-			added++
 			// A savepoint per name: one the database refuses (bytes that are no UTF-8, on PostgreSQL also a NUL)
 			// or holds to be equal to another (MySQL ignores accents) is left out alone.
 			refused := tx.Transaction(func(inner *gorm.DB) error {
@@ -409,6 +419,7 @@ func (s *ProvisionerStore) ReportScan(ctx context.Context, actor ProvisionerActo
 				skipped = append(skipped, fmt.Errorf("network %q: %w", seen.Network, refused))
 			default:
 				session.LastActivityAt = now
+				added++
 			}
 		}
 		return tx.Save(&session).Error

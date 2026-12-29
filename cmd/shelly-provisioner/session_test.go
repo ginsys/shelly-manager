@@ -263,29 +263,35 @@ func TestASessionSaysWhatKeepsItFromFinding(t *testing.T) {
 	assert.Empty(t, sessionWarnings(t, web))
 }
 
-// deadlineCard records whether a scan came with an end.
+// deadlineCard records whether each scan came with an end.
 type deadlineCard struct {
 	provisioning.NetworkInterface
-	ends *bool
+	ends *[]bool
 }
 
 func (c deadlineCard) GetAvailableNetworks(ctx context.Context) ([]provisioning.WiFiNetwork, error) {
-	_, *c.ends = ctx.Deadline()
+	_, ends := ctx.Deadline()
+	*c.ends = append(*c.ends, ends)
 	return c.NetworkInterface.GetAvailableNetworks(ctx)
 }
 
-// A card tool that hangs may not stop the agent: the session is taken over from a silent one.
+// A card tool that hangs may not stop the agent: the session is taken over from a silent one. A poll that scans
+// and one that sets a device up both look for networks.
 func TestASessionScanHasAnEnd(t *testing.T) {
+	devices := newSessionDevices(t)
 	db, cleanup := testutil.TestDatabase(t)
 	t.Cleanup(cleanup)
-	_, web := agentAtFakesOn(t, db, nil)
-	ends := false
+	_, web := agentAtFakesOn(t, db, devices)
+	var ends []bool
 	shellyProvisioner = provisioning.NewShellyProvisioner(logger, deadlineCard{testNetwork, &ends}, "")
+	provisioningManager.SetDeviceProvisioner(atFakeDevices{shellyProvisioner, devices})
 	web(http.MethodPost, sessionPath, `{"templateId":`+wifiTemplate(t, web)+`}`)
 
-	polls(t, 1)
+	polls(t, 2)
 
-	assert.True(t, ends)
+	require.NotEmpty(t, ends)
+	assert.NotContains(t, ends, false)
+	assert.Greater(t, len(ends), 1, "control: the device's own look was counted too")
 }
 
 // The password is in no answer, no log line, and no row once its task ended.
