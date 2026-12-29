@@ -491,8 +491,8 @@ func (m *Manager) UpdateDeviceSettings(id uint, settings string, version time.Ti
 }
 
 // UpdateDeviceDiscovery stores what a discovery found again about a known device (address, type,
-// firmware, status and last seen time) and no other column. It is the one discovery writer: the
-// service, the discovery upsert and the CLI all call it (ginsys/shelly-manager#572). An empty
+// firmware, status and last seen time) and no other column (ginsys/shelly-manager#572). Only tests
+// call it: the discovery upsert writes the same way, over the row that it locked. An empty
 // update.Type means the discovery could not name the model, and the stored type stays. It moves
 // updated_at only when the address, the type or the firmware changed, because those are fields a
 // client edits; otherwise it writes the status and the last seen time as RecordDeviceSeen does, and

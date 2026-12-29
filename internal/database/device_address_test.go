@@ -331,6 +331,7 @@ func testDeviceAddressMeanwhile(t *testing.T, targets []upgradeTarget) {
 					select {
 					case <-holds[1-i]:
 					case <-time.After(10 * time.Second):
+						t.Error("the other server never held its row")
 					}
 				})
 			}
@@ -342,6 +343,13 @@ func testDeviceAddressMeanwhile(t *testing.T, targets []upgradeTarget) {
 			go func() { defer both.Done(); errs[1] = foundAt(servers[1], macB, addressOne) }()
 			both.Wait()
 
+			for i := range holds {
+				select {
+				case <-holds[i]:
+				default:
+					t.Errorf("server %d never held its own row", i)
+				}
+			}
 			require.NoError(t, errs[0])
 			require.NoError(t, errs[1])
 			assert.Equal(t, addressTwo, addressOf(t, servers[0], macA))

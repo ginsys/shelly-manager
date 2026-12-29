@@ -104,6 +104,16 @@ describe('the firmware line', () => {
     expect(w.text()).not.toContain('does not answer')
   })
 
+  it('drops the line about a silent device where the record lost its address', async () => {
+    const w = open()
+    await update(w)
+    vi.mocked(readFirmware).mockRejectedValue(refusal(504, 'did not answer'))
+    await pass(1)
+    expect(w.text()).toContain('does not answer now')
+    await w.setProps({ device: { ...device, ip: '' } })
+    expect(w.text()).not.toContain('does not answer')
+  })
+
   it('dates a second generation version by its build', async () => {
     vi.mocked(readFirmware).mockResolvedValue({ version: '1.0.3', build: '20231031-165617/1.0.3-geb51a17', updating: false })
     const w = open()
