@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import ProvisioningSession from '../ProvisioningSession.vue'
-import { getSession, setUpAgain, startSession, stopSession, type SessionAnswer } from '@/api/session'
+import { getSession, lookAgain, setUpAgain, startSession, stopSession, type SessionAnswer } from '@/api/session'
 import { listTemplates } from '@/api/templates'
 import { dismissNotice, notice } from '@/composables/useNotice'
 
@@ -10,6 +10,7 @@ vi.mock('@/api/session', () => ({
   startSession: vi.fn(),
   stopSession: vi.fn(),
   setUpAgain: vi.fn(),
+  lookAgain: vi.fn(),
 }))
 vi.mock('@/api/templates', () => ({ listTemplates: vi.fn() }))
 
@@ -252,12 +253,49 @@ describe('the devices of a session', () => {
     const w = await show({
       session: session({ devices: [device(1, 'not_seen', 'no report'), device(2, 'not_seen')] }),
     })
-    const buttons = w.findAll('tbody tr').map((row) => row.find('button').exists())
+    const buttons = w.findAll('tbody tr').map((row) => row.text().includes('Try again'))
     expect(buttons).toEqual([true, false])
 
     await button(w, 'Try again')!.trigger('click')
     await flushPromises()
     expect(setUpAgain).toHaveBeenCalledWith(1)
+  })
+
+  it.each([true, false])('looks again for a device not seen, with the session running: %s', async (running) => {
+    const w = await show({ session: session({ running, devices: [device(1, 'not_seen'), device(2, 'failed')] }) })
+    expect(w.findAll('button').filter((b) => b.text() === 'Look again')).toHaveLength(1)
+
+    await button(w, 'Look again')!.trigger('click')
+    await flushPromises()
+    expect(lookAgain).toHaveBeenCalledWith(1)
+  })
+
+  it('links a device that was sent its settings to its page', async () => {
+    const sent = (id: number, state: string, deviceId?: number) => ({ ...device(id, state), deviceId })
+    const w = await show({
+      session: session({
+        running: false,
+        devices: [sent(1, 'configured', 11), sent(2, 'partly', 12), sent(3, 'partly'), sent(4, 'sending', 14)],
+      }),
+    })
+    const links = w.findAll('tbody tr').map((row) => row.find('router-link-stub'))
+    expect(links.map((link) => link.exists() && link.attributes('to'))).toEqual([
+      '/devices/11',
+      '/devices/12',
+      false,
+      false,
+    ])
+  })
+
+  it('keeps the warning of a device that still waits after the end', async () => {
+    const warnings = ['No network is set to search: set discovery.networks.']
+    const w = await show({ session: session({ running: false, warnings, devices: [device(1, 'done')] }) })
+    expect(w.findAll('.warning').map((p) => p.text())).toContain(warnings[0])
+  })
+
+  it('says a warning of a running session once', async () => {
+    const w = await show({ session: session({ warnings: ['The agent of this session is silent.'] }) })
+    expect(w.findAll('.warning')).toHaveLength(1)
   })
 
   it('says how far a device that got the Wi-Fi is', async () => {
@@ -277,7 +315,9 @@ describe('the devices of a session', () => {
       'Sending the settings',
       'Configured',
       'Some settings did not arrive: the login was refused',
-      'Not seen on your network. Check the Wi-Fi password, and that this server can reach that network.',
+      expect.stringMatching(
+        /^Not seen on your network\. Check the Wi-Fi password, and that this server can reach that network\.\s+Look again$/,
+      ),
     ])
   })
 })

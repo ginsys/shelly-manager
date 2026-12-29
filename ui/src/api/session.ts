@@ -21,6 +21,8 @@ export interface SessionDevice {
   mac?: string
   state: SessionDeviceState
   reason?: string
+  // The device of the list that was sent the settings.
+  deviceId?: number
 }
 
 export interface ProvisioningSession {
@@ -70,4 +72,9 @@ export async function stopSession(): Promise<SessionAnswer> {
 export async function setUpAgain(deviceId: number): Promise<SessionAnswer> {
   const res = await api.post<APIResponse<SessionAnswer>>(`/provisioning/session/devices/${deviceId}/set-up-again`, {})
   return answer(res.data, 'Failed to set the device up again')
+}
+
+export async function lookAgain(deviceId: number): Promise<SessionAnswer> {
+  const res = await api.post<APIResponse<SessionAnswer>>(`/provisioning/session/devices/${deviceId}/look-again`, {})
+  return answer(res.data, 'Failed to look for the device again')
 }

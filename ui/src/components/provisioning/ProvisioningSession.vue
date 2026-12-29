@@ -57,6 +57,8 @@
       <p v-if="!shown.running && shown.endedAt" class="ended">
         Last session ended {{ time(shown.endedAt) }}: {{ sentence(shown.endReason) }}
       </p>
+      <!-- A running session shows its warnings above. -->
+      <p v-for="warning in shown.running ? [] : shown.warnings" :key="warning" class="warning">{{ warning }}</p>
       <template v-if="shown.devices.length">
         <table>
           <thead>
@@ -83,6 +85,18 @@
                 >
                   {{ again[device.state] }}
                 </button>
+                <button
+                  v-if="device.state === 'not_seen'"
+                  type="button"
+                  class="secondary-button"
+                  :disabled="busy"
+                  @click="search(device.id)"
+                >
+                  Look again
+                </button>
+                <router-link v-if="sent(device)" :to="`/devices/${device.deviceId}`" class="secondary-button">
+                  Open device
+                </router-link>
               </td>
             </tr>
           </tbody>
@@ -96,6 +110,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   getSession,
+  lookAgain,
   setUpAgain,
   startSession,
   stopSession,
@@ -135,6 +150,8 @@ const again: Partial<Record<SessionDeviceState, string>> = {
 // One that was not seen only where its setup was not known to have worked: the server says so with a reason.
 const canRetry = (device: SessionDevice) =>
   again[device.state] && (device.state !== 'not_seen' || device.reason)
+// A device of the list that was sent its settings has a page to open.
+const sent = (device: SessionDevice) => device.deviceId && ['configured', 'partly'].includes(device.state)
 
 const words: Record<SessionDeviceState, string> = {
   waiting: 'Waiting',
@@ -235,6 +252,7 @@ async function press(action: string, send: () => Promise<SessionAnswer>) {
 const start = () => press('Start session', () => startSession(templateId.value!))
 const stop = () => press('Stop session', stopSession)
 const retry = (id: number) => press('Set up again', () => setUpAgain(id))
+const search = (id: number) => press('Look again', () => lookAgain(id))
 
 // A hidden page reads nothing (see read); on return it reads at once.
 function visibilityChanged() {
