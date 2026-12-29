@@ -6,7 +6,7 @@
       <h3><router-link :to="`/devices/${d.id}/settings`" class="rowlink">{{ d.name || `Device ${d.id}` }}</router-link></h3>
       <p v-if="d.read_at" class="small">Read {{ ageOf(d.read_at) }}{{ d.before_send ? ', before the last send.' : '' }}</p>
       <p v-if="d.reason">{{ d.reason }}</p>
-      <p v-else-if="!d.read_at">Not read yet, so nothing is compared.</p>
+      <p v-else-if="!d.read_at">No reading of this device is stored, so nothing is compared.</p>
       <p v-else-if="d.rows.length === 0">No difference found in this reading.</p>
       <table v-else>
         <thead>

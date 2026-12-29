@@ -1723,23 +1723,26 @@ paths:
                                   format: date-time
                                   nullable: true
                                   description: >-
-                                    When the compared read of the device began. null where no
-                                    reading is compared.
+                                    When the stored read of the device began, also where reason
+                                    says that nothing was compared. null where no reading is
+                                    stored.
                                 before_send:
                                   type: boolean
                                   description: Present where the reading is not newer than the last send.
                                 reason:
                                   type: string
                                   description: >-
-                                    Present where nothing was compared: a fixed sentence that says
-                                    why.
+                                    Present where the reading or the saved settings could not be
+                                    compared: a fixed sentence that says why. A waiting device with
+                                    read_at null and no reason was not compared either.
                                 differs:
                                   type: integer
                                 lines:
                                   type: array
                                   description: >-
                                     The lines that differ, as in the comparison of
-                                    GET /api/v1/devices/{id}/desired-config.
+                                    GET /api/v1/devices/{id}/desired-config. A login typed in front
+                                    of the MQTT server address is masked here.
                                   items:
                                     type: object
                                 schema:

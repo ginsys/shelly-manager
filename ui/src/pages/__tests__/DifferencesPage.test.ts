@@ -130,12 +130,12 @@ describe('the page of the settings that differ', () => {
       device(4, { kind: 'not_sent', read_at: null, reason: 'The settings stored here hold something else.', lines: [] }),
     ])
 
-    expect(text(page, 'differences-device-1')).toContain('Not read yet, so nothing is compared.')
+    expect(text(page, 'differences-device-1')).toContain('No reading of this device is stored, so nothing is compared.')
     expect(text(page, 'differences-device-2')).toContain(why)
     expect(text(page, 'differences-device-2')).not.toContain('No difference found')
     expect(text(page, 'differences-device-3')).toContain('No difference found in this reading.')
     expect(text(page, 'differences-device-4')).toContain('The settings stored here hold something else.')
-    expect(text(page, 'differences-device-4')).not.toContain('Not read yet')
+    expect(text(page, 'differences-device-4')).not.toContain('No reading of this device')
     expect(page.find('table').exists()).toBe(false)
   })
 
@@ -149,7 +149,8 @@ describe('the page of the settings that differ', () => {
   it('counts the sent devices it could not compare, and claims nothing of them', async () => {
     const page = await show([], 2)
 
-    expect(text(page, 'differences-none')).toBe('No difference found in the devices that could be compared.')
+    expect(page.find('[data-testid="differences-none"]').exists()).toBe(false)
+    expect(page.text()).not.toContain('No difference')
     expect(text(page, 'differences-not-compared')).toBe('2 sent devices could not be compared. The Devices page lists them.')
   })
 

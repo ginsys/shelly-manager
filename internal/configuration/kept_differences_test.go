@@ -77,7 +77,8 @@ func TestKeptDifferences_SaysWhyAWaitingDeviceShowsNoLine(t *testing.T) {
 		{name: "no reading", desired: desired},
 		{name: "nothing differs", desired: desired, reading: keptGen1, read: true},
 		{name: "the reading cannot be compared", desired: desired, reading: `[1]`, reason: reasonReading, read: true},
-		{name: "the saved settings cannot be read", desired: `{"nothing_of_ours":1}`, reading: keptGen1, reason: reasonDesired},
+		{name: "the saved settings cannot be read", desired: `{"nothing_of_ours":1}`, reading: keptGen1, reason: reasonDesired, read: true},
+		{name: "neither is there to compare", desired: `{"nothing_of_ours":1}`, reason: reasonDesired},
 		{
 			name: "nothing can be compared", reading: keptGen1, reason: reasonNothingCompared, read: true,
 			desired: desiredJSON(t, &DeviceConfiguration{MQTT: &MQTTConfiguration{Password: StringPtr("made-up")}}),
@@ -160,6 +161,41 @@ func TestKeptDifferences_LeavesOutWhatHasNoDifferenceAndCountsWhatWasNotCompared
 			assert.Equal(t, c.notCompared, notCompared)
 		})
 	}
+}
+
+// The age of a reading is said also where the saved settings give nothing to compare it with.
+func TestKeptDifferences_DatesTheReadingBesideSettingsThatCannotBeRead(t *testing.T) {
+	const unreadable = `{"nothing_of_ours":1}`
+	service, _, db := newDriftService(t, unreadable)
+	storeReadingFor(t, db, 1, keptGen1)
+	device := waitingDevice(1, unreadable)
+	sent := readingTime.Add(time.Second)
+	device.SettingsSentAt = &sent
+
+	found, _ := keptDifferences(t, service, device)
+
+	require.Len(t, found, 1)
+	require.NotNil(t, found[0].ReadAt)
+	assert.True(t, found[0].BeforeSend)
+}
+
+// A broker address typed with a login in front leaves the server without it.
+func TestKeptDifferences_GivesNoLoginOfABrokerAddress(t *testing.T) {
+	desired := desiredJSON(t, &DeviceConfiguration{
+		MQTT: &MQTTConfiguration{Server: StringPtr("someone:hidden-one@broker.example:1883")},
+	})
+	service, _, db := newDriftService(t, desired)
+	storeReadingFor(t, db, 1,
+		`{"_metadata":{"generation":2},"mqtt":{"server":"other:hidden-two@broker.example:1883"}}`)
+
+	found, _ := keptDifferences(t, service, waitingDevice(1, desired))
+
+	require.Len(t, found, 1)
+	require.Len(t, found[0].Lines, 1)
+	answered, err := json.Marshal(found[0].Lines)
+	require.NoError(t, err)
+	assert.NotContains(t, string(answered), "hidden")
+	assert.Contains(t, string(answered), "********@broker.example:1883")
 }
 
 // One read gives the readings of all devices.
