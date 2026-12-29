@@ -489,6 +489,9 @@ func (h *Handler) AddDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Nothing was sent to a device that is only being added.
+	device.ConfigApplied = false
+
 	// A device that nothing has seen yet is dated by the add, as an import dates a new one. MySQL
 	// rejects a zero datetime with error 1292 (ginsys/shelly-manager#957).
 	if device.LastSeen.IsZero() {
