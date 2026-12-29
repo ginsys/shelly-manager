@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -211,6 +212,46 @@ func TestKeptDifferences_GivesNoLoginOfABrokerAddress(t *testing.T) {
 			assert.NotContains(t, string(answered), "someone")
 			assert.Contains(t, string(answered), "********@broker.example")
 		})
+	}
+}
+
+// What a send writes of such an address reads back as what is saved, so the device is not drifted.
+func TestKeptDifferences_ReadsBackASentBrokerAddressWithALogin(t *testing.T) {
+	apart, joined := 1883, "someone@broker.example:1883"
+	for name, saved := range map[string]*MQTTConfiguration{
+		"the port apart":                  {Server: StringPtr("someone@broker.example"), Port: &apart},
+		"the port in the address":         {Server: StringPtr(joined)},
+		"a password, the port apart":      {Server: StringPtr("someone:90901@broker.example"), Port: &apart},
+		"a password, the port in address": {Server: StringPtr("someone:90901@broker.example:1883")},
+	} {
+		for _, generation := range []int{1, 2} {
+			t.Run(fmt.Sprintf("%s, generation %d", name, generation), func(t *testing.T) {
+				config := &DeviceConfiguration{MQTT: saved}
+				reading := map[string]any{}
+				if generation == 1 {
+					written, err := NewGen1Converter(nil).ToAPIConfig(config, "SHSW-1")
+					require.NoError(t, err)
+					require.NoError(t, json.Unmarshal(written, &reading))
+				} else {
+					address := *saved.Server
+					if saved.Port != nil {
+						address = fmt.Sprintf("%s:%d", address, *saved.Port)
+					}
+					reading["mqtt"] = map[string]any{"server": address}
+				}
+				reading["_metadata"] = map[string]any{"generation": generation}
+				read, err := json.Marshal(reading)
+				require.NoError(t, err)
+				desired := desiredJSON(t, config)
+				service, _, db := newDriftService(t, desired)
+				storeReadingFor(t, db, 1, string(read))
+
+				found, notCompared := keptDifferences(t, service, sentDevice(1, desired))
+
+				assert.Empty(t, found)
+				assert.Zero(t, notCompared)
+			})
+		}
 	}
 }
 

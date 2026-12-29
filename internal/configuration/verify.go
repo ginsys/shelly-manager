@@ -191,6 +191,15 @@ func withoutLoginPassword(desired *DeviceConfiguration) *DeviceConfiguration {
 	return &shown
 }
 
+// brokerParts splits a "host:port" broker address at each ":". A login typed in front, up to the last
+// "@", stays with the host, so that no part of a password in it is taken for a port.
+func brokerParts(address string) []string {
+	at := strings.LastIndex(address, "@") + 1
+	parts := strings.Split(address[at:], ":")
+	parts[0] = address[:at] + parts[0]
+	return parts
+}
+
 // comparableDesired returns the desired configuration in the shape the Gen1 read-back has.
 // A Gen1 device stores the MQTT endpoint as one "host:port" string, and the converter splits
 // it into server and port on read-back. A desired server in that combined form, with no
@@ -200,8 +209,8 @@ func comparableDesired(desired *DeviceConfiguration) *DeviceConfiguration {
 	if desired == nil || desired.MQTT == nil || desired.MQTT.Server == nil || desired.MQTT.Port != nil {
 		return desired
 	}
-	parts := strings.Split(*desired.MQTT.Server, ":")
-	if len(parts) != 2 || strings.Contains(*desired.MQTT.Server, "@") {
+	parts := brokerParts(*desired.MQTT.Server)
+	if len(parts) != 2 {
 		return desired
 	}
 	var port int
