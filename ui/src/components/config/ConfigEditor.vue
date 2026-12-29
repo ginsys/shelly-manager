@@ -41,10 +41,15 @@
           <div v-if="schema['x-apply-supported'] === false" class="apply-note">
             Apply does not support this device model yet. The fields are shown read-only.
           </div>
+          <label v-if="hidden > 0" class="show-all" data-testid="show-all">
+            <input v-model="showAll" type="checkbox" />
+            Also show settings none of your devices can take ({{ hidden }})
+          </label>
           <p v-if="schema['x-type-check']?.devices" class="type-check" data-testid="type-check">
-            "Not on" names the device types you have that cannot take a setting. Apply can still refuse a value,
-            or a setting on one device.
+            "Not on" names the devices you have that cannot take a setting: a device type, or a device with older
+            firmware. Apply can still refuse a value, or a setting on one device.
           </p>
+          <p v-if="unread" class="type-check" data-testid="type-check-unread">{{ unread }}</p>
           <p v-if="uncounted" class="type-check" data-testid="type-check-unknown">{{ uncounted }}</p>
           <div class="sections">
             <div
@@ -72,14 +77,12 @@
                 </span>
                 <span class="expand-icon" aria-hidden="true">{{ expandedSections[sectionKey] ? '−' : '+' }}</span>
               </button>
-              <p
+              <NotOnNote
                 v-if="notOnText(sectionSchema['x-not-on'])"
-                :id="`cfg-${sectionKey}-not-on`"
                 class="section-not-on"
-                data-note="not-on"
-              >
-                {{ notOnText(sectionSchema['x-not-on']) }}
-              </p>
+                :note-id="`cfg-${sectionKey}-not-on`"
+                :types="sectionSchema['x-not-on']!"
+              />
 
               <div v-if="expandedSections[sectionKey]" class="section-content">
                 <div
@@ -140,10 +143,13 @@ import { ref, watch, computed, onMounted, nextTick } from 'vue'
 import { useTypedConfigStore } from '@/stores/typedConfig'
 import type { ConfigSchema } from '@/api/typedConfig'
 import ConfigSchemaField from './ConfigSchemaField.vue'
+import NotOnNote from './NotOnNote.vue'
 import {
   clone,
   countOverrides,
+  countSettings,
   deleteAt,
+  devicesTake,
   notOnText,
   offeredSections,
   setAt,
@@ -214,10 +220,19 @@ const errors = computed<Record<string, string>>(() =>
 
 // A template form of a model apply supports offers what apply can write, plus what the template holds.
 const offering = computed(() => !!props.layer && schema.value?.['x-apply-supported'] !== false)
-const sections = computed(() => {
+const offered = computed(() => {
   const all = schema.value?.properties ?? {}
   return offering.value ? offeredSections(all, localConfig.value, baseline.value) : all
 })
+// What the body held when the form opened: a setting emptied since stays in sight.
+const opened = clone(props.modelValue || {})
+// Off at each opening. It only shows more: the body is the same either way.
+const showAll = ref(false)
+const takeable = computed(() => offering.value
+  ? devicesTake(offered.value, [localConfig.value, opened], baseline.value)
+  : offered.value)
+const hidden = computed(() => countSettings(offered.value) - countSettings(takeable.value))
+const sections = computed(() => (showAll.value ? offered.value : takeable.value))
 // Who cannot take a setting the form shows only because the template holds it.
 const refusal = computed(() => {
   if (!offering.value) return undefined
@@ -233,6 +248,15 @@ const uncounted = computed(() => {
   return unknown === 1
     ? '1 device is not counted: Shelly Manager does not know what its type can take.'
     : `${unknown} devices are not counted: Shelly Manager does not know what their types can take.`
+})
+
+// The first generation devices whose firmware no stored reading shows.
+const unread = computed(() => {
+  const count = schema.value?.['x-type-check']?.unread
+  if (!count) return ''
+  return count === 1
+    ? 'The firmware of 1 device is not known: Shelly Manager has no reading of its settings.'
+    : `The firmware of ${count} devices is not known: Shelly Manager has no reading of their settings.`
 })
 
 // Valid means checked and clean. While the schema request is pending nothing is checked yet, so
@@ -445,8 +469,15 @@ watch(() => [props.deviceType, props.deviceId, props.scope], () => {
   color: #475569;
 }
 
+.show-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
 .section-not-on {
-  margin: 0;
   padding: 6px 12px;
   background: #f9fafb;
   font-size: 12px;

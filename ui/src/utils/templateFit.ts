@@ -44,6 +44,10 @@ export function fitNotes(fit: TemplateFit, deviceType?: string): string[] {
       : ''
     notes.push(`This device cannot take with this template: ${brought.join(', ')}.${from}`)
   }
+  const older = fit.older_firmware ?? []
+  if (older.length > 0) {
+    notes.push(`Its firmware does not have: ${older.join(', ')}. A send leaves ${older.length > 1 ? 'them' : 'it'} out.`)
+  }
   if (fit.already_refused.length > 0) {
     // A template of another model that is not assigned was not put to the check.
     const also = fit.other_model && !fit.assigned ? '' : ', also without this template'

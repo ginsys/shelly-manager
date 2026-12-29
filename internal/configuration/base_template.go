@@ -57,6 +57,9 @@ func (s *ConfigurationService) BaseCheck(template *ServiceConfigTemplate) (*Ever
 	if every == nil {
 		return nil, []string{notBaseNoSetting}
 	}
+	if unknown := unknownSettings(template.Config); unknown != "" {
+		return every, []string{"It " + unknown + "."}
+	}
 	var config DeviceConfiguration
 	if every.CheckFailed != "" || json.Unmarshal(template.Config, &config) != nil {
 		return every, []string{notBaseNotChecked}

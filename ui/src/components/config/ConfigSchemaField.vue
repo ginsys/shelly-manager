@@ -1,7 +1,7 @@
 <template>
   <fieldset v-if="isGroup" class="group" :data-path="key" :aria-describedby="describedBy">
     <legend>{{ label }}</legend>
-    <p v-if="notOn" :id="noteId" class="field-not-on" data-note="not-on">{{ notOn }}</p>
+    <NotOnNote v-if="notOn" class="field-not-on" :note-id="noteId" :types="schema['x-not-on']!" />
     <p v-if="schema.description" class="field-hint">{{ schema.description }}</p>
     <ConfigSchemaField
       v-for="(childSchema, childName) in fields"
@@ -23,7 +23,7 @@
 
   <fieldset v-else-if="isItemList" class="group item-list" :data-path="key" :aria-describedby="describedBy">
     <legend>{{ label }}</legend>
-    <p v-if="notOn" :id="noteId" class="field-not-on" data-note="not-on">{{ notOn }}</p>
+    <NotOnNote v-if="notOn" class="field-not-on" :note-id="noteId" :types="schema['x-not-on']!" />
     <p v-if="schema.description" class="field-hint">{{ schema.description }}</p>
     <ConfigSchemaField
       v-for="id in itemIds"
@@ -55,7 +55,7 @@
         <span v-if="overridden" class="tag override">Override</span>
         <span v-if="readOnly && !dead" class="tag readonly-tag">Not applied</span>
       </div>
-      <p v-if="notOn" :id="noteId" class="field-not-on" data-note="not-on">{{ notOn }}</p>
+      <NotOnNote v-if="notOn" class="field-not-on" :note-id="noteId" :types="schema['x-not-on']!" />
       <p v-if="schema.description" class="field-hint">{{ schema.description }}</p>
     </template>
 
@@ -153,6 +153,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { SchemaProperty } from '@/api/typedConfig'
+import NotOnNote from './NotOnNote.vue'
 import {
   clone,
   formatValue,

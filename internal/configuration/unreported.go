@@ -83,8 +83,7 @@ func withoutUnreported(desired *DeviceConfiguration, raw json.RawMessage, only *
 		}
 		object, _, nested := strings.Cut(s.key, ".")
 		_, hasObject := doc[object]
-		if !lacksKey(doc, strings.Split(s.key, ".")) || (s.inObject && !hasObject) ||
-			!unsetAt(reflect.ValueOf(kept).Elem(), strings.Split(s.path, ".")) {
+		if !s.missingFrom(doc) || !unsetAt(reflect.ValueOf(kept).Elem(), strings.Split(s.path, ".")) {
 			continue
 		}
 		name := s.name
@@ -102,6 +101,30 @@ func withoutUnreported(desired *DeviceConfiguration, raw json.RawMessage, only *
 	dropEmptySections(reflect.ValueOf(kept).Elem())
 	left.Firmware = firmwareOf(doc)
 	return kept, left
+}
+
+// missingFrom says that the reading doc does not report the setting. A send, the notes of the
+// template form and the lists of templates and devices all judge a firmware by it.
+func (s unreportedSetting) missingFrom(doc map[string]json.RawMessage) bool {
+	object, _, _ := strings.Cut(s.key, ".")
+	_, hasObject := doc[object]
+	return lacksKey(doc, strings.Split(s.key, ".")) && (!s.inObject || hasObject)
+}
+
+// firmwareLacks is the paths of the settings that the firmware which gave this stored reading does
+// not have. Without a reading there are none: nothing is called unable without proof.
+func firmwareLacks(raw json.RawMessage) []string {
+	doc := readingOf(raw)
+	if doc == nil {
+		return nil
+	}
+	var paths []string
+	for _, s := range unreportedSettings {
+		if s.missingFrom(doc) {
+			paths = append(paths, s.path)
+		}
+	}
+	return paths
 }
 
 // readingOf is the device's settings in raw, or nil when raw holds none. The mark is the wifi_sta

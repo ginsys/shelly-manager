@@ -20,6 +20,9 @@ type FitDevice struct {
 	Generation int
 	// SettingsUnreadable says the stored settings do not parse, so apply could build no client.
 	SettingsUnreadable bool
+	// Name is how a note names the device. Reading is its stored settings as read, or nil.
+	Name    string
+	Reading json.RawMessage
 }
 
 // FitPath is one setting apply would refuse: its path, and the name the forms give it.
@@ -47,6 +50,9 @@ type TemplateFit struct {
 	// those it refuses without the template too. With the template on, apply refuses both.
 	Blocked        []FitPath `json:"blocked"`
 	AlreadyRefused []FitPath `json:"already_refused"`
+	// OlderFirmware names the template's settings that the device's firmware does not have. A send
+	// leaves them out and sends the rest.
+	OlderFirmware []string `json:"older_firmware,omitempty"`
 	// CheckFailed names the stored record that kept the check from running. It holds no stored value.
 	CheckFailed string `json:"check_failed,omitempty"`
 }
@@ -79,6 +85,7 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 	// The chain is read here and not with GetDeviceTemplates, which leaves an unreadable template out.
 	var with, without []ConfigLayer
 	var own, others []string
+	var mine *DeviceConfiguration
 	for _, id := range ids {
 		tmpl := template
 		if id != template.ID {
@@ -102,7 +109,7 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 			without = append(without, layer)
 			others = append(others, heldSettings(&config)...)
 		} else {
-			own = heldSettings(&config)
+			own, mine = heldSettings(&config), &config
 		}
 	}
 	if record.Overrides != "" && json.Unmarshal([]byte(record.Overrides), &DeviceConfiguration{}) != nil {
@@ -196,6 +203,13 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 		} else {
 			fit.Blocked = append(fit.Blocked, named)
 		}
+	}
+	// A send to a first generation device leaves out what its firmware does not have. What apply
+	// refuses is named above and not here, and a template of another model that is not assigned gets
+	// no such note.
+	if device.Generation == 1 && (fit.Assigned || !fit.OtherModel) {
+		_, left := withoutUnreported(mine, device.Reading, unreportedExcept(slices.Concat(before, after)))
+		fit.OlderFirmware = left.Settings
 	}
 	return fit, nil
 }

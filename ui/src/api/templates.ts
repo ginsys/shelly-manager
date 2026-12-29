@@ -217,6 +217,8 @@ export interface TemplateFit {
   unknown_generation: boolean
   blocked: TemplateFitSetting[]
   already_refused: TemplateFitSetting[]
+  // The template's settings that the device's firmware does not have; a send leaves them out.
+  older_firmware?: string[]
   check_failed?: string
 }
 

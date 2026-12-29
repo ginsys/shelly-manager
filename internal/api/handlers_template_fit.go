@@ -37,6 +37,23 @@ func fitDevice(device *database.Device) configuration.FitDevice {
 	}
 }
 
+// withReadings gives each device its stored reading, which shows what its firmware has. All are read
+// in one go.
+func (h *Handler) withReadings(devices []configuration.FitDevice) error {
+	ids := make([]uint, len(devices))
+	for i := range devices {
+		ids[i] = devices[i].ID
+	}
+	readings, err := h.ConfigService.StoredReadings(ids)
+	if err != nil {
+		return err
+	}
+	for i := range devices {
+		devices[i].Reading = readings[devices[i].ID]
+	}
+	return nil
+}
+
 // GetTemplateFit handles GET /api/v1/config/template-fit. With template_id it answers, for every
 // known device, whether it uses that template and what apply would refuse with it. With device_id it
 // answers the same for every template on that one device. It contacts no device and answers with
@@ -81,11 +98,20 @@ func (h *Handler) GetTemplateFit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	asRead := make([]configuration.FitDevice, len(devices))
+	for i := range devices {
+		asRead[i] = fitDevice(&devices[i])
+	}
+	if err := h.withReadings(asRead); err != nil {
+		h.logger.WithFields(map[string]any{"error": err.Error(), "component": "api"}).Error("Failed to get the stored readings")
+		rw.WriteInternalError(w, r, err)
+		return
+	}
+
 	rows := make([]TemplateFitDevice, 0, len(devices))
 	for i := range devices {
 		device := &devices[i]
-		asRead := fitDevice(device)
-		fit, err := svc.FitTemplate(template, asRead)
+		fit, err := svc.FitTemplate(template, asRead[i])
 		// A device deleted since the list was read has no row.
 		if errors.Is(err, configuration.ErrDeviceNotFound) {
 			continue
@@ -96,7 +122,7 @@ func (h *Handler) GetTemplateFit(w http.ResponseWriter, r *http.Request) {
 			rw.WriteInternalError(w, r, err)
 			return
 		}
-		rows = append(rows, TemplateFitDevice{ID: device.ID, Name: device.Name, Model: asRead.Model, TemplateFit: fit})
+		rows = append(rows, TemplateFitDevice{ID: device.ID, Name: device.Name, Model: asRead[i].Model, TemplateFit: fit})
 	}
 
 	rw.WriteSuccess(w, r, map[string]any{"devices": rows})
@@ -132,11 +158,17 @@ func (h *Handler) writeDeviceFit(w http.ResponseWriter, r *http.Request, deviceI
 		return
 	}
 
-	asRead := fitDevice(device)
+	asRead := []configuration.FitDevice{fitDevice(device)}
+	if err := h.withReadings(asRead); err != nil {
+		h.logger.WithFields(map[string]any{"error": err.Error(), "device_id": id, "component": "api"}).
+			Error("Failed to get the stored reading")
+		rw.WriteInternalError(w, r, err)
+		return
+	}
 	rows := make([]TemplateFitTemplate, 0, len(templates))
 	for i := range templates {
 		template := &templates[i]
-		fit, err := svc.FitTemplate(template, asRead)
+		fit, err := svc.FitTemplate(template, asRead[0])
 		// A device deleted since it was read has no rows.
 		if errors.Is(err, configuration.ErrDeviceNotFound) {
 			rw.WriteNotFoundError(w, r, "Device")

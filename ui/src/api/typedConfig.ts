@@ -9,16 +9,18 @@ export interface ConfigSchema {
   // Device-type schema only: the model it was built for, and whether apply supports the model.
   'x-device-type'?: string
   'x-apply-supported'?: boolean
-  // Global or group template schema only: how many devices the server knows, and how many of them
-  // are of a type it cannot judge.
-  'x-type-check'?: { devices: number; unknown: number }
+  // Global or group template schema only: how many devices the server knows, how many of them are
+  // of a type it cannot judge, and of how many it has no reading that shows the firmware.
+  'x-type-check'?: { devices: number; unknown: number; unread?: number }
 }
 
-// One device type that cannot take a setting of a template (`x-not-on`).
+// One device type that cannot take a setting of a template (`x-not-on`). With older_firmware the
+// type takes it, and the devices named there do not have it.
 export interface NotOnType {
   device_type: string
   name: string
   devices: number
+  older_firmware?: string[]
 }
 
 export interface SchemaProperty {
@@ -51,6 +53,8 @@ export interface SchemaProperty {
   'x-applicable'?: boolean
   // Global or group template schema only: the device types in use that cannot take this node.
   'x-not-on'?: NotOnType[]
+  // Global or group template schema only: no device in use can take this field.
+  'x-no-device'?: boolean
 }
 
 // The body of GET /devices/{id}/capabilities. The server sends it bare, with no
