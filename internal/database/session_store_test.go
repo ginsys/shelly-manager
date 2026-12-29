@@ -906,11 +906,12 @@ func TestProvisioningSession_AResultSentAgainKeepsItsTime(t *testing.T) {
 
 func TestProvisioningSessionProviders_Ends(t *testing.T) {
 	for _, target := range serverUpgradeTargets() {
+		// Each check is a test of its own: one server has one test database, dropped when the test ends.
 		t.Run(target.name, func(t *testing.T) {
-			checkARunningTaskEnds(t, target)
-			checkATimeRuleEndIsNoActivity(t, target)
-			checkALateRealResultIsActivity(t, target)
-			checkAResultSentAgainKeepsItsTime(t, target)
+			t.Run("running task", func(t *testing.T) { checkARunningTaskEnds(t, target) })
+			t.Run("time rule activity", func(t *testing.T) { checkATimeRuleEndIsNoActivity(t, target) })
+			t.Run("late result", func(t *testing.T) { checkALateRealResultIsActivity(t, target) })
+			t.Run("result sent again", func(t *testing.T) { checkAResultSentAgainKeepsItsTime(t, target) })
 		})
 	}
 }
