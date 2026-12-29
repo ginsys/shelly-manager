@@ -53,10 +53,6 @@
 
     <div v-if="result" class="result" data-testid="preview-section">
       <h3>Import preview</h3>
-      <p>
-        Imported settings that differ from a device's templates are kept as set on that device, where this
-        version can read them whole. They win over a template.
-      </p>
       <dl>
         <div><dt>Will create</dt><dd>{{ result.summary.will_create }}</dd></div>
         <div><dt>Will update</dt><dd>{{ result.summary.will_update }}</dd></div>
