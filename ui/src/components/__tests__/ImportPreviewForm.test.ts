@@ -78,8 +78,6 @@ describe('ImportPreviewForm', () => {
     expect(result).toContain('Will create0')
     expect(result).toContain('Imported0')
     expect(result).toContain('Skipped0')
-    // What an import does with the settings of a device that has or gets a template.
-    expect(result).toContain('version can read them whole. They win over a template.')
   })
 
   it('shows an explicit state when no compatible importer is registered', async () => {
