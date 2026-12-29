@@ -1616,9 +1616,16 @@ components:
                   to:
                     type: string
                     description: Empty where the record has no address now.
+        some_devices:
+          type: boolean
+          description: >-
+            Present and true where the last run is a check of some devices that is done. found and
+            problems then speak of those devices, and last_check of the last check of all.
         last_check:
           type: object
-          description: The last finished check of all devices. A later search keeps it.
+          description: >-
+            The last finished check of all devices. A later search keeps it, and so does a later check
+            of some devices.
           properties:
             ended_at:
               type: string
@@ -1862,8 +1869,8 @@ paths:
                                     check_failed:
                                       type: object
                                       description: >-
-                                        Present where the last finished check of all devices could not
-                                        read the device and no reading that began later is stored.
+                                        Present where the last finished check of the device could not
+                                        read it and no reading that began later is stored.
                                       properties:
                                         at:
                                           type: string
@@ -5507,10 +5514,10 @@ paths:
   /api/v1/discover:
     get:
       tags: [Provisioning]
-      summary: Read the last search for devices or check of all devices
+      summary: Read the last search for devices or check of devices
       description: >-
         The same answer from every server on one database. data is a DeviceSearch. A search and a
-        check of all devices share it: kind says which of the two ran last.
+        check of devices share it: kind says which of the two ran last.
       operationId: getDeviceSearch
       security:
         - BearerAuth: []
@@ -5545,7 +5552,7 @@ paths:
           description: >-
             The discovery has started and runs in the background. The answer does not hold the devices
             it finds. data.status is "discovery_started" and data.message says so in words. One search
-            or check of all devices runs at a time: when data.already_running is true, this request
+            or check of devices runs at a time: when data.already_running is true, this request
             started nothing, its login was not used and data.message says which of the two runs. GET on
             the same path says how the search goes.
           content:
@@ -5615,23 +5622,50 @@ paths:
   /api/v1/devices/check:
     post:
       tags: [Devices]
-      summary: Check all devices
+      summary: Check all devices, or the named ones
       description: >-
-        Starts a check in the background: every device in the list is read once, and where saved
-        settings were sent to a device, the reading is compared with them. It writes nothing to a
-        device and takes no body. For a device recorded as asking for a login, it uses the stored
-        one, or else tries the one of the base template, or the configured one where no base
-        template holds a login. GET /api/v1/discover says how far it is, and
-        GET /api/v1/devices says per device what it could not read.
+        Starts a check in the background: every device in the list, or every device that device_ids
+        names, is read once, and where saved settings were sent to a device, the reading is compared
+        with them. It writes nothing to a device. For a device recorded as asking for a login, it
+        uses the stored one, or else tries the one of the base template, or the configured one where
+        no base template holds a login. GET /api/v1/discover says how far it is, and
+        GET /api/v1/devices says per device what it could not read. A check of some devices changes
+        that answer for those devices only.
       operationId: checkDevices
       security:
         - BearerAuth: []
         - ApiKeyAuth: []
+      requestBody:
+        required: false
+        description: Without a body, or without device_ids, all devices are checked.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                device_ids:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: integer
+                    minimum: 1
+                  description: >-
+                    The devices to check. A device named twice is checked once, and an id without a
+                    device is left out.
       responses:
         '200':
           description: >-
             The check has started. When data.already_running is true, this request started nothing: a
             search or a check already runs, and data.message says which.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '400':
+          description: >-
+            Nothing started: the body is not a JSON object, holds another field, or its device_ids is
+            empty or holds an id below 1.
           content:
             application/json:
               schema:
