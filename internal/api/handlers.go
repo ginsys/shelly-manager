@@ -440,8 +440,8 @@ type listedDevice struct {
 	CheckFailed   *checkFailed                 `json:"check_failed,omitempty"`
 }
 
-// checkFailed says that the last check of all devices could not read a device, and that nothing has
-// read it since.
+// checkFailed says that the last check of a device could not read it, and that nothing has read it
+// since.
 type checkFailed struct {
 	At     time.Time `json:"at"`
 	Reason string    `json:"reason"`

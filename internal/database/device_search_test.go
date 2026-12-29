@@ -79,10 +79,28 @@ func checkDeviceSearch(t *testing.T, targets []upgradeTarget) {
 			kept, err := LastCheck(second)
 			require.NoError(t, err)
 			require.Empty(t, kept.RunID, "no check was kept yet")
-			read.Found = 9
-			stored, err := SaveLastCheck(second, read, late)
+
+			// ginsys/shelly-manager#1169: a check of some devices before any check of all keeps what it
+			// found, and no end of a check of all.
+			some := SearchProblem{DeviceID: 8, Reason: ProblemNoAnswer, At: late.UnixMilli()}
+			read.Found, read.Problems = 1, []SearchProblem{some}
+			stored, err := SaveLastCheck(second, read, late, 8)
 			require.NoError(t, err)
 			require.True(t, stored)
+			kept, err = LastCheck(second)
+			require.NoError(t, err)
+			some.Later = true
+			require.Equal(t, []SearchProblem{some}, kept.Problems)
+			require.Zero(t, kept.EndedAt)
+			require.Zero(t, kept.Found)
+
+			read.Found, read.Problems = 9, nil
+			stored, err = SaveLastCheck(second, read, late)
+			require.NoError(t, err)
+			require.True(t, stored)
+			kept, err = LastCheck(second)
+			require.NoError(t, err)
+			require.Empty(t, kept.Problems, "a check of all replaces what a check of some found")
 			problem := SearchProblem{DeviceID: 7, Reason: ProblemNoAnswer, At: late.UnixMilli()}
 			read.Found, read.Problems = 0, []SearchProblem{problem}
 			stored, err = SaveLastCheck(second, read, late)
@@ -111,9 +129,31 @@ func checkDeviceSearch(t *testing.T, targets []upgradeTarget) {
 			require.NoError(t, err)
 			require.Equal(t, "two", run.RunID)
 
-			claimed, err = ClaimDeviceSearch(first, &DeviceSearch{RunID: "three"}, late.Add(time.Second))
+			three := &DeviceSearch{RunID: "three", Phase: SearchChecking, Found: 2}
+			claimed, err = ClaimDeviceSearch(first, three, late.Add(time.Second))
 			require.NoError(t, err)
 			require.True(t, claimed, "an ended search gives way at once")
+
+			// A check of devices 9 and 10 keeps the check of all, and its failures stand beside those.
+			nine := SearchProblem{DeviceID: 9, Reason: ProblemNoAnswer, At: late.UnixMilli() + 1}
+			ten := SearchProblem{DeviceID: 10, Reason: ProblemReadFailed, At: late.UnixMilli() + 1}
+			three.Problems = []SearchProblem{nine, ten}
+			stored, err = SaveLastCheck(first, three, late.Add(2*time.Second), 9, 10)
+			require.NoError(t, err)
+			require.True(t, stored)
+			// Device 9 again, which now answers: only its own earlier entry goes. Device 7, which the
+			// check of all listed, keeps that entry also when it is checked again.
+			three.Problems = nil
+			stored, err = SaveLastCheck(first, three, late.Add(3*time.Second), 7, 9)
+			require.NoError(t, err)
+			require.True(t, stored)
+			kept, err = LastCheck(second)
+			require.NoError(t, err)
+			require.Equal(t, "two", kept.RunID)
+			require.Zero(t, kept.Found)
+			require.Equal(t, late.UnixMilli(), kept.EndedAt)
+			ten.Later = true
+			require.Equal(t, []SearchProblem{problem, ten}, kept.Problems)
 		})
 	}
 }

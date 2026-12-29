@@ -1,7 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -111,16 +114,21 @@ func (h *Handler) StartDueSearch() {
 	}()
 }
 
-// CheckDevicesHandler handles POST /api/v1/devices/check: it starts a check of all devices in the
+// CheckDevicesHandler handles POST /api/v1/devices/check: it starts a check of devices in the
 // background, unless a check or a search already runs. A check reads each device and writes to none.
-// GET /api/v1/discover says how far it is.
+// checkedDevices says which devices the body asks for. GET /api/v1/discover says how far it is.
 func (h *Handler) CheckDevicesHandler(w http.ResponseWriter, r *http.Request) {
+	only, err := checkedDevices(http.MaxBytesReader(w, r.Body, maxBulkRequestBytes))
+	if err != nil {
+		h.responseWriter().WriteValidationError(w, r, err.Error())
+		return
+	}
 	leave, ok := h.gate.Enter() // as DiscoverHandler holds it for its search
 	if !ok {
 		h.writeBusyPutBack(w, r)
 		return
 	}
-	check, err := h.Service.StartDeviceCheck()
+	check, err := h.Service.StartDeviceCheck(only...)
 	if check == nil {
 		leave()
 	}
@@ -129,6 +137,9 @@ func (h *Handler) CheckDevicesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	message := "The check of all devices has started"
+	if only != nil {
+		message = "The check of the named devices has started"
+	}
 	if check == nil {
 		running, err := h.Service.LastDeviceSearch()
 		if err != nil {
@@ -147,7 +158,7 @@ func (h *Handler) CheckDevicesHandler(w http.ResponseWriter, r *http.Request) {
 			last := check()
 			h.logger.WithFields(map[string]any{
 				"devices": last.Found, "not_read": len(last.Problems), "component": "api",
-			}).Info("Check of all devices completed")
+			}).Info("Check of devices completed")
 		}()
 	}
 
@@ -155,6 +166,29 @@ func (h *Handler) CheckDevicesHandler(w http.ResponseWriter, r *http.Request) {
 		"message":         message,
 		"already_running": check == nil,
 	})
+}
+
+// checkedDevices reads which devices a check is asked for: nil, all of them, where there is no body
+// or no device_ids. A list names them as the body of a bulk request does.
+func checkedDevices(body io.Reader) ([]uint, error) {
+	sent, err := io.ReadAll(body)
+	if err != nil {
+		return nil, fmt.Errorf("invalid request body: %w", err)
+	}
+	if len(bytes.TrimSpace(sent)) == 0 {
+		return nil, nil
+	}
+	var req struct {
+		DeviceIDs []int64 `json:"device_ids"`
+	}
+	if err = decodeBulkJSON(bytes.NewReader(sent), &req); err != nil {
+		return nil, err
+	}
+	if req.DeviceIDs == nil {
+		return nil, nil
+	}
+	selection, err := bulkRequestBody{DeviceIDs: req.DeviceIDs}.selection()
+	return selection.IDs, err
 }
 
 // deviceSearchState is what GET /api/v1/discover answers.
@@ -181,10 +215,13 @@ type deviceSearchState struct {
 	// discovery.automatic is false.
 	Automatic *bool `json:"automatic,omitempty"`
 	// LastSearchAt is the end of the last search that finished, LastChange what a search last added or
-	// found at a new address, and LastCheck the last finished check of all devices.
+	// found at a new address, and LastCheck the last finished check of all devices, which a check of
+	// some devices leaves as it was.
 	LastSearchAt *time.Time  `json:"last_search_at,omitempty"`
 	LastChange   *lastChange `json:"last_change,omitempty"`
 	LastCheck    *lastCheck  `json:"last_check,omitempty"`
+	// SomeDevices says that the run that is done checked some devices and not all of them.
+	SomeDevices bool `json:"some_devices,omitempty"`
 }
 
 type lastChange struct {
@@ -289,7 +326,9 @@ func (h *Handler) GetDeviceSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ended := at(check.EndedAt); ended != nil {
-		state.LastCheck = &lastCheck{EndedAt: *ended, Found: check.Found, Problems: len(check.Problems)}
+		state.LastCheck = &lastCheck{EndedAt: *ended, Found: check.Found, Problems: check.ProblemsOfAll()}
 	}
+	// A check of all devices is kept as a whole, so its run is the kept one.
+	state.SomeDevices = state.Kind == "check" && state.Status == database.SearchDone && check.RunID != search.RunID
 	h.responseWriter().WriteSuccess(w, r, state)
 }
