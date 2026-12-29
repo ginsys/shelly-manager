@@ -600,11 +600,12 @@ A `pending`, `preapproved` or `rejected` row shows its state as `status` and is 
 
 ---
 
-### 16. DHCP (1 endpoint)
+### 16. DHCP (2 endpoints)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/v1/dhcp/reservations` | Get DHCP reservations |
+| GET | `/api/v1/dhcp/router/test` | Read the [router](../guides/router.md) of the settings and say what is wrong (admin key). Always `200` with `data.result`: `not_configured`, `no_answer`, `certificate`, `key_refused`, `no_right`, `no_network`, `range_outside`, `pool_overlap`, `unreadable` or `ok` |
 
 ---
 

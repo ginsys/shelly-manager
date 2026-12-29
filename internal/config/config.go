@@ -30,9 +30,25 @@ type ServerConfig struct {
 	} `mapstructure:"tls"`
 }
 
+// RouterConfig is the OPNsense router whose Kea reservations the server reads. All of it is set, or none
+// of it: see router.New, which refuses the rest.
+type RouterConfig struct {
+	URL       string `mapstructure:"url"`
+	APIKey    string `mapstructure:"api_key"`
+	APISecret string `mapstructure:"api_secret"`
+	// CAFile holds the certificate, in PEM, that the router's certificate is checked against.
+	CAFile string `mapstructure:"ca_file"`
+	// Network is the Kea subnet, such as 192.0.2.0/24, and RangeStart to RangeEnd the addresses in it that
+	// reservations are chosen from.
+	Network    string `mapstructure:"network"`
+	RangeStart string `mapstructure:"range_start"`
+	RangeEnd   string `mapstructure:"range_end"`
+}
+
 // Config represents the application configuration
 type Config struct {
 	Server  ServerConfig `mapstructure:"server"`
+	Router  RouterConfig `mapstructure:"router"`
 	Logging struct {
 		Level  string `mapstructure:"level"`
 		Format string `mapstructure:"format"` // json, text
@@ -461,6 +477,10 @@ func setDefaults() {
 	viper.SetDefault("provisioning.enrolment", EnrolmentOpen)
 	viper.SetDefault("provisioning.agent_seed", "")
 	viper.SetDefault("network.interface", "")
+	// The router: none. A default for each name lets its SHELLY_ROUTER_ variable set it.
+	for _, name := range []string{"url", "api_key", "api_secret", "ca_file", "network", "range_start", "range_end"} {
+		viper.SetDefault("router."+name, "")
+	}
 	// Validation test mode disabled by default (security validations enabled)
 	viper.SetDefault("security.validation_test_mode", false)
 	// Export defaults

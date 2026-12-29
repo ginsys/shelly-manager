@@ -33,6 +33,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/sma"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/yamlexport"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
+	dhcprouter "github.com/ginsys/shelly-manager/internal/router"
 	"github.com/ginsys/shelly-manager/internal/security"
 	"github.com/ginsys/shelly-manager/internal/security/secrets"
 	"github.com/ginsys/shelly-manager/internal/service"
@@ -55,6 +56,7 @@ var (
 	cfg                 *config.Config
 	logger              *logging.Logger
 	configFile          string
+	dhcpRouter          *dhcprouter.Client
 )
 
 // Root command
@@ -358,6 +360,7 @@ func startServer() {
 	}
 	// The status route reports this, so the UI can say a stored schedule is not running here.
 	apiHandler.SetDriftSchedulerEnabled(cfg != nil && cfg.Drift.SchedulerEnabled)
+	apiHandler.DHCPRouter = dhcpRouter
 
 	// Wire integration (7.2.d): emit notifications from configuration drift detection
 	if notificationHandler != nil && apiHandler.ConfigService != nil {
@@ -697,6 +700,9 @@ func initApp() {
 		log.Fatalf("Invalid configuration: %v", err)
 	}
 	if err = cfg.ValidateAgentPort(); err != nil {
+		log.Fatalf("Invalid configuration: %v", err)
+	}
+	if dhcpRouter, err = dhcprouter.New(cfg.Router); err != nil {
 		log.Fatalf("Invalid configuration: %v", err)
 	}
 	// The agent sends the key in this header, and the header check must let it through.

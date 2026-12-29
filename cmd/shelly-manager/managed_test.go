@@ -26,7 +26,11 @@ func TestServerProcess_RefusesAnUnsafeStart(t *testing.T) {
 		"managed with a blank key":     {managedOn + "  admin_api_key: \"  \"\n", nil, "security.admin_api_key"},
 		"managed in test mode": {managedOn + "  admin_api_key: k\n",
 			[]string{"SHELLY_SECURITY_VALIDATION_TEST_MODE=true"}, "SHELLY_SECURITY_VALIDATION_TEST_MODE"},
-		"blank metrics key": {"", []string{"SHELLY_SECURITY_METRICS_API_KEY= "}, "security.metrics_api_key"},
+		"blank metrics key":     {"", []string{"SHELLY_SECURITY_METRICS_API_KEY= "}, "security.metrics_api_key"},
+		"half a router section": {"", []string{"SHELLY_ROUTER_URL=https://router.example.test"}, "router.api_key"},
+		"a router over plain HTTP": {"router:\n  url: http://router.example.test\n  api_key: k\n  api_secret: s\n" +
+			"  ca_file: ca.pem\n  network: 192.0.2.0/24\n  range_start: 192.0.2.10\n  range_end: 192.0.2.50\n",
+			nil, "router.url"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cmd, output := serverCommand(t, binary, freeAddr(t), c.config)

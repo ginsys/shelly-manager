@@ -11,6 +11,7 @@ Supported secret keys (value or `_FILE`):
 - SHELLY_SECURITY_AGENT_API_KEY (the manager's agent key)
 - SHELLY_SECURITY_METRICS_API_KEY (opens the Prometheus address, nothing else)
 - SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD
+- SHELLY_ROUTER_API_KEY and SHELLY_ROUTER_API_SECRET (the key of the OPNsense router; see the [router guide](../guides/router.md))
 - SHELLY_API_KEY (provisioner agent: send it the agent key, never the admin key)
 - SHELLY_PROVISIONING_AGENT_SEED (provisioner agent: the seed that makes its signing key; 64 hexadecimal characters. `shelly-provisioner seed` prints a new one, so its output belongs in the secret store and nowhere else. The agent never logs, prints or sends it, and it has no flag. The manager reads the variable too, because both programs share one table, and uses it nowhere.)
 

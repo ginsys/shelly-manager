@@ -35,6 +35,7 @@ nav:
       - Web UI: guides/ui-guide.md
       - Export and import: guides/export-import-system.md
       - SMA format: guides/sma-format.md
+      - Router reservations: guides/router.md
       - Provisioner status: guides/provisioner-status.md
   - Upgrade and recovery:
       - Upgrade and rollback: guides/upgrade-and-rollback.md

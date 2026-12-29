@@ -28,6 +28,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/metrics"
 	"github.com/ginsys/shelly-manager/internal/notification"
 	"github.com/ginsys/shelly-manager/internal/redact"
+	dhcprouter "github.com/ginsys/shelly-manager/internal/router"
 	"github.com/ginsys/shelly-manager/internal/security/apikey"
 	"github.com/ginsys/shelly-manager/internal/service"
 	"github.com/ginsys/shelly-manager/internal/shelly"
@@ -44,6 +45,8 @@ type Handler struct {
 	ExportHandlers      *ExportHandlers
 	ImportHandlers      *ImportHandlers
 	logger              *logging.Logger
+	// DHCPRouter is the router of the settings, nil where there is none.
+	DHCPRouter *dhcprouter.Client
 	// adminKey provides simple guard for sensitive endpoints until full auth is implemented. The export,
 	// import and metrics handlers read the same key once ShareAdminKey has run, so a rotation switches
 	// all of them at once.
@@ -805,6 +808,20 @@ func (h *Handler) ProvisionDevices(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.responseWriter().WriteSuccess(w, r, response)
+}
+
+// TestDHCPRouter handles GET /api/v1/dhcp/router/test. The answer holds the result and nothing else: what
+// went wrong in detail, which can name the router's address, goes to the log.
+func (h *Handler) TestDHCPRouter(w http.ResponseWriter, r *http.Request) {
+	result, err := h.DHCPRouter.Test(r.Context())
+	if err != nil {
+		h.logger.WithFields(map[string]any{
+			"component": "router",
+			"result":    string(result),
+			"error":     err.Error(),
+		}).Warn("Router test failed")
+	}
+	h.responseWriter().WriteSuccess(w, r, map[string]dhcprouter.Result{"result": result})
 }
 
 // GetDHCPReservations handles GET /api/v1/dhcp/reservations

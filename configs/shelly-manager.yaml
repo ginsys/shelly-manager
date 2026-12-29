@@ -119,6 +119,17 @@ security:
   agent_enrolment: "open"          # "open" (default): the agent key can register a keyless agent. "strict": only an agent approved by its key gets in (a keyless register is 403, a token of an unapproved row authorizes nothing); needs admin_api_key or admin_auth "none", or the start is refused. Env: SHELLY_SECURITY_AGENT_ENROLMENT.
   agent_api_key: ""                # The key the provisioner agent sends; accepted only on the six agent routes (poll, status, session scan and report also need the agent's own token). Use a value different from the admin key. Without server.agent_port it has no effect while admin_api_key is empty; with it, it is needed. Prefer env (SHELLY_SECURITY_AGENT_API_KEY or _FILE; a _FILE that cannot be read stops start-up).
 
+# The OPNsense router whose Kea address reservations are read (docs/guides/router.md). Set all seven names or none;
+# with none the server has no router. Only https, checked against ca_file; there is no switch for less.
+router:
+  url: ""                          # https://router.example.test (env SHELLY_ROUTER_URL)
+  api_key: ""                      # Prefer env (SHELLY_ROUTER_API_KEY or _FILE)
+  api_secret: ""                   # Prefer env (SHELLY_ROUTER_API_SECRET or _FILE)
+  ca_file: ""                      # The certificate authority of the router, a PEM file (env SHELLY_ROUTER_CA_FILE)
+  network: ""                      # The Kea subnet, IPv4, such as 192.0.2.0/24 (env SHELLY_ROUTER_NETWORK)
+  range_start: ""                  # First address to choose reservations from (env SHELLY_ROUTER_RANGE_START)
+  range_end: ""                    # Last address (env SHELLY_ROUTER_RANGE_END)
+
 # Export subsystem configuration (safe download base directory)
 export:
   output_directory: ""              # The export directory when sync.export_base_dir is empty (default ./data/exports). Exports are written under it; downloads are served only from it.

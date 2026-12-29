@@ -46,6 +46,7 @@ docs/
 | [export-import-system.md](guides/export-import-system.md) | Complete guide to export/import functionality |
 | [ui-guide.md](guides/ui-guide.md) | Web UI navigation and features guide |
 | [sma-format.md](guides/sma-format.md) | SMA (Shelly Manager Archive) format specification |
+| [router.md](guides/router.md) | Reading the address reservations of an OPNsense router: the right the key needs, the settings, the Test button |
 | [provisioner-status.md](guides/provisioner-status.md) | What `shelly-provisioner status` reports for the Wi-Fi device, and how a device that cannot scan fails discovery |
 | [docker.md](guides/docker.md) | Installing the server with Docker Compose: the two files, the first start, backups, upgrade, going back and removal |
 | [linux.md](guides/linux.md) | Installing the server from a release archive on Linux: the systemd service, settings, backups, upgrade, going back and removal |

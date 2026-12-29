@@ -20,6 +20,8 @@ var secretVariables = []struct {
 	{"SHELLY_SECURITY_AGENT_API_KEY", func(c *config.Config) *string { return &c.Security.AgentAPIKey }},
 	{"SHELLY_API_KEY", func(c *config.Config) *string { return &c.API.Key }},
 	{"SHELLY_PROVISIONING_AGENT_SEED", func(c *config.Config) *string { return &c.Provisioning.AgentSeed }},
+	{"SHELLY_ROUTER_API_KEY", func(c *config.Config) *string { return &c.Router.APIKey }},
+	{"SHELLY_ROUTER_API_SECRET", func(c *config.Config) *string { return &c.Router.APISecret }},
 }
 
 // A _FILE variable that is set to a path the process cannot read is an error naming the variable and

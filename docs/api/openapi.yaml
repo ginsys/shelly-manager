@@ -6581,6 +6581,44 @@ paths:
                         items:
                           type: object
 
+  /api/v1/dhcp/router/test:
+    get:
+      tags: [Admin]
+      summary: Test the router of the settings
+      description: >-
+        Reads the Kea subnets and reservations of the OPNsense router and checks the set network and address
+        range. It changes nothing on the router.
+      operationId: testDhcpRouter
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: What the test found, also where it failed or no router is set.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          result:
+                            type: string
+                            enum:
+                              - not_configured
+                              - no_answer
+                              - certificate
+                              - key_refused
+                              - no_right
+                              - no_network
+                              - range_outside
+                              - pool_overlap
+                              - unreadable
+                              - ok
+
   # Admin Endpoints
   /api/v1/admin/rotate-admin-key:
     post:
