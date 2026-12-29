@@ -2,6 +2,7 @@ import { computed, onUnmounted, ref } from 'vue'
 import { applyDeviceConfigNew } from '@/api/configNew'
 import type { DifferingDevice } from '@/api/devices'
 import { useLateResult } from '@/composables/useNotice'
+import { notSentWords } from '@/utils/notSent'
 import { deviceSilent, sendAnswered, sendFailed, type SendEnd } from '@/utils/sendOutcome'
 import { applyRefused, applyStarted, deviceBusy, readSettingsOf, settingsReadOf, wroteLate } from './settingsReads'
 
@@ -17,6 +18,8 @@ export interface SendRow {
   sent: boolean
   // The reading after the send failed.
   unread: boolean
+  // The send left settings out or came with a warning.
+  remarks: boolean
   words: string
 }
 
@@ -54,10 +57,12 @@ export function useSendRun(onEnd: () => Promise<void>) {
     applyStarted(device.id, device.read_at)
     let end: SendEnd
     let wrote = false
+    let remarks = false
     try {
       const result = await applyDeviceConfigNew(device.id)
       wrote = result.applied_count > 0
       end = sendAnswered(result, false, CHECK)
+      remarks = end.warnings.length > 0 || !!notSentWords(result.not_sent, true)
     } catch (e: any) {
       end = sendFailed(e, false, CHECK)
       const rest = endOf(e?.response?.status)
@@ -75,13 +80,14 @@ export function useSendRun(onEnd: () => Promise<void>) {
     const read = settingsReadOf(device.id)
     const unread = !!read?.failed
     const words = wordsOf(end) + (unread ? ` Reading it again failed: ${read.reason}` : '')
-    Object.assign(row, { state: 'done', sent: wrote && end.kind === 'success', unread, words })
+    Object.assign(row, { state: 'done', sent: wrote && end.kind === 'success', unread, remarks, words })
     return endOf(read?.status)
   }
 
   function report() {
     const sent = rows.value.filter((row) => row.sent).length
-    const others = rows.value.filter((row) => !row.sent || row.unread).map((row) => `${row.name}: ${row.words}`)
+    const others = rows.value.filter((row) => !row.sent || row.unread || row.remarks)
+      .map((row) => `${row.name}: ${row.words}`)
     reportLate(others.length ? 'warning' : 'info',
       [`${sent} of ${rows.value.length} sent and matching.`, ...others].join(' '),
       { action: 'Send to device', resource: 'Device' })
@@ -93,7 +99,7 @@ export function useSendRun(onEnd: () => Promise<void>) {
     stopped.value = false
     cut.value = false
     rows.value = devices.map((d) => ({ id: d.id, name: d.name || `Device ${d.id}`, state: 'waiting',
-      contacted: false, sent: false, unread: false, words: 'Waiting' }))
+      contacted: false, sent: false, unread: false, remarks: false, words: 'Waiting' }))
     let ended: string | undefined
     for (const [i, device] of devices.entries()) {
       const why = ended ?? (stopped.value ? STOPPED : undefined)
