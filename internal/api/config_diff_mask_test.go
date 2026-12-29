@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -71,6 +72,25 @@ func TestApplyFailureMessages_EmptyIsNotNil(t *testing.T) {
 
 	assert.NotNil(t, failures, "the response always carries a failures list")
 	assert.Empty(t, failures)
+}
+
+// The page shows the lines of a send's answer: a login typed in front of the broker address is in none
+// of them (ginsys/shelly-manager#1112).
+func TestApplyFailureMessages_HideTheLoginInFrontOfTheBrokerAddress(t *testing.T) {
+	server := func(address string) *configuration.MQTTConfiguration {
+		return &configuration.MQTTConfiguration{Server: configuration.StringPtr(address)}
+	}
+	failures := applyFailureMessages(&configuration.ApplyVerifyResult{
+		VerifyResult: &configuration.VerifyResult{Differences: []configuration.ConfigDifference{
+			{Path: "mqtt.server", Expected: "made-up-user:made-up-pass@new:1883", Actual: "made-up-user:made-up-pass@old:1883"},
+			{Path: "mqtt", Expected: server("made-up-user:made-up-pass@new:1883")},
+		}},
+	})
+
+	lines := strings.Join(failures, "\n")
+	assert.NotContains(t, lines, "made-up")
+	assert.Contains(t, lines, "new:1883")
+	assert.Contains(t, lines, "old:1883")
 }
 
 // A read-back difference says no secret and no code form, and numbers as written.
