@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"syscall"
 )
 
 var (
@@ -111,6 +112,14 @@ func IsUnanswered(err error) bool {
 	}
 	var netErr net.Error
 	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+// IsNoAnswer reports whether no device answered at the address: it did not answer in time
+// (IsUnanswered), or none could be reached. A device without power mostly ends as the latter,
+// before any deadline does.
+func IsNoAnswer(err error) bool {
+	return IsUnanswered(err) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EHOSTDOWN) ||
+		errors.Is(err, syscall.ENETUNREACH)
 }
 
 // IsDeviceError checks if the error is a device-specific error

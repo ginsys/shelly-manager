@@ -320,9 +320,12 @@ type DriftResult struct {
 	DeviceIP        string       `json:"device_ip"`
 	Status          string       `json:"status"` // "synced", "drift", "error" or BulkStatusSkipped
 	Error           string       `json:"error,omitempty"`
+	Reason          string       `json:"reason,omitempty"` // the code of an "error" status: FailureNoAnswer and the ones beside it
 	DriftSummary    string       `json:"drift_summary,omitempty"`
 	DifferenceCount int          `json:"difference_count,omitempty"`
 	Drift           *ConfigDrift `json:"drift,omitempty"`
+	// Channels names the channel of each difference of a list setting, by the difference's path.
+	Channels map[string]DriftChannel `json:"channels,omitempty"`
 }
 
 // DriftDetectionSchedule represents an automated drift detection schedule

@@ -8,8 +8,9 @@ import (
 )
 
 // MaskDifference returns d with its saved secrets masked on both sides: a value under a secret key
-// (redact.IsKey), on the way of the difference's path or inside the value. It covers every secret
-// key, also one the comparison leaves out today. A yes/no value is no secret and stays.
+// (redact.IsKey), on the way of the difference's path or inside the value, and a login typed in
+// front of the MQTT server address. It covers every secret key, also one the comparison leaves out
+// today. A yes/no value is no secret and stays.
 //
 // The comparison itself keeps the real values, for apply and its read-back: the mask is put on what
 // leaves the server.
@@ -40,5 +41,19 @@ func maskDifferenceValue(path []string, value any) any {
 	if !ok {
 		return secrets.Placeholder
 	}
-	return secrets.MaskAt(path, doc)
+	return maskBrokerLogin(path, secrets.MaskAt(path, doc))
+}
+
+// maskBrokerLogin masks the login of the broker address where value, the one at path, is that
+// address or holds it.
+func maskBrokerLogin(path []string, value any) any {
+	switch strings.Join(path, ".") {
+	case "mqtt.server":
+		return withoutLogin(value)
+	case "mqtt":
+		if section, ok := value.(map[string]any); ok && section["server"] != nil {
+			section["server"] = withoutLogin(section["server"])
+		}
+	}
+	return value
 }

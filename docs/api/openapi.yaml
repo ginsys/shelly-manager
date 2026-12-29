@@ -948,7 +948,7 @@ components:
 
     DriftRun:
       type: object
-      description: One run of a drift schedule, as the run list returns it.
+      description: One run of a drift schedule, without its result document.
       properties:
         id:
           type: integer
@@ -975,9 +975,92 @@ components:
         created_at:
           type: string
           format: date-time
-        results:
+        counts:
           type: object
-          description: The result document of the run. The run list never carries it, so this property is absent there.
+          description: >-
+            What the run found, in numbers. Absent where the run has no stored result that can be
+            read.
+          properties:
+            total:
+              type: integer
+            in_sync:
+              type: integer
+            drifted:
+              type: integer
+            errors:
+              type: integer
+              description: Devices that could not be checked.
+            no_settings:
+              type: integer
+              description: Devices skipped because they have no saved settings.
+            time_limit:
+              type: integer
+              description: Devices the time limit of the run left out.
+
+    DriftRunDetail:
+      description: One run with what it found.
+      allOf:
+        - $ref: '#/components/schemas/DriftRun'
+        - type: object
+          properties:
+            devices:
+              type: array
+              description: >-
+                The devices that had drifted, under the names they had at the run, in the shape of
+                the devices of GET /api/v1/devices/differences with the kind "run". read_at is the
+                start of the run. Saved secrets and a login typed in front of the MQTT server address
+                are masked.
+              items:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  name:
+                    type: string
+                  kind:
+                    type: string
+                    enum: [run]
+                  read_at:
+                    type: string
+                    format: date-time
+                  differs:
+                    type: integer
+                  lines:
+                    type: array
+                    items:
+                      type: object
+                  schema:
+                    type: string
+                    description: The key of the settings schema of the device in schemas.
+                  gone:
+                    type: boolean
+                    description: >-
+                      Present where no record stands for the device now: it was deleted, or its
+                      record was made after the run began.
+            unchecked:
+              type: array
+              description: The devices that could not be checked. The text of the error is not sent.
+              items:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  name:
+                    type: string
+                  reason:
+                    type: string
+                    description: A run stored before the reason was kept answers read_failed.
+                    enum:
+                      - login_needed
+                      - stored_login_refused
+                      - no_answer
+                      - read_failed
+                      - other_device
+                      - device_removed
+                  gone:
+                    type: boolean
+            schemas:
+              type: object
 
     DriftDeviceFilter:
       type: [object, 'null']
@@ -3923,8 +4006,8 @@ paths:
       tags: [Drift]
       summary: List the runs of a drift schedule
       description: >-
-        The runs the scheduler recorded, newest first, without their results. A
-        schedule that has not run yet gives an empty array. The scheduler keeps the
+        The runs the scheduler recorded, newest first, each with what it found in
+        numbers. A schedule that has not run yet gives an empty array. The scheduler keeps the
         newest 100 runs per schedule.
       operationId: getDriftScheduleRuns
       security:
@@ -3962,6 +4045,45 @@ paths:
           description: Invalid id, or a limit that is not a whole number from 1 to 100
         '404':
           description: No such schedule
+
+  /api/v1/config/drift-schedules/{id}/runs/{runId}:
+    get:
+      tags: [Drift]
+      summary: Get what one run of a drift schedule found
+      description: >-
+        The run with the devices that drifted and those that could not be checked, from its stored
+        result. It contacts no device.
+      operationId: getDriftScheduleRun
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The run
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/DriftRunDetail'
+        '400':
+          description: Invalid id
+        '404':
+          description: No such run of this schedule
 
   /api/v1/config/drift-scheduler:
     get:

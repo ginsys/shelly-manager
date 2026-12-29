@@ -59,7 +59,7 @@ export function ageOf(iso: string, now: number = Date.now()): string {
 }
 
 // Why the last check could not read a device: the words of the column and what they mean.
-const FAILED: Record<SearchProblemReason, [string, string]> = {
+export const FAILED: Record<SearchProblemReason, [string, string]> = {
   no_answer: ['No answer', 'the device did not answer the check.'],
   login_needed: ['Login needed', 'the device asks for a login and none is saved. Search for devices again with its password.'],
   login_refused: ['Login refused', 'the device refused the login Shelly Manager tried.'],

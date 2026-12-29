@@ -35,7 +35,10 @@ export async function listDevices(params: ListDevicesParams = {}): Promise<ListD
 export interface DifferingDevice {
   id: number
   name: string
-  kind: 'drifted' | 'not_sent'
+  // 'run': as a drift run found it, then.
+  kind: 'drifted' | 'not_sent' | 'run'
+  // Of a drift run: no record stands for the device any more.
+  gone?: boolean
   // Null: no reading is compared.
   read_at: string | null
   // The reading is not newer than the last send.

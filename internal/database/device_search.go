@@ -7,16 +7,17 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 )
 
 // Why a search could not read the settings of a device.
 const (
-	ProblemLoginNeeded        = "login_needed"
+	ProblemLoginNeeded        = configuration.FailureLoginNeeded
 	ProblemLoginRefused       = "login_refused"
-	ProblemStoredLoginRefused = "stored_login_refused"
-	ProblemNoAnswer           = "no_answer"
-	ProblemReadFailed         = "read_failed"
+	ProblemStoredLoginRefused = configuration.FailureStoredLoginRefused
+	ProblemNoAnswer           = configuration.FailureNoAnswer
+	ProblemReadFailed         = configuration.FailureReadFailed
 	// The found device could not be stored, so there is no record to read settings for.
 	ProblemNotSaved = "not_saved"
 )

@@ -388,6 +388,7 @@ func (s *Service) BulkDetectDrift(ctx context.Context, deviceIDs []uint, clientG
 		if err := s.db.First(&device, deviceID).Error; err != nil {
 			driftResult.Status = "error"
 			driftResult.Error = fmt.Sprintf("Device not found: %v", err)
+			driftResult.Reason = failureReason(err, "")
 			result.Errors++
 		} else {
 			driftResult.DeviceName = device.Name
@@ -420,6 +421,7 @@ func (s *Service) BulkDetectDrift(ctx context.Context, deviceIDs []uint, clientG
 			if err != nil {
 				driftResult.Status = "error"
 				driftResult.Error = fmt.Sprintf("Failed to create client: %v", err)
+				driftResult.Reason = failureReason(err, device.Settings)
 				result.Errors++
 			} else {
 				// Perform drift detection
@@ -427,6 +429,7 @@ func (s *Service) BulkDetectDrift(ctx context.Context, deviceIDs []uint, clientG
 				if err != nil {
 					driftResult.Status = "error"
 					driftResult.Error = err.Error()
+					driftResult.Reason = failureReason(err, device.Settings)
 					result.Errors++
 					s.logger.WithFields(map[string]any{
 						"device_id": deviceID,
@@ -449,6 +452,7 @@ func (s *Service) BulkDetectDrift(ctx context.Context, deviceIDs []uint, clientG
 					driftResult.DriftSummary = fmt.Sprintf("%d configuration differences detected", len(drift.Differences))
 					driftResult.DifferenceCount = len(drift.Differences)
 					driftResult.Drift = drift
+					driftResult.Channels = s.driftChannels(deviceID, drift.Differences)
 					result.Drifted++
 					s.logger.WithFields(map[string]any{
 						"device_id":   deviceID,
@@ -890,9 +894,7 @@ func (s *Service) createClientForDevice(deviceID uint) (shelly.Client, error) {
 
 	// Parse device settings to get generation and auth info
 	var settings struct {
-		Gen      int    `json:"gen"`
-		AuthUser string `json:"auth_user"`
-		AuthPass string `json:"auth_pass"`
+		Gen int `json:"gen"`
 	}
 
 	if device.Settings != "" {
@@ -908,15 +910,11 @@ func (s *Service) createClientForDevice(deviceID uint) (shelly.Client, error) {
 		// Default to Gen1 if no settings
 		settings.Gen = 1
 	}
-	if settings.AuthUser == "" && settings.AuthPass == "" {
-		if user, pass, ok := LegacyDeviceAuth(device.Settings); ok {
-			settings.AuthUser, settings.AuthPass = user, pass
-		}
-	}
+	user, pass := storedLogin(device.Settings)
 
 	// The client sends its login to whatever answers at the address, so that has to be the stored
 	// device (ginsys/shelly-manager#1046).
-	if settings.AuthUser != "" && settings.AuthPass != "" {
+	if user != "" && pass != "" {
 		if err := CheckAddressIdentity(context.Background(), settings.Gen, device.IP, device.MAC); err != nil {
 			return nil, err
 		}
@@ -927,16 +925,16 @@ func (s *Service) createClientForDevice(deviceID uint) (shelly.Client, error) {
 	case 1:
 		// Gen1 device
 		var opts []gen1.ClientOption
-		if settings.AuthUser != "" && settings.AuthPass != "" {
-			opts = append(opts, gen1.WithAuth(settings.AuthUser, settings.AuthPass))
+		if user != "" && pass != "" {
+			opts = append(opts, gen1.WithAuth(user, pass))
 		}
 		return gen1.NewClient(device.IP, opts...), nil
 
 	case 2, 3:
 		// Gen2+ device
 		var opts []gen2.ClientOption
-		if settings.AuthUser != "" && settings.AuthPass != "" {
-			opts = append(opts, gen2.WithAuth(settings.AuthUser, settings.AuthPass))
+		if user != "" && pass != "" {
+			opts = append(opts, gen2.WithAuth(user, pass))
 		}
 		return gen2.NewClient(device.IP, opts...), nil
 

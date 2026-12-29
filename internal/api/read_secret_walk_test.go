@@ -13,11 +13,13 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/notification"
@@ -251,6 +253,13 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 	walk.seed("PUT", "/devices/1/config", fmt.Sprintf(`{"mqtt":{"pass":%q}}`, walk.password("stored-edit")))
 	walk.seed("POST", "/devices/1/drift-report", "{}")
 	walk.seed("POST", "/config/drift-schedules", `{"name":"s","cron_spec":"0 0 * * *","device_ids":[1]}`)
+	// A run is written by the scheduler only. It holds a password as a difference would.
+	stored := planted + "stored-edit" + plantedEnd
+	require.NoError(t, h.DB.(*database.Manager).GetDB().Create(&configuration.DriftDetectionRun{
+		ScheduleID: 1, Status: configuration.DriftRunCompleted, StartedAt: time.Now(),
+		Results: json.RawMessage(fmt.Sprintf(`{"total":1,"drifted":1,"results":[{"device_id":1,"status":"drift",`+
+			`"drift":{"differences":[{"path":"mqtt.pass","expected":%q,"actual":%q}]}}]}`, stored, stored)),
+	}).Error)
 
 	walk.seed("POST", "/notifications/channels", fmt.Sprintf(
 		`{"name":"c","type":"webhook","config":{"url":"https://hook.example/%s","secret":%q,"headers":{"Authorization":%q}}}`,
@@ -323,7 +332,8 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 		return paths
 	}
 	walkPaths := map[string][]string{
-		"/api/v1/config/template-fit":         {"/api/v1/config/template-fit?template_id=1"},
+		"/api/v1/config/template-fit":                      {"/api/v1/config/template-fit?template_id=1"},
+		"/api/v1/config/drift-schedules/{id}/runs/{runId}": {"/api/v1/config/drift-schedules/1/runs/1"},
 		exportID:                              under("/api/v1/export/", "", downloads...),
 		exportID + "/download":                under("/api/v1/export/", "/download", downloads...),
 		"/api/v1/export/backup/{id}":          under("/api/v1/export/backup/", "", export["backup"]),

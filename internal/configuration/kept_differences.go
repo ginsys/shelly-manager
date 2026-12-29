@@ -81,7 +81,7 @@ func (s *Service) KeptDifferences(devices []ListedDevice) ([]DeviceDifferences, 
 }
 
 // withoutLogin masks a login typed in front of a broker address. A password has a field of its own,
-// and one written here leaves the server in no answer of this page.
+// and one written here leaves the server in no difference and on no page of differences.
 func withoutLogin(value any) any {
 	address, ok := value.(string)
 	if at := strings.LastIndex(address, "@"); ok && at >= 0 {
