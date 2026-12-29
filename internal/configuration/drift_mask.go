@@ -41,6 +41,10 @@ func maskDifferenceValue(path []string, value any) any {
 	if !ok {
 		return secrets.Placeholder
 	}
+	// An empty text stays empty, as in every other read. Inside its path it would look like content.
+	if doc == "" {
+		return ""
+	}
 	return maskBrokerLogin(path, secrets.MaskAt(path, doc))
 }
 

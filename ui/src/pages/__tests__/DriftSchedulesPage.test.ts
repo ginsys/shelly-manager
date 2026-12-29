@@ -424,16 +424,19 @@ describe('DriftSchedulesPage', () => {
       const wrapper = await openRuns([counted])
       const urls = (place: number, sides: { set?: string; device?: string }) =>
         ({ path: `actions.0.secret_urls.${place}`, state: 'differs' as const, secret: true, ...sides })
-      const lines = [urls(0, { device: '********' }), urls(1, { set: '********' }), urls(2, { set: '********', device: '********' })]
+      const lines = [
+        urls(0, { device: '********' }), urls(1, { set: '********' }), urls(2, { set: '********', device: '********' }),
+        urls(3, { set: '********', device: '' }), urls(4, { set: '', device: '********' }), urls(5, { device: '' }),
+      ]
       vi.mocked(useDriftStore().fetchRun).mockResolvedValue({
-        ...detail, devices: [{ ...detail.devices[0], differs: 3, lines }],
+        ...detail, devices: [{ ...detail.devices[0], differs: 6, lines }],
       })
       await wrapper.find('[data-testid="run-show-20"]').trigger('click')
       await flushPromises()
 
       const rows = wrapper.findAll('[data-testid="differences-device-2"] tbody tr')
       expect(rows.map((row) => row.findAll('td').map((cell) => cell.text()))).toEqual([
-        ['—', 'Set'], ['Set', '—'], ['Set', 'Set'],
+        ['—', 'Set'], ['Set', '—'], ['Set', 'Set'], ['Set', '—'], ['—', 'Set'], ['—', '—'],
       ])
     })
 

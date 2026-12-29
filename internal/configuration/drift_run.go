@@ -207,16 +207,19 @@ func runLines(r DriftResult) KeptComparison {
 			line.Item, line.Name = &channel.Item, channel.Name
 		}
 		answer.add(line)
-		// add takes both values of a secret. The mask stays on each side that has one, so that the
-		// page can say which side that is.
+		// add takes both values of a secret. Each side says whether it has one, so that the page
+		// can say which side that is.
 		if added := &answer.Lines[len(answer.Lines)-1]; added.Secret {
-			if d.Expected != nil {
-				added.Set = secrets.Placeholder
-			}
-			if d.Actual != nil {
-				added.Device = secrets.Placeholder
-			}
+			added.Set, added.Device = secretSide(d.Expected), secretSide(d.Actual)
 		}
 	}
 	return answer
+}
+
+// secretSide is what a line says of one side of a secret: nothing, an empty text, or the mask.
+func secretSide(value any) any {
+	if value == nil || value == "" {
+		return value
+	}
+	return secrets.Placeholder
 }
