@@ -446,7 +446,7 @@ func TestBulkApplyOutcome_OneRowPerResult(t *testing.T) {
 		{"applied", applied, nil, bulkApplyApplied, "", nil},
 		{"pending", pending, nil, bulkApplyPending, "stays pending", nil},
 		{"unconfirmed", unconfirmed, nil, bulkApplyUnconfirmed, "not verified", nil},
-		{"refused write", refusedWrite, nil, bulkApplyFailed, "a write was refused, or did not read back as asked", []string{"MQTT Settings › Password: the device did not confirm the write"}},
+		{"refused write", refusedWrite, nil, bulkApplyFailed, "a write was not confirmed, or did not read back as asked", []string{"MQTT Settings › Password: the device did not confirm the write"}},
 		{"read-back difference", readBack, nil, bulkApplyFailed, "different value", []string{"MQTT Settings › Server: the device holds a different value"}},
 		{"unsupported generation", nil, fmt.Errorf("x: %w", configuration.ErrUnsupportedGeneration), bulkApplyRefused, storedTail, nil},
 		{"unsupported settings", nil, fmt.Errorf("x: %w", configuration.ErrUnsupportedSettings), bulkApplyRefused, storedTail, nil},

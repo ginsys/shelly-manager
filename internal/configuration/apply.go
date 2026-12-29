@@ -192,15 +192,16 @@ func (a *ConfigApplier) ApplyConfig(ctx context.Context, client ShellyClient, co
 	if currentConfig != nil {
 		result.RequiresReboot = a.detectRebootRequired(currentConfig.Raw, apiJSON, config)
 	}
+	if a.owed != nil && currentConfig == nil {
+		// Without the stored settings the reboot cannot be decided, and a later write that fails
+		// would leave nothing owed. Nothing has been written yet, so stopping costs nothing. It stops
+		// before the write guard, which records a send.
+		return nil, fmt.Errorf("could not read the device's settings, nothing was written: %w", readErr)
+	}
 	if err := a.guardWrite(ctx); err != nil {
 		return nil, err
 	}
 	if a.owed != nil {
-		if currentConfig == nil {
-			// Without the stored settings the reboot cannot be decided, and a later write that fails
-			// would leave nothing owed. Nothing has been written yet, so stopping costs nothing.
-			return nil, fmt.Errorf("could not read the device's settings, nothing was written: %w", readErr)
-		}
 		if a.owed.pending && !result.RequiresReboot {
 			result.RequiresReboot = true
 			result.Warnings = append(result.Warnings, "Device reboot still owed from an earlier apply")

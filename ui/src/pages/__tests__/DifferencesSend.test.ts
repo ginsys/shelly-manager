@@ -288,6 +288,18 @@ describe('the run', () => {
     expect(off(page, 'tick-1')).toBe(false)
   })
 
+  it('reports the run when the page is left while the list is loaded again', async () => {
+    const reload = deferred<ReturnType<typeof answer>>()
+    const page = await show([device(1)])
+    vi.mocked(getDeviceDifferences).mockReturnValue(reload.promise)
+    await send(page, 1)
+    page.unmount()
+    reload.resolve(answer([device(1)]))
+    await flushPromises()
+
+    expect(notice.value?.message).toBe('1 of 1 sent and matching.')
+  })
+
   it.each([
     ['had nothing to write', sent({ applied_count: 0 }), false,
       '0 of 1 sent and matching. Lamp 1: Nothing was written to the device'],

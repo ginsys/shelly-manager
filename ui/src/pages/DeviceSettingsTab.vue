@@ -111,7 +111,7 @@ import DeviceReadingCard from '@/components/config/DeviceReadingCard.vue'
 import DeviceSettingsTable from '@/components/config/DeviceSettingsTable.vue'
 import DeviceTemplatesLine from '@/components/config/DeviceTemplatesLine.vue'
 import {
-  afterApplyOf, applyStarted, deviceBusy, lateWritesOf, readingShown, readSettingsOf, settingsReadOf, wroteLate,
+  afterApplyOf, applyRefused, applyStarted, deviceBusy, lateWritesOf, readingShown, readSettingsOf, settingsReadOf, wroteLate,
 } from '@/components/devices/settingsReads'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { usePageError, useLateResult } from '@/composables/useNotice'
@@ -123,7 +123,7 @@ import {
 } from '@/utils/config-form'
 import { settingName, settingsChanges } from '@/utils/settingsChanges'
 import { allChannelsLimit, CUT_OFF, goesAlong, joinsNetwork } from '@/utils/settingsTable'
-import { notSentWhileRead, sendAnswered, sendFailed, type SendEnd } from '@/utils/sendOutcome'
+import { deviceSilent, notSentWhileRead, sendAnswered, sendFailed, type SendEnd } from '@/utils/sendOutcome'
 import { TemplateSaveError, type FieldError } from '@/api/templates'
 import {
   applyDeviceConfigNew, deleteDeviceOverridesNew, getDeviceOverridesNew, setDeviceOverridesNew,
@@ -537,12 +537,16 @@ async function send(id: number | string, generation: number, savedFirst: boolean
   }
   applyStarted(id, here() ? shownDate : undefined)
   let end: SendEnd
+  let silent = false
   try {
     // The store holds the device on screen: a send to another one must not put that one into its loading state.
     end = sendAnswered(await (here() ? store.apply(id) : applyDeviceConfigNew(id)), savedFirst)
   } catch (e) {
     end = sendFailed(e, savedFirst)
+    silent = deviceSilent(e)
   }
+  // Nothing was sent to a silent device: its reading is not old, and it is not asked again.
+  if (silent) applyRefused(id)
   report(id, generation, end)
   // A send that did not answer may have written: what is shown of the device may be old.
   if (here()) await handleRefresh()
@@ -550,8 +554,8 @@ async function send(id: number | string, generation: number, savedFirst: boolean
     wroteLate(id)
     emit('changed')
   }
-  // Whatever the send came to, it may have changed the device.
-  void readSettingsOf(id)
+  // Whatever else the send came to, it may have changed the device.
+  if (!silent) void readSettingsOf(id)
 }
 
 // "Send to device".
