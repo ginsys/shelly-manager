@@ -58,15 +58,24 @@ func (s *ProvisionerStore) changeRows(ctx context.Context, values map[string]any
 	return changed, err
 }
 
-// ClaimJoined takes a waiting row, or one whose claim ran out, for the caller that claim names.
-func (s *ProvisionerStore) ClaimJoined(ctx context.Context, row uint, claim string, now time.Time) (bool, error) {
+// ClaimJoined takes a waiting row, or one whose claim ran out, for the caller that claim names. The times of
+// a claim are on the database's clock: the clocks of two servers may differ.
+func (s *ProvisionerStore) ClaimJoined(ctx context.Context, row uint, claim string) (bool, error) {
+	now, err := DatabaseTime(s.db.WithContext(ctx))
+	if err != nil {
+		return false, err
+	}
 	return s.changeRows(ctx, map[string]any{"state": SessionSending, "claim": claim, "claimed_at": now.UnixMilli()},
 		"id = ? AND join_since > 0 AND (state IN ? OR (state = ? AND claimed_at < ?))", row,
 		[]string{SessionDone, SessionNotKnown}, SessionSending, now.Add(-SessionClaimLimit).UnixMilli())
 }
 
 // RenewClaim holds a claimed row for another SessionClaimLimit. False: another server has it.
-func (s *ProvisionerStore) RenewClaim(ctx context.Context, row uint, claim string, now time.Time) (bool, error) {
+func (s *ProvisionerStore) RenewClaim(ctx context.Context, row uint, claim string) (bool, error) {
+	now, err := DatabaseTime(s.db.WithContext(ctx))
+	if err != nil {
+		return false, err
+	}
 	return s.changeRows(ctx, map[string]any{"claimed_at": now.UnixMilli()},
 		"id = ? AND state = ? AND claim = ?", row, SessionSending, claim)
 }
@@ -88,8 +97,12 @@ func (s *ProvisionerStore) ReleaseJoined(ctx context.Context, row uint, claim st
 
 // GiveUpJoined says that the device of a waiting row, or of one whose claim ran out, was not seen. since is
 // the wait that ran out: a row that began a new one meanwhile stays.
-func (s *ProvisionerStore) GiveUpJoined(ctx context.Context, row uint, since int64, now time.Time) error {
-	_, err := s.changeRows(ctx, map[string]any{"state": SessionNotSeen, "join_since": 0, "claim": ""},
+func (s *ProvisionerStore) GiveUpJoined(ctx context.Context, row uint, since int64) error {
+	now, err := DatabaseTime(s.db.WithContext(ctx))
+	if err != nil {
+		return err
+	}
+	_, err = s.changeRows(ctx, map[string]any{"state": SessionNotSeen, "join_since": 0, "claim": ""},
 		"id = ? AND join_since = ? AND (state IN ? OR (state = ? AND claimed_at < ?))", row, since,
 		[]string{SessionDone, SessionNotKnown}, SessionSending, now.Add(-SessionClaimLimit).UnixMilli())
 	return err

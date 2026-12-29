@@ -173,7 +173,7 @@ from one.
 | Sending the settings | It was seen, and gets the settings of the template. |
 | Configured | The settings were sent and read back. |
 | Some settings did not arrive | The reason is beside it. Send them from the page of the device. |
-| Not seen on your network | Not found within 5 minutes. Check the Wi-Fi password, and that the server can reach that network. The device has no login yet. |
+| Not seen on your network | Not found within 5 minutes. Check the Wi-Fi password, and that the server can reach that network. A new device has no login yet. |
 | Failed | The reason is beside it. |
 | Not known | The device may have the settings and have left its own network: **look on your home network first**. |
 | Already in your list | Nothing was written to it. |
@@ -182,8 +182,9 @@ from one.
 server searches `discovery.networks` for it, so it must reach the network the device joins. Where it finds the
 device, it adds it to the device list, assigns it the session's template and sends it the settings, the login
 last. It does not send the Wi-Fi the device has just joined. A device reads **Configured** only when the settings
-were read back from it. With `discovery.automatic: false` the server searches for nothing: search on the Devices
-page within 5 minutes.
+were read back from it. A device that was in the list already keeps its own templates, and they win over the
+session's. With `discovery.automatic: false` the server searches for nothing: search on the Devices page within
+5 minutes.
 
 The page does not do these; a task for one device through the [API](../api/api-overview.md) does
 (`POST /api/v1/provisioning/tasks`, type `provision_named_device`): an open Wi-Fi network, and one chosen device

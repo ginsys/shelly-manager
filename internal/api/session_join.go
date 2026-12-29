@@ -45,9 +45,18 @@ func (h *Handler) LookForJoined() {
 		return
 	}
 	var missing []database.ProvisioningSessionDevice
+	var claimNow time.Time // the database's clock, read only where a row is being sent to
 	for _, row := range rows {
-		if row.State == database.SessionSending && now.UnixMilli()-row.ClaimedAt < database.SessionClaimLimit.Milliseconds() {
-			continue
+		if row.State == database.SessionSending {
+			if claimNow.IsZero() {
+				if claimNow, err = database.DatabaseTime(h.DB.GetDB()); err != nil {
+					h.logJoin(row.ID, err, "Could not read the time of the database")
+					return
+				}
+			}
+			if claimNow.UnixMilli()-row.ClaimedAt < database.SessionClaimLimit.Milliseconds() {
+				continue
+			}
 		}
 		// Found: the list holds its hardware address, with an address, seen since it began to wait.
 		var device database.Device
@@ -57,7 +66,7 @@ func (h *Handler) LookForJoined() {
 			continue
 		}
 		claim := rand.Text()
-		claimed, err := store.ClaimJoined(ctx, row.ID, claim, now)
+		claimed, err := store.ClaimJoined(ctx, row.ID, claim)
 		if err != nil {
 			h.logJoin(row.ID, err, "Could not claim a device to configure")
 		}
@@ -101,7 +110,7 @@ func (h *Handler) searchForJoined(ctx context.Context, missing []database.Provis
 		since := row.JoinSince / 1000 * 1000
 		// One search of its own at least, where one can run.
 		if over && (!may || searched && last.StartedAt >= since) {
-			h.giveUpJoined(ctx, row, now)
+			h.giveUpJoined(ctx, row)
 			continue
 		}
 		newest = max(newest, since)
@@ -116,7 +125,7 @@ func (h *Handler) searchForJoined(ctx context.Context, missing []database.Provis
 		// Where none can run, a row does not wait for one past its time.
 		for _, row := range missing {
 			if now.UnixMilli()-row.JoinSince >= joinLimit.Milliseconds() {
-				h.giveUpJoined(ctx, row, now)
+				h.giveUpJoined(ctx, row)
 			}
 		}
 		return
@@ -131,8 +140,8 @@ func (h *Handler) searchForJoined(ctx context.Context, missing []database.Provis
 	}()
 }
 
-func (h *Handler) giveUpJoined(ctx context.Context, row database.ProvisioningSessionDevice, now time.Time) {
-	if err := h.provisionerStore().GiveUpJoined(ctx, row.ID, row.JoinSince, now); err != nil {
+func (h *Handler) giveUpJoined(ctx context.Context, row database.ProvisioningSessionDevice) {
+	if err := h.provisionerStore().GiveUpJoined(ctx, row.ID, row.JoinSince); err != nil {
 		h.logJoin(row.ID, err, "Could not record that a device was not seen")
 	}
 }
@@ -167,10 +176,18 @@ func (h *Handler) configureJoined(row database.ProvisioningSessionDevice, claim 
 }
 
 // sendToJoined assigns the session's template and sends the device its settings. It returns the state the row
-// ends in, or "" where the row is to wait again. Configured is only a device that was read back and matched.
+// ends in, or "" where the row is to wait again. Configured is only a device that was read back, matched and
+// got every setting.
 func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSessionDevice, claim string,
 	device uint) (state, reason string) {
 	store := h.provisionerStore()
+	// What cannot be done now is tried again, until the row's time is over.
+	later := func(reason string) (string, string) {
+		if time.Since(time.UnixMilli(row.JoinSince)) < joinLimit {
+			return "", ""
+		}
+		return database.SessionPartly, reason
+	}
 	templateID, given, err := store.JoinOrigin(ctx, row)
 	var template database.SessionTemplate
 	if err == nil {
@@ -178,7 +195,7 @@ func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSes
 	}
 	if err != nil {
 		h.logJoin(row.ID, err, "Could not read the template for a new device")
-		return "", ""
+		return later("the template of the session could not be read")
 	}
 	if template.Refusal != "" {
 		return database.SessionPartly, template.Refusal
@@ -192,20 +209,20 @@ func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSes
 		h.logJoin(row.ID, err, "Could not read the settings of a new device")
 		return database.SessionPartly, "the settings of the device could not be read"
 	}
-	// A template the device has already stays where it is.
-	if err = h.applyConfig().AddTemplateToDevice(device, templateID, -1); err != nil {
+	// First, so that the device's own templates win over it. One it has already stays where it is.
+	if err = h.applyConfig().AddTemplateToDevice(device, templateID, 0); err != nil {
 		h.logJoin(row.ID, err, "Could not assign the template to a new device")
 		return database.SessionPartly, "the template could not be assigned"
 	}
 	// The read took a part of the claim's time.
-	if held, renewErr := store.RenewClaim(ctx, row.ID, claim, time.Now()); renewErr != nil || !held {
+	if held, renewErr := store.RenewClaim(ctx, row.ID, claim); renewErr != nil || !held {
 		return "", ""
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, configApplyBudget)
 	defer cancel()
 	result, err := h.Service.ApplyDesiredConfig(sendCtx, device, configuration.KeepStation())
 	if errors.Is(err, configuration.ErrApplyInProgress) {
-		return "", ""
+		return later("the device was busy with another send")
 	}
 	if err != nil {
 		h.logJoin(row.ID, err, "Could not send the settings to a new device")
@@ -219,12 +236,22 @@ func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSes
 	switch {
 	case err != nil:
 		h.logJoin(row.ID, err, "Could not read what a new device was to get")
-		return database.SessionPartly, "the Wi-Fi password could not be checked"
+		reason = "the Wi-Fi password could not be checked"
 	case template.Changed.After(given):
-		return database.SessionPartly, "the template changed after the device got its Wi-Fi: send the settings from the page of the device"
+		reason = "the template changed after the device got its Wi-Fi: send the settings from the page of the device"
 	case desired != nil && desired.WiFi != nil && desired.WiFi.Password != nil && *desired.WiFi.Password != "" &&
 		*desired.WiFi.Password != template.Password:
-		return database.SessionPartly, "the device's settings name another Wi-Fi password, which was not sent: send the settings from the page of the device"
+		reason = "the device's settings name another Wi-Fi password, which was not sent: send the settings from the page of the device"
+	}
+	if reason != "" {
+		// The send marked the device applied, and the password it has may be another one.
+		if err = h.applyConfig().MarkNotApplied(device); err != nil {
+			h.logJoin(row.ID, err, "Could not mark a new device as not applied")
+		}
+		return database.SessionPartly, reason
+	}
+	if entry.NotSent != nil {
+		return database.SessionPartly, "the device does not have these settings: " + strings.Join(entry.NotSent.Settings, ", ")
 	}
 	return database.SessionConfigured, ""
 }
