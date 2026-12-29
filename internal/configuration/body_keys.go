@@ -30,7 +30,7 @@ func CheckConfigKeys(raw []byte) []FieldError {
 func unknownSettings(raw []byte) string {
 	var names []string
 	for _, e := range CheckConfigKeys(raw) {
-		if strings.HasPrefix(e.Message, "Unknown key ") && !strings.Contains(e.Message, "; the key is ") {
+		if e.noSuchName {
 			names = append(names, e.Path)
 		}
 	}
@@ -78,18 +78,27 @@ func walkKeys(raw []byte, t reflect.Type, path string, refuseUnknown, descend bo
 				return
 			}
 			keyPath := joinKeyPath(path, key)
-			if seen[key] {
-				*errs = append(*errs, FieldError{Path: keyPath, Message: fmt.Sprintf("Duplicate key %q", key)})
-				continue
-			}
+			repeated := seen[key]
 			seen[key] = true
+			if repeated {
+				*errs = append(*errs, FieldError{Path: keyPath, Message: fmt.Sprintf("Duplicate key %q", key)})
+			}
+			// The decoder reads the value of a repeated key and of a key in another case, so their
+			// names are checked too.
 			fieldType, known := fields[key]
 			if !known {
 				if want, folded := foldedKey(fields, key); folded {
+					fieldType, known = fields[want], true
+					if !repeated {
+						*errs = append(*errs, FieldError{Path: keyPath,
+							Message: fmt.Sprintf("Unknown key %q; the key is %q", key, want)})
+					}
+				}
+			}
+			if !known {
+				if refuseUnknown && !repeated {
 					*errs = append(*errs, FieldError{Path: keyPath,
-						Message: fmt.Sprintf("Unknown key %q; the key is %q", key, want)})
-				} else if refuseUnknown {
-					*errs = append(*errs, FieldError{Path: keyPath, Message: fmt.Sprintf("Unknown key %q", key)})
+						Message: fmt.Sprintf("Unknown key %q", key), noSuchName: true})
 				}
 				continue
 			}

@@ -276,7 +276,7 @@ func (s *Service) StoredReadings(ids []uint) (map[uint]json.RawMessage, error) {
 	seen := make(map[uint]bool, len(rows))
 	// As GetDeviceConfig does, the first row of a device is its reading.
 	for _, row := range rows {
-		if !seen[row.DeviceID] && row.SyncStatus == "synced" {
+		if !seen[row.DeviceID] && row.SyncStatus == "synced" && row.LastSynced != nil {
 			readings[row.DeviceID] = row.Config
 		}
 		seen[row.DeviceID] = true

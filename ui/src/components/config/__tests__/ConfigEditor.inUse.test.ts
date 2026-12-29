@@ -99,6 +99,39 @@ describe('ConfigEditor settings the devices in use can take', () => {
     expect(switchRow(wrapper).text()).toContain('(1)')
   })
 
+  it('shows a field that holds a null, with its error', async () => {
+    const wrapper = await open({ cloud: { server: null } })
+    await expand(wrapper, 'cloud')
+    expect(wrapper.find('[data-path="cloud.server"]').exists()).toBe(true)
+  })
+
+  it('brings nothing back for an empty section or list', async () => {
+    const lists: ConfigSchema = {
+      ...template,
+      properties: {
+        ...template.properties,
+        relay: {
+          type: 'object',
+          title: 'Relay',
+          properties: {
+            relays: {
+              type: 'array',
+              title: 'Relays',
+              items: {
+                type: 'object',
+                properties: { id: { type: 'integer' }, limit: { type: 'integer', 'x-applicable': true, 'x-no-device': true } },
+              },
+            },
+          },
+        },
+      },
+    }
+    const wrapper = await open({ roller: {}, relay: { relays: [] } }, lists)
+    expect(wrapper.find('[data-section="roller"]').exists()).toBe(false)
+    expect(wrapper.find('[data-section="relay"]').exists()).toBe(false)
+    expect(switchRow(wrapper).text()).toContain('(3)')
+  })
+
   it('has no switch where nothing is left out', async () => {
     const all: ConfigSchema = { ...template, properties: { mqtt: template.properties.mqtt } }
     const wrapper = await open({}, all)

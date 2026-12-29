@@ -303,7 +303,10 @@ export function devicesTake(
   saved: ConfigBody | null | undefined,
 ): Record<string, SchemaProperty> {
   const holds = (path: ConfigPath) => held.some(body => holdsAt(body, saved, path))
-  const set = (path: ConfigPath) => held.some(body => getAt(body, path) !== undefined)
+  const set = (path: ConfigPath, is: (value: unknown) => boolean = () => true) => held.some(body => {
+    const value = getAt(body, path)
+    return value !== undefined && is(value)
+  })
   const all = (properties: Record<string, SchemaProperty>, path: ConfigPath): Record<string, SchemaProperty> =>
     Object.fromEntries(Object.entries(properties).flatMap(([key, child]) => {
       const kept = taken(child, [...path, key])
@@ -313,7 +316,8 @@ export function devicesTake(
     if (schema.type === 'object' && schema.properties) {
       const properties = all(schema.properties, path)
       if (Object.keys(properties).length > 0) return { ...schema, properties }
-      return set(path) ? schema : null
+      // A value that is no object stays in sight, with its error. An empty object holds no setting.
+      return set(path, value => !isPlainObject(value)) ? schema : null
     }
     if (schema.type === 'array' && schema.items?.properties) {
       const entries = [...held, saved].flatMap(body => {
@@ -323,9 +327,10 @@ export function devicesTake(
       const properties = Object.fromEntries(Object.entries(schema.items.properties).filter(([key, field]) =>
         key === 'id' || !field['x-no-device'] || entries.some(entry => hasAt(entry, [key]))))
       if (Object.keys(properties).some(key => key !== 'id')) return { ...schema, items: { ...schema.items, properties } }
-      return set(path) ? schema : null
+      return set(path, value => !Array.isArray(value) || !value.every(isPlainObject)) ? schema : null
     }
-    return !schema['x-no-device'] || holds(path) ? schema : null
+    // A null is held too: it has an error where a value belongs.
+    return !schema['x-no-device'] || set(path) || holds(path) ? schema : null
   }
   return all(sections, [])
 }
