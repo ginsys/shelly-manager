@@ -37,7 +37,7 @@
           {{ RESTORE_SQLITE_ONLY }}. The check below still works.
         </div>
 
-        <div v-if="preview" class="restore-preview">
+        <div v-if="preview && !(staged && atOnce)" class="restore-preview">
           <h4>{{ preview.valid ? 'The backup file can be opened' : 'The backup file is not usable' }}</h4>
           <div v-if="preview.content" class="preview-stats">
             <div>Made: {{ new Date(preview.created_at).toLocaleString() }}</div>

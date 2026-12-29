@@ -94,6 +94,9 @@ describe('putting a backup back at once', () => {
     expect(options.timeout).toBeGreaterThan(5 * 60 * 1000)
     expect(words(wrapper)).toContain("Monday was put back. What was there is kept as 'Before putting back Monday'.")
     expect(wrapper.find('.stage-button').exists()).toBe(false)
+    // What the file was compared with is gone, so the comparison is too.
+    expect(words(wrapper)).not.toContain('not in the file')
+    expect(words(wrapper)).not.toContain('not here')
     expect(reads('/export/backups')).toBeGreaterThan(before)
     wrapper.unmount()
   })
