@@ -33,7 +33,7 @@
         ({{ nameOf(status.lastResult.backup_id) }})</template>,
       {{ formatTime(status.lastResult.at) }}<template v-if="status.lastResult.error">:
         {{ status.lastResult.error }}</template><template v-if="status.lastResult.kept_as">.
-        What was there is kept as '{{ status.lastResult.kept_as }}'.</template>
+        What was there was kept as '{{ status.lastResult.kept_as }}'.</template>
     </div>
   </section>
 </template>
@@ -89,7 +89,8 @@ function formatTime(value: string): string {
   color: #374151;
 }
 
-.status-row.pending {
+.status-row.pending,
+.status-row.unknown {
   background: #fffbeb;
   border-color: #fde68a;
   color: #92400e;

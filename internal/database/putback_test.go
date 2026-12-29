@@ -66,6 +66,9 @@ func changeSeeded(t *testing.T, db *gorm.DB) {
 		"UPDATE provisioner_agents SET hostname = 'here'",
 		"UPDATE provisioning_tasks SET status = 'here'",
 		"UPDATE websocket_keys SET hash = 'here'",
+		"UPDATE provisioning_sessions SET template_name = 'here'",
+		"UPDATE provisioning_session_devices SET network = 'here'",
+		"UPDATE discovered_devices SET model = 'here'",
 		"INSERT INTO devices (id, mac, name, created_at, updated_at) VALUES (9, 'AA0000000009', 'only here', '2026-01-01', '2026-01-01')",
 	} {
 		require.NoError(t, db.Exec(statement).Error, statement)
@@ -85,6 +88,7 @@ func TestPutBack_EveryTableAndColumn(t *testing.T) {
 			kept := map[string]bool{
 				"export_histories": true, "export_contents": true, "websocket_keys": true, "provisioner_agents": true,
 				"provisioning_tasks": true, "provisioning_sessions": true, "provisioning_session_devices": true,
+				"discovered_devices": true,
 			}
 			// Every table that is put back differs from the file's, so that a skipped one cannot pass.
 			for _, model := range slices.Backward(baseModels()) {
@@ -100,11 +104,11 @@ func TestPutBack_EveryTableAndColumn(t *testing.T) {
 			found := 0
 			for _, model := range baseModels() {
 				table, _ := tableContent(t, live, model)
+				assert.NotEqual(t, wanted[table], before[table], "a difference to see: %s", table)
 				if kept[table] {
 					found++
 					assert.Equal(t, before[table], after[table], "kept: %s", table)
 				} else {
-					assert.NotEqual(t, wanted[table], before[table], "a difference to see: %s", table)
 					assert.Equal(t, wanted[table], after[table], "put back: %s", table)
 				}
 			}
@@ -314,6 +318,29 @@ func TestOpenBackup(t *testing.T) {
 
 		_, err := OpenBackup(context.Background(), newer, t.TempDir(), testLogger(t))
 		assert.ErrorIs(t, err, ErrNewerDatabase)
+	})
+
+	// The driver reads a "?" as the end of a path, and would open another database than the one checked.
+	t.Run("into a folder the driver cannot name", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "a?b")
+		require.NoError(t, os.Mkdir(dir, 0o700))
+		_, err := OpenBackup(context.Background(), backupFileOf(t, db), dir, testLogger(t))
+		assert.ErrorContains(t, err, `"?"`)
+	})
+
+	// Old rows of failed sends quote the URL they were sent to; the server removes that at a start.
+	t.Run("with an old delivery error", func(t *testing.T) {
+		old := openServer(t, sqliteConfig(t)).GetDB()
+		seed(t, old)
+		changed := old.Model(&notification.NotificationHistory{}).Where("1 = 1").
+			Update("error", `failed to send webhook: Post "https://hooks.example.invalid/made-up": refused`)
+		require.NoError(t, changed.Error)
+		require.Positive(t, changed.RowsAffected)
+
+		var row notification.NotificationHistory
+		require.NoError(t, openBackup(t, backupFileOf(t, old)).First(&row).Error)
+
+		assert.Equal(t, "failed to send webhook: details removed", row.Error)
 	})
 
 	t.Run("no backup", func(t *testing.T) {

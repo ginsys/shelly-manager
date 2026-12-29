@@ -17,7 +17,7 @@
         </div>
 
         <div v-if="staged && atOnce" class="restore-notice">
-          {{ backup?.name }} was put back. What was there is kept as '{{ keptAs }}'.
+          {{ backup?.name }} was put back. What was there was kept as '{{ keptAs }}'.
         </div>
         <div v-else-if="staged" class="restore-notice" data-testid="restore-staged">
           The restore is applied when the server next starts. Restart the server to apply it.
@@ -25,7 +25,7 @@
         <div v-else-if="atOnce" class="restore-notice">
           Everything in Shelly Manager is replaced by what this file holds, except the list of backups and exports
           with their files, and the setup of new devices. Putting it back contacts no device. Timed searches and
-          checks are then on or off as in the file.
+          checks then follow the schedules in the file and the settings of the server.
         </div>
         <div v-else class="restore-notice" data-testid="restore-two-steps">
           <strong>A restore is applied when the server next starts.</strong>

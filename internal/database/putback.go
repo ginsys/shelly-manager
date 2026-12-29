@@ -17,6 +17,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/notification"
 )
 
 // RefusedRowError reports a row of Table that the database did not take.
@@ -32,10 +33,10 @@ func (e *RefusedRowError) Unwrap() error { return e.err }
 //   - the list of backups and their files, so that the backup made just before stays at hand;
 //   - web_socket_keys, the keys that open the live connection once, for 30 seconds: a file's keys are
 //     of no use, and an open page may just have been given one;
-//   - the setup of new devices, so that the token of a removed agent does not work again.
+//   - the setup of new devices and what its scans found: a removed agent's token stays removed.
 func keptOnPutBack(model any) bool {
 	switch model.(type) {
-	case *ExportHistory, *ExportContent, *WebSocketKey,
+	case *ExportHistory, *ExportContent, *WebSocketKey, *DiscoveredDevice,
 		*ProvisionerAgent, *ProvisioningTask, *ProvisioningSession, *ProvisioningSessionDevice:
 		return true
 	}
@@ -46,13 +47,25 @@ func keptOnPutBack(model any) bool {
 // to this server's version. The caller closes it and removes dir.
 func OpenBackup(ctx context.Context, path, dir string, logger *logging.Logger) (*Manager, error) {
 	unpacked := filepath.Join(dir, "backup.db")
+	if strings.Contains(unpacked, "?") {
+		return nil, fmt.Errorf("the path %s holds a \"?\", which the SQLite driver reads as its end: change TMPDIR", unpacked)
+	}
 	if err := restore.Unpack(ctx, path, unpacked); err != nil {
 		return nil, err
 	}
 	if err := notNewer(ctx, unpacked); err != nil {
 		return nil, err
 	}
-	return NewManagerKeepingRestore(provider.DatabaseConfig{Provider: "sqlite", DSN: unpacked, LogLevel: "silent"}, logger)
+	opened, err := NewManagerKeepingRestore(provider.DatabaseConfig{Provider: "sqlite", DSN: unpacked, LogLevel: "silent"}, logger)
+	if err != nil {
+		return nil, err
+	}
+	// Old rows of failed sends quote a URL, which a server removes only when it starts.
+	if _, err = notification.RemoveLegacyDeliveryErrors(opened.GetDB().WithContext(ctx)); err != nil {
+		_ = opened.Close()
+		return nil, fmt.Errorf("clean the delivery errors: %w", provider.SealOperationError(err))
+	}
+	return opened, nil
 }
 
 // notNewer refuses a file that records an upgrade step this server does not know.

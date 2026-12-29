@@ -218,7 +218,7 @@ func TestRestoreRoutesAnswer501ForOtherDatabases(t *testing.T) {
 				require.NoError(t, err)
 				assert.Empty(t, written, "%s wrote into the working directory", c.method)
 				require.Equal(t, http.StatusNotImplemented, rr.Code, "%s: %s", c.method, rr.Body.String())
-				assert.Contains(t, rr.Body.String(), "SQLite")
+				assert.Contains(t, rr.Body.String(), "Restore is not available for this database")
 			}
 		})
 	}

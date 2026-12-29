@@ -33,8 +33,8 @@ const (
 // gateWait is how long a put back waits for the requests and jobs that run (tests shorten it).
 var gateWait = 10 * time.Second
 
-// putBackLimit ends a put back whose database stops answering, so that the gate opens again. The
-// largest file that a server keeps took under a minute in a measurement (tests shorten it).
+// putBackLimit ends a put back whose database stops answering, so that the gate opens again; not a
+// MySQL commit without an answer. The largest file kept took under a minute (tests shorten it).
 var putBackLimit = 15 * time.Minute
 
 const busyPutBack = "A backup is being put back. Try again in a moment."
@@ -81,7 +81,7 @@ type livePutBack struct {
 
 // putBackResult is how the last put back of this server ended.
 type putBackResult struct {
-	Status   string    `json:"status"` // "applied" or "failed"
+	Status   string    `json:"status"` // "applied", "failed" or "unknown"
 	BackupID string    `json:"backup_id"`
 	Name     string    `json:"name"`
 	At       time.Time `json:"at"`
@@ -273,15 +273,22 @@ func (ih *ImportHandlers) putBackNow(w http.ResponseWriter, r *http.Request, bac
 	apiresp.NewResponseWriter(ih.logger).WriteSuccess(w, r, map[string]any{"backup_id": rec.ExportID, "applies": "now", "kept_as": keptAs})
 }
 
-const putBackFailed = "Putting the backup back failed. The server log says why."
+const (
+	putBackFailed = "Putting the backup back failed. The server log says why."
+	putBackUnsure = "It is not known whether the backup was put back: look at the devices before you try again."
+)
 
 // howItEnded is the result of a put back of rec that ended with err.
 func howItEnded(rec *database.ExportHistory, keptAs string, err error) *putBackResult {
 	ended := &putBackResult{Status: "applied", BackupID: rec.ExportID, Name: rec.Name, At: time.Now().UTC(), KeptAs: keptAs}
 	var no *refusal
-	if errors.As(err, &no) {
+	switch {
+	case err == nil:
+	case keptAs != "": // an error that names a copy: the rows may or may not have been replaced
+		ended.Status, ended.Error = "unknown", putBackUnsure
+	case errors.As(err, &no):
 		ended.Status, ended.Error = "failed", no.reason
-	} else if err != nil {
+	default:
 		ended.Status, ended.Error = "failed", putBackFailed
 	}
 	return ended
@@ -331,7 +338,7 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 
 	err = database.PutBack(ctx, ih.live.db, file)
 	var row *database.RefusedRowError
-	if errors.As(err, &row) {
+	if errors.As(err, &row) && ctx.Err() == nil { // a row that the deadline cut off was not refused
 		ih.logger.Error("Restore: the database refused a row", "error", err)
 		// Nothing was written, so the copy goes: it would push an older backup out of the list.
 		if gone := ih.syncEngine.DeleteExport(ctx, made.ExportID, nil); gone != nil {
@@ -344,8 +351,7 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 	ih.live.forget()
 	if err != nil {
 		ih.logger.Error("Restore: the end of the put back is not known", "error", err)
-		return keptAs, &refusal{http.StatusInternalServerError,
-			putBackFailed + " It is not known whether it was put back: look at the devices before you try again."}
+		return keptAs, &refusal{http.StatusInternalServerError, putBackUnsure + " What was there was kept as '" + keptAs + "'."}
 	}
 	if old := ih.syncEngine.CleanupExports(ctx, rec.ExportID); old != nil {
 		ih.logger.Warn("Old exports were not cleaned up", "error", old)

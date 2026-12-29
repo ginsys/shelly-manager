@@ -28,10 +28,8 @@ async function page(database: string) {
     if (path === '/export/backups') {
       return Promise.resolve({ data: { success: true, data: { backups: [backup] }, meta: {} } })
     }
-    if (path === '/import/restore') {
-      if (database !== 'SQLite') {
-        return Promise.reject(Object.assign(new Error('501'), { response: { status: 501 } }))
-      }
+    if (path === '/import/restore' && database !== 'SQLite') {
+      return Promise.resolve({ data: { success: true, data: { applies: 'now', pending: null, last_result: null } } })
     }
     return Promise.resolve({ data: { success: true, data: {} } })
   })
@@ -64,7 +62,13 @@ describe('the backup file on the backup page', () => {
     // No date is promised: only a later export removes an old one.
     expect(notes.includes('removes this file from its list when a newer export is stored and the file is older than 30 days')).toBe(other)
     expect(wrapper.get('#create-backup').text().includes('Output Directory')).toBe(!other)
-    expect(wrapper.find('.restore-btn').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="restore-status"]').exists()).toBe(false)
+    await wrapper.get('.restore-btn').trigger('click')
+    await flushPromises()
+    const restore = wrapper.get('.restore-modal').text().replace(/\s+/g, ' ')
+    expect(restore.includes('Everything in Shelly Manager is replaced by what this file holds')).toBe(other)
+    expect(restore.includes('A restore is applied when the server next starts.')).toBe(!other)
+    expect(restore).not.toContain('Restore is not available')
     wrapper.unmount()
   })
 

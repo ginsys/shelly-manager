@@ -76,7 +76,7 @@ describe('putting a backup back at once', () => {
     expect(text).toContain('1 device here is not in the file')
     expect(text).toContain('4 devices in the file are not here')
     expect(text).toContain(
-      'Everything in Shelly Manager is replaced by what this file holds, except the list of backups and exports with their files, and the setup of new devices. Putting it back contacts no device. Timed searches and checks are then on or off as in the file.',
+      'Everything in Shelly Manager is replaced by what this file holds, except the list of backups and exports with their files, and the setup of new devices. Putting it back contacts no device. Timed searches and checks then follow the schedules in the file and the settings of the server.',
     )
     expect(text).not.toContain('next starts')
     expect(wrapper.get('.stage-button').text()).toBe('Put back')
@@ -92,7 +92,7 @@ describe('putting a backup back at once', () => {
     const [, body, options] = vi.mocked(api.post as any).mock.calls.at(-1)
     expect(body).toEqual({ backup_id: 'b1' })
     expect(options.timeout).toBeGreaterThan(5 * 60 * 1000)
-    expect(words(wrapper)).toContain("Monday was put back. What was there is kept as 'Before putting back Monday'.")
+    expect(words(wrapper)).toContain("Monday was put back. What was there was kept as 'Before putting back Monday'.")
     expect(wrapper.find('.stage-button').exists()).toBe(false)
     // What the file was compared with is gone, so the comparison is too.
     expect(words(wrapper)).not.toContain('not in the file')
@@ -143,6 +143,45 @@ describe('putting a backup back at once', () => {
     wrapper.unmount()
   })
 
+  it('keeps the answer of a put back when the status arrives while it runs', async () => {
+    const answers = vi.mocked(api.get as any).getMockImplementation()
+    let arrive = () => {}
+    vi.mocked(api.get as any).mockImplementation((path: string) =>
+      path === '/import/restore' ? new Promise((done) => (arrive = () => done(answers(path)))) : answers(path),
+    )
+    let answer = () => {}
+    putBack = () =>
+      new Promise((done) => {
+        answer = () => done(ok({ applies: 'now', kept_as: 'Before putting back Monday' }))
+      })
+    const wrapper = await openWindow()
+    await wrapper.get('.restore-modal .primary-button').trigger('click') // Check backup
+    await flushPromises()
+    await press(wrapper)
+
+    arrive()
+    await flushPromises()
+    answer()
+    await flushPromises()
+
+    expect(words(wrapper)).toContain('Monday was put back.')
+    wrapper.unmount()
+  })
+
+  // Only the answer of a put back that happened says so: a staged one, or another body, does not.
+  it.each([{ applies: 'at the next start' }, undefined])('reports no success for the answer %o', async (data) => {
+    putBack = () => ok(data)
+    const wrapper = await openWindow()
+
+    await press(wrapper)
+
+    expect(wrapper.get('.restore-modal .form-error').text()).toBe(
+      'Error: No answer yet. Reload the page to see the result.',
+    )
+    expect(words(wrapper)).not.toContain('was put back')
+    wrapper.unmount()
+  })
+
   it('shows how the last one ended', async () => {
     lastResult = {
       status: 'applied',
@@ -154,7 +193,7 @@ describe('putting a backup back at once', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="restore-last-result"]').text()).toContain(
-      "What was there is kept as 'Before putting back Monday'.",
+      "What was there was kept as 'Before putting back Monday'.",
     )
     wrapper.unmount()
   })

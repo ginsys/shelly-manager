@@ -30,7 +30,7 @@ function checkAnswer(id: string, size: number) {
   }
 }
 
-const SQLITE_ONLY = 'Restore is only available for SQLite'
+const SQLITE_ONLY = 'Restore is not available for this database'
 
 // What GET /import/restore answers next; a test sets it before it mounts the page.
 let restoreStatus: () => unknown
