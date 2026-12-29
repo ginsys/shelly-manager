@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,8 +17,10 @@ import (
 	"github.com/ginsys/shelly-manager/internal/api"
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/discovery"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
+	"github.com/ginsys/shelly-manager/internal/service"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
 
@@ -92,7 +95,16 @@ func managerOn(t *testing.T, db *database.Manager) http.Handler {
 	t.Helper()
 	testLogger, err := logging.New(logging.Config{Level: testLogLevel, Format: "text", Output: "stdout"})
 	require.NoError(t, err)
-	handler := api.NewHandlerWithLogger(db, nil, nil, nil, testLogger)
+	// As a started server: it has the shelly service, whose login part the template check of a session
+	// needs. It searches and reads no network.
+	svc := service.NewService(db, testutil.TestConfig())
+	svc.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
+		return nil, nil
+	})
+	svc.SetProbeFunc(func(context.Context, string, time.Duration) (*discovery.ShellyDevice, error) {
+		return nil, nil
+	})
+	handler := api.NewHandlerWithLogger(db, svc, nil, nil, testLogger)
 	handler.SetAdminAPIKey(testAdminKey)
 	handler.SetAgentAPIKey(testAgentKey)
 	return api.SetupRoutesWithLogger(handler, testLogger)
