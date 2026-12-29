@@ -213,6 +213,13 @@ describe('the devices of a session', () => {
     expect(button(w, 'Try again')).toBeUndefined()
     expect(button(w, 'Start session')).toBeDefined()
   })
+
+  it('says after the end that a device it never started on was not set up', async () => {
+    const w = await show({ session: session({ running: false, endedAt: '2026-01-02T10:05:00Z', devices }) })
+    const cells = w.findAll('tbody tr').map((row) => row.findAll('td')[3].text())
+    expect(cells.slice(0, 2)).toEqual(['Not set up', 'Setting up'])
+    expect(w.text()).not.toContain('Waiting')
+  })
 })
 
 describe('reading the session', () => {
