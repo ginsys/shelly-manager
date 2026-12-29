@@ -205,18 +205,29 @@ that the settings were read, or why not:
 
 **Bulk Import**, under **Bulk Operations** on the Devices page, reads each selected device the same way.
 
-#### Settings a device type cannot take
+#### Settings a device cannot take
 
-In the form of a template for all devices or for a group, a setting that Apply can write on some model, but that one
-of your device types cannot take, has a note, for example **Not on: Shelly i3 (1 device)**. A section or list a type
-lacks as a whole has the note once, under its header. The note blocks nothing. Apply can still refuse a value, or a
-setting on one device. For a second-generation type the note goes by what Apply writes on that generation, not by
-the parts a model has. A device whose type Shelly Manager cannot tell is named nowhere, and the form says how many
-there are. The JSON View has no notes, and neither have the fields inside a list that the form shows as JSON.
+In the form of a template for all devices or for a group, a setting that Apply can write on some model, but that not
+every device of yours can take, has a note, for example **Not on: Shelly i3 (1 device), 1 Shelly Plug S with older
+firmware**. A section or list a type lacks as a whole has the note once, under its header. **Which devices?** names
+the devices with the older firmware. The note blocks nothing. Apply can still refuse a value, or a setting on one
+device. For a second-generation type the note goes by what Apply writes on that generation, not by the parts a model
+has. A device whose type Shelly Manager cannot tell is named nowhere, and the form says how many there are. The JSON
+View has no notes, and neither have the fields inside a list that the form shows as JSON.
+
+The firmware of a first-generation device is known from the last reading of its settings. A device with no reading
+is never called unable, and the form says how many there are. A firmware update shows after the next reading.
+Where a device's firmware lacks a setting of a template, **Devices for this template** and **Add a template…** say
+so. A send leaves that setting out and sends the rest.
 
 #### Settings no device can take
 
-The form of a template leaves out a setting that Apply writes on no model, and a group or section with nothing
+The form of a template for all devices or for a group shows a setting when at least one of your devices can take it,
+by its type and firmware. **Also show settings none of your devices can take**, with their number, brings the others
+back. It is off each time the form opens. A setting the template holds always shows. With no device of a known type
+there is no such switch and nothing is left out for your devices. Saving keeps what the template holds.
+
+The form of a template also leaves out a setting that Apply writes on no model, and a group or section with nothing
 left. A template made for one model that Apply supports leaves out what Apply cannot write on that model. Where
 the template holds a value there, the form shows it, says that the template cannot be used until you remove it,
 and has **Remove**. For the time zone under **Device Settings** and the settings under **System Settings ›
@@ -230,6 +241,10 @@ The list of templates has a column **Devices**, and the page of a template has a
 **Fits every device**, or **Does not fit every device** and one line for each setting that some device would refuse,
 with what refuses it. A template made for one model has neither, and a template with no setting is not marked in the
 column. A template that does not fit can still be saved and used on the devices that take it.
+
+A template that holds a setting name Shelly Manager does not know, as an import can bring, **Could not be checked**;
+the card names it. Such a template cannot be the base template, and one that already is the base template is not used
+until the name is gone.
 
 **Use as base template** on that card marks the template as the base template. A search, a check and a read of a
 device try its login (see [Search for devices](#search-for-devices)). Setting up new devices will use the whole

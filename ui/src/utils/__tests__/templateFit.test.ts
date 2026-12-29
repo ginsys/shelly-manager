@@ -12,6 +12,15 @@ const LOGIN = 'The login is half filled in: turn it on with a user name and a pa
 const timezone = setting('system', 'System Settings', { settings: ['System Settings › Device Settings › Timezone'] })
 const enable = setting('auth.enable', 'Authentication › Enable Authentication', { in_template: false })
 
+describe('the note on older firmware', () => {
+  it('names one setting, or several, and says that a send leaves them out', () => {
+    expect(fitNotes(fit({ older_firmware: ['Eco mode'] })))
+      .toEqual(['Its firmware does not have: Eco mode. A send leaves it out.'])
+    expect(fitNotes(fit({ older_firmware: ['Eco mode', 'CoIoT'] })))
+      .toEqual(['Its firmware does not have: Eco mode, CoIoT. A send leaves them out.'])
+  })
+})
+
 describe('the line at a refused template', () => {
   it('names the setting with its place and says to remove it', () => {
     expect(fitNotes(fit({ blocked: [timezone] })))

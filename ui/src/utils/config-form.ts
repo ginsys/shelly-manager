@@ -4,7 +4,9 @@ import SECRET_PATHS from './secretPaths.json'
 // The words of the note beside a setting that some device types cannot take, empty for none.
 export function notOnText(types?: NotOnType[]): string {
   if (!types?.length) return ''
-  const named = types.map(t => `${t.name} (${t.devices} ${t.devices === 1 ? 'device' : 'devices'})`)
+  const named = types.map(t => t.older_firmware
+    ? `${t.devices} ${t.name} with older firmware`
+    : `${t.name} (${t.devices} ${t.devices === 1 ? 'device' : 'devices'})`)
   return `Not on: ${named.join(', ')}`
 }
 
@@ -290,6 +292,56 @@ export function offeredSections(
     return subtreeApplicable(schema) || holdsAt(body, saved, path) ? schema : null
   }
   return all(sections, [])
+}
+
+// devicesTake leaves out the settings no device in use can take (x-no-device). One that a body of
+// held, or saved, has a value for stays, so what a template holds is never hidden and a setting with
+// an error is in sight. A group, list or section with nothing left goes too.
+export function devicesTake(
+  sections: Record<string, SchemaProperty>,
+  held: ConfigBody[],
+  saved: ConfigBody | null | undefined,
+): Record<string, SchemaProperty> {
+  const holds = (path: ConfigPath) => held.some(body => holdsAt(body, saved, path))
+  const set = (path: ConfigPath) => held.some(body => getAt(body, path) !== undefined)
+  const all = (properties: Record<string, SchemaProperty>, path: ConfigPath): Record<string, SchemaProperty> =>
+    Object.fromEntries(Object.entries(properties).flatMap(([key, child]) => {
+      const kept = taken(child, [...path, key])
+      return kept ? [[key, kept]] : []
+    }))
+  const taken = (schema: SchemaProperty, path: ConfigPath): SchemaProperty | null => {
+    if (schema.type === 'object' && schema.properties) {
+      const properties = all(schema.properties, path)
+      if (Object.keys(properties).length > 0) return { ...schema, properties }
+      return set(path) ? schema : null
+    }
+    if (schema.type === 'array' && schema.items?.properties) {
+      const entries = [...held, saved].flatMap(body => {
+        const list = getAt(body, path)
+        return Array.isArray(list) ? list : []
+      })
+      const properties = Object.fromEntries(Object.entries(schema.items.properties).filter(([key, field]) =>
+        key === 'id' || !field['x-no-device'] || entries.some(entry => hasAt(entry, [key]))))
+      if (Object.keys(properties).some(key => key !== 'id')) return { ...schema, items: { ...schema.items, properties } }
+      return set(path) ? schema : null
+    }
+    return !schema['x-no-device'] || holds(path) ? schema : null
+  }
+  return all(sections, [])
+}
+
+// countSettings is how many fields the sections offer. The id of a list entry names the entry and is
+// no setting.
+export function countSettings(sections: Record<string, SchemaProperty>): number {
+  const count = (schema: SchemaProperty): number => {
+    if (schema.type === 'object' && schema.properties) return countSettings(schema.properties)
+    if (schema.type === 'array' && schema.items?.properties) {
+      const { id: _id, ...fields } = schema.items.properties
+      return countSettings(fields)
+    }
+    return 1
+  }
+  return Object.values(sections).reduce((sum, schema) => sum + count(schema), 0)
 }
 
 // IPV4 is four decimal parts of 0 to 255 with no leading zero, as Go's netip.ParseAddr reads one.

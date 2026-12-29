@@ -178,7 +178,7 @@ func TestConfigSchemaOfATemplateNamesTheTypesThatCannotTakeASetting(t *testing.T
 	for _, scope := range []string{"global", "group"} {
 		code, data := getSchema(t, handler, "?scope="+scope)
 		require.Equal(t, http.StatusOK, code)
-		assert.Equal(t, map[string]interface{}{"devices": 4.0, "unknown": 1.0}, data["x-type-check"], scope)
+		assert.Equal(t, map[string]interface{}{"devices": 4.0, "unknown": 1.0, "unread": 3.0}, data["x-type-check"], scope)
 		section := data["properties"].(map[string]interface{})["power_metering"].(map[string]interface{})
 		assert.Equal(t, []interface{}{
 			map[string]interface{}{"device_type": "SHIX3-1", "name": "Shelly i3", "devices": 2.0},
@@ -206,7 +206,7 @@ func TestConfigSchemaOfATemplateCountsAGen2DeviceWithoutAModelAsUnknown(t *testi
 
 	code, data := getSchema(t, handler, "?scope=global")
 	require.Equal(t, http.StatusOK, code)
-	assert.Equal(t, map[string]interface{}{"devices": 1.0, "unknown": 1.0}, data["x-type-check"])
+	assert.Equal(t, map[string]interface{}{"devices": 1.0, "unknown": 1.0, "unread": 0.0}, data["x-type-check"])
 	body, err := json.Marshal(data)
 	require.NoError(t, err)
 	assert.NotContains(t, string(body), "x-not-on")

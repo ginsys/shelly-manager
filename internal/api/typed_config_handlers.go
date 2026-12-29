@@ -361,7 +361,8 @@ func (h *Handler) ConvertTypedToRaw(w http.ResponseWriter, r *http.Request) {
 }
 
 // templateSchemaForDevices is the schema of a global or group template, with a note at each setting
-// that the type of a stored device cannot take. Model and generation are the ones apply would use.
+// that the type or the firmware of a stored device cannot take, and a mark on each that no stored
+// device can take. Model and generation are the ones apply would use.
 func (h *Handler) templateSchemaForDevices() (map[string]interface{}, error) {
 	devices, err := h.DB.GetDevices()
 	if err != nil {
@@ -378,9 +379,12 @@ func (h *Handler) templateSchemaForDevices() (map[string]interface{}, error) {
 			model = ""
 		}
 		fit[i] = configuration.FitDevice{
-			ID: devices[i].ID, Model: model,
+			ID: devices[i].ID, Name: devices[i].Name, Model: model,
 			Generation: generation, SettingsUnreadable: settingsErr != nil,
 		}
+	}
+	if err := h.withReadings(fit); err != nil {
+		return nil, err
 	}
 	schema := configuration.GetTemplateConfigurationSchema()
 	configuration.AnnotateNotOn(schema, fit)

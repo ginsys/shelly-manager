@@ -24,6 +24,22 @@ func CheckConfigKeys(raw []byte) []FieldError {
 	return errs
 }
 
+// unknownSettings says which names of a stored template no setting has, in words that follow "the
+// template" or "It"; it is empty for none. encoding/json drops such a name, so a send never writes
+// it. A name in another case is applied and is not among them.
+func unknownSettings(raw []byte) string {
+	var names []string
+	for _, e := range CheckConfigKeys(raw) {
+		if strings.HasPrefix(e.Message, "Unknown key ") && !strings.Contains(e.Message, "; the key is ") {
+			names = append(names, e.Path)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return "holds settings Shelly Manager does not know: " + strings.Join(names, ", ")
+}
+
 // CheckRequestKeys checks the top-level keys of a raw request body against the fields of the
 // request type. It refuses a repeated key and a key that differs from a field only in case. A
 // key that matches no field is left alone, as the typed decoder leaves it. It does not look

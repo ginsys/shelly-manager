@@ -50,7 +50,8 @@ func TestNotOn_AFieldOneTypeLacksNamesItWithItsDevices(t *testing.T) {
 	if got := notes["power_metering"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("power_metering: got %v, want %v", got, want)
 	}
-	if check != (TypeCheck{Devices: 3}) {
+	// None of the three has a stored reading.
+	if check != (TypeCheck{Devices: 3, Unread: 3}) {
 		t.Errorf("type check: got %+v", check)
 	}
 	// Both types take the broker address.

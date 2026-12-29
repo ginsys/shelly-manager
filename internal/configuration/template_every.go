@@ -53,6 +53,9 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 	if json.Unmarshal(template.Config, &config) != nil {
 		return failed("the template cannot be read")
 	}
+	if unknown := unknownSettings(template.Config); unknown != "" {
+		return failed("the template " + unknown)
+	}
 	// What a send to a device with only this template would check.
 	raw, err := s.desiredFromLayers([]ConfigLayer{{Name: template.Name, Config: &config}})
 	if err != nil {

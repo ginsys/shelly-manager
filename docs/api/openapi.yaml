@@ -148,6 +148,13 @@ components:
             model that does not use it, what apply refuses today.
           items:
             $ref: '#/components/schemas/TemplateFitSetting'
+        older_firmware:
+          type: array
+          items:
+            type: string
+          description: >-
+            Names of the template's settings that the device's firmware lacks, by its stored
+            reading. A send leaves them out. No refusal. First generation only
         check_failed:
           type: string
           description: "Why the check did not run: a stored record cannot be read, or the check itself failed"
@@ -3531,6 +3538,9 @@ paths:
                                 type: integer
                               unknown:
                                 type: integer
+                              unread:
+                                type: integer
+                                description: First generation devices with no stored reading of their settings
                           properties:
                             type: object
                             description: >-
@@ -3539,7 +3549,9 @@ paths:
                               use cannot take it. A Gen2 type is judged by what apply writes on the
                               generation, not by the parts of the model. A section or list a type cannot
                               take carries it once; for devices of one generation, nothing below names that
-                              type again.
+                              type again. An entry with older_firmware (device names) counts devices of a
+                              type that takes the path and whose firmware lacks the setting. A field that no
+                              known device can take, by type or firmware, carries x-no-device.
                             additionalProperties: true
 
   /api/v1/config/template-fit:

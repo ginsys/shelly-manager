@@ -128,7 +128,7 @@ describe('ConfigEditor notes on settings a device type cannot take', () => {
   it('says once what the note means, and how many devices are not counted', async () => {
     const wrapper = await open(template)
     expect(wrapper.get('[data-testid="type-check"]').text()).toBe(
-      '"Not on" names the device types you have that cannot take a setting. Apply can still refuse a value, or a setting on one device.',
+      '"Not on" names the devices you have that cannot take a setting: a device type, or a device with older firmware. Apply can still refuse a value, or a setting on one device.',
     )
     expect(wrapper.get('[data-testid="type-check-unknown"]').text()).toBe(
       '1 device is not counted: Shelly Manager does not know what its type can take.',
