@@ -339,8 +339,9 @@ need the list. A second-generation device is asked only itself.
 Nothing is sent where the device has another version by then, or where the offer you agreed to is gone: the
 device's own, or the one in Shelly's list.
 
-After a request that was sent, or may have been, the page reads the device every 5 seconds, for about 5 minutes.
-Only the version the device reports says how the update ended:
+Where the update may have started, the page follows it for up to about 5 minutes and waits 5 seconds before each read of the
+device. It does not follow a request that the device refused, such as for its login. Only the version the device
+reports says how the update ended:
 
 - **Updated to …**: the device reports another version and no longer says that it is updating. Its settings are read
   again.
