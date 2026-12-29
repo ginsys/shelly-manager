@@ -281,8 +281,9 @@ func (s *ShellyService) scan(ctx context.Context, networks []string, timeout tim
 }
 
 // storeDiscovered stores one discovered device and returns it, or nil when it cannot be stored.
-// initialName names the device when this call creates it; a known device keeps its name.
-func (s *ShellyService) storeDiscovered(sd discovery.ShellyDevice, initialName string) *DiscoveredDevice {
+// typedName names the device when this call creates it, and the discovered id when it is empty; a
+// known device keeps its name.
+func (s *ShellyService) storeDiscovered(sd discovery.ShellyDevice, typedName string) *DiscoveredDevice {
 	// Skip devices without MAC address (can't use as unique identifier)
 	if sd.MAC == "" {
 		s.logger.WithFields(map[string]any{
@@ -300,6 +301,10 @@ func (s *ShellyService) storeDiscovered(sd discovery.ShellyDevice, initialName s
 		Firmware: sd.Version,
 		Status:   "online",
 		LastSeen: sd.Discovered,
+	}
+	initialName := typedName
+	if initialName == "" {
+		initialName, update.NamedBySearch = sd.ID, true
 	}
 
 	// The address the device had, which the upsert replaces. An error leaves it unknown.
@@ -363,9 +368,6 @@ func (s *ShellyService) DiscoverHost(ip, name string) (*DiscoveredDevice, error)
 	}
 	if sd == nil {
 		return nil, nil
-	}
-	if name == "" {
-		name = sd.ID
 	}
 	return s.storeDiscovered(*sd, name), nil
 }

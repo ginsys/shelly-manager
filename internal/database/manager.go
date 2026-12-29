@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -389,17 +391,9 @@ var ErrDeviceVersionChanged = errors.New("the device row changed since it was re
 // model and needs no entry.
 var deviceConfigColumns = []string{"template_ids", "overrides", "desired_config", "config_applied"}
 
-// NextDeviceVersion is the updated_at that a write of a device stores over the stored one: the clock,
-// but at least a millisecond past stored. MySQL counts changed rows and keeps milliseconds, so a
-// write inside the stored millisecond would count zero rows and look like a conflict, and would leave
-// a PUT that read the older row passing its version check. Every writer that moves the version uses
-// it (ginsys/shelly-manager#580).
+// NextDeviceVersion is configuration.NextDeviceVersion for the writers here and above.
 func NextDeviceVersion(stored time.Time) time.Time {
-	next := time.Now()
-	if min := stored.Add(time.Millisecond); next.Before(min) {
-		return min
-	}
-	return next
+	return configuration.NextDeviceVersion(stored)
 }
 
 // UpdateDeviceIfVersion is the save of the device PUT. It writes the columns of the device that the
@@ -418,18 +412,27 @@ func (m *Manager) UpdateDeviceIfVersion(device *Device, version time.Time, omit 
 	device.UpdatedAt = next
 	db := m.GetDB().Session(&gorm.Session{NowFunc: func() time.Time { return next }})
 	omitted := append(append([]string{}, deviceConfigColumns...), omit...)
-	result := db.Model(device).Where("updated_at = ?", version).Select("*").Omit(omitted...).Updates(device)
-	if result.Error != nil {
+	var saved int64
+	err := provider.RepeatTransaction(db, func(tx *gorm.DB) error {
+		result := tx.Model(device).Where("updated_at = ?", version).Select("*").Omit(omitted...).Updates(device)
+		saved = result.RowsAffected
+		if result.Error != nil || saved == 0 || slices.Contains(omit, "name") {
+			return result.Error
+		}
+		// A name that the caller sends is a person's, also where it is the one a search gave.
+		return tx.Table("devices").Where("id = ?", device.ID).UpdateColumn("search_name", "").Error
+	})
+	if err != nil {
 		m.logger.WithFields(map[string]any{
 			"device_id": device.ID,
-			"error":     result.Error.Error(),
+			"error":     err.Error(),
 			"operation": "update-if-version",
 			"table":     "devices",
 			"component": "database",
 		}).Error("Database operation failed")
-		return result.Error
+		return err
 	}
-	if result.RowsAffected > 0 {
+	if saved > 0 {
 		return nil
 	}
 	// The UPDATE always sets a new updated_at, so a matched row counts as changed on every driver.
@@ -825,6 +828,10 @@ func upsertDiscovered(tx *gorm.DB, mac string, update DiscoveryUpdate, initialNa
 				Status:   update.Status,
 				LastSeen: update.LastSeen,
 				Settings: "{}",
+			}
+			// The column holds 255 characters. A longer name is kept as a name, without the mark.
+			if update.NamedBySearch && utf8.RuneCountInString(initialName) <= 255 {
+				stored.SearchName = initialName
 			}
 			created, err = true, tx.Create(&stored).Error
 		}

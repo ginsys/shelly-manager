@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gorilla/mux"
 	"gorm.io/gorm"
@@ -468,6 +469,20 @@ func listedForComparison(devices []database.Device) []configuration.ListedDevice
 // repeat the address.
 const badDeviceAddress = "ip must be an IPv4 address, a host name or a bracketed IPv6 address, each with an optional :port"
 
+// descriptionLimit is the most characters a description of a device can have.
+const descriptionLimit = 500
+
+// badDescription says why a description cannot be stored, or nothing where it can.
+func badDescription(text string) string {
+	if utf8.RuneCountInString(text) > descriptionLimit {
+		return fmt.Sprintf("The description can be at most %d characters.", descriptionLimit)
+	}
+	if strings.ContainsRune(text, 0) {
+		return "The description must not contain a NUL character."
+	}
+	return ""
+}
+
 // AddDevice handles POST /api/v1/devices
 func (h *Handler) AddDevice(w http.ResponseWriter, r *http.Request) {
 	var device database.Device
@@ -495,8 +510,14 @@ func (h *Handler) AddDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Nothing was sent to a device that is only being added.
+	if bad := badDescription(device.Description); bad != "" {
+		h.responseWriter().WriteValidationError(w, r, bad)
+		return
+	}
+
+	// Nothing was sent to a device that is only being added, and nothing was read from it.
 	device.ConfigApplied = false
+	device.Hostname = ""
 
 	// A device that nothing has seen yet is dated by the add, as an import dates a new one. MySQL
 	// rejects a zero datetime with error 1292 (ginsys/shelly-manager#957).
@@ -568,15 +589,16 @@ func (f *sentField) UnmarshalJSON(data []byte) error {
 // sentDeviceFields are the fields of a device that a PUT writes, under the JSON names of
 // database.Device.
 type sentDeviceFields struct {
-	IP        sentField `json:"ip"`
-	MAC       sentField `json:"mac"`
-	Type      sentField `json:"type"`
-	Name      sentField `json:"name"`
-	Firmware  sentField `json:"firmware"`
-	Status    sentField `json:"status"`
-	LastSeen  sentField `json:"last_seen"`
-	Settings  sentField `json:"settings"`
-	CreatedAt sentField `json:"created_at"`
+	IP          sentField `json:"ip"`
+	MAC         sentField `json:"mac"`
+	Type        sentField `json:"type"`
+	Name        sentField `json:"name"`
+	Description sentField `json:"description"`
+	Firmware    sentField `json:"firmware"`
+	Status      sentField `json:"status"`
+	LastSeen    sentField `json:"last_seen"`
+	Settings    sentField `json:"settings"`
+	CreatedAt   sentField `json:"created_at"`
 }
 
 // unsent names the columns of the fields that the body does not send.
@@ -586,7 +608,7 @@ func (f sentDeviceFields) unsent() []string {
 		column string
 		sent   sentField
 	}{
-		{"ip", f.IP}, {"mac", f.MAC}, {"type", f.Type}, {"name", f.Name}, {"firmware", f.Firmware},
+		{"ip", f.IP}, {"mac", f.MAC}, {"type", f.Type}, {"name", f.Name}, {"description", f.Description}, {"firmware", f.Firmware},
 		{"status", f.Status}, {"last_seen", f.LastSeen}, {"settings", f.Settings}, {"created_at", f.CreatedAt},
 	} {
 		if !field.sent {
@@ -654,6 +676,13 @@ func (h *Handler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
 		return
+	}
+
+	if sent.Description {
+		if bad := badDescription(updatedDevice.Description); bad != "" {
+			h.responseWriter().WriteValidationError(w, r, bad)
+			return
+		}
 	}
 
 	// A zero last_seen keeps the stored one. It is not written at all: a status read can land right

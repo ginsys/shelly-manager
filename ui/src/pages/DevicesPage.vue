@@ -56,7 +56,7 @@
         class="search"
         :value="store.search"
         type="text"
-        placeholder="Search (name, IP, MAC, type)"
+        placeholder="Search (name, host name, description, IP, MAC, type)"
         data-testid="device-search"
         @input="store.setSearch(($event.target as HTMLInputElement).value)"
       />
@@ -170,6 +170,7 @@
             </td>
             <td v-if="store.visibleColumns.name">
               <router-link :to="`/devices/${d.id}`" class="rowlink" data-testid="device-link">{{ d.name || '-' }}</router-link>
+              <div v-if="d.hostname && d.hostname !== d.name" class="hostname" data-testid="device-hostname">{{ d.hostname }}</div>
             </td>
             <td v-if="store.visibleColumns.ip" class="nowrap">{{ d.ip || 'Not known' }}</td>
             <td v-if="store.visibleColumns.mac" class="mono nowrap">{{ d.mac }}</td>
@@ -481,7 +482,8 @@ async function handleControl(id: number, action: string) {
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .title { font-size: 20px; margin: 0; }
 .spacer { flex: 1; }
-.search { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; min-width: 260px; }
+.search { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; min-width: 360px; }
+.hostname { color: #64748b; font-size: 12px; }
 .select { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
 .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; overflow-x: auto; }
 .nowrap { white-space: nowrap; }

@@ -651,6 +651,18 @@ components:
           example: SHSW-1
         name:
           type: string
+          description: >-
+            A device that a search added gets its first host name as its name, once, unless a name
+            was saved before that.
+        hostname:
+          type: string
+          readOnly: true
+          description: >-
+            The host name of the last reading of the device that held one. Empty before that.
+        description:
+          type: string
+          maxLength: 500
+          description: What a person typed about the device. It is not sent to the device.
         firmware:
           type: string
         status:
@@ -689,6 +701,10 @@ components:
           type: string
         name:
           type: string
+        description:
+          type: string
+          maxLength: 500
+          description: Without NUL characters.
         firmware:
           type: string
         settings:
@@ -715,6 +731,10 @@ components:
           type: [string, 'null']
         name:
           type: [string, 'null']
+        description:
+          type: [string, 'null']
+          maxLength: 500
+          description: Without NUL characters.
         firmware:
           type: [string, 'null']
         status:
@@ -2040,8 +2060,9 @@ paths:
         /api/v1/devices/{id}/overrides/new, and config_applied with
         POST /api/v1/devices/{id}/config/new/apply. desired_config is derived from the templates and
         overrides (read it with GET /api/v1/devices/{id}/desired-config). Only the fields that the body
-        sends are written: one that it leaves out, or sends as null (ip, mac, type, name, firmware,
-        status, last_seen, settings, created_at), keeps what the record holds at the save, whoever
+        sends are written: one that it leaves out, or sends as null (ip, mac, type, name,
+        description, firmware, status, last_seen, settings, created_at), keeps what the record holds
+        at the save, whoever
         wrote it; a field that it sends, also as an empty text, is taken as sent (for settings and
         the two times, see DeviceUpdate). A changed ip must be an address as POST /api/v1/devices takes it; an unchanged
         ip is not checked.

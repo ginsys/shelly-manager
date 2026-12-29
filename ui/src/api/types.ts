@@ -48,6 +48,9 @@ export interface Device {
   mac: string
   type: string
   name: string
+  // The host name of the last reading that held one, and what a person typed about the device.
+  hostname?: string
+  description?: string
   firmware: string
   status: string
   last_seen: string

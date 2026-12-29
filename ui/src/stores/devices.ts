@@ -132,6 +132,8 @@ export const useDevicesStore = defineStore('devices', {
       return items.filter(d => {
         return (
           d.name?.toLowerCase().includes(s) ||
+          d.hostname?.toLowerCase().includes(s) ||
+          d.description?.toLowerCase().includes(s) ||
           d.ip?.toLowerCase().includes(s) ||
           d.mac?.toLowerCase().includes(s) ||
           (mac !== '' && bare(d.mac?.toLowerCase() ?? '').includes(mac)) ||
