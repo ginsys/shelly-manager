@@ -141,7 +141,7 @@ func SaveDeviceSearch(db *gorm.DB, search *DeviceSearch, now time.Time) (bool, e
 // comes first and holds it until both are written, so no other run takes it in between.
 func SaveLastCheck(db *gorm.DB, check *DeviceSearch, now time.Time) (bool, error) {
 	own := false
-	err := db.Transaction(func(tx *gorm.DB) error {
+	err := provider.RepeatTransaction(db, func(tx *gorm.DB) error {
 		var err error
 		if own, err = SaveDeviceSearch(tx, check, now); err != nil || !own {
 			return err
