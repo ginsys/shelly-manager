@@ -1,0 +1,168 @@
+package database
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
+
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/logging"
+)
+
+// ErrNewerDatabase reports that the database holds an upgrade step this server does not know, so a
+// copy made here would lack what that step added.
+var ErrNewerDatabase = errors.New("the database is of a newer version than this server")
+
+// CopyToSQLite makes a new SQLite database at path that holds what the database db holds, and returns
+// it open. The caller closes it. The tables are those of the models, built by our own upgrade, and
+// every column of a model is copied as it is stored: no model hook, serializer or default changes a
+// value. Stored exports are left out: they are copies, and can be large.
+//
+// The rows are read in one transaction, so the copy holds one moment of the database, and it takes no
+// lock that stops a server from going on.
+func CopyToSQLite(ctx context.Context, db *gorm.DB, path string, logger *logging.Logger) (*Manager, error) {
+	copied, err := NewManagerKeepingRestore(provider.DatabaseConfig{
+		Provider: "sqlite", DSN: path, LogLevel: "silent",
+		// Rows are written table by table, as the source holds them.
+		Options: map[string]string{"foreign_keys": "OFF"},
+	}, logger)
+	if err != nil {
+		return nil, fmt.Errorf("make an empty database: %w", err)
+	}
+	reached("copy upgraded", copied.GetDB())
+	if err = copyRows(ctx, db.WithContext(ctx), copied.GetDB().WithContext(ctx)); err != nil {
+		_ = copied.Close()
+		if errors.Is(err, ErrNewerDatabase) {
+			return nil, ErrNewerDatabase
+		}
+		return nil, provider.SealOperationError(err)
+	}
+	return copied, nil
+}
+
+func copyRows(ctx context.Context, from, to *gorm.DB) error {
+	var options []*sql.TxOptions
+	if from.Name() != "sqlite" {
+		options = append(options, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	}
+	err := from.Transaction(func(read *gorm.DB) error {
+		// The first read fixes the moment.
+		if err := knownSteps(read); err != nil {
+			return err
+		}
+		return to.Transaction(func(write *gorm.DB) error {
+			for _, model := range baseModels() {
+				if err := copyTable(read, write, model); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}, options...)
+	if err != nil {
+		return err
+	}
+	// Asked again after the transaction: a step that rewrites a table during the copy can leave it
+	// empty for the transaction (PostgreSQL).
+	return knownSteps(from.WithContext(ctx))
+}
+
+// knownSteps refuses a database whose record of upgrade steps is not the one this server makes.
+func knownSteps(db *gorm.DB) error {
+	var found []int
+	if err := db.Raw("SELECT number FROM schema_steps ORDER BY number").Scan(&found).Error; err != nil {
+		return fmt.Errorf("read the finished upgrade steps: %w", err)
+	}
+	var known []int
+	for _, step := range upgradeSteps() {
+		known = append(known, step.number)
+	}
+	if !slices.Equal(found, known) {
+		return ErrNewerDatabase
+	}
+	return nil
+}
+
+// copyTable replaces the rows of the model's table in to, where an upgrade step may have written
+// some, by those in from. ExportContent's table stays empty.
+func copyTable(from, to *gorm.DB, model any) error {
+	statement := &gorm.Statement{DB: from}
+	if err := statement.Parse(model); err != nil {
+		return err
+	}
+	table := statement.Schema.Table
+	quoted := to.Statement.Quote(table)
+	if err := to.Exec("DELETE FROM " + quoted).Error; err != nil {
+		return fmt.Errorf("empty %s: %w", table, err)
+	}
+	if _, stored := model.(*ExportContent); stored {
+		return nil
+	}
+
+	names := statement.Schema.DBNames
+	columns := make([]clause.Column, len(names))
+	targets := make([]string, len(names))
+	for i, name := range names {
+		columns[i] = clause.Column{Name: name}
+		targets[i] = to.Statement.Quote(name)
+	}
+	insert := "INSERT INTO " + quoted + " (" + strings.Join(targets, ",") + ") VALUES (" +
+		strings.TrimSuffix(strings.Repeat("?,", len(names)), ",") + ")"
+
+	rows, err := from.Table(table).Clauses(clause.Select{Columns: columns}).Rows()
+	if err != nil {
+		return fmt.Errorf("read %s: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+	values := make([]any, len(names))
+	pointers := make([]any, len(names))
+	for i := range values {
+		pointers[i] = &values[i]
+	}
+	for rows.Next() {
+		if err := rows.Scan(pointers...); err != nil {
+			return fmt.Errorf("read %s: %w", table, err)
+		}
+		for i, name := range names {
+			values[i] = asSQLiteStores(statement.Schema.FieldsByDBName[name], values[i])
+		}
+		if err := to.Exec(insert, values...).Error; err != nil {
+			return fmt.Errorf("write %s: %w", table, err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("read %s: %w", table, err)
+	}
+	reached("copied table", from)
+	return nil
+}
+
+// asSQLiteStores gives a value the type that a SQLite installation's own write of the field has. The
+// drivers differ: one returns a text as bytes, and a time in its own zone.
+func asSQLiteStores(field *schema.Field, value any) any {
+	// Raw bytes are stored as bytes, except by the json serializer, which writes a text.
+	bytes := field.IndirectFieldType.Kind() == reflect.Slice && field.IndirectFieldType.Elem().Kind() == reflect.Uint8 &&
+		field.TagSettings["SERIALIZER"] != "json"
+	switch v := value.(type) {
+	case []byte:
+		if !bytes {
+			return string(v)
+		}
+	case string:
+		if bytes {
+			return []byte(v)
+		}
+	case time.Time:
+		return v.Local()
+	}
+	return value
+}

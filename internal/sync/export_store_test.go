@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
@@ -185,6 +186,64 @@ func TestExportAndStore_AboveTheLimitWithoutAFile(t *testing.T) {
 	assert.False(t, record.Success)
 	assert.Empty(t, record.FilePath)
 	assertCounts(t, manager, result.ExportID, 1, 0)
+}
+
+// The next temporary export removes what a killed process left, an hour later at the earliest, and
+// only directories that this program names. A link is not followed.
+func TestExportAndStore_RemovesLeftoversOfAKilledProcess(t *testing.T) {
+	engine, _, root := testEngine(t, &writerPlugin{size: 100})
+	outside := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "kept"), nil, 0o600))
+	old := time.Now().Add(-2 * time.Hour)
+	for _, name := range []string{".export-123", ".export-456", ".export-mine", "export-789"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(root, name, ".backup-copy-1"), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(root, name, ".backup-copy-1", "shelly.db"), nil, 0o600))
+	}
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, ".export-1000")))
+	require.NoError(t, os.Chtimes(outside, old, old))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".export-111"), nil, 0o600))
+	for _, name := range []string{".export-111", ".export-123", ".export-mine", "export-789"} {
+		require.NoError(t, os.Chtimes(filepath.Join(root, name), old, old))
+	}
+
+	storedExport(t, engine, "")
+
+	left, err := os.ReadDir(root)
+	require.NoError(t, err)
+	names := make([]string, len(left))
+	for i, entry := range left {
+		names[i] = entry.Name()
+	}
+	assert.ElementsMatch(t, []string{".export-1000", ".export-111", ".export-456", ".export-mine", "export-789"}, names)
+	assert.FileExists(t, filepath.Join(outside, "kept"))
+}
+
+// noOwnFile is a database manager whose provider makes no backup file itself, as PostgreSQL's.
+type noOwnFile struct{ *database.Manager }
+
+func (m noOwnFile) GetProvider() provider.DatabaseProvider {
+	return struct{ provider.DatabaseProvider }{m.Manager.GetProvider()}
+}
+
+// A copy above the size the database keeps says what the person can do.
+func TestExportAndStore_ACopyAboveTheLimitSaysWhatToDo(t *testing.T) {
+	manager, cleanup := testutil.TestDatabase(t)
+	t.Cleanup(cleanup)
+	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
+	require.NoError(t, err)
+	engine := NewSyncEngine(noOwnFile{manager}, logger)
+	engine.SetExportBaseDir(t.TempDir())
+	engine.storeLimit = 1024
+	plugin := &writerPlugin{size: 4096}
+	plugin.name, plugin.formats = "backup", []string{"txt"}
+	require.NoError(t, engine.RegisterPlugin(plugin))
+	request := writerRequest("kept")
+	request.PluginName = "backup"
+
+	_, err = engine.ExportAndStore(context.Background(), request, "test")
+
+	require.ErrorIs(t, err, ErrExportTooLarge)
+	assert.Contains(t, err.Error(), "Use Gzip compression, or a backup of the database itself, made by whoever runs it")
 }
 
 // A plugin that names a path and writes under no export directory is recorded as before.

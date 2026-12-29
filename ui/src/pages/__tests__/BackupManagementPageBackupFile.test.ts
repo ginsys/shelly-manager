@@ -1,0 +1,99 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+
+// The client is mocked and the export module is not, so the real calls run (ginsys/shelly-manager#1114).
+vi.mock('@/api/client', () => ({
+  default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
+}))
+
+import api from '@/api/client'
+import BackupManagementPage from '../BackupManagementPage.vue'
+
+const backup = {
+  id: 1,
+  backup_id: 'b1',
+  name: 'nightly',
+  format: 'sqlite',
+  device_count: 3,
+  encrypted: false,
+  success: true,
+  created_at: '2026-12-01T10:00:00Z',
+}
+
+async function page(database: string) {
+  vi.mocked(api.get as any).mockImplementation((path: string) => {
+    if (path === '/version') {
+      return Promise.resolve({ data: { success: true, data: { database_provider_name: database } } })
+    }
+    if (path === '/export/backups') {
+      return Promise.resolve({ data: { success: true, data: { backups: [backup] }, meta: {} } })
+    }
+    if (path === '/import/restore') {
+      if (database !== 'SQLite') {
+        return Promise.reject(Object.assign(new Error('501'), { response: { status: 501 } }))
+      }
+    }
+    return Promise.resolve({ data: { success: true, data: {} } })
+  })
+  const wrapper = mount(BackupManagementPage)
+  await flushPromises()
+  return wrapper
+}
+
+const create = (wrapper: ReturnType<typeof mount>) =>
+  wrapper.get('#create-backup .primary-button').trigger('click')
+
+describe('the backup file on the backup page', () => {
+  beforeEach(() => {
+    vi.mocked(api.get as any).mockReset()
+    vi.mocked(api.post as any).mockReset()
+  })
+
+  it.each(['SQLite', 'PostgreSQL', 'MySQL'])('says what the file holds and how it comes back, on %s', async (database) => {
+    const wrapper = await page(database)
+    const other = database !== 'SQLite'
+
+    expect(wrapper.get('#create-backup select').text()).toContain('Backup file')
+    const notes = wrapper.get('[data-testid="backup-notes"]').text().replace(/\s+/g, ' ')
+    expect(notes).toContain('passwords included')
+    expect(notes).toContain('shelly-manager restore with the file on an installation that uses SQLite.')
+    expect(notes.includes('Putting it back on PostgreSQL or MySQL is not possible yet.')).toBe(other)
+    expect(notes.includes('made by whoever runs the database')).toBe(other)
+    expect(notes.includes('for 30 days, at most 50 exports')).toBe(other)
+    expect(wrapper.get('#create-backup').text().includes('Output Directory')).toBe(!other)
+    expect(wrapper.find('.restore-btn').exists()).toBe(!other)
+    // Without the button nothing can be checked, so the notice must not say so.
+    expect(wrapper.text()).not.toContain('can still be checked')
+    wrapper.unmount()
+  })
+
+  it('waits as long as the server does for the backup', async () => {
+    vi.mocked(api.post as any).mockResolvedValue({ data: { success: true, data: { backup_id: 'b2' } } })
+    const wrapper = await page('PostgreSQL')
+
+    await create(wrapper)
+    await flushPromises()
+
+    const [path, , options] = vi.mocked(api.post as any).mock.calls[0]
+    expect(path).toBe('/export/backup')
+    expect(options.timeout).toBeGreaterThan(5 * 60 * 1000)
+    wrapper.unmount()
+  })
+
+  it('shows the sentence of the server when the backup is not made', async () => {
+    const sentence = 'The backup file could not be made. The server log says why.'
+    vi.mocked(api.post as any).mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 500'), {
+        response: { status: 500, data: { success: false, error: { message: sentence } } },
+      }),
+    )
+    const wrapper = await page('PostgreSQL')
+
+    await create(wrapper)
+    await flushPromises()
+
+    expect(wrapper.get('.form-error').text()).toContain(sentence)
+    expect(wrapper.get('.form-error').text()).not.toContain('status code')
+    wrapper.unmount()
+  })
+})

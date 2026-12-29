@@ -1,0 +1,321 @@
+package database
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
+	"github.com/ginsys/shelly-manager/internal/notification"
+)
+
+// seededTime has no finer part than the milliseconds that MySQL keeps.
+var seededTime = time.Date(2025, 3, 4, 5, 6, 7, 123000000, time.UTC)
+
+// fill gives v a value that is not the zero value of its type, so a column that a copy drops shows.
+// A new column of a model gets one without a change here.
+func fill(v reflect.Value) {
+	switch {
+	case v.Type() == reflect.TypeOf(time.Time{}):
+		v.Set(reflect.ValueOf(seededTime))
+	case v.Type() == reflect.TypeOf(json.RawMessage{}):
+		v.SetBytes([]byte(`{"a":"é ' ?"}`))
+	default:
+		switch v.Kind() {
+		case reflect.String:
+			v.SetString(`{"a":"é ' ?"}`)
+		case reflect.Bool:
+			v.SetBool(true)
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			v.SetInt(7)
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+			v.SetUint(7)
+		case reflect.Float32, reflect.Float64:
+			v.SetFloat(1.5)
+		case reflect.Pointer:
+			v.Set(reflect.New(v.Type().Elem()))
+			fill(v.Elem())
+		case reflect.Slice:
+			v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+			fill(v.Index(0))
+		case reflect.Map:
+			key, value := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+			fill(key)
+			fill(value)
+			v.Set(reflect.MakeMap(v.Type()))
+			v.SetMapIndex(key, value)
+		case reflect.Struct:
+			for i := range v.NumField() {
+				if v.Type().Field(i).IsExported() {
+					fill(v.Field(i))
+				}
+			}
+		case reflect.Interface:
+			v.Set(reflect.ValueOf("v"))
+		}
+	}
+}
+
+// seed writes one row into the table of every model, each column with a value, and a second device
+// that holds NULL and empty texts. It writes as the program does, through the models.
+func seed(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	for _, model := range baseModels() {
+		statement := &gorm.Statement{DB: db}
+		require.NoError(t, statement.Parse(model))
+		row := reflect.New(reflect.TypeOf(model).Elem())
+		for _, field := range statement.Schema.Fields {
+			if field.DBName != "" {
+				fill(field.ReflectValueOf(context.Background(), row.Elem()))
+			}
+		}
+		require.NoError(t, db.Omit(clause.Associations).Create(row.Interface()).Error, statement.Schema.Table)
+		// The columns a create leaves out (gorm "->") are written by name.
+		for _, field := range statement.Schema.Fields {
+			if field.DBName != "" && !field.Creatable {
+				value := reflect.New(field.FieldType).Elem()
+				fill(value)
+				require.NoError(t, db.Exec("UPDATE "+statement.Schema.Table+" SET "+field.DBName+" = ?",
+					reflect.Indirect(value).Interface()).Error)
+			}
+		}
+	}
+	require.NoError(t, db.Exec("INSERT INTO devices (id, mac, name, settings, created_at, updated_at) VALUES (8, NULL, '', NULL, ?, ?)",
+		seededTime, seededTime).Error)
+}
+
+// tableContent reads every row of a table, each value in a form that does not depend on the driver.
+func tableContent(t *testing.T, db *gorm.DB, model any) (table string, rows []string) {
+	t.Helper()
+	statement := &gorm.Statement{DB: db}
+	require.NoError(t, statement.Parse(model))
+	columns := make([]clause.Column, len(statement.Schema.DBNames))
+	for i, name := range statement.Schema.DBNames {
+		columns[i] = clause.Column{Name: name}
+	}
+	result, err := db.Table(statement.Schema.Table).Clauses(clause.Select{Columns: columns}).Rows()
+	require.NoError(t, err)
+	defer func() { require.NoError(t, result.Close()) }()
+	for result.Next() {
+		values := make([]any, len(columns))
+		pointers := make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		require.NoError(t, result.Scan(pointers...))
+		parts := make([]string, len(values))
+		for i, value := range values {
+			field := statement.Schema.FieldsByDBName[columns[i].Name]
+			switch v := value.(type) {
+			case nil:
+				value = "NULL"
+			case []byte:
+				value = fmt.Sprintf("%q", v)
+			case string:
+				value = fmt.Sprintf("%q", v)
+			case time.Time:
+				value = v.UTC().Format(time.RFC3339Nano)
+			case bool:
+				value = map[bool]int{false: 0, true: 1}[v]
+			}
+			// A text column holds a number's digits as a text, never as a number.
+			parts[i] = fmt.Sprintf("%s=%v", field.DBName, value)
+		}
+		rows = append(rows, strings.Join(parts, " "))
+	}
+	require.NoError(t, result.Err())
+	sort.Strings(rows)
+	return statement.Schema.Table, rows
+}
+
+// columnTypes is the storage class of every column of a SQLite database's first rows.
+func columnTypes(t *testing.T, db *gorm.DB) map[string]string {
+	t.Helper()
+	types := map[string]string{}
+	for _, model := range baseModels() {
+		if _, ok := model.(*ExportContent); ok {
+			continue
+		}
+		statement := &gorm.Statement{DB: db}
+		require.NoError(t, statement.Parse(model))
+		for _, column := range statement.Schema.DBNames {
+			var found []string
+			require.NoError(t, db.Raw("SELECT typeof("+column+") FROM "+statement.Schema.Table+" ORDER BY 1").Scan(&found).Error)
+			types[statement.Schema.Table+"."+column] = strings.Join(found, ",")
+		}
+	}
+	return types
+}
+
+type copySource struct {
+	name string
+	open func(t *testing.T) provider.DatabaseConfig
+}
+
+func copySources() []copySource {
+	sources := []copySource{{name: "sqlite", open: func(t *testing.T) provider.DatabaseConfig {
+		return provider.DatabaseConfig{Provider: "sqlite", DSN: filepath.Join(t.TempDir(), "source.db")}
+	}}}
+	for _, target := range serverUpgradeTargets() {
+		sources = append(sources, copySource{name: target.name, open: target.open})
+	}
+	return sources
+}
+
+func copyOf(t *testing.T, db *gorm.DB) (*Manager, error) {
+	t.Helper()
+	copied, err := CopyToSQLite(context.Background(), db, filepath.Join(t.TempDir(), "copy.db"), testLogger(t))
+	if copied != nil {
+		t.Cleanup(func() { _ = copied.Close() })
+	}
+	return copied, err
+}
+
+// atPoint runs do once, the first time the copy reaches point.
+func atPoint(t *testing.T, point string, do func(db *gorm.DB)) {
+	t.Helper()
+	t.Cleanup(func() { upgradeHook = nil })
+	done := false
+	upgradeHook = func(at string, db *gorm.DB) {
+		if at == point && !done {
+			done = true
+			do(db)
+		}
+	}
+}
+
+func TestCopyToSQLite_EveryTableAndColumn(t *testing.T) {
+	native := openServer(t, copySources()[0].open(t)).GetDB()
+	seed(t, native)
+	wantTypes := columnTypes(t, native)
+
+	for _, source := range copySources() {
+		t.Run(source.name, func(t *testing.T) {
+			db := openServer(t, source.open(t)).GetDB()
+			seed(t, db)
+			copied, err := copyOf(t, db)
+			require.NoError(t, err)
+
+			for _, model := range baseModels() {
+				table, want := tableContent(t, db, model)
+				_, got := tableContent(t, copied.GetDB(), model)
+				require.NotEmpty(t, want, table)
+				if table == "export_contents" {
+					assert.Empty(t, got, "stored exports are copies and are left out")
+					continue
+				}
+				assert.Equal(t, want, got, table)
+			}
+			assert.Equal(t, wantTypes, columnTypes(t, copied.GetDB()))
+
+			have, err := db.Migrator().GetTables()
+			require.NoError(t, err)
+			tables, err := copied.GetDB().Migrator().GetTables()
+			require.NoError(t, err)
+			assert.Subset(t, append(have, "sqlite_sequence"), tables)
+			var running int64
+			require.NoError(t, copied.GetDB().Table("running_servers").Count(&running).Error)
+			assert.Zero(t, running)
+
+			// The restore of a SQLite installation takes the file, and a server on it answers.
+			file := filepath.Join(t.TempDir(), "backup.sqlite")
+			out, err := os.Create(file)
+			require.NoError(t, err)
+			backups, ok := copied.GetProvider().(provider.BackupProvider)
+			require.True(t, ok)
+			_, err = backups.CreateBackup(context.Background(), provider.BackupConfig{BackupPath: file, Output: out})
+			require.NoError(t, err)
+			require.NoError(t, out.Close())
+			live := filepath.Join(t.TempDir(), "shelly.db")
+			require.NoError(t, restore.Stage(context.Background(), live, file, "copy", false))
+			require.True(t, restore.ApplyPending(live, testLogger(t)))
+			restored := openServer(t, provider.DatabaseConfig{Provider: "sqlite", DSN: live})
+			for _, model := range []any{&Device{}, &ConfigTemplate{}, &notification.NotificationChannel{}} {
+				table, want := tableContent(t, db, model)
+				_, got := tableContent(t, restored.GetDB(), model)
+				assert.Equal(t, want, got, table)
+			}
+		})
+	}
+}
+
+func TestCopyToSQLite_HoldsOneMoment(t *testing.T) {
+	for _, source := range copySources() {
+		t.Run(source.name, func(t *testing.T) {
+			cfg := source.open(t)
+			db := openServer(t, cfg).GetDB()
+			seed(t, db)
+			other := openTarget(t, cfg)
+			wrote := false
+			atPoint(t, "copied table", func(*gorm.DB) {
+				// The last table that is copied, written while the first is done.
+				require.NoError(t, other.Exec("UPDATE base_templates SET template_id = 99").Error)
+				require.NoError(t, other.Exec("DELETE FROM drift_trends").Error)
+				wrote = true
+			})
+
+			copied, err := copyOf(t, db)
+			require.NoError(t, err)
+			require.True(t, wrote)
+			var trends, template int64
+			require.NoError(t, copied.GetDB().Table("drift_trends").Count(&trends).Error)
+			assert.Equal(t, int64(1), trends)
+			require.NoError(t, copied.GetDB().Table("base_templates").Select("template_id").Scan(&template).Error)
+			assert.Equal(t, int64(7), template)
+		})
+	}
+}
+
+// A step may write a row into the new file; the copy holds the source's rows, not that one.
+func TestCopyToSQLite_ReplacesRowsOfTheUpgrade(t *testing.T) {
+	db := openServer(t, copySources()[0].open(t)).GetDB()
+	require.NoError(t, db.Create(&WebSocketKey{Hash: "switch", ExpiresAt: 2}).Error)
+	atPoint(t, "copy upgraded", func(fresh *gorm.DB) {
+		require.NoError(t, fresh.Create(&WebSocketKey{Hash: "switch", ExpiresAt: 1}).Error)
+		require.NoError(t, fresh.Create(&WebSocketKey{Hash: "of the new file", ExpiresAt: 1}).Error)
+	})
+
+	copied, err := copyOf(t, db)
+	require.NoError(t, err)
+	_, want := tableContent(t, db, &WebSocketKey{})
+	_, got := tableContent(t, copied.GetDB(), &WebSocketKey{})
+	assert.Equal(t, want, got)
+}
+
+// A database that a newer server has upgraded holds what this server does not copy.
+func TestCopyToSQLite_RefusesANewerDatabase(t *testing.T) {
+	const newer = "INSERT INTO schema_steps (number, name, finished_at) VALUES (999, 'later', 0)"
+	for _, source := range copySources() {
+		for _, moment := range []string{"before the copy", "during the copy"} {
+			t.Run(source.name+"/"+moment, func(t *testing.T) {
+				cfg := source.open(t)
+				db := openServer(t, cfg).GetDB()
+				seed(t, db)
+				other := openTarget(t, cfg)
+				upgrade := func(*gorm.DB) { require.NoError(t, other.Exec(newer).Error) }
+				if moment == "before the copy" {
+					upgrade(nil)
+				} else {
+					atPoint(t, "copied table", upgrade)
+				}
+
+				copied, err := copyOf(t, db)
+				require.ErrorIs(t, err, ErrNewerDatabase)
+				assert.Nil(t, copied)
+			})
+		}
+	}
+}

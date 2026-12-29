@@ -329,7 +329,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
   the file's presence and size only), then staged (`POST /import/restore`); the server applies a
   staged restore at its next start. The page shows the staged restore with Cancel (`DELETE`) and the
   last result (`GET /import/restore`); a 501 on a database that is not SQLite keeps the check and
-  withholds staging (ginsys/shelly-manager#748). Export to the device was retired in favour of apply (ginsys/shelly-manager#604).
+  withholds staging (ginsys/shelly-manager#748). With PostgreSQL or MySQL the list has no Restore button, because a
+  backup there has no file on the server to check (ginsys/shelly-manager#1114). Export to the device was retired in favour of apply (ginsys/shelly-manager#604).
 - **The devices page reads the whole list** in one request (`listDevices({ all: true })`) and applies
   filter, search, sort and pages in the browser, in that order (`stores/devices.ts`). Its **Saved settings**
   column reads `config_applied`, `desired_config`, `settings_check` and `check_failed` of each row

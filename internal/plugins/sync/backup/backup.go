@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/sync"
@@ -200,10 +201,8 @@ func (b *BackupPlugin) Export(ctx context.Context, data *sync.ExportData, config
 		return nil, fmt.Errorf("backup plugin is not initialized with a database manager")
 	}
 	dbProvider := b.dbManager.GetProvider()
-	backupProvider, ok := dbProvider.(provider.BackupProvider)
-	if !ok {
-		return nil, fmt.Errorf("database provider does not support backup operations")
-	}
+	// Only SQLite backs itself up. Another database is first copied into a SQLite file.
+	backupProvider, ownFile := dbProvider.(provider.BackupProvider)
 
 	// Parse configuration
 	requested, _ := config.Config["output_path"].(string)
@@ -259,8 +258,20 @@ func (b *BackupPlugin) Export(ctx context.Context, data *sync.ExportData, config
 	backupConfig.Options["system_version"] = data.Metadata.SystemVersion
 	backupConfig.Options["timestamp"] = data.Timestamp.Format(time.RFC3339)
 
+	if !ownFile {
+		copied, remove, copyErr := b.copyDatabase(ctx, dbProvider, outputPath)
+		if copyErr != nil {
+			return nil, fmt.Errorf("%w: %w", sync.ErrBackupNotMade, copyErr)
+		}
+		defer remove()
+		backupProvider = copied
+	}
+
 	backupResult, err := b.writeBackup(ctx, backupProvider, root, rel, filename, backupConfig)
 	if err != nil {
+		if !ownFile {
+			return nil, fmt.Errorf("%w: %w", sync.ErrBackupNotMade, err)
+		}
 		return nil, fmt.Errorf("backup operation failed: %w", err)
 	}
 
@@ -323,6 +334,32 @@ func (b *BackupPlugin) Export(ctx context.Context, data *sync.ExportData, config
 		Warnings:    append(backupResult.Warnings, warnings...),
 		Metadata:    md,
 	}, nil
+}
+
+// copyDatabase copies db into a SQLite database in a private directory under dir, and returns what
+// backs that copy up, with the function that closes and removes it.
+func (b *BackupPlugin) copyDatabase(ctx context.Context, db provider.DatabaseProvider, dir string) (provider.BackupProvider, func(), error) {
+	private, err := os.MkdirTemp(dir, ".backup-copy-")
+	if err != nil {
+		return nil, nil, fmt.Errorf("create a directory for the copy: %w", err)
+	}
+	copied, err := database.CopyToSQLite(ctx, db.GetDB(), filepath.Join(private, "shelly.db"), b.logger)
+	if err != nil {
+		_ = os.RemoveAll(private)
+		return nil, nil, err
+	}
+	remove := func() {
+		_ = copied.Close()
+		if err := os.RemoveAll(private); err != nil && b.logger != nil {
+			b.logger.Warn("The copy of the database was not removed", "path", private, "error", err)
+		}
+	}
+	backups, ok := copied.GetProvider().(provider.BackupProvider)
+	if !ok {
+		remove()
+		return nil, nil, fmt.Errorf("the copy cannot be backed up")
+	}
+	return backups, remove, nil
 }
 
 // Preview generates a preview of what would be backed up

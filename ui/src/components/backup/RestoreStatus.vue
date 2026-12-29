@@ -5,7 +5,7 @@
     </div>
 
     <div v-if="status && !status.supported" class="status-row info" data-testid="restore-unsupported">
-      {{ RESTORE_SQLITE_ONLY }}. Backups can still be checked.
+      {{ RESTORE_SQLITE_ONLY }}.<template v-if="!noCheck"> Backups can still be checked.</template>
     </div>
 
     <div v-if="status?.pending" class="status-row pending" data-testid="restore-pending">
@@ -46,9 +46,11 @@ interface Props {
   backups: BackupItem[]
   cancelling?: boolean
   readFailed?: boolean
+  // The list offers no Restore button, so no backup can be checked here.
+  noCheck?: boolean
 }
 
-const props = withDefaults(defineProps<Props>(), { cancelling: false, readFailed: false })
+const props = withDefaults(defineProps<Props>(), { cancelling: false, readFailed: false, noCheck: false })
 
 const emit = defineEmits<{ cancel: [] }>()
 

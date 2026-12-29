@@ -36,7 +36,11 @@ func httpMetricsMiddleware() func(http.Handler) http.Handler {
 const (
 	bulkApplyRouteName   = "bulk-apply"
 	configApplyRouteName = "config-apply"
+	backupRouteName      = "backup-create"
 )
+
+// backupDeadline covers a backup of a database without a file of its own, which is first copied.
+const backupDeadline = 5 * time.Minute
 
 // routeDeadline is the request deadline of the route the request matched, where it has one of its
 // own: only a route that carries one of the names above, set in registerAPIRoutes. Every other route
@@ -51,6 +55,8 @@ func routeDeadline(r *http.Request) (time.Duration, bool) {
 		return bulkApplyDeadline, true
 	case configApplyRouteName:
 		return configApplyDeadline, true
+	case backupRouteName:
+		return backupDeadline, true
 	}
 	return 0, false
 }

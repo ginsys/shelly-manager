@@ -79,7 +79,7 @@ describe('backup api', () => {
       const result = await createBackup(mockRequest)
       
       expect(result.backup_id).toBe('backup-123')
-      expect(api.post).toHaveBeenCalledWith('/export/backup', mockRequest)
+      expect(api.post).toHaveBeenCalledWith('/export/backup', mockRequest, { timeout: 310_000 })
     })
 
     it('should handle backup creation errors', async () => {

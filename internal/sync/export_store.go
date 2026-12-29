@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"syscall"
 	"time"
 
@@ -33,6 +34,8 @@ var (
 	ErrExportTooLarge = errors.New("export too large")
 	// ErrExportNotFound says that no record has the id.
 	ErrExportNotFound = errors.New("export not found")
+	// ErrBackupNotMade is a copy of the database that could not be finished. It leaves no record.
+	ErrBackupNotMade = errors.New("the backup file could not be made")
 )
 
 // ExportAndStore runs an export, and writes its record, and what it produced, to the database, so that
@@ -40,10 +43,13 @@ var (
 // and got no output_path keeps no file on this server; GitOps keeps its directory.
 func (e *SyncEngine) ExportAndStore(ctx context.Context, request ExportRequest, requestedBy string) (*ExportResult, error) {
 	plugin, err := e.GetPlugin(request.PluginName)
-	stores := err == nil && writesFiles(plugin)
+	// A backup of a database without a file of its own is a copy that the database keeps, whatever
+	// output_path says: a file with all passwords stays on no server.
+	copied := err == nil && plugin.Info().Name == "backup" && !e.databaseBacksItselfUp()
+	stores := copied || err == nil && writesFiles(plugin)
 
 	temporary := ""
-	if outputPath, _ := request.Config["output_path"].(string); stores && outputPath == "" && request.PluginName != "gitops" {
+	if outputPath, _ := request.Config["output_path"].(string); stores && (outputPath == "" || copied) && request.PluginName != "gitops" {
 		temporary, err = e.temporaryExportDir()
 		if err != nil {
 			return nil, fmt.Errorf("create a directory for the export: %w", err)
@@ -64,7 +70,7 @@ func (e *SyncEngine) ExportAndStore(ctx context.Context, request ExportRequest, 
 	started := time.Now()
 	result, err := e.Export(ctx, request)
 	if err != nil {
-		if result != nil {
+		if result != nil && !errors.Is(err, ErrBackupNotMade) {
 			if temporary != "" {
 				result.OutputPath = ""
 			}
@@ -81,6 +87,9 @@ func (e *SyncEngine) ExportAndStore(ctx context.Context, request ExportRequest, 
 			result.Warnings = append(result.Warnings, fmt.Sprintf(
 				"the export is not stored in the database (%v): only this server can serve it", err))
 		case err != nil:
+			if copied && errors.Is(err, ErrExportTooLarge) {
+				err = fmt.Errorf("%w. Use Gzip compression, or a backup of the database itself, made by whoever runs it", err)
+			}
 			failed := failedExportResult(result.ExportID, request, started, err)
 			_ = e.SaveExportHistory(ctx, request, failed, requestedBy)
 			return failed, err
@@ -124,6 +133,47 @@ func writesFiles(plugin SyncPlugin) bool {
 	return false
 }
 
+// databaseBacksItselfUp reports whether the database has its own way to a backup file: SQLite.
+func (e *SyncEngine) databaseBacksItselfUp() bool {
+	if e.dbManager == nil {
+		return false
+	}
+	_, ok := e.dbManager.GetProvider().(provider.BackupProvider)
+	return ok
+}
+
+// temporaryName is the form of the names that temporaryExportDir makes.
+var temporaryName = regexp.MustCompile(`^\.export-[0-9]+$`)
+
+// leftoverAge is longer than any export runs.
+const leftoverAge = time.Hour
+
+// removeLeftovers removes the temporary directories that a killed process left in root: they hold
+// what an export wrote, credentials included. A link is never followed.
+func (e *SyncEngine) removeLeftovers(root string) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return
+	}
+	defer func() { _ = dir.Close() }()
+	entries, err := fs.ReadDir(dir.FS(), ".")
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !temporaryName.MatchString(entry.Name()) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || time.Since(info.ModTime()) < leftoverAge {
+			continue
+		}
+		if err := dir.RemoveAll(entry.Name()); err != nil {
+			e.logger.Warn("A leftover export directory was not removed", "name", entry.Name(), "error", err)
+		}
+	}
+}
+
 // temporaryExportDir makes a directory below the export directory that only this process can read: an
 // export can hold credentials.
 func (e *SyncEngine) temporaryExportDir() (string, error) {
@@ -134,6 +184,7 @@ func (e *SyncEngine) temporaryExportDir() (string, error) {
 	if err := EnsureExportRoot(root); err != nil {
 		return "", err
 	}
+	e.removeLeftovers(root)
 	dir, err := os.MkdirTemp(root, ".export-")
 	if err != nil {
 		return "", err
