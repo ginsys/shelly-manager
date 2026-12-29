@@ -194,8 +194,19 @@ POST /api/v1/export/preview
   `GET /api/v1/import/restore` answers `{pending, last_result}`: the staged backup, and what
   the last start did with one (`applied`, or `failed` with the reason). `DELETE
   /api/v1/import/restore` cancels a staged restore (`204`, or `404` when none is staged).
-  With PostgreSQL or MySQL all three answer `501`. `POST /api/v1/import` and `/import/preview`
-  still refuse every source for the backup plugin with `501`.
+  `POST /api/v1/import` and `/import/preview` refuse every source for the backup plugin with
+  `501`.
+- Restore with PostgreSQL or MySQL: the same `POST` puts the stored backup back at once, while the
+  server runs. It first keeps a new backup of what is there, then replaces every table in one
+  transaction, except the list of backups and stored exports and the setup of new devices, and
+  answers `200` with `{"backup_id", "applies": "now", "kept_as"}`. With `dry_run` it only opens the
+  file. It refuses with a sentence in the error: a file that is damaged or from a newer version
+  (`422`), another server on the database, a running setup of new devices, work that does not end
+  within 10 seconds, a second restore (`409`), a copy that cannot be made (`500`), or a row the
+  database does not take (`422`). Other requests answer `503` while it runs. `GET` answers
+  `{"applies": "now", "running", "pending": null, "last_result"}`; the server that did the restore
+  holds `last_result` until it stops. `DELETE` answers `501`. The check above also answers
+  `content`: the devices and templates in the file, and how the devices differ from those there now.
 - GitOps import: `POST /api/v1/import/gitops`
 - GitOps preview: `POST /api/v1/import/gitops/preview`
 - An SMA import refuses a device address that it may not store. The rules, and how to restore such

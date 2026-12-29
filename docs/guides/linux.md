@@ -410,5 +410,6 @@ sudo userdel shelly-manager
 
 The steps above use SQLite. For another database, add the settings in
 [the Docker page's table](docker.md#postgresql-or-mysql) as lines to your file, and restart the server. The web
-page restores SQLite only: back up your database with its own tools. Its **Backup file** holds all data except the
-stored export files as a SQLite file, which cannot be put back on PostgreSQL or MySQL yet.
+page's **Backup file** holds all data except the stored export files as a SQLite file, and **Restore** puts a file
+from the page's list back while the server runs. That does not help when the database itself is lost: back it up
+with its own tools.

@@ -119,7 +119,12 @@ database, it does not become ready. Then restore the backup you made before the 
 
 ## Restore
 
-Restore only after `stopped: true` has taken effect and no server pod is left.
+With PostgreSQL or MySQL, **Restore** on the Backup page puts a backup from that page's list back while the
+server runs. Run one server replica and let a rolling update end first: it refuses while another server runs on
+the database. Stop the Wi-Fi agent before, as below. The setup of new devices stays as it is. On a new
+installation, approve the agent there again. This does not help when the database itself is lost.
+
+The rest of this section restores with the server stopped. Restore that way only after `stopped: true` has taken effect and no server pod is left.
 
 A restore does not check which version made the backup. A server that is too old for the restored database does
 not start and says so: set the newer tag again.

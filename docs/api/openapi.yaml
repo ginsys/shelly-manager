@@ -4722,11 +4722,11 @@ paths:
       tags: [Import]
       summary: Check a stored backup
       description: >
-        Checks the stored backup file that the export history records for `backup_id`.
-        The request takes no path. The file must be a regular file named like a backup
-        inside the export directory. The check confirms that the file is present and can be
-        opened. It does not read the contents and it restores nothing.
-        `POST /api/v1/import/restore` stages a backup for restore.
+        Checks the stored backup that the export history records for `backup_id`. It restores
+        nothing, and the request takes no path. With SQLite the file must be a regular file named
+        like a backup inside the export directory; the check confirms that it is present and can be
+        opened, and does not read its contents. With PostgreSQL or MySQL the server opens the
+        backup and answers `content`.
       operationId: previewRestore
       security:
         - BearerAuth: []
@@ -4777,27 +4777,40 @@ paths:
                             type: array
                             items:
                               type: string
+                          content:
+                            type: object
+                            description: PostgreSQL and MySQL only
+                            properties:
+                              devices:
+                                type: integer
+                              templates:
+                                type: integer
+                              devices_only_here:
+                                type: integer
+                              devices_only_in_file:
+                                type: integer
         '400':
           description: Missing backup id, invalid JSON or an unknown field
         '404':
           description: No backup export with that id
         '422':
           description: >
-            The export failed, or its file is missing, outside the export directory or not a regular
-            backup file. An empty or unopenable file is a 200 with `valid` false.
+            The export failed, or (SQLite) its file is missing, outside the export directory or not a
+            regular backup file. A backup that cannot be opened is a 200 with `valid` false.
 
   /api/v1/import/restore:
     post:
       tags: [Import]
-      summary: Stage a stored backup for restore
+      summary: Restore a stored backup
       description: >
-        Checks the stored SQLite backup that the export history records for `backup_id` and stages
-        a copy beside the database; the server applies it at its next start, before the database is
-        opened. The request takes no path. The live database is never replaced while the server
-        runs. A `.sqlite.gz` or `.sqlite.zip` backup is unpacked; the copy must have a SQLite header,
-        pass `PRAGMA integrity_check` and hold a `devices` table. Staging a second backup replaces
-        the first. With `dry_run` true the checks run and nothing is staged. PostgreSQL and MySQL
-        answer 501.
+        The request takes no path. With SQLite, checks the stored backup that the export history
+        records for `backup_id` and stages a copy beside the database; the server applies it at its
+        next start, before the database is opened. A `.sqlite.gz` or `.sqlite.zip` backup is
+        unpacked; the copy must have a SQLite header, pass `PRAGMA integrity_check` and hold a
+        `devices` table. Staging a second backup replaces the first. With PostgreSQL or MySQL, puts
+        the backup back while the server runs: it keeps a backup of what is there, then replaces
+        every table in one transaction except the list of backups and stored exports and the setup
+        of new devices. Other requests answer 503 meanwhile. With `dry_run` true nothing is changed.
       operationId: stageRestore
       security:
         - BearerAuth: []
@@ -4817,22 +4830,27 @@ paths:
                   type: boolean
       responses:
         '200':
-          description: Dry run result; nothing was staged
+          description: >
+            Dry run result; or, with PostgreSQL or MySQL, the backup is in place (`backup_id`,
+            `applies` "now", `kept_as`)
         '202':
-          description: The backup is staged and applies at the next start
+          description: SQLite; the backup is staged and applies at the next start
         '400':
           description: Missing backup id, invalid JSON or an unknown field
         '404':
           description: No backup export with that id
+        '409':
+          description: >
+            PostgreSQL and MySQL: another server runs on the database, a setup of new devices runs,
+            work did not end in time, or a restore runs already. Nothing was changed.
         '422':
           description: >
             The export failed, its file is missing or not a regular backup file, the backup fails a
-            check, or it needs more free space than the database directory has
-        '501':
-          description: The database is not SQLite
+            check, the database does not take a row, or staging needs more free space than the
+            database directory has
     get:
       tags: [Import]
-      summary: The staged restore and the result of the last start
+      summary: The staged restore and how the last one ended
       operationId: getRestoreStatus
       security:
         - BearerAuth: []
@@ -4841,9 +4859,8 @@ paths:
         '200':
           description: >
             `pending` (backup_id, staged_at, sha256) or null, and `last_result` (status
-            `applied` or `failed`, backup_id, at, error) or null
-        '501':
-          description: The database is not SQLite
+            `applied` or `failed`, backup_id, at, error) or null. With PostgreSQL or MySQL also
+            `applies` "now" and `running`, and `last_result` has `name` and `kept_as`
     delete:
       tags: [Import]
       summary: Cancel a staged restore
