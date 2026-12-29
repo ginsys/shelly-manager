@@ -126,7 +126,7 @@ function consequence(status: BulkApplyStatus, stored: boolean | null): string {
       )
     case 'unconfirmed':
       return (
-        'Written, but not verified. Find the device on its new network.' +
+        'Not verified: the write may not have arrived. Find the device on its new network or its old one.' +
         (stored === null ? unknownStored : storedPending)
       )
     case 'refused':

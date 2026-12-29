@@ -194,6 +194,30 @@ func TestAddDevice(t *testing.T) {
 	testutil.AssertEqual(t, 1, len(devices))
 }
 
+// Nothing was sent to a device that is only being added, whatever the caller says
+// (ginsys/shelly-manager#1112).
+func TestAddDevice_IsNotSentWhateverTheCallerSays(t *testing.T) {
+	db, cleanup := testutil.TestDatabase(t)
+	defer cleanup()
+	handler := NewHandlerWithLogger(db, testShellyService(t, db), testNotificationHandler(t, db), nil, logging.GetDefault())
+
+	device := testutil.TestDevice()
+	device.DesiredConfig = `{"mqtt":{"enable":true}}`
+	device.ConfigApplied = true
+	deviceJSON, err := json.Marshal(device)
+	testutil.AssertNoError(t, err)
+	req := httptest.NewRequest("POST", "/api/v1/devices", bytes.NewReader(deviceJSON))
+	w := httptest.NewRecorder()
+
+	handler.AddDevice(w, req)
+
+	testutil.AssertEqual(t, http.StatusCreated, w.Code)
+	devices, err := db.GetDevices()
+	testutil.AssertNoError(t, err)
+	testutil.AssertEqual(t, 1, len(devices))
+	testutil.AssertEqual(t, false, devices[0].ConfigApplied)
+}
+
 func TestAddDevice_InvalidJSON(t *testing.T) {
 	db, cleanup := testutil.TestDatabase(t)
 	defer cleanup()

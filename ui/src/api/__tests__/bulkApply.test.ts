@@ -163,9 +163,9 @@ describe('the message of a device', () => {
       null: 'The device holds these settings, but is not marked applied. It is not known whether the new settings were stored.'
     },
     unconfirmed: {
-      true: 'Written, but not verified. Find the device on its new network. The new settings are stored and the device stays pending.',
-      false: 'Written, but not verified. Find the device on its new network. The new settings are stored and the device stays pending.',
-      null: 'Written, but not verified. Find the device on its new network. It is not known whether the new settings were stored.'
+      true: 'Not verified: the write may not have arrived. Find the device on its new network or its old one. The new settings are stored and the device stays pending.',
+      false: 'Not verified: the write may not have arrived. Find the device on its new network or its old one. The new settings are stored and the device stays pending.',
+      null: 'Not verified: the write may not have arrived. Find the device on its new network or its old one. It is not known whether the new settings were stored.'
     },
     refused: {
       true: 'Nothing was written to the device. The new settings are stored.',

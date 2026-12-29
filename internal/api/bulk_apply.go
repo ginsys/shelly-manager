@@ -73,7 +73,7 @@ const (
 	reasonCallEnded       = configuration.ReasonCallEnded
 	reasonPending         = "the settings changed meanwhile, or the time of the send could not be stored; the device stays pending"
 	reasonUnconfirmed     = "the device stopped answering after a network change, so the write was not verified; the device stays pending"
-	reasonRefusedWrite    = "the device refused a write; the device stays pending"
+	reasonRefusedWrite    = "a write was refused, or did not read back as asked; the device stays pending"
 	reasonDifferent       = "the device holds a different value than asked; the device stays pending"
 	reasonRejectedLogin   = "the device rejected the stored login; the new settings are stored"
 	reasonNotRecorded     = "the apply did not end in a verified, recorded write; the new settings are stored"
