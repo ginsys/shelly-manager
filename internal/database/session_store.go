@@ -46,7 +46,27 @@ var (
 	ErrSessionRunning = errors.New("a session is running already")
 	ErrNoSession      = errors.New("no session is running")
 	ErrSessionDevice  = errors.New("the device cannot be set up again from its state")
+	// ErrSessionTask: pending, a task would run outside its session.
+	ErrSessionTask = errors.New("a task of a session is not set back to pending")
 )
+
+// SettleSessions brings the open rows of every session up to their tasks, and so ends a setup that nobody can
+// end any more. A session that fails does not keep the others from it.
+func (s *ProvisionerStore) SettleSessions(ctx context.Context, now time.Time) error {
+	var open []uint
+	if err := s.db.WithContext(ctx).Model(&ProvisioningSessionDevice{}).Where("state IN ? AND task_id <> ?",
+		[]string{SessionSettingUp, SessionNotKnown}, "").Distinct().Pluck("session_id", &open).Error; err != nil {
+		return err
+	}
+	var failed []error
+	for _, id := range open {
+		failed = append(failed, s.tx(ctx, func(tx *gorm.DB) error {
+			_, _, err := settleSession(tx, id, now)
+			return err
+		}))
+	}
+	return errors.Join(failed...)
+}
 
 // ProvisioningSession is one session.
 type ProvisioningSession struct {
@@ -153,6 +173,23 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 	}
 	var tasks []ProvisioningTask
 	if len(taskIDs) > 0 {
+		if err := tx.Clauses(forUpdate()).Where("task_id IN ?", taskIDs).Find(&tasks).Error; err != nil {
+			return session, nil, err
+		}
+	}
+	// No run is longer than named.RunLimit, so a task under way that did not change for twice that has nobody left
+	// to end it, whether its session still runs or not. A result that arrives late replaces this end.
+	var stale []string
+	for _, task := range tasks {
+		if !ended(task.Status) && now.Sub(task.UpdatedAt) >= 2*named.RunLimit {
+			stale = append(stale, task.TaskID)
+		}
+	}
+	if len(stale) > 0 {
+		if err := endNamedTasks(tx, now, "task_id IN ?", stale); err != nil {
+			return session, nil, err
+		}
+		tasks = nil
 		if err := tx.Clauses(forUpdate()).Where("task_id IN ?", taskIDs).Find(&tasks).Error; err != nil {
 			return session, nil, err
 		}
@@ -293,7 +330,8 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 		if err := endNamedTasks(tx, now, "task_id IN ?", left); err != nil {
 			return nil, nil, err
 		}
-		session.AgentID = agentID
+		// What the former holder's scans said does not describe this agent's card.
+		session.AgentID, session.ScanProblem, session.WiFiMissed = agentID, "", 0
 		if err := tx.Save(&session).Error; err != nil {
 			return nil, nil, err
 		}
@@ -517,18 +555,8 @@ func (s *ProvisionerStore) SetUpSessionDevice(ctx context.Context, deviceID uint
 // purgeSessions brings every open row up to its task before the finished tasks go, and drops the sessions that
 // ended before cutoff, never the last one.
 func (s *ProvisionerStore) purgeSessions(ctx context.Context, now, cutoff time.Time) error {
-	var open []uint
-	if err := s.db.WithContext(ctx).Model(&ProvisioningSessionDevice{}).Where("state IN ? AND task_id <> ?",
-		[]string{SessionSettingUp, SessionNotKnown}, "").Distinct().Pluck("session_id", &open).Error; err != nil {
+	if err := s.SettleSessions(ctx, now); err != nil {
 		return err
-	}
-	for _, id := range open {
-		if err := s.tx(ctx, func(tx *gorm.DB) error {
-			_, _, err := settleSession(tx, id, now)
-			return err
-		}); err != nil {
-			return err
-		}
 	}
 	return s.tx(ctx, func(tx *gorm.DB) error {
 		var last uint

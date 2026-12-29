@@ -157,6 +157,45 @@ func TestSession_AServerThatCannotRunItHandsOutNoWork(t *testing.T) {
 	assert.NotContains(t, poll("admin-secret"), `"session"`)
 }
 
+func TestSession_ItsTaskIsNotSetBackToPending(t *testing.T) {
+	b := newSessionHarness(t, nil)
+	headers := map[string]string{"Content-Type": "application/json", "User-Agent": "made-up-agent", "X-API-Key": "agent-secret"}
+	agent := func(method, path, body string, want int) string {
+		t.Helper()
+		w := call(b.router, method, "/api/v1/provisioner/agents/"+path, body, headers)
+		require.Equal(t, want, w.Code, w.Body.String())
+		return w.Body.String()
+	}
+	out := agent(http.MethodPost, "register",
+		`{"id":"agent-1","hostname":"h","capabilities":["report-device-first","provisioning-session"]}`, http.StatusCreated)
+	var registered struct {
+		Data struct {
+			Token string `json:"agent_token"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &registered))
+	headers["X-Agent-Token"] = registered.Data.Token
+	status, out := b.admin(http.MethodPost, sessionRoute, `{"templateId":`+b.adminTemplate("all", "global", wifiConfig)+`}`)
+	require.Equal(t, http.StatusCreated, status, out)
+	agent(http.MethodGet, "agent-1/tasks", "", http.StatusOK)
+	agent(http.MethodPost, "agent-1/session-scan", `{"devices":[{"network":"shelly1-AABBCC"}],"wifi_seen":true}`, http.StatusOK)
+	var polled struct {
+		Data struct {
+			Tasks []struct {
+				ID string `json:"id"`
+			} `json:"tasks"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(agent(http.MethodGet, "agent-1/tasks", "", http.StatusOK)), &polled))
+	require.Len(t, polled.Data.Tasks, 1)
+
+	status, out = b.admin(http.MethodPut, "/api/v1/provisioner/tasks/"+polled.Data.Tasks[0].ID+"/status",
+		`{"status":"pending"}`)
+
+	assert.Equal(t, http.StatusConflict, status, out)
+	assert.Contains(t, out, "set the device up again from the session")
+}
+
 func TestSession_NeedsTheAdminKey(t *testing.T) {
 	b := newSessionHarness(t, nil)
 	for _, route := range []struct{ method, path string }{

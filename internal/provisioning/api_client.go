@@ -311,6 +311,7 @@ func (c *APIClient) dropRegistration(err error, statuses ...int) {
 		if httpErr.StatusCode == s {
 			c.registered = false
 			c.agentToken = ""
+			c.session = nil
 			c.logger.WithFields(map[string]any{
 				"agent_id":    c.agentID,
 				"status_code": s,

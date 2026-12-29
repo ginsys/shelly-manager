@@ -131,6 +131,8 @@ func (h *Handler) writeProvisionerError(w http.ResponseWriter, r *http.Request, 
 		h.responseWriter().WriteNotFoundError(w, r, "Agent")
 	case errors.Is(err, database.ErrTaskNotFound):
 		h.responseWriter().WriteNotFoundError(w, r, "Task")
+	case errors.Is(err, database.ErrSessionTask):
+		h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "A task of a provisioning session is not set back to pending: set the device up again from the session", nil)
 	case errors.Is(err, database.ErrSecretRemoved):
 		h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict, "The task ended and its password was removed: create a new task", nil)
 	case errors.Is(err, database.ErrTaskNotClaimed):

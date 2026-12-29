@@ -623,6 +623,144 @@ func TestProvisioningSession_ATaskThatJustEndedIsNotMadeUnknown(t *testing.T) {
 	assert.Equal(t, "completed", status)
 }
 
+// A setup nobody can end is not known after twice the run limit, however the session stands.
+func TestProvisioningSession_ASetupNobodyCanEndIsNotKnown(t *testing.T) {
+	const early = 2*named.RunLimit - time.Second
+	for name, tc := range map[string]struct {
+		wait time.Duration
+		stop bool
+	}{
+		"running": {wait: 2 * named.RunLimit},
+		"stopped": {wait: 2 * named.RunLimit, stop: true},
+		"over":    {wait: sessionIdleLimit + time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newSessionBench(t, sqliteUpgradeTargets()[0])
+			task := b.inWork()
+			if tc.stop {
+				require.NoError(t, b.store.StopSession(context.Background(), b.now))
+			}
+			b.now = b.now.Add(early)
+			_, states := b.read()
+			require.Equal(t, SessionSettingUp, states["shelly-1"], "control: a second before")
+
+			b.now = b.now.Add(tc.wait - early)
+			_, states = b.read()
+
+			assert.Equal(t, SessionNotKnown, states["shelly-1"])
+			b.endedWithoutPassword(task)
+			b.status("a", task, "completed") // a late result still counts
+			_, states = b.read()
+			assert.Equal(t, SessionDone, states["shelly-1"])
+		})
+	}
+}
+
+// inWork is a session with one device in work.
+func (b *sessionBench) inWork() ProvisioningTask {
+	b.t.Helper()
+	b.register("a")
+	b.start()
+	b.poll("a")
+	b.scan("a", "shelly-1")
+	return b.device("a")
+}
+
+func (b *sessionBench) endedWithoutPassword(task ProvisioningTask) {
+	b.t.Helper()
+	got, err := b.store.GetTask(context.Background(), task.TaskID)
+	require.NoError(b.t, err)
+	assert.Equal(b.t, "failed", got.Status)
+	assert.NotEqual(b.t, sessionTemplate.Password, got.Config["password"])
+}
+
+// The server's timer ends such a setup too, with nobody reading the session, and several servers may do it at once.
+func checkCleanUpEndsASetup(t *testing.T, target upgradeTarget) {
+	b := newSessionBench(t, target)
+	other := NewProvisionerStore(openServer(t, b.cfg).GetDB())
+	task := b.inWork()
+	require.NoError(t, b.store.StopSession(context.Background(), b.now))
+	b.now = b.now.Add(2 * named.RunLimit)
+
+	var wg sync.WaitGroup
+	for _, store := range []*ProvisionerStore{b.store, other} {
+		wg.Go(func() { assert.NoError(t, store.SettleSessions(context.Background(), b.now)) })
+	}
+	wg.Wait()
+
+	b.endedWithoutPassword(task)
+	var states []string
+	require.NoError(t, b.db.GetDB().Model(&ProvisioningSessionDevice{}).Pluck("state", &states).Error)
+	assert.Equal(t, []string{SessionNotKnown}, states)
+}
+
+func TestProvisioningSession_TheCleanUpEndsASetupNobodyCanEnd(t *testing.T) {
+	checkCleanUpEndsASetup(t, sqliteUpgradeTargets()[0])
+}
+
+func TestProvisioningSessionProviders_TheCleanUpEndsASetupNobodyCanEnd(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		t.Run(target.name, func(t *testing.T) { checkCleanUpEndsASetup(t, target) })
+	}
+}
+
+// Set back to pending, the task would run outside its session: after a stop, and without the look in the list.
+func TestProvisioningSession_ATaskOfASessionIsNotSetBackToPending(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	task := b.inWork()
+
+	_, err := b.store.UpdateTaskStatus(context.Background(), ProvisionerActor{Privileged: true}, task.TaskID,
+		"pending", nil, b.now)
+
+	assert.ErrorIs(t, err, ErrSessionTask)
+	got, err := b.store.GetTask(context.Background(), task.TaskID)
+	require.NoError(t, err)
+	assert.Equal(t, "assigned", got.Status)
+}
+
+// The agent reports a failure after the list ended the setup: the task keeps why.
+func TestProvisioningSession_AListedDeviceKeepsItsReason(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	require.NoError(t, b.db.AddDevice(&Device{Name: "Porch", Type: "SHSW-1", IP: "192.0.2.10", MAC: "A4CF12AABBCC"}))
+	task := b.inWork()
+	require.NoError(t, b.said("a", task, "A4CF12AABBCC"))
+
+	_, err := b.store.UpdateTaskStatus(context.Background(), b.actor("a"), task.TaskID, "failed",
+		map[string]interface{}{"_error": "the agent's words"}, b.now)
+
+	require.NoError(t, err)
+	got, err := b.store.GetTask(context.Background(), task.TaskID)
+	require.NoError(t, err)
+	assert.Equal(t, "failed", got.Status)
+	assert.Equal(t, alreadyInList, got.Config["_error"])
+}
+
+// What the former holder's scans said does not stay on the session.
+func TestProvisioningSession_ATakeoverDropsTheFormerScanWarning(t *testing.T) {
+	for name, report := range map[string]named.ScanReport{
+		"a card problem":  {Failure: "made-up card problem"},
+		"a missing Wi-Fi": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newSessionBench(t, sqliteUpgradeTargets()[0])
+			b.register("a")
+			b.register("b")
+			b.start()
+			b.poll("a")
+			_, err := b.store.ReportScan(context.Background(), b.actor("a"), "a", report, b.now)
+			require.NoError(t, err)
+
+			b.now = b.now.Add(2 * named.RunLimit)
+			b.poll("b")
+
+			session, _ := b.read()
+			require.Equal(t, "b", session.AgentID, "control: the other agent took over")
+			assert.Empty(t, session.ScanProblem)
+			assert.Zero(t, session.WiFiMissed)
+		})
+	}
+}
+
 // Each name tried costs a savepoint in the transaction that holds the agent's row.
 func TestProvisioningSession_AReportTriesABoundedNumberOfNames(t *testing.T) {
 	b := newSessionBench(t, sqliteUpgradeTargets()[0])

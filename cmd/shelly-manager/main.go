@@ -533,6 +533,16 @@ func startServer() {
 					"component": "cleanup",
 				}).Info("Scheduled cleanup completed for discovered devices")
 			}
+			// A setup whose agent is gone ends here, also where nobody reads its session and no agent registers.
+			settleCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			err := database.NewProvisionerStore(dbManager.GetDB()).SettleSessions(settleCtx, time.Now())
+			cancel()
+			if err != nil {
+				logger.WithFields(map[string]any{
+					"error":     err.Error(),
+					"component": "cleanup",
+				}).Warn("Failed to settle the provisioning sessions")
+			}
 		}
 	}()
 
