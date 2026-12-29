@@ -554,6 +554,47 @@ func TestSessionJoin_WorkUnderWayKeepsTheGateOpen(t *testing.T) {
 	})
 }
 
+// A row that waited an hour, as one of an old backup or of a server that was off, gets nothing by itself.
+func TestSessionJoin_AnHourLaterNothingIsSent(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	listed := addStandIn(t, s.h, d.address, standInMAC, "")
+	require.NoError(t, s.db.GetDB().Model(&database.Device{}).Where("id = ?", listed.ID).
+		Update("last_seen", time.Now().Add(time.Hour)).Error)
+	s.answers(d)
+	id := s.joins(database.SessionDone, 2*time.Hour)
+
+	s.look()
+
+	assert.Equal(t, database.SessionNotSeen, s.row(id).State)
+	assert.Empty(t, d.written())
+	assert.Zero(t, s.searches.Load())
+
+	code, out := s.admin(http.MethodPost, sessionRoute+"/devices/"+strconv.Itoa(int(id))+"/look-again", "")
+	require.Equal(t, http.StatusOK, code, out)
+	s.look()
+	assert.Equal(t, database.SessionConfigured, s.row(id).State, s.row(id).Reason)
+}
+
+// A put back clears the session's template number: what has that number now is another template.
+func TestSessionJoin_AfterAPutBackNothingIsSent(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	s.answers(d)
+	id := s.joins(database.SessionDone, time.Second)
+	require.NoError(t, s.db.GetDB().Model(&database.ProvisioningSession{}).Where("id = ?", s.session).
+		Update("template_id", 0).Error)
+
+	s.look()
+	s.look()
+
+	row := s.row(id)
+	assert.Equal(t, database.SessionPartly, row.State)
+	assert.Equal(t, "a backup was put back since this setup, so nothing was sent: "+
+		"assign a template and send it from the page of the device", row.Reason)
+	assert.Empty(t, d.written())
+}
+
 // The server that claimed a device died: its claim runs out and another finishes.
 func TestSessionJoin_ADeadServersDeviceIsTakenOver(t *testing.T) {
 	s := newJoinServer(t, joinTemplate)

@@ -25,6 +25,8 @@ const (
 	joinLimit = 5 * time.Minute
 	// joinSearchPause is between the end of a search and the next one for the same devices.
 	joinSearchPause = time.Minute
+	// joinExpiry is how long after it began to wait a row may still lead to a send.
+	joinExpiry = time.Hour
 )
 
 // LookForJoined sends the settings to the waiting devices that the list shows, and searches for the others.
@@ -63,6 +65,11 @@ func (h *Handler) LookForJoined() {
 			if claimNow.UnixMilli()-row.ClaimedAt < database.SessionClaimLimit.Milliseconds() {
 				continue
 			}
+		}
+		// Too old to act on, as after a put back of an old file or a server that was off: "Look again" waits anew.
+		if now.UnixMilli()-row.JoinSince >= joinExpiry.Milliseconds() {
+			h.giveUpJoined(ctx, row)
+			continue
 		}
 		// Found: the list holds its hardware address, with an address, seen since it began to wait.
 		var device database.Device
@@ -215,6 +222,10 @@ func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSes
 		return database.SessionPartly, reason
 	}
 	templateID, given, err := store.JoinOrigin(ctx, row)
+	if err == nil && templateID == 0 { // database.PutBack clears it
+		return database.SessionPartly, "a backup was put back since this setup, so nothing was sent: " +
+			"assign a template and send it from the page of the device"
+	}
 	var template database.SessionTemplate
 	if err == nil {
 		template, err = h.sessionTemplate(templateID)

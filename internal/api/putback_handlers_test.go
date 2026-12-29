@@ -197,6 +197,11 @@ func TestPutBack_Refusals(t *testing.T) {
 			running := true
 			require.NoError(t, rig.manager.GetDB().Create(&database.ProvisioningSession{Running: &running}).Error)
 		}, http.StatusConflict, "End the setup of new devices first. Nothing was changed."},
+		"a device still being configured": {func(t *testing.T, rig *putBackRig, _ provider.DatabaseConfig, _ string) {
+			require.NoError(t, rig.manager.GetDB().Create(&database.ProvisioningSessionDevice{
+				Network: "shelly1-123456", State: database.SessionDone, JoinSince: time.Now().UnixMilli()}).Error)
+		}, http.StatusConflict,
+			"Devices that just got the Wi-Fi are still being configured. Try again in a few minutes. Nothing was changed."},
 		"something running": {func(t *testing.T, rig *putBackRig, _ provider.DatabaseConfig, _ string) {
 			leave, ok := rig.handler.Gate().Enter()
 			require.True(t, ok)

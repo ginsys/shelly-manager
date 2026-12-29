@@ -4909,8 +4909,8 @@ paths:
         '409':
           description: >
             PostgreSQL and MySQL: another server runs on the database, this server is not listed
-            there, a setup of new devices runs, work did not end in time, or a restore runs already.
-            Nothing was changed.
+            there, a setup of new devices runs or its devices are still being configured, work did not
+            end in time, or a restore runs already. Nothing was changed.
         '422':
           description: >
             The export failed, its file is missing or not a regular backup file, the backup fails a

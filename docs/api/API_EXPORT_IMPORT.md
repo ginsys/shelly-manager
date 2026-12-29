@@ -203,7 +203,8 @@ POST /api/v1/export/preview
   its scans found, the keys that open the live connection, and the server's own records, and answers `200` with `backup_id`, `applies`
   "now" and the new backup's name as `kept_as`. With `dry_run` it only opens the file. It refuses with a sentence in the error: a file that is damaged or from a newer version
   (`422`), another server on the database, a server that is not listed there itself, a running setup
-  of new devices, work that does not end within 10 seconds, a second restore (`409`), a copy that
+  of new devices or one whose devices are still being configured, work that does not end within 10
+  seconds, a second restore (`409`), a copy that
   cannot be made (`500`), or a row the database does not take (`422`, and the new backup is removed
   again). Any other error while the tables are replaced answers `500`: it is then not known whether
   the backup was put back, the answer names the new backup, which stays, and `last_result` has

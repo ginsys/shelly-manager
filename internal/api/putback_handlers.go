@@ -316,12 +316,21 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 		return "", refused(http.StatusConflict,
 			fmt.Sprintf("Stop the other Shelly Manager servers first: %d run on this database.", others+1))
 	}
-	session, err := database.NewProvisionerStore(ih.live.db).RunningSession(ctx)
+	store := database.NewProvisionerStore(ih.live.db)
+	session, err := store.RunningSession(ctx)
 	if err != nil {
 		return "", fmt.Errorf("read the running setup: %w", err)
 	}
 	if session != nil {
 		return "", refused(http.StatusConflict, "End the setup of new devices first.")
+	}
+	joining, err := store.JoiningDevices(ctx)
+	if err != nil {
+		return "", fmt.Errorf("read the devices that wait to be configured: %w", err)
+	}
+	if len(joining) > 0 {
+		return "", refused(http.StatusConflict,
+			"Devices that just got the Wi-Fi are still being configured. Try again in a few minutes.")
 	}
 
 	keptAs := "Before putting back " + rec.Name
