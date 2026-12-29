@@ -71,6 +71,16 @@ func (v *ConfigVerifier) WithLogin(afterLogin func(ctx context.Context, client S
 	v.applier.writeLogin = afterLogin != nil
 }
 
+// ApplyOption changes how one apply sends.
+type ApplyOption func(*ConfigVerifier)
+
+// KeepStation leaves the station settings (the Wi-Fi the device joins) out of what an apply writes, for a
+// device that has just joined it: the write can cut it off before the rest is sent. The read-back still
+// compares them, except the password, which no device reports.
+func KeepStation() ApplyOption {
+	return func(v *ConfigVerifier) { v.applier.keepStation = true }
+}
+
 // NewConfigVerifier creates a new configuration verifier
 func NewConfigVerifier(converter ConfigConverter, logger *logging.Logger) *ConfigVerifier {
 	if logger == nil {

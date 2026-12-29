@@ -169,10 +169,21 @@ from one.
 | Waiting | The device's network was seen; the agent has not started on it. |
 | Not set up | The session ended before the agent started on it. |
 | Setting up | The agent has it now. |
-| Wi-Fi settings sent | The device took them. Not checked: whether it joined your network. Look for it, for example by a discovery. |
+| Waiting for it on your network | The device took the Wi-Fi settings. The server waits to see it. |
+| Sending the settings | It was seen, and gets the settings of the template. |
+| Configured | The settings were sent and read back. |
+| Some settings did not arrive | The reason is beside it. Send them from the page of the device. |
+| Not seen on your network | Not found within 5 minutes. Check the Wi-Fi password, and that the server can reach that network. The device has no login yet. |
 | Failed | The reason is beside it. |
 | Not known | The device may have the settings and have left its own network: **look on your home network first**. |
 | Already in your list | Nothing was written to it. |
+
+**A device that got the Wi-Fi is finished by the server**, also after you stopped the session or it ended. The
+server searches `discovery.networks` for it, so it must reach the network the device joins. Where it finds the
+device, it adds it to the device list, assigns it the session's template and sends it the settings, the login
+last. It does not send the Wi-Fi the device has just joined. A device reads **Configured** only when the settings
+were read back from it. With `discovery.automatic: false` the server searches for nothing: search on the Devices
+page within 5 minutes.
 
 The page does not do these; a task for one device through the [API](../api/api-overview.md) does
 (`POST /api/v1/provisioning/tasks`, type `provision_named_device`): an open Wi-Fi network, and one chosen device
@@ -195,7 +206,7 @@ What the task says when the device did not take something:
   the Wi-Fi settings are still sent. The
   message goes on with "Not set on the device:" and names each one, with the reason: the device refused it, it
   gave no answer (it may be set), or its generation is not supported.
-- **The login** (a session sends none; a task created through the API, and the `provision` command, can):
+- **The login** (the agent of a session sends none; a task created through the API, and the `provision` command, can):
   if the device refuses it, or is of the second generation or later, the task reads `failed`, no Wi-Fi settings
   are sent and the device keeps its own network. If the device gave no answer to the login, it may have taken
   it: reset the device before you try again. A task with `enable_auth: true` needs `auth_user` and `auth_password` as

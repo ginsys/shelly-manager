@@ -2,7 +2,17 @@
 import api from './client'
 import type { APIResponse } from './types'
 
-export type SessionDeviceState = 'waiting' | 'setting_up' | 'done' | 'failed' | 'not_known' | 'in_list'
+export type SessionDeviceState =
+  | 'waiting'
+  | 'setting_up'
+  | 'done'
+  | 'sending'
+  | 'configured'
+  | 'partly'
+  | 'not_seen'
+  | 'failed'
+  | 'not_known'
+  | 'in_list'
 
 export interface SessionDevice {
   id: number

@@ -86,6 +86,9 @@ type ConfigApplier struct {
 	// login written behind the caller's back locks the manager out of the device.
 	writeLogin bool
 
+	// keepStation leaves the station settings out of what is written (KeepStation).
+	keepStation bool
+
 	// owed carries a reboot an earlier apply left owed and records a new one before any write
 	// (ConfigVerifier.WithPendingReboot). Nil keeps the old behaviour: nothing is persisted.
 	owed *pendingReboot
@@ -128,6 +131,10 @@ func (a *ConfigApplier) ApplyConfig(ctx context.Context, client ShellyClient, co
 		Failures: []ApplyFailure{},
 		Warnings: []string{},
 		Duration: 0,
+	}
+
+	if a.keepStation {
+		config = withoutStation(config)
 	}
 
 	if a.converter.Generation() >= 2 {
@@ -239,6 +246,17 @@ func (a *ConfigApplier) ApplyConfig(ctx context.Context, client ShellyClient, co
 	}).Info("Configuration apply completed")
 
 	return result, nil
+}
+
+// withoutStation returns config without its station settings. The access point and roaming stay.
+func withoutStation(config *DeviceConfiguration) *DeviceConfiguration {
+	if config == nil || config.WiFi == nil {
+		return config
+	}
+	out, wifi := *config, *config.WiFi
+	wifi.Enable, wifi.SSID, wifi.Password, wifi.IPv4Mode, wifi.StaticIP = nil, nil, nil, nil, nil
+	out.WiFi = &wifi
+	return &out
 }
 
 // applyConfigSections applies each section of the configuration. A section the device refuses

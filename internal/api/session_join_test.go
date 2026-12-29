@@ -1,0 +1,494 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/discovery"
+	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/service"
+	"github.com/ginsys/shelly-manager/internal/testutil"
+)
+
+// ginsys/shelly-manager#1122: a device that got its Wi-Fi is found and sent the settings of the template.
+// Every device here is a stand-in on 127.0.0.1, and the search is a function that names it.
+
+const (
+	joinWiFiPassword  = "made-up-password"
+	joinLoginPassword = "made-up-login"
+	joinTemplate      = `{"wifi":{"ssid":"HomeNet","password":"` + joinWiFiPassword + `"},` +
+		`"system":{"device":{"name":"made-up plug"}},` +
+		`"auth":{"enable":true,"user":"admin","pass":"` + joinLoginPassword + `"}}`
+)
+
+// joinDevice is a new Gen1 device: it has the Wi-Fi, no name and no login, and keeps what it is sent.
+type joinDevice struct {
+	mu                    sync.Mutex
+	address               string
+	name, user, password  string
+	writes                []string // the paths written to
+	ignoreName, failLogin bool
+	hold                  chan struct{} // a read of the settings waits for it
+}
+
+func newJoinDevice(t *testing.T) *joinDevice {
+	t.Helper()
+	d := &joinDevice{}
+	d.address = standIn(t, d.serve)
+	return d
+}
+
+func (d *joinDevice) serve(w http.ResponseWriter, r *http.Request) {
+	d.mu.Lock()
+	hold, locked := d.hold, d.password != ""
+	user, password, _ := r.BasicAuth()
+	refused := locked && r.URL.Path != "/shelly" && (user != d.user || password != d.password)
+	d.mu.Unlock()
+	if refused {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if hold != nil && r.URL.Path == "/settings" {
+		<-hold
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_ = r.ParseForm()
+	if r.Method == http.MethodPost {
+		d.writes = append(d.writes, r.URL.Path)
+		switch {
+		case r.URL.Path == "/settings" && !d.ignoreName && r.Form.Get("name") != "":
+			d.name = r.Form.Get("name")
+		case r.URL.Path == "/settings/login" && d.failLogin:
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		case r.URL.Path == "/settings/login":
+			d.user, d.password = r.Form.Get("username"), r.Form.Get("password")
+		}
+	}
+	switch r.URL.Path {
+	case "/shelly":
+		_ = json.NewEncoder(w).Encode(map[string]any{"type": "SHPLG-S", "mac": standInMAC, "auth": locked, "fw": "1.14.0"})
+	case "/settings":
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"name": d.name, "device": map[string]any{"type": "SHPLG-S", "mac": standInMAC},
+			"login":    map[string]any{"enabled": d.password != "", "username": d.user},
+			"wifi_sta": map[string]any{"enabled": true, "ssid": "HomeNet", "ipv4_method": "dhcp"},
+		})
+	default:
+		_, _ = fmt.Fprint(w, `{}`)
+	}
+}
+
+func (d *joinDevice) written() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string{}, d.writes...)
+}
+
+// joinServer is a server with a running session on its database. Its search names what found holds.
+type joinServer struct {
+	*baseHarness
+	db       *database.Manager
+	template string
+	session  uint
+	found    []discovery.ShellyDevice
+	searches atomic.Int32
+}
+
+func (s *joinServer) search(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
+	s.searches.Add(1)
+	found := append([]discovery.ShellyDevice{}, s.found...)
+	for i := range found {
+		found[i].Discovered = time.Now()
+	}
+	return found, nil
+}
+
+// another is a second server on the same database with the same search.
+func (s *joinServer) another() *Handler {
+	s.t.Helper()
+	cfg := testutil.TestConfig()
+	cfg.Discovery.Automatic, cfg.Discovery.Networks = true, []string{"192.0.2.0/24"}
+	svc := service.NewService(s.db, cfg)
+	svc.SetDiscoverFunc(s.search)
+	h := NewHandlerWithLogger(s.db, svc, testNotificationHandler(s.t, s.db), nil, logging.GetDefault())
+	h.ConfigService = s.h.ConfigService
+	h.SetAdminAPIKey("admin-secret")
+	h.SetAgentAPIKey("agent-secret")
+	s.t.Cleanup(h.WaitBackground)
+	return h
+}
+
+func newJoinServer(t *testing.T, config string) *joinServer {
+	t.Helper()
+	b := newSessionHarness(t, nil)
+	db, ok := b.h.DB.(*database.Manager)
+	require.True(t, ok)
+	s := &joinServer{baseHarness: b, db: db}
+	b.h.Service.Config.Discovery.Automatic = true
+	b.h.Service.Config.Discovery.Networks = []string{"192.0.2.0/24"}
+	b.h.Service.SetDiscoverFunc(s.search)
+	t.Cleanup(b.h.WaitBackground)
+	s.template = b.adminTemplate("all", "global", config)
+	code, out := b.admin(http.MethodPost, sessionRoute, `{"templateId":`+s.template+`}`)
+	require.Equal(t, http.StatusCreated, code, out)
+	var session database.ProvisioningSession
+	require.NoError(t, s.db.GetDB().Last(&session).Error)
+	s.session = session.ID
+	return s
+}
+
+// joins makes the row of a device that got its Wi-Fi so long ago.
+func (s *joinServer) joins(state string, ago time.Duration) uint {
+	s.t.Helper()
+	row := &database.ProvisioningSessionDevice{SessionID: s.session, Network: "shelly1-123456", MAC: standInMAC,
+		State: state, JoinSince: time.Now().Add(-ago).UnixMilli()}
+	require.NoError(s.t, s.db.GetDB().Create(row).Error)
+	return row.ID
+}
+
+// answers lets the search find the device.
+func (s *joinServer) answers(d *joinDevice) {
+	s.found = []discovery.ShellyDevice{{ID: "made-up", IP: d.address, MAC: standInMAC, Model: "SHPLG-S", Generation: 1}}
+}
+
+// look is one tick of the server, with its work waited for.
+func (s *joinServer) look() {
+	s.h.LookForJoined()
+	s.h.WaitBackground()
+}
+
+func (s *joinServer) row(id uint) database.ProvisioningSessionDevice {
+	s.t.Helper()
+	var row database.ProvisioningSessionDevice
+	require.NoError(s.t, s.db.GetDB().First(&row, id).Error)
+	return row
+}
+
+// read is the answer of the session, which names no password.
+func (s *joinServer) read() string {
+	s.t.Helper()
+	code, out := s.admin(http.MethodGet, sessionRoute, "")
+	require.Equal(s.t, http.StatusOK, code, out)
+	assert.NotContains(s.t, out, joinWiFiPassword)
+	assert.NotContains(s.t, out, joinLoginPassword)
+	return out
+}
+
+func (s *joinServer) assigned(device uint) []uint {
+	s.t.Helper()
+	templates, err := s.h.applyConfig().GetDeviceTemplates(device)
+	require.NoError(s.t, err)
+	ids := []uint{}
+	for _, template := range templates {
+		ids = append(ids, template.ID)
+	}
+	return ids
+}
+
+func TestSessionJoin_ADeviceThatJoinedIsConfigured(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	s.answers(d)
+	id := s.joins(database.SessionDone, 0)
+	// Stop leaves a device that already has the Wi-Fi to be finished.
+	code, out := s.admin(http.MethodPost, sessionRoute+"/stop", "")
+	require.Equal(t, http.StatusOK, code, out)
+
+	s.look() // searches
+	s.look() // finds it in the list and sends
+	s.look()
+
+	row := s.row(id)
+	require.Equal(t, database.SessionConfigured, row.State, row.Reason)
+	assert.Equal(t, int32(1), s.searches.Load())
+	assert.Equal(t, "made-up plug", d.name)
+	assert.Equal(t, joinLoginPassword, d.password)
+	assert.NotContains(t, d.written(), "/settings/sta", "the Wi-Fi it joined is not written")
+	sent := slices.DeleteFunc(d.written(), func(path string) bool { return path == "/reboot" })
+	require.NotEmpty(t, sent)
+	assert.Equal(t, "/settings/login", sent[len(sent)-1], "the login is sent last")
+	template, err := strconv.Atoi(s.template)
+	require.NoError(t, err)
+	assert.Equal(t, []uint{uint(template)}, s.assigned(row.DeviceID))
+	listed, err := s.db.GetDevice(row.DeviceID)
+	require.NoError(t, err)
+	assert.Contains(t, listed.Settings, joinLoginPassword, "the login is stored")
+	answer := s.read()
+	assert.Contains(t, answer, `"state":"configured"`)
+	assert.Contains(t, answer, fmt.Sprintf(`"deviceId":%d`, row.DeviceID))
+}
+
+func TestSessionJoin_ASendThatDoesNotArriveIsNotConfigured(t *testing.T) {
+	for name, c := range map[string]struct {
+		device func(*joinDevice)
+		change bool
+		reason string
+	}{
+		"the login write fails":       {device: func(d *joinDevice) { d.failLogin = true }},
+		"a setting reads back unlike": {device: func(d *joinDevice) { d.ignoreName = true }},
+		"a login nobody knows": {device: func(d *joinDevice) { d.user, d.password = "other", "unknown" },
+			reason: "login"},
+		"the template changed since": {device: func(*joinDevice) {}, change: true, reason: "the template changed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newJoinServer(t, joinTemplate)
+			d := newJoinDevice(t)
+			c.device(d)
+			s.answers(d)
+			id := s.joins(database.SessionDone, time.Second)
+			if c.change {
+				require.NoError(t, s.db.GetDB().Exec("UPDATE config_templates SET updated_at = ? WHERE id = ?",
+					time.Now().Add(time.Minute), s.template).Error)
+			}
+
+			s.look()
+			s.look()
+
+			row := s.row(id)
+			assert.Equal(t, database.SessionPartly, row.State)
+			assert.NotEmpty(t, row.Reason)
+			assert.Contains(t, row.Reason, c.reason)
+			assert.NotContains(t, row.Reason, joinWiFiPassword)
+			assert.NotContains(t, row.Reason, joinLoginPassword)
+			s.read()
+		})
+	}
+}
+
+func TestSessionJoin_ADeviceThatNeverComes(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	id := s.joins(database.SessionDone, 0)
+
+	for range 5 {
+		s.look()
+	}
+	assert.Equal(t, int32(1), s.searches.Load(), "one search, then a pause")
+	assert.Equal(t, database.SessionDone, s.row(id).State)
+
+	// Its time is over, and a search ran since it began to wait.
+	require.NoError(t, s.db.GetDB().Model(&database.ProvisioningSessionDevice{}).Where("id = ?", id).
+		Update("join_since", time.Now().Add(-joinLimit).UnixMilli()).Error)
+	s.look()
+	assert.Equal(t, database.SessionNotSeen, s.row(id).State)
+	assert.Contains(t, s.read(), `"state":"not_seen"`)
+
+	searches := s.searches.Load()
+	s.look()
+	assert.Equal(t, searches, s.searches.Load(), "nothing waits, so nothing is searched")
+
+	code, out := s.admin(http.MethodPost, sessionRoute+"/devices/"+strconv.Itoa(int(id))+"/look-again", "")
+	require.Equal(t, http.StatusOK, code, out)
+	assert.Equal(t, database.SessionDone, s.row(id).State)
+	code, out = s.admin(http.MethodPost, sessionRoute+"/devices/"+strconv.Itoa(int(id))+"/look-again", "")
+	assert.Equal(t, http.StatusConflict, code, out)
+}
+
+func TestSessionJoin_WaitsForAnotherSearch(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	id := s.joins(database.SessionDone, joinLimit+time.Second)
+	claimed, err := database.ClaimDeviceSearch(s.db.GetDB(), &database.DeviceSearch{RunID: "of a person"}, time.Now())
+	require.NoError(t, err)
+	require.True(t, claimed)
+
+	s.look()
+
+	assert.Zero(t, s.searches.Load())
+	assert.Equal(t, database.SessionDone, s.row(id).State, "it is not given up before a search of its own")
+}
+
+func TestSessionJoin_NothingWaitsSoNothingIsSearched(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	s.h.Service.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
+		t.Error("a search without a waiting device")
+		return nil, nil
+	})
+
+	s.look()
+}
+
+func TestSessionJoin_AServerThatDoesNotSearchByItselfSaysSo(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	s.h.Service.Config.Discovery.Automatic = false
+	id := s.joins(database.SessionDone, 0)
+
+	s.look()
+	assert.Contains(t, s.read(), "This server does not search by itself")
+
+	require.NoError(t, s.db.GetDB().Model(&database.ProvisioningSessionDevice{}).Where("id = ?", id).
+		Update("join_since", time.Now().Add(-joinLimit).UnixMilli()).Error)
+	s.look()
+	assert.Zero(t, s.searches.Load())
+	assert.Equal(t, database.SessionNotSeen, s.row(id).State)
+}
+
+func TestSessionJoin_TwoServersSendOnce(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	s.answers(d)
+	id := s.joins(database.SessionDone, 0)
+	s.look()
+	other := s.another()
+	hold := make(chan struct{})
+	d.mu.Lock()
+	d.hold = hold
+	d.mu.Unlock()
+
+	s.h.LookForJoined()
+	other.LookForJoined()
+	assert.Equal(t, database.SessionSending, s.row(id).State)
+	assert.Contains(t, s.read(), `"state":"sending"`)
+	close(hold)
+	s.h.WaitBackground()
+	other.WaitBackground()
+
+	assert.Equal(t, database.SessionConfigured, s.row(id).State, s.row(id).Reason)
+	logins := 0
+	for _, path := range d.written() {
+		if path == "/settings/login" {
+			logins++
+		}
+	}
+	assert.Equal(t, 1, logins)
+	assert.Equal(t, int32(1), s.searches.Load())
+}
+
+// The server that claimed a device died: its claim runs out and another finishes.
+func TestSessionJoin_ADeadServersDeviceIsTakenOver(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	s.answers(d)
+	id := s.joins(database.SessionDone, 0)
+	s.look()
+	claimed := func(at time.Time) {
+		require.NoError(t, s.db.GetDB().Model(&database.ProvisioningSessionDevice{}).Where("id = ?", id).
+			Updates(map[string]any{"state": database.SessionSending, "claim": "dead", "claimed_at": at.UnixMilli()}).Error)
+	}
+
+	claimed(time.Now())
+	s.look()
+	assert.Equal(t, database.SessionSending, s.row(id).State, "its claim holds")
+
+	claimed(time.Now().Add(-database.SessionClaimLimit - time.Second))
+	s.look()
+	assert.Equal(t, database.SessionConfigured, s.row(id).State, s.row(id).Reason)
+}
+
+// Found is a device the list shows at an address and saw since it began to wait.
+func TestSessionJoin_AnOldEntryOfTheListIsNotFound(t *testing.T) {
+	for name, entry := range map[string]map[string]any{
+		"not seen since it got the Wi-Fi": {"last_seen": time.Now().Add(-time.Hour)},
+		"its address is another's now":    {"ip": nil, "last_seen": time.Now().Add(time.Hour)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newJoinServer(t, joinTemplate)
+			d := newJoinDevice(t)
+			listed := addStandIn(t, s.h, d.address, standInMAC, "")
+			require.NoError(t, s.db.GetDB().Model(&database.Device{}).Where("id = ?", listed.ID).Updates(entry).Error)
+			id := s.joins(database.SessionDone, 0)
+
+			s.look()
+			s.look()
+
+			assert.Equal(t, database.SessionDone, s.row(id).State)
+			assert.Empty(t, d.written())
+		})
+	}
+}
+
+// A device whose own settings name another Wi-Fi password than the one it got does not read as configured:
+// the password is not sent, and no device reports it.
+func TestSessionJoin_AnotherWiFiPasswordIsNotConfigured(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	listed := addStandIn(t, s.h, d.address, standInMAC, "")
+	own, err := strconv.Atoi(s.adminTemplate("own", "global",
+		`{"wifi":{"ssid":"HomeNet","password":"another-made-up-one"}}`))
+	require.NoError(t, err)
+	template, err := strconv.Atoi(s.template)
+	require.NoError(t, err)
+	require.NoError(t, s.h.applyConfig().AddTemplateToDevice(listed.ID, uint(template), -1))
+	require.NoError(t, s.h.applyConfig().AddTemplateToDevice(listed.ID, uint(own), -1))
+	s.answers(d)
+	id := s.joins(database.SessionDone, 0)
+
+	s.look()
+	s.look()
+
+	row := s.row(id)
+	assert.Equal(t, database.SessionPartly, row.State)
+	assert.Contains(t, row.Reason, "another Wi-Fi password")
+	assert.NotContains(t, row.Reason, "another-made-up-one")
+}
+
+// The claim of a dead server ran out and the list no longer shows the device: it is not sent to for ever.
+func TestSessionJoin_ADeadServersDeviceThatIsGoneReadsNotSeen(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	id := s.joins(database.SessionSending, joinLimit+time.Second)
+
+	s.look()
+	s.look()
+
+	assert.Equal(t, database.SessionNotSeen, s.row(id).State)
+}
+
+// A listed device that is set up again keeps its templates.
+func TestSessionJoin_AListedDeviceKeepsItsTemplates(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	listed := addStandIn(t, s.h, d.address, standInMAC, "")
+	own, err := strconv.Atoi(s.adminTemplate("own", "global", `{"system":{"device":{"name":"kept"}}}`))
+	require.NoError(t, err)
+	template, err := strconv.Atoi(s.template)
+	require.NoError(t, err)
+	require.NoError(t, s.h.applyConfig().AddTemplateToDevice(listed.ID, uint(template), -1))
+	require.NoError(t, s.h.applyConfig().AddTemplateToDevice(listed.ID, uint(own), -1))
+	s.answers(d)
+	id := s.joins(database.SessionDone, 0)
+
+	s.look()
+	s.look()
+
+	assert.Equal(t, database.SessionConfigured, s.row(id).State, s.row(id).Reason)
+	assert.Equal(t, []uint{uint(template), uint(own)}, s.assigned(listed.ID))
+	assert.Equal(t, "kept", d.name)
+}
+
+// A setup that was not known to have worked is searched for like the others, and can be run again only when
+// the device was not seen.
+func TestSessionJoin_NotKnown(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	id := s.joins(database.SessionNotKnown, 0)
+	require.NoError(t, s.db.GetDB().Model(&database.ProvisioningSessionDevice{}).Where("id = ?", id).
+		Update("reason", "it is not known").Error)
+	again := sessionRoute + "/devices/" + strconv.Itoa(int(id)) + "/set-up-again"
+
+	s.look()
+	answer := s.read()
+	assert.Contains(t, answer, `"state":"done"`)
+	assert.False(t, strings.Contains(answer, "it is not known"), answer)
+	code, out := s.admin(http.MethodPost, again, "")
+	assert.Equal(t, http.StatusConflict, code, out)
+
+	require.NoError(t, s.db.GetDB().Model(&database.ProvisioningSessionDevice{}).Where("id = ?", id).
+		Update("join_since", time.Now().Add(-joinLimit).UnixMilli()).Error)
+	s.look()
+	assert.Equal(t, database.SessionNotSeen, s.row(id).State)
+	code, out = s.admin(http.MethodPost, again, "")
+	assert.Equal(t, http.StatusOK, code, out)
+	assert.Equal(t, database.SessionWaiting, s.row(id).State)
+}

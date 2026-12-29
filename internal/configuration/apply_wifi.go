@@ -137,7 +137,7 @@ func unreadWiFiKeys(live json.RawMessage, haveLive bool, readErr error, apiConfi
 }
 
 // refusedBeforeWriteError marks an apply that stopped before the first write. The device still
-// holds what it held, so the caller can leave config_applied as it was.
+// holds what it held.
 type refusedBeforeWriteError struct{ err error }
 
 func (e *refusedBeforeWriteError) Error() string { return e.err.Error() }

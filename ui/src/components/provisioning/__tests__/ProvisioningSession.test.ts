@@ -87,12 +87,12 @@ describe('before a session', () => {
     expect(w.find('input').exists()).toBe(false)
   })
 
-  it('says that the login of a template is not sent', async () => {
+  it('says when the login of a template is sent', async () => {
     vi.mocked(listTemplates).mockResolvedValue([
       template(7, 'all', { base_template: true, has_auth_password: true }),
     ])
     const w = await show()
-    expect(w.text()).toContain('The login of the template is not sent to the device yet.')
+    expect(w.text()).toContain('The login of the template is sent after the device has joined.')
   })
 
   it('offers only a template a session can use', async () => {
@@ -213,14 +213,12 @@ describe('the devices of a session', () => {
     expect(cells).toEqual([
       'Waiting',
       'Setting up',
-      'Wi-Fi settings sent',
+      'Waiting for it on your network',
       'Failed: no answer Try again',
       'Not known: no report Try again',
       'Already in your list Set up again',
     ])
     expect(w.text()).toContain('The agent of this session is silent.')
-    expect(w.text()).toContain('Not checked: whether a device joined your network.')
-    expect(w.text()).not.toContain('joined your network.Joined')
     expect(button(w, 'Start session')).toBeUndefined()
 
     await button(w, 'Set up again')!.trigger('click')
@@ -247,7 +245,28 @@ describe('the devices of a session', () => {
     const w = await show({ session: session({ running: false, endedAt: '2026-01-02T10:05:00Z', devices }) })
     const cells = w.findAll('tbody tr').map((row) => row.findAll('td')[3].text())
     expect(cells.slice(0, 2)).toEqual(['Not set up', 'Setting up'])
-    expect(w.text()).not.toContain('Waiting')
+    expect(cells).not.toContain('Waiting')
+  })
+
+  it('says how far a device that got the Wi-Fi is', async () => {
+    const w = await show({
+      session: session({
+        running: false,
+        devices: [
+          device(1, 'sending'),
+          device(2, 'configured'),
+          device(3, 'partly', 'the login was refused'),
+          device(4, 'not_seen', 'it is not known'),
+        ],
+      }),
+    })
+    const cells = w.findAll('tbody tr').map((row) => row.findAll('td')[3].text())
+    expect(cells).toEqual([
+      'Sending the settings',
+      'Configured',
+      'Some settings did not arrive: the login was refused',
+      'Not seen on your network. Check the Wi-Fi password, and that this server can reach that network. The device has no login yet.',
+    ])
   })
 })
 
@@ -255,6 +274,11 @@ describe('reading the session', () => {
   it.each([
     ['every 10 seconds while one runs', { session: session() }, 10_000],
     ['every 60 seconds otherwise', { session: null }, 60_000],
+    [
+      'every 10 seconds while a device waits after the end',
+      { session: session({ running: false, devices: [device(3, 'done')] }) },
+      10_000,
+    ],
   ])('%s', async (_name, answer, ms) => {
     await show(answer)
     await pass(ms - 1)

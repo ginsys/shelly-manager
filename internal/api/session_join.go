@@ -1,0 +1,254 @@
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gorilla/mux"
+
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/service"
+)
+
+// A device that got its Wi-Fi in a session is found on the network and sent its template
+// (ginsys/shelly-manager#1122). The rows of database.ProvisionerStore say what waits; every server looks,
+// and the database gives each row and each search to one of them.
+
+const (
+	// joinLimit is how long a device is searched for before it reads as not seen.
+	joinLimit = 5 * time.Minute
+	// joinSearchPause is between the end of a search and the next one for the same devices.
+	joinSearchPause = time.Minute
+)
+
+// LookForJoined sends the settings to the waiting devices that the list shows, and searches for the others.
+// Where no row waits it reads the database only.
+func (h *Handler) LookForJoined() {
+	if h.Service == nil || h.applyConfig() == nil || h.DB == nil {
+		return
+	}
+	ctx, now := context.Background(), time.Now()
+	store := h.provisionerStore()
+	// A setup that ended since the last read starts to wait here, also with no page open and no agent left.
+	if err := store.SettleSessions(ctx, now); err != nil {
+		h.logJoin(0, err, "Could not read the provisioning sessions")
+	}
+	rows, err := store.JoiningDevices(ctx)
+	if err != nil {
+		h.logJoin(0, err, "Could not read the devices that wait to be configured")
+		return
+	}
+	var missing []database.ProvisioningSessionDevice
+	for _, row := range rows {
+		if row.State == database.SessionSending && now.UnixMilli()-row.ClaimedAt < database.SessionClaimLimit.Milliseconds() {
+			continue
+		}
+		// Found: the list holds its hardware address, with an address, seen since it began to wait.
+		var device database.Device
+		err := database.FirstDeviceByMAC(h.DB.GetDB(), &device, row.MAC)
+		if err != nil || device.IP == "" || device.LastSeen.UnixMilli() < row.JoinSince {
+			missing = append(missing, row)
+			continue
+		}
+		claim := rand.Text()
+		claimed, err := store.ClaimJoined(ctx, row.ID, claim, now)
+		if err != nil {
+			h.logJoin(row.ID, err, "Could not claim a device to configure")
+		}
+		if !claimed {
+			continue
+		}
+		h.background.Add(1)
+		go func() {
+			defer h.background.Done()
+			h.configureJoined(row, claim, device.ID)
+		}()
+	}
+	if len(missing) > 0 {
+		h.searchForJoined(ctx, missing, now)
+	}
+}
+
+// searchForJoined gives up on the rows that waited their time and starts a search for the others, where
+// none runs and either a row is newer than the last one or the pause is over.
+func (h *Handler) searchForJoined(ctx context.Context, missing []database.ProvisioningSessionDevice, now time.Time) {
+	last, err := h.Service.LastDeviceSearch()
+	// The times of a search are on the database's clock, in whole seconds.
+	var searchNow time.Time
+	if err == nil {
+		searchNow, err = database.DatabaseTime(h.DB.GetDB())
+	}
+	if err != nil {
+		h.logJoin(0, err, "Could not read the last search")
+		return
+	}
+	status := last.Status(searchNow)
+	if status == database.SearchRunning {
+		return // its result is looked at first
+	}
+	searched := status != database.SearchNever && last.Phase != database.SearchChecking
+	// A server that may not search by itself can only wait for the search of a person.
+	may := h.Service.Config.Discovery.Automatic
+	var newest int64
+	for _, row := range missing {
+		over := now.UnixMilli()-row.JoinSince >= joinLimit.Milliseconds()
+		since := row.JoinSince / 1000 * 1000
+		// One search of its own at least, where one can run.
+		if over && (!may || searched && last.StartedAt >= since) {
+			h.giveUpJoined(ctx, row, now)
+			continue
+		}
+		newest = max(newest, since)
+	}
+	if !may || newest == 0 ||
+		searched && last.StartedAt >= newest && searchNow.UnixMilli()-last.EndedAt < joinSearchPause.Milliseconds() {
+		return
+	}
+	search, err := h.Service.StartDeviceSearch("auto", "", "")
+	if err != nil {
+		h.logJoin(0, err, "The search for new devices did not start")
+		// Where none can run, a row does not wait for one past its time.
+		for _, row := range missing {
+			if now.UnixMilli()-row.JoinSince >= joinLimit.Milliseconds() {
+				h.giveUpJoined(ctx, row, now)
+			}
+		}
+		return
+	}
+	if search == nil {
+		return
+	}
+	h.background.Add(1)
+	go func() {
+		defer h.background.Done()
+		search()
+	}()
+}
+
+func (h *Handler) giveUpJoined(ctx context.Context, row database.ProvisioningSessionDevice, now time.Time) {
+	if err := h.provisionerStore().GiveUpJoined(ctx, row.ID, row.JoinSince, now); err != nil {
+		h.logJoin(row.ID, err, "Could not record that a device was not seen")
+	}
+}
+
+// noSearchByItself says why no search will find a device that joins, or returns "".
+func (h *Handler) noSearchByItself() string {
+	if h.Service == nil {
+		return ""
+	}
+	switch discovery := h.Service.Config.Discovery; {
+	case !discovery.Automatic:
+		return "This server does not search by itself (discovery.automatic is false). Search on the Devices page."
+	case len(discovery.Networks) == 0 && !discovery.EnableMDNS:
+		return "No network is set to search: set discovery.networks."
+	}
+	return ""
+}
+
+// configureJoined sends a claimed row's device its settings and writes how that ended.
+func (h *Handler) configureJoined(row database.ProvisioningSessionDevice, claim string, device uint) {
+	ctx, store := context.Background(), h.provisionerStore()
+	state, reason := h.sendToJoined(ctx, row, claim, device)
+	var err error
+	if state == "" {
+		err = store.ReleaseJoined(ctx, row.ID, claim)
+	} else {
+		err = store.EndJoined(ctx, row.ID, claim, state, reason, device)
+	}
+	if err != nil {
+		h.logJoin(row.ID, err, "Could not record how the configuration of a new device ended")
+	}
+}
+
+// sendToJoined assigns the session's template and sends the device its settings. It returns the state the row
+// ends in, or "" where the row is to wait again. Configured is only a device that was read back and matched.
+func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSessionDevice, claim string,
+	device uint) (state, reason string) {
+	store := h.provisionerStore()
+	templateID, given, err := store.JoinOrigin(ctx, row)
+	var template database.SessionTemplate
+	if err == nil {
+		template, err = h.sessionTemplate(templateID)
+	}
+	if err != nil {
+		h.logJoin(row.ID, err, "Could not read the template for a new device")
+		return "", ""
+	}
+	if template.Refusal != "" {
+		return database.SessionPartly, template.Refusal
+	}
+	// The read tries the login on a device that asks for one, as a search does.
+	if _, err = h.Service.ImportDeviceConfigWithLogin(device, template.LoginUser, template.LoginPassword); err != nil {
+		var read *service.SettingsReadError
+		if errors.As(err, &read) {
+			return database.SessionPartly, read.Error()
+		}
+		h.logJoin(row.ID, err, "Could not read the settings of a new device")
+		return database.SessionPartly, "the settings of the device could not be read"
+	}
+	// A template the device has already stays where it is.
+	if err = h.applyConfig().AddTemplateToDevice(device, templateID, -1); err != nil {
+		h.logJoin(row.ID, err, "Could not assign the template to a new device")
+		return database.SessionPartly, "the template could not be assigned"
+	}
+	// The read took a part of the claim's time.
+	if held, renewErr := store.RenewClaim(ctx, row.ID, claim, time.Now()); renewErr != nil || !held {
+		return "", ""
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, configApplyBudget)
+	defer cancel()
+	result, err := h.Service.ApplyDesiredConfig(sendCtx, device, configuration.KeepStation())
+	if errors.Is(err, configuration.ErrApplyInProgress) {
+		return "", ""
+	}
+	if err != nil {
+		h.logJoin(row.ID, err, "Could not send the settings to a new device")
+	}
+	entry := bulkApplyOutcome(bulkApplyEntry{DeviceID: device}, result, err)
+	if entry.Status != bulkApplyApplied {
+		return database.SessionPartly, strings.Join(append([]string{entry.Reason}, entry.Failures...), "; ")
+	}
+	// The Wi-Fi password was not sent, and no device reports the one it has.
+	desired, _, err := h.applyConfig().GetDesiredConfig(device)
+	switch {
+	case err != nil:
+		h.logJoin(row.ID, err, "Could not read what a new device was to get")
+		return database.SessionPartly, "the Wi-Fi password could not be checked"
+	case template.Changed.After(given):
+		return database.SessionPartly, "the template changed after the device got its Wi-Fi: send the settings from the page of the device"
+	case desired != nil && desired.WiFi != nil && desired.WiFi.Password != nil && *desired.WiFi.Password != "" &&
+		*desired.WiFi.Password != template.Password:
+		return database.SessionPartly, "the device's settings name another Wi-Fi password, which was not sent: send the settings from the page of the device"
+	}
+	return database.SessionConfigured, ""
+}
+
+// LookForSessionDeviceAgain handles POST /api/v1/provisioning/session/devices/{id}/look-again, for a device
+// that was not seen.
+func (h *Handler) LookForSessionDeviceAgain(w http.ResponseWriter, r *http.Request) {
+	if !h.requireAdmin(w, r) {
+		return
+	}
+	id, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
+	if err != nil {
+		h.responseWriter().WriteValidationError(w, r, "Invalid device id")
+		return
+	}
+	if err := h.provisionerStore().LookForSessionDevice(r.Context(), uint(id), time.Now()); err != nil {
+		h.writeSessionError(w, r, err)
+		return
+	}
+	h.writeSession(w, r, h.responseWriter().WriteSuccess)
+}
+
+// logJoin warns of what went wrong for a row.
+func (h *Handler) logJoin(row uint, err error, message string) {
+	h.logger.WithFields(map[string]any{"session_device": row, "error": err.Error(), "component": "provisioning_ui"}).
+		Warn(message)
+}

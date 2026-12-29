@@ -227,9 +227,16 @@ components:
                 type: string
               state:
                 type: string
-                enum: [waiting, setting_up, done, failed, not_known, in_list]
+                enum: [waiting, setting_up, done, sending, configured, partly, not_seen, failed, not_known, in_list]
+                description: >-
+                  done: the device got the Wi-Fi and the server waits for it on the network. sending: the
+                  server sends it the settings of the template. configured: it was sent them and read back.
+                  partly: some did not arrive, see reason. not_seen: it was not found within 5 minutes.
               reason:
                 type: string
+              deviceId:
+                type: integer
+                description: The device of the list that was sent the settings.
     SessionAnswer:
       description: The running session, or the last one, or null when there never was one.
       allOf:
@@ -6116,9 +6123,10 @@ paths:
       tags: [Provisioning]
       summary: Start a session that sets up every new device
       description: >-
-        One session runs at a time. It gives each new device the Wi-Fi of the template, and no name, login or
-        other setting. It ends on a stop, when its template can no longer be used, or after 30 minutes with
-        nothing to set up.
+        One session runs at a time. It gives each new device the Wi-Fi of the template. The server then looks
+        for the device on the network, assigns it the template and sends its settings, also after the session
+        ended. It searches discovery.networks for that where discovery.automatic is true. The session ends on a
+        stop, when its template can no longer be used, or after 30 minutes with nothing to set up.
       operationId: startProvisioningSession
       security:
         - BearerAuth: []
@@ -6168,8 +6176,8 @@ paths:
       tags: [Provisioning]
       summary: Set up a device of the running session again
       description: >-
-        For a device that is failed, not_known or in_list. A device from in_list is then set up although the
-        list holds it.
+        For a device that is failed, not_known or in_list, or not_seen after a setup that was not known to have
+        worked. A device from in_list is then set up although the list holds it.
       operationId: setUpSessionDeviceAgain
       security:
         - BearerAuth: []
@@ -6191,6 +6199,32 @@ paths:
           description: The device id is not a number
         '409':
           description: No session is running, or the device cannot be set up again from its state
+
+  /api/v1/provisioning/session/devices/{id}/look-again:
+    post:
+      tags: [Provisioning]
+      summary: Look again for a device that was not seen on the network
+      operationId: lookForSessionDeviceAgain
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The session, with the server waiting for the device
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionAnswer'
+        '400':
+          description: The device id is not a number
+        '409':
+          description: The device is not one that was not seen
 
   /api/v1/provisioning/tasks:
     post:

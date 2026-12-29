@@ -97,7 +97,10 @@ func managerOn(t *testing.T, db *database.Manager) http.Handler {
 	require.NoError(t, err)
 	// As a started server: it has the shelly service, whose login part the template check of a session
 	// needs. It searches and reads no network.
-	svc := service.NewService(db, testutil.TestConfig())
+	// It may search by itself, so that a session has no warning of its own about that.
+	config := testutil.TestConfig()
+	config.Discovery.Automatic, config.Discovery.Networks = true, []string{"192.0.2.0/24"}
+	svc := service.NewService(db, config)
 	svc.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
 		return nil, nil
 	})
