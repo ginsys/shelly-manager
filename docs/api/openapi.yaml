@@ -236,7 +236,7 @@ components:
                 type: string
               deviceId:
                 type: integer
-                description: The device of the list that was sent the settings.
+                description: The device of the list that the row is about.
     SessionAnswer:
       description: The running session, or the last one, or null when there never was one.
       allOf:
@@ -6381,7 +6381,8 @@ paths:
         status from a request with an agent token. A `completed` or `failed` task takes only `completed` or
         `failed` from such a request. Where an admin key is configured, a canceled task also keeps a `pending`
         report in its result, from a request with the agent token and without the admin key: that report replaces
-        the late result. With both, the answer is 409; the admin key alone sets the task to run again. A task set
+        the late result. With both, the answer is 409. The admin key alone sets the task to run again; it is 409
+        for a task whose password was removed, as a cancel removes it, and for a task of a session. A task set
         back to `pending` loses the device report of its last run.
         Secret values in `result`, found by their key name, are
         replaced before it is stored. An `in_progress` report with `result.device` (`mac`, 12 hexadecimal

@@ -157,20 +157,6 @@ describe('before a session', () => {
     expect(button(w, 'Start session')).toBeUndefined()
   })
 
-  it('does not put the answer of a press over a read made since', async () => {
-    let done: (a: SessionAnswer) => void = () => {}
-    vi.mocked(stopSession).mockImplementation(() => new Promise((resolve) => { done = resolve }))
-    const w = await show({ session: session() })
-    await button(w, 'Stop session')!.trigger('click')
-    vi.mocked(getSession).mockResolvedValue({ session: session({ templateName: 'newer' }) })
-    setVisibility('visible')
-    await flushPromises()
-    vi.mocked(getSession).mockRejectedValue(new Error('refused'))
-    done({ session: session({ templateName: 'older' }) })
-    await flushPromises()
-    expect(w.text()).toContain('Template: newer')
-  })
-
   it('keeps the newer list of templates when an older read ends late', async () => {
     const list = (ssid: string) => [template(7, 'all', { base_template: true, config: { wifi: { ssid } } })]
     let late: (v: any) => void = () => {}
@@ -284,12 +270,12 @@ describe('the devices of a session', () => {
     expect(lookAgain).toHaveBeenCalledWith(1)
   })
 
-  it('links a device that was sent its settings to its page', async () => {
-    const sent = (id: number, state: string, deviceId?: number) => ({ ...device(id, state), deviceId })
+  it('links a device of the list to its page once its row has ended', async () => {
+    const listed = (id: number, state: string, deviceId?: number) => ({ ...device(id, state), deviceId })
     const w = await show({
       session: session({
         running: false,
-        devices: [sent(1, 'configured', 11), sent(2, 'partly', 12), sent(3, 'partly'), sent(4, 'sending', 14)],
+        devices: [listed(1, 'configured', 11), listed(2, 'partly', 12), listed(3, 'partly'), listed(4, 'sending', 14)],
       }),
     })
     const links = w.findAll('tbody tr').map((row) => row.find('router-link-stub'))

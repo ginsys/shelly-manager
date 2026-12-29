@@ -21,7 +21,7 @@ export interface SessionDevice {
   mac?: string
   state: SessionDeviceState
   reason?: string
-  // The device of the list that was sent the settings.
+  // The device of the list that the row is about.
   deviceId?: number
 }
 

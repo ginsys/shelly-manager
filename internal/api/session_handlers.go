@@ -34,7 +34,7 @@ type sessionDeviceView struct {
 	MAC     string `json:"mac,omitempty"`
 	State   string `json:"state"`
 	Reason  string `json:"reason,omitempty"`
-	// DeviceID is the device of the list that was sent the settings.
+	// DeviceID is the device of the list that the row is about.
 	DeviceID uint `json:"deviceId,omitempty"`
 }
 

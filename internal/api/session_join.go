@@ -314,6 +314,9 @@ func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSes
 		if err = h.applyConfig().MarkNotApplied(device); err != nil {
 			h.logJoin(row.ID, err, "Could not mark a new device as not applied")
 		}
+		if lacks != "" {
+			reason += "; " + lacks
+		}
 		return database.SessionPartly, reason
 	}
 	if lacks != "" {
