@@ -42,6 +42,7 @@ type joinDevice struct {
 	mu                    sync.Mutex
 	address               string
 	name, user, password  string
+	hostname              string
 	writes                []string // the paths written to
 	ignoreName, failLogin bool
 	hold                  chan struct{} // a read of the settings waits for it
@@ -87,7 +88,7 @@ func (d *joinDevice) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"type": "SHPLG-S", "mac": standInMAC, "auth": locked, "fw": "1.14.0"})
 	case "/settings":
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"name": d.name, "device": map[string]any{"type": "SHPLG-S", "mac": standInMAC},
+			"name": d.name, "device": map[string]any{"type": "SHPLG-S", "mac": standInMAC, "hostname": d.hostname},
 			"login":    map[string]any{"enabled": d.password != "", "username": d.user},
 			"wifi_sta": map[string]any{"enabled": true, "ssid": "HomeNet", "ipv4_method": "dhcp"},
 		})
@@ -244,6 +245,27 @@ func TestSessionJoin_ADeviceThatJoinedIsConfigured(t *testing.T) {
 	answer := s.read()
 	assert.Contains(t, answer, `"state":"configured"`)
 	assert.Contains(t, answer, fmt.Sprintf(`"deviceId":%d`, row.DeviceID))
+}
+
+// ginsys/shelly-manager#1127: the search adds the device that joined, so the list names it by its host
+// name. The name that the template sends is the one on the device.
+func TestSessionJoin_ADeviceThatJoinedIsListedUnderItsHostName(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	d.hostname = "shellyplug-s-123456"
+	s.answers(d)
+	id := s.joins(database.SessionDone, 0)
+
+	s.look()
+	s.look()
+
+	row := s.row(id)
+	require.Equal(t, database.SessionConfigured, row.State, row.Reason)
+	listed, err := s.db.GetDevice(row.DeviceID)
+	require.NoError(t, err)
+	assert.Equal(t, "shellyplug-s-123456", listed.Name)
+	assert.Equal(t, "shellyplug-s-123456", listed.Hostname)
+	assert.Equal(t, "made-up plug", d.name)
 }
 
 func TestSessionJoin_ASendThatDoesNotArriveIsNotConfigured(t *testing.T) {
