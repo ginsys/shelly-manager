@@ -6,6 +6,9 @@
     </p>
 
     <DataTable
+      tabindex="0"
+      role="region"
+      aria-label="Notification history"
       :rows="store.history"
       :loading="store.historyLoading"
       :error="store.historyError"

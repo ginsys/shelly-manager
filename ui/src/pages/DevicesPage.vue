@@ -171,9 +171,9 @@
             <td v-if="store.visibleColumns.name">
               <router-link :to="`/devices/${d.id}`" class="rowlink" data-testid="device-link">{{ d.name || '-' }}</router-link>
             </td>
-            <td v-if="store.visibleColumns.ip">{{ d.ip || 'Not known' }}</td>
-            <td v-if="store.visibleColumns.mac" class="mono">{{ d.mac }}</td>
-            <td v-if="store.visibleColumns.type">{{ d.type }}</td>
+            <td v-if="store.visibleColumns.ip" class="nowrap">{{ d.ip || 'Not known' }}</td>
+            <td v-if="store.visibleColumns.mac" class="mono nowrap">{{ d.mac }}</td>
+            <td v-if="store.visibleColumns.type" class="nowrap">{{ d.type }}</td>
             <td v-if="store.visibleColumns.status">
               <span :class="['chip', shownDeviceStatus(d).cssClass]" :title="shownDeviceStatus(d).title" data-testid="device-status">{{ shownDeviceStatus(d).label }}</span>
             </td>
@@ -482,7 +482,8 @@ async function handleControl(id: number, action: string) {
 .spacer { flex: 1; }
 .search { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; min-width: 260px; }
 .select { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
-.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; overflow-x: auto; }
+.nowrap { white-space: nowrap; }
 .state { padding: 16px; text-align: center; color: #64748b; }
 .state.error { color: #b91c1c; }
 .table { width: 100%; border-collapse: collapse; }

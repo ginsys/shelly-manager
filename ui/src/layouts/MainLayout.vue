@@ -70,7 +70,7 @@
     
     <!-- Breadcrumb Navigation -->
     <nav class="breadcrumb" v-if="showBreadcrumb" aria-label="Breadcrumb">
-      <div class="breadcrumb-container">
+      <div class="breadcrumb-container" :class="{ narrow: $route.meta.narrow }">
         <router-link class="breadcrumb-item" to="/">
           <span class="breadcrumb-icon" aria-hidden="true">🏠</span>
           Home
@@ -91,7 +91,7 @@
       </div>
     </nav>
     
-    <main class="content" data-testid="main-content">
+    <main class="content" :class="{ narrow: $route.meta.narrow }" data-testid="main-content">
       <p v-if="provisioningClosed && $route.meta.category === 'provisioning'" class="agent-off" data-testid="agent-off">
         The Wi-Fi agent is switched off on this server. It runs without an admin key (security.admin_auth: none). To
         provision devices, set a port for the agent (server.agent_port), an agent key (security.agent_api_key) and
@@ -370,8 +370,6 @@ const showBreadcrumb = computed(() => {
 }
 
 .breadcrumb-container {
-  max-width: 1200px;
-  margin: 0 auto;
   padding: 0 16px;
   display: flex;
   align-items: center;
@@ -412,10 +410,15 @@ const showBreadcrumb = computed(() => {
   flex: 1; 
   padding: 24px 16px; 
   background: #f8fafc;
-  max-width: 1200px;
-  margin: 0 auto;
   width: 100%;
   box-sizing: border-box;
+}
+
+/* A page of one thing or a form keeps a reading width (route.meta.narrow); a list takes the window. */
+.content.narrow,
+.breadcrumb-container.narrow {
+  max-width: 1200px;
+  margin: 0 auto;
 }
 
 /* Responsive Design */

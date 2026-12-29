@@ -29,6 +29,7 @@ defineProps<{ rows: any[]; loading?: boolean; error?: string; cols: number; rowK
 </script>
 
 <style scoped>
+.data-table { overflow-x: auto; }
 .data-table table { width: 100%; border-collapse: collapse; }
 .data-table th, .data-table td { text-align: left; padding: 8px; border-bottom: 1px solid #e5e7eb; }
 .error { color: #b91c1c; }

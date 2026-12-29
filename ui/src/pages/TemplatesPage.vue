@@ -410,7 +410,7 @@ onMounted(() => {
 .btn { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; }
 .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
 
-.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; }
+.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; overflow-x: auto; }
 .state { color: #64748b; }
 .state.error { color: #b91c1c; background: #fee2e2; border-color: #fecaca; }
 

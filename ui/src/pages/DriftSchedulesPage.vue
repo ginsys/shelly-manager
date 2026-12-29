@@ -88,7 +88,7 @@
             </button>
           </div>
 
-          <div v-if="runsOf(schedule.id).open" class="runs" :data-testid="`runs-${schedule.id}`">
+          <div v-if="runsOf(schedule.id).open" class="runs" tabindex="0" role="region" :aria-label="`Recent runs of ${schedule.name}`" :data-testid="`runs-${schedule.id}`">
             <p v-if="runsOf(schedule.id).loading" class="hint">Loading runs...</p>
             <div v-else-if="runsOf(schedule.id).error" class="runs-error" role="alert">
               <span>{{ runsOf(schedule.id).error }}</span>
@@ -497,6 +497,7 @@ onMounted(async () => {
 }
 
 .runs {
+  overflow-x: auto;
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid #e5e7eb;

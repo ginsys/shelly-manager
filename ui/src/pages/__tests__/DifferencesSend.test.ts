@@ -4,6 +4,7 @@ import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import DifferencesPage from '../DifferencesPage.vue'
 import DifferencesList from '@/components/config/DifferencesList.vue'
 import { afterApply, applyStarted, settingsReads } from '@/components/devices/settingsReads'
+import { handOver, takeHandedOver } from '@/components/devices/handOver'
 import { dismissNotice, notice } from '@/composables/useNotice'
 import { getDeviceDifferences, type DifferingDevice } from '@/api/devices'
 import { applyDeviceConfigNew, type ConfigApplyData } from '@/api/configNew'
@@ -101,6 +102,57 @@ beforeEach(() => {
   settingsReads.value.clear()
   afterApply.value.clear()
   dismissNotice()
+})
+
+// ginsys/shelly-manager#1169: the card "Send saved settings" of Bulk Operations opens this page.
+describe('the devices ticked on the Devices page', () => {
+  const picked = (id: number, name: string) => ({ id, name, ip: `192.0.2.${id}` })
+  beforeEach(() => { takeHandedOver() })
+
+  it('ticks exactly those on the list, names the others with the reason, and sends nothing', async () => {
+    handOver([picked(1, 'Lamp 1'), picked(3, 'Lamp 3'), picked(7, 'Porch')])
+
+    const page = await show([device(1), device(2), device(3, { kind: 'not_sent' })])
+
+    expect([1, 2, 3].map((id) => ticked(page, `tick-${id}`))).toEqual([true, false, true])
+    expect(text(page, 'send-open')).toBe('Send to device (2)')
+    expect(text(page, 'differences-nothing')).toBe(
+      'Nothing to send to Porch: it has no saved settings, or it was sent and no difference is known.')
+    expect(at(page, 'send-confirm').exists()).toBe(false)
+    expect(asked()).toEqual([])
+  })
+
+  it('names two devices in one line, also where nothing is listed', async () => {
+    handOver([picked(7, 'Porch'), picked(8, '')])
+
+    const page = await show([])
+
+    expect(text(page, 'differences-nothing')).toBe(
+      'Nothing to send to Porch, Device 8: each has no saved settings, or was sent and no difference is known.')
+  })
+
+  it('ticks nothing and says nothing when the page is opened again', async () => {
+    handOver([picked(1, 'Lamp 1'), picked(7, 'Porch')])
+    await show([device(1)])
+
+    const again = await show([device(1)])
+
+    expect(ticked(again, 'tick-1')).toBe(false)
+    expect(at(again, 'differences-nothing').exists()).toBe(false)
+  })
+
+  it('does not name a device that its send took off the list', async () => {
+    handOver([picked(1, 'Lamp 1')])
+    const page = await show([device(1)])
+    vi.mocked(getDeviceDifferences).mockResolvedValue(answer([]))
+
+    await at(page, 'send-open').trigger('click')
+    await at(page, 'send-confirm-send').trigger('click')
+    await flushPromises()
+
+    expect(asked()).toEqual([1])
+    expect(at(page, 'differences-nothing').exists()).toBe(false)
+  })
 })
 
 describe('choosing and confirming', () => {

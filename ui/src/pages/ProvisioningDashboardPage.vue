@@ -3,7 +3,7 @@
     <h1>Provisioning Dashboard</h1>
     <p style="color:#6b7280;margin-bottom:16px">Overview of provisioning operations</p>
 
-    <ProvisioningSession style="margin-bottom:24px" />
+    <ProvisioningSession style="margin-bottom:24px; overflow-x:auto" tabindex="0" aria-label="Wi-Fi setup session" />
 
     <StatusDashboard />
 
@@ -29,7 +29,7 @@
 
       <section class="card">
         <h2>Active Agents</h2>
-        <DataTable :rows="store.onlineAgents" :loading="store.agentsLoading" :error="store.agentsError" :cols="3" :rowKey="row => row.id">
+        <DataTable tabindex="0" role="region" aria-label="Online agents" :rows="store.onlineAgents" :loading="store.agentsLoading" :error="store.agentsError" :cols="3" :rowKey="row => row.id">
           <template #header>
             <th>Name</th>
             <th>Status</th>
@@ -68,9 +68,9 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 @media (max-width: 768px) {
-  .grid { grid-template-columns: 1fr; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
 }
 .card { border: 1px solid #e5e7eb; padding: 16px; border-radius: 8px; background: white; }
 .badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; background: #e5e7eb; }

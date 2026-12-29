@@ -363,19 +363,15 @@ page imports still counts. The Playwright spec is what proves the links are rend
   `POST /api/v1/config/bulk-download`. It reads the database and contacts no device, every secret in the
   file is masked, and the dialog says so and never shows a configuration itself. A device that
   cannot be read is listed with the reason. The route refuses more than 200 devices and the dialog shows
-  its text (ginsys/shelly-manager#595). The card Apply Configuration is the only bulk operation
-  that writes devices (`POST /api/v1/config/bulk-apply`, `ui/src/api/bulkApply.ts` and
-  `components/bulk/BulkApplyForm.vue`). The operator types one partial configuration as JSON
-  (`null` removes an override, a secret sent as `********` keeps the stored one) and reviews the exact
-  devices and the exact JSON in a confirmation before anything is sent; Apply sends what was
-  confirmed. The dialog takes at most 10 devices, forgets the typed text when an answer arrives, when the
-  outcome is unknown or when the window closes, and offers no second apply while an earlier call is
-  still running (closing the window does not stop it). The result says per device what was written and whether the new settings are
-  stored. Only a refusal the route gives before it touches a device (400,
-  401, 403, 413, 415, 429) is reported as "nothing was written"; any other outcome (a 408, a 5xx, no
-  answer) is reported as unknown, with "check each device before sending again". The browser waits 310
-  s, just over the route's own 5 minute deadline (ginsys/shelly-manager#725). Not in the dialog:
-  a tag, group or template as the target, and a dry run (ginsys/shelly-manager#594).
+  its text (ginsys/shelly-manager#595). The dialog writes no device. The card **Send saved settings**
+  opens Settings that differ with the ticked devices that are listed there already ticked
+  (`components/devices/handOver.ts`, taken once, so a reload ticks nothing) and names the others;
+  sending is that page's own, after its confirmation. The route `POST /api/v1/config/bulk-apply`
+  stays for scripts; the UI does not call it (ginsys/shelly-manager#1169).
+- **Page width:** a page takes the window. A route with `meta.narrow` (a page of one thing, or a form)
+  keeps 1200 px, its breadcrumb too. A table wider than its place scrolls sideways in a frame around
+  it (`overflow-x: auto`); where its rows hold nothing to focus, the frame has `tabindex="0"` and a name
+  (ginsys/shelly-manager#1169).
 - **Devices list refresh:** a Refresh button and an `R` shortcut reload the list; the rows stay on
   screen (dimmed, `aria-busy`) while it runs, and only the first load shows the loading text. The
   selection is kept, and a refresh copies the new name and address into ticked devices that are on

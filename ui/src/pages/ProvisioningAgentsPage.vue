@@ -240,7 +240,7 @@ async function handlePreapprove() {
 .secondary-button { padding: 8px 16px; background: #e5e7eb; border: none; border-radius: 6px; cursor: pointer; }
 .primary-button { padding: 6px 12px; background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; margin-right: 6px; }
 .danger-button { padding: 6px 12px; background: #b91c1c; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
-.pending { border: 1px solid #fcd34d; background: #fffbeb; border-radius: 6px; padding: 12px 16px; margin-bottom: 16px; }
+.pending { border: 1px solid #fcd34d; background: #fffbeb; border-radius: 6px; padding: 12px 16px; margin-bottom: 16px; overflow-x: auto; }
 .pending table { width: 100%; border-collapse: collapse; }
 .pending th, .pending td { text-align: left; padding: 6px 8px; }
 .hint { color: #6b7280; margin: 4px 0 8px; }
