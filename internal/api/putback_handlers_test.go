@@ -3,6 +3,8 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +21,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/gate"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
 // putBackRig is a whole server, routes and middleware, on a database without a file of its own.
@@ -230,6 +233,65 @@ func TestPutBack_ARefusedRow(t *testing.T) {
 	last, _ := answerData(t, rig.call(t, http.MethodGet, restorePath, nil).Body.Bytes())["last_result"].(map[string]any)
 	assert.Equal(t, "failed", last["status"])
 	assert.Equal(t, message, last["error"])
+}
+
+// The copy made first may push old backups out of the list, but not the one that is put back.
+func TestPutBack_TheCopyKeepsTheBackupInUse(t *testing.T) {
+	rig := newPutBackRig(t, sqliteExportConfig(t), true)
+	addKitchen(t, rig.manager)
+	id := rig.backUp(t, "old")
+	require.NoError(t, rig.manager.GetDB().Model(&database.ExportHistory{}).Where("export_id = ?", id).
+		Update("created_at", time.Now().AddDate(0, 0, -31)).Error)
+
+	rr := rig.putBack(t, id)
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	backups := rig.backups(t)
+	require.Len(t, backups, 2)
+	assert.Equal(t, id, backups[0].ExportID)
+}
+
+func TestPutBack_ACopyThatIsTooLarge(t *testing.T) {
+	rig := newPutBackRig(t, sqliteExportConfig(t), true)
+	addKitchen(t, rig.manager)
+	id := rig.backUp(t, "Monday")
+	rig.changeDevices(t)
+	random := make([]byte, 45<<20) // compresses to more than the 32 MiB that the database keeps
+	_, err := rand.Read(random)
+	require.NoError(t, err)
+	require.NoError(t, rig.manager.GetDB().Exec("INSERT INTO config_templates (name, scope, config) VALUES ('big', 'global', ?)",
+		[]byte(`{"a":"`+base64.StdEncoding.EncodeToString(random)+`"}`)).Error)
+
+	rr := rig.putBack(t, id)
+
+	assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+	assert.Equal(t, "A copy of what is there now could not be made. Nothing was changed.", errorMessage(t, rr))
+	assert.Equal(t, []string{"hall"}, rig.names(t))
+	assert.Zero(t, rig.forgot)
+	backups := rig.backups(t)
+	assert.Contains(t, backups[len(backups)-1].ErrorMessage, sync.ErrExportTooLarge.Error(), "refused for its size")
+}
+
+// A file made while a search ran holds that search as running.
+func TestPutBack_ASearchThatRanWhenTheFileWasMade(t *testing.T) {
+	rig := newPutBackRig(t, sqliteExportConfig(t), true)
+	db := rig.manager.GetDB()
+	claimed, err := database.ClaimDeviceSearch(db, &database.DeviceSearch{RunID: "then"}, time.Now().Add(-time.Hour))
+	require.NoError(t, err)
+	require.True(t, claimed)
+	id := rig.backUp(t, "during a search")
+	require.NoError(t, db.Exec("DELETE FROM device_searches").Error)
+
+	rr := rig.putBack(t, id)
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	search, err := database.LastDeviceSearch(db)
+	require.NoError(t, err)
+	assert.Equal(t, "then", search.RunID)
+	assert.Equal(t, database.SearchStopped, search.Status(time.Now()))
+	claimed, err = database.ClaimDeviceSearch(db, &database.DeviceSearch{RunID: "now"}, time.Now())
+	require.NoError(t, err)
+	assert.True(t, claimed)
 }
 
 // While the gate is closed, everything that uses the database is told to wait; the health checks and

@@ -295,7 +295,7 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 
 	keptAs := "Before putting back " + rec.Name
 	request := sync.ExportRequest{
-		PluginName: "backup", Format: "sqlite", Output: sync.OutputConfig{Type: "file"},
+		PluginName: "backup", Format: "sqlite", Output: sync.OutputConfig{Type: "file"}, Spare: rec.ExportID,
 		Config: map[string]any{"name": keptAs, "compression": true, "compression_algo": "gzip"},
 	}
 	markAPIExport(&request)
