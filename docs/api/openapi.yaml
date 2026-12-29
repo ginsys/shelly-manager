@@ -1012,7 +1012,7 @@ components:
                 the devices of GET /api/v1/devices/differences with the kind "run". read_at is when
                 the run compared the device. Saved secrets and a login typed in front of the MQTT
                 server address are masked. A secret line holds the mask under set and under device
-                for each side that has a value.
+                for each side that has a value, and an empty text for a side that is empty.
               items:
                 type: object
                 properties:

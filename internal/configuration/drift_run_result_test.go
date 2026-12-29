@@ -314,27 +314,63 @@ func TestDriftRunResult_AnActionAddressStandsOnTheSideThatHasIt(t *testing.T) {
 		{Path: "actions.0.secret_urls.0", Actual: "http://device.lan/on"},
 		{Path: "actions.0.secret_urls.1", Expected: "http://saved.lan/on"},
 		{Path: "actions.0.secret_urls.2", Expected: "http://saved.lan/off", Actual: "http://device.lan/off"},
+		{Path: "actions.0.secret_urls.3", Expected: "http://saved.lan/on", Actual: ""},
+		{Path: "actions.0.secret_urls.4", Expected: "", Actual: "http://device.lan/on"},
+		{Path: "actions.0.secret_urls.5", Actual: ""},
 	}}}).Lines
 
-	require.Len(t, lines, 3)
-	for i, want := range []struct{ set, device any }{{nil, "********"}, {"********", nil}, {"********", "********"}} {
+	require.Len(t, lines, 6)
+	for i, want := range []struct{ set, device any }{
+		{nil, "********"}, {"********", nil}, {"********", "********"},
+		{"********", ""}, {"", "********"}, {nil, ""},
+	} {
 		assert.True(t, lines[i].Secret, lines[i].Path)
 		assert.Equal(t, want.set, lines[i].Set, lines[i].Path)
 		assert.Equal(t, want.device, lines[i].Device, lines[i].Path)
 	}
 }
 
-func TestDriftRunResult_ADamagedResultLeavesTheListOfRunsReadable(t *testing.T) {
-	fleet := newSimFleet(t)
-	run := fleet.run(1)
-	require.NoError(t, fleet.db.Model(&DriftDetectionRun{}).Where("id = ?", run.ID).
+// A running run has no result and a damaged one cannot be read: both stay in the list.
+func listsRunsWithoutAReadableResult(t *testing.T, svc *Service, db *gorm.DB) {
+	t.Helper()
+	sc := DriftDetectionSchedule{Name: "nightly", CronSpec: "*/5 * * * *"}
+	require.NoError(t, db.Create(&sc).Error)
+	result, err := json.Marshal(BulkDriftResult{Total: 1, InSync: 1})
+	require.NoError(t, err)
+	add := func(status string, results json.RawMessage) uint {
+		run := DriftDetectionRun{ScheduleID: sc.ID, Status: status, StartedAt: at(0), Results: results}
+		require.NoError(t, db.Create(&run).Error)
+		return run.ID
+	}
+	finished := add("completed", result)
+	running := add(DriftRunRunning, nil)
+	damaged := add("completed", result)
+	require.NoError(t, db.Model(&DriftDetectionRun{}).Where("id = ?", damaged).
 		UpdateColumn("results", gorm.Expr("?", "{damaged")).Error)
 
-	runs, err := fleet.svc.ListDriftScheduleRuns(run.ScheduleID, 10)
+	runs, err := svc.ListDriftScheduleRuns(sc.ID, 10)
 
 	require.NoError(t, err)
-	require.Len(t, runs, 1)
-	assert.Nil(t, runs[0].Counts)
+	counted := map[uint]bool{}
+	for _, run := range runs {
+		counted[run.ID] = run.Counts != nil
+	}
+	assert.Equal(t, map[uint]bool{finished: true, running: false, damaged: false}, counted)
+}
+
+func TestDriftRunResult_ARunWithoutAReadableResultLeavesTheListReadable(t *testing.T) {
+	fx := newSchedFixture(t)
+	listsRunsWithoutAReadableResult(t, fx.svc, fx.db)
+}
+
+// Named for the database job of the CI, which has the two database servers.
+func TestDriftSchedulerProviders_ARunWithoutAReadableResultLeavesTheListReadable(t *testing.T) {
+	for _, srv := range lockServers(t) {
+		t.Run(srv.name, func(t *testing.T) {
+			s, _, db := openSchedulerReplicas(t, srv)
+			listsRunsWithoutAReadableResult(t, s.svc, db)
+		})
+	}
 }
 
 func TestDriftRunResult_AReadingThatCannotBeStoredDoesNotFailTheCheck(t *testing.T) {
