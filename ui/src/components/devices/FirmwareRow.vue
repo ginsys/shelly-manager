@@ -77,7 +77,7 @@ const asking = ref(false)
 
 function check() {
   asking.value = false
-  void checkFirmwareOf(props.device.id, record)
+  void checkFirmwareOf(props.device.id, record())
 }
 
 function update() {

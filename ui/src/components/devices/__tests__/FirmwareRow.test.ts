@@ -430,7 +430,19 @@ describe('the firmware line', () => {
     expect(w.text()).not.toContain('Updated to')
   })
 
-  it('keeps an answer where the record is read again while the check runs', async () => {
+  it('drops a late answer where the record got a newer version during the check', async () => {
+    let answer: (f: Firmware) => void = () => {}
+    vi.mocked(readFirmware).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    const w = open()
+    await press(w, 'Check for update')
+    await w.setProps({ device: { ...device, firmware: NEW } })
+    answer(offered)
+    await flushPromises()
+    expect(button(w, 'Update firmware')).toBeUndefined()
+    expect(w.text()).not.toContain('The device offers')
+  })
+
+  it('drops a late failure where the record got another version during the check', async () => {
     let fail: (e: unknown) => void = () => {}
     vi.mocked(readFirmware).mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
     const w = open()
@@ -438,6 +450,6 @@ describe('the firmware line', () => {
     await w.setProps({ device: { ...device, firmware: '20210101-000000/v1.9.4' } })
     fail(refusal(504, 'did not answer'))
     await flushPromises()
-    expect(w.text()).toContain('The device could not be read')
+    expect(w.text()).not.toContain('The device could not be read')
   })
 })

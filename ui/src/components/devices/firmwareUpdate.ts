@@ -67,17 +67,14 @@ function foundText(found: Firmware): string {
   return found.list_unread ? `${none} Shelly's list could not be read.` : none
 }
 
-// record gives what the record names at the moment it is asked.
-export async function checkFirmwareOf(id: number, record: () => RecordNames): Promise<void> {
+// at is what the record named at the press: an answer can arrive after the record names something else.
+export async function checkFirmwareOf(id: number, at: RecordNames): Promise<void> {
   if (firmwareStateOf(id)?.busy) return
   show(id, { busy: true, checking: true, text: 'Asking the device…', read: firmwareStateOf(id)?.read })
-  // The device that was asked: an answer can arrive after the record moved to another.
-  const { mac } = record()
   try {
     const found = await readFirmware(id, true)
     const offered = found.updating ? undefined : found.offered
-    const over = { ...record(), mac }
-    show(id, { busy: false, text: foundText(found), read: found, offered, mac: found.mac, fromList: found.from_list, over })
+    show(id, { busy: false, text: foundText(found), read: found, offered, mac: found.mac, fromList: found.from_list, over: at })
   } catch (e) {
     show(id, {
       busy: false,
@@ -85,7 +82,7 @@ export async function checkFirmwareOf(id: number, record: () => RecordNames): Pr
       text: 'The device could not be read, so nothing is known about newer firmware.',
       note: reason(e),
       read: firmwareStateOf(id)?.read,
-      over: { ...record(), mac },
+      over: at,
     })
   }
 }
