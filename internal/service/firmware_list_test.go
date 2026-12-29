@@ -145,6 +145,7 @@ func TestFirmwareList_Offer(t *testing.T) {
 		"a scoped address":    {listed: "20230913-000000/v1.14.0", url: "http://[fe80::1%25x.shelly.cloud]/a.zip"},
 		"a beta":              {listed: "20230913-113421/v1.14.0-beta1"},
 		"a release candidate": {listed: "20230913-113421/v1.14.0-rc1@4a4ff8ba"},
+		"a beta with no dash": {listed: "20230913-113421/v1.14.0beta1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if test.model == "" {

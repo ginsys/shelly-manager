@@ -337,7 +337,9 @@ Shelly's server. Where the list cannot be read, the page says so; an update that
 need the list. A second-generation device is asked only itself.
 
 Nothing is sent where the device has another version by then, or where the offer you agreed to is gone: the
-device's own, or the one in Shelly's list. The page then reads the device every 5 seconds, for about 5 minutes.
+device's own, or the one in Shelly's list.
+
+After a request that was sent, or may have been, the page reads the device every 5 seconds, for about 5 minutes.
 Only the version the device reports says how the update ended:
 
 - **Updated to …**: the device reports another version and no longer says that it is updating. Its settings are read

@@ -103,7 +103,7 @@ func (l firmwareList) offer(model, installed string) (listedFirmware, bool) {
 
 var (
 	releaseName = regexp.MustCompile(`^\d{8}-\d+/v(\d+)\.(\d+)\.(\d+)`)
-	preRelease  = regexp.MustCompile(`(?i)[-_.](alpha|beta|rc)`)
+	preRelease  = regexp.MustCompile(`(?i)alpha|beta|rc`)
 )
 
 // release reads the three numbers of a first-generation version name, such as
