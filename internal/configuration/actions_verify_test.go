@@ -208,6 +208,17 @@ func TestCompareActions_AnEntryOnlyTheDeviceHoldsIsNotDrift(t *testing.T) {
 	assert.True(t, result.Match, "differences: %+v", result.Differences)
 }
 
+// An empty address holds no secret. Replaced by the fixed text, a page would say that one is set.
+func TestCompareActions_AnEmptyAddressStaysEmpty(t *testing.T) {
+	result := NewConfigComparator().Compare(
+		actionsConfig(actionEntry("btn_on_url", 0, "http://192.0.2.10/on")),
+		actionsConfig(actionEntry("btn_on_url", 0, "")))
+
+	require.Len(t, result.Differences, 1)
+	assert.Equal(t, "[redacted]", result.Differences[0].Expected)
+	assert.Equal(t, "", result.Differences[0].Actual)
+}
+
 func TestCompareActions_AnExactListReportsEveryURLThatDiffers(t *testing.T) {
 	cases := map[string][2][]string{
 		"extra device URL":       {{"http://a/1"}, {"http://a/1", "http://a/2"}},
