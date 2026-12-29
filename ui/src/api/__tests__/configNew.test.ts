@@ -26,6 +26,7 @@ import {
   getDesiredConfigNew,
   getConfigStatusNew,
   applyDeviceConfigNew,
+  StaleOverridesError,
 } from '../configNew'
 
 describe('configNew API', () => {
@@ -148,6 +149,38 @@ describe('configNew API', () => {
     const result = await patchDeviceOverridesNew(123, { mqtt: { server: 'mqtt.local' } })
     expect(result).toEqual({ mqtt: { server: 'mqtt.local' } })
     expect(api.patch).toHaveBeenCalledWith('/devices/123/overrides/new', { mqtt: { server: 'mqtt.local' } })
+  })
+
+  it('sends revision when provided and turns a stale 409 into StaleOverridesError on PUT, PATCH and DELETE', async () => {
+    const conflict = {
+      response: {
+        status: 409,
+        data: {
+          success: false,
+          error: {
+            code: 'CONFLICT',
+            message: 'The device settings changed after you read them. Reload them and try again.',
+            details: { overrides: { mqtt: { port: 8883 } }, revision: 4 },
+          },
+        },
+      },
+    }
+    ;(api.put as any).mockRejectedValue(conflict)
+    ;(api.patch as any).mockRejectedValue(conflict)
+    ;(api.delete as any).mockRejectedValue(conflict)
+
+    const putErr = await setDeviceOverridesNew(123, { mqtt: { port: 1884 } }, 3).catch((e) => e)
+    expect(api.put).toHaveBeenCalledWith('/devices/123/overrides/new', { mqtt: { port: 1884 }, revision: 3 })
+    const patchErr = await patchDeviceOverridesNew(123, { mqtt: { port: 1884 } }, 3).catch((e) => e)
+    expect(api.patch).toHaveBeenCalledWith('/devices/123/overrides/new', { mqtt: { port: 1884 }, revision: 3 })
+    const deleteErr = await deleteDeviceOverridesNew(123, 3).catch((e) => e)
+    expect(api.delete).toHaveBeenCalledWith('/devices/123/overrides/new', { params: { revision: 3 } })
+
+    for (const err of [putErr, patchErr, deleteErr]) {
+      expect(err).toBeInstanceOf(StaleOverridesError)
+      expect(err.current).toEqual({ mqtt: { port: 8883 } })
+      expect(err.revision).toBe(4)
+    }
   })
 
   it('deleteDeviceOverridesNew expects 204', async () => {

@@ -1,6 +1,7 @@
 package configuration
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,7 +31,7 @@ type GormConfigRepository struct {
 }
 
 // DbConfigTemplate is the repository's narrow view of the config_templates table: the
-// eight columns a ServiceConfigTemplate carries. ConfigTemplate owns the table and the
+// columns a ServiceConfigTemplate carries. ConfigTemplate owns the table and the
 // database Manager migrates it, so this type declares no constraint or index and is
 // never migrated; saving through it leaves generation, variables and is_default as
 // they were.
@@ -41,6 +42,7 @@ type DbConfigTemplate struct {
 	Scope       string          `json:"scope"`
 	DeviceType  string          `json:"device_type,omitempty"`
 	Config      json.RawMessage `json:"config" gorm:"serializer:rawtext"`
+	Revision    int             `json:"revision" gorm:"default:0"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
@@ -72,8 +74,9 @@ type DbDevice struct {
 	ConfigApplied bool   `gorm:"column:config_applied"`
 	PendingReboot bool   `gorm:"column:pending_reboot"`
 	// SettingsSentAt is the time of the last send of the saved settings.
-	SettingsSentAt *time.Time `gorm:"column:settings_sent_at"`
-	UpdatedAt      time.Time  `gorm:"column:updated_at"`
+	SettingsSentAt    *time.Time `gorm:"column:settings_sent_at"`
+	OverridesRevision int        `gorm:"column:overrides_revision"`
+	UpdatedAt         time.Time  `gorm:"column:updated_at"`
 }
 
 func (DbDevice) TableName() string {
@@ -123,6 +126,7 @@ func (r *GormConfigRepository) CreateTemplate(template *ServiceConfigTemplate) e
 	}
 
 	template.ID = dbTemplate.ID
+	template.Revision = dbTemplate.Revision
 	template.CreatedAt = dbTemplate.CreatedAt
 	template.UpdatedAt = dbTemplate.UpdatedAt
 	return nil
@@ -140,59 +144,112 @@ func (r *GormConfigRepository) GetTemplate(id uint) (*ServiceConfigTemplate, err
 	return dbTemplateToService(&dbTemplate), nil
 }
 
-func (r *GormConfigRepository) UpdateTemplate(template *ServiceConfigTemplate) error {
-	dbTemplate := &DbConfigTemplate{
-		ID:          template.ID,
-		Name:        template.Name,
-		Description: template.Description,
-		Scope:       template.Scope,
-		DeviceType:  template.DeviceType,
-		Config:      template.Config,
-	}
+// revisionCASAttempts bounds the retries of an unversioned compare-and-set when concurrent writers
+// race on the same row.
+const revisionCASAttempts = 16
 
-	if err := saveTemplate(r.db, template.ID, &dbTemplate.CreatedAt, dbTemplate); err != nil {
+func (r *GormConfigRepository) UpdateTemplate(template *ServiceConfigTemplate) error {
+	updated, err := r.ModifyTemplate(template.ID, nil, func(stored *ServiceConfigTemplate) error {
+		stored.Name = template.Name
+		stored.Description = template.Description
+		stored.Scope = template.Scope
+		stored.DeviceType = template.DeviceType
+		stored.Config = template.Config
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("failed to update template: %w", err)
 	}
 
-	template.CreatedAt = dbTemplate.CreatedAt
-	template.UpdatedAt = dbTemplate.UpdatedAt
+	template.CreatedAt = updated.CreatedAt
+	template.UpdatedAt = updated.UpdatedAt
+	template.Revision = updated.Revision
 	return nil
 }
 
-// saveTemplate stores an update of a template and keeps its creation time: a caller has none to send,
-// and the zero time would replace the stored one, or fail on MySQL. createdAt is the field of template
-// that holds it. A row with none keeps none. It never inserts: an id with no row is ErrTemplateNotFound.
-func saveTemplate(db *gorm.DB, id uint, createdAt *time.Time, template any) error {
-	if id == 0 { // Save inserts for a zero id, whatever is selected
-		return ErrTemplateNotFound
+// ModifyTemplate reads the template row, checks expectedRevision (when non-nil), runs apply on the
+// stored copy, and writes the result with one conditional UPDATE guarding on
+// COALESCE(revision, 0) = stored.Revision while bumping revision. Check and write are atomic in
+// that single UPDATE on SQLite, PostgreSQL and MySQL; when expectedRevision is nil, a concurrent
+// write retries from a fresh read. It leaves created_at, generation, variables and is_default
+// untouched and never inserts for an unknown or zero id.
+func (r *GormConfigRepository) ModifyTemplate(
+	id uint,
+	expectedRevision *int,
+	apply func(stored *ServiceConfigTemplate) error,
+) (*ServiceConfigTemplate, error) {
+	if id == 0 {
+		return nil, ErrTemplateNotFound
 	}
-	stored, err := templateCreatedAt(db, id)
-	if err != nil {
-		return err
+	attempts := revisionCASAttempts
+	if expectedRevision != nil || r.inTx {
+		attempts = 1
 	}
-	*createdAt = stored
-	update := db.Select("*") // with a Select, Save only updates
-	if stored.IsZero() {
-		update = update.Omit("CreatedAt")
+	for range attempts {
+		var stored DbConfigTemplate
+		query := r.db
+		if r.inTx {
+			query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		if err := query.First(&stored, id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, ErrTemplateNotFound
+			}
+			return nil, err
+		}
+		if expectedRevision != nil && stored.Revision != *expectedRevision {
+			return nil, ErrTemplateChanged
+		}
+		candidate := dbTemplateToService(&stored)
+		if err := apply(candidate); err != nil {
+			return nil, err
+		}
+		nextRev := stored.Revision + 1
+		next := DbConfigTemplate{
+			Name:        candidate.Name,
+			Description: candidate.Description,
+			Scope:       candidate.Scope,
+			DeviceType:  candidate.DeviceType,
+			Config:      candidate.Config,
+			Revision:    nextRev,
+		}
+		// Revision always changes, so a matched row always counts as affected on every driver
+		// (including MySQL without clientFoundRows and even when the clock stands still).
+		var rows int64
+		err := provider.Repeat(context.Background(), func() error {
+			res := r.db.Model(&DbConfigTemplate{}).
+				Where("id = ? AND COALESCE(revision, 0) = ?", id, stored.Revision).
+				Select("Name", "Description", "Scope", "DeviceType", "Config", "Revision").
+				Updates(&next)
+			rows = res.RowsAffected
+			return res.Error
+		})
+		if err != nil {
+			return nil, err
+		}
+		if rows > 0 {
+			candidate.ID = stored.ID
+			candidate.CreatedAt = stored.CreatedAt
+			candidate.UpdatedAt = next.UpdatedAt
+			candidate.Revision = nextRev
+			return candidate, nil
+		}
+		var ids []uint
+		check := r.db
+		if r.inTx {
+			check = check.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		if err := check.Model(&DbConfigTemplate{}).Where("id = ?", id).Limit(1).Pluck("id", &ids).Error; err != nil {
+			return nil, err
+		}
+		if len(ids) == 0 {
+			return nil, ErrTemplateNotFound
+		}
+		if expectedRevision != nil {
+			return nil, ErrTemplateChanged
+		}
 	}
-	saved := update.Save(template)
-	if saved.Error != nil || saved.RowsAffected > 0 {
-		return saved.Error
-	}
-	// No row changed: it was deleted meanwhile, or MySQL already had these values.
-	_, err = templateCreatedAt(db, id)
-	return err
-}
-
-func templateCreatedAt(db *gorm.DB, id uint) (time.Time, error) {
-	var stored []DbConfigTemplate
-	if err := db.Select("created_at").Where("id = ?", id).Limit(1).Find(&stored).Error; err != nil {
-		return time.Time{}, err
-	}
-	if len(stored) == 0 {
-		return time.Time{}, ErrTemplateNotFound
-	}
-	return stored[0].CreatedAt, nil
+	return nil, ErrTemplateChanged
 }
 
 func (r *GormConfigRepository) DeleteTemplate(id uint) error {
@@ -263,15 +320,16 @@ func (r *GormConfigRepository) GetDevice(id uint) (*ServiceDevice, error) {
 	}
 
 	return &ServiceDevice{
-		ID:             dbDevice.ID,
-		MAC:            dbDevice.MAC,
-		TemplateIDs:    dbDevice.TemplateIDs,
-		Overrides:      dbDevice.Overrides,
-		DesiredConfig:  dbDevice.DesiredConfig,
-		ConfigApplied:  dbDevice.ConfigApplied,
-		PendingReboot:  dbDevice.PendingReboot,
-		SettingsSentAt: dbDevice.SettingsSentAt,
-		UpdatedAt:      dbDevice.UpdatedAt,
+		ID:                dbDevice.ID,
+		MAC:               dbDevice.MAC,
+		TemplateIDs:       dbDevice.TemplateIDs,
+		Overrides:         dbDevice.Overrides,
+		OverridesRevision: dbDevice.OverridesRevision,
+		DesiredConfig:     dbDevice.DesiredConfig,
+		ConfigApplied:     dbDevice.ConfigApplied,
+		PendingReboot:     dbDevice.PendingReboot,
+		SettingsSentAt:    dbDevice.SettingsSentAt,
+		UpdatedAt:         dbDevice.UpdatedAt,
 	}, nil
 }
 
@@ -301,10 +359,80 @@ func (r *GormConfigRepository) UpdateDeviceTemplates(deviceID uint, templateIDs 
 }
 
 func (r *GormConfigRepository) UpdateDeviceOverrides(deviceID uint, overrides json.RawMessage) error {
-	if err := r.db.Model(&DbDevice{}).Where("id = ?", deviceID).Update("overrides", string(overrides)).Error; err != nil {
+	_, _, err := r.ModifyDeviceOverrides(deviceID, nil, func(string) (json.RawMessage, error) {
+		return overrides, nil
+	})
+	if err != nil {
 		return fmt.Errorf("failed to update device overrides: %w", err)
 	}
 	return nil
+}
+
+// ModifyDeviceOverrides reads the device's overrides and overrides_revision, checks
+// expectedRevision (when non-nil), runs apply on the stored overrides text, and writes the new
+// overrides with one conditional UPDATE guarding on COALESCE(overrides_revision, 0) = stored
+// revision while bumping it. When expectedRevision is nil, a concurrent writer retries from a
+// fresh read so no patch is silently lost; when expectedRevision is non-nil, a mismatch returns
+// ErrOverridesChanged and writes nothing.
+func (r *GormConfigRepository) ModifyDeviceOverrides(
+	deviceID uint,
+	expectedRevision *int,
+	apply func(stored string) (json.RawMessage, error),
+) (json.RawMessage, int, error) {
+	attempts := revisionCASAttempts
+	if expectedRevision != nil || r.inTx {
+		attempts = 1
+	}
+	for range attempts {
+		var stored DbDevice
+		query := r.db
+		if r.inTx {
+			query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		if err := query.Select("id", "overrides", "overrides_revision").
+			Where("id = ?", deviceID).First(&stored).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, 0, ErrDeviceNotFound
+			}
+			return nil, 0, err
+		}
+		if expectedRevision != nil && stored.OverridesRevision != *expectedRevision {
+			return nil, 0, ErrOverridesChanged
+		}
+		nextJSON, err := apply(stored.Overrides)
+		if err != nil {
+			return nil, 0, err
+		}
+		nextRev := stored.OverridesRevision + 1
+		var rows int64
+		err = provider.Repeat(context.Background(), func() error {
+			res := r.db.Model(&DbDevice{}).
+				Where("id = ? AND COALESCE(overrides_revision, 0) = ?", deviceID, stored.OverridesRevision).
+				Updates(map[string]any{
+					"overrides":          string(nextJSON),
+					"overrides_revision": nextRev,
+				})
+			rows = res.RowsAffected
+			return res.Error
+		})
+		if err != nil {
+			return nil, 0, err
+		}
+		if rows > 0 {
+			return nextJSON, nextRev, nil
+		}
+		exists, err := deviceRowExists(r.db, "id = ?", deviceID)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !exists {
+			return nil, 0, ErrDeviceNotFound
+		}
+		if expectedRevision != nil {
+			return nil, 0, ErrOverridesChanged
+		}
+	}
+	return nil, 0, ErrOverridesChanged
 }
 
 // sameJSONValues says whether two texts hold the same JSON values. An import stores its keys sorted, a
@@ -427,7 +555,8 @@ func (r *GormConfigRepository) RollbackDeviceDesired(deviceID uint, read Desired
 			Where(deviceReadCondition(dialect), deviceID, read.TemplateIDs, read.Overrides, read.Desired).
 			Updates(map[string]any{
 				"template_ids": write.TemplateIDs, "overrides": write.Overrides,
-				"desired_config": write.Desired, "config_applied": false,
+				"overrides_revision": gorm.Expr("COALESCE(overrides_revision, 0) + 1"),
+				"desired_config":     write.Desired, "config_applied": false,
 			})
 		if res.Error != nil {
 			return fmt.Errorf("failed to store the rolled back desired config: %w", res.Error)
@@ -620,6 +749,7 @@ func dbTemplateToService(t *DbConfigTemplate) *ServiceConfigTemplate {
 		Scope:       t.Scope,
 		DeviceType:  t.DeviceType,
 		Config:      t.Config,
+		Revision:    t.Revision,
 		CreatedAt:   t.CreatedAt,
 		UpdatedAt:   t.UpdatedAt,
 	}
@@ -627,14 +757,15 @@ func dbTemplateToService(t *DbConfigTemplate) *ServiceConfigTemplate {
 
 func dbDeviceToService(d DbDevice) ServiceDevice {
 	return ServiceDevice{ //nolint:staticcheck
-		ID:             d.ID,
-		MAC:            d.MAC,
-		TemplateIDs:    d.TemplateIDs,
-		Overrides:      d.Overrides,
-		DesiredConfig:  d.DesiredConfig,
-		ConfigApplied:  d.ConfigApplied,
-		PendingReboot:  d.PendingReboot,
-		SettingsSentAt: d.SettingsSentAt,
-		UpdatedAt:      d.UpdatedAt,
+		ID:                d.ID,
+		MAC:               d.MAC,
+		TemplateIDs:       d.TemplateIDs,
+		Overrides:         d.Overrides,
+		OverridesRevision: d.OverridesRevision,
+		DesiredConfig:     d.DesiredConfig,
+		ConfigApplied:     d.ConfigApplied,
+		PendingReboot:     d.PendingReboot,
+		SettingsSentAt:    d.SettingsSentAt,
+		UpdatedAt:         d.UpdatedAt,
 	}
 }

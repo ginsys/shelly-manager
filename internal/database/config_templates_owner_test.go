@@ -23,14 +23,12 @@ const templatesShapeB = "CREATE TABLE `config_templates` (`id` integer PRIMARY K
 	"`name` text NOT NULL,`description` text,`scope` text NOT NULL,`device_type` text," +
 	"`config` text NOT NULL,`created_at` datetime,`updated_at` datetime)"
 
-// templatesShapeC is the table that three AutoMigrate passes left on a current
-// install, read from a fresh database made by the pre-ginsys/shelly-manager#280
-// code: the 8 columns, then the three extras added in place. This is the shape on
-// the operator's live database.
+// templatesShapeC is the table that the current install has on disk: the 8 columns, the three
+// extras added in place (#280) and the revision counter (#1163).
 const templatesShapeC = "CREATE TABLE `config_templates` (`id` integer PRIMARY KEY AUTOINCREMENT," +
 	"`name` text NOT NULL,`description` text,`scope` text NOT NULL,`device_type` text," +
 	"`config` text NOT NULL,`created_at` datetime,`updated_at` datetime, " +
-	"`generation` integer, `variables` text, `is_default` numeric)"
+	"`generation` integer, `variables` text, `is_default` numeric, `revision` integer DEFAULT 0)"
 
 var templateIndexDDL = []string{
 	"CREATE UNIQUE INDEX `idx_config_templates_name` ON `config_templates`(`name`)",
@@ -87,7 +85,7 @@ func TestConfigTemplatesOwner_ManagerAloneCreatesTheWholeTable(t *testing.T) {
 
 	assert.ElementsMatch(t,
 		[]string{"id", "name", "description", "scope", "device_type", "config",
-			"generation", "variables", "is_default", "created_at", "updated_at"},
+			"generation", "variables", "is_default", "revision", "created_at", "updated_at"},
 		columnNames(t, manager.GetDB()))
 	assert.True(t, columnNotNull(t, manager.GetDB(), "scope"))
 	assert.True(t, columnNotNull(t, manager.GetDB(), "config"))
@@ -107,10 +105,11 @@ func TestConfigTemplatesOwner_ShapeBGainsTheExtrasAndKeepsRows(t *testing.T) {
 	manager := mustStartManager(t, path)
 	db := manager.GetDB()
 
-	assert.Subset(t, columnNames(t, db), []string{"generation", "variables", "is_default"})
+	assert.Subset(t, columnNames(t, db), []string{"generation", "variables", "is_default", "revision"})
 	assert.False(t, columnNotNull(t, db, "generation"), "an added column must not be NOT NULL")
 	assert.False(t, columnNotNull(t, db, "variables"), "an added column must not be NOT NULL")
 	assert.False(t, columnNotNull(t, db, "is_default"), "an added column must not be NOT NULL")
+	assert.False(t, columnNotNull(t, db, "revision"), "an added column must not be NOT NULL")
 	assert.Contains(t, indexNames(t, db), "operator_templates_created_at",
 		"adding columns must not rebuild the table")
 

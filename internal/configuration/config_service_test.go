@@ -66,12 +66,39 @@ func (m *mockRepository) UpdateTemplate(template *ServiceConfigTemplate) error {
 	if m.updateErr != nil {
 		return m.updateErr
 	}
-	if _, ok := m.templates[template.ID]; !ok {
+	stored, ok := m.templates[template.ID]
+	if !ok {
 		return ErrTemplateNotFound
 	}
+	template.Revision = stored.Revision + 1
 	template.UpdatedAt = time.Now()
 	m.templates[template.ID] = template
 	return nil
+}
+
+func (m *mockRepository) ModifyTemplate(
+	id uint,
+	expectedRevision *int,
+	apply func(stored *ServiceConfigTemplate) error,
+) (*ServiceConfigTemplate, error) {
+	if m.updateErr != nil {
+		return nil, m.updateErr
+	}
+	stored, ok := m.templates[id]
+	if !ok {
+		return nil, ErrTemplateNotFound
+	}
+	if expectedRevision != nil && stored.Revision != *expectedRevision {
+		return nil, ErrTemplateChanged
+	}
+	copyTmpl := *stored
+	if err := apply(&copyTmpl); err != nil {
+		return nil, err
+	}
+	copyTmpl.Revision = stored.Revision + 1
+	copyTmpl.UpdatedAt = time.Now()
+	m.templates[id] = &copyTmpl
+	return &copyTmpl, nil
 }
 
 func (m *mockRepository) DeleteTemplate(id uint) error {
@@ -175,15 +202,35 @@ func (m *mockRepository) UpdateDeviceTemplates(deviceID uint, templateIDs []uint
 }
 
 func (m *mockRepository) UpdateDeviceOverrides(deviceID uint, overrides json.RawMessage) error {
+	_, _, err := m.ModifyDeviceOverrides(deviceID, nil, func(string) (json.RawMessage, error) {
+		return overrides, nil
+	})
+	return err
+}
+
+func (m *mockRepository) ModifyDeviceOverrides(
+	deviceID uint,
+	expectedRevision *int,
+	apply func(stored string) (json.RawMessage, error),
+) (json.RawMessage, int, error) {
 	if m.updateErr != nil {
-		return m.updateErr
+		return nil, 0, m.updateErr
 	}
-	if _, ok := m.devices[deviceID]; !ok {
-		return ErrDeviceNotFound
+	d, ok := m.devices[deviceID]
+	if !ok {
+		return nil, 0, ErrDeviceNotFound
 	}
-	m.devices[deviceID].Overrides = string(overrides)
-	m.devices[deviceID].UpdatedAt = time.Now()
-	return nil
+	if expectedRevision != nil && d.OverridesRevision != *expectedRevision {
+		return nil, 0, ErrOverridesChanged
+	}
+	next, err := apply(d.Overrides)
+	if err != nil {
+		return nil, 0, err
+	}
+	d.Overrides = string(next)
+	d.OverridesRevision++
+	d.UpdatedAt = time.Now()
+	return next, d.OverridesRevision, nil
 }
 
 func (m *mockRepository) GetDesiredHistory(uint, uint) (*DesiredConfigHistory, error) {

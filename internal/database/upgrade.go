@@ -69,7 +69,26 @@ var upgradeSteps = func() []upgradeStep {
 		// needs stays 0: an older server reads NULL as "". It can store one "" of its own, which is the
 		// limit it always had.
 		{number: 12, name: "devices without an address", run: storeNoAddressAsNull},
+		// needs stays 0: an older server leaves the columns alone.
+		{number: 13, name: "template and override revisions", run: addConfigRevisions},
 	}
+}
+
+// addConfigRevisions is step 13: the revision counters on config_templates and devices that let
+// template and device-override saves refuse an update made from an older copy
+// (ginsys/shelly-manager#1163). Step 1 builds both columns on a new database.
+func addConfigRevisions(db *gorm.DB, _ *logging.Logger) error {
+	if !db.Migrator().HasColumn(&ConfigTemplate{}, "revision") {
+		if err := db.Migrator().AddColumn(&ConfigTemplate{}, "Revision"); err != nil {
+			return provider.SealOperationError(err)
+		}
+	}
+	if !db.Migrator().HasColumn(&Device{}, "overrides_revision") {
+		if err := db.Migrator().AddColumn(&Device{}, "OverridesRevision"); err != nil {
+			return provider.SealOperationError(err)
+		}
+	}
+	return nil
 }
 
 // createSearchSchedule is step 11: the row of the search that the server starts by itself. It is on

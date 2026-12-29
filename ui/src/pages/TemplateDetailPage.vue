@@ -6,7 +6,7 @@
       <div class="spacer" />
       <button v-if="!editMode" class="btn primary" :disabled="busy || error !== null" @click="enterEdit">Edit</button>
       <button v-else class="btn" @click="cancelEdit">Cancel</button>
-      <button v-if="editMode" class="btn primary" data-testid="save-template" :disabled="!configValid || busy" @click="handleSave">
+      <button v-if="editMode" class="btn primary" data-testid="save-template" :disabled="!configValid || busy || stale" @click="handleSave">
         Save
       </button>
     </div>
@@ -156,6 +156,7 @@ import {
   type FieldError,
   type TemplateScope,
 } from '@/api/templates'
+import { StaleTemplateError } from '@/api/staleErrors'
 import ConfigEditor from '@/components/config/ConfigEditor.vue'
 import ConfigView from '@/components/config/ConfigView.vue'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
@@ -186,6 +187,10 @@ const showRawJson = ref(false)
 const configBody = ref<ConfigBody>({})
 const configValid = ref(true)
 const saveErrors = ref<FieldError[]>([])
+// Set once the server refused a save as stale: the form keeps what was typed, Save stays off,
+// and Cancel returns to the current template from the server.
+const stale = ref(false)
+let staleCurrent: ConfigTemplate | null = null
 const schemaTarget = computed(() => templateSchemaTarget(template.value?.scope, template.value?.device_type))
 const lastAffectedDevices = ref<number | null>(null)
 // The body the template had when Edit opened. It is the same until the form changes it.
@@ -272,12 +277,21 @@ function enterEdit() {
   editSession++
   configBody.value = clone(template.value.config || {})
   saveErrors.value = []
+  stale.value = false
+  staleCurrent = null
   editMode.value = true
   lastAffectedDevices.value = null
 }
 
 function cancelEdit() {
   editSession++
+  const wasStale = stale.value
+  const current = staleCurrent
+  stale.value = false
+  staleCurrent = null
+  if (wasStale && current) {
+    template.value = current
+  }
   if (!template.value) {
     editMode.value = false
     return
@@ -292,10 +306,14 @@ function cancelEdit() {
   }
   configJson.value = JSON.stringify(template.value.config || {}, null, 2)
   lastAffectedDevices.value = null
+  if (wasStale) {
+    clearActionError()
+    void load()
+  }
 }
 
 async function handleSave() {
-  if (!template.value || !configValid.value || busy.value) return
+  if (!template.value || !configValid.value || busy.value || stale.value) return
   const parsedConfig = clone(configBody.value)
   const session = editSession
   startAction()
@@ -309,6 +327,7 @@ async function handleSave() {
       name: edit.value.name,
       description: edit.value.description,
       ...(configUntouched.value ? {} : { config: parsedConfig }),
+      ...(template.value.revision !== undefined ? { revision: template.value.revision } : {}),
     })
 
     if (session !== editSession) {
@@ -321,6 +340,17 @@ async function handleSave() {
     editMode.value = false
     await load()
   } catch (e: any) {
+    if (e instanceof StaleTemplateError) {
+      if (session === editSession) {
+        stale.value = true
+        staleCurrent = e.current as ConfigTemplate
+        reportFailure(e, 'Save template')
+      } else {
+        reportFailure(e, 'Save template')
+        await load()
+      }
+      return
+    }
     if (e instanceof TemplateSaveError) {
       if (session === editSession) {
         saveErrors.value = e.fields

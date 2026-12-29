@@ -7,6 +7,7 @@ import * as configNewApi from '@/api/configNew'
 import { getStoredDeviceConfig, getTypedReading, readDeviceSettings } from '@/api/deviceConfig'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import { TemplateSaveError } from '@/api/templates'
+import { StaleOverridesError } from '@/api/configNew'
 import { forgetReads } from './deviceTabs'
 
 vi.mock('@/api/deviceConfig', async (importOriginal) => ({
@@ -19,15 +20,19 @@ vi.mock('@/api/typedConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/typedConfig')>()),
   getConfigSchema: vi.fn(),
 }))
-vi.mock('@/api/configNew', () => ({
-  getDeviceTemplatesNew: vi.fn(),
-  getDeviceOverridesNew: vi.fn(),
-  setDeviceOverridesNew: vi.fn(),
-  getDesiredConfigNew: vi.fn(),
-  getConfigStatusNew: vi.fn(),
-  applyDeviceConfigNew: vi.fn(),
-  deleteDeviceOverridesNew: vi.fn(),
-}))
+vi.mock('@/api/configNew', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/configNew')>()
+  return {
+    ...actual,
+    getDeviceTemplatesNew: vi.fn(),
+    getDeviceOverridesNew: vi.fn(),
+    setDeviceOverridesNew: vi.fn(),
+    getDesiredConfigNew: vi.fn(),
+    getConfigStatusNew: vi.fn(),
+    applyDeviceConfigNew: vi.fn(),
+    deleteDeviceOverridesNew: vi.fn(),
+  }
+})
 
 // ginsys/shelly-manager#1067: a person changes a value in its line of the settings table, and one bar says
 // what a save will write. Every device and address here is made up, and nothing leaves the test.
@@ -876,5 +881,62 @@ describe('a change made in the line of a channel', () => {
 
     expect(box(wrapper, 'relay.relays.3.auto_off').element.value).toBe('5')
     expect(bar(wrapper).text()).toContain('Relay 3 › Auto off')
+  })
+
+  // ginsys/shelly-manager#1163: sends the loaded revision on Save; when the server refuses with
+  // StaleOverridesError (including a secret-only change where masked JSON is identical), the page
+  // keeps what was typed, shows the stale message, disables Save, and loads the latest on Discard.
+  it('sends revision on Save and keeps typed changes when the server refuses as stale', async () => {
+    api.getDeviceOverridesNew.mockResolvedValue({
+      overrides: JSON.parse(JSON.stringify(SAVED)),
+      revision: 4,
+    } as never)
+    api.setDeviceOverridesNew.mockRejectedValueOnce(
+      new StaleOverridesError(
+        'The device settings changed after you read them. Reload them and try again.',
+        { ...SAVED, mqtt: { enable: true, server: 'other-tab.example' } },
+        5,
+      ),
+    )
+
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'my-typed.example')
+    await save(wrapper)
+
+    expect(api.setDeviceOverridesNew).toHaveBeenCalledWith(
+      '7',
+      { wifi: { password: '********' }, mqtt: { enable: true, server: 'my-typed.example' } },
+      4,
+    )
+    expect(box(wrapper, 'mqtt.server').element.value).toBe('my-typed.example')
+    expect(wrapper.get('[data-testid="overrides-stale"]').text()).toContain('saved overrides changed')
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="discard-changes"]').trigger('click')
+    await flushPromises()
+    expect(bar(wrapper).exists()).toBe(false)
+    expect(box(wrapper, 'mqtt.server').element.value).toBe('other-tab.example')
+  })
+
+  it('marks stale even when only a secret changed and the masked overrides look identical', async () => {
+    api.getDeviceOverridesNew.mockResolvedValue({
+      overrides: JSON.parse(JSON.stringify(SAVED)),
+      revision: 4,
+    } as never)
+    api.setDeviceOverridesNew.mockRejectedValueOnce(
+      new StaleOverridesError(
+        'The device settings changed after you read them. Reload them and try again.',
+        JSON.parse(JSON.stringify(SAVED)),
+        5,
+      ),
+    )
+
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'my-typed.example')
+    await save(wrapper)
+
+    expect(box(wrapper, 'mqtt.server').element.value).toBe('my-typed.example')
+    expect(wrapper.get('[data-testid="overrides-stale"]').text()).toContain('saved overrides changed')
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
   })
 })

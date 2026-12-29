@@ -129,6 +129,7 @@ import { TemplateSaveError, type FieldError } from '@/api/templates'
 import {
   applyDeviceConfigNew, deleteDeviceOverridesNew, getDeviceOverridesNew, setDeviceOverridesNew,
 } from '@/api/configNew'
+import { StaleOverridesError } from '@/api/staleErrors'
 import type { ConfigSchema } from '@/api/typedConfig'
 
 const route = useRoute()
@@ -163,6 +164,10 @@ const saveErrors = ref<FieldError[]>([])
 const refusedKeys = ref<Record<string, string>>({})
 // The overrides as they were saved, which the required-field check reads. Only a load of them sets it.
 const overridesHeld = ref<Record<string, any>>({})
+// The revision of overridesHeld when it was loaded from the server.
+const overridesRevisionHeld = ref<number | undefined>(undefined)
+// Set when the server refused a save as stale (409), even if masked JSON looks identical (e.g. secret change).
+const saveRefusedStale = ref(false)
 // True while a template is added or removed: nothing else is written meanwhile.
 const templateBusy = ref(false)
 const readingCard = ref<InstanceType<typeof DeviceReadingCard> | null>(null)
@@ -189,9 +194,11 @@ const progress = ref('')
 const bar = ref<InstanceType<typeof SettingsChangeBar> | null>(null)
 const reportLateResult = useLateResult(() => !props.shown)
 
-function loadOverrides(body: Record<string, any> | null | undefined) {
+function loadOverrides(body: Record<string, any> | null | undefined, revision?: number) {
   overridesData.value = JSON.parse(JSON.stringify(body || {}))
   overridesHeld.value = JSON.parse(JSON.stringify(body || {}))
+  overridesRevisionHeld.value = revision
+  saveRefusedStale.value = false
   incomplete.value = {}
 }
 
@@ -215,15 +222,21 @@ watch(changed, (now) => {
     saveErrors.value = []
     refusedKeys.value = {}
     // An outdated change typed back by hand: the boxes go on to what is saved now.
-    if (canonical(store.overrides ?? {}) !== canonical(overridesHeld.value)) loadOverrides(store.overrides)
+    if (
+      saveRefusedStale.value ||
+      canonical(store.overrides ?? {}) !== canonical(overridesHeld.value) ||
+      (store.overridesRevision !== undefined && overridesRevisionHeld.value !== undefined && store.overridesRevision !== overridesRevisionHeld.value)
+    ) {
+      loadOverrides(store.overrides, store.overridesRevision)
+    }
   }
 })
 
 // A refresh never rewrites an open change (ginsys/shelly-manager#855). Without one the buffer is the saved
 // overrides, and every change of the store lands here. Discard, Save and a device change load
 // for themselves, so none of them depends on this watch.
-watch(() => store.overrides, (newOverrides) => {
-  if (!changed.value) loadOverrides(newOverrides)
+watch([() => store.overrides, () => store.overridesRevision], ([newOverrides, newRev]) => {
+  if (!changed.value) loadOverrides(newOverrides, newRev)
 }, { immediate: true, deep: true })
 
 // The saved overrides differ from the ones these changes started from, so a save would overwrite them. Key
@@ -231,7 +244,12 @@ watch(() => store.overrides, (newOverrides) => {
 // surrogate, a depth over 64 and an undefined member, and a throw inside a computed would break the page.
 const canonical = (v: unknown) =>
   JSON.stringify(v, (_k, x) => (isSettings(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x))
-const overridesStale = computed(() => changed.value && canonical(store.overrides ?? {}) !== canonical(overridesHeld.value))
+const overridesStale = computed(() =>
+  changed.value && (
+    saveRefusedStale.value ||
+    canonical(store.overrides ?? {}) !== canonical(overridesHeld.value) ||
+    (store.overridesRevision !== undefined && overridesRevisionHeld.value !== undefined && store.overridesRevision !== overridesRevisionHeld.value)
+  ))
 // Every further edit ends the last result, not only the first one, an undo included: an end can arrive while
 // changes are open. A reload of the saved values, with nothing open before or after, is no edit.
 const edited = computed(() => canonical([overridesData.value, incomplete.value]))
@@ -304,7 +322,7 @@ function resetEverything() {
 function discardChanges() {
   saveErrors.value = []
   refusedKeys.value = {}
-  loadOverrides(store.overrides)
+  loadOverrides(store.overrides, store.overridesRevision)
 }
 
 const savedText = computed(() => {
@@ -471,34 +489,59 @@ async function handleSaveOverrides(thenSend = false): Promise<boolean> {
   try {
     // Taken now: what is on screen may be another device's when the answer below arrives.
     const held = overridesHeld.value
+    const heldRevision = overridesRevisionHeld.value
     sent = nullRemovedSecrets(overridesData.value, held, schema.value)
     // With nothing left the clear request says so: a body that leaves a password out would keep it.
     const nothingLeft = Object.keys(overridesData.value).length === 0
-    // The body replaces the saved one, so a change saved elsewhere since it was loaded would be lost.
-    const { overrides: now } = await getDeviceOverridesNew(id)
-    if (canonical(now ?? {}) !== canonical(held)) {
-      if (routeGeneration !== generation) throw new Error('The saved overrides changed, so nothing was saved.')
-      store.overrides = now
-      void store.fetchComparison(id)
-      return false
+    // Where the server gave no revision (older server or mock), keep the pre-read check.
+    if (heldRevision === undefined) {
+      const { overrides: now, revision: nowRev } = await getDeviceOverridesNew(id)
+      if (canonical(now ?? {}) !== canonical(held)) {
+        if (routeGeneration !== generation) throw new Error('The saved overrides changed, so nothing was saved.')
+        store.overrides = now
+        store.overridesRevision = nowRev
+        void store.fetchComparison(id)
+        return false
+      }
     }
     // The store holds the device on screen: the answer for one that was left must not reach it.
     if (routeGeneration !== generation) {
-      await (nothingLeft ? deleteDeviceOverridesNew(id) : setDeviceOverridesNew(id, sent))
+      if (nothingLeft) {
+        await (heldRevision !== undefined ? deleteDeviceOverridesNew(id, heldRevision) : deleteDeviceOverridesNew(id))
+      } else {
+        await (heldRevision !== undefined ? setDeviceOverridesNew(id, sent, heldRevision) : setDeviceOverridesNew(id, sent))
+      }
       wroteLate(id)
       return true
     }
-    await (nothingLeft ? store.clearOverrides(id) : store.saveOverrides(id, sent))
+    if (nothingLeft) {
+      await (heldRevision !== undefined ? store.clearOverrides(id, heldRevision) : store.clearOverrides(id))
+    } else {
+      await (heldRevision !== undefined ? store.saveOverrides(id, sent, heldRevision) : store.saveOverrides(id, sent))
+    }
     if (routeGeneration !== generation) {
       wroteLate(id)
       return true
     }
-    loadOverrides(store.overrides)
+    loadOverrides(store.overrides, store.overridesRevision)
     saving.value = false
     saved.value = true
     if (!thenSend) await handleRefresh()
     return true
   } catch (e: any) {
+    if (e instanceof StaleOverridesError) {
+      const stillHere = routeGeneration === generation
+      if (stillHere) {
+        saveRefusedStale.value = true
+        store.overrides = e.current
+        store.overridesRevision = e.revision
+        void store.fetchComparison(id)
+      }
+      if (!stillHere || !props.shown) {
+        setActionError(e, { action: 'Save overrides', resource: 'Device', resourceId: id })
+      }
+      return false
+    }
     if (e instanceof TemplateSaveError) {
       // The server refused values the form let through. Keep the edit open and list them.
       const stillHere = routeGeneration === generation

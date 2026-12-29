@@ -18,6 +18,7 @@ import {
   createTemplate,
   updateTemplate,
   deleteTemplate,
+  StaleTemplateError,
   TemplateSaveError,
   type ConfigTemplate,
 } from '../templates'
@@ -153,6 +154,48 @@ describe('templates API (new config templates)', () => {
     expect(result.template).toEqual(updated)
     expect(result.affected_devices).toBe(7)
     expect(api.put).toHaveBeenCalledWith('/config/templates/new/5', { name: 'Updated', config: updated.config })
+  })
+
+  it('a stale 409 becomes a StaleTemplateError with the current template, while a name conflict stays an Error', async () => {
+    const current: ConfigTemplate = {
+      id: 5,
+      name: 'Saved elsewhere',
+      scope: 'global',
+      config: {},
+      revision: 2,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-02T00:00:00Z',
+    }
+    ;(api.put as any).mockRejectedValueOnce({
+      response: {
+        status: 409,
+        data: {
+          success: false,
+          error: {
+            code: 'CONFLICT',
+            message: 'The template changed after you read it. Reload it and try again.',
+            details: { template: current },
+          },
+        },
+      },
+    })
+    const staleErr = await updateTemplate(5, { name: 'Mine', revision: 1 }).catch((e) => e)
+    expect(staleErr).toBeInstanceOf(StaleTemplateError)
+    expect(staleErr.current).toEqual(current)
+    expect(staleErr.message).toContain('changed after you read it')
+
+    ;(api.put as any).mockRejectedValueOnce({
+      response: {
+        status: 409,
+        data: {
+          success: false,
+          error: { code: 'CONFLICT', message: 'Template with this name already exists' },
+        },
+      },
+    })
+    const nameErr = await updateTemplate(5, { name: 'Taken', revision: 2 }).catch((e) => e)
+    expect(nameErr).not.toBeInstanceOf(StaleTemplateError)
+    expect(nameErr.message).toBe('Template with this name already exists')
   })
 
   it('deleteTemplate treats 204 as success', async () => {

@@ -795,6 +795,9 @@ components:
           description: >-
             The template without its saved passwords. Null where the stored template cannot be
             read.
+        revision:
+          type: integer
+          description: Bumped on every update so a save made from an older copy can be refused.
         created_at:
           type: string
           format: date-time
@@ -3675,6 +3678,12 @@ paths:
                   type: string
                 config:
                   type: object
+                revision:
+                  type: integer
+                  description: >-
+                    Optional revision from the read copy. If it no longer matches the stored
+                    revision, nothing is written and 409 is answered with the current template in
+                    error.details.template.
       responses:
         '200':
           description: data.template and data.affected_devices
@@ -3697,7 +3706,9 @@ paths:
         '404':
           description: No template has this id
         '409':
-          description: Another template has this name
+          description: >-
+            Another template has this name, or the template changed after it was read
+            (error.details.template holds the current redacted template)
 
     delete:
       tags: [Templates]

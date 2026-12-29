@@ -164,7 +164,7 @@
           <button
             class="btn primary"
             data-testid="save-template"
-            :disabled="!configValid || schemaTarget === null || typeMissing || busy"
+            :disabled="!configValid || schemaTarget === null || typeMissing || busy || stale"
             @click="handleSave"
           >
             Save
@@ -186,6 +186,7 @@ import {
   type FieldError,
   type TemplateScope,
 } from '@/api/templates'
+import { StaleTemplateError } from '@/api/staleErrors'
 import ConfigEditor from '@/components/config/ConfigEditor.vue'
 import { clone, sameValue, savedSecretBaseline, templateSchemaTarget, type ConfigBody } from '@/utils/config-form'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
@@ -216,6 +217,8 @@ const saveErrors = ref<FieldError[]>([])
 // The store's own text for a save that failed for a reason other than a field list: the page's error card
 // sits behind the dialog, so the dialog shows it.
 const saveError = ref('')
+// Set once the server refused an update as stale: the dialog keeps what was typed and Save stays off.
+const stale = ref(false)
 // The device type the form schema follows. It changes when the input is committed (change
 // event), not on each key, so a half-typed model does not load a schema.
 const schemaDeviceType = ref('')
@@ -299,6 +302,7 @@ function openCreate() {
   schemaDeviceType.value = ''
   saveErrors.value = []
   saveError.value = ''
+  stale.value = false
   showDialog.value = true
   void loadDeviceTypes()
 }
@@ -317,18 +321,20 @@ function openEdit(template: ConfigTemplate) {
   schemaDeviceType.value = template.device_type || ''
   saveErrors.value = []
   saveError.value = ''
+  stale.value = false
   showDialog.value = true
 }
 
 function closeDialog() {
   dialogSession++
   typesRequest++
+  stale.value = false
   showDialog.value = false
   editing.value = null
 }
 
 async function handleSave() {
-  if (!configValid.value || schemaTarget.value === null || typeMissing.value || busy.value) return
+  if (!configValid.value || schemaTarget.value === null || typeMissing.value || busy.value || stale.value) return
   const parsedConfig = clone(configBody.value)
   const session = dialogSession
   saveErrors.value = []
@@ -344,6 +350,7 @@ async function handleSave() {
         name: form.value.name,
         description: form.value.description,
         ...(configUntouched.value ? {} : { config: parsedConfig }),
+        ...(editing.value.revision !== undefined ? { revision: editing.value.revision } : {}),
       })
     } else {
       await store.create({
@@ -373,6 +380,13 @@ async function handleSave() {
     }
     // After the user left the page the dialog is gone: the app notice shows the failure instead.
     reportLate(e, context)
+    if (e instanceof StaleTemplateError) {
+      if (session === dialogSession) {
+        stale.value = true
+        saveError.value = e.message
+      }
+      return
+    }
     if (e instanceof TemplateSaveError) {
       if (session === dialogSession) saveErrors.value = e.fields
       return

@@ -34,6 +34,7 @@ type UpdateTemplateRequest struct {
 	Name        string                             `json:"name,omitempty"`
 	Description string                             `json:"description,omitempty"`
 	Config      *configuration.DeviceConfiguration `json:"config,omitempty"`
+	Revision    *int                               `json:"revision,omitempty"`
 }
 
 // TemplateResponse represents a template in API responses
@@ -44,6 +45,7 @@ type TemplateResponse struct {
 	Scope       string                             `json:"scope"`
 	DeviceType  string                             `json:"device_type,omitempty"`
 	Config      *configuration.DeviceConfiguration `json:"config"`
+	Revision    int                                `json:"revision"`
 	CreatedAt   string                             `json:"created_at"`
 	UpdatedAt   string                             `json:"updated_at"`
 	// Secrets redaction indicators
@@ -316,48 +318,80 @@ func (h *Handler) UpdateNewConfigTemplate(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Apply updates
-	if req.Name != "" {
-		existing.Name = req.Name
-	}
-	if req.Description != "" {
-		existing.Description = req.Description
-	}
+	var removed map[string]bool
 	if req.Config != nil {
-		// The client read the template without its secrets: a mask or an omitted secret keeps the
-		// stored value, and only an explicit "" or null clears it.
-		var stored configuration.DeviceConfiguration
-		if len(existing.Config) > 0 {
-			if err := json.Unmarshal(existing.Config, &stored); err != nil {
-				rw.WriteInternalError(w, r, err)
-				return
-			}
-		}
-		removed, nullErr := wrappedNullSecretPaths(raw, "config")
+		var nullErr error
+		removed, nullErr = wrappedNullSecretPaths(raw, "config")
 		if nullErr != nil {
 			rw.WriteValidationError(w, r, "Invalid JSON request body: "+nullErr.Error())
 			return
 		}
-		restoreMaskedSecrets(req.Config, &stored)
-		keepOmittedSecrets(req.Config, &stored, removed)
-		for path := range removed {
-			configuration.DropEmptied(req.Config, strings.Split(path, "."))
-		}
-
-		configJSON, err := json.Marshal(req.Config)
-		if err != nil {
-			rw.WriteInternalError(w, r, err)
-			return
-		}
-		existing.Config = configJSON
 	}
 
-	if err := h.ConfigService.ConfigurationSvc.UpdateTemplate(existing); err != nil {
+	updated, err := h.ConfigService.ConfigurationSvc.UpdateTemplateVersioned(uint(id), req.Revision,
+		func(stored *configuration.ServiceConfigTemplate) error {
+			if req.Name != "" {
+				stored.Name = req.Name
+			}
+			if req.Description != "" {
+				stored.Description = req.Description
+			}
+			if req.Config != nil {
+				// Decode a fresh copy on each attempt so retries never observe mutated secrets.
+				// The client read the template without its secrets: a mask or an omitted secret keeps
+				// the stored value, and only an explicit "" or null clears it.
+				var fresh UpdateTemplateRequest
+				if err := json.Unmarshal(raw, &fresh); err != nil {
+					return err
+				}
+				var storedCfg configuration.DeviceConfiguration
+				if len(stored.Config) > 0 {
+					if err := json.Unmarshal(stored.Config, &storedCfg); err != nil {
+						return err
+					}
+				}
+				restoreMaskedSecrets(fresh.Config, &storedCfg)
+				keepOmittedSecrets(fresh.Config, &storedCfg, removed)
+				for path := range removed {
+					configuration.DropEmptied(fresh.Config, strings.Split(path, "."))
+				}
+				configJSON, err := json.Marshal(fresh.Config)
+				if err != nil {
+					return err
+				}
+				stored.Config = configJSON
+			}
+			return nil
+		})
+	if err != nil {
 		if errors.Is(err, configuration.ErrTemplateNotFound) {
 			rw.WriteNotFoundError(w, r, "Template")
 			return
 		}
-		if h.writeTemplateNameConflict(w, r, err, existing.Name, existing.ID) {
+		if errors.Is(err, configuration.ErrTemplateChanged) {
+			current, getErr := h.ConfigService.ConfigurationSvc.GetTemplate(uint(id))
+			if getErr != nil {
+				if errors.Is(getErr, configuration.ErrTemplateNotFound) {
+					rw.WriteNotFoundError(w, r, "Template")
+					return
+				}
+				rw.WriteInternalError(w, r, getErr)
+				return
+			}
+			resp := templateToResponse(current)
+			if baseID, baseErr := h.ConfigService.ConfigurationSvc.BaseTemplateID(); baseErr == nil {
+				h.describeForSetup(&resp, current, baseID)
+			}
+			rw.WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict,
+				"The template changed after you read it. Reload it and try again.",
+				map[string]any{"template": resp})
+			return
+		}
+		conflictName := existing.Name
+		if req.Name != "" {
+			conflictName = req.Name
+		}
+		if h.writeTemplateNameConflict(w, r, err, conflictName, existing.ID) {
 			return
 		}
 		h.logger.WithFields(map[string]any{
@@ -374,13 +408,13 @@ func (h *Handler) UpdateNewConfigTemplate(w http.ResponseWriter, r *http.Request
 
 	h.logger.WithFields(map[string]any{
 		"template_id":      id,
-		"template_name":    existing.Name,
+		"template_name":    updated.Name,
 		"affected_devices": len(affected),
 		"component":        "api",
 	}).Info("Template updated via API")
 
 	rw.WriteSuccess(w, r, map[string]any{
-		"template":         templateToResponse(existing),
+		"template":         templateToResponse(updated),
 		"affected_devices": len(affected),
 	})
 }
@@ -558,6 +592,7 @@ func templateToResponse(tmpl *configuration.ServiceConfigTemplate) TemplateRespo
 		Description:   tmpl.Description,
 		Scope:         tmpl.Scope,
 		DeviceType:    tmpl.DeviceType,
+		Revision:      tmpl.Revision,
 		CreatedAt:     tmpl.CreatedAt.Format("2006-01-02T15:04:05Z"),
 		UpdatedAt:     tmpl.UpdatedAt.Format("2006-01-02T15:04:05Z"),
 		StoredSecrets: []string{},

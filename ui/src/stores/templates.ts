@@ -9,6 +9,7 @@ import {
   type TemplateScope,
   type UpdateTemplateRequest,
 } from '@/api/templates'
+import { StaleTemplateError } from '@/api/staleErrors'
 
 export const useTemplatesStore = defineStore('templates', () => {
   const templates = ref<ConfigTemplate[]>([])
@@ -82,6 +83,12 @@ export const useTemplatesStore = defineStore('templates', () => {
       const index = templates.value.findIndex((t) => t.id === Number(id))
       if (index !== -1) templates.value[index] = updated.template
       return updated
+    } catch (e) {
+      if (e instanceof StaleTemplateError) {
+        const index = templates.value.findIndex((t) => t.id === Number(id))
+        if (index !== -1) templates.value[index] = e.current as ConfigTemplate
+      }
+      throw e
     } finally {
       pending.value--
     }

@@ -1,5 +1,8 @@
 import api from './client'
 import type { APIResponse } from './types'
+import { StaleTemplateError } from './staleErrors'
+
+export { StaleTemplateError }
 
 export type TemplateScope = 'global' | 'group' | 'device_type'
 
@@ -14,6 +17,7 @@ export interface ConfigTemplate {
   scope: TemplateScope | string
   device_type?: string
   config: DeviceConfiguration
+  revision?: number
   created_at: string
   updated_at: string
   has_wifi_password?: boolean
@@ -147,6 +151,7 @@ export interface UpdateTemplateRequest {
   name?: string
   description?: string
   config?: DeviceConfiguration
+  revision?: number
 }
 
 export interface UpdateTemplateResult {
@@ -158,7 +163,15 @@ export async function updateTemplate(id: number | string, data: UpdateTemplateRe
   let res
   try {
     res = await api.put<APIResponse<UpdateTemplateResult>>(`/config/templates/new/${id}`, data)
-  } catch (e) {
+  } catch (e: any) {
+    const error = e?.response?.data?.error
+    const current = error?.details?.template
+    if (e?.response?.status === 409 && current && typeof current === 'object' && typeof current.id === 'number') {
+      throw new StaleTemplateError(
+        error?.message || 'The template changed after you read it. Reload it and try again.',
+        current,
+      )
+    }
     throw toSaveError(e, 'Failed to update template')
   }
 
