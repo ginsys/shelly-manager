@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, watch } from 'vue'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import DifferencesPage from '../DifferencesPage.vue'
 import DifferencesList from '@/components/config/DifferencesList.vue'
@@ -357,11 +357,15 @@ describe('the run', () => {
     const page = await show([device(1)])
     vi.mocked(getDeviceDifferences).mockReturnValue(reload.promise)
     await send(page, 1)
+    const shown: string[] = []
+    // A result is set once and then loses its error code, so one report is one notice without a code.
+    const stop = watch(notice, (n) => { if (n && !n.code) shown.push(n.message) }, { flush: 'sync' })
     page.unmount()
     reload.resolve(answer([device(1)]))
     await flushPromises()
+    stop()
 
-    expect(notice.value?.message).toBe('1 of 1 sent and matching.')
+    expect(shown).toEqual(['1 of 1 sent and matching.'])
   })
 
   it.each([

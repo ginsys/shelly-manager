@@ -239,11 +239,12 @@ describe('Save and send to device (ginsys/shelly-manager#1067)', () => {
     api.applyDeviceConfigNew.mockRejectedValue(Object.assign(new Error('Request failed'), { isAxiosError: true,
       response: { status: 504, data: { error: { message: 'The device did not answer. Nothing was sent to it.',
         details: 'no_answer' } } } }))
+    afterApply.value.set(7, { note: 'Read before an earlier send.' })
     const { wrapper } = await saveAndSend()
 
     expect(end(wrapper).text()).toContain('Saved here. Not sent to the device: the device did not answer.')
     expect(vi.mocked(readDeviceSettings)).not.toHaveBeenCalled()
-    expect(afterApply.value.get(7)).toBeUndefined()
+    expect(afterApply.value.get(7)?.note).toBe('Read before an earlier send.')
   })
 
   it('reads the device, and marks its reading as old, after a send that may have written', async () => {
