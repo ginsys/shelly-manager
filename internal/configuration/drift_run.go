@@ -15,7 +15,8 @@ import (
 )
 
 // Why a drift check could not check a device, kept in the run's result beside the error text. The
-// first four are reasons of a search too (database.ProblemLoginNeeded and the ones beside it).
+// first four and FailureNoAddress are reasons of a search too (database.ProblemLoginNeeded and the
+// ones beside it).
 const (
 	FailureLoginNeeded        = "login_needed"
 	FailureStoredLoginRefused = "stored_login_refused"
@@ -23,6 +24,7 @@ const (
 	FailureReadFailed         = "read_failed"
 	FailureOtherDevice        = "other_device"
 	FailureDeviceRemoved      = "device_removed"
+	FailureNoAddress          = "no_address"
 )
 
 // failureReason is the code of a failed check of the device with these record settings.
@@ -31,6 +33,9 @@ func failureReason(err error, settings string) string {
 	// Not ErrDeviceNotFound: the comparison says that for any failed read of the record.
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return FailureDeviceRemoved
+	// Before ErrDeviceIdentity, which it is too.
+	case errors.Is(err, ErrNoAddress):
+		return FailureNoAddress
 	case errors.Is(err, ErrDeviceIdentity):
 		return FailureOtherDevice
 	case shelly.IsAuthError(err):
