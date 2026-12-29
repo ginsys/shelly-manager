@@ -552,7 +552,7 @@ async function send(id: number | string, generation: number, savedFirst: boolean
     end = sendFailed(e, savedFirst)
     silent = deviceSilent(e)
   }
-  // Nothing was sent to a silent device: its reading is not old, and it is not asked again.
+  // Nothing was sent to a silent device: its reading's age note stays as it was, and it is not asked again.
   if (silent) applyRefused(id)
   report(id, generation, end)
   // A send that did not answer may have written: what is shown of the device may be old.

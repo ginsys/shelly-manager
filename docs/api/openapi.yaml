@@ -6379,8 +6379,10 @@ paths:
         A canceled task stays `failed` with the error `canceled`, and a late result is kept in its result. Where
         an admin key is configured, only that key sets it to `pending` again. A `pending` task takes no other
         status from a request with an agent token. A `completed` or `failed` task takes only `completed` or
-        `failed` from such a request (where an admin key is configured, a canceled task also keeps a `pending`
-        report in its result). A task set back to `pending` loses the device report of its last run.
+        `failed` from such a request. Where an admin key is configured, a canceled task also keeps a `pending`
+        report in its result, from a request with the agent token and without the admin key: that report replaces
+        the late result. With both, the answer is 409; the admin key alone sets the task to run again. A task set
+        back to `pending` loses the device report of its last run.
         Secret values in `result`, found by their key name, are
         replaced before it is stored. An `in_progress` report with `result.device` (`mac`, 12 hexadecimal
         digits; `model`; `generation`, 1 to 9) keeps those three fields beside the task, not as its result,
