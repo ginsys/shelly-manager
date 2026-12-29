@@ -173,7 +173,7 @@ from one.
 | Sending the settings | It was seen, and gets the settings of the template. |
 | Configured | The settings were sent and read back. |
 | Some settings did not arrive | The reason is beside it. Send them from the page of the device. |
-| Not seen on your network | Not found within 5 minutes. Check the Wi-Fi password, and that the server can reach that network. |
+| Not seen on your network | Not found within 5 minutes. Check the Wi-Fi password, and that the server can reach that network. Where the setup was not known to have worked, **Try again** runs it once more. |
 | Failed | The reason is beside it. |
 | Not known | The device may have the settings and have left its own network: **look on your home network first**. |
 | Already in your list | Nothing was written to it. |

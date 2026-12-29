@@ -114,6 +114,17 @@ func (s *ProvisionerStore) GiveUpJoined(ctx context.Context, row uint, since int
 	return err
 }
 
+// supersededReason ends the wait of a setup that a newer one of the same device stands for.
+const supersededReason = "the device was set up again later, so nothing was sent for this setup"
+
+// laterSetup says whether a setup of row's device that did not fail came after it.
+func laterSetup(db *gorm.DB, row ProvisioningSessionDevice) (bool, error) {
+	var later int64
+	err := db.Model(&ProvisioningSessionDevice{}).Where("mac = ? AND id > ? AND state <> ?", row.MAC, row.ID,
+		SessionFailed).Count(&later).Error
+	return later > 0, err
+}
+
 // endOlderSetups is called when row starts to wait. Of the setups of one device only the newest that did not
 // fail may lead to a send, so the waits of the older ones end.
 func endOlderSetups(tx *gorm.DB, row ProvisioningSessionDevice) error {
@@ -126,8 +137,7 @@ func endOlderSetups(tx *gorm.DB, row ProvisioningSessionDevice) error {
 	}
 	// Still waiting: one of them may have ended since the read.
 	return tx.Model(&ProvisioningSessionDevice{}).Where("id IN ? AND join_since > 0", older).Updates(map[string]any{
-		"state": SessionPartly, "join_since": 0, "claim": "",
-		"reason": "the device was set up again later, so nothing was sent for this setup",
+		"state": SessionPartly, "join_since": 0, "claim": "", "reason": supersededReason,
 	}).Error
 }
 
@@ -136,16 +146,13 @@ func endOlderSetups(tx *gorm.DB, row ProvisioningSessionDevice) error {
 func (s *ProvisionerStore) LookForSessionDevice(ctx context.Context, row uint, now time.Time) error {
 	db := s.db.WithContext(ctx)
 	var this ProvisioningSessionDevice
-	var later int64
 	if err := db.Limit(1).Find(&this, row).Error; err != nil {
 		return err
 	}
 	// Not where a later setup of the device stands in this one's place (see endOlderSetups).
-	if err := db.Model(&ProvisioningSessionDevice{}).Where("mac = ? AND id > ? AND state <> ?", this.MAC, row,
-		SessionFailed).Count(&later).Error; err != nil {
+	if later, err := laterSetup(db, this); err != nil {
 		return err
-	}
-	if later > 0 {
+	} else if later {
 		return ErrSessionDevice
 	}
 	changed, err := s.changeRows(ctx, map[string]any{"state": SessionDone, "join_since": now.UnixMilli()},

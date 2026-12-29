@@ -240,10 +240,22 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 			if slices.Contains(silent, task.TaskID) && devices[i].JoinSince > 0 {
 				devices[i].State, devices[i].JoinSince = SessionNotSeen, 0
 			}
+			// Nor does a device that a later setup stands for start to wait (see endOlderSetups).
+			waits := devices[i].JoinSince > 0 && devices[i].State != SessionFailed
+			if waits {
+				later, err := laterSetup(tx, devices[i])
+				if err != nil {
+					return session, nil, err
+				}
+				if later {
+					devices[i].State, devices[i].Reason, devices[i].JoinSince = SessionPartly, supersededReason, 0
+					waits = false
+				}
+			}
 			if err := tx.Save(&devices[i]).Error; err != nil {
 				return session, nil, err
 			}
-			if devices[i].JoinSince > 0 {
+			if waits {
 				if err := endOlderSetups(tx, devices[i]); err != nil {
 					return session, nil, err
 				}
