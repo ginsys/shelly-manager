@@ -355,12 +355,12 @@ page imports still counts. The Playwright spec is what proves the links are rend
   dialog checks the ticked devices that are not on the shown page with one unpaged list request
   (`page_size` 0) and drops those the server no longer lists, with one line under the selection
   count. A failed request keeps every device. Ticked devices on the shown page are not asked about,
-  unless a load is running: the loaded rows are the truth for them (ginsys/shelly-manager#618). A fourth card, Download
+  unless a load is running: the loaded rows are the truth for them (ginsys/shelly-manager#618). The card Download
   Configuration, saves the desired configuration of the picked devices as one JSON file through
   `POST /api/v1/config/bulk-download`. It reads the database and contacts no device, every secret in the
   file is masked, and the dialog says so and never shows a configuration itself. A device that
   cannot be read is listed with the reason. The route refuses more than 200 devices and the dialog shows
-  its text (ginsys/shelly-manager#595). A fifth card, Apply Configuration, is the only bulk operation
+  its text (ginsys/shelly-manager#595). The card Apply Configuration is the only bulk operation
   that writes devices (`POST /api/v1/config/bulk-apply`, `ui/src/api/bulkApply.ts` and
   `components/bulk/BulkApplyForm.vue`). The operator types one partial configuration as JSON
   (`null` removes an override, a secret sent as `********` keeps the stored one) and reviews the exact

@@ -15,8 +15,10 @@
       @retry="load"
     />
     <template v-else-if="found">
-      <p v-if="found.devices.length === 0" data-testid="differences-none">{{ none }}</p>
-      <DifferencesList v-else :devices="found.devices" :schemas="found.schemas" />
+      <DifferencesList v-if="found.devices.length" :devices="found.devices" :schemas="found.schemas" />
+      <p v-else-if="!found.not_compared" data-testid="differences-none">
+        No device has a setting that differs, and none waits for a send.
+      </p>
       <p v-if="notCompared" data-testid="differences-not-compared">{{ notCompared }}</p>
       <p class="legend" data-testid="differences-legend">
         Passwords, actions, switched-off values and the settings that a send leaves out are not compared.
@@ -48,9 +50,6 @@ async function load() {
 }
 onMounted(load)
 
-const none = computed(() => (found.value?.not_compared
-  ? 'No difference found in the devices that could be compared.'
-  : 'No device has a setting that differs, and none waits for a send.'))
 const notCompared = computed(() => {
   const count = found.value?.not_compared ?? 0
   if (count === 0) return ''
