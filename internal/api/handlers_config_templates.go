@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -336,6 +337,11 @@ func (h *Handler) UpdateNewConfigTemplate(w http.ResponseWriter, r *http.Request
 		removed, nullErr := wrappedNullSecretPaths(raw, "config")
 		if nullErr != nil {
 			rw.WriteValidationError(w, r, "Invalid JSON request body: "+nullErr.Error())
+			return
+		}
+		if refusal := lostActionAddresses(req.Config, &stored, removed, "template"); refusal != "" {
+			// The sentence is the message itself: a page shows the message, not the details.
+			rw.WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeValidationFailed, refusal, nil)
 			return
 		}
 		restoreMaskedSecrets(req.Config, &stored)
@@ -778,6 +784,42 @@ func actionNullMark(position int) string { return "actions#" + strconv.Itoa(posi
 // action whose identity is shared by two entries on either side has no counterpart to restore from.
 func restorableSlot(path string) bool {
 	return !strings.Contains(path, configuration.DuplicateActionSlotMark)
+}
+
+// lostActionAddresses says why a save would drop stored action addresses without naming them, or ""
+// when it would not. An action listed twice, stored or sent, cannot be paired by name and number, so
+// an entry for it must send its list or null. It reads the body as sent: run it before
+// restoreMaskedSecrets. where names what is stored.
+func lostActionAddresses(incoming, stored *configuration.DeviceConfiguration, removed map[string]bool, where string) string {
+	if incoming == nil || incoming.Actions == nil || stored == nil || stored.Actions == nil {
+		return ""
+	}
+	type action struct {
+		name  string
+		index int
+	}
+	held, storedCount, sentCount := map[action]bool{}, map[action]int{}, map[action]int{}
+	for _, entry := range *stored.Actions {
+		id := action{entry.Name, entry.Index}
+		storedCount[id]++
+		held[id] = held[id] || urlListSlot(&entry.SecretURLs).get() != ""
+	}
+	for _, entry := range *incoming.Actions {
+		sentCount[action{entry.Name, entry.Index}]++
+	}
+	for i, entry := range *incoming.Actions {
+		id := action{entry.Name, entry.Index}
+		list := urlListSlot(&entry.SecretURLs)
+		named := removed[actionNullMark(i)] ||
+			(list.present() && !slices.Contains(strings.Split(list.get(), "\n"), secretMask))
+		if held[id] && !named && (storedCount[id] > 1 || sentCount[id] > 1) {
+			return fmt.Sprintf("The stored addresses of the action %s (number %d) cannot be kept, because it "+
+				"is listed more than once, in the stored %s or in this save. List it once and type its "+
+				"addresses again in \"secret_urls\", or set \"secret_urls\": null to save it without them. "+
+				"Nothing was saved.", id.name, id.index, where)
+		}
+	}
+	return ""
 }
 
 // maskSecrets replaces each secret that is set with secretMask. A secret that is absent or empty
