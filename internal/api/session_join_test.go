@@ -391,6 +391,28 @@ func TestSessionJoin_LooksOnceMoreBeforeGivingUp(t *testing.T) {
 	assert.Equal(t, database.SessionConfigured, s.row(id).State, s.row(id).Reason)
 }
 
+func TestSessionJoin_AListedDeviceIsKeptWhereASearchCannotStart(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	id := s.joins(database.SessionDone, 0)
+	s.look() // a search that finds nothing
+	require.NoError(t, s.db.GetDB().Model(&database.ProvisioningSessionDevice{}).Where("id = ?", id).
+		Update("join_since", time.Now().Add(-joinLimit).UnixMilli()).Error)
+	listed := addStandIn(t, s.h, d.address, standInMAC, "")
+	require.NoError(t, s.db.GetDB().Model(&database.Device{}).Where("id = ?", listed.ID).
+		Update("last_seen", time.Now().Add(time.Hour)).Error)
+	// A later device asks for a search, and the configured network does not let one start.
+	later := s.row(id)
+	later.ID, later.Network, later.MAC = 0, "shelly1-654321", "A4CF12000000"
+	later.JoinSince = time.Now().Add(2 * time.Second).UnixMilli()
+	require.NoError(t, s.db.GetDB().Create(&later).Error)
+	s.h.Service.Config.Discovery.Networks = []string{"2001:db8::/64"}
+
+	s.h.searchForJoined(context.Background(), []database.ProvisioningSessionDevice{s.row(id), later}, time.Now())
+
+	assert.Equal(t, database.SessionDone, s.row(id).State, s.row(id).Reason)
+}
+
 func TestSessionJoin_WaitsForAnotherSearch(t *testing.T) {
 	s := newJoinServer(t, joinTemplate)
 	id := s.joins(database.SessionDone, joinLimit+time.Second)

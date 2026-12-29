@@ -2,12 +2,14 @@ package database
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // ginsys/shelly-manager#1122: a device that got its Wi-Fi waits to be found, and one server claims it.
@@ -189,6 +191,22 @@ func checkLaterSetup(t *testing.T, target upgradeTarget) {
 	require.NoError(t, b.store.GiveUpJoined(ctx, third.ID, third.JoinSince))
 	require.Equal(t, SessionFailed, setUp("failed").State)
 	assert.NoError(t, b.store.LookForSessionDevice(ctx, third.ID, b.now))
+
+	// A wait that ends between the read of the older ones and their update keeps its result.
+	raced := false
+	require.NoError(t, b.db.GetDB().Callback().Query().After("gorm:query").Register("test:ends",
+		func(tx *gorm.DB) {
+			if raced || !strings.Contains(tx.Statement.SQL.String(), "id < ") {
+				return
+			}
+			raced = true
+			require.NoError(t, tx.Session(&gorm.Session{NewDB: true}).Model(&ProvisioningSessionDevice{}).
+				Where("id = ?", third.ID).
+				Updates(map[string]any{"state": SessionConfigured, "join_since": 0}).Error)
+		}))
+	setUp("completed")
+	require.True(t, raced)
+	assert.Equal(t, SessionConfigured, stored(third.ID).State, stored(third.ID).Reason)
 }
 
 func TestProvisioningSession_Join(t *testing.T) { checkJoin(t, sqliteUpgradeTargets()[0]) }

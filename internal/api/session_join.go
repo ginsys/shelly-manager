@@ -169,7 +169,8 @@ func (h *Handler) searchForJoined(ctx context.Context, missing []database.Provis
 		h.logJoin(0, err, "The search for new devices did not start")
 		// Where none can run, a row does not wait for one past its time.
 		for _, row := range missing {
-			if now.UnixMilli()-row.JoinSince >= joinLimit.Milliseconds() {
+			_, found := h.joinedDevice(row)
+			if !found && now.UnixMilli()-row.JoinSince >= joinLimit.Milliseconds() {
 				h.giveUpJoined(ctx, row)
 			}
 		}
