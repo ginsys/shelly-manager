@@ -140,13 +140,25 @@ func TestPutBack_ARefusedRowChangesNothing(t *testing.T) {
 			refusals[target.name](t, live, from)
 			file := openBackup(t, backupFileOf(t, from))
 			before := everyTable(t, live)
+			// With one connection, the next read uses the one that PutBack used.
+			pool, err := live.DB()
+			require.NoError(t, err)
+			pool.SetMaxOpenConns(1)
+			mode := func() (value string) {
+				if live.Name() == "mysql" {
+					require.NoError(t, live.Raw("SELECT @@SESSION.sql_mode").Scan(&value).Error)
+				}
+				return value
+			}
+			modeBefore := mode()
 
-			err := PutBack(context.Background(), live, file)
+			err = PutBack(context.Background(), live, file)
 
 			var refused *RefusedRowError
 			require.ErrorAs(t, err, &refused)
 			assert.Equal(t, "config_templates", refused.Table)
 			assert.Equal(t, before, everyTable(t, live))
+			assert.Equal(t, modeBefore, mode(), "the connection keeps the setting it had")
 		})
 	}
 }
