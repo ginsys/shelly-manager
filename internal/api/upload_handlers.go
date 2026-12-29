@@ -96,7 +96,9 @@ func receiveUpload(r *http.Request, dir string, limit int64) (sync.Upload, error
 	received := false
 	for {
 		part, partErr := parts.NextPart()
-		// Not errors.Is: a form that was cut wraps io.EOF, and only the end of a whole one is io.EOF.
+		// Not errors.Is: a form that stops inside a delimiter wraps io.EOF. One that stops after a
+		// delimiter line or a part header answers io.EOF itself and is taken as closed: the file
+		// before it is whole, and a request that was cut fails in the reads below or before this.
 		if received && partErr == io.EOF {
 			break
 		}
@@ -222,7 +224,7 @@ func (ih *ImportHandlers) refuseUploadError(w http.ResponseWriter, r *http.Reque
 	case errors.As(err, &refused):
 		reason = "This file is damaged or is no backup."
 	case errors.Is(err, errNotOpened): // after the reasons that say more
-		reason = "This file could not be opened as a backup."
+		reason = "The server could not open this file as a backup; its log says why."
 	default:
 		ih.logger.Error("Upload: the file was not taken", "error", err)
 		apiresp.NewResponseWriter(ih.logger).WriteInternalError(w, r, err)

@@ -199,7 +199,7 @@ func TestUpload_Refusals(t *testing.T) {
 		"an upgrade step fails": {func(t *testing.T) []byte {
 			return changedFile(t, "DELETE FROM schema_steps WHERE number = 9", "DROP TABLE base_templates",
 				"CREATE INDEX base_templates ON devices(id)")
-		}, http.StatusUnprocessableEntity, "This file could not be opened as a backup. Nothing was added."},
+		}, http.StatusUnprocessableEntity, "The server could not open this file as a backup; its log says why. Nothing was added."},
 	}
 	for kind, hideFile := range map[string]bool{"stored in the database": true, "a file of SQLite": false} {
 		for name, c := range cases {
