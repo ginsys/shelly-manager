@@ -220,13 +220,13 @@ func TestDeviceSearch_SendsNoLoginToAnotherDevice(t *testing.T) {
 	var sent atomic.Int32
 	address := lockedGen1(t, "pw", &sent) // answers with the MAC 68C63A123456
 	device := createTestDevice(t, db, "192.0.2.9")
-	device.MAC, device.Settings = "DCAA2E000000", `{"gen":1,"auth_enabled":true}`
+	device.MAC, device.Settings = "68C63A654321", `{"gen":1,"auth_enabled":true}`
 	if err := saveDevice(db, device); err != nil {
 		t.Fatal(err)
 	}
 	service.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
 		return []discovery.ShellyDevice{{
-			ID: "plug", IP: address, MAC: "DCAA2E000000", Model: "SHPLG-S",
+			ID: "plug", IP: address, MAC: "68C63A654321", Model: "SHPLG-S",
 			Generation: 1, AuthEn: true, Discovered: time.Now(),
 		}}, nil
 	})
@@ -264,7 +264,7 @@ func TestDeviceSearch_ImportsNothingFromAnotherDevice(t *testing.T) {
 			t.Cleanup(server.Close)
 			address := server.URL[len("http://"):]
 			device := createTestDevice(t, db, "192.0.2.9")
-			device.MAC, device.Settings = "DCAA2E000000", settings
+			device.MAC, device.Settings = "68C63A654321", settings
 			if err := saveDevice(db, device); err != nil {
 				t.Fatal(err)
 			}
@@ -274,7 +274,7 @@ func TestDeviceSearch_ImportsNothingFromAnotherDevice(t *testing.T) {
 			}
 			service.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
 				return []discovery.ShellyDevice{{
-					ID: "plug", IP: address, MAC: "DCAA2E000000", Model: "SHPLG-S",
+					ID: "plug", IP: address, MAC: "68C63A654321", Model: "SHPLG-S",
 					Generation: 1, AuthEn: strings.Contains(settings, `"auth_enabled":true`), Discovered: time.Now(),
 				}}, nil
 			})
@@ -417,7 +417,7 @@ func TestDeviceSearch_SavesNoLoginOnARecordThatChangedItsMAC(t *testing.T) {
 	service := NewService(db, createTestConfig())
 	device := lockedDevice(t, db, "192.0.2.9")
 	checked := *device
-	device.MAC = "DCAA2E000000"
+	device.MAC = "68C63A654321"
 	if err := saveDevice(db, device); err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +438,7 @@ func TestDeviceSearch_ListsAFoundDeviceThatCannotBeSaved(t *testing.T) {
 	createTestDevice(t, db, "192.0.2.9")
 	service.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
 		return []discovery.ShellyDevice{{
-			ID: "plug", IP: "192.0.2.9", MAC: "DCAA2E000000", Model: "SHPLG-S",
+			ID: "plug", IP: "192.0.2.9", MAC: "68C63A654321", Model: "SHPLG-S",
 			Generation: 1, Discovered: time.Now(),
 		}}, nil
 	})

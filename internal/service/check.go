@@ -3,6 +3,7 @@ package service
 import (
 	"crypto/rand"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -94,7 +95,7 @@ func (s *ShellyService) checkDevice(check *database.DeviceSearch, device databas
 		if reason == "" {
 			reason = database.ProblemReadFailed
 		}
-		reason = s.searchProblem(device.ID, reason)
+		reason = s.searchProblem(device.ID, reason, slog.LevelInfo)
 	}
 	switch reason {
 	case "", database.ProblemLoginNeeded, database.ProblemLoginRefused, database.ProblemStoredLoginRefused:

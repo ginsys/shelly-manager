@@ -52,7 +52,7 @@ func createProbeTable(db *gorm.DB) error {
 }
 
 // highestStep is the highest step this program knows, with the steps a test added.
-func highestStep() int { return len(upgradeSteps()) }
+func highestStep() int { return nextStep() - 1 }
 
 // knowing is cfg as a server that knows step connects with it.
 func knowing(cfg provider.DatabaseConfig, step int) provider.DatabaseConfig {

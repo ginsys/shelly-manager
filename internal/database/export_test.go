@@ -73,7 +73,7 @@ func AddStep(t *testing.T, needs int, run func(db *gorm.DB) error) {
 	t.Helper()
 	known := upgradeSteps
 	t.Cleanup(func() { upgradeSteps = known })
-	step := upgradeStep{number: len(known()) + 1, name: "test step", needs: needs,
+	step := upgradeStep{number: nextStep(), name: "test step", needs: needs,
 		run: func(db *gorm.DB, _ *logging.Logger) error { return run(db) }}
 	upgradeSteps = func() []upgradeStep { return append(known(), step) }
 }

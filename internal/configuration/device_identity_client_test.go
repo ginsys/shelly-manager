@@ -20,7 +20,7 @@ func TestCreateClientForDevice_SendsNoLoginToAnotherDevice(t *testing.T) {
 		storedMAC string
 		wantLogin bool
 	}{
-		"another device":       {"DC:AA:2E:00:00:00", false},
+		"another device":       {"68:C6:3A:00:00:00", false},
 		"a record with no MAC": {"", false},
 		"the stored device":    {"68:C6:3A:12:34:56", true},
 	}

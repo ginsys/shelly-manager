@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
@@ -63,7 +64,27 @@ var upgradeSteps = func() []upgradeStep {
 		// leave its row behind, which reads as no mark.
 		{number: 9, name: "base template", run: createBaseTemplate},
 		{number: 10, name: "provisioning sessions", run: createProvisioningSessions},
+		// needs stays 0: an older server only leaves the table alone.
+		{number: 11, name: "search by itself", run: createSearchSchedule},
 	}
+}
+
+// createSearchSchedule is step 11: the row of the search that the server starts by itself. It is on
+// for a database that holds no device and that no search ran on, so an updated installation has it
+// off. Step 1 builds the table on a new database.
+func createSearchSchedule(db *gorm.DB, _ *logging.Logger) error {
+	if err := db.AutoMigrate(&SearchSchedule{}); err != nil {
+		return provider.SealOperationError(err)
+	}
+	var devices, runs int64
+	if err := db.Model(&Device{}).Count(&devices).Error; err != nil {
+		return provider.SealOperationError(err)
+	}
+	if err := db.Model(&DeviceSearch{}).Where("run_id <> ''").Count(&runs).Error; err != nil {
+		return provider.SealOperationError(err)
+	}
+	row := &SearchSchedule{ID: searchScheduleID, Enabled: devices == 0 && runs == 0}
+	return provider.SealOperationError(db.Clauses(clause.OnConflict{DoNothing: true}).Create(row).Error)
 }
 
 // createBaseTemplate is step 9: the row that names the base template. Step 1 builds its table on a
@@ -171,6 +192,7 @@ func baseModels() []any {
 		&DeviceSearch{},
 		&ProvisioningSession{},
 		&ProvisioningSessionDevice{},
+		&SearchSchedule{},
 	}, configuration.Models()...)
 }
 

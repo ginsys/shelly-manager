@@ -74,6 +74,25 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// StartDueSearch starts the search that the server runs by itself, where one is due, in the
+// background as DiscoverHandler does.
+func (h *Handler) StartDueSearch() {
+	search, err := h.Service.StartDueSearch()
+	if err != nil {
+		h.logger.WithFields(map[string]any{"error": err.Error(), "component": "api"}).
+			Warn("The search by itself did not start")
+		return
+	}
+	if search == nil {
+		return
+	}
+	h.background.Add(1)
+	go func() {
+		defer h.background.Done()
+		search()
+	}()
+}
+
 // CheckDevicesHandler handles POST /api/v1/devices/check: it starts a check of all devices in the
 // background, unless a check or a search already runs. A check reads each device and writes to none.
 // GET /api/v1/discover says how far it is.
@@ -129,6 +148,50 @@ type deviceSearchState struct {
 	Problems           []database.SearchProblem `json:"problems"`
 	// BaseLoginTemplate names the base template whose login a search tries, and is absent without one.
 	BaseLoginTemplate string `json:"base_login_template,omitempty"`
+	// BaseTemplateUnreadable says that the base template cannot be read, so that no search starts.
+	BaseTemplateUnreadable bool `json:"base_template_unreadable,omitempty"`
+	// Automatic is the switch of the search that the server starts by itself, and is absent where
+	// discovery.automatic is false.
+	Automatic *bool `json:"automatic,omitempty"`
+	// LastSearchAt is the end of the last search that finished, LastChange what a search last added or
+	// found at a new address, and LastCheck the last finished check of all devices.
+	LastSearchAt *time.Time  `json:"last_search_at,omitempty"`
+	LastChange   *lastChange `json:"last_change,omitempty"`
+	LastCheck    *lastCheck  `json:"last_check,omitempty"`
+}
+
+type lastChange struct {
+	At    time.Time              `json:"at"`
+	New   []string               `json:"new"`
+	Moved []database.MovedDevice `json:"moved"`
+}
+
+type lastCheck struct {
+	EndedAt  time.Time `json:"ended_at"`
+	Found    int       `json:"found"`
+	Problems int       `json:"problems"`
+}
+
+// SetSearchByItself handles PUT /api/v1/discover/automatic: the switch of the search that the server
+// starts by itself, for every server on the database.
+func (h *Handler) SetSearchByItself(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Enabled == nil {
+		h.responseWriter().WriteValidationError(w, r, `Send {"enabled": true} or {"enabled": false}.`)
+		return
+	}
+	if !h.Service.Config.Discovery.Automatic {
+		h.responseWriter().WriteValidationError(w, r,
+			"This server does not search by itself: the setting discovery.automatic is false.")
+		return
+	}
+	if err := database.SetSearchByItself(h.Service.DB.GetDB(), *req.Enabled); err != nil {
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
+	}
+	h.responseWriter().WriteSuccess(w, r, map[string]any{"enabled": *req.Enabled})
 }
 
 // GetDeviceSearch handles GET /api/v1/discover: the last search for devices, of any server on the
@@ -160,7 +223,9 @@ func (h *Handler) GetDeviceSearch(w http.ResponseWriter, r *http.Request) {
 		Read:               search.ReadDone,
 		TimedOut:           search.TimedOut,
 		Problems:           append([]database.SearchProblem{}, search.Problems...),
-		BaseLoginTemplate:  h.Service.BaseLoginTemplate(),
+	}
+	if state.BaseLoginTemplate, err = h.Service.BaseLoginTemplate(); err != nil {
+		state.BaseTemplateUnreadable = true
 	}
 	// When a check read each device is for the list, which says it per device.
 	for i := range state.Problems {
@@ -175,6 +240,29 @@ func (h *Handler) GetDeviceSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	if state.Status == database.SearchRunning {
 		state.Phase = search.Phase
+	}
+	schedule, err := database.SearchScheduleState(h.Service.DB.GetDB())
+	if err != nil {
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
+	}
+	if h.Service.Config.Discovery.Automatic {
+		state.Automatic = &schedule.Enabled
+	}
+	state.LastSearchAt = at(schedule.LastSearchAt)
+	if changed := at(schedule.ChangedAt); changed != nil {
+		state.LastChange = &lastChange{
+			At: *changed, New: append([]string{}, schedule.NewNames...),
+			Moved: append([]database.MovedDevice{}, schedule.Moved...),
+		}
+	}
+	check, err := database.LastCheck(h.Service.DB.GetDB())
+	if err != nil {
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
+	}
+	if ended := at(check.EndedAt); ended != nil {
+		state.LastCheck = &lastCheck{EndedAt: *ended, Found: check.Found, Problems: len(check.Problems)}
 	}
 	h.responseWriter().WriteSuccess(w, r, state)
 }

@@ -28,7 +28,7 @@ mkdir -p data/exports data/imports
 
 # Start backend in background
 echo -e "${YELLOW}Starting backend server on port 8080...${NC}"
-./bin/shelly-manager --config configs/development.yaml server > logs/backend.log 2>&1 &
+SHELLY_DISCOVERY_AUTOMATIC=false ./bin/shelly-manager --config configs/development.yaml server > logs/backend.log 2>&1 &
 BACKEND_PID=$!
 echo $BACKEND_PID > /tmp/shelly-backend.pid
 echo -e "${GREEN}✓ Backend started (PID: $BACKEND_PID)${NC}"

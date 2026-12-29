@@ -83,7 +83,7 @@ func cleanEnv(env []string) []string {
 			out = append(out, v)
 		}
 	}
-	return append(out, env...)
+	return append(append(out, noSearchByItself), env...)
 }
 
 func loadRendered(t *testing.T, params map[string]any) *config.Config {

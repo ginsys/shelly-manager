@@ -584,7 +584,11 @@ func startServer() {
 		second := <-signals
 		os.Exit(128 + int(second.(syscall.Signal))) // the status a shell shows for that signal
 	}()
+	stopSearches := startSearchTimer(cfg, searchLook, apiHandler.StartDueSearch)
 	stopScheduler := func() {
+		if stopSearches != nil {
+			stopSearches()
+		}
 		if scheduler == nil {
 			return
 		}

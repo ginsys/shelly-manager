@@ -169,7 +169,7 @@ build-provisioner:
 
 # Run the main manager application
 run:
-	SHELLY_DEV_EXPOSE_ADMIN_KEY=1 go run ./cmd/shelly-manager server
+	SHELLY_DEV_EXPOSE_ADMIN_KEY=1 SHELLY_DISCOVERY_AUTOMATIC=false go run ./cmd/shelly-manager server
 
 # One command to refresh UI if needed, then run server
 .PHONY: start

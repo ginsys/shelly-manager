@@ -29,7 +29,7 @@ SHELLY_DATABASE_PROVIDER=sqlite \
 SHELLY_DATABASE_PATH=":memory:" \
 SHELLY_LOGGING_LEVEL=error \
 SHELLY_SECURITY_VALIDATION_TEST_MODE=true \
-./bin/shelly-manager server > /dev/null 2>&1 &
+SHELLY_DISCOVERY_AUTOMATIC=false ./bin/shelly-manager server > /dev/null 2>&1 &
 
 BACKEND_PID=$!
 echo "Backend started with PID: $BACKEND_PID"

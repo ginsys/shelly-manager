@@ -58,6 +58,7 @@ discovery:
     - "192.168.1.0/24"
   timeout: 5                # Discovery timeout per device (seconds)
   enable_mdns: true         # Send an mDNS multicast query during discovery; false keeps discovery to the HTTP scan of the networks
+  automatic: true           # Search every 15 minutes by itself (switched on the Devices page); false turns that off for this server
 
 # Device provisioning configuration
 provisioning:

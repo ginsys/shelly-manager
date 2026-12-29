@@ -49,6 +49,7 @@ func TestConfig() *config.Config {
 			Networks   []string `mapstructure:"networks"`
 			Timeout    int      `mapstructure:"timeout"`
 			EnableMDNS bool     `mapstructure:"enable_mdns"`
+			Automatic  bool     `mapstructure:"automatic"`
 		}{
 			// A test config scans the loopback and sends no mDNS query, so a test that
 			// reaches discovery by mistake stays on this host.

@@ -549,6 +549,7 @@ func createTestConfigBusiness() *config.Config {
 			Networks   []string `mapstructure:"networks"`
 			Timeout    int      `mapstructure:"timeout"`
 			EnableMDNS bool     `mapstructure:"enable_mdns"`
+			Automatic  bool     `mapstructure:"automatic"`
 		}{
 			Networks: []string{"192.168.1.0/24"},
 			Timeout:  5,

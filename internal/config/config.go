@@ -60,6 +60,8 @@ type Config struct {
 		Networks   []string `mapstructure:"networks"`
 		Timeout    int      `mapstructure:"timeout"`
 		EnableMDNS bool     `mapstructure:"enable_mdns"`
+		// Automatic lets this server search by itself, where the switch of the Devices page is on.
+		Automatic bool `mapstructure:"automatic"`
 	} `mapstructure:"discovery"`
 	Provisioning struct {
 		AuthEnabled       bool   `mapstructure:"auth_enabled"`
@@ -414,6 +416,7 @@ func setDefaults() {
 	viper.SetDefault("discovery.networks", []string{"192.168.1.0/24"})
 	viper.SetDefault("discovery.timeout", 5)
 	viper.SetDefault("discovery.enable_mdns", true)
+	viper.SetDefault("discovery.automatic", true)
 
 	// Provisioning defaults
 	viper.SetDefault("provisioning.auth_enabled", false)

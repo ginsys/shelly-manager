@@ -176,7 +176,7 @@ func TestImportDeviceConfig_AnswersWithTheReason(t *testing.T) {
 		{"no login anywhere", "", standInMAC, "", standInGen1, http.StatusBadGateway, "login_needed"},
 		{"the configured login is refused", "no", standInMAC, "", standInGen1, http.StatusBadGateway, "login_refused"},
 		{"the device is silent", "", standInMAC, "pw", silentDevice, http.StatusGatewayTimeout, "no_answer"},
-		{"another device answers", "", "DCAA2E000000", "pw", standInGen1, http.StatusConflict, "read_failed"},
+		{"another device answers", "", "68C63A654321", "pw", standInGen1, http.StatusConflict, "read_failed"},
 		{"the record has no MAC", "", "", "pw", standInGen1, http.StatusConflict, "read_failed"},
 		// ginsys/shelly-manager#1036: no login was sent, so none was refused. Every Shelly serves the
 		// identity read without one, so what asks for a login there is not the stored device.

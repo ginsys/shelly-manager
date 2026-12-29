@@ -483,7 +483,7 @@ func TestDeviceStatus_ARecordThatSendsNoLoginNeedsNoMAC(t *testing.T) {
 				}
 				mu.Unlock()
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = fmt.Fprint(w, `{"type":"SHPLG-S","mac":"DCAA2E000000","auth":false,"fw":"1.14.0"}`)
+				_, _ = fmt.Fprint(w, `{"type":"SHPLG-S","mac":"68C63A654321","auth":false,"fw":"1.14.0"}`)
 			})
 			service, device := serviceWithDeviceAt(t, address, "", settings)
 
