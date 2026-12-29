@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -40,11 +42,18 @@ func deafToWrites(t *testing.T) (addr string) {
 }
 
 func TestNoAnswerBeforeWrite(t *testing.T) {
-	assert.True(t, noAnswerBeforeWrite(fmt.Errorf("read: %w", context.DeadlineExceeded)))
-	assert.True(t, noAnswerBeforeWrite(fmt.Errorf("dial: %w", syscall.ECONNREFUSED)))
-	assert.False(t, noAnswerBeforeWrite(&configuration.WritesBegunError{Err: context.DeadlineExceeded}))
-	assert.False(t, noAnswerBeforeWrite(errors.Join(shelly.ErrAuthFailed, context.DeadlineExceeded)))
+	// How the HTTP client reports a call to a device.
+	call := func(err error) error { return &url.Error{Op: "Get", URL: "http://192.0.2.1/shelly", Err: err} }
+
+	assert.True(t, noAnswerBeforeWrite(fmt.Errorf("read: %w", call(context.DeadlineExceeded))))
+	assert.True(t, noAnswerBeforeWrite(call(syscall.ECONNREFUSED)))
+	assert.False(t, noAnswerBeforeWrite(&configuration.WritesBegunError{Err: call(context.DeadlineExceeded)}))
+	assert.False(t, noAnswerBeforeWrite(errors.Join(shelly.ErrAuthFailed, call(context.DeadlineExceeded))))
 	assert.False(t, noAnswerBeforeWrite(errors.New("boom")))
+	// The device was never asked: the request ended in the wait for another send's lock, or the
+	// database did not answer.
+	assert.False(t, noAnswerBeforeWrite(context.DeadlineExceeded))
+	assert.False(t, noAnswerBeforeWrite(&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}))
 }
 
 // A send to a device that does not answer before the first write says that nothing was sent, never
