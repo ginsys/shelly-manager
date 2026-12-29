@@ -141,15 +141,57 @@ func TestTwinActions_ASaveThatNamesTheAddressesIsStored(t *testing.T) {
 	}
 }
 
-// Where no stored entry holds an address there is nothing to drop.
-func TestTwinActions_TwinsWithNoStoredAddressSave(t *testing.T) {
+// Each entry has to name its own addresses: a named first twin says nothing about the second.
+func TestTwinActions_ANamedFirstTwinDoesNotNameTheSecond(t *testing.T) {
+	entry := `{"actions":[{"name":"out_on_url","index":0,"secret_urls":["http://192.0.2.12/new"]},` +
+		`{"name":"out_on_url","index":0%s}]}`
+	for name, second := range map[string]string{
+		"the second left out": ``,
+		"the second masked":   `,"secret_urls":["********"]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler, cleanup := setupTestHandler(t)
+			defer cleanup()
+			id := newKeepTemplate(t, handler, twinActions)
+
+			w := putKeepTemplate(t, handler, id, `{"config":`+fmt.Sprintf(entry, second)+`}`)
+
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Equal(t, templateRefusal, refusalOf(t, w))
+			assert.Equal(t, twinActions, storedTemplateConfig(t, handler, id), "the stored template changed")
+		})
+	}
+}
+
+func TestTwinActions_TwinsThatBothNameTheirAddressesSave(t *testing.T) {
 	handler, cleanup := setupTestHandler(t)
 	defer cleanup()
-	id := newKeepTemplate(t, handler, unnamedTwin)
+	id := newKeepTemplate(t, handler, twinActions)
 
-	w := putKeepTemplate(t, handler, id, `{"config":`+unnamedOnce+`}`)
+	w := putKeepTemplate(t, handler, id, `{"config":{"actions":[`+
+		`{"name":"out_on_url","index":0,"secret_urls":["http://192.0.2.12/new"]},`+
+		`{"name":"out_on_url","index":0,"secret_urls":["http://192.0.2.13/new"]}]}}`)
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
+// Where no stored entry holds an address there is nothing to drop.
+func TestTwinActions_TwinsWithNoStoredAddressSave(t *testing.T) {
+	for name, stored := range map[string]string{
+		"no lists": unnamedTwin,
+		"lists of empty addresses": `{"actions":[{"name":"out_on_url","index":0,"secret_urls":["",""]},` +
+			`{"name":"out_on_url","index":0,"secret_urls":[""]}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler, cleanup := setupTestHandler(t)
+			defer cleanup()
+			id := newKeepTemplate(t, handler, stored)
+
+			w := putKeepTemplate(t, handler, id, `{"config":`+unnamedOnce+`}`)
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		})
+	}
 }
 
 func TestTwinActions_BulkApplyRefusesTheDeviceAndStoresNothing(t *testing.T) {

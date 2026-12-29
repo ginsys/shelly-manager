@@ -802,7 +802,8 @@ func lostActionAddresses(incoming, stored *configuration.DeviceConfiguration, re
 	for _, entry := range *stored.Actions {
 		id := action{entry.Name, entry.Index}
 		storedCount[id]++
-		held[id] = held[id] || urlListSlot(&entry.SecretURLs).get() != ""
+		held[id] = held[id] || (entry.SecretURLs != nil &&
+			slices.ContainsFunc(*entry.SecretURLs, func(url string) bool { return url != "" }))
 	}
 	for _, entry := range *incoming.Actions {
 		sentCount[action{entry.Name, entry.Index}]++
