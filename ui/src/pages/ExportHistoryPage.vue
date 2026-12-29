@@ -18,8 +18,8 @@
       <template #header>
         <th>Time</th>
         <th>Export ID</th>
-        <th>Plugin</th>
-        <th>Format</th>
+        <th>Export format</th>
+        <th>Variant</th>
         <th>Success</th>
         <th>Records</th>
       </template>

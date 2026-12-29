@@ -19,7 +19,6 @@ tests/e2e/
 ├── smoke.spec.ts              # Basic application functionality tests
 ├── devices.spec.ts            # Device management features
 ├── api.spec.ts                # API endpoint integration tests
-├── plugin-management.spec.ts  # Plugin configuration tests
 ├── backup-management.spec.ts  # Backup operations tests
 ├── gitops-export.spec.ts      # GitOps integration tests
 ├── fixtures/
@@ -135,7 +134,6 @@ The configuration automatically detects the environment:
 
 ### 3. Feature Tests ⚠️ (Partially implemented)
 - Device discovery and management
-- Plugin configuration and testing
 - Schedule creation and management
 - Backup operations
 - GitOps integration

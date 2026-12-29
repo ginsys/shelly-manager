@@ -133,7 +133,6 @@ npx playwright test --project="Mobile Chrome"
 - ✅ Device management API
 - ✅ Export/Import API endpoints
 - ✅ Metrics API endpoints
-- ✅ Plugin management API
 - ✅ Error response handling
 - ✅ Rate limiting
 - ✅ CORS headers

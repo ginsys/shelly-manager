@@ -10,6 +10,10 @@
           <option value="yaml">Content Export: YAML</option>
           <option value="sma">Content Export: SMA</option>
         </select>
+        <!-- The backup file has its own notes below. -->
+        <div class="field-help format-text" data-testid="format-text" v-if="localCreateType !== 'backup'">
+          {{ formatText(localCreateType) }}
+        </div>
       </div>
     </div>
     <div class="grid-2">
@@ -124,7 +128,6 @@
             <span>Exclude sensitive data</span>
           </label>
         </div>
-        <div class="field-help">SMA exports are compressed archives with integrity data. They hold devices, templates and discovered devices only.</div>
       </div>
       <div class="form-field">
         <label class="field-label">Output Directory</label>
@@ -143,6 +146,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch } from 'vue'
+import { formatText } from '@/utils/format-texts'
 
 interface JsonOptions {
   pretty: boolean
@@ -267,6 +271,8 @@ watch(localSmaOptions, (val) => emit('update:smaOptions', { ...val }), { deep: t
   color: #6b7280;
   margin-top: 4px;
 }
+
+.format-text { margin-bottom: 8px; }
 
 .form-select, .form-input {
   padding: 8px 12px;

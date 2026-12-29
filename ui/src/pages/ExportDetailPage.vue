@@ -9,8 +9,8 @@
     <template v-else>
       <div class="grid">
         <div class="card"><strong>ID:</strong> {{ data.export_id }}</div>
-        <div class="card"><strong>Plugin:</strong> {{ data.plugin_name }}</div>
-        <div class="card"><strong>Format:</strong> {{ data.format }}</div>
+        <div class="card"><strong>Export format:</strong> {{ data.plugin_name }}</div>
+        <div class="card"><strong>Variant:</strong> {{ data.format }}</div>
         <div class="card" data-testid="result-status">
           <strong>Status:</strong> <span :class="data.success ? 'ok' : 'err'">{{ data.success ? 'Succeeded' : 'Failed' }}</span>
         </div>

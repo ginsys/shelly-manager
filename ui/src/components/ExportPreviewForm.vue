@@ -3,24 +3,27 @@
     <h2>Preview Export</h2>
     <form @submit.prevent="submit">
       <div class="form-field">
-        <label for="export-plugin">Export plugin</label>
+        <label for="export-plugin">Export format</label>
         <select id="export-plugin" v-model="pluginName" data-testid="plugin-select" :disabled="Boolean(listError)" @change="changePlugin">
-          <option value="">Select a plugin…</option>
+          <option value="">Select an export format…</option>
           <option v-for="plugin in plugins" :key="plugin.name" :value="plugin.name">
             {{ plugin.display_name }}
           </option>
         </select>
+        <p v-if="selectedPlugin" class="format-text" data-testid="format-text">
+          {{ formatText(selectedPlugin.name, selectedPlugin.description) }}
+        </p>
       </div>
 
       <div v-if="pluginName" class="form-field">
-        <label for="export-format">Output format</label>
+        <label for="export-format">Variant</label>
         <select id="export-format" v-model="format" :disabled="schemaLoading" @change="invalidateResult">
-          <option value="">Select a format…</option>
+          <option value="">Select a variant…</option>
           <option v-for="item in formats" :key="item" :value="item">{{ item.toUpperCase() }}</option>
         </select>
       </div>
 
-      <div v-if="schemaLoading" role="status">Loading plugin schema…</div>
+      <div v-if="schemaLoading" role="status">Loading export options…</div>
       <SchemaForm
         v-else-if="schema"
         :schema="schema"
@@ -62,6 +65,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { previewExport, type ExportPreviewResponse, type ExportRequest } from '@/api/export'
 import { getPluginSchema, listPlugins, type Plugin, type PluginSchema } from '@/api/plugin'
 import SchemaForm from '@/components/shared/SchemaForm.vue'
+import { formatText } from '@/utils/format-texts'
 import {
   initialPluginConfig,
   pluginConfigFromForm,
@@ -98,7 +102,7 @@ onMounted(async () => {
     const registered = (await listPlugins()).plugins
     if (current === token) plugins.value = registered
   } catch (error) {
-    if (current === token) listError.value = message(error, 'Failed to load plugins')
+    if (current === token) listError.value = message(error, 'Failed to load the formats')
   }
 })
 
@@ -124,7 +128,7 @@ async function changePlugin() {
     schema.value = { ...loaded, required: loaded.required ?? [] }
     values.value = initialPluginConfig(schema.value)
   } catch (error) {
-    if (current === token) schemaError.value = message(error, 'Failed to load plugin schema')
+    if (current === token) schemaError.value = message(error, 'Failed to load export options')
   } finally {
     if (current === token) schemaLoading.value = false
   }
@@ -200,6 +204,7 @@ function message(error: unknown, fallback: string): string {
 .preview-panel { margin: 20px 0; padding: 18px; border: 1px solid #d1d5db; border-radius: 8px; }
 form { display: flex; flex-direction: column; gap: 16px; }
 .form-field { display: flex; flex-direction: column; gap: 6px; }
+.format-text { margin: 0; color: #4b5563; font-size: .875rem; }
 select, button { padding: 9px 11px; font: inherit; }
 button { align-self: start; }
 .error { color: #b91c1c; }

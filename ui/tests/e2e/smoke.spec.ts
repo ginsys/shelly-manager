@@ -203,7 +203,7 @@ test.describe('Smoke Tests - Application Health', () => {
     })
     
     // Navigate through main pages
-    const pages = ['/', '/devices', '/export/history', '/import/history', '/plugins']
+    const pages = ['/', '/devices', '/export/history', '/import/history']
     
     for (const pagePath of pages) {
       await page.goto(pagePath)

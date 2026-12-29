@@ -9,8 +9,8 @@
       :rowKey="(row: any) => row.export_id"
     >
       <template #header>
-        <th>Plugin</th>
-        <th>Format</th>
+        <th>Export format</th>
+        <th>Variant</th>
         <th>Records</th>
         <th>Size</th>
         <th>Created</th>

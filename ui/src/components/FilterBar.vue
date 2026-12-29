@@ -1,7 +1,7 @@
 <template>
   <div class="filters">
     <label>
-      Plugin:
+      Format:
       <input v-model="localPlugin" placeholder="case-sensitive" @input="onPlugin" />
     </label>
     <label>

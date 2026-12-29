@@ -32,10 +32,6 @@ export const SELECTORS = {
   deviceCard: '[data-testid="device-card"]',
   deviceStatus: '[data-testid="device-status"]',
   
-  // Plugin related
-  pluginCard: '[data-testid="plugin-card"]',
-  pluginConfigForm: '[data-testid="plugin-config-form"]',
-  
   // Schedule related
   scheduleForm: '[data-testid="schedule-form"]',
   scheduleItem: '[data-testid="schedule-item"]',
@@ -146,7 +142,6 @@ export async function waitForPageReady(page: Page, timeout = 10000): Promise<voi
     'h1', 'h2',
     '[data-testid="page-title"]',
     '[data-testid="device-list"]',
-    '[data-testid="plugin-list"]',
     '[data-testid="empty-state"]',
     '.q-table',
     '.q-card'

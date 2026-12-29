@@ -152,7 +152,8 @@ describe('Route reachability', () => {
     const sources = readSources(srcDir)
     expect(sources.some(s => s.file === 'layouts/MainLayout.vue')).toBe(true)
     expect(
-      unlinkedRoutes(routes.map(r => r.path), sources, own),
+      // A redirect needs no link: it serves an old address.
+      unlinkedRoutes(routes.filter(r => !r.redirect).map(r => r.path), sources, own),
       'these routes have no top-bar entry and no link from another page',
     ).toEqual([])
   })

@@ -30,7 +30,7 @@ async function mountAt(path: string, category?: string) {
 let wrapper: VueWrapper | null = null
 
 // Every top-bar entry: the link or menu item, with the route it must lead to.
-const topLevelLinks = ['/', '/templates', '/plugins', '/dashboard', '/admin']
+const topLevelLinks = ['/', '/templates', '/dashboard', '/admin']
 const menus: Record<string, string[]> = {
   'Export & Import': ['/export/backup', '/export/gitops', '/export/history', '/import/history'],
   Drift: ['/drift/schedules', '/drift/reports', '/drift/trends'],

@@ -2,10 +2,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { AxiosResponse } from 'axios'
 import {
   listPlugins,
-  getPlugin,
   getPluginSchema,
   type Plugin,
-  type PluginDetail,
   type PluginSchema,
 } from '../plugin'
 import type { APIResponse } from '../types'
@@ -152,73 +150,6 @@ describe('Plugin API Client', () => {
     })
   })
 
-  describe('getPlugin', () => {
-    // The detail endpoint returns `{ info, capabilities }` — a different shape
-    // from the list item, so getPlugin resolves to PluginDetail (#266).
-    const mockDetail: PluginDetail = {
-      info: {
-        name: 'backup-plugin',
-        version: '1.0.0',
-        description: 'System backup plugin',
-        author: 'Test Author',
-        license: 'MIT',
-        supported_formats: ['json', 'yaml'],
-        tags: ['backup'],
-        category: 'backup',
-      },
-      capabilities: {
-        supports_incremental: true,
-        requires_authentication: false,
-        supported_outputs: ['file'],
-        max_data_size: 0,
-        concurrency_level: 1,
-      },
-    }
-
-    it('should fetch plugin details successfully', async () => {
-      const mockResponse: AxiosResponse<APIResponse<PluginDetail>> = {
-        data: {
-          success: true,
-          data: mockDetail,
-          timestamp: '2023-01-01T00:00:00Z',
-          request_id: 'req-123'
-        },
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        config: {} as any
-      }
-
-      mockApi.get.mockResolvedValue(mockResponse)
-
-      const result = await getPlugin('backup-plugin')
-
-      expect(mockApi.get).toHaveBeenCalledWith('/export/plugins/backup-plugin')
-      expect(result).toEqual(mockDetail)
-      expect(result.info.name).toBe('backup-plugin')
-      expect(result.capabilities.supports_incremental).toBe(true)
-    })
-
-    it('should handle plugin not found', async () => {
-      const mockResponse: AxiosResponse<APIResponse<any>> = {
-        data: {
-          success: false,
-          error: { message: 'Plugin not found', code: 'NOT_FOUND' },
-          timestamp: '2023-01-01T00:00:00Z',
-          request_id: 'req-123'
-        },
-        status: 404,
-        statusText: 'Not Found',
-        headers: {},
-        config: {} as any
-      }
-
-      mockApi.get.mockResolvedValue(mockResponse)
-
-      await expect(getPlugin('nonexistent-plugin')).rejects.toThrow('Plugin not found')
-    })
-  })
-
   describe('getPluginSchema', () => {
     const mockSchema: PluginSchema = {
       type: 'object',
@@ -291,6 +222,15 @@ describe('Plugin API Client', () => {
       await expect(getPluginSchema('plugin-without-schema')).rejects.toThrow('Schema not available')
     })
   })
+  describe('the words when the server gives none', () => {
+    it('names no plugin', async () => {
+      mockApi.get.mockResolvedValue({ data: { success: false } } as AxiosResponse)
+
+      await expect(listPlugins()).rejects.toThrow('Failed to load the formats')
+      await expect(getPluginSchema('json')).rejects.toThrow('Failed to load export options')
+    })
+  })
+
   describe('Edge Cases and Error Handling', () => {
     it('should handle malformed API responses', async () => {
       const mockResponse: AxiosResponse<any> = {

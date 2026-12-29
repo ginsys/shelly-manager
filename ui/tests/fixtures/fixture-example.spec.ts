@@ -55,23 +55,6 @@ test.describe('Fixture Example Tests', () => {
     expect(fixtures.metrics.devices.online).toBe(4)
   })
 
-  test('should load plugins page with fixture data', async ({ page }) => {
-    // Navigate to plugins page
-    await page.goto('/plugins')
-    await waitForPageReady(page)
-
-    // Check for plugin elements
-    const pluginElements = page.locator('[data-testid="plugin-card"], .plugin-item, .plugin-grid > *')
-
-    // Should have plugins displayed from fixtures
-    await expect(pluginElements.first()).toBeVisible({ timeout: 5000 })
-
-    // Verify fixture plugin data
-    expect(fixtures.plugins.plugins).toHaveLength(5)
-    expect(fixtures.plugins.enabled).toBe(3)
-    expect(fixtures.plugins.disabled).toBe(2)
-  })
-
   test('should handle fixture error simulation', async ({ page }) => {
     // This test demonstrates error handling with fixtures
     // The comprehensive fixtures include error simulation

@@ -141,7 +141,6 @@ describe('measureApiCoverage on this repository', () => {
 const NO_UI_CALLER = [
   'downloadExport',
   'getBackupResult',
-  'getPlugin',
   'isDashboardMessage',
   'updateDeviceConfig',
 ]
