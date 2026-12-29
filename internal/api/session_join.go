@@ -285,8 +285,17 @@ func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSes
 		h.logJoin(row.ID, err, "Could not send the settings to a new device")
 	}
 	entry := bulkApplyOutcome(bulkApplyEntry{DeviceID: device}, result, err)
+	// Named whether or not the rest arrived.
+	lacks := ""
+	if entry.NotSent != nil {
+		lacks = "the device does not have these settings: " + strings.Join(entry.NotSent.Settings, ", ")
+	}
 	if entry.Status != bulkApplyApplied {
-		return database.SessionPartly, strings.Join(append([]string{entry.Reason}, entry.Failures...), "; ")
+		why := append([]string{entry.Reason}, entry.Failures...)
+		if lacks != "" {
+			why = append(why, lacks)
+		}
+		return database.SessionPartly, strings.Join(why, "; ")
 	}
 	// The Wi-Fi password was not sent, and no device reports the one it has.
 	desired, _, err := h.applyConfig().GetDesiredConfig(device)
@@ -307,8 +316,8 @@ func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSes
 		}
 		return database.SessionPartly, reason
 	}
-	if entry.NotSent != nil {
-		return database.SessionPartly, "the device does not have these settings: " + strings.Join(entry.NotSent.Settings, ", ")
+	if lacks != "" {
+		return database.SessionPartly, lacks
 	}
 	return database.SessionConfigured, ""
 }

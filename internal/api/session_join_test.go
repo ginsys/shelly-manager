@@ -286,19 +286,25 @@ func TestSessionJoin_ASendThatDoesNotArriveIsNotConfigured(t *testing.T) {
 	}
 }
 
-// A Gen1 firmware can lack a setting: the send leaves it out, and the row names it.
+// A Gen1 firmware can lack a setting: the send leaves it out, and the row names it, also where the send
+// does not arrive for another reason.
 func TestSessionJoin_ASettingTheDeviceDoesNotHaveIsNotConfigured(t *testing.T) {
-	s := newJoinServer(t, strings.Replace(joinTemplate, `"made-up plug"`, `"made-up plug","eco_mode":true`, 1))
-	d := newJoinDevice(t)
-	s.answers(d)
-	id := s.joins(database.SessionDone, time.Second)
+	for name, unlike := range map[string]bool{"the rest arrives": false, "the rest does not": true} {
+		t.Run(name, func(t *testing.T) {
+			s := newJoinServer(t, strings.Replace(joinTemplate, `"made-up plug"`, `"made-up plug","eco_mode":true`, 1))
+			d := newJoinDevice(t)
+			d.ignoreName = unlike
+			s.answers(d)
+			id := s.joins(database.SessionDone, time.Second)
 
-	s.look()
-	s.look()
+			s.look()
+			s.look()
 
-	row := s.row(id)
-	assert.Equal(t, database.SessionPartly, row.State)
-	assert.Contains(t, row.Reason, "Eco mode")
+			row := s.row(id)
+			assert.Equal(t, database.SessionPartly, row.State)
+			assert.Contains(t, row.Reason, "Eco mode")
+		})
+	}
 }
 
 // A found device that cannot be sent to waits for its time and then ends: it is not tried for ever.

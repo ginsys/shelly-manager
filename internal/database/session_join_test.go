@@ -292,6 +292,13 @@ func checkLaterSetup(t *testing.T, target upgradeTarget) {
 	setUp("completed")
 	require.True(t, raced)
 	assert.Equal(t, SessionConfigured, stored(third.ID).State, stored(third.ID).Reason)
+
+	// The text of an older failed row stays as it was, also where it holds the time its device joined.
+	require.NoError(t, b.db.GetDB().Model(&ProvisioningSessionDevice{}).Where("id = ?", first.ID).
+		Updates(map[string]any{"state": SessionFailed, "reason": "made-up reason", "join_since": 1}).Error)
+	setUp("completed")
+	assert.Equal(t, SessionFailed, stored(first.ID).State)
+	assert.Equal(t, "made-up reason", stored(first.ID).Reason)
 }
 
 func TestProvisioningSession_Join(t *testing.T) { checkJoin(t, sqliteUpgradeTargets()[0]) }
