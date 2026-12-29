@@ -21,26 +21,31 @@ func (s *ShellyService) StartDeviceCheck() (func() *database.DeviceSearch, error
 	if err != nil {
 		return nil, err
 	}
+	// Before the claim, so that a check that does not start leaves no running one.
+	logins, err := s.loginsToTry("", "")
+	if err != nil {
+		return nil, err
+	}
 	check := &database.DeviceSearch{RunID: rand.Text(), Phase: database.SearchChecking, Found: len(devices)}
 	claimed, err := s.claimRun(check)
 	if err != nil || !claimed {
 		return nil, err
 	}
 	return func() *database.DeviceSearch {
-		s.runDeviceCheck(check, devices)
+		s.runDeviceCheck(check, devices, logins)
 		return check
 	}, nil
 }
 
 // runDeviceCheck reads every device once, a few at a time, and keeps what it could not read. It
 // writes nothing to a device. It stops when the row is no longer its own.
-func (s *ShellyService) runDeviceCheck(check *database.DeviceSearch, devices []database.Device) {
+func (s *ShellyService) runDeviceCheck(check *database.DeviceSearch, devices []database.Device,
+	logins []deviceLogin) {
 	ctx, record, end := s.keepRun(check)
 	defer end()
 
 	// The address is unique among the records and each record is read by one worker, so no address
 	// gets two requests of the check at once, unless addresses are moved while it runs.
-	logins := s.loginsToTry("", "")
 	queue := make(chan database.Device, len(devices))
 	for _, device := range devices {
 		queue <- device

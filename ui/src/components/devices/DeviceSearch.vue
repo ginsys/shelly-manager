@@ -79,6 +79,10 @@
       </p>
       <p v-else-if="state">No network is set in discovery.networks.</p>
       <p>If a device asks for a login, enter it here. It is saved for each device that accepts it.</p>
+      <p v-if="state?.base_login_template" data-testid="search-base-login">
+        A device that asks for a login first gets the one you enter here, then the one of the base template
+        "{{ state.base_login_template }}".
+      </p>
       <label>
         Username
         <input v-model="username" type="text" autocomplete="off" data-testid="search-username" />
@@ -174,6 +178,8 @@ function open() {
   password.value = ''
   startError.value = ''
   dialog.value = true
+  // The base template the window names can have changed since the last read.
+  void read()
 }
 
 function close() {

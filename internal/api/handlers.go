@@ -990,8 +990,14 @@ func (h *Handler) writeDeviceReadError(w http.ResponseWriter, r *http.Request, e
 
 // writeSettingsReadError reports a failed read of a device's settings into the manager, with the
 // reason in the error's details, so a client reads one field and never the text. The codes are those
-// of writeDeviceReadError. A failure that is no SettingsReadError is the manager's own.
+// of writeDeviceReadError. A failure that is no SettingsReadError is the manager's own; a base
+// template that cannot be read is said as such, also by what starts a search or a check.
 func (h *Handler) writeSettingsReadError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, service.ErrBaseLogin) {
+		h.responseWriter().WriteError(w, r, http.StatusInternalServerError, apiresp.ErrCodeInternalServer,
+			err.Error(), "base_template_unreadable")
+		return
+	}
 	var read *service.SettingsReadError
 	if !errors.As(err, &read) {
 		h.responseWriter().WriteInternalError(w, r, err)

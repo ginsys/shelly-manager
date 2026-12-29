@@ -59,12 +59,16 @@ type deviceLogin struct {
 
 // StartDeviceSearch claims the search for devices and returns the work of it, for the caller to run
 // once, which returns the search as it ended. It returns nil work when a search already runs, on
-// this server or another. username and
-// password are tried on every found device that asks for a login and has none stored; an empty
-// username means admin, and without a password only the configured login is tried. The login is
-// stored for a device that accepts it, and nowhere else.
+// this server or another. username and password are tried first on every found device that asks for
+// a login and has none stored (loginsToTry); an empty username means admin. The login is stored for a
+// device that accepts it, and nowhere else.
 func (s *ShellyService) StartDeviceSearch(network, username, password string) (func() *database.DeviceSearch, error) {
 	networks, err := s.DiscoveryNetworks(network)
+	if err != nil {
+		return nil, err
+	}
+	// Before the claim, so that a search that does not start leaves no running one.
+	logins, err := s.loginsToTry(username, password)
 	if err != nil {
 		return nil, err
 	}
@@ -74,16 +78,39 @@ func (s *ShellyService) StartDeviceSearch(network, username, password string) (f
 		return nil, err
 	}
 
-	logins := s.loginsToTry(username, password)
 	return func() *database.DeviceSearch {
 		s.runDeviceSearch(search, network, logins)
 		return search
 	}, nil
 }
 
+// ErrBaseLogin says that the base template could not be read, so that nothing knows which login to
+// try. The cause is in the server log.
+//
+//nolint:staticcheck // ST1005: a person reads this sentence as it is.
+var ErrBaseLogin = errors.New("The base template could not be read, so no device was asked. See the server log.")
+
+// BaseLoginTemplate is the name of the base template whose login a search tries, or "" where none
+// holds one. It is "" too where the template cannot be read: what starts a search says that.
+func (s *ShellyService) BaseLoginTemplate() string {
+	name, _, _, _ := s.ConfigSvc.ConfigurationSvc.BaseLogin()
+	return name
+}
+
 // loginsToTry is the logins for a device that asks for one and has none stored: the one typed, when
-// there is a password, then the configured one. An empty username means admin.
-func (s *ShellyService) loginsToTry(username, password string) []deviceLogin {
+// there is a password, then the one of the base template. The configured one takes the place of the
+// latter only where no base template holds a login. An empty username means admin.
+func (s *ShellyService) loginsToTry(username, password string) ([]deviceLogin, error) {
+	_, user, pass, err := s.ConfigSvc.ConfigurationSvc.BaseLogin()
+	if err != nil {
+		s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).
+			Error("Could not read the login of the base template")
+		return nil, ErrBaseLogin
+	}
+	next := deviceLogin{user, pass}
+	if c := s.Config.Provisioning; user == "" && c.AuthEnabled && c.AuthUser != "" && c.AuthPassword != "" {
+		next = deviceLogin{c.AuthUser, c.AuthPassword}
+	}
 	var logins []deviceLogin
 	if password != "" {
 		if username == "" {
@@ -91,12 +118,10 @@ func (s *ShellyService) loginsToTry(username, password string) []deviceLogin {
 		}
 		logins = append(logins, deviceLogin{username, password})
 	}
-	if c := s.Config.Provisioning; c.AuthEnabled && c.AuthUser != "" && c.AuthPassword != "" {
-		if configured := (deviceLogin{c.AuthUser, c.AuthPassword}); len(logins) == 0 || logins[0] != configured {
-			logins = append(logins, configured)
-		}
+	if next.user != "" && (len(logins) == 0 || logins[0] != next) {
+		logins = append(logins, next)
 	}
-	return logins
+	return logins, nil
 }
 
 // claimRun claims the one row for a search or a check. It reports false when one already runs.

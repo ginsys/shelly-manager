@@ -65,6 +65,8 @@ async function failureText(e: any): Promise<string> {
       return `${could}: ${reasons.stored_login_refused}. Change it under Login on the Overview tab.`
     case 'no_answer':
       return `${could}: ${reasons.no_answer}.`
+    case 'base_template_unreadable':
+      return `${could}: the base template could not be read.`
     default:
       return `${could}.`
   }

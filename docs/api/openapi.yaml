@@ -1363,9 +1363,9 @@ components:
           format: password
           writeOnly: true
           description: >-
-            Tried on each found device that asks for a login and has none stored, and saved for a
-            device that accepts it. A stored login is not replaced. A Gen1 device receives it
-            unencrypted.
+            Tried first on each found device that asks for a login and has none stored, before the
+            login of the base template, and saved for a device that accepts it. A stored login is not
+            replaced. A Gen1 device receives it unencrypted.
 
     DeviceSearch:
       type: object
@@ -1401,6 +1401,11 @@ components:
           items:
             type: string
           description: The networks in discovery.networks now.
+        base_login_template:
+          type: string
+          description: >-
+            The name of the base template whose login a search tries. Absent where no base template
+            holds a login, or the base template cannot be read.
         found:
           type: integer
         new:
@@ -2289,8 +2294,10 @@ paths:
         A read that succeeds also stores the firmware version the device reports
         on its record; the firmware write moves `updated_at` only when the version
         differs, and a failure to store it does not fail the read.
-        A device that asks for a login and has none stored is tried with the
-        configured login, which is saved when the device takes it.
+        A device that asks for a login and has none stored is tried with the login
+        of the base template, or with the configured one where no base template
+        holds a login. The one the device takes is saved. A login goes only to a
+        device that shows the MAC address of its record.
         POST /api/v1/config/bulk-import does the same for each device it names.
       operationId: importDeviceConfig
       security:
@@ -2337,8 +2344,10 @@ paths:
         '500':
           description: >-
             The settings could not be read (INTERNAL_SERVER_ERROR). `details` is
-            `read_failed` when the read of the device failed, and absent when the
-            manager failed before it asked the device, as for an unknown `id`.
+            `read_failed` when the read of the device failed,
+            `base_template_unreadable` when the base template could not be read, so
+            that no device was asked, and absent when the manager failed before it
+            asked the device for another reason, as for an unknown `id`.
           content:
             application/json:
               schema:
@@ -2347,7 +2356,7 @@ paths:
           description: >-
             The device wants a login (EXTERNAL_SERVICE_ERROR). `details` is
             `login_needed` (the read sent none), `login_refused` (it
-            refused the configured one) or `stored_login_refused`. Store the right
+            refused the one tried) or `stored_login_refused`. Store the right
             login with PUT /api/v1/devices/{id}/config/auth.
           content:
             application/json:
@@ -5086,6 +5095,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIResponse'
+        '500':
+          description: >-
+            Nothing started (INTERNAL_SERVER_ERROR). `details` is `base_template_unreadable` when the
+            base template could not be read: no device is asked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
 
   /api/v1/devices/check:
     post:
@@ -5095,7 +5112,8 @@ paths:
         Starts a check in the background: every device in the list is read once, and where saved
         settings were sent to a device, the reading is compared with them. It writes nothing to a
         device and takes no body. For a device recorded as asking for a login, it uses the stored
-        one, or else tries the configured one. GET /api/v1/discover says how far it is, and
+        one, or else tries the one of the base template, or the configured one where no base
+        template holds a login. GET /api/v1/discover says how far it is, and
         GET /api/v1/devices says per device what it could not read.
       operationId: checkDevices
       security:
@@ -5106,6 +5124,14 @@ paths:
           description: >-
             The check has started. When data.already_running is true, this request started nothing: a
             search or a check already runs, and data.message says which.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '500':
+          description: >-
+            Nothing started (INTERNAL_SERVER_ERROR). `details` is `base_template_unreadable` when the
+            base template could not be read: no device is asked.
           content:
             application/json:
               schema:

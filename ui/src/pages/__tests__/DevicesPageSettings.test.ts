@@ -392,7 +392,7 @@ describe('Devices page: the devices that the last check could not read', () => {
     const titles = cells(w).map((c) => c.find('[title]').attributes('title'))
     expect(titles[0]).toContain(': the device did not answer the check.')
     expect(titles[1]).toContain('Search for devices again with its password.')
-    expect(titles[2]).toContain('the device refused the configured login.')
+    expect(titles[2]).toContain('the device refused the login Shelly Manager tried.')
     expect(titles[3]).toContain("Change it on the device's page.")
     expect(titles[4]).toContain("Open the device and read its settings.")
     expect(line(w).text()).toContain('5 could not be checked')

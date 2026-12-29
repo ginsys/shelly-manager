@@ -84,6 +84,23 @@ afterEach(() => {
 })
 
 describe('Devices page: search for devices', () => {
+  // ginsys/shelly-manager#1125: the window names the base template whose login a search tries. The
+  // state is read again when it opens: the template can have been marked since.
+  it('says that the login of the base template is tried, by its name alone', async () => {
+    const sentence =
+      'A device that asks for a login first gets the one you enter here, then the one of the base template "Home".'
+    const w = await mountPage()
+    await w.get('[data-testid="search-devices-btn"]').trigger('click')
+    await flushPromises()
+    expect(text(w)).not.toContain('base template')
+
+    await w.get('[data-testid="search-dialog"] button[type="button"]').trigger('click')
+    vi.mocked(api.get).mockResolvedValue(answer(search({ base_login_template: 'Home' })))
+    await w.get('[data-testid="search-devices-btn"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="search-base-login"]').text()).toBe(sentence)
+  })
+
   it('runs a search and shows the new device without a reload', async () => {
     const w = await mountPage()
     await w.get('[data-testid="search-devices-btn"]').trigger('click')

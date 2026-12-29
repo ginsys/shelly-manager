@@ -130,8 +130,9 @@ The page reads the list when you open it or return to it, and on **Refresh**.
 
 **Check all devices** on the Devices page reads every device in the list once, five at a time. Where saved settings
 were sent to a device, what it reads is compared with them. It changes nothing on a device. For a device recorded as
-asking for a login, it uses the stored one, or else tries the configured one, and it asks you for none. A device whose
-settings were read, or that asks for a login, counts as seen; one that gives no answer is not marked offline.
+asking for a login, it uses the stored one, or else the one a search tries without a typed login (see
+[Search for devices](#search-for-devices)), and it asks you for none. A device whose settings were read, or that asks
+for a login, counts as seen; one that gives no answer is not marked offline.
 
 The page shows how far the check is, and the list reloads when it ends. The line then says when the check finished, how
 many of the devices it checked and how many it could not. Somebody who leaves the page and comes back sees the same. A
@@ -140,9 +141,9 @@ check and a search do not run at the same time, and the page says when one did n
 Where the check could not read a device, the **Saved settings** column says why, until a later reading of the device:
 
 - **No answer**: the device did not answer.
-- **Login needed**: the device asks for a login and none is stored. Search again: the search tries the configured
-  login, or the password you enter.
-- **Login refused**: the device refused the configured login.
+- **Login needed**: the device asks for a login and none is stored. Search again: the search tries the password you
+  enter, then the login of the base template, or the configured one where no base template holds a login.
+- **Login refused**: the device refused the login Shelly Manager tried.
 - **Saved login refused**: the device refused its stored login. Change it on the device's page.
 - **Could not be read**: open the device and read its settings.
 
@@ -153,9 +154,17 @@ answer 5 minutes ago".
 #### Search for devices
 
 **Search for devices** on the Devices page (`/`) opens a dialog that names the networks in `discovery.networks`.
-A username (`admin` is filled in) and password are optional: they are tried on each found device that asks for a
-login and has none stored, and saved for each device that accepts them. A stored login is never replaced. A Gen1
-device receives the login unencrypted.
+A username (`admin` is filled in) and password are optional. On each found device that asks for a login and has none
+stored, the search tries them first and then the login of the
+[base template](#a-base-template-for-every-new-device), which the dialog names. The configured login
+(`provisioning.auth_user` and `auth_password`, with `auth_enabled`) is tried only where no base template holds a
+login. A template holds one when it switches the login on and gives a user and a password, also when it no longer
+fits every device. The login a device accepts is saved for it. A stored login is never replaced, and a login goes only
+to a device that shows the MAC address of its record.
+
+A first-generation device receives a login unencrypted, also from **Check all devices**, so something on the device
+network that imitates a locked Shelly could receive the base template's login. Where the base template cannot be read,
+no search, check or read of a device starts.
 
 The page shows the search while it runs, and the list reloads when it ends. The result says how many devices were
 found and how many are new, for how many the settings were read, and each device for which they were not, with the
@@ -174,16 +183,17 @@ While the read runs, the button is disabled. You can leave the page meanwhile: b
 until the read ends, and the result of a read that ended while you were away is not shown. Otherwise the page says
 that the settings were read, or why not:
 
-- A login is needed, or the saved login or the configured one was refused: enter the device's login under
+- A login is needed, or the saved login or the one Shelly Manager tried was refused: enter the device's login under
   **Login** (**change**, card **How Shelly Manager reaches it**) and press the button again. A refused login stays
-  stored.
+  stored. Where none is stored, the read tries the one a search tries without a typed login.
+- The base template could not be read: no device is asked. See the server log.
 - No answer: the device did not answer in time.
 - The record has no MAC address, or another device answers at its address: nothing is read. So it is where what answers
   asks for a login before it says who it is, which no Shelly does. **Search for devices** on the Devices page corrects
   the record. For a record without a MAC address, first check that its address is still this
   device's: the search gives the record the MAC address of whatever answers there.
 - The read took too long: it can still finish. Wait a little before you press the button again.
-- The settings could not be read: any other failure. See the server log.
+- The settings could not be read: any other failure.
 
 **Bulk Import**, under **Bulk Operations** on the Devices page, reads each selected device the same way.
 
@@ -213,8 +223,9 @@ The list of templates has a column **Devices**, and the page of a template has a
 with what refuses it. A template made for one model has neither, and a template with no setting is not marked in the
 column. A template that does not fit can still be saved and used on the devices that take it.
 
-**Use as base template** on that card marks the template as the base template: setting up new devices will use it,
-and nothing uses it yet. One template holds the mark, so marking another moves it. **Stop using as base template**
+**Use as base template** on that card marks the template as the base template. A search, a check and a read of a
+device try its login (see [Search for devices](#search-for-devices)). Setting up new devices will use the whole
+template; nothing does that yet. One template holds the mark, so marking another moves it. **Stop using as base template**
 takes it off, and the list shows **Base template** beside the name. The button is off, with the reason, for a
 template that holds no setting, does not fit every device or could not be checked, names a Wi-Fi network without a
 saved password, or switches the access point off and also gives a Wi-Fi name or password.

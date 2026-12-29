@@ -30,6 +30,8 @@ export interface DeviceSearch {
   read: number
   timed_out: boolean
   problems: SearchProblem[]
+  // The base template whose login a search tries; absent without one.
+  base_login_template?: string
 }
 
 export async function getDeviceSearch(): Promise<DeviceSearch> {

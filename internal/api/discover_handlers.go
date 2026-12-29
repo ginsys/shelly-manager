@@ -35,7 +35,7 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 
 	search, err := h.Service.StartDeviceSearch(network, req.Username, req.Password)
 	if err != nil {
-		h.responseWriter().WriteInternalError(w, r, err)
+		h.writeSettingsReadError(w, r, err)
 		return
 	}
 	message := "Device discovery has been initiated in background"
@@ -80,7 +80,7 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) CheckDevicesHandler(w http.ResponseWriter, r *http.Request) {
 	check, err := h.Service.StartDeviceCheck()
 	if err != nil {
-		h.responseWriter().WriteInternalError(w, r, err)
+		h.writeSettingsReadError(w, r, err)
 		return
 	}
 	message := "The check of all devices has started"
@@ -127,6 +127,8 @@ type deviceSearchState struct {
 	Read               int                      `json:"read"`
 	TimedOut           bool                     `json:"timed_out"`
 	Problems           []database.SearchProblem `json:"problems"`
+	// BaseLoginTemplate names the base template whose login a search tries, and is absent without one.
+	BaseLoginTemplate string `json:"base_login_template,omitempty"`
 }
 
 // GetDeviceSearch handles GET /api/v1/discover: the last search for devices, of any server on the
@@ -158,6 +160,7 @@ func (h *Handler) GetDeviceSearch(w http.ResponseWriter, r *http.Request) {
 		Read:               search.ReadDone,
 		TimedOut:           search.TimedOut,
 		Problems:           append([]database.SearchProblem{}, search.Problems...),
+		BaseLoginTemplate:  h.Service.BaseLoginTemplate(),
 	}
 	// When a check read each device is for the list, which says it per device.
 	for i := range state.Problems {
