@@ -179,8 +179,6 @@ func TestBackupFile_FailureLeavesNothing(t *testing.T) {
 	}
 }
 
-// The copy takes longer than an ordinary request, so its route has a deadline of its own. The HTTP
-// server sets no write limit (cmd/shelly-manager, server_timeouts_test.go).
 type tooLargeBackup struct{ mockSyncPlugin }
 
 func (*tooLargeBackup) Info() sync.PluginInfo {
@@ -216,6 +214,8 @@ func TestBackupFile_TooLargeAnswersWithTheReason(t *testing.T) {
 	assert.Contains(t, answer.Error.Message, "use Gzip compression")
 }
 
+// The copy takes longer than an ordinary request, so its route has a deadline of its own. The HTTP
+// server sets no write limit (cmd/shelly-manager, server_timeouts_test.go).
 func TestBackupRouteHasItsOwnDeadline(t *testing.T) {
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 	require.NoError(t, err)
