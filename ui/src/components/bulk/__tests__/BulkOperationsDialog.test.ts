@@ -104,6 +104,20 @@ describe('BulkOperationsDialog', () => {
     expect(takeHandedOver()).toEqual([])
   })
 
+  // A second press while the page still loads cancels the first way there, not its own.
+  it('keeps the devices of a second press when the first way there is cancelled', async () => {
+    let cancel = (_: unknown) => {}
+    push.mockImplementationOnce(() => new Promise<unknown>((resolve) => (cancel = resolve)))
+    const wrapper = open()
+
+    await byId(wrapper, 'bulk-op-send').trigger('click')
+    await byId(wrapper, 'bulk-op-send').trigger('click')
+    cancel(new Error('Navigation cancelled'))
+    await flushPromises()
+
+    expect(takeHandedOver()).toEqual(picked)
+  })
+
   it('names that card as the way to write, in the import form', async () => {
     const wrapper = open()
 

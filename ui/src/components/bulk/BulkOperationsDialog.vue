@@ -274,7 +274,7 @@ import {
 } from '@/api/bulk'
 import { useError } from '@/composables/useError'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
-import { handOver, takeHandedOver } from '@/components/devices/handOver'
+import { handOver } from '@/components/devices/handOver'
 import type { SelectedDevice } from '@/stores/devices'
 
 interface Props {
@@ -359,10 +359,10 @@ const handleDriftDetectEnhanced = () => run(bulkDriftDetectEnhanced, 'Drift repo
 // The page Settings that differ shows what would change and sends on a press there: nothing is sent here.
 const router = useRouter()
 function sendSaved() {
-  handOver(props.selectedDevices)
+  const drop = handOver(props.selectedDevices)
   close()
   // Where the way there is cancelled or fails, nothing is left behind for a later visit.
-  void router.push({ name: 'device-differences' }).then((failed) => failed && takeHandedOver(), takeHandedOver)
+  void router.push({ name: 'device-differences' }).then((failed) => failed && drop(), drop)
 }
 
 function saveBlob(blob: Blob, name: string) {

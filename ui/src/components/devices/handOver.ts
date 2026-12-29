@@ -4,8 +4,13 @@ import type { SelectedDevice } from '@/stores/devices'
 // reload never ticks them again after a send.
 let handed: SelectedDevice[] = []
 
-export function handOver(devices: SelectedDevice[]): void {
-  handed = [...devices]
+// The answer drops this hand-over only, never a later one.
+export function handOver(devices: SelectedDevice[]): () => void {
+  const mine = [...devices]
+  handed = mine
+  return () => {
+    if (handed === mine) handed = []
+  }
 }
 
 export function takeHandedOver(): SelectedDevice[] {
