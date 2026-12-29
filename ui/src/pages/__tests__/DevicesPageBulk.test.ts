@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import DevicesPage from '../DevicesPage.vue'
 import { useDevicesStore } from '@/stores/devices'
@@ -99,6 +99,9 @@ async function mountPage() {
 
 const rowBoxes = (w: ReturnType<typeof mount>) => w.findAll('[data-testid="select-device"]')
 const bulkButton = (w: ReturnType<typeof mount>) => w.get('[data-testid="bulk-ops-btn"]')
+
+// A page left mounted keeps reading after its test.
+enableAutoUnmount(afterEach)
 
 describe('DevicesPage bulk operations', () => {
   beforeEach(() => {
