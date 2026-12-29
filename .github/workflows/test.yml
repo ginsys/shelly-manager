@@ -186,6 +186,7 @@ jobs:
         go test ./internal/api -run '^TestBackupFileProviders$' -v
         go test ./internal/database -run '^TestPutBack_' -v
         go test ./internal/api -run '^TestPutBackProviders$' -v
+        go test ./internal/api -run '^TestUploadProviders$' -v
         # The released binaries are built without CGO, and a put back opens its file in the server.
         CGO_ENABLED=0 go test ./internal/database -run '^TestOpenBackup$' -v
 

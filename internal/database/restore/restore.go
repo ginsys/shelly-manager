@@ -64,7 +64,11 @@ var reached = func(string) {}
 
 // CheckError is a backup that cannot be restored. Its Reason is safe to show to a client: it names
 // no server path.
-type CheckError struct{ Reason string }
+type CheckError struct {
+	Reason string
+	// TooLarge: the database in the file is above what may be written.
+	TooLarge bool
+}
 
 func (e *CheckError) Error() string { return e.Reason }
 
@@ -518,7 +522,7 @@ func expand(src, dst string, budget uint64) error {
 	}
 	if uint64(n) > budget { //nolint:gosec // n is not negative
 		_ = out.Close()
-		return refuse("The backup is larger than the free space beside the database allows (about %s)", human(budget))
+		return &CheckError{Reason: fmt.Sprintf("The backup is larger than the free space beside the database allows (about %s)", human(budget)), TooLarge: true}
 	}
 	if err := out.Sync(); err != nil {
 		_ = out.Close()

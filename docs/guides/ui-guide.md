@@ -32,10 +32,10 @@ The Shelly Manager UI provides a comprehensive, user-friendly interface for mana
 - **Smart Defaults**: Intelligent default values based on context
 
 #### File Management
-- **Drag & Drop**: Intuitive file upload with drag-and-drop support
+- **Upload**: A backup file from your computer goes into the list of backups
 - **Progress Tracking**: Visual progress indicators for large operations
 - **Download Management**: Secure file downloads with expiration
-- **File Validation**: Client-side file validation before upload
+- **File Validation**: The server checks an uploaded file before it stores it
 
 ### 🛠️ Advanced Features
 
@@ -767,119 +767,29 @@ Visual dashboard showing export analytics:
 
 ### Import Operation Workflow
 
-#### 1. File Upload and Validation
+#### Preview an SMA file
 
-**Navigation**: Export/Import > Import Operations > Upload File
+**Navigation**: Export & Import > Import History
 
-**Upload Methods**:
-- **Drag & Drop**: Drag files directly onto upload zone
-- **File Browser**: Click to browse and select files
-- **URL Import**: Import from remote URLs (if configured)
+The page previews an import and writes nothing. Choose the SMA plugin, then choose a `.sma` or
+`.json` file of at most 7 MiB, or paste SMA JSON, and press **Preview Import**. The answer shows
+how many records would be created, updated and deleted, the warnings and errors, and each proposed
+change. The page has no button that runs the import; see
+[export and import](export-import-system.md) for the API.
 
-**Validation Process**:
-1. **File Format Detection**: Automatic format detection
-2. **Size Validation**: Check file size limits
-3. **Structure Validation**: Validate file structure and schema
-4. **Security Scanning**: Check for potential security issues
+#### Put a backup file back
 
-#### 2. Import Preview and Validation
+A backup is not imported here. On **Backup Management**, **Upload a backup file** takes a
+`.sqlite`, `.sqlite.gz` or `.sqlite.zip` file of at most 32 MiB from your computer and adds it to
+the list of backups, marked **Uploaded from a file**. Nothing is restored until you press
+**Restore** on that entry. The file is checked before it is added, and a refused file adds nothing.
+While an upload runs, a put back waits or says that something is still running. A proxy in front of
+the server must allow a request of 33 MiB.
 
-After file upload, the system provides a comprehensive preview:
+#### Import history
 
-```typescript
-interface ImportPreview {
-  success: boolean
-  import_id: string
-  records_to_import: number
-  conflicts_detected: number
-  changes: ImportChange[]
-  summary: {
-    will_create: number
-    will_update: number
-    will_delete: number
-  }
-  warnings: string[]
-  validation_errors: ValidationError[]
-}
-```
-
-**Preview Components**:
-
-##### Import Summary Card
-```vue
-<ImportSummaryCard
-  :preview="importPreview"
-  :show-details="true"
-  :allow-expand="true"
-/>
-```
-
-Features:
-- High-level import statistics
-- Conflict detection and resolution suggestions
-- Warning and error summaries
-- Expandable detail views
-
-##### Change Preview Table
-```vue
-<ImportChangeTable
-  :changes="importPreview.changes"
-  :show-filters="true"
-  :allow-sorting="true"
-/>
-```
-
-Features:
-- Detailed list of all changes to be made
-- Visual indicators for create/update/delete operations
-- Conflict highlighting with resolution options
-- Sortable and filterable change list
-
-##### Conflict Resolution Panel
-```vue
-<ConflictResolutionPanel
-  :conflicts="detectedConflicts"
-  v-model="resolutionStrategy"
-  :allow-per-item="true"
-/>
-```
-
-Features:
-- Individual conflict resolution options
-- Bulk resolution strategies
-- Preview of resolution outcomes
-- Undo/reset conflict resolutions
-
-#### 3. Import Configuration
-
-Before executing the import, users can configure various options:
-
-**Configuration Options**:
-- **Dry Run**: Preview mode without making changes
-- **Backup Before Import**: Create automatic backup
-- **Conflict Resolution**: Choose default resolution strategy
-- **Section Selection**: Choose which sections to import
-- **Validation Level**: Set validation strictness
-
-#### 4. Import Execution
-
-**Execution Features**:
-- **Real-time Progress**: Live progress bar with current operation
-- **Cancellation**: Ability to cancel import during execution
-- **Step-by-step Updates**: Detailed progress information
-- **Error Handling**: Graceful error handling with recovery options
-
-### Import History and Monitoring
-
-#### Import History Interface
-
-Similar to export history, with import-specific features:
-
-**Additional Columns**:
-- **Source File**: Original import file information
-- **Conflicts**: Number of conflicts detected and resolved
-- **Changes Applied**: Summary of changes made
-- **Rollback**: Availability of rollback options
+The table under the preview lists the time, import ID, plugin, format, success and number of
+imported records, with filters for plugin and success, and totals below.
 
 ## Metrics Dashboard
 
@@ -1129,7 +1039,7 @@ The UI is designed to meet WCAG 2.1 AA accessibility standards:
 **Symptoms**: File uploads fail or hang
 **Causes**: File size limits, format restrictions, network issues
 **Solutions**:
-1. Verify file size is within limits
+1. Check the size: 32 MiB for a backup file, 7 MiB for an SMA preview. A proxy may allow less
 2. Check file format is supported
 3. Try uploading a smaller test file
 4. Check network connection stability

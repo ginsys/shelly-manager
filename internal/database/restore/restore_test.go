@@ -79,6 +79,23 @@ func writeGzip(t *testing.T, src, dst string) {
 	require.NoError(t, f.Close())
 }
 
+// A small packed file that unpacks to more than may be written says so.
+func TestExpandSaysWhenTheDatabaseIsTooLarge(t *testing.T) {
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "plain")
+	require.NoError(t, os.WriteFile(plain, make([]byte, 4096), 0o600))
+	for name, write := range map[string]func(*testing.T, string, string){"a.gz": writeGzip, "a.zip": writeZip, "a.sqlite": writeGzip} {
+		packed := filepath.Join(dir, name)
+		write(t, plain, packed)
+
+		err := expand(packed, filepath.Join(dir, "out-"+name), 16)
+
+		var refused *CheckError
+		require.ErrorAs(t, err, &refused, name)
+		require.True(t, refused.TooLarge, name)
+	}
+}
+
 func writeZip(t *testing.T, src, dst string) {
 	t.Helper()
 	data, err := os.ReadFile(src)

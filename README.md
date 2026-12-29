@@ -40,9 +40,9 @@ the newest 50. An SMA, JSON or YAML export leaves a file on the server only with
 - **Format**: SQLite database file, made from SQLite, PostgreSQL or MySQL
 - **Compression**: GZIP or ZIP
 - **Best For**: Undoing a change, moving to a SQLite installation
-- **Put back**: with Restore on the Backup page. On PostgreSQL and MySQL that needs a backup in the
-  page's list, so it does not help when the database itself is lost: keep a backup of the database,
-  made by whoever runs it.
+- **Put back**: with Restore on the Backup page, from the page's list. A backup file from your
+  computer, at most 32 MiB, goes into that list with **Upload a backup file**, so a new, empty
+  installation can take it. Keep a backup of the database too, made by whoever runs it.
 
 ### JSON Export (`.json`)
 - **Use Case**: Structured data export for processing

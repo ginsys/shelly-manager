@@ -82,6 +82,27 @@ A backup is not imported through these routes: both routes answer `501` for the
 backup plugin. `POST /api/v1/import/restore-preview` with `{"backup_id": "..."}` only
 checks that the stored backup file is present and can be opened.
 
+### Uploading a backup file
+
+**Upload a backup file** on the Backup page, or `POST /api/v1/import/backup-file` (admin key,
+`multipart/form-data`, field `file`), adds a `.sqlite`, `.sqlite.gz` or `.sqlite.zip` backup to the
+list of backups. Nothing is restored: restore the new entry as any other.
+
+- The file is at most 32 MiB as sent and unpacks to at most 1 GiB. It takes at most 5 minutes to
+  come in, one upload at a time, and until it is done a put back waits or answers that something is
+  still running.
+- Before it is stored, the server opens a copy as a put back does. It refuses a file that is damaged,
+  is from a newer version, holds anything but tables and indexes, or is not a whole backup of version
+  0.7.0 or later. A whole backup of an empty installation passes, and restoring it leaves it empty.
+- With SQLite the file goes into the backup directory and stays until you delete the entry. A restore
+  replaces the list with the one in the restored file, so the entry is gone afterwards while the file
+  stays. With PostgreSQL and MySQL the file is stored in the database, under the same limits as other
+  stored exports: 30 days, the newest 50.
+- A proxy in front of the server must allow a request of 33 MiB. ingress-nginx allows 1 MiB unless
+  the Ingress sets `nginx.ingress.kubernetes.io/proxy-body-size`.
+- With SQLite a larger file can still be restored on the server itself, with
+  `shelly-manager restore <file>` and the server stopped.
+
 ### Restoring a backup (SQLite)
 
 A backup is restored in two steps, because the server never replaces its database

@@ -462,10 +462,16 @@ func RateLimitMiddleware(config *SecurityConfig, logger *logging.Logger) func(ht
 
 // RequestSizeMiddleware limits request body size
 func RequestSizeMiddleware(config *SecurityConfig, logger *logging.Logger) func(http.Handler) http.Handler {
+	return RequestSizeMiddlewareFor(config, logger, nil)
+}
+
+// RequestSizeMiddlewareFor is RequestSizeMiddleware that leaves alone a request ownLimit answers
+// true for: its handler limits the body itself.
+func RequestSizeMiddlewareFor(config *SecurityConfig, logger *logging.Logger, ownLimit func(*http.Request) bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Limit request body size
-			if config.MaxRequestSize > 0 {
+			if config.MaxRequestSize > 0 && (ownLimit == nil || !ownLimit(r)) {
 				// If Content-Length is known and exceeds the limit, reject immediately
 				if r.ContentLength > 0 && r.ContentLength > config.MaxRequestSize {
 					apiresp.NewResponseWriter(logger).WriteError(w, r, http.StatusRequestEntityTooLarge,

@@ -4717,6 +4717,57 @@ paths:
                 $ref: '#/components/schemas/APIResponse'
 
   # Import Endpoints
+  /api/v1/import/backup-file:
+    post:
+      tags: [Import]
+      summary: Upload a backup file
+      description: >
+        Adds a backup file (`.sqlite`, `.sqlite.gz` or `.sqlite.zip`, at most 32 MiB as sent) to the
+        list of backups. It restores nothing. The server checks the file before it stores it, and a
+        refused upload adds nothing. One upload runs at a time.
+      operationId: uploadBackupFile
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: The file is in the list of backups
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          backup_id:
+                            type: string
+                          name:
+                            type: string
+        '400':
+          description: The file did not arrive
+        '401':
+          description: Admin authorization required
+        '409':
+          description: Another upload is running
+        '413':
+          description: The file is larger than 32 MiB
+        '422':
+          description: The file is damaged, not a whole backup, from a newer version or holds more than a backup
+
   /api/v1/import/restore-preview:
     post:
       tags: [Import]

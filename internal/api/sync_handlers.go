@@ -871,6 +871,7 @@ func (eh *SyncHandlers) ListBackupsCompat(w http.ResponseWriter, r *http.Request
 				}
 				return "backup"
 			}(),
+			Description: it.Description,
 			Format:      it.Format,
 			DeviceCount: it.RecordCount,
 			FileSize:    it.FileSize,

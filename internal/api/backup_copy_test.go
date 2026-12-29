@@ -326,6 +326,8 @@ func TestBackupRouteHasItsOwnDeadline(t *testing.T) {
 		"/api/v1/export/backup": 5 * time.Minute, "/api/v1/export/sma": 0,
 		// A preview reads the same large file as the put back that follows it.
 		"/api/v1/import/restore-preview": 5 * time.Minute,
+		// A large file over a slow link.
+		"/api/v1/import/backup-file": 5 * time.Minute,
 	} {
 		deadline = 0
 		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, nil))
