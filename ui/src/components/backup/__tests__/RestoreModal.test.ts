@@ -77,7 +77,7 @@ describe('RestoreModal', () => {
   it('keeps the check and withholds Stage where the database is not SQLite', () => {
     const wrapper = mountModal({ preview: preview(true), restoreSupported: false })
 
-    expect(wrapper.get('[data-testid="restore-sqlite-only"]').text()).toContain('only available for SQLite')
+    expect(wrapper.get('[data-testid="restore-sqlite-only"]').text()).toContain('not available for this database')
     expect(wrapper.find('.stage-button').exists()).toBe(false)
     expect(wrapper.text()).toContain('Check backup')
   })

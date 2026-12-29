@@ -4797,8 +4797,10 @@ paths:
         unpacked; the copy must have a SQLite header, pass `PRAGMA integrity_check` and hold a
         `devices` table. Staging a second backup replaces the first. With PostgreSQL or MySQL, puts
         the backup back while the server runs: it keeps a backup of what is there, then replaces
-        every table in one transaction except the list of backups and stored exports and the setup
-        of new devices. Other requests answer 503 meanwhile. With `dry_run` true nothing is changed.
+        every table in one transaction except the list of backups and stored exports, the setup of
+        new devices with what its scans found, the websocket keys and the server records. While the
+        tables are replaced, other requests answer 503, but for the health checks, the version, this
+        path and the metrics WebSocket. With `dry_run` true nothing is changed.
       operationId: stageRestore
       security:
         - BearerAuth: []
@@ -4829,13 +4831,21 @@ paths:
           description: No backup export with that id
         '409':
           description: >
-            PostgreSQL and MySQL: another server runs on the database, a setup of new devices runs,
-            work did not end in time, or a restore runs already. Nothing was changed.
+            PostgreSQL and MySQL: another server runs on the database, this server is not listed
+            there, a setup of new devices runs, work did not end in time, or a restore runs already.
+            Nothing was changed.
         '422':
           description: >
             The export failed, its file is missing or not a regular backup file, the backup fails a
-            check, the database does not take a row, or staging needs more free space than the
-            database directory has
+            check or is from a newer version, the database does not take a row, or staging needs more
+            free space than the database directory has
+        '500':
+          description: >
+            PostgreSQL and MySQL: the copy of what is there could not be made and nothing was
+            changed, or it is not known whether the backup was put back (the message names the copy
+            that was kept)
+        '501':
+          description: No restore is available for this database
     get:
       tags: [Import]
       summary: The staged restore and how the last one ended
@@ -4848,7 +4858,8 @@ paths:
           description: >
             `pending` (backup_id, staged_at, sha256) or null, and `last_result` (status
             `applied` or `failed`, backup_id, at, error) or null. With PostgreSQL or MySQL also
-            `applies` "now" and `running`, and `last_result` has `name` and `kept_as`
+            `applies` "now" and `running`; `last_result` has `name`, has `kept_as` where a copy was
+            made and kept, and its status can be `unknown`
     delete:
       tags: [Import]
       summary: Cancel a staged restore
@@ -4862,7 +4873,9 @@ paths:
         '404':
           description: Nothing is staged
         '501':
-          description: The database is not SQLite
+          description: >
+            The database keeps no staged restore: PostgreSQL, MySQL, or a SQLite database without a
+            file
 
   /api/v1/import:
     post:

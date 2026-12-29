@@ -429,7 +429,10 @@ function startRestore(backup: BackupItem) {
   if (restoreStatus.value?.live) handlePreviewRestore()
 }
 // A click can come before the status does: the check then starts when the status arrives.
-watch(() => restoreStatus.value?.live, (live) => { if (live && showRestoreModal.value) handlePreviewRestore() })
+watch(() => restoreStatus.value?.live, (live) => {
+  // Not once a check is there: a new one would drop the answer of a put back that runs.
+  if (live && showRestoreModal.value && !restorePreview.value) handlePreviewRestore()
+})
 
 /**
  * Read the staged restore and the last result. A failed read leaves the last known status: the

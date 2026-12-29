@@ -28,7 +28,7 @@ var ErrNewerDatabase = errors.New("the database is of a newer version than this 
 // value. Stored exports are left out: they are copies, and can be large.
 //
 // The rows are read in one transaction, so the copy holds one moment of the database. Servers go on
-// reading and writing rows; a change of the schema waits until the copy ends.
+// reading and writing rows, and a change to a table not read yet goes on: copyRows checks for one.
 func CopyToSQLite(ctx context.Context, db *gorm.DB, path string, logger *logging.Logger) (*Manager, error) {
 	if strings.Contains(path, "?") {
 		return nil, fmt.Errorf("the path %s holds a \"?\", which the SQLite driver reads as its end: "+

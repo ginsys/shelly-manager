@@ -14,8 +14,8 @@ For an installation made as [Install Shelly Manager on Kubernetes](kubernetes.md
   directly in `/data/exports`.
 - **PostgreSQL or MySQL, from the page:** a backup made on the Backup Management page is a SQLite file with all
   data except the stored export files, passwords included. **Restore** on that page does not undo an upgrade: the
-  older version does not start on the upgraded database. So before an upgrade also make the database's own backup,
-  below.
+  database keeps what the upgrade changed in its tables, and an upgrade can shut the older version out. So before
+  an upgrade also make the database's own backup, below.
 - **PostgreSQL created for you:** find the primary pod, and dump the database to a file on your machine.
 
   ```sh

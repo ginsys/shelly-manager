@@ -846,7 +846,7 @@ func (e *SyncEngine) loadExportData(ctx context.Context, filters ExportFilters) 
 	// supplies its synchronization metadata and remains the fallback for
 	// installations that have not populated DesiredConfig yet.
 	configRows := make([]configuration.DeviceConfig, 0)
-	if db.Migrator().HasTable(&configuration.DeviceConfig{}) && len(devices) > 0 {
+	if db.WithContext(ctx).Migrator().HasTable(&configuration.DeviceConfig{}) && len(devices) > 0 {
 		deviceIDs := make([]uint, len(devices))
 		for i := range devices {
 			deviceIDs[i] = devices[i].ID

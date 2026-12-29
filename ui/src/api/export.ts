@@ -361,7 +361,7 @@ export async function deleteBackup(id: string): Promise<void> {
 // On SQLite a backup is restored in two steps: the server stages a checked copy, and applies it when
 // it next starts. On PostgreSQL and MySQL the server puts it back at once (putBack).
 
-export const RESTORE_SQLITE_ONLY = 'Restore is only available for SQLite'
+export const RESTORE_SQLITE_ONLY = 'Restore is not available for this database'
 
 export interface RestorePending {
   backup_id: string
@@ -370,7 +370,7 @@ export interface RestorePending {
 }
 
 export interface RestoreResult {
-  status: 'applied' | 'failed'
+  status: 'applied' | 'failed' | 'unknown'
   backup_id?: string
   at: string
   error?: string
@@ -438,12 +438,14 @@ export async function stageRestore(backupId: string): Promise<void> {
 // The answer comes when the backup is in place, and names the copy of what was there before.
 export async function putBack(backupId: string): Promise<string> {
   try {
-    const res = await api.post<APIResponse<{ kept_as: string }>>(
+    const res = await api.post<APIResponse<{ applies: string; kept_as: string }>>(
       '/import/restore',
       { backup_id: backupId },
       { timeout: BACKUP_TIMEOUT },
     )
-    return res.data.data?.kept_as ?? ''
+    // Any other answer, a staged one or a proxy's page, does not say that the backup is in place.
+    if (res.data.data?.applies !== 'now') throw new Error('not put back')
+    return res.data.data.kept_as ?? ''
   } catch (e: any) {
     // A 502 or 504 is a proxy's answer, and the server may still be at work.
     if (!e?.response || [408, 502, 504].includes(e.response.status)) throw new Error('No answer yet. Reload the page to see the result.')

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/database"
@@ -11,19 +12,23 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 )
 
-// SetRestoreDatabase tells the restore routes which database a restore replaces. For any database
-// but a SQLite file the routes stay off and answer 501.
+// SetRestoreDatabase tells the restore routes which database a restore replaces.
 func (ih *ImportHandlers) SetRestoreDatabase(cfg provider.DatabaseConfig) {
 	ih.restoreLive, _ = database.RestoreTarget(cfg)
-	// A SQLite database in memory or named by a URI has no file, and takes no live put back either.
-	ih.onSQLite = cfg.Provider == "sqlite" || cfg.Provider == "sqlite3"
+	// A SQLite database without a file takes no live put back either. The name is read as the factory does.
+	name := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	ih.onSQLite = name == "sqlite" || name == "sqlite3"
 }
 
-// restoreAvailable answers 501 and returns false when the database is not a SQLite file.
+// restoreAvailable answers 501 and returns false where no restore can be staged.
 func (ih *ImportHandlers) restoreAvailable(w http.ResponseWriter, r *http.Request) bool {
 	if ih.restoreLive == "" {
+		reason := "Restore is not available for this database"
+		if ih.putsBackLive() { // only a cancel gets here then
+			reason = "Nothing is staged to cancel: a backup is put back at once."
+		}
 		apiresp.NewResponseWriter(ih.logger).WriteError(w, r, http.StatusNotImplemented, apiresp.ErrCodeNotImplemented,
-			"Restore is available for SQLite databases only", nil)
+			reason, nil)
 		return false
 	}
 	return true
@@ -31,7 +36,7 @@ func (ih *ImportHandlers) restoreAvailable(w http.ResponseWriter, r *http.Reques
 
 // StageRestore checks a stored backup and stages it, so that the server applies it at its next start.
 // The client names the backup by its export id only; the path comes from the export history, as in
-// PreviewRestore. A dry run runs the checks and stages nothing. The live database is never touched.
+// PreviewRestore. A dry run runs the checks and stages nothing. Staging leaves the live database alone.
 func (ih *ImportHandlers) StageRestore(w http.ResponseWriter, r *http.Request) {
 	if !ih.requireAdmin(w, r) {
 		return
