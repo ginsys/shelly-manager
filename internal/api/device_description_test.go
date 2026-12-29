@@ -16,6 +16,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/shelly/gen1"
 )
 
 // ginsys/shelly-manager#1127: a person types a description, which stays in Shelly Manager. The limit
@@ -98,10 +99,36 @@ func checkDeviceDescription(t *testing.T, handler *Handler) {
 	assert.Zero(t, asked.Load(), "the device was asked or sent something")
 }
 
+// A device that a client adds without a name gets its first host name as its name.
+func checkAddedWithoutName(t *testing.T, handler *Handler) {
+	t.Helper()
+	withProbe(t, 1, nil)
+	device := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"device":{"type":"SHSW-1","mac":"AABBCCDDEE03","hostname":"kettle-plug"}}`))
+	}))
+	t.Cleanup(device.Close)
+	address := strings.TrimPrefix(device.URL, "http://")
+
+	w := serve(handler.AddDevice, "POST", "/api/v1/devices", "",
+		fmt.Sprintf(`{"ip":%q,"mac":"AA:BB:CC:DD:EE:03","type":"SHSW-1"}`, address))
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	devices, err := handler.DB.GetDevices()
+	require.NoError(t, err)
+	id := devices[len(devices)-1].ID
+
+	_, err = handler.ConfigService.ImportFromDevice(id, gen1.NewClient(address))
+	require.NoError(t, err)
+
+	stored, err := handler.DB.GetDevice(id)
+	require.NoError(t, err)
+	assert.Equal(t, "kettle-plug", stored.Name)
+}
+
 func TestDeviceAdd_DescriptionSQLite(t *testing.T) {
 	handler, cleanup := typedHandler(t)
 	defer cleanup()
 	checkDeviceDescription(t, handler)
+	checkAddedWithoutName(t, handler)
 }
 
 func TestDeviceAddProviders_Description(t *testing.T) {
@@ -112,12 +139,14 @@ func TestDeviceAddProviders_Description(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = db.Close() })
 
-			checkDeviceDescription(t, &Handler{
+			handler := &Handler{
 				DB:            db,
 				Service:       testShellyService(t, db),
 				logger:        logger,
 				ConfigService: configuration.NewService(db.GetDB(), logger),
-			})
+			}
+			checkDeviceDescription(t, handler)
+			checkAddedWithoutName(t, handler)
 		})
 	}
 }

@@ -482,7 +482,7 @@ async function handleControl(id: number, action: string) {
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .title { font-size: 20px; margin: 0; }
 .spacer { flex: 1; }
-.search { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; min-width: 360px; }
+.search { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; min-width: min(360px, 100%); }
 .hostname { color: #64748b; font-size: 12px; }
 .select { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
 .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; overflow-x: auto; }

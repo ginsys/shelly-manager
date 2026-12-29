@@ -90,7 +90,7 @@ var upgradeSteps = func() []upgradeStep {
 }
 
 // createHostnameColumns is step 14: the host name of a device and the description that a person
-// types. A device from before the step has no mark of a search, so it keeps its name.
+// types. A device from before the step has no mark of a search, so a name it has stays.
 func createHostnameColumns(db *gorm.DB, _ *logging.Logger) error {
 	for _, field := range []string{"Hostname", "FirstHostname", "SearchName", "Description"} {
 		if db.Migrator().HasColumn(&Device{}, field) {
