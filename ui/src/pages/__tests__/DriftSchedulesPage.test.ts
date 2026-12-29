@@ -342,13 +342,13 @@ describe('DriftSchedulesPage', () => {
   describe('what a run found', () => {
     const counted: DriftRun = {
       id: 20, schedule_id: 1, status: 'completed', started_at: '2026-07-02T03:00:00Z', duration: 1_000_000, created_at: 'x',
-      counts: { total: 15, in_sync: 8, drifted: 2, errors: 1, no_settings: 3, time_limit: 1 }
+      counts: { total: 15, in_sync: 8, drifted: 2, errors: 1, no_settings: 3, left_out: 1 }
     }
     const clean: DriftRun = {
-      ...counted, id: 19, counts: { total: 2, in_sync: 2, drifted: 0, errors: 0, no_settings: 0, time_limit: 0 }
+      ...counted, id: 19, counts: { total: 2, in_sync: 2, drifted: 0, errors: 0, no_settings: 0, left_out: 0 }
     }
     const empty: DriftRun = {
-      ...counted, id: 18, counts: { total: 0, in_sync: 0, drifted: 0, errors: 0, no_settings: 0, time_limit: 0 }
+      ...counted, id: 18, counts: { total: 0, in_sync: 0, drifted: 0, errors: 0, no_settings: 0, left_out: 0 }
     }
     const drifted = (id: number, name: string, gone?: boolean) => ({
       id, name, gone, kind: 'run' as const, read_at: '2026-07-02T03:00:00Z', differs: 1, schema: '/0',
@@ -378,7 +378,7 @@ describe('DriftSchedulesPage', () => {
       const wrapper = await openRuns([counted, clean, empty])
       const rows = wrapper.findAll('[data-testid="runs-1"] .run-words').map(r => r.text())
       expect(rows).toEqual([
-        'Completed: 8 in sync, 2 drifted, 1 could not be checked, 3 without saved settings, 1 left out (time limit)',
+        'Completed: 8 in sync, 2 drifted, 1 could not be checked, 3 without saved settings, 1 left out (the run ended early)',
         'Completed: 2 in sync',
         'Completed: no devices'
       ])
@@ -407,6 +407,17 @@ describe('DriftSchedulesPage', () => {
         'Porch plug (deleted since this run): This device was removed.'
       ])
       expect(show.text()).toBe('Hide devices')
+    })
+
+    it('says a device could not be read for a reason it does not know', async () => {
+      const wrapper = await openRuns([counted])
+      vi.mocked(useDriftStore().fetchRun).mockResolvedValue({
+        ...detail, unchecked: [{ id: 3, name: 'Shed relay', reason: 'from_a_newer_server' as never }]
+      })
+      await wrapper.find('[data-testid="run-show-20"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="run-unchecked"] li').text()).toBe('Shed relay: Could not be read')
     })
 
     it('links no device that was deleted since the run, and keeps its rows', async () => {

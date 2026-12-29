@@ -66,7 +66,7 @@ export interface DriftRunCounts {
   // Devices that could not be checked.
   errors: number
   no_settings: number
-  time_limit: number
+  left_out: number
 }
 
 export type DriftRunFailure =

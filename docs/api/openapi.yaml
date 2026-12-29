@@ -993,9 +993,11 @@ components:
             no_settings:
               type: integer
               description: Devices skipped because they have no saved settings.
-            time_limit:
+            left_out:
               type: integer
-              description: Devices the time limit of the run left out.
+              description: >-
+                Devices not started because the run ended early, at its time limit or at a stop of
+                the server.
 
     DriftRunDetail:
       description: One run with what it found.

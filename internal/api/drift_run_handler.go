@@ -85,9 +85,9 @@ func (h *Handler) GetDriftScheduleRun(w http.ResponseWriter, r *http.Request) {
 		if _, ok := answer.Schemas[key]; !ok {
 			answer.Schemas[key] = configuration.GetDeviceConfigurationSchemaFor(model, generation)
 		}
-		started := run.Run.StartedAt
+		compared := d.ComparedAt
 		answer.Devices = append(answer.Devices, differingDevice{
-			ID: d.ID, Name: d.Name, Kind: runKind, ReadAt: &started, Differs: d.Differs, Lines: d.Lines,
+			ID: d.ID, Name: d.Name, Kind: runKind, ReadAt: &compared, Differs: d.Differs, Lines: d.Lines,
 			Schema: key, Gone: gone(d.ID),
 		})
 	}
