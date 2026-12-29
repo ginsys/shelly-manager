@@ -3,8 +3,8 @@
 Status: proposal. It decides nothing; the last section lists the decisions and one recommendation
 for each. No code, OpenAPI or UI file changes with this note.
 
-Since ginsys/shelly-manager#1169 the UI has no form for typed JSON; the route `POST /api/v1/config/bulk-apply` stays for
-scripts.
+Since ginsys/shelly-manager#1169 the Bulk Operations dialog has no form for typed JSON; the route
+`POST /api/v1/config/bulk-apply` stays for scripts.
 
 It covers two open issues that depend on the same routes and the same dialog:
 

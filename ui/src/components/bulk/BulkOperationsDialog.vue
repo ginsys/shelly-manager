@@ -274,7 +274,7 @@ import {
 } from '@/api/bulk'
 import { useError } from '@/composables/useError'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
-import { handOver } from '@/components/devices/handOver'
+import { handOver, takeHandedOver } from '@/components/devices/handOver'
 import type { SelectedDevice } from '@/stores/devices'
 
 interface Props {
@@ -361,7 +361,8 @@ const router = useRouter()
 function sendSaved() {
   handOver(props.selectedDevices)
   close()
-  void router.push({ name: 'device-differences' })
+  // Where the way there is cancelled or fails, nothing is left behind for a later visit.
+  void router.push({ name: 'device-differences' }).then((failed) => failed && takeHandedOver(), takeHandedOver)
 }
 
 function saveBlob(blob: Blob, name: string) {
