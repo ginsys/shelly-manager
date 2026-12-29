@@ -87,7 +87,12 @@ func (e *SyncEngine) keepBackupFile(source, name string) (string, func(), error)
 	if !ok {
 		return "", nil, errors.New("the backup plugin names no directory")
 	}
-	root := own.OwnExportRoot()
+	// Cleaned once, as for a backup made here: the file is opened and recorded by the same path, also
+	// where the configured one holds a link followed by "..".
+	root, err := filepath.Abs(own.OwnExportRoot())
+	if err != nil {
+		return "", nil, err
+	}
 	if err = EnsureExportRoot(root); err != nil {
 		return "", nil, err
 	}
@@ -96,10 +101,7 @@ func (e *SyncEngine) keepBackupFile(source, name string) (string, func(), error)
 		return "", nil, err
 	}
 	defer func() { _ = dir.Close() }()
-	path, err := filepath.Abs(filepath.Join(root, name))
-	if err != nil {
-		return "", nil, err
-	}
+	path := filepath.Join(root, name)
 	remove := func() {
 		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 			e.logger.Warn("A file that was not listed was not removed", "path", path, "error", removeErr)

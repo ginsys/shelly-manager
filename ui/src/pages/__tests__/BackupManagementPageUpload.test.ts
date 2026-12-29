@@ -120,6 +120,19 @@ describe('uploading a backup file', () => {
     wrapper.unmount()
   })
 
+  // A put back that another window started refuses the upload.
+  it('reads the restore status after an upload', async () => {
+    applies = 'now'
+    const wrapper = await open()
+    running = true
+    answer = () => refusal(503, 'A backup is being put back. Try again when it is done.')
+
+    await choose(wrapper)
+
+    expect(wrapper.find('[data-testid="restore-running"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('shows what the server said', async () => {
     answer = () => refusal(422, 'This file is damaged or is no backup. Nothing was added.')
     const wrapper = await open()

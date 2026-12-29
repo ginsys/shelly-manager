@@ -40,7 +40,7 @@
         <div v-if="preview && !(staged && atOnce)" class="restore-preview">
           <h4>{{ preview.valid ? 'The backup file can be opened' : 'The backup file is not usable' }}</h4>
           <div v-if="preview.content" class="preview-stats">
-            <div>Made: {{ new Date(preview.created_at).toLocaleString() }}</div>
+            <div>Added to the list: {{ new Date(preview.created_at).toLocaleString() }}</div>
             <div>Devices: {{ preview.content.devices }}</div>
             <div>Templates: {{ preview.content.templates }}</div>
             <div>{{ devicesAre(preview.content.devices_only_here, 'here') }} not in the file</div>
