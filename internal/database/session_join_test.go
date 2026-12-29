@@ -133,8 +133,14 @@ func checkJoin(t *testing.T, target upgradeTarget) {
 	assert.Empty(t, joining())
 	_, states = b.read()
 	assert.Equal(t, SessionPartly, states[row.Network])
+}
 
-	checkLaterSetup(t, target)
+func TestProvisioningSession_LaterSetup(t *testing.T) { checkLaterSetup(t, sqliteUpgradeTargets()[0]) }
+
+func TestProvisioningSessionProviders_LaterSetup(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		t.Run(target.name, func(t *testing.T) { checkLaterSetup(t, target) })
+	}
 }
 
 // Of the setups of one device only the newest that did not fail may lead to a send.
