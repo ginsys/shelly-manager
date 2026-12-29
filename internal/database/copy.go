@@ -30,6 +30,10 @@ var ErrNewerDatabase = errors.New("the database is of a newer version than this 
 // The rows are read in one transaction, so the copy holds one moment of the database, and it takes no
 // lock that stops a server from going on.
 func CopyToSQLite(ctx context.Context, db *gorm.DB, path string, logger *logging.Logger) (*Manager, error) {
+	if strings.Contains(path, "?") {
+		return nil, fmt.Errorf("the path %s holds a \"?\", which the SQLite driver reads as its end: "+
+			"change sync.export_base_dir or export.output_directory", path)
+	}
 	copied, err := NewManagerKeepingRestore(provider.DatabaseConfig{
 		Provider: "sqlite", DSN: path, LogLevel: "silent",
 		// Rows are written table by table, as the source holds them.
@@ -162,6 +166,10 @@ func asSQLiteStores(field *schema.Field, value any) any {
 			return []byte(v)
 		}
 	case time.Time:
+		// SQLite's text keeps no seconds of an offset, and old local offsets have them.
+		if v.IsZero() {
+			return v.UTC()
+		}
 		return v.Local()
 	}
 	return value

@@ -42,14 +42,21 @@
       </div>
     </div>
     <div class="backup-notes" data-testid="backup-notes" v-if="localCreateType === 'backup'">
-      <p>The file holds all data of Shelly Manager, passwords included. Keep it as you keep a password.</p>
+      <p v-if="otherDatabase">
+        The file holds all data of Shelly Manager except the stored export files, passwords included: the files made
+        earlier on this page and on the export page are not in it. Keep it as you keep a password.
+      </p>
+      <p v-else>The file holds all data of Shelly Manager, passwords included. Keep it as you keep a password.</p>
       <p>
         To put it back, run <code>shelly-manager restore</code> with the file on an installation that uses SQLite.<template
           v-if="otherDatabase"> Putting it back on PostgreSQL or MySQL is not possible yet.</template>
       </p>
       <template v-if="otherDatabase">
         <p>A backup of the database itself is made by whoever runs the database.</p>
-        <p>The server keeps this file for 30 days, at most 50 exports. Download it to keep it.</p>
+        <p>
+          The server removes it when a newer export is stored and it is older than 30 days, or when 50 newer ones are
+          there. Download it to keep it.
+        </p>
       </template>
     </div>
 

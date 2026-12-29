@@ -50,7 +50,7 @@ func (e *SyncEngine) ExportAndStore(ctx context.Context, request ExportRequest, 
 
 	temporary := ""
 	if outputPath, _ := request.Config["output_path"].(string); stores && (outputPath == "" || copied) && request.PluginName != "gitops" {
-		temporary, err = e.temporaryExportDir()
+		temporary, err = e.temporaryExportDir(plugin)
 		if err != nil {
 			return nil, fmt.Errorf("create a directory for the export: %w", err)
 		}
@@ -81,7 +81,12 @@ func (e *SyncEngine) ExportAndStore(ctx context.Context, request ExportRequest, 
 
 	var content *database.ExportContent
 	if stores && result.Success && result.OutputPath != "" {
-		content, err = e.readExport(result)
+		// A copy's temporary directory can lie in the plugin's own root, not the export directory.
+		root := e.exportBaseDir
+		if temporary != "" {
+			root = filepath.Dir(temporary)
+		}
+		content, err = e.readExport(root, result)
 		switch {
 		case errors.Is(err, ErrExportTooLarge) && temporary == "":
 			result.Warnings = append(result.Warnings, fmt.Sprintf(
@@ -174,10 +179,16 @@ func (e *SyncEngine) removeLeftovers(root string) {
 	}
 }
 
-// temporaryExportDir makes a directory below the export directory that only this process can read: an
-// export can hold credentials.
-func (e *SyncEngine) temporaryExportDir() (string, error) {
+// ownExportRoot is a plugin that writes under a directory of its own when none is configured.
+type ownExportRoot interface{ OwnExportRoot() string }
+
+// temporaryExportDir makes a directory below the export directory, or the plugin's own one, that only
+// this process can read: an export can hold credentials.
+func (e *SyncEngine) temporaryExportDir(plugin SyncPlugin) (string, error) {
 	root := e.exportBaseDir
+	if own, ok := plugin.(ownExportRoot); ok {
+		root = own.OwnExportRoot()
+	}
 	if root == "" {
 		root = DefaultExportRoot
 	}
@@ -241,8 +252,8 @@ func isAbsent(err error) bool {
 // readExport reads what an export wrote below the export directory: a file as it is, a directory as its
 // zip. A link is followed only while it stays inside that directory. It returns ErrExportTooLarge
 // without holding more than the limit in memory.
-func (e *SyncEngine) readExport(result *ExportResult) (*database.ExportContent, error) {
-	dir, rel, err := openUnder(e.exportBaseDir, result.OutputPath)
+func (e *SyncEngine) readExport(root string, result *ExportResult) (*database.ExportContent, error) {
+	dir, rel, err := openUnder(root, result.OutputPath)
 	if err != nil {
 		return nil, err
 	}

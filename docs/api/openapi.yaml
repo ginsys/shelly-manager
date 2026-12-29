@@ -4433,8 +4433,10 @@ paths:
       summary: Create backup
       description: |
         Makes one SQLite file that holds all data, passwords included. With PostgreSQL or MySQL the
-        server copies the database into that file, keeps it in the database, for 30 days and at most
-        50 exports, and ignores `output_path`. The request may take up to five minutes.
+        server copies the database into that file, keeps it in the database and ignores `output_path`;
+        that copy holds all data except the stored export files. The server removes it when a newer
+        export is stored and it is older than 30 days, or when 50 newer ones are there. The request
+        may take up to five minutes.
       operationId: createBackup
       security:
         - BearerAuth: []

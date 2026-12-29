@@ -304,7 +304,8 @@ export async function downloadBlobWithName(
 }
 
 export function downloadBackupWithName(id: string): Promise<{ blob: Blob; filename?: string }> {
-  return downloadBlobWithName(() => api.get(`/export/backup/${id}/download`, { responseType: 'blob' }))
+  // Such a file can be 32 MiB, which the client's ten seconds do not cover on a slow line.
+  return downloadBlobWithName(() => api.get(`/export/backup/${id}/download`, { responseType: 'blob', timeout: BACKUP_TIMEOUT }))
 }
 
 // Generic export download (content or backup)

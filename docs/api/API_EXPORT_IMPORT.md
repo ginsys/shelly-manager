@@ -34,7 +34,7 @@ This document describes the Export/Import endpoints, request/response schemas an
 - History item: `GET /api/v1/export/history/{export_id}`
 - Statistics: `GET /api/v1/export/statistics`. They count the history records that are there now, so
   an export that was deleted or cleaned up is no longer counted.
-- Backup export: `POST /api/v1/export/backup`. `format` can be left out, and `sqlite` is used then. With PostgreSQL or MySQL the server copies the database into a SQLite file, keeps it in the database and ignores `output_path`.
+- Backup export: `POST /api/v1/export/backup`. `format` can be left out, and `sqlite` is used then. With PostgreSQL or MySQL the server copies the database into a SQLite file, keeps it in the database and ignores `output_path`. That copy holds all data except the stored export files.
 - Backup download: `GET /api/v1/export/backup/{id}/download`
 - GitOps export: `POST /api/v1/export/gitops`. `config.output_path` is a directory below the export directory (see Safe Downloads; default `gitops`; the export directory itself is refused) and must be a new or empty directory, or one an earlier GitOps export wrote. Such a directory holds a `.shelly-manager-gitops` marker file, or the `export-summary.yaml` file that earlier versions wrote, as a regular file; an export replaces every file in it, so files you add there are removed by the next export. A `.git` at the top of the directory is the exception: the export leaves it in place, so you can keep the directory in git (run `git init` after the first export). Any other non-empty directory answers `400` and is left untouched. Group and device type names become one directory name each: lower case, with `/`, `\`, spaces and a few other characters replaced. `config.include_common` and `config.include_templates` default to `true` when left out, in the export and in the preview; send `false` to leave the common file or the templates out. A value that is not a boolean answers `400`.
 - GitOps download: `GET /api/v1/export/gitops/{id}/download` answers the zip stored with the export (see Stored exports). For an export without stored content it streams a zip of the export directory on this server (`application/zip`, file name `<directory name>.zip`, files by their relative paths, built as it is sent). It zips only a directory that still holds the `.shelly-manager-gitops` marker file as a regular file, and answers `403` for any other; the marker and a top-level `.git` are left out of the archive, stored or streamed. A symlink inside the tree is skipped, never followed, and a path outside the export base directory answers `403`. Files someone added to the directory after the export are in the archive too. A failure before the first byte answers `500`. A failure after it (a file that vanishes or becomes unreadable, or the request deadline passing mid-transfer) cuts the connection without the end of the stream, so the client sees a failed transfer and never a complete-looking archive.
@@ -64,11 +64,12 @@ database can serve and delete it. A file is kept as it is, the GitOps directory 
   the newest 50: the record and the content, never a file. Records without stored content stay.
 - An export made before the database kept the content, or above the limit, is served from its file,
   and only by the server that has it. A file that is not there answers `404`.
-- A backup (the `backup` plugin) is not stored in the database.
+- A backup (the `backup` plugin) is stored in the database only with PostgreSQL or MySQL (see
+  Backup export, above). With SQLite it is a file on the server.
 
 A stored export holds what the export wrote, saved secrets included if it was made with
-`"exclude_sensitive": false`. It is served on the admin routes only, and a database backup made
-afterwards holds it.
+`"exclude_sensitive": false`. It is served on the admin routes only. A SQLite backup, or a backup
+of the database itself, made afterwards holds it; the copy made with PostgreSQL or MySQL does not.
 
 ### Request schema (Generic Export)
 
