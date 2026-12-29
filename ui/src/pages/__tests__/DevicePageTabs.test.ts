@@ -200,13 +200,21 @@ describe('Device page without an address', () => {
   })
 
   it('offers no save and send of an edit, and still saves it', async () => {
+    const store = useDeviceConfigNewStore()
+    const stored = vi.spyOn(store, 'saveOverrides').mockResolvedValue(undefined)
+    const sent = vi.spyOn(store, 'apply')
     const { wrapper } = await open('/devices/1/settings')
     await loaded()
     await write(wrapper, { led: { power_indication: true } })
     const send = wrapper.get('[data-testid="save-and-send"]')
     expect(send.attributes('disabled')).toBeDefined()
     expect(send.attributes('title')).toBe(why)
-    expect(wrapper.get('[data-testid="save-overrides"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('[data-testid="save-overrides"]').trigger('click')
+    await flushPromises()
+
+    expect(stored).toHaveBeenCalledExactlyOnceWith('1', { led: { power_indication: true } })
+    expect(sent).not.toHaveBeenCalled()
   })
 
   it('reads the settings when Refresh finds the address back', async () => {

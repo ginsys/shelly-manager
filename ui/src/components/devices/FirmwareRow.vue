@@ -8,7 +8,8 @@
   <!-- Always in the page, so that its first text is announced. -->
   <div role="status">
     <p v-if="state" :class="state.failed ? 'error' : 'hint'">{{ state.text }}</p>
-    <p v-if="state?.note" class="hint">{{ state.note }}</p>
+    <!-- A line about a silent device is not said of a record that has no address. -->
+    <p v-if="state?.note && !noAddress" class="hint">{{ state.note }}</p>
   </div>
   <template v-if="state?.offered && state.read && !state.busy">
     <template v-if="asking">
