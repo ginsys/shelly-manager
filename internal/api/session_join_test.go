@@ -15,9 +15,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/discovery"
+	"github.com/ginsys/shelly-manager/internal/gate"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/service"
 	"github.com/ginsys/shelly-manager/internal/testutil"
@@ -139,6 +141,7 @@ func newJoinServer(t *testing.T, config string) *joinServer {
 	db, ok := b.h.DB.(*database.Manager)
 	require.True(t, ok)
 	s := &joinServer{baseHarness: b, db: db}
+	b.h.gate = &gate.Gate{}
 	b.h.Service.Config.Discovery.Automatic = true
 	b.h.Service.Config.Discovery.Networks = []string{"192.0.2.0/24"}
 	b.h.Service.SetDiscoverFunc(s.search)
@@ -436,6 +439,119 @@ func TestSessionJoin_TwoServersSendOnce(t *testing.T) {
 	}
 	assert.Equal(t, 1, logins)
 	assert.Equal(t, int32(1), s.searches.Load())
+}
+
+// held is a channel that keeps a stand-in waiting, and what lets it go, also when the test has failed.
+func held(t *testing.T) (chan struct{}, func()) {
+	hold := make(chan struct{})
+	release := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(release)
+	return hold, release
+}
+
+// shut waits until a close of the gate keeps new holders out, while it still waits for the others, or has
+// ended: then nobody held the gate.
+func (s *joinServer) shut(wait time.Duration) <-chan error {
+	closed := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		defer cancel()
+		open, err := s.h.Gate().Close(ctx)
+		if err == nil {
+			open()
+		}
+		closed <- err
+	}()
+	require.Eventually(s.t, func() bool {
+		leave, ok := s.h.Gate().Enter()
+		leave()
+		return !ok || len(closed) > 0
+	}, 5*time.Second, time.Millisecond)
+	return closed
+}
+
+// While a backup is put back the gate is closed: a look claims, searches and ends nothing.
+func TestSessionJoin_AClosedGateStopsALook(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	id := s.joins(database.SessionDone, joinLimit+time.Second)
+	open, err := s.h.Gate().Close(context.Background())
+	require.NoError(t, err)
+
+	s.look()
+
+	open()
+	assert.Zero(t, s.searches.Load())
+	assert.Equal(t, database.SessionDone, s.row(id).State)
+}
+
+// A put back that waits for a look lets nothing new start in it.
+func TestSessionJoin_ACloseThatWaitsForALookStartsNothing(t *testing.T) {
+	for name, listed := range map[string]bool{"a device to send to": true, "a device to search for": false} {
+		t.Run(name, func(t *testing.T) {
+			s := newJoinServer(t, joinTemplate)
+			d := newJoinDevice(t)
+			if listed {
+				device := addStandIn(t, s.h, d.address, standInMAC, "")
+				require.NoError(t, s.db.GetDB().Model(&database.Device{}).Where("id = ?", device.ID).
+					Update("last_seen", time.Now().Add(time.Hour)).Error)
+			}
+			id := s.joins(database.SessionDone, time.Second)
+			var once sync.Once
+			var closed <-chan error
+			require.NoError(t, s.db.GetDB().Callback().Query().After("gorm:query").Register("test:shut", func(tx *gorm.DB) {
+				if tx.Statement.Table == "provisioning_session_devices" {
+					once.Do(func() { closed = s.shut(5 * time.Second) })
+				}
+			}))
+
+			s.look()
+
+			require.NotNil(t, closed)
+			assert.NoError(t, <-closed, "it gets the gate once the look ends")
+			assert.Zero(t, s.searches.Load())
+			assert.Empty(t, d.written())
+			assert.Equal(t, database.SessionDone, s.row(id).State)
+		})
+	}
+}
+
+// A send and a search each hold the gate until they end.
+func TestSessionJoin_WorkUnderWayKeepsTheGateOpen(t *testing.T) {
+	t.Run("a send", func(t *testing.T) {
+		s := newJoinServer(t, joinTemplate)
+		d := newJoinDevice(t)
+		s.answers(d)
+		id := s.joins(database.SessionDone, 0)
+		s.look()
+		hold, release := held(t)
+		d.mu.Lock()
+		d.hold = hold
+		d.mu.Unlock()
+
+		s.h.LookForJoined()
+
+		assert.ErrorIs(t, <-s.shut(50*time.Millisecond), gate.ErrBusy)
+		release()
+		s.h.WaitBackground()
+		assert.NoError(t, <-s.shut(time.Second))
+		assert.Equal(t, database.SessionConfigured, s.row(id).State, s.row(id).Reason)
+	})
+	t.Run("a search", func(t *testing.T) {
+		s := newJoinServer(t, joinTemplate)
+		hold, release := held(t)
+		s.h.Service.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
+			<-hold
+			return nil, nil
+		})
+		s.joins(database.SessionDone, 0)
+
+		s.h.LookForJoined()
+
+		assert.ErrorIs(t, <-s.shut(50*time.Millisecond), gate.ErrBusy)
+		release()
+		s.h.WaitBackground()
+		assert.NoError(t, <-s.shut(time.Second))
+	})
 }
 
 // The server that claimed a device died: its claim runs out and another finishes.
