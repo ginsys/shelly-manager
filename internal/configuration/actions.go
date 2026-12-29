@@ -169,6 +169,10 @@ func scrubActionValue(path string, value interface{}) interface{} {
 		return nil
 	}
 	if slices.Contains(strings.Split(path, "."), "secret_urls") {
+		// An empty address holds no secret, and the fixed text would read as one that is set.
+		if value == "" {
+			return value
+		}
 		return redactedActionURL
 	}
 	scrubEntry := func(entry ActionConfig) ActionConfig {
