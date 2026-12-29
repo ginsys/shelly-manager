@@ -8,7 +8,7 @@ import * as configNewApi from '@/api/configNew'
 import { getStoredDeviceConfig, getTypedReading, readDeviceSettings } from '@/api/deviceConfig'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import { TemplateSaveError } from '@/api/templates'
-import { readSettingsOf } from '@/components/devices/settingsReads'
+import { afterApply, readSettingsOf } from '@/components/devices/settingsReads'
 import { notice, dismissNotice } from '@/composables/useNotice'
 import { forgetReads, write } from './deviceTabs'
 
@@ -232,6 +232,27 @@ describe('Save and send to device (ginsys/shelly-manager#1067)', () => {
     expect(end(wrapper).attributes('data-kind')).toBe(kind)
     expect(end(wrapper).text()).toContain(text)
     expect(end(wrapper).text()).not.toContain('sent to the device.')
+  })
+
+  // "Did not answer" says that nothing was sent: the device is not asked again and its reading is not old.
+  it('does not read a silent device, and keeps its reading as it was', async () => {
+    api.applyDeviceConfigNew.mockRejectedValue(Object.assign(new Error('Request failed'), { isAxiosError: true,
+      response: { status: 504, data: { error: { message: 'The device did not answer. Nothing was sent to it.',
+        details: 'no_answer' } } } }))
+    const { wrapper } = await saveAndSend()
+
+    expect(end(wrapper).text()).toContain('Saved here. Not sent to the device: the device did not answer.')
+    expect(vi.mocked(readDeviceSettings)).not.toHaveBeenCalled()
+    expect(afterApply.value.get(7)).toBeUndefined()
+  })
+
+  it('reads the device, and marks its reading as old, after a send that may have written', async () => {
+    api.applyDeviceConfigNew.mockRejectedValue(refusal(504, 'The device did not finish in time.'))
+    vi.mocked(readDeviceSettings).mockReturnValue(new Promise(() => {}))
+    await saveAndSend()
+
+    expect(vi.mocked(readDeviceSettings)).toHaveBeenCalledTimes(1)
+    expect(afterApply.value.get(7)?.note).toBe('Read before the last send, reading again...')
   })
 
   it('shows what the device did not take, and the warnings of the server', async () => {

@@ -102,9 +102,10 @@ export function useSendRun(onEnd: () => Promise<void>) {
         Object.assign(rows.value[i], { state: 'left_out', words: why })
       } else ended = await sendOne(device, rows.value[i])
     }
-    if (left) report()
     // Busy until the list is loaded again, so that a later run cannot be overtaken by this one's reload.
-    else await onEnd()
+    if (!left) await onEnd()
+    // The page was left before the end, or while the list was loaded: its results are gone with it.
+    if (left) report()
     running.value = false
   }
 

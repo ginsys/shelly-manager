@@ -137,8 +137,9 @@ confirmation names the devices. It also names those where a listed line changes 
 those where nothing could be compared. Each device gets what is saved for it at that moment and that it has, not only
 the lines on the page, a saved Wi-Fi password included.
 
-The devices are sent to one after another, and each is read again after its send. A box above the list says what came
-of each. A device that is being read or sent to is left out. **Stop** lets the current device finish and starts no
+The devices are sent to one after another, and each is read again after its send. A device that did not answer and
+got nothing is not read, and neither is one whose send the server refuses for its request limit or the admin key. A box
+above the list says what came of each. A device that is being read or sent to is left out. **Stop** lets the current device finish and starts no
 other; leaving the page does the same, and the result then shows in the notice at the top. The run also ends where the
 server refuses more requests or the admin key. When it ends, no device is ticked. Reloading the browser ends a run
 without a summary.
@@ -528,8 +529,9 @@ and says why.
   changed secret is listed as changed and not shown. The device's clock, counters and on/off state are not changes.
   Where the server cannot compare the two readings, the section says that the change is not known.
 - A stored configuration that did not come from the device (a saved edit, a restore) is not shown as a reading.
-- After a send the section marks the old values and reads the device again. While the device
-  is being read, sending is off and the tab says why.
+- After a send the section marks the old values and reads the device again. Where the device did not answer and
+  nothing was sent to it, the section keeps its reading and the device is not asked again. While the device is being
+  read, sending is off and the tab says why.
 
 #### Templates from a device reading
 
