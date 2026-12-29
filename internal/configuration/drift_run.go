@@ -27,7 +27,8 @@ const (
 // failureReason is the code of a failed check of the device with these record settings.
 func failureReason(err error, settings string) string {
 	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound), errors.Is(err, ErrDeviceNotFound):
+	// Not ErrDeviceNotFound: the comparison says that for any failed read of the record.
+	case errors.Is(err, gorm.ErrRecordNotFound):
 		return FailureDeviceRemoved
 	case errors.Is(err, ErrDeviceIdentity):
 		return FailureOtherDevice

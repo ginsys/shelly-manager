@@ -314,7 +314,7 @@ func (s *Service) DetectDriftContext(ctx context.Context, deviceID uint, client 
 	var device Device
 	if err := s.db.First(&device, deviceID).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
-			return nil, fmt.Errorf("%w: device %d", ErrDeviceNotFound, deviceID)
+			return nil, fmt.Errorf("%w: device %d: %w", ErrDeviceNotFound, deviceID, err)
 		}
 		return nil, fmt.Errorf("failed to get device: %w", err)
 	}

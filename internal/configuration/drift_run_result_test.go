@@ -191,7 +191,25 @@ func TestDriftRunResult_AnotherDeviceAndARemovedOneHaveTheirOwnCodes(t *testing.
 	assert.Equal(t, "other_device", results[1]["reason"])
 	assert.Equal(t, "device_removed", results[9]["reason"])
 	// The record can also go between the run's own read of it and the comparison.
-	assert.Equal(t, FailureDeviceRemoved, failureReason(fmt.Errorf("%w: device 9", ErrDeviceNotFound), ""))
+	_, err := fx.svc.DetectDriftContext(context.Background(), 9, fx.clients[1])
+	assert.Equal(t, FailureDeviceRemoved, failureReason(err, ""))
+}
+
+// lockedRepository is a configuration store whose read of a device fails.
+type lockedRepository struct{ *mockRepository }
+
+func (lockedRepository) GetDevice(uint) (*ServiceDevice, error) {
+	return nil, errors.New("database is locked")
+}
+
+func TestDriftRunResult_AFailedReadOfTheRecordDoesNotSayItWasRemoved(t *testing.T) {
+	fx := newSchedFixture(t)
+	fx.svc.ConfigurationSvc.repo = lockedRepository{fx.svc.ConfigurationSvc.repo.(*mockRepository)}
+
+	_, err := fx.svc.DetectDriftContext(context.Background(), 1, driftClient("tv-office", driftTestMAC))
+
+	require.Error(t, err)
+	assert.Equal(t, FailureReadFailed, failureReason(err, ""))
 }
 
 func TestMaskDifference_HidesALoginInFrontOfTheBrokerAddress(t *testing.T) {
