@@ -38,7 +38,6 @@ describe('Navigation Routes Configuration', () => {
     expect(routeNames).toContain('import-detail')
 
     // Other routes
-    expect(routeNames).toContain('plugins')
     expect(routeNames).toContain('metrics')
     expect(routeNames).toContain('admin')
     expect(routeNames).toContain('not-found')
@@ -66,7 +65,6 @@ describe('Navigation Routes Configuration', () => {
     { path: '/export/gitops', name: 'export-gitops' },
     { path: '/export/history', name: 'export-history' },
     { path: '/import/history', name: 'import-history' },
-    { path: '/plugins', name: 'plugins' },
     { path: '/dashboard', name: 'metrics' },
     { path: '/admin', name: 'admin' }
   ]
@@ -138,7 +136,7 @@ describe('Navigation Routes Configuration', () => {
   })
 
   it('should categorize routes correctly for navigation menu', () => {
-    const mainRoutes = ['devices', 'plugins', 'metrics', 'admin']
+    const mainRoutes = ['devices', 'metrics', 'admin']
     const exportRoutes = ['export-backup', 'export-gitops', 'export-history', 'export-detail']
     const importRoutes = ['import-history', 'import-detail']
     const detailRoutes = ['device-detail', 'export-detail', 'import-detail']

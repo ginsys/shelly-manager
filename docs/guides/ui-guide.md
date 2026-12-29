@@ -10,7 +10,6 @@ The Shelly Manager UI provides a comprehensive, user-friendly interface for mana
 - [Navigation and Layout](#navigation-and-layout)
 - [Export Management](#export-management)
 - [Import Management](#import-management)
-- [Plugin Management](#plugin-management)
 - [Metrics Dashboard](#metrics-dashboard)
 - [Notification System](#notification-system)
 - [Accessibility Features](#accessibility-features)
@@ -39,12 +38,6 @@ The Shelly Manager UI provides a comprehensive, user-friendly interface for mana
 - **File Validation**: Client-side file validation before upload
 
 ### 🛠️ Advanced Features
-
-#### Plugin Integration
-- **Plugin Discovery**: The list of plugins compiled into the server
-- **Schema viewer**: A read-only view of each plugin's configuration schema
-- **Status**: A neutral "Registered" badge; the UI reads no other status
-- **Custom Plugins**: None can be added at run time; plugins are registered at start-up
 
 #### Metrics Integration
 - **WebSocket Connection**: Real-time metrics via WebSocket
@@ -87,7 +80,6 @@ Top bar:
 │   │   └── an export            /export/:id (the Export ID, from the list)
 │   ├── Import History           /import/history
 │   │   └── an import            /import/:id (the Import ID, from the list)
-├── Plugins                      /plugins
 ├── Metrics                      /dashboard
 └── Admin                        /admin
 ```
@@ -612,7 +604,7 @@ several devices and offers what they share as a template.
 - **Export details**: status, created time, duration, record count, file size, checksum, and the errors and warnings of the run. **Download** fetches the file with the admin key and saves it under the name the server gives it. A link back leads to the history.
 - **Import details**: status, created time, duration, records imported and skipped, the errors and warnings, and the changes: counts by type (create, update, delete) and the resource, ID and field of each. The old and new values of a change are never shown. An import has no download, because the API has no such route.
 - Both detail pages show only results the server process still holds in memory; an older history row answers "not found" (ginsys/shelly-manager#647).
-- **Plugin Management**: not in this menu; it is the top-level **Plugins** page
+- **Formats**: each export choice has a short text that says what it makes and what it leaves out. No page lists the formats; the old address `/plugins` leads to Backup Management.
 
 #### Breadcrumb Navigation
 ```
@@ -627,7 +619,7 @@ The UI has one layout for every screen size. There is no separate phone design.
 
 - The top bar wraps to more rows when the screen is too narrow for one. Every link, menu and admin key button stays on screen.
 - At 768px and narrower, the menu links sit below the name and the admin key buttons, and an open menu spans the screen, with a small margin at each side.
-- At 768px and narrower, some pages (Backup Management, Plugins, Metrics, the Provisioning Dashboard) stack their columns.
+- At 768px and narrower, some pages (Backup Management, Metrics, the Provisioning Dashboard) stack their columns.
 - Pages with wide tables or filter rows can still be wider than a phone screen. Scroll sideways to see the rest.
 
 ## Export Management
@@ -680,7 +672,6 @@ Features:
 - Visual format cards with icons and descriptions
 - Real-time validation of format availability
 - Context-sensitive help and documentation links
-- Support for custom format plugins
 
 ##### Device Filter Component
 ```vue
@@ -889,45 +880,6 @@ Similar to export history, with import-specific features:
 - **Conflicts**: Number of conflicts detected and resolved
 - **Changes Applied**: Summary of changes made
 - **Rollback**: Availability of rollback options
-
-## Plugin Management
-
-> **Read-only in this release (#264).** The plugin UI is inspection-only.
-> Configuring, testing and enabling/disabling plugins is **not available**: those
-> actions called backend routes that do not exist, and there is no server-side
-> model for stored plugin configuration (plugin config is supplied per
-> export/import request). A real product model is tracked as a design vertical
-> (#290). The former `PluginConfigForm`, "Test" and enable/disable controls have
-> been removed. To test a plugin, use `POST /api/v1/export/preview`, a dry run:
-> for the OPNsense plugin it does not check the API key and secret.
-
-### Plugin Discovery and Inspection
-
-**Navigation**: Export/Import > Plugin Management
-
-**Plugin List View**:
-- **Registered Plugins**: All plugins compiled into the server, grouped by
-  category, with a neutral **"Registered"** badge. The list answer has only
-  `available` and `enabled`, both always true, and the UI reads neither.
-- **Search and Category filter**: Narrow the list by name/capability or category.
-- **Per-plugin actions**: **View schema** and **Details** only (both read-only).
-
-#### View Schema (read-only)
-
-"View schema" opens a read-only viewer of the plugin's configuration schema
-(`GET /export/plugins/{name}/schema`):
-
-- **Declared fields**: name, type, title and description for each property.
-- **Constraints and defaults**: min/max, length, pattern, format, enum options,
-  and schema-declared default values — shown for reference only.
-- **No editing/testing/saving**: nothing is generated or persisted.
-- A plugin that publishes no schema shows **"No configuration schema published."**
-
-#### Details (read-only)
-
-The Details view shows the plugin's name, description, version, category and
-capabilities from the list DTO. It offers no configuration or enable/disable
-actions.
 
 ## Metrics Dashboard
 
@@ -1290,7 +1242,6 @@ localStorage.removeItem('shelly-manager-state')
 #### Documentation Resources
 - **User Guide**: This comprehensive UI guide
 - **API Documentation**: Complete API reference
-- **Plugin Documentation**: Plugin-specific guides
 - **Video Tutorials**: Step-by-step video guides
 
 #### Support Channels

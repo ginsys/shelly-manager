@@ -60,7 +60,7 @@ describe('ImportPreviewForm', () => {
     const wrapper = mount(ImportPreviewForm)
     await flushPromises()
     const options = wrapper.findAll('#import-plugin option').map(option => option.text())
-    expect(options).toEqual(['Select a plugin…', 'SMA'])
+    expect(options).toEqual(['Select an import format…', 'SMA'])
 
     await wrapper.get('#import-plugin').setValue('sma')
     await wrapper.get('#import-text').setValue('{}')
@@ -95,7 +95,7 @@ describe('ImportPreviewForm', () => {
     })
     const wrapper = mount(ImportPreviewForm)
     await flushPromises()
-    expect(wrapper.get('[data-testid="no-compatible-importer"]').text()).toContain('No compatible')
+    expect(wrapper.get('[data-testid="no-compatible-importer"]').text()).toContain('No import format can be previewed')
     expect(wrapper.get('[data-testid="preview-button"]').attributes('disabled')).toBeDefined()
   })
 

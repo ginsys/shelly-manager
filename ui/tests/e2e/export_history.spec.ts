@@ -69,7 +69,7 @@ test.describe('mocked export history and preview', () => {
     const request = page.waitForRequest(request =>
       request.url().includes('/api/v1/export/history') && request.url().includes('plugin=json'),
     )
-    await page.getByLabel('Plugin:').fill('json')
+    await page.getByLabel('Format:').fill('json')
     await request
 
     await page.locator('#export-plugin').selectOption('json')

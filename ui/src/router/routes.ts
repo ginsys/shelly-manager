@@ -127,13 +127,8 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: 'Import Details', category: 'import' }
   },
 
-  // Plugin management
-  {
-    path: '/plugins',
-    name: 'plugins',
-    component: () => import('../pages/PluginManagementPage.vue'),
-    meta: { title: 'Plugin Management' }
-  },
+  // The former Plugins page
+  { path: '/plugins', redirect: '/export/backup' },
 
   // Metrics and monitoring
   {

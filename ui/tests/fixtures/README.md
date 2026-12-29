@@ -11,7 +11,6 @@ The fixture system provides mock data that replaces real API calls during testin
 ### Core Fixtures
 - `devices.json` - Mock device data (5 test devices with different types and statuses)
 - `metrics.json` - Mock metrics and system status data
-- `plugins.json` - Mock plugin configurations and status
 - `export-history.json` - Mock export history with success/failure examples
 
 ### Helper Files
@@ -85,12 +84,6 @@ test('should have correct device count', async ({ page }) => {
 - Device counts: online/offline, sync status distribution
 - Health check status
 - Drift analysis data
-
-### Plugins (`plugins.json`)
-- 5 plugins covering sync, notification, and discovery types
-- Mix of enabled/disabled states
-- Realistic configuration examples
-- Different statuses: active, disabled
 
 ### Export History (`export-history.json`)
 - 3 export records with different outcomes

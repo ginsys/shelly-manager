@@ -31,15 +31,6 @@
 
         <router-link
           class="nav-link"
-          to="/plugins"
-          :class="{ active: $route.name === 'plugins' }"
-          :aria-current="$route.name === 'plugins' ? 'page' : undefined"
-        >
-          Plugins
-        </router-link>
-
-        <router-link
-          class="nav-link"
           to="/dashboard"
           :class="{ active: $route.name === 'metrics' || $route.name === 'stats' }"
           :aria-current="$route.name === 'metrics' || $route.name === 'stats' ? 'page' : undefined"
@@ -245,10 +236,6 @@ const breadcrumbs = computed(() => {
         { text: 'Import History', to: '/import/history' },
         { text: 'Import Details' }
       )
-      break
-      
-    case 'plugins':
-      crumbs.push({ text: 'Plugin Management' })
       break
       
     case 'metrics':

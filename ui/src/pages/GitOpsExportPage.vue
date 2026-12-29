@@ -4,6 +4,7 @@
       <h1>GitOps Export</h1>
       <button class="primary-button" @click="openCreateForm">🚀 Create Export</button>
     </div>
+    <p class="hint format-text" data-testid="format-text">{{ formatText('gitops') }}</p>
 
     <GitOpsStatistics :statistics="statistics" />
 
@@ -97,6 +98,7 @@ import GitOpsStatistics from '@/components/gitops/GitOpsStatistics.vue'
 import GitOpsFilterBar from '@/components/gitops/GitOpsFilterBar.vue'
 import GitOpsExportList from '@/components/gitops/GitOpsExportList.vue'
 import GitOpsPreviewModal from '@/components/gitops/GitOpsPreviewModal.vue'
+import { formatText } from '@/utils/format-texts'
 
 const exports = ref<ExportHistoryItem[]>([])
 const statistics = ref({ total: 0, success: 0, failure: 0 })
@@ -277,6 +279,7 @@ function showMessage(text: string, type: 'success' | 'error') {
 <style scoped>
 .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
 .page-header h1 { margin: 0; color: #1f2937; }
+.format-text { margin: -16px 0 24px; }
 .primary-button { background-color: #3b82f6; color: white; border: none; padding: 10px 20px; border-radius: 6px; font-weight: 500; cursor: pointer; }
 .primary-button:hover { background-color: #2563eb; }
 .modal-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }

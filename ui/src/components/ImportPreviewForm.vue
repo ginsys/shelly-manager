@@ -3,9 +3,9 @@
     <h2>Preview SMA Import</h2>
     <form @submit.prevent="submit">
       <div class="form-field">
-        <label for="import-plugin">Import plugin</label>
+        <label for="import-plugin">Import format</label>
         <select id="import-plugin" v-model="pluginName" data-testid="plugin-select" :disabled="Boolean(listError)" @change="invalidate">
-          <option value="">Select a plugin…</option>
+          <option value="">Select an import format…</option>
           <option v-for="plugin in plugins" :key="plugin.name" :value="plugin.name">
             {{ plugin.display_name }}
           </option>
@@ -42,7 +42,7 @@
         class="empty-state"
         data-testid="no-compatible-importer"
       >
-        No compatible browser import plugin is available.
+        No import format can be previewed in the browser.
       </p>
       <p v-if="listError" class="error" role="alert">{{ listError }}</p>
       <p v-if="requestError" class="error" role="alert">{{ requestError }}</p>
@@ -65,7 +65,7 @@
         <li v-for="warning in result.preview.warnings" :key="warning">{{ warning }}</li>
       </ul>
       <div v-if="result.preview.errors?.length">
-        <h4>Plugin errors</h4>
+        <h4>Errors</h4>
         <ul class="error" role="alert">
           <li v-for="error in result.preview.errors" :key="error">{{ error }}</li>
         </ul>
@@ -120,7 +120,7 @@ onMounted(async () => {
       && plugin.capabilities.includes('sma'),
     )
   } catch (error) {
-    if (current === token) listError.value = message(error, 'Failed to load plugins')
+    if (current === token) listError.value = message(error, 'Failed to load the formats')
   } finally {
     if (current === token) registryLoaded.value = true
   }

@@ -142,7 +142,7 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 | `/export/:id` | Export result | Export history |
 | `/import/history` | Import history | top bar (Export & Import) |
 | `/import/:id` | Import result | Import history |
-| `/plugins` | Plugin management (read-only) | top bar |
+| `/plugins` | Redirects to Backup management (the former Plugins page) | old links |
 | `/dashboard` | Metrics dashboard | top bar |
 | `/admin` | Admin settings (admin key rotation) | top bar |
 | `/notifications/channels` | Notification channels | top bar (Notifications), Channel detail |
@@ -159,7 +159,7 @@ Any other path falls through to the Devices page.
 ### Pages a user cannot reach by clicking
 
 None. A page is reachable when a chain of links leads to it from the top bar. The top bar links
-Devices, Templates, Plugins, Metrics and Admin, and has four menus: Drift (schedules, reports,
+Devices, Templates, Metrics and Admin, and has four menus: Drift (schedules, reports,
 trends), Notifications (channels, rules, history), Provisioning (dashboard, tasks, agents) and
 Export & Import (backup, GitOps, export history, import history). Every other route (the `:id` detail
 pages) is linked from its list page, and the tabs of the device page from that page. This was fixed by
@@ -185,17 +185,18 @@ page imports still counts. The Playwright spec is what proves the links are rend
 ## 4. Components, stores and utilities
 
 - **Components** (`ui/src/components`): the directories `backup/`, `bulk/` (the bulk dialog and its apply
-  form), `charts/`, `config/`, `devices/`, `gitops/`, `plugin/`, `provisioning/` and `shared/`, and the
-  top-level files `DataTable`, `FilterBar`, `PaginationBar`, `ExportPreviewForm`, `ImportPreviewForm`,
-  `GitOpsConfigForm`, `PluginDetailsView` and `PluginSchemaViewer`.
+  form), `charts/`, `config/`, `devices/`, `gitops/`, `provisioning/` and `shared/`, and the
+  top-level files `DataTable`, `FilterBar`, `PaginationBar`, `ExportPreviewForm`, `ImportPreviewForm`
+  and `GitOpsConfigForm`.
 - **Stores** (`ui/src/stores`): devices, deviceConfigNew, drift, export, import, metrics,
-  notifications, plugin, provisioning, templates, typedConfig.
+  notifications, provisioning, templates, typedConfig.
 - **Composables:** `useError` (normalises an error into a message, suggestions and a retry flag),
   `useNotice` (`usePageError`: the same, but a failure the page cannot show goes to the app notice
   that `MainLayout` mounts; `useLateFailure` and `useLateResult` for what a page shows itself while
   it is open) and `useWebSocket`.
 - **Utilities** (`ui/src/utils`): SMA parser and generator, strict JSON, JCS and SHA-256 helpers for
-  the SMA integrity check, plugin schema helpers, config form helpers, a version banner.
+  the SMA integrity check, plugin schema helpers, config form helpers, the texts of the export formats,
+  a version banner.
 
 ---
 
@@ -286,12 +287,10 @@ page imports still counts. The Playwright spec is what proves the links are rend
 - **Drift compares with the desired configuration**, the one apply writes and verify reads, and no
   longer with the stored import record (ginsys/shelly-manager#606). A device with no desired
   configuration cannot be checked: the drift route answers 404 and a bulk run marks it skipped.
-- **Plugins are read-only.** The plugin UI lists plugins, shows their schema and details. There is no
-  backend model for stored plugin configuration or a plugin test, so the config, test and toggle
-  calls were removed (ginsys/shelly-manager#264). The product model is
-  ginsys/shelly-manager#290.
-
-  ![Read-only plugin schema viewer](images/plugin-schema-viewer-readonly.png)
+- **No page shows plugins** (ginsys/shelly-manager#1115). The server's plugins are the export and import
+  formats, and each export choice says what it makes (`utils/format-texts.ts`; a name it does not know
+  shows the server's description). The pages say "Export format" or "Import format". There is no backend
+  model for stored plugin configuration (ginsys/shelly-manager#290).
 
 - **A list of channels (relays) shows and edits as fields, not as JSON** (ginsys/shelly-manager#765).
   The device configuration view shows a nested value by its shape: an object as fields, a list of
@@ -481,7 +480,7 @@ Open frontend issues (label `area: frontend`) at 2026-11-19:
 | Issue | Subject |
 |-------|---------|
 | ginsys/shelly-manager#619 | A production build has no supported way to get the admin key (pull requests in flight) |
-| ginsys/shelly-manager#290 | Design the plugin configuration model (plugins stay read-only until then) |
+| ginsys/shelly-manager#290 | Design the plugin configuration model (no page shows plugins) |
 
 ginsys/shelly-manager#250 (the notification pages and the notification API disagreed) was fixed after
 that date. It left one frontend issue, found on 2026-11-20: ginsys/shelly-manager#744, a notification
@@ -506,7 +505,7 @@ Found by reading the code at this commit; not a plan.
    checked only if someone adds it to the spec.
 2. **Quasar is a dependency nothing imports** (section 2).
 3. **Large pages:** `BackupManagementPage.vue`, `MetricsDashboardPage.vue` and
-   `PluginManagementPage.vue`. Read the size with `wc -l ui/src/pages/*.vue | sort -n`.
+   `DeviceSettingsTab.vue`. Read the size with `wc -l ui/src/pages/*.vue | sort -n`.
 4. **One shared form, three forms:** only `ExportPreviewForm` uses `shared/SchemaForm.vue`;
    `ImportPreviewForm` and `GitOpsConfigForm` do not.
 5. **No generated API client.** The API functions measured in section 1 are written by hand. The coverage

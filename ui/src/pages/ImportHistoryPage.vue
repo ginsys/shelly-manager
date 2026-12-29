@@ -18,8 +18,8 @@
       <template #header>
         <th>Time</th>
         <th>Import ID</th>
-        <th>Plugin</th>
-        <th>Format</th>
+        <th>Import format</th>
+        <th>Variant</th>
         <th>Success</th>
         <th>Imported</th>
       </template>
