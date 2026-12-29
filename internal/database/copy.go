@@ -166,8 +166,9 @@ func asSQLiteStores(field *schema.Field, value any) any {
 			return []byte(v)
 		}
 	case time.Time:
-		// SQLite's text keeps no seconds of an offset, and old local offsets have them.
-		if v.IsZero() {
+		// SQLite's text keeps no seconds of an offset, and old local offsets have them. The zero time
+		// stays in UTC in every zone: west of Greenwich its local form is in the year 0.
+		if _, offset := v.Local().Zone(); v.IsZero() || offset%60 != 0 {
 			return v.UTC()
 		}
 		return v.Local()

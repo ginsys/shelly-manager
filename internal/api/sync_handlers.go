@@ -101,7 +101,7 @@ func (eh *SyncHandlers) AddExportRoutes(api *mux.Router) {
 	// Export endpoints
 	api.HandleFunc("/export/backup", eh.CreateBackup).Methods("POST").Name(backupRouteName)
 	api.HandleFunc("/export/backup/{id}", eh.GetExportResult).Methods("GET")
-	api.HandleFunc("/export/backup/{id}/download", eh.DownloadBackup).Methods("GET")
+	api.HandleFunc("/export/backup/{id}/download", eh.DownloadBackup).Methods("GET").Name(backupDownloadRouteName)
 	api.HandleFunc("/export/backup/{id}", eh.DeleteBackup).Methods("DELETE")
 
 	// Backward/alias routes for UI compatibility with expected payload shapes
