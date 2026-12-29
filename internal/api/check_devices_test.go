@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/netguard"
@@ -366,6 +367,13 @@ func TestCheckDevices_SomeKeepWhatTheOthersShowed(t *testing.T) {
 	assert.Len(t, state.Problems, 1)
 	assert.Equal(t, all.LastCheck, state.LastCheck, "the last check of all devices")
 
+	// An edit of saved settings leaves the stored reading "pending": an ended failure stays ended.
+	require.NoError(t, db.GetDB().Exec("UPDATE device_configs SET sync_status = ?", "pending").Error)
+	got = listed(t, handler)
+	assert.Empty(t, failedReason(got[saved.ID]), "answered, then edited")
+	assert.Empty(t, failedReason(got[bare.ID]), "answered, then edited")
+	assert.Equal(t, database.ProblemNoAnswer, failedReason(got[other.ID]), "was not ticked")
+
 	// A check of all devices takes the place of everything a check of some found.
 	failingDial(t, nil)
 	require.NoError(t, db.DeleteDevice(other.ID))
@@ -409,6 +417,23 @@ func TestCheckDevices_SomeThatAreAllGone(t *testing.T) {
 	assert.Zero(t, state.Found)
 }
 
+// The run and the kept check are read as they are at one moment: a check that ends between two reads
+// would make the run before it read as a check of some devices.
+func TestCheckDevices_ACheckThatEndsMeanwhileIsNotAPartialOne(t *testing.T) {
+	handler, db := checkHandler(t)
+	checkAll(t, handler)
+	ended := false
+	require.NoError(t, db.GetDB().Callback().Query().After("gorm:query").Register("test:next_check", func(tx *gorm.DB) {
+		if tx.Statement.Table == "device_searches" && !ended {
+			ended = true
+			assert.NoError(t, db.GetDB().Exec("UPDATE device_searches SET run_id = ?", "next").Error)
+		}
+	}))
+
+	assert.False(t, runState(t, handler).SomeDevices)
+	assert.True(t, ended, "control: the rows were read")
+}
+
 // Which devices a request asks for. No body, or one without device_ids, asks for all of them.
 func TestCheckDevices_SomeAreNamedByTheBody(t *testing.T) {
 	handler, db := checkHandler(t)
@@ -417,7 +442,8 @@ func TestCheckDevices_SomeAreNamedByTheBody(t *testing.T) {
 	failingDial(t, map[string]error{"127.0.0.1:2": silentDial, "127.0.0.1:3": silentDial})
 
 	for _, body := range []string{`{"device_ids":[]}`, `{"device_ids":[0]}`, `{"device_ids":[-1]}`,
-		`{"device_id":[1]}`, `[1]`, `{"device_ids":[1]}{}`, `not json`} {
+		`{"device_id":[1]}`, `[1]`, `{"device_ids":[1]}{}`, `not json`,
+		`null`, `{"device_ids":null}`, "  \n"} {
 		w := serve(handler.CheckDevicesHandler, "POST", "/api/v1/devices/check", "", body)
 		assert.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", body, w.Body.String())
 	}

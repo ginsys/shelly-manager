@@ -103,13 +103,7 @@ func (s *ShellyService) checkDevice(check *database.DeviceSearch, device databas
 		}
 		reason = s.searchProblem(device.ID, reason, slog.LevelInfo)
 	}
-	switch reason {
-	case "", database.ProblemLoginNeeded, database.ProblemLoginRefused, database.ProblemStoredLoginRefused:
-		if seenErr := s.recordDeviceOnline(&device); seenErr != nil {
-			s.logger.WithFields(map[string]any{"device_id": device.ID, "error": seenErr.Error(), "component": "service"}).
-				Warn("Could not record that the device answered")
-		}
-	}
+	s.countAnswer(&device, reason)
 	record(func(time.Time) {
 		check.ReadDone++
 		if reason != "" {
@@ -118,6 +112,18 @@ func (s *ShellyService) checkDevice(check *database.DeviceSearch, device databas
 			})
 		}
 	})
+}
+
+// countAnswer records a device as seen where the reason of a read of its settings shows that it
+// answered: none, or that it asked for a login or refused one.
+func (s *ShellyService) countAnswer(device *database.Device, reason string) {
+	switch reason {
+	case "", database.ProblemLoginNeeded, database.ProblemLoginRefused, database.ProblemStoredLoginRefused:
+		if err := s.recordDeviceOnline(device); err != nil {
+			s.logger.WithFields(map[string]any{"device_id": device.ID, "error": err.Error(), "component": "service"}).
+				Warn("Could not record that the device answered")
+		}
+	}
 }
 
 // CheckFailures gives the devices of a list that the last finished check of each could not read and
@@ -135,7 +141,7 @@ func (s *ShellyService) CheckFailures(devices []database.Device) (map[uint]datab
 	var ids []uint
 	for _, problem := range check.Problems {
 		// A record made after the check can have taken the id of a removed one.
-		if made, listed := created[problem.DeviceID]; listed && made.UnixMilli() <= problem.At {
+		if made, listed := created[problem.DeviceID]; listed && !problem.Ended && made.UnixMilli() <= problem.At {
 			failures[problem.DeviceID] = problem
 			ids = append(ids, problem.DeviceID)
 		}

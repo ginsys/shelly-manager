@@ -353,6 +353,45 @@ func TestDeviceCheck_OfSomeDevicesContactsThoseOnly(t *testing.T) {
 	}
 }
 
+// A read from the page of a device that asks for a login counts the device as seen, so that the
+// list does not keep "no answer" for one that answered (ginsys/shelly-manager#1169).
+func TestImportDeviceConfig_ALoginQuestionCountsAsSeen(t *testing.T) {
+	for name, test := range map[string]struct {
+		configured string
+		silent     bool
+	}{
+		"the login is refused": {configured: "wrong"},
+		"a login is needed":    {},
+		"no answer":            {silent: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := createTestDB(t)
+			cfg := createTestConfig()
+			cfg.Provisioning.AuthEnabled = test.configured != ""
+			cfg.Provisioning.AuthUser, cfg.Provisioning.AuthPassword = "admin", test.configured
+			address := "127.0.0.1:1"
+			if !test.silent {
+				address = lockedGen1(t, "pw")
+			}
+			device := lockedDevice(t, db, address)
+			if err := db.GetDB().Exec("UPDATE devices SET last_seen = ? WHERE id = ?",
+				time.Now().Add(-time.Hour), device.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			_, readErr := NewService(db, cfg).ImportDeviceConfig(device.ID)
+
+			stored, err := db.GetDevice(device.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if seen := time.Since(stored.LastSeen) < time.Minute; seen == test.silent {
+				t.Errorf("seen: %t after %v", seen, readErr)
+			}
+		})
+	}
+}
+
 // A check tries the configured login and no other, and a device that answered counts as seen.
 func TestDeviceCheck_TriesTheConfiguredLoginAndCountsAnAnswer(t *testing.T) {
 	for name, test := range map[string]struct {

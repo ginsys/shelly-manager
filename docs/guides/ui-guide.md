@@ -173,7 +173,7 @@ A device that did not answer a check reads **no answer** in the **Status** colum
 
 The card **Add to Drift Reports** of the same window is another thing: it compares the ticked devices with their saved
 settings, also with settings not sent yet, records each difference on **Drift → Reports** and sends the drift
-notification.
+notification. A run that reaches its time limit answers in the window only and records nothing there.
 
 Where the check could not read a device, the **Saved settings** column says why, until a later reading of the device:
 

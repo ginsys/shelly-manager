@@ -142,7 +142,7 @@ func checkDeviceSearch(t *testing.T, targets []upgradeTarget) {
 			require.NoError(t, err)
 			require.True(t, stored)
 			// Device 9 again, which now answers: only its own earlier entry goes. Device 7, which the
-			// check of all listed, keeps that entry also when it is checked again.
+			// check of all listed, keeps that entry also when it is checked again, marked as ended.
 			three.Problems = nil
 			stored, err = SaveLastCheck(first, three, late.Add(3*time.Second), 7, 9)
 			require.NoError(t, err)
@@ -152,7 +152,7 @@ func checkDeviceSearch(t *testing.T, targets []upgradeTarget) {
 			require.Equal(t, "two", kept.RunID)
 			require.Zero(t, kept.Found)
 			require.Equal(t, late.UnixMilli(), kept.EndedAt)
-			ten.Later = true
+			ten.Later, problem.Ended = true, true
 			require.Equal(t, []SearchProblem{problem, ten}, kept.Problems)
 		})
 	}

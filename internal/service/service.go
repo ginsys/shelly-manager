@@ -1320,6 +1320,9 @@ func (s *ShellyService) ImportDeviceConfig(deviceID uint) (*configuration.Device
 	}
 	config, reason, err := s.readDeviceSettings(deviceID, logins)
 	if reason != "" {
+		// A device that asked for a login or refused one answered. A read that succeeds needs no
+		// mark: it stores a reading, and the record stays as it was.
+		s.countAnswer(&database.Device{ID: deviceID}, reason)
 		return nil, &SettingsReadError{Reason: reason, Err: err}
 	}
 	return config, err

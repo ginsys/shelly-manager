@@ -62,6 +62,8 @@ type SearchProblem struct {
 	At int64 `json:"at,omitempty"`
 	// Later marks, in the kept check of all devices, what a check of some devices found after it.
 	Later bool `json:"later,omitempty"`
+	// Ended marks, there too, a failure of a device that a check of some devices has read since.
+	Ended bool `json:"ended,omitempty"`
 }
 
 // DeviceSearch is the last search for devices or check of devices. The run is one row, so that
@@ -169,14 +171,19 @@ func SaveLastCheck(db *gorm.DB, check *DeviceSearch, now time.Time, only ...uint
 }
 
 // withSome gives the kept check with what a check of the devices in only found. The failures of the
-// check of all stay: a later entry of a device counts, and a newer reading ends it. Of what checks
-// of some devices added before, the entries of the devices in only go.
+// check of all stay, for its count, and those of the devices in only are marked as ended. Of what
+// checks of some devices added before, the entries of the devices in only go.
 func (d *DeviceSearch) withSome(found []SearchProblem, only []uint) DeviceSearch {
 	kept := *d
 	kept.ID, kept.Phase = lastCheckID, SearchChecking
 	kept.Problems = slices.DeleteFunc(slices.Clone(d.Problems), func(p SearchProblem) bool {
 		return p.Later && slices.Contains(only, p.DeviceID)
 	})
+	for i := range kept.Problems {
+		if slices.Contains(only, kept.Problems[i].DeviceID) {
+			kept.Problems[i].Ended = true
+		}
+	}
 	for _, problem := range found {
 		problem.Later = true
 		kept.Problems = append(kept.Problems, problem)
@@ -204,6 +211,23 @@ func LastCheck(db *gorm.DB) (*DeviceSearch, error) {
 // LastDeviceSearch returns the last run, and one that reads as never run before the first.
 func LastDeviceSearch(db *gorm.DB) (*DeviceSearch, error) {
 	return runRow(db, deviceSearchID)
+}
+
+// LastRunAndCheck returns what LastDeviceSearch and LastCheck do, read by one statement, so that the
+// two agree: a check that ends between two reads would be kept without being the run.
+func LastRunAndCheck(db *gorm.DB) (run, check *DeviceSearch, err error) {
+	var rows []DeviceSearch
+	err = ownStatement(db).Where("id IN ?", []int{deviceSearchID, lastCheckID}).Find(&rows).Error
+	run, check = &DeviceSearch{}, &DeviceSearch{}
+	for i := range rows {
+		switch rows[i].ID {
+		case deviceSearchID:
+			run = &rows[i]
+		case lastCheckID:
+			check = &rows[i]
+		}
+	}
+	return run, check, provider.SealOperationError(err)
 }
 
 // runRow reads one row, and gives an empty one where there is none.
