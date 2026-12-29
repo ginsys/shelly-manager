@@ -318,6 +318,25 @@ describe('the run', () => {
     expect(notice.value?.message).toContain(message)
   })
 
+  const LEFT_OUT = 'This device does not have this setting, so it was not sent: eco_mode. A newer firmware may ' +
+    'have it. Or take it out of the template or this device\'s own settings.'
+  it.each([
+    ['left a setting out', sent({ not_sent: { settings: ['eco_mode'] } }),
+      ` Lamp 1: Sent to the device. The other settings match. ${LEFT_OUT}`],
+    ['came with a warning', sent({ warnings: ['A reboot is still owed'] }), ` Lamp 1: ${SENT} A reboot is still owed`],
+    ['was sent without a remark', sent(), ''],
+  ])('names, after the page is left, a device whose send %s', async (_, result, line) => {
+    const first = deferred<ConfigApplyData>()
+    vi.mocked(applyDeviceConfigNew).mockReturnValueOnce(first.promise)
+    const page = await show([device(1)])
+    await send(page, 1)
+    page.unmount()
+    first.resolve(result)
+    await flushPromises()
+
+    expect(notice.value?.message).toBe(`1 of 1 sent and matching.${line}`)
+  })
+
   it('keeps the note of an earlier failed reading when the server refuses a send', async () => {
     const earlier = { busy: false, note: 'Read before the last send. Reading it again failed: no answer' }
     afterApply.value.set(1, { ...earlier })
