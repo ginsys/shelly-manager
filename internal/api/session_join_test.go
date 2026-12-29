@@ -21,6 +21,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/discovery"
 	"github.com/ginsys/shelly-manager/internal/gate"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/provisioning/named"
 	"github.com/ginsys/shelly-manager/internal/service"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
@@ -593,6 +594,91 @@ func TestSessionJoin_AfterAPutBackNothingIsSent(t *testing.T) {
 	assert.Equal(t, "a backup was put back since this setup, so nothing was sent: "+
 		"assign a template and send it from the page of the device", row.Reason)
 	assert.Empty(t, d.written())
+}
+
+// A server died between storing the template on the device and computing its settings: the one that takes
+// over sends the template's settings, not the old ones.
+func TestSessionJoin_ATakeOverComputesTheSettingsAgain(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	listed := addStandIn(t, s.h, d.address, standInMAC, "")
+	require.NoError(t, s.db.GetDB().Model(&database.Device{}).Where("id = ?", listed.ID).
+		Updates(map[string]any{"template_ids": "[" + s.template + "]", "last_seen": time.Now().Add(time.Hour)}).Error)
+	s.answers(d)
+	id := s.joins(database.SessionSending, 0) // its claim ran out
+
+	s.look()
+
+	assert.Equal(t, database.SessionConfigured, s.row(id).State, s.row(id).Reason)
+	assert.Equal(t, "made-up plug", d.name)
+	assert.Equal(t, joinLoginPassword, d.password)
+}
+
+// A setup whose task nobody ended is ended by the server. Where the task was silent for longer than a row may
+// wait, as after the server was off, nothing is looked for or sent until a person asks.
+func TestSessionJoin_ATaskFoundStale(t *testing.T) {
+	stale := func(t *testing.T, silent time.Duration) (*joinServer, *joinDevice, uint) {
+		t.Helper()
+		s := newJoinServer(t, joinTemplate)
+		d := newJoinDevice(t)
+		since := time.Now().Add(-silent)
+		require.NoError(t, s.db.GetDB().Create(&database.ProvisioningTask{TaskID: "made-up-task", Type: named.TaskType,
+			Status: "in_progress", AgentID: "made-up-agent", CreatedAt: since, UpdatedAt: since}).Error)
+		row := &database.ProvisioningSessionDevice{SessionID: s.session, Network: "shelly1-123456", MAC: standInMAC,
+			State: database.SessionSettingUp, TaskID: "made-up-task"}
+		require.NoError(t, s.db.GetDB().Create(row).Error)
+		return s, d, row.ID
+	}
+	t.Run("for longer than a row waits", func(t *testing.T) {
+		s, d, id := stale(t, 2*time.Hour)
+
+		s.look()
+
+		assert.Equal(t, database.SessionNotSeen, s.row(id).State)
+		assert.NotEmpty(t, s.row(id).Reason, "it can be set up again")
+		assert.Zero(t, s.searches.Load())
+		assert.Empty(t, d.written())
+
+		code, out := s.admin(http.MethodPost, sessionRoute+"/devices/"+strconv.Itoa(int(id))+"/look-again", "")
+		require.Equal(t, http.StatusOK, code, out)
+		s.look()
+		assert.Equal(t, int32(1), s.searches.Load())
+	})
+	t.Run("for less", func(t *testing.T) {
+		s, _, id := stale(t, 30*time.Minute)
+		before := time.Now()
+
+		s.look()
+
+		row := s.row(id)
+		assert.Equal(t, database.SessionNotKnown, row.State)
+		assert.GreaterOrEqual(t, row.JoinSince, before.UnixMilli(), "it waits from when it was ended")
+		assert.Equal(t, int32(1), s.searches.Load())
+	})
+}
+
+// Discovery stores a new device first and its model and generation in a second write: between the two there
+// is nothing to send to yet.
+func TestSessionJoin_ADeviceWithoutAReadingIsNotSentTo(t *testing.T) {
+	for name, mac := range map[string]string{"with its hardware address": standInMAC, "added by hand without one": ""} {
+		t.Run(name, func(t *testing.T) {
+			s := newJoinServer(t, joinTemplate)
+			d := newJoinDevice(t)
+			listed := addStandIn(t, s.h, d.address, mac, "")
+			require.NoError(t, s.db.GetDB().Model(&database.Device{}).Where("id = ?", listed.ID).
+				Updates(map[string]any{"settings": "{}", "last_seen": time.Now().Add(time.Hour)}).Error)
+			s.answers(d)
+			id := s.joins(database.SessionDone, 0)
+
+			s.look() // not yet found: searches, which fills it in
+			assert.Empty(t, d.written())
+			s.look()
+
+			row := s.row(id)
+			require.Equal(t, database.SessionConfigured, row.State, row.Reason)
+			assert.Equal(t, listed.ID, row.DeviceID)
+		})
+	}
 }
 
 // The server that claimed a device died: its claim runs out and another finishes.

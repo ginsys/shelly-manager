@@ -191,10 +191,13 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 	}
 	// No run is longer than named.RunLimit, so a task under way that did not change for twice that has nobody left
 	// to end it, whether its session still runs or not. A result that arrives late replaces this end.
-	var stale []string
+	var stale, silent []string // silent: not heard of for longer than a row may wait
 	for _, task := range tasks {
 		if !ended(task.Status) && now.Sub(task.UpdatedAt) >= 2*named.RunLimit {
 			stale = append(stale, task.TaskID)
+			if now.Sub(task.UpdatedAt) >= SessionJoinExpiry {
+				silent = append(silent, task.TaskID)
+			}
 		}
 	}
 	if len(stale) > 0 {
@@ -232,6 +235,10 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 		for i := range devices {
 			if task.TaskID != devices[i].TaskID || !devices[i].takeOutcome(task) {
 				continue
+			}
+			// As after the server was off: it is looked for only when a person asks.
+			if slices.Contains(silent, task.TaskID) && devices[i].JoinSince > 0 {
+				devices[i].State, devices[i].JoinSince = SessionNotSeen, 0
 			}
 			if err := tx.Save(&devices[i]).Error; err != nil {
 				return session, nil, err
