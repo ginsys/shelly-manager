@@ -536,7 +536,7 @@ connects to the host first, and it fails with the connection error when they are
 | POST | `/api/v1/discover` | Discover devices on network. A device that asks for a login and has none stored is tried with the request's login and then the base template's, or the configured one where no base template holds a login. `GET` on the same path names that template in `base_login_template` | `{network, username, password}` |
 | GET | `/api/v1/provisioning/status` | Get provisioning status | - |
 | POST | `/api/v1/provisioning/provision` | Provision discovered devices | Device list |
-| GET | `/api/v1/provisioning/session` | Read the running session or the last one, or `null` (admin key) | - |
+| GET | `/api/v1/provisioning/session` | Read the running session or the last one, or `null`, and in `devicesSetUp` the devices that sessions set up (admin key) | - |
 | POST | `/api/v1/provisioning/session` | Start a session (admin key; `201`, `400` with the reason it cannot start, `409` while one runs) | `{templateId}`, or nothing for the base template |
 | POST | `/api/v1/provisioning/session/stop` | Stop the session (admin key; `409` when none runs) | - |
 | POST | `/api/v1/provisioning/session/devices/{id}/set-up-again` | Set up a failed, not known or already listed device again, or a not seen one whose setup was not known to have worked (admin key; `409` otherwise) | - |

@@ -103,6 +103,8 @@
         </table>
       </template>
     </template>
+
+    <DevicesSetUp v-if="answer?.devicesSetUp?.length" :devices="answer.devicesSetUp" @saved="named" @refused="read" />
   </section>
 </template>
 
@@ -118,6 +120,8 @@ import {
   type SessionDevice,
   type SessionDeviceState,
 } from '@/api/session'
+import type { Device } from '@/api/types'
+import DevicesSetUp from './DevicesSetUp.vue'
 import { listTemplates, type ConfigTemplate } from '@/api/templates'
 import { errorEnvelopeDetails, errorEnvelopeMessage } from '@/api/errorBody'
 import { useLateFailure } from '@/composables/useNotice'
@@ -253,6 +257,14 @@ const start = () => press('Start session', () => startSession(templateId.value!)
 const stop = () => press('Stop session', stopSession)
 const retry = (id: number) => press('Set up again', () => setUpAgain(id))
 const search = (id: number) => press('Look again', () => lookAgain(id))
+
+// A name was saved: it is shown at once, and an answer under way, which has the old one, is dropped.
+function named(saved: Device) {
+  const row = answer.value?.devicesSetUp?.find((d) => d.deviceId === saved.id)
+  if (row) Object.assign(row, { name: saved.name, updatedAt: saved.updated_at })
+  reads++
+  void read()
+}
 
 // A hidden page reads nothing (see read); on return it reads at once.
 function visibilityChanged() {

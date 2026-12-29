@@ -223,7 +223,12 @@ func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request,
 		h.writeProvisionerError(w, r, err)
 		return
 	}
-	answer := map[string]interface{}{"session": nil}
+	setUp, err := h.provisionerStore().SetUpDevices(r.Context())
+	if err != nil {
+		h.writeProvisionerError(w, r, err)
+		return
+	}
+	answer := map[string]interface{}{"session": nil, "devicesSetUp": setUp}
 	if refusal := h.noSessionHere(); refusal != "" {
 		answer["cannotStart"] = refusal
 	}

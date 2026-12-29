@@ -172,7 +172,7 @@ from one.
 | Waiting for it on your network | The device took the Wi-Fi settings. The server waits to see it. |
 | Sending the settings | It was seen, and gets the settings of the template. |
 | Configured | The settings were sent and read back. **Open device** goes to its page. |
-| Some settings did not arrive | The reason is beside it. Send them from the page of the device; **Open device** goes there. |
+| Some settings did not arrive | The reason is beside it. Send them from the page of the device. **Open device** goes there; a setup that a newer one replaced has no such link. |
 | Not seen on your network | Not found within 5 minutes. Check the Wi-Fi password, and that the server can reach that network. **Look again** searches once more, also after the session ended. Where the setup was not known to have worked, **Try again** runs it once more while the session runs. |
 | Failed | The reason is beside it. |
 | Not known | The device may have the settings and have left its own network: **look on your home network first**. |
@@ -187,6 +187,12 @@ last. It does not send the Wi-Fi the device has just joined. A device reads **Co
 were read back from it. A device that was in the list already keeps its own templates, and they win over the
 session's. Where you set a device up again, only the newest setup sends to it. With `discovery.automatic: false`
 the server searches for nothing: search on the Devices page within 5 minutes.
+
+**Name the new devices** under **Devices set up lately**, on the same page. It lists the devices that the server
+found after their setup, of this session and of earlier ones, the newest setup first. Type a name and press
+**Save** or Enter. The name is kept in Shelly Manager; the device and its host name stay as they are. A device that
+was not seen is not listed until **Look again** finds it. A session that ended 30 days ago is removed, and its
+devices leave this list with it; the last session is kept.
 
 The page does not do these; a task for one device through the [API](../api/api-overview.md) does
 (`POST /api/v1/provisioning/tasks`, type `provision_named_device`): an open Wi-Fi network, and one chosen device

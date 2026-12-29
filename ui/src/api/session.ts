@@ -39,7 +39,20 @@ export interface ProvisioningSession {
   devices: SessionDevice[]
 }
 
+// A device of the list that a session set up.
+export interface SetUpDevice {
+  deviceId: number
+  name: string
+  hostname: string
+  model: string
+  state: 'configured' | 'partly'
+  // The version of the record that a new name is saved over.
+  updatedAt: string
+}
+
 export interface SessionAnswer {
+  // Absent from a server that is older than the page.
+  devicesSetUp?: SetUpDevice[]
   // The running session, else the last one, else null.
   session: ProvisioningSession | null
   // Why no session can work on this server.
