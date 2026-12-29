@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gorilla/mux"
 
@@ -85,8 +86,17 @@ func (h *Handler) sessionTemplate(id uint) (database.SessionTemplate, error) {
 		out.LoginUser, out.LoginPassword = *config.Auth.Username, *config.Auth.Password
 	}
 	// The rule of a task for one device, and here the network is never open.
-	if out.Password == "" || taskRefusal(provisioning.TaskNamedDevice, out.WiFi,
-		map[string]interface{}{provisioning.TaskDeviceSSID: "-", "password": out.Password}) != "" {
+	refusal := taskRefusal(provisioning.TaskNamedDevice, out.WiFi,
+		map[string]interface{}{provisioning.TaskDeviceSSID: "-", "password": out.Password})
+	switch length := utf8.RuneCountInString(out.Password); {
+	case out.WiFi == "" || out.Password == "":
+		out.Refusal = "The template has no Wi-Fi name and password."
+	case refusal == "":
+	case length < 8 || length > 63:
+		out.Refusal = "The Wi-Fi password of the template must be 8 to 63 characters long."
+	case len(out.WiFi) > 32:
+		out.Refusal = "The Wi-Fi network name of the template must be 1 to 32 bytes long."
+	default:
 		out.Refusal = "The template has no Wi-Fi name and password."
 	}
 	return out, nil
@@ -303,7 +313,8 @@ func (h *Handler) sessionWarnings(ctx context.Context, session *database.Provisi
 	if session.ScanProblem != "" {
 		warnings = append(warnings, "The agent cannot scan: "+session.ScanProblem)
 	}
-	if session.WiFiMissed >= wifiMissesToWarn {
+	// The agent reports no name with a space at an end, so its scans say nothing about such a name.
+	if session.WiFiMissed >= wifiMissesToWarn && strings.TrimSpace(session.WiFiName) == session.WiFiName {
 		warnings = append(warnings, "The agent does not see the Wi-Fi of the template. A hidden network is not seen either.")
 	}
 	return warnings

@@ -1,13 +1,18 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/database"
 )
 
 // ginsys/shelly-manager#1121: what keeps a session from starting.
@@ -104,6 +109,12 @@ func TestSessionStart_Refusals(t *testing.T) {
 		refused(`{"templateId":`+b.adminTemplate("one", "device_type", wifiConfig)+`}`, "It is made for one model.")
 		refused(`{"templateId":`+b.adminTemplate("quiet", "global", `{"cloud":{"enable":false}}`)+`}`,
 			"The template has no Wi-Fi name and password.")
+		refused(`{"templateId":`+b.adminTemplate("short", "global", `{"wifi":{"ssid":"HomeNet","password":"short"}}`)+`}`,
+			"The Wi-Fi password of the template must be 8 to 63 characters long.")
+		// A template counts the characters of a name, and a network counts its bytes.
+		refused(`{"templateId":`+b.adminTemplate("long", "global",
+			`{"wifi":{"ssid":"`+strings.Repeat("é", 17)+`","password":"made-up-password"}}`)+`}`,
+			"The Wi-Fi network name of the template must be 1 to 32 bytes long.")
 
 		base := b.adminTemplate("all", "global", wifiConfig)
 		code, out := b.admin(http.MethodPut, templatesPath+"/"+base+"/base", "")
@@ -127,6 +138,16 @@ func TestSessionStart_Refusals(t *testing.T) {
 		assert.Equal(t, http.StatusConflict, code, out)
 		assert.Contains(t, out, "No session is running.")
 	})
+}
+
+// The agent does not report a name with a space at an end, so its scans say nothing about one.
+func TestSessionWarnings_AWiFiNameWithASpaceAtAnEnd(t *testing.T) {
+	b := newSessionHarness(t, nil)
+	session := &database.ProvisioningSession{WiFiName: "HomeNet", WiFiMissed: wifiMissesToWarn}
+	const missed = "The agent does not see the Wi-Fi of the template. A hidden network is not seen either."
+	assert.Contains(t, b.h.sessionWarnings(context.Background(), session, time.Now()), missed)
+	session.WiFiName = "HomeNet "
+	assert.NotContains(t, b.h.sessionWarnings(context.Background(), session, time.Now()), missed)
 }
 
 // A server on the same database that has no agent key asks no token of a poll, so its poll gets no session work.

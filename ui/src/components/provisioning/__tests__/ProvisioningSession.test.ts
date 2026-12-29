@@ -157,6 +157,20 @@ describe('before a session', () => {
     expect(button(w, 'Start session')).toBeUndefined()
   })
 
+  it('does not put the answer of a press over a read made since', async () => {
+    let done: (a: SessionAnswer) => void = () => {}
+    vi.mocked(stopSession).mockImplementation(() => new Promise((resolve) => { done = resolve }))
+    const w = await show({ session: session() })
+    await button(w, 'Stop session')!.trigger('click')
+    vi.mocked(getSession).mockResolvedValue({ session: session({ templateName: 'newer' }) })
+    setVisibility('visible')
+    await flushPromises()
+    vi.mocked(getSession).mockRejectedValue(new Error('refused'))
+    done({ session: session({ templateName: 'older' }) })
+    await flushPromises()
+    expect(w.text()).toContain('Template: newer')
+  })
+
   it('keeps the newer list of templates when an older read ends late', async () => {
     const list = (ssid: string) => [template(7, 'all', { base_template: true, config: { wifi: { ssid } } })]
     let late: (v: any) => void = () => {}

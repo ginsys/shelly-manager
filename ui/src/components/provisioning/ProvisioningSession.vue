@@ -186,6 +186,8 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let gone = false
 // Only the answer of the latest read counts.
 let reads = 0
+// The latest read that has answered.
+let answered = 0
 let templateReads = 0
 // The server's request limit refused a read: none is made before this time.
 let notBefore = 0
@@ -203,6 +205,7 @@ async function read() {
   try {
     const next = await getSession()
     if (gone || mine !== reads) return
+    answered = mine
     answer.value = next
     unread.value = false
   } catch (e) {
@@ -233,10 +236,12 @@ async function press(action: string, send: () => Promise<SessionAnswer>) {
   if (busy.value) return
   busy.value = true
   actionError.value = ''
+  const before = reads
   try {
     const next = await send()
+    // A read made since the press is as new as its answer or newer.
+    if (answered <= before) answer.value = next
     reads++
-    answer.value = next
     unread.value = false
     notBefore = 0
   } catch (e) {
