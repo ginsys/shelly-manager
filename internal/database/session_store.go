@@ -33,8 +33,10 @@ const (
 	// sessionIdleLimit ends a session in which nothing happened for this long: no new device, no setup that
 	// ended, no press of a person on a device. A device that only waits does not keep it alive.
 	sessionIdleLimit = 30 * time.Minute
-	// sessionPollSeconds is how soon the agent of a session asks again.
-	sessionPollSeconds = 5
+	// How soon the agent of a session asks again, after a device and after a scan. A scan is two requests, and
+	// an agent that may share its address with the web page stays well under the server's limit of an hour.
+	sessionPollSeconds     = 5
+	sessionScanPollSeconds = 15
 	// maxScannedDevices bounds what one scan may add.
 	maxScannedDevices = 64
 	// maxTriedNames bounds the names one scan tries to add, refused ones included.
@@ -213,7 +215,7 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 		}
 	}
 	// When the last setup ended. One that ended after the session was due to end does not bring it back: an
-	// agent that returns hours later finds it over.
+	// agent that returns hours later finds it over. What the time rule just ended is no activity.
 	last := session.LastActivityAt
 	slices.SortFunc(tasks, func(a, b ProvisioningTask) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
 	for _, task := range tasks {
@@ -224,7 +226,8 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 			if err := tx.Save(&devices[i]).Error; err != nil {
 				return session, nil, err
 			}
-			if task.UpdatedAt.After(last) && task.UpdatedAt.Sub(last) < sessionIdleLimit {
+			if !slices.Contains(stale, task.TaskID) && task.UpdatedAt.After(last) &&
+				task.UpdatedAt.Sub(last) < sessionIdleLimit {
 				last = task.UpdatedAt
 			}
 		}
@@ -245,12 +248,13 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 	return session, devices, nil
 }
 
-// takeOutcome gives an open row the end of its task, and says whether the task has one. A row whose end nobody
-// saw still takes a result that arrives late.
+// takeOutcome gives an open row the end of its task, and says whether that changed the row. A row whose end
+// nobody saw still takes a result that arrives late.
 func (d *ProvisioningSessionDevice) takeOutcome(task ProvisioningTask) bool {
 	if d.State != SessionSettingUp && d.State != SessionNotKnown {
 		return false
 	}
+	was := *d
 	switch task.Status {
 	case "completed":
 		d.State, d.Reason = SessionDone, ""
@@ -261,10 +265,8 @@ func (d *ProvisioningSessionDevice) takeOutcome(task ProvisioningTask) bool {
 			reason, _ := task.Config["_error"].(string)
 			d.State, d.Reason = SessionFailed, reason
 		}
-	default:
-		return false
 	}
-	return true
+	return *d != was
 }
 
 func endSession(tx *gorm.DB, session *ProvisioningSession, reason string, now time.Time) error {
@@ -351,7 +353,7 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 		devices[i].State, devices[i].TaskID = SessionSettingUp, task.TaskID
 		return task, &named.SessionWork{PollAfterSeconds: sessionPollSeconds}, tx.Save(&devices[i]).Error
 	}
-	return nil, &named.SessionWork{Scan: true, WiFi: t.WiFi, PollAfterSeconds: sessionPollSeconds}, nil
+	return nil, &named.SessionWork{Scan: true, WiFi: t.WiFi, PollAfterSeconds: sessionScanPollSeconds}, nil
 }
 
 // takeSessionReport keeps what a device of a session says it is. A device the list holds is not written to: its

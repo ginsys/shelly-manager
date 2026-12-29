@@ -819,6 +819,116 @@ func TestProvisioningSessionProviders_TwoPolls(t *testing.T) {
 	}
 }
 
+// A task somebody set to running ends with its agent like any task under way, and loses its password.
+func checkARunningTaskEnds(t *testing.T, target upgradeTarget) {
+	for name, end := range map[string]func(*sessionBench){
+		"time rule":       func(b *sessionBench) { b.now = b.now.Add(2 * named.RunLimit); b.read() },
+		"restarted agent": func(b *sessionBench) { b.poll("a") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newSessionBench(t, target)
+			task := b.inWork()
+			b.status("a", task, "running")
+
+			end(b)
+
+			b.endedWithoutPassword(task)
+		})
+	}
+}
+
+// What the time rule ends is not activity: the session ends 30 minutes after the last thing that happened.
+func checkATimeRuleEndIsNoActivity(t *testing.T, target upgradeTarget) {
+	b := newSessionBench(t, target)
+	b.inWork()
+	b.now = b.now.Add(2 * named.RunLimit)
+	_, states := b.read()
+	require.Equal(t, SessionNotKnown, states["shelly-1"], "control: the rule ended it")
+
+	b.now = b.now.Add(sessionIdleLimit - 2*named.RunLimit)
+	session, _ := b.read()
+
+	assert.Nil(t, session.Running)
+}
+
+// A real result that replaces "not known" is news: it counts from the time it came.
+func checkALateRealResultIsActivity(t *testing.T, target upgradeTarget) {
+	b := newSessionBench(t, target)
+	task := b.inWork()
+	b.now = b.now.Add(2 * named.RunLimit)
+	b.read()
+	b.now = b.now.Add(15 * time.Minute)
+	b.status("a", task, "completed")
+	b.read()
+
+	b.now = b.now.Add(sessionIdleLimit - time.Second)
+	session, states := b.read()
+	assert.NotNil(t, session.Running)
+	assert.Equal(t, SessionDone, states["shelly-1"])
+}
+
+// A result an agent sends again keeps the time of the first one; another result takes the present time.
+func checkAResultSentAgainKeepsItsTime(t *testing.T, target upgradeTarget) {
+	b := newSessionBench(t, target)
+	task := b.inWork()
+	send := func(message string) time.Time {
+		t.Helper()
+		_, err := b.store.UpdateTaskStatus(context.Background(), b.actor("a"), task.TaskID, "completed",
+			map[string]interface{}{"_result": map[string]interface{}{"message": message}}, b.now)
+		require.NoError(t, err)
+		got, err := b.store.GetTask(context.Background(), task.TaskID)
+		require.NoError(t, err)
+		return got.UpdatedAt
+	}
+	first := b.now
+	send("sent")
+
+	b.now = b.now.Add(5 * time.Minute)
+	assert.WithinDuration(t, first, send("sent"), time.Second, "the same result")
+	assert.WithinDuration(t, b.now, send("other"), time.Second, "another result")
+}
+
+func TestProvisioningSession_ATaskSetToRunningEndsToo(t *testing.T) {
+	checkARunningTaskEnds(t, sqliteUpgradeTargets()[0])
+}
+
+func TestProvisioningSession_ATimeRuleEndIsNoActivity(t *testing.T) {
+	checkATimeRuleEndIsNoActivity(t, sqliteUpgradeTargets()[0])
+}
+
+func TestProvisioningSession_ALateRealResultIsActivity(t *testing.T) {
+	checkALateRealResultIsActivity(t, sqliteUpgradeTargets()[0])
+}
+
+func TestProvisioningSession_AResultSentAgainKeepsItsTime(t *testing.T) {
+	checkAResultSentAgainKeepsItsTime(t, sqliteUpgradeTargets()[0])
+}
+
+func TestProvisioningSessionProviders_Ends(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		t.Run(target.name, func(t *testing.T) {
+			checkARunningTaskEnds(t, target)
+			checkATimeRuleEndIsNoActivity(t, target)
+			checkALateRealResultIsActivity(t, target)
+			checkAResultSentAgainKeepsItsTime(t, target)
+		})
+	}
+}
+
+// After a scan the agent waits longer than after a device, so its requests stay under the server's limit.
+func TestProvisioningSession_AnAgentScansLessOftenThanItSetsUp(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.register("a")
+	b.start()
+	_, work := b.poll("a")
+	require.True(t, work.Scan)
+	assert.Equal(t, 15, work.PollAfterSeconds)
+	b.scan("a", "shelly-1")
+	_, work = b.poll("a")
+	require.False(t, work.Scan)
+	assert.Equal(t, 5, work.PollAfterSeconds)
+}
+
 // A database from before the step gets the two tables.
 func checkProvisioningSessionStep(t *testing.T, targets []upgradeTarget) {
 	for _, target := range targets {

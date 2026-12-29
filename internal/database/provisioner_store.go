@@ -407,7 +407,7 @@ func endLeftTasks(tx *gorm.DB, agentID string, now time.Time) error {
 func endNamedTasks(tx *gorm.DB, now time.Time, condition string, value any) error {
 	underWay := func(q *gorm.DB) *gorm.DB {
 		return q.Where(condition, value).Where("type = ? AND status IN ?", named.TaskType,
-			[]string{"assigned", "in_progress"})
+			[]string{"assigned", "in_progress", "running"})
 	}
 	// A plain read first, then a lock by id: on MySQL a locking read that finds nothing holds the gap a new
 	// task goes into, and two polls deadlock. The lock asks again, as a task may have ended in between.
@@ -483,6 +483,7 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 		}
 		// The token and not Privileged says that an agent reports: with no admin key every caller is privileged.
 		byAgent := actor.TokenHash != ""
+		was, wasConfig := task.Status, configText(task)
 		switch {
 		// An agent's report of a run under way may arrive after the run's result. It opens nothing again and
 		// replaces no late result of a canceled task, which keeps an agent's "pending" as one.
@@ -530,11 +531,20 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 		if !taskCanRun(task.Status) {
 			removeSecrets(&task)
 		}
-		task.UpdatedAt = now
+		// A result an agent sends again is no news: the task keeps the time of the first one.
+		if !byAgent || !ended(was) || task.Status != was || configText(task) != wasConfig {
+			task.UpdatedAt = now
+		}
 		// UpdateColumns: Updates would replace the caller's time with its own.
 		return tx.Model(&task).Select("Status", "Config", "UpdatedAt").UpdateColumns(&task).Error
 	})
 	return task, err
+}
+
+// configText is the config of a task in one comparable form.
+func configText(task ProvisioningTask) string {
+	raw, _ := json.Marshal(task.Config) // it was read from JSON or checked as such
+	return string(raw)
 }
 
 // dropOutcome removes the result and error of an earlier status from a task in memory.

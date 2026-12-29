@@ -186,7 +186,7 @@ A task that you cancel stays canceled. An agent that already has it finishes its
 shown in the task's result.
 
 **During a session.** A session, which today only the API starts, sets up every new device without a task per
-device from you. While it runs, the agent looks for new devices when it has nothing else to do, about every 5
+device from you. While it runs, the agent looks for new devices when it has nothing else to do, about every 15
 seconds, and sets them up one at a time: it gives each the Wi-Fi of the session's template, and no name or login.
 It looks only, and writes to no device, when the device is already in your device list. A device that failed or
 reads "Not known" is left alone until you ask to set it up again. An agent from before sessions gets no work from

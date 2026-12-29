@@ -288,6 +288,11 @@ func (h *Handler) ReportSessionScan(w http.ResponseWriter, r *http.Request) {
 	}
 	skipped, err := h.provisionerStore().ReportScan(r.Context(), h.provisionerActor(r), mux.Vars(r)["id"], report,
 		time.Now())
+	if errors.Is(err, database.ErrForbidden) {
+		h.responseWriter().WriteError(w, r, http.StatusForbidden, apiresp.ErrCodeForbidden,
+			"This report needs the agent's own current token.", nil)
+		return
+	}
 	if err != nil {
 		h.writeProvisionerError(w, r, err)
 		return

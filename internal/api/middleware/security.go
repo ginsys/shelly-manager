@@ -70,6 +70,7 @@ func DefaultSecurityConfig() *SecurityConfig {
 		RateLimitByPath: map[string]int{
 			"/api/v1/devices/{id}/control": 100, // device control endpoints
 			"/api/v1/provisioning":         50,  // provisioning endpoints
+			"/api/v1/provisioning/session": 600, // the web page reads the session every 10 seconds
 			"/api/v1/config/bulk":          20,  // bulk operations
 		},
 		MaxRequestSize:     10 * 1024 * 1024, // 10MB

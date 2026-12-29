@@ -196,6 +196,39 @@ func TestSession_ItsTaskIsNotSetBackToPending(t *testing.T) {
 	assert.Contains(t, out, "set the device up again from the session")
 }
 
+// A scan report without the agent's own current token says so, also with the admin key.
+func TestSession_AScanReportNeedsTheAgentsOwnToken(t *testing.T) {
+	b := newSessionHarness(t, nil)
+	w := call(b.router, http.MethodPost, "/api/v1/provisioner/agents/register",
+		`{"id":"agent-1","hostname":"h","capabilities":["report-device-first","provisioning-session"]}`,
+		map[string]string{"Content-Type": "application/json", "User-Agent": "made-up-agent", "X-API-Key": "agent-secret"})
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+
+	w = call(b.router, http.MethodPost, "/api/v1/provisioner/agents/agent-1/session-scan", `{"devices":[]}`,
+		map[string]string{"Content-Type": "application/json", "User-Agent": "made-up-agent",
+			"Authorization": "Bearer admin-secret", "X-Agent-Token": "a-token-from-before"})
+
+	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "This report needs the agent's own current token.")
+}
+
+// The page reads the session again and again, so its routes have a limit of their own and a press still works.
+func TestSession_TheLimitsLetThePageRead(t *testing.T) {
+	t.Setenv(testModeEnv, "")
+	b := newSessionHarness(t, nil)
+	code, out := b.admin(http.MethodPost, sessionRoute,
+		`{"templateId":`+b.adminTemplate("all", "global", wifiConfig)+`}`)
+	require.Equal(t, http.StatusCreated, code, out)
+
+	for read := 1; read <= 60; read++ {
+		code, out = b.admin(http.MethodGet, sessionRoute, "")
+		require.Equal(t, http.StatusOK, code, "read %d: %s", read, out)
+	}
+
+	code, out = b.admin(http.MethodPost, sessionRoute+"/stop", "")
+	assert.Equal(t, http.StatusOK, code, out)
+}
+
 func TestSession_NeedsTheAdminKey(t *testing.T) {
 	b := newSessionHarness(t, nil)
 	for _, route := range []struct{ method, path string }{
