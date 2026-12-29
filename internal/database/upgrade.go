@@ -78,7 +78,10 @@ var upgradeSteps = func() []upgradeStep {
 		// limit it always had.
 		{number: 12, name: "devices without an address", run: storeNoAddressAsNull},
 		// needs stays 0: an older server leaves the columns alone.
-		{number: 13, name: "devices that joined", run: createProvisioningSessions},
+		{number: 13, name: "devices that joined", run: createProvisioningSessions, adds: []string{
+			"provisioning_session_devices.join_since", "provisioning_session_devices.claim",
+			"provisioning_session_devices.claimed_at", "provisioning_session_devices.device_id",
+		}},
 	}
 }
 
