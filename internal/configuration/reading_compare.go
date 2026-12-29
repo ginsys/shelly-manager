@@ -168,7 +168,25 @@ type SettingsCheck struct {
 // is stored, except where its saved settings cannot be read: that entry says why, reading or not.
 // It contacts no device, stores nothing and reads the stored readings once.
 func (s *Service) CheckKeptReadings(devices []ListedDevice) (map[uint]*SettingsCheck, error) {
-	checks := map[uint]*SettingsCheck{}
+	applied := slices.DeleteFunc(slices.Clone(devices), func(d ListedDevice) bool { return !d.ConfigApplied })
+	compared, err := s.compareListed(applied)
+	if err != nil {
+		return nil, err
+	}
+	checks := make(map[uint]*SettingsCheck, len(compared))
+	for id, c := range compared {
+		checks[id] = &SettingsCheck{ReadAt: c.ReadAt, Differs: c.Differs, Reason: c.Reason}
+	}
+	return checks, nil
+}
+
+// compareListed compares the devices that have saved settings with their stored readings, which it
+// reads once. An applied device counts a reading only when it was made after its last send; a device
+// that waits for a send counts any reading. A device has no entry where no reading counts, except
+// where its saved settings cannot be read: that entry says why. The number of differences of the
+// device list and of the page of differences both come from here.
+func (s *Service) compareListed(devices []ListedDevice) (map[uint]*KeptComparison, error) {
+	compared := map[uint]*KeptComparison{}
 	type pending struct {
 		device  ListedDevice
 		desired *DeviceConfiguration
@@ -176,7 +194,7 @@ func (s *Service) CheckKeptReadings(devices []ListedDevice) (map[uint]*SettingsC
 	var waiting []pending
 	var ids []uint
 	for _, device := range devices {
-		if !device.ConfigApplied || !hasDesiredConfig(device.DesiredConfig) {
+		if !hasDesiredConfig(device.DesiredConfig) {
 			continue
 		}
 		desired, err := parseComparableDesiredConfig(device.DesiredConfig)
@@ -186,17 +204,17 @@ func (s *Service) CheckKeptReadings(devices []ListedDevice) (map[uint]*SettingsC
 		}
 		if err != nil {
 			s.logNotCompared(device.ID, err)
-			checks[device.ID] = &SettingsCheck{Reason: reasonDesired}
+			compared[device.ID] = &KeptComparison{Reason: reasonDesired}
 			continue
 		}
-		if device.SettingsSentAt == nil {
+		if device.ConfigApplied && device.SettingsSentAt == nil {
 			continue
 		}
 		waiting = append(waiting, pending{device, desired})
 		ids = append(ids, device.ID)
 	}
 	if len(waiting) == 0 {
-		return checks, nil
+		return compared, nil
 	}
 
 	var rows []DeviceConfig
@@ -212,19 +230,20 @@ func (s *Service) CheckKeptReadings(devices []ListedDevice) (map[uint]*SettingsC
 	}
 	for _, p := range waiting {
 		row, ok := stored[p.device.ID]
-		if !ok || row.SyncStatus != "synced" || row.LastSynced == nil || !row.LastSynced.After(*p.device.SettingsSentAt) {
+		if !ok || row.SyncStatus != "synced" || row.LastSynced == nil ||
+			p.device.ConfigApplied && !row.LastSynced.After(*p.device.SettingsSentAt) {
 			continue
 		}
-		answer := &KeptComparison{}
+		answer := &KeptComparison{ReadAt: row.LastSynced}
 		s.compareStored(answer, p.device.ID, p.desired, nil, row.Config, DeviceModel(p.device.Settings, p.device.Type))
 		// Without a difference the list says "In sync", which needs one setting found equal.
 		if answer.Reason == "" && answer.Differs == 0 &&
 			!slices.ContainsFunc(answer.Lines, func(line ComparisonLine) bool { return line.State == LineSame }) {
 			answer.Reason = reasonNothingCompared
 		}
-		checks[p.device.ID] = &SettingsCheck{ReadAt: row.LastSynced, Differs: answer.Differs, Reason: answer.Reason}
+		compared[p.device.ID] = answer
 	}
-	return checks, nil
+	return compared, nil
 }
 
 // ReadingTimes gives, for each of the devices that has a stored reading, when it was read.

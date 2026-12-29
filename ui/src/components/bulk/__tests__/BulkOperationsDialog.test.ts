@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import BulkOperationsDialog from '../BulkOperationsDialog.vue'
-import { bulkImport, bulkDriftDetect, bulkDownload } from '@/api/bulk'
+import { bulkImport, bulkDriftDetectEnhanced, bulkDownload } from '@/api/bulk'
 import { applyRunning, bulkApply, NothingWrittenError, OUTCOME_UNKNOWN } from '@/api/bulkApply'
 
 vi.mock('@/api/bulkApply', async (importOriginal) => {
@@ -14,7 +14,6 @@ vi.mock('@/api/bulk', async (importOriginal) => {
   return {
     ...actual,
     bulkImport: vi.fn(),
-    bulkDriftDetect: vi.fn(),
     bulkDriftDetectEnhanced: vi.fn(),
     bulkDownload: vi.fn()
   }
@@ -75,6 +74,13 @@ describe('BulkOperationsDialog', () => {
     expect(wrapper.text()).toContain('2 device(s) selected')
   })
 
+  // ginsys/shelly-manager#1112: the page of the settings that differ took the place of Drift Detection.
+  it('offers four operations, and no Drift Detection', () => {
+    const offered = open().findAll('[data-testid^="bulk-op-"]').map((card) => card.attributes('data-testid'))
+
+    expect(offered).toEqual(['bulk-op-import', 'bulk-op-drift-enhanced', 'bulk-op-download', 'bulk-op-apply'])
+  })
+
   it('asks the page to drop a device when its remove control is pressed', async () => {
     const wrapper = open()
 
@@ -113,10 +119,10 @@ describe('BulkOperationsDialog', () => {
   })
 
   it('shows a refused request as an error in the dialog and raises no browser alert', async () => {
-    vi.mocked(bulkDriftDetect).mockRejectedValue(new Error('device_ids is required'))
+    vi.mocked(bulkDriftDetectEnhanced).mockRejectedValue(new Error('device_ids is required'))
     const wrapper = open()
 
-    await byId(wrapper, 'bulk-op-drift').trigger('click')
+    await byId(wrapper, 'bulk-op-drift-enhanced').trigger('click')
     await byId(wrapper, 'bulk-submit').trigger('submit')
     await flushPromises()
 
@@ -170,7 +176,6 @@ describe('BulkOperationsDialog', () => {
 
     expect(byId(wrapper, 'bulk-empty').exists()).toBe(true)
     expect(byId(wrapper, 'bulk-op-import').attributes('disabled')).toBeDefined()
-    expect(byId(wrapper, 'bulk-op-drift').attributes('disabled')).toBeDefined()
     expect(byId(wrapper, 'bulk-op-drift-enhanced').attributes('disabled')).toBeDefined()
     expect(byId(wrapper, 'bulk-op-download').attributes('disabled')).toBeDefined()
     expect(byId(wrapper, 'bulk-op-apply').attributes('disabled')).toBeDefined()
@@ -199,7 +204,7 @@ describe('BulkOperationsDialog', () => {
 
     await byId(wrapper, 'bulk-close').trigger('click')
     await wrapper.setProps({ selectedDevices: [picked[1]] })
-    await byId(wrapper, 'bulk-op-drift').trigger('click')
+    await byId(wrapper, 'bulk-op-drift-enhanced').trigger('click')
     answer(importAnswer)
     await flushPromises()
 
@@ -212,7 +217,6 @@ describe('BulkOperationsDialog', () => {
   describe('while the page checks the selection', () => {
     const cards = [
       'bulk-op-import',
-      'bulk-op-drift',
       'bulk-op-drift-enhanced',
       'bulk-op-download',
       'bulk-op-apply'

@@ -61,6 +61,8 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	// Device routes
 	api.HandleFunc("/devices", admin(handler.GetDevices)).Methods("GET")
 	api.HandleFunc("/devices", admin(handler.AddDevice)).Methods("POST")
+	// Before the route of one device, which would take the word for an id.
+	api.HandleFunc("/devices/differences", admin(handler.GetDeviceDifferences)).Methods("GET")
 	api.HandleFunc("/devices/{id}", admin(handler.GetDevice)).Methods("GET")
 	api.HandleFunc("/devices/{id}", admin(handler.UpdateDevice)).Methods("PUT")
 	api.HandleFunc("/devices/{id}", admin(handler.DeleteDevice)).Methods("DELETE")

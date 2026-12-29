@@ -287,6 +287,24 @@ export function tableGroups(
   return result
 }
 
+// The settings that differ, each under its group's name and its own.
+export const differingRows = (schema: ConfigSchema | null, comparison: KeptComparison | null): TableRow[] =>
+  tableGroups(schema, comparison).flatMap((group) => group.rows.filter((row) => row.state === 'differs')
+    .map((row) => ({ ...row, name: `${group.title} › ${row.name}` })))
+
+// What a line of the table says is set here, and what it says of the device.
+export const setText = (row: TableRow): string => (row.line?.secret ? 'Set' : valueText(row.line?.set))
+
+// unread: the device has no reading.
+export function deviceText(row: TableRow, unread = false): string {
+  if (isPassword(row.line)) return 'The device never shows it'
+  if (row.line?.why === 'not_on_device') return 'Not on the device'
+  if (row.line?.why === 'not_in_reading') return 'Not in the reading'
+  if (isNotSent(row)) return 'Not on this device'
+  if (unread) return 'Not read yet'
+  return valueText(row.line?.device)
+}
+
 // The limit that apply puts on each channel without one of its own: the model-wide one, on a Shelly 2.5
 // in relay mode (comparableChannelMaxPower), where the server compares no model-wide value.
 export function allChannelsLimit(

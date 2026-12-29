@@ -1682,6 +1682,81 @@ paths:
         '400':
           description: VALIDATION_FAILED, for example when ip is not a device address
 
+  /api/v1/devices/differences:
+    get:
+      tags: [Devices]
+      summary: List the settings that differ
+      description: >-
+        The drifted devices and those that wait for a send, each with the lines of its comparison
+        that differ. It reads the stored readings and contacts no device.
+      operationId: listDeviceDifferences
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: The devices, and the schemas that name their settings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          devices:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: integer
+                                name:
+                                  type: string
+                                kind:
+                                  type: string
+                                  enum: [drifted, not_sent]
+                                read_at:
+                                  type: string
+                                  format: date-time
+                                  nullable: true
+                                  description: >-
+                                    When the compared read of the device began. null where no
+                                    reading is compared.
+                                before_send:
+                                  type: boolean
+                                  description: Present where the reading is not newer than the last send.
+                                reason:
+                                  type: string
+                                  description: >-
+                                    Present where nothing was compared: a fixed sentence that says
+                                    why.
+                                differs:
+                                  type: integer
+                                lines:
+                                  type: array
+                                  description: >-
+                                    The lines that differ, as in the comparison of
+                                    GET /api/v1/devices/{id}/desired-config.
+                                  items:
+                                    type: object
+                                schema:
+                                  type: string
+                                  description: The key of this device's schema in schemas.
+                              required: [id, name, kind, read_at, differs, lines, schema]
+                          schemas:
+                            type: object
+                            description: >-
+                              One settings schema per model and generation, as
+                              GET /api/v1/config/schema answers it.
+                            additionalProperties:
+                              type: object
+                          not_compared:
+                            type: integer
+                            description: The sent devices that could not be compared.
+
   /api/v1/devices/{id}:
     parameters:
       - name: id

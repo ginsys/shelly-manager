@@ -1,0 +1,72 @@
+<template>
+  <section v-for="group in groups" :key="group.kind" :data-testid="`differences-${group.kind}`">
+    <h2>{{ group.title }}</h2>
+    <p class="words">{{ group.words }}</p>
+    <article v-for="d in group.devices" :key="d.id" class="card" :data-testid="`differences-device-${d.id}`">
+      <h3><router-link :to="`/devices/${d.id}/settings`" class="rowlink">{{ d.name || `Device ${d.id}` }}</router-link></h3>
+      <p v-if="d.read_at" class="small">Read {{ ageOf(d.read_at) }}{{ d.before_send ? ', before the last send.' : '' }}</p>
+      <p v-if="d.reason">{{ d.reason }}</p>
+      <p v-else-if="!d.read_at">Not read yet, so nothing is compared.</p>
+      <p v-else-if="d.rows.length === 0">No difference found in this reading.</p>
+      <table v-else>
+        <thead>
+          <tr><th scope="col">Setting</th><th scope="col">Set here</th><th scope="col">On the device</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in d.rows" :key="row.path">
+            <th scope="row">{{ row.name }}</th>
+            <td>{{ setText(row) }}</td>
+            <td>{{ deviceText(row) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </article>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { DifferingDevice } from '@/api/devices'
+import type { ConfigSchema } from '@/api/typedConfig'
+import { ageOf } from '@/utils/settingsSent'
+import { deviceText, differingRows, setText } from '@/utils/settingsTable'
+
+// Devices with their settings that differ. It loads nothing: the caller gives the devices, their
+// differing lines and the schemas that name them.
+const props = defineProps<{
+  devices: DifferingDevice[]
+  schemas: Record<string, ConfigSchema>
+}>()
+
+const KINDS = [
+  { kind: 'drifted', title: 'Drifted', words: 'The device has something else than what was sent to it.' },
+  {
+    kind: 'not_sent',
+    title: 'Not sent yet',
+    words: 'Saved here, not confirmed on the device. Shown is the last reading against what is saved here.',
+  },
+] as const
+
+const groups = computed(() => KINDS
+  .map((group) => ({
+    ...group,
+    devices: props.devices.filter((d) => d.kind === group.kind)
+      .map((d) => ({ ...d, rows: differingRows(props.schemas[d.schema] ?? null, d) })),
+  }))
+  .filter((group) => group.devices.length > 0))
+</script>
+
+<style scoped>
+h2 { font-size: 16px; margin: 8px 0 0; }
+h3 { font-size: 15px; margin: 0; }
+p { margin: 4px 0; }
+.words { color: #475569; }
+.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; margin-top: 8px; overflow-x: auto; }
+.small { font-size: 12px; color: #475569; }
+.rowlink { color: #2563eb; text-decoration: none; }
+.rowlink:hover { text-decoration: underline; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-top: 1px solid #f1f5f9; overflow-wrap: anywhere; }
+thead th { border-top: 0; font-size: 12px; color: #475569; }
+tbody th { font-weight: 500; }
+</style>

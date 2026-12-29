@@ -89,7 +89,7 @@
                 </button>
               </template>
             </td>
-            <td data-cell="device">{{ readBusy ? '—' : deviceText(row) }}</td>
+            <td data-cell="device">{{ readBusy ? '—' : deviceText(row, unread) }}</td>
             <td data-cell="state" :class="{ warn: unsaved(row) || (!readBusy && row.state === 'differs') }">{{ unsaved(row) ? 'Not saved' : readBusy || row.holder ? '—' : stateWords(row) }}</td>
           </tr>
         </template>
@@ -120,8 +120,8 @@ import {
 import { CHECKING, differsWords, verdict } from '@/utils/differences'
 import { notSentWords } from '@/utils/notSent'
 import {
-  ALSO_REPORTED, allChannelsLimit, groupState, isChannelLimit, isNotSent, isPassword, isSetHere, STATE_WORDS, tableGroups, valueText,
-  type TableGroup, type TableRow,
+  ALSO_REPORTED, allChannelsLimit, deviceText, groupState, isChannelLimit, isNotSent, isPassword, isSetHere, setText,
+  STATE_WORDS, tableGroups, valueText, type TableGroup, type TableRow,
 } from '@/utils/settingsTable'
 
 // Every setting of one device: what is set here, what its last reading holds and whether the two
@@ -272,16 +272,7 @@ const unchecked = computed(() => {
 })
 
 const sourceName = (source: string) => (source === 'device-override' ? 'this device' : source)
-const setText = (row: TableRow) => (row.line?.secret ? 'Set' : valueText(row.line?.set))
-
-function deviceText(row: TableRow): string {
-  if (isPassword(row.line)) return 'The device never shows it'
-  if (row.line?.why === 'not_on_device') return 'Not on the device'
-  if (row.line?.why === 'not_in_reading') return 'Not in the reading'
-  if (isNotSent(row)) return 'Not on this device'
-  if (shown.value && !shown.value.read_at) return 'Not read yet'
-  return valueText(row.line?.device)
-}
+const unread = computed(() => !!shown.value && !shown.value.read_at)
 const stateWords = (row: TableRow) => (isNotSent(row) ? 'Not sent' : STATE_WORDS[row.state])
 const notSent = computed(() => notSentWords(shown.value?.not_sent, false))
 

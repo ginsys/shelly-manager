@@ -1,6 +1,8 @@
 import api from './client'
 import { DEVICE_CALL_TIMEOUT_MS } from './deviceCallTimeout'
 import type { APIResponse, Device, Metadata } from './types'
+import type { ComparisonLine } from './configNew'
+import type { ConfigSchema } from './typedConfig'
 
 export interface ListDevicesParams {
   page?: number
@@ -27,6 +29,39 @@ export async function listDevices(params: ListDevicesParams = {}): Promise<ListD
     items: res.data.data?.devices || [],
     meta: res.data.meta,
   }
+}
+
+// A device whose last reading differs from what was sent to it, or that waits for a send.
+export interface DifferingDevice {
+  id: number
+  name: string
+  kind: 'drifted' | 'not_sent'
+  // Null: no reading is compared.
+  read_at: string | null
+  // The reading is not newer than the last send.
+  before_send?: boolean
+  // Why nothing could be compared.
+  reason?: string
+  differs: number
+  // Only the lines that differ.
+  lines: ComparisonLine[]
+  // The key of this device's settings schema in `schemas`.
+  schema: string
+}
+
+export interface DeviceDifferences {
+  devices: DifferingDevice[]
+  schemas: Record<string, ConfigSchema>
+  // The sent devices that could not be compared.
+  not_compared: number
+}
+
+export async function getDeviceDifferences(): Promise<DeviceDifferences> {
+  const res = await api.get<APIResponse<DeviceDifferences>>('/devices/differences')
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error?.message || 'Failed to load the differences')
+  }
+  return res.data.data
 }
 
 export async function getDevice(id: number | string, signal?: AbortSignal): Promise<Device> {

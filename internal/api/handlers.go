@@ -443,6 +443,11 @@ type checkFailed struct {
 
 // settingsChecks compares the devices with their stored readings. It contacts none of them.
 func (h *Handler) settingsChecks(devices []database.Device) (map[uint]*configuration.SettingsCheck, error) {
+	return h.ConfigService.CheckKeptReadings(listedForComparison(devices))
+}
+
+// listedForComparison gives what a comparison with the stored readings needs of each device.
+func listedForComparison(devices []database.Device) []configuration.ListedDevice {
 	listed := make([]configuration.ListedDevice, len(devices))
 	for i, d := range devices {
 		listed[i] = configuration.ListedDevice{
@@ -450,7 +455,7 @@ func (h *Handler) settingsChecks(devices []database.Device) (map[uint]*configura
 			ConfigApplied: d.ConfigApplied, SettingsSentAt: d.SettingsSentAt,
 		}
 	}
-	return h.ConfigService.CheckKeptReadings(listed)
+	return listed
 }
 
 // badDeviceAddress answers an address that configuration.ValidDeviceAddress refuses. It does not

@@ -72,23 +72,12 @@
           <button
             class="operation-card"
             :disabled="selectedDevices.length === 0 || checking"
-            data-testid="bulk-op-drift"
-            @click="operation = 'drift'"
-          >
-            <span class="operation-icon">🔍</span>
-            <h3>Drift Detection</h3>
-            <p>Compare the stored and the live configuration</p>
-          </button>
-
-          <button
-            class="operation-card"
-            :disabled="selectedDevices.length === 0 || checking"
             data-testid="bulk-op-drift-enhanced"
             @click="operation = 'drift-enhanced'"
           >
             <span class="operation-icon">🔬</span>
             <h3>Drift Report</h3>
-            <p>The same comparison, with a comprehensive report</p>
+            <p>Read each device, compare it with its saved settings and report</p>
           </button>
 
           <button
@@ -142,36 +131,14 @@
         </form>
       </div>
 
-      <!-- Drift Detection Form -->
-      <div v-else-if="operation === 'drift' && !isProcessing && !result">
-        <h3>Bulk Drift Detection</h3>
-        <form @submit.prevent="handleDriftDetect">
-          <div class="form-field checkbox">
-            <input
-              id="drift-stop-on-error"
-              v-model="stopOnError"
-              type="checkbox"
-              class="form-checkbox"
-              data-testid="bulk-stop-on-error"
-            />
-            <label for="drift-stop-on-error">Stop on first error</label>
-          </div>
-
-          <div class="form-actions">
-            <button type="button" class="btn" @click="operation = null">Back</button>
-            <button type="submit" class="btn primary" data-testid="bulk-submit">Detect Drift</button>
-          </div>
-        </form>
-      </div>
-
       <!-- Enhanced Drift Detection Form -->
       <div v-else-if="operation === 'drift-enhanced' && !isProcessing && !result">
         <h3>Drift Report</h3>
         <form @submit.prevent="handleDriftDetectEnhanced">
           <p class="form-note">
-            The same comparison as drift detection, answered with the comprehensive report. With
-            "stop on first error" the devices after the first error are not contacted and are not
-            in the report.
+            Reads each selected device, compares it with its saved settings and answers with a
+            report. With "stop on first error" the devices after the first error are not contacted
+            and are not in the report.
           </p>
 
           <div class="form-field checkbox">
@@ -318,7 +285,6 @@
 import { ref, computed } from 'vue'
 import {
   bulkImport,
-  bulkDriftDetect,
   bulkDriftDetectEnhanced,
   bulkDownload,
   viewOf,
@@ -361,7 +327,7 @@ const emit = defineEmits<{
 
 const { error, setError, clearError } = useError()
 
-type Operation = 'import' | 'drift' | 'drift-enhanced' | 'download' | 'apply'
+type Operation = 'import' | 'drift-enhanced' | 'download' | 'apply'
 
 const operation = ref<Operation | null>(null)
 const isProcessing = ref(false)
@@ -436,7 +402,6 @@ async function run(
 }
 
 const handleImport = () => run(bulkImport, 'Bulk import')
-const handleDriftDetect = () => run(bulkDriftDetect, 'Bulk drift detection')
 const handleDriftDetectEnhanced = () => run(bulkDriftDetectEnhanced, 'Drift report')
 // The devices are the ones the operator confirmed in the form, which can differ from the live
 // selection if the page removed a device meanwhile: a device that is gone is answered by the route.
