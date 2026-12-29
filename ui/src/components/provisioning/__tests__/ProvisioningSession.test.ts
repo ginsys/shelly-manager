@@ -450,6 +450,21 @@ describe('the devices set up lately', () => {
     expect(rows(w)[0].find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('keeps a text until its save is answered: no Cancel or Escape meanwhile', async () => {
+    const w = await show(answer(setUp(1)))
+    let done!: (device: any) => void
+    vi.mocked(updateDevice).mockReturnValue(new Promise((resolve) => (done = resolve)))
+    await field(w, 0).setValue('Kitchen plug')
+    await submit(w, 0)
+    expect(button(w, 'Cancel')!.attributes('disabled')).toBeDefined()
+    await field(w, 0).trigger('keydown.esc')
+    expect(value(w, 0)).toBe('Kitchen plug')
+    expect(button(w, 'Saving...')).toBeDefined()
+    done(saved(1, 'Kitchen plug'))
+    await flushPromises()
+    expect(button(w, 'Cancel')).toBeUndefined()
+  })
+
   it('sends no empty name', async () => {
     const w = await show(answer(setUp(1)))
     await field(w, 0).setValue('  ')

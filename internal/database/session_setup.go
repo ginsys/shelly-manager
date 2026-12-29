@@ -18,7 +18,8 @@ type SetUpDevice struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// SetUpDevices returns the devices that the sessions in the database set up, the newest setup first, each once.
+// SetUpDevices returns the devices that the sessions in the database set up, each once, the newest row first: the
+// order in which a session first saw the network of the device.
 func (s *ProvisionerStore) SetUpDevices(ctx context.Context) ([]SetUpDevice, error) {
 	db := s.db.WithContext(ctx)
 	// Only a row whose device was sent its settings names one (EndJoined).
@@ -30,12 +31,10 @@ func (s *ProvisionerStore) SetUpDevices(ctx context.Context) ([]SetUpDevice, err
 	if len(rows) == 0 {
 		return out, nil
 	}
-	ids := make([]uint, len(rows))
-	for i, row := range rows {
-		ids[i] = row.DeviceID
-	}
+	// A subquery, not a list of numbers: the drivers limit how many values one statement binds.
+	named := db.Model(&ProvisioningSessionDevice{}).Select("device_id").Where("device_id <> 0")
 	var devices []Device
-	if err := db.Select("id", "name", "hostname", "mac", "updated_at").Where("id IN ?", ids).
+	if err := db.Select("id", "name", "hostname", "mac", "updated_at").Where("id IN (?)", named).
 		Find(&devices).Error; err != nil {
 		return nil, err
 	}
