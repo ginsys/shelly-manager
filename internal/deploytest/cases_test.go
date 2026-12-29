@@ -87,7 +87,7 @@ func installations() []installation {
 	integrations := minimal(map[string]any{
 		"agentKeySecret": "agent", "smtpSecret": "smtp",
 		"settings": map[string]any{
-			"discovery": map[string]any{"timeout": 5},
+			"discovery": map[string]any{"timeout": 5, "automatic": false},
 			"logging":   map[string]any{"level": "debug", "format": "json"},
 			"drift":     map[string]any{"scheduler_enabled": true},
 			"notifications": map[string]any{

@@ -43,6 +43,7 @@ spec:
                a secret or changes protection. */>>
         <<- $settingKinds := dict
               "settings.discovery.timeout" "int"
+              "settings.discovery.automatic" "bool"
               "settings.logging.level" "level" "settings.logging.format" "format"
               "settings.drift.scheduler_enabled" "bool"
               "settings.notifications.email.smtp_host" "host" "settings.notifications.email.smtp_port" "int"

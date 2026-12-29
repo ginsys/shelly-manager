@@ -183,6 +183,7 @@ func TestRefusals(t *testing.T) {
 func TestSettingsKeysHaveAReader(t *testing.T) {
 	readers := map[string][2]string{
 		"settings.discovery.timeout":                {"internal/service/service.go", "Config.Discovery.Timeout"},
+		"settings.discovery.automatic":              {"internal/service/search.go", "Config.Discovery.Automatic"},
 		"settings.logging.level":                    {"cmd/shelly-manager/main.go", "cfg.Logging.Level"},
 		"settings.logging.format":                   {"cmd/shelly-manager/main.go", "cfg.Logging.Format"},
 		"settings.drift.scheduler_enabled":          {"cmd/shelly-manager/drift_scheduler.go", "cfg.Drift.SchedulerEnabled"},

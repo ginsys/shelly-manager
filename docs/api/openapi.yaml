@@ -5320,9 +5320,10 @@ paths:
       tags: [Provisioning]
       summary: Switch the search by itself on or off
       description: >-
-        On, the server searches the configured networks every 15 minutes, reads the settings of each
-        device found, and sends the login of the base template to a device that asks for one. A
-        device that refuses it gets it again at each search, and a Gen1 device gets it unencrypted.
+        On, the server searches the configured networks every 15 minutes and reads the settings of
+        each device found. A device that asks for a login gets the stored one, or else that of the
+        base template, or the configured one where no base template holds a login. A device that
+        refuses it gets it again at each search, and a Gen1 device gets it unencrypted.
         Switching on makes a search due at once. The value holds for every server of the database.
       operationId: setSearchByItself
       security:

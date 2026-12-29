@@ -283,6 +283,7 @@ func TestSearchByItself_IsQuietWhereNothingIsNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = logger.Close() })
 	before := logging.GetDefault()
 	logging.SetDefault(logger)
 	t.Cleanup(func() { logging.SetDefault(before) })
