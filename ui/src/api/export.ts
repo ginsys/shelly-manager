@@ -358,8 +358,8 @@ export async function deleteBackup(id: string): Promise<void> {
 
 // Restore interfaces and methods
 
-// A backup is restored in two steps: the server stages a checked copy, and applies it when it next
-// starts. Only the preview is a quick look at the stored file; staging runs the real checks.
+// On SQLite a backup is restored in two steps: the server stages a checked copy, and applies it when
+// it next starts. On PostgreSQL and MySQL the server puts it back at once (putBack).
 
 export const RESTORE_SQLITE_ONLY = 'Restore is only available for SQLite'
 
@@ -374,10 +374,12 @@ export interface RestoreResult {
   backup_id?: string
   at: string
   error?: string
+  kept_as?: string
 }
 
 export interface RestoreStatus {
   supported: boolean
+  live?: boolean
   pending: RestorePending | null
   lastResult: RestoreResult | null
 }
@@ -391,14 +393,18 @@ export interface RestorePreview {
   created_at: string
   errors?: string[]
   warnings?: string[]
+  // What the file holds against what is there now; only where it is put back at once.
+  content?: { devices: number; templates: number; devices_only_here: number; devices_only_in_file: number }
 }
 
 export async function previewRestore(backupId: string): Promise<RestorePreview> {
   let res
   try {
-    res = await api.post<APIResponse<RestorePreview>>('/import/restore-preview', {
-      backup_id: backupId,
-    })
+    res = await api.post<APIResponse<RestorePreview>>(
+      '/import/restore-preview',
+      { backup_id: backupId },
+      { timeout: BACKUP_TIMEOUT },
+    )
   } catch (e: any) {
     throw new Error((await errorEnvelopeMessage(e?.response?.data)) || e?.message || 'Failed to check the backup')
   }
@@ -429,13 +435,33 @@ export async function stageRestore(backupId: string): Promise<void> {
   }
 }
 
-// A 501 is the answer of a database that is not SQLite, not a failure.
+// The answer comes when the backup is in place, and names the copy of what was there before.
+export async function putBack(backupId: string): Promise<string> {
+  try {
+    const res = await api.post<APIResponse<{ kept_as: string }>>(
+      '/import/restore',
+      { backup_id: backupId },
+      { timeout: BACKUP_TIMEOUT },
+    )
+    return res.data.data?.kept_as ?? ''
+  } catch (e: any) {
+    if (!e?.response || e.response.status === 408) throw new Error('No answer yet. Reload the page to see the result.')
+    throw await restoreFailure(e, 'Putting the backup back failed')
+  }
+}
+
+// A 501 is the answer of a server that cannot restore, not a failure.
 export async function getRestoreStatus(): Promise<RestoreStatus> {
   try {
-    const res = await api.get<APIResponse<{ pending?: RestorePending | null; last_result?: RestoreResult | null }>>(
-      '/import/restore',
-    )
-    return { supported: true, pending: res.data.data?.pending ?? null, lastResult: res.data.data?.last_result ?? null }
+    const res = await api.get<
+      APIResponse<{ applies?: string; pending?: RestorePending | null; last_result?: RestoreResult | null }>
+    >('/import/restore')
+    return {
+      supported: true,
+      live: res.data.data?.applies === 'now',
+      pending: res.data.data?.pending ?? null,
+      lastResult: res.data.data?.last_result ?? null,
+    }
   } catch (e: any) {
     if (e?.response?.status === 501) return { supported: false, pending: null, lastResult: null }
     throw await restoreFailure(e, 'Failed to read the restore status')

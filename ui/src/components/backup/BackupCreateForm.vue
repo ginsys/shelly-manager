@@ -49,7 +49,7 @@
       <p v-else>The file holds all data of Shelly Manager, passwords included. Keep it as you keep a password.</p>
       <p>
         To put it back, run <code>shelly-manager restore</code> with the file on an installation that uses SQLite.<template
-          v-if="otherDatabase"> Putting it back on PostgreSQL or MySQL is not possible yet.</template>
+          v-if="otherDatabase"> With PostgreSQL or MySQL, Restore in the list below puts it back too.</template>
       </p>
       <template v-if="otherDatabase">
         <p>A backup of the database itself is made by whoever runs the database.</p>
