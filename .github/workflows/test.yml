@@ -182,6 +182,8 @@ jobs:
         go test ./internal/metrics -run '^TestMetricsProviders_' -v
         go test ./internal/database -run '^(TestRawJSONProviders|TestTemplateCreatedAtProviders)$' -v
         go test ./internal/database -run '^TestProvisioningSessionProviders_' -v
+        go test ./internal/database -run '^TestCopyToSQLite_' -v
+        go test ./internal/api -run '^TestBackupFileProviders$' -v
 
   vitest:
     name: Frontend Unit Tests

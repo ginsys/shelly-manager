@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
@@ -93,6 +95,12 @@ func seed(t *testing.T, db *gorm.DB) {
 			}
 		}
 	}
+	// A column left empty here would hide that a copy drops it.
+	for _, model := range baseModels() {
+		table, rows := tableContent(t, db, model)
+		require.Len(t, rows, 1, table)
+		require.NotContains(t, rows[0], "=NULL", table)
+	}
 	require.NoError(t, db.Exec("INSERT INTO devices (id, mac, name, settings, created_at, updated_at) VALUES (8, NULL, '', NULL, ?, ?)",
 		seededTime, seededTime).Error)
 }
@@ -126,6 +134,12 @@ func tableContent(t *testing.T, db *gorm.DB, model any) (table string, rows []st
 				value = fmt.Sprintf("%q", v)
 			case string:
 				value = fmt.Sprintf("%q", v)
+				// PostgreSQL hands out a numeric column as its digits, which the server reads as a number.
+				if field.DataType == schema.Float {
+					number, parseErr := strconv.ParseFloat(v, 64)
+					require.NoError(t, parseErr)
+					value = number
+				}
 			case time.Time:
 				value = v.UTC().Format(time.RFC3339Nano)
 			case bool:
@@ -226,6 +240,14 @@ func TestCopyToSQLite_EveryTableAndColumn(t *testing.T) {
 			tables, err := copied.GetDB().Migrator().GetTables()
 			require.NoError(t, err)
 			assert.Subset(t, append(have, "sqlite_sequence"), tables)
+			// A table without a model is not copied, so each one is named here with a reason: the upgrade
+			// writes the first two, the third says who runs now, the last is SQLite's own.
+			known := []string{"schema_steps", "server_requirement", "running_servers", "sqlite_sequence"}
+			for _, model := range baseModels() {
+				table, _ := tableContent(t, db, model)
+				known = append(known, table)
+			}
+			assert.Subset(t, known, have)
 			var running int64
 			require.NoError(t, copied.GetDB().Table("running_servers").Count(&running).Error)
 			assert.Zero(t, running)
@@ -250,6 +272,42 @@ func TestCopyToSQLite_EveryTableAndColumn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Brussels was 17 minutes and 30 seconds east of Greenwich then, and SQLite's text keeps no seconds
+// of an offset.
+func TestCopyToSQLite_AZeroTimeStaysZero(t *testing.T) {
+	brussels, err := time.LoadLocation("Europe/Brussels")
+	require.NoError(t, err)
+	local := time.Local
+	time.Local = brussels
+	t.Cleanup(func() { time.Local = local })
+
+	for _, source := range copySources() {
+		t.Run(source.name, func(t *testing.T) {
+			db := openServer(t, source.open(t)).GetDB()
+			require.NoError(t, db.Create(&Device{IP: "192.0.2.1", MAC: "AA0000000001", Name: "kitchen"}).Error)
+
+			copied, err := copyOf(t, db)
+			require.NoError(t, err)
+
+			var device Device
+			require.NoError(t, copied.GetDB().First(&device).Error)
+			assert.True(t, device.LastSeen.IsZero(), device.LastSeen)
+		})
+	}
+}
+
+// The SQLite driver reads a path only up to a "?", so the copy would be written somewhere else.
+func TestCopyToSQLite_RefusesAPathTheDriverWouldCut(t *testing.T) {
+	db := openServer(t, copySources()[0].open(t)).GetDB()
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "a?b"), 0o700))
+
+	_, err := CopyToSQLite(context.Background(), db, filepath.Join(dir, "a?b", "copy.db"), testLogger(t))
+
+	require.ErrorContains(t, err, "sync.export_base_dir")
+	assert.NoFileExists(t, filepath.Join(dir, "a"))
 }
 
 func TestCopyToSQLite_HoldsOneMoment(t *testing.T) {

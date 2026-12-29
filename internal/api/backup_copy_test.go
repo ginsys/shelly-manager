@@ -19,9 +19,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/notification"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/registry"
 	"github.com/ginsys/shelly-manager/internal/sync"
@@ -48,6 +51,12 @@ func (n noOwnFilePlugin) GetProvider() provider.DatabaseProvider {
 // server database does.
 func newBackupServer(t *testing.T, cfg provider.DatabaseConfig, hideFile bool) (exportServer, *database.Manager) {
 	t.Helper()
+	return newBackupServerIn(t, cfg, hideFile, t.TempDir())
+}
+
+// newBackupServerIn takes the export directory; empty leaves it unconfigured, as shipped.
+func newBackupServerIn(t *testing.T, cfg provider.DatabaseConfig, hideFile bool, root string) (exportServer, *database.Manager) {
+	t.Helper()
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 	require.NoError(t, err)
 	manager, err := database.NewManagerWithLogger(cfg, logger)
@@ -60,9 +69,10 @@ func newBackupServer(t *testing.T, cfg provider.DatabaseConfig, hideFile bool) (
 		forEngine = noOwnFile{manager}
 		forPlugin = noOwnFilePlugin{&registry.DatabaseManagerAdapter{Manager: manager}}
 	}
-	root := t.TempDir()
 	engine := sync.NewSyncEngine(forEngine, logger)
-	engine.SetExportBaseDir(root)
+	if root != "" {
+		engine.SetExportBaseDir(root)
+	}
 	plugin, ok := backup.NewPlugin().(*backup.BackupPlugin)
 	require.True(t, ok)
 	plugin.SetDatabaseManager(forPlugin)
@@ -147,6 +157,84 @@ func TestBackupFileProviders(t *testing.T) {
 			checkBackupFile(t, serverExportConfig(t, name), false)
 		})
 	}
+}
+
+// The copy lies in the backup plugin's own directory, configured or not (as shipped), and so do the
+// leftovers of a killed server, which hold every password.
+func TestBackupFile_Directories(t *testing.T) {
+	for name, configured := range map[string]bool{"none configured": false, "one configured": true} {
+		t.Run(name, func(t *testing.T) {
+			cfg := sqliteExportConfig(t)
+			t.Chdir(t.TempDir())
+			root, used := "", backup.DefaultBackupDir
+			if configured {
+				root = t.TempDir()
+				used = root
+			}
+			left := filepath.Join(used, ".export-111")
+			require.NoError(t, os.MkdirAll(left, 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(left, "all.db"), []byte("made up"), 0o600))
+			old := time.Now().Add(-2 * time.Hour)
+			require.NoError(t, os.Chtimes(left, old, old))
+			server, manager := newBackupServerIn(t, cfg, true, root)
+			addKitchen(t, manager)
+
+			rr := postBackup(t, server)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			assert.Empty(t, filesIn(t, used))
+		})
+	}
+}
+
+// A server started on a restored backup file answers as the server that made it.
+func TestBackupFile_ARestoredServerAnswersTheSame(t *testing.T) {
+	cfg := sqliteExportConfig(t)
+	server, manager := newBackupServer(t, cfg, true)
+	addKitchen(t, manager)
+	require.NoError(t, configuration.NewGormConfigRepository(manager.GetDB(), logging.GetDefault()).CreateTemplate(
+		&configuration.ServiceConfigTemplate{Name: "made-up template", Scope: "global", Config: []byte(`{}`)}))
+	require.NoError(t, manager.GetDB().Create(&notification.NotificationChannel{
+		Name: "made-up channel", Type: "webhook", Config: []byte(`{"url":"http://192.0.2.9/hook"}`), Enabled: true,
+	}).Error)
+
+	rr := postBackup(t, server)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	id, _ := answerData(t, rr.Body.Bytes())["export_id"].(string)
+	got := callGitOps(t, server, http.MethodGet, "/api/v1/export/backup/"+id+"/download", nil)
+	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+	zipped, err := gzip.NewReader(bytes.NewReader(got.Body.Bytes()))
+	require.NoError(t, err)
+	plain, err := io.ReadAll(zipped)
+	require.NoError(t, err)
+	file := filepath.Join(t.TempDir(), "backup.sqlite")
+	require.NoError(t, os.WriteFile(file, plain, 0o600))
+	live := filepath.Join(t.TempDir(), "shelly.db")
+	require.NoError(t, restore.Stage(context.Background(), live, file, "copy", false))
+	require.True(t, restore.ApplyPending(live, logging.GetDefault()))
+	restored := openRestored(t, live)
+
+	for _, path := range []string{"/api/v1/devices", "/api/v1/config/templates/new", "/api/v1/notifications/channels"} {
+		want := readFrom(t, manager, path)
+		assert.Contains(t, want, map[bool]string{true: "kitchen", false: "made-up"}[path == "/api/v1/devices"], path)
+		assert.Equal(t, want, readFrom(t, restored, path), path)
+	}
+}
+
+// readFrom is the data a server on the database answers to a read.
+func readFrom(t *testing.T, manager *database.Manager, path string) string {
+	t.Helper()
+	h := NewHandlerWithLogger(manager, testShellyService(t, manager), testNotificationHandler(t, manager), nil, logging.GetDefault())
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (test)")
+	SetupRoutes(h).ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var answer struct {
+		Data json.RawMessage `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answer))
+	return string(answer.Data)
 }
 
 // A copy that cannot be finished leaves no file and no record, and says so.

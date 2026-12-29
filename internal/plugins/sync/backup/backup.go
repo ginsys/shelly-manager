@@ -54,6 +54,10 @@ func (b *BackupPlugin) backupRoot() string {
 	return DefaultBackupDir
 }
 
+// OwnExportRoot is where the engine makes the temporary directory of a copy: nothing else is accepted
+// as output_path.
+func (b *BackupPlugin) OwnExportRoot() string { return b.backupRoot() }
+
 // resolveOutputDir returns the absolute directory a backup is written to. An empty output_path is
 // the backup root. A relative one joins under a configured root, and is relative to the working
 // directory otherwise. Anything that is not inside the root is refused by the shared check

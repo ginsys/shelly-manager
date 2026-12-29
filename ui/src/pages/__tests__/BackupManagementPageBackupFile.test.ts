@@ -59,7 +59,10 @@ describe('the backup file on the backup page', () => {
     expect(notes).toContain('shelly-manager restore with the file on an installation that uses SQLite.')
     expect(notes.includes('Putting it back on PostgreSQL or MySQL is not possible yet.')).toBe(other)
     expect(notes.includes('made by whoever runs the database')).toBe(other)
-    expect(notes.includes('for 30 days, at most 50 exports')).toBe(other)
+    // A copy leaves the stored export files out; SQLite's own backup holds them.
+    expect(notes.includes('the files made earlier on this page and on the export page are not in it')).toBe(other)
+    // No date is promised: only a later export removes an old one.
+    expect(notes.includes('removes it when a newer export is stored and it is older than 30 days')).toBe(other)
     expect(wrapper.get('#create-backup').text().includes('Output Directory')).toBe(!other)
     expect(wrapper.find('.restore-btn').exists()).toBe(!other)
     // Without the button nothing can be checked, so the notice must not say so.
@@ -77,6 +80,18 @@ describe('the backup file on the backup page', () => {
     const [path, , options] = vi.mocked(api.post as any).mock.calls[0]
     expect(path).toBe('/export/backup')
     expect(options.timeout).toBeGreaterThan(5 * 60 * 1000)
+    wrapper.unmount()
+  })
+
+  // The file can be 32 MiB, which the client's ten seconds do not cover on a slow line.
+  it('gives the download the same time', async () => {
+    const wrapper = await page('PostgreSQL')
+
+    await wrapper.get('.download-btn').trigger('click')
+    await flushPromises()
+
+    const call = vi.mocked(api.get as any).mock.calls.find(([path]) => path === '/export/backup/b1/download')
+    expect(call?.[1].timeout).toBeGreaterThan(5 * 60 * 1000)
     wrapper.unmount()
   })
 
