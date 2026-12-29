@@ -88,19 +88,23 @@ func readFirmwareList(ctx context.Context) (firmwareList, error) {
 	return answer.Data, nil
 }
 
-// offer is the list's firmware for a model that has installed, where it is newer and its file is on a
-// Shelly server.
+// offer is the list's firmware for a model that has installed, where it is a release, newer, and its
+// file is on a Shelly server.
 func (l firmwareList) offer(model, installed string) (listedFirmware, bool) {
 	entry := l[model]
 	listed, known := release(entry.Version)
 	now, knownNow := release(installed)
-	if !known || !knownNow || slices.Compare(listed[:], now[:]) <= 0 || !onShellyServer(entry.URL) {
+	if model == "" || !known || !knownNow || slices.Compare(listed[:], now[:]) <= 0 ||
+		preRelease.MatchString(entry.Version) || !onShellyServer(entry.URL) {
 		return listedFirmware{}, false
 	}
 	return entry, true
 }
 
-var releaseName = regexp.MustCompile(`^\d{8}-\d+/v(\d+)\.(\d+)\.(\d+)`)
+var (
+	releaseName = regexp.MustCompile(`^\d{8}-\d+/v(\d+)\.(\d+)\.(\d+)`)
+	preRelease  = regexp.MustCompile(`(?i)[-_.](alpha|beta|rc)`)
+)
 
 // release reads the three numbers of a first-generation version name, such as
 // "20230913-113421/v1.14.0-gcb84623". What follows them does not make a version newer.
@@ -125,5 +129,6 @@ func onShellyServer(address string) bool {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
-	return host == "shelly.cloud" || strings.HasSuffix(host, ".shelly.cloud")
+	// A colon makes it an address, not a name, whatever its zone ends in.
+	return !strings.Contains(host, ":") && (host == "shelly.cloud" || strings.HasSuffix(host, ".shelly.cloud"))
 }

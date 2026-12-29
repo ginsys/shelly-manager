@@ -404,6 +404,32 @@ describe('the firmware line', () => {
     expect(button(w, 'Update firmware')).toBeUndefined()
   })
 
+  it('drops a late answer where the record moved to another device during the check', async () => {
+    let answer: (f: Firmware) => void = () => {}
+    vi.mocked(readFirmware).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    const w = open()
+    await press(w, 'Check for update')
+    await w.setProps({ device: { ...device, mac: 'CC' } })
+    answer(offered)
+    await flushPromises()
+    expect(button(w, 'Update firmware')).toBeUndefined()
+    expect(w.text()).not.toContain('The device offers')
+  })
+
+  it('drops how an update ended when the record moves to another device', async () => {
+    const w = open()
+    await update(w)
+    vi.mocked(readFirmware).mockResolvedValue({ mac: 'AA', version: NEW, updating: false })
+    await pass(1)
+    expect(w.text()).toContain('Updated to')
+    await w.setProps({ device: { ...device, firmware: NEW } })
+    await flushPromises()
+    expect(w.text()).toContain('Updated to')
+    await w.setProps({ device: { ...device, mac: 'CC' } })
+    await flushPromises()
+    expect(w.text()).not.toContain('Updated to')
+  })
+
   it('keeps an answer where the record is read again while the check runs', async () => {
     let fail: (e: unknown) => void = () => {}
     vi.mocked(readFirmware).mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))

@@ -70,7 +70,7 @@ func (h *Handler) writeFirmwareError(w http.ResponseWriter, r *http.Request, id 
 		h.responseWriter().WriteError(w, r, http.StatusConflict, "FIRMWARE_CHANGED",
 			"The device now has "+changed.Now.Version, changed.Now)
 		return
-	case errors.Is(err, service.ErrFirmwareLockLost):
+	case errors.Is(err, service.ErrFirmwareLockLost), errors.Is(err, service.ErrFirmwareMoved):
 		refusal = "Try again in a moment"
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		h.responseWriter().WriteError(w, r, http.StatusNotFound, apiresp.ErrCodeNotFound, "Device not found", nil)

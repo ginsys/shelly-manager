@@ -333,12 +333,12 @@ Where a first-generation device offers nothing, Shelly Manager reads Shelly's li
 (`api.shelly.cloud`) and looks up the model that the device names. A newer version there is offered with the words
 **The device finds no newer firmware itself.**, and **Update firmware** gives the device the address of Shelly's
 file. The list names one version for each model, and an old device may not take it: not in one step, or not from
-Shelly's server. Where the list cannot be read, the page says so; what a device offers itself is installed without
-the list. A second-generation device is asked only itself.
+Shelly's server. Where the list cannot be read, the page says so; an update that a device offers itself does not
+need the list. A second-generation device is asked only itself.
 
-Nothing is sent where the device has another version by then, or where the device (or Shelly's list) offers another
-one. The page then reads the device
-every 5 seconds, for about 5 minutes. Only the version the device reports says how the update ended:
+Nothing is sent where the device has another version by then, or where the offer you agreed to is gone: the
+device's own, or the one in Shelly's list. The page then reads the device every 5 seconds, for about 5 minutes.
+Only the version the device reports says how the update ended:
 
 - **Updated to …**: the device reports another version and no longer says that it is updating. Its settings are read
   again.

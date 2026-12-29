@@ -141,6 +141,10 @@ func TestFirmwareList_Offer(t *testing.T) {
 		"a login":             {listed: "20230913-000000/v1.14.0", url: "http://a:b@firmware.shelly.cloud/a.zip"},
 		"another scheme":      {listed: "20230913-000000/v1.14.0", url: "ftp://firmware.shelly.cloud/a.zip"},
 		"no host":             {listed: "20230913-000000/v1.14.0", url: "/a.zip"},
+		// The zone of a scoped address can end like a name.
+		"a scoped address":    {listed: "20230913-000000/v1.14.0", url: "http://[fe80::1%25x.shelly.cloud]/a.zip"},
+		"a beta":              {listed: "20230913-113421/v1.14.0-beta1"},
+		"a release candidate": {listed: "20230913-113421/v1.14.0-rc1@4a4ff8ba"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if test.model == "" {
@@ -162,4 +166,11 @@ func TestFirmwareList_Offer(t *testing.T) {
 			}
 		})
 	}
+	t.Run("no model", func(t *testing.T) {
+		entry := listedFirmware{Version: "20230913-000000/v1.14.0", URL: file}
+
+		_, offered := firmwareList{"": entry}.offer("", installed)
+
+		assert.False(t, offered)
+	})
 }

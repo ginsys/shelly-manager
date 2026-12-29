@@ -50,18 +50,20 @@ onBeforeUnmount(() => {
   if (seen && seen === state.value) firmwareStates.value.delete(props.device.id)
 })
 
-// A check's result goes where the record has since been read with another firmware, or with another
-// device. How an update ended stays.
+// A result goes where the record has since been read with another device, and a check's result also
+// with another firmware.
 watchEffect(() => {
   const found = state.value
   const now = record()
-  // Only the result of a check has over.
   if (!found?.over) return
-  // Once the record names what the device answered, only that counts as unchanged: an older version
-  // that the record held before means a rollback.
-  if (now.firmware === found.read?.version) found.over.firmware = now.firmware
   const moved = now.mac !== found.over.mac && now.mac !== found.mac
-  const other = now.firmware !== found.over.firmware && now.firmware !== found.read?.version
+  let other = false
+  if (found.over.firmware !== undefined) {
+    // Once the record names what the device answered, only that counts as unchanged: an older version
+    // that the record held before means a rollback.
+    if (now.firmware === found.read?.version) found.over.firmware = now.firmware
+    other = now.firmware !== found.over.firmware && now.firmware !== found.read?.version
+  }
   if (moved || other) firmwareStates.value.delete(props.device.id)
 })
 
