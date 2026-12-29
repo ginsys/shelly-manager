@@ -196,6 +196,85 @@ func TestSession_ItsTaskIsNotSetBackToPending(t *testing.T) {
 	assert.Contains(t, out, "set the device up again from the session")
 }
 
+// The page asks before it offers a start: what keeps every session away, and what is wrong with the agents.
+func TestSession_SaysWhatKeepsItFromStarting(t *testing.T) {
+	read := func(b *baseHarness) string {
+		t.Helper()
+		code, out := b.admin(http.MethodGet, sessionRoute, "")
+		require.Equal(t, http.StatusOK, code, out)
+		return out
+	}
+	register := func(b *baseHarness, id, capabilities string) {
+		t.Helper()
+		w := call(b.router, http.MethodPost, "/api/v1/provisioner/agents/register",
+			`{"id":"`+id+`","hostname":"h","capabilities":[`+capabilities+`]}`,
+			map[string]string{"Content-Type": "application/json", "User-Agent": "made-up-agent", "X-API-Key": "agent-secret"})
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	}
+
+	out := read(newSessionHarness(t, func(h *Handler) { h.SetAgentAPIKey("") }))
+	assert.Contains(t, out, `"cannotStart":"This server has no agent key."`)
+	assert.Contains(t, out, `"session":null`)
+
+	b := newSessionHarness(t, nil)
+	out = read(b)
+	assert.Contains(t, out, `"agentWarning":"No approved agent is online."`)
+	assert.NotContains(t, out, "cannotStart")
+
+	register(b, "agent-1", `"report-device-first"`)
+	assert.Contains(t, read(b), `"agentWarning":"The agent needs an update before it can run a session."`)
+	register(b, "agent-2", `"report-device-first","provisioning-session"`)
+	assert.NotContains(t, read(b), "agentWarning")
+
+	b = newSessionHarness(t, nil)
+	code, out := b.admin(http.MethodPost, sessionRoute, `{"templateId":`+b.adminTemplate("all", "global", wifiConfig)+`}`)
+	require.Equal(t, http.StatusCreated, code, out)
+	assert.NotContains(t, out, "agentWarning", "a running session carries it in its warnings")
+}
+
+// A base template that holds a login is the normal case: a session starts with it and keeps running. The server
+// here has the real service and its login part, as a started server has. No login is sent to the device yet.
+func TestSession_ATemplateWithALoginRuns(t *testing.T) {
+	b := newSessionHarness(t, nil)
+	base := b.adminTemplate("all", "global",
+		`{"wifi":{"ssid":"HomeNet","password":"made-up-password"},"auth":{"enable":true,"user":"admin","pass":"made-up-login"}}`)
+	code, out := b.admin(http.MethodPut, templatesPath+"/"+base+"/base", "")
+	require.Equal(t, http.StatusOK, code, out)
+
+	code, out = b.admin(http.MethodPost, sessionRoute, "")
+	require.Equal(t, http.StatusCreated, code, out)
+	assert.Contains(t, out, `"loginSet":true`)
+
+	headers := map[string]string{"Content-Type": "application/json", "User-Agent": "made-up-agent", "X-API-Key": "agent-secret"}
+	agent := func(method, path, body string, want int) string {
+		t.Helper()
+		w := call(b.router, method, "/api/v1/provisioner/agents/"+path, body, headers)
+		require.Equal(t, want, w.Code, w.Body.String())
+		return w.Body.String()
+	}
+	out = agent(http.MethodPost, "register",
+		`{"id":"agent-1","hostname":"h","capabilities":["report-device-first","provisioning-session"]}`, http.StatusCreated)
+	var registered struct {
+		Data struct {
+			Token string `json:"agent_token"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &registered))
+	headers["X-Agent-Token"] = registered.Data.Token
+
+	assert.Contains(t, agent(http.MethodGet, "agent-1/tasks", "", http.StatusOK), `"scan":true`)
+	agent(http.MethodPost, "agent-1/session-scan", `{"devices":[{"network":"shelly1-AABBCC"}],"wifi_seen":true}`,
+		http.StatusOK)
+	out = agent(http.MethodGet, "agent-1/tasks", "", http.StatusOK)
+	assert.Contains(t, out, `"device_ssid":"shelly1-AABBCC"`)
+	assert.Contains(t, out, "made-up-password")
+	assert.NotContains(t, out, "made-up-login")
+
+	code, out = b.admin(http.MethodGet, sessionRoute, "")
+	require.Equal(t, http.StatusOK, code, out)
+	assert.Contains(t, out, `"running":true`)
+}
+
 // A scan report without the agent's own current token says so, also with the admin key.
 func TestSession_AScanReportNeedsTheAgentsOwnToken(t *testing.T) {
 	b := newSessionHarness(t, nil)

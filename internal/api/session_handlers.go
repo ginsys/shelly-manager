@@ -62,7 +62,12 @@ func (h *Handler) sessionTemplate(id uint) (database.SessionTemplate, error) {
 		return out, err
 	}
 	out.Name = template.Name
-	if _, reasons := service.BaseCheck(template); len(reasons) > 0 {
+	// Only the apply service holds the login hooks, and without them no login setting fits.
+	reasons := []string{"It could not be checked against every device."}
+	if check := h.applyConfig(); check != nil {
+		_, reasons = check.BaseCheck(template)
+	}
+	if len(reasons) > 0 {
 		out.Refusal = strings.Join(reasons, " ")
 		return out, nil
 	}
@@ -203,8 +208,18 @@ func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request,
 		h.writeProvisionerError(w, r, err)
 		return
 	}
+	answer := map[string]interface{}{"session": nil}
+	if refusal := h.noSessionHere(); refusal != "" {
+		answer["cannotStart"] = refusal
+	}
+	if session == nil || session.Running == nil {
+		// Before a start: what is wrong with the agents. A running session carries it in its warnings.
+		if warning, _ := h.agentWarning(r.Context(), "", time.Now()); warning != "" {
+			answer["agentWarning"] = warning
+		}
+	}
 	if session == nil {
-		write(w, r, map[string]interface{}{"session": nil})
+		write(w, r, answer)
 		return
 	}
 	out := sessionView{
@@ -221,17 +236,18 @@ func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request,
 			ID: d.ID, Network: d.Network, Model: d.Model, MAC: d.MAC, State: d.State, Reason: d.Reason,
 		})
 	}
-	write(w, r, map[string]interface{}{"session": out})
+	answer["session"] = out
+	write(w, r, answer)
 }
 
-// sessionWarnings says what keeps a running session from getting on.
-func (h *Handler) sessionWarnings(ctx context.Context, session *database.ProvisioningSession, now time.Time) []string {
-	warnings := []string{}
+// agentWarning says why no agent can work for a session now, or "". holderSilent says that the agent named
+// holder is not online. A list of agents that cannot be read warns of nothing.
+func (h *Handler) agentWarning(ctx context.Context, holder string, now time.Time) (string, bool) {
 	agents, err := h.provisionerStore().ListAgents(ctx)
 	if err != nil {
-		return warnings
+		return "", false
 	}
-	online, able, holderSilent := false, false, session.AgentID != ""
+	online, able, holderSilent := false, false, holder != ""
 	for i := range agents {
 		state := agents[i].State()
 		usable := state == database.EnrolmentApproved || (state == database.EnrolmentLegacy && !h.strictEnrolment)
@@ -241,15 +257,25 @@ func (h *Handler) sessionWarnings(ctx context.Context, session *database.Provisi
 		online = true
 		able = able || slices.Contains(agents[i].Capabilities, named.CapabilitySession) &&
 			slices.Contains(agents[i].Capabilities, named.CapabilityReportsDevice)
-		if agents[i].AgentID == session.AgentID {
+		if agents[i].AgentID == holder {
 			holderSilent = false
 		}
 	}
 	switch {
 	case !online:
-		warnings = append(warnings, "No approved agent is online.")
+		return "No approved agent is online.", holderSilent
 	case !able:
-		warnings = append(warnings, "The agent needs an update before it can run a session.")
+		return "The agent needs an update before it can run a session.", holderSilent
+	}
+	return "", holderSilent
+}
+
+// sessionWarnings says what keeps a running session from getting on.
+func (h *Handler) sessionWarnings(ctx context.Context, session *database.ProvisioningSession, now time.Time) []string {
+	warnings := []string{}
+	warning, holderSilent := h.agentWarning(ctx, session.AgentID, now)
+	if warning != "" {
+		warnings = append(warnings, warning)
 	}
 	if holderSilent {
 		warnings = append(warnings, "The agent of this session is silent.")

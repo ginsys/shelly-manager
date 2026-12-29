@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import {
   getTasks,
   getTask,
-  createTask,
   cancelTask,
   getAgents,
   getAgentStatus,
@@ -12,8 +11,7 @@ import {
   isWorkingAgent,
   type ProvisioningTask,
   type ProvisioningAgent,
-  type GetTasksParams,
-  type NewDeviceTaskRequest
+  type GetTasksParams
 } from '@/api/provisioning'
 
 let latestTaskRead = 0
@@ -96,20 +94,9 @@ export const useProvisioningStore = defineStore('provisioning', {
       }
     },
 
-    // An action (add, cancel) rethrows its failure and leaves `tasksError` and the list alone:
+    // An action (cancel) rethrows its failure and leaves `tasksError` and the list alone:
     // `tasksError` is the failure of the last list load, and the page that acted shows the failure of its
     // own action (ginsys/shelly-manager#701).
-    async addTask(data: Partial<ProvisioningTask> | NewDeviceTaskRequest) {
-      this.tasksLoading = true
-      try {
-        const newTask = await createTask(data)
-        this.tasks.unshift(newTask)
-        return newTask
-      } finally {
-        this.tasksLoading = false
-      }
-    },
-
     async cancelProvisioningTask(id: string) {
       this.tasksLoading = true
       try {

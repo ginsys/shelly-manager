@@ -1,0 +1,253 @@
+<template>
+  <section class="session">
+    <h2>Set up new devices</h2>
+
+    <p v-if="unread" class="warning" role="alert" data-testid="session-unread">
+      {{ answer ? 'The session could not be read. What you see may be old.' : 'The session could not be read.' }}
+    </p>
+    <p v-if="actionError" class="error" role="alert" data-testid="session-error">{{ actionError }}</p>
+
+    <template v-if="running">
+      <p>
+        Session running since {{ time(running.startedAt) }}. Template: {{ running.templateName }}. Wi-Fi:
+        {{ running.wifiName }}.
+      </p>
+      <p v-for="warning in running.warnings" :key="warning" class="warning">{{ warning }}</p>
+      <p>Power a new device on near the agent.</p>
+      <button type="button" class="secondary-button" :disabled="busy" data-testid="session-stop" @click="stop">
+        Stop session
+      </button>
+      <p class="help-text">A device being set up now is finished.</p>
+    </template>
+
+    <template v-else-if="answer">
+      <p v-if="answer.cannotStart" class="warning">{{ answer.cannotStart }}</p>
+      <p v-else-if="templatesFailed" class="error" role="alert">The templates could not be read. Load the page again.</p>
+      <template v-else-if="templates && !templates.length">
+        <p>
+          No template can be used yet. A session needs a template for all devices or a group that fits every device
+          and has a Wi-Fi name and password.
+        </p>
+        <router-link to="/templates" class="secondary-button">Open templates</router-link>
+      </template>
+      <form v-else-if="templates" @submit.prevent="start">
+        <label for="sessionTemplate">Template</label>
+        <select id="sessionTemplate" v-model="templateId">
+          <option :value="null" disabled>Choose a template</option>
+          <option v-for="template in templates" :key="template.id" :value="template.id">{{ template.name }}</option>
+        </select>
+        <template v-if="chosen">
+          <p>Wi-Fi: {{ chosen.config.wifi.ssid }}</p>
+          <p v-if="chosen.has_auth_password">The login of the template is not sent to the device yet.</p>
+        </template>
+        <p v-if="answer.agentWarning" class="warning">{{ answer.agentWarning }}</p>
+        <p class="warning">
+          While the session runs, every new Shelly in range gets your Wi-Fi password, also a neighbour's. Somebody
+          nearby who imitates a Shelly network can get it too.
+        </p>
+        <button type="submit" class="primary-button" :disabled="busy || !chosen" data-testid="session-start">
+          Start session
+        </button>
+      </form>
+    </template>
+
+    <template v-if="shown">
+      <p v-if="!shown.running && shown.endedAt" class="ended">
+        Last session ended {{ time(shown.endedAt) }}: {{ sentence(shown.endReason) }}
+      </p>
+      <template v-if="shown.devices.length">
+        <table>
+          <thead>
+            <tr>
+              <th>Network</th>
+              <th>Model</th>
+              <th>Hardware address</th>
+              <th>State</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="device in shown.devices" :key="device.id">
+              <td>{{ device.network }}</td>
+              <td>{{ device.model }}</td>
+              <td>{{ device.mac }}</td>
+              <td>
+                {{ stateText(device) }}
+                <button
+                  v-if="shown.running && again[device.state]"
+                  type="button"
+                  class="secondary-button"
+                  :disabled="busy"
+                  @click="retry(device.id)"
+                >
+                  {{ again[device.state] }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="help-text">Not checked: whether a device joined your network.</p>
+      </template>
+    </template>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import {
+  getSession,
+  setUpAgain,
+  startSession,
+  stopSession,
+  type SessionAnswer,
+  type SessionDevice,
+  type SessionDeviceState,
+} from '@/api/session'
+import { listTemplates, type ConfigTemplate } from '@/api/templates'
+import { errorEnvelopeDetails, errorEnvelopeMessage } from '@/api/errorBody'
+import { useLateFailure } from '@/composables/useNotice'
+
+// How long until the next read, with and without a running session.
+const RUNNING_MS = 10_000
+const IDLE_MS = 60_000
+
+const reportLate = useLateFailure()
+
+const answer = ref<SessionAnswer | null>(null)
+const unread = ref(false)
+// The templates a session can use; null until they are read.
+const templates = ref<ConfigTemplate[] | null>(null)
+const templatesFailed = ref(false)
+const templateId = ref<number | null>(null)
+const busy = ref(false)
+const actionError = ref('')
+
+const shown = computed(() => answer.value?.session ?? null)
+const running = computed(() => (shown.value?.running ? shown.value : null))
+const chosen = computed(() => templates.value?.find((t) => t.id === templateId.value))
+
+const again: Partial<Record<SessionDeviceState, string>> = {
+  failed: 'Try again',
+  not_known: 'Try again',
+  in_list: 'Set up again',
+}
+
+const words: Record<SessionDeviceState, string> = {
+  waiting: 'Waiting',
+  setting_up: 'Setting up',
+  done: 'Wi-Fi settings sent',
+  failed: 'Failed',
+  not_known: 'Not known',
+  in_list: 'Already in your list',
+}
+
+const stateText = (device: SessionDevice) =>
+  device.reason && (device.state === 'failed' || device.state === 'not_known')
+    ? `${words[device.state]}: ${device.reason}`
+    : words[device.state]
+
+const time = (value: string) => new Date(value).toLocaleString()
+const sentence = (text = '') => (text.endsWith('.') ? text : `${text}.`)
+
+let timer: ReturnType<typeof setTimeout> | undefined
+let gone = false
+// Only the answer of the latest read counts.
+let reads = 0
+// The server's request limit refused a read: none is made before this time.
+let notBefore = 0
+
+const hidden = () => document.visibilityState === 'hidden'
+
+async function read() {
+  clearTimeout(timer)
+  if (gone || hidden()) return
+  if (Date.now() < notBefore) {
+    timer = setTimeout(read, notBefore - Date.now())
+    return
+  }
+  const mine = ++reads
+  try {
+    const next = await getSession()
+    if (gone || mine !== reads) return
+    answer.value = next
+    unread.value = false
+  } catch (e) {
+    if (gone || mine !== reads) return
+    unread.value = true
+    const seconds = (e as { response?: { data?: { meta?: { retry_after?: number } } } }).response?.data?.meta?.retry_after
+    if (seconds) notBefore = Date.now() + seconds * 1000
+  }
+  timer = setTimeout(read, Math.max(notBefore - Date.now(), running.value ? RUNNING_MS : IDLE_MS))
+}
+
+async function readTemplates() {
+  try {
+    const all = await listTemplates()
+    if (gone) return
+    templates.value = all.filter((t) => !t.base_refused?.length && t.config?.wifi?.ssid)
+    templatesFailed.value = false
+    if (!chosen.value) templateId.value = templates.value.find((t) => t.base_template)?.id ?? null
+  } catch {
+    if (!gone) templatesFailed.value = true
+  }
+}
+
+// One press at a time. The session is read again after it, also after a refusal.
+async function press(action: string, send: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true
+  actionError.value = ''
+  try {
+    await send()
+    notBefore = 0
+  } catch (e) {
+    const body = (e as { response?: { data?: unknown } }).response?.data
+    actionError.value =
+      (await errorEnvelopeDetails(body)) || (await errorEnvelopeMessage(body)) || (e as Error).message
+    reportLate(e, { action, resource: 'Provisioning session' })
+  }
+  await read()
+  busy.value = false
+}
+
+const start = () => press('Start session', () => startSession(templateId.value!))
+const stop = () => press('Stop session', stopSession)
+const retry = (id: number) => press('Set up again', () => setUpAgain(id))
+
+// A hidden page reads nothing (see read); on return it reads at once.
+function visibilityChanged() {
+  if (hidden()) return
+  void read()
+  void readTemplates()
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', visibilityChanged)
+  void read()
+  void readTemplates()
+})
+
+onBeforeUnmount(() => {
+  gone = true
+  clearTimeout(timer)
+  document.removeEventListener('visibilitychange', visibilityChanged)
+})
+</script>
+
+<style scoped>
+.session { border: 1px solid #e5e7eb; padding: 20px; border-radius: 8px; background: white; }
+.session p { margin: 8px 0; }
+form { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 520px; }
+label { font-weight: 500; color: #374151; }
+select { padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; min-width: 260px; }
+table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e5e7eb; }
+td:nth-child(-n + 3) { white-space: nowrap; }
+.help-text { font-size: 14px; color: #6b7280; }
+.session .ended { margin-top: 24px; }
+.warning { padding: 8px 12px; background: #fef3c7; color: #92400e; border-radius: 6px; }
+.error { padding: 8px 12px; background: #fee2e2; color: #991b1b; border-radius: 6px; }
+.primary-button { padding: 10px 20px; background: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; }
+.primary-button:disabled, .secondary-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.secondary-button { padding: 8px 16px; background: #e5e7eb; border: none; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; display: inline-block; }
+td .secondary-button { padding: 4px 10px; margin-left: 8px; }
+</style>

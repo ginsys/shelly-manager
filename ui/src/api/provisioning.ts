@@ -56,14 +56,6 @@ export interface GetTasksParams {
   limit?: number
 }
 
-// Sets up the one new device whose own network has this name. No answer holds the password.
-export interface NewDeviceTaskRequest {
-  taskType: 'provision_named_device'
-  deviceNetwork: string
-  targetSsid: string
-  password: string
-}
-
 // Tasks
 export async function getTasks(params?: GetTasksParams): Promise<ProvisioningTask[]> {
   const res = await api.get<APIResponse<{ tasks: ProvisioningTask[] }>>('/provisioning/tasks', { params })
@@ -78,15 +70,6 @@ export async function getTask(id: string): Promise<ProvisioningTask> {
   const res = await api.get<APIResponse<ProvisioningTask>>(`/provisioning/tasks/${id}`)
   if (!res.data.success || !res.data.data) {
     const msg = res.data.error?.message || 'Provisioning task not found'
-    throw new Error(msg)
-  }
-  return res.data.data
-}
-
-export async function createTask(data: Partial<ProvisioningTask> | NewDeviceTaskRequest): Promise<ProvisioningTask> {
-  const res = await api.post<APIResponse<ProvisioningTask>>('/provisioning/tasks', data)
-  if (!res.data.success || !res.data.data) {
-    const msg = res.data.error?.message || 'Failed to create provisioning task'
     throw new Error(msg)
   }
   return res.data.data

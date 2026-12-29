@@ -1,0 +1,288 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import ProvisioningSession from '../ProvisioningSession.vue'
+import { getSession, setUpAgain, startSession, stopSession, type SessionAnswer } from '@/api/session'
+import { listTemplates } from '@/api/templates'
+import { dismissNotice, notice } from '@/composables/useNotice'
+
+vi.mock('@/api/session', () => ({
+  getSession: vi.fn(),
+  startSession: vi.fn(),
+  stopSession: vi.fn(),
+  setUpAgain: vi.fn(),
+}))
+vi.mock('@/api/templates', () => ({ listTemplates: vi.fn() }))
+
+const template = (id: number, name: string, more: Record<string, unknown> = {}) =>
+  ({ id, name, scope: 'global', config: { wifi: { ssid: 'HomeNet' } }, ...more }) as any
+
+const session = (more: Record<string, unknown> = {}) =>
+  ({
+    id: 1,
+    templateName: 'all',
+    wifiName: 'HomeNet',
+    loginSet: false,
+    running: true,
+    startedAt: '2026-01-02T10:00:00Z',
+    warnings: [],
+    devices: [],
+    ...more,
+  }) as any
+
+const device = (id: number, state: string, reason?: string) => ({
+  id,
+  network: `shelly1-00000${id}`,
+  model: 'SHSW-1',
+  state,
+  reason,
+})
+
+let wrapper: VueWrapper | undefined
+let visibility: DocumentVisibilityState
+
+async function show(answer: SessionAnswer = { session: null }) {
+  vi.mocked(getSession).mockResolvedValue(answer)
+  wrapper = mount(ProvisioningSession, { global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  return wrapper
+}
+
+const button = (w: VueWrapper, text: string) => w.findAll('button').find((b) => b.text() === text)
+
+async function pass(ms: number) {
+  await vi.advanceTimersByTimeAsync(ms)
+  await flushPromises()
+}
+
+function setVisibility(state: DocumentVisibilityState) {
+  visibility = state
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.resetAllMocks()
+  dismissNotice()
+  visibility = 'visible'
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+  vi.mocked(listTemplates).mockResolvedValue([template(7, 'all', { base_template: true })])
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = undefined
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('before a session', () => {
+  it('starts with the base template, names its Wi-Fi and warns about neighbours', async () => {
+    const w = await show()
+    expect(w.text()).toContain('Wi-Fi: HomeNet')
+    expect(w.text()).toContain("also a neighbour's")
+    expect(w.text()).not.toContain('login')
+
+    await w.find('form').trigger('submit')
+    expect(startSession).toHaveBeenCalledWith(7)
+    expect(w.find('input').exists()).toBe(false)
+  })
+
+  it('says that the login of a template is not sent', async () => {
+    vi.mocked(listTemplates).mockResolvedValue([
+      template(7, 'all', { base_template: true, has_auth_password: true }),
+    ])
+    const w = await show()
+    expect(w.text()).toContain('The login of the template is not sent to the device yet.')
+  })
+
+  it('offers only a template a session can use', async () => {
+    vi.mocked(listTemplates).mockResolvedValue([
+      template(1, 'one model', { base_refused: ['It is made for one model.'] }),
+      template(2, 'no wifi', { config: {} }),
+      template(3, 'usable'),
+    ])
+    const w = await show()
+    expect(w.findAll('option').map((o) => o.text())).toEqual(['Choose a template', 'usable'])
+    expect(button(w, 'Start session')!.attributes('disabled')).toBeDefined()
+    await w.find('select').setValue(3)
+    expect(button(w, 'Start session')!.attributes('disabled')).toBeUndefined()
+  })
+
+  it('says what a template needs when none can be used', async () => {
+    vi.mocked(listTemplates).mockResolvedValue([])
+    const w = await show()
+    expect(w.text()).toContain('No template can be used yet.')
+    expect(w.find('router-link-stub').attributes('to')).toBe('/templates')
+  })
+
+  it('does not call a list that cannot be read an empty one', async () => {
+    vi.mocked(listTemplates).mockRejectedValue(new Error('no'))
+    const w = await show()
+    expect(w.text()).toContain('The templates could not be read.')
+    expect(w.text()).not.toContain('No template can be used yet.')
+  })
+
+  it('offers no start on a server that cannot run a session', async () => {
+    const w = await show({ session: null, cannotStart: 'This server has no agent key.' })
+    expect(w.text()).toContain('This server has no agent key.')
+    expect(button(w, 'Start session')).toBeUndefined()
+  })
+
+  it('says what is wrong with the agents', async () => {
+    const w = await show({ session: null, agentWarning: 'No approved agent is online.' })
+    expect(w.text()).toContain('No approved agent is online.')
+  })
+
+  it('shows why the server refuses a start', async () => {
+    vi.mocked(startSession).mockRejectedValue(
+      Object.assign(new Error('Request failed'), {
+        response: { data: { error: { details: 'There is no such template.' } } },
+      }),
+    )
+    const w = await show()
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(w.find('[data-testid="session-error"]').text()).toBe('There is no such template.')
+    expect(notice.value).toBeNull()
+  })
+
+  it('sends one start for two presses', async () => {
+    vi.mocked(startSession).mockImplementation(() => new Promise(() => {}))
+    const w = await show()
+    await w.find('form').trigger('submit')
+    await w.find('form').trigger('submit')
+    expect(startSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('says a refusal in the app notice when the page was left', async () => {
+    let refuse: (e: Error) => void = () => {}
+    vi.mocked(startSession).mockImplementation(() => new Promise((_, reject) => { refuse = reject }))
+    const w = await show()
+    await w.find('form').trigger('submit')
+    w.unmount()
+    wrapper = undefined
+    refuse(new Error('no start'))
+    await flushPromises()
+    expect(notice.value).not.toBeNull()
+    expect(getSession).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the devices of a session', () => {
+  const devices = [
+    device(1, 'waiting'),
+    device(2, 'setting_up'),
+    device(3, 'done'),
+    device(4, 'failed', 'no answer'),
+    device(5, 'not_known', 'no report'),
+    device(6, 'in_list'),
+  ]
+
+  it('has words and a button for each state', async () => {
+    const w = await show({ session: session({ devices, warnings: ['The agent of this session is silent.'] }) })
+    const cells = w.findAll('tbody tr').map((row) => row.findAll('td')[3].text())
+    expect(cells).toEqual([
+      'Waiting',
+      'Setting up',
+      'Wi-Fi settings sent',
+      'Failed: no answer Try again',
+      'Not known: no report Try again',
+      'Already in your list Set up again',
+    ])
+    expect(w.text()).toContain('The agent of this session is silent.')
+    expect(w.text()).toContain('Not checked: whether a device joined your network.')
+    expect(w.text()).not.toContain('joined your network.Joined')
+    expect(button(w, 'Start session')).toBeUndefined()
+
+    await button(w, 'Set up again')!.trigger('click')
+    await flushPromises()
+    expect(setUpAgain).toHaveBeenCalledWith(6)
+  })
+
+  it('stops the session and reads it again at once', async () => {
+    const w = await show({ session: session() })
+    vi.mocked(getSession).mockResolvedValue({
+      session: session({ running: false, endedAt: '2026-01-02T10:05:00Z', endReason: 'Stopped', devices }),
+    })
+    await button(w, 'Stop session')!.trigger('click')
+    await flushPromises()
+    expect(stopSession).toHaveBeenCalledTimes(1)
+    expect(w.text()).toContain('Last session ended')
+    expect(w.text()).toContain(': Stopped.')
+    expect(w.findAll('tbody tr')).toHaveLength(6)
+    expect(button(w, 'Try again')).toBeUndefined()
+    expect(button(w, 'Start session')).toBeDefined()
+  })
+})
+
+describe('reading the session', () => {
+  it.each([
+    ['every 10 seconds while one runs', { session: session() }, 10_000],
+    ['every 60 seconds otherwise', { session: null }, 60_000],
+  ])('%s', async (_name, answer, ms) => {
+    await show(answer)
+    await pass(ms - 1)
+    expect(getSession).toHaveBeenCalledTimes(1)
+    await pass(1)
+    expect(getSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops while the page is hidden and reads at once on return', async () => {
+    await show({ session: session() })
+    setVisibility('hidden')
+    await pass(120_000)
+    expect(getSession).toHaveBeenCalledTimes(1)
+    setVisibility('visible')
+    await flushPromises()
+    expect(getSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops when the page is left, also with a read under way', async () => {
+    let answer: (a: SessionAnswer) => void = () => {}
+    const w = await show({ session: session() })
+    vi.mocked(getSession).mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+    await pass(10_000)
+    w.unmount()
+    wrapper = undefined
+    answer({ session: session() })
+    await flushPromises()
+    expect(vi.getTimerCount()).toBe(0)
+    await pass(120_000)
+    expect(getSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the last answer when a read fails, and says that it may be old', async () => {
+    const w = await show({ session: session() })
+    vi.mocked(getSession).mockRejectedValue(new Error('no'))
+    await pass(10_000)
+    expect(w.find('[data-testid="session-unread"]').text()).toContain('may be old')
+    expect(w.text()).toContain('Session running since')
+  })
+
+  it('waits as long as a refused read says, also over a return to the page', async () => {
+    await show({ session: session() })
+    vi.mocked(getSession).mockRejectedValue(
+      Object.assign(new Error('429'), { response: { data: { meta: { retry_after: 900 } } } }),
+    )
+    await pass(10_000)
+    setVisibility('hidden')
+    setVisibility('visible')
+    await pass(889_000)
+    expect(getSession).toHaveBeenCalledTimes(2)
+    await pass(11_000)
+    expect(getSession).toHaveBeenCalledTimes(3)
+  })
+
+  it('takes only the answer of the latest read', async () => {
+    const w = await show({ session: session() })
+    const late: ((a: SessionAnswer) => void)[] = []
+    vi.mocked(getSession).mockImplementation(() => new Promise((resolve) => { late.push(resolve) }))
+    await pass(10_000)
+    setVisibility('visible')
+    await flushPromises()
+    late[1]({ session: session({ templateName: 'newer' }) })
+    late[0]({ session: session({ templateName: 'older' }) })
+    await flushPromises()
+    expect(w.text()).toContain('Template: newer')
+  })
+})

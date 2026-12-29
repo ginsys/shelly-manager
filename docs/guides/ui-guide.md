@@ -257,6 +257,12 @@ Location** it adds that the same setting under **Location** works. A saved passw
 value the template holds where no device can take the field. The JSON View shows everything the template holds,
 except other saved passwords and saved action addresses.
 
+#### Set up new devices
+
+The **Provisioning** page starts and stops a session that gives every new device a Wi-Fi agent sees the Wi-Fi of one
+template, and lists each device with its state. See
+[Set up new devices in the web page](wifi-agent.md#6-set-up-new-devices-in-the-web-page).
+
 #### A base template for every new device
 
 The list of templates has a column **Devices**, and the page of a template has a card **Every device**. It says
@@ -269,8 +275,9 @@ the card names it. Such a template cannot be made the base template. One that al
 says why; a search, a check and a read still try its login.
 
 **Use as base template** on that card marks the template as the base template. A search, a check and a read of a
-device try its login (see [Search for devices](#search-for-devices)). Setting up new devices will use the whole
-template; nothing does that yet. One template holds the mark, so marking another moves it. **Stop using as base template**
+device try its login (see [Search for devices](#search-for-devices)). A
+[session that sets up new devices](wifi-agent.md#6-set-up-new-devices-in-the-web-page) chooses this template
+first, and sends them only its Wi-Fi so far. One template holds the mark, so marking another moves it. **Stop using as base template**
 takes it off, and the list shows **Base template** beside the name. The button is off, with the reason, for a
 template that holds no setting, does not fit every device or could not be checked, names a Wi-Fi network without a
 saved password, or switches the access point off and also gives a Wi-Fi name or password.
