@@ -282,6 +282,46 @@ describe('TemplatesPage template form', () => {
     expect(sent.config.auth?.pass).toBeUndefined()
   })
 
+  // The server's refusal of a doubled action tells the reader to type this.
+  it('sends the null typed for the addresses of an action', async () => {
+    vi.mocked(getConfigSchema).mockResolvedValue({
+      type: 'object',
+      'x-apply-supported': true,
+      properties: {
+        actions: {
+          type: 'array',
+          title: 'Actions',
+          'x-applicable': true,
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              index: { type: 'integer' },
+              secret_urls: { type: 'array', items: { type: 'string' } },
+            },
+          },
+        },
+      },
+    })
+    const saved = {
+      ...savedAuthTemplate,
+      config: { actions: [{ name: 'out_on_url', index: 0, secret_urls: ['********'] }] },
+      has_auth_password: false,
+    }
+    vi.mocked(listTemplates).mockResolvedValue([saved] as any)
+    vi.mocked(updateTemplate).mockResolvedValue({ template: saved } as any)
+    const wrapper = mountPage()
+    await openSavedTemplate(wrapper)
+    await openSection(wrapper, 'actions')
+    await wrapper.find('[data-path="actions"] textarea')
+      .setValue('[{"name":"out_on_url","index":0,"secret_urls":null}]')
+    expect(wrapper.find('[data-testid="save-template"]').attributes('disabled')).toBeUndefined()
+    await wrapper.find('[data-testid="save-template"]').trigger('click')
+    await flushPromises()
+    const sent = vi.mocked(updateTemplate).mock.calls[0][1]
+    expect(JSON.stringify(sent)).toContain('"secret_urls":null')
+  })
+
   it('Clear stored password sends an empty string for that password', async () => {
     vi.mocked(getConfigSchema).mockResolvedValue(authSchema)
     vi.mocked(listTemplates).mockResolvedValue([{ ...savedAuthTemplate, stored_secrets: ['auth.pass'] }] as any)

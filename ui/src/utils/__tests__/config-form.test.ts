@@ -418,6 +418,22 @@ describe('config-form validation', () => {
     expect(validateOverrides(sections, { mqtt: null }, {})).toEqual({ mqtt: 'Must be an object' })
     expect(validateOverrides(sections, { mqtt: { enable: true } }, {})).toEqual({})
   })
+
+  // The server takes "secret_urls": null as "save this action without addresses".
+  it('takes null for the address list of an action, and for no other list', () => {
+    const list: SchemaProperty = { type: 'array', items: { type: 'string' } }
+    const entries: SchemaProperty = {
+      type: 'array',
+      items: { type: 'object', properties: { name: { type: 'string' }, secret_urls: list } },
+    }
+    const sections: Record<string, SchemaProperty> = { actions: entries, rules: entries }
+    const check = (body: Record<string, unknown>) => Object.values(validateOverrides(sections, body, {}, null, true))
+    expect(check({ actions: [{ name: 'a', secret_urls: null }] })).toEqual([])
+    expect(check({ actions: [{ name: 'a', secret_urls: null }, { name: 'a', secret_urls: null }] })).toEqual([])
+    expect(check({ actions: [{ name: 'a', secret_urls: 'x' }] })).toEqual(['Must be a JSON list'])
+    expect(check({ rules: [{ name: 'a', secret_urls: null }] })).toEqual(['Must be a JSON list'])
+    expect(check({ actions: null })).toEqual(['Must be a JSON list'])
+  })
 })
 
 describe('config-form applicability and baseline', () => {
