@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	secrets "github.com/ginsys/shelly-manager/internal/redact"
@@ -12,7 +13,8 @@ import (
 
 // OwnSettings gives the text an import stores as a device's own settings, so that a template does not replace
 // what the import brought (ginsys/shelly-manager#1171): the saved settings without what the device's templates
-// already give, but with every field that says where a kept password is sent. Empty saved settings give "{}".
+// already give, with a password and the fields that say where it is sent kept together. Empty saved settings
+// give "{}".
 // It reports false where the device has no saved settings, or has ones the typed model does not hold whole:
 // as own settings such a text would lose names or could not be read.
 func (s *ConfigurationService) OwnSettings(deviceID uint) (string, bool, error) {
@@ -49,7 +51,7 @@ func (s *ConfigurationService) OwnSettings(deviceID uint) (string, bool, error) 
 		return "", false, errors.New("failed to read the saved settings")
 	}
 	takeOut(own, given)
-	keepDestinations(own, saved)
+	keepPasswordGroups(own, saved)
 	encoded, err = secrets.EncodeJSON(own)
 	if err != nil {
 		return "", false, fmt.Errorf("failed to encode the own settings: %w", err)
@@ -63,14 +65,22 @@ func decodeObject(raw []byte) (map[string]any, bool) {
 	return object, ok && isObject
 }
 
-// keepDestinations puts back, for each password that own holds, the saved fields that say where it is sent
-// (secretBindings), so that a later change of a template cannot send that password somewhere else.
-func keepDestinations(own, saved map[string]any) {
+// keepPasswordGroups keeps a saved password and the fields that say where it is sent (secretBindings)
+// together: where own still holds one of them, own gets all of them as saved. So a later change of a template
+// cannot send the device's password somewhere else, or the template's password to the device's destination.
+func keepPasswordGroups(own, saved map[string]any) {
 	for slot, bound := range secretBindings {
-		if _, held := valueAt(own, strings.Split(slot, ".")); !held {
+		if _, ok := valueAt(saved, strings.Split(slot, ".")); !ok {
 			continue
 		}
-		for _, field := range bound {
+		group := append([]string{slot}, bound...)
+		if !slices.ContainsFunc(group, func(field string) bool {
+			_, held := valueAt(own, strings.Split(field, "."))
+			return held
+		}) {
+			continue
+		}
+		for _, field := range group {
 			path := strings.Split(field, ".")
 			if value, ok := valueAt(saved, path); ok {
 				putAt(own, path, value)
