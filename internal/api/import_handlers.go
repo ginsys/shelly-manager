@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	stdsync "sync"
 
 	"github.com/gorilla/mux"
 
@@ -35,6 +36,7 @@ type ImportHandlers struct {
 	restoreLive string
 	onSQLite    bool // a SQLite database without a file is none of those others
 	live        *livePutBack
+	uploading   stdsync.Mutex
 }
 
 // NewImportHandlers creates new import handlers
@@ -74,6 +76,9 @@ func (ih *ImportHandlers) requireAdmin(w http.ResponseWriter, r *http.Request) b
 
 // AddImportRoutes adds import routes to the router
 func (ih *ImportHandlers) AddImportRoutes(api *mux.Router) {
+	// A backup file a person has becomes an entry in the list of backups
+	api.HandleFunc("/import/backup-file", ih.UploadBackup).Methods("POST").Name(backupUploadRouteName)
+
 	// Backup check: a stored backup is named by its export id, and is never restored
 	api.HandleFunc("/import/restore-preview", ih.PreviewRestore).Methods("POST").Name(restorePreviewRouteName)
 

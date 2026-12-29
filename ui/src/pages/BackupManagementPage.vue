@@ -44,6 +44,8 @@
       @cancel="cancelPendingRestore"
     />
 
+    <BackupUpload :status="restoreStatus" @uploaded="refreshAfterUpload" />
+
     <!-- Backups Table -->
     <BackupList
       :backups="backups"
@@ -107,7 +109,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, reactive, computed, watch } from 'vue'
+import { onMounted, onUnmounted, ref, reactive, computed, watch } from 'vue'
 import { useError } from '@/composables/useError'
 import {
   listBackups,
@@ -140,6 +142,7 @@ import BackupList from '@/components/backup/BackupList.vue'
 import ContentExportsList from '@/components/backup/ContentExportsList.vue'
 import RestoreModal from '@/components/backup/RestoreModal.vue'
 import RestoreStatus from '@/components/backup/RestoreStatus.vue'
+import BackupUpload from '@/components/backup/BackupUpload.vue'
 import DeleteConfirmModal from '@/components/backup/DeleteConfirmModal.vue'
 import BackupCreateForm from '@/components/backup/BackupCreateForm.vue'
 
@@ -450,6 +453,30 @@ async function loadRestoreStatus() {
     console.warn('Failed to read the restore status:', err)
     if (mine === restoreStatusId) restoreReadFailed.value = true
   }
+  // While a put back runs, read again; after it, the data on this page is another.
+  if (mine !== restoreStatusId || pageLeft) return
+  clearTimeout(runningTimer)
+  if (restoreStatus.value?.running) runningTimer = setTimeout(loadRestoreStatus, 5000)
+}
+
+let runningTimer: ReturnType<typeof setTimeout> | undefined
+let pageLeft = false
+onUnmounted(() => {
+  pageLeft = true
+  clearTimeout(runningTimer)
+})
+
+watch(
+  () => restoreStatus.value?.running,
+  (running, was) => {
+    if (was && !running) {
+      Promise.all([fetchBackups(), fetchStatistics(), fetchAvailableDevices(), fetchContentExports()])
+    }
+  },
+)
+
+async function refreshAfterUpload() {
+  await Promise.all([fetchBackups(), fetchStatistics()])
 }
 
 /**

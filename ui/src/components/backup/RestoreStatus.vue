@@ -8,6 +8,10 @@
       {{ RESTORE_SQLITE_ONLY }}. Backups can still be checked.
     </div>
 
+    <div v-if="status?.running" class="status-row pending" data-testid="restore-running">
+      A backup is being put back. This page updates when it is done.
+    </div>
+
     <div v-if="status?.pending" class="status-row pending" data-testid="restore-pending">
       <span>
         <strong>Restore staged:</strong> {{ nameOf(status.pending.backup_id) }}, staged
@@ -56,7 +60,8 @@ const emit = defineEmits<{ cancel: [] }>()
 const visible = computed(
   () =>
     props.readFailed ||
-    (!!props.status && (!props.status.supported || !!props.status.pending || !!props.status.lastResult)),
+    (!!props.status &&
+      (!props.status.supported || !!props.status.running || !!props.status.pending || !!props.status.lastResult)),
 )
 
 // The name of a backup on the current page; a backup on another page shows its id.

@@ -443,10 +443,11 @@ connects to the host first, and it fails with the connection error when they are
 
 ---
 
-### 11. Import Operations (12 endpoints)
+### 11. Import Operations (13 endpoints)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
+| POST | `/api/v1/import/backup-file` | Upload a backup file (multipart field `file`, at most 32 MiB) into the list of backups (nothing is restored) |
 | POST | `/api/v1/import/restore-preview` | Check a stored backup by `backup_id` (nothing is restored) |
 | POST | `/api/v1/import/restore` | Restore a stored backup by `backup_id` (`dry_run` checks only): SQLite applies it at the next start, PostgreSQL and MySQL at once |
 | GET | `/api/v1/import/restore` | The staged restore, and how the last one ended |

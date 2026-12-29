@@ -33,6 +33,9 @@ import (
 //     several steps: each finished step is recorded, and a cut one starts again.
 //   - A step that a server of an earlier step cannot work with sets needs; it then waits for those
 //     servers to stop and shuts them out (gate.go). A step that only adds leaves it 0.
+//   - A step that adds a table or a column names it in adds, as "table" for a whole table of a model
+//     or as "table.column". An uploaded backup file is asked for what its recorded steps added
+//     (upload.go), so TestOpenUpload_EveryStepSaysWhatItAdds fails for a step that does not.
 type upgradeStep struct {
 	number int
 	name   string
@@ -40,16 +43,20 @@ type upgradeStep struct {
 	// needs is the lowest step a server must know to keep working after this step; 0 for a step
 	// that only adds.
 	needs int
+	adds  []string
 }
 
 // upgradeSteps is a variable so that a test can add a step.
 var upgradeSteps = func() []upgradeStep {
 	return []upgradeStep{
 		{number: 1, name: "base schema", run: createBaseSchema},
-		{number: 2, name: "export content", run: createExportContent},
-		{number: provider.ServerListStep, name: "server list", run: createServerList},
+		{number: 2, name: "export content", run: createExportContent, adds: []string{"export_contents"}},
+		{number: provider.ServerListStep, name: "server list", run: createServerList, adds: []string{
+			"server_requirement.id", "server_requirement.oldest_step", "running_servers.id",
+			"running_servers.step", "running_servers.version", "running_servers.host", "running_servers.renewed_at",
+		}},
 		// needs stays 0: an older server only leaves the table alone.
-		{number: 4, name: "websocket keys", run: createWebSocketKeys},
+		{number: 4, name: "websocket keys", run: createWebSocketKeys, adds: []string{"websocket_keys"}},
 		// needs stays 0: an older server reads NULL as "". It can store one "" of its own, which is the
 		// limit it always had.
 		{number: 5, name: "devices without a MAC", run: allowDevicesWithoutMAC},
@@ -57,15 +64,16 @@ var upgradeSteps = func() []upgradeStep {
 		// found by that text only.
 		{number: 6, name: "one form of a MAC address", run: storeMACsInOneForm},
 		// needs stays 0: an older server only leaves the table alone.
-		{number: 7, name: "last device search", run: createDeviceSearch},
+		{number: 7, name: "last device search", run: createDeviceSearch, adds: []string{"device_searches"}},
 		// needs stays 0: an older server leaves the column alone.
-		{number: 8, name: "time of the last send", run: createSettingsSentAt},
+		{number: 8, name: "time of the last send", run: createSettingsSentAt, adds: []string{"devices.settings_sent_at"}},
 		// needs stays 0: an older server only leaves the table alone. A template it deletes can
 		// leave its row behind, which reads as no mark.
-		{number: 9, name: "base template", run: createBaseTemplate},
-		{number: 10, name: "provisioning sessions", run: createProvisioningSessions},
+		{number: 9, name: "base template", run: createBaseTemplate, adds: []string{"base_templates"}},
+		{number: 10, name: "provisioning sessions", run: createProvisioningSessions,
+			adds: []string{"provisioning_sessions", "provisioning_session_devices"}},
 		// needs stays 0: an older server only leaves the table alone.
-		{number: 11, name: "search by itself", run: createSearchSchedule},
+		{number: 11, name: "search by itself", run: createSearchSchedule, adds: []string{"search_schedules"}},
 		// needs stays 0: an older server reads NULL as "". It can store one "" of its own, which is the
 		// limit it always had.
 		{number: 12, name: "devices without an address", run: storeNoAddressAsNull},

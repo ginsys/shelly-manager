@@ -58,10 +58,16 @@ func routeDeadline(r *http.Request) (time.Duration, bool) {
 		return bulkApplyDeadline, true
 	case configApplyRouteName:
 		return configApplyDeadline, true
-	case backupRouteName, backupDownloadRouteName, restoreRouteName, restorePreviewRouteName:
+	case backupRouteName, backupDownloadRouteName, restoreRouteName, restorePreviewRouteName, backupUploadRouteName:
 		return backupDeadline, true
 	}
 	return 0, false
+}
+
+// hasOwnBodyLimit reports the one route whose handler sets the limit of its request body itself.
+func hasOwnBodyLimit(r *http.Request) bool {
+	route := mux.CurrentRoute(r)
+	return route != nil && route.GetName() == backupUploadRouteName
 }
 
 // SetupRoutes configures all API routes
@@ -171,7 +177,7 @@ func protect(protected *mux.Router, handler *Handler, logger *logging.Logger, se
 	protected.Use(middleware.RateLimitMiddleware(securityConfig, logger))
 
 	// 6. Request size limiting middleware (prevent large payload attacks)
-	protected.Use(middleware.RequestSizeMiddleware(securityConfig, logger))
+	protected.Use(middleware.RequestSizeMiddlewareFor(securityConfig, logger, hasOwnBodyLimit))
 
 	// 7. Request validation middleware (validate headers, content types, etc.)
 	protected.Use(middleware.ValidateHeadersMiddleware(validationConfig, logger))

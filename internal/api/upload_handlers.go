@@ -1,0 +1,221 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode"
+
+	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
+	"github.com/ginsys/shelly-manager/internal/sync"
+)
+
+const backupUploadRouteName = "backup-upload"
+
+// uploadForm is the room that multipart/form-data takes around the file.
+const uploadForm = 64 << 10
+
+// errUploadTooLarge is a file above the limit, as sent.
+var errUploadTooLarge = errors.New("the upload is too large")
+
+// UploadBackup takes a backup file a person has and adds it to the list of backups. It restores
+// nothing: the entry is put back or staged as any other. The file is checked before it is stored, so
+// the list never holds one that cannot be opened. The route has no body limit of the middleware: the
+// limit is here, and nothing is read without the admin key.
+func (ih *ImportHandlers) UploadBackup(w http.ResponseWriter, r *http.Request) {
+	if !ih.requireAdmin(w, r) {
+		return
+	}
+	// One at a time: each one holds up to 1 GiB of disk while it is checked.
+	if !ih.uploading.TryLock() {
+		ih.refuseUpload(w, r, http.StatusConflict, "Another file is being uploaded. Try again when it is done.")
+		return
+	}
+	defer ih.uploading.Unlock()
+
+	limit := ih.syncEngine.UploadLimit()
+	if r.ContentLength > limit+uploadForm {
+		ih.refuseUploadError(w, r, errUploadTooLarge)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit+uploadForm)
+	dir, err := os.MkdirTemp("", "shelly-upload-")
+	if err != nil {
+		ih.refuseUploadError(w, r, err)
+		return
+	}
+	defer func() {
+		if removeErr := os.RemoveAll(dir); removeErr != nil {
+			ih.logger.Warn("A temporary upload directory was not removed", "path", dir, "error", removeErr)
+		}
+	}()
+
+	upload, err := receiveUpload(r, dir, limit)
+	if err != nil {
+		ih.refuseUploadError(w, r, err)
+		return
+	}
+	if upload.Devices, err = ih.checkUploaded(r.Context(), upload.Path, dir); err != nil {
+		// Nothing is stored yet, so whatever failed, nothing was added.
+		ih.refuseUploadError(w, r, fmt.Errorf("%w: %w", errNotOpened, err))
+		return
+	}
+	upload.RequestedBy = requesterFrom(r)
+	id, err := ih.syncEngine.StoreUpload(r.Context(), upload)
+	if err != nil {
+		ih.refuseUploadError(w, r, err)
+		return
+	}
+	apiresp.NewResponseWriter(ih.logger).WriteCreated(w, r, map[string]any{"backup_id": id, "name": upload.Name})
+}
+
+var (
+	// errNoFile is a request that holds no file, or not all of it.
+	errNoFile = errors.New("the file did not arrive")
+	// errNotOpened is a file that could not be opened as a backup, whatever the reason.
+	errNotOpened = errors.New("the file could not be opened")
+)
+
+// receiveUpload writes the file of the request to dir, under a name that says how it is packed.
+func receiveUpload(r *http.Request, dir string, limit int64) (sync.Upload, error) {
+	upload := sync.Upload{Path: filepath.Join(dir, "received")}
+	parts, err := r.MultipartReader()
+	if err != nil {
+		return upload, errNoFile
+	}
+	for {
+		part, partErr := parts.NextPart()
+		if partErr != nil {
+			return upload, readFailure(partErr)
+		}
+		if part.FormName() != "file" {
+			continue
+		}
+		upload.Name = uploadName(part.FileName())
+		out, openErr := os.OpenFile(upload.Path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if openErr != nil {
+			return upload, openErr
+		}
+		n, copyErr := io.Copy(out, io.LimitReader(part, limit+1))
+		if copyErr = errors.Join(copyErr, out.Close()); copyErr != nil {
+			return upload, readFailure(copyErr)
+		}
+		if n > limit {
+			return upload, errUploadTooLarge
+		}
+		break
+	}
+	// The name the file is sent under decides nothing: its first bytes say how it is packed.
+	head := make([]byte, 4)
+	file, err := os.Open(upload.Path)
+	if err != nil {
+		return upload, err
+	}
+	n, _ := io.ReadFull(file, head)
+	_ = file.Close()
+	switch {
+	case bytes.HasPrefix(head[:n], []byte{0x1f, 0x8b}):
+		upload.Packing = ".gz"
+	case bytes.HasPrefix(head[:n], []byte("PK\x03\x04")):
+		upload.Packing = ".zip"
+	}
+	packed := upload.Path + ".sqlite" + upload.Packing
+	err = os.Rename(upload.Path, packed)
+	upload.Path = packed
+	return upload, err
+}
+
+// readFailure tells a body above the limit from one that did not arrive.
+func readFailure(err error) error {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return errUploadTooLarge
+	}
+	return fmt.Errorf("%w: %w", errNoFile, err)
+}
+
+// checkUploaded opens the file as a put back does, with the further checks of an upload, and returns
+// how many devices it holds.
+func (ih *ImportHandlers) checkUploaded(ctx context.Context, path, dir string) (int, error) {
+	opened, err := database.OpenUpload(ctx, path, dir, ih.logger)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = opened.Close() }()
+	var devices int64
+	err = opened.GetDB().WithContext(ctx).Model(&database.Device{}).Count(&devices).Error
+	return int(devices), err
+}
+
+// refuseUpload answers an upload that added nothing.
+func (ih *ImportHandlers) refuseUpload(w http.ResponseWriter, r *http.Request, status int, reason string) {
+	apiresp.NewResponseWriter(ih.logger).WriteError(w, r, status, apiresp.ErrCodeBadRequest, reason+" Nothing was added.", nil)
+}
+
+// refuseUploadError says why the file was not taken, in words for the person who sent it.
+func (ih *ImportHandlers) refuseUploadError(w http.ResponseWriter, r *http.Request, err error) {
+	var refused *restore.CheckError
+	status := http.StatusUnprocessableEntity
+	var reason string
+	switch {
+	case errors.Is(err, errUploadTooLarge), errors.Is(err, sync.ErrExportTooLarge):
+		reason = fmt.Sprintf("This file is larger than %d MiB, the most the page takes. Nothing was added.", ih.syncEngine.UploadLimit()>>20)
+		if ih.onSQLite {
+			reason += " To put it back, stop the server and run this on the server itself: shelly-manager restore <file>"
+		}
+		apiresp.NewResponseWriter(ih.logger).WriteError(w, r, http.StatusRequestEntityTooLarge, apiresp.ErrCodeRequestTooLarge, reason, nil)
+		return
+	case errors.Is(err, errNoFile):
+		status, reason = http.StatusBadRequest, "The file did not arrive."
+	case errors.Is(err, database.ErrNewerDatabase):
+		reason = "This file is from a newer version of Shelly Manager."
+	case errors.Is(err, database.ErrNotWholeBackup):
+		reason = "This file is not a whole backup, or it is from a version before 0.7.0."
+	case errors.Is(err, database.ErrForeignObject):
+		reason = "This file holds something a backup never holds."
+	case errors.As(err, &refused) && refused.TooLarge:
+		reason = "This file unpacks to more than 1 GiB."
+	case errors.As(err, &refused):
+		reason = "This file is damaged or is no backup."
+	case errors.Is(err, errNotOpened): // after the reasons that say more
+		reason = "This file could not be opened as a backup."
+	default:
+		ih.logger.Error("Upload: the file was not taken", "error", err)
+		apiresp.NewResponseWriter(ih.logger).WriteInternalError(w, r, err)
+		return
+	}
+	ih.logger.Warn("Upload: file refused", "error", err)
+	ih.refuseUpload(w, r, status, reason)
+}
+
+// uploadName is the name an uploaded file has in the list: its own, without folders, the endings of a
+// backup and characters that do not print, and at most 100 long. It never becomes a path.
+func uploadName(sent string) string {
+	name := sent[strings.LastIndexAny(sent, `/\`)+1:]
+	name = strings.Map(func(c rune) rune {
+		if unicode.IsControl(c) || unicode.Is(unicode.Cf, c) {
+			return -1
+		}
+		return c
+	}, strings.ToValidUTF8(name, ""))
+	for _, ending := range []string{".gz", ".zip", ".sqlite", ".db"} {
+		if len(name) >= len(ending) && strings.EqualFold(name[len(name)-len(ending):], ending) {
+			name = name[:len(name)-len(ending)]
+		}
+	}
+	if runes := []rune(name); len(runes) > 100 {
+		name = string(runes[:100])
+	}
+	if name = strings.TrimSpace(name); name == "" {
+		return "Uploaded backup"
+	}
+	return name
+}

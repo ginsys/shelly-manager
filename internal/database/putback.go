@@ -46,6 +46,12 @@ func keptOnPutBack(model any) bool {
 // OpenBackup opens the database that the backup file at path holds, as a file in dir that is brought
 // to this server's version. The caller closes it and removes dir.
 func OpenBackup(ctx context.Context, path, dir string, logger *logging.Logger) (*Manager, error) {
+	return openChecked(ctx, path, dir, logger, nil)
+}
+
+// openChecked is OpenBackup with a further check of the unpacked file, before anything writes to it.
+func openChecked(ctx context.Context, path, dir string, logger *logging.Logger,
+	check func(ctx context.Context, unpacked string) error) (*Manager, error) {
 	unpacked := filepath.Join(dir, "backup.db")
 	if strings.Contains(unpacked, "?") {
 		return nil, fmt.Errorf("the path %s holds a \"?\", which the SQLite driver reads as its end: change TMPDIR", unpacked)
@@ -55,6 +61,11 @@ func OpenBackup(ctx context.Context, path, dir string, logger *logging.Logger) (
 	}
 	if err := notNewer(ctx, unpacked); err != nil {
 		return nil, err
+	}
+	if check != nil {
+		if err := check(ctx, unpacked); err != nil {
+			return nil, err
+		}
 	}
 	opened, err := NewManagerKeepingRestore(provider.DatabaseConfig{Provider: "sqlite", DSN: unpacked, LogLevel: "silent"}, logger)
 	if err != nil {

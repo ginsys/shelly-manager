@@ -213,6 +213,35 @@ export async function createBackup(req: BackupRequest): Promise<{ backup_id: str
   return res.data.data
 }
 
+// The most the server takes as an uploaded backup file.
+export const UPLOAD_LIMIT_MB = 32
+
+// uploadBackup sends a backup file from this computer and returns the name it has in the list. The
+// server adds it to the list and restores nothing. sqlite: a file that is too large for the page can
+// still be put back on the server itself.
+export async function uploadBackup(file: File, sqlite: boolean): Promise<string> {
+  if (file.size > UPLOAD_LIMIT_MB * 1024 * 1024) {
+    const byCommand = ' To put it back, stop the server and run this on the server itself: shelly-manager restore <file>'
+    throw new Error(
+      `This file is larger than ${UPLOAD_LIMIT_MB} MiB, the most the page takes. Nothing was added.${sqlite ? byCommand : ''}`,
+    )
+  }
+  const form = new FormData()
+  form.append('file', file)
+  try {
+    const res = await api.post<APIResponse<{ name: string }>>('/import/backup-file', form, { timeout: BACKUP_TIMEOUT })
+    return res.data.data!.name
+  } catch (e: any) {
+    // Without an answer of the server it is not known whether the file was added.
+    const status: number | undefined = e?.response?.status
+    if (status === 413) {
+      throw new Error((await errorEnvelopeMessage(e.response.data)) || 'The file is too large for a proxy in front of the server. Nothing was added.')
+    }
+    const said = status === 408 ? undefined : await errorEnvelopeMessage(e?.response?.data)
+    throw new Error(said || 'No answer from the server. Reload the page: the file is in the list if it arrived.')
+  }
+}
+
 // Content export: JSON
 export async function createJSONExport(config: Record<string, any> = {}, filters: Record<string, any> = {}, options: Record<string, any> = {}) {
   const res = await api.post<APIResponse<any>>('/export/json', { config, filters, options })
@@ -380,6 +409,8 @@ export interface RestoreResult {
 export interface RestoreStatus {
   supported: boolean
   live?: boolean
+  // A put back is under way, started here or in another window.
+  running?: boolean
   pending: RestorePending | null
   lastResult: RestoreResult | null
 }
@@ -457,11 +488,17 @@ export async function putBack(backupId: string): Promise<string> {
 export async function getRestoreStatus(): Promise<RestoreStatus> {
   try {
     const res = await api.get<
-      APIResponse<{ applies?: string; pending?: RestorePending | null; last_result?: RestoreResult | null }>
+      APIResponse<{
+        applies?: string
+        running?: boolean
+        pending?: RestorePending | null
+        last_result?: RestoreResult | null
+      }>
     >('/import/restore')
     return {
       supported: true,
       live: res.data.data?.applies === 'now',
+      running: res.data.data?.running === true,
       pending: res.data.data?.pending ?? null,
       lastResult: res.data.data?.last_result ?? null,
     }
