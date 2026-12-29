@@ -495,8 +495,9 @@ components:
               reason:
                 type: string
                 description: >-
-                  One fixed text per cause. It names what happened and never a value or the text of
-                  a device error.
+                  A text per cause. It names what happened and never a value or the text of a
+                  device error. It is fixed, except where stored action addresses would be dropped:
+                  that one names the action and its number, never an address.
               failures:
                 type: array
                 description: >-
