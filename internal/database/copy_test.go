@@ -84,6 +84,8 @@ func seed(t *testing.T, db *gorm.DB) {
 				fill(field.ReflectValueOf(context.Background(), row.Elem()))
 			}
 		}
+		// An upgrade step can have written a row here.
+		require.NoError(t, db.Exec("DELETE FROM "+statement.Schema.Table).Error)
 		require.NoError(t, db.Omit(clause.Associations).Create(row.Interface()).Error, statement.Schema.Table)
 		// The columns a create leaves out (gorm "->") are written by name.
 		for _, field := range statement.Schema.Fields {
