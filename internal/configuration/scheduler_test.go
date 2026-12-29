@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/gate"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
@@ -170,6 +171,22 @@ func TestSchedulerTick_ArmsThenRunsWhenDue(t *testing.T) {
 	assert.Equal(t, 1, sc.RunCount)
 
 	fx.s.tick(context.Background(), at(20*time.Second)) // the same tick again: nothing due
+	assert.Len(t, fx.runs(id), 1)
+}
+
+func TestSchedulerTick_DoesNothingWhileABackupIsPutBack(t *testing.T) {
+	fx := newSchedFixture(t)
+	fx.svc.Gate = &gate.Gate{}
+	due := at(0)
+	id := fx.add("*/5 * * * *", &due, "", 1)
+	open, err := fx.svc.Gate.Close(context.Background())
+	require.NoError(t, err)
+
+	fx.s.tick(context.Background(), at(10*time.Second))
+	assert.Empty(t, fx.runs(id))
+
+	open()
+	fx.s.tick(context.Background(), at(10*time.Second))
 	assert.Len(t, fx.runs(id), 1)
 }
 
