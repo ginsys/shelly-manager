@@ -171,12 +171,14 @@ from one.
 | Setting up | The agent has it now. |
 | Waiting for it on your network | The device took the Wi-Fi settings. The server waits to see it. |
 | Sending the settings | It was seen, and gets the settings of the template. |
-| Configured | The settings were sent and read back. |
-| Some settings did not arrive | The reason is beside it. Send them from the page of the device. |
-| Not seen on your network | Not found within 5 minutes. Check the Wi-Fi password, and that the server can reach that network. Where the setup was not known to have worked, **Try again** runs it once more. |
+| Configured | The settings were sent and read back. **Open device** goes to its page. |
+| Some settings did not arrive | The reason is beside it. Send them from the page of the device; **Open device** goes there. |
+| Not seen on your network | Not found within 5 minutes. Check the Wi-Fi password, and that the server can reach that network. **Look again** searches once more, also after the session ended. Where the setup was not known to have worked, **Try again** runs it once more while the session runs. |
 | Failed | The reason is beside it. |
 | Not known | The device may have the settings and have left its own network: **look on your home network first**. |
 | Already in your list | Nothing was written to it. |
+
+Until its settings have arrived, a new device has no login, so anybody on your network can open it.
 
 **A device that got the Wi-Fi is finished by the server**, also after you stopped the session or it ended. The
 server searches `discovery.networks` for it, so it must reach the network the device joins. Where it finds the
