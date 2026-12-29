@@ -289,13 +289,19 @@ func TestSessionJoin_ASendThatDoesNotArriveIsNotConfigured(t *testing.T) {
 // A Gen1 firmware can lack a setting: the send leaves it out, and the row names it, also where the send
 // does not arrive for another reason.
 func TestSessionJoin_ASettingTheDeviceDoesNotHaveIsNotConfigured(t *testing.T) {
-	for name, unlike := range map[string]bool{"the rest arrives": false, "the rest does not": true} {
+	for name, c := range map[string]struct{ unlike, changed bool }{
+		"the rest arrives": {}, "the rest does not": {unlike: true}, "the template changed since": {changed: true},
+	} {
 		t.Run(name, func(t *testing.T) {
 			s := newJoinServer(t, strings.Replace(joinTemplate, `"made-up plug"`, `"made-up plug","eco_mode":true`, 1))
 			d := newJoinDevice(t)
-			d.ignoreName = unlike
+			d.ignoreName = c.unlike
 			s.answers(d)
 			id := s.joins(database.SessionDone, time.Second)
+			if c.changed {
+				require.NoError(t, s.db.GetDB().Exec("UPDATE config_templates SET updated_at = ? WHERE id = ?",
+					time.Now().Add(time.Minute), s.template).Error)
+			}
 
 			s.look()
 			s.look()

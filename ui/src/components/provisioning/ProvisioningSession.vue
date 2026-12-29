@@ -94,7 +94,7 @@
                 >
                   Look again
                 </button>
-                <router-link v-if="sent(device)" :to="`/devices/${device.deviceId}`" class="secondary-button">
+                <router-link v-if="listed(device)" :to="`/devices/${device.deviceId}`" class="secondary-button">
                   Open device
                 </router-link>
               </td>
@@ -150,8 +150,8 @@ const again: Partial<Record<SessionDeviceState, string>> = {
 // One that was not seen only where its setup was not known to have worked: the server says so with a reason.
 const canRetry = (device: SessionDevice) =>
   again[device.state] && (device.state !== 'not_seen' || device.reason)
-// A device of the list that was sent its settings has a page to open.
-const sent = (device: SessionDevice) => device.deviceId && ['configured', 'partly'].includes(device.state)
+// A device that is in the list when its row has ended has a page to open.
+const listed = (device: SessionDevice) => device.deviceId && ['configured', 'partly'].includes(device.state)
 
 const words: Record<SessionDeviceState, string> = {
   waiting: 'Waiting',
@@ -186,8 +186,6 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let gone = false
 // Only the answer of the latest read counts.
 let reads = 0
-// The latest read that has answered.
-let answered = 0
 let templateReads = 0
 // The server's request limit refused a read: none is made before this time.
 let notBefore = 0
@@ -205,7 +203,6 @@ async function read() {
   try {
     const next = await getSession()
     if (gone || mine !== reads) return
-    answered = mine
     answer.value = next
     unread.value = false
   } catch (e) {
@@ -236,12 +233,10 @@ async function press(action: string, send: () => Promise<SessionAnswer>) {
   if (busy.value) return
   busy.value = true
   actionError.value = ''
-  const before = reads
   try {
     const next = await send()
-    // A read made since the press is as new as its answer or newer.
-    if (answered <= before) answer.value = next
     reads++
+    answer.value = next
     unread.value = false
     notBefore = 0
   } catch (e) {
