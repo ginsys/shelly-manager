@@ -11,6 +11,7 @@ discovery:
     - 192.168.0.0/24
   timeout: 5
   enable_mdns: true
+  automatic: false # a test server does not search by itself
 
 provisioning:
   auth_enabled: true

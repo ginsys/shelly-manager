@@ -139,7 +139,7 @@ func child(t *testing.T, env []string, args ...string) (*exec.Cmd, *lockedBuffer
 		}
 	}
 	cmd.Env = append(cmd.Env, env...)
-	cmd.Env = append(cmd.Env, childEnv+"="+strings.Join(args, "\n"))
+	cmd.Env = append(cmd.Env, childEnv+"="+strings.Join(args, "\n"), noSearchByItself)
 	output := &lockedBuffer{}
 	cmd.Stdout = output
 	cmd.Stderr = output

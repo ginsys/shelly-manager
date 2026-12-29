@@ -62,7 +62,7 @@ SHELLY_DATABASE_PROVIDER=sqlite \
 SHELLY_DATABASE_PATH="/tmp/shelly_test_smoke.db" \
 SHELLY_LOGGING_LEVEL=error \
 SHELLY_SERVER_PORT=8080 \
-./bin/shelly-manager server > backend.log 2>&1 &
+SHELLY_DISCOVERY_AUTOMATIC=false ./bin/shelly-manager server > backend.log 2>&1 &
 
 BACKEND_PID=$!
 echo "Backend started with PID: $BACKEND_PID"

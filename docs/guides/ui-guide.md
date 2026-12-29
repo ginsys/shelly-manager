@@ -180,11 +180,30 @@ listed with "could not be saved. See the server log." For a device that still ne
 password. One search runs at a time, and somebody who leaves the page and comes back sees the running search or
 the last result.
 
+#### Search by itself
+
+With **Search by itself every 15 minutes** ticked, the server does the same search without a button: new devices
+appear, a device that changed its address gets the new one, and the settings of each device found are read. It types
+no login: it uses the stored one, or else the one a search tries without a typed login. The switch is on for a new
+installation and off after an update of one that holds devices or ran a search before. The setting
+`discovery.automatic: false` (`SHELLY_DISCOVERY_AUTOMATIC=false`) takes the switch away, and the server never searches
+by itself.
+
+A device that refuses the login gets it again at each search, so 96 times a day, and a first-generation device gets it
+unencrypted each time. Where the base template cannot be read, no search starts by itself, and the page says so.
+
+The page reads the state once a minute. **Last check finished** stays above the result of a later search. **Last
+change** names what a search last added and each device that got a new address, until a later search changes something.
+A search that ran out of time did not ask some addresses. The page says so while that search is the last run; **Last
+search finished** below a later check gives only when it ended.
+A device that got the old address of another device cannot be saved yet (ginsys/shelly-manager#1153).
+
 #### Read settings from a device
 
 **Read settings from device**, on the page of one device (`/devices/:id`, card **Settings**), reads the settings
 of that device into the manager. It writes nothing to the device. **Save Login** on the same page stores the login
-and reads nothing; **change** beside **Login** shows it.
+and reads nothing; **change** beside **Login** shows it. Where the server
+[searches by itself](#search-by-itself), its next search reads the settings with that login.
 
 While the read runs, the button is disabled. You can leave the page meanwhile: back on it, the button stays disabled
 until the read ends, and the result of a read that ended while you were away is not shown. Otherwise the page says

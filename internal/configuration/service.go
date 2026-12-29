@@ -174,7 +174,7 @@ func (s *Service) readDeviceConfigData(deviceID uint, client shelly.Client) (jso
 	s.logger.WithFields(map[string]any{
 		"device_id": deviceID,
 		"component": "configuration",
-	}).Info("Starting configuration import from device")
+	}).Debug("Starting configuration import from device")
 
 	// Get device info to determine generation and basic info
 	info, err := client.GetInfo(ctx)

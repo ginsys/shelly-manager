@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"sync"
 	"syscall"
@@ -63,6 +64,34 @@ type deviceLogin struct {
 // a login and has none stored (loginsToTry); an empty username means admin. The login is stored for a
 // device that accepts it, and nowhere else.
 func (s *ShellyService) StartDeviceSearch(network, username, password string) (func() *database.DeviceSearch, error) {
+	return s.startSearch(network, username, password, slog.LevelInfo)
+}
+
+// SearchEvery is how often the server searches for devices by itself.
+const SearchEvery = 15 * time.Minute
+
+// StartDueSearch claims a search that the server starts by itself, where one is due, and returns the
+// work of it as StartDeviceSearch does. It returns nil work where discovery.automatic is false, the
+// switch is off or the turn is not come, and where a search or a check runs: that turn is used up.
+// Such a search logs what it does at debug level only, so that one that finds nothing new leaves no
+// line behind.
+func (s *ShellyService) StartDueSearch() (func() *database.DeviceSearch, error) {
+	if !s.Config.Discovery.Automatic {
+		return nil, nil
+	}
+	now, err := database.DatabaseTime(s.DB.GetDB())
+	if err != nil {
+		return nil, err
+	}
+	if due, err := database.ClaimDueSearch(s.DB.GetDB(), now, SearchEvery); err != nil || !due {
+		return nil, err
+	}
+	return s.startSearch("auto", "", "", slog.LevelDebug)
+}
+
+// startSearch is StartDeviceSearch, with the level of what the search says about its usual course.
+func (s *ShellyService) startSearch(network, username, password string, level slog.Level) (
+	func() *database.DeviceSearch, error) {
 	networks, err := s.DiscoveryNetworks(network)
 	if err != nil {
 		return nil, err
@@ -79,7 +108,7 @@ func (s *ShellyService) StartDeviceSearch(network, username, password string) (f
 	}
 
 	return func() *database.DeviceSearch {
-		s.runDeviceSearch(search, network, logins)
+		s.runDeviceSearch(search, network, logins, level)
 		return search
 	}, nil
 }
@@ -91,10 +120,10 @@ func (s *ShellyService) StartDeviceSearch(network, username, password string) (f
 var ErrBaseLogin = errors.New("The base template could not be read, so no device was asked. See the server log.")
 
 // BaseLoginTemplate is the name of the base template whose login a search tries, or "" where none
-// holds one. It is "" too where the template cannot be read: what starts a search says that.
-func (s *ShellyService) BaseLoginTemplate() string {
-	name, _, _, _ := s.ConfigSvc.ConfigurationSvc.BaseLogin()
-	return name
+// holds one. The error says that the template cannot be read, so that no search starts.
+func (s *ShellyService) BaseLoginTemplate() (string, error) {
+	name, _, _, err := s.ConfigSvc.ConfigurationSvc.BaseLogin()
+	return name, err
 }
 
 // loginsToTry is the logins for a device that asks for one and has none stored: the one typed, when
@@ -185,11 +214,12 @@ func (s *ShellyService) keepRun(search *database.DeviceSearch) (ctx context.Cont
 
 // runDeviceSearch scans, stores what it finds, reads the settings of each found device and records
 // how far it is. It stops when the row is no longer its own.
-func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network string, logins []deviceLogin) {
+func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network string, logins []deviceLogin,
+	level slog.Level) {
 	ctx, record, end := s.keepRun(search)
 	defer end()
 
-	devices, notSaved, timedOut, err := s.scanAndStore(ctx, network)
+	devices, notSaved, timedOut, err := s.scanAndStore(ctx, network, level)
 	if err != nil {
 		s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).
 			Error("Discovery failed")
@@ -211,12 +241,13 @@ func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network s
 			}
 		}
 	})
+	s.keepChange(devices)
 
 	for _, device := range devices {
 		if ctx.Err() != nil {
 			return
 		}
-		reason := s.readFoundDevice(device.ID, logins)
+		reason := s.readFoundDevice(device.ID, logins, level)
 		record(func(time.Time) {
 			search.ReadDone++
 			if reason != "" {
@@ -225,6 +256,44 @@ func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network s
 				})
 			}
 		})
+	}
+
+	// Before the run ends, so that a page that sees it ended finds the time filled.
+	record(func(now time.Time) {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := database.SaveSearchFinished(s.DB.GetDB(), now); err != nil {
+			s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).
+				Warn("Failed to keep the end of the device search")
+		}
+	})
+}
+
+// keepChange keeps and logs what a search added or found at a new address, where it did.
+func (s *ShellyService) keepChange(devices []DiscoveredDevice) {
+	var added []string
+	var moved []database.MovedDevice
+	for _, device := range devices {
+		switch {
+		case device.Added:
+			added = append(added, device.Name)
+		case device.MovedFrom != "":
+			moved = append(moved, database.MovedDevice{Name: device.Name, From: device.MovedFrom, To: device.IP})
+		}
+	}
+	if len(added)+len(moved) == 0 {
+		return
+	}
+	s.logger.WithFields(map[string]any{"new": len(added), "moved": len(moved), "component": "service"}).
+		Info("The search found new devices or changed addresses")
+	now, err := database.DatabaseTime(s.DB.GetDB())
+	if err == nil {
+		err = database.SaveSearchChange(s.DB.GetDB(), now, added, moved)
+	}
+	if err != nil {
+		s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).
+			Warn("Failed to keep what the device search changed")
 	}
 }
 
@@ -257,14 +326,14 @@ func (e *SettingsReadError) Error() string {
 func (e *SettingsReadError) Unwrap() error { return e.Err }
 
 // readFoundDevice reads the settings of a found device and returns why they could not be read, or "".
-func (s *ShellyService) readFoundDevice(id uint, logins []deviceLogin) string {
+func (s *ShellyService) readFoundDevice(id uint, logins []deviceLogin, level slog.Level) string {
 	switch _, reason, err := s.readDeviceSettings(id, logins); {
 	case err == nil:
 		return ""
 	case reason == "":
-		return s.searchProblem(id, database.ProblemReadFailed)
+		return s.searchProblem(id, database.ProblemReadFailed, level)
 	default:
-		return s.searchProblem(id, reason)
+		return s.searchProblem(id, reason, level)
 	}
 }
 
@@ -371,10 +440,13 @@ func (s *ShellyService) importWithStoredLogin(id uint) (config *configuration.De
 }
 
 // searchProblem logs the reason and not the error: a device writes part of the error's text, and it
-// has just been sent a login.
-func (s *ShellyService) searchProblem(id uint, reason string) string {
+// has just been sent a login. A read that a person asked for warns of it.
+func (s *ShellyService) searchProblem(id uint, reason string, level slog.Level) string {
+	if level == slog.LevelInfo {
+		level = slog.LevelWarn
+	}
 	s.logger.WithFields(map[string]any{"device_id": id, "reason": reason, "component": "service"}).
-		Warn("Could not read the settings of a device")
+		Log(context.Background(), level, "Could not read the settings of a device")
 	return reason
 }
 
@@ -459,9 +531,10 @@ func (s *ShellyService) keepWorkingLoginLocked(device *database.Device, user, pa
 // scanAndStore scans the networks of network and stores every device found. notSaved holds those
 // found that could not be stored; timedOut says that the scan ran out of time, so some addresses
 // were not asked.
-func (s *ShellyService) scanAndStore(ctx context.Context, network string) (devices []DiscoveredDevice, notSaved []discovery.ShellyDevice, timedOut bool, err error) {
+func (s *ShellyService) scanAndStore(ctx context.Context, network string, level slog.Level) (devices []DiscoveredDevice,
+	notSaved []discovery.ShellyDevice, timedOut bool, err error) {
 	s.logger.WithFields(map[string]any{"network": network, "component": "service"}).
-		Info("Starting device discovery")
+		Log(ctx, level, "Starting device discovery")
 
 	networks, err := s.DiscoveryNetworks(network)
 	if err != nil {
@@ -498,6 +571,6 @@ func (s *ShellyService) scanAndStore(ctx context.Context, network string) (devic
 	}
 
 	s.logger.WithFields(map[string]any{"devices_found": len(devices), "component": "service"}).
-		Info("Discovery complete")
+		Log(ctx, level, "Discovery complete")
 	return devices, notSaved, timedOut, nil
 }

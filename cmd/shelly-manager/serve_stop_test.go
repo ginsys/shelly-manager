@@ -108,6 +108,7 @@ func serverCommand(t *testing.T, binary, addr, extra string) (*exec.Cmd, *locked
 			cmd.Env = append(cmd.Env, v)
 		}
 	}
+	cmd.Env = append(cmd.Env, noSearchByItself)
 	output := &lockedBuffer{}
 	cmd.Stdout = output
 	cmd.Stderr = output

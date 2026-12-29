@@ -22,7 +22,7 @@ func TestCreateClientForDevice_UsesLegacyDeviceCredentials(t *testing.T) {
 		seen = append(seen, user+":"+pass)
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(w, `{"type":"SHPLG-S","mac":"DCAA2E000000","auth":true,"fw":"1.14.0"}`)
+		_, _ = fmt.Fprint(w, `{"type":"SHPLG-S","mac":"68C63A654321","auth":true,"fw":"1.14.0"}`)
 	}))
 	defer server.Close()
 
@@ -32,7 +32,7 @@ func TestCreateClientForDevice_UsesLegacyDeviceCredentials(t *testing.T) {
 		Name:     "plug",
 		Type:     "SHPLG-S",
 		IP:       strings.TrimPrefix(server.URL, "http://"),
-		MAC:      "DC:AA:2E:00:00:00",
+		MAC:      "68:C6:3A:65:43:21",
 		Settings: `{"gen":1,"auth":{"username":"legacy","password":"legacypw"}}`,
 	}
 	require.NoError(t, db.Create(device).Error)

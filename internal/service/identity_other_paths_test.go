@@ -20,7 +20,7 @@ import (
 const (
 	identityStoredMAC   = "68:C6:3A:12:34:56"
 	identityReportedMAC = "68C63A123456"
-	identityOtherMAC    = "DCAA2E000000"
+	identityOtherMAC    = "68C63A654321"
 )
 
 // identityDevice is a Gen1 device at a local address. Like a real one it serves GET /shelly without

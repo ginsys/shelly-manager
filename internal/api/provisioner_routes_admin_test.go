@@ -37,6 +37,7 @@ var adminOnlyProvisionerRoutes = []routeCase{
 	// The discovery and provisioning routes next to them: both start work on devices.
 	{"POST", "/api/v1/discover"},
 	{"GET", "/api/v1/discover"},
+	{"PUT", "/api/v1/discover/automatic"},
 	{"POST", "/api/v1/provisioning/provision"},
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -211,6 +212,8 @@ func (h loginHooks) Client(_ context.Context, deviceID uint) (configuration.Shel
 type DiscoveredDevice struct {
 	database.Device
 	Added bool
+	// MovedFrom is the address a known device had before this pass, or "" where it did not change.
+	MovedFrom string
 }
 
 // DiscoverDevices performs device discovery using HTTP and mDNS
@@ -257,7 +260,7 @@ func (s *ShellyService) DiscoveryNetworks(network string) ([]string, error) {
 // DiscoverDevicesReport performs the discovery of DiscoverDevices and also reports, for each
 // device, whether this pass added it.
 func (s *ShellyService) DiscoverDevicesReport(network string) ([]DiscoveredDevice, error) {
-	devices, _, _, err := s.scanAndStore(context.Background(), network)
+	devices, _, _, err := s.scanAndStore(context.Background(), network, slog.LevelInfo)
 	if err != nil {
 		return nil, err
 	}
@@ -295,6 +298,12 @@ func (s *ShellyService) storeDiscovered(sd discovery.ShellyDevice, initialName s
 		LastSeen: sd.Discovered,
 	}
 
+	// The address the device had, which the upsert replaces. An error leaves it empty.
+	var before database.Device
+	if err := database.FirstDeviceByMAC(s.DB.GetDB(), &before, sd.MAC); err != nil {
+		before = database.Device{}
+	}
+
 	// Use UpsertDeviceFromDiscovery to preserve existing data
 	device, created, err := s.DB.UpsertDeviceFromDiscovery(sd.MAC, update, initialName)
 	if err != nil {
@@ -316,7 +325,11 @@ func (s *ShellyService) storeDiscovered(sd discovery.ShellyDevice, initialName s
 		}).Error("Failed to update device settings")
 	}
 
-	return &DiscoveredDevice{Device: *device, Added: created}
+	found := &DiscoveredDevice{Device: *device, Added: created}
+	if !created && before.IP != device.IP {
+		found.MovedFrom = before.IP
+	}
+	return found
 }
 
 // DiscoverHost probes the one address with an HTTP read and stores the device found there, and no

@@ -46,7 +46,7 @@ func (r *restoreRig) run(t *testing.T, env []string, args ...string) (string, er
 			cmd.Env = append(cmd.Env, v)
 		}
 	}
-	cmd.Env = append(cmd.Env, env...)
+	cmd.Env = append(append(cmd.Env, noSearchByItself), env...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -83,6 +83,7 @@ func (r *restoreRig) server(t *testing.T) (cmd *exec.Cmd, stop func(sig syscall.
 			cmd.Env = append(cmd.Env, v)
 		}
 	}
+	cmd.Env = append(cmd.Env, noSearchByItself)
 	output := &lockedBuffer{}
 	cmd.Stdout, cmd.Stderr = output, output
 	if err := cmd.Start(); err != nil {

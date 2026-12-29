@@ -220,6 +220,7 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	api.HandleFunc("/devices/check", admin(handler.CheckDevicesHandler)).Methods("POST")
 	api.HandleFunc("/discover", admin(handler.DiscoverHandler)).Methods("POST")
 	api.HandleFunc("/discover", admin(handler.GetDeviceSearch)).Methods("GET")
+	api.HandleFunc("/discover/automatic", admin(handler.SetSearchByItself)).Methods("PUT")
 
 	// Provisioning routes
 	api.HandleFunc("/provisioning/status", admin(handler.GetProvisioningStatus)).Methods("GET")

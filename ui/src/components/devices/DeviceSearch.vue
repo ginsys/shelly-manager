@@ -1,4 +1,25 @@
 <template>
+  <div v-if="state && state.automatic !== undefined" class="search-switch">
+    <label>
+      <input
+        type="checkbox"
+        :checked="state.automatic"
+        :disabled="switching"
+        data-testid="search-automatic"
+        @change="setAutomatic"
+      />
+      Search by itself every 15 minutes
+    </label>
+    <p v-if="!state.automatic" class="small">
+      Finds new devices and changed addresses every 15 minutes, reads the settings of each device found, and sends the
+      login of the base template to a device that asks for one.
+    </p>
+    <p v-if="state.automatic && state.base_template_unreadable" class="error">
+      The base template could not be read, so no search starts by itself. See the server log.
+    </p>
+    <p v-if="switchError" class="error" role="alert">The switch could not be saved.</p>
+  </div>
+
   <div v-if="shown" class="search-state" role="status" data-testid="search-state">
     <p v-if="unread" data-testid="search-unread">The state of the {{ isCheck ? 'check' : 'search' }} could not be read.</p>
     <p v-if="notUsed !== null" data-testid="search-already-running">
@@ -12,21 +33,25 @@
     </p>
     <p v-if="checkError" class="error" role="alert">{{ checkError }}</p>
 
+    <!-- Only what the check did. What the devices are now is in the column and the line above the table. -->
+    <p v-if="lastCheck" data-testid="check-result">
+      <template v-if="lastCheck.found === 0">Last check finished {{ when(lastCheck.ended_at) }}: no devices to check.</template>
+      <template v-else>
+        Last check finished {{ when(lastCheck.ended_at) }}: {{ lastCheck.found - lastCheck.problems }} of
+        {{ devices(lastCheck.found) }} checked.
+        <template v-if="lastCheck.problems">{{ lastCheck.problems }} could not be checked.</template>
+      </template>
+    </p>
+
     <template v-if="isCheck">
       <p v-if="state?.status === 'running'" data-testid="check-running">
         Checking devices: {{ state.read }} of {{ state.found }}.
       </p>
-      <!-- Only what the check did. What the devices are now is in the column and the line above the table. -->
-      <p v-else-if="state?.status === 'done'" data-testid="check-result">
-        <template v-if="state.found === 0">Last check finished {{ finished }}: no devices to check.</template>
-        <template v-else>
-          Last check finished {{ finished }}: {{ state.found - state.problems.length }} of
-          {{ devices(state.found) }} checked.
-          <template v-if="state.problems.length">{{ state.problems.length }} could not be checked.</template>
-        </template>
-      </p>
       <p v-else-if="state?.status === 'stopped'">The last check stopped before it finished. Start it again.</p>
       <p v-else-if="state?.status === 'failed'">The last check failed. See the server log.</p>
+      <p v-if="state?.last_search_at" data-testid="search-last">
+        Last search finished {{ when(state.last_search_at) }}.
+      </p>
     </template>
 
     <template v-else-if="state?.status === 'running'">
@@ -69,6 +94,12 @@
 
     <p v-else-if="state?.status === 'stopped'">The last search stopped before it finished. Start it again.</p>
     <p v-else-if="state?.status === 'failed'">The last search failed. See the server log.</p>
+
+    <div v-if="state?.last_change" data-testid="search-change">
+      <p>Last change, {{ when(state.last_change.at) }}:</p>
+      <p v-if="state.last_change.new.length">New: {{ state.last_change.new.join(', ') }}.</p>
+      <p v-for="(m, i) in state.last_change.moved" :key="i">New address: {{ m.name }}, {{ m.from }} → {{ m.to }}.</p>
+    </div>
   </div>
 
   <div v-if="dialog" class="modal-overlay" @click.self="close">
@@ -105,7 +136,13 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { getDeviceSearch, startDeviceCheck, startDeviceSearch, type DeviceSearch } from '../../api/discovery'
+import {
+  getDeviceSearch,
+  setSearchByItself,
+  startDeviceCheck,
+  startDeviceSearch,
+  type DeviceSearch,
+} from '../../api/discovery'
 import { reasons } from './searchReasons'
 
 const emit = defineEmits<{ finished: [] }>()
@@ -135,7 +172,34 @@ const shown = computed(
     checkError.value !== '' ||
     (state.value !== null && state.value.status !== 'never'),
 )
-const finished = computed(() => (state.value?.ended_at ? new Date(state.value.ended_at).toLocaleString() : ''))
+const when = (time?: string) => (time ? new Date(time).toLocaleString() : '')
+const finished = computed(() => when(state.value?.ended_at))
+// The check that just ended, or the one kept from before while a search is the last run.
+const lastCheck = computed(() => {
+  const s = state.value
+  if (!s) return null
+  if (!isCheck.value) return s.last_check ?? null
+  return s.status === 'done' ? { ended_at: s.ended_at, found: s.found, problems: s.problems.length } : null
+})
+
+const switching = ref(false)
+const switchError = ref(false)
+
+async function setAutomatic(event: Event) {
+  const input = event.target as HTMLInputElement
+  const on = input.checked
+  switching.value = true
+  switchError.value = false
+  try {
+    await setSearchByItself(on)
+    if (state.value) state.value = { ...state.value, automatic: on }
+  } catch {
+    switchError.value = true
+    input.checked = !on
+  }
+  switching.value = false
+  await read()
+}
 const needLogin = computed(
   () => (state.value?.problems ?? []).filter((p) => p.reason === 'login_needed' || p.reason === 'login_refused').length,
 )
@@ -169,8 +233,9 @@ async function read() {
     if (gone || mine !== reads) return
     unread.value = true
   }
-  // Poll only while a search runs, or one that was awaited could not be read.
-  if (running.value || awaited) timer = setTimeout(read, 2000)
+  // Often while a search runs, or one that was awaited could not be read; else once a minute, for a
+  // search that the server starts by itself.
+  timer = setTimeout(read, running.value || awaited ? 2000 : 60000)
 }
 
 function open() {
@@ -244,6 +309,8 @@ defineExpose({ open, check, read, running, dialog })
 <style scoped>
 .search-state { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 16px; }
 .search-state p { margin: 4px 0; }
+.search-switch p { margin: 4px 0; }
+.search-switch label { display: flex; align-items: center; gap: 6px; }
 .search-state ul { margin: 4px 0; padding-left: 20px; }
 .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
 .dialog-card { background: white; padding: 24px; border-radius: 8px; max-width: 480px; width: 90%; max-height: 90vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }

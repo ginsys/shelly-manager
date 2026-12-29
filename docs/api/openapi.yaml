@@ -1469,6 +1469,58 @@ components:
           description: >-
             The name of the base template whose login a search tries. Absent where no base template
             holds a login, or the base template cannot be read.
+        base_template_unreadable:
+          type: boolean
+          description: >-
+            Present and true where the base template cannot be read. No search, check or read of a
+            device starts then.
+        automatic:
+          type: boolean
+          description: >-
+            Whether the server searches by itself every 15 minutes. Absent where the setting
+            discovery.automatic is false, so that it never does.
+        last_search_at:
+          type: string
+          format: date-time
+          description: When a search, started by somebody or by itself, last finished.
+        last_change:
+          type: object
+          description: >-
+            What a search last added or found at a new address. A later search that changes nothing
+            keeps it. Absent before the first change.
+          properties:
+            at:
+              type: string
+              format: date-time
+            new:
+              type: array
+              items:
+                type: string
+              description: The names of the new devices.
+            moved:
+              type: array
+              items:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  from:
+                    type: string
+                  to:
+                    type: string
+        last_check:
+          type: object
+          description: The last finished check of all devices. A later search keeps it.
+          properties:
+            ended_at:
+              type: string
+              format: date-time
+            found:
+              type: integer
+              description: The devices the check counted.
+            problems:
+              type: integer
+              description: How many of them it could not check.
         found:
           type: integer
         new:
@@ -2305,6 +2357,9 @@ paths:
     put:
       tags: [Configuration]
       summary: Update device configuration
+      description: >-
+        The next read of the device replaces the stored text, and a search that the server runs by
+        itself reads every 15 minutes.
       operationId: updateDeviceConfig
       security:
         - BearerAuth: []
@@ -3234,6 +3289,9 @@ paths:
     post:
       tags: [Templates]
       summary: Apply template to device
+      description: >-
+        The next read of the device replaces the stored text, and a search that the server runs by
+        itself reads every 15 minutes.
       operationId: applyConfigTemplate
       security:
         - BearerAuth: []
@@ -5252,6 +5310,45 @@ paths:
           description: >-
             Nothing started (INTERNAL_SERVER_ERROR). `details` is `base_template_unreadable` when the
             base template could not be read: no device is asked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+
+  /api/v1/discover/automatic:
+    put:
+      tags: [Provisioning]
+      summary: Switch the search by itself on or off
+      description: >-
+        On, the server searches the configured networks every 15 minutes, reads the settings of each
+        device found, and sends the login of the base template to a device that asks for one. A
+        device that refuses it gets it again at each search, and a Gen1 device gets it unencrypted.
+        Switching on makes a search due at once. The value holds for every server of the database.
+      operationId: setSearchByItself
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '400':
+          description: >-
+            No enabled in the body, or the setting discovery.automatic is false, so this server does
+            not search by itself.
           content:
             application/json:
               schema:

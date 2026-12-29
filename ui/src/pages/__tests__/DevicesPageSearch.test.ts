@@ -150,7 +150,7 @@ describe('Devices page: search for devices', () => {
     expect(text(w)).toContain('The search ran out of time. Some addresses were not searched.')
     expect(w.findAll('[data-testid="device-row"]')).toHaveLength(2)
 
-    // Nothing runs: the page stops asking.
+    // Nothing runs: the page no longer asks every two seconds, only once a minute.
     const asked = vi.mocked(api.get).mock.calls.length
     await vi.advanceTimersByTimeAsync(10000)
     expect(vi.mocked(api.get).mock.calls.length).toBe(asked)

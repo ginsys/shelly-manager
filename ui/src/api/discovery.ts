@@ -32,6 +32,21 @@ export interface DeviceSearch {
   problems: SearchProblem[]
   // The base template whose login a search tries; absent without one.
   base_login_template?: string
+  base_template_unreadable?: boolean
+  // The switch of the search that the server starts by itself; absent where the server never does.
+  automatic?: boolean
+  last_search_at?: string
+  // What a search last added or found at a new address.
+  last_change?: { at: string; new: string[]; moved: { name: string; from: string; to: string }[] }
+  // The last finished check of all devices.
+  last_check?: { ended_at: string; found: number; problems: number }
+}
+
+export async function setSearchByItself(enabled: boolean): Promise<void> {
+  const res = await api.put<APIResponse<unknown>>('/discover/automatic', { enabled })
+  if (!res.data.success) {
+    throw new Error(res.data.error?.message || 'The switch could not be saved.')
+  }
 }
 
 export async function getDeviceSearch(): Promise<DeviceSearch> {

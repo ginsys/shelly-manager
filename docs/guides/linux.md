@@ -176,7 +176,8 @@ firewall, other computers reach the page only when the port is open to them.
 
 ## Find your devices
 
-The server finds devices by scanning the networks in `SHELLY_DISCOVERY_NETWORKS`, and only when you ask.
+The server finds devices by scanning the networks in `SHELLY_DISCOVERY_NETWORKS`: when you ask, and every 15 minutes
+[by itself](ui-guide.md#search-by-itself) while the switch on the Devices page is on.
 
 On the web page, open **Devices** and press **Search for devices**. To search from a shell instead:
 

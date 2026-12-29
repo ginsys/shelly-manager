@@ -80,7 +80,7 @@ func (s *Scanner) ScanNetwork(ctx context.Context, cidr string) ([]ShellyDevice,
 	s.logger.WithFields(map[string]any{
 		"network":   cidr,
 		"component": "discovery",
-	}).Info("Starting network scan")
+	}).Debug("Starting network scan")
 
 	ip, ipnet, err := net.ParseCIDR(cidr)
 	if err != nil {
@@ -91,7 +91,7 @@ func (s *Scanner) ScanNetwork(ctx context.Context, cidr string) ([]ShellyDevice,
 	var devices []ShellyDevice
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	var scanned, found int32
+	var found int32
 
 	// Create a channel for IPs to scan
 	ipChan := make(chan string, 100)
@@ -111,12 +111,6 @@ func (s *Scanner) ScanNetwork(ctx context.Context, cidr string) ([]ShellyDevice,
 						devices = append(devices, *device)
 						mu.Unlock()
 						atomic.AddInt32(&found, 1)
-						fmt.Printf("Found Shelly device at %s: %s\n", device.IP, device.Model)
-					}
-					currentScanned := atomic.AddInt32(&scanned, 1)
-					if currentScanned%50 == 0 {
-						currentFound := atomic.LoadInt32(&found)
-						fmt.Printf("Scanned %d IPs, found %d devices...\n", currentScanned, currentFound)
 					}
 				}
 			}
@@ -136,11 +130,12 @@ func (s *Scanner) ScanNetwork(ctx context.Context, cidr string) ([]ShellyDevice,
 	}()
 
 	wg.Wait()
-	duration := time.Since(start).Milliseconds()
-	finalFound := atomic.LoadInt32(&found)
-	finalScanned := atomic.LoadInt32(&scanned)
-	s.logger.LogDiscoveryOperation("network_scan", cidr, int(finalFound), duration, nil)
-	fmt.Printf("Scan complete: checked %d IPs, found %d devices\n", finalScanned, finalFound)
+	s.logger.WithFields(map[string]any{
+		"network":       cidr,
+		"devices_found": atomic.LoadInt32(&found),
+		"duration":      time.Since(start).Milliseconds(),
+		"component":     "discovery",
+	}).Debug("Network scan completed")
 	return devices, nil
 }
 
@@ -229,7 +224,11 @@ func (s *Scanner) checkDevice(ctx context.Context, ip string) *ShellyDevice {
 	device.IP = ip
 	device.Discovered = time.Now()
 
-	s.logger.LogDeviceOperation("discovered", ip, device.MAC, nil)
+	s.logger.WithFields(map[string]any{
+		"device_ip":  ip,
+		"device_mac": device.MAC,
+		"component":  "discovery",
+	}).Debug("Device discovered")
 
 	return &device
 }

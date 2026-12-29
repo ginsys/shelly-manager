@@ -16,6 +16,7 @@ logging:
 
 discovery:
   networks: []
+  automatic: false # a development server does not search by itself
 
 metrics:
   enabled: true

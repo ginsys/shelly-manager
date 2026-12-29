@@ -1,0 +1,36 @@
+package main
+
+import (
+	"time"
+
+	"github.com/ginsys/shelly-manager/internal/config"
+)
+
+// searchLook is how often the server looks whether a search of its own is due.
+const searchLook = 30 * time.Second
+
+// startSearchTimer calls look every interval until the returned stop is called, which waits for a
+// call in progress. It builds nothing and returns nil where discovery.automatic is false.
+func startSearchTimer(cfg *config.Config, interval time.Duration, look func()) (stop func()) {
+	if cfg == nil || !cfg.Discovery.Automatic {
+		return nil
+	}
+	done, ended := make(chan struct{}), make(chan struct{})
+	ticker := time.NewTicker(interval)
+	go func() {
+		defer close(ended)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				look()
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-ended
+	}
+}
