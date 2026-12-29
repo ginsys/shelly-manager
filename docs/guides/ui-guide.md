@@ -604,7 +604,7 @@ several devices and offers what they share as a template.
 - **Export details**: status, created time, duration, record count, file size, checksum, and the errors and warnings of the run. **Download** fetches the file with the admin key and saves it under the name the server gives it. A link back leads to the history.
 - **Import details**: status, created time, duration, records imported and skipped, the errors and warnings, and the changes: counts by type (create, update, delete) and the resource, ID and field of each. The old and new values of a change are never shown. An import has no download, because the API has no such route.
 - Both detail pages show only results the server process still holds in memory; an older history row answers "not found" (ginsys/shelly-manager#647).
-- **Formats**: each export choice has a short text that says what it makes and what it leaves out. No page lists the formats; the old address `/plugins` leads to Backup Management.
+- **Formats**: each export choice has a short text that says what the format is for and whether Shelly Manager can put it back. No page lists the formats; the old address `/plugins` leads to Backup Management.
 
 #### Breadcrumb Navigation
 ```
