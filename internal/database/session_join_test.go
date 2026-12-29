@@ -58,11 +58,15 @@ func checkJoin(t *testing.T, target upgradeTarget) {
 			Update("claimed_at", databaseTime().Add(-by).UnixMilli()).Error)
 	}
 
+	late, err := b.store.ClaimJoined(ctx, row.ID, row.JoinSince-1, "zero")
+	require.NoError(t, err)
+	assert.False(t, late, "another wait than the one that was seen")
+
 	got := make([]bool, 2)
 	var wg sync.WaitGroup
 	for i, store := range []*ProvisionerStore{b.store, other} {
 		wg.Go(func() {
-			claimed, claimErr := store.ClaimJoined(ctx, row.ID, []string{"one", "two"}[i])
+			claimed, claimErr := store.ClaimJoined(ctx, row.ID, row.JoinSince, []string{"one", "two"}[i])
 			assert.NoError(t, claimErr)
 			got[i] = claimed
 		})
@@ -89,7 +93,7 @@ func checkJoin(t *testing.T, target upgradeTarget) {
 	assert.Equal(t, SessionSending, joining()[0].State, "nobody but the holder ends a claimed row")
 
 	age(SessionClaimLimit - 5*time.Second)
-	claimed, err := b.store.ClaimJoined(ctx, row.ID, "three")
+	claimed, err := b.store.ClaimJoined(ctx, row.ID, row.JoinSince, "three")
 	require.NoError(t, err)
 	assert.False(t, claimed, "the claim holds")
 	held, err = b.store.RenewClaim(ctx, row.ID, holder)
@@ -97,7 +101,7 @@ func checkJoin(t *testing.T, target upgradeTarget) {
 	assert.True(t, held)
 	assert.Less(t, claimedAt(), 5*time.Second, "renewed, on the database's clock")
 	age(SessionClaimLimit + 2*time.Second)
-	claimed, err = b.store.ClaimJoined(ctx, row.ID, "three")
+	claimed, err = b.store.ClaimJoined(ctx, row.ID, row.JoinSince, "three")
 	require.NoError(t, err)
 	assert.True(t, claimed, "a claim that ran out is taken over")
 	assert.Less(t, claimedAt(), 5*time.Second)
@@ -114,7 +118,7 @@ func checkJoin(t *testing.T, target upgradeTarget) {
 	require.NoError(t, b.store.StopSession(ctx, b.now))
 	require.NoError(t, b.store.LookForSessionDevice(ctx, row.ID, b.now), "also after the session ended")
 	assert.ErrorIs(t, b.store.LookForSessionDevice(ctx, row.ID, b.now), ErrSessionDevice)
-	claimed, err = b.store.ClaimJoined(ctx, row.ID, "four")
+	claimed, err = b.store.ClaimJoined(ctx, row.ID, row.JoinSince, "four")
 	require.NoError(t, err)
 	require.True(t, claimed)
 	// A dead server's claim also gives the row up once it ran out.
@@ -122,13 +126,63 @@ func checkJoin(t *testing.T, target upgradeTarget) {
 	require.NoError(t, b.store.GiveUpJoined(ctx, row.ID, joining()[0].JoinSince))
 	assert.Empty(t, joining())
 	require.NoError(t, b.store.LookForSessionDevice(ctx, row.ID, b.now))
-	claimed, err = b.store.ClaimJoined(ctx, row.ID, "four")
+	claimed, err = b.store.ClaimJoined(ctx, row.ID, row.JoinSince, "four")
 	require.NoError(t, err)
 	require.True(t, claimed)
 	require.NoError(t, b.store.EndJoined(ctx, row.ID, "four", SessionPartly, "a made-up reason", 7))
 	assert.Empty(t, joining())
 	_, states = b.read()
 	assert.Equal(t, SessionPartly, states[row.Network])
+
+	checkLaterSetup(t, target)
+}
+
+// Of the setups of one device only the newest that did not fail may lead to a send.
+func checkLaterSetup(t *testing.T, target upgradeTarget) {
+	t.Helper()
+	ctx := context.Background()
+	b := newSessionBench(t, target)
+	b.register("a")
+	stored := func(id uint) ProvisioningSessionDevice {
+		t.Helper()
+		var row ProvisioningSessionDevice
+		require.NoError(t, b.db.GetDB().First(&row, id).Error)
+		return row
+	}
+	// setUp is a session of its own that sets up the one device, and returns its row.
+	setUp := func(status string) ProvisioningSessionDevice {
+		t.Helper()
+		b.start()
+		b.poll("a")
+		b.scan("a", "shelly-1")
+		task := b.device("a")
+		require.NoError(t, b.said("a", task, "A4CF12AABB01"))
+		b.status("a", task, status)
+		b.read()
+		require.NoError(t, b.store.StopSession(ctx, b.now))
+		var row ProvisioningSessionDevice
+		require.NoError(t, b.db.GetDB().Last(&row).Error)
+		return row
+	}
+
+	first := setUp("completed")
+	require.NoError(t, b.store.GiveUpJoined(ctx, first.ID, first.JoinSince))
+	second := setUp("completed")
+	assert.ErrorIs(t, b.store.LookForSessionDevice(ctx, first.ID, b.now), ErrSessionDevice,
+		"a later setup stands in its place")
+
+	third := setUp("completed")
+	ended := stored(second.ID)
+	assert.Equal(t, SessionPartly, ended.State)
+	assert.Contains(t, ended.Reason, "set up again later")
+	assert.Zero(t, ended.JoinSince)
+	assert.Equal(t, SessionDone, stored(third.ID).State)
+	assert.Equal(t, SessionNotSeen, stored(first.ID).State)
+
+	// A later setup that failed does not stand in the way.
+	require.NoError(t, b.store.GiveUpJoined(ctx, third.ID, third.JoinSince))
+	require.Equal(t, SessionFailed, setUp("failed").State)
+	assert.NoError(t, b.store.LookForSessionDevice(ctx, third.ID, b.now))
 }
 
 func TestProvisioningSession_Join(t *testing.T) { checkJoin(t, sqliteUpgradeTargets()[0]) }

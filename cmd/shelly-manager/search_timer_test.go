@@ -12,6 +12,19 @@ import (
 	"github.com/ginsys/shelly-manager/internal/config"
 )
 
+type joinsFake struct{ calls []string }
+
+func (f *joinsFake) SettleSessions() { f.calls = append(f.calls, "settle") }
+func (f *joinsFake) LookForJoined()  { f.calls = append(f.calls, "look") }
+
+// The sessions are settled once before the server goes on to listen (ginsys/shelly-manager#1122).
+func TestStartJoinsSettlesFirst(t *testing.T) {
+	f := &joinsFake{}
+	stop := startJoins(f)
+	stop()
+	assert.Equal(t, []string{"settle"}, f.calls)
+}
+
 // ginsys/shelly-manager#1126: a server with discovery.automatic false has no timer, and a stop ends
 // the timer of one that has it.
 func TestStartSearchTimer(t *testing.T) {

@@ -61,15 +61,16 @@ func (s *ProvisionerStore) changeRows(ctx context.Context, values map[string]any
 	return changed, err
 }
 
-// ClaimJoined takes a waiting row, or one whose claim ran out, for the caller that claim names. The times of
-// a claim are on the database's clock: the clocks of two servers may differ.
-func (s *ProvisionerStore) ClaimJoined(ctx context.Context, row uint, claim string) (bool, error) {
+// ClaimJoined takes a waiting row, or one whose claim ran out, for the caller that claim names. since is the
+// wait that the caller saw: a row that began a new one meanwhile may be of another device. The times of a claim
+// are on the database's clock: the clocks of two servers may differ.
+func (s *ProvisionerStore) ClaimJoined(ctx context.Context, row uint, since int64, claim string) (bool, error) {
 	now, err := DatabaseTime(s.db.WithContext(ctx))
 	if err != nil {
 		return false, err
 	}
 	return s.changeRows(ctx, map[string]any{"state": SessionSending, "claim": claim, "claimed_at": now.UnixMilli()},
-		"id = ? AND join_since > 0 AND (state IN ? OR (state = ? AND claimed_at < ?))", row,
+		"id = ? AND join_since = ? AND (state IN ? OR (state = ? AND claimed_at < ?))", row, since,
 		[]string{SessionDone, SessionNotKnown}, SessionSending, now.Add(-SessionClaimLimit).UnixMilli())
 }
 
@@ -113,9 +114,39 @@ func (s *ProvisionerStore) GiveUpJoined(ctx context.Context, row uint, since int
 	return err
 }
 
+// endOlderSetups is called when row starts to wait. Of the setups of one device only the newest that did not
+// fail may lead to a send, so the waits of the older ones end.
+func endOlderSetups(tx *gorm.DB, row ProvisioningSessionDevice) error {
+	var older []uint
+	// A plain read first, as in endNamedTasks: MySQL locks all that an update reads.
+	err := tx.Model(&ProvisioningSessionDevice{}).Where("mac = ? AND id < ? AND join_since > 0", row.MAC, row.ID).
+		Pluck("id", &older).Error
+	if err != nil || len(older) == 0 {
+		return err
+	}
+	return tx.Model(&ProvisioningSessionDevice{}).Where("id IN ?", older).Updates(map[string]any{
+		"state": SessionPartly, "join_since": 0, "claim": "",
+		"reason": "the device was set up again later, so nothing was sent for this setup",
+	}).Error
+}
+
 // LookForSessionDevice waits again for a device that was not seen, also after the session ended. The reason
 // stays: it says that the setup was not known to have worked, so that it can be run again.
 func (s *ProvisionerStore) LookForSessionDevice(ctx context.Context, row uint, now time.Time) error {
+	db := s.db.WithContext(ctx)
+	var this ProvisioningSessionDevice
+	var later int64
+	if err := db.Limit(1).Find(&this, row).Error; err != nil {
+		return err
+	}
+	// Not where a later setup of the device stands in this one's place (see endOlderSetups).
+	if err := db.Model(&ProvisioningSessionDevice{}).Where("mac = ? AND id > ? AND state <> ?", this.MAC, row,
+		SessionFailed).Count(&later).Error; err != nil {
+		return err
+	}
+	if later > 0 {
+		return ErrSessionDevice
+	}
 	changed, err := s.changeRows(ctx, map[string]any{"state": SessionDone, "join_since": now.UnixMilli()},
 		"id = ? AND state = ?", row, SessionNotSeen)
 	if err == nil && !changed {

@@ -372,6 +372,25 @@ func TestSessionJoin_ADeviceThatNeverComes(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, code, out)
 }
 
+// A search can end between the look in the list and the read of the search.
+func TestSessionJoin_LooksOnceMoreBeforeGivingUp(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	id := s.joins(database.SessionDone, 0)
+	s.look() // a search that finds nothing
+	require.NoError(t, s.db.GetDB().Model(&database.ProvisioningSessionDevice{}).Where("id = ?", id).
+		Update("join_since", time.Now().Add(-joinLimit).UnixMilli()).Error)
+	listed := addStandIn(t, s.h, d.address, standInMAC, "")
+	require.NoError(t, s.db.GetDB().Model(&database.Device{}).Where("id = ?", listed.ID).
+		Update("last_seen", time.Now().Add(time.Hour)).Error)
+
+	s.h.searchForJoined(context.Background(), []database.ProvisioningSessionDevice{s.row(id)}, time.Now())
+
+	require.Equal(t, database.SessionDone, s.row(id).State)
+	s.look()
+	assert.Equal(t, database.SessionConfigured, s.row(id).State, s.row(id).Reason)
+}
+
 func TestSessionJoin_WaitsForAnotherSearch(t *testing.T) {
 	s := newJoinServer(t, joinTemplate)
 	id := s.joins(database.SessionDone, joinLimit+time.Second)
@@ -643,6 +662,20 @@ func TestSessionJoin_ATaskFoundStale(t *testing.T) {
 		require.Equal(t, http.StatusOK, code, out)
 		s.look()
 		assert.Equal(t, int32(1), s.searches.Load())
+	})
+	// The server was off, and the agent's report comes before the first look.
+	t.Run("and reported right after the start", func(t *testing.T) {
+		s, d, id := stale(t, 2*time.Hour)
+
+		s.h.SettleSessions()
+		_, err := s.h.provisionerStore().UpdateTaskStatus(context.Background(),
+			database.ProvisionerActor{Privileged: true}, "made-up-task", "completed", nil, time.Now())
+		require.NoError(t, err)
+		s.look()
+
+		assert.Equal(t, database.SessionNotSeen, s.row(id).State)
+		assert.Zero(t, s.searches.Load())
+		assert.Empty(t, d.written())
 	})
 	t.Run("for less", func(t *testing.T) {
 		s, _, id := stale(t, 30*time.Minute)

@@ -202,6 +202,16 @@ func TestPutBack_Refusals(t *testing.T) {
 				Network: "shelly1-123456", State: database.SessionDone, JoinSince: time.Now().UnixMilli()}).Error)
 		}, http.StatusConflict,
 			"Devices that just got the Wi-Fi are still being configured. Try again in a few minutes. Nothing was changed."},
+		"a setup whose report is not on its row yet": {func(t *testing.T, rig *putBackRig, _ provider.DatabaseConfig, _ string) {
+			db, session := rig.manager.GetDB(), &database.ProvisioningSession{}
+			require.NoError(t, db.Create(session).Error)
+			require.NoError(t, db.Create(&database.ProvisioningTask{TaskID: "made-up-task", Status: "completed",
+				UpdatedAt: time.Now()}).Error)
+			require.NoError(t, db.Create(&database.ProvisioningSessionDevice{SessionID: session.ID,
+				Network: "shelly1-123456", MAC: "AA0000000009", State: database.SessionSettingUp,
+				TaskID: "made-up-task"}).Error)
+		}, http.StatusConflict,
+			"Devices that just got the Wi-Fi are still being configured. Try again in a few minutes. Nothing was changed."},
 		"something running": {func(t *testing.T, rig *putBackRig, _ provider.DatabaseConfig, _ string) {
 			leave, ok := rig.handler.Gate().Enter()
 			require.True(t, ok)

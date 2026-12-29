@@ -27,6 +27,13 @@ const (
 	joinSearchPause = time.Minute
 )
 
+// SettleSessions brings the sessions up to their tasks.
+func (h *Handler) SettleSessions() {
+	if err := h.provisionerStore().SettleSessions(context.Background(), time.Now()); err != nil {
+		h.logJoin(0, err, "Could not read the provisioning sessions")
+	}
+}
+
 // LookForJoined sends the settings to the waiting devices that the list shows, and searches for the others.
 // Where no row waits it reads the database only.
 func (h *Handler) LookForJoined() {
@@ -42,9 +49,7 @@ func (h *Handler) LookForJoined() {
 	ctx, now := context.Background(), time.Now()
 	store := h.provisionerStore()
 	// A setup that ended since the last read starts to wait here, also with no page open and no agent left.
-	if err := store.SettleSessions(ctx, now); err != nil {
-		h.logJoin(0, err, "Could not read the provisioning sessions")
-	}
+	h.SettleSessions()
 	rows, err := store.JoiningDevices(ctx)
 	if err != nil {
 		h.logJoin(0, err, "Could not read the devices that wait to be configured")
@@ -69,11 +74,8 @@ func (h *Handler) LookForJoined() {
 			h.giveUpJoined(ctx, row)
 			continue
 		}
-		// Found: the list holds its hardware address, with an address, seen since it began to wait, and its
-		// settings are filled in: a search stores a new device first and its generation right after.
-		var device database.Device
-		err := database.FirstDeviceByMAC(h.DB.GetDB(), &device, row.MAC)
-		if err != nil || device.IP == "" || device.Settings == "{}" || device.LastSeen.UnixMilli() < row.JoinSince {
+		device, found := h.joinedDevice(row)
+		if !found {
 			missing = append(missing, row)
 			continue
 		}
@@ -83,7 +85,7 @@ func (h *Handler) LookForJoined() {
 			return
 		}
 		claim := rand.Text()
-		claimed, err := store.ClaimJoined(ctx, row.ID, claim)
+		claimed, err := store.ClaimJoined(ctx, row.ID, row.JoinSince, claim)
 		if err != nil {
 			h.logJoin(row.ID, err, "Could not claim a device to configure")
 		}
@@ -101,6 +103,16 @@ func (h *Handler) LookForJoined() {
 	if len(missing) > 0 {
 		h.searchForJoined(ctx, missing, now)
 	}
+}
+
+// joinedDevice is the device of a waiting row, and whether it is found: the list holds its hardware address,
+// with an address, seen since it began to wait, and its settings are filled in: a search stores a new device
+// first and its generation right after.
+func (h *Handler) joinedDevice(row database.ProvisioningSessionDevice) (database.Device, bool) {
+	var device database.Device
+	err := database.FirstDeviceByMAC(h.DB.GetDB(), &device, row.MAC)
+	return device, err == nil && device.IP != "" && device.Settings != "{}" &&
+		device.LastSeen.UnixMilli() >= row.JoinSince
 }
 
 // searchForJoined gives up on the rows that waited their time and starts a search for the others, where
@@ -140,7 +152,10 @@ func (h *Handler) searchForJoined(ctx context.Context, missing []database.Provis
 		since := row.JoinSince / 1000 * 1000
 		// One search of its own at least, where one can run.
 		if over && (!may || searched && last.StartedAt >= since) {
-			h.giveUpJoined(ctx, row)
+			// Once more: the search may have ended after the list was read.
+			if _, found := h.joinedDevice(row); !found {
+				h.giveUpJoined(ctx, row)
+			}
 			continue
 		}
 		newest = max(newest, since)
