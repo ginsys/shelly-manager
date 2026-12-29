@@ -1985,8 +1985,9 @@ paths:
             from; details holds it. Error code CONFLICT: the record has another MAC than mac by
             now, the device no longer offers this version, it says that it is already updating, another send to it is running, the lock on the
             device was lost, or the identity of the device at the stored address could not be
-            confirmed. With from_list, also where the list cannot be read, no longer has this
-            version for the model, or the device is not of the first generation.
+            confirmed. Also where the address of the record changed during the request. With
+            from_list, also where the list cannot be read, no longer has this version for the
+            model, or the device is not of the first generation.
           content:
             application/json:
               schema:

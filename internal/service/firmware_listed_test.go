@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
 )
 
 const listFile = "http://firmware.shelly.cloud/gen1/SHPLG-S.zip"
@@ -224,22 +225,50 @@ func TestStartListFirmwareUpdate_ASecondGenerationDevice(t *testing.T) {
 }
 
 // A record removed while the device was read gets no request.
-func TestStartFirmwareUpdate_TheDeviceRemovedBeforeTheSend(t *testing.T) {
-	for _, fromList := range []bool{false, true} {
-		t.Run(fmt.Sprintf("from the list %v", fromList), func(t *testing.T) {
-			plug, service, id, _ := quietPlug(t)
-			start := service.StartListFirmwareUpdate
-			if !fromList {
-				plug.offered, start = newVersion, service.StartFirmwareUpdate
-			}
-			plug.onOffer = func() { assert.NoError(t, service.DB.DeleteDevice(id)) }
+func TestStartFirmwareUpdate_TheRecordChangedBeforeTheSend(t *testing.T) {
+	change := func(t *testing.T, s *ShellyService, id uint, edit func(*database.Device)) {
+		device, err := s.DB.GetDevice(id)
+		require.NoError(t, err)
+		edit(device)
+		require.NoError(t, s.DB.GetDB().Save(device).Error)
+	}
+	for name, test := range map[string]struct {
+		change func(*testing.T, *ShellyService, uint)
+		refuse func(*testing.T, error)
+	}{
+		"removed": {
+			func(t *testing.T, s *ShellyService, id uint) { assert.NoError(t, s.DB.DeleteDevice(id)) },
+			func(t *testing.T, err error) { assert.ErrorContains(t, err, "not found") },
+		},
+		"another MAC": {
+			func(t *testing.T, s *ShellyService, id uint) {
+				change(t, s, id, func(d *database.Device) { d.MAC = "AA:BB:CC:00:00:01" })
+			},
+			func(t *testing.T, err error) { assert.ErrorIs(t, err, ErrFirmwareOtherDevice) },
+		},
+		"another address": {
+			func(t *testing.T, s *ShellyService, id uint) {
+				change(t, s, id, func(d *database.Device) { d.IP = "192.0.2.99" })
+			},
+			func(t *testing.T, err error) { assert.ErrorIs(t, err, ErrFirmwareMoved) },
+		},
+	} {
+		for _, fromList := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, from the list %v", name, fromList), func(t *testing.T) {
+				plug, service, id, _ := quietPlug(t)
+				start := service.StartListFirmwareUpdate
+				if !fromList {
+					plug.offered, start = newVersion, service.StartFirmwareUpdate
+				}
+				plug.onOffer = func() { test.change(t, service, id) }
 
-			err := start(context.Background(), id, plugMAC, oldVersion, newVersion)
+				err := start(context.Background(), id, plugMAC, oldVersion, newVersion)
 
-			assert.ErrorContains(t, err, "not found")
-			updates, _ := plug.counts()
-			assert.Zero(t, updates)
-		})
+				test.refuse(t, err)
+				updates, _ := plug.counts()
+				assert.Zero(t, updates)
+			})
+		}
 	}
 }
 

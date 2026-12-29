@@ -43,6 +43,7 @@ var (
 	ErrFirmwareNoList      = errors.New("only a first generation device takes a version from Shelly's list")
 	ErrFirmwareListUnread  = errors.New("the list of firmware could not be read")
 	ErrFirmwareListGone    = errors.New("the list of firmware no longer has that version for this model")
+	ErrFirmwareMoved       = errors.New("the address of the device changed before the update was asked for")
 )
 
 // The lock an apply holds, so that a send and an update do not start at the same time. A variable so
@@ -310,13 +311,20 @@ func (s *ShellyService) startFirmwareUpdate(
 		}
 		send = func(ctx context.Context) error { return updater.PerformUpdateFrom(ctx, entry.URL) }
 	}
+	// A device removed from the manager since the start, or whose record was given another MAC or
+	// address, gets no request.
+	record, readErr := s.DB.GetDevice(deviceID)
+	switch {
+	case readErr != nil:
+		return fmt.Errorf("device not found: %w", readErr)
+	case record.MAC != device.MAC:
+		return ErrFirmwareOtherDevice
+	case record.IP != device.IP:
+		return ErrFirmwareMoved
+	}
 	// Asked last, so that the answer is as fresh as it can be.
 	if err := stillLocked(); err != nil {
 		return fmt.Errorf("%w: %v", ErrFirmwareLockLost, err)
-	}
-	// A device removed from the manager since the start gets no request.
-	if _, err := s.DB.GetDevice(deviceID); err != nil {
-		return fmt.Errorf("device not found: %w", err)
 	}
 
 	// Not the request's context: a closed page must not cut the request to the device short.

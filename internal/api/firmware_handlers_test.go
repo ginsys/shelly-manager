@@ -175,6 +175,22 @@ func TestFirmwareRoutes_FromTheList(t *testing.T) {
 	assert.Equal(t, int32(1), updates.Load())
 }
 
+// An address that changes during a start is no error of this API: nothing was sent, and a later start
+// reads the record again.
+func TestFirmwareRoutes_TheAddressChanged(t *testing.T) {
+	db, cleanup := testutil.TestDatabase(t)
+	t.Cleanup(cleanup)
+	logger := logging.GetDefault()
+	svc := service.NewServiceWithLogger(db, testutil.TestConfig(), logger)
+	h := NewHandlerWithLogger(db, svc, testNotificationHandler(t, db), nil, logger)
+	w := httptest.NewRecorder()
+
+	h.writeFirmwareError(w, httptest.NewRequest(http.MethodPost, "/", nil), 1, service.ErrFirmwareMoved)
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+	assert.Contains(t, w.Body.String(), "Try again in a moment")
+}
+
 func TestFirmwareRoutes_ARefusedLogin(t *testing.T) {
 	call, updates, log := firmwareRoutes(t, true)
 
