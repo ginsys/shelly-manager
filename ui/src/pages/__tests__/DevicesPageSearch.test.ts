@@ -330,6 +330,22 @@ describe('Devices page: search for devices', () => {
     expect(text(w)).not.toContain('could not be checked')
   })
 
+  // ginsys/shelly-manager#1169: "Check now" in the bulk window starts the check the page shows.
+  it('checks exactly the devices that the bulk window names', async () => {
+    const Dialog = defineComponent({ name: 'BulkOperationsDialog', emits: ['check'], setup: () => () => null })
+    mounted = mount(DevicesPage, {
+      global: { stubs: { BulkOperationsDialog: Dialog, SortIcon: Nothing, RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    vi.mocked(api.get).mockResolvedValue(checking({ found: 1, read: 0 }))
+
+    mounted.getComponent(Dialog).vm.$emit('check', [1])
+    await flushPromises()
+
+    expect(api.post).toHaveBeenCalledWith('/devices/check', { device_ids: [1] })
+    expect(text(mounted)).toContain('Checking devices: 0 of 1.')
+  })
+
   // ginsys/shelly-manager#1169: a check of the ticked devices keeps what the check of all devices said.
   const ofSome = (found: number, problems: DeviceSearch['problems'] = []) =>
     checking({

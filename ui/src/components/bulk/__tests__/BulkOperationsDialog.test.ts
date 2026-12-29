@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import BulkOperationsDialog from '../BulkOperationsDialog.vue'
-import { bulkImport, bulkDriftDetectEnhanced, bulkDownload } from '@/api/bulk'
+import { bulkDriftDetectEnhanced, bulkDownload } from '@/api/bulk'
 import { takeHandedOver } from '@/components/devices/handOver'
 
 const push = vi.hoisted(() => vi.fn(() => Promise.resolve<unknown>(undefined)))
@@ -11,7 +11,6 @@ vi.mock('@/api/bulk', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/bulk')>()
   return {
     ...actual,
-    bulkImport: vi.fn(),
     bulkDriftDetectEnhanced: vi.fn(),
     bulkDownload: vi.fn()
   }
@@ -22,14 +21,15 @@ const picked = [
   { id: 9, name: 'Garage', ip: '10.0.0.9' }
 ]
 
-const importAnswer = {
+const driftAnswer = {
   total: 2,
-  success: 2,
-  failed: 0,
+  in_sync: 2,
+  drifted: 0,
+  errors: 0,
   skipped: 0,
   results: [
-    { device_id: 4, device_name: 'Kitchen', device_ip: '10.0.0.4', status: 'success' },
-    { device_id: 9, device_name: 'Garage', device_ip: '10.0.0.9', status: 'success' }
+    { device_id: 4, device_name: 'Kitchen', device_ip: '10.0.0.4', status: 'synced' },
+    { device_id: 9, device_name: 'Garage', device_ip: '10.0.0.9', status: 'synced' }
   ]
 }
 
@@ -76,7 +76,32 @@ describe('BulkOperationsDialog', () => {
   it('offers four operations, and no Drift Detection', () => {
     const offered = open().findAll('[data-testid^="bulk-op-"]').map((card) => card.attributes('data-testid'))
 
-    expect(offered).toEqual(['bulk-op-import', 'bulk-op-drift-enhanced', 'bulk-op-download', 'bulk-op-send'])
+    expect(offered).toEqual(['bulk-op-check', 'bulk-op-drift-enhanced', 'bulk-op-download', 'bulk-op-send'])
+  })
+
+  // ginsys/shelly-manager#1169: "Check now" needs no second step, and the page makes the call.
+  it('asks the page to check exactly the picked devices, and closes', async () => {
+    const wrapper = open()
+    expect(byId(wrapper, 'bulk-op-check').text()).toContain(
+      'Contact the selected devices, and compare them with what was sent to them. Nothing is changed on a device.'
+    )
+
+    await byId(wrapper, 'bulk-op-check').trigger('click')
+
+    expect(wrapper.emitted('check')).toEqual([[[4, 9]]])
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    expect([bulkDriftDetectEnhanced, bulkDownload].map((call) => vi.mocked(call).mock.calls.length)).toEqual([0, 0])
+  })
+
+  it('calls the drift card, its form and its button by one name, and has no Bulk Import', async () => {
+    const wrapper = open()
+    expect(wrapper.text()).not.toContain('Bulk Import')
+    expect(byId(wrapper, 'bulk-op-drift-enhanced').find('h3').text()).toBe('Add to Drift Reports')
+
+    await byId(wrapper, 'bulk-op-drift-enhanced').trigger('click')
+
+    expect(wrapper.find('h3').text()).toBe('Add to Drift Reports')
+    expect(byId(wrapper, 'bulk-submit').text()).toBe('Add to Drift Reports')
   })
 
   // ginsys/shelly-manager#1169: saved settings are sent from Settings that differ; no form for typed JSON.
@@ -88,7 +113,7 @@ describe('BulkOperationsDialog', () => {
     expect(takeHandedOver()).toEqual(picked)
     expect(push).toHaveBeenCalledWith({ name: 'device-differences' })
     expect(wrapper.emitted('close')).toHaveLength(1)
-    expect([bulkImport, bulkDriftDetectEnhanced, bulkDownload].map((call) => vi.mocked(call).mock.calls.length)).toEqual([0, 0, 0])
+    expect([bulkDriftDetectEnhanced, bulkDownload].map((call) => vi.mocked(call).mock.calls.length)).toEqual([0, 0])
   })
 
   it.each([
@@ -118,14 +143,6 @@ describe('BulkOperationsDialog', () => {
     expect(takeHandedOver()).toEqual(picked)
   })
 
-  it('names that card as the way to write, in the import form', async () => {
-    const wrapper = open()
-
-    await byId(wrapper, 'bulk-op-import').trigger('click')
-
-    expect(wrapper.text()).toContain('to send saved settings to them, use Send saved settings.')
-  })
-
   it('asks the page to drop a device when its remove control is pressed', async () => {
     const wrapper = open()
 
@@ -135,26 +152,26 @@ describe('BulkOperationsDialog', () => {
   })
 
   it('sends exactly the picked ids and the stop option', async () => {
-    vi.mocked(bulkImport).mockResolvedValue(importAnswer as any)
+    vi.mocked(bulkDriftDetectEnhanced).mockResolvedValue(driftAnswer as any)
     const wrapper = open()
 
-    await byId(wrapper, 'bulk-op-import').trigger('click')
+    await byId(wrapper, 'bulk-op-drift-enhanced').trigger('click')
     await byId(wrapper, 'bulk-stop-on-error').setValue(true)
     await byId(wrapper, 'bulk-submit').trigger('submit')
     await flushPromises()
 
-    expect(bulkImport).toHaveBeenCalledTimes(1)
-    expect(bulkImport).toHaveBeenCalledWith({
+    expect(bulkDriftDetectEnhanced).toHaveBeenCalledTimes(1)
+    expect(bulkDriftDetectEnhanced).toHaveBeenCalledWith({
       device_ids: [4, 9],
       options: { stop_on_error: true }
     })
   })
 
   it('shows the results and tells the page it is complete', async () => {
-    vi.mocked(bulkImport).mockResolvedValue(importAnswer as any)
+    vi.mocked(bulkDriftDetectEnhanced).mockResolvedValue(driftAnswer as any)
     const wrapper = open()
 
-    await byId(wrapper, 'bulk-op-import').trigger('click')
+    await byId(wrapper, 'bulk-op-drift-enhanced').trigger('click')
     await byId(wrapper, 'bulk-submit').trigger('submit')
     await flushPromises()
 
@@ -185,26 +202,26 @@ describe('BulkOperationsDialog', () => {
       isAxiosError: true,
       code: 'ECONNABORTED'
     })
-    vi.mocked(bulkImport).mockRejectedValue(noAnswer)
+    vi.mocked(bulkDriftDetectEnhanced).mockRejectedValue(noAnswer)
     const wrapper = open()
 
-    await byId(wrapper, 'bulk-op-import').trigger('click')
+    await byId(wrapper, 'bulk-op-drift-enhanced').trigger('click')
     await byId(wrapper, 'bulk-submit').trigger('submit')
     await flushPromises()
 
     const shown = byId(wrapper, 'bulk-error').text()
     expect(shown).toContain('TIMEOUT')
-    expect(shown).toContain('Bulk import')
+    expect(shown).toContain('Add to Drift Reports')
     expect(shown).toContain('2 devices')
     expect(shown).not.toContain('UNKNOWN')
   })
 
   it('clears an earlier error when the request is sent again', async () => {
-    vi.mocked(bulkImport)
+    vi.mocked(bulkDriftDetectEnhanced)
       .mockRejectedValueOnce(new Error('upstream failed'))
-      .mockResolvedValueOnce(importAnswer as any)
+      .mockResolvedValueOnce(driftAnswer as any)
     const wrapper = open()
-    await byId(wrapper, 'bulk-op-import').trigger('click')
+    await byId(wrapper, 'bulk-op-drift-enhanced').trigger('click')
     await byId(wrapper, 'bulk-submit').trigger('submit')
     await flushPromises()
     expect(byId(wrapper, 'bulk-error').exists()).toBe(true)
@@ -220,37 +237,37 @@ describe('BulkOperationsDialog', () => {
     const wrapper = open([])
 
     expect(byId(wrapper, 'bulk-empty').exists()).toBe(true)
-    expect(byId(wrapper, 'bulk-op-import').attributes('disabled')).toBeDefined()
+    expect(byId(wrapper, 'bulk-op-check').attributes('disabled')).toBeDefined()
     expect(byId(wrapper, 'bulk-op-drift-enhanced').attributes('disabled')).toBeDefined()
     expect(byId(wrapper, 'bulk-op-download').attributes('disabled')).toBeDefined()
     expect(byId(wrapper, 'bulk-op-send').attributes('disabled')).toBeDefined()
 
-    await byId(wrapper, 'bulk-op-import').trigger('click')
-    expect(bulkImport).not.toHaveBeenCalled()
+    await byId(wrapper, 'bulk-op-check').trigger('click')
+    expect(wrapper.emitted('check')).toBeUndefined()
   })
 
   it('sends nothing when the selection empties after the form was opened', async () => {
     const wrapper = open()
-    await byId(wrapper, 'bulk-op-import').trigger('click')
+    await byId(wrapper, 'bulk-op-drift-enhanced').trigger('click')
 
     await wrapper.setProps({ selectedDevices: [] })
     await byId(wrapper, 'bulk-submit').trigger('submit')
     await flushPromises()
 
-    expect(bulkImport).not.toHaveBeenCalled()
+    expect(bulkDriftDetectEnhanced).not.toHaveBeenCalled()
   })
 
   it('ignores the answer of a request sent before the dialog was closed and reopened', async () => {
     let answer!: (value: unknown) => void
-    vi.mocked(bulkImport).mockReturnValue(new Promise((resolve) => (answer = resolve)) as any)
+    vi.mocked(bulkDriftDetectEnhanced).mockReturnValue(new Promise((resolve) => (answer = resolve)) as any)
     const wrapper = open([picked[0]])
-    await byId(wrapper, 'bulk-op-import').trigger('click')
+    await byId(wrapper, 'bulk-op-drift-enhanced').trigger('click')
     await byId(wrapper, 'bulk-submit').trigger('submit')
 
     await byId(wrapper, 'bulk-close').trigger('click')
     await wrapper.setProps({ selectedDevices: [picked[1]] })
     await byId(wrapper, 'bulk-op-drift-enhanced').trigger('click')
-    answer(importAnswer)
+    answer(driftAnswer)
     await flushPromises()
 
     expect(byId(wrapper, 'bulk-results').exists()).toBe(false)
@@ -261,7 +278,7 @@ describe('BulkOperationsDialog', () => {
 
   describe('while the page checks the selection', () => {
     const cards = [
-      'bulk-op-import',
+      'bulk-op-check',
       'bulk-op-drift-enhanced',
       'bulk-op-download',
       'bulk-op-send'
@@ -368,7 +385,7 @@ describe('BulkOperationsDialog', () => {
     it('sends exactly the picked ids and no options, whatever the stop box says in another form', async () => {
       vi.mocked(bulkDownload).mockResolvedValue(answerOf([readable]) as any)
       const wrapper = open()
-      await byId(wrapper, 'bulk-op-import').trigger('click')
+      await byId(wrapper, 'bulk-op-drift-enhanced').trigger('click')
       await byId(wrapper, 'bulk-stop-on-error').setValue(true)
       await wrapper.findAll('button').find((b) => b.text() === 'Back')!.trigger('click')
       await byId(wrapper, 'bulk-op-download').trigger('click')

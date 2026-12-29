@@ -106,8 +106,8 @@ the device showed:
 - **In sync, checked 10 minutes ago**: a reading of the last 24 hours agreed with the saved settings.
 - **None**: Shelly Manager has no saved settings for the device.
 
-A check is a reading that Shelly Manager stored: **Check all devices**, a search, a read on the page of one device or a
-Bulk Import makes one. Only a reading that began after the last send counts. The list itself reads no device, so a change
+A check is a reading that Shelly Manager stored: **Check all devices**, **Check now**, a search or a read on the page of
+one device makes one. Only a reading that began after the last send counts. The list itself reads no device, so a change
 made on a device shows only after the next reading. Passwords, actions, switched-off values and the settings that a send
 leaves out are not compared.
 
@@ -152,7 +152,7 @@ are now: **Settings that differ** does that. A device deleted since the run has 
 A scheduled run stores what it reads from a device it checks, so the Devices page and **Settings that differ** count that
 reading too.
 
-#### Check all devices
+#### Check all devices, or the ticked ones
 
 **Check all devices** on the Devices page reads every device in the list once, five at a time. Where saved settings
 were sent to a device, what it reads is compared with them. It changes nothing on a device. For a device recorded as
@@ -163,6 +163,17 @@ for a login, counts as seen; one that gives no answer is not marked offline.
 The page shows how far the check is, and the list reloads when it ends. The line then says when the check finished, how
 many of the devices it checked and how many it could not. Somebody who leaves the page and comes back sees the same. A
 check and a search do not run at the same time, and the page says when one did not start for that reason.
+
+To check some devices only, tick them and press **Check now** under **Bulk Operations**. It contacts those devices and
+no other, in the same way, and starts at once. The page then says what the check of the ticked devices did, and under
+it what the last check of all devices did. What the other devices showed stays as it was. Where none of the ticked
+devices exists any more, the page says that nothing was checked.
+
+A device that did not answer a check reads **no answer** in the **Status** column until a later reading of it.
+
+The card **Add to Drift Reports** of the same window is another thing: it compares the ticked devices with their saved
+settings, also with settings not sent yet, records each difference on **Drift → Reports** and sends the drift
+notification.
 
 Where the check could not read a device, the **Saved settings** column says why, until a later reading of the device:
 
@@ -189,7 +200,7 @@ fits every device. The login a device accepts is saved for it. A stored login is
 to a device that shows the MAC address of its record. Until a search, a check or a read has saved a login, the page of
 a device and a command to it still use the configured login.
 
-A first-generation device receives a login unencrypted, also from **Check all devices**, so something on the device
+A first-generation device receives a login unencrypted, also from **Check all devices** and **Check now**, so something on the device
 network that imitates a locked Shelly could receive the base template's login. Where the base template cannot be read,
 no search, check or read of a device starts.
 
@@ -216,7 +227,7 @@ searches by itself.
 A device that refuses the login gets it again at each search, so 96 times a day, and a first-generation device gets it
 unencrypted each time. Where the base template cannot be read, no search starts by itself, and the page says so.
 
-The page reads the state once a minute. **Last check finished** stays above the result of a later search. **Last
+The page reads the state once a minute. The **Last check** line of a check of all devices stays above the result of a later search. **Last
 change** names what a search last added and each device whose address changed, was lost or was found again, until a
 later search changes something.
 A search that ran out of time did not ask some addresses. The page says so while that search is the last run; **Last
@@ -246,7 +257,7 @@ that the settings were read, or why not:
 - The read took too long: it can still finish. Wait a little before you press the button again.
 - The settings could not be read: any other failure.
 
-**Bulk Import**, under **Bulk Operations** on the Devices page, reads each selected device the same way.
+**Check now**, under **Bulk Operations** on the Devices page, reads each ticked device the same way.
 
 #### Settings a device cannot take
 

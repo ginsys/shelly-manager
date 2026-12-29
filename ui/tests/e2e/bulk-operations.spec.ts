@@ -70,22 +70,13 @@ test.describe('bulk operations on the devices page (mocked API)', () => {
     await expect(page.getByTestId('bulk-ops-btn')).toContainText('(3)')
   })
 
-  test('sends exactly the two ticked devices and shows the answer', async ({ page }) => {
+  test('Check now sends exactly the two ticked devices, with no second step', async ({ page }) => {
     let body: unknown
-    await page.route('**/api/v1/config/bulk-import', async route => {
+    await page.route('**/api/v1/devices/check', async route => {
       body = route.request().postDataJSON()
       await route.fulfill({
         contentType: 'application/json',
-        body: JSON.stringify(envelope({
-          total: 2,
-          success: 2,
-          failed: 0,
-          skipped: 0,
-          results: [
-            { device_id: 11, device_name: 'Kitchen', device_ip: '10.0.0.11', status: 'success' },
-            { device_id: 13, device_name: 'Hallway', device_ip: '10.0.0.13', status: 'success' },
-          ],
-        })),
+        body: JSON.stringify(envelope({ already_running: false })),
       })
     })
 
@@ -100,11 +91,10 @@ test.describe('bulk operations on the devices page (mocked API)', () => {
     await expect(picked.nth(0)).toContainText('10.0.0.11')
     await expect(picked.nth(1)).toContainText('Hallway')
 
-    await page.getByTestId('bulk-op-import').click()
-    await page.getByTestId('bulk-submit').click()
+    await page.getByTestId('bulk-op-check').click()
 
-    await expect(page.getByTestId('bulk-results')).toContainText('Kitchen')
-    expect(body).toEqual({ device_ids: [11, 13], options: { stop_on_error: false } })
+    await expect(picked).toHaveCount(0)
+    await expect.poll(() => body).toEqual({ device_ids: [11, 13] })
   })
 
   test('a device removed in the dialog is not sent', async ({ page }) => {
@@ -146,7 +136,7 @@ test.describe('bulk operations on the devices page (mocked API)', () => {
       dialogs.push(dialog.message())
       await dialog.dismiss()
     })
-    await page.route('**/api/v1/config/bulk-import', route =>
+    await page.route('**/api/v1/config/bulk-drift-detect-enhanced', route =>
       route.fulfill({
         status: 400,
         contentType: 'application/json',
@@ -160,7 +150,7 @@ test.describe('bulk operations on the devices page (mocked API)', () => {
 
     await page.getByTestId('select-device').first().check()
     await page.getByTestId('bulk-ops-btn').click()
-    await page.getByTestId('bulk-op-import').click()
+    await page.getByTestId('bulk-op-drift-enhanced').click()
     await page.getByTestId('bulk-submit').click()
 
     await expect(page.getByTestId('bulk-error')).toContainText('device_ids must not be empty')

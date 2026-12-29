@@ -233,6 +233,7 @@
       @close="showBulkDialog = false"
       @complete="store.fetchDevices()"
       @remove="store.deselect([$event])"
+      @check="deviceSearch?.check($event)"
     />
   </div>
 </template>
