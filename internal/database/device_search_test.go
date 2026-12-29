@@ -75,6 +75,20 @@ func checkDeviceSearch(t *testing.T, targets []upgradeTarget) {
 			assert.Zero(t, read.Found, "a new search starts from nothing")
 			assert.Empty(t, read.Problems)
 
+			// The kept check is a row of its own, and a second keep replaces it.
+			kept, err := LastCheck(second)
+			require.NoError(t, err)
+			require.Empty(t, kept.RunID, "no check was kept yet")
+			read.Found = 9
+			stored, err := SaveLastCheck(second, read, late)
+			require.NoError(t, err)
+			require.True(t, stored)
+			problem := SearchProblem{DeviceID: 7, Reason: ProblemNoAnswer, At: late.UnixMilli()}
+			read.Found, read.Problems = 0, []SearchProblem{problem}
+			stored, err = SaveLastCheck(second, read, late)
+			require.NoError(t, err)
+			require.True(t, stored)
+
 			read.EndedAt = late.UnixMilli()
 			saved, err = SaveDeviceSearch(second, read, late)
 			require.NoError(t, err)
@@ -82,16 +96,14 @@ func checkDeviceSearch(t *testing.T, targets []upgradeTarget) {
 			read, err = LastDeviceSearch(first)
 			require.NoError(t, err)
 			assert.Equal(t, SearchDone, read.Status(late.Add(time.Hour)), "an ended search stays done")
-			// The kept check is a row of its own: a second one replaces it, and the run does not see it.
-			kept, err := LastCheck(second)
+
+			// The run that was taken over wakes after the newer one ended: it keeps nothing.
+			stored, err = SaveLastCheck(first, one, late.Add(time.Second))
 			require.NoError(t, err)
-			require.Empty(t, kept.RunID, "no check was kept yet")
-			require.NoError(t, SaveLastCheck(first, DeviceSearch{RunID: "old", Found: 9}))
-			problem := SearchProblem{DeviceID: 7, Reason: ProblemNoAnswer, At: late.UnixMilli()}
-			require.NoError(t, SaveLastCheck(first, DeviceSearch{RunID: "kept", Problems: []SearchProblem{problem}}))
+			require.False(t, stored, "a run that lost the row must not replace the newer result")
 			kept, err = LastCheck(second)
 			require.NoError(t, err)
-			require.Equal(t, "kept", kept.RunID)
+			require.Equal(t, "two", kept.RunID)
 			require.Zero(t, kept.Found)
 			require.Equal(t, []SearchProblem{problem}, kept.Problems)
 			run, err := LastDeviceSearch(second)

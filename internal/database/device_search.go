@@ -136,11 +136,21 @@ func SaveDeviceSearch(db *gorm.DB, search *DeviceSearch, now time.Time) (bool, e
 	return result.RowsAffected == 1, provider.SealOperationError(result.Error)
 }
 
-// SaveLastCheck keeps a finished check of all devices, in place of the one kept before.
-func SaveLastCheck(db *gorm.DB, check DeviceSearch) error {
-	check.ID = lastCheckID
-	err := ownStatement(db).Clauses(clause.OnConflict{UpdateAll: true}).Create(&check).Error
-	return provider.SealOperationError(err)
+// SaveLastCheck keeps a finished check of all devices, in place of the one kept before. It reports
+// false, writing nothing, when the run's row is another run's by now. The write of the run's row
+// comes first and holds it until both are written, so no other run takes it in between.
+func SaveLastCheck(db *gorm.DB, check *DeviceSearch, now time.Time) (bool, error) {
+	own := false
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		if own, err = SaveDeviceSearch(tx, check, now); err != nil || !own {
+			return err
+		}
+		kept := *check
+		kept.ID = lastCheckID
+		return provider.SealOperationError(tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&kept).Error)
+	})
+	return own, provider.SealOperationError(err)
 }
 
 // LastCheck returns the last finished check of all devices, and an empty one before the first.
