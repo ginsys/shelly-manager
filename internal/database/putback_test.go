@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,14 +82,22 @@ func TestPutBack_EveryTableAndColumn(t *testing.T) {
 			require.NoError(t, PutBack(context.Background(), live, file))
 
 			after := everyTable(t, live)
+			// Named here and not asked of keptOnPutBack, which is what is under test.
+			kept := map[string]bool{
+				"export_histories": true, "export_contents": true, "websocket_keys": true, "provisioner_agents": true,
+				"provisioning_tasks": true, "provisioning_sessions": true, "provisioning_session_devices": true,
+			}
+			found := 0
 			for _, model := range baseModels() {
 				table, _ := tableContent(t, live, model)
-				if keptOnPutBack(model) {
+				if kept[table] {
+					found++
 					assert.Equal(t, before[table], after[table], "kept: %s", table)
 				} else {
 					assert.Equal(t, wanted[table], after[table], "put back: %s", table)
 				}
 			}
+			assert.Len(t, kept, found, "every name above is a table")
 			// The database goes on numbering where the file's rows end.
 			added := Device{MAC: "AA0000000010", IP: "192.0.2.10", Name: "added after", LastSeen: time.Now()}
 			require.NoError(t, live.Create(&added).Error)
@@ -159,6 +168,32 @@ func TestPutBack_ARefusedRowChangesNothing(t *testing.T) {
 			assert.Equal(t, "config_templates", refused.Table)
 			assert.Equal(t, before, everyTable(t, live))
 			assert.Equal(t, modeBefore, mode(), "the connection keeps the setting it had")
+		})
+	}
+}
+
+// A MySQL server that is not strict cuts a text that is too long and says nothing.
+func TestPutBack_ATextThatDoesNotFit(t *testing.T) {
+	for _, target := range copySources() {
+		if target.name != "mysql" {
+			continue
+		}
+		t.Run(target.name, func(t *testing.T) {
+			from := openServer(t, sqliteConfig(t)).GetDB()
+			require.NoError(t, from.Exec("INSERT INTO config_templates (name, scope, config) VALUES (?, 'global', '{}')",
+				strings.Repeat("a", 2000)).Error)
+			file := openBackup(t, backupFileOf(t, from))
+			live := openServer(t, target.open(t)).GetDB()
+			pool, err := live.DB()
+			require.NoError(t, err)
+			pool.SetMaxOpenConns(1)
+			require.NoError(t, live.Exec("SET SESSION sql_mode = ''").Error)
+
+			err = PutBack(context.Background(), live, file)
+
+			var refused *RefusedRowError
+			require.ErrorAs(t, err, &refused)
+			assert.Equal(t, "config_templates", refused.Table)
 		})
 	}
 }

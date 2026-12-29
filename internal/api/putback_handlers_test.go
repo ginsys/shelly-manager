@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	stdsync "sync"
 	"testing"
 	"time"
 
@@ -307,11 +308,33 @@ func TestPutBack_ClosedGate(t *testing.T) {
 	for _, path := range []string{"/livez", "/healthz", "/readyz", "/version", restorePath} {
 		assert.Equal(t, http.StatusOK, rig.call(t, http.MethodGet, path, nil).Code, path)
 	}
-	rig.handler.StartDueSearch() // starts nothing
-	rig.handler.WaitBackground()
-
 	open()
 	assert.Equal(t, http.StatusOK, rig.call(t, http.MethodGet, "/api/v1/devices", nil).Code)
+}
+
+// A check of the devices goes on after its request is answered, and holds the gate until it ends.
+func TestPutBack_GateWaitsForACheckOfTheDevices(t *testing.T) {
+	handler, db := checkHandler(t)
+	reading, release := make(chan struct{}), make(chan struct{})
+	var once stdsync.Once
+	address := readOnlyDevice(t, 1, "020000000031", "plug", func() {
+		once.Do(func() { close(reading) })
+		<-release
+	})
+	deviceAt(t, db, address, "02:00:00:00:00:31")
+	start(t, handler.CheckDevicesHandler, "/api/v1/devices/check")
+	<-reading
+
+	short, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	_, err := handler.Gate().Close(short)
+	assert.ErrorIs(t, err, gate.ErrBusy)
+
+	close(release)
+	handler.WaitBackground()
+	open, err := handler.Gate().Close(context.Background())
+	require.NoError(t, err)
+	open()
 }
 
 // A request that timed out is answered, but its handler goes on: the gate waits for the handler.
