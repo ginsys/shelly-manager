@@ -325,6 +325,34 @@ func TestDeviceCheck_ADeviceAtAnotherAddressGetsNoLogin(t *testing.T) {
 	}
 }
 
+// ginsys/shelly-manager#1169: a check of some devices contacts those and no other. A device named
+// twice is read once, and an id with no device is left out.
+func TestDeviceCheck_OfSomeDevicesContactsThoseOnly(t *testing.T) {
+	db := createTestDB(t)
+	service := NewService(db, createTestConfig())
+	var requests [5]atomic.Int32
+	var ids []uint
+	for i := range requests {
+		mac := fmt.Sprintf("0200000000%02d", i+1)
+		ids = append(ids, plugDevice(t, db, plug(t, mac, func(*http.Request) { requests[i].Add(1) }), mac).ID)
+	}
+
+	run, err := service.StartDeviceCheck(ids[1], ids[3], ids[3], 999)
+	if err != nil || run == nil {
+		t.Fatal("no check started", err)
+	}
+	run()
+
+	for i := range requests {
+		if got, want := requests[i].Load() > 0, i == 1 || i == 3; got != want {
+			t.Errorf("device %d contacted: %v, want %v", i+1, got, want)
+		}
+	}
+	if last := lastRun(t, service); last.Found != 2 || last.ReadDone != 2 {
+		t.Errorf("found %d, read %d, want 2 and 2", last.Found, last.ReadDone)
+	}
+}
+
 // A check tries the configured login and no other, and a device that answered counts as seen.
 func TestDeviceCheck_TriesTheConfiguredLoginAndCountsAnAnswer(t *testing.T) {
 	for name, test := range map[string]struct {

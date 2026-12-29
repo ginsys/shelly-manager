@@ -316,6 +316,123 @@ func TestCheckDevices_SaysWhatAlreadyRuns(t *testing.T) {
 	assert.Equal(t, startAnswer{true, "A search for devices was running, so the check did not start."}, refused)
 }
 
+// ginsys/shelly-manager#1169: "Check now" checks the ticked devices.
+
+// checkSome presses "Check now" for the devices and waits for the check to end.
+func checkSome(t *testing.T, handler *Handler, devices ...*database.Device) {
+	t.Helper()
+	ids := make([]uint, len(devices))
+	for i, device := range devices {
+		ids[i] = device.ID
+	}
+	body, err := json.Marshal(map[string]any{"device_ids": ids})
+	require.NoError(t, err)
+	w := serve(handler.CheckDevicesHandler, "POST", "/api/v1/devices/check", "", string(body))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"already_running":false`)
+	handler.WaitBackground()
+}
+
+// The failures of the other devices stay, and so does what is said of the last check of all. A
+// ticked device that answers now loses its failure, with saved settings or without.
+func TestCheckDevices_SomeKeepWhatTheOthersShowed(t *testing.T) {
+	handler, db := checkHandler(t)
+	saved := deviceAt(t, db, readOnlyDevice(t, 1, "020000000071", "bulk-name"), "02:00:00:00:00:71")
+	bare := gen2At(t, db, readOnlyDevice(t, 2, "020000000072", "plug"), "02:00:00:00:00:72")
+	other := deviceAt(t, db, "127.0.0.1:2", "02:00:00:00:00:73")
+	newly := deviceAt(t, db, readOnlyDevice(t, 1, "020000000074", "plug"), "02:00:00:00:00:74")
+	sent := time.Now().Add(-48 * time.Hour)
+	sentAndRead(t, db, saved.ID, sent, sent.Add(time.Hour), "bulk-name")
+	require.NoError(t, db.GetDB().Exec("UPDATE devices SET desired_config = ?, config_applied = ? WHERE id = ?",
+		"", false, bare.ID).Error)
+	failingDial(t, map[string]error{saved.IP: silentDial, bare.IP: silentDial, "127.0.0.1:2": silentDial})
+	checkAll(t, handler)
+	all := runState(t, handler)
+	require.NotNil(t, all.LastCheck)
+	require.Equal(t, 3, all.LastCheck.Problems)
+	require.False(t, all.SomeDevices)
+
+	failingDial(t, map[string]error{newly.IP: silentDial, "127.0.0.1:2": silentDial})
+	checkSome(t, handler, saved, bare, newly)
+
+	got := listed(t, handler)
+	assert.Empty(t, failedReason(got[saved.ID]), "answers now, with saved settings")
+	assert.Empty(t, failedReason(got[bare.ID]), "answers now, without saved settings")
+	assert.Equal(t, database.ProblemNoAnswer, failedReason(got[other.ID]), "was not ticked")
+	assert.Equal(t, database.ProblemNoAnswer, failedReason(got[newly.ID]), "gives no answer now")
+	state := runState(t, handler)
+	assert.True(t, state.SomeDevices)
+	assert.Equal(t, 3, state.Found)
+	assert.Len(t, state.Problems, 1)
+	assert.Equal(t, all.LastCheck, state.LastCheck, "the last check of all devices")
+
+	// A check of all devices takes the place of everything a check of some found.
+	failingDial(t, nil)
+	require.NoError(t, db.DeleteDevice(other.ID))
+	checkAll(t, handler)
+	state = runState(t, handler)
+	assert.False(t, state.SomeDevices)
+	assert.Equal(t, 0, state.LastCheck.Problems)
+	kept, err := database.LastCheck(db.GetDB())
+	require.NoError(t, err)
+	assert.Empty(t, kept.Problems)
+}
+
+// Before any check of all devices, a failure shows in the list and no check of all is claimed.
+func TestCheckDevices_SomeBeforeAnyCheckOfAll(t *testing.T) {
+	handler, db := checkHandler(t)
+	silent := deviceAt(t, db, "127.0.0.1:2", "02:00:00:00:00:75")
+	failingDial(t, map[string]error{"127.0.0.1:2": silentDial})
+
+	checkSome(t, handler, silent)
+
+	assert.Equal(t, database.ProblemNoAnswer, failedReason(listed(t, handler)[silent.ID]))
+	state := runState(t, handler)
+	assert.True(t, state.SomeDevices)
+	assert.Nil(t, state.LastCheck)
+	stored, err := db.GetDevice(silent.ID)
+	require.NoError(t, err)
+	assert.NotEqual(t, "offline", stored.Status, "nothing stores offline")
+}
+
+// Ticked devices that are all gone leave a run of no device, which the page words.
+func TestCheckDevices_SomeThatAreAllGone(t *testing.T) {
+	handler, db := checkHandler(t)
+	gone := deviceAt(t, db, "127.0.0.1:2", "02:00:00:00:00:76")
+	require.NoError(t, db.DeleteDevice(gone.ID))
+
+	checkSome(t, handler, gone)
+
+	state := runState(t, handler)
+	assert.Equal(t, database.SearchDone, state.Status)
+	assert.True(t, state.SomeDevices)
+	assert.Zero(t, state.Found)
+}
+
+// Which devices a request asks for. No body, or one without device_ids, asks for all of them.
+func TestCheckDevices_SomeAreNamedByTheBody(t *testing.T) {
+	handler, db := checkHandler(t)
+	one := deviceAt(t, db, "127.0.0.1:2", "02:00:00:00:00:77")
+	deviceAt(t, db, "127.0.0.1:3", "02:00:00:00:00:78")
+	failingDial(t, map[string]error{"127.0.0.1:2": silentDial, "127.0.0.1:3": silentDial})
+
+	for _, body := range []string{`{"device_ids":[]}`, `{"device_ids":[0]}`, `{"device_ids":[-1]}`,
+		`{"device_id":[1]}`, `[1]`, `{"device_ids":[1]}{}`, `not json`} {
+		w := serve(handler.CheckDevicesHandler, "POST", "/api/v1/devices/check", "", body)
+		assert.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", body, w.Body.String())
+	}
+	handler.WaitBackground()
+	assert.Empty(t, runState(t, handler).Kind, "a refused request starts nothing")
+
+	id := idString(one)
+	for body, found := range map[string]int{``: 2, `{}`: 2, `{"device_ids":[` + id + `,` + id + `]}`: 1} {
+		w := serve(handler.CheckDevicesHandler, "POST", "/api/v1/devices/check", "", body)
+		require.Equal(t, http.StatusOK, w.Code, "%q: %s", body, w.Body.String())
+		handler.WaitBackground()
+		assert.Equal(t, found, runState(t, handler).Found, "%q", body)
+	}
+}
+
 func TestCheckDevices_WithNoDevice(t *testing.T) {
 	handler, _ := checkHandler(t)
 

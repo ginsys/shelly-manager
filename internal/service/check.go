@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -12,15 +13,20 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database"
 )
 
-// checkWorkers is how many devices a check of all devices reads at once.
+// checkWorkers is how many devices a check reads at once.
 const checkWorkers = 5
 
-// StartDeviceCheck claims the check of all devices and returns the work of it, for the caller to run
-// once. It returns nil work when a search or a check already runs, on this server or another.
-func (s *ShellyService) StartDeviceCheck() (func() *database.DeviceSearch, error) {
+// StartDeviceCheck claims a check of the devices and returns the work of it, for the caller to run
+// once. It returns nil work when a search or a check already runs, on this server or another. It
+// checks the devices that only names, and every device where it names none; a name without a device
+// is left out.
+func (s *ShellyService) StartDeviceCheck(only ...uint) (func() *database.DeviceSearch, error) {
 	devices, err := s.DB.GetDevices()
 	if err != nil {
 		return nil, err
+	}
+	if len(only) > 0 {
+		devices = slices.DeleteFunc(devices, func(d database.Device) bool { return !slices.Contains(only, d.ID) })
 	}
 	// Before the claim, so that a check that does not start leaves no running one.
 	logins, err := s.loginsToTry("", "")
@@ -33,7 +39,7 @@ func (s *ShellyService) StartDeviceCheck() (func() *database.DeviceSearch, error
 		return nil, err
 	}
 	return func() *database.DeviceSearch {
-		s.runDeviceCheck(check, devices, logins)
+		s.runDeviceCheck(check, devices, logins, only)
 		return check
 	}, nil
 }
@@ -41,7 +47,7 @@ func (s *ShellyService) StartDeviceCheck() (func() *database.DeviceSearch, error
 // runDeviceCheck reads every device once, a few at a time, and keeps what it could not read. It
 // writes nothing to a device. It stops when the row is no longer its own.
 func (s *ShellyService) runDeviceCheck(check *database.DeviceSearch, devices []database.Device,
-	logins []deviceLogin) {
+	logins []deviceLogin, only []uint) {
 	ctx, record, end := s.keepRun(check)
 	defer end()
 
@@ -73,7 +79,7 @@ func (s *ShellyService) runDeviceCheck(check *database.DeviceSearch, devices []d
 		if ctx.Err() != nil {
 			return
 		}
-		if _, err := database.SaveLastCheck(s.DB.GetDB(), check, now); err != nil {
+		if _, err := database.SaveLastCheck(s.DB.GetDB(), check, now, only...); err != nil {
 			s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).
 				Warn("Failed to keep the result of the device check")
 			check.Failed = true
@@ -114,8 +120,8 @@ func (s *ShellyService) checkDevice(check *database.DeviceSearch, device databas
 	})
 }
 
-// CheckFailures gives the devices of a list that the last finished check could not read and that
-// nothing has read since. It contacts no device.
+// CheckFailures gives the devices of a list that the last finished check of each could not read and
+// that nothing has read since. It contacts no device.
 func (s *ShellyService) CheckFailures(devices []database.Device) (map[uint]database.SearchProblem, error) {
 	check, err := database.LastCheck(s.DB.GetDB())
 	if err != nil {

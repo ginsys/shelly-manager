@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -23,7 +24,7 @@ const (
 	ProblemNoAddress = configuration.FailureNoAddress
 )
 
-// What a running search is doing. SearchChecking is the phase of a check of all devices, which uses
+// What a running search is doing. SearchChecking is the phase of a check of devices, which uses
 // the same row and keeps the phase after its end: it is what tells a check from a search.
 const (
 	SearchScanning = "scanning"
@@ -45,7 +46,7 @@ const (
 const SearchStaleAfter = 30 * time.Second
 
 // deviceSearchID is the id of the row of the run. lastCheckID is the id of the row that keeps the
-// last finished check of all devices, which the next search would otherwise overwrite.
+// last finished check, which the next search would otherwise overwrite.
 const (
 	deviceSearchID = 1
 	lastCheckID    = 2
@@ -59,9 +60,11 @@ type SearchProblem struct {
 	Reason   string `json:"reason"`
 	// At is when a check began to read the device, in Unix milliseconds; a search leaves it 0.
 	At int64 `json:"at,omitempty"`
+	// Later marks, in the kept check of all devices, what a check of some devices found after it.
+	Later bool `json:"later,omitempty"`
 }
 
-// DeviceSearch is the last search for devices or check of all devices. The run is one row, so that
+// DeviceSearch is the last search for devices or check of devices. The run is one row, so that
 // every server on the database answers alike and runs one at a time (ginsys/shelly-manager#1030).
 // It holds no login.
 // The times are Unix milliseconds on the database's clock (DatabaseTime), so the clocks of the
@@ -138,10 +141,12 @@ func SaveDeviceSearch(db *gorm.DB, search *DeviceSearch, now time.Time) (bool, e
 	return result.RowsAffected == 1, provider.SealOperationError(result.Error)
 }
 
-// SaveLastCheck keeps a finished check of all devices, in place of the one kept before. It reports
-// false, writing nothing, when the run's row is another run's by now. The write of the run's row
-// comes first and holds it until both are written, so no other run takes it in between.
-func SaveLastCheck(db *gorm.DB, check *DeviceSearch, now time.Time) (bool, error) {
+// SaveLastCheck keeps a finished check. A check of all devices takes the place of what was kept. A
+// check of the devices that only names keeps the last check of all, with its end and its count, and
+// puts what it found beside that check's failures. SaveLastCheck reports false, writing nothing,
+// when the run's row is another run's by now. The write of the run's row comes first and holds it
+// until both are written, so no other run takes it in between.
+func SaveLastCheck(db *gorm.DB, check *DeviceSearch, now time.Time, only ...uint) (bool, error) {
 	own := false
 	err := provider.RepeatTransaction(db, func(tx *gorm.DB) error {
 		var err error
@@ -151,12 +156,47 @@ func SaveLastCheck(db *gorm.DB, check *DeviceSearch, now time.Time) (bool, error
 		kept := *check
 		// The run ends just after this write, so the kept check gets its end here.
 		kept.ID, kept.EndedAt = lastCheckID, now.UnixMilli()
+		if len(only) > 0 {
+			before, err := LastCheck(tx)
+			if err != nil {
+				return err
+			}
+			kept = before.withSome(check.Problems, only)
+		}
 		return provider.SealOperationError(tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&kept).Error)
 	})
 	return own, provider.SealOperationError(err)
 }
 
-// LastCheck returns the last finished check of all devices, and an empty one before the first.
+// withSome gives the kept check with what a check of the devices in only found. The failures of the
+// check of all stay: a later entry of a device counts, and a newer reading ends it. Of what checks
+// of some devices added before, the entries of the devices in only go.
+func (d *DeviceSearch) withSome(found []SearchProblem, only []uint) DeviceSearch {
+	kept := *d
+	kept.ID, kept.Phase = lastCheckID, SearchChecking
+	kept.Problems = slices.DeleteFunc(slices.Clone(d.Problems), func(p SearchProblem) bool {
+		return p.Later && slices.Contains(only, p.DeviceID)
+	})
+	for _, problem := range found {
+		problem.Later = true
+		kept.Problems = append(kept.Problems, problem)
+	}
+	return kept
+}
+
+// ProblemsOfAll counts the failures of the check of all devices in the kept check.
+func (d *DeviceSearch) ProblemsOfAll() int {
+	count := 0
+	for _, problem := range d.Problems {
+		if !problem.Later {
+			count++
+		}
+	}
+	return count
+}
+
+// LastCheck returns what is kept of the finished checks. EndedAt and Found are those of the last
+// check of all devices, and 0 before the first.
 func LastCheck(db *gorm.DB) (*DeviceSearch, error) {
 	return runRow(db, lastCheckID)
 }
