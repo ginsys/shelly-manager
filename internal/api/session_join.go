@@ -33,6 +33,12 @@ func (h *Handler) LookForJoined() {
 	if h.Service == nil || h.applyConfig() == nil || h.DB == nil {
 		return
 	}
+	// The gate is closed while a backup is put back; the next look goes on.
+	leave, ok := h.gate.Enter()
+	if !ok {
+		return
+	}
+	defer leave()
 	ctx, now := context.Background(), time.Now()
 	store := h.provisionerStore()
 	// A setup that ended since the last read starts to wait here, also with no page open and no agent left.
@@ -65,17 +71,24 @@ func (h *Handler) LookForJoined() {
 			missing = append(missing, row)
 			continue
 		}
+		// The send's own hold, taken before the claim: a put back that waits lets nothing new start.
+		sent, ok := h.gate.Enter()
+		if !ok {
+			return
+		}
 		claim := rand.Text()
 		claimed, err := store.ClaimJoined(ctx, row.ID, claim)
 		if err != nil {
 			h.logJoin(row.ID, err, "Could not claim a device to configure")
 		}
 		if !claimed {
+			sent()
 			continue
 		}
 		h.background.Add(1)
 		go func() {
 			defer h.background.Done()
+			defer sent()
 			h.configureJoined(row, claim, device.ID)
 		}()
 	}
@@ -87,6 +100,17 @@ func (h *Handler) LookForJoined() {
 // searchForJoined gives up on the rows that waited their time and starts a search for the others, where
 // none runs and either a row is newer than the last one or the pause is over.
 func (h *Handler) searchForJoined(ctx context.Context, missing []database.ProvisioningSessionDevice, now time.Time) {
+	// The search's own hold, taken before the start, which writes. A search that starts keeps it.
+	release, ok := h.gate.Enter()
+	if !ok {
+		return
+	}
+	handedOver := false
+	defer func() {
+		if !handedOver {
+			release()
+		}
+	}()
 	last, err := h.Service.LastDeviceSearch()
 	// The times of a search are on the database's clock, in whole seconds.
 	var searchNow time.Time
@@ -133,9 +157,11 @@ func (h *Handler) searchForJoined(ctx context.Context, missing []database.Provis
 	if search == nil {
 		return
 	}
+	handedOver = true
 	h.background.Add(1)
 	go func() {
 		defer h.background.Done()
+		defer release()
 		search()
 	}()
 }
