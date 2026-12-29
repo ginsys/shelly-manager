@@ -135,8 +135,9 @@ func endOlderSetups(tx *gorm.DB, row ProvisioningSessionDevice) error {
 	if err != nil || len(older) == 0 {
 		return err
 	}
-	// Still waiting: one of them may have ended since the read.
-	return tx.Model(&ProvisioningSessionDevice{}).Where("id IN ? AND join_since > 0", older).Updates(map[string]any{
+	// Still waiting: one of them may have ended since the read. A failed one waits for nothing and keeps its text.
+	return tx.Model(&ProvisioningSessionDevice{}).Where("id IN ? AND join_since > 0 AND state <> ?", older,
+		SessionFailed).Updates(map[string]any{
 		"state": SessionPartly, "join_since": 0, "claim": "", "reason": supersededReason,
 	}).Error
 }
