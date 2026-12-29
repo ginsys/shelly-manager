@@ -33,7 +33,8 @@ func (e *RefusedRowError) Unwrap() error { return e.err }
 //   - the list of backups and their files, so that the backup made just before stays at hand;
 //   - web_socket_keys, the keys that open the live connection once, for 30 seconds: a file's keys are
 //     of no use, and an open page may just have been given one;
-//   - the setup of new devices and what its scans found: a removed agent's token stays removed.
+//   - the setup of new devices and what its scans found: a removed agent's token stays removed. PutBack
+//     clears the setup's template and device numbers, which name other rows afterwards.
 func keptOnPutBack(model any) bool {
 	switch model.(type) {
 	case *ExportHistory, *ExportContent, *WebSocketKey, *DiscoveredDevice,
@@ -142,7 +143,10 @@ func PutBack(ctx context.Context, live, file *gorm.DB) error {
 				return err
 			}
 		}
-		return nil
+		// In the same step, so that the rows are never replaced with the numbers left as they were.
+		return errors.Join(
+			tx.Model(&ProvisioningSession{}).Where("template_id <> 0").Update("template_id", 0).Error,
+			tx.Model(&ProvisioningSessionDevice{}).Where("device_id <> 0").Update("device_id", 0).Error)
 	})
 	var refused *RefusedRowError
 	if errors.As(err, &refused) {

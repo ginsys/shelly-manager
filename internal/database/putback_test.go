@@ -90,6 +90,9 @@ func TestPutBack_EveryTableAndColumn(t *testing.T) {
 				"provisioning_tasks": true, "provisioning_sessions": true, "provisioning_session_devices": true,
 				"discovered_devices": true,
 			}
+			// The two numbers of a setup are cleared: TestPutBack_ASetupNamesNothingByNumber.
+			require.NoError(t, live.Exec("UPDATE provisioning_sessions SET template_id = 0").Error)
+			require.NoError(t, live.Exec("UPDATE provisioning_session_devices SET device_id = 0").Error)
 			// Every table that is put back differs from the file's, so that a skipped one cannot pass.
 			for _, model := range slices.Backward(baseModels()) {
 				if table, _ := tableContent(t, live, model); !kept[table] && table != "devices" {
@@ -119,6 +122,28 @@ func TestPutBack_EveryTableAndColumn(t *testing.T) {
 			assert.Greater(t, added.ID, uint(8))
 			require.NoError(t, live.Create(&ConfigTemplate{Name: "added after", Scope: "global", DeviceType: "all", Config: []byte(`{}`)}).Error)
 			require.NoError(t, live.Create(&configuration.DriftDetectionSchedule{Name: "added after", CronSpec: "0 3 * * *"}).Error)
+		})
+	}
+}
+
+// A setup stays, and its numbers would name other templates and devices than it meant.
+func TestPutBack_ASetupNamesNothingByNumber(t *testing.T) {
+	for _, target := range copySources() {
+		t.Run(target.name, func(t *testing.T) {
+			file := openBackup(t, backupFileOf(t, openServer(t, sqliteConfig(t)).GetDB()))
+			live := openServer(t, target.open(t)).GetDB()
+			session := &ProvisioningSession{TemplateID: 3, TemplateName: "made up"}
+			require.NoError(t, live.Create(session).Error)
+			row := &ProvisioningSessionDevice{SessionID: session.ID, Network: "shelly1-123456", DeviceID: 5}
+			require.NoError(t, live.Create(row).Error)
+
+			require.NoError(t, PutBack(context.Background(), live, file))
+
+			require.NoError(t, live.First(session, session.ID).Error)
+			require.NoError(t, live.First(row, row.ID).Error)
+			assert.Zero(t, session.TemplateID)
+			assert.Equal(t, "made up", session.TemplateName)
+			assert.Zero(t, row.DeviceID)
 		})
 	}
 }
