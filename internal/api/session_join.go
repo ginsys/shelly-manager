@@ -25,8 +25,6 @@ const (
 	joinLimit = 5 * time.Minute
 	// joinSearchPause is between the end of a search and the next one for the same devices.
 	joinSearchPause = time.Minute
-	// joinExpiry is how long after it began to wait a row may still lead to a send.
-	joinExpiry = time.Hour
 )
 
 // LookForJoined sends the settings to the waiting devices that the list shows, and searches for the others.
@@ -67,14 +65,15 @@ func (h *Handler) LookForJoined() {
 			}
 		}
 		// Too old to act on, as after a put back of an old file or a server that was off: "Look again" waits anew.
-		if now.UnixMilli()-row.JoinSince >= joinExpiry.Milliseconds() {
+		if now.UnixMilli()-row.JoinSince >= database.SessionJoinExpiry.Milliseconds() {
 			h.giveUpJoined(ctx, row)
 			continue
 		}
-		// Found: the list holds its hardware address, with an address, seen since it began to wait.
+		// Found: the list holds its hardware address, with an address, seen since it began to wait, and its
+		// settings are filled in: a search stores a new device first and its generation right after.
 		var device database.Device
 		err := database.FirstDeviceByMAC(h.DB.GetDB(), &device, row.MAC)
-		if err != nil || device.IP == "" || device.LastSeen.UnixMilli() < row.JoinSince {
+		if err != nil || device.IP == "" || device.Settings == "{}" || device.LastSeen.UnixMilli() < row.JoinSince {
 			missing = append(missing, row)
 			continue
 		}
@@ -247,7 +246,12 @@ func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSes
 		return database.SessionPartly, "the settings of the device could not be read"
 	}
 	// First, so that the device's own templates win over it. One it has already stays where it is.
-	if err = h.applyConfig().AddTemplateToDevice(device, templateID, 0); err != nil {
+	err = h.applyConfig().AddTemplateToDevice(device, templateID, 0)
+	if err == nil {
+		// Also where the device had it: a server that died may have stored the template and not the settings.
+		err = h.applyConfig().RecomputeDesiredConfig(device)
+	}
+	if err != nil {
 		h.logJoin(row.ID, err, "Could not assign the template to a new device")
 		return database.SessionPartly, "the template could not be assigned"
 	}

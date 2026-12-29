@@ -17,6 +17,9 @@ const (
 	SessionNotSeen    = "not_seen"
 )
 
+// SessionJoinExpiry is how long after it began to wait a row may still lead to a send.
+const SessionJoinExpiry = time.Hour
+
 // SessionClaimLimit is how long a claim holds without a sign from its server. It is renewed before the send,
 // which ends within 110 seconds.
 const SessionClaimLimit = 3 * time.Minute
