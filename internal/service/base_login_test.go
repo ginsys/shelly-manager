@@ -209,6 +209,9 @@ func TestBaseLogin_UnreadableStartsNothing(t *testing.T) {
 		"the settings cannot be parsed": func(t *testing.T, service *ShellyService) {
 			markBase(t, service, `{"auth":"base-pw"}`)
 		},
+		"another section cannot be parsed": func(t *testing.T, service *ShellyService) {
+			markBase(t, service, `{"wifi":42,"auth":{"enable":true,"user":"admin","pass":"base-pw"}}`)
+		},
 	}
 	for name, breakIt := range broken {
 		t.Run(name, func(t *testing.T) {
@@ -245,7 +248,7 @@ func TestBaseLogin_GoesNowhereElse(t *testing.T) {
 		mac, settings string
 		open          bool
 	}{
-		"another device at the address":   {"DCAA2E000000", `{"gen":1,"auth_enabled":true}`, false},
+		"another device at the address":   {"68C63A654321", `{"gen":1,"auth_enabled":true}`, false},
 		"a device that asks for none":     {"68C63A123456", `{"gen":1,"auth_enabled":true}`, true},
 		"a device with a stored login":    {"68C63A123456", storedPair(1), false},
 		"a record that asks for no login": {"68C63A123456", `{"gen":1,"auth_enabled":false}`, false},

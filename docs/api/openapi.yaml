@@ -2294,10 +2294,10 @@ paths:
         A read that succeeds also stores the firmware version the device reports
         on its record; the firmware write moves `updated_at` only when the version
         differs, and a failure to store it does not fail the read.
-        A device that asks for a login and has none stored is tried with the login
-        of the base template, or with the configured one where no base template
-        holds a login. The one the device takes is saved. A login goes only to a
-        device that shows the MAC address of its record.
+        A device recorded as asking for a login, with none stored, is tried with the
+        login of the base template, or with the configured one where no base
+        template holds a login. The one the device takes is saved. A login goes
+        only to a device that shows the MAC address of its record.
         POST /api/v1/config/bulk-import does the same for each device it names.
       operationId: importDeviceConfig
       security:

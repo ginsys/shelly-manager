@@ -88,7 +88,8 @@ describe('Devices page: search for devices', () => {
   // state is read again when it opens: the template can have been marked since.
   it('says that the login of the base template is tried, by its name alone', async () => {
     const sentence =
-      'A device that asks for a login first gets the one you enter here, then the one of the base template "Home".'
+      'A device that asks for a login and has none saved gets the one you enter here first, ' +
+      'then the one of the base template "Home".'
     const w = await mountPage()
     await w.get('[data-testid="search-devices-btn"]').trigger('click')
     await flushPromises()
@@ -99,6 +100,13 @@ describe('Devices page: search for devices', () => {
     await w.get('[data-testid="search-devices-btn"]').trigger('click')
     await flushPromises()
     expect(w.get('[data-testid="search-base-login"]').text()).toBe(sentence)
+
+    // A name read before is not shown where the window cannot read it again.
+    await w.get('[data-testid="search-dialog"] button[type="button"]').trigger('click')
+    vi.mocked(api.get).mockRejectedValue(new Error('offline'))
+    await w.get('[data-testid="search-devices-btn"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="search-base-login"]').exists()).toBe(false)
   })
 
   it('runs a search and shows the new device without a reload', async () => {

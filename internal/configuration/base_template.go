@@ -124,15 +124,14 @@ func (s *ConfigurationService) BaseLogin() (name, user, password string, err err
 	if template == nil {
 		return "", "", "", err
 	}
-	var held struct {
-		Auth AuthConfiguration `json:"auth"`
-	}
-	// The parser's text can quote the stored settings, so it is left out.
+	// The whole template is parsed: one that cannot be is read for none of its sections. The parser's
+	// text can quote the stored settings, so it is left out.
+	var held DeviceConfiguration
 	if json.Unmarshal(template.Config, &held) != nil {
 		return "", "", "", fmt.Errorf("the settings of template %d cannot be parsed", template.ID)
 	}
 	a := held.Auth
-	if a.Enable == nil || !*a.Enable || a.Username == nil || *a.Username == "" ||
+	if a == nil || a.Enable == nil || !*a.Enable || a.Username == nil || *a.Username == "" ||
 		a.Password == nil || !gen2WiFiPasswordUsable(*a.Password) {
 		return "", "", "", nil
 	}
