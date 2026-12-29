@@ -195,6 +195,18 @@ func TestDriftRunResult_AnotherDeviceAndARemovedOneHaveTheirOwnCodes(t *testing.
 	assert.Equal(t, FailureDeviceRemoved, failureReason(err, ""))
 }
 
+func TestDriftRunResult_ADeviceWithoutAnAddressSaysSo(t *testing.T) {
+	fx := newSchedFixture(t)
+	require.NoError(t, fx.db.Exec("UPDATE devices SET ip = NULL WHERE id = 1").Error)
+	fx.s.clientFor = fx.svc.createClientForDevice // the client builder of a running server
+	next := at(0)
+	id := fx.add("*/5 * * * *", &next, "", 1)
+
+	fx.s.tick(context.Background(), at(0))
+
+	assert.Equal(t, "no_address", storedResults(t, fx.runs(id)[0])[1]["reason"])
+}
+
 // lockedRepository is a configuration store whose read of a device fails.
 type lockedRepository struct{ *mockRepository }
 

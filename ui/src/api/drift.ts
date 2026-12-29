@@ -76,6 +76,7 @@ export type DriftRunFailure =
   | 'read_failed'
   | 'other_device'
   | 'device_removed'
+  | 'no_address'
 
 // One run with what it found. `gone`: no record stands for that device any more.
 export interface DriftRunDetail extends DriftRun {
