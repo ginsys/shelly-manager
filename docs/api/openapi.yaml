@@ -1394,7 +1394,7 @@ components:
           type: string
         status:
           type: string
-          enum: [pending, running, completed, failed]
+          enum: [pending, assigned, in_progress, running, completed, failed]
         device_id:
           type: integer
         agent_id:
@@ -5528,7 +5528,7 @@ paths:
         A `provision_named_device` task, like a task that holds a secret, is handed only to a poll that carries
         the agent's own token. Such a poll also ends the named tasks the agent still holds, as `failed` with
         `result.not_known`. While a session runs, a poll with no other task gives an agent that registered
-        `provisioning-session` one device of the session as a `provision_named_device` task, or the order to
+        `provisioning-session` and `report-device-first` one device of the session as a `provision_named_device` task, or the order to
         scan. `data.session` comes with either: `scan` (look for new devices once and report them), `wifi` (the
         network the session puts them on, with `scan`) and `poll_after_seconds`.
       operationId: pollAgentTasks
