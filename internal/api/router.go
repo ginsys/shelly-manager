@@ -37,9 +37,12 @@ const (
 	bulkApplyRouteName   = "bulk-apply"
 	configApplyRouteName = "config-apply"
 	backupRouteName      = "backup-create"
+
+	backupDownloadRouteName = "backup-download"
 )
 
-// backupDeadline covers a backup of a database without a file of its own, which is first copied.
+// backupDeadline covers a backup of a database without a file of its own, which is first copied, and
+// the download of a large file.
 const backupDeadline = 5 * time.Minute
 
 // routeDeadline is the request deadline of the route the request matched, where it has one of its
@@ -55,7 +58,7 @@ func routeDeadline(r *http.Request) (time.Duration, bool) {
 		return bulkApplyDeadline, true
 	case configApplyRouteName:
 		return configApplyDeadline, true
-	case backupRouteName:
+	case backupRouteName, backupDownloadRouteName:
 		return backupDeadline, true
 	}
 	return 0, false

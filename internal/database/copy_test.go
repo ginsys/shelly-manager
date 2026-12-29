@@ -274,31 +274,43 @@ func TestCopyToSQLite_EveryTableAndColumn(t *testing.T) {
 	}
 }
 
-// Brussels was 17 minutes and 30 seconds east of Greenwich then, and SQLite's text keeps no seconds
-// of an offset.
+// Before 1892 Brussels was 17 minutes and 30 seconds east of Greenwich, and SQLite's text keeps no
+// seconds of an offset.
 func TestCopyToSQLite_AZeroTimeStaysZero(t *testing.T) {
+	old := time.Date(1880, 1, 1, 12, 0, 0, 0, time.UTC)
 	brussels, err := time.LoadLocation("Europe/Brussels")
 	require.NoError(t, err)
 	local := time.Local
-	time.Local = brussels
 	t.Cleanup(func() { time.Local = local })
 
-	for _, source := range copySources() {
-		// MySQL refuses to store a zero time (error 1292), so a copy meets none there.
-		if source.name == "mysql" {
-			continue
+	// The second zone is west of Greenwich with no seconds: its local zero time is in the year 0.
+	for _, zone := range []*time.Location{brussels, time.FixedZone("west", -5*60*60)} {
+		for _, source := range copySources() {
+			// MySQL refuses to store a zero time (error 1292), so a copy meets none there.
+			if source.name == "mysql" {
+				continue
+			}
+			t.Run(zone.String()+"/"+source.name, func(t *testing.T) {
+				time.Local = zone
+				db := openServer(t, source.open(t)).GetDB()
+				require.NoError(t, db.Create(&Device{IP: "192.0.2.1", MAC: "AA0000000001", Name: "kitchen"}).Error)
+				require.NoError(t, db.Create(&Device{IP: "192.0.2.2", MAC: "AA0000000002", Name: "hall", LastSeen: old}).Error)
+
+				copied, err := copyOf(t, db)
+				require.NoError(t, err)
+
+				var devices []Device
+				require.NoError(t, copied.GetDB().Order("mac").Find(&devices).Error)
+				require.Len(t, devices, 2)
+				assert.True(t, devices[0].LastSeen.IsZero(), devices[0].LastSeen)
+				assert.True(t, old.Equal(devices[1].LastSeen), devices[1].LastSeen)
+				// A year 0 would read back as zero too, so the stored text is read.
+				var stored string
+				require.NoError(t, copied.GetDB().Raw("SELECT CAST(last_seen AS TEXT) FROM devices ORDER BY mac LIMIT 1").
+					Scan(&stored).Error)
+				assert.Contains(t, stored, "0001-01-01")
+			})
 		}
-		t.Run(source.name, func(t *testing.T) {
-			db := openServer(t, source.open(t)).GetDB()
-			require.NoError(t, db.Create(&Device{IP: "192.0.2.1", MAC: "AA0000000001", Name: "kitchen"}).Error)
-
-			copied, err := copyOf(t, db)
-			require.NoError(t, err)
-
-			var device Device
-			require.NoError(t, copied.GetDB().First(&device).Error)
-			assert.True(t, device.LastSeen.IsZero(), device.LastSeen)
-		})
 	}
 }
 

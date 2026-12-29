@@ -4525,6 +4525,9 @@ paths:
     get:
       tags: [Export]
       summary: Download backup file
+      description: >-
+        The call has a request deadline of 5 minutes, not the 30 seconds of most routes, because the
+        file can be large.
       operationId: downloadBackup
       security:
         - BearerAuth: []
