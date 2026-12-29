@@ -132,7 +132,8 @@ func TestPutBack_ASetupNamesNothingByNumber(t *testing.T) {
 		t.Run(target.name, func(t *testing.T) {
 			file := openBackup(t, backupFileOf(t, openServer(t, sqliteConfig(t)).GetDB()))
 			live := openServer(t, target.open(t)).GetDB()
-			session := &ProvisioningSession{TemplateID: 3, TemplateName: "made up"}
+			// MySQL refuses a time that is not set.
+			session := &ProvisioningSession{TemplateID: 3, TemplateName: "made up", StartedAt: time.Now(), LastActivityAt: time.Now()}
 			require.NoError(t, live.Create(session).Error)
 			row := &ProvisioningSessionDevice{SessionID: session.ID, Network: "shelly1-123456", DeviceID: 5}
 			require.NoError(t, live.Create(row).Error)
