@@ -245,6 +245,7 @@ components:
           properties:
             data:
               type: object
+              required: [devicesSetUp]
               properties:
                 session:
                   oneOf:
@@ -261,8 +262,8 @@ components:
                 devicesSetUp:
                   type: array
                   description: >-
-                    The devices of the list that the sessions set up, the newest setup first, each once. Empty when
-                    there are none.
+                    The devices of the list that the sessions set up, each once, in the order in which a session first
+                    saw their own network, the latest first. Empty when there are none.
                   items:
                     type: object
                     required: [deviceId, name, hostname, model, state, updatedAt]

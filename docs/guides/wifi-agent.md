@@ -189,10 +189,11 @@ session's. Where you set a device up again, only the newest setup sends to it. W
 the server searches for nothing: search on the Devices page within 5 minutes.
 
 **Name the new devices** under **Devices set up lately**, on the same page. It lists the devices that the server
-found after their setup, of this session and of earlier ones, the newest setup first. Type a name and press
-**Save** or Enter. The name is kept in Shelly Manager; the device and its host name stay as they are. A device that
-was not seen is not listed until **Look again** finds it. A session that ended 30 days ago is removed, and its
-devices leave this list with it; the last session is kept.
+found after their setup, of this session and of earlier ones. They stand in the order in which a session first saw
+their own network, the latest first. Type a name and press **Save** or Enter. The name is kept in Shelly Manager;
+the device and its host name stay as they are. A device that was not seen is not listed until **Look again** finds
+it. A session that ended 30 days ago is removed, but the last session is kept; a device leaves this list when no
+kept session holds it.
 
 The page does not do these; a task for one device through the [API](../api/api-overview.md) does
 (`POST /api/v1/provisioning/tasks`, type `provision_named_device`): an open Wi-Fi network, and one chosen device

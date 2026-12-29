@@ -28,7 +28,9 @@
                 <button type="submit" class="btn" :disabled="edits[device.deviceId].saving">
                   {{ edits[device.deviceId].saving ? 'Saving...' : 'Save' }}
                 </button>
-                <button type="button" class="btn" @click="drop(device.deviceId, $event)">Cancel</button>
+                <button type="button" class="btn" :disabled="edits[device.deviceId].saving" @click="drop(device.deviceId, $event)">
+                  Cancel
+                </button>
               </template>
             </form>
             <div v-if="edits[device.deviceId]?.failure" class="error" role="alert">
@@ -79,7 +81,9 @@ function focusField(event: Event) {
   ;(event.target as HTMLElement).closest('td')?.querySelector('input')?.focus()
 }
 
+// Not while the save is under way: its answer would remove what was typed after it.
 function drop(id: number, event: Event) {
+  if (edits[id]?.saving) return
   focusField(event)
   delete edits[id]
 }
@@ -116,6 +120,8 @@ h3 { margin-top: 24px; }
 table { width: 100%; border-collapse: collapse; margin-top: 8px; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e5e7eb; }
 td:nth-child(n + 2) { white-space: nowrap; }
+/* Half for the name, so that Save and Cancel move no column. */
+th:first-child { width: 50%; }
 form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
 .field { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; min-width: 220px; }
 .btn { padding: 4px 10px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; font: inherit; color: inherit; text-decoration: none; display: inline-block; }
