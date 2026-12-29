@@ -58,8 +58,9 @@ describe('the backup file on the backup page', () => {
     expect(wrapper.get('#create-backup select').text()).toContain('Backup file')
     const notes = wrapper.get('[data-testid="backup-notes"]').text().replace(/\s+/g, ' ')
     expect(notes).toContain('passwords included')
-    expect(notes).toContain('shelly-manager restore with the file on an installation that uses SQLite.')
-    expect(notes.includes('With PostgreSQL or MySQL, Restore in the list below puts it back too.')).toBe(other)
+    expect(notes).toContain('To put it back, press Restore in the list below. On another installation, upload it there first.')
+    // The command is named where the page cannot take the file: by the refusal of a large one.
+    expect(notes).not.toContain('shelly-manager restore')
     expect(notes.includes('made by whoever runs the database')).toBe(other)
     // A copy leaves the stored export files out; SQLite's own backup holds them.
     expect(notes.includes('the files made earlier on this page and on the export page are not in it')).toBe(other)
