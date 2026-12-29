@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -197,7 +198,8 @@ func (s *Scanner) checkDevice(ctx context.Context, ip string) *ShellyDevice {
 	}
 
 	var device ShellyDevice
-	if err := json.NewDecoder(resp.Body).Decode(&device); err != nil {
+	// Whatever answers at the address, no more than 64 KiB of it is read.
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&device); err != nil {
 		return nil
 	}
 

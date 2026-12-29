@@ -147,7 +147,9 @@ func SaveLastCheck(db *gorm.DB, check *DeviceSearch, now time.Time) (bool, error
 			return err
 		}
 		kept := *check
-		kept.ID = lastCheckID
+		// The run ends just after this write, so the kept check gets its end here.
+		// The run ends just after this write, so the kept check gets its end here.
+		kept.ID, kept.EndedAt = lastCheckID, now.UnixMilli()
 		return provider.SealOperationError(tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&kept).Error)
 	})
 	return own, provider.SealOperationError(err)

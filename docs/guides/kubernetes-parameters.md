@@ -76,6 +76,7 @@ replace the pods: see [Changed Secret](kubernetes-upgrade-and-recovery.md#change
 settings:
   discovery:
     timeout: 5
+    automatic: false   # no search by itself
   logging:
     level: info      # debug, info, warn, error
     format: text     # text, json

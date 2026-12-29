@@ -105,6 +105,7 @@ func checkDeviceSearch(t *testing.T, targets []upgradeTarget) {
 			require.NoError(t, err)
 			require.Equal(t, "two", kept.RunID)
 			require.Zero(t, kept.Found)
+			require.Equal(t, late.UnixMilli(), kept.EndedAt, "the kept check has its end")
 			require.Equal(t, []SearchProblem{problem}, kept.Problems)
 			run, err := LastDeviceSearch(second)
 			require.NoError(t, err)

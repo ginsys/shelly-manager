@@ -46,6 +46,29 @@ func TestSearchByItself_RunsAsBackgroundWork(t *testing.T) {
 	assert.Equal(t, database.SearchDone, last.Status(time.Now()))
 }
 
+// The line of the last check of all devices stays when a search by itself runs after it.
+func TestSearchByItself_KeepsTheLineOfTheLastCheck(t *testing.T) {
+	handler, db := checkHandler(t)
+	address := readOnlyDevice(t, 1, "68C63A000001", "made-up a")
+	deviceAt(t, db, address, "68C63A000001")
+	checkAll(t, handler)
+
+	handler.Service.Config.Discovery.Automatic = true
+	handler.Service.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
+		return []discovery.ShellyDevice{{ID: "made-up a", IP: address, MAC: "68C63A000001", Model: "SHPLG-S",
+			Generation: 1, Discovered: time.Now()}}, nil
+	})
+	handler.StartDueSearch()
+	handler.WaitBackground()
+
+	after := runState(t, handler)
+	require.NotNil(t, after.LastSearchAt, "control: a search ran by itself")
+	require.NotNil(t, after.LastCheck)
+	assert.False(t, after.LastCheck.EndedAt.IsZero())
+	assert.Equal(t, 1, after.LastCheck.Found)
+	assert.Zero(t, after.LastCheck.Problems)
+}
+
 // ginsys/shelly-manager#1126: the state of the search by itself, and its switch.
 func TestSearchByItself_StateAndSwitch(t *testing.T) {
 	h := settingsReadHandler(t, "")
@@ -90,7 +113,6 @@ func TestSearchByItself_StateAndSwitch(t *testing.T) {
 	claimed, err := database.ClaimDeviceSearch(db, check, at)
 	require.NoError(t, err)
 	require.True(t, claimed)
-	check.EndedAt = at.UnixMilli()
 	_, err = database.SaveLastCheck(db, check, at)
 	require.NoError(t, err)
 	claimed, err = database.ClaimDeviceSearch(db, &database.DeviceSearch{RunID: "search"}, at.Add(time.Hour))

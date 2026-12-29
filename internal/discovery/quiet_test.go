@@ -18,6 +18,38 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+// endless is an answer that does not end; it fails after 1 MiB so that a read without a limit ends.
+type endless struct{ read int }
+
+func (e *endless) Read(p []byte) (int, error) {
+	if e.read >= 1<<20 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	for i := range p {
+		p[i] = 'x'
+		if e.read+i < len(`{"id":"`) {
+			p[i] = `{"id":"`[e.read+i]
+		}
+	}
+	e.read += len(p)
+	return len(p), nil
+}
+
+// ginsys/shelly-manager#1126: the scan reads every address by itself, so it reads no more than 64 KiB.
+func TestCheckDevice_ReadsALimitedAnswer(t *testing.T) {
+	scanner := NewScanner(time.Second, 1)
+	answer := &endless{}
+	scanner.httpClient.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(answer)}, nil
+	})
+	if device := scanner.checkDevice(context.Background(), "192.0.2.1"); device != nil {
+		t.Errorf("an answer that does not end gave a device")
+	}
+	if answer.read == 0 || answer.read > 64<<10 {
+		t.Errorf("read %d bytes", answer.read)
+	}
+}
+
 // ginsys/shelly-manager#1126: a scan runs every 15 minutes, so it writes nothing at Info or above and
 // nothing on the standard output, whatever it finds.
 func TestScanNetwork_IsQuiet(t *testing.T) {
@@ -32,7 +64,11 @@ func TestScanNetwork_IsQuiet(t *testing.T) {
 	}
 	before := os.Stdout
 	os.Stdout = stdout
-	t.Cleanup(func() { os.Stdout = before })
+	t.Cleanup(func() {
+		os.Stdout = before
+		_ = stdout.Close()
+		_ = logger.Close()
+	})
 	scanner := NewScannerWithLogger(time.Second, 2, logger)
 	scanner.httpClient.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK,
