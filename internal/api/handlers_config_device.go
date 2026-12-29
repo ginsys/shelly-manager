@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"syscall"
 	"time"
@@ -635,10 +636,12 @@ func (h *Handler) ApplyDeviceNewConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 // noAnswerBeforeWrite reports whether a send failed because nothing at the address answered, before
-// the first write. A refused login keeps its own answer.
+// the first write. Only a failed HTTP call counts (url.Error): a wait for the apply lock and the
+// database can time out too, without the device being asked. A refused login keeps its own answer.
 func noAnswerBeforeWrite(err error) bool {
 	var begun *configuration.WritesBegunError
-	return !errors.As(err, &begun) && !shelly.IsAuthError(err) &&
+	var call *url.Error
+	return errors.As(err, &call) && !errors.As(err, &begun) && !shelly.IsAuthError(err) &&
 		(shelly.IsUnanswered(err) || errors.Is(err, syscall.ECONNREFUSED))
 }
 

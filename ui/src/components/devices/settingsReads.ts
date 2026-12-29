@@ -116,7 +116,9 @@ export const lateWritesOf = (id: DeviceId): number => lateWrites.value.get(keyOf
 export const wroteLate = (id: DeviceId): void => { lateWrites.value.set(keyOf(id), lateWritesOf(id) + 1) }
 
 export function applyStarted(id: DeviceId, over: string | null | undefined): void {
-  const before = afterApplyOf(id)
+  const now = afterApplyOf(id)
+  // One level only: a refused apply goes back to what stood just before it.
+  const before = now && { ...now, before: undefined }
   afterApply.value.set(keyOf(id), { busy: true, note: 'Read before the last send, reading again...', over, before })
 }
 
