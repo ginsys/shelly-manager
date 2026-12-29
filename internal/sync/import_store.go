@@ -86,6 +86,9 @@ func (e *SyncEngine) ApplyImport(ctx context.Context, data *ExportData, opts Imp
 		if err := importTemplates(tx, data, opts, result, overwritten); err != nil {
 			return err
 		}
+		if err := keepAsOwnSettings(tx, e.logger, restored); err != nil {
+			return err
+		}
 		if err := recomputeTemplateDevices(tx, e.logger, overwritten, restored, hasConfigs); err != nil {
 			return err
 		}
@@ -420,6 +423,27 @@ func importTemplates(tx *gorm.DB, data *ExportData, opts ImportOptions, result *
 				Type: "update", Resource: "template", ResourceID: in.Name,
 				NewValue: fmt.Sprintf("Template: %s for %s", in.Name, in.DeviceType),
 			})
+		}
+	}
+	return nil
+}
+
+// keepAsOwnSettings stores what the import brought as the own settings of each device it restored, so that a
+// template does not replace it (ginsys/shelly-manager#1171). It runs after the templates are written, so it
+// compares with the templates as the import leaves them.
+func keepAsOwnSettings(tx *gorm.DB, logger *logging.Logger, restored map[uint]bool) error {
+	service := configuration.NewConfigurationService(configuration.NewGormConfigRepositoryOn(tx, logger), nil, logger)
+	for id := range restored {
+		own, ok, err := service.OwnSettings(id)
+		if err != nil {
+			return fmt.Errorf("own settings of device %d: %w", id, err)
+		}
+		if !ok {
+			continue
+		}
+		// UpdateColumn leaves updated_at as the import set it.
+		if err := tx.Model(&database.Device{}).Where("id = ?", id).UpdateColumn("overrides", own).Error; err != nil {
+			return fmt.Errorf("store the own settings of device %d: %w", id, err)
 		}
 	}
 	return nil
