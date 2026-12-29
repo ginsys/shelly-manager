@@ -57,16 +57,14 @@ describe('the backup file on the backup page', () => {
     const notes = wrapper.get('[data-testid="backup-notes"]').text().replace(/\s+/g, ' ')
     expect(notes).toContain('passwords included')
     expect(notes).toContain('shelly-manager restore with the file on an installation that uses SQLite.')
-    expect(notes.includes('Putting it back on PostgreSQL or MySQL is not possible yet.')).toBe(other)
+    expect(notes.includes('With PostgreSQL or MySQL, Restore in the list below puts it back too.')).toBe(other)
     expect(notes.includes('made by whoever runs the database')).toBe(other)
     // A copy leaves the stored export files out; SQLite's own backup holds them.
     expect(notes.includes('the files made earlier on this page and on the export page are not in it')).toBe(other)
     // No date is promised: only a later export removes an old one.
-    expect(notes.includes('removes it when a newer export is stored and it is older than 30 days')).toBe(other)
+    expect(notes.includes('removes this file from its list when a newer export is stored and the file is older than 30 days')).toBe(other)
     expect(wrapper.get('#create-backup').text().includes('Output Directory')).toBe(!other)
-    expect(wrapper.find('.restore-btn').exists()).toBe(!other)
-    // Without the button nothing can be checked, so the notice must not say so.
-    expect(wrapper.text()).not.toContain('can still be checked')
+    expect(wrapper.find('.restore-btn').exists()).toBe(true)
     wrapper.unmount()
   })
 

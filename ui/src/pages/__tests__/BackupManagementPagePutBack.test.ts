@@ -1,0 +1,141 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+
+// A database where a backup is put back at once, PostgreSQL or MySQL (ginsys/shelly-manager#1114).
+// The client is mocked and the export module is not, so the real calls run.
+vi.mock('@/api/client', () => ({
+  default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
+}))
+
+import api from '@/api/client'
+import BackupManagementPage from '../BackupManagementPage.vue'
+
+const backup = {
+  id: 1,
+  backup_id: 'b1',
+  name: 'Monday',
+  format: 'sqlite',
+  device_count: 3,
+  encrypted: false,
+  success: true,
+  created_at: '2026-12-01T10:00:00Z',
+}
+
+const content = { devices: 3, templates: 2, devices_only_here: 1, devices_only_in_file: 4 }
+
+const ok = (data: unknown) => Promise.resolve({ data: { success: true, data } })
+
+let lastResult: unknown = null
+let putBack: () => Promise<unknown>
+
+function reads(path: string) {
+  return vi.mocked(api.get as any).mock.calls.filter(([p]) => p === path).length
+}
+
+async function openWindow() {
+  const wrapper = mount(BackupManagementPage)
+  await flushPromises()
+  await wrapper.get('.restore-btn').trigger('click')
+  await flushPromises()
+  return wrapper
+}
+
+const words = (wrapper: ReturnType<typeof mount>) => wrapper.get('.restore-modal').text().replace(/\s+/g, ' ')
+
+async function press(wrapper: ReturnType<typeof mount>) {
+  await wrapper.get('.stage-button').trigger('click')
+  await flushPromises()
+}
+
+describe('putting a backup back at once', () => {
+  beforeEach(() => {
+    lastResult = null
+    putBack = () => ok({ backup_id: 'b1', applies: 'now', kept_as: 'Before putting back Monday' })
+    vi.mocked(api.get as any).mockReset()
+    vi.mocked(api.post as any).mockReset()
+    vi.mocked(api.get as any).mockImplementation((path: string) => {
+      if (path === '/version') return ok({ database_provider_name: 'PostgreSQL' })
+      if (path === '/export/backups') return ok({ backups: [backup] })
+      if (path === '/import/restore') return ok({ applies: 'now', pending: null, last_result: lastResult })
+      return ok({})
+    })
+    vi.mocked(api.post as any).mockImplementation((path: string) =>
+      path === '/import/restore-preview'
+        ? ok({ backup_id: 'b1', name: 'Monday', valid: true, created_at: backup.created_at, content })
+        : putBack(),
+    )
+  })
+
+  it('says what the file holds as the window opens, and what putting it back does', async () => {
+    const wrapper = await openWindow()
+
+    const text = words(wrapper)
+    expect(text).toContain(`Made: ${new Date(backup.created_at).toLocaleString()}`)
+    expect(text).toContain('Devices: 3')
+    expect(text).toContain('Templates: 2')
+    expect(text).toContain('1 device here is not in the file')
+    expect(text).toContain('4 devices in the file are not here')
+    expect(text).toContain(
+      'Everything in Shelly Manager is replaced by what this file holds, except the list of backups and the setup of new devices. Putting it back contacts no device. Timed searches and checks then run as the file has them.',
+    )
+    expect(text).not.toContain('next starts')
+    expect(wrapper.get('.stage-button').text()).toBe('Put back')
+    wrapper.unmount()
+  })
+
+  it('waits for the server, names the copy and reads the page again', async () => {
+    const wrapper = await openWindow()
+    const before = reads('/export/backups')
+
+    await press(wrapper)
+
+    const [, body, options] = vi.mocked(api.post as any).mock.calls.at(-1)
+    expect(body).toEqual({ backup_id: 'b1' })
+    expect(options.timeout).toBeGreaterThan(5 * 60 * 1000)
+    expect(words(wrapper)).toContain("Monday was put back. What was there is kept as 'Before putting back Monday'.")
+    expect(wrapper.find('.stage-button').exists()).toBe(false)
+    expect(reads('/export/backups')).toBeGreaterThan(before)
+    wrapper.unmount()
+  })
+
+  it.each([
+    [409, 'Stop the other Shelly Manager servers first: 2 run on this database. Nothing was changed.'],
+    [500, 'A copy of what is there now could not be made. Nothing was changed.'],
+  ])('shows the sentence of the server on a %i', async (status, sentence) => {
+    putBack = () => Promise.reject({ response: { status, data: { success: false, error: { message: sentence } } } })
+    const wrapper = await openWindow()
+
+    await press(wrapper)
+
+    expect(wrapper.get('.restore-modal .form-error').text()).toBe(`Error: ${sentence}`)
+    wrapper.unmount()
+  })
+
+  it.each([undefined, { status: 408 }])('says so when no answer comes (%o)', async (response) => {
+    putBack = () => Promise.reject(Object.assign(new Error('timeout'), { response }))
+    const wrapper = await openWindow()
+
+    await press(wrapper)
+
+    expect(wrapper.get('.restore-modal .form-error').text()).toBe(
+      'Error: No answer yet. Reload the page to see the result.',
+    )
+    wrapper.unmount()
+  })
+
+  it('shows how the last one ended', async () => {
+    lastResult = {
+      status: 'applied',
+      backup_id: 'b1',
+      at: backup.created_at,
+      kept_as: 'Before putting back Monday',
+    }
+    const wrapper = mount(BackupManagementPage)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="restore-last-result"]').text()).toContain(
+      "What was there is kept as 'Before putting back Monday'.",
+    )
+    wrapper.unmount()
+  })
+})

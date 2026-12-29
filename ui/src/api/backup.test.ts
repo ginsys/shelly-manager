@@ -280,7 +280,7 @@ describe('backup api', () => {
       const result = await previewRestore('backup-123')
 
       expect(result).toEqual(mockPreview)
-      expect(api.post).toHaveBeenCalledWith('/import/restore-preview', { backup_id: 'backup-123' })
+      expect(api.post).toHaveBeenCalledWith('/import/restore-preview', { backup_id: 'backup-123' }, { timeout: 310_000 })
     })
 
     it('throws the server message when the check is refused', async () => {
@@ -382,7 +382,7 @@ describe('backup api', () => {
     it('reads an answer without a pending restore or a result', async () => {
       ;(api.get as any).mockResolvedValue({ data: { success: true, data: {} } })
 
-      expect(await getRestoreStatus()).toEqual({ supported: true, pending: null, lastResult: null })
+      expect(await getRestoreStatus()).toEqual({ supported: true, live: false, pending: null, lastResult: null })
     })
 
     it('reports a 501 as unsupported, not as an error', async () => {

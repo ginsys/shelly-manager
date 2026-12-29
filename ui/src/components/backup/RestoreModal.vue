@@ -16,8 +16,16 @@
           </div>
         </div>
 
-        <div v-if="staged" class="restore-notice" data-testid="restore-staged">
+        <div v-if="staged && atOnce" class="restore-notice">
+          {{ backup?.name }} was put back. What was there is kept as '{{ keptAs }}'.
+        </div>
+        <div v-else-if="staged" class="restore-notice" data-testid="restore-staged">
           The restore is applied when the server next starts. Restart the server to apply it.
+        </div>
+        <div v-else-if="atOnce" class="restore-notice">
+          Everything in Shelly Manager is replaced by what this file holds, except the list of backups and the
+          setup of new devices. Putting it back contacts no device. Timed searches and checks then run as the file
+          has them.
         </div>
         <div v-else class="restore-notice" data-testid="restore-two-steps">
           <strong>A restore is applied when the server next starts.</strong>
@@ -31,7 +39,14 @@
 
         <div v-if="preview" class="restore-preview">
           <h4>{{ preview.valid ? 'The backup file can be opened' : 'The backup file is not usable' }}</h4>
-          <div class="preview-stats">
+          <div v-if="preview.content" class="preview-stats">
+            <div>Made: {{ new Date(preview.created_at).toLocaleString() }}</div>
+            <div>Devices: {{ preview.content.devices }}</div>
+            <div>Templates: {{ preview.content.templates }}</div>
+            <div>{{ devicesAre(preview.content.devices_only_here, 'here') }} not in the file</div>
+            <div>{{ devicesAre(preview.content.devices_only_in_file, 'in the file') }} not here</div>
+          </div>
+          <div v-else class="preview-stats">
             <div>Size on disk: {{ formatFileSize(preview.file_size) }}</div>
             <div>Records when created: {{ preview.record_count }}</div>
           </div>
@@ -69,6 +84,7 @@
           </button>
           <template v-if="!staged">
             <button
+              v-if="!preview?.content"
               type="button"
               class="primary-button"
               :disabled="loading || staging"
@@ -83,7 +99,8 @@
               :disabled="staging"
               @click="emit('stage-restore')"
             >
-              {{ staging ? 'Staging...' : 'Stage restore' }}
+              <template v-if="atOnce">{{ staging ? 'Putting back...' : 'Put back' }}</template>
+              <template v-else>{{ staging ? 'Staging...' : 'Stage restore' }}</template>
             </button>
           </template>
         </div>
@@ -108,6 +125,9 @@ interface Props {
   staging?: boolean
   staged?: boolean
   replacesPending?: boolean
+  // The server puts a backup back at once, and names the copy it kept of what was there.
+  live?: boolean
+  keptAs?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -115,7 +135,16 @@ const props = withDefaults(defineProps<Props>(), {
   staging: false,
   staged: false,
   replacesPending: false,
+  live: false,
+  keptAs: '',
 })
+
+// The check of a backup also says so, so the button never promises a restart that does not come.
+const atOnce = computed(() => props.live || !!props.preview?.content)
+
+function devicesAre(count: number, where: string): string {
+  return count === 1 ? `1 device ${where} is` : `${count} devices ${where} are`
+}
 
 // Not while a check runs: a stage call would make that check's answer stale and leave it pending.
 const canStage = computed(() => props.restoreSupported && props.preview?.valid === true && !props.loading)

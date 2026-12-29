@@ -41,7 +41,6 @@
       :read-failed="restoreReadFailed"
       :backups="backups"
       :cancelling="restoreCancelling"
-      :no-check="copiedDatabase"
       @cancel="cancelPendingRestore"
     />
 
@@ -52,7 +51,6 @@
       :error="error"
       :downloading="downloading"
       :restore-enabled="true"
-      :restore-hidden="copiedDatabase"
       @download="downloadBackup"
       @restore="startRestore"
       @delete="confirmDelete"
@@ -86,6 +84,8 @@
       :staging="restoreStaging"
       :staged="restoreStaged"
       :replaces-pending="!!restoreStatus?.pending"
+      :live="!!restoreStatus?.live"
+      :kept-as="restoreKeptAs"
       @close="closeRestoreModal"
       @preview-restore="handlePreviewRestore"
       @stage-restore="handleStageRestore"
@@ -123,6 +123,7 @@ import {
   downloadExportWithName,
   previewRestore,
   stageRestore,
+  putBack,
   getRestoreStatus,
   cancelRestore,
   type BackupItem,
@@ -197,8 +198,6 @@ const deleteConfirm = ref<BackupItem | null>(null)
   const createError2 = ref('')
   const providerName = ref('')
   const providerVersion = ref('')
-  // A backup of these is a copy that the database keeps: no file on the server to check or restore.
-  const copiedDatabase = computed(() => ['PostgreSQL', 'MySQL'].includes(providerName.value))
 
 // Restore state
 const restoreBackup = ref<BackupItem | null>(null)
@@ -207,6 +206,7 @@ const restoreLoading = ref(false)
 const restoreError = ref('')
 const restoreStaging = ref(false)
 const restoreStaged = ref(false)
+const restoreKeptAs = ref('')
 const restoreCancelling = ref(false)
 // What the server reports; null until it answers. Only a 501 turns staging off.
 const restoreStatus = ref<RestoreStatusData | null>(null)
@@ -425,6 +425,8 @@ function startRestore(backup: BackupItem) {
   restoreStaging.value = false
   restoreStaged.value = false
   showRestoreModal.value = true
+  // What would be replaced is what a person decides on, so the window says it as it opens.
+  if (restoreStatus.value?.live) handlePreviewRestore()
 }
 
 /**
@@ -452,6 +454,7 @@ async function loadRestoreStatus() {
  */
 async function handleStageRestore() {
   if (!restoreBackup.value) return
+  if (restorePreview.value?.content) return handlePutBack(restoreBackup.value.backup_id)
 
   const mine = ++restoreCheckId
   restoreStaging.value = true
@@ -477,6 +480,32 @@ async function handleStageRestore() {
     }
   } finally {
     if (mine === restoreCheckId) restoreStaging.value = false
+  }
+}
+
+async function handlePutBack(backupId: string) {
+  const mine = ++restoreCheckId
+  restoreStaging.value = true
+  restoreError.value = ''
+
+  try {
+    const keptAs = await putBack(backupId)
+    if (mine === restoreCheckId) {
+      restoreKeptAs.value = keptAs
+      restoreStaged.value = true
+    }
+  } catch (err: any) {
+    if (mine === restoreCheckId) restoreError.value = err.message
+  } finally {
+    if (mine === restoreCheckId) restoreStaging.value = false
+    // The data was replaced and a copy was added, also when the window was closed meanwhile.
+    await Promise.all([
+      loadRestoreStatus(),
+      fetchBackups(),
+      fetchStatistics(),
+      fetchAvailableDevices(),
+      fetchContentExports(),
+    ])
   }
 }
 
