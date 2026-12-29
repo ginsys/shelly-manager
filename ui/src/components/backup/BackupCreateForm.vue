@@ -54,8 +54,8 @@
       <template v-if="otherDatabase">
         <p>A backup of the database itself is made by whoever runs the database.</p>
         <p>
-          The server removes it when a newer export is stored and it is older than 30 days, or when 50 newer ones are
-          there. Download it to keep it.
+          Shelly Manager removes this file from its list when a newer export is stored and the file is older than 30
+          days, or when 50 newer ones are there. Download it to keep it.
         </p>
       </template>
     </div>
