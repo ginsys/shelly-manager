@@ -318,7 +318,7 @@ The call is not atomic: device 3 can be applied while device 4 is refused, and n
 > **Scheduler off by default (#279):** a stored schedule runs on its five-field
 > `cron_spec` only when the scheduler is on (`drift.scheduler_enabled`,
 > `SHELLY_DRIFT_SCHEDULER_ENABLED=true`). With it off, create, update, toggle and
-> delete still work and nothing runs. A run only reads devices, stops starting
+> delete still work and nothing runs. A run only reads devices and stores what it read, stops starting
 > devices after 10 minutes, and its result is kept in the run history (the newest
 > 100 runs per schedule). `GET /api/v1/config/drift-scheduler` answers
 > `{"enabled": true|false}` for the server that answers it, so with several

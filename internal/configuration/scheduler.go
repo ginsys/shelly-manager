@@ -17,6 +17,8 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/shelly"
+	"github.com/ginsys/shelly-manager/internal/shelly/gen1"
+	"github.com/ginsys/shelly-manager/internal/shelly/gen2"
 )
 
 const (
@@ -338,8 +340,87 @@ func (s *Scheduler) execute(ctx context.Context, sc DriftDetectionSchedule) (res
 	}
 	runCtx, cancel := context.WithTimeout(ctx, driftRunTimeout)
 	defer cancel()
-	return s.svc.BulkDetectDrift(runCtx, ids, s.clientFor, false)
+	return s.svc.BulkDetectDrift(runCtx, ids, s.readingClient, false)
 }
+
+// readingClient is the client a run compares a device through, after its reading is stored: the
+// device list and the differences page then answer with what the run saw.
+func (s *Scheduler) readingClient(deviceID uint) (shelly.Client, error) {
+	client, err := s.clientFor(deviceID)
+	if err != nil {
+		return nil, err
+	}
+	client = readOnce(client)
+	s.storeReading(deviceID, client)
+	return client, nil
+}
+
+// storeReading keeps what the device at the record's address answers, if it is that device. A
+// reading that is not stored changes nothing about the check that follows.
+func (s *Scheduler) storeReading(deviceID uint, client shelly.Client) {
+	device, err := s.svc.ConfigurationSvc.repo.GetDevice(deviceID)
+	if err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		err = CheckDeviceIdentity(ctx, client, device.MAC)
+	}
+	if err == nil {
+		_, err = s.svc.ImportFromDevice(deviceID, client)
+	}
+	if err != nil {
+		s.logger.WithFields(map[string]any{
+			"device_id": deviceID, "error": err.Error(), "component": "configuration",
+		}).Warn("Drift scheduler: the reading of the device was not stored")
+	}
+}
+
+// readOnce asks a device for its identity and its settings once each, so that a run stores the very
+// reading it compares; only the scheduler wants an old answer back. It keeps the concrete client, by
+// whose other methods the comparison knows what the device can do.
+func readOnce(client shelly.Client) shelly.Client {
+	info, config := firstAnswer(client.GetInfo), firstAnswer(client.GetConfig)
+	switch c := client.(type) {
+	case *gen1.Client:
+		return onceGen1{c, info, config}
+	case *gen2.Client:
+		return onceGen2{c, info, config}
+	}
+	return client
+}
+
+// firstAnswer asks once and keeps the answer, an error too.
+func firstAnswer[T any](ask func(context.Context) (T, error)) func(context.Context) (T, error) {
+	var (
+		asked  bool
+		answer T
+		err    error
+	)
+	return func(ctx context.Context) (T, error) {
+		if !asked {
+			asked = true
+			answer, err = ask(ctx)
+		}
+		return answer, err
+	}
+}
+
+type onceGen1 struct {
+	*gen1.Client
+	info   func(context.Context) (*shelly.DeviceInfo, error)
+	config func(context.Context) (*shelly.DeviceConfig, error)
+}
+
+func (c onceGen1) GetInfo(ctx context.Context) (*shelly.DeviceInfo, error)     { return c.info(ctx) }
+func (c onceGen1) GetConfig(ctx context.Context) (*shelly.DeviceConfig, error) { return c.config(ctx) }
+
+type onceGen2 struct {
+	*gen2.Client
+	info   func(context.Context) (*shelly.DeviceInfo, error)
+	config func(context.Context) (*shelly.DeviceConfig, error)
+}
+
+func (c onceGen2) GetInfo(ctx context.Context) (*shelly.DeviceInfo, error)     { return c.info(ctx) }
+func (c onceGen2) GetConfig(ctx context.Context) (*shelly.DeviceConfig, error) { return c.config(ctx) }
 
 // resolveDevices is the stored list when the schedule has one, else the devices its filter selects,
 // else every device. A stored list is never widened: devices deleted since drop out of the check and

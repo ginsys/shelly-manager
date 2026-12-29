@@ -10,10 +10,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
@@ -49,6 +51,12 @@ func newSimDevice(t *testing.T, mac, settings string) *simDevice {
 	}))
 	t.Cleanup(d.server.Close)
 	return d
+}
+
+func (d *simDevice) count(path string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.asked[path]
 }
 
 // simFleet is a scheduler over the scheduler fixture's devices, each with a simulated device of its
@@ -196,4 +204,53 @@ func TestMaskDifference_HidesALoginInFrontOfTheBrokerAddress(t *testing.T) {
 			assert.Contains(t, string(raw), "broker.lan", "the address stays")
 		})
 	}
+}
+
+func TestDriftRunResult_AScheduledRunStoresWhatItReadFromOneRead(t *testing.T) {
+	fleet := newSimFleet(t)
+	notified := map[uint]int{}
+	fleet.svc.SetDriftNotifier(func(_ context.Context, id uint, _ string, _ int) { notified[id]++ })
+	old := time.Now().Add(-time.Hour)
+	require.NoError(t, fleet.db.Create(&DeviceConfig{DeviceID: 1, Config: json.RawMessage(`{"name":"as-before"}`),
+		LastSynced: &old, SyncStatus: "synced"}).Error)
+	before := time.Now()
+
+	fleet.run(1, 2, 3, 4)
+
+	for id, name := range map[uint]string{1: "tv-office", 2: "desk-old"} {
+		var kept DeviceConfig
+		require.NoError(t, fleet.db.Where("device_id = ?", id).First(&kept).Error, "device %d", id)
+		assert.Contains(t, string(kept.Config), name)
+		assert.Equal(t, "synced", kept.SyncStatus)
+		assert.True(t, kept.LastSynced.After(before), "the reading is the one of this run")
+		assert.Equal(t, 1, fleet.sims[id].count("/shelly"), "device %d", id)
+		assert.Equal(t, 1, fleet.sims[id].count("/settings"), "device %d", id)
+	}
+	// What the device list and the differences page compare.
+	found, _, err := fleet.svc.KeptDifferences([]ListedDevice{{ID: 2, Type: "SHPLG-S", Settings: `{"gen":1}`,
+		DesiredConfig: desiredNamed(t, "tv-office")}})
+	require.NoError(t, err)
+	require.Len(t, found, 1)
+	assert.Equal(t, 1, found[0].Differs)
+	assert.Equal(t, map[uint]int{2: 1}, notified)
+	var stored int64
+	require.NoError(t, fleet.db.Model(&DeviceConfig{}).Where("device_id IN ?", []uint{3, 4}).Count(&stored).Error)
+	assert.Zero(t, stored, "a device that did not answer or was not checked keeps no reading")
+}
+
+func TestDriftRunResult_AReadingThatCannotBeStoredDoesNotFailTheCheck(t *testing.T) {
+	fleet := newSimFleet(t)
+	tried := 0
+	require.NoError(t, fleet.db.Callback().Create().Before("gorm:create").Register("test:no-reading", func(tx *gorm.DB) {
+		if tx.Statement.Table == "device_configs" {
+			tried++
+			_ = tx.AddError(errors.New("the disk is full"))
+		}
+	}))
+
+	results := storedResults(t, fleet.run(1, 2))
+
+	assert.Equal(t, 2, tried, "the run tries to store what it read")
+	assert.Equal(t, "synced", results[1]["status"])
+	assert.Equal(t, "drift", results[2]["status"])
 }
