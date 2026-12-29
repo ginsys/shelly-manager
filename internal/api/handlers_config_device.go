@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -14,7 +15,9 @@ import (
 
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/service"
+	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
 var (
@@ -617,11 +620,26 @@ func (h *Handler) ApplyDeviceNewConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		if noAnswerBeforeWrite(err) {
+			h.logger.WithFields(map[string]any{"device_id": id, "error": err.Error()}).
+				Warn("The device did not answer, so nothing was sent to it")
+			rw.WriteError(w, r, http.StatusGatewayTimeout, apiresp.ErrCodeDeviceUnreachable,
+				"The device did not answer. Nothing was sent to it.", database.ProblemNoAnswer)
+			return
+		}
 		h.writeConfigDeviceError(w, r, err)
 		return
 	}
 
 	rw.WriteSuccess(w, r, configApplyResponse(result))
+}
+
+// noAnswerBeforeWrite reports whether a send failed because nothing at the address answered, before
+// the first write. A refused login keeps its own answer.
+func noAnswerBeforeWrite(err error) bool {
+	var begun *configuration.WritesBegunError
+	return !errors.As(err, &begun) && !shelly.IsAuthError(err) &&
+		(shelly.IsUnanswered(err) || errors.Is(err, syscall.ECONNREFUSED))
 }
 
 const applyUnknownMessage = "The device did not finish in time, so it is not known whether it took " +

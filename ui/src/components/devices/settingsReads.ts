@@ -36,6 +36,8 @@ export interface AfterApply {
   over?: string | null
   // The device was read after the apply, and the page has not shown that reading yet.
   reread?: boolean
+  // What stood before this apply, for one that the server refuses.
+  before?: AfterApply
 }
 export const afterApply = ref(new Map<number, AfterApply>())
 export const afterApplyOf = (id: DeviceId): AfterApply | undefined => afterApply.value.get(keyOf(id))
@@ -114,11 +116,16 @@ export const lateWritesOf = (id: DeviceId): number => lateWrites.value.get(keyOf
 export const wroteLate = (id: DeviceId): void => { lateWrites.value.set(keyOf(id), lateWritesOf(id) + 1) }
 
 export function applyStarted(id: DeviceId, over: string | null | undefined): void {
-  afterApply.value.set(keyOf(id), { busy: true, note: 'Read before the last send, reading again...', over })
+  const before = afterApplyOf(id)
+  afterApply.value.set(keyOf(id), { busy: true, note: 'Read before the last send, reading again...', over, before })
 }
 
-// The server refused the apply before it did anything, so the reading is not old.
-export const applyRefused = (id: DeviceId): void => { afterApply.value.delete(keyOf(id)) }
+// The server refused the apply before it did anything, so the reading is as old as it was.
+export function applyRefused(id: DeviceId): void {
+  const before = afterApplyOf(id)?.before
+  if (before) afterApply.value.set(keyOf(id), before)
+  else afterApply.value.delete(keyOf(id))
+}
 
 // The page shows a reading of this date. The reading made after the apply ends the note, and so does any other
 // later one than the apply was started over, whoever read it.

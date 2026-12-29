@@ -109,13 +109,13 @@ func TestDeviceReads_ARejectedLoginIsStillA502(t *testing.T) {
 	assert.Equal(t, http.StatusBadGateway, w.Code, w.Body.String())
 }
 
-// An apply that may have written is never told "did not answer": the apply route reaches the same
-// error writer, but only a read wrapped by the service as an unanswered one gets the 504.
+// An apply that may have written is never told "did not answer": only one that failed before the
+// first write is (noAnswerBeforeWrite). This device answers every read and never a write.
 func TestApplyDeviceNewConfig_NeverAnswersThatTheDeviceDidNotAnswer(t *testing.T) {
 	db, cleanup := testutil.TestDatabase(t)
 	defer cleanup()
 	handler := exportHandler(t, db)
-	addr := silentDevice(t)
+	addr := deafToWrites(t)
 	device := deviceAt(t, db, addr, storedMAC)
 	require.NoError(t, db.GetDB().Model(device).Update("desired_config", `{"system":{"device":{"name":"fleet"}}}`).Error)
 
@@ -127,6 +127,6 @@ func TestApplyDeviceNewConfig_NeverAnswersThatTheDeviceDidNotAnswer(t *testing.T
 
 	handler.ApplyDeviceNewConfig(w, req)
 
-	assert.NotEqual(t, http.StatusGatewayTimeout, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "it is not known whether it took")
 	assert.NotContains(t, w.Body.String(), "did not answer")
 }
