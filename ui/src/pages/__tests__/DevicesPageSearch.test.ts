@@ -82,6 +82,19 @@ describe('a record without an address', () => {
     expect(w.get('[data-testid="device-status"]').text()).toBe('address not known')
     expect(w.get('[data-testid="search-problems"]').text().replace(/\s+/g, ' ')).toBe('Alpha: the address is not known')
   })
+
+  it('has ON and OFF off, and says why', async () => {
+    vi.mocked(listDevices).mockResolvedValue(list([{ ...device(1, 'Alpha'), ip: '' }]))
+
+    const w = await mountPage()
+
+    for (const label of ['ON', 'OFF']) {
+      const button = w.get('tbody').findAll('button').find((b) => b.text() === label)!
+      expect(button.attributes('disabled'), label).toBeDefined()
+      expect(button.attributes('title'), label).toBe(
+        'The address of this device is not known. Search for devices to find it.')
+    }
+  })
 })
 
 beforeEach(() => {

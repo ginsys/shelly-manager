@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -184,15 +185,24 @@ func testDeviceAddress(t *testing.T, targets []upgradeTarget) {
 			assert.Zero(t, empty)
 		})
 
-		t.Run(target.name+"/two servers store a swap at once", func(t *testing.T) {
-			cfg := target.open(t)
-			var servers [2]*Manager
-			for i := range servers {
-				manager, err := NewManagerWithLogger(cfg, testLogger(t))
-				require.NoError(t, err)
-				t.Cleanup(func() { _ = manager.Close() })
-				servers[i] = manager
+		t.Run(target.name+"/a discovery without an address leaves NULL", func(t *testing.T) {
+			m := managerOn(t, target)
+			for _, device := range []*Device{
+				storedDevice(t, m, macA, addressOne, "porch light"),
+				storedDevice(t, m, macB, addressTwo, "hall plug"),
+			} {
+				require.NoError(t, m.UpdateDeviceDiscovery(device.ID, DiscoveryUpdate{
+					Type: "Smart Plug", Status: "online", LastSeen: time.Now().Truncate(time.Second),
+				}))
 			}
+
+			null, empty := addressCounts(t, m)
+			assert.Equal(t, int64(2), null)
+			assert.Zero(t, empty)
+		})
+
+		t.Run(target.name+"/two servers store a swap at once", func(t *testing.T) {
+			servers := twoServersOn(t, target)
 			storedDevice(t, servers[0], macA, addressOne, "porch light")
 			storedDevice(t, servers[0], macB, addressTwo, "hall plug")
 
@@ -231,6 +241,118 @@ func testDeviceAddress(t *testing.T, targets []upgradeTarget) {
 	}
 }
 
+// twoServersOn are two servers on one database.
+func twoServersOn(t *testing.T, target upgradeTarget) (servers [2]*Manager) {
+	t.Helper()
+	cfg := target.open(t)
+	for i := range servers {
+		manager, err := NewManagerWithLogger(cfg, testLogger(t))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = manager.Close() })
+		servers[i] = manager
+	}
+	return servers
+}
+
+// meanwhile runs do once, after the first read of m that fits: between that read and what follows it.
+func meanwhile(t *testing.T, m *Manager, fits func(sql string, rows int64) bool, do func()) {
+	t.Helper()
+	var once sync.Once
+	require.NoError(t, m.GetDB().Callback().Query().After("gorm:query").Register("made-up:meanwhile",
+		func(tx *gorm.DB) {
+			if fits(tx.Statement.SQL.String(), tx.RowsAffected) {
+				once.Do(do)
+			}
+		}))
+}
+
+// Another writer can come between the reads of a discovery and its writes. SQLite lets no second
+// writer in there, so these run on the database servers.
+func testDeviceAddressMeanwhile(t *testing.T, targets []upgradeTarget) {
+	found := func(_ string, rows int64) bool { return rows == 1 }
+	for _, target := range targets {
+		t.Run(target.name+"/the address moves on while its device is stored", func(t *testing.T) {
+			servers := twoServersOn(t, target)
+			m, other := servers[0], servers[1]
+			first := storedDevice(t, m, macA, addressOne, "porch light")
+			second := storedDevice(t, m, macB, addressTwo, "hall plug")
+			meanwhile(t, m, found, func() { assert.NoError(t, foundAt(other, macB, addressOne)) })
+
+			require.NoError(t, foundAt(m, macA, addressOne))
+
+			assert.Equal(t, addressOne, reloadDevice(t, m, first.ID).IP)
+			assert.Empty(t, reloadDevice(t, m, second.ID).IP)
+		})
+
+		t.Run(target.name+"/a record that gets another MAC takes no address", func(t *testing.T) {
+			servers := twoServersOn(t, target)
+			m, other := servers[0], servers[1]
+			edited := storedDevice(t, m, macA, addressOne, "porch light")
+			holder := storedDevice(t, m, macB, addressTwo, "hall plug")
+			meanwhile(t, m, found, func() {
+				assert.NoError(t, other.GetDB().Exec("UPDATE devices SET mac = ? WHERE id = ?", "020000001199", edited.ID).Error)
+			})
+
+			require.NoError(t, foundAt(m, macA, addressTwo))
+
+			assert.Equal(t, addressOne, reloadDevice(t, m, edited.ID).IP)
+			assert.Equal(t, addressTwo, addressOf(t, m, macA))
+			assert.Empty(t, reloadDevice(t, m, holder.ID).IP)
+		})
+
+		t.Run(target.name+"/a record added by hand meanwhile is filled in", func(t *testing.T) {
+			servers := twoServersOn(t, target)
+			m, other := servers[0], servers[1]
+			noMAC := func(sql string, _ int64) bool { return strings.Contains(sql, "mac IS NULL") }
+			meanwhile(t, m, noMAC, func() {
+				assert.NoError(t, other.AddDevice(&Device{
+					IP: addressOne, Name: "by hand", Type: "Smart Plug", LastSeen: time.Now().Truncate(time.Second),
+				}))
+			})
+
+			require.NoError(t, foundAt(m, macNew, addressOne))
+
+			devices, err := m.GetDevices()
+			require.NoError(t, err)
+			require.Len(t, devices, 1)
+			assert.Equal(t, []string{"by hand", macNew, addressOne}, []string{devices[0].Name, devices[0].MAC, devices[0].IP})
+		})
+
+		// Each holds its own row when it asks for the other's, so the database ends one of them.
+		t.Run(target.name+"/a swap that locks both ways", func(t *testing.T) {
+			servers := twoServersOn(t, target)
+			storedDevice(t, servers[0], macA, addressOne, "porch light")
+			storedDevice(t, servers[0], macB, addressTwo, "hall plug")
+			holds := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+			locked := func(sql string, rows int64) bool { return rows == 1 && strings.Contains(sql, "FOR UPDATE") }
+			for i := range servers {
+				meanwhile(t, servers[i], locked, func() {
+					close(holds[i])
+					select {
+					case <-holds[1-i]:
+					case <-time.After(10 * time.Second):
+					}
+				})
+			}
+
+			var both sync.WaitGroup
+			var errs [2]error
+			both.Add(2)
+			go func() { defer both.Done(); errs[0] = foundAt(servers[0], macA, addressTwo) }()
+			go func() { defer both.Done(); errs[1] = foundAt(servers[1], macB, addressOne) }()
+			both.Wait()
+
+			require.NoError(t, errs[0])
+			require.NoError(t, errs[1])
+			assert.Equal(t, addressTwo, addressOf(t, servers[0], macA))
+			assert.Equal(t, addressOne, addressOf(t, servers[0], macB))
+		})
+	}
+}
+
 func TestDeviceAddress(t *testing.T) { testDeviceAddress(t, sqliteUpgradeTargets()) }
 
-func TestDeviceAddressProviders(t *testing.T) { testDeviceAddress(t, serverUpgradeTargets()) }
+func TestDeviceAddressProviders(t *testing.T) {
+	testDeviceAddress(t, serverUpgradeTargets())
+	testDeviceAddressMeanwhile(t, serverUpgradeTargets())
+}

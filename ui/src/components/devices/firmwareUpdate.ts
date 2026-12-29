@@ -141,7 +141,8 @@ async function follow(
     } catch (e) {
       last = undefined
       failure = e
-      state.note = 'The device does not answer now. It may be restarting.'
+      // A refusal of the server is not silence of the device.
+      state.note = (e as any)?.response?.status === 409 ? reason(e) : 'The device does not answer now. It may be restarting.'
     }
   }
   let text = `Not updated. The device still answers and has ${datedVersion(from)}. ${fromList ? NOT_TAKEN : 'You can try again.'}`

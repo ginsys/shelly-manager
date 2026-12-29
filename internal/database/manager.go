@@ -518,11 +518,20 @@ func writeDiscovery(db *gorm.DB, id uint, update DiscoveryUpdate) error {
 	if err := db.Select("ip", "type", "firmware").Where("id = ?", id).First(&stored).Error; err != nil {
 		return err
 	}
+	return writeDiscoveryOver(db, id, stored, update)
+}
+
+// writeDiscoveryOver writes the discovery over stored, which holds what the row holds now.
+func writeDiscoveryOver(db *gorm.DB, id uint, stored Device, update DiscoveryUpdate) error {
 	columns := map[string]any{"status": update.Status, "last_seen": update.LastSeen}
 	edited := stored.IP != update.IP || stored.Firmware != update.Firmware ||
 		(update.Type != "" && stored.Type != update.Type)
 	if edited {
 		columns["ip"], columns["firmware"] = update.IP, update.Firmware
+		if update.IP == "" {
+			// NULL itself: a write by column map passes no serializer.
+			columns["ip"] = nil
+		}
 		if update.Type != "" {
 			columns["type"] = update.Type
 		}
@@ -780,8 +789,21 @@ func upsertDiscovered(tx *gorm.DB, mac string, update DiscoveryUpdate, initialNa
 	case err == nil:
 		// Update existing device: the discovery columns and no other, so a column that another
 		// writer committed after the read above is not written back (ginsys/shelly-manager#572).
-		if released, err = releaseAddress(tx, update.IP, stored.ID); err == nil {
-			err = writeDiscovery(tx, stored.ID, update)
+		// The row is locked and read once, and that read alone decides. A server database shows a
+		// plain read what the transaction saw first, though another writer moved the address or the
+		// MAC since. Two devices that swap addresses lock their own row and then wait for the
+		// other's: the database ends one of the two transactions, which is then repeated.
+		var target Device
+		err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "mac", "ip", "type", "firmware").
+			Where("id = ?", stored.ID).Take(&target).Error
+		if err == nil && target.MAC != stored.MAC {
+			err = gorm.ErrRecordNotFound // the second try looks the MAC up again
+		}
+		if err == nil {
+			released, err = releaseAddress(tx, update.IP, stored.ID)
+		}
+		if err == nil {
+			err = writeDiscoveryOver(tx, stored.ID, target, update)
 		}
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		// A device added by hand without a MAC at this address is the one that was found

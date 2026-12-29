@@ -199,6 +199,40 @@ describe('Device page without an address', () => {
     expect(wrapper.findAll('[data-testid="tile"]')).toHaveLength(0)
   })
 
+  it('offers no save and send of an edit, and still saves it', async () => {
+    const { wrapper } = await open('/devices/1/settings')
+    await loaded()
+    await write(wrapper, { led: { power_indication: true } })
+    const send = wrapper.get('[data-testid="save-and-send"]')
+    expect(send.attributes('disabled')).toBeDefined()
+    expect(send.attributes('title')).toBe(why)
+    expect(wrapper.get('[data-testid="save-overrides"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('reads the settings when Refresh finds the address back', async () => {
+    const lost = await getDevice('1')
+    const { wrapper } = await open('/devices/1')
+    vi.mocked(readDeviceSettings).mockClear()
+    vi.mocked(getDevice).mockResolvedValue({ ...lost, ip: '192.0.2.41' } as never)
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+
+    expect(readDeviceSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('says that the address is not known where a read is refused for that, and advises no delete', async () => {
+    const found = { ...(await getDevice('1')), ip: '192.0.2.41' }
+    vi.mocked(getDevice).mockResolvedValue(found as never)
+    vi.mocked(readDeviceSettings).mockRejectedValue({
+      response: { status: 409, data: { success: false, error: { code: 'CONFLICT', message: why, details: 'no_address' } } },
+    })
+
+    const { wrapper } = await open('/devices/1')
+
+    expect(wrapper.get('[data-testid="read-settings-result"]').text()).toBe(`The settings could not be read. ${why}`)
+  })
+
   it('asks no status or energy later either', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     try {

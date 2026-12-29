@@ -385,6 +385,8 @@ func (s *ShellyService) readDeviceSettings(id uint, logins []deviceLogin) (*conf
 	case err == nil:
 		s.storeReadFirmware(id, config)
 		return config, "", nil
+	case errors.Is(err, configuration.ErrNoAddress): // lost since the record was read above
+		reason = database.ProblemNoAddress
 	case shelly.IsAuthError(err) && sent: // the record's login, one that this read saved too
 		reason = database.ProblemStoredLoginRefused
 	case shelly.IsAuthError(err) && notKept:

@@ -81,6 +81,29 @@ describe('the firmware line', () => {
     }
   })
 
+  it('turns the confirming button off where the address goes while it asks', async () => {
+    vi.mocked(readFirmware).mockResolvedValueOnce(offered)
+    const w = open()
+    await press(w, 'Check for update')
+    await press(w, 'Update firmware')
+    await w.setProps({ device: { ...device, ip: '' } })
+    const confirm = button(w, 'Update firmware')!
+    expect(confirm.attributes('disabled')).toBeDefined()
+    expect(confirm.attributes('title')).toBe('The address of this device is not known. Search for devices to find it.')
+    await confirm.trigger('click')
+    expect(startFirmwareUpdate).not.toHaveBeenCalled()
+  })
+
+  it('says what the server says, not silence, while it refuses a follow-up read', async () => {
+    const w = open()
+    await update(w)
+    const refused = 'The address of this device is not known. Search for devices to find it.'
+    vi.mocked(readFirmware).mockRejectedValue(refusal(409, refused))
+    await pass(1)
+    expect(w.text()).toContain(refused)
+    expect(w.text()).not.toContain('does not answer')
+  })
+
   it('dates a second generation version by its build', async () => {
     vi.mocked(readFirmware).mockResolvedValue({ version: '1.0.3', build: '20231031-165617/1.0.3-geb51a17', updating: false })
     const w = open()

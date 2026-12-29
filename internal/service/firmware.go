@@ -319,6 +319,8 @@ func (s *ShellyService) startFirmwareUpdate(
 		return fmt.Errorf("device not found: %w", readErr)
 	case record.MAC != device.MAC:
 		return ErrFirmwareOtherDevice
+	case record.IP == "":
+		return configuration.ErrNoAddress
 	case record.IP != device.IP:
 		return ErrFirmwareMoved
 	}
