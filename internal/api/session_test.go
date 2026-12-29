@@ -111,7 +111,8 @@ func TestSessionStart_Refusals(t *testing.T) {
 		code, out = b.admin(http.MethodPost, sessionRoute, "")
 		require.Equal(t, http.StatusCreated, code, out)
 		assert.Contains(t, out, `"templateName":"all"`)
-		assert.Contains(t, out, `"warnings":["No approved agent is online."]`)
+		// This server searches for nothing by itself, and says so while a session runs (ginsys/shelly-manager#1122).
+		assert.Contains(t, out, `"warnings":["No approved agent is online.","This server does not search by itself`)
 		assert.NotContains(t, out, "made-up-password")
 
 		code, out = b.admin(http.MethodPost, sessionRoute, "")
@@ -319,6 +320,7 @@ func TestSession_NeedsTheAdminKey(t *testing.T) {
 		{http.MethodPost, sessionRoute},
 		{http.MethodPost, sessionRoute + "/stop"},
 		{http.MethodPost, sessionRoute + "/devices/1/set-up-again"},
+		{http.MethodPost, sessionRoute + "/devices/1/look-again"},
 	} {
 		w := call(b.router, route.method, route.path, "", keyHeader("agent-secret"))
 		assert.Equal(t, http.StatusUnauthorized, w.Code, "%s %s: %s", route.method, route.path, w.Body.String())

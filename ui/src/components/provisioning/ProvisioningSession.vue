@@ -17,7 +17,9 @@
       <button type="button" class="secondary-button" :disabled="busy" data-testid="session-stop" @click="stop">
         Stop session
       </button>
-      <p class="help-text">A device being set up now is finished.</p>
+      <p class="help-text">
+        Stop ends the search for new devices. A device that already got your Wi-Fi is still finished.
+      </p>
     </template>
 
     <template v-else-if="answer">
@@ -38,7 +40,7 @@
         </select>
         <template v-if="chosen">
           <p>Wi-Fi: {{ chosen.config.wifi.ssid }}</p>
-          <p v-if="chosen.has_auth_password">The login of the template is not sent to the device yet.</p>
+          <p v-if="chosen.has_auth_password">The login of the template is sent after the device has joined.</p>
         </template>
         <p v-if="answer.agentWarning" class="warning">{{ answer.agentWarning }}</p>
         <p class="warning">
@@ -85,7 +87,6 @@
             </tr>
           </tbody>
         </table>
-        <p class="help-text">Not checked: whether a device joined your network.</p>
       </template>
     </template>
   </section>
@@ -134,7 +135,12 @@ const again: Partial<Record<SessionDeviceState, string>> = {
 const words: Record<SessionDeviceState, string> = {
   waiting: 'Waiting',
   setting_up: 'Setting up',
-  done: 'Wi-Fi settings sent',
+  done: 'Waiting for it on your network',
+  sending: 'Sending the settings',
+  configured: 'Configured',
+  partly: 'Some settings did not arrive',
+  not_seen:
+    'Not seen on your network. Check the Wi-Fi password, and that this server can reach that network. The device has no login yet.',
   failed: 'Failed',
   not_known: 'Not known',
   in_list: 'Already in your list',
@@ -143,10 +149,14 @@ const words: Record<SessionDeviceState, string> = {
 const stateText = (device: SessionDevice) => {
   // After the end nothing waits any more.
   if (device.state === 'waiting' && !running.value) return 'Not set up'
-  return device.reason && (device.state === 'failed' || device.state === 'not_known')
+  return device.reason && ['failed', 'not_known', 'partly'].includes(device.state)
     ? `${words[device.state]}: ${device.reason}`
     : words[device.state]
 }
+
+// A device that got the Wi-Fi is finished also after the session ended.
+const changing = () =>
+  running.value || shown.value?.devices.some((d) => d.state === 'done' || d.state === 'sending')
 
 const time = (value: string) => new Date(value).toLocaleString()
 const sentence = (text = '') => (text.endsWith('.') ? text : `${text}.`)
@@ -180,7 +190,7 @@ async function read() {
     const seconds = (e as { response?: { data?: { meta?: { retry_after?: number } } } }).response?.data?.meta?.retry_after
     if (seconds) notBefore = Date.now() + seconds * 1000
   }
-  timer = setTimeout(read, Math.max(notBefore - Date.now(), running.value ? RUNNING_MS : IDLE_MS))
+  timer = setTimeout(read, Math.max(notBefore - Date.now(), changing() ? RUNNING_MS : IDLE_MS))
 }
 
 async function readTemplates() {

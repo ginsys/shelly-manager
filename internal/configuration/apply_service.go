@@ -475,7 +475,7 @@ func (e *WritesBegunError) Unwrap() error { return e.Err }
 // The applied flag is cleared before the first write, so a failed re-apply of a previously
 // applied device reports pending, not applied. Before that, the device's MAC is read and compared
 // with the stored one (ErrDeviceIdentity): a refusal writes nothing and changes no flag.
-func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID uint, client ShellyClient, deviceType string) (*ApplyVerifyResult, error) {
+func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID uint, client ShellyClient, deviceType string, options ...ApplyOption) (*ApplyVerifyResult, error) {
 	converter, check, err := s.applyPathFor(client, s.loginHooks != nil)
 	if err != nil {
 		return nil, err
@@ -532,11 +532,10 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		return nil, err
 	}
 
-	if err = s.repo.SetDeviceConfigApplied(deviceID, false); err != nil {
-		return nil, fmt.Errorf("could not mark configuration pending before applying: %w", err)
-	}
-
 	verifier := NewConfigVerifier(converter, s.logger)
+	for _, option := range options {
+		option(verifier)
+	}
 	verifier.WithPendingReboot(device.PendingReboot, func(pending bool) error {
 		// A clear can erase the record of another replica that took the lock after ours was lost,
 		// so it is made only while the lock is still held. A failed clear is a warning: the flag
@@ -549,13 +548,12 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		return s.repo.SetDevicePendingReboot(deviceID, pending)
 	})
 	// A replica that lost its lock while it stalled must not write over the one that took over. The
-	// check runs once, right before the first write; where it fails nothing was written, so no flag
-	// is forced either. Every write to the device comes after it, so an error from then on is marked
-	// (WritesBegunError).
-	lostBeforeWrite, begun := false, false
+	// check runs once, right before the first write; where it fails nothing was written. Every write
+	// to the device comes after it, so an error from then on is marked (WritesBegunError), and no
+	// flag changes before it.
+	begun := false
 	verifier.WithWriteGuard(func(ctx context.Context) error {
 		if lockErr := stillHeld(ctx, lock); lockErr != nil {
-			lostBeforeWrite = true
 			return fmt.Errorf("%w: %v", ErrApplyLockLost, lockErr)
 		}
 		// Where the time already ran out, for example in the read of the settings, nothing is sent.
@@ -566,6 +564,9 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		// stored before the first write, so that a send that stops half way leaves it too.
 		if sentErr := s.repo.SetDeviceSettingsSentAt(deviceID, time.Now()); sentErr != nil {
 			return sentErr
+		}
+		if markErr := s.repo.SetDeviceConfigApplied(deviceID, false); markErr != nil {
+			return fmt.Errorf("could not mark configuration pending before applying: %w", markErr)
 		}
 		begun = true
 		return nil
@@ -597,17 +598,17 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		})
 	}
 	result, err := verifier.ApplyAndVerify(ctx, client, desired, deviceType)
-	if lostBeforeWrite {
+	// Nothing was written, so every flag stands, also where the lock is gone: another replica may
+	// own the device now.
+	if err != nil && !begun {
 		return nil, err
 	}
 	// Once more at the end of every send that passed the guard: a reading made while it ran does
 	// not count.
-	var endTimeErr error
-	if begun {
-		if endTimeErr = s.repo.SetDeviceSettingsSentAt(deviceID, time.Now()); endTimeErr != nil {
-			s.logger.WithFields(map[string]any{"error": endTimeErr.Error(), "device_id": deviceID}).
-				Warn("Could not store the time of the send")
-		}
+	endTimeErr := s.repo.SetDeviceSettingsSentAt(deviceID, time.Now())
+	if endTimeErr != nil {
+		s.logger.WithFields(map[string]any{"error": endTimeErr.Error(), "device_id": deviceID}).
+			Warn("Could not store the time of the send")
 	}
 	// A lock lost during the apply lets another replica write in between: the device writes cannot
 	// be undone, but the other replica's flags are not left standing over a device that may hold
@@ -617,19 +618,6 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		return nil, marked(fmt.Errorf("%w: %v", ErrApplyLockLost, lockErr))
 	}
 	if err != nil {
-		var refused *refusedBeforeWriteError
-		nothingWritten := errors.As(err, &refused)
-		if nothingWritten && device.ConfigApplied {
-			// Nothing was written, so the device still holds what the flag said. Only the snapshot
-			// that was applied against is restored: an edit made meanwhile stays pending.
-			if _, restoreErr := s.repo.SetDeviceConfigAppliedIfDesired(deviceID, snapshot); restoreErr != nil {
-				s.logger.WithFields(map[string]any{"error": restoreErr.Error(), "device_id": deviceID}).
-					Warn("Could not restore config_applied after a refused apply")
-			}
-		}
-		if nothingWritten {
-			return nil, err
-		}
 		return nil, marked(err)
 	}
 

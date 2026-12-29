@@ -1,0 +1,107 @@
+package database
+
+import (
+	"context"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// A device that got its Wi-Fi is found on the network and sent its settings (ginsys/shelly-manager#1122).
+// Its row says since when it waits (JoinSince) and who sends to it since when (Claim, ClaimedAt), so that one
+// of several servers does the work and another takes over from one that died. It goes on after its session.
+const (
+	SessionSending    = "sending"
+	SessionConfigured = "configured"
+	SessionPartly     = "partly"
+	SessionNotSeen    = "not_seen"
+)
+
+// SessionClaimLimit is how long a claim holds without a sign from its server. It is renewed before the send,
+// which ends within 110 seconds.
+const SessionClaimLimit = 3 * time.Minute
+
+// JoiningDevices returns the rows that wait for their device on the network or are being sent their settings.
+func (s *ProvisionerStore) JoiningDevices(ctx context.Context) ([]ProvisioningSessionDevice, error) {
+	var rows []ProvisioningSessionDevice
+	err := s.db.WithContext(ctx).
+		Where("join_since > 0 AND state IN ?", []string{SessionDone, SessionNotKnown, SessionSending}).
+		Order("id").Find(&rows).Error
+	return rows, err
+}
+
+// JoinOrigin says which template the row's session sends, and when the device was handed its Wi-Fi: at the
+// start of its task, or else of its session.
+func (s *ProvisionerStore) JoinOrigin(ctx context.Context, row ProvisioningSessionDevice) (uint, time.Time, error) {
+	var session ProvisioningSession
+	if err := s.db.WithContext(ctx).First(&session, row.SessionID).Error; err != nil {
+		return 0, time.Time{}, err
+	}
+	var tasks []ProvisioningTask
+	if err := s.db.WithContext(ctx).Where("task_id = ?", row.TaskID).Limit(1).Find(&tasks).Error; err != nil {
+		return 0, time.Time{}, err
+	}
+	if len(tasks) > 0 {
+		return session.TemplateID, tasks[0].CreatedAt, nil
+	}
+	return session.TemplateID, session.StartedAt, nil
+}
+
+// changeRows writes values over the rows that the condition names and says whether there was one.
+func (s *ProvisionerStore) changeRows(ctx context.Context, values map[string]any, where string, args ...any) (bool, error) {
+	changed := false
+	err := s.tx(ctx, func(tx *gorm.DB) error {
+		result := tx.Model(&ProvisioningSessionDevice{}).Where(where, args...).Updates(values)
+		changed = result.RowsAffected > 0
+		return result.Error
+	})
+	return changed, err
+}
+
+// ClaimJoined takes a waiting row, or one whose claim ran out, for the caller that claim names.
+func (s *ProvisionerStore) ClaimJoined(ctx context.Context, row uint, claim string, now time.Time) (bool, error) {
+	return s.changeRows(ctx, map[string]any{"state": SessionSending, "claim": claim, "claimed_at": now.UnixMilli()},
+		"id = ? AND join_since > 0 AND (state IN ? OR (state = ? AND claimed_at < ?))", row,
+		[]string{SessionDone, SessionNotKnown}, SessionSending, now.Add(-SessionClaimLimit).UnixMilli())
+}
+
+// RenewClaim holds a claimed row for another SessionClaimLimit. False: another server has it.
+func (s *ProvisionerStore) RenewClaim(ctx context.Context, row uint, claim string, now time.Time) (bool, error) {
+	return s.changeRows(ctx, map[string]any{"claimed_at": now.UnixMilli()},
+		"id = ? AND state = ? AND claim = ?", row, SessionSending, claim)
+}
+
+// EndJoined writes how a claimed row ended. It writes nothing where another server has the row by now.
+func (s *ProvisionerStore) EndJoined(ctx context.Context, row uint, claim, state, reason string, device uint) error {
+	_, err := s.changeRows(ctx, map[string]any{
+		"state": state, "reason": reason, "device_id": device, "join_since": 0, "claim": "",
+	}, "id = ? AND state = ? AND claim = ?", row, SessionSending, claim)
+	return err
+}
+
+// ReleaseJoined puts a claimed row back to wait.
+func (s *ProvisionerStore) ReleaseJoined(ctx context.Context, row uint, claim string) error {
+	_, err := s.changeRows(ctx, map[string]any{"state": SessionDone, "claim": ""},
+		"id = ? AND state = ? AND claim = ?", row, SessionSending, claim)
+	return err
+}
+
+// GiveUpJoined says that the device of a waiting row, or of one whose claim ran out, was not seen. since is
+// the wait that ran out: a row that began a new one meanwhile stays.
+func (s *ProvisionerStore) GiveUpJoined(ctx context.Context, row uint, since int64, now time.Time) error {
+	_, err := s.changeRows(ctx, map[string]any{"state": SessionNotSeen, "join_since": 0, "claim": ""},
+		"id = ? AND join_since = ? AND (state IN ? OR (state = ? AND claimed_at < ?))", row, since,
+		[]string{SessionDone, SessionNotKnown}, SessionSending, now.Add(-SessionClaimLimit).UnixMilli())
+	return err
+}
+
+// LookForSessionDevice waits again for a device that was not seen, also after the session ended. The reason
+// stays: it says that the setup was not known to have worked, so that it can be run again.
+func (s *ProvisionerStore) LookForSessionDevice(ctx context.Context, row uint, now time.Time) error {
+	changed, err := s.changeRows(ctx, map[string]any{"state": SessionDone, "join_since": now.UnixMilli()},
+		"id = ? AND state = ?", row, SessionNotSeen)
+	if err == nil && !changed {
+		return ErrSessionDevice
+	}
+	return err
+}

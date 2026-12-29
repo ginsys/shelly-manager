@@ -1314,7 +1314,13 @@ func (s *ShellyService) GetDeviceEnergy(deviceID uint, channel int) (*shelly.Ene
 // device and removes no stored login; a device that asks for a login and has none stored is tried
 // as a search tries it (loginsToTry). A failed read of the device is a *SettingsReadError.
 func (s *ShellyService) ImportDeviceConfig(deviceID uint) (*configuration.DeviceConfig, error) {
-	logins, err := s.loginsToTry("", "")
+	return s.ImportDeviceConfigWithLogin(deviceID, "", "")
+}
+
+// ImportDeviceConfigWithLogin is ImportDeviceConfig with a login that is tried first, under the same
+// rules.
+func (s *ShellyService) ImportDeviceConfigWithLogin(deviceID uint, username, password string) (*configuration.DeviceConfig, error) {
+	logins, err := s.loginsToTry(username, password)
 	if err != nil {
 		return nil, err
 	}
@@ -1357,7 +1363,8 @@ func (s *ShellyService) ReadDeviceConfig(deviceID uint) (*configuration.DeviceCo
 
 // ApplyDesiredConfig pushes the device's desired configuration to the physical
 // device and verifies it by reading it back.
-func (s *ShellyService) ApplyDesiredConfig(ctx context.Context, deviceID uint) (*configuration.ApplyVerifyResult, error) {
+func (s *ShellyService) ApplyDesiredConfig(ctx context.Context, deviceID uint,
+	options ...configuration.ApplyOption) (*configuration.ApplyVerifyResult, error) {
 	device, err := s.DB.GetDevice(deviceID)
 	if err != nil {
 		return nil, fmt.Errorf("device not found: %w", err)
@@ -1368,7 +1375,7 @@ func (s *ShellyService) ApplyDesiredConfig(ctx context.Context, deviceID uint) (
 		return nil, fmt.Errorf("failed to create client: %w", err)
 	}
 
-	return s.ConfigSvc.ConfigurationSvc.ApplyDesiredConfig(ctx, deviceID, client, DeviceModel(device))
+	return s.ConfigSvc.ConfigurationSvc.ApplyDesiredConfig(ctx, deviceID, client, DeviceModel(device), options...)
 }
 
 // DeviceModel returns the model identifier the configuration converters match on (for example

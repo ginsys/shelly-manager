@@ -102,6 +102,12 @@ type ProvisioningSessionDevice struct {
 	TaskID    string `gorm:"size:191;index"`
 	// Again is set when a person asked to set up a device the list holds.
 	Again bool
+	// See session_join.go. JoinSince is in milliseconds and 0 on a row that does not wait; DeviceID is the
+	// device of the list that was sent to.
+	JoinSince int64
+	Claim     string `gorm:"size:32"`
+	ClaimedAt int64
+	DeviceID  uint
 }
 
 // SessionTemplate is what a session takes from its template, read before the transaction that needs it.
@@ -115,6 +121,10 @@ type SessionTemplate struct {
 	Password string
 	Login    bool
 	Refusal  string
+	// The login of the template and when it was last changed, for the send to a device that joined.
+	LoginUser     string
+	LoginPassword string
+	Changed       time.Time
 }
 
 // runningSessionID is the id of the running session, or 0.
@@ -266,6 +276,11 @@ func (d *ProvisioningSessionDevice) takeOutcome(task ProvisioningTask) bool {
 			reason, _ := task.Config["_error"].(string)
 			d.State, d.Reason = SessionFailed, reason
 		}
+	}
+	// The device may be on the network now. The agent says what a device is before it writes to it, so a row
+	// without a hardware address got nothing.
+	if d.JoinSince == 0 && d.MAC != "" && (d.State == SessionDone || d.State == SessionNotKnown) {
+		d.JoinSince = task.UpdatedAt.UnixMilli()
 	}
 	// Only an agent's report has an error: an end the server makes has none.
 	_, reported := task.Config["_error"]
@@ -541,12 +556,17 @@ func (s *ProvisionerStore) StopSession(ctx context.Context, now time.Time) error
 func (s *ProvisionerStore) SetUpSessionDevice(ctx context.Context, deviceID uint, now time.Time) error {
 	return s.inRunningSession(ctx, now, func(tx *gorm.DB, session *ProvisioningSession, devices []ProvisioningSessionDevice) error {
 		for _, device := range devices {
-			if device.ID != deviceID ||
-				!slices.Contains([]string{SessionFailed, SessionNotKnown, SessionInList}, device.State) {
+			// A device that is searched for is not set up again before the search is over; one that was not
+			// seen only where its setup was not known to have worked.
+			again := device.State == SessionFailed || device.State == SessionInList ||
+				device.State == SessionNotKnown && device.JoinSince == 0 ||
+				device.State == SessionNotSeen && device.Reason != ""
+			if device.ID != deviceID || !again {
 				continue
 			}
 			device.Again = device.Again || device.State == SessionInList
 			device.State, device.Reason, device.TaskID = SessionWaiting, "", ""
+			device.JoinSince, device.Claim = 0, ""
 			session.LastActivityAt = now
 			if err := tx.Save(session).Error; err != nil {
 				return err

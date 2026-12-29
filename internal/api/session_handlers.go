@@ -33,6 +33,8 @@ type sessionDeviceView struct {
 	MAC     string `json:"mac,omitempty"`
 	State   string `json:"state"`
 	Reason  string `json:"reason,omitempty"`
+	// DeviceID is the device of the list that was sent the settings.
+	DeviceID uint `json:"deviceId,omitempty"`
 }
 
 type sessionView struct {
@@ -61,7 +63,7 @@ func (h *Handler) sessionTemplate(id uint) (database.SessionTemplate, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Name = template.Name
+	out.Name, out.Changed = template.Name, template.UpdatedAt
 	// Only the apply service holds the login hooks, and without them no login setting fits.
 	reasons := []string{"It could not be checked against every device."}
 	if check := h.applyConfig(); check != nil {
@@ -79,6 +81,9 @@ func (h *Handler) sessionTemplate(id uint) (database.SessionTemplate, error) {
 		out.WiFi, out.Password = *wifi.SSID, *wifi.Password
 	}
 	out.Login = config.Auth != nil && config.Auth.Password != nil && *config.Auth.Password != ""
+	if out.Login && config.Auth.Username != nil {
+		out.LoginUser, out.LoginPassword = *config.Auth.Username, *config.Auth.Password
+	}
 	// The rule of a task for one device, and here the network is never open.
 	if out.Password == "" || taskRefusal(provisioning.TaskNamedDevice, out.WiFi,
 		map[string]interface{}{provisioning.TaskDeviceSSID: "-", "password": out.Password}) != "" {
@@ -231,10 +236,25 @@ func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request,
 	if out.Running {
 		out.Warnings = h.sessionWarnings(r.Context(), session, time.Now())
 	}
+	waits := false
 	for _, d := range devices {
-		out.Devices = append(out.Devices, sessionDeviceView{
+		view := sessionDeviceView{
 			ID: d.ID, Network: d.Network, Model: d.Model, MAC: d.MAC, State: d.State, Reason: d.Reason,
-		})
+			DeviceID: d.DeviceID,
+		}
+		// A device whose setup is not known to have worked is searched for like the others.
+		if d.State == database.SessionNotKnown && d.JoinSince > 0 {
+			view.State = database.SessionDone
+		}
+		// The row keeps that it was not known, for Try again after it was not seen.
+		if view.State == database.SessionDone || view.State == database.SessionSending {
+			view.Reason = ""
+		}
+		waits = waits || view.State == database.SessionDone
+		out.Devices = append(out.Devices, view)
+	}
+	if warning := h.noSearchByItself(); warning != "" && (out.Running || waits) {
+		out.Warnings = append(out.Warnings, warning)
 	}
 	answer["session"] = out
 	write(w, r, answer)

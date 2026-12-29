@@ -222,7 +222,8 @@ appear, a device that changed its address gets the new one, and the settings of 
 no login: it uses the stored one, or else the one a search tries without a typed login. The switch is on for a new
 installation and off after an update of one that holds devices, or ran a search or a check of all devices before. The
 setting `discovery.automatic: false` (`SHELLY_DISCOVERY_AUTOMATIC=false`) takes the switch away, and the server never
-searches by itself.
+searches by itself. A [session that sets up new devices](wifi-agent.md#6-set-up-new-devices-in-the-web-page) searches
+for the devices it waits for also with the switch off, but not with that setting.
 
 A device that refuses the login gets it again at each search, so 96 times a day, and a first-generation device gets it
 unencrypted each time. Where the base template cannot be read, no search starts by itself, and the page says so.
@@ -312,7 +313,7 @@ says why; a search, a check and a read still try its login.
 **Use as base template** on that card marks the template as the base template. A search, a check and a read of a
 device try its login (see [Search for devices](#search-for-devices)). A
 [session that sets up new devices](wifi-agent.md#6-set-up-new-devices-in-the-web-page) chooses this template
-first, and sends them only its Wi-Fi so far. One template holds the mark, so marking another moves it. **Stop using as base template**
+first: the devices get its Wi-Fi, and its other settings once they joined. One template holds the mark, so marking another moves it. **Stop using as base template**
 takes it off, and the list shows **Base template** beside the name. The button is off, with the reason, for a
 template that holds no setting, does not fit every device or could not be checked, names a Wi-Fi network without a
 saved password, or switches the access point off and also gives a Wi-Fi name or password.

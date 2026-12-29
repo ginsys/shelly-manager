@@ -592,7 +592,9 @@ func startServer() {
 		os.Exit(128 + int(second.(syscall.Signal))) // the status a shell shows for that signal
 	}()
 	stopSearches := startSearchTimer(cfg, searchLook, apiHandler.StartDueSearch)
+	stopJoins := startTimer(joinLook, apiHandler.LookForJoined)
 	stopScheduler := func() {
+		stopJoins()
 		if stopSearches != nil {
 			stopSearches()
 		}

@@ -43,7 +43,7 @@ test('starts a session, shows its devices and stops it', async ({ page }) => {
   await expect(page.getByText('Wi-Fi: HomeNet', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Start session' }).click()
 
-  await expect(page.getByText('Wi-Fi settings sent', { exact: true })).toBeVisible()
+  await expect(page.getByText('Waiting for it on your network', { exact: true })).toBeVisible()
   expect(started).toEqual({ templateId: 7 })
   await expect(page.locator('input[type="password"]')).toHaveCount(0)
 

@@ -77,6 +77,8 @@ var upgradeSteps = func() []upgradeStep {
 		// needs stays 0: an older server reads NULL as "". It can store one "" of its own, which is the
 		// limit it always had.
 		{number: 12, name: "devices without an address", run: storeNoAddressAsNull},
+		// needs stays 0: an older server leaves the columns alone.
+		{number: 13, name: "devices that joined", run: createProvisioningSessions},
 	}
 }
 
