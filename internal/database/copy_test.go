@@ -284,6 +284,10 @@ func TestCopyToSQLite_AZeroTimeStaysZero(t *testing.T) {
 	t.Cleanup(func() { time.Local = local })
 
 	for _, source := range copySources() {
+		// MySQL refuses to store a zero time (error 1292), so a copy meets none there.
+		if source.name == "mysql" {
+			continue
+		}
 		t.Run(source.name, func(t *testing.T) {
 			db := openServer(t, source.open(t)).GetDB()
 			require.NoError(t, db.Create(&Device{IP: "192.0.2.1", MAC: "AA0000000001", Name: "kitchen"}).Error)

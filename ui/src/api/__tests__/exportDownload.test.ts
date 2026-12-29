@@ -12,9 +12,9 @@ const envelope = (message: string) =>
 
 // A content export and a backup download share one request shape and one failure shape.
 describe.each([
-  ['downloadExportWithName', downloadExportWithName, '/export/e1/download'],
-  ['downloadBackupWithName', downloadBackupWithName, '/export/backup/e1/download'],
-] as const)('%s', (_name, download, path) => {
+  ['downloadExportWithName', downloadExportWithName, '/export/e1/download', {}],
+  ['downloadBackupWithName', downloadBackupWithName, '/export/backup/e1/download', { timeout: 310_000 }],
+] as const)('%s', (_name, download, path, more) => {
   beforeEach(() => {
     ;(api.get as any).mockReset()
   })
@@ -26,7 +26,7 @@ describe.each([
       headers: { 'content-disposition': 'attachment; filename="export-1.json"' },
     })
     expect(await download('e1')).toEqual({ blob, filename: 'export-1.json' })
-    expect(api.get).toHaveBeenCalledWith(path, { responseType: 'blob' })
+    expect(api.get).toHaveBeenCalledWith(path, { responseType: 'blob', ...more })
   })
 
   it('throws the message of the server error envelope, which a blob request delivers as a Blob', async () => {
