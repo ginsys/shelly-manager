@@ -288,6 +288,55 @@ func TestDriftRunResult_ADifferenceOfAChannelKeepsItsNumber(t *testing.T) {
 	assert.Equal(t, "two as it was", line.Device)
 }
 
+// A Shelly 2.5 keeps the model-wide limit on each relay, so the comparison has a relay that the saved
+// list does not name.
+func TestDriftRunResult_ARelayThatOnlyTheComparisonAddsKeepsItsNumber(t *testing.T) {
+	fleet := newSimFleet(t)
+	require.NoError(t, fleet.db.Exec("UPDATE devices SET type = 'SHSW-25' WHERE id = 1").Error)
+	fleet.sims[1].settings = `{"mode":"relay","relays":[{"max_power":500},{"max_power":1000}]}`
+	fleet.repo.devices[1].DesiredConfig = `{"relay":{"relays":[{"id":1}]},"power_metering":{"max_power":1000}}`
+	run := fleet.run(1)
+
+	detail, err := fleet.svc.GetDriftScheduleRun(run.ScheduleID, run.ID)
+
+	require.NoError(t, err)
+	require.Len(t, detail.Drifted, 1)
+	require.Len(t, detail.Drifted[0].Lines, 1)
+	line := detail.Drifted[0].Lines[0]
+	assert.Equal(t, "relay.relays.1.max_power", line.Path)
+	require.NotNil(t, line.Item, "the line belongs to a relay")
+	assert.Equal(t, 0, *line.Item)
+}
+
+// The answer holds no action address, only the mask on each side that has one.
+func TestDriftRunResult_AnActionAddressStandsOnTheSideThatHasIt(t *testing.T) {
+	lines := runLines(DriftResult{Drift: &ConfigDrift{Differences: []ConfigDifference{
+		{Path: "actions.0.secret_urls.0", Actual: "http://device.lan/on"},
+		{Path: "actions.0.secret_urls.1", Expected: "http://saved.lan/on"},
+		{Path: "actions.0.secret_urls.2", Expected: "http://saved.lan/off", Actual: "http://device.lan/off"},
+	}}}).Lines
+
+	require.Len(t, lines, 3)
+	for i, want := range []struct{ set, device any }{{nil, "********"}, {"********", nil}, {"********", "********"}} {
+		assert.True(t, lines[i].Secret, lines[i].Path)
+		assert.Equal(t, want.set, lines[i].Set, lines[i].Path)
+		assert.Equal(t, want.device, lines[i].Device, lines[i].Path)
+	}
+}
+
+func TestDriftRunResult_ADamagedResultLeavesTheListOfRunsReadable(t *testing.T) {
+	fleet := newSimFleet(t)
+	run := fleet.run(1)
+	require.NoError(t, fleet.db.Model(&DriftDetectionRun{}).Where("id = ?", run.ID).
+		UpdateColumn("results", gorm.Expr("?", "{damaged")).Error)
+
+	runs, err := fleet.svc.ListDriftScheduleRuns(run.ScheduleID, 10)
+
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	assert.Nil(t, runs[0].Counts)
+}
+
 func TestDriftRunResult_AReadingThatCannotBeStoredDoesNotFailTheCheck(t *testing.T) {
 	fleet := newSimFleet(t)
 	tried := 0

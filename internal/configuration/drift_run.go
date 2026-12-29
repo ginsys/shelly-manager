@@ -10,6 +10,7 @@ import (
 
 	"gorm.io/gorm"
 
+	secrets "github.com/ginsys/shelly-manager/internal/redact"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
@@ -66,18 +67,9 @@ type DriftChannel struct {
 }
 
 // driftChannels names the channel of each difference that stands in a list, by the path of the
-// difference. A path counts channels by their place in the saved settings, which can change after
-// the run, so this is kept with the result. It is nil where the saved settings cannot be read.
-func (s *Service) driftChannels(deviceID uint, differences []ConfigDifference) map[string]DriftChannel {
-	device, err := s.ConfigurationSvc.repo.GetDevice(deviceID)
-	if err != nil {
-		return nil
-	}
-	desired, err := parseComparableDesiredConfig(device.DesiredConfig)
-	if err != nil {
-		return nil
-	}
-	items := listItems(desired)
+// difference. A path counts channels by their place in the lists that were compared, which are not
+// always the saved ones, so the names come from the comparison and are kept with the result.
+func driftChannels(differences []ConfigDifference, items map[string]listItem) map[string]DriftChannel {
 	var channels map[string]DriftChannel
 	for _, d := range differences {
 		line := ComparisonLine{Path: d.Path}
@@ -215,6 +207,16 @@ func runLines(r DriftResult) KeptComparison {
 			line.Item, line.Name = &channel.Item, channel.Name
 		}
 		answer.add(line)
+		// add takes both values of a secret. The mask stays on each side that has one, so that the
+		// page can say which side that is.
+		if added := &answer.Lines[len(answer.Lines)-1]; added.Secret {
+			if d.Expected != nil {
+				added.Set = secrets.Placeholder
+			}
+			if d.Actual != nil {
+				added.Device = secrets.Placeholder
+			}
+		}
 	}
 	return answer
 }

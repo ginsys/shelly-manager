@@ -1,6 +1,9 @@
 package configuration
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // ListDriftScheduleRuns returns the newest runs of a schedule first, at most limit of them, without
 // their results (a result document holds a whole fleet) and with what each found in numbers. A
@@ -19,15 +22,16 @@ func (s *Service) ListDriftScheduleRuns(scheduleID uint, limit int) ([]DriftRunS
 	summaries := make([]DriftRunSummary, len(runs))
 	for i := range runs {
 		summaries[i].DriftDetectionRun = runs[i]
-		var one DriftDetectionRun
-		if err := s.db.Select("id", "results").Where("id = ?", runs[i].ID).Find(&one).Error; err != nil {
+		// Read as text: the model's decoder would fail the whole query on a damaged result.
+		var stored []*string
+		if err := s.db.Model(&DriftDetectionRun{}).Where("id = ?", runs[i].ID).Pluck("results", &stored).Error; err != nil {
 			return nil, fmt.Errorf("read the result of the drift run: %w", err)
 		}
-		if len(one.Results) == 0 {
+		if len(stored) == 0 || stored[0] == nil || *stored[0] == "" {
 			continue
 		}
 		// A result that cannot be read leaves its run without numbers, and the list readable.
-		if _, counts, err := readRunResult(one.Results); err == nil {
+		if _, counts, err := readRunResult(json.RawMessage(*stored[0])); err == nil {
 			summaries[i].Counts = counts
 		} else {
 			s.logger.WithFields(map[string]any{"run_id": runs[i].ID, "error": err.Error(), "component": "configuration"}).

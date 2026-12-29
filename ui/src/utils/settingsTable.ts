@@ -293,11 +293,16 @@ export const differingRows = (schema: ConfigSchema | null, comparison: KeptCompa
     .map((row) => ({ ...row, name: `${group.title} › ${row.name}` })))
 
 // What a line of the table says is set here, and what it says of the device.
-export const setText = (row: TableRow): string => (row.line?.secret ? 'Set' : valueText(row.line?.set))
+// A secret holds no value. The result of a run gives the mask on each side that has one.
+const onlyOnDevice = (line: ComparisonLine) => line.set == null && line.device != null
+
+export const setText = (row: TableRow): string =>
+  row.line?.secret ? (onlyOnDevice(row.line) ? valueText(undefined) : 'Set') : valueText(row.line?.set)
 
 // unread: the device has no reading.
 export function deviceText(row: TableRow, unread = false): string {
   if (isPassword(row.line)) return 'The device never shows it'
+  if (row.line?.secret && row.line.device != null) return 'Set'
   if (row.line?.why === 'not_on_device') return 'Not on the device'
   if (row.line?.why === 'not_in_reading') return 'Not in the reading'
   if (isNotSent(row)) return 'Not on this device'

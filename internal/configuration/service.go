@@ -337,6 +337,7 @@ func (s *Service) DetectDriftContext(ctx context.Context, deviceID uint, client 
 		DriftDetected:  time.Now(),
 		Differences:    result.Differences,
 		RequiresAction: true,
+		channels:       driftChannels(result.Differences, result.items),
 	}
 
 	s.logger.WithFields(map[string]any{
@@ -452,7 +453,7 @@ func (s *Service) BulkDetectDrift(ctx context.Context, deviceIDs []uint, clientG
 					driftResult.DriftSummary = fmt.Sprintf("%d configuration differences detected", len(drift.Differences))
 					driftResult.DifferenceCount = len(drift.Differences)
 					driftResult.Drift = drift
-					driftResult.Channels = s.driftChannels(deviceID, drift.Differences)
+					driftResult.Channels = drift.channels
 					result.Drifted++
 					s.logger.WithFields(map[string]any{
 						"device_id":   deviceID,

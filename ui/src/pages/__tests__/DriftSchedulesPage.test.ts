@@ -420,6 +420,23 @@ describe('DriftSchedulesPage', () => {
       expect(wrapper.find('[data-testid="run-unchecked"] li').text()).toBe('Shed relay: Could not be read')
     })
 
+    it('shows a secret on the side that has it', async () => {
+      const wrapper = await openRuns([counted])
+      const urls = (place: number, sides: { set?: string; device?: string }) =>
+        ({ path: `actions.0.secret_urls.${place}`, state: 'differs' as const, secret: true, ...sides })
+      const lines = [urls(0, { device: '********' }), urls(1, { set: '********' }), urls(2, { set: '********', device: '********' })]
+      vi.mocked(useDriftStore().fetchRun).mockResolvedValue({
+        ...detail, devices: [{ ...detail.devices[0], differs: 3, lines }],
+      })
+      await wrapper.find('[data-testid="run-show-20"]').trigger('click')
+      await flushPromises()
+
+      const rows = wrapper.findAll('[data-testid="differences-device-2"] tbody tr')
+      expect(rows.map((row) => row.findAll('td').map((cell) => cell.text()))).toEqual([
+        ['—', 'Set'], ['Set', '—'], ['Set', 'Set'],
+      ])
+    })
+
     it('links no device that was deleted since the run, and keeps its rows', async () => {
       const wrapper = await openRuns([counted])
       vi.mocked(useDriftStore().fetchRun).mockResolvedValue(detail)

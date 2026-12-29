@@ -1009,9 +1009,10 @@ components:
               type: array
               description: >-
                 The devices that had drifted, under the names they had at the run, in the shape of
-                the devices of GET /api/v1/devices/differences with the kind "run". read_at is the
-                start of the run. Saved secrets and a login typed in front of the MQTT server address
-                are masked.
+                the devices of GET /api/v1/devices/differences with the kind "run". read_at is when
+                the run compared the device. Saved secrets and a login typed in front of the MQTT
+                server address are masked. A secret line holds the mask under set and under device
+                for each side that has a value.
               items:
                 type: object
                 properties:
