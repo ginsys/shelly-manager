@@ -200,7 +200,7 @@ POST /api/v1/export/preview
 - Restore with PostgreSQL or MySQL: the same `POST` puts the stored backup back at once, while the
   server runs. It first keeps a new backup of what is there, then replaces every table in one
   transaction, except the export history with its stored files, the setup of new devices with what
-  its scans found, and the server's own records, and answers `200` with `backup_id`, `applies`
+  its scans found, the keys that open the live connection, and the server's own records, and answers `200` with `backup_id`, `applies`
   "now" and the new backup's name as `kept_as`. With `dry_run` it only opens the file. It refuses with a sentence in the error: a file that is damaged or from a newer version
   (`422`), another server on the database, a server that is not listed there itself, a running setup
   of new devices, work that does not end within 10 seconds, a second restore (`409`), a copy that
@@ -209,10 +209,11 @@ POST /api/v1/export/preview
   the backup was put back, the answer names the new backup, which stays, and `last_result` has
   status `unknown`. Older stored exports are removed only after a restore that succeeded, and that
   cleanup keeps the backup that was put back. The file is opened and checked first. After that,
-  while the tables are replaced, other requests answer `503`; the health checks, the version, this
-  route with its status and the metrics WebSocket still answer, and a second restore answers `409`.
+  while the tables are replaced, other requests answer `503`, `DELETE` on this route included; the
+  health checks, the version, `GET` and `POST` on this route and the metrics WebSocket still answer,
+  and a second restore answers `409`.
   `GET` answers `applies` "now", `running`, `pending` null and `last_result`; the server that did
-  the restore holds `last_result` until it stops. `DELETE` answers `501`. The check above also
+  the restore holds `last_result` until it stops. At other times `DELETE` answers `501`. The check above also
   answers `content`: the devices and templates in the file, and how the devices differ from those
   there now. A SQLite database without a file (in memory, or named by a URI) answers `501` on the
   restore routes.
