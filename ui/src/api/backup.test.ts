@@ -367,6 +367,7 @@ describe('backup api', () => {
           data: {
             pending: { backup_id: 'b1', staged_at: '2026-11-20T18:00:00Z', sha256: 'x' },
             last_result: { status: 'failed', backup_id: 'b0', at: '2026-11-20T17:00:00Z', error: 'The restore failed' },
+            running: true,
           },
         },
       })
@@ -375,6 +376,7 @@ describe('backup api', () => {
 
       expect(api.get).toHaveBeenCalledWith('/import/restore')
       expect(status.supported).toBe(true)
+      expect(status.running).toBe(true)
       expect(status.pending?.backup_id).toBe('b1')
       expect(status.lastResult?.error).toBe('The restore failed')
     })
@@ -382,7 +384,7 @@ describe('backup api', () => {
     it('reads an answer without a pending restore or a result', async () => {
       ;(api.get as any).mockResolvedValue({ data: { success: true, data: {} } })
 
-      expect(await getRestoreStatus()).toEqual({ supported: true, live: false, pending: null, lastResult: null })
+      expect(await getRestoreStatus()).toEqual({ supported: true, live: false, running: false, pending: null, lastResult: null })
     })
 
     it('reports a 501 as unsupported, not as an error', async () => {
