@@ -155,8 +155,9 @@ components:
             type: string
           description: >-
             Names of the template's settings that the device's last stored reading does not report,
-            without those that the model lacks or apply refuses. A send leaves out what the device
-            still lacks. No refusal. First generation only
+            of those a send may leave out on older firmware (the API overview lists them), without
+            those that the model lacks or apply refuses. A send leaves out what the device still
+            lacks. No refusal. First generation only
         check_failed:
           type: string
           description: "Why the check did not run: a stored record cannot be read, or the check itself failed"
@@ -3614,7 +3615,7 @@ paths:
                               generation, not by the parts of the model. A section or list a type cannot
                               take carries it once; for devices of one generation, nothing below names that
                               type again. An entry with older_firmware (device names) counts devices of a
-                              type that takes the path and whose firmware lacks the setting. A field that no
+                              type that takes the path and whose firmware lacks the setting, one that a send may leave out. A field that no
                               known device can take, by type or firmware, carries x-no-device.
                             additionalProperties: true
 
