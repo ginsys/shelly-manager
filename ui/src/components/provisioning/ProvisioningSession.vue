@@ -155,6 +155,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let gone = false
 // Only the answer of the latest read counts.
 let reads = 0
+let templateReads = 0
 // The server's request limit refused a read: none is made before this time.
 let notBefore = 0
 
@@ -183,24 +184,29 @@ async function read() {
 }
 
 async function readTemplates() {
+  const mine = ++templateReads
   try {
     const all = await listTemplates()
-    if (gone) return
+    if (gone || mine !== templateReads) return
     templates.value = all.filter((t) => !t.base_refused?.length && t.config?.wifi?.ssid)
     templatesFailed.value = false
     if (!chosen.value) templateId.value = templates.value.find((t) => t.base_template)?.id ?? null
   } catch {
-    if (!gone) templatesFailed.value = true
+    if (!gone && mine === templateReads) templatesFailed.value = true
   }
 }
 
-// One press at a time. The session is read again after it, also after a refusal.
-async function press(action: string, send: () => Promise<void>) {
+// One press at a time. Its answer is shown, so that Stop is there even when no read gets through, and the
+// session is read again, also after a refusal.
+async function press(action: string, send: () => Promise<SessionAnswer>) {
   if (busy.value) return
   busy.value = true
   actionError.value = ''
   try {
-    await send()
+    const next = await send()
+    reads++
+    answer.value = next
+    unread.value = false
     notBefore = 0
   } catch (e) {
     const body = (e as { response?: { data?: unknown } }).response?.data

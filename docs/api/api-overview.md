@@ -693,6 +693,7 @@ All API responses follow this envelope:
 | `/devices/{id}/control` | 100/hour |
 | `/provisioning/*` | 50/hour |
 | `/provisioning/session*` | 600/hour |
+| `/provisioning/session/stop` | 100/hour, counted on its own |
 | `/config/bulk*` | 20/hour |
 
 The default limit counts every request of a client IP. A path limit counts only the requests to its

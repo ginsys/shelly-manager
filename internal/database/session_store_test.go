@@ -852,19 +852,32 @@ func checkATimeRuleEndIsNoActivity(t *testing.T, target upgradeTarget) {
 }
 
 // A real result that replaces "not known" is news: it counts from the time it came.
-func checkALateRealResultIsActivity(t *testing.T, target upgradeTarget) {
+// The late result is one the agent reports: a success, or its own "not known", which reads like the one of the
+// time rule and is news all the same.
+func checkALateRealResultIsActivity(t *testing.T, target upgradeTarget, status string, report map[string]interface{},
+	want string,
+) {
 	b := newSessionBench(t, target)
 	task := b.inWork()
 	b.now = b.now.Add(2 * named.RunLimit)
 	b.read()
 	b.now = b.now.Add(15 * time.Minute)
-	b.status("a", task, "completed")
+	_, err := b.store.UpdateTaskStatus(context.Background(), b.actor("a"), task.TaskID, status, report, b.now)
+	require.NoError(t, err)
 	b.read()
 
 	b.now = b.now.Add(sessionIdleLimit - time.Second)
 	session, states := b.read()
 	assert.NotNil(t, session.Running)
-	assert.Equal(t, SessionDone, states["shelly-1"])
+	assert.Equal(t, want, states["shelly-1"])
+}
+
+func checkALateSuccessAndNotKnownAreActivity(t *testing.T, target upgradeTarget) {
+	t.Run("success", func(t *testing.T) { checkALateRealResultIsActivity(t, target, "completed", nil, SessionDone) })
+	t.Run("not known", func(t *testing.T) {
+		report := map[string]interface{}{"_result": named.NotKnownResult(), "_error": "no answer to the Wi-Fi write"}
+		checkALateRealResultIsActivity(t, target, "failed", report, SessionNotKnown)
+	})
 }
 
 // A result an agent sends again keeps the time of the first one; another result takes the present time.
@@ -897,7 +910,7 @@ func TestProvisioningSession_ATimeRuleEndIsNoActivity(t *testing.T) {
 }
 
 func TestProvisioningSession_ALateRealResultIsActivity(t *testing.T) {
-	checkALateRealResultIsActivity(t, sqliteUpgradeTargets()[0])
+	checkALateSuccessAndNotKnownAreActivity(t, sqliteUpgradeTargets()[0])
 }
 
 func TestProvisioningSession_AResultSentAgainKeepsItsTime(t *testing.T) {
@@ -910,7 +923,7 @@ func TestProvisioningSessionProviders_Ends(t *testing.T) {
 		t.Run(target.name, func(t *testing.T) {
 			t.Run("running task", func(t *testing.T) { checkARunningTaskEnds(t, target) })
 			t.Run("time rule activity", func(t *testing.T) { checkATimeRuleEndIsNoActivity(t, target) })
-			t.Run("late result", func(t *testing.T) { checkALateRealResultIsActivity(t, target) })
+			t.Run("late result", func(t *testing.T) { checkALateSuccessAndNotKnownAreActivity(t, target) })
 			t.Run("result sent again", func(t *testing.T) { checkAResultSentAgainKeepsItsTime(t, target) })
 		})
 	}
