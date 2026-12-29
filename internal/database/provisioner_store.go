@@ -493,6 +493,8 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 			keepLateReport(&task, status, report)
 		case byAgent && task.Status == "pending" && status != "pending":
 			return ErrTaskNotClaimed
+		// The list ended this setup at the device report. The agent's failure report after it says less.
+		case byAgent && status == "failed" && task.Status == "failed" && task.Config["_error"] == alreadyInList:
 		default:
 			// The outcome belongs to the status it came with: a new report or a new status replaces it. It
 			// goes before the check below, so that a secret of the outcome blocks no rerun.
@@ -500,6 +502,13 @@ func (s *ProvisionerStore) UpdateTaskStatus(ctx context.Context, actor Provision
 				dropOutcome(&task)
 			}
 			if status == "pending" {
+				var ofSession int64
+				if err := tx.Model(&ProvisioningSessionDevice{}).Where("task_id = ?", task.TaskID).Count(&ofSession).Error; err != nil {
+					return err
+				}
+				if ofSession > 0 {
+					return ErrSessionTask
+				}
 				if _, removed := secretsOf(task.Config); removed {
 					return ErrSecretRemoved
 				}

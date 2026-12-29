@@ -5628,6 +5628,8 @@ paths:
       responses:
         '200':
           description: Taken
+        '400':
+          description: The body is not valid JSON
         '401':
           description: No known agent token, so the agent registers again
         '403':
@@ -5725,6 +5727,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SessionAnswer'
+        '400':
+          description: The device id is not a number
         '409':
           description: No session is running, or the device cannot be set up again from its state
 
@@ -5891,7 +5895,8 @@ paths:
           description: The task is not assigned to the token's agent (an unassigned or unknown task is nobody's)
         '409':
           description: >-
-            The task ended and its password was removed, so it cannot be made pending again; or the task is
+            The task is one of a provisioning session, which is not made pending again (set the device up again
+            from the session); or it ended and its password was removed, so it cannot be made pending again; or it is
             `pending` and the request carries an agent token, so there is no run to report; or the task has
             ended and such a request reports another status than `completed` or `failed`
         '200':
