@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	stdsync "sync"
 	"time"
 
@@ -20,15 +21,21 @@ import (
 	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
-// The routes of a restore. Both stay open while a backup is put back: the one does it, and the other
-// says how it ended.
+// The routes with a name of their own here. A restore, its status and the version stay open while a
+// backup is put back; a preview, like a restore, reads a large file and has its deadline.
 const (
-	restoreRouteName       = "restore"
-	restoreStatusRouteName = "restore-status"
+	restoreRouteName        = "restore"
+	restoreStatusRouteName  = "restore-status"
+	restorePreviewRouteName = "restore-preview"
+	versionRouteName        = "version"
 )
 
 // gateWait is how long a put back waits for the requests and jobs that run (tests shorten it).
 var gateWait = 10 * time.Second
+
+// putBackLimit ends a put back whose database stops answering, so that the gate opens again. The
+// largest file that a server keeps took under a minute in a measurement (tests shorten it).
+var putBackLimit = 15 * time.Minute
 
 const busyPutBack = "A backup is being put back. Try again in a moment."
 
@@ -37,7 +44,7 @@ const busyPutBack = "A backup is being put back. Try again in a moment."
 func (h *Handler) holdGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if route := mux.CurrentRoute(r); route != nil &&
-			(route.GetName() == restoreRouteName || route.GetName() == restoreStatusRouteName) {
+			slices.Contains([]string{restoreRouteName, restoreStatusRouteName, versionRouteName}, route.GetName()) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -62,9 +69,10 @@ func (h *Handler) Gate() *gate.Gate { return h.gate }
 // livePutBack is what a restore needs on a database without a file of its own, where it happens
 // while the server runs.
 type livePutBack struct {
-	db     *gorm.DB
-	gate   *gate.Gate
-	forget func() // drops what the server keeps of the rows that are replaced
+	db      *gorm.DB
+	servers func(context.Context) (others int, listed bool, err error)
+	gate    *gate.Gate
+	forget  func() // drops what the server keeps of the rows that are replaced
 
 	mu      stdsync.Mutex
 	running bool
@@ -82,13 +90,13 @@ type putBackResult struct {
 	KeptAs string `json:"kept_as,omitempty"`
 }
 
-// SetPutBack lets a restore put a backup back into db while the server runs. It takes effect where
-// SetRestoreDatabase found no SQLite file.
-func (ih *ImportHandlers) SetPutBack(db *gorm.DB, g *gate.Gate, forget func()) {
-	ih.live = &livePutBack{db: db, gate: g, forget: forget}
+// SetPutBack lets a restore put a backup back into the database of manager while the server runs. It
+// takes effect where SetRestoreDatabase found no SQLite database.
+func (ih *ImportHandlers) SetPutBack(manager *database.Manager, g *gate.Gate, forget func()) {
+	ih.live = &livePutBack{db: manager.GetDB(), servers: manager.OtherServers, gate: g, forget: forget}
 }
 
-func (ih *ImportHandlers) putsBackLive() bool { return ih.restoreLive == "" && ih.live != nil }
+func (ih *ImportHandlers) putsBackLive() bool { return !ih.onSQLite && ih.live != nil }
 
 func (ih *ImportHandlers) liveStatus() map[string]any {
 	ih.live.mu.Lock()
@@ -210,7 +218,8 @@ func (ih *ImportHandlers) previewLive(w http.ResponseWriter, r *http.Request, ba
 // putBackNow puts a stored backup back while the server runs.
 func (ih *ImportHandlers) putBackNow(w http.ResponseWriter, r *http.Request, backupID string, dryRun bool) {
 	// A browser that gives up does not stop the work half way through its steps.
-	ctx := context.WithoutCancel(r.Context())
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), putBackLimit)
+	defer cancel()
 	// This route does not hold the gate, so it may not read the database while another put back runs.
 	ih.live.mu.Lock()
 	if ih.live.running {
@@ -242,6 +251,9 @@ func (ih *ImportHandlers) putBackNow(w http.ResponseWriter, r *http.Request, bac
 	defer func() { _ = os.RemoveAll(dir) }()
 	file, _, err := ih.openStored(ctx, rec, dir)
 	if err != nil {
+		if !dryRun {
+			result = howItEnded(rec, "", err)
+		}
 		ih.writePutBackError(w, r, err)
 		return
 	}
@@ -252,18 +264,27 @@ func (ih *ImportHandlers) putBackNow(w http.ResponseWriter, r *http.Request, bac
 	}
 
 	keptAs, err := ih.replace(ctx, r, rec, file.GetDB())
-	result = &putBackResult{Status: "applied", BackupID: rec.ExportID, Name: rec.Name, At: time.Now().UTC(), KeptAs: keptAs}
+	result = howItEnded(rec, keptAs, err)
 	if err != nil {
-		result.Status, result.Error = "failed", "Putting the backup back failed. The server log says why."
-		var no *refusal
-		if errors.As(err, &no) {
-			result.Error = no.reason
-		}
 		ih.writePutBackError(w, r, err)
 		return
 	}
 	ih.logger.Info("Restore: backup put back", "export_id", rec.ExportID, "kept_as", keptAs)
 	apiresp.NewResponseWriter(ih.logger).WriteSuccess(w, r, map[string]any{"backup_id": rec.ExportID, "applies": "now", "kept_as": keptAs})
+}
+
+const putBackFailed = "Putting the backup back failed. The server log says why."
+
+// howItEnded is the result of a put back of rec that ended with err.
+func howItEnded(rec *database.ExportHistory, keptAs string, err error) *putBackResult {
+	ended := &putBackResult{Status: "applied", BackupID: rec.ExportID, Name: rec.Name, At: time.Now().UTC(), KeptAs: keptAs}
+	var no *refusal
+	if errors.As(err, &no) {
+		ended.Status, ended.Error = "failed", no.reason
+	} else if err != nil {
+		ended.Status, ended.Error = "failed", putBackFailed
+	}
+	return ended
 }
 
 // replace closes the gate, keeps a backup of what is there, and puts the opened file back. It returns
@@ -277,13 +298,16 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 	}
 	defer open()
 
-	servers, err := database.ServerCount(ctx, ih.live.db)
+	others, listed, err := ih.live.servers(ctx)
 	if err != nil {
-		return "", fmt.Errorf("count the servers: %w", err)
+		return "", fmt.Errorf("list the servers: %w", err)
 	}
-	if servers > 1 {
+	if !listed {
+		return "", refused(http.StatusConflict, "This server is not listed on the database. Try again in a moment.")
+	}
+	if others > 0 {
 		return "", refused(http.StatusConflict,
-			fmt.Sprintf("Stop the other Shelly Manager servers first: %d run on this database.", servers))
+			fmt.Sprintf("Stop the other Shelly Manager servers first: %d run on this database.", others+1))
 	}
 	session, err := database.NewProvisionerStore(ih.live.db).RunningSession(ctx)
 	if err != nil {
@@ -295,7 +319,7 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 
 	keptAs := "Before putting back " + rec.Name
 	request := sync.ExportRequest{
-		PluginName: "backup", Format: "sqlite", Output: sync.OutputConfig{Type: "file"}, Spare: rec.ExportID,
+		PluginName: "backup", Format: "sqlite", Output: sync.OutputConfig{Type: "file"}, NoCleanup: true,
 		Config: map[string]any{"name": keptAs, "compression": true, "compression_algo": "gzip"},
 	}
 	markAPIExport(&request)
@@ -309,12 +333,22 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 	var row *database.RefusedRowError
 	if errors.As(err, &row) {
 		ih.logger.Error("Restore: the database refused a row", "error", err)
-		return keptAs, refused(http.StatusUnprocessableEntity,
+		// Nothing was written, so the copy goes: it would push an older backup out of the list.
+		if gone := ih.syncEngine.DeleteExport(ctx, made.ExportID, nil); gone != nil {
+			ih.logger.Warn("Restore: the copy was not removed", "export_id", made.ExportID, "error", gone)
+		}
+		return "", refused(http.StatusUnprocessableEntity,
 			fmt.Sprintf("The database did not take a row of %s. The server log says why.", row.Table))
 	}
-	if err != nil {
-		return keptAs, fmt.Errorf("put the backup back: %w", err)
-	}
+	// The database may have committed before an error, so the rows may be other rows now.
 	ih.live.forget()
+	if err != nil {
+		ih.logger.Error("Restore: the end of the put back is not known", "error", err)
+		return keptAs, &refusal{http.StatusInternalServerError,
+			putBackFailed + " It is not known whether it was put back: look at the devices before you try again."}
+	}
+	if old := ih.syncEngine.CleanupExports(ctx, rec.ExportID); old != nil {
+		ih.logger.Warn("Old exports were not cleaned up", "error", old)
+	}
 	return keptAs, nil
 }

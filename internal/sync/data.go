@@ -111,8 +111,8 @@ type ExportRequest struct {
 	// defaults.
 	CreatedBy  string `json:"-"`
 	ExportType string `json:"-"`
-	// Spare names a stored export that the cleanup after this one leaves.
-	Spare string `json:"-"`
+	// NoCleanup leaves the older exports to the caller, which cleans up once it knows how it ended.
+	NoCleanup bool `json:"-"`
 }
 
 // ImportRequest represents a request to import data

@@ -33,6 +33,7 @@ type ImportHandlers struct {
 	// restoreLive is the SQLite file a restore replaces at the next start. Empty for any other
 	// database, which is restored while the server runs, as SetPutBack allows.
 	restoreLive string
+	onSQLite    bool // a SQLite database without a file is none of those others
 	live        *livePutBack
 }
 
@@ -74,7 +75,7 @@ func (ih *ImportHandlers) requireAdmin(w http.ResponseWriter, r *http.Request) b
 // AddImportRoutes adds import routes to the router
 func (ih *ImportHandlers) AddImportRoutes(api *mux.Router) {
 	// Backup check: a stored backup is named by its export id, and is never restored
-	api.HandleFunc("/import/restore-preview", ih.PreviewRestore).Methods("POST")
+	api.HandleFunc("/import/restore-preview", ih.PreviewRestore).Methods("POST").Name(restorePreviewRouteName)
 
 	// Restore: with SQLite, stage a checked copy that the server applies at its next start; with
 	// another database, put the backup back now

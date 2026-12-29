@@ -9,7 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"gorm.io/driver/sqlite"
+	// The pure-Go driver: the released binaries are built without CGO.
+	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
@@ -91,13 +92,14 @@ func PutBack(ctx context.Context, live, file *gorm.DB) error {
 			models = append(models, model)
 		}
 	}
-	err := provider.RepeatTransaction(live.WithContext(ctx), func(tx *gorm.DB) error {
+	err := provider.RepeatTransaction(live.WithContext(ctx), func(tx *gorm.DB) (failed error) {
 		if tx.Name() == "mysql" {
 			restoreMode, err := strictMySQL(tx)
 			if err != nil {
 				return err
 			}
-			defer restoreMode()
+			// Where the connection does not take its old setting back, nothing is kept.
+			defer func() { failed = errors.Join(failed, restoreMode()) }()
 		}
 		// Rows that point to others go first: the models name the others first.
 		for _, model := range slices.Backward(models) {
@@ -134,7 +136,7 @@ func tableOf(db *gorm.DB, model any) any {
 
 // strictMySQL makes this connection refuse a value that does not fit, where the server's setting
 // would cut it short, and returns what puts the setting back.
-func strictMySQL(tx *gorm.DB) (func(), error) {
+func strictMySQL(tx *gorm.DB) (func() error, error) {
 	var mode sql.NullString
 	if err := tx.Raw("SELECT @@SESSION.sql_mode").Scan(&mode).Error; err != nil {
 		return nil, fmt.Errorf("read the SQL mode: %w", err)
@@ -143,7 +145,7 @@ func strictMySQL(tx *gorm.DB) (func(), error) {
 	if err := tx.Exec("SET SESSION sql_mode = ?", strict).Error; err != nil {
 		return nil, fmt.Errorf("set the SQL mode: %w", err)
 	}
-	return func() { _ = tx.Exec("SET SESSION sql_mode = ?", mode.String).Error }, nil
+	return func() error { return tx.Exec("SET SESSION sql_mode = ?", mode.String).Error }, nil
 }
 
 // nullableOnMySQL names the columns of the model's table that take NULL, on MySQL only. A zero time
@@ -242,8 +244,10 @@ func deviceKeys(db *gorm.DB) (map[string]int, error) {
 	return keys, nil
 }
 
-// ServerCount is how many servers run on the database, this one among them.
-func ServerCount(ctx context.Context, db *gorm.DB) (int, error) {
-	servers, err := runningServers(db.WithContext(ctx))
-	return len(servers), err
+// OtherServers is how many servers run on the database beside this one. listed is false where this
+// one is not among them: it did not renew its row, and another server may not see it.
+func (m *Manager) OtherServers(ctx context.Context) (others int, listed bool, err error) {
+	servers, err := runningServers(m.GetDB().WithContext(ctx))
+	rest := slices.DeleteFunc(slices.Clone(servers), func(s runningServer) bool { return m.serving != nil && s.ID == m.serving.id })
+	return len(rest), len(rest) < len(servers), err
 }

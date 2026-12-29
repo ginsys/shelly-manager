@@ -315,12 +315,18 @@ func TestBackupRouteHasItsOwnDeadline(t *testing.T) {
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 	require.NoError(t, err)
 	router := mux.NewRouter()
-	NewSyncHandlers(nil, logger).AddExportRoutes(router.PathPrefix("/api/v1").Subrouter())
+	api := router.PathPrefix("/api/v1").Subrouter()
+	NewSyncHandlers(nil, logger).AddExportRoutes(api)
+	NewImportHandlers(nil, logger).AddImportRoutes(api)
 	var deadline time.Duration
 	router.Use(func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { deadline, _ = routeDeadline(r) })
 	})
-	for path, want := range map[string]time.Duration{"/api/v1/export/backup": 5 * time.Minute, "/api/v1/export/sma": 0} {
+	for path, want := range map[string]time.Duration{
+		"/api/v1/export/backup": 5 * time.Minute, "/api/v1/export/sma": 0,
+		// A preview reads the same large file as the put back that follows it.
+		"/api/v1/import/restore-preview": 5 * time.Minute,
+	} {
 		deadline = 0
 		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, nil))
 		assert.Equal(t, want, deadline, path)

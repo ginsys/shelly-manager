@@ -23,9 +23,9 @@
           The restore is applied when the server next starts. Restart the server to apply it.
         </div>
         <div v-else-if="atOnce" class="restore-notice">
-          Everything in Shelly Manager is replaced by what this file holds, except the list of backups and the
-          setup of new devices. Putting it back contacts no device. Timed searches and checks then run as the file
-          has them.
+          Everything in Shelly Manager is replaced by what this file holds, except the list of backups and exports
+          with their files, and the setup of new devices. Putting it back contacts no device. Timed searches and
+          checks are then on or off as in the file.
         </div>
         <div v-else class="restore-notice" data-testid="restore-two-steps">
           <strong>A restore is applied when the server next starts.</strong>

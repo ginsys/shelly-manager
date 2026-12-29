@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strings"
 	stdsync "sync"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/api/middleware"
 	"github.com/ginsys/shelly-manager/internal/database"
@@ -49,7 +51,7 @@ func newPutBackRig(t *testing.T, cfg provider.DatabaseConfig, hideFile bool) *pu
 	rig.handler.ExportHandlers = NewSyncHandlers(engine, logger)
 	rig.handler.ExportHandlers.SetExportBaseDir(root)
 	rig.handler.ImportHandlers = NewImportHandlers(engine, logger)
-	rig.handler.ImportHandlers.SetPutBack(manager.GetDB(), rig.handler.Gate(), func() { rig.forgot++ })
+	rig.handler.ImportHandlers.SetPutBack(manager, rig.handler.Gate(), func() { rig.forgot++ })
 	rig.handler.SetAdminAPIKey("admin-test-key")
 	rig.handler.ShareAdminKey()
 	rig.router = SetupRoutesWithLogger(rig.handler, logger)
@@ -191,6 +193,9 @@ func TestPutBack_Refusals(t *testing.T) {
 			require.True(t, ok)
 			t.Cleanup(leave)
 		}, http.StatusConflict, "Something is still running. Try again when it has ended. Nothing was changed."},
+		"this server is not listed": {func(t *testing.T, rig *putBackRig, _ provider.DatabaseConfig, _ string) {
+			require.NoError(t, rig.manager.GetDB().Exec("DELETE FROM running_servers").Error)
+		}, http.StatusConflict, "This server is not listed on the database. Try again in a moment. Nothing was changed."},
 		"a second put back": {func(_ *testing.T, rig *putBackRig, _ provider.DatabaseConfig, _ string) {
 			rig.handler.ImportHandlers.live.running = true
 		}, http.StatusConflict, "A backup is already being put back. Nothing was changed."},
@@ -221,7 +226,11 @@ func TestPutBack_Refusals(t *testing.T) {
 func TestPutBack_ARefusedRow(t *testing.T) {
 	rig := newPutBackRig(t, sqliteExportConfig(t), true)
 	addKitchen(t, rig.manager)
+	old := rig.backUp(t, "old")
 	id := rig.backUp(t, "Monday")
+	// A backup that the next cleanup drops.
+	require.NoError(t, rig.manager.GetDB().Model(&database.ExportHistory{}).Where("export_id = ?", old).
+		Update("created_at", time.Now().AddDate(0, 0, -31)).Error)
 	rig.changeDevices(t)
 	require.NoError(t, rig.manager.GetDB().Exec("CREATE TRIGGER refuse BEFORE INSERT ON devices BEGIN SELECT RAISE(ABORT, 'no'); END").Error)
 
@@ -231,9 +240,93 @@ func TestPutBack_ARefusedRow(t *testing.T) {
 	assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, rr.Body.String())
 	assert.Equal(t, message, errorMessage(t, rr))
 	assert.Equal(t, []string{"hall"}, rig.names(t))
-	last, _ := answerData(t, rig.call(t, http.MethodGet, restorePath, nil).Body.Bytes())["last_result"].(map[string]any)
+	assert.Len(t, rig.backups(t), 2, "no copy stays, and no older backup is dropped for it")
+	assert.Zero(t, rig.forgot)
+	last := rig.lastResult(t)
 	assert.Equal(t, "failed", last["status"])
 	assert.Equal(t, message, last["error"])
+	assert.Nil(t, last["kept_as"])
+}
+
+func (rig *putBackRig) lastResult(t *testing.T) map[string]any {
+	t.Helper()
+	last, _ := answerData(t, rig.call(t, http.MethodGet, restorePath, nil).Body.Bytes())["last_result"].(map[string]any)
+	return last
+}
+
+const unknownEnd = "Putting the backup back failed. The server log says why. It is not known whether it was put back: look at the devices before you try again."
+
+// An error that is no refused row can come after the database has committed.
+func TestPutBack_AnEndThatIsNotKnown(t *testing.T) {
+	rig := newPutBackRig(t, sqliteExportConfig(t), true)
+	addKitchen(t, rig.manager)
+	id := rig.backUp(t, "Monday")
+	rig.changeDevices(t)
+	require.NoError(t, rig.manager.GetDB().Exec("CREATE TRIGGER refuse BEFORE DELETE ON devices BEGIN SELECT RAISE(ABORT, 'no'); END").Error)
+
+	rr := rig.putBack(t, id)
+
+	assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+	assert.Equal(t, unknownEnd, errorMessage(t, rr))
+	assert.Len(t, rig.backups(t), 2, "the copy stays")
+	assert.Equal(t, 1, rig.forgot, "the rows may be other rows now")
+	assert.Equal(t, "Before putting back Monday", rig.lastResult(t)["kept_as"])
+}
+
+// The work goes on without the browser, so it needs an end of its own.
+func TestPutBack_ItsOwnDeadline(t *testing.T) {
+	limit := putBackLimit
+	putBackLimit = 300 * time.Millisecond
+	t.Cleanup(func() { putBackLimit = limit })
+	rig := newPutBackRig(t, sqliteExportConfig(t), true)
+	addKitchen(t, rig.manager)
+	id := rig.backUp(t, "Monday")
+	rig.changeDevices(t)
+	// A statement that hangs.
+	require.NoError(t, rig.manager.GetDB().Callback().Raw().Before("gorm:raw").Register("test:hang", func(tx *gorm.DB) {
+		if strings.HasPrefix(tx.Statement.SQL.String(), "DELETE FROM `devices`") {
+			select {
+			case <-tx.Statement.Context.Done():
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}))
+
+	rr := rig.putBack(t, id)
+
+	assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+	assert.Equal(t, []string{"hall"}, rig.names(t))
+	assert.Equal(t, http.StatusOK, rig.call(t, http.MethodGet, "/api/v1/devices", nil).Code, "the gate is open again")
+}
+
+func TestPutBack_ADamagedFileIsTheLastResult(t *testing.T) {
+	rig := newPutBackRig(t, sqliteExportConfig(t), true)
+	addKitchen(t, rig.manager)
+	id := rig.backUp(t, "Monday")
+	require.Equal(t, http.StatusOK, rig.putBack(t, id).Code)
+	require.NoError(t, rig.manager.GetDB().Model(&database.ExportContent{}).Where("export_id = ?", id).
+		Update("content", []byte("not a database")).Error)
+
+	dry := rig.call(t, http.MethodPost, restorePath, map[string]any{"backup_id": id, "dry_run": true})
+	require.Equal(t, http.StatusUnprocessableEntity, dry.Code, dry.Body.String())
+	assert.Equal(t, "applied", rig.lastResult(t)["status"], "a dry run changes no result")
+
+	require.Equal(t, http.StatusUnprocessableEntity, rig.putBack(t, id).Code)
+
+	assert.Equal(t, "failed", rig.lastResult(t)["status"])
+	assert.Equal(t, "This file is damaged or is no backup. Nothing was changed.", rig.lastResult(t)["error"])
+}
+
+// A SQLite database in memory or named by a URI has no file to replace, and takes no live put back.
+func TestPutBack_SQLiteWithoutAFile(t *testing.T) {
+	rig := newPutBackRig(t, sqliteExportConfig(t), true)
+	addKitchen(t, rig.manager)
+	id := rig.backUp(t, "Monday")
+	rig.handler.ImportHandlers.SetRestoreDatabase(provider.DatabaseConfig{Provider: "sqlite", DSN: "file::memory:"})
+
+	rr := rig.putBack(t, id)
+
+	assert.Equal(t, http.StatusNotImplemented, rr.Code, rr.Body.String())
 }
 
 // The copy made first may push old backups out of the list, but not the one that is put back.
@@ -305,10 +398,51 @@ func TestPutBack_ClosedGate(t *testing.T) {
 	rr := rig.call(t, http.MethodGet, "/api/v1/devices", nil)
 	assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
 	assert.Equal(t, "A backup is being put back. Try again in a moment.", errorMessage(t, rr))
-	for _, path := range []string{"/livez", "/healthz", "/readyz", "/version", restorePath} {
+	for _, path := range []string{"/livez", "/healthz", "/readyz", "/version", "/api/v1/version", restorePath} {
 		assert.Equal(t, http.StatusOK, rig.call(t, http.MethodGet, path, nil).Code, path)
 	}
+	testMode := httptest.NewRecorder()
+	SetupTestModeRoutes(rig.handler, logging.GetDefault()).ServeHTTP(testMode, httptest.NewRequest(http.MethodGet, "/api/v1/devices", nil))
+	assert.Equal(t, http.StatusServiceUnavailable, testMode.Code, "the test-mode router holds the gate too")
 	open()
+	assert.Equal(t, http.StatusOK, rig.call(t, http.MethodGet, "/api/v1/devices", nil).Code)
+}
+
+// Other requests beside a put back that is really at work, and not only a gate closed by the test.
+func TestPutBack_WhileOneRuns(t *testing.T) {
+	rig := newPutBackRig(t, sqliteExportConfig(t), true)
+	addKitchen(t, rig.manager)
+	id := rig.backUp(t, "Monday")
+	rig.changeDevices(t)
+	inside, release := make(chan struct{}), make(chan struct{})
+	var once stdsync.Once
+	require.NoError(t, rig.manager.GetDB().Callback().Raw().Before("gorm:raw").Register("test:hold", func(tx *gorm.DB) {
+		if strings.HasPrefix(tx.Statement.SQL.String(), "DELETE FROM `devices`") {
+			once.Do(func() {
+				close(inside)
+				<-release
+			})
+		}
+	}))
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- rig.putBack(t, id) }()
+	select {
+	case <-inside:
+	case rr := <-done:
+		t.Fatalf("the put back ended before it emptied a table: %s", rr.Body.String())
+	}
+
+	assert.Equal(t, http.StatusServiceUnavailable, rig.call(t, http.MethodGet, "/api/v1/devices", nil).Code)
+	second := rig.putBack(t, id)
+	assert.Equal(t, http.StatusConflict, second.Code, second.Body.String())
+	assert.Equal(t, "A backup is already being put back. Nothing was changed.", errorMessage(t, second))
+	status := rig.call(t, http.MethodGet, restorePath, nil)
+	assert.Equal(t, true, answerData(t, status.Body.Bytes())["running"])
+
+	close(release)
+	first := <-done
+	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+	assert.Equal(t, []string{"kitchen"}, rig.names(t))
 	assert.Equal(t, http.StatusOK, rig.call(t, http.MethodGet, "/api/v1/devices", nil).Code)
 }
 

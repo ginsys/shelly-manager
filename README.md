@@ -35,7 +35,8 @@ the newest 50. An SMA, JSON or YAML export leaves a file on the server only with
 `config.output_path`. See [Stored exports](docs/api/API_EXPORT_IMPORT.md#stored-exports).
 
 ### Database Backup (`.sqlite`)
-- **Use Case**: All data of Shelly Manager, passwords included, except the stored export files
+- **Use Case**: All data of Shelly Manager, passwords included. A backup of a PostgreSQL or MySQL
+  database leaves out the stored export files and their entries in the list of exports.
 - **Format**: SQLite database file, made from SQLite, PostgreSQL or MySQL
 - **Compression**: GZIP or ZIP
 - **Best For**: Undoing a change, moving to a SQLite installation

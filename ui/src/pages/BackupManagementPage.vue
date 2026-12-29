@@ -107,7 +107,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, reactive, computed } from 'vue'
+import { onMounted, ref, reactive, computed, watch } from 'vue'
 import { useError } from '@/composables/useError'
 import {
   listBackups,
@@ -428,6 +428,8 @@ function startRestore(backup: BackupItem) {
   // What would be replaced is what a person decides on, so the window says it as it opens.
   if (restoreStatus.value?.live) handlePreviewRestore()
 }
+// A click can come before the status does: the check then starts when the status arrives.
+watch(() => restoreStatus.value?.live, (live) => { if (live && showRestoreModal.value) handlePreviewRestore() })
 
 /**
  * Read the staged restore and the last result. A failed read leaves the last known status: the

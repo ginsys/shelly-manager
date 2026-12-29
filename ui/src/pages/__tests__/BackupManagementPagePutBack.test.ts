@@ -76,7 +76,7 @@ describe('putting a backup back at once', () => {
     expect(text).toContain('1 device here is not in the file')
     expect(text).toContain('4 devices in the file are not here')
     expect(text).toContain(
-      'Everything in Shelly Manager is replaced by what this file holds, except the list of backups and the setup of new devices. Putting it back contacts no device. Timed searches and checks then run as the file has them.',
+      'Everything in Shelly Manager is replaced by what this file holds, except the list of backups and exports with their files, and the setup of new devices. Putting it back contacts no device. Timed searches and checks are then on or off as in the file.',
     )
     expect(text).not.toContain('next starts')
     expect(wrapper.get('.stage-button').text()).toBe('Put back')
@@ -114,7 +114,8 @@ describe('putting a backup back at once', () => {
     wrapper.unmount()
   })
 
-  it.each([undefined, { status: 408 }])('says so when no answer comes (%o)', async (response) => {
+  // A proxy in front of the server can answer for it while the work goes on.
+  it.each([undefined, { status: 408 }, { status: 502 }, { status: 504 }])('says so when no answer comes (%o)', async (response) => {
     putBack = () => Promise.reject(Object.assign(new Error('timeout'), { response }))
     const wrapper = await openWindow()
 
@@ -123,6 +124,22 @@ describe('putting a backup back at once', () => {
     expect(wrapper.get('.restore-modal .form-error').text()).toBe(
       'Error: No answer yet. Reload the page to see the result.',
     )
+    wrapper.unmount()
+  })
+
+  it('checks the file when the status arrives after Restore was pressed', async () => {
+    const answers = vi.mocked(api.get as any).getMockImplementation()
+    let arrive = () => {}
+    vi.mocked(api.get as any).mockImplementation((path: string) =>
+      path === '/import/restore' ? new Promise((done) => (arrive = () => done(answers(path)))) : answers(path),
+    )
+    const wrapper = await openWindow()
+
+    arrive()
+    await flushPromises()
+
+    expect(words(wrapper)).toContain('Devices: 3')
+    expect(wrapper.get('.stage-button').text()).toBe('Put back')
     wrapper.unmount()
   })
 

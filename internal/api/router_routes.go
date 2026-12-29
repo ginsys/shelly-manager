@@ -47,7 +47,7 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 
 	// Version info for the UI, whose client prefixes every call with /api/v1. The root
 	// GET /version stays for health tooling.
-	api.HandleFunc("/version", handler.Version).Methods("GET")
+	api.HandleFunc("/version", handler.Version).Methods("GET").Name(versionRouteName)
 
 	// admin guards a route with the admin key when one is set. A route that does not use it is open
 	// by design or checks the key in its own handler; route_guards_test.go walks the table and

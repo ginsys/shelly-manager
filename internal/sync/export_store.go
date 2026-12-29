@@ -116,8 +116,8 @@ func (e *SyncEngine) ExportAndStore(ctx context.Context, request ExportRequest, 
 	if err != nil {
 		return nil, fmt.Errorf("save the export: %w", err)
 	}
-	if content != nil {
-		if cleanupErr := e.cleanupExports(ctx, request.Spare); cleanupErr != nil {
+	if content != nil && !request.NoCleanup {
+		if cleanupErr := e.CleanupExports(ctx, ""); cleanupErr != nil {
 			e.logger.Warn("Old exports were not cleaned up", "error", cleanupErr)
 		}
 	}
@@ -406,11 +406,11 @@ func (e *SyncEngine) deleteExportRows(ctx context.Context, exportID string) erro
 	return nil
 }
 
-// cleanupExports removes the exports with stored content that are older than keptExportAge or beyond
+// CleanupExports removes the exports with stored content that are older than keptExportAge or beyond
 // the newest keptExports, and content that no record names; it keeps the one that spare names. It
 // reads the ids first and deletes each one in its own transaction, so two servers that clean up hold
 // no lock over a range. It touches no file, and leaves records without content alone.
-func (e *SyncEngine) cleanupExports(ctx context.Context, spare string) error {
+func (e *SyncEngine) CleanupExports(ctx context.Context, spare string) error {
 	db := e.dbManager.GetDB()
 	if db == nil {
 		return nil

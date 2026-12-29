@@ -15,6 +15,8 @@ import (
 // but a SQLite file the routes stay off and answer 501.
 func (ih *ImportHandlers) SetRestoreDatabase(cfg provider.DatabaseConfig) {
 	ih.restoreLive, _ = database.RestoreTarget(cfg)
+	// A SQLite database in memory or named by a URI has no file, and takes no live put back either.
+	ih.onSQLite = cfg.Provider == "sqlite" || cfg.Provider == "sqlite3"
 }
 
 // restoreAvailable answers 501 and returns false when the database is not a SQLite file.
