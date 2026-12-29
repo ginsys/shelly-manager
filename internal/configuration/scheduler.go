@@ -154,6 +154,12 @@ func (s *Scheduler) IsRunning() bool {
 
 // tick handles every schedule that is due at now: it first ends runs another process left running.
 func (s *Scheduler) tick(ctx context.Context, now time.Time) {
+	// A tick that falls while a backup is put back is left to the next poll.
+	leave, ok := s.svc.Gate.Enter()
+	if !ok {
+		return
+	}
+	defer leave()
 	now = now.UTC()
 	begun := s.now() // before any database call, so a wait there counts as elapsed time too
 	s.interruptStaleRuns(now)

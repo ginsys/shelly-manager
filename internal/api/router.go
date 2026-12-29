@@ -46,8 +46,8 @@ const (
 const backupDeadline = 5 * time.Minute
 
 // routeDeadline is the request deadline of the route the request matched, where it has one of its
-// own: only a route that carries one of the names above, set in registerAPIRoutes. Every other route
-// gets the default of the security configuration.
+// own: only a route that carries one of the names above, or restoreRouteName, set where the routes
+// are registered. Every other route gets the default of the security configuration.
 func routeDeadline(r *http.Request) (time.Duration, bool) {
 	route := mux.CurrentRoute(r)
 	if route == nil {
@@ -58,7 +58,7 @@ func routeDeadline(r *http.Request) (time.Duration, bool) {
 		return bulkApplyDeadline, true
 	case configApplyRouteName:
 		return configApplyDeadline, true
-	case backupRouteName, backupDownloadRouteName:
+	case backupRouteName, backupDownloadRouteName, restoreRouteName:
 		return backupDeadline, true
 	}
 	return 0, false
@@ -192,6 +192,9 @@ func protect(protected *mux.Router, handler *Handler, logger *logging.Logger, se
 	// 10. Prometheus HTTP metrics middleware (baseline observability)
 	if handler != nil {
 		protected.Use(httpMetricsMiddleware())
+		// 11. Innermost, inside the timeout: a handler that goes on after its request timed out still
+		// holds the gate. The health routes are not protected, so a closed gate does not fail them.
+		protected.Use(handler.holdGate)
 	}
 }
 

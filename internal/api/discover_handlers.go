@@ -33,7 +33,16 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The search goes on after the answer and writes what it finds, so it holds the gate itself.
+	leave, ok := h.gate.Enter()
+	if !ok {
+		h.writeBusyPutBack(w, r)
+		return
+	}
 	search, err := h.Service.StartDeviceSearch(network, req.Username, req.Password)
+	if search == nil {
+		leave()
+	}
 	if err != nil {
 		h.writeSettingsReadError(w, r, err)
 		return
@@ -55,6 +64,7 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 		h.background.Add(1)
 		go func() {
 			defer h.background.Done()
+			defer leave()
 			h.logger.WithFields(map[string]any{"network": network, "component": "api"}).
 				Info("Starting device discovery")
 			last := search()
@@ -77,7 +87,14 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 // StartDueSearch starts the search that the server runs by itself, where one is due, in the
 // background as DiscoverHandler does.
 func (h *Handler) StartDueSearch() {
+	leave, ok := h.gate.Enter()
+	if !ok {
+		return // a backup is being put back; the next look starts what is due
+	}
 	search, err := h.Service.StartDueSearch()
+	if search == nil {
+		leave()
+	}
 	if err != nil {
 		h.logger.WithFields(map[string]any{"error": err.Error(), "component": "api"}).
 			Warn("The search by itself did not start")
@@ -89,6 +106,7 @@ func (h *Handler) StartDueSearch() {
 	h.background.Add(1)
 	go func() {
 		defer h.background.Done()
+		defer leave()
 		search()
 	}()
 }
@@ -97,7 +115,15 @@ func (h *Handler) StartDueSearch() {
 // background, unless a check or a search already runs. A check reads each device and writes to none.
 // GET /api/v1/discover says how far it is.
 func (h *Handler) CheckDevicesHandler(w http.ResponseWriter, r *http.Request) {
+	leave, ok := h.gate.Enter() // as DiscoverHandler holds it for its search
+	if !ok {
+		h.writeBusyPutBack(w, r)
+		return
+	}
 	check, err := h.Service.StartDeviceCheck()
+	if check == nil {
+		leave()
+	}
 	if err != nil {
 		h.writeSettingsReadError(w, r, err)
 		return
@@ -117,6 +143,7 @@ func (h *Handler) CheckDevicesHandler(w http.ResponseWriter, r *http.Request) {
 		h.background.Add(1)
 		go func() {
 			defer h.background.Done()
+			defer leave()
 			last := check()
 			h.logger.WithFields(map[string]any{
 				"devices": last.Found, "not_read": len(last.Problems), "component": "api",

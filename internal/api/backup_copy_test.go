@@ -63,6 +63,24 @@ func newBackupServerIn(t *testing.T, cfg provider.DatabaseConfig, hideFile bool,
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = manager.Close() })
 
+	engine := backupEngine(t, manager, hideFile, root, logger)
+	exports := NewSyncHandlers(engine, logger)
+	exports.SetExportBaseDir(root)
+	exports.SetAdminAPIKey("admin-test-key")
+	router := mux.NewRouter()
+	exports.AddExportRoutes(router.PathPrefix("/api/v1").Subrouter())
+	admin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Test-Anonymous") == "" {
+			r.Header.Set("Authorization", "Bearer admin-test-key")
+		}
+		router.ServeHTTP(w, r)
+	})
+	return exportServer{Handler: admin, root: root}, manager
+}
+
+// backupEngine is a sync engine with the backup plugin on manager's database.
+func backupEngine(t *testing.T, manager *database.Manager, hideFile bool, root string, logger *logging.Logger) *sync.SyncEngine {
+	t.Helper()
 	var forEngine sync.DatabaseManagerInterface = manager
 	var forPlugin backup.DatabaseManagerInterface = &registry.DatabaseManagerAdapter{Manager: manager}
 	if hideFile {
@@ -77,18 +95,7 @@ func newBackupServerIn(t *testing.T, cfg provider.DatabaseConfig, hideFile bool,
 	require.True(t, ok)
 	plugin.SetDatabaseManager(forPlugin)
 	require.NoError(t, engine.RegisterPlugin(plugin))
-	exports := NewSyncHandlers(engine, logger)
-	exports.SetExportBaseDir(root)
-	exports.SetAdminAPIKey("admin-test-key")
-	router := mux.NewRouter()
-	exports.AddExportRoutes(router.PathPrefix("/api/v1").Subrouter())
-	admin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Test-Anonymous") == "" {
-			r.Header.Set("Authorization", "Bearer admin-test-key")
-		}
-		router.ServeHTTP(w, r)
-	})
-	return exportServer{Handler: admin, root: root}, manager
+	return engine
 }
 
 func addKitchen(t *testing.T, manager *database.Manager) {

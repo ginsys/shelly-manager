@@ -34,7 +34,7 @@ func (ih *ImportHandlers) StageRestore(w http.ResponseWriter, r *http.Request) {
 	if !ih.requireAdmin(w, r) {
 		return
 	}
-	if !ih.restoreAvailable(w, r) {
+	if !ih.putsBackLive() && !ih.restoreAvailable(w, r) {
 		return
 	}
 	rw := apiresp.NewResponseWriter(ih.logger)
@@ -54,6 +54,10 @@ func (ih *ImportHandlers) StageRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if ih.putsBackLive() {
+		ih.putBackNow(w, r, requestBody.BackupID, requestBody.DryRun)
+		return
+	}
 	rec, path, ok := ih.storedBackup(w, r, requestBody.BackupID, "Restore")
 	if !ok {
 		return
@@ -87,6 +91,10 @@ func (ih *ImportHandlers) StageRestore(w http.ResponseWriter, r *http.Request) {
 // GetRestoreStatus reports the staged restore, if any, and what the last start did with one.
 func (ih *ImportHandlers) GetRestoreStatus(w http.ResponseWriter, r *http.Request) {
 	if !ih.requireAdmin(w, r) {
+		return
+	}
+	if ih.putsBackLive() {
+		apiresp.NewResponseWriter(ih.logger).WriteSuccess(w, r, ih.liveStatus())
 		return
 	}
 	if !ih.restoreAvailable(w, r) {

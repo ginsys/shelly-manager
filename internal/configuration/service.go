@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/database/rawtext"
+	"github.com/ginsys/shelly-manager/internal/gate"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 	"github.com/ginsys/shelly-manager/internal/shelly/gen1"
@@ -26,6 +27,8 @@ type Service struct {
 	templateEngine   *TemplateEngine
 	driftNotifier    func(ctx context.Context, deviceID uint, deviceName string, differenceCount int)
 	ConfigurationSvc *ConfigurationService
+	// Gate is held by a tick of the drift scheduler; nil holds nothing. Set it before Start.
+	Gate *gate.Gate
 }
 
 // Models lists this package's tables that only it names. The database upgrade creates them: a

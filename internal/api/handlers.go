@@ -22,6 +22,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/gate"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/metrics"
 	"github.com/ginsys/shelly-manager/internal/notification"
@@ -69,6 +70,8 @@ type Handler struct {
 	background sync.WaitGroup
 	// registryPurgedAt is when the provisioner registry purge last started, in Unix nanoseconds.
 	registryPurgedAt atomic.Int64
+	// gate is held by every request and background job while it uses the database.
+	gate *gate.Gate
 }
 
 // WaitBackground blocks until the background work that handlers started has finished. Call it
@@ -84,8 +87,11 @@ func NewHandler(db database.DatabaseInterface, svc *service.ShellyService, notif
 func NewHandlerWithLogger(db database.DatabaseInterface, svc *service.ShellyService, notificationHandler *notification.Handler, metricsHandler *metrics.Handler, logger *logging.Logger) *Handler {
 	// Create configuration service
 	configService := configuration.NewService(db.GetDB(), logger)
+	// The drift scheduler holds the same gate as the requests.
+	configService.Gate = &gate.Gate{}
 
 	return &Handler{
+		gate:                configService.Gate,
 		DB:                  db,
 		Service:             svc,
 		NotificationHandler: notificationHandler,
