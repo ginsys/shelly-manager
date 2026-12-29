@@ -58,7 +58,7 @@ func routeDeadline(r *http.Request) (time.Duration, bool) {
 		return bulkApplyDeadline, true
 	case configApplyRouteName:
 		return configApplyDeadline, true
-	case backupRouteName, backupDownloadRouteName, restoreRouteName:
+	case backupRouteName, backupDownloadRouteName, restoreRouteName, restorePreviewRouteName:
 		return backupDeadline, true
 	}
 	return 0, false
@@ -299,6 +299,7 @@ func SetupTestModeRoutes(handler *Handler, logger *logging.Logger) *mux.Router {
 	api.Use(testModeCORSMiddleware(logger))     // Minimal CORS for browser tests
 
 	if handler != nil {
+		api.Use(handler.holdGate)
 		registerAPIRoutes(api, handler)
 	}
 

@@ -443,7 +443,7 @@ func TestExportStoreProviders_ConcurrentCleanup(t *testing.T) {
 					for i := range 30 {
 						_, err := engine.ExportAndStore(context.Background(), writerRequest(""), "test")
 						assert.NoError(t, err, fmt.Sprintf("export %d", i))
-						assert.NoError(t, engine.cleanupExports(context.Background(), ""), "cleanup %d", i)
+						assert.NoError(t, engine.CleanupExports(context.Background(), ""), "cleanup %d", i)
 					}
 				})
 			}

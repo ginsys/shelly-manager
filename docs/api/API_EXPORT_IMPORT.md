@@ -34,7 +34,7 @@ This document describes the Export/Import endpoints, request/response schemas an
 - History item: `GET /api/v1/export/history/{export_id}`
 - Statistics: `GET /api/v1/export/statistics`. They count the history records that are there now, so
   an export that was deleted or cleaned up is no longer counted.
-- Backup export: `POST /api/v1/export/backup`. `format` can be left out, and `sqlite` is used then. With PostgreSQL or MySQL the server copies the database into a SQLite file, keeps it in the database and ignores `output_path`. That copy holds all data except the stored export files.
+- Backup export: `POST /api/v1/export/backup`. `format` can be left out, and `sqlite` is used then. With PostgreSQL or MySQL the server copies the database into a SQLite file, keeps it in the database and ignores `output_path`. That copy holds all data except the stored export files and their entries in the export history.
 - Backup download: `GET /api/v1/export/backup/{id}/download`
 - GitOps export: `POST /api/v1/export/gitops`. `config.output_path` is a directory below the export directory (see Safe Downloads; default `gitops`; the export directory itself is refused) and must be a new or empty directory, or one an earlier GitOps export wrote. Such a directory holds a `.shelly-manager-gitops` marker file, or the `export-summary.yaml` file that earlier versions wrote, as a regular file; an export replaces every file in it, so files you add there are removed by the next export. A `.git` at the top of the directory is the exception: the export leaves it in place, so you can keep the directory in git (run `git init` after the first export). Any other non-empty directory answers `400` and is left untouched. Group and device type names become one directory name each: lower case, with `/`, `\`, spaces and a few other characters replaced. `config.include_common` and `config.include_templates` default to `true` when left out, in the export and in the preview; send `false` to leave the common file or the templates out. A value that is not a boolean answers `400`.
 - GitOps download: `GET /api/v1/export/gitops/{id}/download` answers the zip stored with the export (see Stored exports). For an export without stored content it streams a zip of the export directory on this server (`application/zip`, file name `<directory name>.zip`, files by their relative paths, built as it is sent). It zips only a directory that still holds the `.shelly-manager-gitops` marker file as a regular file, and answers `403` for any other; the marker and a top-level `.git` are left out of the archive, stored or streamed. A symlink inside the tree is skipped, never followed, and a path outside the export base directory answers `403`. Files someone added to the directory after the export are in the archive too. A failure before the first byte answers `500`. A failure after it (a file that vanishes or becomes unreadable, or the request deadline passing mid-transfer) cuts the connection without the end of the stream, so the client sees a failed transfer and never a complete-looking archive.
@@ -173,7 +173,8 @@ POST /api/v1/export/preview
   `changes`, `warnings` or `metadata` (those are in the answer to the import only), only the first
   error, and the time the record was saved as `created_at`. An id with no record answers `404`.
 - Check a stored backup: `POST /api/v1/import/restore-preview` with `{"backup_id": "<export id>"}`.
-  It takes no path: the file is the one the export history records for that id, and it must
+  With PostgreSQL or MySQL it opens the copy that the database keeps and compares it, see below.
+  With SQLite it works on a file. It takes no path: the file is the one the export history records for that id, and it must
   be a regular file named like a backup inside the export directory. The answer says whether
   the file is present and can be opened, with its size and record count. It checks nothing
   of the file's contents and restores nothing. An empty file, or one the server cannot open,
@@ -198,12 +199,15 @@ POST /api/v1/export/preview
   `501`.
 - Restore with PostgreSQL or MySQL: the same `POST` puts the stored backup back at once, while the
   server runs. It first keeps a new backup of what is there, then replaces every table in one
-  transaction, except the list of backups and stored exports and the setup of new devices, and
-  answers `200` with `{"backup_id", "applies": "now", "kept_as"}`. With `dry_run` it only opens the
+  transaction, except the export history with its stored files, the setup of new devices and the
+  server's own records, and answers `200` with `{"backup_id", "applies": "now", "kept_as"}`. With `dry_run` it only opens the
   file. It refuses with a sentence in the error: a file that is damaged or from a newer version
-  (`422`), another server on the database, a running setup of new devices, work that does not end
-  within 10 seconds, a second restore (`409`), a copy that cannot be made (`500`), or a row the
-  database does not take (`422`). Other requests answer `503` while it runs. `GET` answers
+  (`422`), another server on the database, a server that is not listed there itself, a running setup
+  of new devices, work that does not end within 10 seconds, a second restore (`409`), a copy that
+  cannot be made (`500`), or a row the database does not take (`422`, and the new backup is removed
+  again). Any other error while the tables are replaced answers `500`: it is then not known whether
+  the backup was put back, and the new backup stays. Older stored exports are removed only after a
+  restore that succeeded. Other requests, but for the version, answer `503` while it runs. `GET` answers
   `{"applies": "now", "running", "pending": null, "last_result"}`; the server that did the restore
   holds `last_result` until it stops. `DELETE` answers `501`. The check above also answers
   `content`: the devices and templates in the file, and how the devices differ from those there now.
@@ -321,7 +325,7 @@ The Backup plugin takes a database snapshot via the active DB provider.
     file the DSN names: a `file:` prefix and a `?` query are not part of the path.
   - The database has one connection, so every other query waits until the snapshot is written.
     For a small database that is seconds.
-- Backup directory (SQLite only; with PostgreSQL or MySQL the backup is kept in the database): a backup is written only inside one directory. That is the export directory (`sync.export_base_dir`, else `export.output_directory`) when one of them is set, and `./data/backups` (relative to the working directory) when neither is. `config.output_path` is optional; empty means that directory. A relative `output_path` joins under the export directory when one is set, and is relative to the working directory when it is not. An `output_path` that is not inside the backup directory answers `400` with the directory in the reason, and the requested path is not created. The check follows symbolic links before the write: a path whose deepest existing part leads out of the backup directory through a link is refused. The backup directory itself is created if it is missing, before the path is checked, so a refused request can still leave an empty backup directory. The backup file is written through the opened backup directory, which refuses a link swapped in between the check and the write. The result's `output_path` is an absolute path. A backup is downloaded from that same directory, and the restore routes open backups only there. To keep backups elsewhere, set `sync.export_base_dir`.
+- Backup directory (SQLite only; with PostgreSQL or MySQL the backup is kept in the database): a backup is written only inside one directory. That is the export directory (`sync.export_base_dir`, else `export.output_directory`) when one of them is set, and `./data/backups` (relative to the working directory) when neither is. `config.output_path` is optional; empty means that directory. A relative `output_path` joins under the export directory when one is set, and is relative to the working directory when it is not. An `output_path` that is not inside the backup directory answers `400` with the directory in the reason, and the requested path is not created. The check follows symbolic links before the write: a path whose deepest existing part leads out of the backup directory through a link is refused. The backup directory itself is created if it is missing, before the path is checked, so a refused request can still leave an empty backup directory. The backup file is written through the opened backup directory, which refuses a link swapped in between the check and the write. The result's `output_path` is an absolute path. A backup is downloaded from that same directory, and the restore routes open backups only there. With PostgreSQL or MySQL the server writes the copy to a temporary folder in the export directory before it stores it, so that directory must be writable there too. To keep backups elsewhere, set `sync.export_base_dir`.
 
 Request example (SQLite):
 

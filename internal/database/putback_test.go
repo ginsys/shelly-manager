@@ -3,8 +3,11 @@ package database
 import (
 	"compress/gzip"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,6 +20,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
+	"github.com/ginsys/shelly-manager/internal/notification"
 )
 
 // backupFileOf writes what db holds to a backup file, as the backup plugin does.
@@ -77,16 +81,22 @@ func TestPutBack_EveryTableAndColumn(t *testing.T) {
 			live := openServer(t, target.open(t)).GetDB()
 			seed(t, live)
 			changeSeeded(t, live)
-			before, wanted := everyTable(t, live), everyTable(t, file)
-
-			require.NoError(t, PutBack(context.Background(), live, file))
-
-			after := everyTable(t, live)
 			// Named here and not asked of keptOnPutBack, which is what is under test.
 			kept := map[string]bool{
 				"export_histories": true, "export_contents": true, "websocket_keys": true, "provisioner_agents": true,
 				"provisioning_tasks": true, "provisioning_sessions": true, "provisioning_session_devices": true,
 			}
+			// Every table that is put back differs from the file's, so that a skipped one cannot pass.
+			for _, model := range slices.Backward(baseModels()) {
+				if table, _ := tableContent(t, live, model); !kept[table] && table != "devices" {
+					require.NoError(t, live.Exec("DELETE FROM "+table).Error, table)
+				}
+			}
+			before, wanted := everyTable(t, live), everyTable(t, file)
+
+			require.NoError(t, PutBack(context.Background(), live, file))
+
+			after := everyTable(t, live)
 			found := 0
 			for _, model := range baseModels() {
 				table, _ := tableContent(t, live, model)
@@ -94,6 +104,7 @@ func TestPutBack_EveryTableAndColumn(t *testing.T) {
 					found++
 					assert.Equal(t, before[table], after[table], "kept: %s", table)
 				} else {
+					assert.NotEqual(t, wanted[table], before[table], "a difference to see: %s", table)
 					assert.Equal(t, wanted[table], after[table], "put back: %s", table)
 				}
 			}
@@ -194,6 +205,62 @@ func TestPutBack_ATextThatDoesNotFit(t *testing.T) {
 			var refused *RefusedRowError
 			require.ErrorAs(t, err, &refused)
 			assert.Equal(t, "config_templates", refused.Table)
+		})
+	}
+}
+
+// In two of pgx's modes a value's type comes from its Go type, and a JSON text given as bytes would
+// be stored as the hex of a bytea.
+func TestPutBack_PostgreSQLTextModes(t *testing.T) {
+	for _, target := range copySources() {
+		if target.name != "postgresql" {
+			continue
+		}
+		for _, mode := range []string{"exec", "simple_protocol"} {
+			t.Run(mode, func(t *testing.T) {
+				from := openServer(t, sqliteConfig(t)).GetDB()
+				require.NoError(t, from.Create(&notification.NotificationChannel{Name: "made", Type: "webhook", Config: json.RawMessage(`{"a":1}`)}).Error)
+				file := openBackup(t, backupFileOf(t, from))
+				cfg := target.open(t)
+				options := map[string]string{"default_query_exec_mode": mode}
+				for key, value := range cfg.Options {
+					options[key] = value
+				}
+				cfg.Options = options
+				live := openServer(t, cfg).GetDB()
+
+				require.NoError(t, PutBack(context.Background(), live, file))
+
+				var text string
+				require.NoError(t, live.Raw("SELECT config FROM notification_channels WHERE name = 'made'").Row().Scan(&text))
+				assert.Equal(t, `{"a":1}`, text)
+			})
+		}
+	}
+}
+
+// A connection that keeps the strict setting refuses later writes that the server's setting takes.
+func TestPutBack_ASettingThatIsNotPutBack(t *testing.T) {
+	for _, target := range copySources() {
+		if target.name != "mysql" {
+			continue
+		}
+		t.Run(target.name, func(t *testing.T) {
+			from := openServer(t, sqliteConfig(t)).GetDB()
+			file := openBackup(t, backupFileOf(t, from))
+			live := openServer(t, target.open(t)).GetDB()
+			sets := 0
+			failed := errors.New("made to fail")
+			require.NoError(t, live.Callback().Raw().Before("gorm:raw").Register("test:mode", func(tx *gorm.DB) {
+				if strings.HasPrefix(tx.Statement.SQL.String(), "SET SESSION sql_mode") {
+					if sets++; sets == 2 {
+						_ = tx.AddError(failed)
+					}
+				}
+			}))
+
+			assert.Error(t, PutBack(context.Background(), live, file))
+			assert.Equal(t, 2, sets)
 		})
 	}
 }

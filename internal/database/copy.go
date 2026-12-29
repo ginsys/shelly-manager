@@ -142,7 +142,12 @@ func copyTable(from, to *gorm.DB, model any, nullForZero map[string]bool) error 
 			return fmt.Errorf("read %s: %w", table, err)
 		}
 		for i, name := range names {
-			values[i] = asSQLiteStores(statement.Schema.FieldsByDBName[name], values[i])
+			field := statement.Schema.FieldsByDBName[name]
+			values[i] = asSQLiteStores(field, values[i])
+			// In two of pgx's modes a value's type comes from its Go type: bytes would be stored as hex.
+			if text, ok := values[i].([]byte); ok && to.Name() == "postgres" && field.TagSettings["SERIALIZER"] == "rawtext" {
+				values[i] = string(text)
+			}
 			if at, ok := values[i].(time.Time); ok && at.IsZero() && nullForZero[name] {
 				values[i] = nil
 			}

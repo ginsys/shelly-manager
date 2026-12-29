@@ -445,7 +445,8 @@ export async function putBack(backupId: string): Promise<string> {
     )
     return res.data.data?.kept_as ?? ''
   } catch (e: any) {
-    if (!e?.response || e.response.status === 408) throw new Error('No answer yet. Reload the page to see the result.')
+    // A 502 or 504 is a proxy's answer, and the server may still be at work.
+    if (!e?.response || [408, 502, 504].includes(e.response.status)) throw new Error('No answer yet. Reload the page to see the result.')
     throw await restoreFailure(e, 'Putting the backup back failed')
   }
 }

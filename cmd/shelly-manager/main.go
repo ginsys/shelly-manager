@@ -414,7 +414,7 @@ func startServer() {
 		importHandlers.SetRestoreDatabase(cfg.GetDatabaseConfig())
 	}
 	// The clients of devices are built from rows that a restore replaces.
-	importHandlers.SetPutBack(dbManager.GetDB(), apiHandler.Gate(), func() { shellyService.ClearClientCache("") })
+	importHandlers.SetPutBack(dbManager, apiHandler.Gate(), func() { shellyService.ClearClientCache("") })
 	apiHandler.ImportHandlers = importHandlers
 	// Protect the export, import and metrics endpoints with the one admin key
 	apiHandler.ShareAdminKey()
