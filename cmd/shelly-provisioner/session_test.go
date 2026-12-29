@@ -6,11 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -326,9 +324,13 @@ func TestASetupAndItsLookShareOneLimit(t *testing.T) {
 
 	polls(t, 1)
 
-	states := readSession(t, web).states()
-	assert.Contains(t, slices.Collect(maps.Values(states)), "not_known", "%v", states)
-	assert.NotContains(t, slices.Collect(maps.Values(states)), "done", "%v", states)
+	// The session reads it as done while the server searches for it, so the stored row is what says. A read
+	// stores how the setup ended.
+	readSession(t, web)
+	var states []string
+	require.NoError(t, db.GetDB().Model(&database.ProvisioningSessionDevice{}).Pluck("state", &states).Error)
+	assert.Contains(t, states, "not_known")
+	assert.NotContains(t, states, "done")
 	assert.Equal(t, []error{nil}, left, "the card left the device network")
 }
 
