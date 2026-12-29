@@ -184,8 +184,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
 ## 4. Components, stores and utilities
 
-- **Components** (`ui/src/components`): the directories `backup/`, `bulk/` (the bulk dialog and its apply
-  form), `charts/`, `config/`, `devices/`, `gitops/`, `provisioning/` and `shared/`, and the
+- **Components** (`ui/src/components`): the directories `backup/`, `bulk/` (the bulk dialog), `charts/`, `config/`, `devices/`, `gitops/`, `provisioning/` and `shared/`, and the
   top-level files `DataTable`, `FilterBar`, `PaginationBar`, `ExportPreviewForm`, `ImportPreviewForm`
   and `GitOpsConfigForm`.
 - **Stores** (`ui/src/stores`): devices, deviceConfigNew, drift, export, import, metrics,

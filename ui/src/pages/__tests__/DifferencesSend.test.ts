@@ -141,6 +141,18 @@ describe('the devices ticked on the Devices page', () => {
     expect(at(again, 'differences-nothing').exists()).toBe(false)
   })
 
+  it('drops the line once something is sent, for the list can change with the send', async () => {
+    handOver([picked(1, 'Lamp 1'), picked(7, 'Porch')])
+    const page = await show([device(1)])
+    expect(at(page, 'differences-nothing').exists()).toBe(true)
+
+    await at(page, 'send-open').trigger('click')
+    await at(page, 'send-confirm-send').trigger('click')
+    await flushPromises()
+
+    expect(at(page, 'differences-nothing').exists()).toBe(false)
+  })
+
   it('does not name a device that its send took off the list', async () => {
     handOver([picked(1, 'Lamp 1')])
     const page = await show([device(1)])

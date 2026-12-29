@@ -132,6 +132,7 @@ function send() {
   reloadFailed.value = false
   // Nothing stays ticked, so that a second press never sends again to a device a person forgot.
   selected.value = []
+  nothing.value = ''
   void run.start(devices)
 }
 

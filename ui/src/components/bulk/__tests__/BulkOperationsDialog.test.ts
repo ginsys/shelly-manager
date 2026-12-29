@@ -4,7 +4,7 @@ import BulkOperationsDialog from '../BulkOperationsDialog.vue'
 import { bulkImport, bulkDriftDetectEnhanced, bulkDownload } from '@/api/bulk'
 import { takeHandedOver } from '@/components/devices/handOver'
 
-const push = vi.hoisted(() => vi.fn())
+const push = vi.hoisted(() => vi.fn(() => Promise.resolve<unknown>(undefined)))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 
 vi.mock('@/api/bulk', async (importOriginal) => {
@@ -89,6 +89,19 @@ describe('BulkOperationsDialog', () => {
     expect(push).toHaveBeenCalledWith({ name: 'device-differences' })
     expect(wrapper.emitted('close')).toHaveLength(1)
     expect([bulkImport, bulkDriftDetectEnhanced, bulkDownload].map((call) => vi.mocked(call).mock.calls.length)).toEqual([0, 0, 0])
+  })
+
+  it.each([
+    ['is cancelled', () => Promise.resolve<unknown>(new Error('Navigation cancelled'))],
+    ['fails to load', () => Promise.reject(new Error('Failed to fetch dynamically imported module'))],
+  ])('keeps no devices for a later visit when the way to that page %s', async (_, arrive) => {
+    push.mockImplementationOnce(arrive)
+    const wrapper = open()
+
+    await byId(wrapper, 'bulk-op-send').trigger('click')
+    await flushPromises()
+
+    expect(takeHandedOver()).toEqual([])
   })
 
   it('names that card as the way to write, in the import form', async () => {

@@ -419,6 +419,7 @@ const showBreadcrumb = computed(() => {
 .breadcrumb-container.narrow {
   max-width: 1200px;
   margin: 0 auto;
+  box-sizing: border-box;
 }
 
 /* Responsive Design */
