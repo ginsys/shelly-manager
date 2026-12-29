@@ -60,11 +60,15 @@ export function sendAnswered(result: ConfigApplyData, saved: boolean, next = LOO
   return { kind: 'failed', text, lines, warnings: besides(warnings) }
 }
 
+// The server says the device gave no answer before the first write, so nothing was sent to it.
+export const deviceSilent = (error: any): boolean => error?.response?.data?.error?.details === 'no_answer'
+
 export function sendFailed(error: any, saved: boolean, next = LOOK): SendEnd {
   const status = error?.response?.status
-  const reason = String(error?.response?.data?.error?.message ||
+  const silent = deviceSilent(error)
+  const reason = silent ? 'the device did not answer' : String(error?.response?.data?.error?.message ||
     (error?.isAxiosError && !error.response ? 'no answer came back' : error?.message) || 'unknown error').replace(/\.$/, '')
-  return NOT_SENT.includes(status)
+  return silent || NOT_SENT.includes(status)
     ? { kind: 'failed', text: `${saidSaved(saved)}Not sent to the device: ${reason}.`, lines: [], warnings: [] }
     : { kind: 'unconfirmed', text: notKnown(reason, saved, next), lines: [], warnings: [] }
 }

@@ -203,6 +203,10 @@ describe('the run', () => {
     expect(off(page, 'tick-1')).toBe(false)
     expect(ticked(page, 'tick-1')).toBe(false)
     expect(notice.value).toBeNull()
+
+    // The run is over, so Send works again.
+    await send(page, 2)
+    expect(asked()).toEqual([1, 3, 2])
   })
 
   it('gives each device its own words, and a refusal or silence stops nothing', async () => {
@@ -218,7 +222,7 @@ describe('the run', () => {
     expect(row(page, 1)).toContain('Reading it again failed: no answer from the device')
     expect(row(page, 2)).toContain(
       'Not known whether the device took it: no answer came back. Check it on the Settings tab of the device.')
-    // There is no table on this page to look at.
+    // The list on this page is not the table of one device, so the row does not send a person to it.
     expect(row(page, 2)).not.toContain('look at the table')
     expect(row(page, 3)).toContain(SENT)
     expect(asked()).toEqual([1, 2, 3])
@@ -246,13 +250,70 @@ describe('the run', () => {
     expect(text(page, 'send-reload-failed')).toBe('The list could not be loaded again. Reload the page to see it.')
   })
 
-  it('leaves out a device that is being read or sent to', async () => {
+  it.each([
+    ['sent to', () => applyStarted(1, null)],
+    ['read', () => settingsReads.value.set(1, { busy: true, text: '' })],
+  ])('leaves out, and does not count, a device that is being %s', async (_, busy) => {
     const page = await show([device(1), device(2)])
-    applyStarted(1, null)
+    busy()
     await send(page, 1, 2)
 
     expect(row(page, 1)).toContain('Not sent: the device is being read or sent to.')
     expect(asked()).toEqual([2])
+    expect(text(page, 'send-heading')).toBe('Send finished: 1 of 2')
+  })
+
+  it('says that a silent device got nothing, and does not read it', async () => {
+    vi.mocked(applyDeviceConfigNew).mockRejectedValueOnce({ isAxiosError: true, response: { status: 504,
+      data: { error: { message: 'The device did not answer. Nothing was sent to it.', details: 'no_answer' } } } })
+    const page = await show([device(1), device(2)])
+    await send(page, 1, 2)
+
+    expect(at(page, 'send-row-1').text()).toContain('Not sent to the device: the device did not answer.')
+    expect(row(page, 1)).not.toContain('Not known')
+    expect(vi.mocked(readDeviceSettings).mock.calls.map(([id]) => id)).toEqual([2])
+    expect(afterApply.value.get(1)).toBeUndefined()
+    expect(text(page, 'send-heading')).toBe('Send finished: 2 of 2')
+  })
+
+  it('stays busy until the list is loaded again', async () => {
+    const reload = deferred<ReturnType<typeof answer>>()
+    const page = await show([device(1), device(2)])
+    vi.mocked(getDeviceDifferences).mockReturnValue(reload.promise)
+    await send(page, 1)
+
+    expect(off(page, 'tick-1')).toBe(true)
+    reload.resolve(answer([device(1), device(2)]))
+    await flushPromises()
+    expect(off(page, 'tick-1')).toBe(false)
+  })
+
+  it.each([
+    ['had nothing to write', sent({ applied_count: 0 }), false,
+      '0 of 1 sent and matching. Lamp 1: Nothing was written to the device'],
+    ['could not be read again', sent(), true,
+      `1 of 1 sent and matching. Lamp 1: ${SENT} Reading it again failed: too slow`],
+  ])('reports a device that %s after the page is left', async (_, result, unread, message) => {
+    const first = deferred<ConfigApplyData>()
+    vi.mocked(applyDeviceConfigNew).mockReturnValueOnce(first.promise)
+    if (unread) vi.mocked(readDeviceSettings).mockRejectedValue(refused(408, 'too slow'))
+    const page = await show([device(1)])
+    await send(page, 1)
+    page.unmount()
+    first.resolve(result)
+    await flushPromises()
+
+    expect(notice.value?.message).toContain(message)
+  })
+
+  it('keeps the note of an earlier failed reading when the server refuses a send', async () => {
+    const earlier = { busy: false, note: 'Read before the last send. Reading it again failed: no answer' }
+    afterApply.value.set(1, { ...earlier })
+    vi.mocked(applyDeviceConfigNew).mockRejectedValue(refused(429, 'Rate limit exceeded'))
+    const page = await show([device(1)])
+    await send(page, 1)
+
+    expect(afterApply.value.get(1)).toEqual(earlier)
   })
 
   it('starts no further device after Stop', async () => {
@@ -281,7 +342,7 @@ describe('the run', () => {
     await flushPromises()
 
     expect(asked()).toEqual([1])
-    expect(notice.value?.message).toBe(`1 of 2 sent. Lamp 2: ${STOPPED}`)
+    expect(notice.value?.message).toBe(`1 of 2 sent and matching. Lamp 2: ${STOPPED}`)
   })
 
   it.each([
@@ -296,7 +357,8 @@ describe('the run', () => {
     expect(row(page, 1)).toContain(`Not sent to the device: ${message}.`)
     expect(row(page, 2)).toContain(rest)
     expect(row(page, 3)).toContain(rest)
-    expect(text(page, 'send-heading')).toBe('Send stopped: 1 of 3')
+    // The refused request never reached the device.
+    expect(text(page, 'send-heading')).toBe('Send stopped: 0 of 3')
     expect(readDeviceSettings).not.toHaveBeenCalled()
   })
 

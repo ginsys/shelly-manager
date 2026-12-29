@@ -3158,8 +3158,10 @@ paths:
                 $ref: '#/components/schemas/APIResponse'
         '504':
           description: >-
-            The time ran out after the writes had begun and it is not known whether the device
-            took the settings (REQUEST_TIMEOUT). The device stays pending; read it again.
+            One of two, told apart by the code. REQUEST_TIMEOUT: the time ran out after the
+            writes had begun and it is not known whether the device took the settings; it stays
+            pending, so read it again. DEVICE_UNREACHABLE with details no_answer: the device did
+            not answer before the first write, so nothing was sent to it.
           content:
             application/json:
               schema:

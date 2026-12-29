@@ -54,7 +54,7 @@ const LongestRequestDeadline = 5 * time.Minute
 const (
 	bulkApplyApplied     = "applied"     // written and read back equal
 	bulkApplyPending     = "pending"     // written and read back, but not marked applied
-	bulkApplyUnconfirmed = "unconfirmed" // written; the device stopped answering after a network change
+	bulkApplyUnconfirmed = "unconfirmed" // sent; the device stopped answering after a network change
 	bulkApplyRefused     = "refused"     // nothing was written to the device
 	bulkApplyFailed      = "failed"      // the call did not end in a recorded, verified write
 	bulkApplySkipped     = "skipped"     // not contacted

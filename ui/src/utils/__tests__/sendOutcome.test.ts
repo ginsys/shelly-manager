@@ -35,6 +35,13 @@ const NOT_SENT = [400, 401, 403, 404, 422, 429, 501]
 const UNKNOWN = [409, 500, 502, 504]
 
 describe('what came of a send (ginsys/shelly-manager#1067)', () => {
+  it('says nothing was sent to a device that did not answer before the first write, after a save too', () => {
+    const silent = { response: { status: 504, data: { error: { message: 'x', details: 'no_answer' } } } }
+
+    expect(sendFailed(silent, true)).toEqual(
+      { kind: 'failed', text: 'Saved here. Not sent to the device: the device did not answer.', lines: [], warnings: [] })
+  })
+
   it.each(ANSWERED.flatMap((row) => [false, true].map((saved) => ({ ...row, saved }))))('answered: $end, after a save: $saved', (row) => {
     const end = sendAnswered({
       success: row.success, unconfirmed: row.unconfirmed, applied_count: row.applied, failed_count: row.failed,
