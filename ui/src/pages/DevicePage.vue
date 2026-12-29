@@ -46,21 +46,22 @@
         <div class="card" data-testid="this-device">
           <h2>This device</h2>
           <dl>
-            <dt>Name</dt>
-            <dd>
-              <!-- Keyed by device: a name typed for one device is never saved to another. -->
-              <DeviceNameField
-                v-if="d.id"
-                :key="d.id"
-                :device="d"
-                :shown="tab === 'overview'"
-                :saved="nameSaved"
-                :reload="fetchDevice"
-                :page-error="setActionError"
-              />
-              <span v-else>-</span>
+            <!-- Keyed by device: a text typed for one device is never saved to another. -->
+            <DeviceNameField
+              v-if="d.id"
+              :key="d.id"
+              :device="d"
+              :shown="tab === 'overview'"
+              :saved="nameSaved"
+              :reload="fetchDevice"
+              :page-error="setActionError"
+            >
               <div v-if="otherName" class="hint">The name stored on the device is {{ otherName }}.</div>
-            </dd>
+            </DeviceNameField>
+            <template v-else>
+              <dt>Name</dt>
+              <dd>-</dd>
+            </template>
             <dt>Model</dt>
             <dd>{{ d.type || '-' }} {{ generationName(d.settings) }}</dd>
             <dt>Address</dt>
@@ -301,7 +302,7 @@ async function fetchDevice() {
 
 // What a save stored shows at once: the read that follows may fail.
 function nameSaved(saved: Device) {
-  d.value = { ...d.value, name: saved.name, updated_at: saved.updated_at }
+  d.value = { ...d.value, name: saved.name, description: saved.description, updated_at: saved.updated_at }
 }
 
 const schema = ref<ConfigSchema | null>(null)
@@ -622,8 +623,9 @@ onUnmounted(() => {
 .head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .head h2 { margin: 0; }
 dl { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: 10px 16px; margin: 0; align-items: baseline; }
-dt { color: #64748b; font-size: 13px; }
-dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* Also the rows that a component adds to a list. */
+dl :deep(dt) { color: #64748b; font-size: 13px; }
+dl :deep(dd) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .hint { color: #64748b; font-size: 13px; font-weight: 400; }
 .state { padding: 16px; text-align: center; color: #64748b; }
 .error { color: #b91c1c; }

@@ -218,6 +218,9 @@ pair the wrong values. A bare `[REDACTED]` list entry with no stored text value
 at its position is removed from the list. A new record is written without the key. The result
 warns with the number of redacted values.
 
+An archive holds no device description and no host name: a replaced record keeps its own, and a new record starts
+without them.
+
 The import does not restore the network settings, plugin configurations or
 system settings of the archive, and `backup_before` is not supported. Both
 produce a warning, so a partial restore is never reported as a complete one.

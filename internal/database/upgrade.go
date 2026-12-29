@@ -82,7 +82,25 @@ var upgradeSteps = func() []upgradeStep {
 			"provisioning_session_devices.join_since", "provisioning_session_devices.claim",
 			"provisioning_session_devices.claimed_at", "provisioning_session_devices.device_id",
 		}},
+		// needs stays 0: an older server leaves the columns alone, and each has a default.
+		{number: 14, name: "host name and description", run: createHostnameColumns, adds: []string{
+			"devices.hostname", "devices.first_hostname", "devices.search_name", "devices.description",
+		}},
 	}
+}
+
+// createHostnameColumns is step 14: the host name of a device and the description that a person
+// types. A device from before the step has no mark of a search, so it keeps its name.
+func createHostnameColumns(db *gorm.DB, _ *logging.Logger) error {
+	for _, field := range []string{"Hostname", "FirstHostname", "SearchName", "Description"} {
+		if db.Migrator().HasColumn(&Device{}, field) {
+			continue
+		}
+		if err := db.Migrator().AddColumn(&Device{}, field); err != nil {
+			return provider.SealOperationError(err)
+		}
+	}
+	return nil
 }
 
 // createSearchSchedule is step 11: the row of the search that the server starts by itself. It is on

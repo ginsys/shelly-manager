@@ -47,6 +47,16 @@ type Device struct {
 	// says nothing about what the device holds, and nil means that no reading counts. It is
 	// read-only here, as PendingReboot is, and is not part of the API or an export.
 	SettingsSentAt *time.Time `json:"-" gorm:"->"`
+
+	// Hostname is the host name of the last reading that held one, and FirstHostname the first one.
+	// SearchName is the name a search gave the device: the first host name takes its place where the
+	// name is still that one. A save of the row writes none of the three, so a row read earlier
+	// brings none back.
+	Hostname      string `json:"hostname" gorm:"size:255;not null;default:'';->"`
+	FirstHostname string `json:"-" gorm:"size:255;not null;default:'';->"`
+	SearchName    string `json:"-" gorm:"size:255;not null;default:'';<-:create"`
+	// Description is what a person typed. The device never gets it.
+	Description string `json:"description" gorm:"size:500;not null;default:''"`
 }
 
 // BeforeSave writes the MAC address in its stored form (devices_mac.go). It also
@@ -91,6 +101,8 @@ type DiscoveryUpdate struct {
 	Firmware string
 	Status   string
 	LastSeen time.Time
+	// NamedBySearch says that nobody typed the name of a device that this discovery creates.
+	NamedBySearch bool
 }
 
 // ExportHistory stores audit records for export operations

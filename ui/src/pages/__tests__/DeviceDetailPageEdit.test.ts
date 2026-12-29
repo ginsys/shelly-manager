@@ -71,9 +71,12 @@ const fieldError = ({ wrapper }: Page) => wrapper.get('[data-testid="this-device
 // A mounted page keeps a refresh timer, which must not call into a later test.
 enableAutoUnmount(afterEach)
 
-// ginsys/shelly-manager#1063, ginsys/shelly-manager#1066: only the name is the manager's own, so it is all the
-// Overview changes, in its own place.
-describe('the name on the device page', () => {
+// ginsys/shelly-manager#1063, ginsys/shelly-manager#1066, ginsys/shelly-manager#1127: the name and the
+// description are the manager's own, so they are all the Overview changes, in their own place.
+describe('the name and the description on the device page', () => {
+  const area = (page: Page) => page.wrapper.get<HTMLTextAreaElement>('[data-testid="description"]')
+  const card = (page: Page) => page.wrapper.get('[data-testid="this-device"]')
+
   beforeEach(() => {
     vi.resetAllMocks()
     // The notice is the app's one; a test must see only its own.
@@ -92,13 +95,14 @@ describe('the name on the device page', () => {
     vi.mocked(updateDevice).mockImplementation(async (_id, data) => ({ ...device, ...data }) as never)
   })
 
-  it('is the one thing to change on This device, named as the name in Shelly Manager', async () => {
+  it('are the things to change on This device, named as kept in Shelly Manager', async () => {
     const page = await openPage()
 
     const card = page.wrapper.get('[data-testid="this-device"]')
     const fields = card.findAll('input, textarea, select')
-    expect(fields.map((f) => (f.element as HTMLInputElement).value)).toEqual(['Hall plug'])
+    expect(fields.map((f) => (f.element as HTMLInputElement).value)).toEqual(['Hall plug', ''])
     expect(page.input().attributes('aria-label')).toBe('Name')
+    expect(area(page).attributes('aria-label')).toBe('Description')
     expect(card.text()).toContain('in Shelly Manager')
     expect(card.findAll('button')).toHaveLength(0)
     expect(page.wrapper.text()).not.toContain('Rename')
@@ -113,6 +117,62 @@ describe('the name on the device page', () => {
     expect(vi.mocked(updateDevice).mock.calls).toEqual([['7', { name: 'Kitchen plug', updated_at: 'before' }]])
     expect(page.button('Save')).toBeUndefined()
     expect(document.activeElement).toBe(page.input().element)
+  })
+
+  it('shows the host name, or that it is not known', async () => {
+    const hostname = (page: Page) => page.wrapper.get('[data-testid="hostname"]').text()
+    expect(hostname(await openPage())).toBe('Not known')
+
+    vi.mocked(getDevice).mockResolvedValue({ ...device, hostname: 'kettle-plug' })
+    expect(hostname(await openPage())).toBe('kettle-plug')
+  })
+
+  it('shows markup in the host name and the description as text', async () => {
+    vi.mocked(getDevice).mockResolvedValue({ ...device, hostname: '<b>host</b>', description: '<img src=x>' })
+    const page = await openPage()
+
+    expect(page.wrapper.get('[data-testid="hostname"]').text()).toBe('<b>host</b>')
+    expect(area(page).element.value).toBe('<img src=x>')
+    expect(card(page).find('b, img').exists()).toBe(false)
+  })
+
+  it('sends a typed description alone, and keeps it where the device cannot be read again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const page = await openPage()
+    vi.mocked(getDevice).mockRejectedValue(new Error('no'))
+
+    await area(page).setValue('Under the stairs')
+    await save(page)
+
+    expect(vi.mocked(updateDevice).mock.calls).toEqual([['7', { description: 'Under the stairs', updated_at: 'before' }]])
+    expect(area(page).element.value).toBe('Under the stairs')
+    expect(page.button('Save')).toBeUndefined()
+  })
+
+  it('saves a name and a description in one request', async () => {
+    const page = await openPage()
+
+    await page.input().setValue('Kitchen plug')
+    await area(page).setValue('Under the stairs')
+    expect(card(page).findAll('button').map((b) => b.text())).toEqual(['Save', 'Cancel'])
+    await save(page)
+
+    const sent = { name: 'Kitchen plug', description: 'Under the stairs', updated_at: 'before' }
+    expect(vi.mocked(updateDevice).mock.calls).toEqual([['7', sent]])
+  })
+
+  it('shows the refusal of a description and keeps both typed texts, until Cancel', async () => {
+    vi.mocked(updateDevice).mockRejectedValue(new Error('The description can be at most 500 characters.'))
+    const page = await openPage()
+
+    await page.input().setValue('Kitchen plug')
+    await area(page).setValue('Too long')
+    await save(page)
+
+    expect(fieldError(page)).toContain('at most 500 characters')
+    expect(area(page).element.value).toBe('Too long')
+    await area(page).trigger('keydown.esc')
+    expect([page.input().element.value, area(page).element.value]).toEqual(['Hall plug', ''])
   })
 
   it('sends nothing where nothing was typed', async () => {

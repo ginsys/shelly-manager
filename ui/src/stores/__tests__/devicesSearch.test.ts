@@ -37,6 +37,17 @@ describe('the device list search', () => {
     expect(store.filteredItems.map(d => d.name)).toEqual(['Plug'])
   })
 
+  // ginsys/shelly-manager#1127
+  it.each(['kettle', 'STAIRS'])('finds a device by its host name or description: %s', search => {
+    const store = useDevicesStore()
+    store.items = [
+      { id: 1, name: 'Plug', hostname: 'Kettle-plug', description: 'under the stairs' },
+      { id: 2, name: 'Relay' },
+    ] as Device[]
+    store.search = search
+    expect(store.filteredItems.map(d => d.name)).toEqual(['Plug'])
+  })
+
   it('finds a MAC that is stored with colons without them', () => {
     expect(found('aabbccddee02')).toEqual(['Relay'])
   })

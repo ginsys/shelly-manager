@@ -112,6 +112,21 @@ afterEach(() => {
 })
 
 describe('Devices page: search for devices', () => {
+  // ginsys/shelly-manager#1127: the second line says something only where the two differ.
+  it('shows the host name under a name that differs from it, as text', async () => {
+    vi.mocked(listDevices).mockResolvedValue(list([
+      { ...device(1, 'Porch light'), hostname: '<b>porch</b>' },
+      { ...device(2, 'kettle-plug'), hostname: 'kettle-plug' },
+      device(3, 'Workshop fan'),
+    ]))
+
+    const w = await mountPage()
+
+    expect(w.findAll('[data-testid="device-hostname"]').map((e) => e.text())).toEqual(['<b>porch</b>'])
+    expect(w.find('tbody b').exists()).toBe(false)
+    expect(w.get('[data-testid="device-search"]').attributes('placeholder')).toContain('host name, description')
+  })
+
   // ginsys/shelly-manager#1125: the window names the base template whose login a search tries. The
   // state is read again when it opens: the template can have been marked since.
   it('says that the login of the base template is tried, by its name alone', async () => {

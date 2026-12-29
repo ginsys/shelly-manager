@@ -74,6 +74,15 @@ func (s *Service) ReadFromDevice(deviceID uint, client shelly.Client) (*DeviceCo
 
 // ImportFromDevice imports configuration from a physical device
 func (s *Service) ImportFromDevice(deviceID uint, client shelly.Client) (*DeviceConfig, error) {
+	config, err := s.importReading(deviceID, client)
+	if err == nil {
+		s.storeHostname(deviceID, config.Config)
+	}
+	return config, err
+}
+
+// importReading reads the device and stores what it holds as its configuration.
+func (s *Service) importReading(deviceID uint, client shelly.Client) (*DeviceConfig, error) {
 	// The reading's time is when the read began: what was read while a send ran does not count,
 	// though it is stored after the send ended (ginsys/shelly-manager#1112).
 	now := time.Now()

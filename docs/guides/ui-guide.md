@@ -90,7 +90,9 @@ A new page needs an entry there, or a link from a page that has one.
 #### The device list
 
 The Devices page (`/`) lists every device. Search and the sortable column headers work on all of them, not only on
-the page shown; **Columns** picks what the table shows.
+the page shown; **Columns** picks what the table shows. Search looks in the name, the host name, the description, the
+IP address, the MAC address and the type. Where a device's host name differs from its name, the host name stands in
+small type under the name.
 
 The **Saved settings** column says whether the settings saved in Shelly Manager were sent, and what the last reading of
 the device showed:
@@ -209,6 +211,10 @@ found and how many are new, for how many the settings were read, and each device
 reason. A device that was found but could not be saved is listed with "could not be saved. See the server log."
 For a device that still needs a login, search again with its password. One search runs at a time, and somebody who
 leaves the page and comes back sees the running search or the last result.
+
+A search names a new device by its discovery id. The first time Shelly Manager reads a host name from it, the host name
+becomes its name, once, unless you saved a name before that. Devices that were in the list already keep their names. A
+second-generation device normally reports no host name, so it keeps the first name and its page says **Not known**.
 
 A device that got the old address of another device takes that address. The other record keeps its name, login and
 settings and has no address until its device is found again. The list shows **Not known** as its address, its page
@@ -395,9 +401,12 @@ settings of the last reading that differ from what is set here. While the device
 reading with its date and why there is none newer, and the Settings tab shows no number beside its name.
 
 - **Overview** has five cards:
-  - **This device**: the name, the model, the address and the hardware address. The name is the only thing to change
-    here: type, then press Enter or **Save**; Escape or **Cancel** drops what you typed. Once you pressed **Save**, neither takes the save back. It is the name in Shelly
-    Manager. Where the last read found another name stored on the device, a line says so.
+  - **This device**: the name, the host name, the description, the model, the address and the hardware address. The
+    name and the description are what you can change here: type, then press **Save** (or Enter in the name box); Escape
+    or **Cancel** drops what you typed. One **Save** takes both. Once you pressed it, neither takes the save back. Both
+    are kept in Shelly Manager and are not sent to the device; a description can be 500 characters long. The host name
+    comes from the last reading that held one, and is **Not known** before that. Where the last read found another name
+    stored on the device, a line says so.
   - **Now**: what the device answers when the page asks it, and the time of that answer.
   - **Settings**: how many settings differ. For up to three of them it says what is **set here** (what Shelly
     Manager is set to send) and what the device has. Of a secret it names the setting and shows no value.

@@ -579,7 +579,7 @@ func (s *ShellyService) scanAndStore(ctx context.Context, network string, level 
 
 	// Upsert discovered devices to preserve existing data
 	for _, sd := range found {
-		if device := s.storeDiscovered(sd, sd.ID); device != nil {
+		if device := s.storeDiscovered(sd, ""); device != nil {
 			devices = append(devices, *device)
 		} else {
 			notSaved = append(notSaved, sd)

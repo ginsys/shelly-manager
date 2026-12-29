@@ -162,8 +162,8 @@ func TestUpgradeProviders_ServersStartTogether(t *testing.T) {
 const macColumnStatements = "idx_devices_mac|ALTER TABLE devices " +
 	"(ADD COLUMN mac_new|DROP COLUMN mac|RENAME COLUMN mac_new|MODIFY mac|ALTER COLUMN mac DROP NOT NULL)"
 
-// The first start on a database of the last release changes no existing table but the mac column of
-// devices, and a start on an up-to-date database changes no schema at all.
+// The first start on a database of the last release changes no existing table but devices, where it
+// changes the mac column and adds columns, and a start on an up-to-date database changes no schema at all.
 func testOldAndUpToDateDatabase(t *testing.T, targets []upgradeTarget) {
 	for _, target := range targets {
 		t.Run(target.name+"/empty", func(t *testing.T) {
@@ -176,7 +176,7 @@ func testOldAndUpToDateDatabase(t *testing.T, targets []upgradeTarget) {
 
 			for _, statement := range schemaStatement.FindAllString(startOnce(t, cfg), -1) {
 				assert.Regexp(t, "schema_steps|export_contents|server_requirement|running_servers|websocket_keys|device_searches|"+
-					"base_templates|provisioning_session|search_schedules|ALTER TABLE \\W+devices\\W+ADD\\W+settings_sent_at\\W|"+macColumnStatements,
+					"base_templates|provisioning_session|search_schedules|ALTER TABLE \\W+devices\\W+ADD\\W+(settings_sent_at|hostname|first_hostname|search_name|description)\\W|"+macColumnStatements,
 					statement, "the first start changes an existing table")
 			}
 			assertReleaseRowsKept(t, cfg)
