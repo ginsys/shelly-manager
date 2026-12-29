@@ -191,8 +191,8 @@
             <td v-if="store.visibleColumns.firmware" class="mono small">{{ d.firmware || '-' }}</td>
             <td v-if="store.visibleColumns.actions">
               <div class="actions">
-                <button class="action-btn" @click="handleControl(d.id, 'on')" title="Turn On">ON</button>
-                <button class="action-btn" @click="handleControl(d.id, 'off')" title="Turn Off">OFF</button>
+                <button class="action-btn" :disabled="d.ip === ''" @click="handleControl(d.id, 'on')" :title="d.ip === '' ? NO_ADDRESS : 'Turn On'">ON</button>
+                <button class="action-btn" :disabled="d.ip === ''" @click="handleControl(d.id, 'off')" :title="d.ip === '' ? NO_ADDRESS : 'Turn Off'">OFF</button>
                 <button class="action-btn" @click="handleRename(d)" title="Rename">✏️</button>
                 <button class="action-btn danger" @click="handleDelete(d.id)" title="Delete">🗑️</button>
               </div>
@@ -251,7 +251,7 @@ import EmptyState from '../components/shared/EmptyState.vue'
 import ColumnToggle from '../components/shared/ColumnToggle.vue'
 import BulkOperationsDialog from '../components/bulk/BulkOperationsDialog.vue'
 import { usePageError } from '../composables/useNotice'
-import { shownDeviceStatus } from '../utils/deviceStatus'
+import { NO_ADDRESS, shownDeviceStatus } from '../utils/deviceStatus'
 import { settingsKind, settingsWords } from '../utils/settingsSent'
 
 const store = useDevicesStore()
@@ -510,6 +510,7 @@ async function handleControl(id: number, action: string) {
 .action-btn { padding: 4px 8px; font-size: 12px; background: #e5e7eb; border: none; border-radius: 4px; cursor: pointer; }
 .action-btn.danger { background: #fee2e2; color: #991b1b; }
 .action-btn:hover { opacity: 0.8; }
+.action-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
 /* Not `.modal`: a scoped rule reaches the root element of a child component, and the bulk dialog's backdrop is `.modal`. */
 .dialog-card { background: white; padding: 24px; border-radius: 8px; max-width: 600px; width: 90%; max-height: 90vh; overflow-y: auto; }

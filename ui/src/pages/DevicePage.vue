@@ -530,7 +530,16 @@ async function fetchData() {
   storedRead = record
   // Opening the page reads the device, on whichever tab, and "Refresh" reads it again. No tab waits for that
   // read, and a read still running counts as this one. The server refuses it for a record without an address.
-  if (!noAddress.value && !deviceBusy(openedId)) void readSettingsOf(openedId)
+  const readSettings = () => {
+    if (!deviceBusy(openedId)) void readSettingsOf(openedId)
+  }
+  // A record shown without an address can have it back: the fresh record decides.
+  if (!noAddress.value) readSettings()
+  else {
+    void record.then(() => {
+      if (!noAddress.value && !abortController.signal.aborted) readSettings()
+    })
+  }
   void fetchStoredReading()
   void configStore.fetchComparison(openedId)
   // The record says first whether there is a device to ask for its status.

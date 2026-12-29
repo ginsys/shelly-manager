@@ -91,7 +91,7 @@
       :errors="barErrors"
       :also-sent="alsoSent"
       :network-warning="networkWarning"
-      :send-off="deviceBeingRead ? 'Off until the read of the device is done.' : undefined"
+      :send-off="noAddress ? NO_ADDRESS : deviceBeingRead ? 'Off until the read of the device is done.' : undefined"
       :sending="sending"
       :progress="progress"
       :end="sendEnd"

@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { readDeviceSettings, type StoredDeviceConfig } from '@/api/deviceConfig'
 import { errorEnvelopeDetails } from '@/api/errorBody'
+import { NO_ADDRESS } from '../../utils/deviceStatus'
 import { reasons } from './searchReasons'
 
 // What the device page knows about the reads of each device into the manager. It is kept outside the page, so a
@@ -53,13 +54,16 @@ async function failureText(e: any): Promise<string> {
     return 'Reading the settings took too long. It can still finish. Wait a little before you press the button again.'
   }
   const could = 'The settings could not be read'
+  const reason = await errorEnvelopeDetails(e?.response?.data)
+  // Before the 409 below, whose advice is for another device.
+  if (reason === 'no_address') return `${could}. ${NO_ADDRESS}`
   if (status === 409) {
     return `${could}: this record has no MAC address, or another device answers at its address. ` +
       'Without a MAC address, first check that the record\'s address is still this device\'s. ' +
       'If it is not, delete the record on the Devices page, which also deletes its stored login and settings, and search again. ' +
       'Otherwise "Search for devices" on the Devices page corrects the record.'
   }
-  switch (await errorEnvelopeDetails(e?.response?.data)) {
+  switch (reason) {
     case 'login_needed':
       return `${could}: ${reasons.login_needed}. Enter it under Login on the Overview tab.`
     case 'login_refused':

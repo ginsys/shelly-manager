@@ -2,6 +2,11 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,26 +19,70 @@ import (
 
 const noAddressSentence = "The address of this device is not known. Search for devices to find it."
 
-// A client made before the record lost its address is used no more.
+// takeAddress is a search that finds another device at address.
+func takeAddress(t *testing.T, service *ShellyService, address string) {
+	t.Helper()
+	_, _, _, err := service.DB.UpsertDeviceFromDiscovery("68C63A000099", database.DiscoveryUpdate{
+		IP: address, Status: "online", LastSeen: time.Now(),
+	}, "made-up other")
+	assert.NoError(t, err)
+}
+
+// A client made before the record lost its address is used no more, also by a caller that read the
+// record before.
 func TestDeviceWithoutAddress_ACachedClientSendsNothing(t *testing.T) {
 	dev := &identityDevice{mac: identityReportedMAC}
-	service, device := identityFixture(t, dev, identityStoredMAC, identityNoLogin)
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		dev.handler(w, r)
+	}))
+	t.Cleanup(server.Close)
+	service, device := serviceWithDeviceAt(t, strings.TrimPrefix(server.URL, "http://"), identityStoredMAC, identityNoLogin)
 	_, err := service.GetDeviceStatus(device.ID)
 	require.NoError(t, err)
-	_, read := dev.counts()
-	require.NotZero(t, read)
-
-	_, _, released, err := service.DB.UpsertDeviceFromDiscovery("68C63A000099", database.DiscoveryUpdate{
-		IP: device.IP, Status: "online", LastSeen: time.Now(),
-	}, "made-up other")
+	before, err := service.DB.GetDevice(device.ID)
 	require.NoError(t, err)
-	require.Len(t, released, 1)
-	_, err = service.GetDeviceStatus(device.ID)
+	asked := requests.Load()
+	require.NotZero(t, asked)
+
+	takeAddress(t, service, before.IP)
+	_, err = service.getClient(before)
 
 	require.ErrorIs(t, err, configuration.ErrNoAddress)
-	writes, readNow := dev.counts()
-	assert.Zero(t, writes)
-	assert.Equal(t, read, readNow, "the device at the old address was asked")
+	assert.Equal(t, asked, requests.Load(), "the device at the old address was asked")
+}
+
+// The record can lose its address inside one read of the settings: the reason is that, not a read
+// that failed.
+func TestDeviceWithoutAddress_LostDuringAReadIsTheReason(t *testing.T) {
+	service, device := identityFixture(t, &identityDevice{mac: identityReportedMAC}, identityStoredMAC, identityNoLogin)
+	service.DB = &repointedAfterFirstRead{DatabaseInterface: service.DB, change: func(d *database.Device) { d.IP = "" }}
+
+	_, reason, err := service.readDeviceSettings(device.ID, nil)
+
+	require.ErrorIs(t, err, configuration.ErrNoAddress)
+	assert.Equal(t, database.ProblemNoAddress, reason)
+}
+
+// An update started for a device that loses its address before the request says that, not that it
+// is worth trying again.
+func TestStartFirmwareUpdate_ARecordThatLosesItsAddress(t *testing.T) {
+	for _, gen := range []int{1, 2} {
+		t.Run(fmt.Sprintf("generation %d", gen), func(t *testing.T) {
+			plug := newFirmwarePlug(gen)
+			service, id := storedPlug(t, plug)
+			record, err := service.DB.GetDevice(id)
+			require.NoError(t, err)
+			plug.onOffer = func() { takeAddress(t, service, record.IP) }
+
+			err = service.StartFirmwareUpdate(context.Background(), id, plugMAC, oldVersion, newVersion)
+
+			assert.ErrorIs(t, err, configuration.ErrNoAddress)
+			updates, _ := plug.counts()
+			assert.Zero(t, updates)
+		})
+	}
 }
 
 // A record without an address reaches no device: every way to one says why instead
