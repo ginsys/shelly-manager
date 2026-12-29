@@ -71,7 +71,7 @@
             <span v-else>⬇ Download</span>
           </button>
           <button
-            v-if="row.success"
+            v-if="row.success && !restoreHidden"
             class="action-btn restore-btn"
             @click="restoreEnabled && emit('restore', row)"
             :disabled="!restoreEnabled"
@@ -103,6 +103,8 @@ interface Props {
   downloading?: string
   // The button opens the restore dialog. Fail closed: a consumer must opt in explicitly.
   restoreEnabled?: boolean
+  // No button at all where the server's database cannot restore.
+  restoreHidden?: boolean
 }
 
 withDefaults(defineProps<Props>(), {

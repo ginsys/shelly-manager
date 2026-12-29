@@ -1,0 +1,233 @@
+package api
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/mux"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
+	"github.com/ginsys/shelly-manager/internal/plugins/sync/registry"
+	"github.com/ginsys/shelly-manager/internal/sync"
+	"github.com/ginsys/shelly-manager/internal/testutil"
+)
+
+// noOwnFile hides what SQLite alone can do, so a server on it takes the way PostgreSQL and MySQL
+// take: its database has no file of its own to back up.
+type noOwnFile struct{ *database.Manager }
+
+func (n noOwnFile) GetProvider() provider.DatabaseProvider {
+	return struct{ provider.DatabaseProvider }{n.Manager.GetProvider()}
+}
+
+type noOwnFilePlugin struct {
+	*registry.DatabaseManagerAdapter
+}
+
+func (n noOwnFilePlugin) GetProvider() provider.DatabaseProvider {
+	return noOwnFile{n.Manager}.GetProvider()
+}
+
+// newBackupServer is one server with the backup plugin. hideFile makes a SQLite database behave as a
+// server database does.
+func newBackupServer(t *testing.T, cfg provider.DatabaseConfig, hideFile bool) (exportServer, *database.Manager) {
+	t.Helper()
+	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
+	require.NoError(t, err)
+	manager, err := database.NewManagerWithLogger(cfg, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = manager.Close() })
+
+	var forEngine sync.DatabaseManagerInterface = manager
+	var forPlugin backup.DatabaseManagerInterface = &registry.DatabaseManagerAdapter{Manager: manager}
+	if hideFile {
+		forEngine = noOwnFile{manager}
+		forPlugin = noOwnFilePlugin{&registry.DatabaseManagerAdapter{Manager: manager}}
+	}
+	root := t.TempDir()
+	engine := sync.NewSyncEngine(forEngine, logger)
+	engine.SetExportBaseDir(root)
+	plugin, ok := backup.NewPlugin().(*backup.BackupPlugin)
+	require.True(t, ok)
+	plugin.SetDatabaseManager(forPlugin)
+	require.NoError(t, engine.RegisterPlugin(plugin))
+	exports := NewSyncHandlers(engine, logger)
+	exports.SetExportBaseDir(root)
+	exports.SetAdminAPIKey("admin-test-key")
+	router := mux.NewRouter()
+	exports.AddExportRoutes(router.PathPrefix("/api/v1").Subrouter())
+	admin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Test-Anonymous") == "" {
+			r.Header.Set("Authorization", "Bearer admin-test-key")
+		}
+		router.ServeHTTP(w, r)
+	})
+	return exportServer{Handler: admin, root: root}, manager
+}
+
+func addKitchen(t *testing.T, manager *database.Manager) {
+	t.Helper()
+	require.NoError(t, manager.AddDevice(&database.Device{IP: "192.0.2.1", MAC: "AA0000000001", Type: "SHSW-1", Name: "kitchen", Status: "online", Settings: "{}", LastSeen: time.Now()}))
+}
+
+func postBackup(t *testing.T, server exportServer) *httptest.ResponseRecorder {
+	t.Helper()
+	return callGitOps(t, server, http.MethodPost, "/api/v1/export/backup", map[string]any{
+		"format": "sqlite",
+		"config": map[string]any{"compression": true, "compression_algo": "gzip", "output_path": "kept"},
+	})
+}
+
+// A database without a file of its own gives one SQLite file, which every server on it serves.
+func checkBackupFile(t *testing.T, cfg provider.DatabaseConfig, hideFile bool) {
+	first, manager := newBackupServer(t, cfg, hideFile)
+	second, _ := newBackupServer(t, cfg, hideFile)
+	addKitchen(t, manager)
+
+	rr := postBackup(t, first)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	id, _ := answerData(t, rr.Body.Bytes())["export_id"].(string)
+	download := "/api/v1/export/backup/" + id + "/download"
+
+	req := httptest.NewRequest(http.MethodGet, download, nil)
+	req.Header.Set("X-Test-Anonymous", "yes")
+	refused := httptest.NewRecorder()
+	second.ServeHTTP(refused, req)
+	assert.Equal(t, http.StatusUnauthorized, refused.Code)
+
+	got := callGitOps(t, second, http.MethodGet, download, nil)
+	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+	zipped, err := gzip.NewReader(bytes.NewReader(got.Body.Bytes()))
+	require.NoError(t, err)
+	plain, err := io.ReadAll(zipped)
+	require.NoError(t, err)
+	file := filepath.Join(t.TempDir(), "restored.db")
+	require.NoError(t, os.WriteFile(file, plain, 0o600))
+	restored := openRestored(t, file)
+	devices, err := restored.GetDevices()
+	require.NoError(t, err)
+	require.Len(t, devices, 1)
+	assert.Equal(t, "kitchen", devices[0].Name)
+
+	// The given output_path is not used: no file with passwords stays on one server.
+	assert.Empty(t, filesIn(t, first.root))
+}
+
+func openRestored(t *testing.T, file string) *database.Manager {
+	t.Helper()
+	manager, err := database.NewManagerFromPath(file)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = manager.Close() })
+	return manager
+}
+
+func TestBackupFile_DatabaseWithoutOwnFile(t *testing.T) {
+	checkBackupFile(t, sqliteExportConfig(t), true)
+}
+
+func TestBackupFileProviders(t *testing.T) {
+	for _, name := range []string{"postgresql", "mysql"} {
+		t.Run(name, func(t *testing.T) {
+			checkBackupFile(t, serverExportConfig(t, name), false)
+		})
+	}
+}
+
+// A copy that cannot be finished leaves no file and no record, and says so.
+func TestBackupFile_FailureLeavesNothing(t *testing.T) {
+	cases := []struct {
+		name     string
+		damage   string
+		status   int
+		sentence string
+	}{
+		{"half way", "DROP TABLE websocket_keys", http.StatusInternalServerError,
+			"The backup file could not be made. The server log says why."},
+		{"newer database", "INSERT INTO schema_steps (number, name, finished_at) VALUES (999, 'later', 0)", http.StatusConflict,
+			"The backup file could not be made: the database is of a newer version than this server. Try again when the update has finished."},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			server, manager := newBackupServer(t, sqliteExportConfig(t), true)
+			addKitchen(t, manager)
+			require.NoError(t, manager.GetDB().Exec(c.damage).Error)
+
+			rr := postBackup(t, server)
+			assert.Equal(t, c.status, rr.Code, rr.Body.String())
+			assert.Contains(t, rr.Body.String(), c.sentence)
+			assert.Empty(t, filesIn(t, server.root))
+			var records int64
+			require.NoError(t, manager.GetDB().Model(&database.ExportHistory{}).Count(&records).Error)
+			assert.Zero(t, records)
+		})
+	}
+}
+
+// The copy takes longer than an ordinary request, so its route has a deadline of its own. The HTTP
+// server sets no write limit (cmd/shelly-manager, server_timeouts_test.go).
+type tooLargeBackup struct{ mockSyncPlugin }
+
+func (*tooLargeBackup) Info() sync.PluginInfo {
+	return sync.PluginInfo{Name: "backup", Version: "1.0.0", SupportedFormats: []string{"sqlite"}}
+}
+
+func (*tooLargeBackup) Export(context.Context, *sync.ExportData, sync.ExportConfig) (*sync.ExportResult, error) {
+	return nil, fmt.Errorf("%w: use Gzip compression", sync.ErrExportTooLarge)
+}
+
+// The page shows the message of an answer, so the reason a file is too large is in it.
+func TestBackupFile_TooLargeAnswersWithTheReason(t *testing.T) {
+	db, cleanup := testutil.TestDatabase(t)
+	t.Cleanup(cleanup)
+	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
+	require.NoError(t, err)
+	engine := sync.NewSyncEngine(db, logger)
+	require.NoError(t, engine.RegisterPlugin(&tooLargeBackup{}))
+	engine.SetExportBaseDir(t.TempDir())
+	r := mux.NewRouter()
+	NewSyncHandlers(engine, logger).AddExportRoutes(r.PathPrefix("/api/v1").Subrouter())
+
+	rr := httptest.NewRecorder()
+	r.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/api/v1/export/backup", strings.NewReader(`{}`)))
+
+	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	var answer struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answer))
+	assert.Contains(t, answer.Error.Message, "use Gzip compression")
+}
+
+func TestBackupRouteHasItsOwnDeadline(t *testing.T) {
+	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
+	require.NoError(t, err)
+	router := mux.NewRouter()
+	NewSyncHandlers(nil, logger).AddExportRoutes(router.PathPrefix("/api/v1").Subrouter())
+	var deadline time.Duration
+	router.Use(func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { deadline, _ = routeDeadline(r) })
+	})
+	for path, want := range map[string]time.Duration{"/api/v1/export/backup": 5 * time.Minute, "/api/v1/export/sma": 0} {
+		deadline = 0
+		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, nil))
+		assert.Equal(t, want, deadline, path)
+	}
+}

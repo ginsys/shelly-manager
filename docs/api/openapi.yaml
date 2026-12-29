@@ -4234,6 +4234,10 @@ paths:
     post:
       tags: [Export]
       summary: Create backup
+      description: |
+        Makes one SQLite file that holds all data, passwords included. With PostgreSQL or MySQL the
+        server copies the database into that file, keeps it in the database, for 30 days and at most
+        50 exports, and ignores `output_path`. The request may take up to five minutes.
       operationId: createBackup
       security:
         - BearerAuth: []
@@ -4257,13 +4261,21 @@ paths:
                       data:
                         $ref: '#/components/schemas/ExportResult'
         '400':
-          description: The request body is not valid JSON, or the format or the configuration is refused (VALIDATION_FAILED)
+          description: |
+            The request body is not valid JSON, the format or the configuration is refused, or the file
+            is too large to be kept in the database (VALIDATION_FAILED)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIResponse'
-        '501':
-          description: The database cannot make backups, because it is not SQLite (NOT_IMPLEMENTED)
+        '409':
+          description: The database is of a newer version than this server (CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '500':
+          description: The backup file could not be made (INTERNAL_SERVER_ERROR)
           content:
             application/json:
               schema:

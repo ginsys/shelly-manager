@@ -18,6 +18,7 @@ import (
 	"golang.org/x/text/language"
 
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
+	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
 	"github.com/ginsys/shelly-manager/internal/security/apikey"
@@ -98,7 +99,7 @@ func (eh *SyncHandlers) AddExportRoutes(api *mux.Router) {
 	api.HandleFunc("/export/plugins/{name}/schema", guard(eh.GetPluginSchema)).Methods("GET")
 
 	// Export endpoints
-	api.HandleFunc("/export/backup", eh.CreateBackup).Methods("POST")
+	api.HandleFunc("/export/backup", eh.CreateBackup).Methods("POST").Name(backupRouteName)
 	api.HandleFunc("/export/backup/{id}", eh.GetExportResult).Methods("GET")
 	api.HandleFunc("/export/backup/{id}/download", eh.DownloadBackup).Methods("GET")
 	api.HandleFunc("/export/backup/{id}", eh.DeleteBackup).Methods("DELETE")
@@ -332,19 +333,22 @@ func (eh *SyncHandlers) CreateBackup(w http.ResponseWriter, r *http.Request) {
 	// Perform the export
 	result, err := eh.syncEngine.ExportAndStore(r.Context(), exportRequest, requesterFrom(r))
 	if err != nil {
-		// Map unsupported operation to 501 for clearer UX
-		msg := err.Error()
-		if strings.Contains(msg, "does not support backup operations") {
-			apiresp.NewResponseWriter(eh.logger).WriteError(
-				w, r, http.StatusNotImplemented,
-				apiresp.ErrCodeNotImplemented,
-				"Backup not supported by current database provider",
-				map[string]any{"detail": msg},
-			)
-			return
-		}
 		eh.logger.Error("Backup export failed", "error", err)
-		eh.writeSyncError(w, r, err)
+		rw := apiresp.NewResponseWriter(eh.logger)
+		switch {
+		case errors.Is(err, database.ErrNewerDatabase):
+			rw.WriteError(w, r, http.StatusConflict, apiresp.ErrCodeConflict,
+				"The backup file could not be made: the database is of a newer version than this server. "+
+					"Try again when the update has finished.", nil)
+		case errors.Is(err, sync.ErrBackupNotMade):
+			rw.WriteError(w, r, http.StatusInternalServerError, apiresp.ErrCodeInternalServer,
+				"The backup file could not be made. The server log says why.", nil)
+		case errors.Is(err, sync.ErrExportTooLarge):
+			// The reason is the message, which is what the page shows.
+			rw.WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeValidationFailed, err.Error(), nil)
+		default:
+			eh.writeSyncError(w, r, err)
+		}
 		return
 	}
 	apiresp.NewResponseWriter(eh.logger).WriteSuccess(w, r, result)

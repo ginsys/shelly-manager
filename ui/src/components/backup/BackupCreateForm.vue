@@ -5,7 +5,7 @@
       <div class="form-field">
         <label class="field-label">Create Type</label>
         <select v-model="localCreateType" class="form-select">
-          <option value="backup">Backup (Provider Snapshot)</option>
+          <option value="backup">Backup file</option>
           <option value="json">Content Export: JSON</option>
           <option value="yaml">Content Export: YAML</option>
           <option value="sma">Content Export: SMA</option>
@@ -36,10 +36,21 @@
           Database: {{ providerName }} {{ providerVersion }}
         </div>
       </div>
-      <div class="form-field">
+      <div class="form-field" v-if="!otherDatabase">
         <label class="field-label">Output Directory</label>
         <input v-model="localCreateOutputDir" class="form-input" placeholder="./data/backups" />
       </div>
+    </div>
+    <div class="backup-notes" data-testid="backup-notes" v-if="localCreateType === 'backup'">
+      <p>The file holds all data of Shelly Manager, passwords included. Keep it as you keep a password.</p>
+      <p>
+        To put it back, run <code>shelly-manager restore</code> with the file on an installation that uses SQLite.<template
+          v-if="otherDatabase"> Putting it back on PostgreSQL or MySQL is not possible yet.</template>
+      </p>
+      <template v-if="otherDatabase">
+        <p>A backup of the database itself is made by whoever runs the database.</p>
+        <p>The server keeps this file for 30 days, at most 50 exports. Download it to keep it.</p>
+      </template>
     </div>
 
     <!-- Content export options -->
@@ -106,7 +117,7 @@
             <span>Exclude sensitive data</span>
           </label>
         </div>
-        <div class="field-help">SMA exports are compressed archives with integrity data suitable for full content migration.</div>
+        <div class="field-help">SMA exports are compressed archives with integrity data. They hold devices, templates and discovered devices only.</div>
       </div>
       <div class="form-field">
         <label class="field-label">Output Directory</label>
@@ -124,7 +135,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 
 interface JsonOptions {
   pretty: boolean
@@ -160,6 +171,9 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+
+// A database other than SQLite has no backup file of its own: the server copies it.
+const otherDatabase = computed(() => ['PostgreSQL', 'MySQL'].includes(props.providerName ?? ''))
 
 const emit = defineEmits<{
   'update:createType': [value: string]
@@ -217,6 +231,16 @@ watch(localSmaOptions, (val) => emit('update:smaOptions', { ...val }), { deep: t
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+.backup-notes {
+  font-size: 0.875rem;
+  color: #374151;
+  margin-top: 8px;
+}
+
+.backup-notes p {
+  margin: 4px 0;
 }
 
 .form-field {

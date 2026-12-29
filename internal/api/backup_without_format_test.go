@@ -10,7 +10,6 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/registry"
@@ -20,9 +19,7 @@ import (
 
 // postBackupWithoutFormat asks the real backup plugin, wired as the server wires it, for a
 // backup with an empty request. It returns the answer and the export directory.
-func postBackupWithoutFormat(t *testing.T,
-	manager func(*registry.DatabaseManagerAdapter) backup.DatabaseManagerInterface,
-) (*httptest.ResponseRecorder, string) {
+func postBackupWithoutFormat(t *testing.T) (*httptest.ResponseRecorder, string) {
 	t.Helper()
 	db, cleanup := testutil.TestDatabase(t)
 	t.Cleanup(cleanup)
@@ -32,7 +29,7 @@ func postBackupWithoutFormat(t *testing.T,
 	engine := sync.NewSyncEngine(db, logger)
 	plugin, ok := backup.NewPlugin().(*backup.BackupPlugin)
 	require.True(t, ok)
-	plugin.SetDatabaseManager(manager(&registry.DatabaseManagerAdapter{Manager: db}))
+	plugin.SetDatabaseManager(&registry.DatabaseManagerAdapter{Manager: db})
 	require.NoError(t, engine.RegisterPlugin(plugin))
 	dir := t.TempDir()
 	engine.SetExportBaseDir(dir)
@@ -49,29 +46,10 @@ func postBackupWithoutFormat(t *testing.T,
 }
 
 func TestBackupWithoutFormatMakesSQLiteFile(t *testing.T) {
-	rr, dir := postBackupWithoutFormat(t,
-		func(a *registry.DatabaseManagerAdapter) backup.DatabaseManagerInterface { return a })
+	rr, dir := postBackupWithoutFormat(t)
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	files, err := filepath.Glob(filepath.Join(dir, "*.sqlite"))
 	require.NoError(t, err)
 	require.Len(t, files, 1)
-}
-
-// postgresManager gives the plugin a PostgreSQL provider, which cannot make backups. It is not
-// connected: the plugin refuses before it uses it.
-type postgresManager struct {
-	*registry.DatabaseManagerAdapter
-}
-
-func (postgresManager) GetProvider() provider.DatabaseProvider {
-	return provider.NewPostgreSQLProvider(nil)
-}
-
-func TestBackupWithoutFormatOnAnotherDatabaseIs501(t *testing.T) {
-	rr, _ := postBackupWithoutFormat(t,
-		func(a *registry.DatabaseManagerAdapter) backup.DatabaseManagerInterface { return postgresManager{a} })
-
-	require.Equal(t, http.StatusNotImplemented, rr.Code, rr.Body.String())
-	require.Contains(t, rr.Body.String(), "Backup not supported by current database provider")
 }

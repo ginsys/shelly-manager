@@ -202,8 +202,11 @@ export interface BackupStatistics {
   last_backup?: string
 }
 
+// The server gives this call five minutes: a database other than SQLite is copied first.
+const BACKUP_TIMEOUT = 5 * 60 * 1000 + 10_000
+
 export async function createBackup(req: BackupRequest): Promise<{ backup_id: string }> {
-  const res = await api.post<APIResponse<{ backup_id: string }>>('/export/backup', req)
+  const res = await api.post<APIResponse<{ backup_id: string }>>('/export/backup', req, { timeout: BACKUP_TIMEOUT })
   if (!res.data.success || !res.data.data) {
     throw new Error(res.data.error?.message || 'Failed to create backup')
   }

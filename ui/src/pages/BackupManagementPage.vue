@@ -41,6 +41,7 @@
       :read-failed="restoreReadFailed"
       :backups="backups"
       :cancelling="restoreCancelling"
+      :no-check="copiedDatabase"
       @cancel="cancelPendingRestore"
     />
 
@@ -51,6 +52,7 @@
       :error="error"
       :downloading="downloading"
       :restore-enabled="true"
+      :restore-hidden="copiedDatabase"
       @download="downloadBackup"
       @restore="startRestore"
       @delete="confirmDelete"
@@ -195,6 +197,8 @@ const deleteConfirm = ref<BackupItem | null>(null)
   const createError2 = ref('')
   const providerName = ref('')
   const providerVersion = ref('')
+  // A backup of these is a copy that the database keeps: no file on the server to check or restore.
+  const copiedDatabase = computed(() => ['PostgreSQL', 'MySQL'].includes(providerName.value))
 
 // Restore state
 const restoreBackup = ref<BackupItem | null>(null)
@@ -374,7 +378,9 @@ async function createBackupPanel() {
         await fetchContentExports()
     }
   } catch (err: any) {
-    createError2.value = err.message || 'Failed to create backup'
+    // A refused backup says why in the answer; the client's own message names a status code only.
+    const reason = createType.value === 'backup' ? err.response?.data?.error?.message : ''
+    createError2.value = reason || err.message || 'Failed to create backup'
   } finally {
     createSubmitting.value = false
   }
