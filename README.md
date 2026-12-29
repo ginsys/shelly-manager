@@ -34,11 +34,14 @@ serve it. One stored export is at most 32 MiB, and it is removed after 30 days o
 the newest 50. An SMA, JSON or YAML export leaves a file on the server only with
 `config.output_path`. See [Stored exports](docs/api/API_EXPORT_IMPORT.md#stored-exports).
 
-### Database Backup (`.db`)
-- **Use Case**: Full system backup including all data
-- **Format**: SQLite database file
+### Database Backup (`.sqlite`)
+- **Use Case**: All data of Shelly Manager, passwords included, except the stored export files
+- **Format**: SQLite database file, made from SQLite, PostgreSQL or MySQL
 - **Compression**: GZIP or ZIP
-- **Best For**: Disaster recovery, system migration
+- **Best For**: Undoing a change, moving to a SQLite installation
+- **Put back**: with Restore on the Backup page. On PostgreSQL and MySQL that needs a backup in the
+  page's list, so it does not help when the database itself is lost: keep a backup of the database,
+  made by whoever runs it.
 
 ### JSON Export (`.json`)
 - **Use Case**: Structured data export for processing

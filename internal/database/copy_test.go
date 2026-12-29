@@ -19,6 +19,7 @@ import (
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/notification"
@@ -28,41 +29,48 @@ import (
 var seededTime = time.Date(2025, 3, 4, 5, 6, 7, 123000000, time.UTC)
 
 // fill gives v a value that is not the zero value of its type, so a column that a copy drops shows.
-// A new column of a model gets one without a change here.
-func fill(v reflect.Value) {
+// The value holds n, the column's position, so two columns that a copy swaps show as well; a row
+// number or a reference to one stays 7, so the references hold. A new column of a model gets a value
+// without a change here.
+func fill(v reflect.Value, name string, n int) {
 	switch {
 	case v.Type() == reflect.TypeOf(time.Time{}):
-		v.Set(reflect.ValueOf(seededTime))
+		v.Set(reflect.ValueOf(seededTime.Add(time.Duration(n) * time.Millisecond)))
 	case v.Type() == reflect.TypeOf(json.RawMessage{}):
-		v.SetBytes([]byte(`{"a":"é ' ?"}`))
+		v.SetBytes([]byte(`{"a":"é ' ?","n":` + strconv.Itoa(n) + `}`))
 	default:
+		number := 7 + n
+		if strings.HasSuffix(name, "ID") {
+			number = 7
+		}
 		switch v.Kind() {
 		case reflect.String:
-			v.SetString(`{"a":"é ' ?"}`)
+			// Short enough for the columns of 16 characters.
+			v.SetString(`{"a":"é ' ?"}` + strconv.Itoa(n))
 		case reflect.Bool:
 			v.SetBool(true)
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			v.SetInt(7)
+			v.SetInt(int64(number))
 		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			v.SetUint(7)
+			v.SetUint(uint64(number))
 		case reflect.Float32, reflect.Float64:
-			v.SetFloat(1.5)
+			v.SetFloat(1.5 + float64(n))
 		case reflect.Pointer:
 			v.Set(reflect.New(v.Type().Elem()))
-			fill(v.Elem())
+			fill(v.Elem(), name, n)
 		case reflect.Slice:
 			v.Set(reflect.MakeSlice(v.Type(), 1, 1))
-			fill(v.Index(0))
+			fill(v.Index(0), name, n)
 		case reflect.Map:
 			key, value := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
-			fill(key)
-			fill(value)
+			fill(key, name, n)
+			fill(value, name, n)
 			v.Set(reflect.MakeMap(v.Type()))
 			v.SetMapIndex(key, value)
 		case reflect.Struct:
 			for i := range v.NumField() {
 				if v.Type().Field(i).IsExported() {
-					fill(v.Field(i))
+					fill(v.Field(i), v.Type().Field(i).Name, n)
 				}
 			}
 		case reflect.Interface:
@@ -79,19 +87,19 @@ func seed(t *testing.T, db *gorm.DB) {
 		statement := &gorm.Statement{DB: db}
 		require.NoError(t, statement.Parse(model))
 		row := reflect.New(reflect.TypeOf(model).Elem())
-		for _, field := range statement.Schema.Fields {
+		for n, field := range statement.Schema.Fields {
 			if field.DBName != "" {
-				fill(field.ReflectValueOf(context.Background(), row.Elem()))
+				fill(field.ReflectValueOf(context.Background(), row.Elem()), field.Name, n)
 			}
 		}
 		// An upgrade step can have written a row here.
 		require.NoError(t, db.Exec("DELETE FROM "+statement.Schema.Table).Error)
 		require.NoError(t, db.Omit(clause.Associations).Create(row.Interface()).Error, statement.Schema.Table)
 		// The columns a create leaves out (gorm "->") are written by name.
-		for _, field := range statement.Schema.Fields {
+		for n, field := range statement.Schema.Fields {
 			if field.DBName != "" && !field.Creatable {
 				value := reflect.New(field.FieldType).Elem()
-				fill(value)
+				fill(value, field.Name, n)
 				require.NoError(t, db.Exec("UPDATE "+statement.Schema.Table+" SET "+field.DBName+" = ?",
 					reflect.Indirect(value).Interface()).Error)
 			}
@@ -359,16 +367,71 @@ func TestCopyToSQLite_HoldsOneMoment(t *testing.T) {
 func TestCopyToSQLite_ReplacesRowsOfTheUpgrade(t *testing.T) {
 	db := openServer(t, copySources()[0].open(t)).GetDB()
 	require.NoError(t, db.Create(&WebSocketKey{Hash: "switch", ExpiresAt: 2}).Error)
+	wrote := false
 	atPoint(t, "copy upgraded", func(fresh *gorm.DB) {
 		require.NoError(t, fresh.Create(&WebSocketKey{Hash: "switch", ExpiresAt: 1}).Error)
 		require.NoError(t, fresh.Create(&WebSocketKey{Hash: "of the new file", ExpiresAt: 1}).Error)
+		wrote = true
 	})
 
 	copied, err := copyOf(t, db)
 	require.NoError(t, err)
+	require.True(t, wrote)
 	_, want := tableContent(t, db, &WebSocketKey{})
 	_, got := tableContent(t, copied.GetDB(), &WebSocketKey{})
 	assert.Equal(t, want, got)
+}
+
+// The server writes these times in UTC and compares a SQLite database's texts with UTC ones, so a
+// copy that wrote them in the local zone would run each schedule early or late by the offset.
+func TestCopyToSQLite_KeepsTimesInUTC(t *testing.T) {
+	local := time.Local
+	t.Cleanup(func() { time.Local = local })
+	for _, source := range copySources() {
+		t.Run(source.name, func(t *testing.T) {
+			time.Local = time.FixedZone("east", 2*60*60)
+			db := openServer(t, source.open(t)).GetDB()
+			at := seededTime.UTC()
+			require.NoError(t, db.Create(&configuration.DriftDetectionSchedule{
+				Name: "nightly", CronSpec: "0 3 * * *", NextRun: &at, LastRun: &at}).Error)
+			require.NoError(t, db.Create(&configuration.DriftDetectionRun{ScheduleID: 1, StartedAt: at, CompletedAt: &at}).Error)
+			require.NoError(t, db.Create(&configuration.DesiredConfigHistory{DeviceID: 1, Action: "import", ChangedBy: "system", CreatedAt: at}).Error)
+
+			copied, err := copyOf(t, db)
+			require.NoError(t, err)
+
+			for _, column := range []string{
+				"drift_detection_schedules.next_run", "drift_detection_schedules.last_run",
+				"drift_detection_runs.started_at", "drift_detection_runs.completed_at",
+				"desired_config_history.created_at",
+			} {
+				table, name, _ := strings.Cut(column, ".")
+				var stored string
+				require.NoError(t, copied.GetDB().Raw("SELECT CAST("+name+" AS TEXT) FROM "+table).Scan(&stored).Error)
+				assert.Contains(t, stored, "05:06:07.123+00:00", column)
+			}
+		})
+	}
+}
+
+// The copy leaves the stored export files out, so it leaves out their history rows too: after a
+// restore they would offer a download that is not there.
+func TestCopyToSQLite_LeavesOutHistoryOfStoredExports(t *testing.T) {
+	for _, source := range copySources() {
+		t.Run(source.name, func(t *testing.T) {
+			db := openServer(t, source.open(t)).GetDB()
+			require.NoError(t, db.Create(&ExportHistory{ExportID: "stored", PluginName: "backup", Success: true}).Error)
+			require.NoError(t, db.Create(&ExportContent{ExportID: "stored", Content: []byte("x")}).Error)
+			require.NoError(t, db.Create(&ExportHistory{ExportID: "on disk", PluginName: "backup", Success: true}).Error)
+
+			copied, err := copyOf(t, db)
+			require.NoError(t, err)
+
+			var ids []string
+			require.NoError(t, copied.GetDB().Model(&ExportHistory{}).Pluck("export_id", &ids).Error)
+			assert.Equal(t, []string{"on disk"}, ids)
+		})
+	}
 }
 
 // A database that a newer server has upgraded holds what this server does not copy.

@@ -27,8 +27,8 @@ var ErrNewerDatabase = errors.New("the database is of a newer version than this 
 // every column of a model is copied as it is stored: no model hook, serializer or default changes a
 // value. Stored exports are left out: they are copies, and can be large.
 //
-// The rows are read in one transaction, so the copy holds one moment of the database, and it takes no
-// lock that stops a server from going on.
+// The rows are read in one transaction, so the copy holds one moment of the database. Servers go on
+// reading and writing rows; a change of the schema waits until the copy ends.
 func CopyToSQLite(ctx context.Context, db *gorm.DB, path string, logger *logging.Logger) (*Manager, error) {
 	if strings.Contains(path, "?") {
 		return nil, fmt.Errorf("the path %s holds a \"?\", which the SQLite driver reads as its end: "+
@@ -97,7 +97,8 @@ func knownSteps(db *gorm.DB) error {
 }
 
 // copyTable replaces the rows of the model's table in to, where an upgrade step may have written
-// some, by those in from. ExportContent's table stays empty.
+// some, by those in from. ExportContent's table stays empty, and the history rows of those exports
+// stay behind too.
 func copyTable(from, to *gorm.DB, model any) error {
 	statement := &gorm.Statement{DB: from}
 	if err := statement.Parse(model); err != nil {
@@ -122,7 +123,11 @@ func copyTable(from, to *gorm.DB, model any) error {
 	insert := "INSERT INTO " + quoted + " (" + strings.Join(targets, ",") + ") VALUES (" +
 		strings.TrimSuffix(strings.Repeat("?,", len(names)), ",") + ")"
 
-	rows, err := from.Table(table).Clauses(clause.Select{Columns: columns}).Rows()
+	query := from.Table(table).Clauses(clause.Select{Columns: columns})
+	if _, history := model.(*ExportHistory); history {
+		query = query.Where("export_id NOT IN (?)", from.Model(&ExportContent{}).Select("export_id"))
+	}
+	rows, err := query.Rows()
 	if err != nil {
 		return fmt.Errorf("read %s: %w", table, err)
 	}
@@ -150,6 +155,14 @@ func copyTable(from, to *gorm.DB, model any) error {
 	return nil
 }
 
+// writtenInUTC are the time columns that the server writes in UTC. A SQLite database holds a time as
+// a text with its offset, and the drift scheduler compares these texts with UTC ones.
+var writtenInUTC = map[string]bool{
+	"drift_detection_schedules.next_run": true, "drift_detection_schedules.last_run": true,
+	"drift_detection_runs.started_at": true, "drift_detection_runs.completed_at": true,
+	"desired_config_history.created_at": true,
+}
+
 // asSQLiteStores gives a value the type that a SQLite installation's own write of the field has. The
 // drivers differ: one returns a text as bytes, and a time in its own zone.
 func asSQLiteStores(field *schema.Field, value any) any {
@@ -168,7 +181,7 @@ func asSQLiteStores(field *schema.Field, value any) any {
 	case time.Time:
 		// SQLite's text keeps no seconds of an offset, and old local offsets have them. The zero time
 		// stays in UTC in every zone: west of Greenwich its local form is in the year 0.
-		if _, offset := v.Local().Zone(); v.IsZero() || offset%60 != 0 {
+		if _, offset := v.Local().Zone(); v.IsZero() || offset%60 != 0 || writtenInUTC[field.Schema.Table+"."+field.DBName] {
 			return v.UTC()
 		}
 		return v.Local()
