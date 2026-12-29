@@ -209,6 +209,7 @@ func TestSearchByItself_SaysWhatChanged(t *testing.T) {
 	due(t, service)
 
 	moved := schedule(t, service)
+	stored := slices.Clone(moved.Moved) // in the order of the search, which is not fixed
 	slices.SortFunc(moved.Moved, func(x, y database.MovedDevice) int { return strings.Compare(x.Name, y.Name) })
 	want := []database.MovedDevice{
 		{Name: "made-up a", From: a.address, To: aMoved.address},
@@ -220,7 +221,7 @@ func TestSearchByItself_SaysWhatChanged(t *testing.T) {
 
 	later(t, service)
 	due(t, service)
-	if kept := schedule(t, service); !slices.Equal(kept.Moved, moved.Moved) || kept.ChangedAt != moved.ChangedAt {
+	if kept := schedule(t, service); !slices.Equal(kept.Moved, stored) || kept.ChangedAt != moved.ChangedAt {
 		t.Errorf("a search that changed nothing replaced the change: %v", kept.Moved)
 	}
 }

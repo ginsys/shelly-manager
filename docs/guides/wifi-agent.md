@@ -174,7 +174,7 @@ from one.
 | Not known | The device may have the settings and have left its own network: **look on your home network first**. |
 | Already in your list | Nothing was written to it. |
 
-The page does not do these; a task for one device through the [API](../api/api-overview.md#provisioning) does
+The page does not do these; a task for one device through the [API](../api/api-overview.md) does
 (`POST /api/v1/provisioning/tasks`, type `provision_named_device`): an open Wi-Fi network, and one chosen device
 without the others. Such a task also works with an agent from before sessions. A session needs a server with an
 agent key and an admin key (or `admin_auth: none` with a port of its own for the agent); where one is missing,
