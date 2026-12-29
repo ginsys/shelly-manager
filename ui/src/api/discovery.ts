@@ -8,6 +8,7 @@ export type SearchProblemReason =
   | 'no_answer'
   | 'read_failed'
   | 'not_saved'
+  | 'no_address'
 
 export interface SearchProblem {
   // 0 for a found device that could not be saved: it has no record.

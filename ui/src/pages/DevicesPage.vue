@@ -171,7 +171,7 @@
             <td v-if="store.visibleColumns.name">
               <router-link :to="`/devices/${d.id}`" class="rowlink" data-testid="device-link">{{ d.name || '-' }}</router-link>
             </td>
-            <td v-if="store.visibleColumns.ip">{{ d.ip || '-' }}</td>
+            <td v-if="store.visibleColumns.ip">{{ d.ip || 'Not known' }}</td>
             <td v-if="store.visibleColumns.mac" class="mono">{{ d.mac }}</td>
             <td v-if="store.visibleColumns.type">{{ d.type }}</td>
             <td v-if="store.visibleColumns.status">

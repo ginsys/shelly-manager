@@ -17,7 +17,7 @@ import (
 // Device represents a Shelly device in the database
 type Device struct {
 	ID        uint      `json:"id" gorm:"primaryKey"`
-	IP        string    `json:"ip" gorm:"size:191;uniqueIndex"`
+	IP        string    `json:"ip" gorm:"size:191;uniqueIndex;serializer:emptyasnull"`
 	MAC       string    `json:"mac" gorm:"size:191;uniqueIndex;serializer:emptyasnull"` // "" is stored as NULL (devices_mac.go)
 	Type      string    `json:"type"`
 	Name      string    `json:"name"`

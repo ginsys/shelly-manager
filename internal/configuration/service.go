@@ -913,6 +913,10 @@ func (s *Service) createClientForDevice(deviceID uint) (shelly.Client, error) {
 	}
 	user, pass := storedLogin(device.Settings)
 
+	if device.IP == "" {
+		return nil, ErrNoAddress
+	}
+
 	// The client sends its login to whatever answers at the address, so that has to be the stored
 	// device (ginsys/shelly-manager#1046).
 	if user != "" && pass != "" {

@@ -88,7 +88,7 @@ func checkStalePUTAfterFillIn(t *testing.T, handler *Handler) {
 	require.NoError(t, err)
 	stale := *read
 
-	_, created, err := handler.DB.UpsertDeviceFromDiscovery("68C63A001023", database.DiscoveryUpdate{
+	_, created, _, err := handler.DB.UpsertDeviceFromDiscovery("68C63A001023", database.DiscoveryUpdate{
 		IP: stale.IP, Type: stale.Type, Firmware: stale.Firmware, Status: "online", LastSeen: time.Now(),
 	}, "found")
 	require.NoError(t, err)

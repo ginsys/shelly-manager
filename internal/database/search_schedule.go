@@ -12,7 +12,8 @@ import (
 // searchScheduleID is the id of the one row of SearchSchedule.
 const searchScheduleID = 1
 
-// MovedDevice is a known device that a search found at another address.
+// MovedDevice is a known device whose address a search changed. From is "" where the address was not
+// known before, and To where it is not known now.
 type MovedDevice struct {
 	Name string `json:"name"`
 	From string `json:"from"`

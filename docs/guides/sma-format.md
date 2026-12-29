@@ -177,7 +177,7 @@ with an optional `:port`. An address that is already stored and that the archive
 does not change is not checked. An empty address is the one exception to this
 rule: it means that no address is known, and the import creates a new device
 with it, which the device routes would refuse. Only one device can have a given
-address, and only one can have none. With `force_overwrite`, an entry with an
+address. Several can have none. With `force_overwrite`, an entry with an
 empty address keeps the stored one. A record that is skipped is not checked. One
 refused device fails the whole import and writes nothing. The error names the device by
 its MAC address and never repeats the address. Preview and validate-only imports

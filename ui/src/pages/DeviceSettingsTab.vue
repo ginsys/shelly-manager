@@ -2,8 +2,8 @@
   <div class="tab" data-testid="tab-settings">
     <div class="toolbar">
       <div class="spacer" />
-      <span v-if="sendOffered && !sending && (changed || deviceBeingRead)" class="why" data-testid="apply-off-why">
-        {{ changed ? 'Save or discard your changes first.' : 'Send to device is off until the read of the device is done.' }}
+      <span v-if="sendOffered && !sending && offWhy" class="why" data-testid="apply-off-why">
+        {{ offWhy }}
       </span>
       <span v-else-if="sendOffered && !changed" class="writes" data-testid="send-writes">
         Writes everything set here that the device has.
@@ -13,8 +13,8 @@
         class="btn primary"
         data-testid="send-to-device"
         @click="handleSend"
-        :disabled="store.loading || deviceBeingRead || changed || saving || sending || templateBusy"
-        :title="changed ? 'Save or discard your changes first.' : deviceBeingRead ? 'Off until the read of the device is done.' : undefined"
+        :disabled="noAddress || store.loading || deviceBeingRead || changed || saving || sending || templateBusy"
+        :title="noAddress ? NO_ADDRESS : changed ? 'Save or discard your changes first.' : deviceBeingRead ? 'Off until the read of the device is done.' : undefined"
       >
         Send to device
       </button>
@@ -52,7 +52,7 @@
       :note="shownAfterApply?.note"
       :read-busy="!!lastRead?.busy || !!shownAfterApply?.busy || store.comparing > 0"
       :read-error="lastRead?.failed ? lastRead.reason : undefined"
-      :read-off="store.loading"
+      :read-off="store.loading || noAddress"
       :edit="lineEdit"
       @read="readAgain"
       @schema="schema = $event ?? null; schemaPending = $event === undefined"
@@ -104,6 +104,7 @@
 </template>
 
 <script setup lang="ts">
+import { NO_ADDRESS } from '../utils/deviceStatus'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDeviceConfigNewStore } from '@/stores/deviceConfigNew'
@@ -134,7 +135,8 @@ const route = useRoute()
 const store = useDeviceConfigNewStore()
 // False while the device page shows another tab: this one stays, out of sight.
 // notRead: why the reading that is shown is not one of now, as the head of the page says it.
-const props = withDefaults(defineProps<{ shown?: boolean; notRead?: string }>(), { shown: true, notRead: '' })
+const props = withDefaults(defineProps<{ shown?: boolean; notRead?: string; noAddress?: boolean }>(),
+  { shown: true, notRead: '', noAddress: false })
 
 // Follows the route: the router reuses this component when the address changes from one device
 // to another, and every save, apply and template change below must target the device on screen.
@@ -394,6 +396,11 @@ const lastRead = computed(() => settingsReadOf(deviceId.value))
 const shownAfterApply = computed(() => afterApplyOf(deviceId.value))
 // No apply while the shown device is read, or while the table is still the one from before that read.
 const deviceBeingRead = computed(() => deviceBusy(deviceId.value) || store.comparing > 0)
+const offWhy = computed(() => {
+  if (props.noAddress) return NO_ADDRESS
+  if (changed.value) return 'Save or discard your changes first.'
+  return deviceBeingRead.value ? 'Send to device is off until the read of the device is done.' : ''
+})
 
 // A read that ends is shown here.
 watch(lastRead, (now) => {

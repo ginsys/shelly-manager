@@ -7,7 +7,11 @@ export const LAST_SEEN_FRESH_MS = 24 * 3600 * 1000
 
 export const NOT_SEEN_RECENTLY = 'not seen recently'
 
+// A record loses its address when a search finds another device there (ginsys/shelly-manager#1153).
+export const NO_ADDRESS = 'The address of this device is not known. Search for devices to find it.'
+
 interface StatusFields {
+  ip?: string
   status?: string
   last_seen?: string
 }
@@ -20,6 +24,7 @@ export interface ShownStatus {
 }
 
 export function shownDeviceStatus(device: StatusFields, now: number = Date.now()): ShownStatus {
+  if (device.ip === '') return { label: 'address not known', cssClass: 'stale', title: NO_ADDRESS }
   const status = device.status || ''
   if (status !== 'online') return { label: status || 'unknown', cssClass: status }
   const seen = Date.parse(device.last_seen ?? '')

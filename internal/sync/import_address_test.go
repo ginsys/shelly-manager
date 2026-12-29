@@ -132,16 +132,17 @@ func TestImportRestoresOneEmptyAddress(t *testing.T) {
 	assert.Equal(t, map[string]string{"AABBCCDD0001": ""}, f.addresses(t))
 }
 
-func TestImportRefusesASecondEmptyAddress(t *testing.T) {
+// Any number of devices may have no address (ginsys/shelly-manager#1153).
+func TestImportRestoresSeveralEmptyAddresses(t *testing.T) {
 	f := newAddressFixture(t)
 	f.store(t, "AABBCCDD0001", "")
+	// An older server on the same database stores an empty text, not NULL.
+	require.NoError(t, f.db.GetDB().Exec("UPDATE devices SET ip = ''").Error)
 
-	_, err := f.apply(false, archivedDevice("AABBCCDD0002", ""))
+	_, err := f.apply(false, archivedDevice("AABBCCDD0002", ""), archivedDevice("AABBCCDD0003", ""))
 
-	require.ErrorIs(t, err, ErrInvalidImportData)
-	assert.Contains(t, err.Error(), "device AABBCCDD0002: ip is empty")
-	assert.Contains(t, err.Error(), "AABBCCDD0001")
-	assert.Equal(t, map[string]string{"AABBCCDD0001": ""}, f.addresses(t))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"AABBCCDD0001": "", "AABBCCDD0002": "", "AABBCCDD0003": ""}, f.addresses(t))
 }
 
 func TestImportRefusesAnAddressAnotherDeviceHolds(t *testing.T) {

@@ -28,6 +28,13 @@ describe('shownDeviceStatus', () => {
     }
   })
 
+  it('says that the address is not known, however fresh the last contact is', () => {
+    expect(shownDeviceStatus({ ip: '', status: 'online', last_seen: seenAgo(0) }, now)).toMatchObject({
+      label: 'address not known',
+      cssClass: 'stale',
+    })
+  })
+
   it('shows any other stored status as stored, whatever last seen says', () => {
     expect(shownDeviceStatus({ status: 'offline', last_seen: seenAgo(0) }, now)).toEqual({
       label: 'offline',

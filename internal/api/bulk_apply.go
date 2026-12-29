@@ -334,6 +334,9 @@ func bulkApplyOutcome(entry bulkApplyEntry, result *configuration.ApplyVerifyRes
 		case errors.Is(err, configuration.ErrUnsupportedSettings):
 			return bulkApplyStoredEntry(entry, bulkApplyRefused, true,
 				"the device does not support one of the settings; "+refusedAfterStoreTag)
+		case errors.Is(err, configuration.ErrNoAddress) && !errors.Is(err, configuration.ErrLoginStored):
+			return bulkApplyStoredEntry(entry, bulkApplyRefused, true,
+				"the address of this device is not known; "+refusedAfterStoreTag)
 		case errors.Is(err, configuration.ErrDeviceIdentity) && !errors.Is(err, configuration.ErrLoginStored):
 			return bulkApplyStoredEntry(entry, bulkApplyRefused, true,
 				"the device at the stored address is not the stored device; "+refusedAfterStoreTag)

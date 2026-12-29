@@ -1590,8 +1590,8 @@ components:
         last_change:
           type: object
           description: >-
-            What a search last added or found at a new address. A later search that changes nothing
-            keeps it. Absent before the first change.
+            The devices a search last added and the addresses it changed. A later search that changes
+            nothing keeps it. Absent before the first change.
           properties:
             at:
               type: string
@@ -1610,8 +1610,10 @@ components:
                     type: string
                   from:
                     type: string
+                    description: Empty where the record had no address.
                   to:
                     type: string
+                    description: Empty where the record has no address now.
         last_check:
           type: object
           description: The last finished check of all devices. A later search keeps it.
@@ -1651,10 +1653,10 @@ components:
                 type: string
               reason:
                 type: string
-                enum: [login_needed, login_refused, stored_login_refused, no_answer, read_failed, not_saved]
+                enum: [login_needed, login_refused, stored_login_refused, no_answer, read_failed, not_saved, no_address]
                 description: >-
-                  not_saved means that the found device could not be stored, for example because another
-                  record holds its address. The server log says why.
+                  not_saved means that the found device could not be stored. The server log says why.
+                  no_address means that a check met a record without an address.
 
     # Metrics Models
     DashboardMetrics:
@@ -1867,7 +1869,7 @@ paths:
                                           description: When the check began to read the device.
                                         reason:
                                           type: string
-                                          enum: [login_needed, login_refused, stored_login_refused, no_answer, read_failed]
+                                          enum: [login_needed, login_refused, stored_login_refused, no_answer, read_failed, no_address]
                                       required: [at, reason]
 
     post:

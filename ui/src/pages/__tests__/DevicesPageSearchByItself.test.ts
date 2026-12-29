@@ -145,6 +145,21 @@ describe('Devices page: search by itself', () => {
     expect(change).toContain('New address: made-up fan, 192.0.2.7 → 192.0.2.9.')
   })
 
+  it('names an address that was found again and one that is not known', async () => {
+    const last_change = {
+      at: '2026-12-28T10:00:00Z',
+      new: [],
+      moved: [
+        { name: 'made-up fan', from: '', to: '192.0.2.9' },
+        { name: 'made-up lamp', from: '192.0.2.7', to: '' }
+      ]
+    }
+    const change = text(await mountPage(search({ kind: 'search', status: 'done', last_change })))
+
+    expect(change).toContain('Address found again: made-up fan, 192.0.2.9.')
+    expect(change).toContain('Address not known: made-up lamp (was 192.0.2.7).')
+  })
+
   it('reads the state again each minute, and loads the list after a search it did not see', async () => {
     const w = await mountPage(search())
     const asked = vi.mocked(api.get).mock.calls.length

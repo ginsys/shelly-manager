@@ -197,11 +197,14 @@ func releasePlaceholder(id uint) string {
 // checkImportAddress refuses an address the import may not write to the device stored as existing,
 // which is the zero value for a new one. A new or changed address must pass the rule of the device
 // routes; a released device holds a placeholder, so its address counts as changed. An empty one
-// means that none is known, and a new device may have it. An address that another device holds
-// would fail on the unique IP index, with an error the API answers as an
+// means that none is known, and any number of new devices may have it. An address that another
+// device holds would fail on the unique IP index, with an error the API answers as an
 // internal one, so it is refused here. The error never repeats the address.
 func checkImportAddress(tx *gorm.DB, in DeviceData, existing database.Device) error {
-	if in.IP != "" && in.IP != existing.IP && !configuration.ValidDeviceAddress(in.IP) {
+	if in.IP == "" {
+		return nil
+	}
+	if in.IP != existing.IP && !configuration.ValidDeviceAddress(in.IP) {
 		return fmt.Errorf("%w: device %s: ip is not a valid device address (see docs/guides/sma-format.md)",
 			ErrInvalidImportData, in.MAC)
 	}
@@ -213,9 +216,6 @@ func checkImportAddress(tx *gorm.DB, in DeviceData, existing database.Device) er
 		return nil
 	case err != nil:
 		return fmt.Errorf("look up the address of device %s: %w", in.MAC, err)
-	case in.IP == "":
-		return fmt.Errorf("%w: device %s: ip is empty, and device %s has none either",
-			ErrInvalidImportData, in.MAC, holder.MAC)
 	default:
 		return fmt.Errorf("%w: device %s: ip is already used by device %s", ErrInvalidImportData, in.MAC, holder.MAC)
 	}

@@ -69,6 +69,18 @@ describe('the firmware line', () => {
     expect(startFirmwareUpdate).not.toHaveBeenCalled()
   })
 
+  it('turns both buttons off for a record without an address, and says why', async () => {
+    vi.mocked(readFirmware).mockResolvedValueOnce(offered)
+    const w = open()
+    await press(w, 'Check for update')
+    await w.setProps({ device: { ...device, ip: '' } })
+    for (const name of ['Check for update', 'Update firmware']) {
+      expect(button(w, name)!.attributes('disabled'), name).toBeDefined()
+      expect(button(w, name)!.attributes('title'), name).toBe(
+        'The address of this device is not known. Search for devices to find it.')
+    }
+  })
+
   it('dates a second generation version by its build', async () => {
     vi.mocked(readFirmware).mockResolvedValue({ version: '1.0.3', build: '20231031-165617/1.0.3-geb51a17', updating: false })
     const w = open()

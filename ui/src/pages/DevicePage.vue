@@ -10,10 +10,11 @@
       </template>
       <div class="spacer" />
       <span v-if="live" class="live" data-testid="head-live">{{ live }}</span>
-      <button class="control-btn on" @click="handleControl('on')" title="Turn On">On</button>
-      <button class="control-btn off" @click="handleControl('off')" title="Turn Off">Off</button>
-      <button class="control-btn" @click="handleControl('reboot')" title="Restart">Restart</button>
+      <button class="control-btn on" :disabled="noAddress" @click="handleControl('on')" :title="why ?? 'Turn On'">On</button>
+      <button class="control-btn off" :disabled="noAddress" @click="handleControl('off')" :title="why ?? 'Turn Off'">Off</button>
+      <button class="control-btn" :disabled="noAddress" @click="handleControl('reboot')" :title="why ?? 'Restart'">Restart</button>
     </div>
+    <p v-if="noAddress" class="no-address" data-testid="no-address">{{ why }}</p>
 
     <!-- The tabs are links: the tab is part of the address, and the link to the shown one says so. -->
     <nav class="tabs" aria-label="Device">
@@ -63,18 +64,18 @@
             <dt>Model</dt>
             <dd>{{ d.type || '-' }} {{ generationName(d.settings) }}</dd>
             <dt>Address</dt>
-            <dd>{{ d.ip || '-' }}</dd>
+            <dd>{{ noAddress ? 'Not known' : d.ip || '-' }}</dd>
             <dt>Hardware address</dt>
             <dd class="mono">{{ d.mac || '-' }}</dd>
           </dl>
         </div>
 
         <DeviceNowCard
-          :status="status"
-          :status-read="statusRead"
-          :energy="energy"
-          :energy-read="energyRead"
-          :asked-at="status ? liveSeenAt : null"
+          :status="noAddress ? null : status"
+          :status-read="noAddress ? NOT_ASKED : statusRead"
+          :energy="noAddress ? null : energy"
+          :energy-read="noAddress ? NOT_ASKED : energyRead"
+          :asked-at="status && !noAddress ? liveSeenAt : null"
           :generation="generationName(d.settings)"
           @refresh="fetchData()"
         />
@@ -107,13 +108,14 @@
           <button
             type="button"
             class="btn"
-            :disabled="!d.id || deviceBusy(d.id)"
+            :disabled="!d.id || noAddress || deviceBusy(d.id)"
+            :title="why"
             data-testid="read-settings"
             @click="readSettings"
           >Read settings from device</button>
           <!-- Empty until a read starts; it stays in the page so that its first text is announced. -->
           <div role="status">
-            <p v-if="settingsRead" :class="settingsRead.failed ? 'error' : 'hint'" data-testid="read-settings-result">
+            <p v-if="settingsRead && !noAddress" :class="settingsRead.failed ? 'error' : 'hint'" data-testid="read-settings-result">
               {{ settingsRead.text }}
             </p>
           </div>
@@ -123,7 +125,7 @@
           <h2>How Shelly Manager reaches it</h2>
           <dl>
             <dt>Address</dt>
-            <dd>{{ d.ip || '-' }}</dd>
+            <dd>{{ noAddress ? 'Not known' : d.ip || '-' }}</dd>
             <dt>Login</dt>
             <dd>
               {{ login }}
@@ -170,6 +172,7 @@
       :key="String(route.params.id)"
       :shown="tab === 'settings'"
       :not-read="notRead"
+      :no-address="noAddress"
       @changed="settingsChanged"
       @editing="editing = $event"
     />
@@ -200,7 +203,7 @@ import DeviceHistoryTab from './DeviceHistoryTab.vue'
 import DeviceSettingsTab from './DeviceSettingsTab.vue'
 import { useDeviceConfigNewStore } from '../stores/deviceConfigNew'
 import { usePageError } from '../composables/useNotice'
-import { shownDeviceStatus } from '../utils/deviceStatus'
+import { NO_ADDRESS, shownDeviceStatus } from '../utils/deviceStatus'
 import { generationName, readLogin, unreadable } from '../utils/deviceSettings'
 import { CHECKING, readDate, verdict } from '../utils/differences'
 import { describeReadFailure } from '../utils/readFailure'
@@ -221,6 +224,10 @@ const energy = ref<DeviceEnergy | null>(null)
 // "pending" until the first answer and the failure text if it failed; a later refresh keeps the
 // last answer on screen while it runs.
 type ReadState = { state: 'pending' | 'done' | 'failed'; message?: string }
+// The record has no address, so there is no device to ask.
+const noAddress = computed(() => !!d.value.id && d.value.ip === '')
+const why = computed(() => (noAddress.value ? NO_ADDRESS : undefined))
+const NOT_ASKED: ReadState = { state: 'done' }
 const statusRead = ref<ReadState>({ state: 'pending' })
 const energyRead = ref<ReadState>({ state: 'pending' })
 // A successful live status read makes the server record the device as seen now. The stored device
@@ -378,6 +385,7 @@ watch(() => differing.value.length > 0, (some) => {
   if (some && !schema.value) void fetchSchema()
 })
 const live = computed(() => {
+  if (noAddress.value) return ''
   // The relay On and Off switch is number 0; the list comes in no fixed order.
   const output = status.value?.switches?.find((s) => s.id === 0)?.output
   const parts = output === undefined ? [] : [`Switch is ${output ? 'on' : 'off'}`]
@@ -515,18 +523,22 @@ async function fetchEnergy() {
 
 async function fetchData() {
   error.value = null
-  // Opening the page reads the device, on whichever tab, and "Refresh" reads it again. No tab waits for that
-  // read, and a read still running counts as this one.
-  if (!deviceBusy(openedId)) void readSettingsOf(openedId)
   // Only the stored device read holds the page. The live reads fill in as they arrive, and a
   // refresh keeps what is on screen while they run.
   loading.value = !d.value.id
   const record = fetchDevice().finally(() => { loading.value = false })
   storedRead = record
+  // Opening the page reads the device, on whichever tab, and "Refresh" reads it again. No tab waits for that
+  // read, and a read still running counts as this one. The server refuses it for a record without an address.
+  if (!noAddress.value && !deviceBusy(openedId)) void readSettingsOf(openedId)
   void fetchStoredReading()
   void configStore.fetchComparison(openedId)
+  // The record says first whether there is a device to ask for its status.
+  const asked = record.then(() => {
+    if (!noAddress.value && !abortController.signal.aborted) return Promise.all([fetchStatus(), fetchEnergy()])
+  })
   try {
-    await Promise.all([record, fetchStatus(), fetchEnergy(), fetchCapabilities()])
+    await Promise.all([asked, fetchCapabilities()])
     // A read of the device can save or clear the stored login on its way. A newer Refresh reads the record
     // itself: a read started here would drop its answer.
     if (record === storedRead && !abortController.signal.aborted) await fetchDevice()
@@ -558,6 +570,7 @@ onMounted(() => {
   // Auto-refresh every 30 seconds
   // A read that is still running is left to end (at the latest at the browser's timeout).
   refreshInterval = setInterval(() => {
+    if (noAddress.value) return
     if (statusSettledSeq === statusReadSeq) fetchStatus()
     if (energySettledSeq === energyReadSeq && noReadingFor !== route.params.id) fetchEnergy()
   }, 30000)
@@ -593,6 +606,8 @@ onUnmounted(() => {
 .control-btn.on { background: #dcfce7; color: #065f46; }
 .control-btn.off { background: #fee2e2; color: #991b1b; }
 .control-btn:hover { opacity: 0.8; }
+.control-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.no-address { margin: 0; color: #92400e; font-weight: 600; font-size: 14px; }
 .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; min-width: 0; }
 .card h2 { margin: 0 0 12px; font-size: 16px; }
 .head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }

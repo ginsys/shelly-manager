@@ -212,8 +212,12 @@ func (h loginHooks) Client(_ context.Context, deviceID uint) (configuration.Shel
 type DiscoveredDevice struct {
 	database.Device
 	Added bool
-	// MovedFrom is the address a known device had before this pass, or "" where it did not change.
+	// Moved is true when a known device has another address than before this pass. MovedFrom is the
+	// one it had, or "" where that was not known.
+	Moved     bool
 	MovedFrom string
+	// Released are the records that held this device's address and have none now.
+	Released []database.ReleasedDevice
 }
 
 // DiscoverDevices performs device discovery using HTTP and mDNS
@@ -298,14 +302,12 @@ func (s *ShellyService) storeDiscovered(sd discovery.ShellyDevice, initialName s
 		LastSeen: sd.Discovered,
 	}
 
-	// The address the device had, which the upsert replaces. An error leaves it empty.
+	// The address the device had, which the upsert replaces. An error leaves it unknown.
 	var before database.Device
-	if err := database.FirstDeviceByMAC(s.DB.GetDB(), &before, sd.MAC); err != nil {
-		before = database.Device{}
-	}
+	known := database.FirstDeviceByMAC(s.DB.GetDB(), &before, sd.MAC) == nil
 
 	// Use UpsertDeviceFromDiscovery to preserve existing data
-	device, created, err := s.DB.UpsertDeviceFromDiscovery(sd.MAC, update, initialName)
+	device, created, released, err := s.DB.UpsertDeviceFromDiscovery(sd.MAC, update, initialName)
 	if err != nil {
 		s.logger.WithFields(map[string]any{
 			"mac":       sd.MAC,
@@ -325,9 +327,9 @@ func (s *ShellyService) storeDiscovered(sd discovery.ShellyDevice, initialName s
 		}).Error("Failed to update device settings")
 	}
 
-	found := &DiscoveredDevice{Device: *device, Added: created}
-	if !created && before.IP != device.IP {
-		found.MovedFrom = before.IP
+	found := &DiscoveredDevice{Device: *device, Added: created, Released: released}
+	if known && !created && before.IP != device.IP {
+		found.Moved, found.MovedFrom = true, before.IP
 	}
 	return found
 }
@@ -714,6 +716,9 @@ func ClientGeneration(device *database.Device) (int, error) {
 // newDeviceClient builds a client for a device of that generation. It sends no login unless both
 // user and pass are set.
 func newDeviceClient(gen int, ip, user, pass string) (shelly.Client, error) {
+	if ip == "" {
+		return nil, configuration.ErrNoAddress
+	}
 	switch gen {
 	case 1:
 		var opts []gen1.ClientOption
@@ -1034,6 +1039,11 @@ func (s *ShellyService) ControlDevice(deviceID uint, action string, params map[s
 		return fmt.Errorf("device not found: %w", err)
 	}
 
+	// Said before "offline", which a search would not be asked to mend.
+	if device.IP == "" {
+		return configuration.ErrNoAddress
+	}
+
 	// Pre-check: fail fast if device is offline (bypass with force flag)
 	force, _ := params["force"].(bool)
 	if !force && device.Status == "offline" {
@@ -1198,6 +1208,9 @@ func (s *ShellyService) GetDeviceStatus(deviceID uint) (map[string]interface{}, 
 	if err != nil {
 		return nil, fmt.Errorf("device not found: %w", err)
 	}
+	if device.IP == "" {
+		return nil, configuration.ErrNoAddress
+	}
 
 	if device.Status == "offline" {
 		// Allow a short revalidation probe if recently marked offline (within 5 minutes)
@@ -1269,6 +1282,10 @@ func (s *ShellyService) GetDeviceEnergy(deviceID uint, channel int) (*shelly.Ene
 	device, err := s.DB.GetDevice(deviceID)
 	if err != nil {
 		return nil, fmt.Errorf("device not found: %w", err)
+	}
+
+	if device.IP == "" {
+		return nil, configuration.ErrNoAddress
 	}
 
 	if device.Status == "offline" {
@@ -1465,6 +1482,10 @@ func (s *ShellyService) DetectConfigDrift(deviceID uint) (*configuration.ConfigD
 	device, err := s.DB.GetDevice(deviceID)
 	if err != nil {
 		return nil, fmt.Errorf("device not found: %w", err)
+	}
+
+	if device.IP == "" {
+		return nil, configuration.ErrNoAddress
 	}
 
 	if device.Status == "offline" {

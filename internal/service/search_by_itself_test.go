@@ -56,12 +56,17 @@ func finds(s *ShellyService, found map[string]*madeUp) {
 	s.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
 		var devices []discovery.ShellyDevice
 		for name, d := range found {
-			devices = append(devices, discovery.ShellyDevice{
-				ID: name, IP: d.address, MAC: d.mac, Model: "SHPLG-S", Generation: 1, Discovered: time.Now(),
-			})
+			devices = append(devices, d.found(name))
 		}
 		return devices, nil
 	})
+}
+
+// found is the device as a search reports it.
+func (d *madeUp) found(name string) discovery.ShellyDevice {
+	return discovery.ShellyDevice{
+		ID: name, IP: d.address, MAC: d.mac, Model: "SHPLG-S", Generation: 1, Discovered: time.Now(),
+	}
 }
 
 // due claims a search by itself, and runs it where one is due. It reports whether one ran.
@@ -249,17 +254,91 @@ func TestSearchByItself_SaysWhatChanged(t *testing.T) {
 	}
 }
 
-// A device found at an address that another record holds cannot be saved
-// (ginsys/shelly-manager#1153). The search says so each time and it is no change.
-func TestSearchByItself_ADeviceThatIsNotSavedIsNoChange(t *testing.T) {
+// A device that takes the address of another leaves that one without any, and the change says both.
+// The other one comes back at a new address.
+func TestSearchByItself_SaysAnAddressThatWasLostAndFoundAgain(t *testing.T) {
 	service := NewService(createTestDB(t), byItselfConfig())
 	a, b := newMadeUp(t, "68C63A000001", false), newMadeUp(t, "68C63A000002", false)
 	finds(service, map[string]*madeUp{"made-up a": a, "made-up b": b})
 	due(t, service)
-	first := schedule(t, service)
+
 	taken := newMadeUp(t, b.mac, false)
 	taken.address = a.address
 	finds(service, map[string]*madeUp{"made-up b": taken})
+	later(t, service)
+	due(t, service)
+
+	want := []database.MovedDevice{
+		{Name: "made-up b", From: b.address, To: a.address},
+		{Name: "made-up a", From: a.address},
+	}
+	if got := schedule(t, service).Moved; !slices.Equal(got, want) {
+		t.Errorf("after the take-over: moved %v, want %v", got, want)
+	}
+
+	back := newMadeUp(t, a.mac, false)
+	finds(service, map[string]*madeUp{"made-up a": back})
+	later(t, service)
+	due(t, service)
+
+	want = []database.MovedDevice{{Name: "made-up a", To: back.address}}
+	if got := schedule(t, service).Moved; !slices.Equal(got, want) {
+		t.Errorf("after it came back: moved %v, want %v", got, want)
+	}
+}
+
+// Two devices that swapped their addresses are both right after one search, and the change says each
+// one's old and new address, in whichever order they are found.
+func TestSearchByItself_SaysASwap(t *testing.T) {
+	for _, order := range []string{"a first", "b first"} {
+		t.Run(order, func(t *testing.T) {
+			db := createTestDB(t)
+			service := NewService(db, byItselfConfig())
+			a, b := newMadeUp(t, "68C63A000001", false), newMadeUp(t, "68C63A000002", false)
+			finds(service, map[string]*madeUp{"made-up a": a, "made-up b": b})
+			due(t, service)
+
+			aNow, bNow := newMadeUp(t, a.mac, false), newMadeUp(t, b.mac, false)
+			aNow.address, bNow.address = b.address, a.address
+			found := []discovery.ShellyDevice{aNow.found("made-up a"), bNow.found("made-up b")}
+			if order == "b first" {
+				slices.Reverse(found)
+			}
+			service.SetDiscoverFunc(func(context.Context, []string, time.Duration) ([]discovery.ShellyDevice, error) {
+				return found, nil
+			})
+			later(t, service)
+			due(t, service)
+
+			moved := schedule(t, service).Moved
+			slices.SortFunc(moved, func(x, y database.MovedDevice) int { return strings.Compare(x.Name, y.Name) })
+			want := []database.MovedDevice{
+				{Name: "made-up a", From: a.address, To: b.address},
+				{Name: "made-up b", From: b.address, To: a.address},
+			}
+			if !slices.Equal(moved, want) {
+				t.Errorf("moved %v, want %v", moved, want)
+			}
+			for _, now := range []struct{ mac, address string }{{a.mac, b.address}, {b.mac, a.address}} {
+				device, err := db.GetDeviceByMAC(now.mac)
+				if err != nil || device.IP != now.address {
+					t.Errorf("record %s is at %v (%v), want %s", now.mac, device, err, now.address)
+				}
+			}
+		})
+	}
+}
+
+// A found device that cannot be stored is listed each time and it is no change.
+func TestSearchByItself_ADeviceThatIsNotSavedIsNoChange(t *testing.T) {
+	db := createTestDB(t)
+	service := NewService(db, byItselfConfig())
+	a, b := newMadeUp(t, "68C63A000001", false), newMadeUp(t, "68C63A000002", false)
+	finds(service, map[string]*madeUp{"made-up a": a, "made-up b": b})
+	due(t, service)
+	first := schedule(t, service)
+	service.DB = refusesDevice{db, b.mac}
+	finds(service, map[string]*madeUp{"made-up b": newMadeUp(t, b.mac, false)})
 	later(t, service)
 
 	due(t, service)

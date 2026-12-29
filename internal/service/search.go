@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -276,13 +278,26 @@ func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network s
 func (s *ShellyService) keepChange(devices []DiscoveredDevice) {
 	var added []string
 	var moved []database.MovedDevice
+	// The records that lost their address in this search and have not been found since.
+	lost := map[uint]database.ReleasedDevice{}
 	for _, device := range devices {
+		for _, released := range device.Released {
+			lost[released.ID] = released
+		}
+		// Found after it lost its address, as where two devices swapped theirs.
+		if old, ok := lost[device.ID]; ok {
+			device.Moved, device.MovedFrom = old.IP != device.IP, old.IP
+			delete(lost, device.ID)
+		}
 		switch {
 		case device.Added:
 			added = append(added, device.Name)
-		case device.MovedFrom != "":
+		case device.Moved:
 			moved = append(moved, database.MovedDevice{Name: device.Name, From: device.MovedFrom, To: device.IP})
 		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(lost)) {
+		moved = append(moved, database.MovedDevice{Name: lost[id].Name, From: lost[id].IP})
 	}
 	if len(added)+len(moved) == 0 {
 		return
@@ -314,6 +329,7 @@ var readReasons = map[string]string{
 	database.ProblemStoredLoginRefused: "the saved login was refused; change it on the device's page",
 	database.ProblemNoAnswer:           "no answer",
 	database.ProblemReadFailed:         "could not be read",
+	database.ProblemNoAddress:          "the address is not known",
 }
 
 // Error returns the words for the reason.
@@ -348,6 +364,9 @@ func (s *ShellyService) readDeviceSettings(id uint, logins []deviceLogin) (*conf
 	device, err := s.DB.GetDevice(id)
 	if err != nil {
 		return nil, "", fmt.Errorf("device not found: %w", err)
+	}
+	if device.IP == "" {
+		return nil, database.ProblemNoAddress, configuration.ErrNoAddress
 	}
 	settings, err := parseClientSettings(device.Settings)
 	if err != nil {
