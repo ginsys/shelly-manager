@@ -793,6 +793,11 @@ how many records would be created, updated and deleted, the warnings and errors,
 change. The page has no button that runs the import; see
 [export and import](export-import-system.md) for the API.
 
+An imported device keeps its imported settings when it has or gets a template: the ones that differ
+from its templates show on the device's **Settings** tab under **Set here**, and they win over a
+template. **Reset** on a setting gives it back to the templates. Settings with a name this version
+does not know are not kept this way; see [the SMA format](sma-format.md).
+
 #### Put a backup file back
 
 A backup is not imported here. On **Backup Management**, **Upload a backup file** takes a

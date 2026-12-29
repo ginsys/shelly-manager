@@ -1,0 +1,78 @@
+package configuration
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+
+	secrets "github.com/ginsys/shelly-manager/internal/redact"
+)
+
+// OwnSettings gives the text an import stores as a device's own settings, so that a template does not replace
+// what the import brought (ginsys/shelly-manager#1171): the saved settings without what the device's templates
+// already give. It reports false where the device has no saved settings, or has ones the typed model does not
+// hold whole: as own settings such a text would lose names or could not be read.
+func (s *ConfigurationService) OwnSettings(deviceID uint) (string, bool, error) {
+	device, err := s.repo.GetDevice(deviceID)
+	if err != nil {
+		return "", false, fmt.Errorf("failed to get device: %w", err)
+	}
+	if _, parseErr := StoredDesiredConfig(device.DesiredConfig); parseErr != nil {
+		return "", false, nil
+	}
+
+	inherited, _, err := s.GetInheritedConfig(deviceID)
+	if err != nil {
+		return "", false, err
+	}
+	encoded, err := json.Marshal(inherited)
+	if err != nil {
+		return "", false, fmt.Errorf("failed to marshal the template settings: %w", err)
+	}
+	given, ok := decodeObject(encoded)
+	if !ok {
+		return "", false, errors.New("failed to read the template settings")
+	}
+	if len(given) == 0 {
+		return device.DesiredConfig, true, nil
+	}
+
+	own, ok := decodeObject([]byte(device.DesiredConfig))
+	if !ok {
+		return "", false, errors.New("failed to read the saved settings")
+	}
+	takeOut(own, given)
+	encoded, err = secrets.EncodeJSON(own)
+	if err != nil {
+		return "", false, fmt.Errorf("failed to encode the own settings: %w", err)
+	}
+	return string(encoded), true, nil
+}
+
+func decodeObject(raw []byte) (map[string]any, bool) {
+	doc, ok := secrets.DecodeJSON(raw)
+	object, isObject := doc.(map[string]any)
+	return object, ok && isObject
+}
+
+// takeOut removes from own every value that given holds equally: objects key by key, a list as a whole.
+func takeOut(own, given map[string]any) {
+	for key, value := range own {
+		other, held := given[key]
+		if !held {
+			continue
+		}
+		child, isObject := value.(map[string]any)
+		otherChild, otherIsObject := other.(map[string]any)
+		switch {
+		case isObject && otherIsObject:
+			takeOut(child, otherChild)
+			if len(child) == 0 {
+				delete(own, key)
+			}
+		case reflect.DeepEqual(value, other):
+			delete(own, key)
+		}
+	}
+}
