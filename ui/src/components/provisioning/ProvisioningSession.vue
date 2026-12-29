@@ -140,10 +140,13 @@ const words: Record<SessionDeviceState, string> = {
   in_list: 'Already in your list',
 }
 
-const stateText = (device: SessionDevice) =>
-  device.reason && (device.state === 'failed' || device.state === 'not_known')
+const stateText = (device: SessionDevice) => {
+  // After the end nothing waits any more.
+  if (device.state === 'waiting' && !running.value) return 'Not set up'
+  return device.reason && (device.state === 'failed' || device.state === 'not_known')
     ? `${words[device.state]}: ${device.reason}`
     : words[device.state]
+}
 
 const time = (value: string) => new Date(value).toLocaleString()
 const sentence = (text = '') => (text.endsWith('.') ? text : `${text}.`)

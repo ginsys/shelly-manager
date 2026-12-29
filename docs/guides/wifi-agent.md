@@ -167,6 +167,7 @@ from one.
 | In the list | What it means |
 |---|---|
 | Waiting | The device's network was seen; the agent has not started on it. |
+| Not set up | The session ended before the agent started on it. |
 | Setting up | The agent has it now. |
 | Wi-Fi settings sent | The device took them. Not checked: whether it joined your network. Look for it, for example by a discovery. |
 | Failed | The reason is beside it. |
