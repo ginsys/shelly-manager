@@ -327,7 +327,8 @@ export function devicesTake(
       const properties = Object.fromEntries(Object.entries(schema.items.properties).filter(([key, field]) =>
         key === 'id' || !field['x-no-device'] || entries.some(entry => hasAt(entry, [key]))))
       if (Object.keys(properties).some(key => key !== 'id')) return { ...schema, items: { ...schema.items, properties } }
-      return set(path, value => !Array.isArray(value) || !value.every(isPlainObject)) ? schema : null
+      // A list with an entry, or a value that is no list, stays in sight. An empty list holds no setting.
+      return set(path, value => !Array.isArray(value) || value.length > 0) ? schema : null
     }
     // A null is held too: it has an error where a value belongs.
     return !schema['x-no-device'] || set(path) || holds(path) ? schema : null
