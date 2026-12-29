@@ -58,6 +58,7 @@ func TestScanNetwork_IsQuiet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = logger.Close() })
 	stdout, err := os.Create(filepath.Join(dir, "stdout"))
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +68,6 @@ func TestScanNetwork_IsQuiet(t *testing.T) {
 	t.Cleanup(func() {
 		os.Stdout = before
 		_ = stdout.Close()
-		_ = logger.Close()
 	})
 	scanner := NewScannerWithLogger(time.Second, 2, logger)
 	scanner.httpClient.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
