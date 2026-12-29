@@ -49,7 +49,7 @@ func (ih *ImportHandlers) UploadBackup(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, limit+uploadForm)
 	dir, err := os.MkdirTemp("", "shelly-upload-")
 	if err != nil {
-		ih.refuseUploadError(w, r, err)
+		ih.refuseUploadError(w, r, fmt.Errorf("%w: %w", errNotReceived, err))
 		return
 	}
 	defer func() {
@@ -60,7 +60,7 @@ func (ih *ImportHandlers) UploadBackup(w http.ResponseWriter, r *http.Request) {
 
 	upload, err := receiveUpload(r, dir, limit)
 	if err != nil {
-		ih.refuseUploadError(w, r, err)
+		ih.refuseUploadError(w, r, fmt.Errorf("%w: %w", errNotReceived, err))
 		return
 	}
 	if upload.Devices, err = ih.checkUploaded(r.Context(), upload.Path, dir); err != nil {
@@ -82,7 +82,12 @@ var (
 	errNoFile = errors.New("the file did not arrive")
 	// errNotOpened is a file that could not be opened as a backup, whatever the reason.
 	errNotOpened = errors.New("the file could not be opened")
+	// errNotReceived is a file that the server could not take in.
+	errNotReceived = errors.New("the file could not be received")
 )
+
+// notOpenedWords answers a failure of the server with a file that is not stored yet.
+const notOpenedWords = "The server could not open this file as a backup; its log says why."
 
 // receiveUpload writes the file of the request to dir, under a name that says how it is packed.
 func receiveUpload(r *http.Request, dir string, limit int64) (sync.Upload, error) {
@@ -224,7 +229,11 @@ func (ih *ImportHandlers) refuseUploadError(w http.ResponseWriter, r *http.Reque
 	case errors.As(err, &refused):
 		reason = "This file is damaged or is no backup."
 	case errors.Is(err, errNotOpened): // after the reasons that say more
-		reason = "The server could not open this file as a backup; its log says why."
+		reason = notOpenedWords
+	case errors.Is(err, errNotReceived): // also after them: what the request did is not the server's
+		ih.logger.Error("Upload: the file was not received", "error", err)
+		ih.refuseUpload(w, r, http.StatusInternalServerError, notOpenedWords)
+		return
 	default:
 		ih.logger.Error("Upload: the file was not taken", "error", err)
 		apiresp.NewResponseWriter(ih.logger).WriteInternalError(w, r, err)

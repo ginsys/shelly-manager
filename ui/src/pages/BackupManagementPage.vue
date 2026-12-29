@@ -477,7 +477,8 @@ watch(
 
 async function refreshAfterUpload() {
   // The content exports too: the history keeps the newest 50, so an upload can push one out.
-  await Promise.all([fetchBackups(), fetchStatistics(), fetchContentExports()])
+  // And the status: a put back that another window started refuses an upload.
+  await Promise.all([fetchBackups(), fetchStatistics(), fetchContentExports(), loadRestoreStatus()])
 }
 
 /**

@@ -70,7 +70,7 @@ describe('putting a backup back at once', () => {
     const wrapper = await openWindow()
 
     const text = words(wrapper)
-    expect(text).toContain(`Made: ${new Date(backup.created_at).toLocaleString()}`)
+    expect(text).toContain(`Added to the list: ${new Date(backup.created_at).toLocaleString()}`)
     expect(text).toContain('Devices: 3')
     expect(text).toContain('Templates: 2')
     expect(text).toContain('1 device here is not in the file')

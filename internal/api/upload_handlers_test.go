@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/glebarez/sqlite"
@@ -146,6 +147,56 @@ func TestUpload_SQLite(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, devices, 1)
 	assert.Equal(t, "kitchen", devices[0].Name)
+}
+
+// The configured directory can hold a link followed by "..". The entry names where the file is.
+func TestUpload_ADirectoryBehindALink(t *testing.T) {
+	base := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(base, "other", "data"), 0o755))
+	require.NoError(t, os.Symlink(filepath.Join(base, "other", "data"), filepath.Join(base, "link")))
+	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
+	require.NoError(t, err)
+	manager, err := database.NewManagerWithLogger(sqliteExportConfig(t), logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = manager.Close() })
+	engine := backupEngine(t, manager, false, base+"/link/../backups", logger)
+	sent := filepath.Join(base, "sent.sqlite")
+	require.NoError(t, os.WriteFile(sent, []byte("made up"), 0o600))
+
+	_, err = engine.StoreUpload(context.Background(), sync.Upload{Path: sent, Name: "house"})
+
+	require.NoError(t, err)
+	var record database.ExportHistory
+	require.NoError(t, manager.GetDB().First(&record).Error)
+	assert.Equal(t, filepath.Join(base, "backups"), filepath.Dir(record.FilePath))
+	assert.FileExists(t, record.FilePath)
+}
+
+// A failure of the server while the file comes in is answered as one while it is opened is.
+func TestUpload_TheServerCannotTakeTheFile(t *testing.T) {
+	for name, broken := range map[string]func(t *testing.T){
+		"no temporary directory": func(t *testing.T) {
+			t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "gone"))
+		},
+		"a directory it cannot write to": func(t *testing.T) {
+			if os.Geteuid() == 0 {
+				t.Skip("root writes anywhere")
+			}
+			old := syscall.Umask(0o200)
+			t.Cleanup(func() { syscall.Umask(old) })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newPutBackRig(t, sqliteExportConfig(t), false)
+			broken(t)
+
+			rr := rig.upload(t, "house.sqlite", []byte("made up"))
+
+			require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+			assert.Contains(t, rr.Body.String(), "The server could not open this file as a backup; its log says why. Nothing was added.")
+			assert.Empty(t, rig.backups(t))
+		})
+	}
 }
 
 // changedFile is a whole backup file with further statements run on it.
