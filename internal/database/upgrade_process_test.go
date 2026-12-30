@@ -126,6 +126,12 @@ func upgradeCommand(t *testing.T, child upgradeChild) (*exec.Cmd, *bytes.Buffer)
 		"GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
 	out := &bytes.Buffer{}
 	cmd.Stdout, cmd.Stderr = out, out
+	// A test that fails, also on what a start left behind, shows what each of its starts printed.
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("a server start of this test printed:\n%s", lastLines(out.String()))
+		}
+	})
 	return cmd, out
 }
 
@@ -173,6 +179,13 @@ func killBeforeEachWrite(t *testing.T, name string, writes, stride, width int, s
 		running.Go(func() {
 			defer func() { <-slots }()
 			t.Run(fmt.Sprintf(name, write), func(t *testing.T) {
+				// A server database that no longer answers skips the case, which would end green
+				// without the cases having run.
+				defer func() {
+					if t.Skipped() {
+						t.Error("the database of the counting start is gone, and the case did not run")
+					}
+				}()
 				assert.Equal(t, write <= writes, start(t, write), "%d writing statements were counted", writes)
 			})
 		})
