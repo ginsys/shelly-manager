@@ -21,7 +21,7 @@ func TestOPNSenseExporter_Info(t *testing.T) {
 		t.Errorf("Expected category %s, got %s", sync.CategoryNetworking, info.Category)
 	}
 
-	expectedFormats := []string{"dhcp_reservations", "firewall_aliases", "bidirectional_sync", "xml_config"}
+	expectedFormats := []string{"firewall_aliases"}
 	if len(info.SupportedFormats) != len(expectedFormats) {
 		t.Errorf("Expected %d supported formats, got %d", len(expectedFormats), len(info.SupportedFormats))
 	}
@@ -97,19 +97,6 @@ func TestOPNSenseExporter_ValidateConfig(t *testing.T) {
 		t.Error("Missing api_secret should return validation error")
 	}
 
-	// Test invalid sync_mode
-	invalidSyncMode := map[string]interface{}{
-		"host":       "192.168.1.1",
-		"api_key":    "test_key",
-		"api_secret": "test_secret",
-		"sync_mode":  "invalid_mode",
-	}
-
-	err = exporter.ValidateConfig(invalidSyncMode)
-	if err == nil {
-		t.Error("Invalid sync_mode should return validation error")
-	}
-
 	// Test invalid port range
 	invalidPort := map[string]interface{}{
 		"host":       "192.168.1.1",
@@ -155,7 +142,7 @@ func TestOPNSenseExporter_Preview(t *testing.T) {
 	}
 
 	config := sync.ExportConfig{
-		Format: "dhcp_reservations",
+		Format: "firewall_aliases",
 		Config: map[string]interface{}{
 			"host":       "192.168.1.1",
 			"api_key":    "test_key",
@@ -198,86 +185,9 @@ func TestOPNSenseExporter_Capabilities(t *testing.T) {
 		t.Errorf("Expected concurrency level 1, got %d", capabilities.ConcurrencyLevel)
 	}
 
-	expectedOutputs := []string{"api", "file"}
+	expectedOutputs := []string{"api"}
 	if len(capabilities.SupportedOutputs) != len(expectedOutputs) {
 		t.Errorf("Expected %d supported outputs, got %d", len(expectedOutputs), len(capabilities.SupportedOutputs))
-	}
-}
-
-func TestOPNSenseExporter_GenerateHostname(t *testing.T) {
-	exporter := NewOPNSenseExporter()
-
-	device := sync.DeviceData{
-		MAC:  "aa:bb:cc:dd:ee:ff",
-		Type: "ShellyPlus1PM",
-		Name: "Kitchen Light",
-	}
-
-	tests := []struct {
-		template string
-		expected string
-	}{
-		{
-			template: "shelly-{{.Type}}-{{.MAC | last4}}",
-			expected: "shelly-shellyplus1pm-eeff",
-		},
-		{
-			template: "{{.Name}}-device",
-			expected: "kitchen-light-device",
-		},
-		{
-			template: "shelly-{{.MAC | last4}}",
-			expected: "shelly-eeff",
-		},
-	}
-
-	for _, test := range tests {
-		result := exporter.generateHostname(device, test.template)
-		if result != test.expected {
-			t.Errorf("Template '%s': expected '%s', got '%s'", test.template, test.expected, result)
-		}
-	}
-}
-
-func TestOPNSenseExporter_SanitizeHostname(t *testing.T) {
-	exporter := NewOPNSenseExporter()
-
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		{
-			input:    "Valid-Hostname123",
-			expected: "valid-hostname123",
-		},
-		{
-			input:    "Invalid@Hostname#With$Special%Characters",
-			expected: "invalid-hostname-with-special-characters",
-		},
-		{
-			input:    "---leading-and-trailing-hyphens---",
-			expected: "leading-and-trailing-hyphens",
-		},
-		{
-			input:    "",
-			expected: "shelly-device",
-		},
-		{
-			input:    "Very-Long-Hostname-That-Exceeds-The-Maximum-Length-Of-Sixty-Three-Characters-Total",
-			expected: "very-long-hostname-that-exceeds-the-maximum-length-of-sixty-thr",
-		},
-	}
-
-	for _, test := range tests {
-		result := exporter.sanitizeHostname(test.input)
-		if result != test.expected {
-			t.Errorf("Input '%s': expected '%s', got '%s'", test.input, test.expected, result)
-		}
-
-		// Ensure result is not longer than 63 characters
-		if len(result) > 63 {
-			t.Errorf("Sanitized hostname '%s' exceeds 63 characters", result)
-		}
 	}
 }
 
@@ -313,8 +223,6 @@ func TestOPNSenseExporter_ConvertToDeviceMappings(t *testing.T) {
 	}
 
 	config := map[string]interface{}{
-		"hostname_template":  "shelly-{{.Type}}-{{.MAC | last4}}",
-		"dhcp_interface":     "lan",
 		"include_discovered": true,
 	}
 
@@ -334,15 +242,6 @@ func TestOPNSenseExporter_ConvertToDeviceMappings(t *testing.T) {
 
 	if firstMapping.ShellyIP != "192.168.1.100" {
 		t.Errorf("Expected IP '192.168.1.100', got %s", firstMapping.ShellyIP)
-	}
-
-	if firstMapping.Interface != "lan" {
-		t.Errorf("Expected interface 'lan', got %s", firstMapping.Interface)
-	}
-
-	// Check that hostname was generated
-	if firstMapping.OPNSenseHostname == "" {
-		t.Error("Hostname should not be empty")
 	}
 
 	// Check discovered device (should be last)
@@ -401,10 +300,7 @@ func BenchmarkOPNSenseExporter_ConvertToDeviceMappings(b *testing.B) {
 		}
 	}
 
-	config := map[string]interface{}{
-		"hostname_template": "shelly-{{.Type}}-{{.MAC | last4}}",
-		"dhcp_interface":    "lan",
-	}
+	config := map[string]interface{}{}
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
