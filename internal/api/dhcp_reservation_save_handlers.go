@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"time"
 
 	"github.com/gorilla/mux"
 
@@ -19,6 +20,10 @@ const (
 	deviceReservationSaveRouteName = "device-reservation-save"
 	dhcpApplyRouteName             = "dhcp-router-apply"
 )
+
+// dhcpApplyDeadline is the request deadline of the apply: the router takes up to 60 seconds to restart the
+// service, and is read before and after.
+const dhcpApplyDeadline = 2 * time.Minute
 
 const noRouter = "The server has no router"
 
