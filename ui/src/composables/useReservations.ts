@@ -5,7 +5,7 @@ import { errorEnvelopeCode } from '@/api/errorBody'
 // What the newest read of the router's reservations gave. A router that could not be read is never
 // taken for one without reservations.
 export type ReservationRead =
-  | { state: 'pending' | 'not_set_up' | 'no_answer' | 'failed' }
+  | { state: 'pending' | 'not_set_up' | 'no_answer' | 'failed' | 'unknown' }
   | { state: 'read'; byDevice: Map<number, DeviceReservation> }
 
 const WORDS = {
@@ -13,6 +13,7 @@ const WORDS = {
   not_set_up: 'Not set up',
   no_answer: 'The router does not answer',
   failed: 'Could not read the router. See Test under Admin.',
+  unknown: 'Could not read the reservations.',
 } as const
 
 // What is shown for one device: the first line, and under it what differs from the device.
@@ -33,7 +34,9 @@ async function read(): Promise<ReservationRead> {
     return { state: 'read', byDevice: new Map(answer.reservations.map((r) => [r.device_id, r])) }
   } catch (e: any) {
     const code = await errorEnvelopeCode(e?.response?.data)
-    return { state: code === 'ROUTER_NO_ANSWER' ? 'no_answer' : 'failed' }
+    // Only the router's own codes say that there is a router.
+    if (code === 'ROUTER_NO_ANSWER') return { state: 'no_answer' }
+    return { state: code === 'ROUTER_READ_FAILED' ? 'failed' : 'unknown' }
   }
 }
 

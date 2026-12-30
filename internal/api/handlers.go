@@ -890,12 +890,13 @@ func (h *Handler) GetDHCPReservations(w http.ResponseWriter, r *http.Request) {
 		if withoutPort, _, splitErr := net.SplitHostPort(host); splitErr == nil {
 			host = withoutPort
 		}
-		address, addressErr := netip.ParseAddr(host)
+		// The zero address of a host name is not IPv4.
+		address, _ := netip.ParseAddr(host)
 		answer.Reservations = append(answer.Reservations, deviceReservation{
 			DeviceID:        device.ID,
 			IP:              row.IP.String(),
 			Hostname:        row.Hostname,
-			AddressDiffers:  addressErr == nil && address.Unmap() != row.IP,
+			AddressDiffers:  address.Unmap().Is4() && address.Unmap() != row.IP,
 			HostnameDiffers: device.Hostname != "" && row.Hostname != "" && !strings.EqualFold(device.Hostname, row.Hostname),
 		})
 	}

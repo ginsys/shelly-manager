@@ -28,15 +28,19 @@ func TestReservations(t *testing.T) {
 		result                Result
 	}{
 		{"the rows of the set network, a pool in the range or not", ours + "," + other,
-			first + "," + row("net-2", "02:00:00:00:00:03", "198.51.100.3", "far") + "," + second,
+			first + "," + row("net-2", "02:00:00:00:00:03", "198.51.100.3", "far") + "," +
+				row("net-2", "02:00:00:00:00:07", "192.0.2.30", "of another subnet") + "," + second,
 			[]Reservation{one, two}, OK},
 		{"every subnet row of the set network", ours + "," + also,
 			first + "," + row("net-3", two.MAC, "192.0.2.12", ""), []Reservation{one, two}, OK},
 		{"rows that hold no IPv4 address for a hardware address", ours,
 			`7,{"subnet":5},` + row("net-1", "", "192.0.2.13", "by-client-id") + "," +
-				row("net-1", "02:00:00:00:00:04", "", "") + "," + row("net-1", "02:00:00:00:00:05", "2001:db8::5", "") + "," + first,
+				row("net-1", "unknown", "192.0.2.14", "no-hardware-address") + "," +
+				row("net-1", "02:00:00:00:00:04", "", "") + "," + row("net-1", "02:00:00:00:00:05", "2001:db8::5", "") + "," +
+				row("net-1", "02:00:00:00:00:06", "198.51.100.8", "outside") + "," + first,
 			[]Reservation{one}, OK},
 		{"none", ours, "", nil, OK},
+		{"no row that can be read", ours, `7,{"subnet":5}`, nil, Unreadable},
 		{"no such network", other, first, nil, NoNetwork},
 		{"a set network without an id", `{"subnet":"192.0.2.0/24"}`, first, nil, Unreadable},
 	}
@@ -57,6 +61,21 @@ func TestReservations(t *testing.T) {
 				t.Errorf("Reservations() = %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+// The pools of a row of the set network count, whatever its id looks like.
+func TestTestLooksAtARowWithAnOddID(t *testing.T) {
+	ca := newAuthority(t)
+	server := ca.serve(t, standIn(t,
+		`{"rows":[{"uuid":"net-1","subnet":"192.0.2.0/24","pools":""},{"uuid":7,"subnet":"192.0.2.0/24","pools":"192.0.2.0/24"}]}`,
+		`{"rows":[]}`))
+	client, err := New(settings(t, server.URL, ca.pem()))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if result, err := client.Test(context.Background()); result != PoolOverlap {
+		t.Errorf("Test() = %q (%v), want %q", result, err, PoolOverlap)
 	}
 }
 
