@@ -43,6 +43,7 @@ const answers: Record<string, unknown> = {
   '/config/drift-reports': envelope([]),
   '/config/drift-trends': envelope([]),
   '/devices': envelope({ devices: [] }, pagination),
+  '/devices/differences': envelope({ devices: [], schemas: {}, not_compared: 0 }),
   '/export/history': envelope(
     { history: [{ id: 1, export_id: exportId, plugin_name: 'json', format: 'json', success: true, record_count: 0, created_at: now }] },
     pagination,
