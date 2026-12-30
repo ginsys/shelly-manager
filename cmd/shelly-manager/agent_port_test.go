@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"syscall"
 	"testing"
@@ -107,7 +109,9 @@ func TestServerProcess_AgentPortTakesAKeyTestModeLetsThrough(t *testing.T) {
 	cmd, output := serverCommand(t, buildTestBinary(t), addr, agentPortSection)
 	cmd.Env = append(cmd.Env, "SHELLY_SERVER_AGENT_PORT="+portOf(t, agentAddr),
 		"SHELLY_SECURITY_AGENT_API_KEY="+key, "SHELLY_SECURITY_VALIDATION_TEST_MODE=true")
-	startProcess(t, cmd, output).waitListens(t, agentAddr, 30*time.Second)
+	p := startProcess(t, cmd, output)
+	p.waitListens(t, agentAddr, 30*time.Second)
+	p.waitListens(t, addr, 30*time.Second)
 	req, err := http.NewRequest(http.MethodGet, "http://"+agentAddr+"/api/v1/provisioner/health", nil)
 	if err != nil {
 		t.Fatalf("request: %v", err)
@@ -357,6 +361,10 @@ func TestServe_OneFailureClosesTheOther(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("serve runs on with one port")
+	}
+	// waitForClosed would blame serve for another program's listener.
+	if _, err := ownsListener(os.Getpid(), addr); errors.Is(err, errTaken) {
+		t.Fatal(err)
 	}
 	waitForClosed(t, addr, time.Second)
 }

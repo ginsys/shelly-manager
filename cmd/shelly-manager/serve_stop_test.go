@@ -314,7 +314,13 @@ func TestStop_ABlockedLogDoesNotHoldTheStop(t *testing.T) {
 		_ = unread.Close()
 		_ = log.Close()
 	})
-	p.waitListens(t, addr, 30*time.Second)
+	if err := p.listens(addr, 30*time.Second); err != nil {
+		_ = cmd.Process.Kill()
+		<-p.done
+		_ = log.Close()
+		said, _ := io.ReadAll(unread)
+		t.Fatalf("%v\nserver output:\n%s", err, said)
+	}
 	holdRequest(t, addr)
 
 	// From here on the server's log writes block.

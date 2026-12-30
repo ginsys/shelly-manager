@@ -56,7 +56,7 @@ func startProcess(t *testing.T, cmd *exec.Cmd, output *lockedBuffer) *process {
 func (p *process) listens(addr string, within time.Duration) error {
 	err := listens(p.cmd.Process.Pid, addr, p.done, within)
 	if errors.Is(err, errEnded) {
-		err = fmt.Errorf("%w: %v", err, p.err)
+		err = fmt.Errorf("%v: %w", p.err, err)
 	}
 	if err != nil && p.output != nil {
 		err = fmt.Errorf("%w\nserver output:\n%s", err, p.output.String())
@@ -80,7 +80,8 @@ func waitForOwnListener(t *testing.T, addr string, within time.Duration) {
 }
 
 // listens waits until pid holds the listening socket on addr. ended is closed when that process has ended,
-// and is nil for the test's own.
+// and is nil for the test's own. Another program's listener does not end the wait by itself: one on every
+// IPv6 address can leave 127.0.0.1 free, and only the server's own bind shows it. The failure names it.
 func listens(pid int, addr string, ended <-chan struct{}, within time.Duration) error {
 	deadline := time.Now().Add(within)
 	for {
@@ -88,12 +89,10 @@ func listens(pid int, addr string, ended <-chan struct{}, within time.Duration) 
 		if own {
 			return nil
 		}
-		if errors.Is(err, errTaken) {
-			return fmt.Errorf("%s %w (pid %d)", addr, err, pid)
-		}
 		select {
 		case <-ended:
-			return fmt.Errorf("the server (pid %d) %w on %s", pid, errEnded, addr)
+			_, err = ownsListener(pid, addr) // read again: the process is gone, so a listener is another's
+			return errors.Join(fmt.Errorf("the server (pid %d) %w on %s", pid, errEnded, addr), err)
 		case <-time.After(20 * time.Millisecond):
 		}
 		if time.Now().After(deadline) {
@@ -129,14 +128,18 @@ func ownsListener(pid int, addr string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// A Linux without IPv6 has no such table.
 	v6, err := fs.NetTCP6() //nolint:staticcheck // as above
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
-	// A process that has ended holds nothing, so a listener found then is another program's.
+	// A process that has ended holds nothing.
 	var held []string
 	if proc, err := fs.Proc(pid); err == nil {
-		held, _ = proc.FileDescriptorTargets()
+		held, err = proc.FileDescriptorTargets()
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, fmt.Errorf("read the sockets of pid %d: %w", pid, err)
+		}
 	}
 	const listening = 0x0a
 	taken := false
@@ -151,7 +154,7 @@ func ownsListener(pid int, addr string) (bool, error) {
 		taken = true
 	}
 	if taken {
-		return false, errTaken
+		return false, fmt.Errorf("%s %w", addr, errTaken)
 	}
 	return false, nil
 }
@@ -176,6 +179,7 @@ func TestServerListens_APortAnotherProgramHolds(t *testing.T) {
 			err = startProcess(t, cmd, output).listens(addr, 30*time.Second)
 
 			require.ErrorIs(t, err, errTaken)
+			assert.ErrorIs(t, err, errEnded)
 			assert.Contains(t, err.Error(), addr)
 			assert.Contains(t, err.Error(), "server output:")
 			assert.NotContains(t, err.Error(), key)
@@ -184,6 +188,19 @@ func TestServerListens_APortAnotherProgramHolds(t *testing.T) {
 			assert.ErrorIs(t, err, os.ErrDeadlineExceeded, "the other program got a connection")
 		})
 	}
+}
+
+// A listener on every IPv6 address only leaves 127.0.0.1 to the server.
+func TestServerListens_ANeighbourOnIPv6Only(t *testing.T) {
+	addr := freeAddr(t)
+	neighbour, err := net.Listen("tcp6", net.JoinHostPort("::", portOf(t, addr)))
+	if err != nil {
+		t.Skipf("no IPv6 here: %v", err)
+	}
+	defer func() { _ = neighbour.Close() }()
+
+	cmd, output := serverCommand(t, buildTestBinary(t), addr, "")
+	require.NoError(t, startProcess(t, cmd, output).listens(addr, 30*time.Second))
 }
 
 // A server that ends before it listens ends the wait, with its exit and its output.
