@@ -74,20 +74,17 @@ describe('DeviceDetailPage with a device that sleeps', () => {
     expect(wrapper.find('[data-testid="device-wait"]').exists()).toBe(false)
   })
 
-  it('offers no send after the wait has sent the settings', async () => {
+  it('offers no send to the person who comes back after the settings were sent', async () => {
     vi.mocked(readDeviceSettings).mockRejectedValue(silent)
-    vi.mocked(getDeviceWait).mockResolvedValue({ ...waiting, send: true })
-    const wrapper = await openPage()
-
     vi.mocked(getConfigStatusNew).mockResolvedValue({ pending_changes: false } as never)
     vi.mocked(getDeviceWait).mockResolvedValue({
       ...waiting, send: true, ended_at: Date.now(), woke_at: Date.now(), reason: 'done',
       answer: { status: 200, body: { success: true, data: { success: true, applied_count: 1, failed_count: 0 } } },
     })
-    await vi.advanceTimersByTimeAsync(2000)
-    await flushPromises()
+    const wrapper = await openPage()
 
     expect(wrapper.get('[data-testid="device-wait"]').text()).toContain('The device woke at')
+    expect(wrapper.find('[data-testid="wait-read"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="wait-send"]').exists()).toBe(false)
   })
 
