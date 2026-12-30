@@ -29,7 +29,7 @@ rule the admin key follows.
 | Lost key | Set a new key and `..._OLD=lost:<id1>`. The server removes what it cannot open, marks each place, says `The passwords stored with key <id1> are removed. Remove SHELLY_SECURITY_ENCRYPTION_KEY_OLD and start again.` and stops, so that the setting cannot stay behind. Devices, settings and templates are there. Hidden action addresses are gone too, stored export files made with that key cannot be opened, and unfinished set-up tasks are failed. |
 | After a loss | The Dashboard card **Passwords to enter again** lists each place (`Device Kitchen plug: login password`, `Template Plug default: Wi-Fi password`, `Channel Ops: address`) until a new value is saved. Anything that would send a lost password is refused: `This password was lost with the old key. Type it again.` |
 | Restore, same key | Nothing new to do. |
-| Restore, other key | The check on the Backups page says `This backup's passwords are encrypted with another key (<id1>).`, with a field **Old key** and the buttons **Restore** and **Restore without the passwords**. The old key goes in the body of that request, is used in memory, and is neither stored nor logged. Without the old key, what was encrypted with it is missing: passwords, hidden action addresses and whole stored export files. The restore command takes `..._OLD` or an option that drops the passwords. |
+| Restore, other key | The check on the Backups page says `This backup's passwords are encrypted with another key (<id1>).`, with a field **Old key** and the buttons **Restore** and **Restore without the passwords**. The old key goes in the body of that request, is used in memory, and is neither stored nor logged. Without the old key, what was encrypted with it is missing: passwords, hidden action addresses, whole stored export files, and a stored text that should be JSON and is not. The restore command takes `..._OLD` or an option that drops the passwords. |
 | Backup from before encryption | Restores as before. On a server with a key, its passwords are encrypted before they reach the live database. |
 
 ## Upgrade note for the Kubernetes ResourceSet
@@ -67,19 +67,23 @@ small installation is not measured yet.
 - **One pass, four uses:** first encryption, key replacement, lost key, restore. It reads the raw column text in
   one transaction, from one key (or none) to another, all or nothing. It also runs the cleanup of old delivery
   errors that quote an address, and fails if that cleanup fails.
-- **Nobody else writes.** The pass runs where an upgrade step runs, before the server puts itself on the server
-  list, and waits while the list holds a running server (PostgreSQL, MySQL). It takes the upgrade lock itself,
-  also when no upgrade step is pending, and reads the key row again once it has the lock, so a second server
-  finds the work done. On SQLite it needs the exclusive file lock, which the build extends to a database named
-  with a `file:` address; what a restore refuses for such an address does not change. Each server reads the key
-  row again once it is listed.
+- **Nobody else writes.** The pass runs at a start, before that server puts itself on the server list. On
+  PostgreSQL and MySQL it is one transaction (read committed on PostgreSQL) that first locks the
+  `server_requirement` row, which a server needs in order to join the list, then reads the key row again and then
+  the list. Where the list holds a running server, the pass gives the lock up and tries again later. Every start
+  reads the key row again once it is on the list, before it reads or writes anything encrypted and before it
+  serves; if its key does not match, it takes itself off the list and stops with the wrong-key text. So a server
+  is either on the list before the pass reads it, or joins after the commit and sees the new key row, and of two
+  passes the second finds the work done. On SQLite the pass needs the exclusive file lock, which the build extends
+  to a database named with a `file:` address; what a restore refuses for such an address does not change.
 - **Database comparisons.** Recompute, rollback and apply compare a device's stored text in the SQL condition.
   With a new random nonce at each write that cannot work, so the first build step changes them: lock the row,
   read it, compare the readable text, then write, in one transaction. The comparison stays byte exact, on MySQL
   too; a device deleted meanwhile is answered as before; an edit in between still gives "changed" and is never
-  overwritten. SQLite has no row lock: there a transaction that reads and then writes can be refused when another
-  write came in between, and it is then repeated or answers "changed". The other conditions on these columns only
-  ask whether a value is empty or `NULL`, and both stay as they are.
+  overwritten, except that a row which already holds what was wanted counts as done, as today. SQLite has no
+  row lock: there a transaction that reads and then writes can be refused when another write came in between,
+  and it is then repeated or answers "changed". The other conditions on these columns only ask whether a value is
+  empty or `NULL`, and both stay as they are.
 
 ## The key
 
@@ -95,7 +99,7 @@ small installation is not measured yet.
   `needs` this version, so the new server waits while an older one runs, and changes nothing. The ResourceSet
   uses a rolling update on PostgreSQL and MySQL: there the new pod waits and gives up while the old one keeps
   serving. So the upgrade notes say: stop, upgrade, start. A server older than the server list or the file lock
-  is not seen: stop every server.
+  is not seen, and neither is a server of an earlier release on a `file:` address: stop every server.
 
 ## Database upgrade and way back
 
@@ -124,7 +128,7 @@ small installation is not measured yet.
 - Backup and export files on disk from before the upgrade, and an old backup uploaded to a SQLite installation:
   the file is kept as it was given.
 - Tokens inside other addresses (path or query), Wi-Fi names, login names, addresses and free text. Error texts
-  from an agent are free text: they are stored as they come
+  from an agent are free text: they stay readable, cut to a maximum length
   (`provisioning_sessions.scan_problem`, `provisioning_session_devices.reason`).
 - The server's own secrets (database, mail, router): they are not in the database.
 - Somebody who can write to the database can move one encrypted value to another row.
@@ -176,7 +180,7 @@ of step 2 applies at once.
 |---|---|---|
 | 1 | Apply, recompute and rollback compare a device's text after a locked read, not in the SQL condition. | Two writers on SQLite: one gets "changed" or is repeated, none is lost; on MySQL a text that differs only in letter case is a change. |
 | 2 | `database/seal`: format, rules, serializer on the listed columns, the column handling of the database copy (`database/copy.go`), templates refuse `SHELLY_` names. | A template that reads a `SHELLY_` name is refused and stores nothing; reading gives back byte for byte; the column test. |
-| 3 | Key reading, key row, start check, the pass with replace, lost and the lost mark, exclusion of other servers, the refusal to send. | A wrong key changes no byte; an interrupted pass changes none; after a kill that follows the commit the cleanup still happens; a lost password is never sent. |
+| 3 | Key reading, key row, start check, the pass with replace, lost and the lost mark, exclusion of other servers, the refusal to send. | A wrong key changes no byte; an interrupted pass changes none; after a kill that follows the commit the cleanup still happens; a lost password is never sent; a server that waits to join the list while the pass works reads the new key row and stops. |
 | 4 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
 | 5 | Dashboard card and the refusal texts. | The list shrinks when a password is saved. |
 | 6 | Switch on: the upgrade step, writing with the callback, the first pass, `VACUUM`, the key rule, install files, guides. | A known word written to every place is in no column; the login save stores none; the tests of apply, recompute, rollback, session and import pass with a key set; upgrade, interrupted upgrade and two starting servers on SQLite, PostgreSQL and MySQL; a server of the release before, started on the encrypted database, refuses and changes no row. |
