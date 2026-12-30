@@ -45,8 +45,8 @@ func startProcess(t *testing.T, cmd *exec.Cmd, output *lockedBuffer) *process {
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		<-p.done
-		if t.Failed() && output != nil {
-			t.Logf("server output:\n%s", output.String())
+		if t.Failed() && p.output != nil {
+			t.Logf("server output:\n%s", p.output.String())
 		}
 	})
 	return p
@@ -89,14 +89,14 @@ func listens(pid int, addr string, ended <-chan struct{}, within time.Duration) 
 		if own {
 			return nil
 		}
+		if time.Now().After(deadline) {
+			return errors.Join(fmt.Errorf("the server (pid %d) does not listen on %s after %s", pid, addr, within), err)
+		}
 		select {
 		case <-ended:
 			_, err = ownsListener(pid, addr) // read again: the process is gone, so a listener is another's
 			return errors.Join(fmt.Errorf("the server (pid %d) %w on %s", pid, errEnded, addr), err)
 		case <-time.After(20 * time.Millisecond):
-		}
-		if time.Now().After(deadline) {
-			return errors.Join(fmt.Errorf("the server (pid %d) does not listen on %s after %s", pid, addr, within), err)
 		}
 	}
 }

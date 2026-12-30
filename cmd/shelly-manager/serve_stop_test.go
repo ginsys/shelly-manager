@@ -49,7 +49,7 @@ func waitForClosed(t *testing.T, addr string, within time.Duration) {
 		}
 		_ = conn.Close()
 		if time.Now().After(deadline) {
-			t.Fatalf("after %s the listener at %s still accepts", within, addr)
+			t.Fatalf("after %s %s still accepts: the server, or another program that took the port", within, addr)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
