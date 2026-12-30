@@ -65,7 +65,9 @@ type State struct {
 	// Address is what the device has now: the lease of its MAC, else the address of the list.
 	Address netip.Addr
 	// InEffect is true where the running service marks the lease of the device as reserved and it holds
-	// the reserved address. False says nothing: the router has no call that does.
+	// the reserved address. False says nothing: the router has no call that does. Known limit: the mark
+	// names no address, so true is wrong where a running reservation with another address was changed to
+	// the address of the device's old lease and not applied.
 	InEffect bool
 	// Uses says whether the device has the reserved address; nil where nothing tells.
 	Uses        *bool
