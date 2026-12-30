@@ -1,14 +1,15 @@
 <template>
   <section class="check" data-testid="check-card">
     <h2>Scheduled check</h2>
-    <p class="note">The server reads every device automatically and compares it with its saved settings.</p>
+    <p class="note">A check reads each device that has saved settings and compares it with them.</p>
     <div v-if="loadError" class="err" role="alert" data-testid="check-load-error">
       {{ loadError }} <button type="button" data-testid="check-retry" @click="load">Retry</button>
     </div>
     <template v-else-if="check">
       <p v-if="!check.allowed" class="refused" data-testid="check-refused">
-        This server checks no device automatically: its configuration sets <code>drift.scheduler_enabled</code> to false.
-        Remove that line, or set it to true, and restart the server.
+        This server checks no device automatically: its configuration sets <code>drift.scheduler_enabled</code> to false,
+        in its file or in the variable <code>SHELLY_DRIFT_SCHEDULER_ENABLED</code>. Remove that setting, or set it to
+        true, and restart the server.
       </p>
       <p>
         <label>
@@ -51,7 +52,8 @@
       <p v-if="stored.often === 'other'" data-testid="check-other">
         Another time is stored: <code>{{ check.cron_spec }}</code>. It stays until you choose one of the four.
       </p>
-      <p v-if="saveError" class="err" role="alert" data-testid="check-save-error">Not saved: {{ saveError }}</p>
+      <p v-if="saving" role="status" data-testid="check-saving">Saving...</p>
+      <p v-if="saveError" class="err" role="alert" data-testid="check-save-error">Saving failed: {{ saveError }}</p>
       <p data-testid="check-last">{{ check.last_run ? `Last check: ${date(check.last_run)}` : 'No check yet.' }}</p>
       <p v-if="!check.allowed || !check.enabled" data-testid="check-next">Off. No device is read automatically.</p>
       <p v-else-if="check.next_run" data-testid="check-next">Next check: {{ date(check.next_run) }}</p>
@@ -70,7 +72,7 @@ const loadError = ref('')
 const saveError = ref('')
 const saving = ref(false)
 
-// What the controls show. They are set from the server's answer, and set back from it when a save fails.
+// What the controls show. They are set from the server's answer, and read again when a save fails.
 const enabled = ref(false)
 const often = ref<Often>('day')
 const time = ref('')
@@ -103,6 +105,8 @@ async function save(change: { enabled?: boolean; cron_spec?: string }) {
     check.value = await setDriftCheck(change)
   } catch (e: any) {
     saveError.value = e?.message || 'unknown error'
+    // The change may have reached the server, with only the answer lost.
+    await load()
   } finally {
     show()
     saving.value = false

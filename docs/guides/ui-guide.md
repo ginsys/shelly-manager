@@ -1125,20 +1125,23 @@ A server can run without an admin key (`security.admin_auth: none`, see the inst
 
 ### Admin page: Scheduled check
 
-The server can read every device automatically and compare it with its saved settings. The **Scheduled check** card sets
-this up, and each change saves at once:
+The server can check the devices automatically: it reads each device that has saved settings and compares it with them.
+The **Scheduled check** card sets this up, and each change saves at once:
 
 - **Check all devices automatically** switches it on and off.
 - **How often** is every hour, every 6 hours, every day or every week. The last two take a time of day, which is the
-  time where the server runs; the card names its time zone. A time field saves when you leave it or press Enter.
+  time where the server runs; the card names its time zone. A time field saves when you leave it or press Enter. Where
+  several servers use one database, give them the same time zone, or a daily check can run twice.
 - A stored time that is none of the four is shown as it is and stays until you choose one of them.
 
 The card shows the last and the next check, and links **Recent checks**. Where the configuration sets
-`drift.scheduler_enabled` to false, the card says so and nothing can be changed there.
+`drift.scheduler_enabled` to false, in its file or in `SHELLY_DRIFT_SCHEDULER_ENABLED`, the card says so and nothing
+can be changed there.
 
 An earlier release had drift schedules. The upgrade makes the oldest one that was switched on the scheduled check, with
-its time, and it then checks every device. It stays on only where the server ran a schedule until shortly before the
-upgrade, so that no server starts to read devices because of it. The other schedules no longer run.
+its time, and it then checks every device. It stays on only where at least one schedule that was switched on has run,
+and was next due after that run at most 7 days before the upgrade. So a server that stopped running its schedules less
+than that long ago starts to read devices again. Otherwise the check is off. The other schedules no longer run.
 
 ### Admin page: Router
 
