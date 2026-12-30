@@ -4,6 +4,8 @@ The server reads the DHCP address reservations of an OPNsense router (Kea, IPv4)
 reservation of one device and puts the router's saved settings into effect. It deletes nothing on the router. Set
 the router up, then press **Test** under Admin, on the Router card.
 
+Optional, and only for OPNsense: everything else works without a router.
+
 ## What the router needs
 
 - An API key and secret of a user on the router.
@@ -11,6 +13,7 @@ the router up, then press **Test** under Admin, on the Router card.
   Kea; OPNsense has no smaller right that lets it read.
 - For a server that is only to read, also the right **System: Deny config write**. It makes the router refuse to
   save a change of its settings made with this key, so a server that is to save reservations must not have it.
+  Version v0.7.0-beta.7 only reads: take this right from a key made for it before anybody saves with that key.
 - The key can change and delete everything of Kea's IPv4 settings and leases, and start, stop and restart Kea,
   for every network the router serves, so keep it as safe as a password of the router.
 
@@ -48,7 +51,8 @@ On Kubernetes, give `routerSecret` and `settings.router`: see [the parameters](k
 
 ## What a device shows
 
-The page of a device has a line **Reservation**, and the list of devices a column with the same words. The server
+Where the server has a router, the page of a device has a line **Reservation**, and the list of devices a column
+with the same words. The server
 asks the router each time one of them is loaded and stores nothing. A reservation counts when it is in the set
 `network` and names the device's hardware address.
 
@@ -58,13 +62,28 @@ asks the router each time one of them is loaded and stores nothing. A reservatio
 | another address than the device has | The reserved address is not the one the server knows for the device. |
 | another host name: a name | The reservation and the device both have a host name, and the two differ. |
 | No reservation | The router has none for this device in the set network. |
-| Not set up | The server has no router. The list then has no column. |
 | The router does not answer | The server got no answer from the router. |
 | Could not read the router. See Test under Admin. | The server reached the router and could not read the reservations. Test and the server's log say more. |
-| Could not read the reservations. | The server gave no answer about them. The list then has no column. |
+| Could not read the reservations. | The server gave no answer about them. The list then has no column, and the page of a device no line. |
 
 The list says the last three once, above the table. Where the router does not answer or cannot be read, the column
 shows `-`.
+
+## Reserving an address
+
+**Reserve an address** on the page of a device shows what would be saved. You can change the address; the host name
+and the description come from what Shelly Manager knows of the device. For a reservation that exists, the dialog shows
+old and new and marks what differs. Nothing is sent until you press **Save the reservation** or **Change the
+reservation**.
+
+Saving also puts the reservation into effect. That restarts the DHCP service of the router for a moment, and also
+applies what somebody saved on the router and did not apply yet.
+
+The dialog then shows apart whether the reservation is **saved on the router**, **in effect** and **used by the
+device**. When putting it into effect fails, **Try again** does only that step. Where it is not known whether the
+router saved or applied something, the dialog says so and sends nothing more: wait, press **Read again**, and only
+then send it a second time. After a save the dialog does not show the change as in effect until an apply succeeds;
+after a reload of the web page, it only says what the router says.
 
 ## What could be reserved
 
@@ -93,7 +112,7 @@ a pool.
 With a reservation, the answer says whether it is **in effect**: `yes` where the running Kea marks the device's
 lease as reserved and the lease holds that address, else `unknown`, because the router has no call that says it.
 This speaks of the address only: after a change of the host name or the description, it stays `yes` although the
-change is not applied yet. One rare case also reads `yes` too early: Kea runs a reservation with another address,
+change is not applied yet. One rare case also reads `yes` too early: Kea runs a reservation with another address, or with none,
 the device's old lease still runs on the address that is saved now, and nobody applied since that save. It also says
 whether the device **uses** the address.
 

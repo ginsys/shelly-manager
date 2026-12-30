@@ -40,6 +40,9 @@ async function read(): Promise<ReservationRead> {
   }
 }
 
+// A router is optional. A page says something of one only where the server is known to have one.
+export const hasRouter = (read: ReservationRead) => ['read', 'no_answer', 'failed'].includes(read.state)
+
 export function useReservations() {
   const reservations = shallowRef<ReservationRead>({ state: 'pending' })
   // Only the newest read lands: an older answer can arrive after it.

@@ -92,13 +92,31 @@ describe('the reservation on the page of a device', () => {
     ['another host name', { configured: true, reservations: [reserved(1, { hostname_differs: true })] },
       '192.0.2.1 | another host name: plug-1'],
     ['none for this device', { configured: true, reservations: [reserved(2)] }, 'No reservation'],
-    ['no router set up', { configured: false, reservations: [] }, 'Not set up'],
     ['a router that does not answer', 'ROUTER_NO_ANSWER', 'The router does not answer'],
     ['a router that cannot be read', 'ROUTER_READ_FAILED', 'Could not read the router. See Test under Admin.'],
   ])('%s', async (_, from, text) => {
     reservations = from
     expect(await shown()).toBe(text)
     expect(asked()).toBe(1)
+  })
+
+  // A router is optional: without one the page says nothing of it.
+  it.each([
+    ['no router set up', { configured: false, reservations: [] }],
+    ['an error that is not the router\'s', 'INTERNAL_SERVER_ERROR'],
+  ])('shows no reservation line and no way to reserve: %s', async (_, from) => {
+    reservations = from
+    const page = await open(DevicePage, '/devices/:id')
+    expect(page.find('[data-testid="reservation"]').exists()).toBe(false)
+    expect(page.find('[data-testid="reserve"]').exists()).toBe(false)
+    expect(page.text()).not.toMatch(/router|Reservation/i)
+  })
+
+  it('shows nothing of a router while it is not known that there is one', async () => {
+    vi.mocked(api.get).mockImplementation(() => new Promise(() => {}) as never)
+    const page = await open(DevicePage, '/devices/:id')
+    expect(page.find('[data-testid="reservation"]').exists()).toBe(false)
+    expect(page.text()).not.toContain('Reading the router')
   })
 
   it('says nothing about a device whose record could not be read', async () => {

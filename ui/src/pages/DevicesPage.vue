@@ -262,7 +262,7 @@ import EmptyState from '../components/shared/EmptyState.vue'
 import ColumnToggle from '../components/shared/ColumnToggle.vue'
 import BulkOperationsDialog from '../components/bulk/BulkOperationsDialog.vue'
 import { usePageError } from '../composables/useNotice'
-import { reservationLines, useReservations } from '../composables/useReservations'
+import { hasRouter, reservationLines, useReservations } from '../composables/useReservations'
 import { NO_ADDRESS, shownDeviceStatus } from '../utils/deviceStatus'
 import { settingsKind, settingsWords } from '../utils/settingsSent'
 
@@ -298,7 +298,7 @@ const columnOptions = [
 // server has a router.
 const { reservations, loadReservations } = useReservations()
 watch(() => store.items, () => void loadReservations())
-const routerSetUp = computed(() => ['read', 'no_answer', 'failed'].includes(reservations.value.state))
+const routerSetUp = computed(() => hasRouter(reservations.value))
 // A router that could not be read is said once, above the list, and not in every row.
 const routerTrouble = computed(() =>
   ['no_answer', 'failed', 'unknown'].includes(reservations.value.state) ? reservationLines(reservations.value, 0)[0] : '')
