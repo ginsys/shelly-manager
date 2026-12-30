@@ -90,7 +90,9 @@ a pool.
 With a reservation, the answer says whether it is **in effect**: `yes` where the running Kea marks the device's
 lease as reserved and the lease holds that address, else `unknown`, because the router has no call that says it.
 This speaks of the address only: after a change of the host name or the description, it stays `yes` although the
-change is not applied yet. It also says whether the device **uses** the address.
+change is not applied yet. One rare case also reads `yes` too early: Kea runs a reservation with another address,
+the device's old lease still runs on the address that is saved now, and nobody applied since that save. It also says
+whether the device **uses** the address.
 
 ## Saving a reservation
 
