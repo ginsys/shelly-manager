@@ -4,6 +4,39 @@ All notable changes to this project are documented here. The project follows Con
 
 ## [Unreleased]
 
+## [0.7.0-beta.7] - 2026-12-30
+
+### Added
+- A provisioning session can ask before each device. With **Ask before each device** on, a new device gets your
+  Wi-Fi only after you press **Set up**, and **Skip** leaves it alone. Refs ginsys/shelly-manager#1124.
+- In a session that asks, **Change for this device** gives one device another name, template, Wi-Fi or login. A
+  Wi-Fi or login that you type is kept as that device's own setting. Fixes ginsys/shelly-manager#1124.
+- The server can be given the address, key and certificate authority of an OPNsense router (`router:`), and
+  the Admin page has a Test button that says whether its Kea reservations can be read and whether the set
+  address range is free of the router's pools. Nothing on the router is changed. See
+  `docs/guides/router.md`. Refs ginsys/shelly-manager#1130.
+
+### Changed
+- The device page and the device list show the address that the router reserves for a device. The answer
+  of `GET /api/v1/dhcp/reservations` has another form: `data` was a list that was always empty and now
+  holds `configured` and `reservations`. On Kubernetes, set the router with `routerSecret` and
+  `settings.router`. Fixes ginsys/shelly-manager#1130.
+- An MQTT broker address with a login in it, which a save already refused, now says to use the fields
+  for the user and the password. Fixes ginsys/shelly-manager#1176.
+
+### Removed
+- The OPNsense export plugin no longer writes DHCP reservations. Its formats `dhcp_reservations`,
+  `bidirectional_sync` and `xml_config` (which never wrote a file) are refused; only `firewall_aliases`
+  is left, and the settings that served only the removed formats are gone. Refs ginsys/shelly-manager#1134
+
+### Fixed
+- On a first-generation device, a setting for a part that its model does not have, such as the LEDs or a relay, no
+  longer stops the send. It is left out, the rest is sent, and the pages say **Not on this model** and name it,
+  before and after the send. Such a setting no longer counts as a difference. Fixes ginsys/shelly-manager#1190.
+- A first-generation send is now refused before anything is written where the settings name more
+  relays or inputs than a model that has them can take, or a second light for a Dimmer.
+  Fixes ginsys/shelly-manager#1194.
+
 ## [0.7.0-beta.6] - 2026-12-30
 
 ### Added
