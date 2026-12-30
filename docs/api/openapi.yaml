@@ -1904,9 +1904,9 @@ paths:
       summary: How the running server is set up
       description: >-
         Each setting the server uses, with where its value came from at the start. A secret is only
-        "set" or "not set", and of a database connection text or an address only the host, port and
-        database name are sent. The settings only the Wi-Fi agent reads are left out. It changes
-        nothing.
+        "set" or "not set". Of a database connection text only the host, port and database name are
+        sent (for SQLite the file), and of a router address only the scheme, host and port. The
+        settings only the Wi-Fi agent reads are left out. It changes nothing.
       operationId: getConfiguration
       security:
         - BearerAuth: []
