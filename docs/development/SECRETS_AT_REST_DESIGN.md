@@ -78,12 +78,13 @@ small installation is not measured yet.
   is either on the list before the pass reads it, or joins after the commit and sees the new key row, and of two
   passes the second finds the work done. On SQLite the pass needs the exclusive file lock, which the build extends
   to a database named with a `file:` address; what a restore refuses for such an address does not change. With a
-  key, a server that cannot take that lock does not start, and says which file; without a key it warns, as today.
+  key, a server that cannot take that lock does not start, and says which file; without a key it warns, except
+  where a restore holds the lock, where it does not start, as today.
 - **A server that was away.** With each renewal of its list entry (every 5 seconds) a server reads the key row.
   If its key does not match, it stops with the wrong-key text. No renewal and no answer changes nothing, as
   today. What is left: a server that was paused for over a minute and wakes after a key change can write,
-  readable or with the old key, for up to 5 seconds before it stops. That is one more reason to stop every
-  server first.
+  readable or with the old key, until a renewal of its list entry gets an answer, normally within 5 seconds. That
+  is one more reason to stop every server first.
 - **Database comparisons.** Recompute, rollback and apply compare a device's stored text in the SQL condition.
   With a new random nonce at each write that cannot work, so the first build step changes them: lock the row,
   read it, compare the readable text, then write, in one transaction. The comparison stays byte exact, on MySQL
