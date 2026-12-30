@@ -31,7 +31,8 @@ import (
 )
 
 const (
-	// testTimeout bounds a whole test. It stays below the 10 s after which the web UI gives up.
+	// testTimeout bounds a whole test, and a read of the reservations. It stays below the 10 s after
+	// which the web UI gives up.
 	testTimeout = 8 * time.Second
 	// maxAnswer is the longest answer of the router that is read.
 	maxAnswer = 2 << 20
@@ -152,6 +153,7 @@ func New(s config.RouterConfig) (*Client, error) {
 }
 
 type subnetRow struct {
+	UUID   string `json:"uuid"`
 	Subnet string `json:"subnet"`
 	// Pools is a text with one pool a line, each "first-last" or a network.
 	Pools json.RawMessage `json:"pools"`
@@ -174,19 +176,12 @@ func (c *Client) Test(ctx context.Context) (Result, error) {
 		return result, err
 	}
 
-	found := false
-	for _, raw := range subnets {
-		var row subnetRow
-		// A row nobody can read is skipped, so that it does not hide the others.
-		if json.Unmarshal(raw, &row) != nil {
-			continue
-		}
-		network, err := netip.ParsePrefix(row.Subnet)
-		if err != nil || network.Masked() != c.network {
-			continue
-		}
-		// Every row of the set network counts: the range must be clear of the pools of each.
-		found = true
+	// Every row of the set network counts: the range must be clear of the pools of each.
+	ours := c.setSubnets(subnets)
+	if len(ours) == 0 {
+		return NoNetwork, errNoNetwork
+	}
+	for _, row := range ours {
 		var pools *string
 		if json.Unmarshal(row.Pools, &pools) != nil || pools == nil {
 			return Unreadable, errors.New("the router does not say which pools the set network has")
@@ -195,10 +190,78 @@ func (c *Client) Test(ctx context.Context) (Result, error) {
 			return result, err
 		}
 	}
-	if !found {
-		return NoNetwork, errors.New("no subnet of the router is the set network")
-	}
 	return OK, nil
+}
+
+var errNoNetwork = errors.New("no subnet of the router is the set network")
+
+// setSubnets returns the rows of the router that are the set network. A row nobody can read is
+// skipped, so that it does not hide the others.
+func (c *Client) setSubnets(rows []json.RawMessage) []subnetRow {
+	var ours []subnetRow
+	for _, raw := range rows {
+		var row subnetRow
+		if json.Unmarshal(raw, &row) != nil {
+			continue
+		}
+		if network, err := netip.ParsePrefix(row.Subnet); err == nil && network.Masked() == c.network {
+			ours = append(ours, row)
+		}
+	}
+	return ours
+}
+
+// Reservation is an IPv4 address that the router keeps for one hardware address.
+type Reservation struct {
+	// MAC is as the router writes it.
+	MAC      string
+	IP       netip.Addr
+	Hostname string
+}
+
+// Reservations reads the reservations of the set network, in the router's order. A row without a
+// hardware address or an IPv4 address is none. The result is OK where there is no error.
+func (c *Client) Reservations(ctx context.Context) ([]Reservation, Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	subnets, result, err := c.rows(ctx, subnetsPath)
+	if err != nil {
+		return nil, result, err
+	}
+	ours := map[string]bool{}
+	for _, row := range c.setSubnets(subnets) {
+		// Without its id no reservation can be told to belong to it.
+		if row.UUID == "" {
+			return nil, Unreadable, errors.New("the router names no id of the set network")
+		}
+		ours[row.UUID] = true
+	}
+	if len(ours) == 0 {
+		return nil, NoNetwork, errNoNetwork
+	}
+
+	rows, result, err := c.rows(ctx, reservationsPath)
+	if err != nil {
+		return nil, result, err
+	}
+	var reservations []Reservation
+	for _, raw := range rows {
+		var row struct {
+			// Subnet is the id of the subnet.
+			Subnet   string `json:"subnet"`
+			MAC      string `json:"hw_address"`
+			IP       string `json:"ip_address"`
+			Hostname string `json:"hostname"`
+		}
+		if json.Unmarshal(raw, &row) != nil || !ours[row.Subnet] || row.MAC == "" {
+			continue
+		}
+		if ip, err := netip.ParseAddr(row.IP); err == nil && ip.Is4() {
+			reservations = append(reservations, Reservation{MAC: row.MAC, IP: ip, Hostname: row.Hostname})
+		}
+	}
+	return reservations, OK, nil
 }
 
 // checkRange says whether the set range lies in the network and outside the router's pools.

@@ -6559,7 +6559,7 @@ paths:
   /api/v1/dhcp/reservations:
     get:
       tags: [Admin]
-      summary: Get DHCP reservations
+      summary: What the router of the settings reserves for the devices
       operationId: getDhcpReservations
       security:
         - BearerAuth: []
@@ -6567,8 +6567,8 @@ paths:
       responses:
         '200':
           description: >-
-            DHCP reservations, a JSON array under `data`. It is always empty
-            today.
+            The devices that the router reserves an address for, matched by hardware address. A device that
+            is not listed has no reservation. With no router in the settings, `configured` is false.
           content:
             application/json:
               schema:
@@ -6577,9 +6577,36 @@ paths:
                   - type: object
                     properties:
                       data:
-                        type: array
-                        items:
-                          type: object
+                        type: object
+                        required: [configured, reservations]
+                        properties:
+                          configured:
+                            type: boolean
+                          reservations:
+                            type: array
+                            items:
+                              type: object
+                              required: [device_id, ip, hostname, address_differs, hostname_differs]
+                              properties:
+                                device_id:
+                                  type: integer
+                                ip:
+                                  type: string
+                                  description: The reserved IPv4 address.
+                                hostname:
+                                  type: string
+                                  description: The host name of the reservation, empty where it has none.
+                                address_differs:
+                                  type: boolean
+                                hostname_differs:
+                                  type: boolean
+                                  description: False also where one of the two host names is not known.
+        '401':
+          description: No admin key, or a wrong one.
+        '502':
+          description: >-
+            The router could not be read: `ROUTER_NO_ANSWER` where it does not answer, else
+            `ROUTER_READ_FAILED`.
 
   /api/v1/dhcp/router/test:
     get:

@@ -68,6 +68,10 @@
             <dd>{{ noAddress ? 'Not known' : d.ip || '-' }}</dd>
             <dt>Hardware address</dt>
             <dd class="mono">{{ d.mac || '-' }}</dd>
+            <dt>Reservation</dt>
+            <dd data-testid="reservation">
+              <div v-for="line in reservationLines(reservations, d.id)" :key="line">{{ line }}</div>
+            </dd>
           </dl>
         </div>
 
@@ -204,6 +208,7 @@ import DeviceHistoryTab from './DeviceHistoryTab.vue'
 import DeviceSettingsTab from './DeviceSettingsTab.vue'
 import { useDeviceConfigNewStore } from '../stores/deviceConfigNew'
 import { usePageError } from '../composables/useNotice'
+import { reservationLines, useReservations } from '../composables/useReservations'
 import { NO_ADDRESS, shownDeviceStatus } from '../utils/deviceStatus'
 import { generationName, readLogin, unreadable } from '../utils/deviceSettings'
 import { CHECKING, readDate, verdict } from '../utils/differences'
@@ -219,6 +224,7 @@ const error = ref<string | null>(null)
 const d = ref<Device>({
   id: 0, ip: '', mac: '', type: '', name: '', firmware: '', status: '', last_seen: ''
 })
+const { reservations, loadReservations } = useReservations()
 const status = ref<DeviceStatus | null>(null)
 const energy = ref<DeviceEnergy | null>(null)
 // A live read asks the device and may take as long as the server waits for it. Its card shows
@@ -543,6 +549,10 @@ async function fetchData() {
   }
   void fetchStoredReading()
   void configStore.fetchComparison(openedId)
+  // After the record: the router is asked once for each time the page is read.
+  void record.then(() => {
+    if (!abortController.signal.aborted) void loadReservations()
+  })
   // The record says first whether there is a device to ask for its status.
   const asked = record.then(() => {
     if (!noAddress.value && !abortController.signal.aborted) return Promise.all([fetchStatus(), fetchEnergy()])

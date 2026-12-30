@@ -10,8 +10,8 @@ and changes nothing on the router. Set the router up, then press **Test** under 
   no smaller right that does. **System: Deny config write** makes the router refuse to save a change of its
   settings made with this key. Remove the second right for a server that is to make reservations
   ([issue 1134](https://github.com/ginsys/shelly-manager/issues/1134)).
-- The key can still start, stop and restart Kea, for every network the router serves, so keep it as safe as a
-  password of the router.
+- The key can still start, stop and restart Kea, for every network the router serves, and delete IPv4 leases, so
+  keep it as safe as a password of the router.
 
 The calls are those of the API of OPNsense 26.7.11.
 
@@ -42,6 +42,24 @@ address before its first, the server does not start.
 Keep the key and secret in the environment or in files, not in the settings file: see
 [secrets](../security/SECURITY_SECRETS.md). With Docker Compose, mount the certificate file into the server's
 container.
+
+On Kubernetes, give `routerSecret` and `settings.router`: see [the parameters](kubernetes-parameters.md).
+
+## What a device shows
+
+The page of a device has a line **Reservation**, and the list of devices a column with the same words. The server
+asks the router each time one of them is loaded and stores nothing. A reservation counts when it is in the set
+`network` and names the device's hardware address.
+
+| Shown | Meaning |
+| --- | --- |
+| An address | The router reserves this address for the device. |
+| another address than the device has | The reserved address is not the one the server knows for the device. |
+| another host name: a name | The reservation and the device both have a host name, and the two differ. |
+| No reservation | The router has none for this device in the set network. |
+| Not set up | The server has no router. The list then has no column. |
+| The router does not answer | The server could not reach the router. |
+| Could not read the router. See Test under Admin. | Anything else went wrong. Test says what. |
 
 ## What Test answers
 

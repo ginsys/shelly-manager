@@ -254,7 +254,15 @@ func TestKubernetesSettings_SecretsReachTheServer(t *testing.T) {
 		"smtpSecret":     "mail",
 		"metrics":        map[string]any{"keySecret": "metrics"},
 		"discovery":      map[string]any{"networks": []any{"192.168.1.0/24"}},
+		"routerSecret":   "router",
+		"settings": map[string]any{"router": map[string]any{
+			"url": "https://router.example.test", "network": "192.0.2.0/24", "range_start": "192.0.2.10", "range_end": "192.0.2.20",
+		}},
 	})
+	assert.Equal(t, config.RouterConfig{
+		URL: "https://router.example.test", Network: "192.0.2.0/24", RangeStart: "192.0.2.10", RangeEnd: "192.0.2.20",
+		APIKey: "test-router-api-key", APISecret: "test-router-api-secret", CAFile: "/etc/shelly-router-ca/ca.crt",
+	}, loaded.Router)
 	assert.Equal(t, adminKey, loaded.Security.AdminAPIKey)
 	assert.Equal(t, "test-agents-agent-api-key", loaded.Security.AgentAPIKey)
 	assert.Equal(t, metricsKey, loaded.Security.MetricsAPIKey)

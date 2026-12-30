@@ -47,6 +47,7 @@ interface DevicesState {
     settings: boolean
     last_seen: boolean
     firmware: boolean
+    reservation: boolean
     actions: boolean
   }
 }
@@ -83,6 +84,7 @@ export const useDevicesStore = defineStore('devices', {
       settings: true,
       last_seen: true,
       firmware: true,
+      reservation: true,
       actions: true
     }
   }),

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"reflect"
 	"strconv"
@@ -824,11 +826,80 @@ func (h *Handler) TestDHCPRouter(w http.ResponseWriter, r *http.Request) {
 	h.responseWriter().WriteSuccess(w, r, map[string]dhcprouter.Result{"result": result})
 }
 
-// GetDHCPReservations handles GET /api/v1/dhcp/reservations
-func (h *Handler) GetDHCPReservations(w http.ResponseWriter, r *http.Request) {
-	reservations := []map[string]interface{}{}
+// deviceReservation is what the router reserves for one device.
+type deviceReservation struct {
+	DeviceID uint   `json:"device_id"`
+	IP       string `json:"ip"`
+	Hostname string `json:"hostname"`
+	// The differs fields are false where one of the two sides is not known.
+	AddressDiffers  bool `json:"address_differs"`
+	HostnameDiffers bool `json:"hostname_differs"`
+}
 
-	h.responseWriter().WriteSuccess(w, r, reservations)
+// GetDHCPReservations handles GET /api/v1/dhcp/reservations. It names the devices that the router of
+// the settings reserves an address for. A router that cannot be read is an error, never an empty list.
+func (h *Handler) GetDHCPReservations(w http.ResponseWriter, r *http.Request) {
+	answer := struct {
+		Configured   bool                `json:"configured"`
+		Reservations []deviceReservation `json:"reservations"`
+	}{Reservations: []deviceReservation{}}
+	if h.DHCPRouter == nil {
+		h.responseWriter().WriteSuccess(w, r, answer)
+		return
+	}
+	answer.Configured = true
+
+	// The router first: no read of the database stays open while the router takes its time.
+	rows, result, err := h.DHCPRouter.Reservations(r.Context())
+	if err != nil {
+		h.logger.WithFields(map[string]any{
+			"component": "router",
+			"result":    string(result),
+			"error":     err.Error(),
+		}).Warn("Could not read the reservations of the router")
+		code, message := apiresp.ErrCodeRouterReadFailed, "Could not read the router"
+		if result == dhcprouter.NoAnswer {
+			code, message = apiresp.ErrCodeRouterNoAnswer, "The router does not answer"
+		}
+		h.responseWriter().WriteError(w, r, http.StatusBadGateway, code, message, nil)
+		return
+	}
+	devices, err := h.DB.GetDevices()
+	if err != nil {
+		h.logger.WithFields(map[string]any{"component": "router", "error": err.Error()}).Error("Failed to get devices")
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
+	}
+
+	// The router can hold two rows for one hardware address, in two subnet rows of the set network. Its
+	// first one is shown.
+	byMAC := map[string]dhcprouter.Reservation{}
+	for _, row := range rows {
+		mac := configuration.StoredMAC(row.MAC)
+		if _, seen := byMAC[mac]; !seen {
+			byMAC[mac] = row
+		}
+	}
+	for _, device := range devices {
+		row, ok := byMAC[configuration.StoredMAC(device.MAC)]
+		if !ok {
+			continue
+		}
+		// The address of a device can carry a port, or be a host name, which says nothing about it.
+		host := device.IP
+		if withoutPort, _, splitErr := net.SplitHostPort(host); splitErr == nil {
+			host = withoutPort
+		}
+		address, addressErr := netip.ParseAddr(host)
+		answer.Reservations = append(answer.Reservations, deviceReservation{
+			DeviceID:        device.ID,
+			IP:              row.IP.String(),
+			Hostname:        row.Hostname,
+			AddressDiffers:  addressErr == nil && address.Unmap() != row.IP,
+			HostnameDiffers: device.Hostname != "" && row.Hostname != "" && !strings.EqualFold(device.Hostname, row.Hostname),
+		})
+	}
+	h.responseWriter().WriteSuccess(w, r, answer)
 }
 
 // ControlDevice handles POST /api/v1/devices/{id}/control

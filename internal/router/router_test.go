@@ -327,6 +327,9 @@ func TestTestNoAnswer(t *testing.T) {
 	if got, err := client.Test(ctx); got != NoAnswer || ctx.Err() != nil {
 		t.Errorf("slow router: Test() = %q (%v), want %q before the outer limit", got, err, NoAnswer)
 	}
+	if _, got, err := client.Reservations(ctx); got != NoAnswer || ctx.Err() != nil {
+		t.Errorf("slow router: Reservations() = %q (%v), want %q before the outer limit", got, err, NoAnswer)
+	}
 }
 
 // A good list followed by ever more blanks: what was read of it would parse, and the rest is not waited for.

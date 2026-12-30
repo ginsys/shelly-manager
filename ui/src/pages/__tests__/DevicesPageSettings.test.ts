@@ -161,13 +161,13 @@ describe('Devices page: the Saved settings column', () => {
   })
 
   // GET /discover reads the state of the last search; only a POST starts one.
-  it('contacts no device when it opens: it reads the list and the state of the last search', async () => {
+  it('contacts no device when it opens: it reads the list, the state of the last search and the reservations', async () => {
     vi.mocked(api.get).mockResolvedValue({ data: { success: true, data: { status: 'never', networks: [], configured_networks: [], problems: [] } } })
 
     await mountPage([device(1, { settings_check: check(1) }), device(2)], {})
 
     expect(listDevices).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(api.get).mock.calls.map((call) => call[0])).toEqual(['/discover'])
+    expect(vi.mocked(api.get).mock.calls.map((call) => call[0])).toEqual(['/discover', '/dhcp/reservations'])
     for (const call of [createDevice, updateDevice, deleteDevice, controlDevice]) expect(call).not.toHaveBeenCalled()
     for (const method of [api.post, api.put, api.patch, api.delete]) expect(method).not.toHaveBeenCalled()
   })

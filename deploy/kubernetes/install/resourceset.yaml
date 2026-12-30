@@ -36,7 +36,7 @@ spec:
               "internalTLSSecret" "internalTLSCAConfigMap" "caBundleSecret"
               "agent.enabled" "agent.nodeSelector" "agent.interface" "agent.seedSecret" "agentKeySecret"
               "agentPort.enabled" "agentPort.serviceType" "agentPort.annotations"
-              "metrics.keySecret" "metrics.serviceMonitor" "smtpSecret" "settings"
+              "metrics.keySecret" "metrics.serviceMonitor" "smtpSecret" "routerSecret" "settings"
               "images.server" "images.agent" "images.postgres" "source.url" "source.verify" "imagePullSecret"
               "resources.server" "resources.agent" >>
         <<- /* What settings accepts, and the kind of each value: only keys the server reads, and nothing that holds
@@ -47,7 +47,9 @@ spec:
               "settings.logging.level" "level" "settings.logging.format" "format"
               "settings.drift.scheduler_enabled" "bool"
               "settings.notifications.email.smtp_host" "host" "settings.notifications.email.smtp_port" "int"
-              "settings.notifications.email.smtp_user" "string" "settings.notifications.email.from_address" "string" >>
+              "settings.notifications.email.smtp_user" "string" "settings.notifications.email.from_address" "string"
+              "settings.router.url" "string" "settings.router.network" "string"
+              "settings.router.range_start" "string" "settings.router.range_end" "string" >>
 
         <<- define "names" >>
           <<- range $key, $value := .map >>
@@ -114,7 +116,7 @@ spec:
               "database.storage.class" "database.backup.objectStore" "database.backup.schedule" "storage.size"
               "storage.class" "exposure.type" "exposure.gateway.name" "exposure.gateway.namespace"
               "exposure.gateway.sectionName" "exposure.ingressClassName" "exposure.tlsSecret" "internalTLSSecret"
-              "internalTLSCAConfigMap" "caBundleSecret" "agentKeySecret" "metrics.keySecret" "smtpSecret"
+              "internalTLSCAConfigMap" "caBundleSecret" "agentKeySecret" "metrics.keySecret" "smtpSecret" "routerSecret"
               "images.server" "images.agent" "images.postgres" "source.url" "imagePullSecret" "agent.interface" "agent.seedSecret"
               "agentPort.serviceType" >>
           <<- $node := $p >>
@@ -181,7 +183,7 @@ spec:
               "adminKeySecret" (get $p "adminKeySecret") "internalTLSSecret" (get $p "internalTLSSecret")
               "internalTLSCAConfigMap" (get $p "internalTLSCAConfigMap") "caBundleSecret" (get $p "caBundleSecret")
               "agentKeySecret" (get $p "agentKeySecret")
-              "smtpSecret" (get $p "smtpSecret") "imagePullSecret" (get $p "imagePullSecret")
+              "smtpSecret" (get $p "smtpSecret") "imagePullSecret" (get $p "imagePullSecret") "routerSecret" (get $p "routerSecret")
               "database.passwordSecret" (get $db "passwordSecret") "database.dsnSecret" (get $db "dsnSecret")
               "database.backup.objectStore" (get $backup "objectStore") "database.storage.class" (get $dbStorage "class")
               "storage.class" (get $storage "class") "metrics.keySecret" (get $metrics "keySecret")
@@ -252,6 +254,14 @@ spec:
         <<- end >>
 
         <<- /* Combinations. */>>
+        <<- /* The server starts with every router setting or none. */>>
+        <<- $routerSecret := get $p "routerSecret" | default "" >>
+        <<- $router := get $settings "router" | default dict >>
+        <<- if $routerSecret >>
+          <<- range $key := list "url" "network" "range_start" "range_end" >>
+            <<- if not (get $router $key) >><<- fail (printf "settings.router.%s: required with routerSecret" $key) >><<- end >>
+          <<- end >>
+        <<- else if hasKey $settings "router" >><<- fail "routerSecret: required with settings.router" >><<- end >>
         <<- $sqlite := eq $type "sqlite" >>
         <<- $created := and (eq $type "postgresql") (eq $provisioning "in-cluster") >>
         <<- $external := and (eq $type "postgresql") (eq $provisioning "external") >>
@@ -372,6 +382,10 @@ spec:
         <<- range $key := list "drift" "notifications" >>
           <<- if hasKey $settings $key >><<- $_ := set $config $key (get $settings $key) >><<- end >>
         <<- end >>
+        <<- if $routerSecret >>
+          <<- $_ := set $router "ca_file" "/etc/shelly-router-ca/ca.crt" >>
+          <<- $_ := set $config "router" $router >>
+        <<- end >>
         <<- $file := toYaml $config >>
         <<- $settingsName := printf "shelly-manager-settings-%s-%s" $version (sha256sum $file | trunc 10) >>
 
@@ -385,7 +399,9 @@ spec:
               (list "SHELLY_DATABASE_DSN" (get $db "dsnSecret") "dsn")
               (list "SHELLY_DATABASE_USERNAME" (ternary "shelly-manager-db-app" "" $created) "username")
               (list "SHELLY_DATABASE_PASSWORD" (ternary "shelly-manager-db-app" "" $created) "password")
-              (list "SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD" (get $p "smtpSecret") "password") >>
+              (list "SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD" (get $p "smtpSecret") "password")
+              (list "SHELLY_ROUTER_API_KEY" $routerSecret "api-key")
+              (list "SHELLY_ROUTER_API_SECRET" $routerSecret "api-secret") >>
         <<- range $secretEnv >>
           <<- if index . 1 >>
             <<- $env = append $env (dict "name" (index . 0) "valueFrom" (dict "secretKeyRef" (dict "name" (index . 1) "key" (index . 2)))) >>
@@ -401,6 +417,10 @@ spec:
         <<- if $caSecret >>
           <<- $volumes = append $volumes (dict "name" "database-ca" "secret" (dict "secretName" $caSecret "items" (list (dict "key" "ca.crt" "path" "ca.crt")))) >>
           <<- $mounts = append $mounts (dict "name" "database-ca" "mountPath" "/etc/shelly-database-ca" "readOnly" true) >>
+        <<- end >>
+        <<- if $routerSecret >>
+          <<- $volumes = append $volumes (dict "name" "router-ca" "secret" (dict "secretName" $routerSecret "items" (list (dict "key" "ca.crt" "path" "ca.crt")))) >>
+          <<- $mounts = append $mounts (dict "name" "router-ca" "mountPath" "/etc/shelly-router-ca" "readOnly" true) >>
         <<- end >>
         <<- if $tls >>
           <<- $volumes = append $volumes (dict "name" "tls" "secret" (dict "secretName" $tls "items" (list (dict "key" "tls.crt" "path" "tls.crt") (dict "key" "tls.key" "path" "tls.key")))) >>
