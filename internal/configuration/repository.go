@@ -334,10 +334,10 @@ func sameJSONValues(a, b string) bool {
 // (ginsys/shelly-manager#1112).
 //
 // The write applies only while the device still holds what the recompute read (the template ids, the
-// overrides and the desired text, compared byte for byte), otherwise nothing is written and
-// ErrDesiredChanged says so: a rollback or an import that committed in between is not overwritten. The
-// history row is written in the same transaction, when the UPDATE changed a row and the texts differ
-// (ginsys/shelly-manager#775).
+// overrides and the desired text, see lockedDevice), otherwise nothing is written and ErrDesiredChanged
+// says so: a rollback or an import that committed in between is not overwritten. A device deleted since
+// the read has nothing to write. The history row is written in the same transaction, when the texts
+// differ (ginsys/shelly-manager#775).
 func (r *GormConfigRepository) SetDeviceDesiredConfigPending(deviceID uint, read DesiredRead, config json.RawMessage) error {
 	text := string(config)
 	// The same values keep the stored text: an apply under way compares it byte for byte.
@@ -345,45 +345,28 @@ func (r *GormConfigRepository) SetDeviceDesiredConfigPending(deviceID uint, read
 		text = read.Desired
 	}
 	return provider.RepeatTransaction(r.db, func(tx *gorm.DB) error {
-		dialect := tx.Name()
+		row, err := lockedDevice(tx, deviceID)
+		if err != nil {
+			return fmt.Errorf("failed to store device desired config as pending: %w", err)
+		}
+		if row == nil {
+			return nil
+		}
+		if held := row.desiredRead(); held != read {
+			// Another writer stored the same change first: the read inputs, this text, and pending.
+			if held == (DesiredRead{TemplateIDs: read.TemplateIDs, Overrides: read.Overrides, Desired: text}) && !row.ConfigApplied {
+				return nil
+			}
+			return ErrDesiredChanged
+		}
 		updates := map[string]any{"desired_config": text}
-		wanted := deviceReadCondition(dialect)
-		wantedArgs := []any{deviceID, read.TemplateIDs, read.Overrides, text}
 		if text != read.Desired {
 			updates["config_applied"] = false
-			wanted += " AND config_applied = ?"
-			wantedArgs = append(wantedArgs, false)
 		}
-		res := tx.Model(&DbDevice{}).
-			Where(deviceReadCondition(dialect), deviceID, read.TemplateIDs, read.Overrides, read.Desired).
-			Updates(updates)
-		if res.Error != nil {
-			return fmt.Errorf("failed to store device desired config as pending: %w", res.Error)
-		}
-		if res.RowsAffected > 0 {
-			return RecordDesiredChange(tx, deviceID, "recompute", read.Desired, text)
-		}
-
-		// MySQL without clientFoundRows reports changed rows, so an UPDATE that changes no column
-		// reports none. A row that already holds what was wanted (the read inputs, the text, and pending
-		// where the values changed) is done and is no miss.
-		held, err := deviceRowExists(tx, wanted, wantedArgs...)
-		if err != nil {
+		if err := tx.Model(&DbDevice{}).Where("id = ?", deviceID).Updates(updates).Error; err != nil {
 			return fmt.Errorf("failed to store device desired config as pending: %w", err)
 		}
-		if held {
-			return nil
-		}
-
-		// A device deleted since the read has nothing to write, as before, and no row to leave behind.
-		exists, err := deviceRowExists(tx, "id = ?", deviceID)
-		if err != nil {
-			return fmt.Errorf("failed to store device desired config as pending: %w", err)
-		}
-		if !exists {
-			return nil
-		}
-		return ErrDesiredChanged
+		return RecordDesiredChange(tx, deviceID, "recompute", read.Desired, text)
 	})
 }
 
@@ -411,10 +394,9 @@ func (r *GormConfigRepository) ListDesiredHistory(deviceID uint) ([]DesiredConfi
 
 // RollbackDeviceDesired is SetDeviceDesiredConfigPending for a rollback, which changes the template ids
 // and the overrides as well as the desired text. It applies only while the device still holds read and
-// writes the history row in the same transaction. On a miss the recount asks whether the device already
-// holds what is being WRITTEN, not what was read: a rollback changes the read values, so recounting them
-// would call its own committed write a miss. An unchanged row reports no rows on MySQL without
-// clientFoundRows, and is done. A device deleted since the read is ErrDeviceNotFound, with no row.
+// writes the history row in the same transaction. Where it does not, but holds what is being WRITTEN and
+// is pending, an identical rollback committed first and this one is done. A device deleted since the read
+// is ErrDeviceNotFound, with no row.
 func (r *GormConfigRepository) RollbackDeviceDesired(deviceID uint, read DesiredRead, write DesiredWrite, restoredFrom uint) error {
 	if read == DesiredRead(write) {
 		// The device already holds it: the service calls this NoChange and leaves the pending flag and
@@ -422,60 +404,61 @@ func (r *GormConfigRepository) RollbackDeviceDesired(deviceID uint, read Desired
 		return nil
 	}
 	return provider.RepeatTransaction(r.db, func(tx *gorm.DB) error {
-		dialect := tx.Name()
-		res := tx.Model(&DbDevice{}).
-			Where(deviceReadCondition(dialect), deviceID, read.TemplateIDs, read.Overrides, read.Desired).
-			Updates(map[string]any{
-				"template_ids": write.TemplateIDs, "overrides": write.Overrides,
-				"desired_config": write.Desired, "config_applied": false,
-			})
-		if res.Error != nil {
-			return fmt.Errorf("failed to store the rolled back desired config: %w", res.Error)
-		}
-		if res.RowsAffected > 0 {
-			return recordRollback(tx, deviceID, restoredFrom, read.TemplateIDs, read.Desired, write.Desired)
-		}
-
-		held, err := deviceRowExists(tx, deviceReadCondition(dialect)+" AND config_applied = ?",
-			deviceID, write.TemplateIDs, write.Overrides, write.Desired, false)
+		row, err := lockedDevice(tx, deviceID)
 		if err != nil {
 			return fmt.Errorf("failed to store the rolled back desired config: %w", err)
 		}
-		if held {
-			return nil
-		}
-		exists, err := deviceRowExists(tx, "id = ?", deviceID)
-		if err != nil {
-			return fmt.Errorf("failed to store the rolled back desired config: %w", err)
-		}
-		if !exists {
+		if row == nil {
 			return ErrDeviceNotFound
 		}
-		return ErrDesiredChanged
+		if held := row.desiredRead(); held != read {
+			if held == DesiredRead(write) && !row.ConfigApplied {
+				return nil
+			}
+			return ErrDesiredChanged
+		}
+		if err := tx.Model(&DbDevice{}).Where("id = ?", deviceID).Updates(map[string]any{
+			"template_ids": write.TemplateIDs, "overrides": write.Overrides,
+			"desired_config": write.Desired, "config_applied": false,
+		}).Error; err != nil {
+			return fmt.Errorf("failed to store the rolled back desired config: %w", err)
+		}
+		return recordRollback(tx, deviceID, restoredFrom, read.TemplateIDs, read.Desired, write.Desired)
 	})
 }
 
-// deviceRowExists reports whether a device row matches, reading the latest committed state. FOR UPDATE
-// does that: inside a REPEATABLE READ transaction (the MySQL default, and an import runs in one) a plain
-// read keeps the snapshot of the transaction's first read, and the UPDATE above tests the current row, so
-// the two would disagree. It selects the id and never counts, as PostgreSQL refuses FOR UPDATE with an
-// aggregate. SQLite has no row locks and ignores the clause.
+// lockedDevice locks the device row until the transaction ends and reads the columns that a write of the
+// desired configuration compares. It answers nil where the device is gone.
+//
+// The comparison is made in Go, byte for byte on every server (MySQL's column collation ignores letter
+// case), with NULL read as the empty text. An encrypted column holds another text at each write, so SQL
+// cannot make it (ginsys/shelly-manager#1220).
+//
+// FOR UPDATE also reads the latest committed row inside a REPEATABLE READ transaction (the MySQL default,
+// and an import runs in one). SQLite has no row locks and ignores the clause: there a write that another
+// program's write overtook is refused and RepeatTransaction runs the transaction again. Use only tx inside
+// that transaction: SQLite has one connection, so another handle would wait for itself.
+func lockedDevice(tx *gorm.DB, deviceID uint) (*DbDevice, error) {
+	var rows []DbDevice
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("template_ids", "overrides", "desired_config", "config_applied").
+		Where("id = ?", deviceID).Limit(1).Find(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return &rows[0], nil
+}
+
+func (d *DbDevice) desiredRead() DesiredRead {
+	return DesiredRead{TemplateIDs: d.TemplateIDs, Overrides: d.Overrides, Desired: d.DesiredConfig}
+}
+
+// deviceRowExists reports whether a device row matches, reading the latest committed state (see
+// lockedDevice). It selects the id and never counts, as PostgreSQL refuses FOR UPDATE with an aggregate.
 func deviceRowExists(tx *gorm.DB, where string, args ...any) (bool, error) {
 	var ids []uint
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Model(&DbDevice{}).Where(where, args...).Limit(1).Pluck("id", &ids).Error
 	return len(ids) > 0, err
-}
-
-// deviceReadCondition is the WHERE clause of SetDeviceDesiredConfigPending: the device, and the three
-// columns a recompute reads, byte-exact (see desiredConfigMatchCondition).
-func deviceReadCondition(dialect string) string {
-	equal := func(column string) string {
-		if dialect == "mysql" {
-			return "BINARY COALESCE(" + column + ", '') = ?"
-		}
-		return "COALESCE(" + column + ", '') = ?"
-	}
-	return "id = ? AND " + equal("template_ids") + " AND " + equal("overrides") + " AND " + equal("desired_config")
 }
 
 func (r *GormConfigRepository) SetDeviceConfigApplied(deviceID uint, applied bool) error {
@@ -517,28 +500,24 @@ func (r *GormConfigRepository) SetDeviceSettingsSentAt(deviceID uint, at time.Ti
 }
 
 // SetDeviceConfigAppliedIfDesired marks the device applied only while its stored desired
-// configuration still equals desiredConfig, in one UPDATE. It reports whether the flag was set.
+// configuration still equals desiredConfig (see lockedDevice). It reports whether the flag was set.
 // A template or override edit that landed during an apply changes desired_config, so the
 // newer configuration stays pending.
 func (r *GormConfigRepository) SetDeviceConfigAppliedIfDesired(deviceID uint, desiredConfig string) (bool, error) {
-	res := r.db.Model(&DbDevice{}).
-		Where(desiredConfigMatchCondition(r.db.Dialector.Name()), deviceID, desiredConfig).
-		Update("config_applied", true)
-	if res.Error != nil {
-		return false, fmt.Errorf("failed to set device config applied: %w", res.Error)
+	set := false
+	err := provider.RepeatTransaction(r.db, func(tx *gorm.DB) error {
+		set = false
+		row, err := lockedDevice(tx, deviceID)
+		if err != nil || row == nil || row.DesiredConfig != desiredConfig {
+			return err
+		}
+		set = true
+		return tx.Model(&DbDevice{}).Where("id = ?", deviceID).Update("config_applied", true).Error
+	})
+	if err != nil {
+		return false, fmt.Errorf("failed to set device config applied: %w", err)
 	}
-	return res.RowsAffected > 0, nil
-}
-
-// desiredConfigMatchCondition is the WHERE clause of SetDeviceConfigAppliedIfDesired. The
-// comparison must be byte-exact: MySQL compares text with the column collation, which is often
-// case-insensitive, so a desired name changed from "office" to "Office" during an apply would
-// still match. SQLite and PostgreSQL compare text exactly by default.
-func desiredConfigMatchCondition(dialect string) string {
-	if dialect == "mysql" {
-		return "id = ? AND BINARY COALESCE(desired_config, '') = ?"
-	}
-	return "id = ? AND COALESCE(desired_config, '') = ?"
+	return set, nil
 }
 
 // Tag operations

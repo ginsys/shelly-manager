@@ -1028,15 +1028,6 @@ func TestApplyDesiredConfig_ConfigChangedDuringApplyStaysPending(t *testing.T) {
 	assert.Contains(t, strings.Join(result.ApplyResult.Warnings, " "), "changed while it was being applied")
 }
 
-// MySQL compares text with the column collation, often case-insensitive, so the compare-and-set
-// must force a byte comparison there. The other providers compare exactly already.
-func TestDesiredConfigMatchCondition_ExactOnMySQL(t *testing.T) {
-	assert.Contains(t, desiredConfigMatchCondition("mysql"), "BINARY COALESCE(desired_config, '') = ?")
-	for _, dialect := range []string{"sqlite", "postgres"} {
-		assert.Equal(t, "id = ? AND COALESCE(desired_config, '') = ?", desiredConfigMatchCondition(dialect), dialect)
-	}
-}
-
 func TestApplyDesiredConfig_UnknownDevice(t *testing.T) {
 	svc, _ := newServiceWithDesiredName(t, "tv-office")
 
