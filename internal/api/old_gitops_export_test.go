@@ -171,6 +171,28 @@ func TestDeletingAnOldGitOpsRecordKeepsAFileAtItsPath(t *testing.T) {
 	assert.FileExists(t, file)
 }
 
+// A relative recorded path names a file from the working directory, as the delete reads it. That is the
+// path that is checked, and the one that is served.
+func TestRecordedRelativePathIsCheckedWhereItIsServed(t *testing.T) {
+	s := newOldExportServer(t)
+	require.NoError(t, os.WriteFile(filepath.Join(s.root, "in.yaml"), []byte("an export"), 0o600))
+	work := filepath.Dir(s.root)
+	outside := filepath.Join(t.TempDir(), "private.yaml")
+	require.NoError(t, os.WriteFile(outside, []byte("outside-secret-4711"), 0o600))
+
+	t.Chdir(work)
+	id := s.recordOf(t, "yaml", filepath.Join(filepath.Base(s.root), "in.yaml"), nil)
+	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Equal(t, "an export", rr.Body.String())
+
+	t.Chdir(filepath.Dir(outside))
+	id = s.recordOf(t, "yaml", "private.yaml", nil)
+	rr = callAPI(t, s.router, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
+	assert.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+	assert.NotContains(t, rr.Body.String(), "outside-secret-4711")
+}
+
 // A recorded folder has no file to give: it is neither listed nor packed.
 func TestRecordedFolderIsNotServed(t *testing.T) {
 	s := newOldExportServer(t)
