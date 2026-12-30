@@ -24,7 +24,6 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/notification"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/gitops"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/registry"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/sma"
@@ -206,7 +205,7 @@ func newSecretWalk(t *testing.T) (*secretWalk, *Handler) {
 	require.True(t, ok)
 	engine := sync.NewSyncEngine(manager, logger)
 	backups := backup.NewPlugin()
-	for _, plugin := range []sync.SyncPlugin{backups, gitops.NewPlugin(), sma.NewPlugin(), jsonexport.NewPlugin(), yamlexport.NewPlugin()} {
+	for _, plugin := range []sync.SyncPlugin{backups, sma.NewPlugin(), jsonexport.NewPlugin(), yamlexport.NewPlugin()} {
 		require.NoError(t, engine.RegisterPlugin(plugin))
 	}
 	backupPlugin, ok := backups.(*backup.BackupPlugin)
@@ -294,7 +293,7 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 
 	// One export of each kind at its default settings, and an import of one of them.
 	export := map[string]string{}
-	for _, format := range []string{"backup", "json", "yaml", "sma", "gitops"} {
+	for _, format := range []string{"backup", "json", "yaml", "sma"} {
 		id, ok := walk.seed("POST", "/export/"+format, `{"name":"e","config":{},"filters":{},"output":{"type":"file"}}`)["export_id"].(string)
 		require.True(t, ok, format)
 		export[format] = id
@@ -312,7 +311,7 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 	require.Equal(t, walk.places, walk.shown(out), "a password did not reach the database: the walk would prove nothing for it")
 
 	// Control: the other export files can be read, so finding no password in one means it holds none.
-	downloads := []string{export["json"], export["yaml"], export["sma"], export["gitops"]}
+	downloads := []string{export["json"], export["yaml"], export["sma"]}
 	for _, id := range downloads {
 		code, out = walk.call("GET", "/api/v1/export/"+id+"/download", "")
 		require.Equal(t, http.StatusOK, code)
@@ -341,12 +340,11 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 		"/api/v1/export/json/{id}/download":   under("/api/v1/export/json/", "/download", export["json"]),
 		"/api/v1/export/yaml/{id}/download":   under("/api/v1/export/yaml/", "/download", export["yaml"]),
 		"/api/v1/export/sma/{id}/download":    under("/api/v1/export/sma/", "/download", export["sma"]),
-		"/api/v1/export/gitops/{id}/download": under("/api/v1/export/gitops/", "/download", export["gitops"]),
 		"/api/v1/export/history/{id}": under("/api/v1/export/history/", "",
-			export["backup"], export["json"], export["yaml"], export["sma"], export["gitops"]),
-		"/api/v1/export/plugins/{name}": under("/api/v1/export/plugins/", "", "backup", "gitops", "sma", "json", "yaml"),
+			export["backup"], export["json"], export["yaml"], export["sma"]),
+		"/api/v1/export/plugins/{name}": under("/api/v1/export/plugins/", "", "backup", "sma", "json", "yaml"),
 		"/api/v1/export/plugins/{name}/schema": under("/api/v1/export/plugins/", "/schema",
-			"backup", "gitops", "sma", "json", "yaml"),
+			"backup", "sma", "json", "yaml"),
 		"/api/v1/tags/new/{tag}/devices":                 {"/api/v1/tags/new/walk-tag/devices"},
 		"/api/v1/notifications/channels/{id}":            under("/api/v1/notifications/channels/", "", "1", "2"),
 		"/api/v1/import/history/{id}":                    {"/api/v1/import/history/" + imported},

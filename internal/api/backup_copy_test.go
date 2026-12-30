@@ -105,7 +105,7 @@ func addKitchen(t *testing.T, manager *database.Manager) {
 
 func postBackup(t *testing.T, server exportServer) *httptest.ResponseRecorder {
 	t.Helper()
-	return callGitOps(t, server, http.MethodPost, "/api/v1/export/backup", map[string]any{
+	return callAPI(t, server, http.MethodPost, "/api/v1/export/backup", map[string]any{
 		"format": "sqlite",
 		"config": map[string]any{"compression": true, "compression_algo": "gzip", "output_path": "kept"},
 	})
@@ -128,7 +128,7 @@ func checkBackupFile(t *testing.T, cfg provider.DatabaseConfig, hideFile bool) {
 	second.ServeHTTP(refused, req)
 	assert.Equal(t, http.StatusUnauthorized, refused.Code)
 
-	got := callGitOps(t, second, http.MethodGet, download, nil)
+	got := callAPI(t, second, http.MethodGet, download, nil)
 	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
 	zipped, err := gzip.NewReader(bytes.NewReader(got.Body.Bytes()))
 	require.NoError(t, err)
@@ -208,7 +208,7 @@ func TestBackupFile_ARestoredServerAnswersTheSame(t *testing.T) {
 	rr := postBackup(t, server)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	id, _ := answerData(t, rr.Body.Bytes())["export_id"].(string)
-	got := callGitOps(t, server, http.MethodGet, "/api/v1/export/backup/"+id+"/download", nil)
+	got := callAPI(t, server, http.MethodGet, "/api/v1/export/backup/"+id+"/download", nil)
 	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
 	zipped, err := gzip.NewReader(bytes.NewReader(got.Body.Bytes()))
 	require.NoError(t, err)

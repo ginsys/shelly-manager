@@ -347,11 +347,6 @@ export function downloadExportWithName(id: string): Promise<{ blob: Blob; filena
   return downloadBlobWithName(() => api.get(`/export/${id}/download`, { responseType: 'blob' }))
 }
 
-// A GitOps export is a directory tree: the server sends it as a zip.
-export function downloadGitOpsExportWithName(id: string): Promise<{ blob: Blob; filename?: string }> {
-  return downloadBlobWithName(() => api.get(`/export/gitops/${id}/download`, { responseType: 'blob' }))
-}
-
 export async function listBackups(params: ListBackupsParams = {}): Promise<ListBackupsResult> {
   const { page = 1, pageSize = 20, success, format } = params
   const res = await api.get<APIResponse<{ backups: BackupItem[] }>>('/export/backups', {
@@ -517,66 +512,3 @@ export async function cancelRestore(): Promise<void> {
     throw await restoreFailure(e, 'Failed to cancel the restore')
   }
 }
-
-// GitOps exports. The server writes a directory of YAML files. Its history route lists them
-// (listExportHistory with plugin 'gitops'), the generic result route reads one (getExportResult)
-// and the generic preview route previews one (previewExport). Only create and delete have
-// GitOps routes of their own.
-
-export interface GitOpsExportOptions {
-  name: string
-  description?: string
-  group_by: 'location' | 'type' // 'custom' needs a group_mapping the page has no input for
-  include_common: boolean
-  include_templates: boolean
-  device_ids?: number[] // empty or missing: every device
-}
-
-function gitopsConfig(o: GitOpsExportOptions) {
-  return {
-    config: {
-      name: o.name,
-      description: o.description,
-      group_by: o.group_by,
-      include_common: o.include_common,
-      include_templates: o.include_templates,
-    },
-    filters: { device_ids: o.device_ids?.length ? o.device_ids : undefined },
-  }
-}
-
-export async function createGitOpsExport(o: GitOpsExportOptions): Promise<{ export_id: string }> {
-  const res = await api.post<APIResponse<{ export_id: string }>>('/export/gitops', gitopsConfig(o))
-  if (!res.data.success || !res.data.data) {
-    throw new Error(res.data.error?.message || 'Failed to create GitOps export')
-  }
-  return res.data.data
-}
-
-// The preview's sample is the file tree as UTF-8 text, base64 encoded by the server.
-export function decodePreviewSample(sample: string): string {
-  return new TextDecoder().decode(Uint8Array.from(atob(sample), (c) => c.charCodeAt(0)))
-}
-
-export function previewGitOpsExport(o: GitOpsExportOptions): Promise<ExportPreviewResponse> {
-  return previewExport({
-    plugin_name: 'gitops',
-    format: 'yaml',
-    ...gitopsConfig(o),
-    output: { type: 'response' },
-    options: { dry_run: true, include_history: false, validate_only: false, compact_output: false, include_metadata: false },
-  })
-}
-
-// Removes the history record only. The exported files stay where the export wrote them.
-export async function deleteGitOpsExport(id: string): Promise<void> {
-  await api.delete(`/export/gitops/${id}`) // the client throws on a non-2xx answer
-}
-
-// The history response has no total, but its page count at one item per page is the item count
-// (the Go test TestHistoryPageCountWithPageSizeOneIsTheRowCount pins this).
-export async function countGitOpsExports(success?: boolean): Promise<number> {
-  const { meta } = await listExportHistory({ plugin: 'gitops', pageSize: 1, success })
-  return meta?.pagination?.total_pages ?? 0
-}
-

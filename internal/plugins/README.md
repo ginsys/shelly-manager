@@ -20,7 +20,6 @@ internal/plugins/
 ### Sync Plugins (`PluginTypeSync`)
 Handle data export and import operations:
 - **Backup Plugin**: Database backup and restore
-- **GitOps Plugin**: Export configurations as GitOps-ready YAML
 - **OPNsense Plugin**: Sync with OPNsense firewall
 
 ### Notification Plugins (`PluginTypeNotification`) 
@@ -337,7 +336,6 @@ syncRegistry := syncplugins.NewRegistry(baseRegistry, logger)
 
 // Register individual plugins
 err := syncRegistry.RegisterPlugin(backup.NewGeneralizedPlugin())
-err = syncRegistry.RegisterPlugin(gitops.NewGeneralizedPlugin())
 
 // Or register all plugins at once
 err := pluginRegistry.RegisterAllPlugins()

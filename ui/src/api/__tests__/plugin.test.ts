@@ -41,12 +41,12 @@ describe('Plugin API Client', () => {
         }
       },
       {
-        name: 'gitops-plugin',
-        display_name: 'GitOps Plugin',
+        name: 'yaml-plugin',
+        display_name: 'YAML Plugin',
         version: '2.1.0',
-        description: 'GitOps export plugin',
-        category: 'gitops',
-        capabilities: ['gitops', 'iac'],
+        description: 'YAML export plugin',
+        category: 'custom',
+        capabilities: ['yaml'],
         status: {
           available: true,
           enabled: false,

@@ -20,12 +20,10 @@ import (
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
 
-// writerPlugin writes below the export directory, as the file and directory plugins do: a file of
-// size bytes, or with tree a marked directory that holds one.
+// writerPlugin writes a file of size bytes below the export directory, as the file plugins do.
 type writerPlugin struct {
 	MockPlugin
 	size     int
-	tree     bool
 	root     string
 	sawModes []os.FileMode
 	mu       syncpkg.Mutex
@@ -51,27 +49,8 @@ func (p *writerPlugin) Export(_ context.Context, _ *ExportData, config ExportCon
 
 	id := uuid.NewString()
 	path := filepath.Join(dir, "out-"+id+".txt")
-	if p.tree {
-		path = filepath.Join(dir, "tree")
-		if err := os.MkdirAll(path, 0o755); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(filepath.Join(path, ExportDirMarker), nil, 0o600); err != nil {
-			return nil, err
-		}
-	}
-	file := path
-	if p.tree {
-		file = filepath.Join(path, "data.txt")
-	}
-	// Random bytes, so that a zip is not smaller than the limit the test sets.
 	data := []byte(strings.Repeat(uuid.NewString(), p.size/36+1))[:p.size]
-	if p.tree {
-		for i := range data {
-			data[i] = byte(uuid.New()[0])
-		}
-	}
-	if err := os.WriteFile(file, data, 0o600); err != nil {
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return nil, err
 	}
 	return &ExportResult{Success: true, ExportID: id, PluginName: "writer", Format: "txt",
@@ -150,23 +129,19 @@ func TestExportAndStore_WithoutOutputPathKeepsNoFile(t *testing.T) {
 
 // Above the limit an export that has a file on this server succeeds without stored content, and says so.
 func TestExportAndStore_AboveTheLimitWithAFile(t *testing.T) {
-	for name, tree := range map[string]bool{"a file": false, "a directory": true} {
-		t.Run(name, func(t *testing.T) {
-			engine, manager, root := testEngine(t, &writerPlugin{size: 4096, tree: tree})
-			engine.storeLimit = 1024
+	engine, manager, root := testEngine(t, &writerPlugin{size: 4096})
+	engine.storeLimit = 1024
 
-			result, err := engine.ExportAndStore(context.Background(), writerRequest(filepath.Join(root, "kept")), "test")
-			require.NoError(t, err)
-			require.Len(t, result.Warnings, 1)
-			assert.Contains(t, result.Warnings[0], "only this server can serve it")
-			assert.Contains(t, result.Warnings[0], "1024 bytes")
-			assert.FileExists(t, filepath.Join(result.OutputPath, map[bool]string{true: "data.txt"}[tree]))
-			record, err := engine.GetExportHistory(context.Background(), result.ExportID)
-			require.NoError(t, err)
-			assert.Equal(t, result.OutputPath, record.FilePath)
-			assertCounts(t, manager, result.ExportID, 1, 0)
-		})
-	}
+	result, err := engine.ExportAndStore(context.Background(), writerRequest(filepath.Join(root, "kept")), "test")
+	require.NoError(t, err)
+	require.Len(t, result.Warnings, 1)
+	assert.Contains(t, result.Warnings[0], "only this server can serve it")
+	assert.Contains(t, result.Warnings[0], "1024 bytes")
+	assert.FileExists(t, result.OutputPath)
+	record, err := engine.GetExportHistory(context.Background(), result.ExportID)
+	require.NoError(t, err)
+	assert.Equal(t, result.OutputPath, record.FilePath)
+	assertCounts(t, manager, result.ExportID, 1, 0)
 }
 
 // With no other place to keep it, an export above the limit is refused and leaves nothing behind.
@@ -300,13 +275,11 @@ func TestExportAndStore_ALinkOutOfTheExportDirectoryIsNotStored(t *testing.T) {
 	assert.False(t, result.Success)
 }
 
-// The GitOps plugin writes through a relative link that stays inside the export directory.
+// A relative link that stays inside the export directory is followed.
 func TestExportAndStore_ALinkInsideTheExportDirectoryIsStored(t *testing.T) {
 	engine, _, root := testEngine(t, &writerPlugin{})
 	require.NoError(t, engine.RegisterPlugin(&linkPlugin{MockPlugin: MockPlugin{name: "link", formats: []string{"txt"}}, target: "real"}))
-	require.NoError(t, os.Mkdir(filepath.Join(root, "real"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "real", ExportDirMarker), nil, 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "real", "data.txt"), []byte("an export"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "real"), []byte("an export"), 0o600))
 	request := writerRequest(filepath.Join(root, "link.txt"))
 	request.PluginName = "link"
 
@@ -315,7 +288,8 @@ func TestExportAndStore_ALinkInsideTheExportDirectoryIsStored(t *testing.T) {
 	content, err := engine.GetExportContent(context.Background(), result.ExportID)
 	require.NoError(t, err)
 	require.NotNil(t, content)
-	assert.Equal(t, "link.txt.zip", content.Filename)
+	assert.Equal(t, "link.txt", content.Filename)
+	assert.Equal(t, "an export", string(content.Content))
 }
 
 // A recorded path that runs through a file names nothing on this server, so there is nothing to remove.

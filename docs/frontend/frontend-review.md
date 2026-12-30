@@ -137,12 +137,12 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 | `/drift/reports` | Past checks (the recorded drift items, with Resolve) | Settings that differ |
 | `/drift/trends` | Drift trends | Settings that differ |
 | `/export/backup` | Backup management | top bar (Export & Import) |
-| `/export/gitops` | GitOps export | top bar (Export & Import) |
 | `/export/history` | Export history | top bar (Export & Import) |
 | `/export/:id` | Export result | Export history |
 | `/import/history` | Import history | top bar (Export & Import) |
 | `/import/:id` | Import result | Import history |
 | `/plugins` | Redirects to Backup management (the former Plugins page) | old links |
+| `/export/gitops` | Redirects to Backup management (the former GitOps export page) | old links |
 | `/dashboard` | Metrics dashboard | top bar |
 | `/admin` | Admin settings (admin key rotation, router test, configuration) | top bar |
 | `/notifications/channels` | Notification channels | top bar (Notifications), Channel detail |
@@ -160,7 +160,7 @@ Any other path falls through to the Devices page.
 
 None. A page is reachable when a chain of links leads to it from the top bar. The top bar links
 Devices, Templates, Drift, Metrics and Admin, and has three menus: Notifications (channels, rules, history), Provisioning (dashboard, tasks, agents) and
-Export & Import (backup, GitOps, export history, import history). The three drift pages are linked from
+Export & Import (backup, export history, import history). The three drift pages are linked from
 Settings that differ. Every other route (the `:id` detail pages) is linked from its list page, and the
 tabs of the device page from that page. This was fixed by
 ginsys/shelly-manager#645 (ginsys/shelly-manager#641); a mocked end-to-end spec
@@ -184,9 +184,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
 ## 4. Components, stores and utilities
 
-- **Components** (`ui/src/components`): the directories `backup/`, `bulk/` (the bulk dialog), `charts/`, `config/`, `devices/`, `gitops/`, `provisioning/` and `shared/`, and the
-  top-level files `DataTable`, `FilterBar`, `PaginationBar`, `ExportPreviewForm`, `ImportPreviewForm`
-  and `GitOpsConfigForm`.
+- **Components** (`ui/src/components`): the directories `backup/`, `bulk/` (the bulk dialog), `charts/`, `config/`, `devices/`, `provisioning/` and `shared/`, and the
+  top-level files `DataTable`, `FilterBar`, `PaginationBar`, `ExportPreviewForm` and
+  `ImportPreviewForm`.
 - **Stores** (`ui/src/stores`): devices, deviceConfigNew, drift, export, import, metrics,
   notifications, provisioning, templates, typedConfig.
 - **Composables:** `useError` (normalises an error into a message, suggestions and a retry flag),
@@ -516,8 +516,8 @@ Found by reading the code at this commit; not a plan.
 2. **Quasar is a dependency nothing imports** (section 2).
 3. **Large pages:** `BackupManagementPage.vue`, `MetricsDashboardPage.vue` and
    `DeviceSettingsTab.vue`. Read the size with `wc -l ui/src/pages/*.vue | sort -n`.
-4. **One shared form, three forms:** only `ExportPreviewForm` uses `shared/SchemaForm.vue`;
-   `ImportPreviewForm` and `GitOpsConfigForm` do not.
+4. **One shared form, two forms:** only `ExportPreviewForm` uses `shared/SchemaForm.vue`;
+   `ImportPreviewForm` does not.
 5. **No generated API client.** The API functions measured in section 1 are written by hand. The coverage
    is measured by `ui/src/__tests__/api-coverage.test.ts` (ginsys/shelly-manager#643), which also fails when a
    function gains or loses its last UI caller without `NO_UI_CALLER` changing; it does not check that a

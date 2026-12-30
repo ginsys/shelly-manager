@@ -5,7 +5,6 @@ const { chromium } = require('playwright');
 const routes = [
   { path: '/', name: 'devices', title: 'Devices' },
   { path: '/export/backup', name: 'export-backup', title: 'Backup Management' },
-  { path: '/export/gitops', name: 'export-gitops', title: 'GitOps Export' },
   { path: '/export/history', name: 'export-history', title: 'Export History' },
   { path: '/import/history', name: 'import-history', title: 'Import History' },
   { path: '/dashboard', name: 'metrics', title: 'Metrics Dashboard' },

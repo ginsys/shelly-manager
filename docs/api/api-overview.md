@@ -406,9 +406,6 @@ no revision: it flips the stored flag.
 | POST | `/api/v1/export/json` | Create JSON export |
 | POST | `/api/v1/export/sma` | Create SMA format export |
 | POST | `/api/v1/export/yaml` | Create YAML export |
-| POST | `/api/v1/export/gitops` | Create GitOps export |
-| GET | `/api/v1/export/gitops/{id}/download` | Download GitOps export (a zip of the export directory) |
-| DELETE | `/api/v1/export/gitops/{id}` | Delete the history record of a GitOps export (the files stay) |
 | POST | `/api/v1/export` | Generic export |
 | POST | `/api/v1/export/preview` | Preview export |
 | GET | `/api/v1/export/{id}` | Get export result (from the history record after a restart) |
@@ -455,8 +452,6 @@ connects to the host first, and it fails with the connection error when they are
 | POST | `/api/v1/import/restore` | Restore a stored backup by `backup_id` (`dry_run` checks only): SQLite applies it at the next start, PostgreSQL and MySQL at once |
 | GET | `/api/v1/import/restore` | The staged restore, and how the last one ended |
 | DELETE | `/api/v1/import/restore` | Cancel a staged restore |
-| POST | `/api/v1/import/gitops` | Import GitOps config |
-| POST | `/api/v1/import/gitops/preview` | Preview GitOps import |
 | GET | `/api/v1/import/history` | List import history |
 | GET | `/api/v1/import/history/{id}` | Get history item |
 | GET | `/api/v1/import/statistics` | Get import statistics |
@@ -773,5 +768,5 @@ several path patterns match, the longest wins.
 - **HTTP Methods**: GET, POST, PUT, DELETE, OPTIONS
 - **API Version**: v1 (single version)
 - **WebSocket**: `/metrics/ws` for real-time data
-- **Export Formats**: JSON, YAML, SMA, GitOps
+- **Export Formats**: JSON, YAML, SMA
 - **Notification Channels**: Email, Webhook, Slack, Discord

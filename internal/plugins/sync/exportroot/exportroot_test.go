@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/ginsys/shelly-manager/internal/logging"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/gitops"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/sma"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/yamlexport"
@@ -18,10 +17,9 @@ import (
 )
 
 var plugins = map[string]func() sync.SyncPlugin{
-	"gitops": gitops.NewPlugin,
-	"json":   jsonexport.NewPlugin,
-	"sma":    sma.NewPlugin,
-	"yaml":   yamlexport.NewPlugin,
+	"json": jsonexport.NewPlugin,
+	"sma":  sma.NewPlugin,
+	"yaml": yamlexport.NewPlugin,
 }
 
 func exportData() *sync.ExportData {

@@ -107,14 +107,11 @@ test.describe('navigation reachability', () => {
     })
   }
 
-  test('Export & Import menu still leads to backup and GitOps export', async ({ page }) => {
+  test('Export & Import menu still leads to backup', async ({ page }) => {
     await page.goto('/')
     await page.getByRole('button', { name: 'Export & Import' }).click()
     await page.locator('.nav-dropdown.open .dropdown-item', { hasText: 'Backup Management' }).click()
     await expect(page).toHaveURL(/\/export\/backup$/)
-    await page.getByRole('button', { name: 'Export & Import' }).click()
-    await page.locator('.nav-dropdown.open .dropdown-item', { hasText: 'GitOps Export' }).click()
-    await expect(page).toHaveURL(/\/export\/gitops$/)
   })
 
   test('Templates is a top-bar link, and its detail page opens from the list', async ({ page }) => {

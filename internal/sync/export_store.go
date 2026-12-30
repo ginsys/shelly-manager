@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -40,7 +39,7 @@ var (
 
 // ExportAndStore runs an export, and writes its record, and what it produced, to the database, so that
 // every server on it can serve and delete the export. A plugin that writes under the export directory
-// and got no output_path keeps no file on this server; GitOps keeps its directory.
+// and got no output_path keeps no file on this server.
 func (e *SyncEngine) ExportAndStore(ctx context.Context, request ExportRequest, requestedBy string) (*ExportResult, error) {
 	plugin, err := e.GetPlugin(request.PluginName)
 	// A backup of a database without a file of its own is a copy that the database keeps, whatever
@@ -49,7 +48,7 @@ func (e *SyncEngine) ExportAndStore(ctx context.Context, request ExportRequest, 
 	stores := copied || err == nil && writesFiles(plugin)
 
 	temporary := ""
-	if outputPath, _ := request.Config["output_path"].(string); stores && (outputPath == "" || copied) && request.PluginName != "gitops" {
+	if outputPath, _ := request.Config["output_path"].(string); stores && (outputPath == "" || copied) {
 		temporary, err = e.temporaryExportDir(plugin)
 		if err != nil {
 			return nil, fmt.Errorf("create a directory for the export: %w", err)
@@ -249,9 +248,9 @@ func isAbsent(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
-// readExport reads what an export wrote below the export directory: a file as it is, a directory as its
-// zip. A link is followed only while it stays inside that directory. It returns ErrExportTooLarge
-// without holding more than the limit in memory.
+// readExport reads the file an export wrote below the export directory. A link is followed only while
+// it stays inside that directory. It returns ErrExportTooLarge without holding more than the limit in
+// memory.
 func (e *SyncEngine) readExport(root string, result *ExportResult) (*database.ExportContent, error) {
 	dir, rel, err := openUnder(root, result.OutputPath)
 	if err != nil {
@@ -268,28 +267,6 @@ func (e *SyncEngine) readExport(root string, result *ExportResult) (*database.Ex
 	}
 	changed := errors.New("the export changed while it was read")
 	name := filepath.Base(result.OutputPath)
-	if info.IsDir() {
-		root, openErr := dir.OpenRoot(rel)
-		if openErr != nil {
-			return nil, openErr
-		}
-		defer func() { _ = root.Close() }()
-		if opened, statErr := root.Stat("."); statErr != nil || !os.SameFile(info, opened) {
-			return nil, changed
-		}
-		if !hasExportMarker(root) {
-			return nil, errors.New("not an export directory")
-		}
-		archive := &cappedBuffer{limit: e.storeLimit}
-		if zipErr := ZipExportDir(archive, root); zipErr != nil {
-			if errors.Is(zipErr, ErrExportTooLarge) {
-				return nil, fmt.Errorf("%w: its files hold %d bytes and their zip is above the limit of %d bytes",
-					ErrExportTooLarge, result.FileSize, e.storeLimit)
-			}
-			return nil, zipErr
-		}
-		return &database.ExportContent{Filename: name + ".zip", Content: archive.data.Bytes()}, nil
-	}
 	tooLarge := func(size int64) error {
 		return fmt.Errorf("%w: it is %d bytes, above the limit of %d bytes", ErrExportTooLarge, size, e.storeLimit)
 	}
@@ -315,19 +292,6 @@ func (e *SyncEngine) readExport(root string, result *ExportResult) (*database.Ex
 		return nil, tooLarge(int64(len(data)))
 	}
 	return &database.ExportContent{Filename: name, Content: data}, nil
-}
-
-// cappedBuffer is a buffer that refuses to grow past its limit.
-type cappedBuffer struct {
-	data  bytes.Buffer
-	limit int64
-}
-
-func (c *cappedBuffer) Write(p []byte) (int, error) {
-	if int64(c.data.Len())+int64(len(p)) > c.limit {
-		return 0, ErrExportTooLarge
-	}
-	return c.data.Write(p)
 }
 
 // inTransaction runs fn in a transaction, and again when another connection's lock made it fail.

@@ -2,15 +2,18 @@ import { vi, describe, it, expect, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { h } from 'vue'
 
+const push = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: 'exp-1' } }),
+  useRouter: () => ({ push }),
 }))
 vi.mock('@/api/export', () => ({
   getExportResult: vi.fn(),
   downloadExportWithName: vi.fn(),
+  deleteBackup: vi.fn(),
 }))
 
-import { getExportResult, downloadExportWithName } from '@/api/export'
+import { getExportResult, downloadExportWithName, deleteBackup } from '@/api/export'
 import ExportDetailPage from '../ExportDetailPage.vue'
 
 const RouterLinkStub = {
@@ -46,6 +49,8 @@ beforeEach(() => {
   })
   vi.mocked(getExportResult).mockReset().mockResolvedValue(result)
   vi.mocked(downloadExportWithName).mockReset()
+  vi.mocked(deleteBackup).mockReset().mockResolvedValue()
+  push.mockReset()
 })
 
 describe('ExportDetailPage', () => {
@@ -140,6 +145,55 @@ describe('ExportDetailPage', () => {
     await w.find('[data-testid="download-btn"]').trigger('click')
     await flushPromises()
     expect(w.find('[data-testid="download-error"]').text()).toContain('Admin authorization required')
+  })
+
+  // An old GitOps export could be deleted on its own page, which is gone (ginsys/shelly-manager#1217).
+  const mountOld = async () => {
+    vi.mocked(getExportResult).mockResolvedValue({ ...result, plugin_name: 'gitops', format: 'yaml' })
+    const w = mountPage()
+    await flushPromises()
+    return w
+  }
+  const press = async (w: Awaited<ReturnType<typeof mountOld>>, testId: string) => {
+    await w.find(`[data-testid="${testId}"]`).trigger('click')
+    await flushPromises()
+  }
+
+  it.each(['json', 'yaml', 'sma', 'backup'])('offers no delete for a %s export', async plugin_name => {
+    vi.mocked(getExportResult).mockResolvedValue({ ...result, plugin_name })
+    const w = mountPage()
+    await flushPromises()
+    expect(w.find('[data-testid="delete-btn"]').exists()).toBe(false)
+  })
+
+  it('deletes an old GitOps export once the person confirms, and returns to the history', async () => {
+    const w = await mountOld()
+    await press(w, 'delete-btn')
+    expect(w.text()).toContain('Delete the record of exp-1?')
+    expect(deleteBackup).not.toHaveBeenCalled()
+    await press(w, 'delete-confirm')
+    expect(deleteBackup).toHaveBeenCalledWith('exp-1')
+    expect(push).toHaveBeenCalledWith('/export/history')
+  })
+
+  it('keeps an old GitOps export when the person cancels', async () => {
+    const w = await mountOld()
+    await press(w, 'delete-btn')
+    await press(w, 'delete-cancel')
+    expect(w.find('[data-testid="delete-confirm"]').exists()).toBe(false)
+    expect(deleteBackup).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [new Error('Admin authorization required'), 'Admin authorization required'],
+    [{}, 'Failed to delete the record'],
+  ])('stays on the page and says why when the delete fails', async (failure, said) => {
+    vi.mocked(deleteBackup).mockRejectedValue(failure)
+    const w = await mountOld()
+    await press(w, 'delete-btn')
+    await press(w, 'delete-confirm')
+    expect(w.find('[data-testid="delete-error"]').text()).toBe(said)
+    expect(push).not.toHaveBeenCalled()
   })
 
   it('shows the message when the result cannot be loaded', async () => {

@@ -70,7 +70,6 @@ type PluginCategory string
 
 const (
 	CategoryBackup         PluginCategory = "backup"
-	CategoryGitOps         PluginCategory = "gitops"
 	CategoryHomeAutomation PluginCategory = "home_automation"
 	CategoryNetworking     PluginCategory = "networking"
 	CategoryMonitoring     PluginCategory = "monitoring"
