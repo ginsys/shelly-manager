@@ -1561,46 +1561,26 @@ func (s *ShellyService) ApplyConfigTemplate(deviceID uint, templateID uint, vari
 	return s.ConfigSvc.ApplyTemplate(deviceID, templateID, variables)
 }
 
-// Drift Schedule Management Methods
+// The scheduled check of all devices
 
-// GetDriftSchedules returns all drift detection schedules with their device lists
-func (s *ShellyService) GetDriftSchedules() ([]configuration.DriftDetectionSchedule, error) {
-	return s.ConfigSvc.ListDriftSchedules()
+// GetDriftCheck returns the check, whether or not it is switched on
+func (s *ShellyService) GetDriftCheck() (*configuration.DriftDetectionSchedule, error) {
+	return s.ConfigSvc.DriftCheck()
 }
 
-// GetDriftSchedule returns a specific drift detection schedule
-func (s *ShellyService) GetDriftSchedule(scheduleID uint) (*configuration.DriftDetectionSchedule, error) {
-	return s.ConfigSvc.GetDriftSchedule(scheduleID)
+// SetDriftCheck switches the check on or off and sets its time; nil leaves a value as it is
+func (s *ShellyService) SetDriftCheck(enabled *bool, cronSpec *string) (*configuration.DriftDetectionSchedule, error) {
+	return s.ConfigSvc.SetDriftCheck(enabled, cronSpec)
 }
 
-// CreateDriftSchedule validates and stores a drift detection schedule
-func (s *ShellyService) CreateDriftSchedule(in configuration.ScheduleInput) (*configuration.DriftDetectionSchedule, error) {
-	return s.ConfigSvc.CreateDriftSchedule(in)
+// GetDriftCheckRuns returns the newest runs of the check, without their results
+func (s *ShellyService) GetDriftCheckRuns(limit int) ([]configuration.DriftRunSummary, error) {
+	return s.ConfigSvc.ListDriftCheckRuns(limit)
 }
 
-// UpdateDriftSchedule replaces the editable fields of a drift detection schedule
-func (s *ShellyService) UpdateDriftSchedule(scheduleID uint, revision int, in configuration.ScheduleInput) (*configuration.DriftDetectionSchedule, error) {
-	return s.ConfigSvc.UpdateDriftSchedule(scheduleID, revision, in)
-}
-
-// ToggleDriftSchedule enables a disabled schedule or disables an enabled one
-func (s *ShellyService) ToggleDriftSchedule(scheduleID uint) (*configuration.DriftDetectionSchedule, error) {
-	return s.ConfigSvc.ToggleDriftSchedule(scheduleID)
-}
-
-// GetDriftScheduleRuns returns the newest runs of a drift detection schedule, without their results
-func (s *ShellyService) GetDriftScheduleRuns(scheduleID uint, limit int) ([]configuration.DriftRunSummary, error) {
-	return s.ConfigSvc.ListDriftScheduleRuns(scheduleID, limit)
-}
-
-// GetDriftScheduleRun returns one run of a drift detection schedule with what it found
-func (s *ShellyService) GetDriftScheduleRun(scheduleID, runID uint) (*configuration.DriftRunDetail, error) {
-	return s.ConfigSvc.GetDriftScheduleRun(scheduleID, runID)
-}
-
-// DeleteDriftSchedule removes a drift detection schedule with its device list and runs
-func (s *ShellyService) DeleteDriftSchedule(scheduleID uint) error {
-	return s.ConfigSvc.DeleteDriftSchedule(scheduleID)
+// GetDriftCheckRun returns one run of the check with what it found
+func (s *ShellyService) GetDriftCheckRun(runID uint) (*configuration.DriftRunDetail, error) {
+	return s.ConfigSvc.GetDriftCheckRun(runID)
 }
 
 // Comprehensive Drift Reporting Methods

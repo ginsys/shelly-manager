@@ -8,7 +8,6 @@ vi.mock('vue-router', () => ({
 }))
 
 import DriftReportsPage from '../DriftReportsPage.vue'
-import DriftSchedulesPage from '../DriftSchedulesPage.vue'
 import NotificationChannelsPage from '../NotificationChannelsPage.vue'
 import NotificationRulesPage from '../NotificationRulesPage.vue'
 import NotificationChannelDetailPage from '../NotificationChannelDetailPage.vue'
@@ -25,15 +24,11 @@ import { dismissNotice, notice } from '@/composables/useNotice'
 // longer exists, so the failure shows in the app notice instead of nowhere.
 
 const RouterLinkStub = { props: ['to'], render(this: any) { return h('a', this.$slots.default?.()) } }
+vi.mock('@/components/drift/RecentChecks.vue', () => ({ default: { render: () => null } }))
 
 const trend = {
   id: 7, device_id: 3, path: 'wifi.ssid', category: 'config', severity: 'high', occurrences: 2,
   first_seen: '2026-11-01T00:00:00Z', last_seen: '2026-11-02T00:00:00Z', resolved: false,
-}
-const schedule = {
-  id: 1, name: 'Nightly drift', description: '', enabled: true, cron_spec: '0 0 * * *',
-  device_ids: [1], device_filter: {}, last_run: null, next_run: null, run_count: 0, revision: 0,
-  created_at: '2026-07-01T00:00:00Z', updated_at: '2026-07-01T00:00:00Z',
 }
 const channel = {
   id: 'ch-1', name: 'Ops mail', type: 'email', config: {}, enabled: true, description: '',
@@ -87,14 +82,6 @@ const cases: Case[] = [
       await w.find('.form-actions .btn.primary').trigger('click')
     },
     message: 'Failed to resolve drift item',
-  },
-  {
-    name: 'DriftSchedulesPage delete',
-    page: DriftSchedulesPage,
-    initialState: { drift: { schedules: [schedule], loading: false, error: null } },
-    action: () => useDriftStore().remove,
-    start: (w) => w.find('button.btn-icon.danger').trigger('click'),
-    message: 'Failed to delete drift schedule',
   },
   {
     name: 'NotificationChannelsPage create',
@@ -187,7 +174,7 @@ describe('a store action that fails after the page was left', () => {
   })
 
   it('stays out of the app notice while the page is still open', async () => {
-    const c = cases[3]
+    const c = cases.find((x) => x.name === 'NotificationChannelsPage delete')!
     const pinia = createTestingPinia({ createSpy: vi.fn, initialState: c.initialState })
     const wrapper = mount(c.page, { global: { plugins: [pinia], stubs: { 'router-link': RouterLinkStub } } })
     vi.mocked(c.action(pinia)).mockRejectedValue(new Error(c.message))

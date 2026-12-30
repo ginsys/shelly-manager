@@ -5,12 +5,14 @@
       <nav class="drift-pages" aria-label="Drift pages" data-testid="drift-pages">
         <router-link class="btn" to="/drift/reports">Past checks</router-link>
         <router-link class="btn" to="/drift/trends">Trends</router-link>
-        <router-link class="btn" to="/drift/schedules">Schedules</router-link>
       </nav>
     </div>
     <p data-testid="differences-intro">
       From the last reading of each device. No device is contacted until you send. To read them all again, press Check
       all devices on the <router-link to="/">Devices page</router-link>.
+    </p>
+    <p v-if="checked" data-testid="differences-check">
+      {{ checked }} <router-link v-if="canChange" to="/admin">Change</router-link>
     </p>
     <p v-if="nothing" data-testid="differences-nothing">{{ nothing }}</p>
 
@@ -79,6 +81,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { getDeviceDifferences, type DeviceDifferences } from '@/api/devices'
+import { getDriftCheck } from '@/api/drift'
+import { describeCron } from '@/utils/checkTimes'
 import DifferencesList from '@/components/config/DifferencesList.vue'
 import SendConfirm from '@/components/config/SendConfirm.vue'
 import { useSendRun } from '@/components/devices/sendRun'
@@ -119,6 +123,26 @@ async function load() {
   }
 }
 onMounted(load)
+
+// When the server checks the devices automatically, and when it last did.
+const checked = ref('')
+const canChange = ref(false)
+onMounted(async () => {
+  try {
+    const check = await getDriftCheck()
+    let words = 'This server does not check devices automatically.'
+    if (check.allowed) {
+      words = check.enabled
+        ? `This server checks all devices ${describeCron(check.cron_spec)}.`
+        : 'No device is checked automatically.'
+    }
+    if (check.last_run) words += ` Last check: ${new Date(check.last_run).toLocaleString()}.`
+    checked.value = words
+    canChange.value = true
+  } catch {
+    checked.value = 'When devices are checked automatically could not be read.'
+  }
+})
 
 const chosen = computed(() => (found.value?.devices ?? []).filter((d) => selected.value.includes(d.id)))
 const confirming = ref(false)

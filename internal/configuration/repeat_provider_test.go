@@ -11,27 +11,23 @@ import (
 
 // A transaction that lost against another connection's lock is repeated, and starts from nothing.
 
-func TestDriftScheduleWriteProviders_ARepeatedCreateStoresOneSchedule(t *testing.T) {
+func TestDriftCheckProviders_ARepeatedFirstChangeStoresOneRow(t *testing.T) {
 	for _, srv := range lockServers(t) {
 		t.Run(srv.name, func(t *testing.T) {
 			s, _, db := openSchedulerReplicas(t, srv)
-			require.NoError(t, db.Create(&Device{ID: 1, Name: "Device", Type: "SHSW-1", IP: "192.168.1.100", MAC: "AA:BB:CC:DD:EE:FF", LastSeen: at(0)}).Error)
-			off := false
 			commits := locktest.FailCommits(t, db, 1)
-			created, err := s.svc.CreateDriftSchedule(ScheduleInput{Name: "n", CronSpec: "*/5 * * * *", Enabled: &off, DeviceIDs: []uint{1}})
+			check, err := s.svc.SetDriftCheck(boolPtr(true), nil)
 			require.NoError(t, err)
 			assert.Equal(t, 2, commits.Tried())
 			if db.Name() != "sqlite" { // SQLite gives a rolled back id out again
-				assert.EqualValues(t, 2, created.ID, "the repeat used the id of the try that was rolled back")
+				assert.EqualValues(t, 2, check.ID, "the repeat used the id of the try that was rolled back")
 			}
 
-			list, err := s.svc.ListDriftSchedules()
-			require.NoError(t, err)
-			require.Len(t, list, 1)
-			assert.Equal(t, created.ID, list[0].ID)
-			assert.False(t, list[0].Enabled)
-			assert.Nil(t, list[0].NextRun)
-			assert.Equal(t, []uint{1}, list[0].DeviceIDs)
+			var rows []DriftDetectionSchedule
+			require.NoError(t, db.Find(&rows).Error)
+			require.Len(t, rows, 1)
+			assert.Equal(t, check.ID, rows[0].ID)
+			assert.True(t, rows[0].Enabled)
 		})
 	}
 }

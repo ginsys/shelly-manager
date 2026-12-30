@@ -2,8 +2,14 @@
   <div class="page">
     <p data-testid="back-link"><router-link to="/devices/differences">← Settings that differ</router-link></p>
     <div class="page-header">
+      <h1>Past checks</h1>
+    </div>
+
+    <RecentChecks />
+
+    <div class="page-header">
       <div>
-        <h1>Past checks</h1>
+        <h2>Drift items</h2>
         <p class="subhead">Per-device, per-path drift items tracked over time.</p>
       </div>
       <div class="filters">
@@ -152,6 +158,7 @@
 </template>
 
 <script setup lang="ts">
+import RecentChecks from '@/components/drift/RecentChecks.vue'
 import { ref, onMounted, computed, watch } from 'vue'
 import { useDriftStore } from '@/stores/drift'
 import type { DriftTrend } from '@/api/drift'

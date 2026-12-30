@@ -1008,53 +1008,60 @@ components:
         suggestion:
           type: string
 
-    DriftSchedule:
+    DriftCheck:
       type: object
+      description: The check of all devices that the server makes automatically.
+      required: [enabled, cron_spec, allowed, last_run, next_run, time_zone]
       properties:
-        id:
-          type: integer
-        name:
+        enabled:
+          type: boolean
+          description: The stored switch.
+        cron_spec:
           type: string
-        description:
+          description: Five-field cron (minute hour day-of-month month day-of-week), in the server's time zone.
+        allowed:
+          type: boolean
+          description: >-
+            False where the server that answers has drift.scheduler_enabled set to false: it runs no
+            check, whatever enabled says.
+        last_run:
+          type: [string, 'null']
+          format: date-time
+          description: When the check last started, or was skipped. Null if it never did.
+        next_run:
+          type: [string, 'null']
+          format: date-time
+          description: Null while the check is off or not allowed, and until the server arms it.
+        time_zone:
           type: string
+          example: 'CET, UTC+01:00'
+          description: The time zone of the server at the time of the answer.
+
+    DriftCheckInput:
+      type: object
+      additionalProperties: false
+      description: A value that is left out stays as it is.
+      properties:
         enabled:
           type: boolean
         cron_spec:
           type: string
-          description: Five-field cron (minute hour day-of-month month day-of-week), in the server's time zone.
-        device_ids:
-          type: array
-          items:
-            type: integer
-          description: The devices the schedule checks. Empty with no device_filter means every device.
-        device_filter:
-          $ref: '#/components/schemas/DriftDeviceFilter'
-        last_run:
-          type: [string, 'null']
-          format: date-time
-        next_run:
-          type: [string, 'null']
-          format: date-time
-          description: Null while the schedule is disabled.
-        run_count:
-          type: integer
-          description: Ticks the scheduler has claimed for this schedule, runs and skipped ticks alike.
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-        revision:
-          type: integer
+          example: '0 3 * * *'
           description: >-
-            Moves on every write of the schedule by a user (an update or a toggle) and when the scheduler
-            disables it after a failure; a scheduler run does not move it. An update sends the revision it
-            read, and the server refuses it with 409 when the stored one is not that.
+            Exactly five fields. A sixth field, a descriptor such as @hourly, a TZ= prefix
+            and a spec that never fires (0 0 30 2 *) are refused.
+
+    DriftCheckResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/DriftCheck'
 
     DriftRun:
       type: object
-      description: One run of a drift schedule, without its result document.
+      description: One run of the scheduled check, without its result document.
       properties:
         id:
           type: integer
@@ -1063,8 +1070,8 @@ components:
         status:
           type: string
           description: >-
-            running, completed, failed, interrupted, or skipped (a tick that found the previous
-            run of the schedule still running; it carries an error text saying so).
+            running, completed, failed, interrupted, or skipped (a due time at which the previous
+            check was still running; it carries an error text saying so).
         started_at:
           type: string
           format: date-time
@@ -1171,77 +1178,6 @@ components:
                     type: boolean
             schemas:
               type: object
-
-    DriftDeviceFilter:
-      type: [object, 'null']
-      additionalProperties: false
-      description: Selects devices by column. A key other than these is refused.
-      properties:
-        type:
-          type: string
-        status:
-          type: string
-
-    DriftScheduleInput:
-      type: object
-      additionalProperties: false
-      required: [name, cron_spec]
-      properties:
-        name:
-          type: string
-        description:
-          type: string
-        cron_spec:
-          type: string
-          example: '*/5 * * * *'
-          description: >-
-            Exactly five fields. A sixth field, a descriptor such as @hourly, a TZ= prefix
-            and a spec that never fires (0 0 30 2 *) are refused.
-        enabled:
-          type: boolean
-          description: Defaults to true on create and stays as it is on update.
-        device_ids:
-          type: array
-          items:
-            type: integer
-          description: Must exist. Not allowed together with device_filter.
-        device_filter:
-          $ref: '#/components/schemas/DriftDeviceFilter'
-
-    DriftScheduleUpdate:
-      type: object
-      additionalProperties: false
-      required: [name, cron_spec, revision]
-      description: >-
-        The body of an update. It holds the fields of DriftScheduleInput and the revision the caller read.
-      properties:
-        name:
-          type: string
-        description:
-          type: string
-        cron_spec:
-          type: string
-          example: '*/5 * * * *'
-        enabled:
-          type: boolean
-          description: Stays as it is when it is left out.
-        device_ids:
-          type: array
-          items:
-            type: integer
-        device_filter:
-          $ref: '#/components/schemas/DriftDeviceFilter'
-        revision:
-          type: integer
-          description: The `revision` of the schedule as the caller read it. A body without it is refused with 400.
-
-    DriftScheduleResponse:
-      allOf:
-        - $ref: '#/components/schemas/APIResponse'
-        - type: object
-          properties:
-            data:
-              $ref: '#/components/schemas/DriftSchedule'
 
     # Export/Import Models
     ExportRequest:
@@ -4230,94 +4166,29 @@ paths:
           description: No template or no device has this id
 
   # Drift Detection Endpoints
-  /api/v1/config/drift-schedules:
+  /api/v1/config/drift-check:
     get:
       tags: [Drift]
-      summary: List drift detection schedules
-      operationId: listDriftSchedules
+      summary: Get the scheduled check of all devices
+      operationId: getDriftCheck
       security:
         - BearerAuth: []
         - ApiKeyAuth: []
       responses:
         '200':
-          description: List of schedules
+          description: The check
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: '#/components/schemas/APIResponse'
-                  - type: object
-                    properties:
-                      data:
-                        type: array
-                        items:
-                          $ref: '#/components/schemas/DriftSchedule'
-
-    post:
-      tags: [Drift]
-      summary: Create drift detection schedule
-      description: >-
-        Stores a schedule and its device list. An enabled schedule is armed at the
-        next instant of its spec. A stored schedule runs only when the scheduler is
-        on (drift.scheduler_enabled, off by default), so with it off a created
-        schedule never runs. An invalid body writes nothing.
-      operationId: createDriftSchedule
-      security:
-        - BearerAuth: []
-        - ApiKeyAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DriftScheduleInput'
-      responses:
-        '201':
-          description: Schedule created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DriftScheduleResponse'
-        '400':
-          description: Invalid body, cron spec, device selection or unknown device id
-
-  /api/v1/config/drift-schedules/{id}:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: integer
-
-    get:
-      tags: [Drift]
-      summary: Get drift schedule
-      operationId: getDriftSchedule
-      security:
-        - BearerAuth: []
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Schedule details
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/APIResponse'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/DriftSchedule'
+                $ref: '#/components/schemas/DriftCheckResponse'
 
     put:
       tags: [Drift]
-      summary: Update drift schedule
+      summary: Switch the scheduled check on or off, or set its time
       description: >-
-        Replaces the editable fields and the device list or filter. The next run is
-        recomputed when the spec changes or the schedule becomes enabled, and stays
-        as it is otherwise. An invalid body changes nothing. The body carries the `revision` the
-        caller read, and the update is made only if that is still the stored revision.
-      operationId: updateDriftSchedule
+        A check that is switched on, or given another time, runs next at the next instant of its
+        time, never at once. Sending the stored values changes nothing.
+      operationId: setDriftCheck
       security:
         - BearerAuth: []
         - ApiKeyAuth: []
@@ -4326,98 +4197,33 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/DriftScheduleUpdate'
+              $ref: '#/components/schemas/DriftCheckInput'
       responses:
         '200':
-          description: Schedule updated; its `revision` is one higher.
+          description: The check as stored
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DriftScheduleResponse'
+                $ref: '#/components/schemas/DriftCheckResponse'
         '400':
-          description: Invalid id, body, cron spec, device selection or unknown device id, or no `revision` in the body
-        '404':
-          description: No such schedule
+          description: Invalid body or cron spec, or a stored spec that cannot be switched on
         '409':
           description: >-
-            The schedule changed since the caller read it (its stored `revision` is not the one sent).
-            Nothing is written. `error.details` holds the current schedule.
+            The body switches the check on and this server has drift.scheduler_enabled set to false.
+            Nothing is written.
 
-    delete:
-      tags: [Drift]
-      summary: Delete drift schedule
-      operationId: deleteDriftSchedule
-      security:
-        - BearerAuth: []
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Schedule deleted, with its device list and its runs
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/APIResponse'
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          status:
-                            type: string
-                            example: deleted
-        '404':
-          description: No such schedule
-
-  /api/v1/config/drift-schedules/{id}/toggle:
-    post:
-      tags: [Drift]
-      summary: Toggle drift schedule enabled state
-      description: >-
-        Turning a schedule on arms it from now, so a long pause causes no catch-up
-        run. Turning it off clears its next run. A stored spec that no longer
-        parses (a six-field spec saved by an older release) cannot be enabled until
-        it is updated.
-      operationId: toggleDriftSchedule
-      security:
-        - BearerAuth: []
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-      responses:
-        '200':
-          description: The schedule with its new state
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DriftScheduleResponse'
-        '400':
-          description: Invalid id, or the stored spec does not parse
-        '404':
-          description: No such schedule
-
-  /api/v1/config/drift-schedules/{id}/runs:
+  /api/v1/config/drift-check/runs:
     get:
       tags: [Drift]
-      summary: List the runs of a drift schedule
+      summary: List the recent checks
       description: >-
-        The runs the scheduler recorded, newest first, each with what it found in
-        numbers. A schedule that has not run yet gives an empty array. The scheduler keeps the
-        newest 100 runs per schedule.
-      operationId: getDriftScheduleRuns
+        The runs of the check, newest first, each with what it found in numbers. A check that has
+        not run yet gives an empty array. The scheduler keeps the newest 100 runs.
+      operationId: getDriftCheckRuns
       security:
         - BearerAuth: []
         - ApiKeyAuth: []
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
         - name: limit
           in: query
           required: false
@@ -4441,27 +4247,20 @@ paths:
                         items:
                           $ref: '#/components/schemas/DriftRun'
         '400':
-          description: Invalid id, or a limit that is not a whole number from 1 to 100
-        '404':
-          description: No such schedule
+          description: A limit that is not a whole number from 1 to 100
 
-  /api/v1/config/drift-schedules/{id}/runs/{runId}:
+  /api/v1/config/drift-check/runs/{runId}:
     get:
       tags: [Drift]
-      summary: Get what one run of a drift schedule found
+      summary: Get what one check found
       description: >-
         The run with the devices that drifted and those that could not be checked, from its stored
         result. It contacts no device.
-      operationId: getDriftScheduleRun
+      operationId: getDriftCheckRun
       security:
         - BearerAuth: []
         - ApiKeyAuth: []
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
         - name: runId
           in: path
           required: true
@@ -4482,36 +4281,7 @@ paths:
         '400':
           description: Invalid id
         '404':
-          description: No such run of this schedule
-
-  /api/v1/config/drift-scheduler:
-    get:
-      tags: [Drift]
-      summary: Say whether this server runs the drift scheduler
-      description: >-
-        Reports drift.scheduler_enabled of the server that answers. With it off,
-        schedules are stored and shown and none runs. It reads the configuration of
-        one process, so replicas configured differently answer differently.
-      operationId: getDriftSchedulerStatus
-      security:
-        - BearerAuth: []
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: The scheduler state
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/APIResponse'
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        required: [enabled]
-                        properties:
-                          enabled:
-                            type: boolean
+          description: No such run of the check
 
   /api/v1/config/drift-reports:
     get:

@@ -61,8 +61,7 @@ Top bar:
 │   └── a template               /templates/:id (from the list)
 ├── Drift                        /devices/differences (Settings that differ)
 │   ├── Past checks              /drift/reports (a button of that page)
-│   ├── Trends                   /drift/trends (a button of that page)
-│   └── Schedules                /drift/schedules (a button of that page)
+│   └── Trends                   /drift/trends (a button of that page)
 ├── Notifications ▼
 │   ├── Channels                 /notifications/channels
 │   │   └── a channel            /notifications/channels/:id (Edit, from the list)
@@ -124,7 +123,8 @@ The page reads the list when you open it or return to it, and on **Refresh**.
 
 Where a device is drifted or not sent, that line also links **Show which settings differ**. The page it opens,
 **Settings that differ** (`/devices/differences`), is also what **Drift** in the top bar opens. Its buttons **Past
-checks**, **Trends** and **Schedules** open the other drift pages, and each of those links back. The page lists the drifted devices and then those not sent yet, each with
+checks** and **Trends** open the other drift pages, and each of those links back. A line says when the server
+checks the devices automatically and when it last did, with a link to the [Admin page](#admin-page-scheduled-check). The page lists the drifted devices and then those not sent yet, each with
 what is set here and what its last reading holds, for the settings that differ. A device that waits for a send and
 cannot be compared says why, with the age of its stored reading where there is one. A reading from before the last send
 is marked as that. Opening the page reads no device.
@@ -145,17 +145,17 @@ other; leaving the page does the same, and the result then shows in the notice a
 server refuses more requests or the admin key. When it ends, no device is ticked. Reloading the browser ends a run
 without a summary.
 
-#### What a drift schedule run found
+#### What a scheduled check found
 
-**Recent runs** on a card of the **Schedules** page (a button of **Settings that differ**) lists the runs of that
-schedule. A completed run says what it found:
-how many devices were in sync, drifted, could not be checked, have no saved settings or were left out because the run ended early.
+**Recent checks** on the **Past checks** page lists the checks of the [scheduled check](#admin-page-scheduled-check). A
+completed one says what it found:
+how many devices were in sync, drifted, could not be checked, have no saved settings or were left out because the check ended early.
 
-**Show devices** opens a run that has drifted devices or devices that could not be checked. It lists, under the names
-they had then, the settings that differed and why a device could not be checked. It shows that run, not how the devices
-are now: **Settings that differ** does that. A device deleted since the run has no link.
+**Show devices** opens a check that has drifted devices or devices that could not be checked. It lists, under the names
+they had then, the settings that differed and why a device could not be checked. It shows that check, not how the devices
+are now: **Settings that differ** does that. A device deleted since the check has no link.
 
-A scheduled run stores what it reads from a device it checks, so the Devices page and **Settings that differ** count that
+A scheduled check stores what it reads from a device it checks, so the Devices page and **Settings that differ** count that
 reading too.
 
 #### Check all devices, or the ticked ones
@@ -181,7 +181,7 @@ The card **Add to Past checks** of the same window is another thing: it compares
 settings, also with settings not sent yet, records each difference on the **Past checks** page and sends the drift
 notification. A run whose time limit leaves a device unread answers in the window only and records nothing there.
 
-**Check all devices**, **Check now** and a drift schedule run also renew the lines of the **Past checks** page. A
+**Check all devices**, **Check now** and a scheduled check also renew the lines of the **Past checks** page. A
 difference that is still there gets the new time, a new one gets a line, and one that is gone is closed. A device that
 did not answer, waits for a send or cannot be compared keeps its lines. The reading that these checks keep holds no
 actions, so close the line of an action with **Resolve**. A line that you close with **Resolve** comes back as a new line
@@ -664,7 +664,7 @@ several devices and offers what they share as a template.
 ### Export/Import Section
 
 #### Navigation Structure
-- **Backup Management**: creates exports. The create type **Backup file** makes one SQLite file that holds all data, passwords included: download it and keep it as you keep a password. With PostgreSQL or MySQL the server copies the database into that file, with all data except the stored export files and their entries: the files made earlier on this page and on the export page are not in it. The server keeps the file itself and removes it when a newer export is stored and it is older than 30 days, or when 50 newer ones are there. The page shows no **Output Directory**. There a backup's **Restore** button opens a window that says when the backup was added to the list, how many devices and templates it holds, and how its devices differ from those there now. **Put back** then replaces everything with what the file holds, at once, except the list of backups and exports with their files, and the setup of new devices: on a new installation, approve the agent there again. Putting it back contacts no device; timed searches and checks then follow the schedules in the file and the settings of the server. A backup of what was there is kept first, under the name "Before putting back …"; where the database refuses the file's data, nothing is changed and that copy is removed again. Where the server cannot tell whether the backup was put back, the page says so: look at the devices before you try again. The cleanup after a put back keeps the backup that was put back. A file that unpacks to more than 1 GiB cannot be put back. Stop any other server on the database and end a running setup of new devices first, and wait until no device of a setup is still being configured. With SQLite, a backup's **Restore** button opens a dialog. **Check backup** confirms that the stored file is still there and can be opened (its size and record count are shown, its contents are not read); **Stage restore** then runs the server's full checks and keeps a copy, and the live database is not touched. A restore is applied when the server next starts, so restart the server. In Kubernetes the base Deployment stops the old pod before it starts the new one; a Deployment on a rolling update must be scaled to 0 and back to 1, because a restore is never applied under a running server (see the export and import guide). The page shows a staged restore with a **Cancel restore** button, and after the restart the result of the last restore.
+- **Backup Management**: creates exports. The create type **Backup file** makes one SQLite file that holds all data, passwords included: download it and keep it as you keep a password. With PostgreSQL or MySQL the server copies the database into that file, with all data except the stored export files and their entries: the files made earlier on this page and on the export page are not in it. The server keeps the file itself and removes it when a newer export is stored and it is older than 30 days, or when 50 newer ones are there. The page shows no **Output Directory**. There a backup's **Restore** button opens a window that says when the backup was added to the list, how many devices and templates it holds, and how its devices differ from those there now. **Put back** then replaces everything with what the file holds, at once, except the list of backups and exports with their files, and the setup of new devices: on a new installation, approve the agent there again. Putting it back contacts no device; timed searches and the scheduled check then follow what the file holds and the settings of the server. A backup of what was there is kept first, under the name "Before putting back …"; where the database refuses the file's data, nothing is changed and that copy is removed again. Where the server cannot tell whether the backup was put back, the page says so: look at the devices before you try again. The cleanup after a put back keeps the backup that was put back. A file that unpacks to more than 1 GiB cannot be put back. Stop any other server on the database and end a running setup of new devices first, and wait until no device of a setup is still being configured. With SQLite, a backup's **Restore** button opens a dialog. **Check backup** confirms that the stored file is still there and can be opened (its size and record count are shown, its contents are not read); **Stage restore** then runs the server's full checks and keeps a copy, and the live database is not touched. A restore is applied when the server next starts, so restart the server. In Kubernetes the base Deployment stops the old pod before it starts the new one; a Deployment on a rolling update must be scaled to 0 and back to 1, because a restore is never applied under a running server (see the export and import guide). The page shows a staged restore with a **Cancel restore** button, and after the restart the result of the last restore.
 - **Export History** and **Import History**: past operations, with their statistics (Total, Success, Failure). A statistics request that fails shows its error in place of the numbers.
 - **Export details**: status, created time, duration, record count, file size and the first error of the run. **Download** fetches the file with the admin key and saves it under the name the server gives it. An entry that the former GitOps or SMA export made also has **Delete record**, which removes the entry after you confirm; the files that export wrote stay on the server. A link back leads to the history.
 - **Import details**: status, created time, duration, records imported and skipped, and the first error of the run. An import has no download, because the API has no such route.
@@ -1122,6 +1122,23 @@ The UI is designed to meet WCAG 2.1 AA accessibility standards:
 4. On the Metrics page, a socket the server refuses at the handshake shows no error; open the dialog from the header, then reload.
 
 A server can run without an admin key (`security.admin_auth: none`, see the installation guides). Then the header has no "Admin key" or "Forget key" button, the Admin page offers no key rotation, and the provisioning pages only say that the Wi-Fi agent is switched off, unless the agent has [a port of its own](docker.md#the-agents-own-port): then they work, and anybody who reaches the page can approve an agent.
+
+### Admin page: Scheduled check
+
+The server can read every device automatically and compare it with its saved settings. The **Scheduled check** card sets
+this up, and each change saves at once:
+
+- **Check all devices automatically** switches it on and off.
+- **How often** is every hour, every 6 hours, every day or every week. The last two take a time of day, which is the
+  time where the server runs; the card names its time zone. A time field saves when you leave it or press Enter.
+- A stored time that is none of the four is shown as it is and stays until you choose one of them.
+
+The card shows the last and the next check, and links **Recent checks**. Where the configuration sets
+`drift.scheduler_enabled` to false, the card says so and nothing can be changed there.
+
+An earlier release had drift schedules. The upgrade makes the oldest one that was switched on the scheduled check, with
+its time, and it then checks every device. It stays on only where the server ran a schedule until shortly before the
+upgrade, so that no server starts to read devices because of it. The other schedules no longer run.
 
 ### Admin page: Router
 

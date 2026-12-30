@@ -93,7 +93,7 @@ notifications:
 
 # Drift detection scheduler
 drift:
-  scheduler_enabled: false  # Run stored drift schedules (reads devices on a timer; env SHELLY_DRIFT_SCHEDULER_ENABLED)
+  scheduler_enabled: true   # false: never check the devices automatically, whatever the Admin page says (env SHELLY_DRIFT_SCHEDULER_ENABLED)
 
 # Metrics and monitoring configuration
 # The Prometheus address is GET /api/v1/metrics/prometheus on the server's port. enabled: false removes it with

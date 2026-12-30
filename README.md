@@ -225,14 +225,13 @@ Each secret also takes a `_FILE` form, for example `SHELLY_SECURITY_ADMIN_API_KE
 (see `docs/security/SECURITY_SECRETS.md`). A `_FILE` that names a file the process cannot read stops the start-up
 with an error that names the variable and the path, so a typo in the path cannot leave the routes open.
 
-Drift schedules run only when the scheduler is on: `drift.scheduler_enabled` (`SHELLY_DRIFT_SCHEDULER_ENABLED=true`),
-off by default because a run reads every device its schedule selects on a timer. A schedule's `cron_spec` has five
-fields (minute, hour, day of month, month, day of week) and is read in the server's time zone; a row with a
-six-field spec from an earlier release fails once and is disabled when the scheduler reaches it. With several
-replicas on one database each schedule still runs once per due time. A run only reads devices, and its result is
-kept in the run history (the newest 100 runs per schedule). On SIGINT or SIGTERM the run in flight stops between
-devices; a device read already started is not interrupted, and a run left unfinished is marked `interrupted` by the
-first poll after its recorded start is more than ten minutes old, and until then its schedule skips due times.
+The server can check all devices automatically: **Scheduled check** on the Admin page switches that on and sets how
+often, in the server's time zone. `drift.scheduler_enabled: false` (`SHELLY_DRIFT_SCHEDULER_ENABLED=false`) keeps the
+check off whatever the page says. With several replicas on one database the check still runs once per due time. A
+check only reads devices, and its result is kept (the newest 100 checks). On SIGINT or SIGTERM the check in flight
+stops between devices; a device read already started is not interrupted, and a check left unfinished is marked
+`interrupted` by the first poll after its recorded start is more than ten minutes old, and until then the check skips
+due times.
 
 On SIGINT or SIGTERM the server takes no new connection and finishes the running requests, for at most 5 minutes
 30 seconds; a second signal ends it at once. Live metrics connections are cut. `docker stop` kills after 10 seconds

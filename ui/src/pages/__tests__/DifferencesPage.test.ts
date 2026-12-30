@@ -7,8 +7,10 @@ import DeviceSettingsTable from '@/components/config/DeviceSettingsTable.vue'
 import { getDeviceDifferences, type DeviceDifferences, type DifferingDevice } from '@/api/devices'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import type { ComparisonLine } from '@/api/configNew'
+import { getDriftCheck, type DriftCheck } from '@/api/drift'
 
 vi.mock('@/api/devices', () => ({ getDeviceDifferences: vi.fn() }))
+vi.mock('@/api/drift', () => ({ getDriftCheck: vi.fn() }))
 vi.mock('@/api/typedConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/typedConfig')>()),
   getConfigSchema: vi.fn(),
@@ -78,7 +80,14 @@ const cells = (page: Page, testid: string) =>
 
 const NOTHING = 'No device is drifted or waits for a send.'
 
-beforeEach(() => vi.resetAllMocks())
+const check: DriftCheck = {
+  enabled: true, cron_spec: '0 3 * * *', allowed: true, last_run: null, next_run: null, time_zone: 'UTC, UTC+00:00',
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(getDriftCheck).mockResolvedValue(check)
+})
 
 describe('the page of the settings that differ', () => {
   it('lists the drifted devices and then those not sent, with each setting that differs', async () => {
@@ -113,14 +122,42 @@ describe('the page of the settings that differ', () => {
   it.each([
     ['devices that differ', [device(1)]],
     ['nothing that differs', []],
-  ])('has the buttons Past checks, Trends and Schedules with %s', async (_, devices) => {
+  ])('has the buttons Past checks and Trends with %s', async (_, devices) => {
     const page = await show(devices)
 
     expect(page.findAll('[data-testid="drift-pages"] [data-to]').map((l) => [l.text(), l.attributes('data-to')])).toEqual([
       ['Past checks', '/drift/reports'],
       ['Trends', '/drift/trends'],
-      ['Schedules', '/drift/schedules'],
     ])
+  })
+
+  // ginsys/shelly-manager#1206: one line says when the devices are checked automatically, and when last.
+  const lastRun = '2026-12-29T02:30:00Z'
+  const last = ` Last check: ${new Date(lastRun).toLocaleString()}.`
+  it.each([
+    ['on', {}, 'This server checks all devices every day at 03:00 (server time).' + last],
+    ['off', { enabled: false }, 'No device is checked automatically.' + last],
+    ['refused by the configuration', { allowed: false }, 'This server does not check devices automatically.' + last],
+    ['never run', { last_run: null }, 'This server checks all devices every day at 03:00 (server time).'],
+    ['hourly', { cron_spec: '0 * * * *', last_run: null }, 'This server checks all devices every hour.'],
+    ['six-hourly', { cron_spec: '0 */6 * * *', last_run: null }, 'This server checks all devices every 6 hours.'],
+    ['weekly', { cron_spec: '5 4 * * 0', last_run: null },
+      'This server checks all devices every week on Sunday at 04:05 (server time).'],
+    ['another time', { cron_spec: '15 2 1 * *', last_run: null },
+      'This server checks all devices at the stored time 15 2 1 * * (server time).'],
+  ])('says when the devices are checked: %s', async (_, over, words) => {
+    vi.mocked(getDriftCheck).mockResolvedValue({ ...check, last_run: lastRun, ...over })
+    const page = await show([])
+
+    expect(text(page, 'differences-check')).toBe(`${words} Change`)
+    expect(page.find('[data-testid="differences-check"] [data-to]').attributes('data-to')).toBe('/admin')
+  })
+
+  it('says that it could not read when the devices are checked', async () => {
+    vi.mocked(getDriftCheck).mockRejectedValue(new Error('down'))
+    const page = await show([])
+
+    expect(text(page, 'differences-check')).toBe('When devices are checked automatically could not be read.')
   })
 
   it('leaves out the heading that has no device', async () => {

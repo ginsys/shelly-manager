@@ -1,50 +1,25 @@
 import api from './client'
 import { errorEnvelopeDetails, errorEnvelopeMessage } from './errorBody'
-import type { APIResponse, Metadata } from './types'
+import type { APIResponse } from './types'
 import type { DifferingDevice } from './devices'
 import type { ConfigSchema } from './typedConfig'
 
 // Backend uses snake_case; these interfaces mirror `internal/configuration/models.go`.
 
-export interface DriftSchedule {
-  id: number
-  name: string
-  description?: string
+// The check of all devices the server makes automatically (`driftCheckAnswer`, internal/api).
+export interface DriftCheck {
   enabled: boolean
+  // Five-field cron, in the server's time zone.
   cron_spec: string
-  device_ids?: number[] | null
-  // Backend stores this as a raw JSON value (json.RawMessage): a DriftDeviceFilter for a schedule saved
-  // through the API, anything for an older row. The form reads `type` and `status` from it.
-  device_filter?: unknown
-  last_run?: string | null
-  next_run?: string | null
-  run_count: number
-  // Moves when a user updates or toggles the schedule. An update sends the revision it read, and the
-  // server refuses it (409) when the stored one is not that.
-  revision: number
-  created_at: string
-  updated_at: string
+  // False where the server's configuration sets drift.scheduler_enabled to false: it checks nothing then.
+  allowed: boolean
+  last_run: string | null
+  next_run: string | null
+  // The server's time zone, as words for a person: "CET, UTC+01:00".
+  time_zone: string
 }
 
-// What a caller may set on a schedule (`ScheduleInput`, internal/configuration/schedule_crud.go). A
-// schedule checks the devices in `device_ids`, or the devices `device_filter` selects, or every device
-// when neither is given; both at once is refused with a 400. An update replaces every field, and an
-// `enabled` that is left out stays as it is on update and is true on create.
-export interface DriftDeviceFilter {
-  type?: string
-  status?: string
-}
-
-export interface DriftScheduleInput {
-  name: string
-  description?: string
-  cron_spec: string
-  enabled?: boolean
-  device_ids?: number[]
-  device_filter?: DriftDeviceFilter | null
-}
-
-// One run of a schedule, as the run list answers it: newest first, without its `results` document.
+// One run of the check, as the run list answers it: newest first, without its `results` document.
 // `duration` is nanoseconds; `status` is "running", "completed", "failed", "interrupted" or "skipped".
 export interface DriftRun {
   id: number
@@ -85,12 +60,12 @@ export interface DriftRunDetail extends DriftRun {
   schemas: Record<string, ConfigSchema>
 }
 
-export async function getDriftScheduleRun(scheduleId: number | string, runId: number): Promise<DriftRunDetail> {
+export async function getDriftCheckRun(runId: number): Promise<DriftRunDetail> {
   const res = await api
-    .get<APIResponse<DriftRunDetail>>(`/config/drift-schedules/${scheduleId}/runs/${runId}`)
+    .get<APIResponse<DriftRunDetail>>(`/config/drift-check/runs/${runId}`)
     .catch(throwServerReason)
   if (!res.data.success || !res.data.data) {
-    throw new Error(res.data.error?.message || 'Failed to load the run of the drift schedule')
+    throw new Error(res.data.error?.message || 'Failed to load the check')
   }
   return res.data.data
 }
@@ -138,58 +113,9 @@ export interface DriftDailyAggregate {
   deviceCount: number
 }
 
-export interface ListDriftSchedulesResult {
-  items: DriftSchedule[]
-  meta?: Metadata
-}
-
-// List drift schedules. Backend returns a raw array at `data`.
-export async function listDriftSchedules(page = 1, pageSize = 25): Promise<ListDriftSchedulesResult> {
-  const res = await api.get<APIResponse<DriftSchedule[]>>('/config/drift-schedules', {
-    params: { page, page_size: pageSize }
-  })
-  if (!res.data.success) {
-    const msg = res.data.error?.message || 'Failed to load drift schedules'
-    throw new Error(msg)
-  }
-  return {
-    items: res.data.data || [],
-    meta: res.data.meta
-  }
-}
-
-export async function getDriftSchedule(id: number | string): Promise<DriftSchedule> {
-  const res = await api.get<APIResponse<DriftSchedule>>(`/config/drift-schedules/${id}`)
-  if (!res.data.success || !res.data.data) {
-    const msg = res.data.error?.message || 'Failed to load drift schedule'
-    throw new Error(msg)
-  }
-  return res.data.data
-}
-
-// A stored schedule runs only where the server has drift.scheduler_enabled set, and the status route
-// says whether the server that answers has. The status is the state of one server process, so replicas
-// configured differently answer differently.
-export async function getDriftSchedulerStatus(): Promise<boolean> {
-  const res = await api.get<APIResponse<{ enabled: boolean }>>('/config/drift-scheduler')
-  if (!res.data.success || typeof res.data.data?.enabled !== 'boolean') {
-    const msg = res.data.error?.message || 'Failed to read the drift scheduler state'
-    throw new Error(msg)
-  }
-  return res.data.data.enabled
-}
-
-export async function deleteDriftSchedule(id: number | string): Promise<void> {
-  const res = await api.delete<APIResponse<void>>(`/config/drift-schedules/${id}`)
-  if (!res.data.success) {
-    const msg = res.data.error?.message || 'Failed to delete drift schedule'
-    throw new Error(msg)
-  }
-}
-
-// axios rejects a 4xx or 5xx answer before the envelope is read. A refused schedule input is a 400 whose
-// reason is the envelope's `details` (its `message` only says "Validation failed"), and a missing
-// schedule is a 404 with a `message`: throw the server's own text, or the original error when it sent none.
+// axios rejects a 4xx or 5xx answer before the envelope is read. A refused value is a 400 whose reason is
+// the envelope's `details` (its `message` only says "Validation failed"): throw the server's own text, or the
+// original error when it sent none.
 async function throwServerReason(e: any): Promise<never> {
   const data = e?.response?.data
   const reason = (await errorEnvelopeDetails(data)) ?? (await errorEnvelopeMessage(data))
@@ -197,70 +123,30 @@ async function throwServerReason(e: any): Promise<never> {
   throw e
 }
 
-export async function createDriftSchedule(input: DriftScheduleInput): Promise<DriftSchedule> {
-  const res = await api.post<APIResponse<DriftSchedule>>('/config/drift-schedules', input).catch(throwServerReason)
+export async function getDriftCheck(): Promise<DriftCheck> {
+  const res = await api.get<APIResponse<DriftCheck>>('/config/drift-check').catch(throwServerReason)
   if (!res.data.success || !res.data.data) {
-    const msg = res.data.error?.message || 'Failed to create drift schedule'
-    throw new Error(msg)
+    throw new Error(res.data.error?.message || 'Failed to read the scheduled check')
   }
   return res.data.data
 }
 
-// The refusal of an update made from an old copy of the schedule (409): nothing was written, and `current`
-// is the schedule as it is stored now.
-export class StaleScheduleError extends Error {
-  current: DriftSchedule
-  constructor(message: string, current: DriftSchedule) {
-    super(message)
-    this.name = 'StaleScheduleError'
-    this.current = current
-  }
-}
-
-async function throwUpdateRefusal(e: any): Promise<never> {
-  const error = e?.response?.status === 409 ? e.response.data?.error : undefined
-  if (error?.details && typeof error.details === 'object' && typeof error.details.id === 'number') {
-    throw new StaleScheduleError(String(error.message ?? 'The schedule changed since it was read'), error.details)
-  }
-  return throwServerReason(e)
-}
-
-// Replaces every field of the schedule with the input, if `revision` (the one the caller read) is still the
-// stored one; otherwise it throws a StaleScheduleError and changes nothing.
-export async function updateDriftSchedule(
-  id: number | string,
-  input: DriftScheduleInput,
-  revision: number
-): Promise<DriftSchedule> {
-  const res = await api
-    .put<APIResponse<DriftSchedule>>(`/config/drift-schedules/${id}`, { ...input, revision })
-    .catch(throwUpdateRefusal)
+// A value that is left out stays as it is.
+export async function setDriftCheck(change: { enabled?: boolean; cron_spec?: string }): Promise<DriftCheck> {
+  const res = await api.put<APIResponse<DriftCheck>>('/config/drift-check', change).catch(throwServerReason)
   if (!res.data.success || !res.data.data) {
-    const msg = res.data.error?.message || 'Failed to update drift schedule'
-    throw new Error(msg)
+    throw new Error(res.data.error?.message || 'Failed to save the scheduled check')
   }
   return res.data.data
 }
 
-export async function toggleDriftSchedule(id: number | string): Promise<DriftSchedule> {
+// The newest checks, `limit` 1 to 100 (the server's default is 20 when it is left out).
+export async function listDriftCheckRuns(limit?: number): Promise<DriftRun[]> {
   const res = await api
-    .post<APIResponse<DriftSchedule>>(`/config/drift-schedules/${id}/toggle`, {})
-    .catch(throwServerReason)
-  if (!res.data.success || !res.data.data) {
-    const msg = res.data.error?.message || 'Failed to toggle drift schedule'
-    throw new Error(msg)
-  }
-  return res.data.data
-}
-
-// The newest runs of one schedule, `limit` 1 to 100 (the server's default is 20 when it is left out).
-export async function listDriftScheduleRuns(id: number | string, limit?: number): Promise<DriftRun[]> {
-  const res = await api
-    .get<APIResponse<DriftRun[]>>(`/config/drift-schedules/${id}/runs`, { params: { limit } })
+    .get<APIResponse<DriftRun[]>>('/config/drift-check/runs', { params: { limit } })
     .catch(throwServerReason)
   if (!res.data.success) {
-    const msg = res.data.error?.message || 'Failed to load the runs of the drift schedule'
-    throw new Error(msg)
+    throw new Error(res.data.error?.message || 'Failed to load the recent checks')
   }
   return res.data.data || []
 }

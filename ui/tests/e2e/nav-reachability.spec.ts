@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test'
 // All API answers come from `page.route`, registered before the first navigation, so no device is
 // contacted and nothing is written. The fake data is the smallest that gives each list page one
 // row. A page that logs an error with this data is recorded as an annotation, not failed: some
-// pages sit on parked work (notifications, drift schedules) and are linked all the same.
+// pages sit on parked work (notifications) and are linked all the same.
 
 const now = '2026-11-19T00:00:00Z'
 const exportId = '123e4567-e89b-42d3-a456-426614174000'
@@ -38,8 +38,11 @@ const answers: Record<string, unknown> = {
   '/provisioning/tasks': envelope({ tasks: [task] }),
   '/provisioning/tasks/t1': envelope(task),
   '/provisioning/agents': envelope({ agents: [] }),
-  '/config/drift-schedules': envelope([]),
-  '/config/drift-scheduler': envelope({ enabled: true }),
+  '/config/drift-check': envelope({
+    enabled: false, cron_spec: '0 3 * * *', allowed: true, last_run: null, next_run: null,
+    time_zone: 'UTC, UTC+00:00',
+  }),
+  '/config/drift-check/runs': envelope([]),
   '/config/drift-reports': envelope([]),
   '/config/drift-trends': envelope([]),
   '/devices': envelope({ devices: [] }, pagination),
@@ -149,11 +152,16 @@ test.describe('navigation reachability', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Import Result' })).toBeVisible()
   })
 
+  test('the old Schedules address opens the Admin page', async ({ page }) => {
+    await page.goto('/drift/schedules')
+    await expect(page).toHaveURL(/\/admin$/)
+    await expect(page.getByRole('heading', { level: 2, name: 'Scheduled check' })).toBeVisible()
+  })
+
   // ginsys/shelly-manager#1207: the other drift pages are behind "Settings that differ".
   for (const [button, path, heading] of [
     ['Past checks', '/drift/reports', 'Past checks'],
     ['Trends', '/drift/trends', 'Drift Trends'],
-    ['Schedules', '/drift/schedules', 'Drift Detection Schedules'],
   ]) {
     test(`Drift > ${button} leads to ${path} and back`, async ({ page }) => {
       await page.goto('/')

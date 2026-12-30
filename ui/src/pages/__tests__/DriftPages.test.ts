@@ -4,13 +4,15 @@ import { createTestingPinia } from '@pinia/testing'
 import { defineComponent, h } from 'vue'
 import { afterEach } from 'vitest'
 import DriftReportsPage from '../DriftReportsPage.vue'
-import DriftSchedulesPage from '../DriftSchedulesPage.vue'
 import DriftTrendsPage from '../DriftTrendsPage.vue'
 import { listDevices } from '@/api/devices'
 import { useDriftStore } from '@/stores/drift'
 
 // ginsys/shelly-manager#1207: the pages behind "Settings that differ". Every device here is made up.
 vi.mock('@/api/devices', () => ({ listDevices: vi.fn() }))
+vi.mock('@/components/drift/RecentChecks.vue', () => ({
+  default: { render: () => h('div', { 'data-testid': 'recent-checks' }) },
+}))
 enableAutoUnmount(afterEach)
 
 const RouterLinkStub = defineComponent({
@@ -62,7 +64,6 @@ describe('the way back from the drift pages', () => {
   it.each([
     ['Past checks', DriftReportsPage],
     ['Drift Trends', DriftTrendsPage],
-    ['Drift Detection Schedules', DriftSchedulesPage],
   ])('%s leads back to Settings that differ', async (title, component) => {
     const page = await open(component)
 
@@ -101,13 +102,22 @@ describe('the devices on Past checks', () => {
     ])
   })
 
+  it('has the recent checks', async () => {
+    const page = await open(DriftReportsPage)
+
+    expect(page.find('[data-testid="recent-checks"]').exists()).toBe(true)
+  })
+
   it('names each device by its id, in the rows and in the Resolve dialog', async () => {
     vi.mocked(listDevices).mockResolvedValue({ items: [{ id: 2, name: 'Hall relay' }, { id: 5, name: 'Shed heater' }] as any })
     // No row id is the id of a device.
     const page = await open(DriftReportsPage, [trend(11, 5), trend(12, 2)])
     const inDialog = async (row: number) => {
       await page.findAll('.btn-small')[row].trigger('click')
-      return page.find('.modal .summary-item .value').text()
+      const named = page.find('.modal .summary-item .value').text()
+      await page.find('.modal .btn-close').trigger('click')
+      expect(page.find('.modal').exists()).toBe(false)
+      return named
     }
 
     expect(devices(page).map(([name]) => name)).toEqual(['Shed heater', 'Hall relay'])

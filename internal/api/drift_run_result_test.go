@@ -19,18 +19,16 @@ import (
 
 var runStart = time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 
-// seedRun stores a completed run of a new schedule with the given result document. Devices 1 and 2
-// of the helper are older than the run; 3 and 4 of the captured result are not stored.
-func seedRun(t *testing.T, a *scheduleAPI, results string) (schedule, run string) {
+// seedRun stores a completed run of the check with the given result document. Devices 1 and 2 of the
+// helper are older than the run; 3 and 4 of the captured result are not stored.
+func seedRun(t *testing.T, a *checkAPI, results string) (run string) {
 	t.Helper()
-	sc := decodeSchedule(t, a.do(http.MethodPost, schedulesURL, a.handler.CreateDriftSchedule,
-		`{"name":"nightly","cron_spec":"0 3 * * *"}`, "")).Data
 	require.NoError(t, a.db.GetDB().Exec("UPDATE devices SET created_at = ?", runStart.Add(-24*time.Hour)).Error)
 	row := configuration.DriftDetectionRun{
-		ScheduleID: sc.ID, Status: "completed", StartedAt: runStart, Results: json.RawMessage(results),
+		ScheduleID: a.theCheck(), Status: "completed", StartedAt: runStart, Results: json.RawMessage(results),
 	}
 	require.NoError(t, a.db.GetDB().Create(&row).Error)
-	return strconv.Itoa(int(sc.ID)), strconv.Itoa(int(row.ID))
+	return strconv.Itoa(int(row.ID))
 }
 
 // storedBeforeReasons is a result as the code before reason codes stored it, captured from that code.
@@ -41,11 +39,11 @@ func storedBeforeReasons(t *testing.T) string {
 	return string(raw)
 }
 
-func runRequest(a *scheduleAPI, adminKey, sent, schedule, run string) *httptest.ResponseRecorder {
+func runRequest(a *checkAPI, adminKey, sent, run string) *httptest.ResponseRecorder {
 	a.handler.SetAdminAPIKey(adminKey)
 	router := mux.NewRouter()
 	registerAPIRoutes(router.PathPrefix("/api/v1").Subrouter(), a.handler)
-	req := httptest.NewRequest(http.MethodGet, schedulesURL+"/"+schedule+"/runs/"+run, nil)
+	req := httptest.NewRequest(http.MethodGet, checkURL+"/runs/"+run, nil)
 	if sent != "" {
 		req.Header.Set("Authorization", "Bearer "+sent)
 	}
@@ -90,11 +88,11 @@ func decodeRun(t *testing.T, w *httptest.ResponseRecorder) runAnswer {
 	return resp.Data
 }
 
-func TestDriftScheduleRunRoute_AResultStoredBeforeReasonCodesOpens(t *testing.T) {
-	a := newScheduleAPI(t)
-	schedule, run := seedRun(t, a, storedBeforeReasons(t))
+func TestDriftCheckRunRoute_AResultStoredBeforeReasonCodesOpens(t *testing.T) {
+	a := newCheckAPI(t)
+	run := seedRun(t, a, storedBeforeReasons(t))
 
-	w := runRequest(a, "", "", schedule, run)
+	w := runRequest(a, "", "", run)
 	got := decodeRun(t, w)
 
 	assert.Equal(t, map[string]int{"total": 4, "in_sync": 1, "drifted": 1, "errors": 1, "no_settings": 1, "left_out": 0}, got.Counts)
@@ -120,57 +118,61 @@ func TestDriftScheduleRunRoute_AResultStoredBeforeReasonCodesOpens(t *testing.T)
 	}
 }
 
-func TestDriftScheduleRunRoute_ARecordMadeAfterTheRunGetsNoLink(t *testing.T) {
-	a := newScheduleAPI(t)
-	schedule, run := seedRun(t, a, storedBeforeReasons(t))
+func TestDriftCheckRunRoute_ARecordMadeAfterTheRunGetsNoLink(t *testing.T) {
+	a := newCheckAPI(t)
+	run := seedRun(t, a, storedBeforeReasons(t))
 	require.NoError(t, a.db.GetDB().Exec("UPDATE devices SET created_at = ? WHERE id = 2", runStart.Add(time.Hour)).Error)
 
-	got := decodeRun(t, runRequest(a, "", "", schedule, run))
+	got := decodeRun(t, runRequest(a, "", "", run))
 
 	require.Len(t, got.Devices, 1)
 	assert.True(t, got.Devices[0].Gone, "the id now belongs to another record")
 }
 
-func TestDriftScheduleRunRoute_ALoginOfABrokerAddressIsInNoAnswer(t *testing.T) {
-	a := newScheduleAPI(t)
+func TestDriftCheckRunRoute_ALoginOfABrokerAddressIsInNoAnswer(t *testing.T) {
+	a := newCheckAPI(t)
 	stored := strings.NewReplacer(
 		`"path":"system.device.name"`, `"path":"mqtt.server"`,
 		`"tv-office"`, `"someone:made-up@broker.lan"`,
 		`"desk-old"`, `"other@broker.lan"`,
 	).Replace(storedBeforeReasons(t))
-	schedule, run := seedRun(t, a, stored)
+	run := seedRun(t, a, stored)
 
-	w := runRequest(a, "", "", schedule, run)
+	w := runRequest(a, "", "", run)
 
 	require.Len(t, decodeRun(t, w).Devices, 1)
 	assert.NotContains(t, w.Body.String(), "someone")
 	assert.NotContains(t, w.Body.String(), "other@")
 }
 
-func TestDriftScheduleRunRoute_NeedsTheAdminKey(t *testing.T) {
-	a := newScheduleAPI(t)
-	schedule, run := seedRun(t, a, storedBeforeReasons(t))
+func TestDriftCheckRunRoute_NeedsTheAdminKey(t *testing.T) {
+	a := newCheckAPI(t)
+	run := seedRun(t, a, storedBeforeReasons(t))
 
-	assert.Equal(t, http.StatusUnauthorized, runRequest(a, "admin-secret", "", schedule, run).Code)
-	assert.Equal(t, http.StatusOK, runRequest(a, "admin-secret", "admin-secret", schedule, run).Code)
+	assert.Equal(t, http.StatusUnauthorized, runRequest(a, "admin-secret", "", run).Code)
+	assert.Equal(t, http.StatusOK, runRequest(a, "admin-secret", "admin-secret", run).Code)
 }
 
-func TestDriftScheduleRunRoute_ARunOfAnotherScheduleIs404(t *testing.T) {
-	a := newScheduleAPI(t)
-	schedule, run := seedRun(t, a, storedBeforeReasons(t))
-	other := decodeSchedule(t, a.do(http.MethodPost, schedulesURL, a.handler.CreateDriftSchedule,
-		`{"name":"weekly","cron_spec":"0 3 * * 1"}`, "")).Data
+// Only a run of the check is served: not one of another stored schedule.
+func TestDriftCheckRunRoute_ARunOfAnotherScheduleIs404(t *testing.T) {
+	a := newCheckAPI(t)
+	run := seedRun(t, a, storedBeforeReasons(t))
+	other := configuration.DriftDetectionSchedule{Name: "weekly", CronSpec: "0 3 * * 1"}
+	require.NoError(t, a.db.GetDB().Create(&other).Error)
+	theirs := configuration.DriftDetectionRun{ScheduleID: other.ID, Status: "completed", StartedAt: runStart}
+	require.NoError(t, a.db.GetDB().Create(&theirs).Error)
 
-	require.Equal(t, http.StatusOK, runRequest(a, "", "", schedule, run).Code)
-	assert.Equal(t, http.StatusNotFound, runRequest(a, "", "", strconv.Itoa(int(other.ID)), run).Code)
-	assert.Equal(t, http.StatusNotFound, runRequest(a, "", "", schedule, "999").Code)
+	require.Equal(t, http.StatusOK, runRequest(a, "", "", run).Code)
+	assert.Equal(t, http.StatusNotFound, runRequest(a, "", "", strconv.Itoa(int(theirs.ID))).Code)
+	assert.Equal(t, http.StatusNotFound, runRequest(a, "", "", "999").Code)
+	assert.Equal(t, http.StatusBadRequest, runRequest(a, "", "", "abc").Code)
 }
 
-func TestDriftScheduleRunsRoute_SaysWhatARunStoredBeforeFound(t *testing.T) {
-	a := newScheduleAPI(t)
-	schedule, _ := seedRun(t, a, storedBeforeReasons(t))
+func TestDriftCheckRunsRoute_SaysWhatARunStoredBeforeFound(t *testing.T) {
+	a := newCheckAPI(t)
+	seedRun(t, a, storedBeforeReasons(t))
 
-	_, runs := a.runs(schedule, "")
+	_, runs := a.runs("")
 
 	require.Len(t, runs, 1)
 	assert.Equal(t, map[string]any{

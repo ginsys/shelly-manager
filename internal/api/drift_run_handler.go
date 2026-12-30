@@ -33,25 +33,21 @@ type driftRunAnswer struct {
 // runKind is the kind of a drifted device of a run, where the differences page has its two.
 const runKind = "run"
 
-// GetDriftScheduleRun handles GET /api/v1/config/drift-schedules/{id}/runs/{runId}: what one run
-// found, from its stored result. It contacts no device.
-func (h *Handler) GetDriftScheduleRun(w http.ResponseWriter, r *http.Request) {
-	id, ok := h.scheduleID(w, r)
-	if !ok {
-		return
-	}
+// GetDriftCheckRun handles GET /api/v1/config/drift-check/runs/{runId}: what one run found, from
+// its stored result. It contacts no device.
+func (h *Handler) GetDriftCheckRun(w http.ResponseWriter, r *http.Request) {
 	runID, err := strconv.ParseUint(mux.Vars(r)["runId"], 10, 32)
 	if err != nil {
 		h.responseWriter().WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeBadRequest, "Invalid run ID", nil)
 		return
 	}
-	run, err := h.Service.GetDriftScheduleRun(id, uint(runID))
+	run, err := h.Service.GetDriftCheckRun(uint(runID))
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		h.responseWriter().WriteNotFoundError(w, r, "Run")
 		return
 	}
 	if err != nil {
-		h.writeScheduleError(w, r, "Failed to get the drift schedule run", id, err)
+		h.writeDriftCheckError(w, r, "Failed to get a run of the scheduled check", err)
 		return
 	}
 	devices, err := h.DB.GetDevices()

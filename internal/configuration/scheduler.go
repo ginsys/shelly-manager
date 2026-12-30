@@ -1,12 +1,10 @@
 package configuration
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 	"time"
@@ -94,10 +92,11 @@ func (s *Scheduler) Start(ctx context.Context) error {
 		return errors.New("the drift scheduler is already running")
 	}
 	var enabled int64
-	if err := s.db.Model(&DriftDetectionSchedule{}).Where("enabled = ?", true).Count(&enabled).Error; err != nil {
-		return fmt.Errorf("read drift schedules: %w", err)
+	if err := s.db.Model(&DriftDetectionSchedule{}).Where("the_check = ? AND enabled = ?", true, true).
+		Count(&enabled).Error; err != nil {
+		return fmt.Errorf("read the scheduled check: %w", err)
 	}
-	s.logger.WithFields(map[string]any{"enabled_schedules": enabled, "component": "configuration"}).
+	s.logger.WithFields(map[string]any{"check_on": enabled > 0, "component": "configuration"}).
 		Info("Starting drift detection scheduler")
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -164,20 +163,21 @@ func (s *Scheduler) tick(ctx context.Context, now time.Time) {
 	begun := s.now() // before any database call, so a wait there counts as elapsed time too
 	s.interruptStaleRuns(now)
 
-	var due []DriftDetectionSchedule
-	if err := s.db.Where("enabled = ? AND (next_run IS NULL OR next_run <= ?)", true, now).
-		Order("id").Find(&due).Error; err != nil {
-		s.logError("read due drift schedules", 0, err)
+	var sc DriftDetectionSchedule
+	err := theCheck(s.db).Take(&sc).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return
 	}
-	for _, sc := range due {
-		if ctx.Err() != nil {
-			return
-		}
-		// A schedule behind a long run starts later than the poll that found it due; its run row says
-		// when it really started (whole seconds), or another replica would read the row as a dead run.
-		s.handle(ctx, sc, now.Add(s.now().Sub(begun).Truncate(time.Second)))
+	if err != nil {
+		s.logError("read the scheduled check", 0, err)
+		return
 	}
+	if !sc.Enabled || (sc.NextRun != nil && sc.NextRun.After(now)) || ctx.Err() != nil {
+		return
+	}
+	// The run row says when the run really started (whole seconds), after any wait above, or another
+	// replica would read the row as a dead run.
+	s.handle(ctx, sc, now.Add(s.now().Sub(begun).Truncate(time.Second)))
 }
 
 // interruptStaleRuns marks a run that has been running longer than the run timeout interrupted. Its
@@ -259,7 +259,7 @@ func (s *Scheduler) claimAndRecord(sc DriftDetectionSchedule, next, now time.Tim
 		row := DriftDetectionRun{ScheduleID: sc.ID, StartedAt: now, Status: DriftRunRunning}
 		if running > 0 {
 			row.Status, row.CompletedAt = DriftRunSkipped, &now
-			row.Error = "the previous run of this schedule is still running"
+			row.Error = "the previous check is still running"
 		}
 		if err := tx.Create(&row).Error; err != nil {
 			return err
@@ -311,7 +311,7 @@ func (s *Scheduler) runClaimed(ctx context.Context, sc DriftDetectionSchedule, r
 	}
 
 	started := s.now()
-	result, err := s.execute(ctx, sc)
+	result, err := s.execute(ctx)
 	completed := now.Add(s.now().Sub(started))
 	run.CompletedAt = &completed
 	duration := completed.Sub(now)
@@ -332,17 +332,17 @@ func (s *Scheduler) runClaimed(ctx context.Context, sc DriftDetectionSchedule, r
 	}
 }
 
-// execute reads the drift of the schedule's devices. A panic in the read path fails the run and not
-// the process.
-func (s *Scheduler) execute(ctx context.Context, sc DriftDetectionSchedule) (result *BulkDriftResult, err error) {
+// execute reads the drift of every device. A panic in the read path fails the run and not the
+// process.
+func (s *Scheduler) execute(ctx context.Context) (result *BulkDriftResult, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			result, err = nil, fmt.Errorf("drift check panicked: %v", r)
 		}
 	}()
-	ids, err := s.resolveDevices(sc)
-	if err != nil {
-		return nil, err
+	var ids []uint
+	if readErr := s.db.Table("devices").Order("id").Pluck("id", &ids).Error; readErr != nil {
+		return nil, fmt.Errorf("read the devices: %w", readErr)
 	}
 	runCtx, cancel := context.WithTimeout(ctx, driftRunTimeout)
 	defer cancel()
@@ -441,44 +441,6 @@ type onceGen2 struct {
 
 func (c onceGen2) GetInfo(ctx context.Context) (*shelly.DeviceInfo, error)     { return c.info(ctx) }
 func (c onceGen2) GetConfig(ctx context.Context) (*shelly.DeviceConfig, error) { return c.config(ctx) }
-
-// resolveDevices is the stored list when the schedule has one, else the devices its filter selects,
-// else every device. A stored list is never widened: devices deleted since drop out of the check and
-// show in it as not found.
-func (s *Scheduler) resolveDevices(sc DriftDetectionSchedule) ([]uint, error) {
-	var listed []uint
-	if err := s.db.Model(&DriftScheduleDevice{}).Where("schedule_id = ?", sc.ID).
-		Order("device_id").Pluck("device_id", &listed).Error; err != nil {
-		return nil, fmt.Errorf("read the schedule's devices: %w", err)
-	}
-	if len(listed) > 0 {
-		return listed, nil
-	}
-
-	query := s.db.Table("devices")
-	if raw := bytes.TrimSpace(sc.DeviceFilter); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.DisallowUnknownFields()
-		var filter DriftDeviceFilter
-		if err := decoder.Decode(&filter); err != nil {
-			return nil, fmt.Errorf("device filter: %w", err)
-		}
-		if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-			return nil, errors.New("device filter: unexpected text after the filter")
-		}
-		if filter.Type != "" {
-			query = query.Where("type = ?", filter.Type)
-		}
-		if filter.Status != "" {
-			query = query.Where("status = ?", filter.Status)
-		}
-	}
-	var ids []uint
-	if err := query.Order("id").Pluck("id", &ids).Error; err != nil {
-		return nil, fmt.Errorf("read the devices of the schedule: %w", err)
-	}
-	return ids, nil
-}
 
 // pruneRuns keeps the newest driftRunsKept runs of a schedule: each row holds a result document.
 func (s *Scheduler) pruneRuns(scheduleID uint) {

@@ -56,7 +56,7 @@ func checkRunRenewsLines(t *testing.T, db *gorm.DB) {
 		DeviceID: 1, Path: "system.device.gone", Occurrences: 5, FirstSeen: sent, LastSeen: sent,
 	}).Error)
 
-	_, err = NewScheduler(db, svc, logger).execute(context.Background(), DriftDetectionSchedule{ID: 1})
+	_, err = NewScheduler(db, svc, logger).execute(context.Background())
 	require.NoError(t, err)
 
 	var lines []DriftTrend

@@ -9,6 +9,9 @@ vi.mock('@/api/admin', () => ({
   getConfiguration: vi.fn(() => Promise.resolve({ settings_file: '', settings: [] }))
 }))
 
+// The card of the scheduled check has its own tests; here it stays unread.
+vi.mock('@/api/drift', () => ({ getDriftCheck: vi.fn(() => new Promise(() => {})), setDriftCheck: vi.fn() }))
+
 const rotate = vi.mocked(rotateAdminKey)
 const configuration = vi.mocked(getConfiguration)
 
@@ -26,6 +29,11 @@ describe('AdminSettingsPage', () => {
   beforeEach(() => {
     rotate.mockReset()
     noAdminKey.value = false
+  })
+
+  it('has the card of the scheduled check, also without an admin key', () => {
+    noAdminKey.value = true
+    expect(mount(AdminSettingsPage).find('[data-testid="check-card"]').exists()).toBe(true)
   })
 
   it('offers no rotation on a server that runs without an admin key', () => {

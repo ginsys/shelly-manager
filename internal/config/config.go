@@ -112,8 +112,8 @@ type Config struct {
 		} `mapstructure:"email"`
 	} `mapstructure:"notifications"`
 	Drift struct {
-		// SchedulerEnabled runs the stored drift schedules. It reads devices on a timer, so an operator
-		// turns it on; with it off schedules are only stored.
+		// SchedulerEnabled lets the check of all devices run by itself; whether it does is set on the
+		// Admin page. With it off this server never runs the check.
 		SchedulerEnabled bool `mapstructure:"scheduler_enabled"`
 	} `mapstructure:"drift"`
 	Metrics struct {
@@ -462,8 +462,9 @@ func setDefaults() {
 	viper.SetDefault("metrics.enabled", true)
 	viper.SetDefault("metrics.collection_interval", 300)
 
-	// Drift scheduler: off until an operator turns it on (SHELLY_DRIFT_SCHEDULER_ENABLED)
-	viper.SetDefault("drift.scheduler_enabled", false)
+	// Drift scheduler: the timer runs and the switch of the Admin page decides; false
+	// (SHELLY_DRIFT_SCHEDULER_ENABLED) keeps the check off
+	viper.SetDefault("drift.scheduler_enabled", true)
 
 	// Security defaults
 	viper.SetDefault("security.use_proxy_headers", false)

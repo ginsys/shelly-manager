@@ -23,7 +23,7 @@
           :checked="selected.includes(d.id)"
           @change="tick([d.id], $event)"
         />
-        <template v-if="d.gone">{{ d.name || `Device ${d.id}` }} (deleted since this run)</template>
+        <template v-if="d.gone">{{ d.name || `Device ${d.id}` }} (deleted since this check)</template>
         <router-link v-else :to="`/devices/${d.id}/settings`" class="rowlink">{{ d.name || `Device ${d.id}` }}</router-link>
       </h3>
       <p v-if="d.read_at" class="small">Read {{ ageOf(d.read_at) }}{{ d.before_send ? ', before the last send.' : '' }}</p>
@@ -74,7 +74,7 @@ function tick(ids: number[], event: Event) {
 }
 
 const KINDS = [
-  { kind: 'run', title: 'Drifted', words: 'At this run the device had something else than the saved settings.' },
+  { kind: 'run', title: 'Drifted', words: 'At this check the device had something else than the saved settings.' },
   { kind: 'drifted', title: 'Drifted', words: 'The device has something else than what was sent to it.' },
   {
     kind: 'not_sent',

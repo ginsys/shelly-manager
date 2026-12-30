@@ -115,16 +115,11 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	api.HandleFunc("/config/bulk-download", handler.BulkDownloadConfigs).Methods("POST")
 	api.HandleFunc("/config/bulk-apply", handler.BulkApplyConfigs).Methods("POST").Name(bulkApplyRouteName)
 
-	// Drift detection schedule routes
-	api.HandleFunc("/config/drift-schedules", admin(handler.GetDriftSchedules)).Methods("GET")
-	api.HandleFunc("/config/drift-schedules", admin(handler.CreateDriftSchedule)).Methods("POST")
-	api.HandleFunc("/config/drift-schedules/{id}", admin(handler.GetDriftSchedule)).Methods("GET")
-	api.HandleFunc("/config/drift-schedules/{id}", admin(handler.UpdateDriftSchedule)).Methods("PUT")
-	api.HandleFunc("/config/drift-schedules/{id}", admin(handler.DeleteDriftSchedule)).Methods("DELETE")
-	api.HandleFunc("/config/drift-schedules/{id}/toggle", admin(handler.ToggleDriftSchedule)).Methods("POST")
-	api.HandleFunc("/config/drift-schedules/{id}/runs", admin(handler.GetDriftScheduleRuns)).Methods("GET")
-	api.HandleFunc("/config/drift-schedules/{id}/runs/{runId}", admin(handler.GetDriftScheduleRun)).Methods("GET")
-	api.HandleFunc("/config/drift-scheduler", admin(handler.GetDriftSchedulerStatus)).Methods("GET")
+	// The scheduled check of all devices
+	api.HandleFunc("/config/drift-check", admin(handler.GetDriftCheck)).Methods("GET")
+	api.HandleFunc("/config/drift-check", admin(handler.SetDriftCheck)).Methods("PUT")
+	api.HandleFunc("/config/drift-check/runs", admin(handler.GetDriftCheckRuns)).Methods("GET")
+	api.HandleFunc("/config/drift-check/runs/{runId}", admin(handler.GetDriftCheckRun)).Methods("GET")
 
 	// Comprehensive drift reporting routes
 	api.HandleFunc("/config/drift-reports", admin(handler.GetDriftReports)).Methods("GET")
