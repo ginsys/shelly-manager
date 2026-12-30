@@ -6,8 +6,7 @@
       <!-- The most serious state comes first. -->
       <div v-if="down || failure || (applied && applied.applied !== 'yes')" class="trouble" role="alert" data-testid="reserve-trouble">
         <p v-if="down">
-          <strong>DHCP can be down for the whole network.</strong>
-          <template v-if="uncertain === 'apply'">The restart can still be under way: wait.</template>
+          <strong>DHCP can be down for the whole network.</strong> <template v-if="uncertain === 'apply'">The restart can still be under way: wait.</template>
           <template v-else>Start Kea on the router (Services, Kea DHCP){{ canApply ? `, or press ${applyLabel}.` : '.' }}</template>
         </p>
         <p v-if="applied && applied.applied !== 'yes'">{{ notApplied }}</p>
@@ -151,7 +150,8 @@ const down = ref(false)
 const covered = ref('')
 
 function show(next: ReservationState) {
-  down.value = next.blocked === 'kea_stopped'
+  // Where Kea is off or uses its own file, the server says nothing about the service.
+  if (next.blocked !== 'kea_off' && next.blocked !== 'kea_own_file') down.value = next.blocked === 'kea_stopped'
   state.value = next
   address.value = next.proposal?.ip ?? ''
 }
@@ -184,10 +184,10 @@ async function fetchState() {
 async function read() {
   busy.value = 'reading'
   notice.value = ''
-  // What the last apply left is kept until the router was read again.
+  // What the last apply left is kept until the router was read again, and a "yes" also after that.
   if (await fetchState()) {
     failure.value = ''
-    applied.value = null
+    if (applied.value?.applied !== 'yes') applied.value = null
     uncertain.value = ''
   }
   busy.value = ''
@@ -217,7 +217,8 @@ const canApply = computed(() => {
   const s = state.value
   if (!s?.reservation || s.blocked === 'kea_off' || s.blocked === 'kea_own_file') return false
   // The router marks nothing until the device asks it again, so an apply that answered "yes" counts too.
-  return !!unapplied.value || down.value || (s.in_effect !== 'yes' && !appliedNow.value)
+  // After an apply that answered "no" the button stays, whatever the router marks.
+  return !!unapplied.value || down.value || applied.value?.applied === 'no' || (s.in_effect !== 'yes' && !appliedNow.value)
 })
 const inEffect = computed(() => {
   if (unapplied.value === 'saved') return 'Not yet: saved, not in effect.'
