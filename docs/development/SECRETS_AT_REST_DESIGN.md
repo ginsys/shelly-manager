@@ -17,16 +17,18 @@ rule the admin key follows.
 
 ## What a person meets
 
-`<id>` is the first 8 characters of a fingerprint of a key. It is safe to show.
+`<id>` is the first 8 characters of a fingerprint of a key. It is safe to show. The key is the setting
+`security.encryption_key`. `..._ENCRYPTION_KEY`, with `_FILE` and `_OLD`, stands for its environment names,
+written short here because the server reads none of them yet.
 
 | Case | What happens |
 |---|---|
-| New installation | The operator makes a key once (`openssl rand -base64 32`), sets `SHELLY_SECURITY_ENCRYPTION_KEY` or `..._FILE` and keeps a copy outside the server. Passwords are stored encrypted from the first write. |
+| New installation | The operator makes a key once (`openssl rand -base64 32`), sets `..._ENCRYPTION_KEY` or `..._FILE` and keeps a copy outside the server. Passwords are stored encrypted from the first write. |
 | Upgrade with a key | All servers are stopped and upgraded. The first start encrypts what is stored. Log: `Stored passwords are now encrypted with key <id>. Keep a copy of that key: without it the passwords cannot be read.` |
-| No key | A managed installation does not start: `No encryption key. Set SHELLY_SECURITY_ENCRYPTION_KEY or SHELLY_SECURITY_ENCRYPTION_KEY_FILE to a new key (openssl rand -base64 32) and keep a copy of it outside this server.` Another installation starts; the log and the Dashboard say `Passwords are stored readable: no encryption key is set.` An encrypted database never starts without its key. |
-| Wrong key | No start, nothing changed: `This database was encrypted with key <id1>, and the key that is set is <id2>. Nothing was changed. Set the right key. To replace the key, also give the old one in SHELLY_SECURITY_ENCRYPTION_KEY_OLD. If the old key is lost, set SHELLY_SECURITY_ENCRYPTION_KEY_OLD=lost:<id1>: the stored passwords are then removed.` |
-| Replaced key | Stop all servers, set the new key and `..._OLD` (or `..._OLD_FILE`), start one. Log: `Passwords encrypted again with key <id2>. Remove SHELLY_SECURITY_ENCRYPTION_KEY_OLD.` Backups from before still ask for the old key. |
-| Lost key | Set a new key and `..._OLD=lost:<id1>`. The server removes what it cannot open, marks each place, says `The passwords stored with key <id1> are removed. Remove SHELLY_SECURITY_ENCRYPTION_KEY_OLD and start again.` and stops, so that the setting cannot stay behind. Devices, settings and templates are there. Hidden action addresses are gone too, stored export files made with that key cannot be opened, and unfinished set-up tasks are failed. |
+| No key | A managed installation does not start: `No encryption key. Set ..._ENCRYPTION_KEY or ..._ENCRYPTION_KEY_FILE to a new key (openssl rand -base64 32) and keep a copy of it outside this server.` Another installation starts; the log and the Dashboard say `Passwords are stored readable: no encryption key is set.` An encrypted database never starts without its key. |
+| Wrong key | No start, nothing changed: `This database was encrypted with key <id1>, and the key that is set is <id2>. Nothing was changed. Set the right key. To replace the key, also give the old one in ..._ENCRYPTION_KEY_OLD. If the old key is lost, set ..._ENCRYPTION_KEY_OLD=lost:<id1>: the stored passwords are then removed.` |
+| Replaced key | Stop all servers, set the new key and `..._OLD` (or `..._OLD_FILE`), start one. Log: `Passwords encrypted again with key <id2>. Remove ..._ENCRYPTION_KEY_OLD.` Backups from before still ask for the old key. |
+| Lost key | Set a new key and `..._OLD=lost:<id1>`. The server removes what it cannot open, marks each place, says `The passwords stored with key <id1> are removed. Remove ..._ENCRYPTION_KEY_OLD and start again.` and stops, so that the setting cannot stay behind. Devices, settings and templates are there. Hidden action addresses are gone too, stored export files made with that key cannot be opened, and unfinished set-up tasks are failed. |
 | After a loss | The Dashboard card **Passwords to enter again** lists each place (`Device Kitchen plug: login password`, `Template Plug default: Wi-Fi password`, `Channel Ops: address`) until a new value is saved. Anything that would send a lost password is refused: `This password was lost with the old key. Type it again.` |
 | Restore, same key | Nothing new to do. |
 | Restore, other key | The check on the Backups page says `This backup's passwords are encrypted with another key (<id1>).`, with a field **Old key** and the buttons **Restore** and **Restore without the passwords**. The old key goes in the body of that request, is used in memory, and is neither stored nor logged. Without the old key, what was encrypted with it is missing: passwords, hidden action addresses, whole stored export files, and a stored text that should be JSON and is not. The restore command takes `..._OLD` or an option that drops the passwords. |
@@ -93,7 +95,7 @@ small installation is not measured yet.
 
 ## The key
 
-- 32 random bytes in base64, read like the admin key: `SHELLY_SECURITY_ENCRYPTION_KEY` or `_FILE`. It is masked
+- 32 random bytes in base64, read like the admin key: `..._ENCRYPTION_KEY` or `_FILE`. It is masked
   on the configuration page. The restore command and other tools that open the database need it; agents do not.
 - **Templates cannot read the server's own settings.** A configuration template that reads a name starting with
   `SHELLY_`, `_FILE` forms included, is refused and nothing is stored: `The template reads SHELLY_<name>, a
