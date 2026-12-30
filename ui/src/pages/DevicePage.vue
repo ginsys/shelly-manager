@@ -206,6 +206,7 @@
       v-if="reserving && reserving === d.id && String(d.id) === route.params.id"
       :key="d.id"
       :device-id="d.id"
+      :mac="d.mac"
       @close="reserving = 0"
       @changed="loadReservations"
     />

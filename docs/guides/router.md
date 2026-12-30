@@ -71,19 +71,21 @@ shows `-`.
 
 ## Reserving an address
 
-**Reserve an address** on the page of a device shows what would be saved. You can change the address; the host name
-and the description come from what Shelly Manager knows of the device. For a reservation that exists, the dialog shows
-old and new and marks what differs. Nothing is sent until you press **Save the reservation** or **Change the
-reservation**.
+**Reserve an address** on the page of a device shows what would be saved, with the hardware address of the device.
+You can change the address; the host name and the description come from what Shelly Manager knows of the device. For
+a reservation that exists, the dialog shows old and new and marks what differs. Nothing is saved until you press
+**Save the reservation** or **Change the reservation**.
 
-Saving also puts the reservation into effect. That restarts the DHCP service of the router for a moment, and also
-applies what somebody saved on the router and did not apply yet.
+Saving then tries to put the reservation into effect. That restarts the DHCP service of the router for a moment, and
+also applies what somebody saved on the router and did not apply yet. **Put into effect** does only this step, without
+a save; the dialog offers it where the reservation of the device may not be in effect.
 
 The dialog then shows apart whether the reservation is **saved on the router**, **in effect** and **used by the
 device**. When putting it into effect fails, **Try again** does only that step. Where it is not known whether the
 router saved or applied something, the dialog says so and sends nothing more: wait, press **Read again**, and only
-then send it a second time. After a save the dialog does not show the change as in effect until an apply succeeds;
-after a reload of the web page, it only says what the router says.
+then send it a second time. After a save the dialog does not show the change as in effect until an apply succeeds.
+Where it is not known how an apply ended, **In effect** says **Not known** until an apply succeeds. After a reload of
+the web page, the dialog only says what the router says.
 
 ## What could be reserved
 

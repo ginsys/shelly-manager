@@ -5,11 +5,10 @@
 
       <!-- The most serious state comes first. -->
       <div v-if="down || failure || (applied && applied.applied !== 'yes')" class="trouble" role="alert" data-testid="reserve-trouble">
-        <p v-if="down && uncertain === 'apply'">
-          <strong>DHCP does not run on the router now.</strong> The restart can still be under way: wait.
-        </p>
-        <p v-else-if="down">
-          <strong>DHCP can be down for the whole network.</strong> Start Kea on the router (Services, Kea DHCP){{ canApply ? ', or press Try again.' : '.' }}
+        <p v-if="down">
+          <strong>DHCP can be down for the whole network.</strong>
+          <template v-if="uncertain === 'apply'">The restart can still be under way: wait.</template>
+          <template v-else>Start Kea on the router (Services, Kea DHCP){{ canApply ? `, or press ${applyLabel}.` : '.' }}</template>
         </p>
         <p v-if="applied && applied.applied !== 'yes'">{{ notApplied }}</p>
         <p v-if="applied && applied.applied !== 'yes' && applied.service === 'unknown'">
@@ -18,6 +17,7 @@
         <p v-if="failure">{{ failure }}</p>
       </div>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+      <p v-if="!state && applied?.applied === 'yes'" class="notice">What is saved on the router was put into effect.</p>
 
       <template v-if="state">
         <dl v-if="state.reservation">
@@ -43,6 +43,11 @@
               <tr><th /><th v-if="state.reservation">On the router</th><th>{{ state.reservation ? 'New' : 'To be saved' }}</th></tr>
             </thead>
             <tbody>
+              <tr>
+                <th>Hardware address</th>
+                <td v-if="state.reservation">{{ mac }}</td>
+                <td>{{ mac }}</td>
+              </tr>
               <tr
                 v-for="row in rows"
                 :key="row.name"
@@ -62,6 +67,10 @@
           <p class="warning">
             Saving restarts the DHCP service of the router for a moment. It also puts into effect what somebody saved
             there and did not apply yet.
+            <template v-if="canApply">{{ applyLabel }} does the same without saving anything.</template>
+          </p>
+          <p v-if="full" class="warning">
+            No address of the range is free. Free one on the router, then press Read again.
           </p>
         </template>
         <p v-else-if="canApply" class="warning">
@@ -80,11 +89,11 @@
         <button ref="closeButton" class="btn" data-testid="reserve-close" :disabled="busy === 'saving' || busy === 'applying'" @click="close">
           Close
         </button>
-        <button v-if="!busy && (!state || uncertain)" class="btn" data-testid="reserve-read" @click="read">Read again</button>
-        <button v-if="canApply" class="btn" data-testid="reserve-apply" :disabled="!!busy || !!uncertain" @click="apply">
-          {{ tried ? 'Try again' : 'Put into effect' }}
+        <button v-if="!busy && (!state || uncertain || full)" class="btn" data-testid="reserve-read" @click="read">Read again</button>
+        <button v-if="canApply" class="btn" data-testid="reserve-apply" :disabled="!!busy || !!uncertain" @click="send(apply)">
+          {{ applyLabel }}
         </button>
-        <button v-if="state?.proposal" class="btn primary" data-testid="reserve-save" :disabled="!!busy || !!uncertain || !changes" @click="save">
+        <button v-if="state?.proposal" class="btn primary" data-testid="reserve-save" :disabled="!!busy || !!uncertain || !changes" @click="send(save)">
           {{ state.reservation ? 'Change the reservation' : 'Save the reservation' }}
         </button>
       </div>
@@ -98,9 +107,9 @@ import {
   applyRouter, getDeviceReservation, saveDeviceReservation,
   type ReservationState, type ReservationValues, type RouterApplied,
 } from '@/api/dhcp'
-import { forgetUnapplied, markUnapplied, unappliedOf } from '@/composables/useUnapplied'
+import { applyStarted, markUnapplied, sendFor, sendingFor, unappliedOf } from '@/composables/useUnapplied'
 
-const props = defineProps<{ deviceId: number }>()
+const props = defineProps<{ deviceId: number; mac: string }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
 
 const BLOCKED: Partial<Record<ReservationState['blocked'], string>> = {
@@ -110,7 +119,12 @@ const BLOCKED: Partial<Record<ReservationState['blocked'], string>> = {
   kea_stopped: 'Kea does not run on the router, so nothing can be saved.',
   range_unusable: 'The range set for reservations leaves the network or meets a pool, so no new reservation can be made.',
 }
-const BUSY = { reading: 'Reading the router…', saving: 'Saving…', applying: 'Putting into effect. This can take a minute.' }
+const BUSY = {
+  waiting: 'Waiting for what was sent to the router. This can take a minute.',
+  reading: 'Reading the router…',
+  saving: 'Saving…',
+  applying: 'Putting into effect. This can take a minute.',
+}
 const AGAIN = 'Read the router again before you save a second time.'
 const WHY_NOT_SAVED: Record<string, string> = {
   refused: 'The router turned the values down',
@@ -130,8 +144,14 @@ const failure = ref('')
 const uncertain = ref<'' | 'save' | 'apply'>('')
 // Putting into effect was tried and did not answer "yes".
 const tried = ref(false)
+const applyLabel = computed(() => tried.value ? 'Try again' : 'Put into effect')
+// Kea does not run, as the newest answer that says something about it has it. A read that fails leaves it.
+const down = ref(false)
+// The reservation that the last apply covered.
+const covered = ref('')
 
 function show(next: ReservationState) {
+  down.value = next.blocked === 'kea_stopped'
   state.value = next
   address.value = next.proposal?.ip ?? ''
 }
@@ -140,25 +160,36 @@ function show(next: ReservationState) {
 // is not known what happened.
 function serverWords(e: any): string {
   const error = e?.response?.data?.error
-  return !error?.code || error.code === 'REQUEST_TIMEOUT' ? '' : error.message || error.code
+  if (!error?.code || error.code === 'REQUEST_TIMEOUT') return ''
+  return typeof error.details === 'string' ? error.details : error.message || error.code
 }
 
 async function fetchState() {
   try {
-    show(await getDeviceReservation(props.deviceId))
+    const next = await getDeviceReservation(props.deviceId)
+    show(next)
+    // Without a router the page of a device shows nothing of one.
+    if (!next.configured) {
+      emit('changed')
+      emit('close')
+    }
+    return true
   } catch (e: any) {
     state.value = null
     notice.value = `${notice.value} Could not read the router: ${serverWords(e) || 'no answer'}.`.trim()
+    return false
   }
 }
 
 async function read() {
   busy.value = 'reading'
   notice.value = ''
-  failure.value = ''
-  applied.value = null
-  uncertain.value = ''
-  await fetchState()
+  // What the last apply left is kept until the router was read again.
+  if (await fetchState()) {
+    failure.value = ''
+    applied.value = null
+    uncertain.value = ''
+  }
   busy.value = ''
 }
 
@@ -175,20 +206,24 @@ const rows = computed(() => {
 })
 const changes = computed(() => !!wanted.value.ip && (!state.value?.reservation || rows.value.some((row) => row.changed)))
 
+const full = computed(() => !!state.value?.proposal && !state.value.proposal.ip)
 const unapplied = computed(() => unappliedOf(props.deviceId))
-const down = computed(() => state.value?.blocked === 'kea_stopped' || applied.value?.service === 'stopped')
+// A "yes" counts for the reservation that the apply covered, while Kea runs.
+const appliedNow = computed(() =>
+  applied.value?.applied === 'yes' && !down.value && covered.value === JSON.stringify(state.value?.reservation))
 // Only where something of this device is saved, and Kea takes settings. A stopped Kea is what a failed apply
 // leaves, and applying again is the way back.
 const canApply = computed(() => {
   const s = state.value
   if (!s?.reservation || s.blocked === 'kea_off' || s.blocked === 'kea_own_file') return false
   // The router marks nothing until the device asks it again, so an apply that answered "yes" counts too.
-  return !!unapplied.value || down.value || (s.in_effect !== 'yes' && applied.value?.applied !== 'yes')
+  return !!unapplied.value || down.value || (s.in_effect !== 'yes' && !appliedNow.value)
 })
 const inEffect = computed(() => {
   if (unapplied.value === 'saved') return 'Not yet: saved, not in effect.'
-  if (unapplied.value) return 'Not known: a save was sent, and nothing was put into effect since.'
-  if (applied.value?.applied === 'yes' || state.value?.in_effect === 'yes') return 'Yes'
+  if (unapplied.value === 'sent') return 'Not known: a save was sent, and nothing was put into effect since.'
+  if (unapplied.value) return 'Not known: it was not confirmed that it was put into effect.'
+  if (appliedNow.value || state.value?.in_effect === 'yes') return 'Yes'
   return 'The router does not say whether it is in effect.'
 })
 const used = computed(() => {
@@ -209,16 +244,28 @@ async function apply() {
   failure.value = ''
   applied.value = null
   uncertain.value = ''
+  covered.value = JSON.stringify(state.value?.reservation)
+  const ended = applyStarted(props.deviceId)
   try {
     applied.value = await applyRouter()
-    if (applied.value.applied === 'yes') forgetUnapplied()
-    if (applied.value.applied === 'unknown') uncertain.value = 'apply'
+    if (applied.value.service !== 'unknown') down.value = applied.value.service === 'stopped'
+    if (applied.value.applied === 'yes') ended(true)
+    if (applied.value.applied === 'unknown') {
+      ended(false)
+      uncertain.value = 'apply'
+    }
   } catch (e: any) {
     const words = serverWords(e)
-    failure.value = words
-      ? `Nothing was sent: ${words}.`
-      : 'No answer to putting it into effect. The restart can still be under way. Wait, then press Read again.'
-    if (!words) uncertain.value = 'apply'
+    const blocked = BLOCKED[e?.response?.data?.error?.details?.blocked as ReservationState['blocked']]
+    failure.value = blocked
+      ? `Nothing was sent. ${blocked}`
+      : words
+        ? `Nothing was sent: ${words}.`
+        : 'No answer to putting it into effect. The restart can still be under way. Wait, then press Read again.'
+    if (!words) {
+      ended(false)
+      uncertain.value = 'apply'
+    }
   }
   tried.value = applied.value?.applied !== 'yes'
   // Read before anything can be sent again.
@@ -273,11 +320,20 @@ function close() {
   if (busy.value !== 'saving' && busy.value !== 'applying') emit('close')
 }
 
+// The page can be left while something is on its way: it is kept for the next dialog of this device.
+const send = (work: () => Promise<void>) => sendFor(props.deviceId, work)
+
 // Enter must not save: the focus starts on Close.
 const closeButton = ref<HTMLButtonElement>()
-onMounted(() => {
+onMounted(async () => {
   closeButton.value?.focus()
-  void read()
+  const sent = sendingFor(props.deviceId)
+  if (sent) {
+    busy.value = 'waiting'
+    await sent
+    emit('changed')
+  }
+  await read()
 })
 </script>
 
