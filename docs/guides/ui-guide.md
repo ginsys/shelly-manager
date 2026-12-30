@@ -185,8 +185,8 @@ notification. A run whose time limit leaves a device unread answers in the windo
 **Check all devices**, **Check now** and a drift schedule run also renew the lines of the **Past checks** page. A
 difference that is still there gets the new time, a new one gets a line, and one that is gone is closed. A device that
 did not answer, waits for a send or cannot be compared keeps its lines. The reading that these checks keep holds no
-actions, so close the line of an action with **Resolve**. A line that you close with **Resolve** while the difference is
-still there comes back as a new line at the next check.
+actions, so close the line of an action with **Resolve**. A line that you close with **Resolve** comes back as a new line
+when a later check still finds the difference.
 
 Where the check could not read a device, the **Saved settings** column says why, until a later reading of the device:
 

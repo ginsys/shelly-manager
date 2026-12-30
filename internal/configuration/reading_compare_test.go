@@ -243,13 +243,16 @@ func TestCompareKeptReading_TheLogQuotesNoValue(t *testing.T) {
 	assert.Contains(t, string(logged), "cannot be read as")
 	assert.NotContains(t, string(logged), "987654321")
 
-	// A saved value that is no time is quoted by the decoder.
-	_, err = parseComparableDesiredConfig(`{"power_metering":{"energy_reset":"made-up-token"}}`)
-	require.Error(t, err)
-	service.logNotCompared(1, err)
-	logged, err = os.ReadFile(file)
-	require.NoError(t, err)
-	assert.NotContains(t, string(logged), "made-up-token")
+	// A saved value that is no time is quoted by the decoder, also one with the words of another error.
+	for _, value := range []string{"made-up-token", "unknown field made-up-token"} {
+		_, err = parseComparableDesiredConfig(`{"power_metering":{"energy_reset":"` + value + `"}}`)
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, ErrUnsupportedSettings)
+		service.logNotCompared(1, err)
+		logged, err = os.ReadFile(file)
+		require.NoError(t, err)
+		assert.NotContains(t, string(logged), "made-up-token")
+	}
 }
 
 func TestCompareKeptReading_AChannelTheDeviceDoesNotHaveIsOneLine(t *testing.T) {
