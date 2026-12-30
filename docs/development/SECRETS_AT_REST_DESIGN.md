@@ -2,16 +2,18 @@
 
 Status: design for ginsys/shelly-manager#1220. Nothing of it is built yet; that issue carries the build.
 
-The database encrypts the values that the API already hides, one value at a time, with one key that is not in the
-database. Records, settings and templates stay readable without the key, so a lost key loses passwords and other
-secrets, and nothing else in them.
+The database encrypts the values that the API already hides, and a few more places where a password can sit, one
+value at a time, with one key that is not in the database. Records, settings and templates stay readable without
+the key, so a lost key loses passwords and other secrets. Two things are lost whole: a stored text that should be
+JSON and is not, and a stored export file.
 
 ## The rule: a managed installation needs a key
 
-A managed installation (`security.managed_deployment`: the systemd service, the server Compose file and the
-Kubernetes ResourceSet set it) does not start without a key, also when it runs without an admin key. Another
-installation starts and warns. Reason: a managed installation is then surely encrypted, with a key kept where its
-operator put it, which is the rule the admin key follows.
+A managed installation (`security.managed_deployment`) does not start without a key, also when it runs without
+an admin key. The systemd service, the server Compose file and the Kubernetes ResourceSet set it, and the guide
+for Kubernetes without Flux says to set it in the configuration file. Another installation starts and warns.
+Reason: a managed installation is then surely encrypted, with a key kept where its operator put it, which is the
+rule the admin key follows.
 
 ## What a person meets
 
@@ -27,8 +29,8 @@ operator put it, which is the rule the admin key follows.
 | Lost key | Set a new key and `..._OLD=lost:<id1>`. The server removes what it cannot open, marks each place, says `The passwords stored with key <id1> are removed. Remove SHELLY_SECURITY_ENCRYPTION_KEY_OLD and start again.` and stops, so that the setting cannot stay behind. Devices, settings and templates are there. Hidden action addresses are gone too, stored export files made with that key cannot be opened, and unfinished set-up tasks are failed. |
 | After a loss | The Dashboard card **Passwords to enter again** lists each place (`Device Kitchen plug: login password`, `Template Plug default: Wi-Fi password`, `Channel Ops: address`) until a new value is saved. Anything that would send a lost password is refused: `This password was lost with the old key. Type it again.` |
 | Restore, same key | Nothing new to do. |
-| Restore, other key | The check on the Backups page says `This backup's passwords are encrypted with another key (<id1>).`, with a field **Old key** and the buttons **Restore** and **Restore without the passwords**. The old key goes in the body of that request, is used in memory, and is neither stored nor logged. Without the old key only the passwords are missing. The restore command takes `..._OLD` or an option that drops the passwords. |
-| Backup from before encryption | Restores as before; its passwords are encrypted before they reach the live database. |
+| Restore, other key | The check on the Backups page says `This backup's passwords are encrypted with another key (<id1>).`, with a field **Old key** and the buttons **Restore** and **Restore without the passwords**. The old key goes in the body of that request, is used in memory, and is neither stored nor logged. Without the old key, what was encrypted with it is missing: passwords, hidden action addresses and whole stored export files. The restore command takes `..._OLD` or an option that drops the passwords. |
+| Backup from before encryption | Restores as before. On a server with a key, its passwords are encrypted before they reach the live database. |
 
 ## Upgrade note for the Kubernetes ResourceSet
 
@@ -66,11 +68,18 @@ small installation is not measured yet.
   one transaction, from one key (or none) to another, all or nothing. It also runs the cleanup of old delivery
   errors that quote an address, and fails if that cleanup fails.
 - **Nobody else writes.** The pass runs where an upgrade step runs, before the server puts itself on the server
-  list, and waits while the list holds a running server (PostgreSQL, MySQL); servers that start together queue
-  on the upgrade lock. On SQLite it needs the exclusive file lock. Each server reads the key row again once it
-  is listed.
-- **Database comparisons.** On an encrypted column the database only asks whether a set-up choice is empty.
-  Empty stays empty.
+  list, and waits while the list holds a running server (PostgreSQL, MySQL). It takes the upgrade lock itself,
+  also when no upgrade step is pending, and reads the key row again once it has the lock, so a second server
+  finds the work done. On SQLite it needs the exclusive file lock, which the build extends to a database named
+  with a `file:` address; what a restore refuses for such an address does not change. Each server reads the key
+  row again once it is listed.
+- **Database comparisons.** Recompute, rollback and apply compare a device's stored text in the SQL condition.
+  With a new random nonce at each write that cannot work, so the first build step changes them: lock the row,
+  read it, compare the readable text, then write, in one transaction. The comparison stays byte exact, on MySQL
+  too; a device deleted meanwhile is answered as before; an edit in between still gives "changed" and is never
+  overwritten. SQLite has no row lock: there a transaction that reads and then writes can be refused when another
+  write came in between, and it is then repeated or answers "changed". The other conditions on these columns only
+  ask whether a value is empty or `NULL`, and both stay as they are.
 
 ## The key
 
@@ -83,9 +92,10 @@ small installation is not measured yet.
 - **Kubernetes:** a Secret. The ResourceSet install and the restore Job get an input for its name; the plain
   manifests take it with `optional: true`. Compose and systemd use `_FILE`.
 - **Older servers.** An older server reads, writes and sends nothing encrypted: the upgrade step states that it
-  `needs` this version, so the new server waits while an older one runs, and changes nothing. With a rolling
-  update the new pod therefore waits and gives up while the old one keeps serving. So the upgrade notes say:
-  stop, upgrade, start. A server older than the server list or the file lock is not seen: stop every server.
+  `needs` this version, so the new server waits while an older one runs, and changes nothing. The ResourceSet
+  uses a rolling update on PostgreSQL and MySQL: there the new pod waits and gives up while the old one keeps
+  serving. So the upgrade notes say: stop, upgrade, start. A server older than the server list or the file lock
+  is not seen: stop every server.
 
 ## Database upgrade and way back
 
@@ -113,7 +123,9 @@ small installation is not measured yet.
   SQLite `-wal` file and the `.pre-restore` copy that a restore keeps.
 - Backup and export files on disk from before the upgrade, and an old backup uploaded to a SQLite installation:
   the file is kept as it was given.
-- Tokens inside other addresses (path or query), Wi-Fi names, login names, addresses and free text.
+- Tokens inside other addresses (path or query), Wi-Fi names, login names, addresses and free text. Error texts
+  from an agent are free text: they are stored as they come
+  (`provisioning_sessions.scan_problem`, `provisioning_session_devices.reason`).
 - The server's own secrets (database, mail, router): they are not in the database.
 - Somebody who can write to the database can move one encrypted value to another row.
 
@@ -124,15 +136,15 @@ Paths are below `internal/`.
 | Place | What, and form | Written by (main) | Read by (main) | Database compares it |
 |---|---|---|---|---|
 | `devices.settings` | device login; JSON | `database/manager.go`, `service/service.go`, `sync/import_store.go` | `service/service.go`, `configuration/device_auth.go`, `sync/engine.go` | no |
-| `devices.overrides` | Wi-Fi, broker and login passwords; JSON | `configuration/repository.go` | `configuration/repository.go` | no |
-| `devices.desired_config` | same; JSON | `configuration/repository.go`, `sync/import_store.go` | the same, `api/handlers_config_device.go` | no |
-| `config_templates.config` | same; JSON | `configuration/repository.go`, `sync/import_store.go` | `configuration/service.go`, `api/session_handlers.go` | no |
+| `devices.overrides` | Wi-Fi, broker and login passwords; JSON | `configuration/repository.go` | `configuration/repository.go` | byte for byte, until step 1 |
+| `devices.desired_config` | same; JSON | `configuration/repository.go`, `sync/import_store.go` | the same, `api/handlers_config_device.go` | byte for byte, until step 1 |
+| `config_templates.config` | same; JSON | `configuration/repository.go`, `sync/import_store.go` | `configuration/service.go`, `api/session_handlers.go` | `NULL` or not, in a migration |
 | `config_templates.variables` | values under secret names; JSON | `sync/import_store.go` | `sync/engine.go` | no |
-| `device_configs.config` | what a device reported; JSON | `configuration/service.go`, `sync/import_store.go` | `configuration/service.go` | no |
+| `device_configs.config` | what a device reported, or an imported desired configuration; JSON | `configuration/service.go`, `sync/import_store.go` | `configuration/service.go` | no |
 | `config_histories.old_config`, `new_config`, `changes` | readings and differences; JSON | `configuration/service.go` | history API | no |
 | `desired_config_history.old_desired`, `new_desired` | masked when written; addresses with a login remain | `configuration/desired_history.go` | `api/handlers_config_rollback.go` | no |
-| `drift_detection_runs.results` | differences; masked, older rows maybe not | `configuration/scheduler.go` | `configuration/drift_run.go`, `configuration/schedule_runs.go` | no |
-| `drift_reports.devices`, `recommendations` | differences | `configuration/reporter.go` | `configuration/reporter.go` | no |
+| `drift_detection_runs.results` | differences; masked, older rows maybe not | `configuration/scheduler.go` | `configuration/drift_run.go`, `configuration/schedule_runs.go` | null or not |
+| `drift_reports.devices`, `recommendations` | differences; recommended actions | `configuration/reporter.go` | `configuration/reporter.go` | no |
 | `provisioning_tasks.config` | Wi-Fi and login password until the task ends; JSON | `database/session_store.go`, `api/provisioner_handlers.go` | `database/provisioner_store.go` | no |
 | `provisioning_session_devices.choice` | typed Wi-Fi and login password; JSON | `database/session_choice.go` | `database/session_choice.go` | empty or not |
 | `provisioner_agents.metadata` | whatever the agent sends; JSON | `api/provisioner_handlers.go` | agent list | no |
@@ -140,12 +152,14 @@ Paths are below `internal/`.
 | `notification_rules.device_filter` | stored as sent; JSON | `notification/handlers.go` | `notification/service.go` | no |
 | `notification_histories.error` | old rows quote an address: removed by the pass, not encrypted | delivery | history page | `LIKE`, cleanup only |
 | `export_contents.content` | stored export files; bytes | `sync/export_store.go`, `sync/export_upload.go` | `sync/export_store.go` | no |
-| all other JSON columns | no secret expected; same rules | | | no |
-| `resolution_requests`, `resolution_histories` values | no code writes these tables | none | none | no |
+| all other JSON columns | no secret expected; same rules | | | only `devices.template_ids`, with the two device texts above |
+| `resolution_requests`, `resolution_histories` values | no feature writes these tables | a restore copies their rows | a restore | no |
 
-**Hold none:** `provisioner_agents.token_hash` and `websocket_keys.hash` (hashes), the agent's public key and
-challenge, `discovered_devices`, `provisioning_sessions` (only whether a login is set), the history texts of
-notifications, exports and imports, and the search, schedule, tag, upgrade and server tables. **Left out:** the
+**No field for one:** `provisioner_agents.token_hash` and `websocket_keys.hash` (hashes), the agent's public key
+and challenge, `discovered_devices`, `provisioning_sessions` (of a login only whether one is set), the history
+texts of notifications, exports and imports, and the search, schedule, tag, upgrade and server tables. Free text
+among them stays readable, see above. `provisioning_session_devices.claim` is a short-lived token of the server
+itself; the database compares it, and it stays readable. **Left out:** the
 GitOps and SMA exports, which ginsys/shelly-manager#1217 and ginsys/shelly-manager#1218 remove.
 
 **Kept complete** by a test over the tables of `database/upgrade.go` and `configuration.Models()`: each text,
@@ -154,20 +168,22 @@ reads the source for reads that go around these fields.
 
 ## Build steps
 
-Each is one pull request. The encryption of steps 1 to 4 acts only on a database with a key row, which only
-step 5 creates. The template rule of step 1 applies at once.
+Each is one pull request. Step 1 is right without any encryption and can be merged and tried alone. The
+encryption of steps 2 to 5 acts only on a database with a key row, which only step 6 creates. The template rule
+of step 2 applies at once.
 
 | # | Step | Tests that fail first |
 |---|---|---|
-| 1 | `database/seal`: format, rules, serializer on the listed columns, the column handling of the database copy (`database/copy.go`), templates refuse `SHELLY_` names. | A template that reads a `SHELLY_` name is refused and stores nothing; reading gives back byte for byte; the column test. |
-| 2 | Key reading, key row, start check, the pass with replace, lost and the lost mark, exclusion of other servers, the refusal to send. | A wrong key changes no byte; an interrupted pass changes none; after a kill that follows the commit the cleanup still happens; a lost password is never sent. |
-| 3 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
-| 4 | Dashboard card and the refusal texts. | The list shrinks when a password is saved. |
-| 5 | Switch on: the upgrade step, writing with the callback, the first pass, `VACUUM`, the key rule, install files, guides. | A known word written to every place is in no column; the login save stores none; upgrade, interrupted upgrade and two starting servers on SQLite, PostgreSQL and MySQL; a server of the release before, started on the encrypted database, refuses and changes no row. |
+| 1 | Apply, recompute and rollback compare a device's text after a locked read, not in the SQL condition. | Two writers on SQLite: one gets "changed" or is repeated, none is lost; on MySQL a text that differs only in letter case is a change. |
+| 2 | `database/seal`: format, rules, serializer on the listed columns, the column handling of the database copy (`database/copy.go`), templates refuse `SHELLY_` names. | A template that reads a `SHELLY_` name is refused and stores nothing; reading gives back byte for byte; the column test. |
+| 3 | Key reading, key row, start check, the pass with replace, lost and the lost mark, exclusion of other servers, the refusal to send. | A wrong key changes no byte; an interrupted pass changes none; after a kill that follows the commit the cleanup still happens; a lost password is never sent. |
+| 4 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
+| 5 | Dashboard card and the refusal texts. | The list shrinks when a password is saved. |
+| 6 | Switch on: the upgrade step, writing with the callback, the first pass, `VACUUM`, the key rule, install files, guides. | A known word written to every place is in no column; the login save stores none; the tests of apply, recompute, rollback, session and import pass with a key set; upgrade, interrupted upgrade and two starting servers on SQLite, PostgreSQL and MySQL; a server of the release before, started on the encrypted database, refuses and changes no row. |
 
 To settle in the build: how the serializer keeps PostgreSQL strings; releasing and taking again the SQLite lock,
 and its message; the option of the restore command; the words of the UI for a lost address; the exact paths of the
-action addresses a device reports; how the test of step 5 gets the server of the release before.
+action addresses a device reports; how the test of step 6 gets the server of the release before.
 
 ## Also decided
 
@@ -176,7 +192,7 @@ action addresses a device reports; how the test of step 5 gets the server of the
 - The key is replaced by two settings at a start, not by a new command. Old backups are not rewritten.
 - Hidden action addresses stay hidden in the database, so a lost key loses them.
 - A token in another address stays readable, and the guide says so.
-- The ResourceSet keeps its rolling update; the upgrade notes say to stop first.
+- The ResourceSet keeps its rolling update on PostgreSQL and MySQL; the upgrade notes say to stop first.
 
 Related: ginsys/shelly-manager#1216 (passwords in exported files) can use the package and key for single values,
 ginsys/shelly-manager#1219 (backup without passwords) removes exactly the values these rules find, and
