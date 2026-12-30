@@ -256,11 +256,12 @@ func TestKubernetesSettings_SecretsReachTheServer(t *testing.T) {
 		"discovery":      map[string]any{"networks": []any{"192.168.1.0/24"}},
 		"routerSecret":   "router",
 		"settings": map[string]any{"router": map[string]any{
-			"url": "https://router.example.test", "network": "192.0.2.0/24", "range_start": "192.0.2.10", "range_end": "192.0.2.20",
+			// what the server takes besides a plain name: the scheme in capitals, an IPv6 address, a port
+			"url": "HTTPS://[2001:db8::1]:8443", "network": "192.0.2.0/24", "range_start": "192.0.2.10", "range_end": "192.0.2.20",
 		}},
 	})
 	assert.Equal(t, config.RouterConfig{
-		URL: "https://router.example.test", Network: "192.0.2.0/24", RangeStart: "192.0.2.10", RangeEnd: "192.0.2.20",
+		URL: "HTTPS://[2001:db8::1]:8443", Network: "192.0.2.0/24", RangeStart: "192.0.2.10", RangeEnd: "192.0.2.20",
 		APIKey: "test-router-api-key", APISecret: "test-router-api-secret", CAFile: "/etc/shelly-router-ca/ca.crt",
 	}, loaded.Router)
 	assert.Equal(t, adminKey, loaded.Security.AdminAPIKey)

@@ -58,8 +58,8 @@ asks the router each time one of them is loaded and stores nothing. A reservatio
 | another host name: a name | The reservation and the device both have a host name, and the two differ. |
 | No reservation | The router has none for this device in the set network. |
 | Not set up | The server has no router. The list then has no column. |
-| The router does not answer | The server could not reach the router. |
-| Could not read the router. See Test under Admin. | The router answered and could not be read. Test and the server's log say more. |
+| The router does not answer | The server got no answer from the router. |
+| Could not read the router. See Test under Admin. | The server reached the router and could not read the reservations. Test and the server's log say more. |
 | Could not read the reservations. | The server gave no answer about them. The list then has no column. |
 
 The list says the last three once, above the table. Where the router does not answer or cannot be read, the column
