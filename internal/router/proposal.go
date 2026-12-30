@@ -140,11 +140,11 @@ func (c *Client) DeviceState(ctx context.Context, device Device) (State, Result,
 			Subnet string `json:"subnet"`
 		}
 		rowErr := json.Unmarshal(raw, &row)
-		network, prefixErr := netip.ParsePrefix(row.Subnet)
+		network, prefixErr := subnetNetwork(row.Subnet)
 		if rowErr != nil || prefixErr != nil || row.UUID == "" {
 			return state, Unreadable, errors.New("a subnet of the router cannot be read")
 		}
-		if network.Masked() == c.network {
+		if network == c.network {
 			ownSubnet[row.UUID] = true
 			// A new reservation goes into the first row of the set network.
 			if state.subnetID == "" {
