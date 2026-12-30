@@ -18,7 +18,8 @@ func (c DatabaseConfig) Address() (string, bool) {
 	case "sqlite", "sqlite3":
 		// The text of another database, left without its provider, opens here as a file name, login and all.
 		path := c.Target()
-		if strings.Contains(c.DSN, "@") || strings.Contains(path, "=") {
+		colon := strings.Contains(path, ":") && !strings.HasPrefix(path, "file:")
+		if strings.Contains(c.DSN, "@") || strings.Contains(path, "=") || colon {
 			return "", false
 		}
 		return path, true

@@ -1138,7 +1138,8 @@ first; the others are folded under **At their default**. A value comes from one 
 A row that does not come from the default is marked. A key or password shows only as `set` or `not set`. Of a database
 connection text the card shows the host, port and database name (for SQLite the file; the path of a local socket is
 not shown), and of a router address the scheme, host and port. `set, not shown` stands for a value the card cannot show
-safely, and `not used` for a setting that another one overrides. The connection limits and the log words are the ones
+safely (such as a SQLite file name with `@`, `=` or a colon, which could be the connection text of another database),
+and `not used` for a setting that another one overrides. The connection limits and the log words are the ones
 given to the database and the log, which can use others: SQLite keeps one connection, and an unknown log word counts as
 the usual level. Settings that only the Wi-Fi agent reads are not listed.
 
