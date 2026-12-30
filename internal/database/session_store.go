@@ -30,6 +30,9 @@ const (
 	// Of a session that asks before each device: asking waits for a person's press.
 	SessionAsking  = "asking"
 	SessionSkipped = "skipped"
+	// SessionAllowed is a pressed device of such a session, and reads as waiting. A server from before the option
+	// files what it scans as waiting, also in a session that asks, and never writes this one.
+	SessionAllowed = "allowed"
 )
 
 const (
@@ -59,9 +62,17 @@ var (
 // Template is the template of the session, whether it asks before each device or not.
 func (s *ProvisioningSession) Template() uint { return max(s.TemplateID, s.AskTemplateID) }
 
+// queued is the state of a device that the next poll may set up.
+func (s *ProvisioningSession) queued() string {
+	if s.AskTemplateID != 0 {
+		return SessionAllowed
+	}
+	return SessionWaiting
+}
+
 // AllowSessionDevice lets the running session set up a device that waited for a press, or that was skipped.
 func (s *ProvisionerStore) AllowSessionDevice(ctx context.Context, deviceID uint, now time.Time) error {
-	return s.pressSessionDevice(ctx, deviceID, now, SessionWaiting, SessionAsking, SessionSkipped)
+	return s.pressSessionDevice(ctx, deviceID, now, SessionAllowed, SessionAsking, SessionSkipped)
 }
 
 // SkipSessionDevice leaves a device of the running session that waits for a press alone.
@@ -260,6 +271,16 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 	if err := tx.Clauses(forUpdate()).Where("session_id = ?", id).Order("id").Find(&devices).Error; err != nil {
 		return session, nil, err
 	}
+	// In a session that asks, a waiting row is one that nobody pressed (see SessionAllowed).
+	for i := range devices {
+		if session.AskTemplateID == 0 || devices[i].State != SessionWaiting {
+			continue
+		}
+		devices[i].State = SessionAsking
+		if err := tx.Save(&devices[i]).Error; err != nil {
+			return session, nil, err
+		}
+	}
 	// A server from before sessions removes finished tasks without reading the session.
 	for i := range devices {
 		d := &devices[i]
@@ -426,7 +447,7 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 		}
 	}
 	for i := range devices {
-		if devices[i].State != SessionWaiting {
+		if devices[i].State != session.queued() {
 			continue
 		}
 		task := &ProvisioningTask{
@@ -638,7 +659,7 @@ func (s *ProvisionerStore) SetUpSessionDevice(ctx context.Context, deviceID uint
 				continue
 			}
 			device.Again = device.Again || device.State == SessionInList
-			device.State, device.Reason, device.TaskID = SessionWaiting, "", ""
+			device.State, device.Reason, device.TaskID = session.queued(), "", ""
 			device.JoinSince, device.Claim = 0, ""
 			session.LastActivityAt = now
 			if err := tx.Save(session).Error; err != nil {
