@@ -98,9 +98,9 @@ small installation is not measured yet.
 - 32 random bytes in base64, read like the admin key: `..._ENCRYPTION_KEY` or `_FILE`. It is masked
   on the configuration page. The restore command and other tools that open the database need it; agents do not.
 - **Templates cannot read the server's own settings.** A configuration template that reads a name starting with
-  `SHELLY_`, `_FILE` forms included, is refused and nothing is stored: `The template reads SHELLY_<name>, a
-  setting of this server. A template cannot read it.` The rule goes by name, so keep other secrets out of the
-  server's environment.
+  `SHELLY_`, `_FILE` forms included, through `env`, `envOr` or `expandenv`, is refused when it is applied, not
+  when it is saved, and nothing is stored: `The template reads SHELLY_<name>, a setting of this server. A
+  template cannot read it.` The rule goes by name, so keep other secrets out of the server's environment.
 - **Kubernetes:** a Secret. The ResourceSet install and the restore Job get an input for its name; the plain
   manifests take it with `optional: true`. Compose and systemd use `_FILE`.
 - **Older servers.** An older server reads, writes and sends nothing encrypted: the upgrade step states that it
@@ -187,7 +187,7 @@ of step 2 applies at once.
 | # | Step | Tests that fail first |
 |---|---|---|
 | 1 | Done. Apply, recompute and rollback compare a device's text after a locked read, not in the SQL condition. | Two writers on SQLite: one gets "changed" or is repeated, none is lost; on MySQL a text that differs only in letter case is a change. |
-| 2 | `database/seal`: format, rules, serializer on the listed columns, the column handling of the database copy (`database/copy.go`), templates refuse `SHELLY_` names. | A template that reads a `SHELLY_` name is refused and stores nothing; reading gives back byte for byte; the column test. |
+| 2 | `database/seal`: format, rules, serializer on the listed columns, the column handling of the database copy (`database/copy.go`). Done: templates refuse `SHELLY_` names. | A template that reads a `SHELLY_` name is refused and stores nothing; reading gives back byte for byte; the column test. |
 | 3 | Key reading, key row, start check, the pass with replace, lost and the lost mark, exclusion of other servers, the refusal to send. | A wrong key changes no byte; an interrupted pass changes none; after a kill that follows the commit the cleanup still happens; a lost password is never sent; a server with the old key that waits to join the list while the pass works reads the new key row and stops. |
 | 4 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
 | 5 | Dashboard card and the refusal texts. | The list shrinks when a password is saved. |

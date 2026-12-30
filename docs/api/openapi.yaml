@@ -3795,6 +3795,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIResponse'
+        '422':
+          description: >-
+            Nothing stored (VALIDATION_FAILED). With variables in the request, the template reads
+            a setting of this server: an environment name starting with SHELLY_.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
 
   /api/v1/devices/{id}/config/history:
     get:

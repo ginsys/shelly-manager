@@ -1389,6 +1389,11 @@ func (h *Handler) ApplyConfigTemplate(w http.ResponseWriter, r *http.Request) {
 			h.responseWriter().WriteNotFoundError(w, r, "Device")
 			return
 		}
+		var refused *configuration.ServerSettingError
+		if errors.As(err, &refused) {
+			h.responseWriter().WriteError(w, r, http.StatusUnprocessableEntity, apiresp.ErrCodeValidationFailed, refused.Error(), nil)
+			return
+		}
 		h.logger.WithFields(map[string]any{
 			"device_id":   id,
 			"template_id": req.TemplateID,
