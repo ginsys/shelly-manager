@@ -37,6 +37,10 @@ var (
 	ErrBackupNotMade = errors.New("the backup file could not be made")
 )
 
+// FormerGitOpsPlugin names the records of the removed GitOps export. Their path was a folder of the
+// operator's: what is there now is never served and never removed.
+const FormerGitOpsPlugin = "gitops"
+
 // ExportAndStore runs an export, and writes its record, and what it produced, to the database, so that
 // every server on it can serve and delete the export. A plugin that writes under the export directory
 // and got no output_path keeps no file on this server.
@@ -331,7 +335,7 @@ func (e *SyncEngine) DeleteExport(ctx context.Context, exportID string, fileRoot
 	if record == nil {
 		return ErrExportNotFound
 	}
-	if fileRoot != nil && record.FilePath != "" {
+	if fileRoot != nil && record.FilePath != "" && record.PluginName != FormerGitOpsPlugin {
 		if err := removeExportFile(fileRoot(record.PluginName), record.FilePath); err != nil {
 			return fmt.Errorf("delete export file: %w", err)
 		}

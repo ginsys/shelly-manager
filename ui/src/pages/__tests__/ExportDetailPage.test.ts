@@ -185,7 +185,13 @@ describe('ExportDetailPage', () => {
   })
 
   it.each([
-    [new Error('Admin authorization required'), 'Admin authorization required'],
+    [new Error('Network Error'), 'Network Error'],
+    [
+      Object.assign(new Error('Request failed with status code 401'), {
+        response: { data: { error: { message: 'Admin authorization required' } } },
+      }),
+      'Admin authorization required',
+    ],
     [{}, 'Failed to delete the record'],
   ])('stays on the page and says why when the delete fails', async (failure, said) => {
     vi.mocked(deleteBackup).mockRejectedValue(failure)
@@ -194,6 +200,15 @@ describe('ExportDetailPage', () => {
     await press(w, 'delete-confirm')
     expect(w.find('[data-testid="delete-error"]').text()).toBe(said)
     expect(push).not.toHaveBeenCalled()
+  })
+
+  it('cannot be cancelled once the delete is sent', async () => {
+    vi.mocked(deleteBackup).mockReturnValue(new Promise<void>(() => {}))
+    const w = await mountOld()
+    await press(w, 'delete-btn')
+    await press(w, 'delete-confirm')
+    expect(w.find('[data-testid="delete-cancel"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-testid="delete-confirm"]').attributes('disabled')).toBeDefined()
   })
 
   it('shows the message when the result cannot be loaded', async () => {
