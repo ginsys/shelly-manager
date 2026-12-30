@@ -411,9 +411,10 @@ func (b *BackupPlugin) Preview(ctx context.Context, data *sync.ExportData, confi
 
 // Import refuses every source. POST /import and POST /import/preview would reach it with a
 // client-named path, the preview included; a backup is restored by id through
-// POST /api/v1/import/restore, which stages it for the next start.
+// POST /api/v1/import/restore.
 func (b *BackupPlugin) Import(_ context.Context, _ sync.ImportSource, _ sync.ImportConfig) (*sync.ImportResult, error) {
-	return nil, fmt.Errorf("restoring a backup through the import route is not offered; stage it with POST /api/v1/import/restore: %w",
+	return nil, fmt.Errorf("restoring a backup through the import route is not offered; "+
+		"use POST /api/v1/import/restore, which stages it with SQLite and replaces the data at once with PostgreSQL or MySQL: %w",
 		sync.ErrImportNotImplemented)
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/opnsense"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/yamlexport"
@@ -27,6 +28,7 @@ func TestGenericImportRoutesRefuseClearly(t *testing.T) {
 	require.NoError(t, engine.RegisterPlugin(jsonexport.NewPlugin()))
 	require.NoError(t, engine.RegisterPlugin(yamlexport.NewPlugin()))
 	require.NoError(t, engine.RegisterPlugin(opnsense.NewPlugin()))
+	require.NoError(t, engine.RegisterPlugin(backup.NewPlugin()))
 	router := mux.NewRouter()
 	NewImportHandlers(engine, logger).AddImportRoutes(router.PathPrefix("/api/v1").Subrouter())
 
@@ -40,6 +42,8 @@ func TestGenericImportRoutesRefuseClearly(t *testing.T) {
 		{"json", "json", nil, http.StatusNotImplemented, "JSON files cannot be imported"},
 		{"yaml", "yaml", nil, http.StatusNotImplemented, "YAML files cannot be imported"},
 		{"opnsense", "firewall_aliases", opnsenseConfig, http.StatusNotImplemented, "nothing can be imported from OPNsense"},
+		{"backup", "sqlite", nil, http.StatusNotImplemented, "restoring a backup through the import route is not offered; " +
+			"use POST /api/v1/import/restore, which stages it with SQLite and replaces the data at once with PostgreSQL or MySQL"},
 		{"sma", "sma", nil, http.StatusBadRequest, "plugin not found"},
 	} {
 		for _, path := range []string{"/api/v1/import", "/api/v1/import/preview"} {

@@ -53,7 +53,7 @@ the newest 50. A JSON or YAML export leaves a file on the server only with
   ```bash
   curl -X POST http://localhost:8080/api/v1/export/json \
     -H "Authorization: Bearer $API_KEY" \
-    -d '{"compression_algo": "gzip"}'
+    -d '{"config": {"compression": true, "compression_algo": "gzip"}}'
   ```
 
 ### YAML Export (`.yaml`)
@@ -65,7 +65,7 @@ the newest 50. A JSON or YAML export leaves a file on the server only with
   ```bash
   curl -X POST http://localhost:8080/api/v1/export/yaml \
     -H "Authorization: Bearer $API_KEY" \
-    -d '{"compression_algo": "none"}'
+    -d '{}'
   ```
 
 A JSON or YAML file cannot be imported. To put data back, restore a database backup:

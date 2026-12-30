@@ -426,17 +426,14 @@ connects to the host first, and it fails with the connection error when they are
 {
   "plugin_name": "json",
   "format": "json",
-  "config": {},
+  "config": {"compression": true, "compression_algo": "gzip", "output_path": "weekly"},
   "filters": {
     "device_ids": [1, 2, 3],
     "device_types": ["SHSW-1"],
     "time_range": {"start": "...", "end": "..."}
   },
-  "output": {"type": "file", "path": "/exports/"},
-  "options": {
-    "compression": "gzip",
-    "include_metadata": true
-  }
+  "output": {"type": "file"},
+  "options": {}
 }
 ```
 
