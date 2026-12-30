@@ -21,6 +21,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/notification"
+	"github.com/ginsys/shelly-manager/internal/provisioning/named"
 )
 
 // backupFileOf writes what db holds to a backup file, as the backup plugin does.
@@ -139,11 +140,26 @@ func TestPutBack_ASetupNamesNothingByNumber(t *testing.T) {
 			asking := &ProvisioningSession{AskTemplateID: 3, StartedAt: time.Now(), LastActivityAt: time.Now()}
 			require.NoError(t, live.Create(asking).Error)
 			row := &ProvisioningSessionDevice{SessionID: session.ID, Network: "shelly1-123456", DeviceID: 5,
-				Chosen: `{"wifiPassword":"made-up-password"}`}
+				State: SessionSettingUp, TaskID: "task_typed", Chosen: `{"wifiPassword":"made-up-password"}`}
 			require.NoError(t, live.Create(row).Error)
+			require.NoError(t, live.Create(&ProvisioningSessionDevice{SessionID: session.ID, Network: "shelly1-654321",
+				State: SessionSettingUp, TaskID: "task_plain"}).Error)
+			underWay := func(id string) *ProvisioningTask {
+				task := &ProvisioningTask{TaskID: id, Type: named.TaskType, Status: "assigned",
+					Config:    map[string]interface{}{"password": "made-up-password"},
+					CreatedAt: time.Now(), UpdatedAt: time.Now()}
+				require.NoError(t, live.Create(task).Error)
+				return task
+			}
+			typedTask, plainTask := underWay("task_typed"), underWay("task_plain")
 
 			require.NoError(t, PutBack(context.Background(), live, file))
 
+			require.NoError(t, live.First(typedTask, typedTask.ID).Error)
+			assert.Equal(t, "failed", typedTask.Status, "a setup with typed values writes no more")
+			assert.NotEqual(t, "made-up-password", typedTask.Config["password"])
+			require.NoError(t, live.First(plainTask, plainTask.ID).Error)
+			assert.Equal(t, "assigned", plainTask.Status)
 			require.NoError(t, live.First(session, session.ID).Error)
 			require.NoError(t, live.First(row, row.ID).Error)
 			assert.Zero(t, session.TemplateID)

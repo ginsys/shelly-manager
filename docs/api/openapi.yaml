@@ -6324,8 +6324,9 @@ paths:
       tags: [Provisioning]
       summary: Set up a device of a session that asks with other values for it
       description: >-
-        For a device that is asking or skipped. What is left out is as in the template of the session. The values
-        are for this one device and no answer returns them.
+        For a device that is asking or skipped. What is left out is as in the template: the chosen one, else the
+        session's. The values are for this one device; no answer about the session returns a typed password.
+        A field that is not listed here is refused.
       operationId: setUpSessionDeviceWith
       security:
         - BearerAuth: []
