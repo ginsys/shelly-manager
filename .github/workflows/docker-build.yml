@@ -38,6 +38,8 @@ env:
 jobs:
   filter-changes:
     name: Check relevant file changes
+    # A Test run starts the image build only for pushes to main of this repository.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
     # packages: read: the last-build lookup below reads the package versions.
     permissions:
