@@ -852,16 +852,7 @@ func (h *Handler) GetDHCPReservations(w http.ResponseWriter, r *http.Request) {
 	// The router first: no read of the database stays open while the router takes its time.
 	rows, result, err := h.DHCPRouter.Reservations(r.Context())
 	if err != nil {
-		h.logger.WithFields(map[string]any{
-			"component": "router",
-			"result":    string(result),
-			"error":     err.Error(),
-		}).Warn("Could not read the reservations of the router")
-		code, message := apiresp.ErrCodeRouterReadFailed, "Could not read the router"
-		if result == dhcprouter.NoAnswer {
-			code, message = apiresp.ErrCodeRouterNoAnswer, "The router does not answer"
-		}
-		h.responseWriter().WriteError(w, r, http.StatusBadGateway, code, message, nil)
+		h.writeRouterFailure(w, r, result, err)
 		return
 	}
 	devices, err := h.DB.GetDevices()
