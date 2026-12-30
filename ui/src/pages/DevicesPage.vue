@@ -100,6 +100,8 @@
       <router-link v-if="store.notSentItems.length || store.driftedItems.length" to="/devices/differences" class="rowlink">Show which settings differ</router-link>
     </div>
 
+    <p v-if="routerTrouble" class="router-trouble" data-testid="router-trouble">{{ routerTrouble }}</p>
+
     <div class="card" data-testid="device-list">
       <!-- A refresh keeps the rows on screen until the new answer lands; only a page with nothing yet says Loading. -->
       <div v-if="store.loading && store.items.length === 0" class="state" data-testid="loading-state">Loading...</div>
@@ -192,7 +194,10 @@
             <td v-if="store.visibleColumns.last_seen">{{ formatDate(d.last_seen) }}</td>
             <td v-if="store.visibleColumns.firmware" class="mono small">{{ d.firmware || '-' }}</td>
             <td v-if="routerSetUp && store.visibleColumns.reservation" data-testid="device-reservation">
-              <div v-for="line in reservationLines(reservations, d.id)" :key="line">{{ line }}</div>
+              <template v-if="routerTrouble">-</template>
+              <template v-else>
+                <div v-for="line in reservationLines(reservations, d.id)" :key="line">{{ line }}</div>
+              </template>
             </td>
             <td v-if="store.visibleColumns.actions">
               <div class="actions">
@@ -293,7 +298,10 @@ const columnOptions = [
 // server has a router.
 const { reservations, loadReservations } = useReservations()
 watch(() => store.items, () => void loadReservations())
-const routerSetUp = computed(() => !['pending', 'not_set_up'].includes(reservations.value.state))
+const routerSetUp = computed(() => ['read', 'no_answer', 'failed'].includes(reservations.value.state))
+// A router that could not be read is said once, above the list, and not in every row.
+const routerTrouble = computed(() =>
+  ['no_answer', 'failed', 'unknown'].includes(reservations.value.state) ? reservationLines(reservations.value, 0)[0] : '')
 const offeredColumns = computed(() => columnOptions.filter((c) => c.key !== 'reservation' || routerSetUp.value))
 
 const sortableColumns = [
@@ -502,6 +510,7 @@ async function handleControl(id: number, action: string) {
 .nowrap { white-space: nowrap; }
 .state { padding: 16px; text-align: center; color: #64748b; }
 .state.error { color: #b91c1c; }
+.router-trouble { margin: 0 0 8px; color: #b91c1c; }
 .table { width: 100%; border-collapse: collapse; }
 .table.busy { opacity: 0.6; }
 .table th, .table td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #f1f5f9; }

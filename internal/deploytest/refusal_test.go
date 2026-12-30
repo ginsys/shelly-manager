@@ -53,6 +53,10 @@ func TestRefusals(t *testing.T) {
 		{minimal(with("settings", map[string]any{"router": map[string]any{"api_key": "x"}})), "settings.router.api_key: unknown parameter"},
 		{minimal(with("settings", map[string]any{"router": map[string]any{"ca_file": "/x"}})), "settings.router.ca_file: unknown parameter"},
 		{minimal(with("settings", map[string]any{"router": map[string]any{"url": 1}})), "settings.router.url: must be text"},
+		// nothing that could hold a password reaches the settings file
+		{minimal(with("routerSecret", "router"), with("settings", routerAt("https://user:pw@router.example.test"))), "settings.router.url: must be https://host or https://host:port"},
+		{minimal(with("routerSecret", "router"), with("settings", routerAt("https://router.example.test/?key=k"))), "settings.router.url: must be https://host or https://host:port"},
+		{minimal(with("routerSecret", "router"), with("settings", routerAt("http://router.example.test"))), "settings.router.url: must be https://host or https://host:port"},
 
 		// misspelled names, at each level
 		{minimal(with("replicass", 2)), "replicass: unknown parameter"},
@@ -305,6 +309,13 @@ func routerSettings(leftOut string) map[string]any {
 	router := map[string]any{"url": "https://router.example.test", "network": "192.0.2.0/24", "range_start": "192.0.2.10", "range_end": "192.0.2.20"}
 	delete(router, leftOut)
 	return map[string]any{"router": router}
+}
+
+// routerAt are the router's settings with another address of the router.
+func routerAt(url string) map[string]any {
+	settings := routerSettings("")
+	settings["router"].(map[string]any)["url"] = url
+	return settings
 }
 
 // nested is the value at the end of a chain of one-key maps.

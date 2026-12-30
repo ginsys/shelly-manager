@@ -153,7 +153,8 @@ func New(s config.RouterConfig) (*Client, error) {
 }
 
 type subnetRow struct {
-	UUID   string `json:"uuid"`
+	// UUID is a text; any other value of it must not hide the row's pools.
+	UUID   any    `json:"uuid"`
 	Subnet string `json:"subnet"`
 	// Pools is a text with one pool a line, each "first-last" or a network.
 	Pools json.RawMessage `json:"pools"`
@@ -220,7 +221,7 @@ type Reservation struct {
 }
 
 // Reservations reads the reservations of the set network, in the router's order. A row without a
-// hardware address or an IPv4 address is none. The result is OK where there is no error.
+// hardware address or an address in that network is none. The result is OK where there is no error.
 func (c *Client) Reservations(ctx context.Context) ([]Reservation, Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
@@ -232,10 +233,11 @@ func (c *Client) Reservations(ctx context.Context) ([]Reservation, Result, error
 	ours := map[string]bool{}
 	for _, row := range c.setSubnets(subnets) {
 		// Without its id no reservation can be told to belong to it.
-		if row.UUID == "" {
+		id, _ := row.UUID.(string)
+		if id == "" {
 			return nil, Unreadable, errors.New("the router names no id of the set network")
 		}
-		ours[row.UUID] = true
+		ours[id] = true
 	}
 	if len(ours) == 0 {
 		return nil, NoNetwork, errNoNetwork
@@ -246,6 +248,7 @@ func (c *Client) Reservations(ctx context.Context) ([]Reservation, Result, error
 		return nil, result, err
 	}
 	var reservations []Reservation
+	readable := 0
 	for _, raw := range rows {
 		var row struct {
 			// Subnet is the id of the subnet.
@@ -254,12 +257,21 @@ func (c *Client) Reservations(ctx context.Context) ([]Reservation, Result, error
 			IP       string `json:"ip_address"`
 			Hostname string `json:"hostname"`
 		}
-		if json.Unmarshal(raw, &row) != nil || !ours[row.Subnet] || row.MAC == "" {
+		if json.Unmarshal(raw, &row) != nil {
 			continue
 		}
-		if ip, err := netip.ParseAddr(row.IP); err == nil && ip.Is4() {
+		readable++
+		// A text that is no hardware address must not match a device that carries the same text.
+		if _, err := net.ParseMAC(row.MAC); err != nil || !ours[row.Subnet] {
+			continue
+		}
+		if ip, err := netip.ParseAddr(row.IP); err == nil && c.network.Contains(ip) {
 			reservations = append(reservations, Reservation{MAC: row.MAC, IP: ip, Hostname: row.Hostname})
 		}
+	}
+	// Rows of which none can be read are no empty list.
+	if len(rows) > 0 && readable == 0 {
+		return nil, Unreadable, errors.New("no reservation of the router can be read")
 	}
 	return reservations, OK, nil
 }

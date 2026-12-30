@@ -70,7 +70,10 @@
             <dd class="mono">{{ d.mac || '-' }}</dd>
             <dt>Reservation</dt>
             <dd data-testid="reservation">
-              <div v-for="line in reservationLines(reservations, d.id)" :key="line">{{ line }}</div>
+              <template v-if="!d.id">-</template>
+              <template v-else>
+                <div v-for="line in reservationLines(reservations, d.id)" :key="line">{{ line }}</div>
+              </template>
             </dd>
           </dl>
         </div>

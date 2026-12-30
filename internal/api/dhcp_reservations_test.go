@@ -69,6 +69,7 @@ func TestDHCPReservationsOfTheDevices(t *testing.T) {
 		{"020000000005", "plug.example.test", "p"}, // added by name; the router has no host name
 		{"020000000006", "192.0.2.16", "six"},      // no reservation
 		{"020000000007", "192.0.2.17:80", ""},      // another address, the device's with a port
+		{"020000000008", "[2001:db8::8]:80", ""},   // reached over IPv6: nothing to compare with
 	}
 	for _, device := range devices {
 		d := &database.Device{MAC: device.mac, IP: device.ip, Name: device.mac}
@@ -86,6 +87,7 @@ func TestDHCPReservationsOfTheDevices(t *testing.T) {
 			row("02:00:00:00:00:04", "192.0.2.14", "plug-four"),
 			row("02:00:00:00:00:05", "192.0.2.15", ""),
 			row("02:00:00:00:00:07", "192.0.2.18", ""),
+			row("02:00:00:00:00:08", "192.0.2.20", ""),
 			// A second row for the first device: the router's first one is shown.
 			row("02:00:00:00:00:01", "192.0.2.41", "again"),
 			row("02:00:00:00:00:09", "192.0.2.19", "no-device"),
@@ -100,7 +102,8 @@ func TestDHCPReservationsOfTheDevices(t *testing.T) {
 		{"device_id":3,"ip":"192.0.2.13","hostname":"plug-three","address_differs":false,"hostname_differs":true},
 		{"device_id":4,"ip":"192.0.2.14","hostname":"plug-four","address_differs":false,"hostname_differs":false},
 		{"device_id":5,"ip":"192.0.2.15","hostname":"","address_differs":false,"hostname_differs":false},
-		{"device_id":7,"ip":"192.0.2.18","hostname":"","address_differs":true,"hostname_differs":false}
+		{"device_id":7,"ip":"192.0.2.18","hostname":"","address_differs":true,"hostname_differs":false},
+		{"device_id":8,"ip":"192.0.2.20","hostname":"","address_differs":false,"hostname_differs":false}
 	]}`, string(decodeEnvelope(t, w).Data))
 }
 

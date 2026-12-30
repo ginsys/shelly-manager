@@ -100,6 +100,12 @@ describe('the reservation on the page of a device', () => {
     expect(await shown()).toBe(text)
     expect(asked()).toBe(1)
   })
+
+  it('says nothing about a device whose record could not be read', async () => {
+    vi.mocked(getDevice).mockRejectedValue(new Error('gone'))
+    reservations = { configured: true, reservations: [reserved(1)] }
+    expect((await open(DevicePage, '/devices/:id')).get('[data-testid="reservation"]').text()).toBe('-')
+  })
 })
 
 describe('the reservation in the device list', () => {
@@ -128,9 +134,29 @@ describe('the reservation in the device list', () => {
     expect(wrapper.text()).not.toContain('Reservation')
   })
 
-  it('says so where the router does not answer, and never that there is no reservation', async () => {
-    reservations = 'ROUTER_NO_ANSWER'
-    const { rows } = await cells()
-    expect(rows).toEqual(['The router does not answer', 'The router does not answer'])
+  it.each([
+    ['ROUTER_NO_ANSWER', 'The router does not answer'],
+    ['ROUTER_READ_FAILED', 'Could not read the router. See Test under Admin.'],
+  ])('says it once above the list after %s, and never that there is no reservation', async (code, text) => {
+    reservations = code
+    const { wrapper } = await cells()
+    expect(wrapper.get('[data-testid="router-trouble"]').text()).toBe(text)
+    expect(wrapper.text().split(text)).toHaveLength(2)
+    expect(wrapper.findAll('[data-testid="device-reservation"]').map((cell) => cell.text())).toEqual(['-', '-'])
+  })
+
+  // Nothing says then that a router is set up.
+  it('has no column, and no word of a router, where the manager gives no answer about it', async () => {
+    reservations = 'INTERNAL_ERROR'
+    const { wrapper } = await cells()
+    expect(wrapper.get('[data-testid="router-trouble"]').text()).toBe('Could not read the reservations.')
+    expect(wrapper.find('[data-testid="device-reservation"]').exists()).toBe(false)
+    expect(wrapper.find('[data-column="reservation"]').exists()).toBe(false)
+  })
+
+  it('has nothing above the list where the router was read', async () => {
+    reservations = { configured: true, reservations: [] }
+    const { wrapper } = await cells()
+    expect(wrapper.find('[data-testid="router-trouble"]').exists()).toBe(false)
   })
 })

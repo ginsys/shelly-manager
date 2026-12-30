@@ -672,8 +672,8 @@ All API responses follow this envelope:
 | `CONFIGURATION_ERROR` | 400 | Config operation failed |
 | `TEMPLATE_ERROR` | 400 | Template processing error |
 | `EXTERNAL_SERVICE_ERROR` | 502 | A device rejected the login the manager sent, or asks a request that sends none for one, on a route that talks to the device (a login asked on the identity read is a `409` on control, and on the other routes where the device has a login, stored or configured): the four live reads (`/devices/{id}/status`, `/energy`, `/config/current` and `/config/current/normalized`), apply and verify (`/devices/{id}/config/new/apply` and `/config/new/verify`), control (`/devices/{id}/control`), and the drift check and drift report of one device (`/devices/{id}/config/drift` and `/drift-report`). Store the right login with `PUT /devices/{id}/config/auth`. |
-| `ROUTER_NO_ANSWER` | 502 | The [router](../guides/router.md) of the settings did not answer `GET /dhcp/reservations` |
-| `ROUTER_READ_FAILED` | 502 | The router answered and its reservations could not be read; the Test on the Router card says why |
+| `ROUTER_NO_ANSWER` | 502 | `GET /dhcp/reservations`: the [router](../guides/router.md) of the settings did not answer the server |
+| `ROUTER_READ_FAILED` | 502 | `GET /dhcp/reservations`: the router answered and its reservations could not be read; the server's log and the Test on the Router card say more |
 
 `PUT /devices/{id}/config/auth` takes `{"username", "password"}`. A username with an empty password returns 400 `VALIDATION_FAILED`. An empty username turns device auth off.
 

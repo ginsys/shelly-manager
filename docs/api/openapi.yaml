@@ -6659,7 +6659,8 @@ paths:
         '200':
           description: >-
             The devices that the router reserves an address for, matched by hardware address. A device that
-            is not listed has no reservation. With no router in the settings, `configured` is false.
+            is not listed has no IPv4 reservation under its hardware address in the set network. With no
+            router in the settings, `configured` is false.
           content:
             application/json:
               schema:
