@@ -3,8 +3,10 @@ package version
 import (
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // TestDockerBuildTakesTestRunsOfPushesHere pins that a Test run starts the image build only for
@@ -15,22 +17,23 @@ func TestDockerBuildTakesTestRunsOfPushesHere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "    if: ${{ github.event_name != 'workflow_run' || " +
+	var workflow struct {
+		Jobs map[string]struct {
+			If    string   `yaml:"if"`
+			Needs []string `yaml:"needs"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	const want = "${{ github.event_name != 'workflow_run' || " +
 		"github.event.workflow_run.event == 'push' && " +
 		"github.event.workflow_run.head_repository.full_name == github.repository }}"
 	// The condition sits on the first job; the build job needs that job, so it is skipped with it.
-	first, build, found := strings.Cut(string(raw), "\n  build-and-push:\n")
-	if !found {
-		t.Fatal("no build-and-push job")
+	if got := workflow.Jobs["filter-changes"].If; got != want {
+		t.Errorf("the condition of filter-changes is %q, want %q", got, want)
 	}
-	_, first, found = strings.Cut(first, "\n  filter-changes:\n")
-	if !found {
-		t.Fatal("no filter-changes job")
-	}
-	if !strings.Contains(first, "\n"+want+"\n") {
-		t.Errorf("filter-changes lacks the line %q", want)
-	}
-	if !strings.Contains(build, "\n    needs: [filter-changes]\n") {
+	if !slices.Contains(workflow.Jobs["build-and-push"].Needs, "filter-changes") {
 		t.Error("build-and-push no longer needs filter-changes")
 	}
 }
