@@ -357,6 +357,7 @@ func startServer() {
 		apiHandler.SetManagedDeployment(cfg.Security.ManagedDeployment)
 		apiHandler.SetNoAdminAuth(cfg.Security.AdminAuth == config.AdminAuthNone)
 		apiHandler.SetAgentPort(cfg.Server.AgentPort)
+		apiHandler.SetConfiguration(cfg)
 	}
 	// The status route reports this, so the UI can say a stored schedule is not running here.
 	apiHandler.SetDriftSchedulerEnabled(cfg != nil && cfg.Drift.SchedulerEnabled)

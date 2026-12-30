@@ -23,25 +23,31 @@ func NewEnvProvider() *EnvProvider { return &EnvProvider{} }
 // path: a typo in a mount path must not leave the key empty, which opens the guarded routes. A plain
 // value that wins is returned before the file is looked at, so it hides an unreadable file.
 func (p *EnvProvider) Get(key string) (string, bool, error) {
+	v, from, err := lookup(key)
+	return v, from != "", err
+}
+
+// lookup is Get with the name of the variable that gave the value: key, key_FILE, or "" for none.
+func lookup(key string) (value, from string, err error) {
 	// Direct value takes precedence
 	if v, ok := os.LookupEnv(key); ok && v != "" {
-		return v, true, nil
+		return v, key, nil
 	}
 	// "_FILE" indirection (Docker/K8s secrets convention)
 	if path, ok := os.LookupEnv(key + "_FILE"); ok && path != "" {
 		b, err := os.ReadFile(path)
 		if err != nil {
-			return "", false, fmt.Errorf("%s_FILE: %w", key, err)
+			return "", "", fmt.Errorf("%s_FILE: %w", key, err)
 		}
 		// Trim the trailing newlines commonly present in secret files
 		s := string(b)
 		s = strings.TrimRight(s, "\n")
 		if s == "" {
-			return "", false, nil
+			return "", "", nil
 		}
-		return s, true, nil
+		return s, key + "_FILE", nil
 	}
-	return "", false, nil
+	return "", "", nil
 }
 
 // Helper: GetEnvOrFile fetches a secret using the common convention.

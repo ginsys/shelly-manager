@@ -40,6 +40,7 @@
     >{{ message }}</p>
     </template>
     <RouterCard />
+    <ConfigurationCard :reload="rotations" />
   </main>
 </template>
 
@@ -49,7 +50,10 @@ import { rotateAdminKey } from '@/api/admin'
 import { noAdminKey } from '@/api/serverAuth'
 import { errorEnvelopeDetails, errorEnvelopeMessage } from '@/api/errorBody'
 import RouterCard from '../components/RouterCard.vue'
+import ConfigurationCard from '../components/ConfigurationCard.vue'
 
+// The configuration card reads again after a rotation: it says that the key was changed here.
+const rotations = ref(0)
 const newKey = ref('')
 const repeatKey = ref('')
 const loading = ref(false)
@@ -72,6 +76,7 @@ async function onRotate() {
   message.value = ''
   try {
     await rotateAdminKey(newKey.value)
+    rotations.value++
     ok.value = true
     message.value = 'Admin key rotated. This browser now uses the new key.'
     newKey.value = ''

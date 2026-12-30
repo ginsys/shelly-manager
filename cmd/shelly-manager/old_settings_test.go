@@ -202,7 +202,8 @@ func TestRemovedSettingsAreIgnored(t *testing.T) {
 		name, value, _ := strings.Cut(v, "=")
 		t.Setenv(name, value)
 	}
-	assert.Equal(t, want, load(old))
+	// The settings only: each config also notes the path of its own file.
+	assert.EqualExportedValues(t, want, load(old))
 
 	cmd, output := child(t, oldEnvironment(), "--config", old, "server")
 	startAndStop(t, cmd, output, addr)

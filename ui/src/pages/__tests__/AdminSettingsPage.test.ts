@@ -1,12 +1,16 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import AdminSettingsPage from '../AdminSettingsPage.vue'
-import { rotateAdminKey } from '@/api/admin'
+import { getConfiguration, rotateAdminKey } from '@/api/admin'
 import { noAdminKey } from '@/api/serverAuth'
 
-vi.mock('@/api/admin', () => ({ rotateAdminKey: vi.fn() }))
+vi.mock('@/api/admin', () => ({
+  rotateAdminKey: vi.fn(),
+  getConfiguration: vi.fn(() => Promise.resolve({ settings_file: '', settings: [] }))
+}))
 
 const rotate = vi.mocked(rotateAdminKey)
+const configuration = vi.mocked(getConfiguration)
 
 const byId = (w: ReturnType<typeof mount>, id: string) => w.find(`[data-testid="${id}"]`)
 
@@ -123,6 +127,17 @@ describe('AdminSettingsPage', () => {
     expect((byId(w, 'admin-new-key-confirm').element as HTMLInputElement).value).toBe('')
     expect(byId(w, 'admin-rotate-message').text()).toMatch(/rotated/i)
     expect(byId(w, 'admin-rotate-message').text()).toMatch(/this browser/i)
+  })
+
+  it('reads the configuration again after a rotation', async () => {
+    rotate.mockResolvedValue(true)
+    const w = mount(AdminSettingsPage)
+    await flushPromises()
+    configuration.mockClear()
+    await fill(w, 'abc', 'abc')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(configuration).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the fields and shows the error when the rotation fails', async () => {

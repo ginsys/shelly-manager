@@ -33,49 +33,68 @@ func ApplyToConfig(cfg *config.Config) error {
 	}
 
 	for _, s := range []struct {
-		target *string
-		key    string
+		target  *string
+		key     string
+		setting string
 	}{
-		{&cfg.Notifications.Email.SMTPPassword, "SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD"},
-		{&cfg.Security.AdminAPIKey, "SHELLY_SECURITY_ADMIN_API_KEY"},
-		{&cfg.Security.AgentAPIKey, "SHELLY_SECURITY_AGENT_API_KEY"},
-		{&cfg.API.Key, "SHELLY_API_KEY"},
-		{&cfg.Provisioning.AgentSeed, "SHELLY_PROVISIONING_AGENT_SEED"},
-		{&cfg.Router.APIKey, "SHELLY_ROUTER_API_KEY"},
-		{&cfg.Router.APISecret, "SHELLY_ROUTER_API_SECRET"},
+		{&cfg.Notifications.Email.SMTPPassword, "SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD", "notifications.email.smtp_password"},
+		{&cfg.Security.AdminAPIKey, "SHELLY_SECURITY_ADMIN_API_KEY", "security.admin_api_key"},
+		{&cfg.Security.AgentAPIKey, "SHELLY_SECURITY_AGENT_API_KEY", "security.agent_api_key"},
+		{&cfg.API.Key, "SHELLY_API_KEY", "api.key"},
+		{&cfg.Provisioning.AgentSeed, "SHELLY_PROVISIONING_AGENT_SEED", "provisioning.agent_seed"},
+		{&cfg.Router.APIKey, "SHELLY_ROUTER_API_KEY", "router.api_key"},
+		{&cfg.Router.APISecret, "SHELLY_ROUTER_API_SECRET", "router.api_secret"},
 	} {
-		v, err := OverrideIfPresent(*s.target, s.key)
+		v, from, err := lookup(s.key)
 		if err != nil {
 			return err
 		}
-		*s.target = v
+		if from != "" {
+			*s.target = v
+			record(cfg, s.setting, s.key, from)
+		}
 	}
-	return applyMetricsKey(&cfg.Security.MetricsAPIKey, "SHELLY_SECURITY_METRICS_API_KEY")
+	from, err := applyMetricsKey(&cfg.Security.MetricsAPIKey, "SHELLY_SECURITY_METRICS_API_KEY")
+	if from != "" {
+		record(cfg, "security.metrics_api_key", "SHELLY_SECURITY_METRICS_API_KEY", from)
+	}
+	return err
+}
+
+// record notes on the config which variable gave a secret: envKey itself or its _FILE form.
+func record(cfg *config.Config, setting, envKey, from string) {
+	kind := config.FromVariable
+	if from != envKey {
+		kind = config.FromSecretFile
+	}
+	cfg.SetOrigin(setting, config.Origin{Kind: kind, Variable: from})
 }
 
 // applyMetricsKey resolves the metrics key from its variable or its file. Unlike Get, it does not read a
 // file of blanks or line ends as not set, which could leave the address open: the content is kept, over a
 // key from the config file too, and config.ValidateManagedDeployment refuses it. The file is read once, so
-// that a change under the reader cannot split the decision. An empty file is no key.
-func applyMetricsKey(target *string, envKey string) error {
+// that a change under the reader cannot split the decision. An empty file is no key. from is the variable
+// that gave the key, or "".
+func applyMetricsKey(target *string, envKey string) (from string, err error) {
 	if v := os.Getenv(envKey); v != "" {
 		*target = v
-		return nil
+		return envKey, nil
 	}
 	path := os.Getenv(envKey + "_FILE")
 	if path == "" {
-		return nil
+		return "", nil
 	}
 	content, err := os.ReadFile(path) // #nosec G304 -- the operator names the file
 	if err != nil {
-		return fmt.Errorf("%s_FILE: %w", envKey, err)
+		return "", fmt.Errorf("%s_FILE: %w", envKey, err)
 	}
 	key := strings.TrimRight(string(content), "\n") // as Get trims a key file
 	if strings.TrimSpace(key) == "" {
 		key = string(content)
 	}
-	if key != "" {
-		*target = key
+	if key == "" {
+		return "", nil
 	}
-	return nil
+	*target = key
+	return envKey + "_FILE", nil
 }
