@@ -1907,8 +1907,9 @@ paths:
         own value in place of what is set, the value is that one and its origin "default". The connection
         limits and the log words are the ones given to the database and the log. A secret is only
         "set" or "not set". Of a database connection text only the host, port and database name are
-        sent (for SQLite the file), and of a router address only the scheme, host and port. The
-        settings only the Wi-Fi agent reads are left out. It changes nothing.
+        sent (for SQLite a plain path or ":memory:", any other text is "set, not shown"), and of a router
+        address only the scheme, host and port. The settings only the Wi-Fi agent reads are left out. It
+        changes nothing.
       operationId: getConfiguration
       security:
         - BearerAuth: []

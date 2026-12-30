@@ -14,16 +14,19 @@ func TestAddress(t *testing.T) {
 		{"postgresql", "postgres:///shelly?host=/home/MARKER/run", "local socket, port 5432, database shelly", true},
 		// With a list of hosts the text does not say which one answers, and a mistyped password can stand in it.
 		{"postgresql", "postgresql://app@192.0.2.30/shelly?host=/MARKER-missing,192.0.2.30", "", false},
-		{"sqlite", "data/shelly.db?_auth_pass=MARKER", "data/shelly.db", true},
-		// The text of another database, left without its provider, is a file name to SQLite.
+		// The text of another database, left without its provider, is a file name to SQLite: only a plain path is shown.
 		{"sqlite", "postgres://made-up:MARKER@192.0.2.20/shelly", "", false},
 		{"sqlite", "postgres://made-up:MARKER?MARKER@192.0.2.20/shelly", "", false},
 		{"sqlite", "host=192.0.2.20 password=MARKER", "", false},
-		// The same with its "@host" missing: only the colon tells it from a file name.
 		{"sqlite", "postgres://made-up:MARKER", "", false},
 		{"sqlite", "made-up:MARKER", "", false},
-		{"sqlite", "file:/data/shelly.db", "file:/data/shelly.db", true},
+		{"sqlite", "file:MARKER", "", false},
+		{"sqlite", "MARKER?tag:MARKER", "", false},
+		{"sqlite", "data/shelly.db?_auth_pass=MARKER", "", false},
+		{"sqlite", "file:/data/shelly.db", "", false},
 		{"sqlite", "data/shelly.db", "data/shelly.db", true},
+		{"sqlite3", "/var/lib/My Data/shelly_1-a.db", "/var/lib/My Data/shelly_1-a.db", true},
+		{"sqlite", ":memory:", ":memory:", true},
 		{"mysql", "made-up:MARKER@unix(run/MARKER.sock)/shelly", "local socket, database shelly", true},
 		{"postgresql", "postgres://made-up:MARKER@192.0.2.20:port/shelly", "", false},
 		{"mysql", "MARKER", "", false},
