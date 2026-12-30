@@ -83,8 +83,7 @@ describe('TemplatesPage is busy while a save or a refresh is pending', () => {
   const rowButton = (wrapper: ReturnType<typeof mountPage>, label: string) =>
     wrapper.findAll('.action-btn').find(b => b.text() === label)
 
-  // The sequence of the issue: Save (the PUT is pending), Cancel, change the scope filter, and let
-  // the filter's GET finish. The save is still pending.
+  // The sequence of the issue: Save (the PUT is pending), Cancel, change the filter. The save is still pending.
   async function pendingSave() {
     vi.mocked(listTemplates).mockResolvedValue([tpl100 as any])
     const save = deferred<any>()
@@ -95,10 +94,7 @@ describe('TemplatesPage is busy while a save or a refresh is pending', () => {
     await flushPromises()
     await wrapper.find('[data-testid="save-template"]').trigger('click')
     await wrapper.findAll('.modal-actions .btn').find(b => b.text() === 'Cancel')!.trigger('click')
-    const filterGet = deferred<any[]>()
-    vi.mocked(listTemplates).mockReturnValueOnce(filterGet.promise)
-    await wrapper.find('.filters select').setValue('global')
-    filterGet.resolve([tpl100])
+    await wrapper.find('.filters select').setValue('*')
     await flushPromises()
     return { wrapper, save }
   }
@@ -119,11 +115,10 @@ describe('TemplatesPage is busy while a save or a refresh is pending', () => {
     check()
   })
 
-  it('the scope filter starts no request while the save is pending', async () => {
-    const { wrapper } = await pendingSave()
+  it('the filter starts no request while the save is pending', async () => {
+    await pendingSave()
     // The initial load, and nothing from the filter change.
     expect(vi.mocked(listTemplates)).toHaveBeenCalledTimes(1)
-    expect(wrapper.find('.filters select').attributes('disabled')).toBeDefined()
   })
 
   it('every action is back when the save and its refresh have finished', async () => {
@@ -133,7 +128,6 @@ describe('TemplatesPage is busy while a save or a refresh is pending', () => {
     expect(rowButton(wrapper, 'Edit')!.attributes('disabled')).toBeUndefined()
     expect(rowButton(wrapper, 'Delete')!.attributes('disabled')).toBeUndefined()
     expect(wrapper.find('.toolbar .btn.primary').attributes('disabled')).toBeUndefined()
-    expect(wrapper.find('.filters select').attributes('disabled')).toBeUndefined()
   })
 })
 

@@ -22,6 +22,7 @@ vi.mock('@/api/templates', async (importOriginal) => {
     deleteTemplate: vi.fn(),
     getTemplateFit: vi.fn(),
     assignTemplateToDevice: vi.fn(),
+    listDeviceTypes: vi.fn(),
   }
 })
 
@@ -33,6 +34,7 @@ import {
   TemplateSaveError,
   assignTemplateToDevice,
   getTemplateFit,
+  listDeviceTypes,
 } from '@/api/templates'
 import { dismissNotice, notice } from '@/composables/useNotice'
 import TemplateDetailPage from '../TemplateDetailPage.vue'
@@ -470,6 +472,48 @@ describe('TemplateDetailPage outcomes of its actions', () => {
     await flushPromises()
 
     expect(notice.value).toBeNull()
+    wrapper.unmount()
+  })
+
+  // ginsys/shelly-manager#1203: the page says which devices can take a template, never the stored value.
+  const which = (wrapper: ReturnType<typeof mountPage>) => wrapper.get('[data-testid="which-devices"]').text()
+  const oneModel = { ...stored, scope: 'device_type', device_type: 'SHPLG-S' }
+
+  async function shown(template: Record<string, unknown>) {
+    vi.mocked(getTemplate).mockResolvedValue(template as any)
+    vi.mocked(getTemplateFit).mockResolvedValue([])
+    const wrapper = mountPage()
+    await flushPromises()
+    return wrapper
+  }
+
+  it('shows a stored group template as All models and saves it without a scope', async () => {
+    vi.mocked(updateTemplate).mockResolvedValue({ template: stored, affected_devices: 0 } as any)
+    const wrapper = await shown({ ...stored, scope: 'group' })
+    expect(which(wrapper)).toBe('Which devices can take it: All models')
+    // No word boundaries: the text of neighbouring elements is joined without a space. The device list of the
+    // page has its own words and is not one of the places.
+    expect(wrapper.find('.content').text()).not.toMatch(/device_type|global|group|scope/i)
+    await toolbarButton(wrapper, 'Edit').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="save-template"]').trigger('click')
+    await flushPromises()
+    expect(updateTemplate).toHaveBeenCalledWith(1, { name: 'plugs', description: '' })
+    wrapper.unmount()
+  })
+
+  it('names the model of a one-model template', async () => {
+    vi.mocked(listDeviceTypes).mockResolvedValue([{ device_type: 'SHPLG-S', name: 'Shelly Plug S', generation: 1 }])
+    const wrapper = await shown(oneModel)
+    expect(which(wrapper)).toBe('Which devices can take it: Shelly Plug S')
+    expect(wrapper.find('.content').text()).not.toMatch(/device_type|scope/i)
+    wrapper.unmount()
+  })
+
+  it('shows the code of the model when the model names cannot be read', async () => {
+    vi.mocked(listDeviceTypes).mockRejectedValue(new Error('down'))
+    const wrapper = await shown(oneModel)
+    expect(which(wrapper)).toBe('Which devices can take it: SHPLG-S')
     wrapper.unmount()
   })
 })

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
+import { defineComponent, h } from 'vue'
 import type { ConfigSchema } from '@/api/typedConfig'
 
 vi.mock('@/api/typedConfig', async (importOriginal) => {
@@ -116,7 +117,7 @@ describe('TemplatesPage template form', () => {
     await openCreate(wrapper)
     await wrapper.find('[data-testid="template-scope"]').setValue('device_type')
     const options = wrapper.findAll('[data-testid="template-device-type"] option').map((o) => o.text())
-    expect(options).toEqual(['Select a device type', 'Shelly Plug S (SHPLG-S)', 'Shelly 1 (SHSW-1)'])
+    expect(options).toEqual(['Select a model','Shelly Plug S (SHPLG-S)', 'Shelly 1 (SHSW-1)'])
   })
 
   it('creates a device_type template with the chosen code', async () => {
@@ -685,5 +686,132 @@ describe('TemplatesPage template form', () => {
     fail(new Error('server down'))
     await flushPromises()
     expect(notice.value?.message).toContain('server down')
+  })
+})
+
+// ginsys/shelly-manager#1203: the page says which devices can take a template, never the stored value.
+describe('TemplatesPage words for which devices can take a template', () => {
+  const template = (id: number, name: string, extra: Record<string, unknown>) => ({
+    id, name, description: '', created_at: '', updated_at: '', config: {}, ...extra,
+  })
+  const listed = [
+    template(1, 'everywhere', { scope: 'global' }),
+    template(2, 'older', { scope: 'group' }),
+    template(3, 'plugs', { scope: 'device_type', device_type: 'SHPLG-S', model_name: 'Shelly Plug S' }),
+    template(4, 'relays', { scope: 'device_type', device_type: 'SHSW-1', model_name: 'Shelly 1', no_settings: true }),
+  ]
+  // No word boundaries: the text of neighbouring elements is joined without a space.
+  const STORED_WORDS = /device_type|global|group|scope/i
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.mocked(getConfigSchema).mockReset().mockResolvedValue(schema)
+    vi.mocked(listTemplates).mockReset().mockResolvedValue(listed as any)
+    vi.mocked(listDeviceTypes).mockReset().mockResolvedValue([{ device_type: 'SHPLG-S', name: 'Shelly Plug S', generation: 1 }])
+    vi.mocked(updateTemplate).mockReset()
+  })
+
+  // The global test setup replaces every <a> with a plain object, so the stub for the router link renders a span.
+  const LinkStub = defineComponent({ setup: (_p, { slots }) => () => h('span', { class: 'name' }, slots.default?.()) })
+
+  async function mounted() {
+    const wrapper = mount(TemplatesPage, { global: { stubs: { RouterLink: LinkStub } } })
+    await flushPromises()
+    return wrapper
+  }
+
+  const names = (wrapper: Awaited<ReturnType<typeof mounted>>) =>
+    wrapper.findAll('tbody tr td:first-child .name').map((a) => a.text()).sort()
+  const filter = (wrapper: Awaited<ReturnType<typeof mounted>>) => wrapper.get('[data-testid="model-filter"]')
+  const options = (wrapper: Awaited<ReturnType<typeof mounted>>) =>
+    filter(wrapper).findAll('option').map((o) => o.text())
+
+  it('lists a stored group template under For all models', async () => {
+    const wrapper = await mounted()
+    await filter(wrapper).setValue('*')
+    expect(names(wrapper)).toEqual(['everywhere', 'older'])
+    // The list is filtered in the page: the server is not asked again.
+    expect(listTemplates).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers one filter entry per listed model, by name', async () => {
+    const wrapper = await mounted()
+    expect(options(wrapper)).toEqual(['All templates', 'For all models', 'For Shelly 1', 'For Shelly Plug S'])
+    await filter(wrapper).setValue('SHPLG-S')
+    expect(names(wrapper)).toEqual(['plugs'])
+  })
+
+  it('offers only its two fixed entries where no template is for one model', async () => {
+    vi.mocked(listTemplates).mockResolvedValue(listed.slice(0, 2) as any)
+    expect(options(await mounted())).toEqual(['All templates', 'For all models'])
+  })
+
+  it('shows the code of a model that has no name', async () => {
+    vi.mocked(listTemplates).mockResolvedValue([template(5, 'new', { scope: 'device_type', device_type: 'SHXX-9' })] as any)
+    expect(options(await mounted())).toEqual(['All templates', 'For all models', 'For SHXX-9'])
+  })
+
+  it('reads a chosen model that no listed template has as All templates', async () => {
+    const wrapper = await mounted()
+    await filter(wrapper).setValue('SHPLG-S')
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+    vi.mocked(deleteTemplate).mockReset().mockResolvedValue(undefined)
+    await wrapper.find('.action-btn.danger').trigger('click')
+    await flushPromises()
+    expect((filter(wrapper).element as HTMLSelectElement).value).toBe('')
+    expect(names(wrapper)).toEqual(['everywhere', 'older', 'relays'])
+  })
+
+  it('names the model beside the name only where Fits cannot', async () => {
+    const wrapper = await mounted()
+    const cell = (name: string) =>
+      wrapper.findAll('tbody tr td:first-child').find((td) => td.find('.name').text() === name)!.text()
+    expect(cell('relays')).toContain('Only Shelly 1')
+    expect(cell('plugs')).toBe('plugs')
+  })
+
+  it('asks which devices can take it, and for the model only after One model', async () => {
+    const wrapper = await mounted()
+    await openCreate(wrapper)
+    const question = wrapper.get('#template-scope')
+    expect(wrapper.get('label[for="template-scope"]').text()).toBe('Which devices can take it?')
+    expect(question.findAll('option').map((o) => o.text())).toEqual(['All models', 'One model'])
+    expect(wrapper.get('[data-testid="scope-hint"]').text())
+      .toBe('You choose the devices yourself after the save. This choice cannot be changed later.')
+    expect(wrapper.find('#template-model').exists()).toBe(false)
+    await question.setValue('device_type')
+    expect(wrapper.get('label[for="template-model"]').text()).toBe('Model *')
+    expect(wrapper.find('select#template-model').exists()).toBe(true)
+  })
+
+  it('shows a stored group template as All models and saves it without a scope', async () => {
+    vi.mocked(updateTemplate).mockResolvedValue({ template: listed[1] } as any)
+    const wrapper = await mounted()
+    await wrapper.findAll('.action-btn').filter((b) => b.text() === 'Edit')[1].trigger('click')
+    await flushPromises()
+    const question = wrapper.get('#template-scope').element as HTMLSelectElement
+    expect(question.selectedOptions[0].textContent?.trim()).toBe('All models')
+    expect(question.disabled).toBe(true)
+    expect(wrapper.find('[data-testid="scope-hint"]').exists()).toBe(false)
+    await wrapper.find('.modal .form-input[type="text"]').setValue('renamed')
+    await wrapper.find('[data-testid="save-template"]').trigger('click')
+    await flushPromises()
+    expect(updateTemplate).toHaveBeenCalledWith(2, { name: 'renamed', description: '' })
+  })
+
+  it('names the model of a saved one-model template in its form', async () => {
+    const wrapper = await mounted()
+    await wrapper.findAll('.action-btn').filter((b) => b.text() === 'Edit')[2].trigger('click')
+    await flushPromises()
+    expect((wrapper.get('#template-model').element as HTMLInputElement).value).toBe('Shelly Plug S')
+  })
+
+  it('shows no stored value or the word scope on the list or in the form', async () => {
+    const wrapper = await mounted()
+    expect(wrapper.text()).not.toMatch(STORED_WORDS)
+    await openCreate(wrapper)
+    await wrapper.get('#template-scope').setValue('device_type')
+    expect(wrapper.text()).not.toMatch(STORED_WORDS)
+    expect(wrapper.get('[data-testid="template-needs-type"]').text()).toBe('Pick the model to get its form.')
   })
 })

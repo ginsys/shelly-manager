@@ -27,7 +27,7 @@
       <p v-else-if="templatesFailed" class="error" role="alert">The templates could not be read. Load the page again.</p>
       <template v-else-if="templates && !templates.length">
         <p>
-          No template can be used yet. A session needs a template for all devices or a group that fits every device
+          No template can be used yet. A session needs a template for all models that fits every device
           and has a Wi-Fi name and password.
         </p>
         <router-link to="/templates" class="secondary-button">Open templates</router-link>

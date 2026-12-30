@@ -141,6 +141,7 @@ describe('before a session', () => {
     vi.mocked(listTemplates).mockResolvedValue([])
     const w = await show()
     expect(w.text()).toContain('No template can be used yet.')
+    expect(w.text()).toContain('A session needs a template for all models that fits every device')
     expect(w.find('router-link-stub').attributes('to')).toBe('/templates')
   })
 

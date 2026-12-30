@@ -274,7 +274,7 @@ that the settings were read, or why not:
 
 #### Settings a device cannot take
 
-In the form of a template for all devices or for a group, a setting that Apply can write on some model, but that not
+In the form of a template for all models, a setting that Apply can write on some model, but that not
 every device of yours can take, has a note, for example **Not on: Shelly i3 (1 device), 1 Shelly Plug S with older
 firmware**. A section or list a type lacks as a whole has the note once, under its header. **Which devices?** names
 the devices with the older firmware. The note blocks nothing. Apply can still refuse a value, or a setting on one
@@ -302,7 +302,7 @@ Shelly 1, the entry is not left out: it is refused, and nothing is written.
 
 #### Settings no device can take
 
-The form of a template for all devices or for a group shows a setting when at least one of your devices can take it,
+The form of a template for all models shows a setting when at least one of your devices can take it,
 by its type and firmware. **Also show settings none of your devices can take**, with their number, brings the others
 back. It is off each time the form opens. A setting the template holds always shows. With no device of a known type
 there is no such switch and nothing is left out for your devices. Saving keeps what the template holds.
@@ -321,13 +321,20 @@ The **Provisioning** page starts and stops a session that gives every new device
 template, and lists each device with its state. With **Ask before each device** on, a device gets it only after you
 press **Set up**, and **Change for this device** gives that one another name, template, Wi-Fi or login. Under **Devices set up lately** you name the devices that were set up. See [Set up new devices in the web page](wifi-agent.md#6-set-up-new-devices-in-the-web-page).
 
+#### Which devices can take a template
+
+A new template asks **Which devices can take it?**: **All models**, or **One model**, which then asks for the model.
+You choose the devices yourself after the save, on the page of the template. The answer cannot be changed later. The
+list of templates has a filter with **All templates**, **For all models** and one entry for each model that a listed
+template is made for.
+
 #### A base template for every new device
 
 The list of templates has the columns **Devices** and **Fits**. **Devices** says how many devices use the template,
 and a click on a count, **none** included, opens the page of the template at **Devices for this template**. It says
 **not known** in every row when the server cannot count them, for example because the stored list of templates of one
 device cannot be read; the server log then names that device. **Fits** says **No settings yet** for a template without a
-setting. Else it says **Only** with the name of the model for a template made for one model, and for any other template
+setting; where such a template is made for one model, **Only** with the model stands beside its name. Else **Fits** says **Only** with the name of the model for a template made for one model, and for any other template
 **Fits every device**, **Does not fit every device** or **Could not be checked**.
 
 The page of a template has a card **Every device**, unless the template is made for one model. It says
@@ -351,7 +358,7 @@ saved password, or switches the access point off and also gives a Wi-Fi name or 
 A later change to the marked template is saved as any other and keeps the mark. The card then says that it can no
 longer be the base template, and why. Deleting the template removes the mark.
 
-To make a base template that every new device can take, make a template for all devices or for a group with only
+To make a base template that every new device can take, make a template for all models with only
 settings such as these, and read its **Every device** card:
 
 - Wi-Fi: the network name and its password, with DHCP. Give the password with the name. A send that moves a device
@@ -616,8 +623,9 @@ reading.
   channels. A setting with no typed home, such as the Bluetooth, WebSocket or script settings, is not offered; the
   typed form names each such top-level key in its `conversion_info` warnings, and does not name a single setting
   inside a key it reads. The sections you can tick are still those that the device's schema lists.
-- Enter a name and a description. The scope is the model of the device's schema (`GET /config/schema?device_id=...`) when
-  the server lists it (`GET /config/device-types`); otherwise the template is for all devices. A refusal from the server shows its
+- Enter a name and a description. **Which devices can take it?** starts at **One model** with the model of the
+  device's schema (`GET /config/schema?device_id=...`) when the server lists it (`GET /config/device-types`);
+  otherwise the template is for all models. A refusal from the server shows its
   reason, and the field list when the server names fields. After a save, the dialog says **Template saved** and links to the new template; it goes nowhere by itself. If you leave the page while the save runs, a notice says whether it went through.
 
 #### Common settings
@@ -642,8 +650,9 @@ several devices and offers what they share as a template.
   has them but go into no template, with the reason. For second-generation devices the server cannot say that a type
   lacks a setting, so such a device is named as not holding it.
 - **Create template from these** opens the same dialog as above. A section that is only partly common is marked with
-  how many settings are left out, and is saved without them. The scope is the model when all compared devices have
-  one model that the server lists (`GET /config/device-types`), and all devices otherwise. Where all have one model
+  how many settings are left out, and is saved without them. **Which devices can take it?** starts at **One model**
+  when all compared devices have one model that the server lists (`GET /config/device-types`), and at **All models**
+  otherwise. Where all have one model
   and one generation, the dialog checks the settings against that form.
 - A second-generation import offers only the sections that the typed form reads (listed in the section above); its other top-level keys are not compared.
 
