@@ -344,6 +344,7 @@ func TestSession_NeedsTheAdminKey(t *testing.T) {
 		{http.MethodPost, sessionRoute + "/devices/1/look-again"},
 		{http.MethodPost, sessionRoute + "/devices/1/set-up"},
 		{http.MethodPost, sessionRoute + "/devices/1/skip"},
+		{http.MethodPost, sessionRoute + "/ask"},
 	} {
 		w := call(b.router, route.method, route.path, "", keyHeader("agent-secret"))
 		assert.Equal(t, http.StatusUnauthorized, w.Code, "%s %s: %s", route.method, route.path, w.Body.String())
