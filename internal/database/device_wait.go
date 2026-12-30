@@ -53,18 +53,18 @@ type DeviceWait struct {
 func PressDeviceWait(db *gorm.DB, deviceID uint, run string, send bool, now time.Time, length time.Duration) error {
 	wait := &DeviceWait{DeviceID: deviceID, RunID: run, Send: send,
 		StartedAt: now.UnixMilli(), StopsAt: now.Add(length).UnixMilli()}
+	// No statement's row count says what there was: MySQL with clientFoundRows counts a row for an
+	// insert that did nothing. Each one is a no-op where it does not apply.
 	err := provider.RepeatTransaction(db, func(tx *gorm.DB) error {
-		made := ownStatement(tx).Clauses(clause.OnConflict{DoNothing: true}).Create(wait)
-		if made.Error != nil || made.RowsAffected == 1 {
-			return provider.SealOperationError(made.Error)
+		err := ownStatement(tx).Clauses(clause.OnConflict{DoNothing: true}).Create(wait).Error
+		if err == nil {
+			err = ownStatement(tx).Model(&DeviceWait{}).
+				Where("device_id = ? AND ended_at > 0", deviceID).Select("*").Updates(wait).Error
 		}
-		replaced := ownStatement(tx).Model(&DeviceWait{}).
-			Where("device_id = ? AND ended_at > 0", deviceID).Select("*").Updates(wait)
-		if replaced.Error != nil || replaced.RowsAffected == 1 || !send {
-			return provider.SealOperationError(replaced.Error)
+		if err == nil && send {
+			err = ownStatement(tx).Model(&DeviceWait{}).Where("device_id = ?", deviceID).Update("send", true).Error
 		}
-		return provider.SealOperationError(ownStatement(tx).Model(&DeviceWait{}).
-			Where("device_id = ?", deviceID).Update("send", true).Error)
+		return provider.SealOperationError(err)
 	})
 	return provider.SealOperationError(err)
 }
@@ -87,8 +87,8 @@ func GetDeviceWait(db *gorm.DB, deviceID uint) (*DeviceWait, error) {
 }
 
 // HoldDeviceWait claims an open wait for owner for DeviceWaitHold, and reports whether owner holds
-// it. The check and the write are one statement, so two servers get one winner. A job that was left
-// unfinished is noted.
+// it. The check and the write are one statement, so two servers get one winner. wait then holds the
+// row as it is, not as the caller listed it. A job that was left unfinished is noted.
 func HoldDeviceWait(db *gorm.DB, wait *DeviceWait, owner string, now time.Time) (bool, error) {
 	until := now.Add(DeviceWaitHold).UnixMilli()
 	// Never the value that is stored: MySQL counts changed rows.
@@ -102,12 +102,16 @@ func HoldDeviceWait(db *gorm.DB, wait *DeviceWait, owner string, now time.Time) 
 	if result.Error != nil || result.RowsAffected != 1 {
 		return false, provider.SealOperationError(result.Error)
 	}
-	wait.Owner, wait.HeldUntil = owner, until
+	row, err := GetDeviceWait(db, wait.DeviceID)
+	if err != nil || row == nil {
+		return false, err
+	}
+	*wait = *row
 	if wait.JobAt == 0 {
 		return true, nil
 	}
 	wait.CutAt, wait.JobAt = wait.JobAt, 0
-	_, err := UpdateDeviceWait(db, wait, owner, map[string]any{"cut_at": wait.CutAt, "job_at": 0})
+	_, err = UpdateDeviceWait(db, wait, owner, map[string]any{"cut_at": wait.CutAt, "job_at": 0})
 	return true, err
 }
 

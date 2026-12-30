@@ -48,7 +48,9 @@ const emit = defineEmits<{ ended: [wait: DeviceWait] }>()
 
 const POLL_MS = 2000
 const wait = ref<DeviceWait | null>(null)
-const open = computed(() => (wait.value && !wait.value.ended_at ? wait.value : null))
+// A job that was running at a stop goes on to its end.
+const live = (of: DeviceWait) => !of.ended_at || of.running
+const open = computed(() => (wait.value && live(wait.value) ? wait.value : null))
 const pressing = ref(false)
 const refused = ref('')
 const abort = new AbortController()
@@ -59,7 +61,7 @@ let asked = 0
 function show(next: DeviceWait | null) {
   const before = open.value
   wait.value = next
-  if (before && next?.ended_at) emit('ended', next)
+  if (before && next && !live(next)) emit('ended', next)
 }
 
 // Asks again while a wait is open. A read that fails leaves what is shown and is tried again.
@@ -83,6 +85,8 @@ async function load() {
 
 async function press(request: () => Promise<DeviceWait | null>, could: string) {
   const seq = ++asked
+  // An ask sent now would count as newer, and the press's own answer would not be shown.
+  if (timer) clearTimeout(timer)
   pressing.value = true
   refused.value = ''
   try {
@@ -127,7 +131,7 @@ const ended = computed((): Ended | null => {
     case 'stopped':
       return { text: `Stopped waiting at ${at}.`, lines: [] }
     case 'timed_out': {
-      const why = now.cut_at ? `the ${now.send ? 'send' : 'read'} did not finish` : 'no answer'
+      const why = now.woke_at ? `the ${now.send ? 'send' : 'read'} did not finish` : 'no answer'
       return { text: `Stopped waiting at ${at}: ${why} in three hours.`, lines: [] }
     }
     case 'not_asked':
@@ -142,7 +146,8 @@ const ended = computed((): Ended | null => {
   const sent = answer.status === 200 && answer.body?.data
     ? sendAnswered(answer.body.data, false)
     : sendFailed({ response: { status: answer.status, data: answer.body } }, false)
-  return { text: `${woke}. ${sent.text}`, lines: [...sent.lines, ...sent.warnings], failed: sent.kind === 'failed' }
+  const lines = [...sent.lines, ...sent.warnings, ...(now.message ? [now.message] : [])]
+  return { text: `${woke}. ${sent.text}`, lines, failed: sent.kind === 'failed' }
 })
 
 onMounted(load)

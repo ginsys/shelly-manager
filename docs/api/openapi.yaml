@@ -3315,7 +3315,8 @@ paths:
             send, since, until and running, with woke_at, cut_at, ended_at, reason
             (done, failed, not_asked, stopped or timed_out), message and answer where they apply.
             Times are Unix milliseconds. answer holds the status and body that the ordinary send or
-            read would have answered with.
+            read would have answered with. A job that ran at a stop goes on: running stays true beside
+            ended_at until it ends.
           content:
             application/json:
               schema:

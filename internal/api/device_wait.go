@@ -95,7 +95,7 @@ func (h *Handler) LookForWaits() {
 				defer h.waits.mu.Unlock()
 				delete(h.waits.running, wait.DeviceID)
 			}()
-			h.tryWait(wait)
+			h.tryWait(wait.DeviceID)
 		}()
 	}
 }
@@ -157,18 +157,23 @@ func noExchange(err error) bool {
 }
 
 // tryWait asks the device of one wait once, and runs the job where it answers.
-func (h *Handler) tryWait(wait database.DeviceWait) {
+func (h *Handler) tryWait(id uint) {
 	leave, ok := h.gate.Enter()
 	if !ok {
 		return
 	}
 	defer leave()
+	// Read here, not taken from the list: an earlier try may have written it since.
+	wait, err := database.GetDeviceWait(h.DB.GetDB(), id)
+	if err != nil || wait == nil || wait.EndedAt > 0 {
+		return
+	}
 	now, err := h.waitNow()
-	if err != nil || !h.holdWait(&wait, now) {
+	if err != nil || !h.holdWait(wait, now) {
 		return
 	}
 	if now.UnixMilli() >= wait.StopsAt {
-		h.endWait(&wait, database.WaitTimedOut, "", "")
+		h.endWait(wait, database.WaitTimedOut, "", "")
 		return
 	}
 	device, err := h.DB.GetDevice(wait.DeviceID)
@@ -180,7 +185,7 @@ func (h *Handler) tryWait(wait database.DeviceWait) {
 	cancel()
 	switch {
 	case err == nil:
-		h.runWaitJob(&wait, device)
+		h.runWaitJob(wait)
 	case noExchange(err):
 	default:
 		// Nothing is asked to do anything. A device's own words are not kept.
@@ -191,9 +196,9 @@ func (h *Handler) tryWait(wait database.DeviceWait) {
 		case errors.Is(err, errWaitGeneration):
 			message = "The generation of this device is not known"
 		}
-		h.logger.WithFields(map[string]any{"device_id": wait.DeviceID, "error": err.Error(), "component": "wait"}).
+		h.logger.WithFields(map[string]any{"device_id": wait.DeviceID, "reason": message, "component": "wait"}).
 			Warn("Stopped waiting for a device: nothing was asked of it")
-		h.endWait(&wait, database.WaitNotAsked, message, "")
+		h.endWait(wait, database.WaitNotAsked, message, "")
 	}
 }
 
@@ -211,7 +216,7 @@ func (h *Handler) endWait(wait *database.DeviceWait, reason, message, answer str
 
 // runWaitJob sends and reads, or reads, with what the ordinary Send and Read use, and their locks
 // and checks. A job that the device does not finish leaves the wait open.
-func (h *Handler) runWaitJob(wait *database.DeviceWait, device *database.Device) {
+func (h *Handler) runWaitJob(wait *database.DeviceWait) {
 	owner := h.waitOwner()
 	now, err := h.waitNow()
 	if err != nil {
@@ -229,34 +234,35 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait, device *database.Device)
 	}
 
 	id := wait.DeviceID
-	// A send that was confirmed since the press leaves only the read.
-	send := wait.Send && !sentSince(device, wait.StartedAt)
-	answer := wait.Answer
-	if wait.Send && !send {
-		// What is left is a read, and an answer kept from a try before that send is old.
-		wait.Send, answer = false, ""
-		_, err = database.UpdateDeviceWait(h.DB.GetDB(), wait, owner, map[string]any{"send": false, "answer": ""})
-		h.logWaitError(wait, err)
-	}
+	send, answer := wait.Send, wait.Answer
 	if send {
 		ctx, cancel := context.WithTimeout(context.Background(), configApplyBudget)
-		result, err := h.Service.ApplyDesiredConfig(ctx, id)
+		result, err := h.Service.ApplyDesiredConfig(ctx, id, configuration.Refusing(h.stillToSend(*wait, owner)))
 		cut := ctx.Err() != nil
 		cancel()
-		if errors.Is(err, configuration.ErrApplyInProgress) {
+		switch {
+		case errors.Is(err, configuration.ErrApplyInProgress):
 			h.waitGoesOn(wait, owner, send, answer, false)
 			return
-		}
-		answer = recordedAnswer(func(w http.ResponseWriter, r *http.Request) {
-			h.answerApply(w, r, uint64(id), cut, result, err)
-		})
-		if err != nil || !result.ConfigApplied {
-			if h.stillThere(id) {
-				h.jobDone(wait, owner, outcomeReason(err), "", answer)
-			} else {
-				h.waitGoesOn(wait, owner, send, answer, true)
-			}
+		case errors.Is(err, errWaitTaken):
 			return
+		case errors.Is(err, errWaitSent):
+			// What is left is a read, and an answer kept from a try before that send is old.
+			wait.Send, answer = false, ""
+			_, err = database.UpdateDeviceWait(h.DB.GetDB(), wait, owner, map[string]any{"send": false, "answer": ""})
+			h.logWaitError(wait, err)
+		default:
+			answer = recordedAnswer(func(w http.ResponseWriter, r *http.Request) {
+				h.answerApply(w, r, uint64(id), cut, result, err)
+			})
+			if err != nil || !result.ConfigApplied {
+				if h.stillThere(id) {
+					h.jobDone(wait, owner, outcomeReason(err), "", answer)
+				} else {
+					h.waitGoesOn(wait, owner, send, answer, true)
+				}
+				return
+			}
 		}
 		send = false
 	}
@@ -265,7 +271,7 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait, device *database.Device)
 		case !h.stillThere(id):
 			h.waitGoesOn(wait, owner, send, answer, true)
 		case answer != "":
-			h.jobDone(wait, owner, database.WaitDone, "", answer)
+			h.jobDone(wait, owner, database.WaitDone, "Its settings were not read afterwards.", answer)
 		default:
 			h.jobDone(wait, owner, database.WaitFailed, "", recordedAnswer(func(w http.ResponseWriter, r *http.Request) {
 				h.writeSettingsReadError(w, r, err)
@@ -283,9 +289,34 @@ func outcomeReason(err error) string {
 	return database.WaitDone
 }
 
-// sentSince reports that the saved settings were sent and confirmed after that time.
-func sentSince(device *database.Device, since int64) bool {
-	return device.ConfigApplied && device.SettingsSentAt != nil && device.SettingsSentAt.UnixMilli() > since
+// Why a job that waited for the apply lock sends nothing.
+var (
+	errWaitTaken = errors.New("another server holds this wait")
+	errWaitSent  = errors.New("the settings were sent since the press")
+)
+
+// stillToSend is asked under the apply lock: while a job waited for it, another server may have
+// taken the wait, or the settings may have been sent.
+func (h *Handler) stillToSend(wait database.DeviceWait, owner string) func(*configuration.ServiceDevice) error {
+	return func(stored *configuration.ServiceDevice) error {
+		row, err := database.GetDeviceWait(h.DB.GetDB(), wait.DeviceID)
+		switch {
+		case err != nil:
+			return err
+		case row == nil || row.RunID != wait.RunID || row.Owner != owner:
+			return errWaitTaken
+		case sentSince(stored, wait.StartedAt):
+			return errWaitSent
+		}
+		return nil
+	}
+}
+
+// sentSince reports that the saved settings were sent and confirmed after the second of the press.
+// since is on the database's clock, which can count whole seconds only, so a send in the same
+// second counts as before it: the settings are then sent once more.
+func sentSince(device *configuration.ServiceDevice, since int64) bool {
+	return device.ConfigApplied && device.SettingsSentAt != nil && device.SettingsSentAt.Unix() > since/1000
 }
 
 // stillThere asks a device whose job did not finish once more: one that says nothing is asleep

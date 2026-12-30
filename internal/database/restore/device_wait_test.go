@@ -80,13 +80,18 @@ func TestStage_ABackupWithoutAWaitIsStagedAsItIs(t *testing.T) {
 }
 
 func TestStage_AWaitThatCannotBeTakenOutRefuses(t *testing.T) {
-	live, backup := waitBackup(t, "CREATE TABLE device_waits (device_id integer)", "INSERT INTO device_waits VALUES (1)",
-		"CREATE TRIGGER held BEFORE DELETE ON device_waits BEGIN SELECT RAISE(ABORT, 'held'); END")
-	before := bytesOf(t, live)
+	// A delete that fails, and one that says it ran and left the row.
+	for name, does := range map[string]string{"aborted": "RAISE(ABORT, 'held')", "ignored": "RAISE(IGNORE)"} {
+		t.Run(name, func(t *testing.T) {
+			live, backup := waitBackup(t, "CREATE TABLE device_waits (device_id integer)", "INSERT INTO device_waits VALUES (1)",
+				"CREATE TRIGGER held BEFORE DELETE ON device_waits BEGIN SELECT "+does+"; END")
+			before := bytesOf(t, live)
 
-	err := Stage(context.Background(), live, backup, "backup-1", false)
+			err := Stage(context.Background(), live, backup, "backup-1", false)
 
-	require.Error(t, err)
-	assert.Equal(t, before, bytesOf(t, live))
-	assert.NoDirExists(t, Dir(live))
+			require.Error(t, err)
+			assert.Equal(t, before, bytesOf(t, live))
+			assert.NoDirExists(t, Dir(live))
+		})
+	}
 }

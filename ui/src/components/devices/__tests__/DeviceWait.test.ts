@@ -90,6 +90,51 @@ describe('DeviceWait', () => {
     expect(paragraphs(wrapper)).toEqual([`Stopped waiting at ${time('14:10')}.`])
   })
 
+  it('does not ask while a press is on its way, and so shows what the press answered', async () => {
+    const wrapper = await card(open())
+    let refuse!: (error: unknown) => void
+    vi.mocked(stopDeviceWait).mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject }))
+    await wrapper.get('[data-testid="wait-stop"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(2000)
+    refuse(new Error('offline'))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="device-wait-refused"]').text()).toBe('Could not stop waiting: offline')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(getDeviceWait).toHaveBeenCalledTimes(2)
+  })
+
+  it('follows a job that runs on after a stop, to its end', async () => {
+    const wrapper = await card(open({ send: true }))
+    const running = { send: true, running: true, woke_at: at('14:31'), ended_at: at('14:31'), reason: 'stopped' as const }
+    vi.mocked(stopDeviceWait).mockResolvedValue(open(running))
+    await wrapper.get('[data-testid="wait-stop"]').trigger('click')
+    await flushPromises()
+    expect(paragraphs(wrapper)).toEqual([`The device woke at ${time('14:31')}. Sending the settings…`])
+    expect(buttons(wrapper)).toEqual([])
+
+    const done = ended({ reason: 'done' })
+    vi.mocked(getDeviceWait).mockResolvedValue(done)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(paragraphs(wrapper)).toEqual([`The device woke at ${time('14:31')} and was read.`])
+    expect(wrapper.emitted('ended')).toEqual([[done]])
+  })
+
+  it('says that a sent device was not read afterwards', async () => {
+    const wrapper = await card(ended({
+      send: true,
+      reason: 'done',
+      message: 'Its settings were not read afterwards.',
+      answer: {
+        status: 200,
+        body: { success: true, data: { success: true, applied_count: 2, failed_count: 0, requires_reboot: false } },
+      },
+    }))
+    expect(paragraphs(wrapper)).toEqual([
+      `The device woke at ${time('14:31')}. Sent to the device. What the device shows matches.`,
+      'Its settings were not read afterwards.',
+    ])
+  })
+
   it('says why a press did not work', async () => {
     const wrapper = await card(null, { offer: true })
     vi.mocked(startDeviceWait).mockRejectedValue({ response: { data: { error: { message: 'Device not found' } } } })
@@ -169,10 +214,13 @@ describe('DeviceWait', () => {
 
   it.each([
     [{ reason: 'timed_out' as const }, 'no answer in three hours.'],
-    [{ reason: 'timed_out' as const, send: true, cut_at: at('14:05') }, 'the send did not finish in three hours.'],
+    [{ reason: 'timed_out' as const, send: true, woke_at: at('14:05'), cut_at: at('14:05') },
+      'the send did not finish in three hours.'],
+    // It woke, and another send held it: there was an answer.
+    [{ reason: 'timed_out' as const, send: true, woke_at: at('14:05') }, 'the send did not finish in three hours.'],
     [{ reason: 'not_asked' as const, message: 'Another device answers.' }, 'Another device answers.'],
   ])('says why the wait ended: %o', async (over, words) => {
-    const wrapper = await card(ended({ ...over, woke_at: undefined }))
+    const wrapper = await card(ended({ woke_at: undefined, ...over }))
     expect(paragraphs(wrapper)).toEqual([`Stopped waiting at ${time('14:31')}: ${words}`])
   })
 
