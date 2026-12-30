@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,6 +82,10 @@ func wasKilled(t *testing.T, child upgradeChild) bool {
 	t.Helper()
 	cmd, out := upgradeCommand(t, child)
 	err := cmd.Run()
+	// A killed process does not report a race by its exit status, so the printed report is read.
+	if at := strings.Index(out.String(), "WARNING: DATA RACE"); at >= 0 {
+		t.Fatalf("data race in the server start:\n%.3000s", out.String()[at:])
+	}
 	if err == nil {
 		return false
 	}
