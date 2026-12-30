@@ -100,8 +100,9 @@ All test commands are organized into logical groups and defined in the `Makefile
 - **Where**: the `database-providers` job in `.github/workflows/test.yml`, using
   health-checked `postgres:16` and `mysql:8` service containers.
 - **Command**: the `go test` lines of that job in
-  [test.yml](../../.github/workflows/test.yml), which pick the tests by name.
-- **Deliberately narrow**: the test names are pinned rather than running whole
+  [test.yml](../../.github/workflows/test.yml), which pick the tests by name or
+  name prefix.
+- **Deliberately narrow**: the lines pick tests rather than running whole
   packages with the provider env vars set, because `POSTGRES_TEST_HOST` also
   switches on the repository's other env-gated PostgreSQL suites. Enabling those
   is a separate decision, not a side effect of this job.
