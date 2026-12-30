@@ -41,6 +41,9 @@ OPNsense plugin it does not contact the OPNsense host, so it does not check the
 API key and secret. An export does, and fails with the connection error when
 they are wrong.
 
+The OPNsense plugin has one format, `firewall_aliases`, and refuses any other. It writes no DHCP reservation; for
+reservations, see [the router](router.md).
+
 File-producing plugins validate paths without creating directories during
 configuration validation. Execution repeats path/security checks and creates
 the destination only when needed. SMA publishes atomically through a
