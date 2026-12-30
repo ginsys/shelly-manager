@@ -194,15 +194,20 @@ func TestConfiguration_ShowsWhatTheServerUses(t *testing.T) {
 		"a SQLite file, a zero and an overridden folder": {`
 database: {provider: sqlite, path: "data/shelly.db?_key=zqmarker"}
 discovery: {timeout: 0}
-security: {trusted_proxies: [" 192.0.2.7 "]}
+security: {trusted_proxies: [" 192.0.2.7 ", "fe80::1%zqmarker"]}
 export: {output_directory: /srv/other}
 sync: {export_base_dir: /srv/exports}
 `, map[string]settingRow{
 			"database.path":                 fromFile("data/shelly.db"),
 			"discovery.timeout":             replaced("2"),
-			"security.trusted_proxies":      fromFile("192.0.2.7"),
+			"security.trusted_proxies":      fromFile("192.0.2.7, fe80::1"),
 			"security.cors.allowed_origins": replaced("not set"),
 			"export.output_directory":       fromFile("not used: sync.export_base_dir is set"),
+		}},
+		"an empty path": {`
+database: {path: ""}
+`, map[string]settingRow{
+			"database.path": replaced("data/shelly.db"),
 		}},
 		"a connection text in the path": {`
 database: {provider: postgresql, path: "postgres://made-up:zqmarker@192.0.2.30/shelly"}

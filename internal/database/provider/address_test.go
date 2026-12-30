@@ -15,6 +15,11 @@ func TestAddress(t *testing.T) {
 		// With a list of hosts the text does not say which one answers, and a mistyped password can stand in it.
 		{"postgresql", "postgresql://app@192.0.2.30/shelly?host=/MARKER-missing,192.0.2.30", "", false},
 		{"sqlite", "data/shelly.db?_auth_pass=MARKER", "data/shelly.db", true},
+		// The text of another database, left without its provider, is a file name to SQLite.
+		{"sqlite", "postgres://made-up:MARKER@192.0.2.20/shelly", "", false},
+		{"sqlite", "postgres://made-up:MARKER?MARKER@192.0.2.20/shelly", "", false},
+		{"sqlite", "host=192.0.2.20 password=MARKER", "", false},
+		{"mysql", "made-up:MARKER@unix(run/MARKER.sock)/shelly", "local socket, database shelly", true},
 		{"postgresql", "postgres://made-up:MARKER@192.0.2.20:port/shelly", "", false},
 		{"mysql", "MARKER", "", false},
 		{"other", "MARKER", "", false},
