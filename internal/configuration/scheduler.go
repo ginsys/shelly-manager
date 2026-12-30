@@ -346,24 +346,37 @@ func (s *Scheduler) execute(ctx context.Context, sc DriftDetectionSchedule) (res
 	}
 	runCtx, cancel := context.WithTimeout(ctx, driftRunTimeout)
 	defer cancel()
-	return s.svc.BulkDetectDrift(runCtx, ids, s.readingClient, false)
+	// BulkDetectDrift asks for one client at a time.
+	var stored []uint
+	result, err = s.svc.BulkDetectDrift(runCtx, ids, func(id uint) (shelly.Client, error) {
+		client, read, clientErr := s.readingClient(id)
+		if read {
+			stored = append(stored, id)
+		}
+		return client, clientErr
+	}, false)
+	// Not where the run was stopped: another replica may have taken the schedule.
+	if ctx.Err() == nil {
+		s.svc.RenewDriftLines(stored)
+	}
+	return result, err
 }
 
 // readingClient is the client a run compares a device through, after its reading is stored: the
-// device list and the differences page then answer with what the run saw.
-func (s *Scheduler) readingClient(deviceID uint) (shelly.Client, error) {
+// device list and the differences page then answer with what the run saw. It says whether the reading
+// was stored.
+func (s *Scheduler) readingClient(deviceID uint) (shelly.Client, bool, error) {
 	client, err := s.clientFor(deviceID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	client = readOnce(client)
-	s.storeReading(deviceID, client)
-	return client, nil
+	return client, s.storeReading(deviceID, client), nil
 }
 
 // storeReading keeps what the device at the record's address answers, if it is that device. A
 // reading that is not stored changes nothing about the check that follows.
-func (s *Scheduler) storeReading(deviceID uint, client shelly.Client) {
+func (s *Scheduler) storeReading(deviceID uint, client shelly.Client) bool {
 	device, err := s.svc.ConfigurationSvc.repo.GetDevice(deviceID)
 	if err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -378,6 +391,7 @@ func (s *Scheduler) storeReading(deviceID uint, client shelly.Client) {
 			"device_id": deviceID, "error": err.Error(), "component": "configuration",
 		}).Warn("Drift scheduler: the reading of the device was not stored")
 	}
+	return err == nil
 }
 
 // readOnce asks a device for its identity and its settings once each, so that a run stores the very

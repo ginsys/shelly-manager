@@ -42,6 +42,8 @@ type KeptComparison struct {
 	Lines   []ComparisonLine `json:"lines"`
 	// NotSent names the settings a Gen1 device does not report, which a send leaves out.
 	NotSent *NotSent `json:"not_sent,omitempty"`
+	// found is what the comparator found in a stored reading, for the drift lines.
+	found []ConfigDifference
 }
 
 // ComparisonLine is one setting, or one channel or section that the device does not have.
@@ -142,10 +144,11 @@ func (s *Service) compareStored(answer *KeptComparison, deviceID uint, desired *
 	if rawtext.IsUnreadable(raw) {
 		err = errors.New("the stored reading is unreadable")
 	} else {
-		_, err = s.compareReading(answer, desired, sources, raw, deviceType)
-	}
-	if err == nil {
-		return
+		var result *CompareResult
+		if result, err = s.compareReading(answer, desired, sources, raw, deviceType); err == nil {
+			answer.found = result.Differences
+			return
+		}
 	}
 	s.logNotCompared(deviceID, err)
 	answer.Reason = reasonReading
