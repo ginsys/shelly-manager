@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,6 +16,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
 type columnRow struct {
@@ -55,17 +58,22 @@ func setupColumnHandler(t *testing.T, lists ...string) *Handler {
 	return handler
 }
 
-func listColumns(t *testing.T, handler *Handler) map[string]columnRow {
+func listAnswer(t *testing.T, handler *Handler) []byte {
 	t.Helper()
 	w := httptest.NewRecorder()
 	handler.GetNewConfigTemplates(w, httptest.NewRequest(http.MethodGet, "/api/v1/config/templates/new", nil))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	return w.Body.Bytes()
+}
+
+func listColumns(t *testing.T, handler *Handler) map[string]columnRow {
+	t.Helper()
 	var list struct {
 		Data struct {
 			Templates []columnRow `json:"templates"`
 		} `json:"data"`
 	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &list))
+	require.NoError(t, json.Unmarshal(listAnswer(t, handler), &list))
 	rows := map[string]columnRow{}
 	for _, row := range list.Data.Templates {
 		rows[row.Name] = row
@@ -105,21 +113,59 @@ func TestTemplateList_SaysHowManyDevicesUseEachAndWhatItFits(t *testing.T) {
 }
 
 func TestTemplateList_CountsADeviceOnce(t *testing.T) {
-	rows := listColumns(t, setupColumnHandler(t, "[1,1]", "[2,1]", "", "[]"))
+	rows := listColumns(t, setupColumnHandler(t, "[1,2,1]", "[2,1]", "", "[]"))
 
 	require.NotNil(t, rows["fits"].DeviceCount)
 	assert.Equal(t, 2, *rows["fits"].DeviceCount)
 	require.NotNil(t, rows["refused"].DeviceCount)
-	assert.Equal(t, 1, *rows["refused"].DeviceCount)
+	assert.Equal(t, 2, *rows["refused"].DeviceCount)
 }
 
 // A count without a device whose list cannot be read could be too low, so no row has one.
 func TestTemplateList_HasNoCountWhereAListCannotBeRead(t *testing.T) {
-	rows := listColumns(t, setupColumnHandler(t, "[1]", "not a list"))
+	// The parser's error quotes a number it refuses.
+	handler := setupColumnHandler(t, "[1]", "[-424242]")
+	logFile := filepath.Join(t.TempDir(), "log")
+	logger, err := logging.New(logging.Config{Level: "warn", Format: "text", Output: logFile})
+	require.NoError(t, err)
+	handler.logger = logger
 
-	for name, row := range rows {
-		assert.Nil(t, row.DeviceCount, name)
+	answer := listAnswer(t, handler)
+
+	assert.NotContains(t, string(answer), "device_count")
+	logged, err := os.ReadFile(logFile)
+	require.NoError(t, err)
+	assert.Contains(t, string(logged), "device 2:")
+	assert.NotContains(t, string(logged), "424242")
+}
+
+// A send writes no empty password, so a template that holds nothing else has no setting yet.
+func TestTemplateList_AnEmptyPasswordIsNoSetting(t *testing.T) {
+	handler := setupColumnHandler(t)
+	for _, body := range []string{
+		`{"name":"blank","scope":"global","config":{"wifi":{"password":""}}}`,
+		`{"name":"blank plugs","scope":"device_type","device_type":"SHPLG-S","config":{"wifi":{"password":""}}}`,
+	} {
+		w := httptest.NewRecorder()
+		handler.CreateNewConfigTemplate(w,
+			httptest.NewRequest(http.MethodPost, "/api/v1/config/templates/new", strings.NewReader(body)))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	}
+	var list struct {
+		Data struct {
+			Templates []columnRow `json:"templates"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(listAnswer(t, handler), &list))
+
+	seen := 0
+	for _, row := range list.Data.Templates {
+		if strings.HasPrefix(row.Name, "blank") {
+			seen++
+			assert.True(t, row.NoSettings, row.Name)
+		}
+	}
+	assert.Equal(t, 2, seen)
 }
 
 func TestTemplateList_ReadsTheDevicesOnce(t *testing.T) {

@@ -322,15 +322,15 @@ press **Set up**, and **Change for this device** gives that one another name, te
 #### A base template for every new device
 
 The list of templates has the columns **Devices** and **Fits**. **Devices** says how many devices use the template,
-and a click on it opens the page of the template at **Devices for this template**. It says **not known** in every row
-when the server cannot count them, for example because the stored list of templates of one device cannot be read; the
-server log then names that device. **Fits** says **No settings yet** for a template without a setting, and **Only**
-with the name of the model for a template made for one model. For the other templates it says **Fits every device**,
-**Does not fit every device** or **Could not be checked**.
+and a click on a count, **none** included, opens the page of the template at **Devices for this template**. It says
+**not known** in every row when the server cannot count them, for example because the stored list of templates of one
+device cannot be read; the server log then names that device. **Fits** says **No settings yet** for a template without a
+setting. Else it says **Only** with the name of the model for a template made for one model, and for any other template
+**Fits every device**, **Does not fit every device** or **Could not be checked**.
 
 The page of a template has a card **Every device**, unless the template is made for one model. It says
 **Fits every device**, or **Does not fit every device** and one line for each setting that some device would refuse,
-with what refuses it. It also has a line for each setting that a send leaves out on some models, which does not count
+with what refuses it. For a template with nothing in it the card says neither. It also has a line for each setting that a send leaves out on some models, which does not count
 against the fit ([what a model lacks](#settings-a-device-cannot-take)). A template that does not fit can still be
 saved and used on the devices that take it.
 

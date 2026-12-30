@@ -70,7 +70,7 @@ func (s *ConfigurationService) sentFrom(template *ServiceConfigTemplate) (*Devic
 // template that cannot be read.
 func (s *ConfigurationService) HoldsNoSetting(template *ServiceConfigTemplate) bool {
 	desired, unreadable := s.sentFrom(template)
-	return unreadable == "" && len(settingsHeld(desired)) == 0
+	return unreadable == "" && !sendsSetting(*desired)
 }
 
 // FitEveryDevice checks a template that is bound to no one model: with the check a send uses, for each
