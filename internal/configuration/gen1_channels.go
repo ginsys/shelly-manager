@@ -7,7 +7,7 @@ import (
 
 // A Gen1 relay, input or light entry stands for the channel its id names, where the ids of the list
 // all differ, the model has each of those channels and no entry after the first has id 0. Any other
-// list is taken by place, and the refusal check then holds every id to its place and every place to
+// list is taken by place, and the refusal check then holds every id to its place and the list to
 // the channels of the model. The rule on 0 is there because an id left out decodes as 0 and cannot
 // be told from a stated 0.
 
@@ -34,15 +34,6 @@ func gen1LightCount(deviceType string) int {
 		return gen1RGBW2WhiteChannels
 	}
 	return 0
-}
-
-// gen1LightOutputs is how many lights a model has. gen1LightCount stays 0 for a model with one, so
-// that its list is still taken by place.
-func gen1LightOutputs(deviceType string) int {
-	if count := gen1LightCount(deviceType); count > 0 || !(&Gen1Converter{}).hasLight(deviceType) {
-		return count
-	}
-	return 1
 }
 
 // lacksChannel says that the model does not have the channel. A count of 0 says nothing of a model.
