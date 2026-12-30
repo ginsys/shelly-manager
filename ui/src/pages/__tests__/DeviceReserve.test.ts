@@ -6,7 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import DevicePage from '../DevicePage.vue'
 import api from '@/api/client'
 import { getDevice } from '@/api/devices'
-import { forgetUnapplied } from '@/composables/useUnapplied'
+import { forgetUnapplied, markUnapplied, unappliedOf } from '@/composables/useUnapplied'
 
 vi.mock('@/api/client', () => {
   const client = { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }
@@ -121,6 +121,34 @@ describe('reserving an address', () => {
     expect(applies()).toHaveLength(0)
   })
 
+  it('shows the hardware address the reservation is for, read only', async () => {
+    const page = await open()
+    const row = page.findAll('[data-testid="reserve-dialog"] tbody tr')[0]
+    expect(row.text()).toBe('Hardware address020000000001')
+    expect(row.find('input').exists()).toBe(false)
+  })
+
+  // Another device is saved while the apply of this one is still under way.
+  it('leaves another device marked that was saved while an apply ran', async () => {
+    let answer: (value: never) => void = () => {}
+    vi.mocked(api.post).mockImplementation(() => new Promise<never>((resolve) => { answer = resolve }))
+    const page = await open()
+    await press(page, 'reserve-save')
+    markUnapplied(2, 'saved')
+    answer(ok({ applied: 'yes', why: '', service: 'running' }))
+    await flushPromises()
+    expect(unappliedOf(1)).toBeUndefined()
+    expect(unappliedOf(2)).toBe('saved')
+  })
+
+  it('does not know it either after such a Put into effect with nothing saved from here', async () => {
+    now = held({ in_effect: 'unknown' })
+    vi.mocked(api.post).mockResolvedValue(ok({ applied: 'unknown', why: 'failed', service: 'running' }))
+    const page = await open()
+    await press(page, 'reserve-apply')
+    expect(page.get('[data-testid="reserve-in-effect"]').text()).toMatch(/^Not known: .*not confirmed/)
+  })
+
   it('saves, puts into effect and shows the three apart', async () => {
     const page = await open()
     await press(page, 'reserve-save')
@@ -165,12 +193,20 @@ describe('reserving an address', () => {
     expect(applies()).toHaveLength(0)
   })
 
+  const stops = (applied: 'no' | 'unknown') => vi.mocked(api.post).mockImplementation(async () => {
+    now = held({ reservation: values('192.0.2.20'), proposal: null, blocked: 'kea_stopped', in_effect: 'unknown' })
+    return ok({ applied, why: 'failed', service: 'stopped' })
+  })
+
   it('says first that DHCP is down when putting it into effect fails, and Try again does only that', async () => {
-    vi.mocked(api.post).mockResolvedValue(ok({ applied: 'no', why: 'failed', service: 'stopped' }))
+    stops('no')
     const page = await open()
     await press(page, 'reserve-save')
     expect(page.get('[data-testid="reserve-trouble"]').text()).toMatch(/^DHCP can be down for the whole network/)
-    vi.mocked(api.post).mockResolvedValue(ok({ applied: 'yes', why: '', service: 'running' }))
+    vi.mocked(api.post).mockImplementation(async () => {
+      now = held({ reservation: values('192.0.2.20'), proposal: values('192.0.2.20') })
+      return ok({ applied: 'yes', why: '', service: 'running' })
+    })
     await press(page, 'reserve-apply')
     expect(applies()).toHaveLength(2)
     expect(saves()).toHaveLength(1)
@@ -189,7 +225,7 @@ describe('reserving an address', () => {
   })
 
   it('says saved and not in effect until an apply answered yes, whatever the router marks', async () => {
-    vi.mocked(api.post).mockResolvedValue(ok({ applied: 'unknown', why: 'failed', service: 'running' }))
+    vi.mocked(api.post).mockResolvedValue(ok({ applied: 'no', why: 'failed', service: 'running' }))
     const page = await open()
     await press(page, 'reserve-save')
     expect(now.in_effect).toBe('yes')
@@ -197,6 +233,28 @@ describe('reserving an address', () => {
     await press(page, 'reserve-close')
     await press(page, 'reserve')
     expect(page.get('[data-testid="reserve-in-effect"]').text()).toContain('Not yet')
+  })
+
+  it.each([
+    ['answered unknown', () => vi.mocked(api.post).mockResolvedValue(
+      ok({ applied: 'unknown', why: 'failed', service: 'running' }))],
+    ['not answered', () => vi.mocked(api.post).mockRejectedValue(noAnswer())],
+  ])('does not know whether it is in effect after an apply that was %s', async (_, serveApply) => {
+    serveApply()
+    const page = await open()
+    await press(page, 'reserve-save')
+    const notKnown = () => {
+      expect(page.get('[data-testid="reserve-in-effect"]').text()).toMatch(/^Not known: .*not confirmed/)
+    }
+    notKnown()
+    await press(page, 'reserve-read')
+    notKnown()
+    await press(page, 'reserve-close')
+    await press(page, 'reserve')
+    notKnown()
+    vi.mocked(api.post).mockResolvedValue(ok({ applied: 'yes', why: '', service: 'running' }))
+    await press(page, 'reserve-apply')
+    expect(page.get('[data-testid="reserve-in-effect"]').text()).toBe('Yes')
   })
 
   it('reads the router, and sends nothing again, after no answer to a save', async () => {
@@ -261,11 +319,11 @@ describe('reserving an address', () => {
     expect(disabled(page, 'reserve-apply')).toBe(true)
   })
 
-  it('says first that DHCP does not run now, and to wait, after such an apply stopped it', async () => {
-    vi.mocked(api.post).mockResolvedValue(ok({ applied: 'unknown', why: 'failed', service: 'stopped' }))
+  it('says first that DHCP can be down, and to wait, after such an apply stopped it', async () => {
+    stops('unknown')
     const page = await open()
     await press(page, 'reserve-save')
-    expect(trouble(page)).toMatch(/^DHCP does not run on the router now/)
+    expect(trouble(page)).toMatch(/^DHCP can be down for the whole network/)
     expect(trouble(page)).toContain('wait')
     const before = reads()
     await press(page, 'reserve-read')
@@ -281,6 +339,114 @@ describe('reserving an address', () => {
     expect(read?.[1]?.timeout).toBeGreaterThan(10000)
     expect((saves()[0][2] as { timeout: number }).timeout).toBeGreaterThan(30000)
     expect((applies()[0][2] as { timeout: number }).timeout).toBeGreaterThan(80000)
+  })
+
+  const unreadable = () => vi.mocked(api.get).mockRejectedValue(refusal(502, 'ROUTER_READ_FAILED'))
+
+  it('waits for what was sent before the page was left, and sends nothing a second time', async () => {
+    let answer: (value: never) => void = () => {}
+    vi.mocked(api.put).mockImplementation(() => new Promise<never>((resolve) => { answer = resolve }))
+    const first = await open()
+    await press(first, 'reserve-save')
+    first.unmount()
+    const page = await open()
+    expect(reads()).toBe(1)
+    expect(page.find('[data-testid="reserve-save"]').exists()).toBe(false)
+    now = held({ reservation: values('192.0.2.20'), proposal: values('192.0.2.20') })
+    answer(ok({ saved: 'yes', why: '', router_text: '', state: now }))
+    await flushPromises()
+    expect(saves()).toHaveLength(1)
+    expect(applies()).toHaveLength(1)
+    expect(page.get('[data-testid="reserve-saved"]').text()).toContain('192.0.2.20')
+  })
+
+  it('takes a newer read over an apply that found DHCP stopped', async () => {
+    vi.mocked(api.post).mockResolvedValue(ok({ applied: 'no', why: 'failed', service: 'stopped' }))
+    const page = await open()
+    await press(page, 'reserve-save')
+    expect(trouble(page)).not.toContain('can be down')
+  })
+
+  it('keeps the warning when the router cannot be read again', async () => {
+    stops('unknown')
+    const page = await open()
+    await press(page, 'reserve-save')
+    unreadable()
+    await press(page, 'reserve-read')
+    expect(trouble(page)).toContain('can be down')
+    expect(text(page)).toContain('Could not read the router')
+  })
+
+  it('says that DHCP can be down where the apply says so and the router cannot be read afterwards', async () => {
+    const page = await open()
+    vi.mocked(api.post).mockImplementation(async () => {
+      unreadable()
+      return ok({ applied: 'no', why: 'failed', service: 'stopped' })
+    })
+    await press(page, 'reserve-save')
+    expect(trouble(page)).toContain('can be down')
+  })
+
+  it('says that it was put into effect also where the router cannot be read afterwards', async () => {
+    const page = await open()
+    vi.mocked(api.post).mockImplementation(async () => {
+      unreadable()
+      return ok({ applied: 'yes', why: '', service: 'running' })
+    })
+    await press(page, 'reserve-save')
+    expect(text(page)).toContain('Could not read the router')
+    expect(text(page)).toContain('was put into effect')
+  })
+
+  it.each([
+    ['reads differently', held({ in_effect: 'unknown' })],
+    ['has DHCP stopped', held({
+      reservation: values('192.0.2.20'), blocked: 'kea_stopped', proposal: null, in_effect: 'unknown',
+    })],
+  ])('does not call it in effect where the read after an apply %s', async (_, after) => {
+    vi.mocked(api.post).mockImplementation(async () => {
+      now = after
+      return ok({ applied: 'yes', why: '', service: 'running' })
+    })
+    const page = await open()
+    await press(page, 'reserve-save')
+    expect(inEffect(page)).not.toContain('Yes')
+    expect(page.find('[data-testid="reserve-apply"]').exists()).toBe(true)
+  })
+
+  it('closes where the server says it has no router', async () => {
+    now = state({ configured: false, proposal: null })
+    const page = await open()
+    expect(page.find('[data-testid="reserve-dialog"]').exists()).toBe(false)
+  })
+
+  it('says why the server refused a value', async () => {
+    const page = await open()
+    vi.mocked(api.put).mockRejectedValue(refusal(400, 'VALIDATION_FAILED', 'the address is not one of the range'))
+    await press(page, 'reserve-save')
+    expect(text(page)).toContain('Nothing was saved: the address is not one of the range.')
+  })
+
+  it('says why Kea takes no settings where nothing is put into effect', async () => {
+    now = held({ in_effect: 'unknown' })
+    const page = await open()
+    vi.mocked(api.post).mockRejectedValue(refusal(409, 'RESERVATION_CHANGED', { blocked: 'kea_off' }))
+    await press(page, 'reserve-apply')
+    expect(trouble(page)).toContain('Nothing was sent. Kea is switched off on the router')
+  })
+
+  it('says that no address is free, and reads again', async () => {
+    now = state({ proposal: values('') })
+    const page = await open()
+    expect(text(page)).toContain('No address of the range is free')
+    await press(page, 'reserve-read')
+    expect(reads()).toBe(2)
+  })
+
+  it('says that Put into effect restarts DHCP too', async () => {
+    now = held({ in_effect: 'unknown' })
+    const page = await open()
+    expect(text(page)).toContain('Put into effect does the same without saving anything')
   })
 
   it('shows what the router says when it turns the values down', async () => {
