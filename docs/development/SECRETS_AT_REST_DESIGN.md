@@ -67,20 +67,26 @@ small installation is not measured yet.
 - **One pass, four uses:** first encryption, key replacement, lost key, restore. It reads the raw column text in
   one transaction, from one key (or none) to another, all or nothing. It also runs the cleanup of old delivery
   errors that quote an address, and fails if that cleanup fails.
-- **Nobody else writes.** The pass runs at a start, before that server puts itself on the server list. On
-  PostgreSQL and MySQL it is one transaction (read committed on PostgreSQL) that first locks the
-  `server_requirement` row, which a server needs in order to join the list, then reads the key row again and then
+- **Nobody else writes.** At a start the pass runs before that server puts itself on the server list (a restore
+  runs it while it prepares the restored data, see Restore). On PostgreSQL and MySQL it is one transaction (read
+  committed on PostgreSQL) that first locks the `server_requirement` row, which a server needs in order to join the list, then reads the key row again and then
   the list. Where the list holds a running server, the pass gives the lock up and tries again later. Every start
   reads the key row again once it is on the list, before it reads or writes anything encrypted and before it
   serves; if its key does not match, it takes itself off the list and stops with the wrong-key text. So a server
   is either on the list before the pass reads it, or joins after the commit and sees the new key row, and of two
   passes the second finds the work done. On SQLite the pass needs the exclusive file lock, which the build extends
-  to a database named with a `file:` address; what a restore refuses for such an address does not change.
+  to a database named with a `file:` address; what a restore refuses for such an address does not change. With a
+  key, a server that cannot take that lock does not start, and says which file; without a key it warns, as today.
+- **A server that was away.** With each renewal of its list entry (every 5 seconds) a server reads the key row.
+  If its key does not match, it stops with the wrong-key text. No renewal and no answer changes nothing, as
+  today. What is left: a server that was paused for over a minute and wakes after a key change can write,
+  readable or with the old key, for up to 5 seconds before it stops. That is one more reason to stop every
+  server first.
 - **Database comparisons.** Recompute, rollback and apply compare a device's stored text in the SQL condition.
   With a new random nonce at each write that cannot work, so the first build step changes them: lock the row,
   read it, compare the readable text, then write, in one transaction. The comparison stays byte exact, on MySQL
   too; a device deleted meanwhile is answered as before; an edit in between still gives "changed" and is never
-  overwritten, except that a row which already holds what was wanted counts as done, as today. SQLite has no
+  overwritten, except that a row which already holds what was wanted counts as done where it does today. SQLite has no
   row lock: there a transaction that reads and then writes can be refused when another write came in between,
   and it is then repeated or answers "changed". The other conditions on these columns only ask whether a value is
   empty or `NULL`, and both stay as they are.
@@ -180,14 +186,17 @@ of step 2 applies at once.
 |---|---|---|
 | 1 | Apply, recompute and rollback compare a device's text after a locked read, not in the SQL condition. | Two writers on SQLite: one gets "changed" or is repeated, none is lost; on MySQL a text that differs only in letter case is a change. |
 | 2 | `database/seal`: format, rules, serializer on the listed columns, the column handling of the database copy (`database/copy.go`), templates refuse `SHELLY_` names. | A template that reads a `SHELLY_` name is refused and stores nothing; reading gives back byte for byte; the column test. |
-| 3 | Key reading, key row, start check, the pass with replace, lost and the lost mark, exclusion of other servers, the refusal to send. | A wrong key changes no byte; an interrupted pass changes none; after a kill that follows the commit the cleanup still happens; a lost password is never sent; a server that waits to join the list while the pass works reads the new key row and stops. |
+| 3 | Key reading, key row, start check, the pass with replace, lost and the lost mark, exclusion of other servers, the refusal to send. | A wrong key changes no byte; an interrupted pass changes none; after a kill that follows the commit the cleanup still happens; a lost password is never sent; a server with the old key that waits to join the list while the pass works reads the new key row and stops. |
 | 4 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
 | 5 | Dashboard card and the refusal texts. | The list shrinks when a password is saved. |
 | 6 | Switch on: the upgrade step, writing with the callback, the first pass, `VACUUM`, the key rule, install files, guides. | A known word written to every place is in no column; the login save stores none; the tests of apply, recompute, rollback, session and import pass with a key set; upgrade, interrupted upgrade and two starting servers on SQLite, PostgreSQL and MySQL; a server of the release before, started on the encrypted database, refuses and changes no row. |
 
 To settle in the build: how the serializer keeps PostgreSQL strings; releasing and taking again the SQLite lock,
 and its message; the option of the restore command; the words of the UI for a lost address; the exact paths of the
-action addresses a device reports; how the test of step 6 gets the server of the release before.
+action addresses a device reports; how the test of step 6 gets the server of the release before; whether a start
+with the right key also encrypts a value that it finds readable in a listed column, which reads every such column
+at each start (measure that first); what an apply answers on MySQL for a row that already holds what was wanted,
+where today a row that does not change counts as "changed".
 
 ## Also decided
 
