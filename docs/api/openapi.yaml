@@ -3334,7 +3334,8 @@ paths:
         Needs the admin key when the server has one configured. The server asks the device about
         once a second for at most three hours and does the job at the first answer: with send, the
         saved settings are sent as the ordinary send does it, then the device is read; without,
-        it is only read. A job that the device does not finish is done again at its next answer.
+        it is only read. Where nothing saved is unsent by then, it is only read too.
+        A job that the device does not finish is done again at its next answer.
         While a wait is open, a further request can add the send and changes no time. A putting
         back or a restore of a backup takes over no wait.
       operationId: startDeviceWait

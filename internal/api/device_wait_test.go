@@ -545,6 +545,12 @@ func TestDeviceWait_ASendThatNeverFinished(t *testing.T) {
 	assert.Equal(t, int32(1), s.writes.Load())
 }
 
+// givesSendUp reports the statement that takes the send off a wait.
+func givesSendUp(tx *gorm.DB) bool {
+	values, ok := tx.Statement.Dest.(map[string]any)
+	return ok && values["send"] == false
+}
+
 func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 	db := openWaitDB(t, sqliteWaitConfig(filepath.Join(t.TempDir(), "wait.db")))
 	h := exportHandler(t, db)
@@ -597,10 +603,25 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		id := s.add(t, db)
 		release, _, err := h.Service.ConfigSvc.ConfigurationSvc.LockDevice(context.Background(), id, time.Second)
 		require.NoError(t, err)
+		// The job's first try to give its send up is over: what do changes, it meets under the lock.
+		tried := make(chan struct{}, 1)
+		require.NoError(t, db.GetDB().Callback().Update().After("gorm:update").Register("tried", func(tx *gorm.DB) {
+			if givesSendUp(tx) {
+				select {
+				case tried <- struct{}{}:
+				default:
+				}
+			}
+		}))
+		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Update().Remove("tried")) })
 		press(t, h, id, true)
 		s.asleep.Store(false)
 		h.LookForWaits()
-		require.Eventually(t, func() bool { return waitOf(t, h, id).Running }, 5*time.Second, 5*time.Millisecond)
+		select {
+		case <-tried:
+		case <-time.After(5 * time.Second):
+			require.Fail(t, "no job ran")
+		}
 		do(id)
 		release()
 		h.WaitBackground()
@@ -625,15 +646,78 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		require.NoError(t, db.GetDB().Exec("UPDATE device_waits SET ended_at = 1 WHERE device_id = ?", id).Error)
 	})
 
-	t.Run("a send confirmed in the second of the press, before it, does not count", func(t *testing.T) {
+	// What an ordinary send leaves: nothing saved is unsent.
+	sent := func(t *testing.T, id uint, at time.Time) {
+		require.NoError(t, db.GetDB().Exec("UPDATE devices SET config_applied = ?, settings_sent_at = ? WHERE id = ?",
+			true, at, id).Error)
+	}
+
+	t.Run("a send confirmed in the second of the press is not sent again", func(t *testing.T) {
 		s := newSleeper(t)
 		id := s.add(t, db)
-		since := press(t, h, id, true).Since
-		require.NoError(t, db.GetDB().Exec("UPDATE devices SET config_applied = ?, settings_sent_at = ? WHERE id = ?",
-			true, time.UnixMilli(since+500), id).Error)
+		sent(t, id, time.UnixMilli(press(t, h, id, true).Since))
 		s.asleep.Store(false)
 		look(h)
+		assert.Zero(t, s.writes.Load())
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+	})
+
+	t.Run("a send that is met already is read without waiting for the device's lock", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		release, _, err := h.Service.ConfigSvc.ConfigurationSvc.LockDevice(context.Background(), id, time.Second)
+		require.NoError(t, err)
+		t.Cleanup(release)
+		press(t, h, id, true)
+		sent(t, id, time.Now().Add(time.Minute))
+		s.asleep.Store(false)
+		h.LookForWaits()
+		assert.Eventually(t, func() bool { return waitOf(t, h, id).Reason == database.WaitDone },
+			5*time.Second, 5*time.Millisecond, "the read waited for the lock while the device was awake")
+		release()
+		h.WaitBackground()
+	})
+
+	// Right before a job gives its send up: a save, and the press that goes with it.
+	pressAgain := func(t *testing.T, id uint) {
+		var once sync.Once
+		require.NoError(t, db.GetDB().Callback().Update().Before("gorm:update").Register("press_again", func(tx *gorm.DB) {
+			if givesSendUp(tx) {
+				once.Do(func() {
+					other := tx.Session(&gorm.Session{NewDB: true})
+					assert.NoError(t, other.Exec("UPDATE devices SET config_applied = ? WHERE id = ?", false, id).Error)
+					assert.NoError(t, other.Exec("UPDATE device_waits SET send = ? WHERE device_id = ?", true, id).Error)
+				})
+			}
+		}))
+		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Update().Remove("press_again")) })
+	}
+
+	t.Run("a save and a send pressed while the wait was being met are still sent", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		press(t, h, id, true)
+		sent(t, id, time.Now())
+		pressAgain(t, id)
+		s.asleep.Store(false)
+		look(h)
+		assert.Equal(t, int32(1), s.writes.Load(), "the press was erased")
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+	})
+
+	t.Run("a save and a send pressed while the job waited for the device are still sent", func(t *testing.T) {
+		s, id := whileTheJobWaits(t, func(id uint) {
+			sent(t, id, time.Now())
+			pressAgain(t, id)
+		})
+		wait := waitOf(t, h, id)
+		require.Zero(t, wait.EndedAt, "the wait ended with something unsent and a send pressed")
+		assert.True(t, wait.Send, "the press was erased")
+		assert.Zero(t, s.writes.Load())
+
+		look(h)
 		assert.Equal(t, int32(1), s.writes.Load())
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
 	})
 
 	t.Run("a send whose read afterwards fails says so", func(t *testing.T) {

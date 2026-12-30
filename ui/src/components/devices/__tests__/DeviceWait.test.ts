@@ -119,6 +119,15 @@ describe('DeviceWait', () => {
     expect(wrapper.emitted('ended')).toEqual([[done]])
   })
 
+  it('tells the page of a job that had ended when the stop arrived', async () => {
+    const wrapper = await card(open({ send: true }))
+    const done = ended({ reason: 'done' })
+    vi.mocked(stopDeviceWait).mockResolvedValue(done)
+    await wrapper.get('[data-testid="wait-stop"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('ended')).toEqual([[done]])
+  })
+
   it('says that a sent device was not read afterwards', async () => {
     const wrapper = await card(ended({
       send: true,
