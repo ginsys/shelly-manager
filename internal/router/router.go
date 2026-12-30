@@ -231,11 +231,20 @@ func (c *Client) setSubnets(rows []json.RawMessage) []subnetRow {
 		if json.Unmarshal(raw, &row) != nil {
 			continue
 		}
-		if network, err := netip.ParsePrefix(row.Subnet); err == nil && network.Masked() == c.network {
+		if network, err := subnetNetwork(row.Subnet); err == nil && network == c.network {
 			ours = append(ours, row)
 		}
 	}
 	return ours
+}
+
+// subnetNetwork reads the network of a subnet of the router, a mask with a leading zero (/08) too.
+func subnetNetwork(text string) (netip.Prefix, error) {
+	_, network, err := net.ParseCIDR(text)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return netip.ParsePrefix(network.String())
 }
 
 // Reservation is an IPv4 address that the router keeps for one hardware address.

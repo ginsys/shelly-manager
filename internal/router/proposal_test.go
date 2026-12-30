@@ -337,6 +337,16 @@ func TestBadRangeLeavesAnExistingReservationToChange(t *testing.T) {
 	}
 }
 
+// A mask with a leading zero is a network like any other, the set one too.
+func TestSubnetWithAPaddedMaskIsRead(t *testing.T) {
+	k := quietKea()
+	k.subnets = `{"total":2,"rows":[{"uuid":"s2","subnet":"10.0.0.0/08","pools":""},{"uuid":"s1","subnet":"192.0.2.0/024","pools":""}]}`
+	state, _, err := deviceState(t, k, plug())
+	if err != nil || state.Proposal == nil {
+		t.Fatalf("DeviceState() = %+v, %v, want a proposal", state, err)
+	}
+}
+
 func TestDeviceStateUnreadable(t *testing.T) {
 	for name, change := range map[string]func(*kea){
 		"a cut lease list": func(k *kea) {
