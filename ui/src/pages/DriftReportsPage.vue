@@ -1,8 +1,9 @@
 <template>
   <div class="page">
+    <p data-testid="back-link"><router-link to="/devices/differences">← Settings that differ</router-link></p>
     <div class="page-header">
       <div>
-        <h1>Drift Reports</h1>
+        <h1>Past checks</h1>
         <p class="subhead">Per-device, per-path drift items tracked over time.</p>
       </div>
       <div class="filters">
@@ -52,8 +53,9 @@
               :class="{ resolved: item.resolved }"
             >
               <td>
-                <router-link :to="`/devices/${item.device_id}`" class="device-link">
-                  Device #{{ item.device_id }}
+                <span v-if="deleted(item.device_id)">{{ deviceName(item.device_id) }}</span>
+                <router-link v-else :to="`/devices/${item.device_id}`" class="device-link">
+                  {{ deviceName(item.device_id) }}
                 </router-link>
               </td>
               <td>
@@ -109,7 +111,7 @@
         <div class="report-summary">
           <div class="summary-item">
             <span class="label">Device:</span>
-            <span class="value">#{{ resolvingItem.device_id }}</span>
+            <span class="value">{{ deviceName(resolvingItem.device_id) }}</span>
           </div>
           <div class="summary-item">
             <span class="label">Path:</span>
@@ -153,6 +155,7 @@
 import { ref, onMounted, computed } from 'vue'
 import { useDriftStore } from '@/stores/drift'
 import type { DriftTrend } from '@/api/drift'
+import { listDevices } from '@/api/devices'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useLateFailure, usePageError } from '@/composables/useNotice'
 
@@ -174,6 +177,26 @@ const resolvedBoolean = computed<boolean | undefined>(() => {
   if (resolvedFilter.value === 'false') return false
   return undefined
 })
+
+// A row holds only the id of its device. Null until the whole device list is read: only then is a device
+// that it does not hold a deleted one.
+const names = ref<Map<number, string> | null>(null)
+
+const deleted = (id: number) => names.value !== null && !names.value.has(id)
+
+function deviceName(id: number): string {
+  if (deleted(id)) return `Device ${id} (deleted)`
+  return names.value?.get(id) || `Device ${id}`
+}
+
+async function readNames() {
+  try {
+    const { items } = await listDevices({ all: true })
+    names.value = new Map(items.map((d) => [d.id, d.name]))
+  } catch {
+    // The rows keep the ids.
+  }
+}
 
 function formatDate(dateStr?: string | null): string {
   if (!dateStr) return '—'
@@ -215,6 +238,7 @@ async function handleFilterChange() {
 
 onMounted(() => {
   store.fetchTrends(resolvedBoolean.value)
+  void readNames()
 })
 </script>
 

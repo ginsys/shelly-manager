@@ -21,6 +21,15 @@
           Templates
         </router-link>
 
+        <router-link
+          class="nav-link"
+          to="/devices/differences"
+          :class="{ active: $route.meta.category === 'drift' }"
+          :aria-current="$route.meta.category === 'drift' ? 'page' : undefined"
+        >
+          Drift
+        </router-link>
+
         <NavMenu
           v-for="menu in navMenus"
           :key="menu.label"
@@ -123,19 +132,6 @@ const pageKey = computed(() => (route.meta.devicePage ? `/devices/${route.params
 // One menu per area. `categories` are the route.meta.category values that highlight the menu.
 // Detail pages (`:id`) are not listed: they are reached from their list page.
 const navMenus: { label: string; categories: string[]; sections: NavMenuSection[] }[] = [
-  {
-    label: 'Drift',
-    categories: ['drift'],
-    sections: [
-      {
-        items: [
-          { label: 'Schedules', to: '/drift/schedules', icon: '🗓️' },
-          { label: 'Reports', to: '/drift/reports', icon: '📊' },
-          { label: 'Trends', to: '/drift/trends', icon: '📈' },
-        ],
-      },
-    ],
-  },
   {
     label: 'Notifications',
     categories: ['notifications'],

@@ -78,9 +78,6 @@ function report(errors: string[]) {
 
 // Menu entries: [menu label, item text, route, page heading]
 const menuEntries: [string, string, string, string][] = [
-  ['Drift', 'Schedules', '/drift/schedules', 'Drift Detection Schedules'],
-  ['Drift', 'Reports', '/drift/reports', 'Drift Reports'],
-  ['Drift', 'Trends', '/drift/trends', 'Drift Trends'],
   ['Notifications', 'Channels', '/notifications/channels', 'Notification Channels'],
   ['Notifications', 'Rules', '/notifications/rules', 'Notification Rules'],
   ['Notifications', 'History', '/notifications/history', 'Notification History'],
@@ -154,9 +151,35 @@ test.describe('navigation reachability', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Import Result' })).toBeVisible()
   })
 
+  // ginsys/shelly-manager#1207: the other drift pages are behind "Settings that differ".
+  for (const [button, path, heading] of [
+    ['Past checks', '/drift/reports', 'Past checks'],
+    ['Trends', '/drift/trends', 'Drift Trends'],
+    ['Schedules', '/drift/schedules', 'Drift Detection Schedules'],
+  ]) {
+    test(`Drift > ${button} leads to ${path} and back`, async ({ page }) => {
+      await page.goto('/')
+      const drift = page.getByTestId('navigation').getByRole('link', { name: 'Drift' })
+      await drift.click()
+      await expect(page).toHaveURL(/\/devices\/differences$/)
+      await expect(page.getByRole('heading', { level: 1, name: 'Settings that differ' })).toBeVisible()
+      await page.getByTestId('drift-pages').getByRole('link', { name: button }).click()
+      await expect(page).toHaveURL(new RegExp(`${path}$`))
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+      await expect(drift).toHaveClass(/active/)
+      await page.getByRole('link', { name: '← Settings that differ' }).click()
+      await expect(page).toHaveURL(/\/devices\/differences$/)
+    })
+
+    test(`the old address ${path} still opens`, async ({ page }) => {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+    })
+  }
+
   test('a menu opens from the keyboard, its items take focus, and Escape returns to the trigger', async ({ page }) => {
     await page.goto('/')
-    const trigger = page.getByRole('button', { name: 'Drift' })
+    const trigger = page.getByRole('button', { name: 'Provisioning' })
     await trigger.focus()
     await page.keyboard.press('Enter')
     await expect(page.locator('.nav-dropdown.open')).toHaveCount(1)
@@ -197,7 +220,7 @@ test.describe('navigation reachability', () => {
 
   test('a menu closes on a click outside it', async ({ page }) => {
     await page.goto('/')
-    const trigger = page.getByRole('button', { name: 'Drift' })
+    const trigger = page.getByRole('button', { name: 'Notifications' })
     const panel = page.locator('.nav-dropdown', { has: trigger }).locator('.dropdown-menu')
     await trigger.click()
     await expect(panel).toBeVisible()

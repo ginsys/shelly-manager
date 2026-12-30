@@ -71,10 +71,10 @@
             @click="operation = 'drift-enhanced'"
           >
             <span class="operation-icon">🔬</span>
-            <h3>Add to Drift Reports</h3>
+            <h3>Add to Past checks</h3>
             <p>
               Compare the selected devices with their saved settings and record each difference on the
-              Drift Reports page. Also compares settings not sent yet, and sends the drift
+              Past checks page. Also compares settings not sent yet, and sends the drift
               notification. Nothing is changed on a device.
             </p>
           </button>
@@ -105,7 +105,7 @@
 
       <!-- Enhanced Drift Detection Form -->
       <div v-else-if="operation === 'drift-enhanced' && !isProcessing && !result">
-        <h3>Add to Drift Reports</h3>
+        <h3>Add to Past checks</h3>
         <form @submit.prevent="handleDriftDetectEnhanced">
           <p class="form-note">
             Reads the selected devices that have saved settings, compares the two and answers with a
@@ -127,7 +127,7 @@
 
           <div class="form-actions">
             <button type="button" class="btn" @click="operation = null">Back</button>
-            <button type="submit" class="btn primary" data-testid="bulk-submit">Add to Drift Reports</button>
+            <button type="submit" class="btn primary" data-testid="bulk-submit">Add to Past checks</button>
           </div>
         </form>
       </div>
@@ -330,7 +330,7 @@ async function run(call: (request: BulkRequest) => Promise<BulkAnswer>, action: 
   }
 }
 
-const handleDriftDetectEnhanced = () => run(bulkDriftDetectEnhanced, 'Add to Drift Reports')
+const handleDriftDetectEnhanced = () => run(bulkDriftDetectEnhanced, 'Add to Past checks')
 
 // The page runs the check and shows its progress and its result, so the window closes at once.
 function checkNow() {

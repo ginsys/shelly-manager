@@ -109,6 +109,20 @@ describe('the page of the settings that differ', () => {
     expect(getConfigSchema).not.toHaveBeenCalled()
   })
 
+  // ginsys/shelly-manager#1207: Drift in the top bar opens this page, and the other drift pages are behind it.
+  it.each([
+    ['devices that differ', [device(1)]],
+    ['nothing that differs', []],
+  ])('has the buttons Past checks, Trends and Schedules with %s', async (_, devices) => {
+    const page = await show(devices)
+
+    expect(page.findAll('[data-testid="drift-pages"] [data-to]').map((l) => [l.text(), l.attributes('data-to')])).toEqual([
+      ['Past checks', '/drift/reports'],
+      ['Trends', '/drift/trends'],
+      ['Schedules', '/drift/schedules'],
+    ])
+  })
+
   it('leaves out the heading that has no device', async () => {
     const page = await show([device(1, { kind: 'not_sent' })])
 

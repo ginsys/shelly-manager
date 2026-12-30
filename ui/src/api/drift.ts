@@ -97,7 +97,7 @@ export async function getDriftScheduleRun(scheduleId: number | string, runId: nu
 
 // Aggregate report (summary + devices + recommendations). Backend model;
 // the UI currently does not render these directly — see DriftTrend for
-// per-path drift items shown on the "Drift Reports" page.
+// per-path drift items shown on the "Past checks" page.
 export interface DriftReport {
   id: number
   report_type: string
@@ -111,7 +111,7 @@ export interface DriftReport {
 }
 
 // Per-path drift pattern tracked over time. Backend entity backing the
-// UI's "Drift Reports" table (one row per drifting config path per device)
+// UI's "Past checks" table (one row per drifting config path per device)
 // and resolvable via POST /config/drift-trends/{id}/resolve.
 export interface DriftTrend {
   id: number
@@ -266,7 +266,7 @@ export async function listDriftScheduleRuns(id: number | string, limit?: number)
 }
 
 // Aggregate drift reports. Returned as a raw array. Rarely used by the UI today;
-// the Drift Reports page now renders DriftTrend rows (via getDriftTrends).
+// the Past checks page now renders DriftTrend rows (via getDriftTrends).
 export async function getDriftReports(limit = 50, deviceId?: number, reportType?: string): Promise<DriftReport[]> {
   const res = await api.get<APIResponse<DriftReport[]>>('/config/drift-reports', {
     params: { limit, device_id: deviceId, type: reportType }

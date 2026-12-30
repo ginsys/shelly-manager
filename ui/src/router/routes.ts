@@ -16,7 +16,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/devices/differences',
     name: 'device-differences',
     component: () => import('../pages/DifferencesPage.vue'),
-    meta: { title: 'Settings that differ' }
+    meta: { title: 'Settings that differ', category: 'drift' }
   },
   // One id per device: its reads are held by it, and the server takes 007 for 7. A route of its own, so that it
   // also holds for a move within the app.
@@ -79,7 +79,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/drift/reports',
     name: 'drift-reports',
     component: () => import('../pages/DriftReportsPage.vue'),
-    meta: { title: 'Drift Reports', category: 'drift' }
+    meta: { title: 'Past checks', category: 'drift' }
   },
   {
     path: '/drift/trends',
