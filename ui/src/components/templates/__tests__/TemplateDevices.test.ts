@@ -61,17 +61,22 @@ describe('TemplateDevices', () => {
   })
 
   // The number in the list of templates links to this card, whose place is known after the first read.
-  it.each([['#devices', 1], ['', 0]])('with the address ending in "%s" scrolls to itself %i times', async (hash, times) => {
-    const scroll = vi.fn()
-    Element.prototype.scrollIntoView = scroll
+  it.each([['#devices', 1], ['', 0], ['#other', 0]])('with the address ending in "%s" scrolls to itself %i times', async (hash, times) => {
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
     window.location.hash = hash
+    let answer: (devices: TemplateFitDevice[]) => void = () => {}
+    vi.mocked(getTemplateFit).mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
     const wrapper = await mountList()
+    expect(scrolled).toEqual([])
 
+    answer(fleet())
+    await flushPromises()
     await wrapper.setProps({ revision: 2 })
     await flushPromises()
 
     expect(getTemplateFit).toHaveBeenCalledTimes(2)
-    expect(scroll).toHaveBeenCalledTimes(times)
+    expect(scrolled).toEqual(Array(times).fill(wrapper.element))
     window.location.hash = ''
     wrapper.unmount()
   })
