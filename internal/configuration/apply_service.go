@@ -374,12 +374,13 @@ func unsupportedApplySettings(converter ConfigConverter, desired *DeviceConfigur
 
 	// The converted configuration holds no channel id: the place in it is the channel that
 	// apply writes (gen1Channels). An id that is not the channel its entry is written to would
-	// change another channel than the one the configuration names, so refuse it before the
+	// change another channel than the one the configuration names, and a channel the model does
+	// not have would fail after the ones before it were written, so both are refused before the
 	// device is touched.
 	if desired.Relay != nil {
 		channels := gen1Channels(desired.Relay.Relays, gen1RelayCount(deviceType))
 		for i, relay := range desired.Relay.Relays {
-			if relay.ID != channels[i] {
+			if relay.ID != channels[i] || lacksChannel(channels[i], gen1RelayCount(deviceType)) {
 				unsupported = append(unsupported, fmt.Sprintf("relay.relays[%d].id", i))
 			}
 			unsupported = append(unsupported, unsupportedRelayValues(i, relay)...)
@@ -389,7 +390,7 @@ func unsupportedApplySettings(converter ConfigConverter, desired *DeviceConfigur
 	if desired.Light != nil {
 		channels := gen1Channels(desired.Light.Lights, gen1LightCount(deviceType))
 		for i, light := range desired.Light.Lights {
-			if light.ID != channels[i] {
+			if light.ID != channels[i] || lacksChannel(channels[i], gen1LightOutputs(deviceType)) {
 				unsupported = append(unsupported, fmt.Sprintf("light.lights[%d].id", i))
 			}
 			switch {
@@ -446,7 +447,7 @@ func unsupportedInputs(desired *DeviceConfiguration, deviceType string) []string
 	channels := gen1Channels(desired.Input.Inputs, gen1InputCount(deviceType))
 	for i, input := range desired.Input.Inputs {
 		path := fmt.Sprintf("input.inputs[%d].", i)
-		if input.ID != channels[i] {
+		if input.ID != channels[i] || lacksChannel(channels[i], gen1InputCount(deviceType)) {
 			unsupported = append(unsupported, path+"id")
 		}
 		if input.Mode != nil {
