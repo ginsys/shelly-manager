@@ -43,6 +43,7 @@ type sessionView struct {
 	TemplateName string              `json:"templateName"`
 	WiFiName     string              `json:"wifiName"`
 	LoginSet     bool                `json:"loginSet"`
+	Asks         bool                `json:"asks"`
 	AgentID      string              `json:"agentId,omitempty"`
 	Running      bool                `json:"running"`
 	StartedAt    time.Time           `json:"startedAt"`
@@ -122,6 +123,8 @@ func (h *Handler) StartProvisioningSession(w http.ResponseWriter, r *http.Reques
 	}
 	var req struct {
 		TemplateID uint `json:"templateId"`
+		// Ask makes each new device wait for a press on set-up.
+		Ask bool `json:"ask"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
@@ -151,7 +154,7 @@ func (h *Handler) StartProvisioningSession(w http.ResponseWriter, r *http.Reques
 		h.responseWriter().WriteValidationError(w, r, template.Refusal)
 		return
 	}
-	if err := h.provisionerStore().StartSession(r.Context(), template, time.Now()); err != nil {
+	if err := h.provisionerStore().StartSession(r.Context(), template, req.Ask, time.Now()); err != nil {
 		h.writeSessionError(w, r, err)
 		return
 	}
@@ -183,6 +186,24 @@ func (h *Handler) StopProvisioningSession(w http.ResponseWriter, r *http.Request
 // SetUpSessionDeviceAgain handles POST /api/v1/provisioning/session/devices/{id}/set-up-again, for a device
 // that failed, is not known or is in the list.
 func (h *Handler) SetUpSessionDeviceAgain(w http.ResponseWriter, r *http.Request) {
+	h.pressSessionDevice(w, r, h.provisionerStore().SetUpSessionDevice)
+}
+
+// SetUpSessionDevice handles POST /api/v1/provisioning/session/devices/{id}/set-up, for a device of a session
+// that asks: one that waits for a press or was skipped.
+func (h *Handler) SetUpSessionDevice(w http.ResponseWriter, r *http.Request) {
+	h.pressSessionDevice(w, r, h.provisionerStore().AllowSessionDevice)
+}
+
+// SkipSessionDevice handles POST /api/v1/provisioning/session/devices/{id}/skip.
+func (h *Handler) SkipSessionDevice(w http.ResponseWriter, r *http.Request) {
+	h.pressSessionDevice(w, r, h.provisionerStore().SkipSessionDevice)
+}
+
+// pressSessionDevice is a press on one device of the running session.
+func (h *Handler) pressSessionDevice(w http.ResponseWriter, r *http.Request,
+	press func(context.Context, uint, time.Time) error,
+) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
@@ -191,7 +212,7 @@ func (h *Handler) SetUpSessionDeviceAgain(w http.ResponseWriter, r *http.Request
 		h.responseWriter().WriteValidationError(w, r, "Invalid device id")
 		return
 	}
-	if err := h.provisionerStore().SetUpSessionDevice(r.Context(), uint(id), time.Now()); err != nil {
+	if err := press(r.Context(), uint(id), time.Now()); err != nil {
 		h.writeSessionError(w, r, err)
 		return
 	}
@@ -207,6 +228,8 @@ func (h *Handler) writeSessionError(w http.ResponseWriter, r *http.Request, err 
 		message = "No session is running."
 	case errors.Is(err, database.ErrSessionDevice):
 		message = "This device cannot be set up again now."
+	case errors.Is(err, database.ErrSessionNotAsking):
+		message = "This device does not wait for your answer."
 	default:
 		h.writeProvisionerError(w, r, err)
 		return
@@ -245,6 +268,7 @@ func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request,
 	out := sessionView{
 		ID: session.ID, TemplateName: session.TemplateName, WiFiName: session.WiFiName, LoginSet: session.LoginSet,
 		AgentID: session.AgentID, Running: session.Running != nil, StartedAt: session.StartedAt,
+		Asks:    session.AskTemplateID != 0,
 		EndedAt: session.EndedAt, EndReason: session.EndReason, Warnings: []string{},
 		Devices: make([]sessionDeviceView, 0, len(devices)),
 	}
@@ -336,7 +360,7 @@ func (h *Handler) pollSessionTemplate(ctx context.Context) (*database.SessionTem
 	if err != nil || session == nil {
 		return nil, err
 	}
-	template, err := h.sessionTemplate(session.TemplateID)
+	template, err := h.sessionTemplate(session.Template())
 	template.Session = session.ID
 	return &template, err
 }

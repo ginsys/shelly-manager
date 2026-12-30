@@ -146,18 +146,23 @@ check that NetworkManager runs and that the user of step 1 exists.
 
 ## 6. Set up new devices in the web page
 
-A session gives every new device the agent sees the Wi-Fi of one template, one device at a time. It needs a
+A session gives new devices the agent sees the Wi-Fi of one template, one device at a time. It needs a
 template for all devices, or for a group that fits every device, with a Wi-Fi name and password; mark it as the
 [base template](ui-guide.md#a-base-template-for-every-new-device) and the page chooses it for you.
 
 1. On the web page, open **Provisioning**. Under **Set up new devices**, check the template and its Wi-Fi name.
-2. Press **Start session**.
+2. To decide for each device, tick **Ask before each device**. Press **Start session**.
 3. Power a new device near the machine. Its own network has a name that starts with `shelly`, such as
    `shelly1-AABBCC`. The list on the page shows what happens to it.
 4. Press **Stop session** when you are done. A session also ends after 30 minutes with nothing to set up.
 
-**While a session runs, every new Shelly in range gets your Wi-Fi password, also a neighbour's.** Somebody nearby
-who imitates a Shelly network can get it too.
+**While a session runs, every new Shelly in range gets your Wi-Fi password, also a neighbour's,** unless the
+session asks before each device. Somebody nearby who imitates a Shelly network can get it too.
+
+**A session that asks** shows each new device as "Waiting for you" until you press **Set up** or **Skip**. Only a
+device that you press **Set up** on gets your Wi-Fi password, so press it for a device you just powered on.
+**Skip** leaves the device alone for this session, and **Set up** on a skipped one takes that back. A device that
+waits for your press does not keep the session running.
 
 The agent looks for new devices when it has nothing else to do, about every 15 seconds. It writes to no device
 that is already in your device list; **Set up again** overrides that for one device. A device that reads
@@ -167,6 +172,8 @@ from one.
 | In the list | What it means |
 |---|---|
 | Waiting | The device's network was seen; the agent has not started on it. |
+| Waiting for you | The session asks before each device, and you have not pressed **Set up** or **Skip**. |
+| Skipped | You pressed **Skip**. |
 | Not set up | The session ended before the agent started on it. |
 | Setting up | The agent has it now. |
 | Waiting for it on your network | The device took the Wi-Fi settings. The server waits to see it. |

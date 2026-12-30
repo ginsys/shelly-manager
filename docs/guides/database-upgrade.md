@@ -115,6 +115,14 @@ A custom export template that prints the stored address, such as `{{.Device.MAC}
 without separators where it had colons. For a fixed form use `macColon`, `macDash` or `macNone`, for
 example `{{.Device.MAC | macColon}}`.
 
+## A provisioning session that asks
+
+An older server goes on working on the upgraded database. It knows nothing of **Ask before each device**:
+where it hands out the work of such a session, during a rolling update or after a rollback, it ends the session
+with "There is no such template." and sets no device up. A device of that session that is still on its way to
+your network then reads "a backup was put back since this setup": assign its template and send the settings
+from the page of the device.
+
 ## The repair of legacy schemas
 
 Step 1 repairs legacy schemas before GORM's AutoMigrate runs.

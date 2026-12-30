@@ -27,6 +27,9 @@ const (
 	SessionFailed    = "failed"
 	SessionNotKnown  = "not_known"
 	SessionInList    = "in_list"
+	// Of a session that asks before each device: asking waits for a person's press.
+	SessionAsking  = "asking"
+	SessionSkipped = "skipped"
 )
 
 const (
@@ -49,8 +52,43 @@ var (
 	ErrNoSession      = errors.New("no session is running")
 	ErrSessionDevice  = errors.New("the device cannot be set up again from its state")
 	// ErrSessionTask: pending, a task would run outside its session.
-	ErrSessionTask = errors.New("a task of a session is not set back to pending")
+	ErrSessionTask      = errors.New("a task of a session is not set back to pending")
+	ErrSessionNotAsking = errors.New("the device does not wait for a press")
 )
+
+// Template is the template of the session, whether it asks before each device or not.
+func (s *ProvisioningSession) Template() uint { return max(s.TemplateID, s.AskTemplateID) }
+
+// AllowSessionDevice lets the running session set up a device that waited for a press, or that was skipped.
+func (s *ProvisionerStore) AllowSessionDevice(ctx context.Context, deviceID uint, now time.Time) error {
+	return s.pressSessionDevice(ctx, deviceID, now, SessionWaiting, SessionAsking, SessionSkipped)
+}
+
+// SkipSessionDevice leaves a device of the running session that waits for a press alone.
+func (s *ProvisionerStore) SkipSessionDevice(ctx context.Context, deviceID uint, now time.Time) error {
+	return s.pressSessionDevice(ctx, deviceID, now, SessionSkipped, SessionAsking)
+}
+
+// pressSessionDevice moves a device of the running session from one of the states to another. A press keeps the
+// session going.
+func (s *ProvisionerStore) pressSessionDevice(ctx context.Context, deviceID uint, now time.Time,
+	to string, from ...string,
+) error {
+	return s.inRunningSession(ctx, now, func(tx *gorm.DB, session *ProvisioningSession, devices []ProvisioningSessionDevice) error {
+		for _, device := range devices {
+			if device.ID != deviceID || !slices.Contains(from, device.State) {
+				continue
+			}
+			device.State = to
+			session.LastActivityAt = now
+			if err := tx.Save(session).Error; err != nil {
+				return err
+			}
+			return tx.Save(&device).Error
+		}
+		return ErrSessionNotAsking
+	})
+}
 
 // SettleSessions brings the open rows of every session up to their tasks, and so ends a setup that nobody can
 // end any more. A session that fails does not keep the others from it.
@@ -72,12 +110,15 @@ func (s *ProvisionerStore) SettleSessions(ctx context.Context, now time.Time) er
 
 // ProvisioningSession is one session.
 type ProvisioningSession struct {
-	ID           uint `gorm:"primaryKey"`
-	TemplateID   uint
-	TemplateName string
-	WiFiName     string
-	LoginSet     bool
-	AgentID      string `gorm:"size:191"`
+	ID         uint `gorm:"primaryKey"`
+	TemplateID uint
+	// AskTemplateID is the template of a session that asks before each device, and 0 else. Such a session keeps
+	// no TemplateID, so that a server from before the option ends it and sets nothing up.
+	AskTemplateID uint
+	TemplateName  string
+	WiFiName      string
+	LoginSet      bool
+	AgentID       string `gorm:"size:191"`
 	// Running is true while the session runs and NULL once it ended: the unique index keeps one.
 	Running   *bool `gorm:"uniqueIndex"`
 	StartedAt time.Time
@@ -145,7 +186,7 @@ func (s *ProvisionerStore) RunningSession(ctx context.Context) (*ProvisioningSes
 }
 
 // StartSession starts a session with the template, or returns ErrSessionRunning.
-func (s *ProvisionerStore) StartSession(ctx context.Context, t SessionTemplate, now time.Time) error {
+func (s *ProvisionerStore) StartSession(ctx context.Context, t SessionTemplate, ask bool, now time.Time) error {
 	return s.tx(ctx, func(tx *gorm.DB) error {
 		id, err := runningSessionID(tx)
 		if err != nil {
@@ -162,10 +203,14 @@ func (s *ProvisionerStore) StartSession(ctx context.Context, t SessionTemplate, 
 			}
 		}
 		running := true
-		err = tx.Create(&ProvisioningSession{
+		session := ProvisioningSession{
 			TemplateID: t.ID, TemplateName: t.Name, WiFiName: t.WiFi, LoginSet: t.Login,
 			Running: &running, StartedAt: now, LastActivityAt: now,
-		}).Error
+		}
+		if ask {
+			session.TemplateID, session.AskTemplateID = 0, t.ID
+		}
+		err = tx.Create(&session).Error
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return ErrSessionRunning
 		}
@@ -482,6 +527,10 @@ func (s *ProvisionerStore) ReportScan(ctx context.Context, actor ProvisionerActo
 			known[strings.ToLower(device.Network)] = true
 		}
 		added, tried := 0, 0
+		state := SessionWaiting
+		if session.AskTemplateID != 0 {
+			state = SessionAsking
+		}
 		for _, seen := range report.Devices {
 			if added == maxScannedDevices || tried == maxTriedNames {
 				break
@@ -495,7 +544,7 @@ func (s *ProvisionerStore) ReportScan(ctx context.Context, actor ProvisionerActo
 			// or holds to be equal to another (MySQL ignores accents) is left out alone.
 			refused := tx.Transaction(func(inner *gorm.DB) error {
 				return inner.Create(&ProvisioningSessionDevice{
-					SessionID: id, Network: seen.Network, Model: truncate(seen.Model, 64), State: SessionWaiting,
+					SessionID: id, Network: seen.Network, Model: truncate(seen.Model, 64), State: state,
 				}).Error
 			})
 			switch {

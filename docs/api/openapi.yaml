@@ -186,6 +186,9 @@ components:
       type: object
       description: A session that sets up every new device an agent sees, one at a time. It holds no password.
       properties:
+        asks:
+          type: boolean
+          description: Each new device waits for set-up before the agent gets it.
         id:
           type: integer
         templateName:
@@ -227,9 +230,11 @@ components:
                 type: string
               state:
                 type: string
-                enum: [waiting, setting_up, done, sending, configured, partly, not_seen, failed, not_known, in_list]
+                enum: [waiting, setting_up, done, sending, configured, partly, not_seen, failed, not_known, in_list,
+                  asking, skipped]
                 description: >-
-                  done: the device got the Wi-Fi and the server waits for it on the network. sending: the
+                  asking: the session asks, and nobody pressed yet. skipped: a person left it alone. done: the
+                  device got the Wi-Fi and the server waits for it on the network. sending: the
                   server sends it the settings of the template. configured: it was sent them and read back.
                   partly: some did not arrive, see reason. not_seen: it was not found within 5 minutes.
               reason:
@@ -6221,6 +6226,9 @@ paths:
                 templateId:
                   type: integer
                   description: The template. Without it, the base template.
+                ask:
+                  type: boolean
+                  description: Each new device waits for set-up. Off without it.
       responses:
         '201':
           description: Session started
@@ -6251,6 +6259,60 @@ paths:
                 $ref: '#/components/schemas/SessionAnswer'
         '409':
           description: No session is running
+
+  /api/v1/provisioning/session/devices/{id}/set-up:
+    post:
+      tags: [Provisioning]
+      summary: Set up a device of a session that asks
+      description: For a device that is asking or skipped.
+      operationId: setUpSessionDevice
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The session, with the device waiting
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionAnswer'
+        '400':
+          description: The device id is not a number
+        '409':
+          description: No session is running, or the device does not wait for an answer
+
+  /api/v1/provisioning/session/devices/{id}/skip:
+    post:
+      tags: [Provisioning]
+      summary: Leave a device of a session that asks alone
+      description: For a device that is asking.
+      operationId: skipSessionDevice
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The session, with the device skipped
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionAnswer'
+        '400':
+          description: The device id is not a number
+        '409':
+          description: No session is running, or the device does not wait for an answer
 
   /api/v1/provisioning/session/devices/{id}/set-up-again:
     post:

@@ -90,8 +90,8 @@ func TestPutBack_EveryTableAndColumn(t *testing.T) {
 				"provisioning_tasks": true, "provisioning_sessions": true, "provisioning_session_devices": true,
 				"discovered_devices": true,
 			}
-			// The two numbers of a setup are cleared: TestPutBack_ASetupNamesNothingByNumber.
-			require.NoError(t, live.Exec("UPDATE provisioning_sessions SET template_id = 0").Error)
+			// The numbers of a setup are cleared: TestPutBack_ASetupNamesNothingByNumber.
+			require.NoError(t, live.Exec("UPDATE provisioning_sessions SET template_id = 0, ask_template_id = 0").Error)
 			require.NoError(t, live.Exec("UPDATE provisioning_session_devices SET device_id = 0").Error)
 			// Every table that is put back differs from the file's, so that a skipped one cannot pass.
 			for _, model := range slices.Backward(baseModels()) {
@@ -135,6 +135,8 @@ func TestPutBack_ASetupNamesNothingByNumber(t *testing.T) {
 			// MySQL refuses a time that is not set.
 			session := &ProvisioningSession{TemplateID: 3, TemplateName: "made up", StartedAt: time.Now(), LastActivityAt: time.Now()}
 			require.NoError(t, live.Create(session).Error)
+			asking := &ProvisioningSession{AskTemplateID: 3, StartedAt: time.Now(), LastActivityAt: time.Now()}
+			require.NoError(t, live.Create(asking).Error)
 			row := &ProvisioningSessionDevice{SessionID: session.ID, Network: "shelly1-123456", DeviceID: 5}
 			require.NoError(t, live.Create(row).Error)
 
@@ -144,6 +146,9 @@ func TestPutBack_ASetupNamesNothingByNumber(t *testing.T) {
 			require.NoError(t, live.First(row, row.ID).Error)
 			assert.Zero(t, session.TemplateID)
 			assert.Equal(t, "made up", session.TemplateName)
+			require.NoError(t, live.First(asking, asking.ID).Error)
+			assert.Zero(t, asking.AskTemplateID)
+			assert.Zero(t, asking.Template())
 			assert.Zero(t, row.DeviceID)
 		})
 	}

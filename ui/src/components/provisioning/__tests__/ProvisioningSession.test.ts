@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import ProvisioningSession from '../ProvisioningSession.vue'
-import { getSession, lookAgain, setUpAgain, startSession, stopSession, type SessionAnswer } from '@/api/session'
+import { getSession, lookAgain, setUp, setUpAgain, skip, startSession, stopSession, type SessionAnswer } from '@/api/session'
 import { listTemplates } from '@/api/templates'
 import { updateDevice } from '@/api/devices'
 import { dismissNotice, notice } from '@/composables/useNotice'
@@ -10,6 +10,8 @@ vi.mock('@/api/session', () => ({
   getSession: vi.fn(),
   startSession: vi.fn(),
   stopSession: vi.fn(),
+  setUp: vi.fn(),
+  skip: vi.fn(),
   setUpAgain: vi.fn(),
   lookAgain: vi.fn(),
 }))
@@ -86,8 +88,20 @@ describe('before a session', () => {
     expect(w.text()).not.toContain('login')
 
     await w.find('form').trigger('submit')
-    expect(startSession).toHaveBeenCalledWith(7)
-    expect(w.find('input').exists()).toBe(false)
+    expect(startSession).toHaveBeenCalledWith(7, false)
+    // The one input is the choice to be asked, which is off.
+    expect(w.findAll('input').map((i) => (i.element as HTMLInputElement).type)).toEqual(['checkbox'])
+  })
+
+  it('starts a session that asks, and then warns about a press and not about neighbours', async () => {
+    const w = await show()
+    expect(w.text()).toContain('Each new device waits until you press Set up or Skip.')
+    await w.find('input[type="checkbox"]').setValue(true)
+    expect(w.text()).toContain('A device gets your Wi-Fi password only when you press Set up.')
+    expect(w.text()).not.toContain("also a neighbour's")
+
+    await w.find('form').trigger('submit')
+    expect(startSession).toHaveBeenCalledWith(7, true)
   })
 
   it('says when the login of a template is sent', async () => {
@@ -249,6 +263,39 @@ describe('the devices of a session', () => {
     const cells = w.findAll('tbody tr').map((row) => row.findAll('td')[3].text())
     expect(cells.slice(0, 2)).toEqual(['Not set up', 'Setting up'])
     expect(cells).not.toContain('Waiting')
+  })
+
+  it('offers Set up and Skip for a device that waits for a press, and Set up for a skipped one', async () => {
+    const asked = [device(1, 'asking'), device(2, 'skipped'), device(3, 'setting_up')]
+    const w = await show({ session: session({ asks: true, devices: asked }) })
+    expect(w.text()).toContain('Asks before each device.')
+    const rows = () => w.findAll('tbody tr')
+    expect(rows().map((row) => row.findAll('td')[3].text().replace(/\s+/g, ' '))).toEqual([
+      'Waiting for you Set up Skip',
+      'Skipped Set up',
+      'Setting up',
+    ])
+    const press = async (row: number, text: string) => {
+      await rows()[row].findAll('button').find((b) => b.text() === text)!.trigger('click')
+      await flushPromises()
+    }
+
+    await press(0, 'Set up')
+    expect(setUp).toHaveBeenLastCalledWith(1)
+    await press(0, 'Skip')
+    expect(skip).toHaveBeenLastCalledWith(1)
+    await press(1, 'Set up')
+    expect(setUp).toHaveBeenLastCalledWith(2)
+  })
+
+  it('offers no press for them after the end, and does not say Asks of a session that does not', async () => {
+    const w = await show({
+      session: session({ running: false, asks: true, devices: [device(1, 'asking'), device(2, 'skipped')] }),
+    })
+    expect(w.findAll('tbody tr').map((row) => row.findAll('td')[3].text())).toEqual(['Not set up', 'Skipped'])
+    wrapper?.unmount()
+    const plain = await show({ session: session({ asks: false }) })
+    expect(plain.text()).not.toContain('Asks before each device.')
   })
 
   it('offers Try again for a device not seen whose setup is not known to have worked', async () => {
