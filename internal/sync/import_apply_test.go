@@ -136,6 +136,23 @@ func TestExportDataIncludesPersistedData(t *testing.T) {
 	require.Equal(t, "kitchen", data.Templates[0].Variables["room"])
 }
 
+// storeAwarePlugin records the store that registration hands to a plugin that imports.
+type storeAwarePlugin struct {
+	MockPlugin
+	store ImportStore
+}
+
+func (p *storeAwarePlugin) SetImportStore(store ImportStore) { p.store = store }
+
+func TestRegisterPluginHandsAnImporterTheStore(t *testing.T) {
+	f := newPersistFixture(t)
+	plugin := &storeAwarePlugin{MockPlugin: MockPlugin{name: "importer", formats: []string{"txt"}}}
+
+	require.NoError(t, f.engine.RegisterPlugin(plugin))
+
+	assert.Same(t, f.engine, plugin.store)
+}
+
 func TestImportRestoresWhatExportWrote(t *testing.T) {
 	f := newPersistFixture(t)
 	f.seed(t)

@@ -245,7 +245,7 @@ func TestBackupExporter_Export(t *testing.T) {
 
 	// Create export config
 	config := sync.ExportConfig{
-		Format: "sma",
+		Format: "sqlite",
 		Config: map[string]interface{}{
 			"output_path": tmpDir,
 			"compression": true,
@@ -293,7 +293,7 @@ func TestBackupExporter_ExportWithProviderError(t *testing.T) {
 	}
 
 	config := sync.ExportConfig{
-		Format: "sma",
+		Format: "sqlite",
 		Config: map[string]interface{}{
 			"output_path": backupRoot,
 		},
@@ -394,7 +394,7 @@ func TestBackupExporter_ValidateBackup(t *testing.T) {
 		}
 	}()
 
-	backupPath := filepath.Join(tmpDir, "test-backup.sma")
+	backupPath := filepath.Join(tmpDir, "test-backup.sqlite")
 
 	// Create dummy backup file
 	if writeErr := os.WriteFile(backupPath, []byte("dummy backup data"), 0644); writeErr != nil {

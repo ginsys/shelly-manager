@@ -167,7 +167,8 @@ POST /api/v1/export/preview
 - Preview import: `POST /api/v1/import/preview`
 - No plugin of the server can import. Both routes answer `501` for the `json`, `yaml`, `opnsense`
   and `backup` plugins, with a sentence that says so, and `400` for a plugin name that the server
-  does not have.
+  does not have. A request that fails an earlier check (format, configuration or file path) gets
+  the answer of that check instead, so `opnsense` needs a complete configuration to reach `501`.
 - Get result: `GET /api/v1/import/{id}`. The answer comes from the history record: it has no
   `changes`, `warnings` or `metadata` (those are in the answer to the import only), only the first
   error, and the time the record was saved as `created_at`. An id with no record answers `404`.
@@ -239,54 +240,8 @@ POST /api/v1/import
 
 ### Preview import
 
-The API enforces dry run + validate-only for preview routes.
-
-```
-POST /api/v1/import/preview
-{
-  ... same body as import ...
-}
-
-200 OK
-{
-  "success": true,
-  "data": {
-    "preview": {
-      "success": true,
-      "import_id": "imp_...",
-      "records_imported": 0,
-      "records_skipped": 0,
-      "changes": [ { "type": "create|update|delete", "resource": "device|config|template", ... } ],
-      "warnings": []
-    },
-    "summary": {
-      "will_create": 2,
-      "will_update": 3,
-      "will_delete": 0
-    }
-  },
-  "timestamp": "..."
-}
-```
-
-### Result structure (Import)
-
-```
-{
-  "success": true,
-  "data": {
-    "success": true,
-    "import_id": "imp_...",
-    "plugin_name": "...",
-    "format": "...",
-    "records_imported": 10,
-    "records_skipped": 1,
-    "duration": 250000000,
-    "changes": [ ... ],
-    "warnings": []
-  }
-}
-```
+The API enforces dry run + validate-only for preview routes. It takes the same body as import
+and answers as import does.
 
 ### Query parameters (history)
 

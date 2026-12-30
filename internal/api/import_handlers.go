@@ -315,8 +315,10 @@ func (ih *ImportHandlers) writeSyncError(w http.ResponseWriter, r *http.Request,
 		errors.Is(err, sync.ErrInvalidExportData):
 		apiresp.NewResponseWriter(ih.logger).WriteValidationError(w, r, err.Error())
 	case errors.Is(err, sync.ErrImportNotImplemented):
+		// The person reads the plugin's sentence, without the wrapped error that sets the status.
 		apiresp.NewResponseWriter(ih.logger).WriteError(
-			w, r, http.StatusNotImplemented, apiresp.ErrCodeNotImplemented, err.Error(), nil,
+			w, r, http.StatusNotImplemented, apiresp.ErrCodeNotImplemented,
+			strings.TrimSuffix(err.Error(), ": "+sync.ErrImportNotImplemented.Error()), nil,
 		)
 	default:
 		apiresp.NewResponseWriter(ih.logger).WriteInternalError(w, r, err)

@@ -1249,7 +1249,7 @@ components:
       properties:
         plugin_name:
           type: string
-          enum: [json, yaml]
+          enum: [json, yaml, backup, opnsense]
         format:
           type: string
         config:
@@ -5336,6 +5336,10 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/ImportResult'
+        '400':
+          description: Unknown plugin or format, or a configuration that the plugin refuses
+        '501':
+          description: The plugin cannot import, which holds for every plugin the server ships
 
   /api/v1/import/preview:
     post:
@@ -5358,6 +5362,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIResponse'
+        '400':
+          description: Unknown plugin or format, or a configuration that the plugin refuses
+        '501':
+          description: The plugin cannot import, which holds for every plugin the server ships
 
   /api/v1/import/{id}:
     get:

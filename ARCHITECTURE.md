@@ -67,7 +67,7 @@ Flow C. Drift detection
 
 Flow D. Write imported records
 
-No plugin reads a file into the database. `SyncEngine.ApplyImport` (`internal/sync/import_store.go`) is the writer that a plugin with an import gets through `sync.ImportStore`: it checks the identity of each record with `ValidateImportIdentities` and writes the devices, templates and discovered devices in one database transaction. If it fails, nothing is written. Records that already exist stay as they are unless `ForceOverwrite` is set. A new or changed device address must pass the rule of the device routes, and an address that another device holds is refused.
+No plugin reads a file into the database. `SyncEngine.ApplyImport` (`internal/sync/import_store.go`) is the writer that a plugin with an import gets through `sync.ImportStore`: it writes the devices, templates and discovered devices in one database transaction and checks the identity of each record as it goes, with the checks that `ValidateImportIdentities` uses. If it fails, nothing is written. Records that already exist stay as they are unless `ForceOverwrite` is set. A new or changed device address must pass the rule of the device routes, and an address that another device holds is refused; a device may have no address.
 
 Export runs the other way: `SyncEngine.Export` loads the data, masks secrets unless the request sets `exclude_sensitive` to false, and the plugin writes under the export root. The export routes call `SyncEngine.ExportAndStore`, which also keeps what a file plugin wrote in the database (table `export_contents`), so any server on it can serve and delete the export. The agent enrolment and notification delivery are not shown here.
 
