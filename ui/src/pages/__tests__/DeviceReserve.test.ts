@@ -399,6 +399,27 @@ describe('reserving an address', () => {
     expect(page.find('[data-testid="reserve-apply"]').exists()).toBe(false)
   })
 
+  it.each(['kea_off', 'kea_own_file'])('does not keep a "yes" where the next read says %s', async (blocked) => {
+    const page = await open()
+    vi.mocked(api.post).mockImplementation(async () => {
+      now = held({ reservation: values('192.0.2.20'), blocked, proposal: null, in_effect: 'unknown' })
+      return ok({ applied: 'yes', why: '', service: 'running' })
+    })
+    await press(page, 'reserve-save')
+    expect(inEffect(page)).not.toContain('Yes')
+  })
+
+  it('does not say of a later save without an answer that it was put into effect', async () => {
+    const page = await open()
+    await press(page, 'reserve-save')
+    await page.get('[data-testid="reserve-address"]').setValue('192.0.2.21')
+    vi.mocked(api.put).mockRejectedValue(noAnswer())
+    unreadable()
+    await press(page, 'reserve-save')
+    expect(text(page)).toContain(AGAIN)
+    expect(text(page)).not.toContain('was put into effect')
+  })
+
   it('takes a newer read over an apply that found DHCP stopped', async () => {
     vi.mocked(api.post).mockResolvedValue(ok({ applied: 'no', why: 'failed', service: 'stopped' }))
     const page = await open()
