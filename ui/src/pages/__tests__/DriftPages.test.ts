@@ -7,6 +7,7 @@ import DriftReportsPage from '../DriftReportsPage.vue'
 import DriftSchedulesPage from '../DriftSchedulesPage.vue'
 import DriftTrendsPage from '../DriftTrendsPage.vue'
 import { listDevices } from '@/api/devices'
+import { useDriftStore } from '@/stores/drift'
 
 // ginsys/shelly-manager#1207: the pages behind "Settings that differ". Every device here is made up.
 vi.mock('@/api/devices', () => ({ listDevices: vi.fn() }))
@@ -100,10 +101,40 @@ describe('the devices on Past checks', () => {
     ])
   })
 
-  it('names the device in the Resolve dialog', async () => {
-    const page = await open(DriftReportsPage, [trend(1, 2)])
-    await page.find('.btn-small').trigger('click')
+  it('names each device by its id, in the rows and in the Resolve dialog', async () => {
+    vi.mocked(listDevices).mockResolvedValue({ items: [{ id: 2, name: 'Hall relay' }, { id: 5, name: 'Shed heater' }] as any })
+    const page = await open(DriftReportsPage, [trend(1, 5), trend(2, 2)])
 
+    expect(devices(page).map(([name]) => name)).toEqual(['Shed heater', 'Hall relay'])
+    await page.findAll('.btn-small')[1].trigger('click')
     expect(page.find('.modal .summary-item .value').text()).toBe('Hall relay')
+  })
+
+  it('reads the device list again for new rows, and calls none deleted until it has', async () => {
+    const page = await open(DriftReportsPage, [trend(1, 2)])
+    let answer: (list: any) => void = () => {}
+    vi.mocked(listDevices).mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+
+    // A device that was added after the page read the list.
+    useDriftStore().trends = [trend(4, 12)]
+    await flushPromises()
+    expect(devices(page)).toEqual([['Device 12', '/devices/12']])
+
+    answer({ items: [{ id: 12, name: 'Porch light' }] })
+    await flushPromises()
+    expect(devices(page)).toEqual([['Porch light', '/devices/12']])
+  })
+
+  it('keeps the newest device list when an older read answers last', async () => {
+    const answers: ((list: any) => void)[] = []
+    vi.mocked(listDevices).mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+    const page = await open(DriftReportsPage, [trend(1, 2)])
+    useDriftStore().trends = [trend(4, 12)]
+    await flushPromises()
+
+    answers[1]({ items: [{ id: 12, name: 'Porch light' }] })
+    answers[0]({ items: [{ id: 2, name: 'Hall relay' }] })
+    await flushPromises()
+    expect(devices(page)).toEqual([['Porch light', '/devices/12']])
   })
 })

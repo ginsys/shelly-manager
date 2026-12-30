@@ -25,7 +25,7 @@
           class="nav-link"
           to="/devices/differences"
           :class="{ active: $route.meta.category === 'drift' }"
-          :aria-current="$route.meta.category === 'drift' ? 'page' : undefined"
+          :aria-current="$route.path === '/devices/differences' ? 'page' : undefined"
         >
           Drift
         </router-link>

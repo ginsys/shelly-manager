@@ -152,7 +152,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { useDriftStore } from '@/stores/drift'
 import type { DriftTrend } from '@/api/drift'
 import { listDevices } from '@/api/devices'
@@ -179,8 +179,10 @@ const resolvedBoolean = computed<boolean | undefined>(() => {
 })
 
 // A row holds only the id of its device. Null until the whole device list is read: only then is a device
-// that it does not hold a deleted one.
+// that it does not hold a deleted one. The list is read again for each new set of rows, so that a device
+// added since is not called deleted.
 const names = ref<Map<number, string> | null>(null)
+let namesRead = 0
 
 const deleted = (id: number) => names.value !== null && !names.value.has(id)
 
@@ -190,13 +192,17 @@ function deviceName(id: number): string {
 }
 
 async function readNames() {
+  const read = ++namesRead
+  names.value = null
   try {
     const { items } = await listDevices({ all: true })
-    names.value = new Map(items.map((d) => [d.id, d.name]))
+    if (read === namesRead) names.value = new Map(items.map((d) => [d.id, d.name]))
   } catch {
     // The rows keep the ids.
   }
 }
+
+watch(() => store.trends, readNames, { immediate: true })
 
 function formatDate(dateStr?: string | null): string {
   if (!dateStr) return '—'
@@ -238,7 +244,6 @@ async function handleFilterChange() {
 
 onMounted(() => {
   store.fetchTrends(resolvedBoolean.value)
-  void readNames()
 })
 </script>
 

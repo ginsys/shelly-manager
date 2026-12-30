@@ -126,7 +126,7 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 | Route | Page | Linked from |
 |-------|------|-------------|
 | `/` | Devices | top bar, Device page |
-| `/devices/differences` | Settings that differ (the drifted devices and those not sent, each with the settings that differ in its last reading; ticked devices get their saved settings sent, one after another) | top bar (Drift), Devices |
+| `/devices/differences` | Settings that differ (the drifted devices and those not sent, each with the settings that differ in its last reading; ticked devices get their saved settings sent, one after another) | top bar (Drift), Devices, Past checks, Drift trends, Drift schedules |
 | `/devices/:id` | Device page, Overview tab (facts, name, live state, differences, login, control) | Devices, Past checks, Task details |
 | `/devices/:id/settings` | Device page, Settings tab (templates in use, settings table, overrides, apply, last reading of the device and create template from it) | the tabs of the device page |
 | `/devices/:id/history` | Device page, History tab (what was set here with rollback, what the device had) | the tabs of the device page |
@@ -160,8 +160,9 @@ Any other path falls through to the Devices page.
 
 None. A page is reachable when a chain of links leads to it from the top bar. The top bar links
 Devices, Templates, Drift, Metrics and Admin, and has three menus: Notifications (channels, rules, history), Provisioning (dashboard, tasks, agents) and
-Export & Import (backup, GitOps, export history, import history). Every other route (the `:id` detail
-pages) is linked from its list page, and the tabs of the device page from that page. This was fixed by
+Export & Import (backup, GitOps, export history, import history). The three drift pages are linked from
+Settings that differ. Every other route (the `:id` detail pages) is linked from its list page, and the
+tabs of the device page from that page. This was fixed by
 ginsys/shelly-manager#645 (ginsys/shelly-manager#641); a mocked end-to-end spec
 (`ui/tests/e2e/nav-reachability.spec.ts`) walks the links.
 
