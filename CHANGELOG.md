@@ -4,6 +4,119 @@ All notable changes to this project are documented here. The project follows Con
 
 ## [Unreleased]
 
+## [0.7.0-beta.6] - 2026-12-30
+
+### Added
+- Where a first-generation device finds no newer firmware itself, Check for
+  update looks for its model in Shelly's list and offers the newer version
+  there; the device is given the address of Shelly's file once. Fixes
+  ginsys/shelly-manager#1109.
+- The page of a device checks on request whether the device finds newer
+  firmware, asks the device once to install it, and follows it until the
+  device reports its version. Refs ginsys/shelly-manager#1109.
+- The devices page has Check all devices: it reads every device once, changes nothing on a device, shows
+  how far it is, and says per device when it could not be read and why. A reading now counts from when the
+  read of the device began. A device that answers its settings with nothing in it no longer stops the
+  server. Refs ginsys/shelly-manager#1112.
+- The devices page says whether a device whose settings were sent is In sync or Drifted, from its last
+  stored reading and with the age of that reading, and counts and filters the drifted ones. It contacts
+  no device for this. The update adds one database column by itself, and going back to the previous
+  version stays possible. The Status column sorts by the word it shows. Refs ginsys/shelly-manager#1112.
+- A new page, Settings that differ, lists every drifted and every not sent device. Where the last
+  reading can be compared, it shows the settings that differ: what is set here and what that reading
+  holds. It contacts no device, and the Devices page links to it. Bulk Operations no longer offers
+  Drift Detection; Drift Report compares the same devices and stays. Refs ginsys/shelly-manager#1112.
+- The page Settings that differ sends the saved settings to the ticked devices, after one
+  confirmation, one device after another, and says what came of each. Two bulk result texts no longer
+  claim more than is known, a device that is added is not marked as sent, whatever the request
+  says, and a send to a device that does not answer says that nothing was sent, instead of an
+  internal error. Fixes ginsys/shelly-manager#1112.
+- A run of a drift schedule shows what it found: the list says how many devices were in sync, drifted
+  or could not be checked, and an opened run lists the drifted devices with their settings and the
+  devices that could not be checked. The run stores what it reads, so the device list counts it too.
+  A login typed in front of the MQTT server address is masked there as well.
+  Fixes ginsys/shelly-manager#1113.
+- The backup page makes a backup file on PostgreSQL and MySQL too: one SQLite file with all data
+  except the stored export files, passwords included, to download.
+  Part of ginsys/shelly-manager#1114.
+- With PostgreSQL or MySQL, Restore on the backup page puts a backup from its list back while the
+  server runs. It shows first what the file holds, and keeps a backup of what was there.
+  Refs ginsys/shelly-manager#1114.
+- **Upload a backup file** on the Backup page takes a backup from your computer, at most 32 MiB,
+  and adds it to the list of backups, from where you restore it as any other. The file is checked
+  before it is added. A proxy in front of the server must allow a request of 33 MiB.
+  Fixes ginsys/shelly-manager#1114.
+- One template for all devices or for a group can be marked as the base template, which setting up new devices
+  will use. Its page says why a template cannot be it, also when a later change to the marked one brings that
+  about. Fixes ginsys/shelly-manager#1120.
+- The list of templates and the page of a template say whether every device takes all of its settings. The
+  page names each setting that does not fit and what refuses it. Refs ginsys/shelly-manager#1120.
+- A session, started through the API, finds every new device a Wi-Fi agent sees and gives each one the Wi-Fi of a
+  template, one at a time. A device already in the list is not written to. Update server and agent together.
+  Refs ginsys/shelly-manager#1121.
+- A device that got the Wi-Fi in a session is now searched for and gets the session's template and
+  its settings without a press. The session then says Configured, or what did not arrive. Putting a
+  backup back waits for this, and afterwards an earlier session sends nothing.
+  Refs ginsys/shelly-manager#1122.
+- The session page has **Look again** for a device that was not seen and links a row to its device in your
+  list, and it keeps the search warnings while a device waits. A start names the Wi-Fi rule that a
+  template does not meet. Fixes ginsys/shelly-manager#1122.
+- The Provisioning page lists the devices that were set up lately, so that you can name each one there. The
+  name is kept in Shelly Manager; the device and its host name stay as they are. Fixes ginsys/shelly-manager#1123.
+- The server can search for devices by itself every 15 minutes, so that new devices and changed
+  addresses appear without a button. It reads the settings of each device found. A device that asks
+  for a login gets the stored one, or else that of the base template, or the configured one where no
+  base template holds a login. The switch is on the Devices page: on for a new installation, off after
+  an update of one that has devices or on which a search or a check ran. `discovery.automatic: false` takes it
+  away. Fixes ginsys/shelly-manager#1126.
+- The device list and a device's page show its host name, and you can type a description that
+  stays in Shelly Manager. The list search finds both. A device that a search adds, or one
+  without a name, gets its first host name as its name, unless you saved a name before that. A
+  second-generation device normally reports no host name.
+  Fixes ginsys/shelly-manager#1127.
+- The Kubernetes package can give the Wi-Fi agent a port and a Service of its own (`agentPort.enabled`), and then
+  runs the agent with `adminAuth: none` too; the Docker, Linux and no-Flux guides say how to do the same. A port
+  number with a fraction in the settings file now stops the start. Fixes ginsys/shelly-manager#1128.
+
+### Changed
+- The form of a template for all devices or for a group leaves out the settings that none of your
+  devices can take, with a switch that shows them. Its "Not on" notes and the two lists of a
+  template now name devices whose firmware lacks a setting. A template with an unknown setting name
+  is now reported as one that could not be checked. Fixes ginsys/shelly-manager#1108.
+- The Provisioning page starts and stops a session and lists its devices. It replaces the form for one new device:
+  a task for one chosen device or for an open Wi-Fi is made through the API. The session routes have their own limit
+  of 600 requests an hour, with Stop counted apart. An agent told to scan asks again after 15 seconds at most, and
+  a device task set to running is ended like any other whose agent left it. Fixes ginsys/shelly-manager#1121.
+- A search for devices, a check of all devices, a read of one device and Bulk Import try the login of
+  the base template on a device that asks for one, and the configured login only where no base
+  template holds a login. Fixes ginsys/shelly-manager#1125.
+- Setting up a new device from the web page now shows its model, hardware
+  address and generation, writes nothing to it but the Wi-Fi settings, and
+  reads "Not known" when nobody saw how it ended. Update the Wi-Fi agent
+  together with the server. Refs ginsys/shelly-manager#1133.
+- On the Devices page, "Check now" contacts the ticked devices, and the Status column says "no answer"
+  for one that did not answer. Bulk Import is gone from the page, since Check now makes the same read,
+  and Drift Report is now called "Add to Drift Reports". `POST /api/v1/devices/check` takes
+  `device_ids`, and refuses a body it cannot read. Fixes ginsys/shelly-manager#1169.
+- Bulk Operations sends what is saved for the ticked devices, on the page Settings that differ;
+  the form for typed JSON is gone. Pages with lists use the width of the window, and a table that
+  does not fit scrolls sideways. Refs ginsys/shelly-manager#1169.
+
+### Removed
+- The Plugins page. Each export choice now has a short text that says what the format is for and
+  whether Shelly Manager can put it back, the pages say export or import format instead of plugin,
+  and `/plugins` leads to Backup Management. The server and its API are unchanged.
+  Fixes ginsys/shelly-manager#1115.
+
+### Fixed
+- A save of a template or of device settings that would drop the stored addresses of an action listed
+  twice is refused with a message that names the action, instead of dropping them without a word. Where
+  both sides of a comparison list an action's addresses, an empty address among them no longer reads as
+  one that is set. Fixes ginsys/shelly-manager#1111.
+- A search saves a device that got the old address of another device. The other record keeps its
+  name, login and settings, and shows "Not known" as its address until its device is found again.
+  Nothing is sent to a device without an address. Fixes ginsys/shelly-manager#1153.
+
 ## [0.7.0-beta.5] - 2026-12-28
 
 ### Added
