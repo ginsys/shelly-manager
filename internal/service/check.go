@@ -60,6 +60,8 @@ func (s *ShellyService) runDeviceCheck(check *database.DeviceSearch, devices []d
 	close(queue)
 
 	var workers sync.WaitGroup
+	var mu sync.Mutex // guards read
+	var read []uint
 	for range checkWorkers {
 		workers.Add(1)
 		go func() {
@@ -68,11 +70,19 @@ func (s *ShellyService) runDeviceCheck(check *database.DeviceSearch, devices []d
 				if ctx.Err() != nil {
 					return
 				}
-				s.checkDevice(check, device, logins, record)
+				if s.checkDevice(check, device, logins, record) {
+					mu.Lock()
+					read = append(read, device.ID)
+					mu.Unlock()
+				}
 			}
 		}()
 	}
 	workers.Wait()
+	// Not where another run has taken over. The sign of life goes on meanwhile.
+	if ctx.Err() == nil {
+		s.ConfigSvc.RenewDriftLines(read)
+	}
 
 	// Before the run ends, so that a page that sees it ended finds the column filled.
 	record(func(now time.Time) {
@@ -88,15 +98,15 @@ func (s *ShellyService) runDeviceCheck(check *database.DeviceSearch, devices []d
 }
 
 // checkDevice reads one device and records the result. A device that answered counts as seen. One
-// that was removed meanwhile leaves the count.
+// that was removed meanwhile leaves the count. It says whether the settings were read.
 func (s *ShellyService) checkDevice(check *database.DeviceSearch, device database.Device, logins []deviceLogin,
-	record func(func(time.Time))) {
+	record func(func(time.Time))) bool {
 	started := time.Now()
 	_, reason, err := s.readDeviceSettings(device.ID, logins)
 	if err != nil {
 		if _, getErr := s.DB.GetDevice(device.ID); errors.Is(getErr, gorm.ErrRecordNotFound) {
 			record(func(time.Time) { check.Found-- })
-			return
+			return false
 		}
 		if reason == "" {
 			reason = database.ProblemReadFailed
@@ -112,6 +122,7 @@ func (s *ShellyService) checkDevice(check *database.DeviceSearch, device databas
 			})
 		}
 	})
+	return reason == ""
 }
 
 // countAnswer records a device as seen where the reason of a read of its settings shows that it

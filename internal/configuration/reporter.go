@@ -588,55 +588,17 @@ func (r *Reporter) getTopCommonDrifts(patterns map[string]*CommonDrift, limit in
 
 // updateDriftTrends tracks drift patterns over time
 func (r *Reporter) updateDriftTrends(devices []DeviceDriftAnalysis) error {
-	now := time.Now()
-
 	for _, device := range devices {
-		for _, diff := range device.Differences {
-			// Check if trend already exists
-			var trend DriftTrend
-			result := r.db.Where("device_id = ? AND path = ? AND resolved = ?",
-				device.DeviceID, diff.Path, false).First(&trend)
-
-			switch result.Error {
-			case gorm.ErrRecordNotFound:
-				// Create new trend
-				trend = DriftTrend{
-					DeviceID:    device.DeviceID,
-					Path:        diff.Path,
-					Category:    diff.Category,
-					Severity:    diff.Severity,
-					FirstSeen:   now,
-					LastSeen:    now,
-					Occurrences: 1,
-					Resolved:    false,
-					CreatedAt:   now,
-					UpdatedAt:   now,
-				}
-				if err := r.db.Create(&trend).Error; err != nil {
-					r.logger.WithFields(map[string]any{
-						"device_id": device.DeviceID,
-						"path":      diff.Path,
-						"error":     err.Error(),
-						"component": "reporter",
-					}).Error("Failed to create drift trend")
-				}
-			case nil:
-				// Update existing trend
-				trend.LastSeen = now
-				trend.Occurrences++
-				trend.Severity = diff.Severity // Update severity in case it changed
-				trend.UpdatedAt = now
-
-				if err := r.db.Save(&trend).Error; err != nil {
-					r.logger.WithFields(map[string]any{
-						"trend_id":  trend.ID,
-						"device_id": device.DeviceID,
-						"path":      diff.Path,
-						"error":     err.Error(),
-						"component": "reporter",
-					}).Error("Failed to update drift trend")
-				}
-			}
+		if len(device.Differences) == 0 {
+			continue
+		}
+		// It closes nothing: a report reads live, and compares settings that were not sent too.
+		if err := writeDriftLines(r.db, device.DeviceID, device.Differences, false); err != nil {
+			r.logger.WithFields(map[string]any{
+				"device_id": device.DeviceID,
+				"error":     err.Error(),
+				"component": "reporter",
+			}).Error("Failed to write the drift trends of a device")
 		}
 	}
 
