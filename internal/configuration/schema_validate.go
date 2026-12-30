@@ -137,7 +137,7 @@ func validateNode(schema map[string]interface{}, value interface{}, path string)
 				// apply takes an IPv6 broker as a bare address with the port in its own field, and
 				// refuses the bracketed one-string form, so the bare address passes and [addr]:port does not.
 				if !validTimeServer(s) && !isHostPort(s) && !isIPv6Literal(s) {
-					// No message repeats the address: it holds the password.
+					// No message repeats the address: it can hold a password.
 					if strings.Contains(s, "@") {
 						return fail("Must not hold a login: use the fields for the user and the password")
 					}
