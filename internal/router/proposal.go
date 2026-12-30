@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -74,17 +75,44 @@ type State struct {
 type leaseRow struct {
 	Address string `json:"address"`
 	MAC     string `json:"hwaddr"`
-	// State is 0 for a lease that is held, 1 for an address that a client found taken.
-	State    int             `json:"state"`
-	Expire   int64           `json:"expire"`
+	// State is 0 for a lease that is held, 1 for an address that a client found taken, 2 for one that ran
+	// out and was taken back.
+	State    *int            `json:"state"`
+	Expire   *int64          `json:"expire"`
 	Reserved json.RawMessage `json:"is_reserved"`
 }
 
 type lease struct {
-	ip       netip.Addr
-	own      bool
-	expire   int64
-	reserved bool
+	ip netip.Addr
+	// mine says that the address does not count as in use for this device, held that the device has it.
+	mine, held bool
+	expire     int64
+	reserved   bool
+}
+
+// heldRow is a reservation as a proposal reads it: every field that could hide an address must be there.
+type heldRow struct {
+	Subnet   string  `json:"subnet"`
+	MAC      *string `json:"hw_address"`
+	IP       *string `json:"ip_address"`
+	Hostname string  `json:"hostname"`
+	// Description stays raw, so that one of another shape hides no reservation.
+	Description json.RawMessage `json:"description"`
+}
+
+// whole reads a list of the router and refuses a cut one: what it leaves out could hold an address.
+func whole[T any](ctx context.Context, c *Client, path string) ([]T, Result, error) {
+	var answer struct {
+		Total *int `json:"total"`
+		Rows  []T  `json:"rows"`
+	}
+	if result, err := c.object(ctx, path, &answer); err != nil {
+		return nil, result, err
+	}
+	if answer.Rows == nil || answer.Total == nil || *answer.Total != len(answer.Rows) {
+		return nil, Unreadable, fmt.Errorf("%s: the answer is not the whole list", path)
+	}
+	return answer.Rows, OK, nil
 }
 
 // DeviceState reads the router and says what it holds for the device and what could be saved. Nothing is
@@ -94,7 +122,7 @@ func (c *Client) DeviceState(ctx context.Context, device Device) (State, Result,
 	defer cancel()
 	state := State{Address: device.Address, First: c.first, Last: c.last}
 
-	subnets, result, err := c.rows(ctx, subnetsPath)
+	subnets, result, err := whole[json.RawMessage](ctx, c, subnetsPath)
 	if err != nil {
 		return state, result, err
 	}
@@ -117,26 +145,33 @@ func (c *Client) DeviceState(ctx context.Context, device Device) (State, Result,
 	}
 	state.Block = block
 
-	reserved, result, err := c.rows(ctx, reservationsPath)
+	rows, result, err := whole[heldRow](ctx, c, reservationsPath)
 	if err != nil {
 		return state, result, err
 	}
-	rows, err := reservationRows(reserved)
-	if err != nil {
-		return state, Unreadable, err
-	}
 	taken := map[netip.Addr]bool{}
 	for _, row := range rows {
-		ip, _ := netip.ParseAddr(row.IP)
-		taken[ip] = true
-		if !sameMAC(row.MAC, device.MAC) {
+		if row.Subnet == "" || row.MAC == nil || row.IP == nil {
+			return state, Unreadable, errors.New("a reservation of the router cannot be read")
+		}
+		var ip netip.Addr // none: a reservation can hold a host name only
+		if *row.IP != "" {
+			ip, err = netip.ParseAddr(*row.IP)
+			if err != nil || !ip.Is4() || (ownSubnet[row.Subnet] && !c.network.Contains(ip)) {
+				return state, Unreadable, errors.New("a reservation of the router holds no address of its network")
+			}
+			taken[ip] = true
+		}
+		if !sameMAC(*row.MAC, device.MAC) {
 			continue
 		}
 		switch {
 		case !ownSubnet[row.Subnet]:
 			state.Elsewhere = append(state.Elsewhere, Elsewhere{Network: networkOf(subnets, row.Subnet), IP: ip})
 		case state.Reservation == nil: // the first one, as in the list of the reservations
-			state.Reservation = &Reservation{MAC: row.MAC, IP: ip, Hostname: row.Hostname, Description: row.Description}
+			var text string
+			_ = json.Unmarshal(row.Description, &text) // another shape: no description
+			state.Reservation = &Reservation{MAC: *row.MAC, IP: ip, Hostname: row.Hostname, Description: text}
 		}
 	}
 
@@ -150,8 +185,10 @@ func (c *Client) DeviceState(ctx context.Context, device Device) (State, Result,
 	var newest int64
 	var holds bool
 	for _, l := range leases {
-		if !l.own {
+		if !l.mine {
 			taken[l.ip] = true
+		}
+		if !l.mine || !l.held {
 			continue
 		}
 		if l.expire > newest {
@@ -266,30 +303,28 @@ func (c *Client) keaBlock(ctx context.Context) (Block, Result, error) {
 // leases reads the leases that hold an address now. A list that is cut, or holds a row nobody can read,
 // could hide an address in use, so it is unreadable.
 func (c *Client) leases(ctx context.Context, mac net.HardwareAddr) ([]lease, Result, error) {
-	var answer struct {
-		Total int        `json:"total"`
-		Rows  []leaseRow `json:"rows"`
-	}
-	if result, err := c.object(ctx, leasesPath, &answer); err != nil {
+	rows, result, err := whole[leaseRow](ctx, c, leasesPath)
+	if err != nil {
 		return nil, result, err
-	}
-	if answer.Rows == nil || answer.Total > len(answer.Rows) {
-		return nil, Unreadable, fmt.Errorf("%s: the answer is not the whole lease list", leasesPath)
 	}
 	now := time.Now().Unix()
 	var leases []lease
-	for _, row := range answer.Rows {
+	for _, row := range rows {
 		ip, err := netip.ParseAddr(row.Address)
-		if err != nil {
-			return nil, Unreadable, fmt.Errorf("%s: a lease has no address", leasesPath)
+		if err != nil || row.State == nil || row.Expire == nil {
+			return nil, Unreadable, fmt.Errorf("%s: a lease has no address, state or end", leasesPath)
 		}
-		if (row.State != 0 && row.State != 1) || row.Expire <= now {
+		// Every other state holds the address, also one that is not known here.
+		if *row.State == 2 || *row.Expire <= now {
 			continue
 		}
-		var marks []any
-		reserved := json.Unmarshal(row.Reserved, &marks) == nil && len(marks) > 0
-		leases = append(leases, lease{ip: ip, own: row.State == 0 && sameMAC(row.MAC, mac),
-			expire: row.Expire, reserved: reserved})
+		var marks []string
+		reserved := json.Unmarshal(row.Reserved, &marks) == nil && slices.ContainsFunc(marks, func(mark string) bool {
+			return mark == "hwaddr" || mark == "client_id"
+		})
+		// State 1 is an address that somebody else has, whoever's lease it was.
+		leases = append(leases, lease{ip: ip, mine: *row.State != 1 && sameMAC(row.MAC, mac),
+			held: *row.State == 0, expire: *row.Expire, reserved: reserved})
 	}
 	return leases, OK, nil
 }

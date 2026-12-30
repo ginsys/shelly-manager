@@ -206,7 +206,7 @@ func TestUsesByTheAddressOfTheList(t *testing.T) {
 
 func TestReservationInAnotherNetworkIsShownAndLeft(t *testing.T) {
 	k := quietKea()
-	k.subnets = `{"rows":[{"uuid":"s2","subnet":"198.51.100.0/24","pools":""},{"uuid":"s1","subnet":"192.0.2.0/24","pools":""}]}`
+	k.subnets = `{"total":2,"rows":[{"uuid":"s2","subnet":"198.51.100.0/24","pools":""},{"uuid":"s1","subnet":"192.0.2.0/24","pools":""}]}`
 	k.reservations = list(reservationJSON("s2", ourMAC, "198.51.100.5", "", ""))
 	state, _, err := deviceState(t, k, plug())
 	if err != nil || state.Reservation != nil || state.Proposal == nil {
@@ -233,7 +233,7 @@ func TestBlockedByTheRouter(t *testing.T) {
 		}, KeaOwnFile},
 		"stopped": {func(k *kea) { k.status, k.leases = `{"status":"stopped"}`, "" }, KeaStopped},
 		"a pool in the range": {func(k *kea) {
-			k.subnets = `{"rows":[{"uuid":"s1","subnet":"192.0.2.0/24","pools":"192.0.2.40-192.0.2.60"}]}`
+			k.subnets = `{"total":1,"rows":[{"uuid":"s1","subnet":"192.0.2.0/24","pools":"192.0.2.40-192.0.2.60"}]}`
 		}, BadRange},
 	} {
 		k := quietKea()
@@ -245,10 +245,81 @@ func TestBlockedByTheRouter(t *testing.T) {
 	}
 }
 
+// A lease in any state but "expired and reclaimed" holds its address, and the device's own does not.
+func TestLeaseStates(t *testing.T) {
+	for name, tt := range map[string]struct {
+		mac, state, want string
+	}{
+		"reclaimed":            {otherMAC, "2", "192.0.2.20"},
+		"a state of its own":   {otherMAC, "3", "192.0.2.10"},
+		"an unknown state":     {otherMAC, "9", "192.0.2.10"},
+		"declined by someone":  {ourMAC, "1", "192.0.2.10"},
+		"the device's, undone": {ourMAC, "3", "192.0.2.20"},
+	} {
+		k := quietKea()
+		k.leases = list(leaseJSON(tt.mac, "192.0.2.20", tt.state, farFuture, "[]"))
+		state, _, err := deviceState(t, k, plug())
+		if err != nil || state.Proposal == nil || state.Proposal.IP != address(tt.want) {
+			t.Errorf("%s: proposal %+v, %v, want %s", name, state.Proposal, err, tt.want)
+		}
+	}
+}
+
+// A reservation can hold no address, as one with only a host name does. It exists, and gets one.
+func TestReservationWithoutAddress(t *testing.T) {
+	k := quietKea()
+	k.reservations = list(reservationJSON("s1", ourMAC, "", "lamp", ""))
+	state, _, err := deviceState(t, k, plug())
+	if err != nil || state.Reservation == nil || state.Proposal == nil || state.Uses != nil {
+		t.Fatalf("DeviceState() = %+v, %v", state, err)
+	}
+	if state.Proposal.IP != address("192.0.2.20") {
+		t.Errorf("proposed %v, want the address the device has", state.Proposal.IP)
+	}
+}
+
+// The list and the test of the router take no notice of a description; neither may one of another shape
+// hide the reservation here.
+func TestDescriptionOfAnotherShape(t *testing.T) {
+	row := `{"subnet":"s1","hw_address":"` + ourMAC + `","ip_address":"192.0.2.30","hostname":"","description":7}`
+	k := quietKea()
+	k.reservations = list(row)
+	state, _, err := deviceState(t, k, plug())
+	if err != nil || state.Reservation == nil || state.Reservation.Description != "" {
+		t.Fatalf("DeviceState() = %+v, %v", state.Reservation, err)
+	}
+	ca := newAuthority(t)
+	server := ca.serve(t, standIn(t, oneSubnet, `{"rows":[`+row+`]}`))
+	client, err := New(settings(t, server.URL, ca.pem()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reservations, result, err := client.Reservations(context.Background())
+	if err != nil || result != OK || len(reservations) != 1 {
+		t.Errorf("Reservations() = %+v, %q, %v", reservations, result, err)
+	}
+}
+
+// Only a mark that names how the lease was matched says that Kea holds it as reserved.
+func TestInEffectNeedsAMarkThatSaysSomething(t *testing.T) {
+	for marks, want := range map[string]bool{
+		`["hwaddr"]`: true, `["client_id"]`: true,
+		`[null]`: false, `[false]`: false, `[""]`: false, `["other"]`: false, `"hwaddr"`: false,
+	} {
+		k := quietKea()
+		k.reservations = list(reservationJSON("s1", ourMAC, "192.0.2.30", "", ""))
+		k.leases = list(leaseJSON(ourMAC, "192.0.2.30", "0", farFuture, marks))
+		state, _, err := deviceState(t, k, plug())
+		if err != nil || state.InEffect != want {
+			t.Errorf("marks %s: in effect %v, %v", marks, state.InEffect, err)
+		}
+	}
+}
+
 // An address that is reserved already needs no range.
 func TestBadRangeLeavesAnExistingReservationToChange(t *testing.T) {
 	k := quietKea()
-	k.subnets = `{"rows":[{"uuid":"s1","subnet":"192.0.2.0/24","pools":"192.0.2.40-192.0.2.60"}]}`
+	k.subnets = `{"total":1,"rows":[{"uuid":"s1","subnet":"192.0.2.0/24","pools":"192.0.2.40-192.0.2.60"}]}`
 	k.reservations = list(reservationJSON("s1", ourMAC, "192.0.2.90", "", ""))
 	state, _, err := deviceState(t, k, plug())
 	if err != nil || state.Block != "" || state.Proposal == nil {
@@ -266,6 +337,49 @@ func TestDeviceStateUnreadable(t *testing.T) {
 		"a lease of another shape": func(k *kea) { k.leases = `{"total":1,"rows":[7]}` },
 		"no settings":              func(k *kea) { k.general = `{}` },
 		"a status that is no JSON": func(k *kea) { k.status = `<html>` },
+		"a lease without expiry": func(k *kea) {
+			k.leases = list(`{"address":"192.0.2.20","hwaddr":"` + otherMAC + `","state":0}`)
+		},
+		"a lease with expiry null": func(k *kea) { k.leases = list(leaseJSON(otherMAC, "192.0.2.20", "0", "null", "[]")) },
+		"a lease without state": func(k *kea) {
+			k.leases = list(`{"address":"192.0.2.20","hwaddr":"` + otherMAC + `","expire":` + farFuture + `}`)
+		},
+		"no lease total":      func(k *kea) { k.leases = `{"rows":[]}` },
+		"a lease total null":  func(k *kea) { k.leases = `{"total":null,"rows":[]}` },
+		"a total and no rows": func(k *kea) { k.leases = `{"total":0,"rows":null}` },
+		"no address in another network": func(k *kea) {
+			k.reservations = list(reservationJSON("s2", otherMAC, "192.0.2", "", ""))
+		},
+		"an IPv6 address in another network": func(k *kea) {
+			k.reservations = list(reservationJSON("s2", ourMAC, "2001:db8::1", "", ""))
+		},
+		"a lease total below the rows": func(k *kea) {
+			k.leases = `{"total":-1,"rows":[]}`
+		},
+		"cut reservations":     func(k *kea) { k.reservations = `{"total":1,"rows":[]}` },
+		"no reservation total": func(k *kea) { k.reservations = `{"rows":[]}` },
+		"cut subnets": func(k *kea) {
+			k.subnets = `{"total":2,"rows":[{"uuid":"s1","subnet":"192.0.2.0/24","pools":""}]}`
+		},
+		"a reservation without subnet beside a good one": func(k *kea) {
+			k.reservations = list(reservationJSON("s1", otherMAC, "192.0.2.10", "", ""),
+				`{"hw_address":"`+otherMAC+`","ip_address":"192.0.2.20"}`)
+		},
+		"a reservation without address field": func(k *kea) {
+			k.reservations = list(`{"subnet":"s1","hw_address":"` + otherMAC + `"}`)
+		},
+		"a reservation without hardware address field": func(k *kea) {
+			k.reservations = list(`{"subnet":"s1","ip_address":"192.0.2.20"}`)
+		},
+		"a reserved address that is none": func(k *kea) {
+			k.reservations = list(reservationJSON("s1", otherMAC, "192.0.2", "", ""))
+		},
+		"a reserved IPv6 address": func(k *kea) {
+			k.reservations = list(reservationJSON("s1", ourMAC, "2001:db8::1", "", ""))
+		},
+		"a reserved address outside the network": func(k *kea) {
+			k.reservations = list(reservationJSON("s1", ourMAC, "198.51.100.5", "", ""))
+		},
 	} {
 		k := quietKea()
 		change(&k)

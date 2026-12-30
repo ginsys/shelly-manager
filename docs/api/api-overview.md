@@ -675,7 +675,7 @@ All API responses follow this envelope:
 | `TEMPLATE_ERROR` | 400 | Template processing error |
 | `EXTERNAL_SERVICE_ERROR` | 502 | A device rejected the login the manager sent, or asks a request that sends none for one, on a route that talks to the device (a login asked on the identity read is a `409` on control, and on the other routes where the device has a login, stored or configured): the four live reads (`/devices/{id}/status`, `/energy`, `/config/current` and `/config/current/normalized`), apply and verify (`/devices/{id}/config/new/apply` and `/config/new/verify`), control (`/devices/{id}/control`), and the drift check and drift report of one device (`/devices/{id}/config/drift` and `/drift-report`). Store the right login with `PUT /devices/{id}/config/auth`. |
 | `ROUTER_NO_ANSWER` | 502 | `GET /dhcp/reservations` and `GET /devices/{id}/reservation`: the [router](../guides/router.md) of the settings did not answer the server |
-| `ROUTER_READ_FAILED` | 502 | the same two requests: the server reached the router and could not read it; the server's log and the Test on the Router card say more |
+| `ROUTER_READ_FAILED` | 502 | the same two requests: the server reached the router and could not read it; the server's log says more. The Test on the Router card reads the subnets and the reservations only, so it can succeed where `GET /devices/{id}/reservation` fails |
 
 `PUT /devices/{id}/config/auth` takes `{"username", "password"}`. A username with an empty password returns 400 `VALIDATION_FAILED`. An empty username turns device auth off.
 
