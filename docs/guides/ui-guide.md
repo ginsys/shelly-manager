@@ -295,8 +295,8 @@ still refused. The **Settings** tab, **Settings that differ**, **Devices for thi
 template…** and the answer of the send say **Not on this model** and name it, and it does not count as a difference.
 This never leaves out a login, Wi-Fi, MQTT, a device name or an action (what an older firmware lacks is the rule
 above). A value that Apply refuses for a part that the model has is still refused. A second-generation device is not
-treated this way. On a first-generation device, an entry for a channel that the device does not have, such as a second
-relay on a Shelly 1, is not left out: it is refused, and nothing is written.
+treated this way. Where a first-generation device has the part but not the channel, such as a second relay on a
+Shelly 1, the entry is not left out: it is refused, and nothing is written.
 
 #### Settings no device can take
 
