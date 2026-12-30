@@ -207,6 +207,12 @@ func startTogether(t *testing.T, cfg provider.DatabaseConfig, count int) {
 		ready[i] = filepath.Join(dir, fmt.Sprintf("ready-%d", i))
 		cmds[i], outs[i] = upgradeCommand(t, upgradeChild{Config: cfg, Ready: ready[i], Go: release})
 		require.NoError(t, cmds[i].Start())
+		// Runs before the cleanup that prints the output: a start that a failed test left running is
+		// ended and joined first.
+		t.Cleanup(func() {
+			_ = cmds[i].Process.Kill()
+			_ = cmds[i].Wait()
+		})
 	}
 	for _, path := range ready {
 		waitForFile(t, path)
