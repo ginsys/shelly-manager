@@ -355,7 +355,7 @@ func (s *Scheduler) execute(ctx context.Context, sc DriftDetectionSchedule) (res
 		}
 		return client, clientErr
 	}, false)
-	// Not where the run was stopped: another replica may have taken the schedule.
+	// Not where the server is stopping.
 	if ctx.Err() == nil {
 		s.svc.RenewDriftLines(stored)
 	}
