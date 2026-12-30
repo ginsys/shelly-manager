@@ -289,8 +289,9 @@ a template, its model has it and Apply does not refuse it, **Devices for this te
 so. A send leaves a setting that the device still lacks out and sends the rest.
 
 A first-generation model also does not have every part, such as a relay, a light, a roller, the LEDs or power
-metering. Where a template or a device holds a setting for a part that the model of the device lacks, a send leaves
-it out and sends the rest. The **Settings** tab, **Settings that differ**, **Devices for this template**, **Add a
+metering. Where the model of the device is known and a template or a device holds a setting for a part that this model
+lacks and another first-generation model has, a send leaves it out and sends the rest. A setting that no model takes is
+still refused. The **Settings** tab, **Settings that differ**, **Devices for this template**, **Add a
 template…** and the answer of the send say **Not on this model** and name it, and it does not count as a difference.
 This never leaves out a login, Wi-Fi, MQTT, a device name or an action (what an older firmware lacks is the rule
 above). A value that Apply refuses for a part that the model has is still refused. A second-generation device is not
