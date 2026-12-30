@@ -1,0 +1,100 @@
+<template>
+  <section class="configuration" data-testid="configuration-card">
+    <h2>Configuration</h2>
+    <p class="note">
+      How this server is set up. Read only: change a setting where it comes from, then restart the server.
+      Settings that only the Wi-Fi agent uses are not shown here.
+    </p>
+    <p v-if="error" class="err" data-testid="configuration-error">The configuration could not be read: {{ error }}</p>
+    <template v-if="configuration">
+      <p class="file">Settings file: <code>{{ configuration.settings_file }}</code></p>
+      <table>
+        <thead>
+          <tr><th scope="col">Setting</th><th scope="col">Value</th><th scope="col">From</th></tr>
+        </thead>
+        <tbody v-for="group in groups" :key="group.name">
+          <tr><th class="group" colspan="3" scope="colgroup">{{ group.name }}</th></tr>
+          <tr
+            v-for="setting in group.settings"
+            :key="setting.name"
+            :class="{ changed: setting.origin !== 'default' }"
+            :data-testid="`setting-${setting.name}`"
+          >
+            <td><code>{{ setting.name }}</code></td>
+            <td class="value">{{ setting.value }}</td>
+            <td class="from">{{ from(setting) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </template>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { getConfiguration, type Configuration, type Setting } from '@/api/admin'
+import { errorEnvelopeMessage } from '@/api/errorBody'
+
+// The page raises it after a change that the card shows, such as a new admin key.
+const props = defineProps<{ reload?: number }>()
+
+const configuration = ref<Configuration | null>(null)
+const error = ref('')
+
+const groups = computed(() => {
+  const found: { name: string; settings: Setting[] }[] = []
+  for (const setting of configuration.value?.settings ?? []) {
+    const last = found[found.length - 1]
+    if (last?.name === setting.group) last.settings.push(setting)
+    else found.push({ name: setting.group, settings: [setting] })
+  }
+  return found
+})
+
+function from({ origin, variable }: Setting): string {
+  switch (origin) {
+    case 'default': return 'default'
+    case 'file': return 'settings file'
+    case 'variable': return `variable ${variable}`
+    case 'secret_file': return `secret file (${variable})`
+    case 'changed_on_page': return 'changed on the Admin page, until the server restarts'
+    case 'changed_while_running': return 'changed while the server runs, until restart'
+  }
+}
+
+async function load() {
+  error.value = ''
+  try {
+    configuration.value = await getConfiguration()
+  } catch (e: any) {
+    configuration.value = null
+    error.value = (await errorEnvelopeMessage(e?.response?.data)) || e?.message
+  }
+}
+
+onMounted(load)
+watch(() => props.reload, load)
+</script>
+
+<style scoped>
+.configuration { margin-top: 24px; }
+.configuration h2 { font-size: 16px; margin: 0 0 4px; }
+.note { max-width: 40rem; color: #4b5563 }
+.err { color: #b91c1c }
+table { border-collapse: collapse; width: 100%; max-width: 60rem; }
+th, td { text-align: left; padding: 3px 8px; vertical-align: top; overflow-wrap: anywhere; }
+.group { padding-top: 14px; border-bottom: 1px solid #d1d5db; }
+td:first-child { border-left: 3px solid transparent; white-space: nowrap; }
+.changed td:first-child { border-left-color: #2563eb; }
+.changed .from { font-weight: 600; }
+/* A row stacks on a narrow screen: name, value, then where it came from. */
+@media (max-width: 600px) {
+  thead { display: none; }
+  table, tbody, tr, th, td { display: block; }
+  tr { padding: 4px 0; }
+  td { padding: 0 8px; border-left: 3px solid transparent; }
+  td:first-child { white-space: normal; }
+  .changed td { border-left-color: #2563eb; }
+  .from { color: #4b5563; }
+}
+</style>

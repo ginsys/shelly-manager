@@ -1886,6 +1886,60 @@ paths:
                       data:
                         $ref: '#/components/schemas/VersionInfo'
 
+  # Administration
+  /api/v1/admin/configuration:
+    get:
+      tags: [Health]
+      summary: How the running server is set up
+      description: >-
+        Each setting the server uses, with where its value came from at the start. A secret is only
+        "set" or "not set", and of a database connection text or an address only the host, port and
+        database name are sent. The settings only the Wi-Fi agent reads are left out. It changes
+        nothing.
+      operationId: getConfiguration
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: The settings file and the settings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          settings_file:
+                            type: string
+                            description: The path of the settings file the server read.
+                          settings:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                name:
+                                  type: string
+                                  description: The setting as the settings file writes it, such as discovery.timeout.
+                                group:
+                                  type: string
+                                value:
+                                  type: string
+                                origin:
+                                  type: string
+                                  enum: [default, file, variable, secret_file, changed_on_page, changed_while_running]
+                                variable:
+                                  type: string
+                                  description: >-
+                                    The environment variable that gave the value, or its _FILE form for a
+                                    secret file. Absent for the other origins.
+                              required: [name, group, value, origin]
+        '401':
+          description: An admin key is set and the request carries no valid one
+
   # Device Endpoints
   /api/v1/devices:
     get:

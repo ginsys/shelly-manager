@@ -67,6 +67,10 @@ type Handler struct {
 	strictEnrolment bool
 	// driftSchedulerEnabled is whether this process runs the drift scheduler; set once at start-up.
 	driftSchedulerEnabled bool
+	// configuration is how the server is set up, noted once at start-up (SetConfiguration).
+	configuration configurationAnswer
+	// adminKeyChanged says the admin key was rotated since the start.
+	adminKeyChanged atomic.Bool
 	// Version/banner support
 	serverStartedAt time.Time
 	// gitSHA is the revision this binary was built from, or "" when the build carries none.
@@ -243,6 +247,7 @@ func (h *Handler) RotateAdminKey(w http.ResponseWriter, r *http.Request) {
 
 	// One store switches every handler that shares the key (ShareAdminKey).
 	h.adminKey.Set(body.NewKey)
+	h.adminKeyChanged.Store(true)
 
 	if h.logger != nil {
 		h.logger.WithFields(map[string]any{

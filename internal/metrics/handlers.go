@@ -51,6 +51,9 @@ func (h *Handler) SetAdminAPIKey(key string) { h.adminKey.Set(key) }
 // both. Its own earlier key is dropped.
 func (h *Handler) ShareAdminKey(src *apikey.Key) { h.adminKey.Share(src) }
 
+// Enabled tells whether collection is on now: the metrics routes switch it while the server runs.
+func (h *Handler) Enabled() bool { return h.service.IsEnabled() }
+
 // requireAdmin enforces admin key when configured
 func (h *Handler) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 	key := h.adminKey.Get()

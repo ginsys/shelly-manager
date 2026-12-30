@@ -1114,6 +1114,24 @@ The Router card on the Admin page has one button, **Test**. It asks the server t
 and says what it found. It changes nothing on the router. The answers and the settings are in the
 [router guide](router.md).
 
+### Admin page: Configuration
+
+The Configuration card shows how the running server is set up. It is read only: change a setting where it comes from,
+then restart the server. It gives the path of the settings file the server read, then each setting by the name the file
+uses, with the value the server uses and where that value came from:
+
+- `default`: nothing set it;
+- `settings file`;
+- `variable SHELLY_…`: an environment variable, which wins over the file;
+- `secret file (SHELLY_…_FILE)`: a file that variable names;
+- `changed on the Admin page` or `changed while the server runs`: an admin key that was rotated, or metrics that were
+  switched off, since the start. The restart brings back what is configured.
+
+A row that does not come from the default is marked. A key or password shows only as `set` or `not set`. Of a database
+connection text the card shows the host, port and database name (for SQLite the file), and of a router address the
+scheme, host and port. `set, not shown` stands for a value the card cannot show safely. Settings that only the Wi-Fi
+agent reads are not listed.
+
 ### Debug Information
 
 #### Browser Developer Tools

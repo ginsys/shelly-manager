@@ -165,6 +165,10 @@ type Config struct {
 		// If both keys are empty the export directory is ./data/exports.
 		ExportBaseDir string `mapstructure:"export_base_dir"`
 	} `mapstructure:"sync"`
+
+	// Where each value came from, and the settings file that was read: see origin.go.
+	origins map[string]Origin
+	file    string
 }
 
 // errNotValid is all a config that does not load may show. Nothing in it comes from the file, the environment or the
@@ -244,6 +248,7 @@ func LoadWithName(configFile string, configName string) (*Config, error) {
 		}
 	}
 
+	config.recordOrigins()
 	return &config, nil
 }
 

@@ -57,6 +57,7 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	// Admin routes (guarded by simple admin key if configured)
 	api.HandleFunc("/admin/rotate-admin-key", handler.fixedWhenManaged(handler.RotateAdminKey,
 		"change the admin key where the server gets it (SHELLY_SECURITY_ADMIN_API_KEY or its _FILE; in Kubernetes its Secret) and restart the server")).Methods("POST")
+	api.HandleFunc("/admin/configuration", admin(handler.GetConfiguration)).Methods("GET")
 
 	// Device routes
 	api.HandleFunc("/devices", admin(handler.GetDevices)).Methods("GET")

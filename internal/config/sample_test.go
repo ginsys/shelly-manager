@@ -23,6 +23,7 @@ func decodeExactly(t *testing.T, path string, complete bool) error {
 	return v.Unmarshal(&Config{}, func(c *mapstructure.DecoderConfig) {
 		c.ErrorUnused = true
 		c.ErrorUnset = complete
+		c.IgnoreUntaggedFields = true // the record of where values came from is no setting
 	})
 }
 
@@ -48,6 +49,7 @@ func TestEverySettingHasADefault(t *testing.T) {
 
 	assert.NoError(t, viper.Unmarshal(&Config{}, func(c *mapstructure.DecoderConfig) {
 		c.ErrorUnset = true
+		c.IgnoreUntaggedFields = true
 	}))
 }
 
@@ -73,5 +75,7 @@ func TestSampleConfigurationIsTheDefaults(t *testing.T) {
 
 	got, err := Load(sampleFile)
 	require.NoError(t, err)
+	// The values are compared; the two loads differ in where they came from.
+	want.origins, want.file, got.origins, got.file = nil, "", nil, ""
 	assert.Equal(t, want, got)
 }

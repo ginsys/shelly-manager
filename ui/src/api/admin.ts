@@ -12,3 +12,25 @@ export async function rotateAdminKey(newKey: string): Promise<boolean> {
   return !!res.data.data.rotated
 }
 
+// One setting of the running server. A secret's value is "set" or "not set": the server sends no other.
+export interface Setting {
+  name: string
+  group: string
+  value: string
+  origin: 'default' | 'file' | 'variable' | 'secret_file' | 'changed_on_page' | 'changed_while_running'
+  variable?: string
+}
+
+export interface Configuration {
+  settings_file: string
+  settings: Setting[]
+}
+
+export async function getConfiguration(): Promise<Configuration> {
+  const res = await api.get<APIResponse<Configuration>>('/admin/configuration')
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error?.message || 'No configuration')
+  }
+  return res.data.data
+}
+

@@ -1,0 +1,47 @@
+package provider
+
+import (
+	"fmt"
+	"net"
+	"strings"
+
+	mysqldriver "github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5"
+)
+
+// Address is the host, port and database name the connection text names, or the file of a SQLite database, for
+// a page that must show no login and no parameter. The driver's own parser reads it. It is false where the text
+// cannot be read; the parser's error is dropped, because it quotes the text.
+func (c DatabaseConfig) Address() (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(c.Provider)) {
+	case "sqlite", "sqlite3":
+		return c.Target(), true
+	case "postgresql", "postgres":
+		parsed, err := pgx.ParseConfig(c.DSN)
+		if err != nil {
+			return "", false
+		}
+		return address(parsed.Host, fmt.Sprint(parsed.Port), parsed.Database), true
+	case "mysql":
+		parsed, err := mysqldriver.ParseDSN(c.DSN)
+		if err != nil {
+			return "", false
+		}
+		if host, port, err := net.SplitHostPort(parsed.Addr); err == nil && parsed.Net != "unix" {
+			return address(host, port, parsed.DBName), true
+		}
+		return address(parsed.Addr, "", parsed.DBName), true
+	}
+	return "", false
+}
+
+func address(host, port, database string) string {
+	text := "host " + host
+	if port != "" {
+		text += ", port " + port
+	}
+	if database != "" {
+		text += ", database " + database
+	}
+	return text
+}

@@ -144,7 +144,7 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 | `/import/:id` | Import result | Import history |
 | `/plugins` | Redirects to Backup management (the former Plugins page) | old links |
 | `/dashboard` | Metrics dashboard | top bar |
-| `/admin` | Admin settings (admin key rotation) | top bar |
+| `/admin` | Admin settings (admin key rotation, router test, configuration) | top bar |
 | `/notifications/channels` | Notification channels | top bar (Notifications), Channel detail |
 | `/notifications/channels/:id` | Channel detail | Channels |
 | `/notifications/rules` | Notification rules | top bar (Notifications) |
@@ -415,6 +415,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   other clients keep failing until they are given the new key. The server has no rule about what
   counts as a usable key, and making a rotation durable needs a storage decision that no ticket
   carries yet.
+- **Configuration card:** `ui/src/components/ConfigurationCard.vue` shows, read only, what
+  `GET /api/v1/admin/configuration` answers. The server decides which values may be sent; the card
+  shows them as they come. The page raises the card's `reload` after a rotation.
 
 - **Provisioning agents and enrolment** (ginsys/shelly-manager#638): the `/provisioning/agents` page
   (`ui/src/pages/ProvisioningAgentsPage.vue`) shows each agent's enrolment state (`legacy`, `pending`,
