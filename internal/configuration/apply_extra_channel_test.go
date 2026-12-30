@@ -45,8 +45,10 @@ func TestUnsupportedApplySettings_ChannelTheModelDoesNotHave(t *testing.T) {
 		{[]string{"SHSW-1", "SHSW-PM"}, inputIDs(0), inputIDs(0, 1), "input.inputs[1].id"},
 		{[]string{"SHSW-25"}, inputIDs(0, 1), inputIDs(0, 1, 2), "input.inputs[2].id"},
 		{[]string{"SHIX3-1"}, inputIDs(0, 1, 2), inputIDs(0, 1, 2, 3), "input.inputs[3].id"},
-		{[]string{"SHDM-1", "SHDM-2", "SHBLB-1", "SHBDUO-1", "SHVIN-1"}, lightIDs(0), lightIDs(0, 1), "light.lights[1].id"},
-		{[]string{"SHRGBW2"}, lightIDs(0, 1, 2, 3), lightIDs(0, 1, 2, 3, 4), "light.lights[4].id"},
+		{[]string{"SHDM-1", "SHDM-2"}, lightIDs(0), lightIDs(0, 1), "light.lights[1]"},
+		// These four refused the entry already; they stay as they were.
+		{[]string{"SHBLB-1", "SHBDUO-1", "SHVIN-1"}, lightIDs(0), lightIDs(0, 1), "light.lights[1]"},
+		{[]string{"SHRGBW2"}, lightIDs(0, 1, 2, 3), lightIDs(0, 1, 2, 3, 4), "light.lights[4]"},
 	} {
 		for _, model := range c.models {
 			got, err := unsupportedApplySettings(converter, c.extra, model, false)

@@ -390,8 +390,12 @@ func unsupportedApplySettings(converter ConfigConverter, desired *DeviceConfigur
 	if desired.Light != nil {
 		channels := gen1Channels(desired.Light.Lights, gen1LightCount(deviceType))
 		for i, light := range desired.Light.Lights {
-			if light.ID != channels[i] || lacksChannel(channels[i], gen1LightOutputs(deviceType)) {
+			if light.ID != channels[i] {
 				unsupported = append(unsupported, fmt.Sprintf("light.lights[%d].id", i))
+			}
+			// A Dimmer has one light. The other light models refuse their extra entry below.
+			if i > 0 && (&Gen1Converter{}).hasDimmerSettings(deviceType) {
+				unsupported = append(unsupported, fmt.Sprintf("light.lights[%d]", i))
 			}
 			switch {
 			case hasColorWhiteChannels(deviceType):
