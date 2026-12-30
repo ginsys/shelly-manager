@@ -8,19 +8,11 @@
     </div>
 
     <div class="filters">
-      <select v-model="store.scopeFilter" class="select" :disabled="busy" @change="changeScope">
-        <option value="">All Scopes</option>
-        <option value="global">Global</option>
-        <option value="group">Group</option>
-        <option value="device_type">Device Type</option>
+      <select v-model="store.modelFilter" class="select" aria-label="Which devices can take it?" data-testid="model-filter">
+        <option value="">All templates</option>
+        <option :value="ALL_MODELS">For all models</option>
+        <option v-for="m in store.models" :key="m.code" :value="m.code">For {{ m.name }}</option>
       </select>
-
-      <input
-        v-model="store.deviceTypeFilter"
-        type="text"
-        class="search"
-        placeholder="Filter device type (e.g. SHPLG-S)"
-      />
 
       <input v-model="store.searchFilter" type="text" class="search" placeholder="Search by name..." />
     </div>
@@ -40,8 +32,6 @@
         <thead>
           <tr>
             <th>Name</th>
-            <th>Scope</th>
-            <th>Device Type</th>
             <th>Updated</th>
             <th>Secrets</th>
             <th>Devices</th>
@@ -53,9 +43,9 @@
           <tr v-for="template in store.filteredTemplates" :key="template.id">
             <td>
               <router-link :to="`/templates/${template.id}`" class="link">{{ template.name }}</router-link> <span v-if="template.base_template" class="pill">Base template</span>
+              <!-- Fits names the model, except for a template without a setting. -->
+              <span v-if="template.model_name && template.no_settings" class="pill">Only {{ template.model_name }}</span>
             </td>
-            <td><span class="pill">{{ template.scope }}</span></td>
-            <td><span class="pill">{{ template.device_type || '-' }}</span></td>
             <td>{{ formatDate(template.updated_at) }}</td>
             <td>
               <span v-if="hasSecrets(template)" class="pill warning">has secrets</span>
@@ -95,20 +85,24 @@
           </div>
 
           <div class="form-group">
-            <label>Scope *</label>
-            <select v-model="form.scope" class="form-input" data-testid="template-scope" :disabled="!!editing">
-              <option value="global">global</option>
-              <option value="group">group</option>
-              <option value="device_type">device_type</option>
+            <label for="template-scope">Which devices can take it?</label>
+            <select id="template-scope" v-model="form.scope" class="form-input" data-testid="template-scope" :disabled="!!editing">
+              <!-- A template saved as "group" keeps that value: it takes all models too. -->
+              <option :value="form.scope === 'group' ? 'group' : 'global'">All models</option>
+              <option value="device_type">One model</option>
             </select>
+            <div v-if="!editing" class="hint" data-testid="scope-hint">
+              You choose the devices yourself after the save. This choice cannot be changed later.
+            </div>
           </div>
 
-          <div class="form-group" :class="{ disabled: form.scope !== 'device_type' }">
-            <label>Device Type {{ form.scope === 'device_type' ? '*' : '' }}</label>
-            <!-- The type of a saved template is read-only, and may be one the list no longer has. -->
+          <div v-if="form.scope === 'device_type'" class="form-group">
+            <label for="template-model">Model *</label>
+            <!-- The model of a saved template is read-only, and may be one the list no longer has. -->
             <input
               v-if="editing"
-              :value="form.device_type"
+              id="template-model"
+              :value="editing.model_name || form.device_type"
               type="text"
               class="form-input"
               data-testid="template-device-type"
@@ -116,18 +110,19 @@
             />
             <select
               v-else
+              id="template-model"
               v-model="form.device_type"
               class="form-input"
               data-testid="template-device-type"
-              :disabled="form.scope !== 'device_type' || deviceTypes.length === 0"
+              :disabled="deviceTypes.length === 0"
               @change="schemaDeviceType = form.device_type || ''"
             >
-              <option value="" disabled>Select a device type</option>
+              <option value="" disabled>Select a model</option>
               <option v-for="t in deviceTypes" :key="t.device_type" :value="t.device_type">
                 {{ t.name }} ({{ t.device_type }})
               </option>
             </select>
-            <div v-if="!editing && form.scope === 'device_type' && deviceTypesError" class="hint" data-testid="device-types-error">
+            <div v-if="!editing && deviceTypesError" class="hint" data-testid="device-types-error">
               {{ deviceTypesError }}
               <button class="btn" data-testid="retry-device-types" @click="loadDeviceTypes">Retry</button>
             </div>
@@ -141,7 +136,7 @@
           <div class="form-group full">
             <label>Config</label>
             <div v-if="schemaTarget === null" class="hint" data-testid="template-needs-type">
-              Pick the device type to get the form for that model.
+              Pick the model to get its form.
             </div>
             <ConfigEditor
               v-else
@@ -181,7 +176,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useTemplatesStore } from '@/stores/templates'
+import { ALL_MODELS, useTemplatesStore } from '@/stores/templates'
 import {
   listDeviceTypes,
   TemplateSaveError,
@@ -256,11 +251,6 @@ const saving = ref(false)
 // reloads a template starts then: a list request that ends must not bring back an action while
 // another request is still pending. Cancel is the one way out and stays.
 const busy = computed(() => saving.value || store.loading)
-
-function changeScope() {
-  if (busy.value) return
-  store.fetchTemplates()
-}
 
 // The models the create dialog offers. A failed load leaves the list empty, so no type can be
 // chosen and a device-type template cannot be saved; there is no free-text fallback.
@@ -440,7 +430,6 @@ onMounted(() => {
 .form-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
 .form-group { display: flex; flex-direction: column; gap: 6px; }
 .form-group.full { grid-column: 1 / -1; }
-.form-group.disabled { opacity: 0.6; }
 .form-input { padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; }
 .save-errors { margin: 4px 0 0; padding: 8px 12px 8px 28px; background: #fee2e2; color: #991b1b; border-radius: 6px; font-size: 13px; }
 .save-error { margin: 8px 0 0; padding: 8px 12px; background: #fee2e2; color: #991b1b; border-radius: 6px; font-size: 13px; overflow-wrap: anywhere; }

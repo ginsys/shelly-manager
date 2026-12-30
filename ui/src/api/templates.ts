@@ -73,16 +73,8 @@ export async function listDeviceTypes(): Promise<DeviceTypeInfo[]> {
   return res.data.data.device_types
 }
 
-export interface ListTemplatesParams {
-  scope?: TemplateScope | string
-}
-
-export async function listTemplates(params: ListTemplatesParams = {}): Promise<ConfigTemplate[]> {
-  const res = await api.get<APIResponse<{ templates: ConfigTemplate[] }>>('/config/templates/new', {
-    params: {
-      scope: params.scope,
-    },
-  })
+export async function listTemplates(): Promise<ConfigTemplate[]> {
+  const res = await api.get<APIResponse<{ templates: ConfigTemplate[] }>>('/config/templates/new')
 
   if (!res.data.success) {
     const msg = res.data.error?.message || 'Failed to load templates'

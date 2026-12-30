@@ -63,6 +63,18 @@ describe('CreateTemplateFromImportDialog', () => {
     ;(createTemplate as any).mockReset().mockResolvedValue({ id: 42, name: 'Good' })
   })
 
+  // ginsys/shelly-manager#1203: the same question and words as the form on the Templates page.
+  it('asks which devices can take it, with the model by its name', async () => {
+    const wrapper = await ready()
+
+    expect(wrapper.get('label[for="from-import-scope"]').text()).toBe('Which devices can take it?')
+    expect(wrapper.get('#from-import-scope').findAll('option').map((o) => o.text()))
+      .toEqual(['All models', 'One model (Shelly Plug S)'])
+    expect(wrapper.get('[data-testid="from-import-scope-hint"]').text())
+      .toBe('You choose the devices yourself after the save. This choice cannot be changed later.')
+    expect(wrapper.get('.form-grid').text()).not.toMatch(/device_type|global|group|scope/i)
+  })
+
   it('starts wifi and auth unticked and the other sections ticked, and offers no section the schema lacks', async () => {
     const wrapper = await ready()
 

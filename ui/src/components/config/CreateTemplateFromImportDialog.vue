@@ -49,11 +49,14 @@
             <input id="from-import-name" v-model="name" type="text" class="form-input" data-testid="from-import-name" />
           </div>
           <div class="form-group">
-            <label for="from-import-scope">Scope</label>
+            <label for="from-import-scope">Which devices can take it?</label>
             <select id="from-import-scope" v-model="scope" class="form-input" data-testid="from-import-scope">
-              <option value="global">All devices</option>
-              <option v-if="model" value="device_type">Only {{ model }}</option>
+              <option value="global">All models</option>
+              <option v-if="model" value="device_type">One model ({{ modelName }})</option>
             </select>
+            <div class="hint" data-testid="from-import-scope-hint">
+              You choose the devices yourself after the save. This choice cannot be changed later.
+            </div>
           </div>
           <div class="form-group full">
             <label for="from-import-description">Description</label>
@@ -137,6 +140,7 @@ const ticked = ref<string[]>([])
 // The model a device-type template can name: the one the server built the device's schema for, when
 // the server lists it as a supported type. Empty gives only an all-devices template.
 const model = ref('')
+const modelName = ref('')
 
 const name = ref('')
 const description = ref('')
@@ -184,7 +188,9 @@ async function load() {
     sections.value = importSections(typedConfig, deviceSchema)
     ticked.value = sections.value.filter(defaultTicked)
     const named = deviceSchema['x-device-type'] || ''
-    model.value = types.some((t) => t.device_type === named) ? named : ''
+    const listed = types.find((t) => t.device_type === named)
+    model.value = listed ? named : ''
+    modelName.value = listed?.name ?? ''
     scope.value = model.value ? 'device_type' : 'global'
   } catch (e: any) {
     if (!alive) return

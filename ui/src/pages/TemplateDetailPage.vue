@@ -39,13 +39,8 @@
             <span v-else>{{ template.name }}</span>
           </div>
           <!-- The update API keeps the scope and the device type, so they are not editable here. -->
-          <div class="info-item">
-            <label>Scope</label>
-            <span class="pill">{{ template.scope }}</span>
-          </div>
-          <div class="info-item">
-            <label>Device Type</label>
-            <span class="pill">{{ template.device_type || '-' }}</span>
+          <div class="info-item which" data-testid="which-devices">
+            <span>Which devices can take it: {{ whichDevices }}</span>
           </div>
           <div class="info-item full">
             <label>Description</label>
@@ -108,7 +103,7 @@
 
         <template v-if="editMode">
           <div v-if="schemaTarget === null" class="hint">
-            This device_type template has no device type, so no form exists for it.
+            This template is for one model but names no model, so no form exists for it.
           </div>
           <ConfigEditor
             v-else
@@ -149,11 +144,13 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   deleteTemplate,
   getTemplate,
+  listDeviceTypes,
   markBaseTemplate,
   unmarkBaseTemplate,
   updateTemplate,
   TemplateSaveError,
   type ConfigTemplate,
+  type DeviceTypeInfo,
   type FieldError,
   type TemplateScope,
 } from '@/api/templates'
@@ -189,6 +186,13 @@ const configValid = ref(true)
 const saveErrors = ref<FieldError[]>([])
 const schemaTarget = computed(() => templateSchemaTarget(template.value?.scope, template.value?.device_type))
 const lastAffectedDevices = ref<number | null>(null)
+// The names of the models, read for a template of one model. Without them its code shows.
+const deviceTypes = ref<DeviceTypeInfo[]>([])
+const whichDevices = computed(() => {
+  const t = template.value
+  if (t?.scope !== 'device_type') return 'All models'
+  return deviceTypes.value.find((m) => m.device_type === t.device_type)?.name || t.device_type || 'One model'
+})
 // The body the template had when Edit opened. It is the same until the form changes it.
 const configUntouched = computed(() =>
   template.value !== null && sameValue(configBody.value, template.value.config || {}))
@@ -234,6 +238,10 @@ async function load() {
     const id = route.params.id as string
     template.value = await getTemplate(id)
     reads.value++
+    if (template.value.scope === 'device_type') {
+      // Not awaited: the page does not wait for a name.
+      void listDeviceTypes().then((list) => { deviceTypes.value = list }).catch(() => {})
+    }
     configJson.value = JSON.stringify(template.value.config || {}, null, 2)
 
     edit.value = {
@@ -428,7 +436,7 @@ onMounted(() => {
 .info-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
 .info-item { display: flex; flex-direction: column; gap: 6px; }
 .info-item.full { grid-column: 1 / -1; }
-.info-item.disabled { opacity: 0.6; }
+.info-item.which { grid-column: span 2; align-self: end; }
 
 label { font-size: 12px; color: #64748b; }
 .form-input { padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; }

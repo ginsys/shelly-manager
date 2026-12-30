@@ -10,6 +10,9 @@ import {
   type UpdateTemplateRequest,
 } from '@/api/templates'
 
+// The value of the model filter for the templates of all models. A model filters by its code.
+export const ALL_MODELS = '*'
+
 export const useTemplatesStore = defineStore('templates', () => {
   const templates = ref<ConfigTemplate[]>([])
   // The number of requests in flight. `loading` is true while any is, so a request that ends
@@ -18,18 +21,38 @@ export const useTemplatesStore = defineStore('templates', () => {
   const loading = computed(() => pending.value > 0)
   const error = ref<string | null>(null)
 
-  const scopeFilter = ref<TemplateScope | ''>('')
-  const deviceTypeFilter = ref<string>('')
   const searchFilter = ref<string>('')
+
+  // One entry for each model that a listed template is made for.
+  const models = computed(() => {
+    const named = new Map<string, string>()
+    for (const t of templates.value) {
+      if (t.scope === 'device_type' && t.device_type) named.set(t.device_type, t.model_name || t.device_type)
+    }
+    return [...named].map(([code, name]) => ({ code, name })).sort((a, b) => a.name.localeCompare(b.name))
+  })
+
+  // '' shows all templates. A chosen model that no listed template has any more reads as that.
+  const chosenModel = ref('')
+  const modelFilter = computed({
+    get: () => {
+      const chosen = chosenModel.value
+      return chosen === ALL_MODELS || models.value.some((m) => m.code === chosen) ? chosen : ''
+    },
+    set: (value: string) => {
+      chosenModel.value = value
+    },
+  })
 
   const filteredTemplates = computed(() => {
     const search = searchFilter.value.trim().toLowerCase()
-    const deviceType = deviceTypeFilter.value.trim().toLowerCase()
+    const model = modelFilter.value
 
     return templates.value
       .filter((t) => {
-        if (!deviceType) return true
-        return (t.device_type || '').toLowerCase().includes(deviceType)
+        if (!model) return true
+        if (model === ALL_MODELS) return t.scope !== 'device_type'
+        return t.scope === 'device_type' && t.device_type === model
       })
       .filter((t) => {
         if (!search) return true
@@ -43,7 +66,7 @@ export const useTemplatesStore = defineStore('templates', () => {
     error.value = null
 
     try {
-      const result = await listTemplates({ scope: scopeFilter.value || undefined })
+      const result = await listTemplates()
       templates.value = result
     } catch (e: any) {
       error.value = e?.message || 'Failed to load templates'
@@ -102,8 +125,7 @@ export const useTemplatesStore = defineStore('templates', () => {
     // `pending` is not reset: a request still in flight releases its own share when it ends.
     templates.value = []
     error.value = null
-    scopeFilter.value = ''
-    deviceTypeFilter.value = ''
+    chosenModel.value = ''
     searchFilter.value = ''
   }
 
@@ -113,8 +135,8 @@ export const useTemplatesStore = defineStore('templates', () => {
     loading,
     error,
 
-    scopeFilter,
-    deviceTypeFilter,
+    models,
+    modelFilter,
     searchFilter,
 
     fetchTemplates,

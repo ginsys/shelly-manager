@@ -147,7 +147,7 @@ check that NetworkManager runs and that the user of step 1 exists.
 ## 6. Set up new devices in the web page
 
 A session gives new devices the agent sees the Wi-Fi of one template, one device at a time. It needs a
-template for all devices, or for a group that fits every device, with a Wi-Fi name and password; mark it as the
+template for all models that fits every device, with a Wi-Fi name and password; mark it as the
 [base template](ui-guide.md#a-base-template-for-every-new-device) and the page chooses it for you.
 
 1. On the web page, open **Provisioning**. Under **Set up new devices**, check the template and its Wi-Fi name.

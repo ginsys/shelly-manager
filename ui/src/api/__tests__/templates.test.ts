@@ -72,7 +72,7 @@ describe('templates API (new config templates)', () => {
 
     const result = await listTemplates()
     expect(result).toEqual(templates)
-    expect(api.get).toHaveBeenCalledWith('/config/templates/new', { params: { scope: undefined } })
+    expect(api.get).toHaveBeenCalledWith('/config/templates/new')
   })
 
   it('getTemplate calls /config/templates/new/:id', async () => {
