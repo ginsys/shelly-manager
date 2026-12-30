@@ -695,7 +695,7 @@ func (s *ShellyService) saveWorkingLoginLocked(device *database.Device, user, pa
 		document["auth_enabled"] = true
 		document["auth_user"] = user
 		document["auth_pass"] = pass
-		configuration.NormalizeDeviceLogin(document)
+		configuration.DropOlderLogin(document)
 		text, err := json.Marshal(document)
 		if err != nil {
 			return "", false, err
@@ -1448,12 +1448,9 @@ func (s *ShellyService) UpdateDeviceAuth(deviceID uint, username, password strin
 		}
 
 		// Store under the keys the client builders read (auth_enabled, auth_user, auth_pass), and drop
-		// the nested "auth" pair that older versions wrote. A Gen1 reading's "auth" is true or false,
-		// not a pair, and stays.
+		// the nested "auth" pair that older versions wrote.
 		// An empty user disables auth: both client builders need a user and a password.
-		if _, pair := settings["auth"].(map[string]interface{}); pair {
-			delete(settings, "auth")
-		}
+		configuration.RemoveOlderPair(settings)
 		if username == "" {
 			settings["auth_enabled"] = false
 			delete(settings, "auth_user")

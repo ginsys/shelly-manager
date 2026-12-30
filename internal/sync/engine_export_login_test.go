@@ -11,9 +11,10 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database"
 )
 
-// An export shows a login once, also where the record still holds the older "auth" pair beside or
-// instead of the flat keys (ginsys/shelly-manager#1210). A full export is asked for, so that each
-// copy of a password can be counted.
+// An export shows a login once, also where the record still holds the older "auth" pair beside the
+// flat keys (ginsys/shelly-manager#1210). A record with only the older pair keeps it, so that an
+// exclusion of "auth" still keeps that login out of a GitOps export. A full export is asked for, so
+// that each copy of a password can be counted.
 func TestExports_ShowALoginOnce(t *testing.T) {
 	const (
 		both  = "ex9ort-both-s3cret"
@@ -39,6 +40,14 @@ func TestExports_ShowALoginOnce(t *testing.T) {
 			text := readAll(t, result.OutputPath)
 			assert.Equal(t, 1, strings.Count(text, both), "a login held in both forms")
 			assert.Equal(t, 1, strings.Count(text, older), "a login held in the older form")
+
+			if p.plugin != "gitops" {
+				return
+			}
+			result, err = engine.Export(context.Background(), exportRequest(p.plugin, p.format, dir,
+				map[string]interface{}{"exclude_sensitive": false, "exclude_fields": []interface{}{"auth"}}))
+			require.NoError(t, err)
+			assert.NotContains(t, readAll(t, result.OutputPath), older, "an excluded older login")
 		})
 	}
 }
