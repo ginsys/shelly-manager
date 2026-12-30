@@ -59,6 +59,23 @@ func TestCreateTemplateRejectsFieldsAgainstTheModelSchema(t *testing.T) {
 	assert.Empty(t, templates, "a rejected body must not be stored")
 }
 
+func TestCreateTemplateSaysWhereABrokerLoginGoes(t *testing.T) {
+	handler, cleanup := setupTestHandler(t)
+	defer cleanup()
+
+	body := `{"name":"broker","scope":"global",
+		"config":{"mqtt":{"server":"mqtt://user:s3cret-pw@broker.local:1883"}}}`
+	req := httptest.NewRequest("POST", "/api/v1/config/templates/new", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	handler.CreateNewConfigTemplate(w, req)
+
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.NotContains(t, w.Body.String(), "s3cret-pw")
+	assert.Equal(t, map[string]string{
+		"mqtt.server": "Must not hold a login: use the fields for the user and the password",
+	}, decodeFieldErrors(t, w))
+}
+
 func TestCreateTemplateReportsATypeErrorAsAField(t *testing.T) {
 	handler, cleanup := setupTestHandler(t)
 	defer cleanup()

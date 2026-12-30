@@ -437,6 +437,8 @@ export function validateValue(schema: SchemaProperty, value: any): string | null
       if (schema.format === 'ipv4' && !IPV4.test(value)) return 'Must be an IPv4 address'
       if (schema.format === 'hostname' && !isHostName(value)) return 'Must be a host name or an IPv4 address'
       if (schema.format === 'endpoint' && !isHostName(value) && !isHostPort(value) && !isIPv6Literal(value)) {
+        // No message repeats the address: it holds the password.
+        if (value.includes('@')) return 'Must not hold a login: use the fields for the user and the password'
         return 'Must be a host name or an IP address, optionally followed by :port (an IPv6 address takes its port in the Port field)'
       }
       if (schema.format === 'hostport' && !isHostPort(value)) {

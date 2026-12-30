@@ -280,7 +280,7 @@ describe('config-form validation', () => {
     const cases = JSON.parse(readFileSync(
       resolve(process.cwd(), '../testdata/config/hosts.json'),
       'utf8',
-    )) as Record<'hostname' | 'hostport' | 'endpoint', { valid: string[]; invalid: string[] }>
+    )) as Record<'hostname' | 'hostport' | 'endpoint', { valid: string[]; invalid: string[]; login?: string[] }>
     const hostname: SchemaProperty = { type: 'string', format: 'hostname' }
     const hostport: SchemaProperty = { type: 'string', format: 'hostport' }
     const endpoint: SchemaProperty = { type: 'string', format: 'endpoint' }
@@ -301,6 +301,10 @@ describe('config-form validation', () => {
       }
     }
     expect(validateValue(hostname, '192.168.1.300')).toBe('Must be a host name or an IPv4 address')
+    expect(cases.endpoint.login?.length).toBeGreaterThan(0)
+    for (const bad of cases.endpoint.login ?? []) {
+      expect(validateValue(endpoint, bad), bad).toBe('Must not hold a login: use the fields for the user and the password')
+    }
   })
 
   it('required fails only when the object is overridden and nothing gives a value', () => {
