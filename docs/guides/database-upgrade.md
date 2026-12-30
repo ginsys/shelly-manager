@@ -123,6 +123,10 @@ with "There is no such template." and sets no device up. Where a device of that 
 put back since this setup", assign its template and send the settings from the page of the device. During a
 rolling update the older server cannot start a session that asks, and the page says so.
 
+**Change for this device** waits until every server has it: while an older one runs, **Set up** with something typed
+is refused, and a plain **Set up** works. After a rollback, a device that still waits with typed values is set up
+with the values of the template, and what you typed can stay in the database.
+
 ## The repair of legacy schemas
 
 Step 1 repairs legacy schemas before GORM's AutoMigrate runs.

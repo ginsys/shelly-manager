@@ -26,6 +26,18 @@ export interface SessionDevice {
   reason?: string
   // The device of the list that the row is about.
   deviceId?: number
+  // Something was chosen for the device and dropped before it had it.
+  typedRemoved?: boolean
+}
+
+// What a person changes for one device of a session. A field that is left out is as in the template.
+export interface SessionChoice {
+  name?: string
+  templateId?: number
+  wifiName?: string
+  wifiPassword?: string
+  loginName?: string
+  loginPassword?: string
 }
 
 export interface ProvisioningSession {
@@ -87,6 +99,15 @@ export async function startSession(templateId: number, ask: boolean): Promise<Se
 
 export async function setUp(deviceId: number): Promise<SessionAnswer> {
   const res = await api.post<APIResponse<SessionAnswer>>(`/provisioning/session/devices/${deviceId}/set-up`, {})
+  return answer(res.data, 'Failed to set the device up')
+}
+
+// A route of its own: an older server refuses it, where set-up would drop the values in silence.
+export async function setUpWith(deviceId: number, choice: SessionChoice): Promise<SessionAnswer> {
+  const res = await api.post<APIResponse<SessionAnswer>>(
+    `/provisioning/session/devices/${deviceId}/set-up-with`,
+    choice,
+  )
   return answer(res.data, 'Failed to set the device up')
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/gate"
 )
 
@@ -95,7 +96,7 @@ func TestSessionAsk_APressAfterTheEndIsRefused(t *testing.T) {
 	code, out := b.admin(http.MethodPost, sessionRoute+"/stop", "{}")
 	require.Equal(t, http.StatusOK, code, out)
 
-	for _, press := range []string{"set-up", "skip"} {
+	for _, press := range []string{"set-up", "set-up-with", "skip"} {
 		code, out = b.admin(http.MethodPost, sessionRoute+"/devices/"+id+"/"+press, "{}")
 		assert.Equal(t, http.StatusConflict, code, "%s: %s", press, out)
 		assert.Contains(t, out, "No session is running.")
@@ -110,7 +111,7 @@ func TestSessionAsk_APressHoldsTheGate(t *testing.T) {
 	require.NoError(t, err)
 	defer open()
 
-	for _, press := range []string{"set-up", "skip"} {
+	for _, press := range []string{"set-up", "set-up-with", "skip"} {
 		code, out := b.admin(http.MethodPost, sessionRoute+"/devices/"+id+"/"+press, "{}")
 		assert.Equal(t, http.StatusServiceUnavailable, code, "%s: %s", press, out)
 	}
@@ -131,7 +132,7 @@ func TestSessionAsk_AStartHoldsTheGate(t *testing.T) {
 // A server from before the option reads no template on an asking session, and ends a session for that.
 func TestSessionAsk_NoTemplateEndsASession(t *testing.T) {
 	b := newSessionHarness(t, nil)
-	template, err := b.h.sessionTemplate(0)
+	template, err := b.h.sessionTemplate(0, database.SessionChoice{})
 	require.NoError(t, err)
 	assert.Equal(t, "There is no such template.", template.Refusal)
 }

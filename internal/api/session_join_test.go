@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -43,6 +44,7 @@ type joinDevice struct {
 	address               string
 	name, user, password  string
 	hostname              string
+	ssid                  string   // the Wi-Fi it joined, "HomeNet" where empty
 	writes                []string // the paths written to
 	ignoreName, failLogin bool
 	hold                  chan struct{} // a read of the settings waits for it
@@ -90,7 +92,7 @@ func (d *joinDevice) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"name": d.name, "device": map[string]any{"type": "SHPLG-S", "mac": standInMAC, "hostname": d.hostname},
 			"login":    map[string]any{"enabled": d.password != "", "username": d.user},
-			"wifi_sta": map[string]any{"enabled": true, "ssid": "HomeNet", "ipv4_method": "dhcp"},
+			"wifi_sta": map[string]any{"enabled": true, "ssid": cmp.Or(d.ssid, "HomeNet"), "ipv4_method": "dhcp"},
 		})
 	default:
 		_, _ = fmt.Fprint(w, `{}`)

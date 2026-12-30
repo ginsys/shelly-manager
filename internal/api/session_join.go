@@ -241,9 +241,25 @@ func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSes
 		return database.SessionPartly, "a backup was put back since this setup, so nothing was sent: " +
 			"assign a template and send it from the page of the device"
 	}
+	var choice database.SessionChoice
+	if err == nil {
+		if row.ChoiceRemoved() {
+			return database.SessionPartly, removedChoiceReason
+		}
+		choice, err = row.Choice()
+	}
+	if err == nil {
+		if choice.TemplateID != 0 {
+			templateID = choice.TemplateID
+		}
+		if keepErr := h.keepChosen(ctx, row, claim, device, templateID, choice); keepErr != nil {
+			h.logJoin(row.ID, keepErr, "Could not keep what was typed for a new device")
+			return later("what you typed could not be kept on the record of the device")
+		}
+	}
 	var template database.SessionTemplate
 	if err == nil {
-		template, err = h.sessionTemplate(templateID)
+		template, err = h.sessionTemplate(templateID, choice)
 	}
 	if err != nil {
 		h.logJoin(row.ID, err, "Could not read the template for a new device")

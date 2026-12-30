@@ -237,6 +237,7 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	api.HandleFunc("/provisioning/session/ask", handler.StartAskingProvisioningSession).Methods("POST")
 	api.HandleFunc("/provisioning/session/stop", handler.StopProvisioningSession).Methods("POST")
 	api.HandleFunc("/provisioning/session/devices/{id}/set-up", handler.SetUpSessionDevice).Methods("POST")
+	api.HandleFunc("/provisioning/session/devices/{id}/set-up-with", handler.SetUpSessionDeviceWith).Methods("POST")
 	api.HandleFunc("/provisioning/session/devices/{id}/skip", handler.SkipSessionDevice).Methods("POST")
 	api.HandleFunc("/provisioning/session/devices/{id}/set-up-again", handler.SetUpSessionDeviceAgain).Methods("POST")
 	api.HandleFunc("/provisioning/session/devices/{id}/look-again", handler.LookForSessionDeviceAgain).Methods("POST")

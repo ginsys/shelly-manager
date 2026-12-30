@@ -80,25 +80,32 @@ func (s *ProvisionerStore) SkipSessionDevice(ctx context.Context, deviceID uint,
 	return s.pressSessionDevice(ctx, deviceID, now, SessionSkipped, SessionAsking)
 }
 
-// pressSessionDevice moves a device of the running session from one of the states to another. A press keeps the
-// session going.
+// pressSessionDevice is press on the running session, with nothing chosen for the device.
 func (s *ProvisionerStore) pressSessionDevice(ctx context.Context, deviceID uint, now time.Time,
 	to string, from ...string,
 ) error {
 	return s.inRunningSession(ctx, now, func(tx *gorm.DB, session *ProvisioningSession, devices []ProvisioningSessionDevice) error {
-		for _, device := range devices {
-			if device.ID != deviceID || !slices.Contains(from, device.State) {
-				continue
-			}
-			device.State = to
-			session.LastActivityAt = now
-			if err := tx.Save(session).Error; err != nil {
-				return err
-			}
-			return tx.Save(&device).Error
-		}
-		return ErrSessionNotAsking
+		return press(tx, session, devices, deviceID, now, "", to, from...)
 	})
+}
+
+// press moves a device of the running session from one of the states to another, with what was chosen for it.
+// A press keeps the session going.
+func press(tx *gorm.DB, session *ProvisioningSession, devices []ProvisioningSessionDevice, deviceID uint,
+	now time.Time, chosen, to string, from ...string,
+) error {
+	for _, device := range devices {
+		if device.ID != deviceID || !slices.Contains(from, device.State) {
+			continue
+		}
+		device.State, device.Reason, device.Chosen = to, "", chosen
+		session.LastActivityAt = now
+		if err := tx.Save(session).Error; err != nil {
+			return err
+		}
+		return tx.Save(&device).Error
+	}
+	return ErrSessionNotAsking
 }
 
 // SettleSessions brings the open rows of every session up to their tasks, and so ends a setup that nobody can
@@ -160,6 +167,8 @@ type ProvisioningSessionDevice struct {
 	Claim     string `gorm:"size:32"`
 	ClaimedAt int64
 	DeviceID  uint
+	// Chosen is a SessionChoice, see session_choice.go. It can hold passwords and is in no answer.
+	Chosen string `gorm:"column:choice" json:"-"`
 }
 
 // SessionTemplate is what a session takes from its template, read before the transaction that needs it.
@@ -177,6 +186,8 @@ type SessionTemplate struct {
 	LoginUser     string
 	LoginPassword string
 	Changed       time.Time
+	// Chosen is what the next queued device gets instead, where a person chose something for it.
+	Chosen *ChosenDevice
 }
 
 // runningSessionID is the id of the running session, or 0.
@@ -289,6 +300,7 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 			continue
 		}
 		d.State, d.Reason = SessionNotKnown, named.NotKnownMessage
+		d.removeChoice()
 		if err := tx.Save(d).Error; err != nil {
 			return session, nil, err
 		}
@@ -305,6 +317,7 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 			// As after the server was off: it is looked for only when a person asks.
 			if slices.Contains(silent, task.TaskID) && devices[i].JoinSince > 0 {
 				devices[i].State, devices[i].JoinSince = SessionNotSeen, 0
+				devices[i].removeChoice()
 			}
 			// Nor does a device that a later setup stands for start to wait (see endOlderSetups).
 			waits := devices[i].JoinSince > 0 && devices[i].State != SessionFailed
@@ -315,7 +328,7 @@ func settleSession(tx *gorm.DB, id uint, now time.Time) (ProvisioningSession, []
 				}
 				if later {
 					devices[i].State, devices[i].Reason, devices[i].JoinSince = SessionPartly, supersededReason, 0
-					waits = false
+					devices[i].Chosen, waits = "", false
 				}
 			}
 			if err := tx.Save(&devices[i]).Error; err != nil {
@@ -372,12 +385,21 @@ func (d *ProvisioningSessionDevice) takeOutcome(task ProvisioningTask) bool {
 	if d.JoinSince == 0 && d.MAC != "" && (d.State == SessionDone || d.State == SessionNotKnown) {
 		d.JoinSince = task.UpdatedAt.UnixMilli()
 	}
+	// A row that leads to no send needs nothing of what was chosen.
+	if d.State == SessionFailed || d.State != SessionSettingUp && d.JoinSince == 0 {
+		d.removeChoice()
+	}
 	// Only an agent's report has an error: an end the server makes has none.
 	_, reported := task.Config["_error"]
 	return *d != was || reported && d.State == SessionNotKnown
 }
 
 func endSession(tx *gorm.DB, session *ProvisioningSession, reason string, now time.Time) error {
+	// What was chosen for a device that no setup took is dropped with the session.
+	if err := tx.Model(&ProvisioningSessionDevice{}).Where("session_id = ? AND state = ?", session.ID, SessionAllowed).
+		Update("choice", "").Error; err != nil {
+		return err
+	}
 	session.Running, session.EndedAt, session.EndReason = nil, &now, reason
 	return tx.Save(session).Error
 }
@@ -432,6 +454,10 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 			}
 			left = append(left, devices[i].TaskID)
 			devices[i].State, devices[i].Reason = SessionNotKnown, named.NotKnownMessage
+			// With a hardware address it may have been written to, and is searched for.
+			if devices[i].MAC == "" {
+				devices[i].removeChoice()
+			}
 			if err := tx.Save(&devices[i]).Error; err != nil {
 				return nil, nil, err
 			}
@@ -450,9 +476,25 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 		if devices[i].State != session.queued() {
 			continue
 		}
+		wifi, password := t.WiFi, t.Password
+		if devices[i].Chosen != "" {
+			chosen := t.Chosen
+			// Not read for this row, which was pressed meanwhile: the next poll reads it.
+			if chosen == nil || chosen.Row != devices[i].ID {
+				break
+			}
+			if chosen.Refusal != "" {
+				devices[i].State, devices[i].Reason, devices[i].Chosen = SessionAsking, chosen.Refusal, ""
+				if err := tx.Save(&devices[i]).Error; err != nil {
+					return nil, nil, err
+				}
+				break
+			}
+			wifi, password = chosen.WiFi, chosen.Password
+		}
 		task := &ProvisioningTask{
-			TaskID: fmt.Sprintf("task_%d", time.Now().UnixNano()), Type: named.TaskType, TargetSSID: t.WiFi,
-			Config: map[string]interface{}{named.DeviceSSIDKey: devices[i].Network, "password": t.Password},
+			TaskID: fmt.Sprintf("task_%d", time.Now().UnixNano()), Type: named.TaskType, TargetSSID: wifi,
+			Config: map[string]interface{}{named.DeviceSSIDKey: devices[i].Network, "password": password},
 			Status: "assigned", AgentID: agentID, CreatedAt: now, UpdatedAt: now,
 		}
 		if err := tx.Create(task).Error; err != nil {
@@ -493,6 +535,7 @@ func takeSessionReport(tx *gorm.DB, task *ProvisioningTask, said map[string]inte
 		switch err := FirstDeviceByMAC(tx, &Device{}, mac); {
 		case err == nil:
 			row.State, row.Reason = SessionInList, alreadyInList
+			row.removeChoice()
 			task.Status, task.Config["_error"] = "failed", alreadyInList
 			// The setup of this device ends here. As in settleSession, a late one does not revive the session.
 			if session.Running != nil && now.Sub(session.LastActivityAt) < sessionIdleLimit {
@@ -659,7 +702,7 @@ func (s *ProvisionerStore) SetUpSessionDevice(ctx context.Context, deviceID uint
 				continue
 			}
 			device.Again = device.Again || device.State == SessionInList
-			device.State, device.Reason, device.TaskID = session.queued(), "", ""
+			device.State, device.Reason, device.TaskID, device.Chosen = session.queued(), "", "", ""
 			device.JoinSince, device.Claim = 0, ""
 			session.LastActivityAt = now
 			if err := tx.Save(session).Error; err != nil {

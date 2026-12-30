@@ -65,8 +65,9 @@ api.interceptors.response.use(
 // the retry above, which still needs the header to know which key was refused.
 api.interceptors.response.use(undefined, (error) => {
   delete error?.config?.headers?.Authorization
-  // The rotation request carries the new key in its body.
-  if (error?.config?.url === '/admin/rotate-admin-key') delete error.config.data
+  // The rotation request carries the new key in its body, set-up-with the typed passwords.
+  const url = String(error?.config?.url ?? '')
+  if (url === '/admin/rotate-admin-key' || url.endsWith('/set-up-with')) delete error.config.data
   return Promise.reject(error)
 })
 
