@@ -92,10 +92,10 @@ async function press(request: () => Promise<DeviceWait | null>, could: string) {
   try {
     const next = await request()
     if (seq !== asked || abort.signal.aborted) return
-    // A press says itself what it did: only a wait that ended by itself is told to the page, also
-    // where the press's answer is the first to say so.
-    if (next?.reason === 'stopped') wait.value = next
-    else show(next)
+    wait.value = next
+    // A press says itself what it did. An end that came by itself is told to the page, also one that
+    // this answer is the first to show.
+    if (next && !live(next) && next.reason !== 'stopped') emit('ended', next)
   } catch (e: any) {
     if (seq !== asked) return
     refused.value = `${could}: ${e?.response?.data?.error?.message || e?.message || 'Unknown error'}`

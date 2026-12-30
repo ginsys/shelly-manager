@@ -132,6 +132,30 @@ func UpdateDeviceWait(db *gorm.DB, wait *DeviceWait, owner string, values map[st
 	return result.RowsAffected == 1, provider.SealOperationError(result.Error)
 }
 
+// GiveUpSend takes the send, and the answer of an earlier try, off a wait that owner holds, where
+// nothing saved for the device is unsent, and reports whether it did. A save and the Send pressed
+// with it stay: the wait's row is locked first and the device read in a statement after that. One
+// statement would on PostgreSQL judge the device as it was when it began to wait for the row.
+func GiveUpSend(db *gorm.DB, wait *DeviceWait, owner string) (bool, error) {
+	var done bool
+	err := provider.RepeatTransaction(db, func(tx *gorm.DB) error {
+		done = false
+		var locked []uint
+		err := ownStatement(tx).Clauses(clause.Locking{Strength: "UPDATE"}).Model(&DeviceWait{}).
+			Where("device_id = ?", wait.DeviceID).Pluck("device_id", &locked).Error
+		var applied int64
+		if err == nil {
+			err = ownStatement(tx).Model(&Device{}).Where("id = ? AND config_applied = ?", wait.DeviceID, true).
+				Count(&applied).Error
+		}
+		if err == nil && applied > 0 {
+			done, err = UpdateDeviceWait(tx, wait, owner, map[string]any{"send": false, "answer": ""})
+		}
+		return provider.SealOperationError(err)
+	})
+	return done && err == nil, provider.SealOperationError(err)
+}
+
 // StopDeviceWait ends the open wait of a device. A job that runs finishes and writes what came of it.
 func StopDeviceWait(db *gorm.DB, deviceID uint, now time.Time) error {
 	return provider.SealOperationError(ownStatement(db).Model(&DeviceWait{}).
