@@ -224,7 +224,7 @@ func (c *Client) Apply(ctx context.Context) (Outcome, Result, error) {
 		// No answer says nothing: the restart can still be under way, also where Kea does not run now.
 	case answer.Status == "ok" && outcome.Service == "running":
 		outcome.Applied, outcome.Why = "yes", ""
-	case answer.Status == "failed" || outcome.Service == "stopped":
+	case answer.Status == "failed" || answer.Status == "ok" && outcome.Service == "stopped":
 		outcome.Applied = "no"
 	}
 	return outcome, result, err

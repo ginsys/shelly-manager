@@ -34,6 +34,11 @@ type reservationSave struct {
 	Wanted *reservationValues `json:"wanted"`
 }
 
+// shownValues is a reservation as a client says it was read: all three values, each of them as text.
+type shownValues struct {
+	IP, Hostname, Description *string
+}
+
 // reservationSaved says how a save ended.
 type reservationSaved struct {
 	// Saved is "yes", "no" or "unknown".
@@ -56,8 +61,9 @@ func (h *Handler) SaveDeviceReservation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var body reservationSave
-	var was *reservationValues
-	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Wanted == nil || json.Unmarshal(body.Shown, &was) != nil {
+	var was *shownValues
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Wanted == nil || json.Unmarshal(body.Shown, &was) != nil ||
+		was != nil && (was.IP == nil || was.Hostname == nil || was.Description == nil) {
 		h.responseWriter().WriteValidationError(w, r, "Send shown and wanted")
 		return
 	}
@@ -69,8 +75,8 @@ func (h *Handler) SaveDeviceReservation(w http.ResponseWriter, r *http.Request) 
 	var shown *dhcprouter.Values
 	if was != nil {
 		// A reservation can be one without an address.
-		values, parsed := parseValues(*was)
-		if !parsed && was.IP != "" {
+		values, parsed := parseValues(reservationValues{IP: *was.IP, Hostname: *was.Hostname, Description: *was.Description})
+		if !parsed && *was.IP != "" {
 			h.responseWriter().WriteValidationError(w, r, "Not an IPv4 address")
 			return
 		}
