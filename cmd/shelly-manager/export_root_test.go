@@ -57,20 +57,7 @@ func TestServerRestoresBackupsFromTheFolderItWritesTo(t *testing.T) {
 			cmd.Dir, cmd.Env = dir, cleanEnv(env)
 			output := &lockedBuffer{}
 			cmd.Stdout, cmd.Stderr = output, output
-			require.NoError(t, cmd.Start())
-			done := make(chan struct{})
-			go func() {
-				_ = cmd.Wait()
-				close(done)
-			}()
-			t.Cleanup(func() {
-				_ = cmd.Process.Kill()
-				<-done
-				if t.Failed() {
-					t.Logf("server output:\n%s", output.String())
-				}
-			})
-			waitForListener(t, addr, true, 30*time.Second)
+			startProcess(t, cmd, output).waitListens(t, addr, 30*time.Second)
 
 			client := &http.Client{Timeout: 30 * time.Second}
 			post := func(url, body string) (int, []byte) {

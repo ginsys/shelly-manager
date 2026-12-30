@@ -65,18 +65,8 @@ func TestKubernetesRestoreJob(t *testing.T) {
 	server.Dir, server.Env = root, cleanEnv(env)
 	output := &lockedBuffer{}
 	server.Stdout, server.Stderr = output, output
-	require.NoError(t, server.Start())
-	stopped := false
-	t.Cleanup(func() {
-		if !stopped {
-			_ = server.Process.Kill()
-			_ = server.Wait()
-		}
-		if t.Failed() {
-			t.Logf("server output:\n%s", output.String())
-		}
-	})
-	waitForListener(t, addr, true, 30*time.Second)
+	p := startProcess(t, server, output)
+	p.waitListens(t, addr, 30*time.Second)
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	call := func(method, url, body string) ([]byte, http.Header) {
@@ -124,8 +114,8 @@ func TestKubernetesRestoreJob(t *testing.T) {
 	assert.NotEmpty(t, downloaded)
 
 	require.NoError(t, server.Process.Signal(syscall.SIGTERM))
-	require.NoError(t, server.Wait())
-	stopped = true
+	<-p.done
+	require.NoError(t, p.err)
 
 	// A change after the backup, which the restore must undo.
 	query := func(statement string) (int, error) {

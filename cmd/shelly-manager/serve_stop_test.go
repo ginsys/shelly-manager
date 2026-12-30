@@ -38,20 +38,18 @@ func freeAddr(t *testing.T) string {
 	return addr
 }
 
-// waitForListener waits until addr accepts (want true) or refuses (want false) a connection.
-func waitForListener(t *testing.T, addr string, want bool, within time.Duration) {
+// waitForClosed waits until addr refuses a connection.
+func waitForClosed(t *testing.T, addr string, within time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(within)
 	for {
 		conn, err := net.DialTimeout("tcp", addr, time.Second)
-		if err == nil {
-			_ = conn.Close()
-		}
-		if (err == nil) == want {
+		if err != nil {
 			return
 		}
+		_ = conn.Close()
 		if time.Now().After(deadline) {
-			t.Fatalf("after %s the listener at %s still does not have accepting=%t (%v)", within, addr, want, err)
+			t.Fatalf("after %s the listener at %s still accepts", within, addr)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -75,11 +73,8 @@ func (b *lockedBuffer) String() string {
 }
 
 type serverProcess struct {
-	cmd    *exec.Cmd
-	addr   string
-	output *lockedBuffer
-	done   chan struct{}
-	err    error // the exit, readable once done is closed
+	*process
+	addr string
 }
 
 // serverCommand is the built binary's server command on a loopback port with a temporary database, and
@@ -121,22 +116,8 @@ func startServerProcess(t *testing.T, binary, section string) *serverProcess {
 	t.Helper()
 	addr := freeAddr(t)
 	cmd, output := serverCommand(t, binary, addr, section)
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	p := &serverProcess{cmd: cmd, addr: addr, output: output, done: make(chan struct{})}
-	go func() {
-		p.err = cmd.Wait()
-		close(p.done)
-	}()
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		<-p.done
-		if t.Failed() {
-			t.Logf("server output:\n%s", output.String())
-		}
-	})
-	waitForListener(t, addr, true, 30*time.Second)
+	p := &serverProcess{process: startProcess(t, cmd, output), addr: addr}
+	p.waitListens(t, addr, 30*time.Second)
 	return p
 }
 
@@ -216,7 +197,7 @@ func TestStop_AnswersTheRunningRequest(t *testing.T) {
 			held := holdRequest(t, p.addr)
 
 			p.signal(t)
-			waitForListener(t, p.addr, false, 5*time.Second)
+			waitForClosed(t, p.addr, 5*time.Second)
 
 			resp, err := held.finish()
 			if err != nil {
@@ -252,7 +233,7 @@ func TestStop_SecondSignalEndsAtOnce(t *testing.T) {
 			holdRequest(t, p.addr)
 
 			p.signal(t)
-			waitForListener(t, p.addr, false, 5*time.Second)
+			waitForClosed(t, p.addr, 5*time.Second)
 			if !p.running() {
 				t.Fatal("the first signal ended the server with a request still running")
 			}
@@ -328,17 +309,12 @@ func TestStop_ABlockedLogDoesNotHoldTheStop(t *testing.T) {
 		t.Fatalf("pipe: %v", err)
 	}
 	cmd.Stdout, cmd.Stderr = log, log
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	p := startProcess(t, cmd, nil)
 	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
 		_ = unread.Close()
 		_ = log.Close()
 	})
-	waitForListener(t, addr, true, 30*time.Second)
+	p.waitListens(t, addr, 30*time.Second)
 	holdRequest(t, addr)
 
 	// From here on the server's log writes block.
@@ -350,13 +326,13 @@ func TestStop_ABlockedLogDoesNotHoldTheStop(t *testing.T) {
 		}
 	}
 	signalServer()
-	waitForListener(t, addr, false, 5*time.Second)
+	waitForClosed(t, addr, 5*time.Second)
 	signalServer()
 	select {
-	case err := <-done:
+	case <-p.done:
 		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != 143 {
-			t.Errorf("the server ended with %v, want status 143", err)
+		if !errors.As(p.err, &exit) || exit.ExitCode() != 143 {
+			t.Errorf("the server ended with %v, want status 143", p.err)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the second signal did not end the server")
@@ -403,10 +379,10 @@ func TestServe_ListenerClosesWhileSchedulerStops(t *testing.T) {
 	server := newHTTPServerWith(addr, http.NewServeMux(), testHeaderTimeout, testIdleTimeout)
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, server, func() { <-release }, time.Second) }()
-	waitForListener(t, addr, true, 5*time.Second)
+	waitForOwnListener(t, addr, 5*time.Second)
 
 	cancel()
-	waitForListener(t, addr, false, 3*time.Second)
+	waitForClosed(t, addr, 3*time.Second)
 	select {
 	case err := <-done:
 		t.Fatalf("serve returned before the scheduler stopped: %v", err)

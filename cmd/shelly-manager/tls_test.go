@@ -122,7 +122,7 @@ func serveWithCert(t *testing.T, certFile, keyFile string, interval time.Duratio
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, server, func() {}, 5*time.Second) }()
 	t.Cleanup(cancel)
-	waitForListener(t, addr, true, 5*time.Second)
+	waitForOwnListener(t, addr, 5*time.Second)
 	return addr, warned, cancel, done
 }
 
@@ -437,7 +437,7 @@ func TestServeTLS_AStopAnswersTheRunningRequest(t *testing.T) {
 		t.Fatal("the request never reached the handler")
 	}
 	cancel()
-	waitForListener(t, addr, false, 3*time.Second)
+	waitForClosed(t, addr, 3*time.Second)
 	releaseHandler()
 
 	if got := <-answer; got != "HTTP/2 finished" {
@@ -465,14 +465,7 @@ func TestServerProcess_HTTPS(t *testing.T) {
 		addr := freeAddr(t)
 		cmd, output := serverCommand(t, binary, addr, "")
 		cmd.Env = append(cmd.Env, "SHELLY_SERVER_TLS_CERT_FILE="+certFile, "SHELLY_SERVER_TLS_KEY_FILE="+keyFile)
-		if err := cmd.Start(); err != nil {
-			t.Fatalf("start: %v", err)
-		}
-		t.Cleanup(func() {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-		})
-		waitForListener(t, addr, true, 30*time.Second)
+		startProcess(t, cmd, output).waitListens(t, addr, 30*time.Second)
 
 		pool := x509.NewCertPool()
 		pool.AppendCertsFromPEM(pair.cert)

@@ -86,25 +86,12 @@ func (r *restoreRig) server(t *testing.T) (cmd *exec.Cmd, stop func(sig syscall.
 	cmd.Env = append(cmd.Env, noSearchByItself)
 	output := &lockedBuffer{}
 	cmd.Stdout, cmd.Stderr = output, output
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	ended := false
+	p := startProcess(t, cmd, output)
 	stop = func(sig syscall.Signal) {
-		if ended {
-			return
-		}
-		ended = true
 		_ = cmd.Process.Signal(sig)
-		_ = cmd.Wait()
+		<-p.done
 	}
-	t.Cleanup(func() {
-		stop(syscall.SIGKILL)
-		if t.Failed() {
-			t.Logf("server output:\n%s", output.String())
-		}
-	})
-	waitForListener(t, r.addr, true, 30*time.Second)
+	p.waitListens(t, r.addr, 30*time.Second)
 	return cmd, stop
 }
 

@@ -107,17 +107,7 @@ func TestServerProcess_AgentPortTakesAKeyTestModeLetsThrough(t *testing.T) {
 	cmd, output := serverCommand(t, buildTestBinary(t), addr, agentPortSection)
 	cmd.Env = append(cmd.Env, "SHELLY_SERVER_AGENT_PORT="+portOf(t, agentAddr),
 		"SHELLY_SECURITY_AGENT_API_KEY="+key, "SHELLY_SECURITY_VALIDATION_TEST_MODE=true")
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		if t.Failed() {
-			t.Logf("server output:\n%s", output.String())
-		}
-	})
-	waitForListener(t, agentAddr, true, 30*time.Second)
+	startProcess(t, cmd, output).waitListens(t, agentAddr, 30*time.Second)
 	req, err := http.NewRequest(http.MethodGet, "http://"+agentAddr+"/api/v1/provisioner/health", nil)
 	if err != nil {
 		t.Fatalf("request: %v", err)
@@ -148,19 +138,9 @@ func TestServerProcess_AgentPort(t *testing.T) {
 	cmd, output := serverCommand(t, buildTestBinary(t), addr, agentPortSection)
 	cmd.Env = append(cmd.Env, "SHELLY_SERVER_AGENT_PORT="+portOf(t, agentAddr),
 		"SHELLY_SERVER_TLS_CERT_FILE="+certFile, "SHELLY_SERVER_TLS_KEY_FILE="+keyFile)
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		if t.Failed() {
-			t.Logf("server output:\n%s", output.String())
-		}
-	})
-	waitForListener(t, addr, true, 30*time.Second)
-	waitForListener(t, agentAddr, true, 5*time.Second)
+	p := startProcess(t, cmd, output)
+	p.waitListens(t, addr, 30*time.Second)
+	p.waitListens(t, agentAddr, 5*time.Second)
 
 	if code, body := agentPortStatus(t, "https://"+agentAddr+"/api/v1/provisioner/health"); code != http.StatusOK {
 		t.Errorf("agent port, health: %d %s", code, body)
@@ -199,15 +179,15 @@ func TestServerProcess_AgentPort(t *testing.T) {
 		t.Fatalf("signal: %v", err)
 	}
 	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("the server ended with %v", err)
+	case <-p.done:
+		if p.err != nil {
+			t.Errorf("the server ended with %v", p.err)
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("the server did not end")
 	}
-	waitForListener(t, addr, false, time.Second)
-	waitForListener(t, agentAddr, false, time.Second)
+	waitForClosed(t, addr, time.Second)
+	waitForClosed(t, agentAddr, time.Second)
 }
 
 func TestServerProcess_AgentPortStopsTheStart(t *testing.T) {
@@ -269,8 +249,8 @@ func TestServe_AStopClosesBothAndWaitsForBoth(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, first, func() {}, 10*time.Second, second) }()
-	waitForListener(t, firstAddr, true, 5*time.Second)
-	waitForListener(t, secondAddr, true, 2*time.Second)
+	waitForOwnListener(t, firstAddr, 5*time.Second)
+	waitForOwnListener(t, secondAddr, 2*time.Second)
 
 	answers := make(chan string, 2)
 	for _, addr := range []string{firstAddr, secondAddr} {
@@ -288,8 +268,8 @@ func TestServe_AStopClosesBothAndWaitsForBoth(t *testing.T) {
 	}
 
 	cancel()
-	waitForListener(t, firstAddr, false, 3*time.Second)
-	waitForListener(t, secondAddr, false, 3*time.Second)
+	waitForClosed(t, firstAddr, 3*time.Second)
+	waitForClosed(t, secondAddr, 3*time.Second)
 	select {
 	case err := <-done:
 		t.Fatalf("serve returned with requests in flight: %v", err)
@@ -319,8 +299,8 @@ func TestServe_OneClosedClosesTheOther(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, first, func() {}, time.Second, second) }()
-	waitForListener(t, firstAddr, true, 5*time.Second)
-	waitForListener(t, secondAddr, true, 2*time.Second)
+	waitForOwnListener(t, firstAddr, 5*time.Second)
+	waitForOwnListener(t, secondAddr, 2*time.Second)
 	_ = second.Close()
 	select {
 	case err := <-done:
@@ -330,7 +310,7 @@ func TestServe_OneClosedClosesTheOther(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("serve runs on with one port")
 	}
-	waitForListener(t, firstAddr, false, time.Second)
+	waitForClosed(t, firstAddr, time.Second)
 }
 
 func TestServe_AFailedBindCanBeTriedAgain(t *testing.T) {
@@ -348,7 +328,7 @@ func TestServe_AFailedBindCanBeTriedAgain(t *testing.T) {
 	_ = taken.Close()
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, server, func() {}, time.Second) }()
-	waitForListener(t, addr, true, 5*time.Second)
+	waitForOwnListener(t, addr, 5*time.Second)
 	cancel()
 	if err := <-done; err != nil {
 		t.Errorf("the second try ended with %v", err)
@@ -378,5 +358,5 @@ func TestServe_OneFailureClosesTheOther(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("serve runs on with one port")
 	}
-	waitForListener(t, addr, false, time.Second)
+	waitForClosed(t, addr, time.Second)
 }
