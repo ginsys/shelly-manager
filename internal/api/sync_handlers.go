@@ -640,20 +640,27 @@ func (eh *SyncHandlers) serveExportByID(w http.ResponseWriter, r *http.Request, 
 		rw.WriteNotFoundError(w, r, "Export file")
 		return
 	}
+	// A relative recorded path is read from the working directory, as the delete reads it. The same
+	// path is checked and served.
+	path, err := filepath.Abs(rec.FilePath)
+	if err != nil {
+		rw.WriteInternalError(w, r, err)
+		return
+	}
 	// The file must lie inside the export root (the default one when none is configured)
-	if _, err = sync.ResolveUnderRoot(eh.downloadRoot(rec.PluginName), rec.FilePath); err != nil {
+	if _, err = sync.ResolveUnderRoot(eh.downloadRoot(rec.PluginName), path); err != nil {
 		rw.WriteError(w, r, http.StatusForbidden, apiresp.ErrCodeForbidden, "Download path not allowed", nil)
 		return
 	}
 	// A directory has no file to give, and is never listed.
-	info, err := os.Stat(rec.FilePath)
+	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) || (err == nil && info.IsDir()) {
 		rw.WriteNotFoundError(w, r, "Export file")
 		return
 	}
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", filepath.Base(rec.FilePath)))
-	setContentTypeForPath(w, rec.FilePath)
-	http.ServeFile(w, r, rec.FilePath)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", filepath.Base(path)))
+	setContentTypeForPath(w, path)
+	http.ServeFile(w, r, path)
 }
 
 // setContentTypeForPath sets Content-Type header based on file extension for better UX
