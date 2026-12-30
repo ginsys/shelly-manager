@@ -225,6 +225,8 @@ func TestSaveWritesNothing(t *testing.T) {
 			wanted: `{"ip":"192.0.2.10","hostname":"lamp","description":"mine"}`},
 		"no address":      {shown: "null", wanted: `{"ip":"x","hostname":"","description":""}`, code: 400, says: "IPv4"},
 		"Kea not running": {status: "stopped", shown: "null", wanted: lampWanted, code: 409, says: "kea_stopped"},
+		"a shown address that is none": {shown: `{"ip":"x","hostname":"","description":""}`, wanted: lampWanted,
+			code: 400, says: "IPv4"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, _ := captureHandler(t)
@@ -288,7 +290,7 @@ func TestSaveNeedsTheIDOfTheRow(t *testing.T) {
 	kea.rows = []map[string]string{row}
 	answer := saved(t, save(h, handRow,
 		`{"ip":"192.0.2.30","hostname":"lamp","description":"Lamp, Hall, SHPLG-S"}`))
-	assert.Equal(t, "no", answer.Saved)
+	assert.Equal(t, "no", answer.Saved, "nothing was sent")
 	assert.Empty(t, kea.writes)
 }
 
@@ -331,6 +333,34 @@ func TestSaveWithAnUnusableRange(t *testing.T) {
 	assert.Equal(t, "yes", answer.Saved)
 }
 
+// Leaving out what was shown is not the same as having been shown none.
+func TestSaveNeedsWhatWasShown(t *testing.T) {
+	h, _ := captureHandler(t)
+	addLamp(t, h)
+	kea := newKea(t, h)
+	w := send(context.Background(), h, "PUT", "/api/v1/devices/1/reservation", `{"wanted":`+lampWanted+`}`)
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Empty(t, kea.writes)
+}
+
+// A device without an Ethernet address has nothing to reserve for, and a save says so with the state.
+func TestReservationNeedsAnEthernetAddress(t *testing.T) {
+	for _, mac := range []string{"", "02:00:00:00:00:00:00:01"} {
+		h, _ := captureHandler(t)
+		addLamp(t, h)
+		kea := newKea(t, h)
+		require.NoError(t, h.DB.GetDB().Table("devices").Where("id = ?", 1).Update("mac", mac).Error)
+
+		read := send(context.Background(), h, "GET", "/api/v1/devices/1/reservation", "")
+		require.Equal(t, http.StatusOK, read.Code, read.Body.String())
+		assert.Contains(t, read.Body.String(), `"blocked":"no_mac"`, mac)
+		w := save(h, "null", lampWanted)
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), `"blocked":"no_mac"`, mac)
+		assert.Empty(t, kea.writes)
+	}
+}
+
 // A Kea that is off, or that reads its own file, is sent nothing.
 func TestApplyWhereKeaTakesNoSettings(t *testing.T) {
 	for blocked, general := range map[string]string{
@@ -360,7 +390,8 @@ func TestSaveWithoutAnAnswer(t *testing.T) {
 			k.store("add", row)
 			broken(w)
 		}, "yes", ""},
-		"it was not": {func(_ *fakeKea, w http.ResponseWriter, _ map[string]string) { broken(w) }, "no", "failed"},
+		// The write can still be on its way, so an unchanged router does not say that it was not saved.
+		"it is not there": {func(_ *fakeKea, w http.ResponseWriter, _ map[string]string) { broken(w) }, "unknown", "failed"},
 		"something else is there": {func(k *fakeKea, w http.ResponseWriter, _ map[string]string) {
 			k.rows = []map[string]string{heldByHand()}
 			broken(w)
@@ -406,15 +437,26 @@ func TestApply(t *testing.T) {
 		"it runs":        {"running", nil, "yes", "running", ""},
 		"it was stopped": {"stopped", nil, "yes", "running", ""},
 		"it fails":       {"running", failsAndStops, "no", "stopped", "failed"},
+		"it fails, and runs": {"running", func(_ *fakeKea, w http.ResponseWriter) {
+			_, _ = io.WriteString(w, `{"status":"failed"}`)
+		}, "no", "running", "failed"},
 		"ok, and stopped": {"running", func(k *fakeKea, w http.ResponseWriter) {
 			k.status = "stopped"
 			_, _ = io.WriteString(w, `{"status":"ok"}`)
 		}, "no", "stopped", "failed"},
 		"a broken answer": {"running", func(_ *fakeKea, w http.ResponseWriter) { w.WriteHeader(500) }, "unknown", "running", "failed"},
+		// The restart can still be under way, and DHCP does not run now.
 		"a broken answer, and stopped": {"running", func(k *fakeKea, w http.ResponseWriter) {
 			k.status = "stopped"
 			w.WriteHeader(500)
-		}, "no", "stopped", "failed"},
+		}, "unknown", "stopped", "failed"},
+		"ok, and no status": {"running", func(k *fakeKea, w http.ResponseWriter) {
+			k.status = ""
+			_, _ = io.WriteString(w, `{"status":"ok"}`)
+		}, "unknown", "unknown", "failed"},
+		"an answer of another kind": {"running", func(_ *fakeKea, w http.ResponseWriter) {
+			_, _ = io.WriteString(w, `{"status":"later"}`)
+		}, "unknown", "running", "failed"},
 		"the key is refused":    {"running", answers(401), "no", "running", "key_refused"},
 		"the key may not apply": {"running", answers(403), "no", "running", "no_right"},
 		"no right, and stopped": {"running", func(k *fakeKea, w http.ResponseWriter) {

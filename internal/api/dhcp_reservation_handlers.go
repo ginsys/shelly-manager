@@ -63,15 +63,12 @@ func (h *Handler) GetDeviceReservation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	answer := reservationState{Elsewhere: []reservationElsewhere{}}
 	if h.DHCPRouter == nil {
-		h.responseWriter().WriteSuccess(w, r, answer)
+		h.responseWriter().WriteSuccess(w, r, reservationState{Elsewhere: []reservationElsewhere{}})
 		return
 	}
-	answer.Configured = true
 	if device.MAC == nil {
-		answer.Blocked, answer.DeviceAddress = blockedNoMAC, addressText(device.Address)
-		h.responseWriter().WriteSuccess(w, r, answer)
+		h.responseWriter().WriteSuccess(w, r, noMACState(device))
 		return
 	}
 
@@ -81,6 +78,12 @@ func (h *Handler) GetDeviceReservation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.responseWriter().WriteSuccess(w, r, stateAnswer(state))
+}
+
+// noMACState is the state of a device that has no hardware address to reserve for.
+func noMACState(device dhcprouter.Device) reservationState {
+	return reservationState{Configured: true, Blocked: blockedNoMAC, DeviceAddress: addressText(device.Address),
+		Elsewhere: []reservationElsewhere{}}
 }
 
 // stateAnswer is what the router holds for one device, as the page of the device reads it.
@@ -141,7 +144,8 @@ func (h *Handler) reservationDevice(w http.ResponseWriter, r *http.Request, id u
 		Hostname: stored.Hostname, FirstHostname: stored.FirstHostname,
 		Model: stored.Type,
 	}
-	if mac, macErr := net.ParseMAC(configuration.ColonMAC(stored.MAC)); macErr == nil {
+	// The router keeps Ethernet addresses only, of six bytes.
+	if mac, macErr := net.ParseMAC(configuration.ColonMAC(stored.MAC)); macErr == nil && len(mac) == 6 {
 		device.MAC = mac
 	}
 	for _, other := range others {

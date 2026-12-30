@@ -382,7 +382,7 @@ func networkOf(rows []json.RawMessage, id string) string {
 		var row subnetRow
 		var uuid string
 		if json.Unmarshal(raw, &row) == nil && json.Unmarshal(row.UUID, &uuid) == nil && uuid == id {
-			if network, err := netip.ParsePrefix(row.Subnet); err == nil {
+			if network, err := subnetNetwork(row.Subnet); err == nil {
 				return network.String()
 			}
 		}
