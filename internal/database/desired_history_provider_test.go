@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 )
 
 // The desired-configuration write and its history row on each server. MySQL without clientFoundRows
@@ -110,33 +111,32 @@ func checkDesiredCompare(t *testing.T, manager *Manager) {
 		assert.False(t, set)
 	})
 
-	t.Run("a second writer waits while the row is locked", func(t *testing.T) {
-		const other = `{"x":2}`
+	// The second writer waits only a short time, so the server must answer that the row is locked.
+	t.Run("a second writer cannot write while the row is locked", func(t *testing.T) {
+		wait := "SET LOCAL lock_timeout = '500ms'"
+		if db.Name() == "mysql" {
+			wait = "SET SESSION innodb_lock_wait_timeout = 1"
+		}
 		for name, write := range writes {
 			reset()
-			started, early := false, false
-			done := make(chan error, 1)
+			started := false
+			var second error
 			require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:second_writer", func(tx *gorm.DB) {
 				if started || tx.Statement.Table != "devices" {
 					return
 				}
 				started = true
-				go func() {
-					done <- db.Model(&Device{}).Where("id = ?", device.ID).Update("overrides", other).Error
-				}()
-				select {
-				case err := <-done:
-					early = true
-					done <- err
-				case <-time.After(500 * time.Millisecond):
-				}
+				second = db.Transaction(func(other *gorm.DB) error {
+					if err := other.Exec(wait).Error; err != nil {
+						return err
+					}
+					return other.Model(&Device{}).Where("id = ?", device.ID).Update("overrides", `{"x":2}`).Error
+				})
 			}))
 			assert.NoError(t, write(read), name)
 			require.NoError(t, db.Callback().Query().Remove("test:second_writer"))
 			require.True(t, started, name)
-			require.NoError(t, <-done, name)
-			assert.False(t, early, "%s: the second writer wrote between the read and the write", name)
-			assert.Equal(t, other, row().Overrides, name)
+			assert.True(t, provider.IsLockTimeout(second), "%s: the second writer was not refused by a lock: %v", name, second)
 		}
 	})
 
