@@ -15,6 +15,8 @@ type hostCases struct {
 type hostCaseList struct {
 	Valid   []string `json:"valid"`
 	Invalid []string `json:"invalid"`
+	// Login holds refused addresses that carry a login. Only the endpoint list has them.
+	Login []string `json:"login"`
 }
 
 // loadHostCases reads the list that the config form's test reads too, so the two sides cannot
@@ -122,6 +124,22 @@ func TestMQTTServerFieldTakesAHostWithOrWithoutAPort(t *testing.T) {
 	}
 	if got := fieldErrors(t, "mqtt", "server", ""); len(got) != 0 {
 		t.Errorf("mqtt.server empty: want no error, got %v", got)
+	}
+}
+
+// A broker address with a login in it says which fields take the user and the password, and the
+// message never repeats the address.
+func TestMQTTServerFieldSaysWhereALoginGoes(t *testing.T) {
+	cases := loadHostCases(t)
+	const msg = "Must not hold a login: use the fields for the user and the password"
+	if len(cases.Endpoint.Login) == 0 {
+		t.Fatal("the shared list has no endpoint address with a login")
+	}
+	for _, s := range cases.Endpoint.Login {
+		got := fieldErrors(t, "mqtt", "server", s)
+		if len(got) != 1 || got["mqtt.server"] != msg {
+			t.Errorf("mqtt.server %q: want %q, got %v", s, msg, got)
+		}
 	}
 }
 

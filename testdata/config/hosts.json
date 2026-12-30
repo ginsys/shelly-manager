@@ -115,6 +115,11 @@
       "1:2:3:4:5:6:7:8::",
       "1:2:3:4:5:6:7",
       "http://broker.local"
+    ],
+    "login": [
+      "user:password@broker.local",
+      "user@broker.local",
+      "mqtt://user:password@broker.local:1883"
     ]
   }
 }
