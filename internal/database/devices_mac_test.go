@@ -1,7 +1,6 @@
 package database
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +100,7 @@ func testDevicesWithoutMACUpgrade(t *testing.T, targets []upgradeTarget) {
 		if want == nil {
 			continue // no such database here: the subtest was skipped
 		}
+		writes := 0
 
 		t.Run(target.name+"/release without step records", func(t *testing.T) {
 			cfg := target.open(t)
@@ -129,7 +129,7 @@ func testDevicesWithoutMACUpgrade(t *testing.T, targets []upgradeTarget) {
 			before := countDevices(t, cfg)
 			require.Equal(t, devicesCount{devices: 3, configs: 2, tags: 1, history: 1, emptyMAC: 1}, before)
 			rows := eachDevice(t, cfg)
-			startOnce(t, cfg)
+			_, writes = startCounting(t, cfg)
 			assert.Equal(t, rows, eachDevice(t, cfg))
 
 			want4 := before
@@ -163,31 +163,26 @@ func testDevicesWithoutMACUpgrade(t *testing.T, targets []upgradeTarget) {
 		})
 
 		// The step is cut before each statement that writes, and the next start finishes it.
-		last := 0
-		for write, killed := 1, true; killed; write++ {
-			t.Run(fmt.Sprintf("%s/killed before write %d", target.name, write), func(t *testing.T) {
-				cfg := target.open(t)
-				makeStepFourDatabase(t, cfg, emptyMACDevice...)
-				rows := eachDevice(t, cfg)
-				if killed = wasKilled(t, upgradeChild{Config: cfg, KillWrite: write}); !killed {
-					return
-				}
-				startOnce(t, cfg)
+		killBeforeEachWrite(t, target.name+"/killed before write %d", writes, 1, sideBySide(target), func(t *testing.T, write int) bool {
+			cfg := target.open(t)
+			makeStepFourDatabase(t, cfg, emptyMACDevice...)
+			rows := eachDevice(t, cfg)
+			if !wasKilled(t, upgradeChild{Config: cfg, KillWrite: write}) {
+				return false
+			}
+			startOnce(t, cfg)
 
-				assert.Equal(t, rows, eachDevice(t, cfg))
-				assert.Equal(t, want, devicesSchema(t, cfg))
-				assert.Equal(t, devicesCount{devices: 3, configs: 2, tags: 1, history: 1, withoutMAC: 1}, countDevices(t, cfg))
-				assertEveryStepRecordedOnce(t, cfg)
-			})
-			if t.Failed() {
-				return
-			}
-			if killed {
-				last = write
-			}
+			assert.Equal(t, rows, eachDevice(t, cfg))
+			assert.Equal(t, want, devicesSchema(t, cfg))
+			assert.Equal(t, devicesCount{devices: 3, configs: 2, tags: 1, history: 1, withoutMAC: 1}, countDevices(t, cfg))
+			assertEveryStepRecordedOnce(t, cfg)
+			return true
+		})
+		if t.Failed() {
+			return
 		}
-		t.Logf("%s: killed before writing statements 1 to %d", target.name, last)
-		assert.Greater(t, last, 1, "the statements of step 5 were not counted")
+		t.Logf("%s: %d writing statements", target.name, writes)
+		assert.Greater(t, writes, 1, "the statements of step 5 were not counted")
 	}
 }
 

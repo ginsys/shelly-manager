@@ -91,9 +91,10 @@ func wasKilled(t *testing.T, child upgradeChild) bool {
 func testKilledUpgrade(t *testing.T, targets []upgradeTarget) {
 	for _, target := range targets {
 		var want []string
+		writes := 0
 		require.True(t, t.Run(target.name+"/uninterrupted", func(t *testing.T) {
 			cfg := makeOldDatabase(t, target)
-			startOnce(t, cfg)
+			_, writes = startCounting(t, cfg)
 			want = schemaOf(t, cfg)
 		}))
 		if want == nil {
@@ -116,23 +117,19 @@ func testKilledUpgrade(t *testing.T, targets []upgradeTarget) {
 		if target.name != "sqlite" && os.Getenv("CI") != "" {
 			stride = 5
 		}
-		last := 0
-		for write, killed := 1, true; killed; write += stride {
-			t.Run(fmt.Sprintf("%s/write %d", target.name, write), func(t *testing.T) {
-				cfg := makeOldDatabase(t, target)
-				if killed = wasKilled(t, upgradeChild{Config: cfg, KillWrite: write}); killed {
-					assertRecovered(t, cfg, want)
-				}
-			})
-			if t.Failed() {
-				return
-			}
+		killBeforeEachWrite(t, target.name+"/write %d", writes, stride, sideBySide(target), func(t *testing.T, write int) bool {
+			cfg := makeOldDatabase(t, target)
+			killed := wasKilled(t, upgradeChild{Config: cfg, KillWrite: write})
 			if killed {
-				last = write
+				assertRecovered(t, cfg, want)
 			}
+			return killed
+		})
+		if t.Failed() {
+			return
 		}
-		t.Logf("%s: killed before writing statements 1 to %d, step %d", target.name, last, stride)
-		assert.Greater(t, last, 20, "the statements of step 1 were not counted")
+		t.Logf("%s: %d writing statements, step %d", target.name, writes, stride)
+		assert.Greater(t, writes, 20, "the statements of step 1 were not counted")
 	}
 }
 

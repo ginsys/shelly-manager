@@ -282,14 +282,15 @@ func testMACFormUpgrade(t *testing.T, targets []upgradeTarget) {
 	}
 
 	for _, target := range targets {
-		configured := false
+		configured, writes := false, 0
 		t.Run(target.name+"/typed forms", func(t *testing.T) {
 			cfg := target.open(t)
 			configured = true
 			makeStepFourDatabase(t, cfg, typed...)
 			before := countDevices(t, cfg)
 
-			log := startOnce(t, cfg)
+			var log string
+			log, writes = startCounting(t, cfg)
 
 			rows := eachDevice(t, cfg)
 			check(t, rows)
@@ -306,27 +307,22 @@ func testMACFormUpgrade(t *testing.T, targets []upgradeTarget) {
 		}
 
 		// The upgrade is cut before each statement that writes, and the next start finishes it.
-		last := 0
-		for write, killed := 1, true; killed; write++ {
-			t.Run(fmt.Sprintf("%s/killed before write %d", target.name, write), func(t *testing.T) {
-				cfg := target.open(t)
-				makeStepFourDatabase(t, cfg, typed...)
-				if killed = wasKilled(t, upgradeChild{Config: cfg, KillWrite: write}); !killed {
-					return
-				}
-				startOnce(t, cfg)
+		killBeforeEachWrite(t, target.name+"/killed before write %d", writes, 1, sideBySide(target), func(t *testing.T, write int) bool {
+			cfg := target.open(t)
+			makeStepFourDatabase(t, cfg, typed...)
+			if !wasKilled(t, upgradeChild{Config: cfg, KillWrite: write}) {
+				return false
+			}
+			startOnce(t, cfg)
 
-				check(t, eachDevice(t, cfg))
-				assertEveryStepRecordedOnce(t, cfg)
-			})
-			if t.Failed() {
-				return
-			}
-			if killed {
-				last = write
-			}
+			check(t, eachDevice(t, cfg))
+			assertEveryStepRecordedOnce(t, cfg)
+			return true
+		})
+		if t.Failed() {
+			return
 		}
-		assert.Greater(t, last, 3, "%s: the cuts did not reach the three rewrites of step 6", target.name)
+		assert.Greater(t, writes, 3, "%s: the cuts did not reach the three rewrites of step 6", target.name)
 	}
 }
 
