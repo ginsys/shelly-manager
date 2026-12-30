@@ -83,6 +83,40 @@ func TestProvisioningSession_ASkippedDeviceIsLeftAlone(t *testing.T) {
 	checkASkippedDeviceIsLeftAlone(t, sqliteUpgradeTargets()[0])
 }
 
+// During a rolling update a server from before the option can take the scan report, and it files a new device as
+// waiting. In a session that asks that is no press.
+func checkAnOlderServersWaitingRowIsNoPress(t *testing.T, target upgradeTarget) {
+	b := newSessionBench(t, target)
+	b.startAsking()
+	session, _ := b.read()
+	require.NoError(t, b.db.GetDB().Create(&ProvisioningSessionDevice{
+		SessionID: session.ID, Network: "shelly-1", State: SessionWaiting,
+	}).Error)
+
+	b.nothingToSetUp()
+	_, states := b.read()
+	assert.Equal(t, map[string]string{"shelly-1": SessionAsking}, states)
+
+	require.NoError(t, b.store.AllowSessionDevice(context.Background(), b.row("shelly-1"), b.now))
+	assert.Equal(t, "shelly-1", network(b.device("a")))
+}
+
+func TestProvisioningSession_AnOlderServersWaitingRowIsNoPress(t *testing.T) {
+	checkAnOlderServersWaitingRowIsNoPress(t, sqliteUpgradeTargets()[0])
+}
+
+// Try again is a press of its own.
+func TestProvisioningSession_TryAgainOfAnAskingSessionNeedsOnePress(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.startAsking("shelly-1")
+	id := b.row("shelly-1")
+	require.NoError(t, b.store.AllowSessionDevice(context.Background(), id, b.now))
+	b.status("a", b.device("a"), "failed")
+
+	require.NoError(t, b.store.SetUpSessionDevice(context.Background(), id, b.now))
+	assert.Equal(t, "shelly-1", network(b.device("a")))
+}
+
 // A press keeps the session going, a device that waits for one does not. After the end no press counts.
 func TestProvisioningSession_APressKeepsAnAskingSessionGoing(t *testing.T) {
 	b := newSessionBench(t, sqliteUpgradeTargets()[0])
@@ -166,6 +200,7 @@ func TestProvisioningSessionProviders_Ask(t *testing.T) {
 		t.Run(target.name, func(t *testing.T) {
 			checkOnlyAPressedDeviceIsSetUp(t, target)
 			checkASkippedDeviceIsLeftAlone(t, target)
+			checkAnOlderServersWaitingRowIsNoPress(t, target)
 		})
 	}
 }

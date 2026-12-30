@@ -281,6 +281,9 @@ func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request,
 			ID: d.ID, Network: d.Network, Model: d.Model, MAC: d.MAC, State: d.State, Reason: d.Reason,
 			DeviceID: d.DeviceID,
 		}
+		if d.State == database.SessionAllowed {
+			view.State = database.SessionWaiting
+		}
 		// A device whose setup is not known to have worked is searched for like the others.
 		if d.State == database.SessionNotKnown && d.JoinSince > 0 {
 			view.State = database.SessionDone
