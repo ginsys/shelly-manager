@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -19,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -199,6 +201,9 @@ func TestNewRefusesWhatIsNotAllowed(t *testing.T) {
 		"no host":         {func(s *config.RouterConfig) { s.URL = "https://" }, "router.url"},
 		"a login in it":   {func(s *config.RouterConfig) { s.URL = "https://u:pass-7d@router.example.test" }, "router.url"},
 		"a path":          {func(s *config.RouterConfig) { s.URL = "https://router.example.test/x" }, "router.url"},
+		"port 0":          {func(s *config.RouterConfig) { s.URL = "https://router.example.test:0" }, "router.url"},
+		"port 65536":      {func(s *config.RouterConfig) { s.URL = "https://router.example.test:65536" }, "router.url"},
+		"range backwards": {func(s *config.RouterConfig) { s.RangeStart = "192.0.2.60" }, "router.range_end: before router.range_start"},
 		"IPv6 network":    {func(s *config.RouterConfig) { s.Network = "2001:db8::/64" }, "router.network"},
 		"no network":      {func(s *config.RouterConfig) { s.Network = "192.0.2.0" }, "router.network"},
 		"IPv6 start":      {func(s *config.RouterConfig) { s.RangeStart = "2001:db8::1" }, "router.range_start"},
@@ -241,7 +246,9 @@ func TestTest(t *testing.T) {
 		"another mask":                  {`{"rows":[{"uuid":"s1","subnet":"192.0.2.0/25","pools":""}]}`, noRows, nil, NoNetwork},
 		"range ends outside":            {oneSubnet, noRows, func(s *config.RouterConfig) { s.RangeEnd = "198.51.100.1" }, RangeOutside},
 		"range starts outside":          {oneSubnet, noRows, func(s *config.RouterConfig) { s.RangeStart = "192.0.1.250" }, RangeOutside},
-		"range backwards":               {oneSubnet, noRows, func(s *config.RouterConfig) { s.RangeStart = "192.0.2.60" }, RangeOutside},
+		"a pool on a second row":        {`{"rows":[{"subnet":"192.0.2.0/24","pools":""},{"subnet":"192.0.2.0/24","pools":"192.0.2.10-192.0.2.20"}]}`, noRows, nil, PoolOverlap},
+		"no pools field":                {`{"rows":[{"uuid":"s1","subnet":"192.0.2.0/24"}]}`, noRows, nil, Unreadable},
+		"pools that are no text":        {`{"rows":[{"uuid":"s1","subnet":"192.0.2.0/24","pools":[]}]}`, noRows, nil, Unreadable},
 		"meets a pool at its first":     {pools("192.0.2.50-192.0.2.60"), noRows, nil, PoolOverlap},
 		"meets a pool at its last":      {pools("192.0.2.1 - 192.0.2.10"), noRows, nil, PoolOverlap},
 		"inside a pool":                 {pools("192.0.2.1-192.0.2.254"), noRows, nil, PoolOverlap},
@@ -330,7 +337,16 @@ func TestTestAnswerReadUpToTheLimit(t *testing.T) {
 		w.(http.Flusher).Flush()
 		<-r.Context().Done()
 	})
-	check(t, settings(t, server.URL, ca.pem()), Unreadable)
+	client, err := New(settings(t, server.URL, ca.pem()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Well inside the test's own limit, which would end a read that goes on.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if got, err := client.Test(ctx); got != Unreadable || ctx.Err() != nil {
+		t.Errorf("Test() = %q (%v), want %q before the outer limit", got, err, Unreadable)
+	}
 }
 
 // A proxy would get the key. No server here can show this: Go never proxies a request to 127.0.0.1.
@@ -344,20 +360,133 @@ func TestNewUsesNoProxy(t *testing.T) {
 	}
 }
 
-// The transport quotes a broken answer in its error text, and an echo of the request must not stand there.
-func TestTestBrokenAnswerThatEchoesTheKey(t *testing.T) {
-	ca := newAuthority(t)
-	server := ca.serve(t, func(w http.ResponseWriter, r *http.Request) {
+// raw answers on the connection itself, so that the answer need not be HTTP.
+func raw(t *testing.T, write func(conn net.Conn, r *http.Request)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		conn, _, err := w.(http.Hijacker).Hijack()
 		if err != nil {
 			t.Error(err)
 			return
 		}
-		key, secret, _ := r.BasicAuth()
-		_, _ = io.WriteString(conn, r.Header.Get("Authorization")+" "+key+" "+secret+"\r\n\r\n")
-		_ = conn.Close()
-	})
+		defer func() { _ = conn.Close() }()
+		write(conn, r)
+	}
+}
+
+// Go quotes a broken answer in its error text, with escapes that no search for the key would find. So no
+// text of the router stands in an error at all.
+func TestTestAnAnswerThatIsNoHTTP(t *testing.T) {
+	const marker = `made"up\text`
+	for name, answer := range map[string]string{
+		"a status that is no number": "HTTP/1.1 " + marker + " OK\r\n\r\n",
+		"a line that is no header":   "HTTP/1.1 200 OK\r\n" + marker + "\r\n\r\n",
+		"a body cut short":           "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{",
+	} {
+		t.Run(name, func(t *testing.T) {
+			ca := newAuthority(t)
+			server := ca.serve(t, raw(t, func(conn net.Conn, _ *http.Request) { _, _ = io.WriteString(conn, answer) }))
+			client, err := New(settings(t, server.URL, ca.pem()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := client.Test(context.Background())
+			if got != Unreadable {
+				t.Errorf("Test() = %q (%v), want %q", got, err, Unreadable)
+			}
+			if err == nil || strings.Contains(err.Error(), "made") {
+				t.Errorf("the error holds text of the router, or there is none: %v", err)
+			}
+		})
+	}
+}
+
+func TestTestAConnectionClosedWithoutAnAnswer(t *testing.T) {
+	ca := newAuthority(t)
+	server := ca.serve(t, raw(t, func(net.Conn, *http.Request) {}))
 	check(t, settings(t, server.URL, ca.pem()), NoAnswer)
+}
+
+// logBuffer collects what the standard logger writes.
+type logBuffer struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.String()
+}
+
+// Go's transport logs what arrives on a connection it keeps for a later request, so it keeps none.
+func TestTestKeepsNoConnection(t *testing.T) {
+	logged := &logBuffer{}
+	before := log.Writer()
+	log.SetOutput(logged)
+	t.Cleanup(func() { log.SetOutput(before) })
+
+	ca := newAuthority(t)
+	server := ca.serve(t, raw(t, func(conn net.Conn, r *http.Request) {
+		body, extra := oneSubnet, ""
+		if r.URL.Path == subnetPath {
+			extra = "Connection: close\r\n"
+		} else {
+			body = noRows
+		}
+		_, _ = fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\n%sContent-Length: %d\r\n\r\n%s", extra, len(body), body)
+		if r.URL.Path == reservationPath {
+			// Late enough for the client to have read the answer.
+			time.Sleep(100 * time.Millisecond)
+			_, _ = io.WriteString(conn, r.Header.Get("Authorization"))
+			time.Sleep(200 * time.Millisecond)
+		}
+	}))
+	check(t, settings(t, server.URL, ca.pem()), OK)
+	time.Sleep(500 * time.Millisecond)
+	if strings.Contains(logged.String(), "Basic") {
+		t.Errorf("the standard logger got the request's Authorization header: %s", logged.String())
+	}
+}
+
+// A compressed answer would be read past the size limit, which counts what comes out of it.
+func TestTestAsksForNoCompression(t *testing.T) {
+	ca := newAuthority(t)
+	read := standIn(t, oneSubnet, noRows)
+	server := ca.serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if asked := r.Header.Get("Accept-Encoding"); asked != "" {
+			t.Errorf("Accept-Encoding = %q, want none", asked)
+		}
+		read(w, r)
+	})
+	check(t, settings(t, server.URL, ca.pem()), OK)
+}
+
+// Go gives a TLS handshake no time limit of its own, and goes on with it after the request gave up.
+func TestNewLimitsTheHandshake(t *testing.T) {
+	client, err := New(settings(t, "https://router.example.test", newAuthority(t).pem()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport, ok := client.http.Transport.(*http.Transport)
+	if !ok || transport.TLSHandshakeTimeout != testTimeout {
+		t.Errorf("the handshake is not limited to %s: %#v", testTimeout, client.http.Transport)
+	}
+}
+
+func TestNewDoesNotQuoteTheCAPath(t *testing.T) {
+	s := settings(t, "https://router.example.test", newAuthority(t).pem())
+	s.CAFile = filepath.Join(t.TempDir(), testSecret)
+	_, err := New(s)
+	if err == nil || !strings.Contains(err.Error(), "router.ca_file") {
+		t.Fatalf("New() error = %v, want router.ca_file named", err)
+	}
+	noSecrets(t, err)
 }
 
 // The key must not leave to a server whose certificate does not check out.
