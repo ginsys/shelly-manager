@@ -1,6 +1,7 @@
 package database
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -57,6 +58,44 @@ func TestDeviceWait_PressWhereTheInsertReportsARow(t *testing.T) {
 	require.NoError(t, PressDeviceWait(db, 1, "third", false, now, time.Hour))
 	assert.Equal(t, "third", row().RunID, "no new wait after a stop")
 	assert.Zero(t, row().EndedAt)
+}
+
+// onceAfterAnUpdate runs f, on the same connection, right after the next update statement.
+func onceAfterAnUpdate(t *testing.T, db *gorm.DB, f string) {
+	t.Helper()
+	var once sync.Once
+	require.NoError(t, db.Callback().Update().After("gorm:update").Register("meanwhile", func(tx *gorm.DB) {
+		once.Do(func() { require.NoError(t, tx.Session(&gorm.Session{NewDB: true}).Exec(f).Error) })
+	}))
+}
+
+// On PostgreSQL a job can end the wait between two statements of a press.
+func TestDeviceWait_PressOnAWaitThatEndsMeanwhile(t *testing.T) {
+	db := openServer(t, sqliteUpgradeTargets()[0].open(t)).GetDB()
+	now := time.UnixMilli(1_000_000)
+	require.NoError(t, PressDeviceWait(db, 1, "read", false, now, time.Hour))
+	onceAfterAnUpdate(t, db, "UPDATE device_waits SET ended_at = 1, reason = 'done'")
+
+	require.NoError(t, PressDeviceWait(db, 1, "send", true, now, time.Hour))
+
+	wait, err := GetDeviceWait(db, 1)
+	require.NoError(t, err)
+	assert.Zero(t, wait.EndedAt, "the send pressed sits on an ended wait, which nothing runs")
+	assert.True(t, wait.Send)
+}
+
+// Between a claim and its read of the row, a stop and a new press can put another server's wait there.
+func TestDeviceWait_AClaimThatIsLostAtOnce(t *testing.T) {
+	db := openServer(t, sqliteUpgradeTargets()[0].open(t)).GetDB()
+	now := time.UnixMilli(1_000_000)
+	require.NoError(t, PressDeviceWait(db, 1, "run", true, now, time.Hour))
+	listed, err := OpenDeviceWaits(db)
+	require.NoError(t, err)
+	onceAfterAnUpdate(t, db, "UPDATE device_waits SET run_id = 'new', owner = 'other'")
+
+	held, err := HoldDeviceWait(db, &listed[0], "me", now)
+	require.NoError(t, err)
+	assert.False(t, held, "the other server's wait was taken for this one's")
 }
 
 // A server claims from a list that may be old: what it goes on with is the row as it is now.

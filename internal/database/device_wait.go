@@ -57,12 +57,16 @@ func PressDeviceWait(db *gorm.DB, deviceID uint, run string, send bool, now time
 	// insert that did nothing. Each one is a no-op where it does not apply.
 	err := provider.RepeatTransaction(db, func(tx *gorm.DB) error {
 		err := ownStatement(tx).Clauses(clause.OnConflict{DoNothing: true}).Create(wait).Error
+		// The open row before an ended one is replaced: on PostgreSQL a job can end the wait between
+		// two statements. The update holds an open row until the press is stored, and one that ended
+		// first is replaced below.
+		if err == nil && send {
+			err = ownStatement(tx).Model(&DeviceWait{}).
+				Where("device_id = ? AND ended_at = 0", deviceID).Update("send", true).Error
+		}
 		if err == nil {
 			err = ownStatement(tx).Model(&DeviceWait{}).
 				Where("device_id = ? AND ended_at > 0", deviceID).Select("*").Updates(wait).Error
-		}
-		if err == nil && send {
-			err = ownStatement(tx).Model(&DeviceWait{}).Where("device_id = ?", deviceID).Update("send", true).Error
 		}
 		return provider.SealOperationError(err)
 	})
@@ -103,7 +107,8 @@ func HoldDeviceWait(db *gorm.DB, wait *DeviceWait, owner string, now time.Time) 
 		return false, provider.SealOperationError(result.Error)
 	}
 	row, err := GetDeviceWait(db, wait.DeviceID)
-	if err != nil || row == nil {
+	// A stop and a new press can have put a wait there that another server holds by now.
+	if err != nil || row == nil || row.Owner != owner {
 		return false, err
 	}
 	*wait = *row

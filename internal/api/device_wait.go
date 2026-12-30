@@ -235,6 +235,10 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait) {
 
 	id := wait.DeviceID
 	send, answer := wait.Send, wait.Answer
+	// Where nothing is unsent there is no send, and no wait for the device's lock while it is awake.
+	if send && h.giveUpSend(wait, owner) {
+		send, answer = false, ""
+	}
 	if send {
 		ctx, cancel := context.WithTimeout(context.Background(), configApplyBudget)
 		result, err := h.Service.ApplyDesiredConfig(ctx, id, configuration.Refusing(h.stillToSend(*wait, owner)))
@@ -247,10 +251,13 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait) {
 		case errors.Is(err, errWaitTaken):
 			return
 		case errors.Is(err, errWaitSent):
-			// What is left is a read, and an answer kept from a try before that send is old.
-			wait.Send, answer = false, ""
-			_, err = database.UpdateDeviceWait(h.DB.GetDB(), wait, owner, map[string]any{"send": false, "answer": ""})
-			h.logWaitError(wait, err)
+			// Sent while this job waited for the lock: what is left is a read. Where something was saved
+			// again since, the next wake sends that.
+			if !h.giveUpSend(wait, owner) {
+				h.waitGoesOn(wait, owner, send, answer, false)
+				return
+			}
+			answer = ""
 		default:
 			answer = recordedAnswer(func(w http.ResponseWriter, r *http.Request) {
 				h.answerApply(w, r, uint64(id), cut, result, err)
@@ -289,10 +296,22 @@ func outcomeReason(err error) string {
 	return database.WaitDone
 }
 
+// giveUpSend takes the send, and the answer of an earlier try, off a wait where nothing saved is
+// unsent, and reports whether it did. One statement: a save, and the Send pressed with it, stay.
+func (h *Handler) giveUpSend(wait *database.DeviceWait, owner string) bool {
+	done, err := database.UpdateDeviceWait(h.DB.GetDB(), wait, owner, map[string]any{"send": false, "answer": ""},
+		"EXISTS (SELECT 1 FROM devices WHERE devices.id = ? AND devices.config_applied = ?)", wait.DeviceID, true)
+	h.logWaitError(wait, err)
+	if done {
+		wait.Send = false
+	}
+	return done
+}
+
 // Why a job that waited for the apply lock sends nothing.
 var (
 	errWaitTaken = errors.New("another server holds this wait")
-	errWaitSent  = errors.New("the settings were sent since the press")
+	errWaitSent  = errors.New("nothing saved is unsent")
 )
 
 // stillToSend is asked under the apply lock: while a job waited for it, another server may have
@@ -305,18 +324,11 @@ func (h *Handler) stillToSend(wait database.DeviceWait, owner string) func(*conf
 			return err
 		case row == nil || row.RunID != wait.RunID || row.Owner != owner:
 			return errWaitTaken
-		case sentSince(stored, wait.StartedAt):
+		case stored.ConfigApplied:
 			return errWaitSent
 		}
 		return nil
 	}
-}
-
-// sentSince reports that the saved settings were sent and confirmed after the second of the press.
-// since is on the database's clock, which can count whole seconds only, so a send in the same
-// second counts as before it: the settings are then sent once more.
-func sentSince(device *configuration.ServiceDevice, since int64) bool {
-	return device.ConfigApplied && device.SettingsSentAt != nil && device.SettingsSentAt.Unix() > since/1000
 }
 
 // stillThere asks a device whose job did not finish once more: one that says nothing is asleep
