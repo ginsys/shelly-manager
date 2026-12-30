@@ -61,7 +61,7 @@ describe('MainLayout navigation', () => {
   })
 
   // ginsys/shelly-manager#1207. The real route table, so that a page that loses its mark fails here.
-  it.each(['/devices/differences', '/drift/reports', '/drift/trends', '/drift/schedules'])(
+  it.each(['/devices/differences', '/devices/differences/', '/drift/reports', '/drift/trends', '/drift/schedules'])(
     'marks the Drift link, and no other, on %s',
     async (path) => {
       const router = createRouter({ history: createMemoryHistory(), routes })
@@ -73,7 +73,7 @@ describe('MainLayout navigation', () => {
       const active = links.filter((a) => a.classes('active'))
       expect(active.map((a) => [a.text(), a.attributes('href'), a.attributes('aria-current')])).toEqual([
         // Current only on the page the link opens: the other three are marked as its section.
-        ['Drift', '/devices/differences', path === '/devices/differences' ? 'page' : undefined],
+        ['Drift', '/devices/differences', path.startsWith('/devices/differences') ? 'page' : undefined],
       ])
       expect(wrapper.findAll('.dropdown-trigger.active')).toHaveLength(0)
     },
