@@ -9,7 +9,7 @@ import (
 func TestOrigins(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.yaml")
 	text := "server:\n  port: 8099\n  host: 192.0.2.10\nlogging:\n  level: debug\n  format:\n" +
-		"notifications:\n  email:\n    smtp_host: \"\"\ndatabase:\n  options:\n    journal_mode: WAL\n"
+		"notifications:\n  email:\n    smtp_host: \"\"\ndatabase:\n  options:\n    journal_mode: WAL\n    synchronous: FULL\n"
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -17,6 +17,7 @@ func TestOrigins(t *testing.T) {
 	t.Setenv("SHELLY_DISCOVERY_NETWORKS", "192.0.2.0/24,198.51.100.0/24")
 	t.Setenv("SHELLY_SERVER_HOST", "")
 	t.Setenv("SHELLY_DATABASE_OPTIONS_JOURNAL_MODE", "DELETE")
+	t.Setenv("SHELLY_DATABASE_OPTIONS_SYNCHRONOUS", "NORMAL")
 
 	cfg, err := Load(path)
 	if err != nil {
@@ -29,7 +30,8 @@ func TestOrigins(t *testing.T) {
 		"logging.format":     {Kind: FromDefault}, // written with no value
 		"logging.output":     {Kind: FromDefault},
 		"discovery.networks": {Kind: FromVariable, Variable: "SHELLY_DISCOVERY_NETWORKS"},
-		"database.options":   {Kind: FromVariable, Variable: "SHELLY_DATABASE_OPTIONS_JOURNAL_MODE"},
+		// A map set by several variables names them all, in the same order at every start.
+		"database.options": {Kind: FromVariable, Variable: "SHELLY_DATABASE_OPTIONS_JOURNAL_MODE, SHELLY_DATABASE_OPTIONS_SYNCHRONOUS"},
 
 		"notifications.email.smtp_host": {Kind: FromFile}, // "" written is given
 		"notifications.email.smtp_port": {Kind: FromDefault},

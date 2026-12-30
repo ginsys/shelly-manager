@@ -36,7 +36,8 @@ describe('ConfigurationCard', () => {
 
     expect(get).toHaveBeenCalledWith('/admin/configuration')
     expect(w.text()).toContain('Settings file: /etc/shelly-manager/shelly-manager.yaml')
-    expect(w.findAll('th.group').map(th => th.text())).toEqual(['Server', 'Logging', 'Router'])
+    // What is not at its default comes first; the group of server.port stands again among the defaults.
+    expect(w.findAll('th.group').map(th => th.text())).toEqual(['Server', 'Logging', 'Router', 'Server'])
     const cells = (name: string) => w.get(`[data-testid="setting-${name}"]`).findAll('td').map(td => td.text())
     expect(cells('server.port')).toEqual(['server.port', '8080', 'default'])
     expect(cells('server.host')).toEqual(['server.host', '192.0.2.10', 'settings file'])
@@ -53,6 +54,24 @@ describe('ConfigurationCard', () => {
 
     expect(w.get('[data-testid="setting-server.port"]').classes()).not.toContain('changed')
     expect(w.get('[data-testid="setting-server.host"]').classes()).toContain('changed')
+  })
+
+  it('shows what is not at its default, folds the rest and loses no setting', async () => {
+    get.mockResolvedValue(answer([
+      setting('server.port', 'Server', '8080', 'default'),
+      setting('server.host', 'Server', '192.0.2.10', 'file'),
+      setting('logging.level', 'Logging', 'info', 'default')
+    ]) as never)
+    const w = await card()
+    const folded = w.get('details')
+
+    expect(folded.attributes('open')).toBeUndefined()
+    expect(folded.get('summary').text()).toBe('At their default (2)')
+    expect(folded.find('[data-testid="setting-server.port"]').exists()).toBe(true)
+    expect(folded.find('[data-testid="setting-logging.level"]').exists()).toBe(true)
+    expect(folded.find('[data-testid="setting-server.host"]').exists()).toBe(false)
+    expect(w.get('h3').text()).toBe('Not at their default (1)')
+    expect(w.findAll('[data-testid^="setting-"]')).toHaveLength(3)
   })
 
   it('names what changed since the start', async () => {
@@ -81,5 +100,32 @@ describe('ConfigurationCard', () => {
     await w.setProps({ reload: 1 })
 
     expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the newest reading when an older one answers late', async () => {
+    let answerFirst: (value: never) => void = () => {}
+    get.mockReturnValueOnce(new Promise<never>(resolve => { answerFirst = resolve }))
+    get.mockResolvedValue(answer([setting('server.port', 'Server', '8081', 'default')]) as never)
+    const w = await card()
+    await w.setProps({ reload: 1 })
+    await flushPromises()
+    answerFirst(answer([setting('server.port', 'Server', '8080', 'default')]) as never)
+    await flushPromises()
+
+    expect(w.get('[data-testid="setting-server.port"]').text()).toContain('8081')
+  })
+
+  it('keeps the newest reading when an older one fails late', async () => {
+    let failFirst: (reason: Error) => void = () => {}
+    get.mockReturnValueOnce(new Promise<never>((_, reject) => { failFirst = reject }))
+    get.mockResolvedValue(answer([setting('server.port', 'Server', '8081', 'default')]) as never)
+    const w = await card()
+    await w.setProps({ reload: 1 })
+    await flushPromises()
+    failFirst(new Error('Network Error'))
+    await flushPromises()
+
+    expect(w.find('[data-testid="configuration-error"]').exists()).toBe(false)
+    expect(w.find('[data-testid="setting-server.port"]').exists()).toBe(true)
   })
 })

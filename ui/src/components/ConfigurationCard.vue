@@ -8,24 +8,27 @@
     <p v-if="error" class="err" data-testid="configuration-error">The configuration could not be read: {{ error }}</p>
     <template v-if="configuration">
       <p class="file">Settings file: <code>{{ configuration.settings_file }}</code></p>
-      <table>
-        <thead>
-          <tr><th scope="col">Setting</th><th scope="col">Value</th><th scope="col">From</th></tr>
-        </thead>
-        <tbody v-for="group in groups" :key="group.name">
-          <tr><th class="group" colspan="3" scope="colgroup">{{ group.name }}</th></tr>
-          <tr
-            v-for="setting in group.settings"
-            :key="setting.name"
-            :class="{ changed: setting.origin !== 'default' }"
-            :data-testid="`setting-${setting.name}`"
-          >
-            <td><code>{{ setting.name }}</code></td>
-            <td class="value">{{ setting.value }}</td>
-            <td class="from">{{ from(setting) }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <component :is="part.folded ? 'details' : 'div'" v-for="part in parts" :key="part.title">
+        <component :is="part.folded ? 'summary' : 'h3'">{{ part.title }} ({{ part.count }})</component>
+        <table v-if="part.count">
+          <thead>
+            <tr><th scope="col">Setting</th><th scope="col">Value</th><th scope="col">From</th></tr>
+          </thead>
+          <tbody v-for="group in part.groups" :key="group.name">
+            <tr><th class="group" colspan="3" scope="colgroup">{{ group.name }}</th></tr>
+            <tr
+              v-for="setting in group.settings"
+              :key="setting.name"
+              :class="{ changed: setting.origin !== 'default' }"
+              :data-testid="`setting-${setting.name}`"
+            >
+              <td><code>{{ setting.name }}</code></td>
+              <td class="value">{{ setting.value }}</td>
+              <td class="from">{{ from(setting) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </component>
     </template>
   </section>
 </template>
@@ -41,15 +44,22 @@ const props = defineProps<{ reload?: number }>()
 const configuration = ref<Configuration | null>(null)
 const error = ref('')
 
-const groups = computed(() => {
+function grouped(settings: Setting[]) {
   const found: { name: string; settings: Setting[] }[] = []
-  for (const setting of configuration.value?.settings ?? []) {
+  for (const setting of settings) {
     const last = found[found.length - 1]
     if (last?.name === setting.group) last.settings.push(setting)
     else found.push({ name: setting.group, settings: [setting] })
   }
   return found
-})
+}
+
+// What somebody or something set comes first; the defaults are folded away.
+const parts = computed(() => [false, true].map(folded => {
+  const settings = (configuration.value?.settings ?? []).filter(s => (s.origin === 'default') === folded)
+  const title = folded ? 'At their default' : 'Not at their default'
+  return { title, folded, count: settings.length, groups: grouped(settings) }
+}))
 
 function from({ origin, variable }: Setting): string {
   switch (origin) {
@@ -62,13 +72,20 @@ function from({ origin, variable }: Setting): string {
   }
 }
 
+// A reading that answers after a newer one was asked for is dropped.
+let latest = 0
+
 async function load() {
+  const asked = ++latest
   error.value = ''
   try {
-    configuration.value = await getConfiguration()
+    const answer = await getConfiguration()
+    if (asked === latest) configuration.value = answer
   } catch (e: any) {
+    const message = (await errorEnvelopeMessage(e?.response?.data)) || e?.message
+    if (asked !== latest) return
     configuration.value = null
-    error.value = (await errorEnvelopeMessage(e?.response?.data)) || e?.message
+    error.value = message
   }
 }
 
@@ -81,6 +98,8 @@ watch(() => props.reload, load)
 .configuration h2 { font-size: 16px; margin: 0 0 4px; }
 .note { max-width: 40rem; color: #4b5563 }
 .err { color: #b91c1c }
+h3, summary { font-size: 14px; font-weight: 600; margin: 12px 0 0; }
+summary { cursor: pointer; }
 table { border-collapse: collapse; width: 100%; max-width: 60rem; }
 th, td { text-align: left; padding: 3px 8px; vertical-align: top; overflow-wrap: anywhere; }
 .group { padding-top: 14px; border-bottom: 1px solid #d1d5db; }

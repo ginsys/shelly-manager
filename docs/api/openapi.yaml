@@ -1903,7 +1903,9 @@ paths:
       tags: [Health]
       summary: How the running server is set up
       description: >-
-        Each setting the server uses, with where its value came from at the start. A secret is only
+        Each setting the server uses, with where its value came from at the start. Where the server puts its
+        own value in place of what is set, the value is that one and its origin "default". The connection
+        limits and the log words are the ones given to the database and the log. A secret is only
         "set" or "not set". Of a database connection text only the host, port and database name are
         sent (for SQLite the file), and of a router address only the scheme, host and port. The
         settings only the Wi-Fi agent reads are left out. It changes nothing.
@@ -1945,8 +1947,9 @@ paths:
                                 variable:
                                   type: string
                                   description: >-
-                                    The environment variable that gave the value, or its _FILE form for a
-                                    secret file. Absent for the other origins.
+                                    The environment variable that gave the value (several, separated by
+                                    commas, for a setting made of entries), or its _FILE form for a secret
+                                    file. Absent for the other origins.
                               required: [name, group, value, origin]
         '401':
           description: An admin key is set and the request carries no valid one
