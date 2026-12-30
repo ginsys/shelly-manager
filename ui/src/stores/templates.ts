@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   listTemplates,
   createTemplate,
@@ -32,17 +32,16 @@ export const useTemplatesStore = defineStore('templates', () => {
     return [...named].map(([code, name]) => ({ code, name })).sort((a, b) => a.name.localeCompare(b.name))
   })
 
-  // '' shows all templates. A chosen model that no listed template has any more reads as that.
-  const chosenModel = ref('')
-  const modelFilter = computed({
-    get: () => {
-      const chosen = chosenModel.value
-      return chosen === ALL_MODELS || models.value.some((m) => m.code === chosen) ? chosen : ''
+  // '' shows all templates. A chosen model that no listed template has any more is forgotten.
+  const modelFilter = ref('')
+  watch(
+    models,
+    (list) => {
+      const chosen = modelFilter.value
+      if (chosen !== ALL_MODELS && !list.some((m) => m.code === chosen)) modelFilter.value = ''
     },
-    set: (value: string) => {
-      chosenModel.value = value
-    },
-  })
+    { flush: 'sync' },
+  )
 
   const filteredTemplates = computed(() => {
     const search = searchFilter.value.trim().toLowerCase()
@@ -125,7 +124,7 @@ export const useTemplatesStore = defineStore('templates', () => {
     // `pending` is not reset: a request still in flight releases its own share when it ends.
     templates.value = []
     error.value = null
-    chosenModel.value = ''
+    modelFilter.value = ''
     searchFilter.value = ''
   }
 
