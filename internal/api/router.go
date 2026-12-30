@@ -59,6 +59,8 @@ func routeDeadline(r *http.Request) (time.Duration, bool) {
 		return bulkApplyDeadline, true
 	case configApplyRouteName:
 		return configApplyDeadline, true
+	case dhcpApplyRouteName:
+		return dhcpApplyDeadline, true
 	case backupRouteName, backupDownloadRouteName, restoreRouteName, restorePreviewRouteName, backupUploadRouteName:
 		return backupDeadline, true
 	}

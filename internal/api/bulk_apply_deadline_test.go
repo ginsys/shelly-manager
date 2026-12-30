@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -183,7 +184,9 @@ func TestBulkApply_ALateRequestLeavesTheRunLessThanTheBudget(t *testing.T) {
 
 // A route reaches the longer deadline only by the exact name set where it is registered. The test
 // reads the real route table and counts it first: a walk that saw nothing would pass for anything.
-func TestRouteDeadline_OnlyTheTwoApplyRoutesHaveOne(t *testing.T) {
+func TestRouteDeadline_OnlyTheApplyRoutesHaveOne(t *testing.T) {
+	// The router's apply waits 60 seconds for the restart, beside its reads.
+	assert.Greater(t, dhcpApplyDeadline, 80*time.Second)
 	t.Setenv("SHELLY_SECURITY_VALIDATION_TEST_MODE", "")
 	router := newRouteContractRouter(t)
 
@@ -191,7 +194,7 @@ func TestRouteDeadline_OnlyTheTwoApplyRoutesHaveOne(t *testing.T) {
 	var named []string
 	require.NoError(t, router.Walk(func(route *mux.Route, _ *mux.Router, _ []*mux.Route) error {
 		routes++
-		if route.GetName() == bulkApplyRouteName || route.GetName() == configApplyRouteName {
+		if slices.Contains([]string{bulkApplyRouteName, configApplyRouteName, dhcpApplyRouteName}, route.GetName()) {
 			path, err := route.GetPathTemplate()
 			require.NoError(t, err)
 			methods, _ := route.GetMethods()
@@ -203,6 +206,7 @@ func TestRouteDeadline_OnlyTheTwoApplyRoutesHaveOne(t *testing.T) {
 	assert.ElementsMatch(t, []string{
 		bulkApplyRouteName + " POST /api/v1/config/bulk-apply",
 		configApplyRouteName + " POST /api/v1/devices/{id}/config/new/apply",
+		dhcpApplyRouteName + " POST /api/v1/dhcp/router/apply",
 	}, named)
 }
 
