@@ -3,11 +3,15 @@ package provider
 import (
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5"
 )
+
+// plainPath is a file name without any sign a connection text needs for a login, a password or a parameter.
+var plainPath = regexp.MustCompile(`^[\p{L}\p{N}/._ -]*$`)
 
 // Address is the host, port and database name the connection text names, or the file of a SQLite database, for
 // a page that must show no login and no parameter. The path of a local socket is not given. The driver's own
@@ -17,12 +21,10 @@ func (c DatabaseConfig) Address() (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(c.Provider)) {
 	case "sqlite", "sqlite3":
 		// The text of another database, left without its provider, opens here as a file name, login and all.
-		path := c.Target()
-		colon := strings.Contains(path, ":") && !strings.HasPrefix(path, "file:")
-		if strings.Contains(c.DSN, "@") || strings.Contains(path, "=") || colon {
+		if c.DSN != ":memory:" && !plainPath.MatchString(c.DSN) {
 			return "", false
 		}
-		return path, true
+		return c.DSN, true
 	case "postgresql", "postgres":
 		parsed, err := pgx.ParseConfig(c.DSN)
 		if err != nil {

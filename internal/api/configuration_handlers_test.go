@@ -198,7 +198,7 @@ security: {trusted_proxies: [" 192.0.2.7 ", "fe80::1%zqmarker"]}
 export: {output_directory: /srv/other}
 sync: {export_base_dir: /srv/exports}
 `, map[string]settingRow{
-			"database.path":                 fromFile("data/shelly.db"),
+			"database.path":                 fromFile("set, not shown"),
 			"discovery.timeout":             replaced("2"),
 			"security.trusted_proxies":      fromFile("192.0.2.7, fe80::1"),
 			"security.cors.allowed_origins": replaced("not set"),
