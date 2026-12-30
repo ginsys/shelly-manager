@@ -292,7 +292,8 @@ and the pending flag in one UPDATE as `SetDeviceDesiredConfigPending` does, and 
   read. The write locks the row, reads it and compares all three byte for byte before it updates
   (`lockedDevice` in `repository.go`). A miss answers 409, writes nothing and records no
   row. So a rollback built on an older read can never overwrite a secret the operator entered in
-  between. Two racing rollbacks: one wins, the other gets 409.
+  between. Two racing rollbacks to different targets: one wins, the other gets 409. An identical one is
+  done, and only one row is recorded.
 - **A recompute racing a rollback.** The recompute reads at `config_service.go:594-604` and writes at
   `:643` with no check, so a rollback that commits between could be overwritten by a recompute built
   on the old inputs, and Apply would send the old desired. The recompute's write becomes conditional on

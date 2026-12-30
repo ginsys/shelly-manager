@@ -88,10 +88,10 @@ small installation is not measured yet.
 - **Database comparisons.** With a new random nonce at each write, SQL cannot compare a stored text. Recompute,
   rollback and apply therefore lock the device's row, read it, compare the readable text and then write, in one
   transaction. The comparison is byte exact, on MySQL too; an edit in between gives "changed" and is never
-  overwritten, except that recompute and rollback count a row which already holds what they wanted as done. SQLite
-  has no row lock: there a transaction that reads and then writes can be refused when another write came in
-  between, and it is then repeated. The other conditions on these columns only ask whether a value is empty or
-  `NULL`.
+  overwritten, except that recompute and rollback count a row which already holds what they wanted as done. Apply
+  counts a matching row as done, also where nothing changes. SQLite has no row lock: there a transaction that
+  reads and then writes can be refused when another write came in between, and it is then repeated. The other
+  conditions on these columns only ask whether a value is empty or `NULL`.
 
 ## The key
 
