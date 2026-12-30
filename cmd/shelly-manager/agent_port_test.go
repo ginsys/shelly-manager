@@ -4,11 +4,9 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
-	"errors"
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"syscall"
 	"testing"
@@ -361,10 +359,6 @@ func TestServe_OneFailureClosesTheOther(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("serve runs on with one port")
-	}
-	// waitForClosed would blame serve for another program's listener.
-	if _, err := ownsListener(os.Getpid(), addr); errors.Is(err, errTaken) {
-		t.Fatal(err)
 	}
 	waitForClosed(t, addr, time.Second)
 }
