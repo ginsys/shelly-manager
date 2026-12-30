@@ -289,9 +289,9 @@ func TestServerCommand(t *testing.T) {
 	tempDir := testutil.TempDir(t)
 	configPath := filepath.Join(tempDir, "server-config.yaml")
 
-	// Use a unique port to avoid conflicts
+	addr := freeAddr(t)
 	configContent := `server:
-  port: 8082
+  port: ` + portOf(t, addr) + `
   host: 127.0.0.1
   log_level: "error"
 
@@ -315,55 +315,23 @@ discovery:
 	// Start server in background
 	cmd := exec.Command(binaryPath, "--config", configPath, "server")
 
-	// Capture output
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+	output := &lockedBuffer{}
+	cmd.Stdout, cmd.Stderr = output, output
+	startProcess(t, cmd, output).waitListens(t, addr, 15*time.Second)
 
-	err = cmd.Start()
+	// The route is /healthz: the server has no /health.
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Get("http://" + addr + "/healthz")
 	if err != nil {
-		t.Fatalf("Failed to start server: %v", err)
+		t.Fatalf("GET /healthz: %v, output: %s", err, output.String())
 	}
-
-	// Wait for the server to start by polling the health endpoint. A busy machine can take
-	// several seconds, so allow 15 seconds before giving up. The route is /healthz: the
-	// server has no /health, which this test used to poll and always got a 404 from.
-	serverURL := "http://127.0.0.1:8082/healthz"
-	serverReady := false
-
-	// One deadline bounds the sleeps and the requests, and a request that stalls cannot
-	// outlast its own timeout, so the test always reaches the kill below.
-	client := &http.Client{Timeout: time.Second}
-	deadline := time.Now().Add(15 * time.Second)
-
-	for time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-		resp, err := client.Get(serverURL)
-		if err == nil {
-			if closeErr := resp.Body.Close(); closeErr != nil {
-				t.Logf("Failed to close response body: %v", closeErr)
-			}
-			if resp.StatusCode == http.StatusOK {
-				serverReady = true
-				break
-			}
-		}
+	if closeErr := resp.Body.Close(); closeErr != nil {
+		t.Logf("Failed to close response body: %v", closeErr)
 	}
-
-	// Kill the server
-	if killErr := cmd.Process.Kill(); killErr != nil {
-		t.Logf("Failed to kill process: %v", killErr)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("GET /healthz: status %d", resp.StatusCode)
 	}
-	if waitErr := cmd.Wait(); waitErr != nil {
-		t.Logf("Process wait error: %v", waitErr)
-	}
-
-	output := out.String()
-	if !serverReady {
-		t.Fatalf("Server did not answer %s within 15 seconds, output: %s", serverURL, output)
-	}
-	if !strings.Contains(output, "Starting server") {
-		t.Errorf("Expected server startup message, got: %s", output)
+	if !strings.Contains(output.String(), "Starting server") {
+		t.Errorf("Expected server startup message, got: %s", output.String())
 	}
 }
 

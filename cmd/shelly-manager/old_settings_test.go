@@ -160,33 +160,12 @@ func writeConfig(t *testing.T, text, port string) string {
 // startAndStop starts the server command, waits for its listener, stops it and returns what it printed.
 func startAndStop(t *testing.T, cmd *exec.Cmd, output *lockedBuffer, addr string) string {
 	t.Helper()
-	require.NoError(t, cmd.Start())
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		if t.Failed() {
-			t.Logf("server output:\n%s", output.String())
-		}
-	})
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		conn, err := net.DialTimeout("tcp", addr, time.Second)
-		if err == nil {
-			_ = conn.Close()
-			break
-		}
-		select {
-		case err := <-done:
-			t.Fatalf("the server stopped before it listened: %v", err)
-		case <-time.After(20 * time.Millisecond):
-		}
-		require.True(t, time.Now().Before(deadline), "the server does not listen")
-	}
+	p := startProcess(t, cmd, output)
+	p.waitListens(t, addr, 30*time.Second)
 	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
 	select {
-	case err := <-done:
-		require.NoError(t, err)
+	case <-p.done:
+		require.NoError(t, p.err)
 	case <-time.After(30 * time.Second):
 		t.Fatal("the server does not stop")
 	}

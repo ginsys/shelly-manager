@@ -70,16 +70,7 @@ func TestServerProcess_ManagedWithKeysFromFiles(t *testing.T) {
 	addr := freeAddr(t)
 	cmd, output := serverCommand(t, buildTestBinary(t), addr, managedOn)
 	cmd.Env = append(cmd.Env, "SHELLY_SECURITY_ADMIN_API_KEY_FILE="+admin, "SHELLY_SECURITY_METRICS_API_KEY_FILE="+scrape)
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		<-done
-	})
-	waitForListener(t, addr, true, 30*time.Second)
+	startProcess(t, cmd, output).waitListens(t, addr, 30*time.Second)
 
 	var answers strings.Builder
 	get := func(path, key string) int {
