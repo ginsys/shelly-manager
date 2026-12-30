@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 )
@@ -35,8 +36,123 @@ func TestDesiredHistoryProviders(t *testing.T) {
 			manager := startProviderManager(t, fixture)
 			checkDesiredHistory(t, manager)
 			checkDesiredRollback(t, manager)
+			checkDesiredCompare(t, manager)
 		})
 	}
+}
+
+// checkDesiredCompare is how the three writes compare on each server, after a locked read
+// (ginsys/shelly-manager#1220): byte for byte, so a change of letter case is a change on MySQL too, and
+// NULL as the empty text. The row stays locked from the read until the write.
+func checkDesiredCompare(t *testing.T, manager *Manager) {
+	t.Helper()
+	db := manager.GetDB()
+	repo := configuration.NewGormConfigRepository(db, nil)
+	device := &Device{MAC: "compare:provider", IP: "192.0.2.79", Type: "switch", Name: "compare", Settings: "{}",
+		LastSeen: time.Now().UTC()}
+	require.NoError(t, manager.AddDevice(device))
+	const office = `{"name":"office"}`
+	stored := func(columns map[string]any) {
+		require.NoError(t, db.Model(&Device{}).Where("id = ?", device.ID).Updates(columns).Error)
+	}
+	reset := func() {
+		stored(map[string]any{"template_ids": "[]", "overrides": office, "desired_config": office, "config_applied": false})
+	}
+	row := func() (got Device) {
+		require.NoError(t, db.First(&got, device.ID).Error)
+		return got
+	}
+	read := configuration.DesiredRead{TemplateIDs: "[]", Overrides: office, Desired: office}
+	next := configuration.DesiredWrite{TemplateIDs: "[]", Overrides: `{"b":1}`, Desired: `{"b":1}`}
+	writes := map[string]func(read configuration.DesiredRead) error{
+		"recompute": func(read configuration.DesiredRead) error {
+			return repo.SetDeviceDesiredConfigPending(device.ID, read, json.RawMessage(next.Desired))
+		},
+		"rollback": func(read configuration.DesiredRead) error {
+			return repo.RollbackDeviceDesired(device.ID, read, next, 1)
+		},
+		"apply": func(read configuration.DesiredRead) error {
+			set, err := repo.SetDeviceConfigAppliedIfDesired(device.ID, read.Desired)
+			if err == nil && !set {
+				return configuration.ErrDesiredChanged
+			}
+			return err
+		},
+	}
+
+	t.Run("a text that differs only in letter case is a change", func(t *testing.T) {
+		reset()
+		other := read
+		other.Desired = `{"name":"Office"}`
+		for name, write := range writes {
+			assert.ErrorIs(t, write(other), configuration.ErrDesiredChanged, name)
+		}
+		assert.Equal(t, office, row().DesiredConfig)
+		assert.False(t, row().ConfigApplied)
+	})
+
+	t.Run("NULL equals the empty text", func(t *testing.T) {
+		for name, write := range writes {
+			stored(map[string]any{"template_ids": nil, "overrides": nil, "desired_config": nil, "config_applied": false})
+			assert.NoError(t, write(configuration.DesiredRead{}), name)
+		}
+	})
+
+	t.Run("an apply of an applied row is done, and of a deleted device is not", func(t *testing.T) {
+		reset()
+		for range 2 {
+			set, err := repo.SetDeviceConfigAppliedIfDesired(device.ID, office)
+			require.NoError(t, err)
+			assert.True(t, set)
+		}
+		set, err := repo.SetDeviceConfigAppliedIfDesired(device.ID+1000, office)
+		require.NoError(t, err)
+		assert.False(t, set)
+	})
+
+	t.Run("a second writer waits while the row is locked", func(t *testing.T) {
+		const other = `{"x":2}`
+		for name, write := range writes {
+			reset()
+			started, early := false, false
+			done := make(chan error, 1)
+			require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:second_writer", func(tx *gorm.DB) {
+				if started || tx.Statement.Table != "devices" {
+					return
+				}
+				started = true
+				go func() {
+					done <- db.Model(&Device{}).Where("id = ?", device.ID).Update("overrides", other).Error
+				}()
+				select {
+				case err := <-done:
+					early = true
+					done <- err
+				case <-time.After(500 * time.Millisecond):
+				}
+			}))
+			assert.NoError(t, write(read), name)
+			require.NoError(t, db.Callback().Query().Remove("test:second_writer"))
+			require.True(t, started, name)
+			require.NoError(t, <-done, name)
+			assert.False(t, early, "%s: the second writer wrote between the read and the write", name)
+			assert.Equal(t, other, row().Overrides, name)
+		}
+	})
+
+	// An import compares inside its own transaction, which on MySQL has a snapshot from its first read.
+	t.Run("inside an outer transaction the compare sees a later commit", func(t *testing.T) {
+		reset()
+		err := db.Transaction(func(tx *gorm.DB) error {
+			var before Device
+			require.NoError(t, tx.First(&before, device.ID).Error)
+			stored(map[string]any{"overrides": `{"x":3}`})
+			return configuration.NewGormConfigRepositoryOn(tx, nil).
+				SetDeviceDesiredConfigPending(device.ID, read, json.RawMessage(next.Desired))
+		})
+		assert.ErrorIs(t, err, configuration.ErrDesiredChanged)
+		assert.Equal(t, office, row().DesiredConfig)
+	})
 }
 
 func checkDesiredHistory(t *testing.T, manager *Manager) {

@@ -1,6 +1,6 @@
 # Passwords, keys and tokens encrypted in the database
 
-Status: design for ginsys/shelly-manager#1220. Nothing of it is built yet; that issue carries the build.
+Status: design for ginsys/shelly-manager#1220. Only build step 1 is built; that issue carries the rest.
 
 The database encrypts the values that the API already hides, and a few more places where a password can sit, one
 value at a time, with one key that is not in the database. Records, settings and templates stay readable without
@@ -85,14 +85,13 @@ small installation is not measured yet.
   today. What is left: a server that was paused for over a minute and wakes after a key change can write,
   readable or with the old key, until a renewal of its list entry gets an answer, normally within 5 seconds. That
   is one more reason to stop every server first.
-- **Database comparisons.** Recompute, rollback and apply compare a device's stored text in the SQL condition.
-  With a new random nonce at each write that cannot work, so the first build step changes them: lock the row,
-  read it, compare the readable text, then write, in one transaction. The comparison stays byte exact, on MySQL
-  too; a device deleted meanwhile is answered as before; an edit in between still gives "changed" and is never
-  overwritten, except that a row which already holds what was wanted counts as done where it does today. SQLite has no
-  row lock: there a transaction that reads and then writes can be refused when another write came in between,
-  and it is then repeated or answers "changed". The other conditions on these columns only ask whether a value is
-  empty or `NULL`, and both stay as they are.
+- **Database comparisons.** With a new random nonce at each write, SQL cannot compare a stored text. Recompute,
+  rollback and apply therefore lock the device's row, read it, compare the readable text and then write, in one
+  transaction. The comparison is byte exact, on MySQL too; an edit in between gives "changed" and is never
+  overwritten, except that recompute and rollback count a row which already holds what they wanted as done. SQLite
+  has no row lock: there a transaction that reads and then writes can be refused when another write came in
+  between, and it is then repeated. The other conditions on these columns only ask whether a value is empty or
+  `NULL`.
 
 ## The key
 
@@ -149,8 +148,8 @@ Paths are below `internal/`.
 | Place | What, and form | Written by (main) | Read by (main) | Database compares it |
 |---|---|---|---|---|
 | `devices.settings` | device login; JSON | `database/manager.go`, `service/service.go`, `sync/import_store.go` | `service/service.go`, `configuration/device_auth.go`, `sync/engine.go` | no |
-| `devices.overrides` | Wi-Fi, broker and login passwords; JSON | `configuration/repository.go` | `configuration/repository.go` | byte for byte, until step 1 |
-| `devices.desired_config` | same; JSON | `configuration/repository.go`, `sync/import_store.go` | the same, `api/handlers_config_device.go` | byte for byte, until step 1 |
+| `devices.overrides` | Wi-Fi, broker and login passwords; JSON | `configuration/repository.go` | `configuration/repository.go` | no |
+| `devices.desired_config` | same; JSON | `configuration/repository.go`, `sync/import_store.go` | the same, `api/handlers_config_device.go` | no |
 | `config_templates.config` | same; JSON | `configuration/repository.go`, `sync/import_store.go` | `configuration/service.go`, `api/session_handlers.go` | `NULL` or not, in a migration |
 | `config_templates.variables` | values under secret names; JSON | `sync/import_store.go` | `sync/engine.go` | no |
 | `device_configs.config` | what a device reported, or an imported desired configuration; JSON | `configuration/service.go`, `sync/import_store.go` | `configuration/service.go` | no |
@@ -165,7 +164,7 @@ Paths are below `internal/`.
 | `notification_rules.device_filter` | stored as sent; JSON | `notification/handlers.go` | `notification/service.go` | no |
 | `notification_histories.error` | old rows quote an address: removed by the pass, not encrypted | delivery | history page | `LIKE`, cleanup only |
 | `export_contents.content` | stored export files; bytes | `sync/export_store.go`, `sync/export_upload.go` | `sync/export_store.go` | no |
-| all other JSON columns | no secret expected; same rules | | | only `devices.template_ids`, with the two device texts above |
+| all other JSON columns | no secret expected; same rules | | | no |
 | `resolution_requests`, `resolution_histories` values | no feature writes these tables | a restore copies their rows | a restore | no |
 
 **No field for one:** `provisioner_agents.token_hash` and `websocket_keys.hash` (hashes), the agent's public key
@@ -187,7 +186,7 @@ of step 2 applies at once.
 
 | # | Step | Tests that fail first |
 |---|---|---|
-| 1 | Apply, recompute and rollback compare a device's text after a locked read, not in the SQL condition. | Two writers on SQLite: one gets "changed" or is repeated, none is lost; on MySQL a text that differs only in letter case is a change. |
+| 1 | Done. Apply, recompute and rollback compare a device's text after a locked read, not in the SQL condition. | Two writers on SQLite: one gets "changed" or is repeated, none is lost; on MySQL a text that differs only in letter case is a change. |
 | 2 | `database/seal`: format, rules, serializer on the listed columns, the column handling of the database copy (`database/copy.go`), templates refuse `SHELLY_` names. | A template that reads a `SHELLY_` name is refused and stores nothing; reading gives back byte for byte; the column test. |
 | 3 | Key reading, key row, start check, the pass with replace, lost and the lost mark, exclusion of other servers, the refusal to send. | A wrong key changes no byte; an interrupted pass changes none; after a kill that follows the commit the cleanup still happens; a lost password is never sent; a server with the old key that waits to join the list while the pass works reads the new key row and stops. |
 | 4 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
@@ -198,8 +197,7 @@ To settle in the build: how the serializer keeps PostgreSQL strings; releasing a
 and its message; the option of the restore command; the words of the UI for a lost address; the exact paths of the
 action addresses a device reports; how the test of step 6 gets the server of the release before; whether a start
 with the right key also encrypts a value that it finds readable in a listed column, which reads every such column
-at each start (measure that first); what an apply answers on MySQL for a row that already holds what was wanted,
-where today a row that does not change counts as "changed".
+at each start (measure that first).
 
 ## Also decided
 

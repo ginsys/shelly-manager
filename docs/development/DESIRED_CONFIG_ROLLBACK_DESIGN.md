@@ -289,8 +289,8 @@ and the pending flag in one UPDATE as `SetDeviceDesiredConfigPending` does, and 
   configuration changed (`apply_service.go:500-511`).
 - **The rollback's write is conditional on what it read.** It is built from one read of the desired
   text, the template ids and the overrides, and from the secrets the operator entered against that
-  read. The UPDATE carries the `desiredConfigMatchCondition` shape on all three
-  (`repository.go:302-307`, byte-exact on MySQL). A miss answers 409, writes nothing and records no
+  read. The write locks the row, reads it and compares all three byte for byte before it updates
+  (`lockedDevice` in `repository.go`). A miss answers 409, writes nothing and records no
   row. So a rollback built on an older read can never overwrite a secret the operator entered in
   between. Two racing rollbacks: one wins, the other gets 409.
 - **A recompute racing a rollback.** The recompute reads at `config_service.go:594-604` and writes at
@@ -299,8 +299,7 @@ and the pending flag in one UPDATE as `SetDeviceDesiredConfigPending` does, and 
   the template ids, the overrides and the desired text it read (the same shape; the desired text so the
   history row's old side is what the write replaced). On a miss it re-reads and tries again, a
   bounded number of times (three), then returns the error. A write that changes no column is no miss:
-  MySQL without `clientFoundRows` reports 0 rows for it, so a zero count is recounted before it is read as
-  a miss.
+  the compare is made on the row read, and no count of changed rows decides it.
 - **Inside a transaction the retry does not run.** `recomputeTemplateDevices` calls
   `RecomputeDesiredConfig` inside the import transaction (`import_store.go:356-382`), where a second
   read can see the same snapshot and miss again. There a miss returns the error at once, which fails
