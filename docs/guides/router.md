@@ -1,17 +1,18 @@
 # The router
 
-The server can read the DHCP address reservations of an OPNsense router (Kea, IPv4). It sends only read requests
-and changes nothing on the router. Set the router up, then press **Test** under Admin, on the Router card.
+The server reads the DHCP address reservations of an OPNsense router (Kea, IPv4). On request it also saves the
+reservation of one device and puts the router's saved settings into effect. It deletes nothing on the router. Set
+the router up, then press **Test** under Admin, on the Router card.
 
 ## What the router needs
 
 - An API key and secret of a user on the router.
-- For that user, two rights and no other. **Services: DHCP: Kea(v4)** lets the key read reservations; OPNsense has
-  no smaller right that does. **System: Deny config write** makes the router refuse to save a change of its
-  settings made with this key. Remove the second right for a server that is to make reservations
-  ([issue 1134](https://github.com/ginsys/shelly-manager/issues/1134)).
-- The key can still start, stop and restart Kea, for every network the router serves, and delete IPv4 leases, so
-  keep it as safe as a password of the router.
+- For that user, the right **Services: DHCP: Kea(v4)**. It lets the key read and save reservations and restart
+  Kea; OPNsense has no smaller right that lets it read.
+- For a server that is only to read, also the right **System: Deny config write**. It makes the router refuse to
+  save a change of its settings made with this key, so a server that is to save reservations must not have it.
+- The key can change and delete everything of Kea's IPv4 settings and leases, and start, stop and restart Kea,
+  for every network the router serves, so keep it as safe as a password of the router.
 
 The calls are those of the API of OPNsense 26.7.11.
 
@@ -88,7 +89,34 @@ a pool.
 
 With a reservation, the answer says whether it is **in effect**: `yes` where the running Kea marks the device's
 lease as reserved and the lease holds that address, else `unknown`, because the router has no call that says it.
-It also says whether the device **uses** the address.
+This speaks of the address only: after a change of the host name or the description, it stays `yes` although the
+change is not applied yet. It also says whether the device **uses** the address.
+
+## Saving a reservation
+
+Both requests need the admin key.
+
+`PUT /api/v1/devices/{id}/reservation` saves. It takes `shown`, the reservation as it was read, or `null` where
+there was none, and `wanted`, the values to save. Only the address can be chosen: host name and description have
+to be those of the proposal. A new address has to lie in the range and be free. The server reads the router again
+first and saves nothing where something differs; the answer then holds the new state. A change keeps the other
+settings of the reservation. Between that reading and the write, somebody can still change the router; the router
+itself refuses a second reservation of one address or of one device in one network.
+
+The answer says `saved`: `yes`, `no` or `unknown`. Where the router gives no usable answer, the server reads it
+again to say which; it sends nothing a second time.
+
+A saved reservation is not yet in effect. `POST /api/v1/dhcp/router/apply` puts into effect what is saved on the
+router, also what somebody else saved there and did not apply. It restarts the DHCP service, for every network,
+and waits up to 60 seconds; closing the request does not stop it. The answer says `applied` (`yes`, `no` or
+`unknown`), where it is not `yes` also `why` (`key_refused`, `no_right` or `failed`), and `service` (`running`,
+`stopped` or `unknown`).
+
+**A failed apply can leave DHCP stopped for the whole network.** With `service` at `stopped`, apply again, or
+start Kea on the router (Services, Kea DHCP). While Kea is stopped, nothing can be saved, and apply still works.
+
+A device takes its new address only when it asks the router again, for example after a restart. Shelly Manager
+does not restart it.
 
 ## What Test answers
 

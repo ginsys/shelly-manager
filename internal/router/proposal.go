@@ -70,6 +70,11 @@ type State struct {
 	// Uses says whether the device has the reserved address; nil where nothing tells.
 	Uses        *bool
 	First, Last netip.Addr
+
+	// What a save needs of the same reading.
+	subnetID, reservationID string
+	taken                   map[netip.Addr]bool
+	rangeUsable             bool
 }
 
 type leaseRow struct {
@@ -92,6 +97,7 @@ type lease struct {
 
 // heldRow is a reservation as a proposal reads it: every field that could hide an address must be there.
 type heldRow struct {
+	UUID     string  `json:"uuid"`
 	Subnet   string  `json:"subnet"`
 	MAC      *string `json:"hw_address"`
 	IP       *string `json:"ip_address"`
@@ -140,6 +146,10 @@ func (c *Client) DeviceState(ctx context.Context, device Device) (State, Result,
 		}
 		if network.Masked() == c.network {
 			ownSubnet[row.UUID] = true
+			// A new reservation goes into the first row of the set network.
+			if state.subnetID == "" {
+				state.subnetID = row.UUID
+			}
 		}
 	}
 	if len(ownSubnet) == 0 {
@@ -184,6 +194,7 @@ func (c *Client) DeviceState(ctx context.Context, device Device) (State, Result,
 			var text string
 			_ = json.Unmarshal(row.Description, &text) // another shape: no description
 			state.Reservation = &Reservation{MAC: *row.MAC, IP: ip, Hostname: row.Hostname, Description: text}
+			state.reservationID = row.UUID
 		}
 	}
 
@@ -238,23 +249,21 @@ func (c *Client) DeviceState(ctx context.Context, device Device) (State, Result,
 			proposal.Hostname = existing.Hostname
 		}
 	}
+	for _, other := range device.Others {
+		taken[other] = true
+	}
+	state.taken = taken
 	// An address that is reserved already stays, also outside the range. A new one needs a range that
 	// can be used.
+	rangeResult, rangeErr := c.checkPools(ours)
+	state.rangeUsable = rangeResult == OK
 	if !proposal.IP.IsValid() {
-		for _, row := range ours {
-			var pools *string
-			if json.Unmarshal(row.Pools, &pools) != nil || pools == nil {
-				return state, Unreadable, errors.New("the router does not say which pools the set network has")
-			}
-			if result, _ := c.checkRange(*pools); result == Unreadable {
-				return state, Unreadable, errors.New("a pool of the router is neither a range nor a network")
-			} else if result != OK {
-				state.Block = BadRange
-				return state, OK, nil
-			}
-		}
-		for _, other := range device.Others {
-			taken[other] = true
+		switch {
+		case rangeResult == Unreadable:
+			return state, Unreadable, rangeErr
+		case rangeResult != OK:
+			state.Block = BadRange
+			return state, OK, nil
 		}
 		proposal.IP = c.free(state.Address, taken)
 	}
@@ -262,16 +271,35 @@ func (c *Client) DeviceState(ctx context.Context, device Device) (State, Result,
 	return state, OK, nil
 }
 
+// checkPools says whether the set range lies in the network and outside the pools of each of its rows.
+func (c *Client) checkPools(rows []subnetRow) (Result, error) {
+	for _, row := range rows {
+		var pools *string
+		if json.Unmarshal(row.Pools, &pools) != nil || pools == nil {
+			return Unreadable, errors.New("the router does not say which pools the set network has")
+		}
+		if result, err := c.checkRange(*pools); err != nil {
+			return result, err
+		}
+	}
+	return OK, nil
+}
+
+// usable says whether the address can be given to the device: of no other, and neither the network's own
+// address nor its broadcast address.
+func (c *Client) usable(ip netip.Addr, taken map[netip.Addr]bool) bool {
+	_, broadcast, _ := poolBounds(c.network.String())
+	return !taken[ip] && ip != c.network.Addr() && ip != broadcast
+}
+
 // free returns the address that the device has where it is a free one of the range, else the lowest free
 // one, and the zero Addr where there is none.
 func (c *Client) free(now netip.Addr, taken map[netip.Addr]bool) netip.Addr {
-	_, broadcast, _ := poolBounds(c.network.String())
-	usable := func(ip netip.Addr) bool { return !taken[ip] && ip != c.network.Addr() && ip != broadcast }
-	if now.IsValid() && !now.Less(c.first) && !c.last.Less(now) && usable(now) {
+	if now.IsValid() && !now.Less(c.first) && !c.last.Less(now) && c.usable(now, taken) {
 		return now
 	}
 	for ip := c.first; ip.IsValid() && !c.last.Less(ip); ip = ip.Next() {
-		if usable(ip) {
+		if c.usable(ip, taken) {
 			return ip
 		}
 	}

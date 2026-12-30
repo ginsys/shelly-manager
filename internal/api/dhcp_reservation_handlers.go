@@ -80,6 +80,12 @@ func (h *Handler) GetDeviceReservation(w http.ResponseWriter, r *http.Request) {
 		h.writeRouterFailure(w, r, result, err)
 		return
 	}
+	h.responseWriter().WriteSuccess(w, r, stateAnswer(state))
+}
+
+// stateAnswer is what the router holds for one device, as the page of the device reads it.
+func stateAnswer(state dhcprouter.State) reservationState {
+	answer := reservationState{Configured: true, Elsewhere: []reservationElsewhere{}}
 	answer.Blocked = string(state.Block)
 	answer.HostnameUnusable = state.HostnameUnusable
 	answer.DeviceAddress = addressText(state.Address)
@@ -103,7 +109,7 @@ func (h *Handler) GetDeviceReservation(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	h.responseWriter().WriteSuccess(w, r, answer)
+	return answer
 }
 
 // reservationDevice reads what a reservation is made from, holding the gate for that only. It has answered

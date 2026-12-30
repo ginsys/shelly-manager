@@ -1,12 +1,15 @@
-// Package router reads the address reservations of an OPNsense router (Kea, DHCPv4).
+// Package router reads and writes the address reservations of an OPNsense router (Kea, DHCPv4).
 //
-// It sends GET requests only, over HTTPS, to a server whose certificate checks out against the authority of
-// the settings, and follows no redirect. There is no switch for less. What the router answers is outside
-// data: bounded in size and time, and never quoted in an error, so that no error holds an echo of the key.
-// Only what a certificate that does not check out says of itself stands in one.
+// It writes with three calls only: add one reservation, change one, and put the saved settings into effect.
+// It deletes nothing. It speaks HTTPS to a server whose certificate checks out against the authority of the
+// settings, and follows no redirect. There is no switch for less. What the router answers is outside data:
+// bounded in size and time, and never quoted in an error, so that no error holds an echo of the key. Only
+// what a certificate that does not check out says of itself stands in one. The one text of the router that
+// is passed on is why it turned a value down, cut short and with key, secret and address taken out.
 package router
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -23,6 +26,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -65,8 +69,10 @@ type Client struct {
 	network     netip.Prefix
 	first, last netip.Addr
 	http        *http.Client
-	// timeout is testTimeout, but in a test of it.
-	timeout time.Duration
+	// timeout is testTimeout, but in a test of it, and applyTimeout likewise.
+	timeout, applyTimeout time.Duration
+	// applying is held while the saved settings are put into effect.
+	applying sync.Mutex
 }
 
 // New checks the settings and returns the client, or nil where none of them is set. No error quotes a
@@ -90,7 +96,7 @@ func New(s config.RouterConfig) (*Client, error) {
 		return nil, fmt.Errorf("%s: not set; set every router setting or none", strings.Join(missing, ", "))
 	}
 
-	c := &Client{key: s.APIKey, secret: s.APISecret, timeout: testTimeout}
+	c := &Client{key: s.APIKey, secret: s.APISecret, timeout: testTimeout, applyTimeout: applyTimeout}
 	base, err := url.Parse(s.URL)
 	if err != nil || base.Scheme != "https" || base.Hostname() == "" || base.User != nil ||
 		(base.Path != "" && base.Path != "/") || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" {
@@ -211,16 +217,7 @@ func (c *Client) Test(ctx context.Context) (Result, error) {
 	if len(ours) == 0 {
 		return NoNetwork, errNoNetwork
 	}
-	for _, row := range ours {
-		var pools *string
-		if json.Unmarshal(row.Pools, &pools) != nil || pools == nil {
-			return Unreadable, errors.New("the router does not say which pools the set network has")
-		}
-		if result, err := c.checkRange(*pools); err != nil {
-			return result, err
-		}
-	}
-	return OK, nil
+	return c.checkPools(ours)
 }
 
 var errNoNetwork = errors.New("no subnet of the router is the set network")
@@ -349,16 +346,35 @@ func (c *Client) rows(ctx context.Context, path string) ([]json.RawMessage, Resu
 	return answer.Rows, OK, nil
 }
 
-// object reads one answer of the router into the given value. The error of a failed read is said in
-// words of its own: Go quotes a broken answer in its error texts.
+// object reads one answer of the router into the given value.
 func (c *Client) object(ctx context.Context, path string, into any) (Result, error) {
+	return c.call(ctx, http.MethodGet, path, nil, into)
+}
+
+// call sends one request, with send as its JSON body where there is one, and reads the answer into the
+// given value. The error of a failed call is said in words of its own: Go quotes a broken answer in its
+// error texts.
+func (c *Client) call(ctx context.Context, method, path string, send, into any) (Result, error) {
 	var answered atomic.Bool
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotFirstResponseByte: func() { answered.Store(true) }})
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base.JoinPath(path).String(), nil)
+	var body io.Reader
+	if send != nil {
+		text, err := json.Marshal(send)
+		if err != nil {
+			return Unreadable, fmt.Errorf("%s: %w", path, err)
+		}
+		body = bytes.NewReader(text)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base.JoinPath(path).String(), body)
 	if err != nil {
 		return NoAnswer, fmt.Errorf("%s: %w", path, err)
 	}
 	req.SetBasicAuth(c.key, c.secret)
+	if send != nil {
+		req.Header.Set("Content-Type", "application/json")
+		// Nothing is sent twice: a body that cannot be read again is not.
+		req.GetBody = nil
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		var certificate *tls.CertificateVerificationError
@@ -385,11 +401,11 @@ func (c *Client) object(ctx context.Context, path string, into any) (Result, err
 	default:
 		return Unreadable, fmt.Errorf("%s: the router answered %d", path, resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+	received, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil {
 		return Unreadable, fmt.Errorf("%s: the answer of the router broke off", path)
 	}
-	if len(body) > maxAnswer || json.Unmarshal(body, into) != nil {
+	if len(received) > maxAnswer || json.Unmarshal(received, into) != nil {
 		return Unreadable, fmt.Errorf("%s: the answer cannot be read as one of at most %d bytes", path, maxAnswer)
 	}
 	return OK, nil

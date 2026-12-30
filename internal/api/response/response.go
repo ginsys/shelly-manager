@@ -100,6 +100,8 @@ const (
 	ErrCodeNotificationError  = "NOTIFICATION_ERROR"
 	ErrCodeRouterNoAnswer     = "ROUTER_NO_ANSWER"   // 502: the router of the settings did not answer
 	ErrCodeRouterReadFailed   = "ROUTER_READ_FAILED" // 502: the router answered, and could not be read
+	// 409: the router is not what the person was shown, or takes nothing; nothing was written
+	ErrCodeReservationChanged = "RESERVATION_CHANGED"
 )
 
 // ResponseBuilder provides a fluent interface for building responses

@@ -65,6 +65,7 @@ the server and none in the UI, the device list answers 401 and the UI opens the 
 | PUT | `/api/v1/devices/{id}` | Update device. A field that the body leaves out, or sends as `null`, keeps its stored value; a field that it sends, also as an empty text, is taken as sent. `settings` is a JSON text: it replaces the stored one, a masked secret in it keeps the stored secret, and `""` takes the defaults. A changed `ip` must be an address as `POST /api/v1/devices` takes it (400 `VALIDATION_FAILED`); an unchanged `ip` is not checked | Path: `id`, Body: device fields | Updated device |
 | DELETE | `/api/v1/devices/{id}` | Delete device | Path: `id` | Success confirmation |
 | GET | `/api/v1/devices/{id}/reservation` | What the [router](../guides/router.md#what-could-be-reserved) reserves for the device and what could be saved (admin key). It changes nothing | Path: `id` | `configured`, `blocked`, `reservation`, `proposal`, `elsewhere`, `hostname_unusable`, `device_address`, and with a reservation `in_effect` and `used` |
+| PUT | `/api/v1/devices/{id}/reservation` | [Save](../guides/router.md#saving-a-reservation) the device's reservation on the router (admin key). It puts nothing into effect | Path: `id`; body: `shown`, `wanted` (`ip`, `hostname`, `description`) | `saved`, `why`, `router_text`, `state` |
 | POST | `/api/v1/devices/{id}/control` | Control device (`on`, `off`, `toggle`, `reboot`); 409 when the device's MAC is not the stored one; 503 `DEVICE_OFFLINE` for a device marked offline unless the optional `force` is true; 502 when the call ends with a refused login; 504 when the device does not answer in time, and the message then says whether the command was not carried out or may have been (see the error-code table) | `{action, params, force}` | Action result |
 | GET | `/api/v1/devices/{id}/status` | Get device status | Path: `id` | Status object |
 | GET | `/api/v1/devices/{id}/firmware` | Read the firmware of the device; with `check=true` ask it to look for a newer one, and where a first-generation device offers none, look for its model in Shelly's list; 409, 502 and 504 as on control | Path: `id`; query: `check` | `mac`, `version`, `build`, `updating`, `offered`, `from_list`, `model`, `list_unread` |
@@ -612,6 +613,7 @@ A `pending`, `preapproved` or `rejected` row shows its state as `status` and is 
 |--------|----------|-------------|
 | GET | `/api/v1/dhcp/reservations` | What the [router](../guides/router.md) reserves for the devices: `data.configured` and `data.reservations`, one per device with a reservation: `device_id`, `ip`, `hostname`, `address_differs`, `hostname_differs` |
 | GET | `/api/v1/dhcp/router/test` | Read the [router](../guides/router.md) of the settings and say what is wrong (admin key). Past the admin key check, always `200` with `data.result`: `not_configured`, `no_answer`, `certificate`, `key_refused`, `no_right`, `no_network`, `range_outside`, `pool_overlap`, `unreadable` or `ok` |
+| POST | `/api/v1/dhcp/router/apply` | [Put into effect](../guides/router.md#saving-a-reservation) what is saved on the router (admin key). It restarts the router's DHCP service: `data.applied`, `data.why` and `data.service` |
 
 ---
 
@@ -675,8 +677,9 @@ All API responses follow this envelope:
 | `CONFIGURATION_ERROR` | 400 | Config operation failed |
 | `TEMPLATE_ERROR` | 400 | Template processing error |
 | `EXTERNAL_SERVICE_ERROR` | 502 | A device rejected the login the manager sent, or asks a request that sends none for one, on a route that talks to the device (a login asked on the identity read is a `409` on control, and on the other routes where the device has a login, stored or configured): the four live reads (`/devices/{id}/status`, `/energy`, `/config/current` and `/config/current/normalized`), apply and verify (`/devices/{id}/config/new/apply` and `/config/new/verify`), control (`/devices/{id}/control`), and the drift check and drift report of one device (`/devices/{id}/config/drift` and `/drift-report`). Store the right login with `PUT /devices/{id}/config/auth`. |
-| `ROUTER_NO_ANSWER` | 502 | `GET /dhcp/reservations` and `GET /devices/{id}/reservation`: the [router](../guides/router.md) of the settings did not answer the server |
-| `ROUTER_READ_FAILED` | 502 | the same two requests: the server reached the router and could not read it; the server's log says more. The Test on the Router card reads the subnets and the reservations only, so it can succeed where `GET /devices/{id}/reservation` fails |
+| `ROUTER_NO_ANSWER` | 502 | `GET /dhcp/reservations`, the reservation requests of a device and `POST /dhcp/router/apply`: the [router](../guides/router.md) of the settings did not answer the server |
+| `ROUTER_READ_FAILED` | 502 | the same requests: the server reached the router and could not read it; the server's log says more. The Test on the Router card reads the subnets and the reservations only, so it can succeed where a reservation request of a device fails |
+| `RESERVATION_CHANGED` | 409 | `PUT /devices/{id}/reservation` and `POST /dhcp/router/apply`: the router is not what the request was made for, or takes nothing; nothing was written. A save carries the new state in `details`, an apply `blocked` |
 
 `PUT /devices/{id}/config/auth` takes `{"username", "password"}`. A username with an empty password returns 400 `VALIDATION_FAILED`. An empty username turns device auth off.
 
