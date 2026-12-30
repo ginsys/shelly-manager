@@ -9,16 +9,16 @@ import (
 )
 
 // A path that is not an export id must never reach the export-result handler. The
-// `/export/{id}` route is limited to the id's own shape, so the client's GitOps paths that the
-// server has no GET route for are refused by the router itself (its plain 404 body, or a 405),
-// never answered by the result handler.
+// `/export/{id}` route is limited to the id's own shape, so a path that the server has no GET route
+// for is refused by the router itself (its plain 404 body, or a 405), never answered by the result
+// handler.
 func TestUnroutedExportPathsDoNotFallThroughToTheResultHandler(t *testing.T) {
 	router := newRouteContractRouter(t)
 
 	for _, path := range []string{
-		"/api/v1/export/gitops",
-		"/api/v1/export/gitops-statistics",
-		"/api/v1/export/gitops-preview",
+		"/api/v1/export/no-such-name",
+		"/api/v1/export/json-statistics",
+		"/api/v1/export/yaml-preview",
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		// Without a user agent the validation layer answers 400 first and hides the handler.

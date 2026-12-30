@@ -10,7 +10,6 @@ vi.mock('@/api/client', () => ({
 
 import ExportPreviewForm from '../ExportPreviewForm.vue'
 import BackupCreateForm from '../backup/BackupCreateForm.vue'
-import GitOpsExportPage from '@/pages/GitOpsExportPage.vue'
 
 // What a person reads under the chosen export format (ginsys/shelly-manager#1115).
 const texts: Record<string, string> = {
@@ -18,7 +17,6 @@ const texts: Record<string, string> = {
   json: 'Devices, templates and, if chosen, discovered devices in one JSON file, for your own scripts and tools. Shelly Manager cannot import it.',
   yaml: 'Devices, templates and, if chosen, discovered devices in one YAML file, for your own scripts and tools. Shelly Manager cannot import it.',
   sma: 'An archive of devices, templates and, if chosen, discovered devices, with integrity data. Passwords are left out unless you choose to keep them. Shelly Manager can import it, through its API only.',
-  gitops: 'Device configurations as YAML files in folders, to keep in Git. Shelly Manager cannot import them.',
   opnsense: 'For an OPNsense router: a firewall alias with the addresses of the devices. It may not work with a current OPNsense version. Shelly Manager cannot import from it.',
 }
 const SERVER = 'What the server says about this one'
@@ -60,11 +58,5 @@ describe('the text of an export format', () => {
     const wrapper = createForm('backup')
     expect(shown(wrapper)).toEqual([])
     expect(wrapper.find('[data-testid="backup-notes"]').exists()).toBe(true)
-  })
-
-  it('is shown on the GitOps page', async () => {
-    const wrapper = mount(GitOpsExportPage)
-    await flushPromises()
-    expect(shown(wrapper)).toEqual([texts.gitops])
   })
 })

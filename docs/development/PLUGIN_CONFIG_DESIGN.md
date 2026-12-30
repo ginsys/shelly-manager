@@ -48,13 +48,13 @@ Read ginsys/shelly-manager#290 with these corrections. Section 2 gives the detai
 `SyncPlugin` (`internal/sync/plugin.go:11-34`) has `ConfigSchema()` (`:16`) and
 `ValidateConfig(config)` (`:17`). It has no `Test()` and no stored configuration.
 
-Six plugins are compiled in and registered at start-up (`cmd/shelly-manager/main.go:686-696`):
-`backup`, `gitops`, `opnsense`, `sma`, `jsonexport`, `yamlexport`. There is no other way to add
+Five plugins are compiled in and registered at start-up (`cmd/shelly-manager/main.go:686-696`):
+`backup`, `opnsense`, `sma`, `jsonexport`, `yamlexport`. There is no other way to add
 one: the external loader has no caller (section 1, item 2).
 
 Only OPNsense talks to another system. It is the only plugin whose schema marks fields `Sensitive`
 (`api_key`, `api_secret`, `opnsense.go:75,80`). Its import is not implemented
-(`opnsense.go:331-334`), and neither is the GitOps import (`internal/plugins/sync/gitops/gitops.go:385-388`).
+(`opnsense.go:331-334`).
 
 ### 2.2 How a plugin's configuration reaches a run
 
@@ -78,10 +78,6 @@ same search for `ExportBaseDir` finds its two lines (`internal/config/config.go:
 - **Nothing masks a plugin configuration today.** It is not stored, so there is nothing to mask. The
   masking that exists is for other data: device secrets inside an export (`engine.go:314`, `:410`,
   with the `exclude_sensitive` option), and notification channels (section 2.6).
-- **A separate defect, fixed.** GitOps wrote the request config, unmasked, into `export-summary.yaml`
-  in its output directory (`internal/plugins/sync/gitops/gitops.go:298-302` before
-  ginsys/shelly-manager#737, which removed the entry: nothing read it). No schema marks a GitOps
-  field `Sensitive`, so it is no argument for or against storing a config.
 
 ### 2.4 Authorization
 
@@ -101,7 +97,7 @@ file names the three plugin operations and does not spell the list item, so it s
 these fields (`docs/api/openapi.yaml:2520-2574`).
 
 Nothing in `ui/src` mentions OPNsense (a search finds no file), and the export calls of the UI client
-(`ui/src/api/export.ts:203,212,221,248,522`) post to the backup, JSON, YAML, SMA and GitOps routes,
+(`ui/src/api/export.ts:203,212,221,248`) post to the backup, JSON, YAML and SMA routes,
 so no UI path runs an OPNsense export.
 
 ### 2.6 The notification channels, and why they are not a plugin config
@@ -219,7 +215,7 @@ something untrue, because it has no meaning without a stored config.
 declares and never sets (`sync_handlers.go:164-170`); keep available and `enabled`. The UI does not
 read any of them (section 2.5) and the OpenAPI file does not spell them. Cost: about 15 lines of Go and
 a test, and the `PluginStatus` type in `ui/src/api/plugin.ts` (an estimate). It does not solve: an
-operator who wants `backup` or `gitops` switched off.
+operator who wants `backup` switched off.
 
 **Option (b): an operator flag stored per plugin.** The engine refuses a request for a disabled plugin.
 It needs a table, so it shares the cost of Option B in section 3, and it gives an admin a new power: to
@@ -236,7 +232,7 @@ database snapshot, build (c). **This decision is the lead's:** it changes a resp
 
 - The `${OPNSENSE_API_KEY}` example (section 1, item 4) was a defect whatever was decided;
   ginsys/shelly-manager#736 removed it.
-- No plugin sends a webhook, and the GitOps and OPNsense imports are not implemented. The note does not
+- No plugin sends a webhook, and the OPNsense import is not implemented. The note does not
   propose building them.
 - A second registry exists (`cmd/shelly-manager/main.go:724`, `internal/plugins/sync/registry`) and is
   out of scope: the engine's `SyncPlugin` is what `main.go:686-696` registers and what every route

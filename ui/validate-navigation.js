@@ -8,7 +8,6 @@ const puppeteer = require('puppeteer');
 const testRoutes = [
   { path: '/', name: 'Devices', shouldContain: 'Devices' },
   { path: '/export/backup', name: 'Backup Management', shouldContain: 'Backup' },
-  { path: '/export/gitops', name: 'GitOps Export', shouldContain: 'GitOps' },
   { path: '/export/history', name: 'Export History', shouldContain: 'Export History' },
   { path: '/import/history', name: 'Import History', shouldContain: 'Import History' },
   { path: '/dashboard', name: 'Metrics Dashboard', shouldContain: 'Metrics' },
@@ -68,7 +67,7 @@ async function validateNavigation() {
       items.map(item => item.textContent.trim())
     );
     
-    const expectedDropdownItems = ['Schedule Management', 'Backup Management', 'GitOps Export', 'Export History', 'Import History'];
+    const expectedDropdownItems = ['Schedule Management', 'Backup Management', 'Export History', 'Import History'];
     for (const expectedItem of expectedDropdownItems) {
       if (dropdownItems.some(item => item.includes(expectedItem))) {
         console.log(`✅ Found dropdown item: ${expectedItem}`);

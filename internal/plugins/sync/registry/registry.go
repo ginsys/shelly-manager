@@ -8,7 +8,6 @@ import (
 	"github.com/ginsys/shelly-manager/internal/plugins"
 	syncplugins "github.com/ginsys/shelly-manager/internal/plugins/sync"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/gitops"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/opnsense"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/sma"
 )
@@ -33,7 +32,6 @@ func NewPluginRegistry(baseRegistry *plugins.Registry, logger *logging.Logger) *
 func (r *PluginRegistry) RegisterAllPlugins() error {
 	plugins := []syncplugins.SyncPlugin{
 		backup.NewGeneralizedPlugin(),
-		gitops.NewGeneralizedPlugin(),
 		opnsense.NewGeneralizedPlugin(),
 		sma.NewGeneralizedPlugin(),
 	}

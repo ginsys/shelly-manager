@@ -20,7 +20,6 @@ tests/e2e/
 ├── devices.spec.ts            # Device management features
 ├── api.spec.ts                # API endpoint integration tests
 ├── backup-management.spec.ts  # Backup operations tests
-├── gitops-export.spec.ts      # GitOps integration tests
 ├── fixtures/
 │   └── test-helpers.ts        # Common utilities and test data
 ├── global-setup.ts            # Test environment setup
@@ -136,7 +135,6 @@ The configuration automatically detects the environment:
 - Device discovery and management
 - Schedule creation and management
 - Backup operations
-- GitOps integration
 
 ## 🛠️ Test Helpers & Utilities
 

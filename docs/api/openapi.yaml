@@ -7,7 +7,7 @@ info:
     Features include:
     - Device discovery and management
     - Configuration templates and drift detection
-    - Export/Import in multiple formats (JSON, YAML, SMA, GitOps)
+    - Export/Import in multiple formats (JSON, YAML, SMA)
     - Real-time metrics via WebSocket
     - Multi-channel notifications
     - Provisioner agent management
@@ -1249,7 +1249,7 @@ components:
       properties:
         plugin_name:
           type: string
-          enum: [json, yaml, sma, gitops]
+          enum: [json, yaml, sma]
         format:
           type: string
         config:

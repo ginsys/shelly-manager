@@ -18,7 +18,6 @@ internal/plugins/
 │   ├── interfaces.go      # Sync-specific interfaces
 │   ├── registry.go        # Sync plugin registry
 │   ├── backup/           # Backup plugin
-│   ├── gitops/           # GitOps plugin
 │   └── opnsense/         # OPNsense plugin
 ├── notification/         # Notification plugin interfaces
 │   └── interfaces.go     # Notification plugin contracts
@@ -77,7 +76,6 @@ internal/plugins/
 
 #### Sync Plugins (Completed)
 - ✅ Backup Plugin - Database backup and restore
-- ✅ GitOps Plugin - YAML configuration export
 - ✅ OPNsense Plugin - Firewall integration
 - ✅ Legacy adapter system for seamless migration
 
@@ -251,7 +249,6 @@ The architecture is now ready to support notification plugins (email, Slack, etc
 - `internal/plugins/sync/interfaces.go` - Sync plugin interfaces
 - `internal/plugins/sync/registry.go` - Sync plugin registry
 - `internal/plugins/sync/backup/plugin.go` - Backup plugin wrapper
-- `internal/plugins/sync/gitops/plugin.go` - GitOps plugin wrapper  
 - `internal/plugins/sync/opnsense/plugin.go` - OPNsense plugin wrapper
 - `internal/plugins/notification/interfaces.go` - Notification plugin interfaces
 - `internal/plugins/discovery/interfaces.go` - Discovery plugin interfaces

@@ -96,12 +96,8 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../pages/BackupManagementPage.vue'),
     meta: { title: 'Backup Management', category: 'export' }
   },
-  {
-    path: '/export/gitops',
-    name: 'export-gitops',
-    component: () => import('../pages/GitOpsExportPage.vue'),
-    meta: { title: 'GitOps Export', category: 'export' }
-  },
+  // The former GitOps Export page
+  { path: '/export/gitops', redirect: '/export/backup' },
   {
     path: '/export/history',
     name: 'export-history',

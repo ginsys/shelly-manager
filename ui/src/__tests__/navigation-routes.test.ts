@@ -29,7 +29,6 @@ describe('Navigation Routes Configuration', () => {
     // Export routes
     expect(routeNames).not.toContain('export-schedules')
     expect(routeNames).toContain('export-backup')
-    expect(routeNames).toContain('export-gitops')
     expect(routeNames).toContain('export-history')
     expect(routeNames).toContain('export-detail')
 
@@ -47,22 +46,18 @@ describe('Navigation Routes Configuration', () => {
     const exportRoutes = routes.filter(r => r.meta?.category === 'export')
     const importRoutes = routes.filter(r => r.meta?.category === 'import')
 
-    expect(exportRoutes).toHaveLength(4)
+    expect(exportRoutes).toHaveLength(3)
     expect(importRoutes).toHaveLength(2) // history, detail
 
     // Check specific export routes
     const backupRoute = routes.find(r => r.name === 'export-backup')
     expect(backupRoute?.meta?.title).toBe('Backup Management')
-
-    const gitopsRoute = routes.find(r => r.name === 'export-gitops')
-    expect(gitopsRoute?.meta?.title).toBe('GitOps Export')
   })
 
   // Test individual route navigation
   const testRoutes = [
     { path: '/', name: 'devices' },
     { path: '/export/backup', name: 'export-backup' },
-    { path: '/export/gitops', name: 'export-gitops' },
     { path: '/export/history', name: 'export-history' },
     { path: '/import/history', name: 'import-history' },
     { path: '/dashboard', name: 'metrics' },
@@ -93,6 +88,12 @@ describe('Navigation Routes Configuration', () => {
     await router.push('/import/import-789')
     expect(router.currentRoute.value.name).toBe('import-detail')
     expect(router.currentRoute.value.params.id).toBe('import-789')
+  })
+
+  it('leads the address of the removed GitOps page to the backups page', async () => {
+    await router.push('/export/gitops')
+    expect(router.currentRoute.value.fullPath).toBe('/export/backup')
+    expect(router.currentRoute.value.name).toBe('export-backup')
   })
 
   // One page per device, with its tab in the address. The addresses of the pages it replaced land on the tab
@@ -137,7 +138,7 @@ describe('Navigation Routes Configuration', () => {
 
   it('should categorize routes correctly for navigation menu', () => {
     const mainRoutes = ['devices', 'metrics', 'admin']
-    const exportRoutes = ['export-backup', 'export-gitops', 'export-history', 'export-detail']
+    const exportRoutes = ['export-backup', 'export-history', 'export-detail']
     const importRoutes = ['import-history', 'import-detail']
     const detailRoutes = ['device-detail', 'export-detail', 'import-detail']
 

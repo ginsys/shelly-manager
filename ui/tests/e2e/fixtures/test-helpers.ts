@@ -39,10 +39,6 @@ export const SELECTORS = {
   // Backup related
   backupForm: '[data-testid="backup-form"]',
   backupItem: '[data-testid="backup-item"]',
-  
-  // GitOps related
-  gitopsForm: '[data-testid="gitops-form"]',
-  gitopsConfig: '[data-testid="gitops-config"]',
 } as const
 
 // Test data

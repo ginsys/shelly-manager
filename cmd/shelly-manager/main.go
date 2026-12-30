@@ -26,7 +26,6 @@ import (
 	"github.com/ginsys/shelly-manager/internal/notification"
 	"github.com/ginsys/shelly-manager/internal/plugins"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/gitops"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/opnsense"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/registry"
@@ -875,7 +874,6 @@ func initApp() {
 	// Register sync plugins directly with the sync engine using the old interface
 	syncPlugins := []sync.SyncPlugin{
 		backup.NewPlugin(),
-		gitops.NewPlugin(),
 		opnsense.NewPlugin(),
 		sma.NewPlugin(),
 		jsonexport.NewPlugin(),

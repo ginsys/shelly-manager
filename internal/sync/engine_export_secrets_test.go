@@ -16,14 +16,13 @@ import (
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/logging"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/gitops"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/yamlexport"
 	syncengine "github.com/ginsys/shelly-manager/internal/sync"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
 
-// These tests pin that no JSON, YAML or GitOps export, and no preview of one, carries a saved
+// These tests pin that no JSON or YAML export, and no preview of one, carries a saved
 // device secret, and that an operator can still ask for a full export.
 
 const (
@@ -86,7 +85,6 @@ func exportEngineDB(t *testing.T) (*syncengine.SyncEngine, string, *database.Man
 	engine.SetExportBaseDir(baseDir)
 	require.NoError(t, engine.RegisterPlugin(jsonexport.NewPlugin()))
 	require.NoError(t, engine.RegisterPlugin(yamlexport.NewPlugin()))
-	require.NoError(t, engine.RegisterPlugin(gitops.NewPlugin()))
 	return engine, baseDir, db
 }
 
@@ -115,7 +113,7 @@ func exportRequest(plugin, format, dir string, extra map[string]interface{}) syn
 	}
 }
 
-var exportPlugins = []struct{ plugin, format string }{{"json", "json"}, {"yaml", "yaml"}, {"gitops", "yaml"}}
+var exportPlugins = []struct{ plugin, format string }{{"json", "json"}, {"yaml", "yaml"}}
 
 func TestExports_WriteNoSavedSecret(t *testing.T) {
 	for _, p := range exportPlugins {

@@ -19,7 +19,6 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/gitops"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/sma"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/yamlexport"
@@ -43,7 +42,7 @@ func newExportServer(t *testing.T, cfg provider.DatabaseConfig) exportServer {
 	root := t.TempDir()
 	engine := sync.NewSyncEngine(manager, logger)
 	engine.SetExportBaseDir(root)
-	for _, plugin := range []sync.SyncPlugin{sma.NewPlugin(), jsonexport.NewPlugin(), yamlexport.NewPlugin(), gitops.NewPlugin()} {
+	for _, plugin := range []sync.SyncPlugin{sma.NewPlugin(), jsonexport.NewPlugin(), yamlexport.NewPlugin()} {
 		require.NoError(t, engine.RegisterPlugin(plugin))
 	}
 	exports := NewSyncHandlers(engine, logger)
@@ -79,7 +78,7 @@ func answerData(t *testing.T, body []byte) map[string]any {
 
 func createExport(t *testing.T, server exportServer, path string, config map[string]any) string {
 	t.Helper()
-	rr := callGitOps(t, server, http.MethodPost, path, map[string]any{"config": config})
+	rr := callAPI(t, server, http.MethodPost, path, map[string]any{"config": config})
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	id, _ := answerData(t, rr.Body.Bytes())["export_id"].(string)
 	require.NotEmpty(t, id)
@@ -102,36 +101,31 @@ func filesIn(t *testing.T, dir string) []string {
 // An export made on one server is downloaded and deleted on another, and is then gone on both.
 func checkTwoServers(t *testing.T, cfg provider.DatabaseConfig) {
 	first, second := twoServers(t, cfg)
-	for _, format := range []string{"sma", "json", "yaml", "gitops"} {
+	for _, format := range []string{"sma", "json", "yaml"} {
 		t.Run(format, func(t *testing.T) {
 			id := createExport(t, first, "/api/v1/export/"+format, map[string]any{})
 			download, remove := "/api/v1/export/"+id+"/download", "/api/v1/export/backup/"+id
-			if format == "gitops" {
-				download, remove = "/api/v1/export/gitops/"+id+"/download", "/api/v1/export/gitops/"+id
-			}
 
-			here := callGitOps(t, first, http.MethodGet, download, nil)
+			here := callAPI(t, first, http.MethodGet, download, nil)
 			require.Equal(t, http.StatusOK, here.Code, here.Body.String())
-			there := callGitOps(t, second, http.MethodGet, download, nil)
+			there := callAPI(t, second, http.MethodGet, download, nil)
 			require.Equal(t, http.StatusOK, there.Code, there.Body.String())
 			assert.Equal(t, here.Body.Bytes(), there.Body.Bytes())
 			assert.Equal(t, here.Header().Get("Content-Disposition"), there.Header().Get("Content-Disposition"))
 
-			rr := callGitOps(t, second, http.MethodDelete, remove, nil)
+			rr := callAPI(t, second, http.MethodDelete, remove, nil)
 			require.Equal(t, http.StatusNoContent, rr.Code, rr.Body.String())
 			for _, server := range []exportServer{first, second} {
-				rr = callGitOps(t, server, http.MethodGet, download, nil)
+				rr = callAPI(t, server, http.MethodGet, download, nil)
 				assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
-				rr = callGitOps(t, server, http.MethodDelete, remove, nil)
+				rr = callAPI(t, server, http.MethodDelete, remove, nil)
 				assert.Equal(t, http.StatusNotFound, rr.Code, "a second delete: %s", rr.Body.String())
 			}
 		})
 	}
 
-	// Without output_path, only the GitOps directory stays on the server that made the exports.
-	for _, path := range filesIn(t, first.root) {
-		assert.Contains(t, path, filepath.Join(first.root, "gitops")+string(os.PathSeparator))
-	}
+	// Without output_path, no file stays on either server.
+	assert.Empty(t, filesIn(t, first.root))
 	assert.Empty(t, filesIn(t, second.root))
 }
 
@@ -139,10 +133,10 @@ func checkTwoServers(t *testing.T, cfg provider.DatabaseConfig) {
 func checkImportResult(t *testing.T, cfg provider.DatabaseConfig) {
 	first, second := twoServers(t, cfg)
 	id := createExport(t, first, "/api/v1/export/sma", map[string]any{})
-	archive := callGitOps(t, first, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
+	archive := callAPI(t, first, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
 	require.Equal(t, http.StatusOK, archive.Code, archive.Body.String())
 
-	rr := callGitOps(t, first, http.MethodPost, "/api/v1/import", map[string]any{
+	rr := callAPI(t, first, http.MethodPost, "/api/v1/import", map[string]any{
 		"plugin_name": "sma", "format": "sma",
 		"source":  map[string]any{"type": "data", "data": archive.Body.Bytes()},
 		"options": map[string]any{"dry_run": true},
@@ -152,9 +146,9 @@ func checkImportResult(t *testing.T, cfg provider.DatabaseConfig) {
 	require.NotEmpty(t, answer["changes"], "the import answer is where the change list stays")
 	importID, _ := answer["import_id"].(string)
 
-	here := callGitOps(t, first, http.MethodGet, "/api/v1/import/"+importID, nil)
+	here := callAPI(t, first, http.MethodGet, "/api/v1/import/"+importID, nil)
 	require.Equal(t, http.StatusOK, here.Code, here.Body.String())
-	there := callGitOps(t, second, http.MethodGet, "/api/v1/import/"+importID, nil)
+	there := callAPI(t, second, http.MethodGet, "/api/v1/import/"+importID, nil)
 	require.Equal(t, http.StatusOK, there.Code, there.Body.String())
 	assert.Equal(t, answerData(t, here.Body.Bytes()), answerData(t, there.Body.Bytes()))
 }

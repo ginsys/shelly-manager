@@ -88,10 +88,6 @@ func (ih *ImportHandlers) AddImportRoutes(api *mux.Router) {
 	api.HandleFunc("/import/restore", ih.GetRestoreStatus).Methods("GET").Name(restoreStatusRouteName)
 	api.HandleFunc("/import/restore", ih.CancelRestore).Methods("DELETE")
 
-	// GitOps import endpoints
-	api.HandleFunc("/import/gitops", ih.ImportGitOps).Methods("POST")
-	api.HandleFunc("/import/gitops/preview", ih.PreviewGitOpsImport).Methods("POST")
-
 	// History & statistics
 	api.HandleFunc("/import/history", ih.ListImportHistory).Methods("GET")
 	api.HandleFunc("/import/history/{id}", ih.GetImportHistory).Methods("GET")
@@ -231,111 +227,6 @@ func (ih *ImportHandlers) PreviewRestore(w http.ResponseWriter, r *http.Request)
 		"created_at":   rec.CreatedAt,
 		"errors":       problems,
 		"warnings":     warnings,
-	})
-}
-
-// ImportGitOps imports a GitOps configuration
-func (ih *ImportHandlers) ImportGitOps(w http.ResponseWriter, r *http.Request) {
-	if !ih.requireAdmin(w, r) {
-		return
-	}
-	ih.logger.Info("GitOps import request")
-
-	var requestBody struct {
-		SourcePath string                 `json:"source_path"`
-		Config     map[string]interface{} `json:"config"`
-		Options    sync.ImportOptions     `json:"options"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
-		ih.logger.Error("Invalid request body", "error", err)
-		apiresp.NewResponseWriter(ih.logger).WriteValidationError(w, r, "Invalid request body")
-		return
-	}
-
-	if requestBody.SourcePath == "" {
-		apiresp.NewResponseWriter(ih.logger).WriteValidationError(w, r, "source_path is required")
-		return
-	}
-
-	// Create import request
-	importRequest := sync.ImportRequest{
-		PluginName: "gitops",
-		Format:     "yaml",
-		Source: sync.ImportSource{
-			Type: "file",
-			Path: requestBody.SourcePath,
-		},
-		Config:  requestBody.Config,
-		Options: requestBody.Options,
-	}
-
-	// Perform the import
-	result, err := ih.syncEngine.Import(r.Context(), importRequest)
-	if err != nil {
-		if result != nil {
-			_ = ih.syncEngine.SaveImportHistory(r.Context(), importRequest, result, requesterFrom(r))
-		}
-		ih.logger.Error("GitOps import failed", "error", err)
-		ih.writeSyncError(w, r, err)
-		return
-	}
-	_ = ih.syncEngine.SaveImportHistory(r.Context(), importRequest, result, requesterFrom(r))
-	apiresp.NewResponseWriter(ih.logger).WriteSuccess(w, r, result)
-}
-
-// PreviewGitOpsImport generates a preview of GitOps import changes
-func (ih *ImportHandlers) PreviewGitOpsImport(w http.ResponseWriter, r *http.Request) {
-	if !ih.requireAdmin(w, r) {
-		return
-	}
-	ih.logger.Info("GitOps import preview request")
-
-	var requestBody struct {
-		SourcePath string                 `json:"source_path"`
-		Config     map[string]interface{} `json:"config"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
-		ih.logger.Error("Invalid request body", "error", err)
-		apiresp.NewResponseWriter(ih.logger).WriteValidationError(w, r, "Invalid request body")
-		return
-	}
-
-	if requestBody.SourcePath == "" {
-		apiresp.NewResponseWriter(ih.logger).WriteValidationError(w, r, "source_path is required")
-		return
-	}
-
-	// Create preview import request
-	importRequest := sync.ImportRequest{
-		PluginName: "gitops",
-		Format:     "yaml",
-		Source: sync.ImportSource{
-			Type: "file",
-			Path: requestBody.SourcePath,
-		},
-		Config: requestBody.Config,
-		Options: sync.ImportOptions{
-			DryRun:       true,
-			ValidateOnly: true,
-		},
-	}
-
-	// Generate preview by running in dry run mode
-	result, err := ih.syncEngine.Import(r.Context(), importRequest)
-	if err != nil {
-		ih.logger.Error("GitOps import preview failed", "error", err)
-		ih.writeSyncError(w, r, err)
-		return
-	}
-
-	apiresp.NewResponseWriter(ih.logger).WriteSuccess(w, r, map[string]interface{}{
-		"preview":       result,
-		"changes_count": len(result.Changes),
-		"will_create":   ih.countChangesByType(result.Changes, "create"),
-		"will_update":   ih.countChangesByType(result.Changes, "update"),
-		"will_delete":   ih.countChangesByType(result.Changes, "delete"),
 	})
 }
 

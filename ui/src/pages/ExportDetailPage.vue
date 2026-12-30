@@ -34,18 +34,36 @@
         </button>
         <div v-if="downloadError" class="err" role="alert" data-testid="download-error">{{ downloadError }}</div>
       </div>
+      <!-- Only for an old GitOps export: the page that deleted one is gone. -->
+      <div v-if="data.plugin_name === 'gitops'" class="card">
+        <button v-if="!confirming" class="btn" type="button" data-testid="delete-btn" @click="confirming = true">
+          Delete record
+        </button>
+        <template v-else>
+          <p>Delete the record of <strong>{{ id }}</strong>?</p>
+          <button class="btn" type="button" data-testid="delete-cancel" @click="confirming = false">Cancel</button>
+          <button class="btn err" type="button" data-testid="delete-confirm" :disabled="deleting" @click="remove">
+            Delete record
+          </button>
+        </template>
+        <div v-if="deleteError" class="err" role="alert" data-testid="delete-error">{{ deleteError }}</div>
+      </div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
-import { getExportResult, downloadExportWithName, type ExportResult } from '@/api/export'
+import { useRoute, useRouter } from 'vue-router'
+import { getExportResult, downloadExportWithName, deleteBackup, type ExportResult } from '@/api/export'
 import { formatDuration } from '@/utils/formatDuration'
 
 const route = useRoute()
+const router = useRouter()
 const id = String(route.params.id)
+const confirming = ref(false)
+const deleting = ref(false)
+const deleteError = ref('')
 const data = ref<ExportResult | null>(null)
 const error = ref('')
 const downloading = ref(false)
@@ -82,6 +100,20 @@ async function download() {
     downloading.value = false
   }
 }
+
+// The route removes any export; the files an old one wrote stay on the server.
+async function remove() {
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await deleteBackup(id)
+    router.push('/export/history')
+  } catch (e: any) {
+    deleteError.value = e?.message || 'Failed to delete the record'
+  } finally {
+    deleting.value = false
+  }
+}
 </script>
 
 <style scoped>
@@ -89,6 +121,7 @@ async function download() {
 .toolbar { display: flex; align-items: center; gap: 12px; }
 .title { font-size: 20px; margin: 0; }
 .btn { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; }
+.btn + .btn { margin-left: 8px; }
 .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; padding: 16px; overflow-wrap: anywhere; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .section-title { margin: 0 0 8px 0; font-size: 16px; font-weight: 600; }

@@ -33,7 +33,7 @@ let wrapper: VueWrapper | null = null
 // Every top-bar entry: the link or menu item, with the route it must lead to.
 const topLevelLinks = ['/', '/templates', '/devices/differences', '/dashboard', '/admin']
 const menus: Record<string, string[]> = {
-  'Export & Import': ['/export/backup', '/export/gitops', '/export/history', '/import/history'],
+  'Export & Import': ['/export/backup', '/export/history', '/import/history'],
   Notifications: ['/notifications/channels', '/notifications/rules', '/notifications/history'],
   Provisioning: ['/provisioning', '/provisioning/tasks', '/provisioning/agents'],
 }

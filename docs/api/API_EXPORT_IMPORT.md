@@ -36,23 +36,19 @@ This document describes the Export/Import endpoints, request/response schemas an
   an export that was deleted or cleaned up is no longer counted.
 - Backup export: `POST /api/v1/export/backup`. `format` can be left out, and `sqlite` is used then. With PostgreSQL or MySQL the server copies the database into a SQLite file, keeps it in the database and ignores `output_path`. That copy holds all data except the stored export files and their entries in the export history.
 - Backup download: `GET /api/v1/export/backup/{id}/download`
-- GitOps export: `POST /api/v1/export/gitops`. `config.output_path` is a directory below the export directory (see Safe Downloads; default `gitops`; the export directory itself is refused) and must be a new or empty directory, or one an earlier GitOps export wrote. Such a directory holds a `.shelly-manager-gitops` marker file, or the `export-summary.yaml` file that earlier versions wrote, as a regular file; an export replaces every file in it, so files you add there are removed by the next export. A `.git` at the top of the directory is the exception: the export leaves it in place, so you can keep the directory in git (run `git init` after the first export). Any other non-empty directory answers `400` and is left untouched. Group and device type names become one directory name each: lower case, with `/`, `\`, spaces and a few other characters replaced. `config.include_common` and `config.include_templates` default to `true` when left out, in the export and in the preview; send `false` to leave the common file or the templates out. A value that is not a boolean answers `400`.
-- GitOps download: `GET /api/v1/export/gitops/{id}/download` answers the zip stored with the export (see Stored exports). For an export without stored content it streams a zip of the export directory on this server (`application/zip`, file name `<directory name>.zip`, files by their relative paths, built as it is sent). It zips only a directory that still holds the `.shelly-manager-gitops` marker file as a regular file, and answers `403` for any other; the marker and a top-level `.git` are left out of the archive, stored or streamed. A symlink inside the tree is skipped, never followed, and a path outside the export base directory answers `403`. Files someone added to the directory after the export are in the archive too. A failure before the first byte answers `500`. A failure after it (a file that vanishes or becomes unreadable, or the request deadline passing mid-transfer) cuts the connection without the end of the stream, so the client sees a failed transfer and never a complete-looking archive.
-- GitOps list, result and preview use the generic routes: `GET /api/v1/export/history?plugin=gitops`, `GET /api/v1/export/{id}` and `POST /api/v1/export/preview` with `plugin_name: "gitops"`. The history item's `file_size` is the total size of the exported files.
-- GitOps delete: `DELETE /api/v1/export/gitops/{id}` removes the history record and the stored content and answers `204`. It never removes the exported files. An id that is not a GitOps export answers `404`.
 - Export scheduling is not available. The former scheduling routes were
   removed because no scheduler executed the stored definitions.
 
 ### Stored exports
 
-An export of the SMA, JSON, YAML or GitOps plugin is kept in the database, so every server on the
-database can serve and delete it. A file is kept as it is, the GitOps directory as a zip.
+An export of the SMA, JSON or YAML plugin is kept in the database, so every server on the
+database can serve and delete it. The file is kept as it is.
 
 - Without `config.output_path`, an SMA, JSON or YAML export leaves no file on the server, and the
   answer has an empty `output_path`. To keep a file there as well, for example to import it later
-  by its path, set `output_path`. A GitOps export always writes its directory (default `gitops`).
+  by its path, set `output_path`.
 - One export may be up to 32 MiB (33554432 bytes). Above that, an export that has a file on the
-  server (an `output_path`, or the GitOps directory) succeeds, is not stored, and says so in
+  server (an `output_path`) succeeds, is not stored, and says so in
   `warnings`: only that server can serve it. The web page does not show the warning. An SMA, JSON
   or YAML export without `output_path` answers `400` with the size and the limit.
 - Download an export that is not stored from the server that made it. Another server answers with
@@ -76,7 +72,7 @@ of the database itself, made afterwards holds it; the copy made with PostgreSQL 
 ```
 POST /api/v1/export
 {
-  "plugin_name": "backup|gitops|<plugin>",
+  "plugin_name": "backup|<plugin>",
   "format": "sma|yaml|sqlite|...",   // the backup plugin takes "sqlite" only
   "config": { ... },
   "filters": { ... },
@@ -87,19 +83,19 @@ POST /api/v1/export
 
 ### Saved secrets in exports
 
-The generic export, its preview and the GitOps export replace every saved
+The generic export and its preview replace every saved
 secret with the marker `[REDACTED]`: the values under a secret-named key (a
 name that contains `pass`, `pwd`, `psk`, `secret` or `token`, or ends in `key`,
 and `pin_code`)
 in the device settings, the device configurations, the templates and the
-template variables. This holds for the JSON, YAML, GitOps and SMA plugins. A
+template variables. This holds for the JSON, YAML and SMA plugins. A
 secret under a key that holds a list or an object is replaced throughout. An
 empty value stays empty, except in the SMA export, whose own wider key rule
 replaces a matching field whatever it holds. Set `"exclude_sensitive": false`
 in `config` to ask for a full export with the secrets in clear.
 
 Only the SMA import reads the marker, as "keep the stored value". The JSON,
-YAML and GitOps plugins have no import, so a file they wrote cannot be
+YAML plugins have no import, so a file they wrote cannot be
 restored.
 
 The `backup` plugin is not covered: it writes a database snapshot, which holds
@@ -218,8 +214,6 @@ POST /api/v1/export/preview
   answers `content`: the devices and templates in the file, and how the devices differ from those
   there now. A SQLite database without a file (in memory, or named by a URI) answers `501` on the
   restore routes.
-- GitOps import: `POST /api/v1/import/gitops`
-- GitOps preview: `POST /api/v1/import/gitops/preview`
 - An SMA import refuses a device address that it may not store. The rules, and how to restore such
   an archive, are in [Device addresses](../guides/sma-format.md#device-addresses).
 - History: `GET /api/v1/import/history` (pagination: `page`, `page_size`; filters: `plugin`, `success`)
@@ -231,7 +225,7 @@ POST /api/v1/export/preview
 ```
 POST /api/v1/import
 {
-  "plugin_name": "gitops|<plugin>",   // "backup" is refused with 501: see "Check a stored backup"
+  "plugin_name": "<plugin>",   // "backup" is refused with 501: see "Check a stored backup"
   "format": "sma|yaml|...",
   "source": { "type": "file|url|data", "path": "/path" },
   "config": { ... },
@@ -314,7 +308,7 @@ Common error codes include `VALIDATION_FAILED`, `INTERNAL_SERVER_ERROR`, and `NO
 - Exports and downloads are confined to one export directory. It is `sync.export_base_dir` if set, else `export.output_directory`, else `./data/exports`. The server creates it at start-up.
 - A relative `output_path` (or output destination) is joined under the export directory; empty means the directory itself. An absolute path must already be inside it. A path that leaves it, by `..`, an absolute path elsewhere or a symbolic link, is refused with `400` and a message naming the export directory.
 - A download is served only for a file inside the export directory; otherwise the API returns `403 FORBIDDEN`. An export recorded earlier outside it can no longer be downloaded. The one exception is a backup with no export directory configured: it is served from `./data/backups`, where the backup plugin writes it.
-- The check is made before the write. The SMA, GitOps, JSON, YAML and backup exports then write through the opened export directory, which refuses any link that leads out of it, and also a link whose target is an absolute path, even one that points inside.
+- The check is made before the write. The SMA, JSON, YAML and backup exports then write through the opened export directory, which refuses any link that leads out of it, and also a link whose target is an absolute path, even one that points inside.
 ### Backup export (Provider snapshot)
 
 The Backup plugin takes a database snapshot via the active DB provider.

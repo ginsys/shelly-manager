@@ -120,10 +120,6 @@ func (eh *SyncHandlers) AddExportRoutes(api *mux.Router) {
 	api.HandleFunc("/export/yaml", eh.CreateYAMLExport).Methods("POST")
 	api.HandleFunc("/export/yaml/{id}/download", eh.DownloadExport).Methods("GET")
 
-	api.HandleFunc("/export/gitops", eh.CreateGitOpsExport).Methods("POST")
-	api.HandleFunc("/export/gitops/{id}/download", eh.DownloadGitOpsExport).Methods("GET")
-	api.HandleFunc("/export/gitops/{id}", eh.DeleteGitOpsExport).Methods("DELETE")
-
 	// History & statistics endpoints
 	api.HandleFunc("/export/history", eh.ListExportHistory).Methods("GET")
 	api.HandleFunc("/export/history/{id}", eh.GetExportHistory).Methods("GET")
@@ -354,48 +350,6 @@ func (eh *SyncHandlers) CreateBackup(w http.ResponseWriter, r *http.Request) {
 	apiresp.NewResponseWriter(eh.logger).WriteSuccess(w, r, result)
 }
 
-// CreateGitOpsExport creates a new GitOps export
-func (eh *SyncHandlers) CreateGitOpsExport(w http.ResponseWriter, r *http.Request) {
-	if !eh.requireAdmin(w, r) {
-		return
-	}
-	eh.logger.Info("Creating GitOps export")
-
-	var requestBody struct {
-		Config  map[string]interface{} `json:"config"`
-		Filters sync.ExportFilters     `json:"filters"`
-		Options sync.ExportOptions     `json:"options"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
-		eh.logger.Error("Invalid request body", "error", err)
-		apiresp.NewResponseWriter(eh.logger).WriteValidationError(w, r, "Invalid request body")
-		return
-	}
-
-	// Create export request
-	exportRequest := sync.ExportRequest{
-		PluginName: "gitops",
-		Format:     "yaml",
-		Config:     requestBody.Config,
-		Filters:    requestBody.Filters,
-		Output: sync.OutputConfig{
-			Type: "file",
-		},
-		Options: requestBody.Options,
-	}
-	markAPIExport(&exportRequest)
-
-	// Perform the export
-	result, err := eh.syncEngine.ExportAndStore(r.Context(), exportRequest, requesterFrom(r))
-	if err != nil {
-		eh.logger.Error("GitOps export failed", "error", err)
-		eh.writeSyncError(w, r, err)
-		return
-	}
-	apiresp.NewResponseWriter(eh.logger).WriteSuccess(w, r, result)
-}
-
 // CreateJSONExport creates a JSON content export (not DB snapshot)
 func (eh *SyncHandlers) CreateJSONExport(w http.ResponseWriter, r *http.Request) {
 	if !eh.requireAdmin(w, r) {
@@ -616,16 +570,6 @@ func (eh *SyncHandlers) DownloadBackup(w http.ResponseWriter, r *http.Request) {
 	eh.serveExportByID(w, r, backupID)
 }
 
-// DownloadGitOpsExport serves a GitOps export for download
-func (eh *SyncHandlers) DownloadGitOpsExport(w http.ResponseWriter, r *http.Request) {
-	if !eh.requireAdmin(w, r) {
-		return
-	}
-	vars := mux.Vars(r)
-	exportID := vars["id"]
-	eh.serveExportByID(w, r, exportID)
-}
-
 // DownloadExport serves a generic export file for download
 func (eh *SyncHandlers) DownloadExport(w http.ResponseWriter, r *http.Request) {
 	if !eh.requireAdmin(w, r) {
@@ -655,29 +599,6 @@ func (eh *SyncHandlers) DeleteBackup(w http.ResponseWriter, r *http.Request) {
 	default:
 		apiresp.NewResponseWriter(eh.logger).WriteNoContent(w, r)
 	}
-}
-
-// DeleteGitOpsExport deletes the record and stored content of a GitOps export. The files it wrote stay
-// where they are: the directory is the operator's, and a later export may already have replaced it.
-func (eh *SyncHandlers) DeleteGitOpsExport(w http.ResponseWriter, r *http.Request) {
-	if !eh.requireAdmin(w, r) {
-		return
-	}
-	id := mux.Vars(r)["id"]
-	rec, err := eh.syncEngine.GetExportHistory(r.Context(), id)
-	if err != nil {
-		apiresp.NewResponseWriter(eh.logger).WriteInternalError(w, r, err)
-		return
-	}
-	if rec == nil || rec.PluginName != "gitops" {
-		apiresp.NewResponseWriter(eh.logger).WriteNotFoundError(w, r, "GitOps export")
-		return
-	}
-	if err := eh.syncEngine.DeleteExport(r.Context(), id, nil); err != nil {
-		apiresp.NewResponseWriter(eh.logger).WriteInternalError(w, r, err)
-		return
-	}
-	apiresp.NewResponseWriter(eh.logger).WriteNoContent(w, r)
 }
 
 // downloadRoot is the directory a file of the named plugin may be served from: the export root, except that
@@ -720,15 +641,19 @@ func (eh *SyncHandlers) serveExportByID(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	// The file must lie inside the export root (the default one when none is configured)
-	if _, err := sync.ResolveUnderRoot(eh.downloadRoot(rec.PluginName), rec.FilePath); err != nil {
+	if _, err = sync.ResolveUnderRoot(eh.downloadRoot(rec.PluginName), rec.FilePath); err != nil {
 		rw.WriteError(w, r, http.StatusForbidden, apiresp.ErrCodeForbidden, "Download path not allowed", nil)
 		return
 	}
-	if _, err := os.Stat(rec.FilePath); errors.Is(err, fs.ErrNotExist) {
+	// A directory is what an old export wrote: it has no file to give.
+	info, err := os.Stat(rec.FilePath)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && info.IsDir()) {
 		rw.WriteNotFoundError(w, r, "Export file")
 		return
 	}
-	eh.serveExportPath(w, r, rec.FilePath)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", filepath.Base(rec.FilePath)))
+	setContentTypeForPath(w, rec.FilePath)
+	http.ServeFile(w, r, rec.FilePath)
 }
 
 // setContentTypeForPath sets Content-Type header based on file extension for better UX

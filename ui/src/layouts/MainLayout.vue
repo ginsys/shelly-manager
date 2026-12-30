@@ -166,7 +166,6 @@ const navMenus: { label: string; categories: string[]; sections: NavMenuSection[
         title: 'Export',
         items: [
           { label: 'Backup Management', to: '/export/backup', icon: '💾' },
-          { label: 'GitOps Export', to: '/export/gitops', icon: '🔄' },
           { label: 'Export History', to: '/export/history', icon: '📋' },
         ],
       },
@@ -194,13 +193,6 @@ const breadcrumbs = computed(() => {
       crumbs.push(
         { text: 'Export & Import', to: null },
         { text: 'Backup Management' }
-      )
-      break
-      
-    case 'export-gitops':
-      crumbs.push(
-        { text: 'Export & Import', to: null },
-        { text: 'GitOps Export' }
       )
       break
       

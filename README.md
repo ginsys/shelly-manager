@@ -13,7 +13,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, the main flows and the 
 
 - **Dual-binary design**: API server (containerized) + provisioning agent (host-based)
 - **Multi-provider database**: SQLite, PostgreSQL, MySQL
-- **Plugin-based export/import**: SMA, JSON, YAML, GitOps, OPNsense, backup
+- **Plugin-based export/import**: SMA, JSON, YAML, OPNsense, backup
 - **Template engine**: Sprig v3 with security controls and inheritance
 
 ## Features
@@ -29,7 +29,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, the main flows and the 
 
 Shelly Manager supports multiple export formats for backing up and sharing device configurations.
 
-An SMA, JSON, YAML or GitOps export is kept in the database, so every server on the database can
+An SMA, JSON or YAML export is kept in the database, so every server on the database can
 serve it. One stored export is at most 32 MiB, and it is removed after 30 days or once it is beyond
 the newest 50. An SMA, JSON or YAML export leaves a file on the server only with
 `config.output_path`. See [Stored exports](docs/api/API_EXPORT_IMPORT.md#stored-exports).
