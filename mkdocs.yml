@@ -98,6 +98,7 @@ nav:
           - Plugin configuration: development/PLUGIN_CONFIG_DESIGN.md
           - Bulk apply and download: development/BULK_APPLY_AND_DOWNLOAD_DESIGN.md
           - Desired configuration rollback: development/DESIRED_CONFIG_ROLLBACK_DESIGN.md
+          - Secrets at rest: development/SECRETS_AT_REST_DESIGN.md
       # Old plans and finished reports, kept as they were written.
       - History:
           - Web UI plan (phase 8): development/PHASE_8_WEB_UI_PLAN.md
