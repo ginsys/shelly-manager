@@ -74,6 +74,11 @@ func TestRemovedFormatsAreRefused(t *testing.T) {
 				sync.ExportConfig{Format: format, Config: config})
 			assert.Error(t, err)
 			assert.Nil(t, result)
+
+			preview, err := exporter.Preview(context.Background(), &sync.ExportData{},
+				sync.ExportConfig{Format: format, Config: config})
+			assert.Error(t, err)
+			assert.Nil(t, preview)
 		})
 	}
 	assert.Empty(t, seen, "a refused format must not reach the router")
