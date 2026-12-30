@@ -119,9 +119,9 @@ example `{{.Device.MAC | macColon}}`.
 
 An older server goes on working on the upgraded database. It knows nothing of **Ask before each device**:
 where it hands out the work of such a session, during a rolling update or after a rollback, it ends the session
-with "There is no such template." and sets no device up. A device of that session that is still on its way to
-your network then reads "a backup was put back since this setup": assign its template and send the settings
-from the page of the device.
+with "There is no such template." and sets no device up. Where a device of that session then reads "a backup was
+put back since this setup", assign its template and send the settings from the page of the device. During a
+rolling update the older server cannot start a session that asks, and the page says so.
 
 ## The repair of legacy schemas
 

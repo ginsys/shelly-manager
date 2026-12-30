@@ -6226,9 +6226,38 @@ paths:
                 templateId:
                   type: integer
                   description: The template. Without it, the base template.
-                ask:
-                  type: boolean
-                  description: Each new device waits for set-up. Off without it.
+      responses:
+        '201':
+          description: Session started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionAnswer'
+        '400':
+          description: No template to use, or no agent can work for this server
+        '409':
+          description: A session is running already
+
+  /api/v1/provisioning/session/ask:
+    post:
+      tags: [Provisioning]
+      summary: Start a session that asks before each device
+      description: >-
+        As a start of a session, but each new device waits for set-up or skip. It is a route of its own, so that a
+        server without the option refuses it.
+      operationId: startAskingProvisioningSession
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                templateId:
+                  type: integer
+                  description: The template. Without it, the base template.
       responses:
         '201':
           description: Session started

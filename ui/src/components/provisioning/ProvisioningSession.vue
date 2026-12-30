@@ -44,8 +44,8 @@
         </template>
         <label class="check"><input v-model="ask" type="checkbox" /> Ask before each device</label>
         <p class="help-text">
-          Each new device waits until you press Set up or Skip. The session ends after 30 minutes with no press, no new
-          device and no finished setup.
+          <template v-if="ask">Each new device waits until you press Set up or Skip.</template>
+          The session ends after 30 minutes with no press, no new device and no finished setup.
         </p>
         <p v-if="answer.agentWarning" class="warning">{{ answer.agentWarning }}</p>
         <p v-if="ask" class="warning">
@@ -285,7 +285,17 @@ async function press(action: string, send: () => Promise<SessionAnswer>) {
   busy.value = false
 }
 
-const start = () => press('Start session', () => startSession(templateId.value!, ask.value))
+const start = () =>
+  press('Start session', () => {
+    const asked = ask.value
+    return startSession(templateId.value!, asked).catch((e) => {
+      // A server from before the option, during an update, has no such route.
+      const status = (e as { response?: { status?: number } }).response?.status
+      if (asked && (status === 404 || status === 405))
+        throw new Error('This server cannot ask before each device yet. Try again when the update is over.')
+      throw e
+    })
+  })
 const allow = (id: number) => press('Set up', () => setUp(id))
 const leave = (id: number) => press('Skip', () => skip(id))
 const stop = () => press('Stop session', stopSession)

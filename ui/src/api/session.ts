@@ -77,7 +77,11 @@ export async function getSession(): Promise<SessionAnswer> {
 }
 
 export async function startSession(templateId: number, ask: boolean): Promise<SessionAnswer> {
-  const res = await api.post<APIResponse<SessionAnswer>>('/provisioning/session', { templateId, ask })
+  // Asking has a route of its own: an older server refuses it, where it would drop a field in silence.
+  // Both routes are written out: the route contract test reads them.
+  const res = ask
+    ? await api.post<APIResponse<SessionAnswer>>('/provisioning/session/ask', { templateId })
+    : await api.post<APIResponse<SessionAnswer>>('/provisioning/session', { templateId })
   return answer(res.data, 'Failed to start the session')
 }
 

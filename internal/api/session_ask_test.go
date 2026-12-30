@@ -32,7 +32,8 @@ type askedSession struct {
 func startAskingWithADevice(t *testing.T, b *baseHarness) (string, string, func() string) {
 	t.Helper()
 	template := b.adminTemplate("all", "global", wifiConfig)
-	code, out := b.admin(http.MethodPost, sessionRoute, `{"templateId":`+template+`,"ask":true}`)
+	// A route of its own: an older server refuses it, where it would drop a field of the other in silence.
+	code, out := b.admin(http.MethodPost, sessionRoute+"/ask", `{"templateId":`+template+`}`)
 	require.Equal(t, http.StatusCreated, code, out)
 
 	headers := map[string]string{"Content-Type": "application/json", "User-Agent": "made-up-agent", "X-API-Key": "agent-secret"}
@@ -113,6 +114,18 @@ func TestSessionAsk_APressHoldsTheGate(t *testing.T) {
 		code, out := b.admin(http.MethodPost, sessionRoute+"/devices/"+id+"/"+press, "{}")
 		assert.Equal(t, http.StatusServiceUnavailable, code, "%s: %s", press, out)
 	}
+}
+
+// While a backup is put back, a session that asks starts no more than another does.
+func TestSessionAsk_AStartHoldsTheGate(t *testing.T) {
+	b := newSessionHarness(t, func(h *Handler) { h.gate = &gate.Gate{} })
+	template := b.adminTemplate("all", "global", wifiConfig)
+	open, err := b.h.Gate().Close(context.Background())
+	require.NoError(t, err)
+	defer open()
+
+	code, out := b.admin(http.MethodPost, sessionRoute+"/ask", `{"templateId":`+template+`}`)
+	assert.Equal(t, http.StatusServiceUnavailable, code, out)
 }
 
 // A server from before the option reads no template on an asking session, and ends a session for that.

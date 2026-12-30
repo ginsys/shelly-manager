@@ -44,7 +44,7 @@ test('starts a session, shows its devices and stops it', async ({ page }) => {
   await page.getByRole('button', { name: 'Start session' }).click()
 
   await expect(page.getByText('Waiting for it on your network', { exact: true })).toBeVisible()
-  expect(started).toEqual({ templateId: 7, ask: false })
+  expect(started).toEqual({ templateId: 7 })
   await expect(page.locator('input[type="password"]')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Stop session' }).click()

@@ -118,13 +118,22 @@ func (h *Handler) noSessionHere() string {
 
 // StartProvisioningSession handles POST /api/v1/provisioning/session
 func (h *Handler) StartProvisioningSession(w http.ResponseWriter, r *http.Request) {
+	h.startSession(w, r, false)
+}
+
+// StartAskingProvisioningSession handles POST /api/v1/provisioning/session/ask: a session in which each new
+// device waits for a press on set-up. It is a route of its own because a server from before it refuses it, where
+// it would drop a field of the other route in silence and set up every device.
+func (h *Handler) StartAskingProvisioningSession(w http.ResponseWriter, r *http.Request) {
+	h.startSession(w, r, true)
+}
+
+func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, ask bool) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
 	var req struct {
 		TemplateID uint `json:"templateId"`
-		// Ask makes each new device wait for a press on set-up.
-		Ask bool `json:"ask"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
@@ -154,7 +163,7 @@ func (h *Handler) StartProvisioningSession(w http.ResponseWriter, r *http.Reques
 		h.responseWriter().WriteValidationError(w, r, template.Refusal)
 		return
 	}
-	if err := h.provisionerStore().StartSession(r.Context(), template, req.Ask, time.Now()); err != nil {
+	if err := h.provisionerStore().StartSession(r.Context(), template, ask, time.Now()); err != nil {
 		h.writeSessionError(w, r, err)
 		return
 	}

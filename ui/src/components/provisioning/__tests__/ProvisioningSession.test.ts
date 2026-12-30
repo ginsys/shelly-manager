@@ -95,8 +95,9 @@ describe('before a session', () => {
 
   it('starts a session that asks, and then warns about a press and not about neighbours', async () => {
     const w = await show()
-    expect(w.text()).toContain('Each new device waits until you press Set up or Skip.')
+    expect(w.text()).not.toContain('waits until you press')
     await w.find('input[type="checkbox"]').setValue(true)
+    expect(w.text()).toContain('Each new device waits until you press Set up or Skip.')
     expect(w.text()).toContain('A device gets your Wi-Fi password only when you press Set up.')
     expect(w.text()).not.toContain("also a neighbour's")
 
@@ -161,6 +162,21 @@ describe('before a session', () => {
     await flushPromises()
     expect(w.find('[data-testid="session-error"]').text()).toBe('There is no such template.')
     expect(notice.value).toBeNull()
+  })
+
+  // An older server, during an update, has no route that starts a session that asks.
+  it.each([404, 405])('says that the server cannot ask when it answers %i', async (status) => {
+    vi.mocked(startSession).mockRejectedValue(
+      Object.assign(new Error('Request failed'), { response: { status, data: '404 page not found' } }),
+    )
+    const w = await show()
+    await w.find('input[type="checkbox"]').setValue(true)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(w.find('[data-testid="session-error"]').text()).toBe(
+      'This server cannot ask before each device yet. Try again when the update is over.',
+    )
+    expect(button(w, 'Stop session')).toBeUndefined()
   })
 
   it('shows what the press answered when the next read fails', async () => {

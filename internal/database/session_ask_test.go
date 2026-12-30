@@ -198,9 +198,10 @@ func TestUpgradeProviders_AskBeforeEachDeviceStep(t *testing.T) {
 func TestProvisioningSessionProviders_Ask(t *testing.T) {
 	for _, target := range serverUpgradeTargets() {
 		t.Run(target.name, func(t *testing.T) {
-			checkOnlyAPressedDeviceIsSetUp(t, target)
-			checkASkippedDeviceIsLeftAlone(t, target)
-			checkAnOlderServersWaitingRowIsNoPress(t, target)
+			// A test of its own for each: the database of the one before is closed when it ends.
+			t.Run("press", func(t *testing.T) { checkOnlyAPressedDeviceIsSetUp(t, target) })
+			t.Run("skip", func(t *testing.T) { checkASkippedDeviceIsLeftAlone(t, target) })
+			t.Run("older server", func(t *testing.T) { checkAnOlderServersWaitingRowIsNoPress(t, target) })
 		})
 	}
 }
