@@ -620,8 +620,12 @@ func parseApplicableDesiredConfig(raw string) (*DeviceConfiguration, error) {
 	decoder.DisallowUnknownFields()
 	var config DeviceConfiguration
 	if err := decoder.Decode(&config); err != nil {
-		// By its start: another error quotes the value, which can hold these words.
-		if strings.HasPrefix(err.Error(), "json: unknown field ") {
+		// The decoder quotes a value that is no time, so no caller gets that error to log or show.
+		var noTime *time.ParseError
+		if errors.As(err, &noTime) {
+			return nil, errors.New("failed to unmarshal desired config: a value cannot be read as a time")
+		}
+		if strings.Contains(err.Error(), "unknown field") {
 			return nil, fmt.Errorf("%w: %v", ErrUnsupportedSettings, err)
 		}
 		return nil, fmt.Errorf("failed to unmarshal desired config: %w", err)

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
 
@@ -164,6 +167,32 @@ func TestBulkDownload_AFieldTheDecoderWouldDropIsAnErrorEntry(t *testing.T) {
 	assert.Equal(t, "the stored configuration has settings this version does not know, so it cannot be downloaded completely", file.Devices[0].Error)
 	assert.Empty(t, file.Devices[0].Config)
 	assert.Equal(t, "ok", file.Devices[1].Status)
+}
+
+// The decoder quotes a value that is no time. It reaches neither the file nor the log, also where it
+// holds the words of another error.
+func TestBulkDownload_ASavedValueThatIsNoTimeIsNotQuoted(t *testing.T) {
+	db, cleanup := testutil.TestDatabase(t)
+	defer cleanup()
+	handler := exportHandler(t, db)
+	logFile := filepath.Join(t.TempDir(), "log")
+	logger, err := logging.New(logging.Config{Level: "debug", Output: logFile})
+	require.NoError(t, err)
+	handler.logger = logger
+	fleet := bulkFleet(t, db, 1)
+	require.NoError(t, db.GetDB().Exec("UPDATE devices SET desired_config = ? WHERE id = ?",
+		`{"power_metering":{"energy_reset":"unknown field made-up-token"}}`, fleet[0].device.ID).Error)
+
+	w := postDownload(handler, idsBody(fleet[0].device.ID))
+	file := decodeDownload(t, w)
+
+	require.Len(t, file.Devices, 1)
+	assert.Equal(t, "the configuration could not be read", file.Devices[0].Error)
+	assert.NotContains(t, w.Body.String(), "made-up-token")
+	logged, err := os.ReadFile(logFile)
+	require.NoError(t, err)
+	assert.Contains(t, string(logged), "bulk-download")
+	assert.NotContains(t, string(logged), "made-up-token")
 }
 
 // An empty desired configuration is "none", never an entry with no settings.
