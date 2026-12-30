@@ -32,6 +32,7 @@ import {
 } from '@/api/templates'
 import { dismissNotice, notice } from '@/composables/useNotice'
 import TemplatesPage from '../TemplatesPage.vue'
+import { useTemplatesStore } from '@/stores/templates'
 
 // A cut-down template schema, in the shape GET /config/schema returns.
 const schema: ConfigSchema = {
@@ -735,10 +736,12 @@ describe('TemplatesPage words for which devices can take a template', () => {
   })
 
   it('offers one filter entry per listed model, by name', async () => {
+    const second = template(5, 'spares', { scope: 'device_type', device_type: 'SHPLG-S', model_name: 'Shelly Plug S' })
+    vi.mocked(listTemplates).mockResolvedValue([...listed, second] as any)
     const wrapper = await mounted()
     expect(options(wrapper)).toEqual(['All templates', 'For all models', 'For Shelly 1', 'For Shelly Plug S'])
     await filter(wrapper).setValue('SHPLG-S')
-    expect(names(wrapper)).toEqual(['plugs'])
+    expect(names(wrapper)).toEqual(['plugs', 'spares'])
   })
 
   it('offers only its two fixed entries where no template is for one model', async () => {
@@ -758,8 +761,14 @@ describe('TemplatesPage words for which devices can take a template', () => {
     vi.mocked(deleteTemplate).mockReset().mockResolvedValue(undefined)
     await wrapper.find('.action-btn.danger').trigger('click')
     await flushPromises()
-    expect((filter(wrapper).element as HTMLSelectElement).value).toBe('')
+    const shownEntry = () => (filter(wrapper).element as HTMLSelectElement).selectedOptions[0]?.textContent?.trim()
+    expect(shownEntry()).toBe('All templates')
     expect(names(wrapper)).toEqual(['everywhere', 'older', 'relays'])
+    // The model comes back with a refresh: the filter does not switch itself on again.
+    await useTemplatesStore().fetchTemplates()
+    await flushPromises()
+    expect(shownEntry()).toBe('All templates')
+    expect(names(wrapper)).toEqual(['everywhere', 'older', 'plugs', 'relays'])
   })
 
   it('names the model beside the name only where Fits cannot', async () => {
