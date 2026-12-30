@@ -126,18 +126,26 @@ func (c *Client) DeviceState(ctx context.Context, device Device) (State, Result,
 	if err != nil {
 		return state, result, err
 	}
-	ours := c.setSubnets(subnets)
-	if len(ours) == 0 {
+	// A row nobody can read could be of the set network, with a pool of its own and reservations.
+	ownSubnet := map[string]bool{}
+	for _, raw := range subnets {
+		var row struct {
+			UUID   string `json:"uuid"`
+			Subnet string `json:"subnet"`
+		}
+		rowErr := json.Unmarshal(raw, &row)
+		network, prefixErr := netip.ParsePrefix(row.Subnet)
+		if rowErr != nil || prefixErr != nil || row.UUID == "" {
+			return state, Unreadable, errors.New("a subnet of the router cannot be read")
+		}
+		if network.Masked() == c.network {
+			ownSubnet[row.UUID] = true
+		}
+	}
+	if len(ownSubnet) == 0 {
 		return state, NoNetwork, errNoNetwork
 	}
-	ownSubnet := map[string]bool{}
-	for _, row := range ours {
-		var id string
-		if json.Unmarshal(row.UUID, &id) != nil || id == "" {
-			return state, Unreadable, errors.New("the router names no id of the set network")
-		}
-		ownSubnet[id] = true
-	}
+	ours := c.setSubnets(subnets)
 
 	block, result, err := c.keaBlock(ctx)
 	if err != nil {
@@ -153,6 +161,10 @@ func (c *Client) DeviceState(ctx context.Context, device Device) (State, Result,
 	for _, row := range rows {
 		if row.Subnet == "" || row.MAC == nil || row.IP == nil {
 			return state, Unreadable, errors.New("a reservation of the router cannot be read")
+		}
+		// Empty where the router matches by a client ID. Another text could be the device's own.
+		if _, macErr := net.ParseMAC(*row.MAC); *row.MAC != "" && macErr != nil {
+			return state, Unreadable, errors.New("a reservation of the router holds no hardware address")
 		}
 		var ip netip.Addr // none: a reservation can hold a host name only
 		if *row.IP != "" {
@@ -311,7 +323,7 @@ func (c *Client) leases(ctx context.Context, mac net.HardwareAddr) ([]lease, Res
 	var leases []lease
 	for _, row := range rows {
 		ip, err := netip.ParseAddr(row.Address)
-		if err != nil || row.State == nil || row.Expire == nil {
+		if err != nil || !ip.Is4() || row.State == nil || row.Expire == nil {
 			return nil, Unreadable, fmt.Errorf("%s: a lease has no address, state or end", leasesPath)
 		}
 		// Every other state holds the address, also one that is not known here.

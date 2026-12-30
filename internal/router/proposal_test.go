@@ -278,6 +278,16 @@ func TestReservationWithoutAddress(t *testing.T) {
 	}
 }
 
+// A reservation that is matched by a client ID has no hardware address, and holds its address all the same.
+func TestReservationByClientIDHoldsItsAddress(t *testing.T) {
+	k := quietKea()
+	k.reservations = list(reservationJSON("s1", "", "192.0.2.20", "", ""))
+	state, _, err := deviceState(t, k, plug())
+	if err != nil || state.Proposal == nil || state.Proposal.IP != address("192.0.2.10") {
+		t.Fatalf("DeviceState() = %+v, %v", state.Proposal, err)
+	}
+}
+
 // The list and the test of the router take no notice of a description; neither may one of another shape
 // hide the reservation here.
 func TestDescriptionOfAnotherShape(t *testing.T) {
@@ -364,6 +374,21 @@ func TestDeviceStateUnreadable(t *testing.T) {
 		"a reservation without subnet beside a good one": func(k *kea) {
 			k.reservations = list(reservationJSON("s1", otherMAC, "192.0.2.10", "", ""),
 				`{"hw_address":"`+otherMAC+`","ip_address":"192.0.2.20"}`)
+		},
+		"a subnet row without network beside ours": func(k *kea) {
+			k.subnets = `{"total":2,"rows":[{"uuid":"s1","subnet":"192.0.2.0/24","pools":""},{"uuid":"s3","pools":""}]}`
+		},
+		"a subnet row without id beside ours": func(k *kea) {
+			k.subnets = `{"total":2,"rows":[{"uuid":"s1","subnet":"192.0.2.0/24","pools":""},{"subnet":"192.0.2.0/24"}]}`
+		},
+		"a subnet row of another shape": func(k *kea) {
+			k.subnets = `{"total":2,"rows":[{"uuid":"s1","subnet":"192.0.2.0/24","pools":""},7]}`
+		},
+		"a hardware address that is none": func(k *kea) {
+			k.reservations = list(reservationJSON("s1", "02:00:00", "192.0.2.10", "", ""))
+		},
+		"a leased address in another writing": func(k *kea) {
+			k.leases = list(leaseJSON(otherMAC, "::ffff:192.0.2.20", "0", farFuture, "[]"))
 		},
 		"a reservation without address field": func(k *kea) {
 			k.reservations = list(`{"subnet":"s1","hw_address":"` + otherMAC + `"}`)
