@@ -6,7 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import DevicePage from '../DevicePage.vue'
 import api from '@/api/client'
 import { getDevice } from '@/api/devices'
-import { forgetUnapplied, markUnapplied, unappliedOf } from '@/composables/useUnapplied'
+import { applyStarted, markUnapplied, unappliedOf } from '@/composables/useUnapplied'
 
 vi.mock('@/api/client', () => {
   const client = { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }
@@ -95,7 +95,7 @@ enableAutoUnmount(afterEach)
 
 beforeEach(() => {
   vi.clearAllMocks()
-  forgetUnapplied()
+  applyStarted(1)(true) // forgets what the test before left
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.mocked(getDevice).mockResolvedValue({
@@ -203,6 +203,7 @@ describe('reserving an address', () => {
     const page = await open()
     await press(page, 'reserve-save')
     expect(page.get('[data-testid="reserve-trouble"]').text()).toMatch(/^DHCP can be down for the whole network/)
+    expect(trouble(page)).toContain('network. Start Kea')
     vi.mocked(api.post).mockImplementation(async () => {
       now = held({ reservation: values('192.0.2.20'), proposal: values('192.0.2.20') })
       return ok({ applied: 'yes', why: '', service: 'running' })
@@ -324,7 +325,7 @@ describe('reserving an address', () => {
     const page = await open()
     await press(page, 'reserve-save')
     expect(trouble(page)).toMatch(/^DHCP can be down for the whole network/)
-    expect(trouble(page)).toContain('wait')
+    expect(trouble(page)).toContain('network. The restart')
     const before = reads()
     await press(page, 'reserve-read')
     expect(reads()).toBe(before + 1)
@@ -358,6 +359,44 @@ describe('reserving an address', () => {
     expect(saves()).toHaveLength(1)
     expect(applies()).toHaveLength(1)
     expect(page.get('[data-testid="reserve-saved"]').text()).toContain('192.0.2.20')
+  })
+
+  it('keeps the warning where the next read says nothing about the service', async () => {
+    const page = await open()
+    vi.mocked(api.post).mockImplementation(async () => {
+      now = held({ reservation: values('192.0.2.20'), blocked: 'kea_own_file', proposal: null, in_effect: 'unknown' })
+      return ok({ applied: 'no', why: 'failed', service: 'stopped' })
+    })
+    await press(page, 'reserve-save')
+    expect(trouble(page)).toContain('can be down')
+  })
+
+  it('keeps Try again after a Put into effect that failed, whatever the router then marks', async () => {
+    now = held({ in_effect: 'unknown' })
+    const page = await open()
+    vi.mocked(api.post).mockImplementation(async () => {
+      now = held()
+      return ok({ applied: 'no', why: 'failed', service: 'running' })
+    })
+    await press(page, 'reserve-apply')
+    expect(page.get('[data-testid="reserve-apply"]').text()).toBe('Try again')
+  })
+
+  it('does not forget on Read again that it was put into effect', async () => {
+    vi.mocked(api.put).mockImplementation(async () => {
+      now = held({ reservation: values('192.0.2.20'), proposal: values('192.0.2.20'), in_effect: 'unknown' })
+      return ok({ saved: 'yes', why: '', router_text: '', state: now })
+    })
+    const page = await open()
+    vi.mocked(api.post).mockImplementation(async () => {
+      unreadable()
+      return ok({ applied: 'yes', why: '', service: 'running' })
+    })
+    await press(page, 'reserve-save')
+    serve()
+    await press(page, 'reserve-read')
+    expect(inEffect(page)).toBe('Yes')
+    expect(page.find('[data-testid="reserve-apply"]').exists()).toBe(false)
   })
 
   it('takes a newer read over an apply that found DHCP stopped', async () => {

@@ -10,7 +10,6 @@ let saves = 0
 
 export const unappliedOf = (deviceId: number) => since.get(deviceId)?.what
 export const markUnapplied = (deviceId: number, what: Unapplied) => since.set(deviceId, { what, save: ++saves })
-export const forgetUnapplied = () => since.clear()
 
 // An apply covers what was saved before it started, not what is saved while it runs. Call this at its start,
 // and what it returns at its end: true where it answered "yes", false where it is not known how it ended.

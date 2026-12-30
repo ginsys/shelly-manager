@@ -82,10 +82,10 @@ a save; the dialog offers it where the reservation of the device may not be in e
 
 The dialog then shows apart whether the reservation is **saved on the router**, **in effect** and **used by the
 device**. When putting it into effect fails, **Try again** does only that step. Where it is not known whether the
-router saved or applied something, the dialog says so and sends nothing more: wait, press **Read again**, and only
-then send it a second time. After a save the dialog does not show the change as in effect until an apply succeeds.
-Where it is not known how an apply ended, **In effect** says **Not known** until an apply succeeds. After a reload of
-the web page, the dialog only says what the router says.
+router saved or applied something, the dialog says so and sends nothing more: wait, press **Read again** or open the
+dialog again, and only then send it a second time. After a save the dialog does not show the change as in effect until
+an apply succeeds. Where it is not known how an apply ended, **In effect** says **Not known** until an apply succeeds.
+After a reload of the web page, the dialog only says what the router says.
 
 ## What could be reserved
 
