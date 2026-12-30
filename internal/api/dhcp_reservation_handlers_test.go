@@ -29,7 +29,7 @@ func wholeRouter(t *testing.T, h *Handler, reservations string, during func()) *
 			during()
 		}
 		body := map[string]string{
-			"/api/kea/dhcpv4/search_subnet":      `{"rows":[{"uuid":"net-1","subnet":"192.0.2.0/24","pools":""}]}`,
+			"/api/kea/dhcpv4/search_subnet":      `{"total":1,"rows":[{"uuid":"net-1","subnet":"192.0.2.0/24","pools":""}]}`,
 			"/api/kea/dhcpv4/search_reservation": reservations,
 			"/api/kea/dhcpv4/get":                `{"dhcpv4":{"general":{"enabled":"1","manual_config":"0"}}}`,
 			"/api/kea/service/status":            `{"status":"running"}`,
@@ -86,7 +86,7 @@ func TestDeviceReservationAnswers(t *testing.T) {
 	assert.JSONEq(t, `{"configured":false,"blocked":"","reservation":null,"proposal":null,"elsewhere":[],
 		"hostname_unusable":false,"device_address":""}`, string(decodeEnvelope(t, w).Data))
 
-	wholeRouter(t, h, `{"rows":[]}`, nil)
+	wholeRouter(t, h, `{"total":0,"rows":[]}`, nil)
 	w = readDeviceReservation(h, "1")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.JSONEq(t, `{"configured":true,"blocked":"","reservation":null,
@@ -94,7 +94,7 @@ func TestDeviceReservationAnswers(t *testing.T) {
 		"hostname_unusable":false,"device_address":"192.0.2.10","range_start":"192.0.2.10",
 		"range_end":"192.0.2.50"}`, string(decodeEnvelope(t, w).Data))
 
-	wholeRouter(t, h, `{"rows":[{"subnet":"net-1","hw_address":"02:00:00:00:00:01","ip_address":"192.0.2.30",
+	wholeRouter(t, h, `{"total":1,"rows":[{"subnet":"net-1","hw_address":"02:00:00:00:00:01","ip_address":"192.0.2.30",
 		"hostname":"lamp","description":"by hand"}]}`, nil)
 	w = readDeviceReservation(h, "1")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -121,7 +121,7 @@ func TestDeviceReservationHoldsNoGateWhileTheRouterIsRead(t *testing.T) {
 	h, _ := captureHandler(t)
 	addReservationDevices(t, h)
 	var held error
-	wholeRouter(t, h, `{"rows":[]}`, func() {
+	wholeRouter(t, h, `{"total":0,"rows":[]}`, func() {
 		soon, end := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer end()
 		open, err := h.gate.Close(soon)
@@ -146,7 +146,7 @@ func TestDeviceReservationHoldsNoGateWhileTheRouterIsRead(t *testing.T) {
 func TestDeviceReservationOfARouterThatCannotBeRead(t *testing.T) {
 	h, logs := captureHandler(t)
 	addReservationDevices(t, h)
-	stand := wholeRouter(t, h, `{"rows":[]}`, nil)
+	stand := wholeRouter(t, h, `{"total":0,"rows":[]}`, nil)
 	stand.Close()
 
 	w := readDeviceReservation(h, "1")

@@ -162,11 +162,10 @@ type subnetRow struct {
 
 type reservationRow struct {
 	// Subnet is the id of the subnet.
-	Subnet      string `json:"subnet"`
-	MAC         string `json:"hw_address"`
-	IP          string `json:"ip_address"`
-	Hostname    string `json:"hostname"`
-	Description string `json:"description"`
+	Subnet   string `json:"subnet"`
+	MAC      string `json:"hw_address"`
+	IP       string `json:"ip_address"`
+	Hostname string `json:"hostname"`
 }
 
 // reservationRows returns the rows of the reservation list that can be read. A list with rows of which

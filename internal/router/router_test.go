@@ -35,8 +35,8 @@ const (
 	subnetPath      = "/api/kea/dhcpv4/search_subnet"
 	reservationPath = "/api/kea/dhcpv4/search_reservation"
 
-	oneSubnet = `{"rows":[{"uuid":"s1","subnet":"192.0.2.0/24","pools":"192.0.2.100-192.0.2.149\n192.0.2.200/30"}]}`
-	noRows    = `{"rows":[]}`
+	oneSubnet = `{"total":1,"rows":[{"uuid":"s1","subnet":"192.0.2.0/24","pools":"192.0.2.100-192.0.2.149\n192.0.2.200/30"}]}`
+	noRows    = `{"total":0,"rows":[]}`
 )
 
 // authority is a certificate authority made for one test.
