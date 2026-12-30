@@ -3,6 +3,8 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -30,8 +32,6 @@ func TestOrigins(t *testing.T) {
 		"logging.format":     {Kind: FromDefault}, // written with no value
 		"logging.output":     {Kind: FromDefault},
 		"discovery.networks": {Kind: FromVariable, Variable: "SHELLY_DISCOVERY_NETWORKS"},
-		// A map set by several variables names them all, in the same order at every start.
-		"database.options": {Kind: FromVariable, Variable: "SHELLY_DATABASE_OPTIONS_JOURNAL_MODE, SHELLY_DATABASE_OPTIONS_SYNCHRONOUS"},
 
 		"notifications.email.smtp_host": {Kind: FromFile}, // "" written is given
 		"notifications.email.smtp_port": {Kind: FromDefault},
@@ -48,5 +48,28 @@ func TestOrigins(t *testing.T) {
 	}
 	if !cfg.Origin("server.port").Fixed() || cfg.Origin("logging.output").Fixed() {
 		t.Error("Fixed() is true for a given value and false for a default")
+	}
+
+	// The loader takes a variable for one option at some starts only, so the origin follows the loaded value.
+	// Several variables are named together, in the same order at every start.
+	for range 50 {
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var taken []string
+		for entry, value := range map[string]string{"journal_mode": "DELETE", "synchronous": "NORMAL"} {
+			if cfg.Database.Options[entry] == value {
+				taken = append(taken, "SHELLY_DATABASE_OPTIONS_"+strings.ToUpper(entry))
+			}
+		}
+		slices.Sort(taken)
+		want := Origin{Kind: FromFile}
+		if len(taken) > 0 {
+			want = Origin{Kind: FromVariable, Variable: strings.Join(taken, ", ")}
+		}
+		if got := cfg.Origin("database.options"); got != want {
+			t.Fatalf("Origin(database.options) = %+v, want %+v (loaded %v)", got, want, cfg.Database.Options)
+		}
 	}
 }

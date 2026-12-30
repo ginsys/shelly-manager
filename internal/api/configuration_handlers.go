@@ -121,6 +121,10 @@ func usedValue(cfg *config.Config, name string) any {
 	switch name {
 	case "database.provider":
 		return database.Provider
+	case "database.path":
+		if cfg.Database.DSN == "" && cfg.Database.Path == "" {
+			return database.DSN // the server's own file
+		}
 	case "database.max_open_conns":
 		return database.MaxOpenConns
 	case "database.max_idle_conns":
@@ -181,7 +185,9 @@ func shownValue(cfg *config.Config, name string, used any) string {
 	case "security.trusted_proxies":
 		return valueText(each(cfg.Security.TrustedProxies, func(entry string) string {
 			if security.InvalidTrustedProxies([]string{entry}) == nil {
-				return strings.TrimSpace(entry)
+				// The middleware drops the zone of an IPv6 address, which can hold any text.
+				address, _, _ := strings.Cut(strings.TrimSpace(entry), "%")
+				return address
 			}
 			return notShown
 		}))

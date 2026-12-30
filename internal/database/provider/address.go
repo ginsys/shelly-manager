@@ -16,7 +16,12 @@ import (
 func (c DatabaseConfig) Address() (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(c.Provider)) {
 	case "sqlite", "sqlite3":
-		return c.Target(), true
+		// The text of another database, left without its provider, opens here as a file name, login and all.
+		path := c.Target()
+		if strings.Contains(c.DSN, "@") || strings.Contains(path, "=") {
+			return "", false
+		}
+		return path, true
 	case "postgresql", "postgres":
 		parsed, err := pgx.ParseConfig(c.DSN)
 		if err != nil {
@@ -34,7 +39,10 @@ func (c DatabaseConfig) Address() (string, bool) {
 		if err != nil {
 			return "", false
 		}
-		if host, port, err := net.SplitHostPort(parsed.Addr); err == nil && parsed.Net != "unix" {
+		if parsed.Net == "unix" {
+			parsed.Addr = "/" // whatever the socket's path, address names none
+		}
+		if host, port, err := net.SplitHostPort(parsed.Addr); err == nil {
 			return address(host, port, parsed.DBName), true
 		}
 		return address(parsed.Addr, "", parsed.DBName), true
