@@ -68,7 +68,8 @@ The list shows this once the reservations are read; the line with the `✓` then
 | No mark and no line under the value | The router holds nothing for this value. |
 
 Until the first read is done, and where the reservations cannot be read, the list marks nothing. A failed read is said
-once, above the table. After a refresh, the marks of the read before stay until the router has answered.
+once, above the table. While the list reads the reservations again, it keeps the
+marks of the read before.
 
 The line on the page of a device shows one of these:
 
@@ -81,7 +82,7 @@ The line on the page of a device shows one of these:
 | The router does not answer | The server got no answer from the router. |
 | Could not read the router. See Test under Admin. | The server reached the router and could not read the reservations. Test and the server's log say more. |
 
-Where the server gives no answer about the reservations, the page of a device has no such line, and the list says
+Where the read fails without an error of the router, the page of a device has no such line, and the list says
 **Could not read the reservations.** above the table.
 
 ## Reserving an address
