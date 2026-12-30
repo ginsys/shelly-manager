@@ -140,10 +140,10 @@ database:
 	}
 }
 
-// The drift scheduler contacts devices on a timer, so it is off unless an operator turns it on,
-// in the file or through the environment (a key is read from the environment only if a default
-// registers it).
-func TestLoad_DriftSchedulerIsOffUnlessTurnedOn(t *testing.T) {
+// The switch of the check is on the Admin page, so a server with nothing set lets the page decide;
+// false, in the file or through the environment, keeps the check off (a key is read from the
+// environment only if a default registers it).
+func TestLoad_DriftSchedulerIsOnUnlessTurnedOff(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "drift.yaml")
 	if err := os.WriteFile(configPath, []byte("server:\n  port: 8080\n"), 0644); err != nil {
 		t.Fatalf("Failed to write config file: %v", err)
@@ -153,17 +153,17 @@ func TestLoad_DriftSchedulerIsOffUnlessTurnedOn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.Drift.SchedulerEnabled {
-		t.Error("drift.scheduler_enabled must default to false")
+	if !cfg.Drift.SchedulerEnabled {
+		t.Error("drift.scheduler_enabled must default to true")
 	}
 
-	t.Setenv("SHELLY_DRIFT_SCHEDULER_ENABLED", "true")
+	t.Setenv("SHELLY_DRIFT_SCHEDULER_ENABLED", "false")
 	cfg, err = Load(configPath)
 	if err != nil {
 		t.Fatalf("Load with env: %v", err)
 	}
-	if !cfg.Drift.SchedulerEnabled {
-		t.Error("SHELLY_DRIFT_SCHEDULER_ENABLED=true did not turn the scheduler on")
+	if cfg.Drift.SchedulerEnabled {
+		t.Error("SHELLY_DRIFT_SCHEDULER_ENABLED=false did not turn the scheduler off")
 	}
 }
 

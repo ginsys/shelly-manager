@@ -39,6 +39,7 @@
       aria-live="polite"
     >{{ message }}</p>
     </template>
+    <ScheduledCheckCard />
     <RouterCard />
     <ConfigurationCard :reload="rotations" />
   </main>
@@ -49,6 +50,7 @@ import { computed, ref } from 'vue'
 import { rotateAdminKey } from '@/api/admin'
 import { noAdminKey } from '@/api/serverAuth'
 import { errorEnvelopeDetails, errorEnvelopeMessage } from '@/api/errorBody'
+import ScheduledCheckCard from '../components/ScheduledCheckCard.vue'
 import RouterCard from '../components/RouterCard.vue'
 import ConfigurationCard from '../components/ConfigurationCard.vue'
 

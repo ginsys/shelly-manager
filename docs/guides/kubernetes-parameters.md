@@ -83,7 +83,7 @@ settings:
     level: info      # debug, info, warn, error
     format: text     # text, json
   drift:
-    scheduler_enabled: true
+    scheduler_enabled: false   # never check automatically, whatever the Admin page says
   notifications:
     email:
       smtp_host: mail.example.org

@@ -69,12 +69,8 @@ export const routes: RouteRecordRaw[] = [
   },
 
   // Drift Detection
-  {
-    path: '/drift/schedules',
-    name: 'drift-schedules',
-    component: () => import('../pages/DriftSchedulesPage.vue'),
-    meta: { title: 'Drift Detection Schedules', category: 'drift' }
-  },
+  // The former Schedules page: the one check is set on the Admin page.
+  { path: '/drift/schedules', redirect: '/admin' },
   {
     path: '/drift/reports',
     name: 'drift-reports',

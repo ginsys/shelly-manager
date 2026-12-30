@@ -407,7 +407,9 @@ func TestCopyToSQLite_KeepsTimesInUTC(t *testing.T) {
 			} {
 				table, name, _ := strings.Cut(column, ".")
 				var stored string
-				require.NoError(t, copied.GetDB().Raw("SELECT CAST("+name+" AS TEXT) FROM "+table).Scan(&stored).Error)
+				// The row of the scheduled check, which every database has, holds no time yet.
+				require.NoError(t, copied.GetDB().Raw(
+					"SELECT CAST("+name+" AS TEXT) FROM "+table+" WHERE "+name+" IS NOT NULL").Scan(&stored).Error)
 				assert.Contains(t, stored, "05:06:07.123+00:00", column)
 			}
 		})

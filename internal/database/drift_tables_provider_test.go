@@ -128,8 +128,10 @@ func TestDriftTablesMigrationProviders(t *testing.T) {
 				"sqlite": driftSchedulesLegacySQLite, "postgresql": driftSchedulesLegacyPostgres, "mysql": driftSchedulesLegacyMySQL,
 			}[spec.name]
 			require.NoError(t, raw.Exec(schedulesDDL).Error)
-			require.NoError(t, raw.Exec(
-				"INSERT INTO drift_detection_schedules (name, cron_spec) VALUES (?, ?)", "legacy", "*/5 * * * *").Error)
+			for _, name := range []string{"legacy", "second"} {
+				require.NoError(t, raw.Exec(
+					"INSERT INTO drift_detection_schedules (name, cron_spec) VALUES (?, ?)", name, "*/5 * * * *").Error)
+			}
 
 			check := func(t *testing.T, manager *Manager) {
 				t.Helper()
@@ -148,10 +150,18 @@ func TestDriftTablesMigrationProviders(t *testing.T) {
 
 				assert.Equal(t, spec.wantType, spec.columnType(t, db), "type of drift_detection_runs.results")
 
-				var legacy configuration.DriftDetectionSchedule
-				require.NoError(t, db.Where("name = ?", "legacy").First(&legacy).Error, "a schedule of the previous release")
-				assert.Zero(t, legacy.Revision, "the added column starts at 0 on a row that was there")
-				assert.True(t, legacy.Enabled)
+				var second configuration.DriftDetectionSchedule
+				require.NoError(t, db.Where("name = ?", "second").First(&second).Error, "a schedule of the previous release")
+				assert.Zero(t, second.Revision, "the added column starts at 0 on a row that was there")
+				assert.True(t, second.Enabled)
+				assert.False(t, second.TheCheck)
+
+				// The oldest one that is on became the check; it never ran, so it is off.
+				var chosen configuration.DriftDetectionSchedule
+				require.NoError(t, db.Where("name = ?", "legacy").First(&chosen).Error)
+				assert.True(t, chosen.TheCheck)
+				assert.False(t, chosen.Enabled)
+				assert.EqualValues(t, 1, chosen.Revision)
 			}
 
 			manager := startProviderManager(t, fixture)

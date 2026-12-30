@@ -318,49 +318,24 @@ The call is not atomic: device 3 can be applied while device 4 is refused, and n
 
 ---
 
-### 8. Drift Detection Schedules (9 endpoints)
+### 8. Scheduled Check (4 endpoints)
 
-> **Scheduler off by default (#279):** a stored schedule runs on its five-field
-> `cron_spec` only when the scheduler is on (`drift.scheduler_enabled`,
-> `SHELLY_DRIFT_SCHEDULER_ENABLED=true`). With it off, create, update, toggle and
-> delete still work and nothing runs. A run only reads devices and stores what it read, stops starting
-> devices after 10 minutes, and its result is kept in the run history (the newest
-> 100 runs per schedule). `GET /api/v1/config/drift-scheduler` answers
-> `{"enabled": true|false}` for the server that answers it, so with several
-> replicas configured differently the answers differ too.
+The server checks all devices automatically as one scheduled check, on a five-field `cron_spec` in the server's time zone.
+`drift.scheduler_enabled: false` (`SHELLY_DRIFT_SCHEDULER_ENABLED=false`) keeps it off: the answer then has
+`allowed: false`, and switching it on is `409`. That is the setting of the server that answers, so replicas configured
+differently answer differently. A check only reads devices and stores what it read, stops starting devices after 10
+minutes, and its result is kept (the newest 100 runs).
 
-A body is `{"name", "description", "cron_spec", "enabled", "device_ids", "device_filter"}`
-with `name` and `cron_spec` required. `cron_spec` is exactly five fields, in the
-server's time zone: a sixth field, a descriptor such as `@hourly`, a `TZ=` prefix
-and a spec that never fires are `400`. A schedule checks `device_ids` (each must
-exist), or the devices `device_filter` (`{"type", "status"}`) selects, or every
-device when it has neither; both at once is `400`, and an unknown key in the body
-is `400`. `enabled` defaults to true on create and stays as it is on update. A
-schedule saved by an older release with a six-field spec fails its first run once
-and is disabled; it cannot be enabled again until an update gives it a valid
-spec. `run_count` counts the ticks the scheduler claimed, runs and skipped ticks
-alike. Deleting a schedule also deletes its device list and its runs.
-
-Every schedule answer carries a `revision`. It moves when a user updates or toggles
-the schedule, and when the scheduler disables it after a failure; a scheduler run
-does not move it. An update (`PUT`) takes the `revision` the caller read in its body
-and writes only if it is still the stored one. Another revision is `409` with the
-current schedule in `error.details`, and nothing is written, so an old copy of a
-schedule can never put its fields back. A body without `revision` is `400`. Create
-has no `revision`, and sending one there is `400` as an unknown key. A toggle needs
-no revision: it flips the stored flag.
+`GET` answers `{"enabled", "cron_spec", "allowed", "last_run", "next_run", "time_zone"}`. `PUT` takes `enabled`,
+`cron_spec` or both; what is left out stays. A sixth field, a descriptor such as `@hourly`, a `TZ=` prefix, a time
+that never comes and an unknown key are `400`.
 
 | Method | Endpoint | Description | Status |
 |--------|----------|-------------|--------|
-| GET | `/api/v1/config/drift-schedules` | List drift schedules | ✅ Functional |
-| POST | `/api/v1/config/drift-schedules` | Create schedule | ✅ Functional |
-| GET | `/api/v1/config/drift-schedules/{id}` | Get schedule | ✅ Functional |
-| PUT | `/api/v1/config/drift-schedules/{id}` | Update schedule | ✅ Functional |
-| DELETE | `/api/v1/config/drift-schedules/{id}` | Delete schedule | ✅ Functional |
-| POST | `/api/v1/config/drift-schedules/{id}/toggle` | Enable/disable schedule | ✅ Functional |
-| GET | `/api/v1/config/drift-schedules/{id}/runs?limit=N` | Run history, newest first, each with `counts` of what it found (`limit` 1 to 100, default 20; 400 on any other value, 404 for an unknown schedule, `[]` before the first run; `duration` is integer nanoseconds) | ✅ Functional |
-| GET | `/api/v1/config/drift-schedules/{id}/runs/{runId}` | What one run found: `devices` that drifted, `unchecked` devices with a `reason`, and `schemas` | ✅ Functional |
-| GET | `/api/v1/config/drift-scheduler` | Whether this server runs the scheduler (`{"enabled": bool}`) | ✅ Functional |
+| GET | `/api/v1/config/drift-check` | Read the scheduled check | ✅ Functional |
+| PUT | `/api/v1/config/drift-check` | Switch it on or off, set its time | ✅ Functional |
+| GET | `/api/v1/config/drift-check/runs?limit=N` | The recent checks, newest first, each with `counts` of what it found (`limit` 1 to 100, default 20; 400 on any other value, `[]` before the first run; `duration` is integer nanoseconds) | ✅ Functional |
+| GET | `/api/v1/config/drift-check/runs/{runId}` | What one check found: `devices` that drifted, `unchecked` devices with a `reason`, and `schemas` | ✅ Functional |
 
 ---
 
@@ -736,7 +711,7 @@ several path patterns match, the longest wins.
 - Header: `Authorization: Bearer {api_key}`
 - Header: `X-API-Key: {api_key}`
 
-**Admin key.** If the server has an admin key configured, these configuration routes need it and return 401 `UNAUTHORIZED` without it: every route under `/api/v1/devices/{id}/config` (the stored, live, typed, import, drift, history, apply-template, capability and apply routes), `/api/v1/devices/{id}/overrides/new`, `/api/v1/devices/{id}/desired-config` and `/api/v1/devices/{id}/drift-report`. The typed conversion and validation routes (`/api/v1/config/validate-typed`, `convert-to-typed`, `convert-to-raw`, `bulk-validate`, `common-settings`) and the drift schedule and drift report routes under `/api/v1/config` need it too, as do the bulk import, drift and download routes, which check it in their handlers. The template routes under `/api/v1/config/templates/new`, the template assignment routes, `GET /api/v1/config/template-fit` and `GET /api/v1/config/schema` need it too. If no admin key is configured, the routes are open. The web UI sends the key it holds on every call. `GET /api/v1/devices/{id}/capabilities` needs it too.
+**Admin key.** If the server has an admin key configured, these configuration routes need it and return 401 `UNAUTHORIZED` without it: every route under `/api/v1/devices/{id}/config` (the stored, live, typed, import, drift, history, apply-template, capability and apply routes), `/api/v1/devices/{id}/overrides/new`, `/api/v1/devices/{id}/desired-config` and `/api/v1/devices/{id}/drift-report`. The typed conversion and validation routes (`/api/v1/config/validate-typed`, `convert-to-typed`, `convert-to-raw`, `bulk-validate`, `common-settings`) and the scheduled check and drift report routes under `/api/v1/config` need it too, as do the bulk import, drift and download routes, which check it in their handlers. The template routes under `/api/v1/config/templates/new`, the template assignment routes, `GET /api/v1/config/template-fit` and `GET /api/v1/config/schema` need it too. If no admin key is configured, the routes are open. The web UI sends the key it holds on every call. `GET /api/v1/devices/{id}/capabilities` needs it too.
 
 ---
 
@@ -763,7 +738,7 @@ several path patterns match, the longest wins.
 
 ## Summary Statistics
 
-- **Total Endpoints**: 112+
+- **Total Endpoints**: 107+
 - **Handler Modules**: 6 main files
 - **HTTP Methods**: GET, POST, PUT, DELETE, OPTIONS
 - **API Version**: v1 (single version)

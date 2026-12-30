@@ -12,6 +12,8 @@ import { readDeviceSettings } from '@/api/deviceConfig'
 import type { ConfigSchema } from '@/api/typedConfig'
 
 vi.mock('@/api/devices', () => ({ getDeviceDifferences: vi.fn() }))
+// The line about the scheduled check has its own tests; here it stays unread.
+vi.mock('@/api/drift', () => ({ getDriftCheck: vi.fn(() => new Promise(() => {})) }))
 vi.mock('@/api/configNew', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/configNew')>()),
   applyDeviceConfigNew: vi.fn(),

@@ -330,15 +330,16 @@ type DriftResult struct {
 	Channels map[string]DriftChannel `json:"channels,omitempty"`
 }
 
-// DriftDetectionSchedule represents an automated drift detection schedule
+// DriftDetectionSchedule is a stored schedule. One row is the check of all devices (TheCheck); the
+// others are from before there was one check, and nothing runs or shows them.
 type DriftDetectionSchedule struct {
 	ID           uint            `json:"id" gorm:"primaryKey"`
+	TheCheck     bool            `json:"-" gorm:"not null;default:false"`
 	Name         string          `json:"name" gorm:"not null"`
 	Description  string          `json:"description"`
 	Enabled      bool            `json:"enabled" gorm:"default:true"`
 	CronSpec     string          `json:"cron_spec" gorm:"not null"`                         // Cron expression (e.g., "0 */6 * * *" for every 6 hours)
-	DeviceIDs    []uint          `json:"device_ids" gorm:"-"`                               // Device IDs to check (empty = all devices)
-	DeviceFilter json.RawMessage `json:"device_filter" gorm:"type:text;serializer:rawtext"` // JSON filter criteria
+	DeviceFilter json.RawMessage `json:"device_filter" gorm:"type:text;serializer:rawtext"` // not read; kept with the old rows
 	LastRun      *time.Time      `json:"last_run"`
 	NextRun      *time.Time      `json:"next_run"`
 	RunCount     int             `json:"run_count" gorm:"default:0"`
@@ -356,19 +357,11 @@ const (
 	DriftRunInterrupted = "interrupted" // still running after the run timeout; its process may have ended
 )
 
-// DriftScheduleDevice is one device a schedule checks. A schedule with no rows here and no
-// device_filter checks every device. There is no foreign key: a device deleted later drops out of
-// the run, where a cascade would shrink the list unseen.
+// DriftScheduleDevice is one device of a schedule's stored list. Nothing reads the lists now; the
+// rows are kept with the old schedules.
 type DriftScheduleDevice struct {
 	ScheduleID uint `json:"schedule_id" gorm:"primaryKey;autoIncrement:false"`
 	DeviceID   uint `json:"device_id" gorm:"primaryKey;autoIncrement:false"`
-}
-
-// DriftDeviceFilter selects the devices of a schedule by columns of the devices table. It is the
-// value of DriftDetectionSchedule.DeviceFilter; an unknown key is refused, never read as "all".
-type DriftDeviceFilter struct {
-	Type   string `json:"type,omitempty"`
-	Status string `json:"status,omitempty"`
 }
 
 // DriftDetectionRun represents a single execution of a drift detection schedule

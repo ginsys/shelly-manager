@@ -3,7 +3,6 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createTestingPinia } from '@pinia/testing'
 import { h } from 'vue'
 import DriftReportsPage from '../DriftReportsPage.vue'
-import DriftSchedulesPage from '../DriftSchedulesPage.vue'
 import { useDriftStore } from '@/stores/drift'
 
 // ginsys/shelly-manager#614 and #701: a failed drift action shows the error text, once, and opens no
@@ -11,6 +10,7 @@ import { useDriftStore } from '@/stores/drift'
 // failure of its own action where the user acted, and keeps its rows.
 
 vi.mock('@/api/devices', () => ({ listDevices: vi.fn(async () => ({ items: [] })) }))
+vi.mock('@/components/drift/RecentChecks.vue', () => ({ default: { render: () => null } }))
 
 const RouterLinkStub = { props: ['to'], render(this: any) { return h('a', this.$slots.default?.()) } }
 
@@ -24,12 +24,6 @@ const trend = {
   first_seen: '2026-11-01T00:00:00Z',
   last_seen: '2026-11-02T00:00:00Z',
   resolved: false,
-}
-
-const schedule = {
-  id: 1, name: 'Nightly drift', description: '', enabled: true, cron_spec: '0 0 * * *',
-  device_ids: [1], device_filter: {}, last_run: null, next_run: null, run_count: 0, revision: 0,
-  created_at: '2026-07-01T00:00:00Z', updated_at: '2026-07-01T00:00:00Z',
 }
 
 // The shared test setup answers document.createElement('a') with a plain object, which Vue cannot render.
@@ -93,22 +87,5 @@ describe('DriftReportsPage resolve failure', () => {
     await flushPromises()
     await wrapper.find('.btn-small').trigger('click')
     expect(wrapper.find('[data-testid="drift-resolve-error"]').exists()).toBe(false)
-  })
-})
-
-describe('DriftSchedulesPage delete failure', () => {
-  it('shows the failure once above the list, keeps the rows and raises no alert', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const { wrapper, store } = mountWith(DriftSchedulesPage, { schedules: [schedule], loading: false, error: null })
-    vi.mocked(store.remove).mockRejectedValue(new Error('Failed to delete drift schedule'))
-    await flushPromises()
-    await wrapper.find('button.btn-icon.danger').trigger('click')
-    await flushPromises()
-    expect(alertSpy).not.toHaveBeenCalled()
-    expect(wrapper.text().split('Failed to delete drift schedule').length - 1).toBe(1)
-    expect(wrapper.find('[data-testid="schedule-action-error"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('Nightly drift')
-    expect(store.error).toBeNull()
-    confirmSpy.mockRestore()
   })
 })

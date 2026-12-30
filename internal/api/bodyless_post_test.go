@@ -47,7 +47,6 @@ func TestBodylessPostsPassTheValidationChain(t *testing.T) {
 		{"POST", "/api/v1/metrics/disable", http.StatusOK},
 		{"POST", "/api/v1/metrics/collect", http.StatusOK},
 		{"POST", "/api/v1/notifications/channels/999/test", 0},
-		{"POST", "/api/v1/config/drift-schedules/999/toggle", 0},
 	}
 	for _, r := range routes {
 		t.Run(r.method+" "+r.path, func(t *testing.T) {

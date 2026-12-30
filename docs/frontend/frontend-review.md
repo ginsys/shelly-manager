@@ -126,15 +126,15 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 | Route | Page | Linked from |
 |-------|------|-------------|
 | `/` | Devices | top bar, Device page |
-| `/devices/differences` | Settings that differ (the drifted devices and those not sent, each with the settings that differ in its last reading; ticked devices get their saved settings sent, one after another) | top bar (Drift), Devices, Past checks, Drift trends, Drift schedules |
+| `/devices/differences` | Settings that differ (the drifted devices and those not sent, each with the settings that differ in its last reading; ticked devices get their saved settings sent, one after another) | top bar (Drift), Devices, Past checks, Drift trends |
 | `/devices/:id` | Device page, Overview tab (facts, name, live state, differences, login, control) | Devices, Past checks, Task details |
 | `/devices/:id/settings` | Device page, Settings tab (templates in use, settings table, overrides, apply, last reading of the device and create template from it) | the tabs of the device page |
 | `/devices/:id/history` | Device page, History tab (what was set here with rollback, what the device had) | the tabs of the device page |
 | `/templates` | Configuration templates | top bar, Template detail |
 | `/templates/common-settings` | Common settings (compare the imports of several devices, save what they share as a template) | Templates |
 | `/templates/:id` | Template detail | Templates |
-| `/drift/schedules` | Drift schedules (create, edit, enable or disable, delete, recent runs; see section 5) | Settings that differ |
-| `/drift/reports` | Past checks (the recorded drift items, with Resolve) | Settings that differ |
+| `/drift/schedules` | Redirects to Admin settings (the former Schedules page) | old links |
+| `/drift/reports` | Past checks (the recent scheduled checks and the recorded drift items, with Resolve) | Settings that differ |
 | `/drift/trends` | Drift trends | Settings that differ |
 | `/export/backup` | Backup management | top bar (Export & Import) |
 | `/export/history` | Export history | top bar (Export & Import) |
@@ -144,7 +144,7 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 | `/plugins` | Redirects to Backup management (the former Plugins page) | old links |
 | `/export/gitops` | Redirects to Backup management (the former GitOps export page) | old links |
 | `/dashboard` | Metrics dashboard | top bar |
-| `/admin` | Admin settings (admin key rotation, router test, configuration) | top bar |
+| `/admin` | Admin settings (admin key rotation, scheduled check, router test, configuration) | top bar |
 | `/notifications/channels` | Notification channels | top bar (Notifications), Channel detail |
 | `/notifications/channels/:id` | Channel detail | Channels |
 | `/notifications/rules` | Notification rules | top bar (Notifications) |
@@ -160,7 +160,7 @@ Any other path falls through to the Devices page.
 
 None. A page is reachable when a chain of links leads to it from the top bar. The top bar links
 Devices, Templates, Drift, Metrics and Admin, and has three menus: Notifications (channels, rules, history), Provisioning (dashboard, tasks, agents) and
-Export & Import (backup, export history, import history). The three drift pages are linked from
+Export & Import (backup, export history, import history). The two other drift pages are linked from
 Settings that differ. Every other route (the `:id` detail pages) is linked from its list page, and the
 tabs of the device page from that page. This was fixed by
 ginsys/shelly-manager#645 (ginsys/shelly-manager#641); a mocked end-to-end spec
@@ -212,29 +212,12 @@ page imports still counts. The Playwright spec is what proves the links are rend
   show the ticked check above the last check of all devices. A device whose `check_failed` says `no_answer` reads
   "no answer" in the Status column until it is seen again (`utils/deviceStatus.ts`).
 
-- **Drift schedules run only when the scheduler is on, and the page now says whether it is.** The
-  scheduler is off by default (`drift.scheduler_enabled`). The create, update, toggle and run-list
-  routes work (ginsys/shelly-manager#279). The page reads `GET /api/v1/config/drift-scheduler` and,
-  with the scheduler off, shows a banner and the badge "Scheduler off" on an enabled schedule; a
-  disabled schedule reads "Disabled", and a failed read of the state shows its own banner and never
-  claims the scheduler is off. The state is that of the one server that answers, so replicas
-  configured differently differ. The page also creates and edits a schedule (a form with a cron
-  preset or a custom spec, and one of three device choices: all devices, chosen devices, or a type
-  and status filter), enables or disables it, deletes it, and lists its recent runs when a card is
-  opened (started, status, duration, error; newest first). The form sends at most one of the device
-  list and the filter (neither for all devices), and waits with Save until a chosen list or a filter has something in it.
-  Only a new schedule has an Enabled box: an edit sends no `enabled`, so a save never undoes the card's Enable or Disable. The
-  server checks the cron spec, the devices and the filter, and its refusal is shown as written.
-  Saving can skip a run that is already due, and a changed schedule restarts its timer. The list
-  route answers every schedule at once with no paging, so the page has no pager. Not in the UI: a
-  view of one run's results (the server has no route for it).
+- **The scheduled check is set on the Admin page** (ginsys/shelly-manager#1206, `components/ScheduledCheckCard.vue`):
+  one switch and how often. Its recent runs and what each found stand on Past checks
+  (`components/drift/RecentChecks.vue`), and Settings that differ says when the devices are checked. The server's
+  `drift.scheduler_enabled: false` locks the card.
 
-  ![Drift schedules with the scheduler off](images/drift-schedules-scheduler-off.png)
-  ![Drift schedules with the scheduler on](images/drift-schedules-scheduler-on.png)
-  ![Drift schedules when the scheduler state could not be read](images/drift-schedules-status-unreadable.png)
-  ![New drift schedule, filtering by type and status](images/drift-schedule-form.png)
-  ![New drift schedule with chosen devices and nothing chosen: Save waits](images/drift-schedule-form-chosen.png)
-  ![A schedule card with its recent runs open](images/drift-schedules-recent-runs.png)
+  ![The scheduled check on the Admin page](images/scheduled-check.png)
 
 - **Rolling the desired configuration back** (ginsys/shelly-manager#775). The "What was set here"
   card on the History tab of the device page (`components/config/DesiredRollbackCard.vue`) lists the versions that

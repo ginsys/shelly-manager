@@ -69,10 +69,11 @@ func (fx *schedFixture) newScheduler() *Scheduler {
 	return s
 }
 
-// add stores an enabled schedule due at next (nil: never armed) with the given device list.
+// add stores an enabled check due at next (nil: never armed), with the device list and filter that a
+// row from before there was one check can hold.
 func (fx *schedFixture) add(spec string, next *time.Time, filter string, ids ...uint) uint {
 	fx.t.Helper()
-	sc := DriftDetectionSchedule{Name: "nightly", CronSpec: spec, NextRun: next}
+	sc := DriftDetectionSchedule{Name: "nightly", CronSpec: spec, NextRun: next, TheCheck: true}
 	require.NoError(fx.t, fx.db.Create(&sc).Error)
 	if filter != "" { // raw SQL: a case stores text that is not valid JSON, which a write refuses
 		require.NoError(fx.t, fx.db.Exec("UPDATE drift_detection_schedules SET device_filter = ? WHERE id = ?", filter, sc.ID).Error)
@@ -163,7 +164,7 @@ func TestSchedulerTick_ArmsThenRunsWhenDue(t *testing.T) {
 	require.Len(t, runs, 1)
 	assert.Equal(t, DriftRunCompleted, runs[0].Status)
 	assert.NotNil(t, runs[0].CompletedAt)
-	assert.Equal(t, []uint{1}, resultIDs(t, runs[0]))
+	assert.Equal(t, []uint{1, 2, 3}, resultIDs(t, runs[0]))
 	sc = fx.schedule(id)
 	assert.True(t, sc.NextRun.Equal(at(5*time.Minute)), "next run %s", sc.NextRun)
 	require.NotNil(t, sc.LastRun)
@@ -198,55 +199,6 @@ func TestSchedulerTick_ALongGapRunsOnceNotOncePerMissedTick(t *testing.T) {
 
 	assert.Len(t, fx.runs(id), 1)
 	assert.True(t, fx.schedule(id).NextRun.Equal(at(time.Hour+5*time.Minute)))
-}
-
-func TestSchedulerTick_SelectsExactlyTheConfiguredDevices(t *testing.T) {
-	cases := []struct {
-		name   string
-		filter string
-		ids    []uint
-		want   []uint
-		status string
-		errHas string
-	}{
-		{name: "neither list nor filter: every device", want: []uint{1, 2, 3}},
-		{name: "a stored list", ids: []uint{1, 3}, want: []uint{1, 3}},
-		{name: "a filter on type", filter: `{"type":"SHSW-1"}`, want: []uint{1, 3}},
-		{name: "a filter on status", filter: `{"status":"online"}`, want: []uint{1, 2}},
-		{name: "a filter on both is an AND", filter: `{"type":"SHSW-1","status":"online"}`, want: []uint{1}},
-		{name: "a filter nothing matches runs no device", filter: `{"type":"NO-SUCH"}`, want: []uint{}},
-		{name: "a list of deleted devices never widens to all", ids: []uint{90, 91}, want: []uint{}},
-		{name: "an unknown filter key fails the run and reads no device", filter: `{"device_type":"SHSW-1"}`,
-			want: []uint{}, status: DriftRunFailed, errHas: "device_type"},
-		{name: "text after the filter fails the run, it is never read as an empty filter", filter: `{} {"type":"SHSW-1"}`,
-			want: []uint{}, status: DriftRunFailed, errHas: "device filter"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			fx := newSchedFixture(t)
-			id := fx.add("*/5 * * * *", ptr(at(0)), tc.filter, tc.ids...)
-
-			fx.s.tick(context.Background(), at(10*time.Second))
-
-			runs := fx.runs(id)
-			require.Len(t, runs, 1)
-			wantStatus := tc.status
-			if wantStatus == "" {
-				wantStatus = DriftRunCompleted
-			}
-			assert.Equal(t, wantStatus, runs[0].Status, runs[0].Error)
-			assert.Contains(t, runs[0].Error, tc.errHas)
-			assert.Equal(t, append([]uint{}, tc.want...), append([]uint{}, fx.asked...), "devices contacted")
-			if wantStatus == DriftRunCompleted && len(tc.ids) == 0 {
-				assert.Equal(t, tc.want, resultIDs(t, runs[0]))
-			}
-			if tc.name == "a list of deleted devices never widens to all" {
-				for _, id := range resultIDs(t, runs[0]) {
-					assert.NotContains(t, []uint{1, 2, 3}, id)
-				}
-			}
-		})
-	}
 }
 
 // A run only reads: the fake device answers GetInfo and GetConfig and nothing else, and a device
@@ -458,31 +410,6 @@ func TestSchedulerTick_ATickThatCannotRecordItsRunIsNotClaimed(t *testing.T) {
 	sc := fx.schedule(id)
 	assert.Zero(t, sc.RunCount, "the claim committed without its run row")
 	assert.True(t, sc.NextRun.Equal(at(0)), "next_run moved without a run row: %s", sc.NextRun)
-}
-
-// A schedule that waits behind a long run starts later than the poll that found it due: its run
-// row says when it really started, or another replica would take the row for a dead run.
-func TestSchedulerTick_ALaterScheduleRecordsWhenItReallyStarted(t *testing.T) {
-	fx := newSchedFixture(t)
-	first := fx.add("*/5 * * * *", ptr(at(0)), "", 1)
-	second := fx.add("*/5 * * * *", ptr(at(0)), "", 2)
-	// The clock reads 10:00:10 at the start of the poll and 9 min 400 ms later for each schedule.
-	reads := 0
-	fx.s.now = func() time.Time {
-		reads++
-		if reads == 1 {
-			return at(10 * time.Second)
-		}
-		return at(10*time.Second + 9*time.Minute + 400*time.Millisecond)
-	}
-
-	fx.s.tick(context.Background(), at(10*time.Second))
-
-	for _, id := range []uint{first, second} {
-		runs := fx.runs(id)
-		require.Len(t, runs, 1)
-		assert.True(t, runs[0].StartedAt.Equal(at(10*time.Second+9*time.Minute)), "started_at %s", runs[0].StartedAt)
-	}
 }
 
 // Time spent in the database before a schedule is handled counts too: a poll whose due-row query

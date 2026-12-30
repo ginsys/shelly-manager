@@ -251,7 +251,7 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 	walk.seed("POST", "/devices/1/config/import", "")
 	walk.seed("PUT", "/devices/1/config", fmt.Sprintf(`{"mqtt":{"pass":%q}}`, walk.password("stored-edit")))
 	walk.seed("POST", "/devices/1/drift-report", "{}")
-	walk.seed("POST", "/config/drift-schedules", `{"name":"s","cron_spec":"0 0 * * *","device_ids":[1]}`)
+	walk.seed("PUT", "/config/drift-check", `{"cron_spec":"0 0 * * *"}`)
 	// A run is written by the scheduler only. It holds a password as a difference would.
 	stored := planted + "stored-edit" + plantedEnd
 	require.NoError(t, h.DB.(*database.Manager).GetDB().Create(&configuration.DriftDetectionRun{
@@ -331,8 +331,8 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 		return paths
 	}
 	walkPaths := map[string][]string{
-		"/api/v1/config/template-fit":                      {"/api/v1/config/template-fit?template_id=1"},
-		"/api/v1/config/drift-schedules/{id}/runs/{runId}": {"/api/v1/config/drift-schedules/1/runs/1"},
+		"/api/v1/config/template-fit":             {"/api/v1/config/template-fit?template_id=1"},
+		"/api/v1/config/drift-check/runs/{runId}": {"/api/v1/config/drift-check/runs/1"},
 		exportID:                              under("/api/v1/export/", "", downloads...),
 		exportID + "/download":                under("/api/v1/export/", "/download", downloads...),
 		"/api/v1/export/backup/{id}":          under("/api/v1/export/backup/", "", export["backup"]),

@@ -104,8 +104,10 @@ func newSimFleet(t *testing.T) *simFleet {
 // run makes one run of a schedule over ids and gives its row.
 func (f *simFleet) run(ids ...uint) DriftDetectionRun {
 	f.t.Helper()
+	// The check reads every device there is: the case has these.
+	require.NoError(f.t, f.db.Exec("DELETE FROM devices WHERE id NOT IN ?", ids).Error)
 	next := at(0)
-	schedule := f.add("*/5 * * * *", &next, "", ids...)
+	schedule := f.add("*/5 * * * *", &next, "")
 	f.s.tick(context.Background(), at(0))
 	runs := f.runs(schedule)
 	require.Len(f.t, runs, 1)
@@ -183,13 +185,19 @@ func TestDriftRunResult_AnotherDeviceAndARemovedOneHaveTheirOwnCodes(t *testing.
 	fx := newSchedFixture(t)
 	fx.clients[1] = driftClient("tv-office", "02:00:00:00:00:99")
 	next := at(0)
-	id := fx.add("*/5 * * * *", &next, "", 1, 9) // 9 is no stored device
+	id := fx.add("*/5 * * * *", &next, "")
+	// The record of device 3 goes between the run's list of devices and its check.
+	clientFor := fx.s.clientFor
+	fx.s.clientFor = func(device uint) (shelly.Client, error) {
+		require.NoError(t, fx.db.Exec("DELETE FROM devices WHERE id = 3").Error)
+		return clientFor(device)
+	}
 
 	fx.s.tick(context.Background(), at(0))
 
 	results := storedResults(t, fx.runs(id)[0])
 	assert.Equal(t, "other_device", results[1]["reason"])
-	assert.Equal(t, "device_removed", results[9]["reason"])
+	assert.Equal(t, "device_removed", results[3]["reason"])
 	// The record can also go between the run's own read of it and the comparison.
 	_, err := fx.svc.DetectDriftContext(context.Background(), 9, fx.clients[1])
 	assert.Equal(t, FailureDeviceRemoved, failureReason(err, ""))
@@ -198,9 +206,16 @@ func TestDriftRunResult_AnotherDeviceAndARemovedOneHaveTheirOwnCodes(t *testing.
 func TestDriftRunResult_ADeviceWithoutAnAddressSaysSo(t *testing.T) {
 	fx := newSchedFixture(t)
 	require.NoError(t, fx.db.Exec("UPDATE devices SET ip = NULL WHERE id = 1").Error)
-	fx.s.clientFor = fx.svc.createClientForDevice // the client builder of a running server
+	// The client builder of a running server, for this device alone: the others have addresses.
+	fake := fx.s.clientFor
+	fx.s.clientFor = func(device uint) (shelly.Client, error) {
+		if device == 1 {
+			return fx.svc.createClientForDevice(device)
+		}
+		return fake(device)
+	}
 	next := at(0)
-	id := fx.add("*/5 * * * *", &next, "", 1)
+	id := fx.add("*/5 * * * *", &next, "")
 
 	fx.s.tick(context.Background(), at(0))
 

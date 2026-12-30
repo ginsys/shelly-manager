@@ -93,6 +93,10 @@ var upgradeSteps = func() []upgradeStep {
 		// needs stays 0: an older server leaves the column alone, and values are not taken while one runs.
 		{number: 17, name: "chosen for one device", run: createProvisioningSessions,
 			adds: []string{"provisioning_session_devices.choice"}},
+		// needs stays 0: an older server leaves the column alone. While one runs, it still runs every
+		// schedule that is switched on.
+		{number: 19, name: "one check of all devices", run: createDriftCheck,
+			adds: []string{"drift_detection_schedules.the_check"}},
 	}
 }
 

@@ -14,7 +14,6 @@ const ALERT_CALL = /\balert\s*\(/
 // The pages that held alert() calls before ginsys/shelly-manager#614 closed: the guard must read them.
 const FORMER_ALERT_PAGES = [
   '../DriftReportsPage.vue',
-  '../DriftSchedulesPage.vue',
   '../MetricsDashboardPage.vue',
   '../NotificationChannelDetailPage.vue',
   '../NotificationChannelsPage.vue',
