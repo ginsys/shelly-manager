@@ -36,7 +36,6 @@ describe('the Plugins page is gone', () => {
 
   it.each([
     ['components/ExportPreviewForm', ['Export format', 'Select an export format…', 'Variant', 'Select a variant…']],
-    ['components/ImportPreviewForm', ['Import format', 'Select an import format…', 'No import format can be previewed in the browser.', 'Errors']],
     ['components/FilterBar', ['Format:']],
     ['components/backup/ContentExportsList', ['Export format', 'Variant']],
     ['pages/ExportHistoryPage', ['Export format', 'Variant']],

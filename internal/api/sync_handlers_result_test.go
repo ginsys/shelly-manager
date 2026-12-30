@@ -2,9 +2,7 @@ package api
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,7 +17,6 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/logging"
-	smaplugin "github.com/ginsys/shelly-manager/internal/plugins/sync/sma"
 	"github.com/ginsys/shelly-manager/internal/sync"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
@@ -49,11 +46,11 @@ func (m *mockSyncPlugin) Export(_ context.Context, _ *sync.ExportData, cfg sync.
 	return &sync.ExportResult{Success: true, OutputPath: path, RecordCount: 0}, nil
 }
 func (m *mockSyncPlugin) Import(_ context.Context, _ sync.ImportSource, _ sync.ImportConfig) (*sync.ImportResult, error) {
-	return &sync.ImportResult{Success: true, RecordsImported: 0, RecordsSkipped: 0}, nil
+	return &sync.ImportResult{Success: true, Changes: []sync.ImportChange{{Type: "create", Resource: "device"}}}, nil
 }
 
 // notImplementedImportPlugin fails closed on import the way a plugin with no
-// persistence layer does (e.g. SMA until #284 lands): it wraps
+// persistence layer does: it wraps
 // sync.ErrImportNotImplemented so the handler can map it to a 501.
 type notImplementedImportPlugin struct{ mockSyncPlugin }
 
@@ -290,69 +287,6 @@ func TestImportPreviewSummary(t *testing.T) {
 	}
 	if _, ok := data["summary"].(map[string]interface{}); !ok {
 		t.Fatalf("expected summary in response: %v", data)
-	}
-}
-
-func TestSMAGzipBase64ImportPreviewUsesRealPlugin(t *testing.T) {
-	router, engine, _, db, cleanup := setupSyncTestRouter(t)
-	defer cleanup()
-	require.NoError(t, engine.RegisterPlugin(smaplugin.NewPlugin()))
-
-	canonical, err := os.ReadFile(filepath.Join("..", "..", "testdata", "sma", "archive-2026.1.canonical.json"))
-	require.NoError(t, err)
-	var compressed bytes.Buffer
-	writer := gzip.NewWriter(&compressed)
-	_, err = writer.Write(canonical)
-	require.NoError(t, err)
-	require.NoError(t, writer.Close())
-
-	body := map[string]interface{}{
-		"plugin_name": "sma",
-		"format":      "sma",
-		"source": map[string]interface{}{
-			"type": "data",
-			"data": base64.StdEncoding.EncodeToString(compressed.Bytes()),
-		},
-		"config": map[string]interface{}{},
-		"options": map[string]interface{}{
-			"dry_run":       false,
-			"validate_only": false,
-		},
-	}
-	encoded, err := json.Marshal(body)
-	require.NoError(t, err)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/import/preview", bytes.NewReader(encoded))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	router.ServeHTTP(rr, req)
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-
-	var response struct {
-		Data struct {
-			ChangesCount int `json:"changes_count"`
-			Summary      struct {
-				WillCreate int `json:"will_create"`
-			} `json:"summary"`
-			Preview sync.ImportResult `json:"preview"`
-		} `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &response))
-	require.Equal(t, 1, response.Data.ChangesCount)
-	require.Equal(t, 1, response.Data.Summary.WillCreate)
-	require.Equal(t, "sma", response.Data.Preview.PluginName)
-
-	history, total, err := engine.ListImportHistory(context.Background(), 1, 20, "", nil)
-	require.NoError(t, err)
-	require.Empty(t, history)
-	require.Zero(t, total)
-	for _, model := range []interface{}{
-		&database.Device{},
-		&database.DiscoveredDevice{},
-		&database.ConfigTemplate{},
-	} {
-		var count int64
-		require.NoError(t, db.GetDB().Model(model).Count(&count).Error)
-		require.Zero(t, count)
 	}
 }
 

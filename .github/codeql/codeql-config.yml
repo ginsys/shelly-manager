@@ -23,8 +23,6 @@ query-filters:
       paths:
         - internal/plugins/sync/jsonexport/json.go
         - internal/plugins/sync/yamlexport/yaml.go
-        - internal/plugins/sync/sma/sma.go
-        - internal/plugins/sync/sma/importer.go
         - internal/plugins/sync/backup/backup.go
         # SyncEngine validates paths at the API boundary before plugins
         - internal/sync/engine.go

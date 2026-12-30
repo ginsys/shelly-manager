@@ -27,7 +27,7 @@ const mountPage = () => mount(ExportDetailPage, { global: { stubs: { 'router-lin
 const result = {
   success: true,
   export_id: 'exp-1',
-  plugin_name: 'sma',
+  plugin_name: 'json',
   format: 'json',
   record_count: 12,
   file_size: 2048,
@@ -90,7 +90,7 @@ describe('ExportDetailPage', () => {
 
   it('shows a dash for a value the server did not send', async () => {
     vi.mocked(getExportResult).mockResolvedValue({
-      success: true, export_id: 'exp-1', plugin_name: 'sma', format: 'json',
+      success: true, export_id: 'exp-1', plugin_name: 'json', format: 'json',
     })
     const w = mountPage()
     await flushPromises()
@@ -159,11 +159,21 @@ describe('ExportDetailPage', () => {
     await flushPromises()
   }
 
-  it.each(['json', 'yaml', 'sma', 'backup'])('offers no delete for a %s export', async plugin_name => {
+  it.each(['json', 'yaml', 'backup'])('offers no delete for a %s export', async plugin_name => {
     vi.mocked(getExportResult).mockResolvedValue({ ...result, plugin_name })
     const w = mountPage()
     await flushPromises()
     expect(w.find('[data-testid="delete-btn"]').exists()).toBe(false)
+  })
+
+  // The SMA export is gone too (ginsys/shelly-manager#1218): what it stored can be deleted here.
+  it('deletes an old SMA export once the person confirms', async () => {
+    vi.mocked(getExportResult).mockResolvedValue({ ...result, plugin_name: 'sma', format: 'sma' })
+    const w = mountPage()
+    await flushPromises()
+    await press(w, 'delete-btn')
+    await press(w, 'delete-confirm')
+    expect(deleteBackup).toHaveBeenCalledWith('exp-1')
   })
 
   it('deletes an old GitOps export once the person confirms, and returns to the history', async () => {

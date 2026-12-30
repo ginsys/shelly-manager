@@ -9,7 +9,6 @@ import (
 	syncplugins "github.com/ginsys/shelly-manager/internal/plugins/sync"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/opnsense"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/sma"
 )
 
 // PluginRegistry manages the registration of all sync plugins using the generalized system
@@ -33,7 +32,6 @@ func (r *PluginRegistry) RegisterAllPlugins() error {
 	plugins := []syncplugins.SyncPlugin{
 		backup.NewGeneralizedPlugin(),
 		opnsense.NewGeneralizedPlugin(),
-		sma.NewGeneralizedPlugin(),
 	}
 
 	var errors []error

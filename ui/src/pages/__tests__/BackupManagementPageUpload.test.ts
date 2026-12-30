@@ -116,7 +116,7 @@ describe('uploading a backup file', () => {
 
     await choose(wrapper)
 
-    expect(reads('/export/history')).toBe(before + 3)
+    expect(reads('/export/history')).toBe(before + 2)
     wrapper.unmount()
   })
 

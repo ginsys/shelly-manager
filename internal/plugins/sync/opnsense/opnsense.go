@@ -237,10 +237,9 @@ func (o *OPNSensePlugin) Preview(ctx context.Context, data *sync.ExportData, con
 	}, nil
 }
 
-// Import performs OPNSense configuration import
+// Import refuses: there is no OPNSense import.
 func (o *OPNSensePlugin) Import(ctx context.Context, source sync.ImportSource, config sync.ImportConfig) (*sync.ImportResult, error) {
-	// TODO: Implement OPNSense import functionality
-	return nil, fmt.Errorf("OPNSense import functionality not yet implemented")
+	return nil, fmt.Errorf("nothing can be imported from OPNsense: %w", sync.ErrImportNotImplemented)
 }
 
 // Capabilities returns plugin capabilities

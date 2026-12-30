@@ -48,8 +48,8 @@ Read ginsys/shelly-manager#290 with these corrections. Section 2 gives the detai
 `SyncPlugin` (`internal/sync/plugin.go:11-34`) has `ConfigSchema()` (`:16`) and
 `ValidateConfig(config)` (`:17`). It has no `Test()` and no stored configuration.
 
-Five plugins are compiled in and registered at start-up (`cmd/shelly-manager/main.go:686-696`):
-`backup`, `opnsense`, `sma`, `jsonexport`, `yamlexport`. There is no other way to add
+Four plugins are compiled in and registered at start-up (`cmd/shelly-manager/main.go:686-696`):
+`backup`, `opnsense`, `jsonexport`, `yamlexport`. There is no other way to add
 one: the external loader has no caller (section 1, item 2).
 
 Only OPNsense talks to another system. It is the only plugin whose schema marks fields `Sensitive`
@@ -97,7 +97,7 @@ file names the three plugin operations and does not spell the list item, so it s
 these fields (`docs/api/openapi.yaml:2520-2574`).
 
 Nothing in `ui/src` mentions OPNsense (a search finds no file), and the export calls of the UI client
-(`ui/src/api/export.ts:203,212,221,248`) post to the backup, JSON, YAML and SMA routes,
+(`ui/src/api/export.ts:203,212,221,248`) post to the backup, JSON and YAML routes,
 so no UI path runs an OPNsense export.
 
 ### 2.6 The notification channels, and why they are not a plugin config

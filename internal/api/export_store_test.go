@@ -20,7 +20,6 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/sma"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/yamlexport"
 	"github.com/ginsys/shelly-manager/internal/sync"
 )
@@ -42,7 +41,7 @@ func newExportServer(t *testing.T, cfg provider.DatabaseConfig) exportServer {
 	root := t.TempDir()
 	engine := sync.NewSyncEngine(manager, logger)
 	engine.SetExportBaseDir(root)
-	for _, plugin := range []sync.SyncPlugin{sma.NewPlugin(), jsonexport.NewPlugin(), yamlexport.NewPlugin()} {
+	for _, plugin := range []sync.SyncPlugin{&mockSyncPlugin{}, jsonexport.NewPlugin(), yamlexport.NewPlugin()} {
 		require.NoError(t, engine.RegisterPlugin(plugin))
 	}
 	exports := NewSyncHandlers(engine, logger)
@@ -101,7 +100,7 @@ func filesIn(t *testing.T, dir string) []string {
 // An export made on one server is downloaded and deleted on another, and is then gone on both.
 func checkTwoServers(t *testing.T, cfg provider.DatabaseConfig) {
 	first, second := twoServers(t, cfg)
-	for _, format := range []string{"sma", "json", "yaml"} {
+	for _, format := range []string{"json", "yaml"} {
 		t.Run(format, func(t *testing.T) {
 			id := createExport(t, first, "/api/v1/export/"+format, map[string]any{})
 			download, remove := "/api/v1/export/"+id+"/download", "/api/v1/export/backup/"+id
@@ -132,14 +131,9 @@ func checkTwoServers(t *testing.T, cfg provider.DatabaseConfig) {
 // Every server answers an import id from the record, the one that ran the import included.
 func checkImportResult(t *testing.T, cfg provider.DatabaseConfig) {
 	first, second := twoServers(t, cfg)
-	id := createExport(t, first, "/api/v1/export/sma", map[string]any{})
-	archive := callAPI(t, first, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
-	require.Equal(t, http.StatusOK, archive.Code, archive.Body.String())
-
 	rr := callAPI(t, first, http.MethodPost, "/api/v1/import", map[string]any{
-		"plugin_name": "sma", "format": "sma",
-		"source":  map[string]any{"type": "data", "data": archive.Body.Bytes()},
-		"options": map[string]any{"dry_run": true},
+		"plugin_name": "mockfile", "format": "txt",
+		"source": map[string]any{"type": "data"},
 	})
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	answer := answerData(t, rr.Body.Bytes())
@@ -172,7 +166,7 @@ func TestExportStore_TooLargeIsABadRequest(t *testing.T) {
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 	require.NoError(t, err)
 	rr := httptest.NewRecorder()
-	NewSyncHandlers(nil, logger).writeSyncError(rr, httptest.NewRequest(http.MethodPost, "/api/v1/export/sma", nil),
+	NewSyncHandlers(nil, logger).writeSyncError(rr, httptest.NewRequest(http.MethodPost, "/api/v1/export/json", nil),
 		fmt.Errorf("%w: it is 2 bytes, above the limit of 1 bytes", sync.ErrExportTooLarge))
 	assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 	assert.Contains(t, rr.Body.String(), "above the limit of 1 bytes")

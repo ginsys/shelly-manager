@@ -172,58 +172,6 @@ type MySQLConfig struct {
 
 ## Backup & Restore System Architecture
 
-### Shelly Manager Archive Format (.sma)
-
-The Shelly Manager Archive format provides database-agnostic backup and restore capabilities:
-
-```yaml
-# Archive Header
-version: "1.0.0"
-created_at: "2024-01-19T10:00:00Z"
-shelly_manager_version: "0.5.1"
-database_schema_version: "2024.01.01"
-checksum_algorithm: "sha256"
-compression: "gzip"
-encryption: "aes-256-gcm"
-
-# Metadata
-metadata:
-  total_records: 1542
-  total_size: 2847392
-  backup_type: "full" # "full", "incremental", "differential"
-  source_database: "sqlite"
-  
-# Data Sections
-data:
-  # Critical Data (always included)
-  devices:
-    count: 24
-    checksum: "sha256:abc123..."
-    records: [...]
-    
-  config_templates:
-    count: 8
-    checksum: "sha256:def456..."
-    records: [...]
-    
-  device_configs:
-    count: 24
-    checksum: "sha256:ghi789..."
-    records: [...]
-    
-  # Optional sections (configurable)
-  notification_channels:
-    count: 3
-    checksum: "sha256:jkl012..."
-    records: [...]
-    
-  # Historical data (optional in backups)
-  resolution_history:
-    count: 1245
-    checksum: "sha256:mno345..."
-    records: [...]
-```
-
 ### Backup Strategy Implementation
 
 #### Full Backup
@@ -437,7 +385,6 @@ type ExportResult struct {
 
 **Week 1: Core Backup Infrastructure**
 - [ ] Create `internal/backup/` package
-- [ ] Define Shelly Manager Archive (`.sma`) format
 - [ ] Implement serialization engine
 - [ ] Add compression and encryption support
 

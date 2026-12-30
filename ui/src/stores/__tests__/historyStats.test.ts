@@ -14,7 +14,7 @@ vi.mock('@/api/export', () => ({
   getExportStatistics: vi.fn(),
 }))
 
-const stats = { total: 5, success: 3, failure: 2, by_plugin: { sma: 5 } }
+const stats = { total: 5, success: 3, failure: 2, by_plugin: { json: 5 } }
 
 // A statistics fetch that fails must say so: the page used to show "Total: 0" for a failed fetch,
 // which reads as "nothing was ever imported or exported".

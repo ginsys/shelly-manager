@@ -6,7 +6,6 @@
         <select v-model="localFilters.format" @change="handleFilterChange" class="filter-select">
           <option value="">All formats</option>
           <option value="json">JSON</option>
-          <option value="sma">SMA</option>
           <option value="yaml">YAML</option>
         </select>
       </div>

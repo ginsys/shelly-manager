@@ -34,7 +34,7 @@ class RewriteTest(unittest.TestCase):
         self.assertEqual(hooks._rewrite(destination, source, page), expected)
 
     def test_site_links(self):
-        self.check('docs/guides/sma-format.md#x', 'README.md', 'index.md', 'guides/sma-format.md#x')
+        self.check('docs/guides/router.md#x', 'README.md', 'index.md', 'guides/router.md#x')
         self.check(GITHUB + 'blob/main/ARCHITECTURE.md#a', 'docs/api/api-overview.md',
                    'api/api-overview.md', '../architecture.md#a')
         self.check('../../README.md#version', 'docs/guides/upgrade-and-rollback.md',
@@ -62,7 +62,7 @@ class RewriteTest(unittest.TestCase):
 
     def test_missing_target_warns(self):
         # The second is broken on GitHub, yet exists beside the mounted page on the site.
-        for destination in (GITHUB + 'blob/main/docs/no-such-page.md', 'guides/sma-format.md', 'missing.md'):
+        for destination in (GITHUB + 'blob/main/docs/no-such-page.md', 'guides/router.md', 'missing.md'):
             with self.assertLogs('mkdocs.hooks.site', 'WARNING'):
                 self.check(destination, 'README.md', 'index.md', destination)
 
@@ -79,8 +79,8 @@ class RenderTest(unittest.TestCase):
         return re.findall(r'(?:href|src)="([^"]*)"', self.render(text, **page))
 
     def test_links(self):
-        self.assertEqual(self.destinations('[`sma`](docs/guides/sma-format.md) and `x` [c](CONTRIBUTING.md)'),
-                         ['guides/sma-format.md', 'contributing.md'])
+        self.assertEqual(self.destinations('[`dhcp`](docs/guides/router.md) and `x` [c](CONTRIBUTING.md)'),
+                         ['guides/router.md', 'contributing.md'])
         self.assertEqual(self.destinations('[g][r]\n\n[r]: go.mod'), [GO_MOD])
         self.assertEqual(self.destinations('![f](../../go.mod)', source='docs/guides/wifi-agent.md',
                                            served='guides/wifi-agent.md'),
@@ -88,7 +88,7 @@ class RenderTest(unittest.TestCase):
 
     def test_code_is_literal(self):
         cases = [
-            'see `[sma](docs/guides/sma-format.md)` here',
+            'see `[dhcp](docs/guides/router.md)` here',
             'run `kubectl\npatch [g](go.mod)` here',
             '```sh\n[g](go.mod)\n```',
             'para\n\n    [g](go.mod)\n',
@@ -99,7 +99,7 @@ class RenderTest(unittest.TestCase):
             # Highlighting splits the code into spans, so check the destination rather than the whole link.
             self.assertEqual(re.findall(r'href="([^"]*)"', html), [], text)
             self.assertNotIn('github.com', html, text)
-            self.assertIn('go.mod' if 'go.mod' in text else 'docs/guides/sma-format.md', html, text)
+            self.assertIn('go.mod' if 'go.mod' in text else 'docs/guides/router.md', html, text)
 
 
 class AnchorTest(unittest.TestCase):

@@ -11,14 +11,12 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/sma"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/yamlexport"
 	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
 var plugins = map[string]func() sync.SyncPlugin{
 	"json": jsonexport.NewPlugin,
-	"sma":  sma.NewPlugin,
 	"yaml": yamlexport.NewPlugin,
 }
 

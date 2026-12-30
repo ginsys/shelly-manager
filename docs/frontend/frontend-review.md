@@ -8,8 +8,7 @@ A number you quote comes from a command in this file, run at the commit you name
 before you quote a number. Change the date and commit in this header when you refresh the findings in the file.
 Tool: ripgrep (`rg` 15.2.0). On this project's host `grep` may be another program; use `rg`.
 
-Preview captures: [registry-backed export](images/registry-export-preview.png)
-and [SMA browser import](images/sma-import-preview.png).
+Preview capture: [registry-backed export](images/registry-export-preview.png).
 
 ---
 
@@ -192,9 +191,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
   `useNotice` (`usePageError`: the same, but a failure the page cannot show goes to the app notice
   that `MainLayout` mounts; `useLateFailure` and `useLateResult` for what a page shows itself while
   it is open) and `useWebSocket`.
-- **Utilities** (`ui/src/utils`): SMA parser and generator, strict JSON, JCS and SHA-256 helpers for
-  the SMA integrity check, plugin schema helpers, config form helpers, the texts of the export formats,
-  a version banner.
+- **Utilities** (`ui/src/utils`): plugin schema helpers, config form helpers, the texts of the export
+  formats, a version banner.
 
 ---
 
@@ -322,11 +320,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
   ![The template page with its devices in four groups](images/template-devices.png)
 
-- **Export and import.** Export preview reads the live plugin registry and the backend schemas;
-  browser import preview is SMA-only and registry-gated; SMA uses strict `2026.1`
-  (ginsys/shelly-manager#268). A non-preview `POST /import` restores devices, templates and
-  discovered devices in one transaction (ginsys/shelly-manager#284); the browser has no restore UI
-  for it. A stored backup can be checked from Backup Management (`POST /import/restore-preview`,
+- **Export and import.** Export preview reads the live plugin registry and the backend schemas.
+  The browser has no import of an export file. A stored backup can be checked from Backup Management (`POST /import/restore-preview`,
   the file's presence and size only), then staged (`POST /import/restore`); the server applies a
   staged restore at its next start. The page shows the staged restore with Cancel (`DELETE`) and the
   last result (`GET /import/restore`). With PostgreSQL or MySQL the status says `applies: now`: the

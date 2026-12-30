@@ -8,7 +8,6 @@
           <option value="backup">Backup file</option>
           <option value="json">Content Export: JSON</option>
           <option value="yaml">Content Export: YAML</option>
-          <option value="sma">Content Export: SMA</option>
         </select>
         <!-- The backup file has its own notes below. -->
         <div class="field-help format-text" data-testid="format-text" v-if="localCreateType !== 'backup'">
@@ -106,32 +105,6 @@
       </div>
     </div>
 
-    <div class="grid-2" v-if="localCreateType === 'sma'">
-      <div class="form-field">
-        <label class="field-label">SMA Options</label>
-        <div class="grid-2">
-          <div>
-            <label class="field-label">Compression level (1-9)</label>
-            <input class="form-input" type="number" min="1" max="9" v-model.number="localSmaOptions.compression_level" />
-          </div>
-        </div>
-        <div class="grid-2">
-          <label class="checkbox-label">
-            <input type="checkbox" v-model="localSmaOptions.include_discovered" />
-            <span>Include discovered devices</span>
-          </label>
-          <label class="checkbox-label">
-            <input type="checkbox" v-model="localSmaOptions.exclude_sensitive" />
-            <span>Exclude sensitive data</span>
-          </label>
-        </div>
-      </div>
-      <div class="form-field">
-        <label class="field-label">Output Directory</label>
-        <input v-model="localExportOutputDir" class="form-input" placeholder="Directory under the export directory (empty: the export directory)" />
-      </div>
-    </div>
-
     <div class="form-actions">
       <button class="primary-button" :disabled="submitting" @click="emit('submit')">
         {{ submitting ? 'Creating...' : 'Create' }}
@@ -154,12 +127,6 @@ interface YamlOptions {
   include_discovered: boolean
 }
 
-interface SmaOptions {
-  compression_level: number
-  include_discovered: boolean
-  exclude_sensitive: boolean
-}
-
 interface Props {
   createType: string
   createName: string
@@ -171,7 +138,6 @@ interface Props {
   yamlOptions: YamlOptions
   jsonCompression: string
   yamlCompression: string
-  smaOptions: SmaOptions
   submitting: boolean
   error: string
   providerName?: string
@@ -194,7 +160,6 @@ const emit = defineEmits<{
   'update:yamlOptions': [value: YamlOptions]
   'update:jsonCompression': [value: string]
   'update:yamlCompression': [value: string]
-  'update:smaOptions': [value: SmaOptions]
   submit: []
 }>()
 
@@ -209,7 +174,6 @@ const localJsonOptions = reactive({ ...props.jsonOptions })
 const localYamlOptions = reactive({ ...props.yamlOptions })
 const localJsonCompression = ref(props.jsonCompression)
 const localYamlCompression = ref(props.yamlCompression)
-const localSmaOptions = reactive({ ...props.smaOptions })
 
 // Watch local changes and emit
 watch(localCreateType, (val) => emit('update:createType', val))
@@ -222,7 +186,6 @@ watch(localJsonOptions, (val) => emit('update:jsonOptions', { ...val }), { deep:
 watch(localYamlOptions, (val) => emit('update:yamlOptions', { ...val }), { deep: true })
 watch(localJsonCompression, (val) => emit('update:jsonCompression', val))
 watch(localYamlCompression, (val) => emit('update:yamlCompression', val))
-watch(localSmaOptions, (val) => emit('update:smaOptions', { ...val }), { deep: true })
 
 </script>
 

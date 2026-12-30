@@ -45,7 +45,6 @@ docs/
 |----------|-------------|
 | [export-import-system.md](guides/export-import-system.md) | Complete guide to export/import functionality |
 | [ui-guide.md](guides/ui-guide.md) | Web UI navigation and features guide |
-| [sma-format.md](guides/sma-format.md) | SMA (Shelly Manager Archive) format specification |
 | [router.md](guides/router.md) | Reading the address reservations of an OPNsense router: the rights the key needs, the settings, the Test button, which reservation each device shows |
 | [provisioner-status.md](guides/provisioner-status.md) | What `shelly-provisioner status` reports for the Wi-Fi device, and how a device that cannot scan fails discovery |
 | [docker.md](guides/docker.md) | Installing the server with Docker Compose: the two files, the first start, backups, upgrade, going back and removal |
@@ -68,7 +67,6 @@ docs/
 | [DATABASE_ARCHITECTURE.md](features/DATABASE_ARCHITECTURE.md) | Multi-provider database abstraction (SQLite, PostgreSQL, MySQL) |
 | [DEVICE_CONFIGURATION_ARCHITECTURE.md](features/DEVICE_CONFIGURATION_ARCHITECTURE.md) | Capability-based device configuration system |
 | [EXPORT_PLUGIN_SPECIFICATION.md](features/EXPORT_PLUGIN_SPECIFICATION.md) | Export plugin architecture and development |
-| [BACKUP_FORMAT_SPECIFICATION.md](features/BACKUP_FORMAT_SPECIFICATION.md) | Detailed SMA backup format internals |
 | [PLUGIN_ARCHITECTURE_IMPLEMENTATION.md](features/PLUGIN_ARCHITECTURE_IMPLEMENTATION.md) | Plugin registry and extensibility system |
 
 ---

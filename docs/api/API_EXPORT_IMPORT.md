@@ -28,8 +28,9 @@ This document describes the Export/Import endpoints, request/response schemas an
 - Download: `GET /api/v1/export/{id}/download` (see Stored exports)
 - Delete: `DELETE /api/v1/export/backup/{id}` removes the record and the stored content and answers
   `204`, for an export of any plugin. It also removes the export's file if this server has it
-  inside the export directory; a directory is left, and so are the files of a former GitOps export. A file that cannot be removed answers `500` and
-  keeps the record. An unknown id answers `404`.
+  inside the export directory; a directory is left, and so are the files of a former GitOps or SMA
+  export. A file that cannot be removed answers `500` and keeps the record. An unknown id answers
+  `404`.
 - History: `GET /api/v1/export/history` (pagination: `page`, `page_size`; filters: `plugin`, `success`)
 - History item: `GET /api/v1/export/history/{export_id}`
 - Statistics: `GET /api/v1/export/statistics`. They count the history records that are there now, so
@@ -41,15 +42,14 @@ This document describes the Export/Import endpoints, request/response schemas an
 
 ### Stored exports
 
-An export of the SMA, JSON or YAML plugin is kept in the database, so every server on the
+An export of the JSON or YAML plugin is kept in the database, so every server on the
 database can serve and delete it. The file is kept as it is.
 
-- Without `config.output_path`, an SMA, JSON or YAML export leaves no file on the server, and the
-  answer has an empty `output_path`. To keep a file there as well, for example to import it later
-  by its path, set `output_path`.
+- Without `config.output_path`, a JSON or YAML export leaves no file on the server, and the
+  answer has an empty `output_path`. To keep a file there as well, set `output_path`.
 - One export may be up to 32 MiB (33554432 bytes). Above that, an export that has a file on the
   server (an `output_path`) succeeds, is not stored, and says so in
-  `warnings`: only that server can serve it. The web page does not show the warning. An SMA, JSON
+  `warnings`: only that server can serve it. The web page does not show the warning. A JSON
   or YAML export without `output_path` answers `400` with the size and the limit.
 - Download an export that is not stored from the server that made it. Another server answers with
   whatever is at the recorded path on its own disk. A former GitOps export is never read from disk:
@@ -75,7 +75,7 @@ of the database itself, made afterwards holds it; the copy made with PostgreSQL 
 POST /api/v1/export
 {
   "plugin_name": "backup|<plugin>",
-  "format": "sma|yaml|sqlite|...",   // the backup plugin takes "sqlite" only
+  "format": "json|yaml|sqlite|...",   // the backup plugin takes "sqlite" only
   "config": { ... },
   "filters": { ... },
   "output": { "type": "file|webhook", "destination": "/path/to/file" },
@@ -90,14 +90,12 @@ secret with the marker `[REDACTED]`: the values under a secret-named key (a
 name that contains `pass`, `pwd`, `psk`, `secret` or `token`, or ends in `key`,
 and `pin_code`)
 in the device settings, the device configurations, the templates and the
-template variables. This holds for the JSON, YAML and SMA plugins. A
+template variables. This holds for the JSON and YAML plugins. A
 secret under a key that holds a list or an object is replaced throughout. An
-empty value stays empty, except in the SMA export, whose own wider key rule
-replaces a matching field whatever it holds. Set `"exclude_sensitive": false`
+empty value stays empty. Set `"exclude_sensitive": false`
 in `config` to ask for a full export with the secrets in clear.
 
-Only the SMA import reads the marker, as "keep the stored value". The JSON and
-YAML plugins have no import, so a file they wrote cannot be
+The JSON and YAML plugins have no import, so a file they wrote cannot be
 restored.
 
 The `backup` plugin is not covered: it writes a database snapshot, which holds
@@ -167,6 +165,9 @@ POST /api/v1/export/preview
 
 - Generic import: `POST /api/v1/import`
 - Preview import: `POST /api/v1/import/preview`
+- No plugin of the server can import. Both routes answer `501` for the `json`, `yaml`, `opnsense`
+  and `backup` plugins, with a sentence that says so, and `400` for a plugin name that the server
+  does not have.
 - Get result: `GET /api/v1/import/{id}`. The answer comes from the history record: it has no
   `changes`, `warnings` or `metadata` (those are in the answer to the import only), only the first
   error, and the time the record was saved as `created_at`. An id with no record answers `404`.
@@ -193,8 +194,6 @@ POST /api/v1/export/preview
   `GET /api/v1/import/restore` answers `{pending, last_result}`: the staged backup, and what
   the last start did with one (`applied`, or `failed` with the reason). `DELETE
   /api/v1/import/restore` cancels a staged restore (`204`, or `404` when none is staged).
-  `POST /api/v1/import` and `/import/preview` refuse every source for the backup plugin with
-  `501`.
 - Restore with PostgreSQL or MySQL: the same `POST` puts the stored backup back at once, while the
   server runs. It first keeps a new backup of what is there, then replaces every table in one
   transaction, except the export history with its stored files, the setup of new devices with what
@@ -216,8 +215,6 @@ POST /api/v1/export/preview
   answers `content`: the devices and templates in the file, and how the devices differ from those
   there now. A SQLite database without a file (in memory, or named by a URI) answers `501` on the
   restore routes.
-- An SMA import refuses a device address that it may not store. The rules, and how to restore such
-  an archive, are in [Device addresses](../guides/sma-format.md#device-addresses).
 - History: `GET /api/v1/import/history` (pagination: `page`, `page_size`; filters: `plugin`, `success`)
 - History item: `GET /api/v1/import/history/{import_id}`
 - Statistics: `GET /api/v1/import/statistics`
@@ -228,7 +225,7 @@ POST /api/v1/export/preview
 POST /api/v1/import
 {
   "plugin_name": "<plugin>",   // "backup" is refused with 501: see "Check a stored backup"
-  "format": "sma|yaml|...",
+  "format": "json|yaml|...",
   "source": { "type": "file|url|data", "path": "/path" },
   "config": { ... },
   "options": {
@@ -310,7 +307,7 @@ Common error codes include `VALIDATION_FAILED`, `INTERNAL_SERVER_ERROR`, and `NO
 - Exports and downloads are confined to one export directory. It is `sync.export_base_dir` if set, else `export.output_directory`, else `./data/exports`. The server creates it at start-up.
 - A relative `output_path` (or output destination) is joined under the export directory; empty means the directory itself. An absolute path must already be inside it. A path that leaves it, by `..`, an absolute path elsewhere or a symbolic link, is refused with `400` and a message naming the export directory.
 - A download is served only for a file inside the export directory; otherwise the API returns `403 FORBIDDEN`. An export recorded earlier outside it can no longer be downloaded. The one exception is a backup with no export directory configured: it is served from `./data/backups`, where the backup plugin writes it.
-- The check is made before the write. The SMA, JSON, YAML and backup exports then write through the opened export directory, which refuses any link that leads out of it, and also a link whose target is an absolute path, even one that points inside.
+- The check is made before the write. The JSON, YAML and backup exports then write through the opened export directory, which refuses any link that leads out of it, and also a link whose target is an absolute path, even one that points inside.
 ### Backup export (Provider snapshot)
 
 The Backup plugin takes a database snapshot via the active DB provider.
@@ -345,4 +342,4 @@ POST /api/v1/export/backup
 }
 ```
 
-Note: JSON/YAML/SMA live under “Content Exports” and use the generic export endpoints. The Backup endpoint is for provider-level snapshots only.
+Note: JSON/YAML live under “Content Exports” and use the generic export endpoints. The Backup endpoint is for provider-level snapshots only.

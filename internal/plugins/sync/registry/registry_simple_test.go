@@ -130,11 +130,11 @@ func TestSimplePluginRegistry_RegisterAllPlugins(t *testing.T) {
 
 		// Verify plugins are registered
 		plugins := pluginRegistry.ListPlugins()
-		assert.Len(t, plugins, 3) // backup, opnsense, sma
+		assert.Len(t, plugins, 2) // backup, opnsense
 
 		// Verify plugin count
 		count := pluginRegistry.GetPluginCount()
-		assert.Equal(t, 3, count)
+		assert.Equal(t, 2, count)
 	})
 }
 
@@ -248,7 +248,7 @@ func TestSimplePluginRegistry_ListPlugins(t *testing.T) {
 		require.NoError(t, err)
 
 		plugins := pluginRegistry.ListPlugins()
-		assert.Len(t, plugins, 3)
+		assert.Len(t, plugins, 2)
 
 		// Verify plugin info structure
 		for _, plugin := range plugins {
@@ -291,7 +291,7 @@ func TestSimplePluginRegistry_GetPlugins(t *testing.T) {
 		require.NoError(t, err)
 
 		allPlugins := pluginRegistry.GetPlugins()
-		assert.Len(t, allPlugins, 3)
+		assert.Len(t, allPlugins, 2)
 
 		// Verify we have the expected plugins
 		pluginNames := make(map[string]bool)
@@ -300,7 +300,6 @@ func TestSimplePluginRegistry_GetPlugins(t *testing.T) {
 		}
 
 		assert.True(t, pluginNames["backup"])
-		assert.True(t, pluginNames["sma"])
 		assert.True(t, pluginNames["opnsense"])
 	})
 }
@@ -318,7 +317,7 @@ func TestSimplePluginRegistry_GetPluginCount(t *testing.T) {
 		require.NoError(t, err)
 
 		count := pluginRegistry.GetPluginCount()
-		assert.Equal(t, 3, count)
+		assert.Equal(t, 2, count)
 	})
 }
 
@@ -330,7 +329,7 @@ func TestSimplePluginRegistry_HealthCheck(t *testing.T) {
 		require.NoError(t, err)
 
 		healthStatuses := pluginRegistry.HealthCheck()
-		assert.Len(t, healthStatuses, 3)
+		assert.Len(t, healthStatuses, 2)
 
 		// Verify all plugins report health status
 		for pluginName, status := range healthStatuses {
@@ -370,7 +369,7 @@ func TestSimplePluginRegistry_RegisterAllPluginsLegacy(t *testing.T) {
 
 		// Should work the same as RegisterAllPlugins
 		count := pluginRegistry.GetPluginCount()
-		assert.Equal(t, 3, count)
+		assert.Equal(t, 2, count)
 	})
 }
 
@@ -425,21 +424,21 @@ func TestSimplePluginRegistry_ConcurrentOperations(t *testing.T) {
 		// Concurrent ListPlugins
 		go func() {
 			plugins := pluginRegistry.ListPlugins()
-			assert.Len(t, plugins, 3)
+			assert.Len(t, plugins, 2)
 			done <- true
 		}()
 
 		// Concurrent GetPluginCount
 		go func() {
 			count := pluginRegistry.GetPluginCount()
-			assert.Equal(t, 3, count)
+			assert.Equal(t, 2, count)
 			done <- true
 		}()
 
 		// Concurrent HealthCheck
 		go func() {
 			health := pluginRegistry.HealthCheck()
-			assert.Len(t, health, 3)
+			assert.Len(t, health, 2)
 			done <- true
 		}()
 
