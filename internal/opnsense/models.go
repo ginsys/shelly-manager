@@ -18,30 +18,6 @@ type SystemStatus struct {
 	} `json:"memory_usage"`
 }
 
-// DHCPReservation represents a static DHCP reservation
-type DHCPReservation struct {
-	UUID        string `json:"uuid,omitempty"`
-	MAC         string `json:"mac"`
-	IP          string `json:"ip"`
-	Hostname    string `json:"hostname"`
-	Description string `json:"description,omitempty"`
-	Disabled    bool   `json:"disabled,omitempty"`
-	Interface   string `json:"interface,omitempty"`
-}
-
-// DHCPReservationResponse represents the response from DHCP reservation API
-type DHCPReservationResponse struct {
-	Status      string            `json:"status"`
-	Message     string            `json:"message,omitempty"`
-	UUID        string            `json:"uuid,omitempty"`
-	Validations map[string]string `json:"validations,omitempty"`
-}
-
-// DHCPReservationList represents a list of DHCP reservations
-type DHCPReservationList struct {
-	Reservations map[string]DHCPReservation `json:"reservations"`
-}
-
 // FirewallAlias represents a firewall alias
 type FirewallAlias struct {
 	UUID        string   `json:"uuid,omitempty"`
@@ -75,44 +51,26 @@ type ConfigurationStatus struct {
 
 // SyncResult represents the result of a synchronization operation
 type SyncResult struct {
-	Success             bool          `json:"success"`
-	ReservationsAdded   int           `json:"reservations_added"`
-	ReservationsUpdated int           `json:"reservations_updated"`
-	ReservationsDeleted int           `json:"reservations_deleted"`
-	AliasesUpdated      int           `json:"aliases_updated"`
-	Errors              []string      `json:"errors,omitempty"`
-	Warnings            []string      `json:"warnings,omitempty"`
-	Duration            time.Duration `json:"duration"`
+	Success        bool          `json:"success"`
+	AliasesUpdated int           `json:"aliases_updated"`
+	Errors         []string      `json:"errors,omitempty"`
+	Warnings       []string      `json:"warnings,omitempty"`
+	Duration       time.Duration `json:"duration"`
 }
-
-// ConflictResolution defines how to handle conflicts during sync
-type ConflictResolution string
-
-const (
-	ConflictResolutionOPNSenseWins ConflictResolution = "opnsense_wins"
-	ConflictResolutionManagerWins  ConflictResolution = "manager_wins"
-	ConflictResolutionManual       ConflictResolution = "manual"
-	ConflictResolutionSkip         ConflictResolution = "skip"
-)
 
 // SyncOptions defines options for synchronization operations
 type SyncOptions struct {
-	ConflictResolution ConflictResolution `json:"conflict_resolution"`
-	DryRun             bool               `json:"dry_run"`
-	UpdateFirewall     bool               `json:"update_firewall"`
-	BackupBefore       bool               `json:"backup_before"`
-	ApplyChanges       bool               `json:"apply_changes"`
+	DryRun       bool `json:"dry_run"`
+	ApplyChanges bool `json:"apply_changes"`
 }
 
 // DeviceMapping represents how a Shelly device should be mapped in OPNSense
 type DeviceMapping struct {
-	ShellyMAC        string     `json:"shelly_mac"`
-	ShellyIP         string     `json:"shelly_ip"`
-	ShellyName       string     `json:"shelly_name"`
-	OPNSenseHostname string     `json:"opnsense_hostname"`
-	Interface        string     `json:"interface"`
-	LastSync         *time.Time `json:"last_sync,omitempty"`
-	SyncStatus       string     `json:"sync_status"`
+	ShellyMAC  string     `json:"shelly_mac"`
+	ShellyIP   string     `json:"shelly_ip"`
+	ShellyName string     `json:"shelly_name"`
+	LastSync   *time.Time `json:"last_sync,omitempty"`
+	SyncStatus string     `json:"sync_status"`
 }
 
 // APIError represents an error from the OPNSense API
