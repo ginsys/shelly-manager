@@ -141,6 +141,18 @@ describe('client admin-key handling', () => {
     expect(calls.map((c) => c.auth)).toEqual([undefined, 'Bearer good'])
   })
 
+  // ginsys/shelly-manager#1124: the body holds what a person typed, two passwords among it.
+  it('keeps the typed values of a refused set-up out of the error, which pages log whole', async () => {
+    const { setAnswer } = await load()
+    const { setUpWith } = await import('../session')
+    setAnswer(() => ({ status: 400, body: { success: false, error: { code: 'VALIDATION_FAILED' } } }))
+
+    const error = await setUpWith(3, { wifiPassword: 'made-up-password' }).catch((e) => e)
+
+    expect(error.response.status).toBe(400)
+    expect(error.config.data).toBeUndefined()
+  })
+
   it('retries a POST body unchanged', async () => {
     const { api, key, calls, setAnswer } = await load()
     setAnswer((auth) => (auth === 'Bearer good' ? ok : unauthorized))

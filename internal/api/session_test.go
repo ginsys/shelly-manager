@@ -343,6 +343,7 @@ func TestSession_NeedsTheAdminKey(t *testing.T) {
 		{http.MethodPost, sessionRoute + "/devices/1/set-up-again"},
 		{http.MethodPost, sessionRoute + "/devices/1/look-again"},
 		{http.MethodPost, sessionRoute + "/devices/1/set-up"},
+		{http.MethodPost, sessionRoute + "/devices/1/set-up-with"},
 		{http.MethodPost, sessionRoute + "/devices/1/skip"},
 		{http.MethodPost, sessionRoute + "/ask"},
 	} {

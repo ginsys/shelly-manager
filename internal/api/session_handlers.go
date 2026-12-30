@@ -36,6 +36,8 @@ type sessionDeviceView struct {
 	Reason  string `json:"reason,omitempty"`
 	// DeviceID is the device of the list that the row is about.
 	DeviceID uint `json:"deviceId,omitempty"`
+	// TypedRemoved says that something was chosen for the device and dropped before it had it.
+	TypedRemoved bool `json:"typedRemoved,omitempty"`
 }
 
 type sessionView struct {
@@ -53,8 +55,9 @@ type sessionView struct {
 	Devices      []sessionDeviceView `json:"devices"`
 }
 
-// sessionTemplate reads what a session takes from the template, or why it cannot use it.
-func (h *Handler) sessionTemplate(id uint) (database.SessionTemplate, error) {
+// sessionTemplate reads what a session takes from the template, or why it cannot use it. With a choice, the
+// typed values are laid over the template and checked with it.
+func (h *Handler) sessionTemplate(id uint, choice database.SessionChoice) (database.SessionTemplate, error) {
 	out := database.SessionTemplate{ID: id}
 	service := h.ConfigService.ConfigurationSvc
 	template, err := service.GetTemplate(id)
@@ -66,17 +69,26 @@ func (h *Handler) sessionTemplate(id uint) (database.SessionTemplate, error) {
 		return out, err
 	}
 	out.Name, out.Changed = template.Name, template.UpdatedAt
+	typed := *template
+	if typed.Config, err = withChoice(template.Config, choice); err != nil {
+		return out, err
+	}
+	var config configuration.DeviceConfiguration
 	// Only the apply service holds the login hooks, and without them no login setting fits.
 	reasons := []string{"It could not be checked against every device."}
 	if check := h.applyConfig(); check != nil {
-		_, reasons = check.BaseCheck(template)
+		_, reasons = check.BaseCheck(&typed)
+	}
+	if loginTyped(choice) && json.Unmarshal(typed.Config, &config) == nil &&
+		(config.Auth == nil || config.Auth.Password == nil || *config.Auth.Password == "") {
+		reasons = []string{"Type a password for the login."}
 	}
 	if len(reasons) > 0 {
 		out.Refusal = strings.Join(reasons, " ")
 		return out, nil
 	}
-	var config configuration.DeviceConfiguration
-	if err := json.Unmarshal(template.Config, &config); err != nil {
+	config = configuration.DeviceConfiguration{}
+	if err := json.Unmarshal(typed.Config, &config); err != nil {
 		return out, err
 	}
 	if wifi := config.WiFi; wifi != nil && wifi.SSID != nil && wifi.Password != nil {
@@ -89,14 +101,22 @@ func (h *Handler) sessionTemplate(id uint) (database.SessionTemplate, error) {
 	// The rule of a task for one device, and here the network is never open.
 	refusal := taskRefusal(provisioning.TaskNamedDevice, out.WiFi,
 		map[string]interface{}{provisioning.TaskDeviceSSID: "-", "password": out.Password})
+	// A value that a person typed is not the template's.
+	passwordOf, nameOf := " of the template", " of the template"
+	if choice.WiFiPassword != "" {
+		passwordOf = ""
+	}
+	if choice.WiFiName != "" {
+		nameOf = ""
+	}
 	switch length := utf8.RuneCountInString(out.Password); {
 	case out.WiFi == "" || out.Password == "":
 		out.Refusal = "The template has no Wi-Fi name and password."
 	case refusal == "":
 	case length < 8 || length > 63:
-		out.Refusal = "The Wi-Fi password of the template must be 8 to 63 characters long."
+		out.Refusal = "The Wi-Fi password" + passwordOf + " must be 8 to 63 characters long."
 	case len(out.WiFi) > 32:
-		out.Refusal = "The Wi-Fi network name of the template must be 1 to 32 bytes long."
+		out.Refusal = "The Wi-Fi network name" + nameOf + " must be 1 to 32 bytes long."
 	default:
 		out.Refusal = "The template has no Wi-Fi name and password."
 	}
@@ -154,7 +174,7 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, ask bool)
 			return
 		}
 	}
-	template, err := h.sessionTemplate(req.TemplateID)
+	template, err := h.sessionTemplate(req.TemplateID, database.SessionChoice{})
 	if err != nil {
 		h.responseWriter().WriteInternalError(w, r, err)
 		return
@@ -239,6 +259,9 @@ func (h *Handler) writeSessionError(w http.ResponseWriter, r *http.Request, err 
 		message = "This device cannot be set up again now."
 	case errors.Is(err, database.ErrSessionNotAsking):
 		message = "This device does not wait for your answer."
+	case errors.Is(err, database.ErrSessionOlderServer):
+		message = "An older server still runs and would set the device up with the template's values. " +
+			"Try again when the update is over."
 	default:
 		h.writeProvisionerError(w, r, err)
 		return
@@ -288,7 +311,7 @@ func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request,
 	for _, d := range devices {
 		view := sessionDeviceView{
 			ID: d.ID, Network: d.Network, Model: d.Model, MAC: d.MAC, State: d.State, Reason: d.Reason,
-			DeviceID: d.DeviceID,
+			DeviceID: d.DeviceID, TypedRemoved: d.ChoiceRemoved(),
 		}
 		if d.State == database.SessionAllowed {
 			view.State = database.SessionWaiting
@@ -372,9 +395,12 @@ func (h *Handler) pollSessionTemplate(ctx context.Context) (*database.SessionTem
 	if err != nil || session == nil {
 		return nil, err
 	}
-	template, err := h.sessionTemplate(session.Template())
+	template, err := h.sessionTemplate(session.Template(), database.SessionChoice{})
+	if err != nil {
+		return nil, err
+	}
 	template.Session = session.ID
-	return &template, err
+	return &template, h.pollChoice(ctx, session, &template)
 }
 
 // ReportSessionScan handles POST /api/v1/provisioner/agents/{id}/session-scan

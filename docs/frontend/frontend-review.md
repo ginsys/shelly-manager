@@ -450,8 +450,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
   and lists its devices with their state. It reads the session every 10 seconds while one runs or a device waits
   to be configured and every 60 otherwise, not while the page is hidden or left, and waits as long as a refused
   read says. It replaces the form for one new device. With **Ask before each device** (ginsys/shelly-manager#1124)
-  each new row has **Set up** and **Skip**. Not in the UI: a choice of name, template, Wi-Fi or login for one
-  device, and a task for one chosen device or an open Wi-Fi. Open (ginsys/shelly-manager#1122): a **Look again** button for a
+  each new row has **Set up** and **Skip**, and **Change for this device** for another name, template, Wi-Fi or
+  login. Not in the UI: a task for one chosen device or an open Wi-Fi. Open (ginsys/shelly-manager#1122): a **Look again** button for a
   device that was not seen, **Try again** there, and a link to the device.
 
   ![Provisioning dashboard with a running session](images/provisioning-session-running.png)

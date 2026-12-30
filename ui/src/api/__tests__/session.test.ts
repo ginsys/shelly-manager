@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import api from '../client'
-import { startSession } from '../session'
+import { setUpWith, startSession } from '../session'
 
 vi.mock('../client', () => ({ default: { post: vi.fn() } }))
 
@@ -13,5 +13,12 @@ describe('starting a session', () => {
     vi.mocked(api.post).mockResolvedValue({ data: { success: true, data: { session: null } } })
     await startSession(7, ask)
     expect(api.post).toHaveBeenLastCalledWith(route, { templateId: 7 })
+  })
+
+  // A route of its own: an older server refuses it, where set-up would drop the values in silence.
+  it('sends what was typed for one device to set-up-with', async () => {
+    vi.mocked(api.post).mockResolvedValue({ data: { success: true, data: { session: null } } })
+    await setUpWith(3, { name: 'Made-up lamp' })
+    expect(api.post).toHaveBeenLastCalledWith('/provisioning/session/devices/3/set-up-with', { name: 'Made-up lamp' })
   })
 })

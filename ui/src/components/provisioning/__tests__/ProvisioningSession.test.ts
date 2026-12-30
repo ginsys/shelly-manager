@@ -1,7 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import ProvisioningSession from '../ProvisioningSession.vue'
-import { getSession, lookAgain, setUp, setUpAgain, skip, startSession, stopSession, type SessionAnswer } from '@/api/session'
+import {
+  getSession,
+  lookAgain,
+  setUp,
+  setUpAgain,
+  setUpWith,
+  skip,
+  startSession,
+  stopSession,
+  type SessionAnswer,
+} from '@/api/session'
 import { listTemplates } from '@/api/templates'
 import { updateDevice } from '@/api/devices'
 import { dismissNotice, notice } from '@/composables/useNotice'
@@ -11,6 +21,7 @@ vi.mock('@/api/session', () => ({
   startSession: vi.fn(),
   stopSession: vi.fn(),
   setUp: vi.fn(),
+  setUpWith: vi.fn(),
   skip: vi.fn(),
   setUpAgain: vi.fn(),
   lookAgain: vi.fn(),
@@ -287,8 +298,8 @@ describe('the devices of a session', () => {
     expect(w.text()).toContain('Asks before each device.')
     const rows = () => w.findAll('tbody tr')
     expect(rows().map((row) => row.findAll('td')[3].text().replace(/\s+/g, ' '))).toEqual([
-      'Waiting for you Set up Skip',
-      'Skipped Set up',
+      'Waiting for you Set up Skip Change for this device',
+      'Skipped Set up Change for this device',
       'Setting up',
     ])
     const press = async (row: number, text: string) => {
@@ -384,6 +395,123 @@ describe('the devices of a session', () => {
         /^Not seen on your network\. Check the Wi-Fi password, and that this server can reach that network\.\s+Look again$/,
       ),
     ])
+  })
+})
+
+// ginsys/shelly-manager#1124
+describe('what is changed for one device', () => {
+  const asked = (more: Record<string, unknown> = {}) => ({
+    session: session({ asks: true, devices: [device(1, 'asking'), device(2, 'asking')], ...more }),
+  })
+  const rows = (w: VueWrapper) => w.findAll('tbody tr')
+  const fields = (w: VueWrapper) => w.find('[data-testid="device-choice"]')
+  const field = (w: VueWrapper, label: string) => {
+    const id = fields(w).findAll('label').find((l) => l.text() === label)!.attributes('for')
+    return fields(w).find(`#${id}`)
+  }
+  const press = async (w: VueWrapper, row: number, text: string) => {
+    await rows(w)[row].findAll('button').find((b) => b.text() === text)!.trigger('click')
+    await flushPromises()
+  }
+  const opened = async () => {
+    const w = await show(asked())
+    await press(w, 0, 'Change for this device')
+    return w
+  }
+  const value = (w: VueWrapper, label: string) => (field(w, label).element as HTMLInputElement).value
+
+  it('is closed at first, and Set up then takes the template as it is', async () => {
+    const w = await show(asked())
+    expect(fields(w).exists()).toBe(false)
+    await press(w, 0, 'Change for this device')
+    expect(fields(w).text()).toContain('An empty field is as in the template.')
+    await press(w, 0, 'Set up')
+    expect(setUp).toHaveBeenLastCalledWith(1)
+    expect(setUpWith).not.toHaveBeenCalled()
+  })
+
+  it('keeps what is typed through a read and sends it with Set up', async () => {
+    const w = await opened()
+    await field(w, 'Name').setValue('Made-up lamp')
+    await field(w, 'Template').setValue(7)
+    await field(w, 'Wi-Fi network').setValue('OtherNet')
+    await field(w, 'Wi-Fi password').setValue('other-made-up-password')
+    await field(w, 'Login name').setValue('admin')
+    await field(w, 'Login password').setValue('typed-made-up-login')
+    for (const label of ['Wi-Fi password', 'Login password'])
+      expect(field(w, label).attributes('type')).toBe('password')
+    await pass(10_000)
+    expect(value(w, 'Name')).toBe('Made-up lamp')
+
+    await press(w, 0, 'Set up')
+    expect(setUpWith).toHaveBeenLastCalledWith(1, {
+      name: 'Made-up lamp',
+      templateId: 7,
+      wifiName: 'OtherNet',
+      wifiPassword: 'other-made-up-password',
+      loginName: 'admin',
+      loginPassword: 'typed-made-up-login',
+    })
+    expect(setUp).not.toHaveBeenCalled()
+  })
+
+  it('shows a refusal under the row and keeps the fields', async () => {
+    const w = await opened()
+    await field(w, 'Wi-Fi password').setValue('short')
+    vi.mocked(setUpWith).mockRejectedValue(
+      Object.assign(new Error('400'), {
+        response: { status: 400, data: { success: false, error: { message: 'The Wi-Fi password is too short.' } } },
+      }),
+    )
+    await press(w, 0, 'Set up')
+    expect(fields(w).text()).toContain('The Wi-Fi password is too short.')
+    expect(w.find('[data-testid="session-error"]').exists()).toBe(false)
+    expect(value(w, 'Wi-Fi password')).toBe('short')
+  })
+
+  it('says of an older server that it cannot take the values', async () => {
+    const w = await opened()
+    await field(w, 'Name').setValue('Made-up lamp')
+    vi.mocked(setUpWith).mockRejectedValue(Object.assign(new Error('404'), { response: { status: 404 } }))
+    await press(w, 0, 'Set up')
+    expect(fields(w).text()).toContain(
+      'This server cannot change them for one device yet. Try again when the update is over.',
+    )
+  })
+
+  it.each([
+    ['the row leaves Waiting for you', { devices: [device(1, 'setting_up'), device(2, 'asking')] }],
+    ['the session ends', { running: false }],
+  ])('drops what was typed when %s', async (_name, after) => {
+    const w = await opened()
+    await field(w, 'Wi-Fi password').setValue('other-made-up-password')
+    vi.mocked(getSession).mockResolvedValue(asked(after))
+    await pass(10_000)
+    expect(fields(w).exists()).toBe(false)
+
+    vi.mocked(getSession).mockResolvedValue(asked())
+    await pass(60_000)
+    await press(w, 0, 'Change for this device')
+    expect(value(w, 'Wi-Fi password')).toBe('')
+  })
+
+  it('says on a row that what was typed for it was removed', async () => {
+    const removed = (id: number, state: string, reason?: string) => ({ ...device(id, state, reason), typedRemoved: true })
+    const w = await show({
+      session: session({
+        devices: [removed(1, 'failed', 'no answer'), removed(2, 'not_seen'), device(3, 'failed', 'no answer')],
+      }),
+    })
+    expect(rows(w).map((row) => row.text().includes('What you typed for this device was removed.'))).toEqual([
+      true,
+      true,
+      false,
+    ])
+  })
+
+  it('says why a device waits again', async () => {
+    const w = await show(asked({ devices: [device(1, 'asking', 'There is no such template.')] }))
+    expect(rows(w)[0].text()).toContain('Waiting for you: There is no such template.')
   })
 })
 

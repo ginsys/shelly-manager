@@ -67,7 +67,7 @@ func changeSeeded(t *testing.T, db *gorm.DB) {
 		"UPDATE provisioning_tasks SET status = 'here'",
 		"UPDATE websocket_keys SET hash = 'here'",
 		"UPDATE provisioning_sessions SET template_name = 'here'",
-		"UPDATE provisioning_session_devices SET network = 'here'",
+		"UPDATE provisioning_session_devices SET network = 'here', choice = 'here'",
 		"UPDATE discovered_devices SET model = 'here'",
 		"INSERT INTO devices (id, mac, name, created_at, updated_at) VALUES (9, 'AA0000000009', 'only here', '2026-01-01', '2026-01-01')",
 	} {
@@ -90,9 +90,10 @@ func TestPutBack_EveryTableAndColumn(t *testing.T) {
 				"provisioning_tasks": true, "provisioning_sessions": true, "provisioning_session_devices": true,
 				"discovered_devices": true,
 			}
-			// The numbers of a setup are cleared: TestPutBack_ASetupNamesNothingByNumber.
+			// The numbers of a setup are cleared (TestPutBack_ASetupNamesNothingByNumber), and what was chosen for a
+			// device (ginsys/shelly-manager#1124).
 			require.NoError(t, live.Exec("UPDATE provisioning_sessions SET template_id = 0, ask_template_id = 0").Error)
-			require.NoError(t, live.Exec("UPDATE provisioning_session_devices SET device_id = 0").Error)
+			require.NoError(t, live.Exec("UPDATE provisioning_session_devices SET device_id = 0, choice = ''").Error)
 			// Every table that is put back differs from the file's, so that a skipped one cannot pass.
 			for _, model := range slices.Backward(baseModels()) {
 				if table, _ := tableContent(t, live, model); !kept[table] && table != "devices" {
@@ -137,7 +138,8 @@ func TestPutBack_ASetupNamesNothingByNumber(t *testing.T) {
 			require.NoError(t, live.Create(session).Error)
 			asking := &ProvisioningSession{AskTemplateID: 3, StartedAt: time.Now(), LastActivityAt: time.Now()}
 			require.NoError(t, live.Create(asking).Error)
-			row := &ProvisioningSessionDevice{SessionID: session.ID, Network: "shelly1-123456", DeviceID: 5}
+			row := &ProvisioningSessionDevice{SessionID: session.ID, Network: "shelly1-123456", DeviceID: 5,
+				Chosen: `{"wifiPassword":"made-up-password"}`}
 			require.NoError(t, live.Create(row).Error)
 
 			require.NoError(t, PutBack(context.Background(), live, file))
@@ -150,6 +152,7 @@ func TestPutBack_ASetupNamesNothingByNumber(t *testing.T) {
 			assert.Zero(t, asking.AskTemplateID)
 			assert.Zero(t, asking.Template())
 			assert.Zero(t, row.DeviceID)
+			assert.Empty(t, row.Chosen, "nothing typed before the put back is sent after it")
 		})
 	}
 }

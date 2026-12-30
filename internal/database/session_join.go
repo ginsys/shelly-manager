@@ -89,7 +89,7 @@ func (s *ProvisionerStore) RenewClaim(ctx context.Context, row uint, claim strin
 // EndJoined writes how a claimed row ended. It writes nothing where another server has the row by now.
 func (s *ProvisionerStore) EndJoined(ctx context.Context, row uint, claim, state, reason string, device uint) error {
 	_, err := s.changeRows(ctx, map[string]any{
-		"state": state, "reason": reason, "device_id": device, "join_since": 0, "claim": "",
+		"state": state, "reason": reason, "device_id": device, "join_since": 0, "claim": "", "choice": "",
 	}, "id = ? AND state = ? AND claim = ?", row, SessionSending, claim)
 	return err
 }
@@ -108,7 +108,7 @@ func (s *ProvisionerStore) GiveUpJoined(ctx context.Context, row uint, since int
 	if err != nil {
 		return err
 	}
-	_, err = s.changeRows(ctx, map[string]any{"state": SessionNotSeen, "join_since": 0, "claim": ""},
+	_, err = s.changeRows(ctx, map[string]any{"state": SessionNotSeen, "join_since": 0, "claim": "", "choice": removedInUpdate()},
 		"id = ? AND join_since = ? AND (state IN ? OR (state = ? AND claimed_at < ?))", row, since,
 		[]string{SessionDone, SessionNotKnown}, SessionSending, now.Add(-SessionClaimLimit).UnixMilli())
 	return err
@@ -138,7 +138,7 @@ func endOlderSetups(tx *gorm.DB, row ProvisioningSessionDevice) error {
 	// Still waiting: one of them may have ended since the read. A failed one waits for nothing and keeps its text.
 	return tx.Model(&ProvisioningSessionDevice{}).Where("id IN ? AND join_since > 0 AND state <> ?", older,
 		SessionFailed).Updates(map[string]any{
-		"state": SessionPartly, "join_since": 0, "claim": "", "reason": supersededReason,
+		"state": SessionPartly, "join_since": 0, "claim": "", "reason": supersededReason, "choice": "",
 	}).Error
 }
 

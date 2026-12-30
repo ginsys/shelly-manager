@@ -242,6 +242,9 @@ components:
               deviceId:
                 type: integer
                 description: The device of the list that the row is about.
+              typedRemoved:
+                type: boolean
+                description: Something was typed for this device and was removed before the device had it.
     SessionAnswer:
       description: The running session, or the last one, or null when there never was one.
       allOf:
@@ -6315,6 +6318,59 @@ paths:
           description: The device id is not a number
         '409':
           description: No session is running, or the device does not wait for an answer
+
+  /api/v1/provisioning/session/devices/{id}/set-up-with:
+    post:
+      tags: [Provisioning]
+      summary: Set up a device of a session that asks with other values for it
+      description: >-
+        For a device that is asking or skipped. What is left out is as in the template of the session. The values
+        are for this one device and no answer returns them.
+      operationId: setUpSessionDeviceWith
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 255
+                  description: The name in the device list.
+                templateId:
+                  type: integer
+                wifiName:
+                  type: string
+                wifiPassword:
+                  type: string
+                  format: password
+                loginName:
+                  type: string
+                loginPassword:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: The session, with the device waiting
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionAnswer'
+        '400':
+          description: The values cannot be used; the message says why
+        '409':
+          description: >-
+            No session is running, the device does not wait for an answer, or a server without this route still
+            runs
 
   /api/v1/provisioning/session/devices/{id}/skip:
     post:

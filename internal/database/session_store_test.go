@@ -79,6 +79,18 @@ func (b *sessionBench) template() SessionTemplate {
 	require.NoError(b.t, err)
 	if running != nil {
 		out.Session = running.ID
+		row, choice, err := b.store.NextChoice(context.Background(), running)
+		require.NoError(b.t, err)
+		if row != 0 {
+			chosen := &ChosenDevice{Row: row, WiFi: out.WiFi, Password: out.Password}
+			if choice.WiFiName != "" {
+				chosen.WiFi = choice.WiFiName
+			}
+			if choice.WiFiPassword != "" {
+				chosen.Password = choice.WiFiPassword
+			}
+			out.Chosen = chosen
+		}
 	}
 	return out
 }

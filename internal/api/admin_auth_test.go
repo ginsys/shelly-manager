@@ -54,7 +54,7 @@ func TestNoAdminAuth_AgentRoutesAreClosed(t *testing.T) {
 		}
 		return nil
 	}))
-	assert.Equal(t, 30, seen, "agent routes")
+	assert.Equal(t, 31, seen, "agent routes")
 }
 
 func TestNoAdminAuth_AdminRoutesAnswerWithoutAKey(t *testing.T) {

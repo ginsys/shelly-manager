@@ -307,7 +307,7 @@ except other saved passwords and saved action addresses.
 
 The **Provisioning** page starts and stops a session that gives every new device a Wi-Fi agent sees the Wi-Fi of one
 template, and lists each device with its state. With **Ask before each device** on, a device gets it only after you
-press **Set up**. Under **Devices set up lately** you name the devices that were set up. See [Set up new devices in the web page](wifi-agent.md#6-set-up-new-devices-in-the-web-page).
+press **Set up**, and **Change for this device** gives that one another name, template, Wi-Fi or login. Under **Devices set up lately** you name the devices that were set up. See [Set up new devices in the web page](wifi-agent.md#6-set-up-new-devices-in-the-web-page).
 
 #### A base template for every new device
 

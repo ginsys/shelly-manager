@@ -164,6 +164,14 @@ device that you press **Set up** on gets your Wi-Fi password, so press it for a 
 **Skip** leaves the device alone for this session, and **Set up** on a skipped one takes that back. A device that
 waits for your press does not keep the session running.
 
+**For one device you can change the name, the template, the Wi-Fi network and its password, or the login.** Press
+**Change for this device**, type what differs, and press **Set up**. An empty field is as in the template, with
+these limits: a Wi-Fi network that you type needs its password; a login needs a password, from you or from the
+template; and a login that has no name, here or in the template, is `admin`. The Wi-Fi and the login that you type
+become the device's own settings, so a later send of a template does not put the template's values back. A typed
+password is not shown again. Where the setup fails or the device is not seen, what you typed is removed and the row says so: **Try again**
+then uses the template as it is, and **Look again** sends nothing.
+
 The agent looks for new devices when it has nothing else to do, about every 15 seconds. It writes to no device
 that is already in your device list; **Set up again** overrides that for one device. A device that reads
 "Failed" or "Not known" is left alone until you press **Try again**. An agent from before sessions gets no work

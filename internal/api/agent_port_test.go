@@ -96,6 +96,8 @@ var apPageRequests = map[string]apRequest{
 	"POST /api/v1/provisioning/session/ask":  {"POST", "/api/v1/provisioning/session/ask", `{}`},
 	"POST /api/v1/provisioning/session/devices/{id}/set-up": {"POST",
 		"/api/v1/provisioning/session/devices/1/set-up", `{}`},
+	"POST /api/v1/provisioning/session/devices/{id}/set-up-with": {"POST",
+		"/api/v1/provisioning/session/devices/1/set-up-with", `{}`},
 	"POST /api/v1/provisioning/session/devices/{id}/skip": {"POST",
 		"/api/v1/provisioning/session/devices/1/skip", `{}`},
 	"POST /api/v1/provisioning/session/devices/{id}/set-up-again": {"POST",

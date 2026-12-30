@@ -79,53 +79,92 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="device in shown.devices" :key="device.id">
-              <td>{{ device.network }}</td>
-              <td>{{ device.model }}</td>
-              <td>{{ device.mac }}</td>
-              <td>
-                {{ stateText(device) }}
-                <button
-                  v-if="shown.running && canRetry(device)"
-                  type="button"
-                  class="secondary-button"
-                  :disabled="busy"
-                  @click="retry(device.id)"
-                >
-                  {{ again[device.state] }}
-                </button>
-                <button
-                  v-if="shown.running && (device.state === 'asking' || device.state === 'skipped')"
-                  type="button"
-                  class="secondary-button"
-                  :disabled="busy"
-                  @click="allow(device.id)"
-                >
-                  Set up
-                </button>
-                <button
-                  v-if="shown.running && device.state === 'asking'"
-                  type="button"
-                  class="secondary-button"
-                  :disabled="busy"
-                  @click="leave(device.id)"
-                >
-                  Skip
-                </button>
-                <button
-                  v-if="device.state === 'not_seen'"
-                  type="button"
-                  class="secondary-button"
-                  :disabled="busy"
-                  @click="search(device.id)"
-                >
-                  Look again
-                </button>
-                <router-link v-if="listed(device)" :to="`/devices/${device.deviceId}`" class="secondary-button">
-                  Open device
-                </router-link>
-              </td>
-            </tr>
+            <template v-for="device in shown.devices" :key="device.id">
+              <tr>
+                <td>{{ device.network }}</td>
+                <td>{{ device.model }}</td>
+                <td>{{ device.mac }}</td>
+                <td>
+                  {{ stateText(device) }}
+                  <span v-if="device.typedRemoved" class="help-text">What you typed for this device was removed.</span>
+                  <button
+                    v-if="shown.running && canRetry(device)"
+                    type="button"
+                    class="secondary-button"
+                    :disabled="busy"
+                    @click="retry(device.id)"
+                  >
+                    {{ again[device.state] }}
+                  </button>
+                  <button
+                    v-if="shown.running && canAllow(device)"
+                    type="button"
+                    class="secondary-button"
+                    :disabled="busy"
+                    @click="allow(device.id)"
+                  >
+                    Set up
+                  </button>
+                  <button
+                    v-if="shown.running && device.state === 'asking'"
+                    type="button"
+                    class="secondary-button"
+                    :disabled="busy"
+                    @click="leave(device.id)"
+                  >
+                    Skip
+                  </button>
+                  <button
+                    v-if="shown.running && canAllow(device)"
+                    type="button"
+                    class="secondary-button"
+                    :aria-expanded="!!choices[device.id]"
+                    @click="change(device.id)"
+                  >
+                    Change for this device
+                  </button>
+                  <button
+                    v-if="device.state === 'not_seen'"
+                    type="button"
+                    class="secondary-button"
+                    :disabled="busy"
+                    @click="search(device.id)"
+                  >
+                    Look again
+                  </button>
+                  <router-link v-if="listed(device)" :to="`/devices/${device.deviceId}`" class="secondary-button">
+                    Open device
+                  </router-link>
+                </td>
+              </tr>
+              <tr v-if="choices[device.id]" class="choice-row" data-testid="device-choice">
+                <td colspan="4">
+                  <form class="choice" @submit.prevent="allow(device.id)">
+                    <label :for="`template-${device.id}`">Template</label>
+                    <select :id="`template-${device.id}`" v-model="choices[device.id].typed.templateId">
+                      <option :value="undefined">As the session</option>
+                      <option v-for="template in templates" :key="template.id" :value="template.id">
+                        {{ template.name }}
+                      </option>
+                    </select>
+                    <template v-for="[key, label, type] in typedFields" :key="key">
+                      <label :for="`${key}-${device.id}`">{{ label }}</label>
+                      <input
+                        :id="`${key}-${device.id}`"
+                        v-model="choices[device.id].typed[key]"
+                        :type="type"
+                        :autocomplete="type === 'password' ? 'new-password' : 'off'"
+                      />
+                    </template>
+                  </form>
+                  <p class="help-text">
+                    An empty field is as in the template. A Wi-Fi network needs its password. A login without a name,
+                    here or in the template, is admin. Without a name the device gets its usual one.
+                  </p>
+                  <p v-if="choices[device.id].refusal" class="error" role="alert">{{ choices[device.id].refusal }}</p>
+                </td>
+              </tr>
+            </template>
           </tbody>
         </table>
       </template>
@@ -136,16 +175,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   getSession,
   lookAgain,
   setUp,
   setUpAgain,
+  setUpWith,
   skip,
   startSession,
   stopSession,
   type SessionAnswer,
+  type SessionChoice,
   type SessionDevice,
   type SessionDeviceState,
 } from '@/api/session'
@@ -174,6 +215,27 @@ const actionError = ref('')
 const shown = computed(() => answer.value?.session ?? null)
 const running = computed(() => (shown.value?.running ? shown.value : null))
 const chosen = computed(() => templates.value?.find((t) => t.id === templateId.value))
+
+// What is typed for one device, by row. It is dropped as soon as the row has no Set up any more.
+const choices = ref<Record<number, { typed: SessionChoice; refusal: string }>>({})
+const typedFields = [
+  ['name', 'Name', 'text'],
+  ['wifiName', 'Wi-Fi network', 'text'],
+  ['wifiPassword', 'Wi-Fi password', 'password'],
+  ['loginName', 'Login name', 'text'],
+  ['loginPassword', 'Login password', 'password'],
+] as const
+const canAllow = (device: SessionDevice) => device.state === 'asking' || device.state === 'skipped'
+watch(shown, (session) => {
+  for (const id of Object.keys(choices.value).map(Number)) {
+    const row = session?.running ? session.devices.find((d) => d.id === id) : undefined
+    if (!row || !canAllow(row)) delete choices.value[id]
+  }
+})
+const change = (id: number) => {
+  if (choices.value[id]) delete choices.value[id]
+  else choices.value[id] = { typed: {}, refusal: '' }
+}
 
 const again: Partial<Record<SessionDeviceState, string>> = {
   failed: 'Try again',
@@ -206,7 +268,7 @@ const words: Record<SessionDeviceState, string> = {
 const stateText = (device: SessionDevice) => {
   // After the end nothing waits any more.
   if ((device.state === 'waiting' || device.state === 'asking') && !running.value) return 'Not set up'
-  return device.reason && ['failed', 'not_known', 'partly'].includes(device.state)
+  return device.reason && ['asking', 'failed', 'not_known', 'partly'].includes(device.state)
     ? `${words[device.state]}: ${device.reason}`
     : words[device.state]
 }
@@ -265,7 +327,13 @@ async function readTemplates() {
 
 // One press at a time. Its answer is shown, so that Stop is there even when no read gets through, and the
 // session is read again, also after a refusal.
-async function press(action: string, send: () => Promise<SessionAnswer>) {
+async function press(
+  action: string,
+  send: () => Promise<SessionAnswer>,
+  refused = (message: string) => {
+    actionError.value = message
+  },
+) {
   if (busy.value) return
   busy.value = true
   actionError.value = ''
@@ -277,26 +345,41 @@ async function press(action: string, send: () => Promise<SessionAnswer>) {
     notBefore = 0
   } catch (e) {
     const body = (e as { response?: { data?: unknown } }).response?.data
-    actionError.value =
-      (await errorEnvelopeDetails(body)) || (await errorEnvelopeMessage(body)) || (e as Error).message
+    refused((await errorEnvelopeDetails(body)) || (await errorEnvelopeMessage(body)) || (e as Error).message)
     reportLate(e, { action, resource: 'Provisioning session' })
   }
   await read()
   busy.value = false
 }
 
+// A server from before a route, during an update, has no such route.
+const older = (cannot: string) => (e: unknown) => {
+  const status = (e as { response?: { status?: number } }).response?.status
+  if (status === 404 || status === 405)
+    throw new Error(`This server cannot ${cannot} yet. Try again when the update is over.`)
+  throw e
+}
+
 const start = () =>
   press('Start session', () => {
     const asked = ask.value
-    return startSession(templateId.value!, asked).catch((e) => {
-      // A server from before the option, during an update, has no such route.
-      const status = (e as { response?: { status?: number } }).response?.status
-      if (asked && (status === 404 || status === 405))
-        throw new Error('This server cannot ask before each device yet. Try again when the update is over.')
-      throw e
-    })
+    const sent = startSession(templateId.value!, asked)
+    return asked ? sent.catch(older('ask before each device')) : sent
   })
-const allow = (id: number) => press('Set up', () => setUp(id))
+
+function allow(id: number) {
+  const entry = choices.value[id]
+  const typed = Object.fromEntries(Object.entries(entry?.typed ?? {}).filter(([, value]) => value)) as SessionChoice
+  if (!entry || !Object.keys(typed).length) return press('Set up', () => setUp(id))
+  entry.refusal = ''
+  return press(
+    'Set up',
+    () => setUpWith(id, typed).catch(older('change them for one device')),
+    (message) => {
+      entry.refusal = message
+    },
+  )
+}
 const leave = (id: number) => press('Skip', () => skip(id))
 const stop = () => press('Stop session', stopSession)
 const retry = (id: number) => press('Set up again', () => setUpAgain(id))
@@ -348,4 +431,7 @@ td:nth-child(-n + 3) { white-space: nowrap; }
 .primary-button:disabled, .secondary-button:disabled { opacity: 0.5; cursor: not-allowed; }
 .secondary-button { padding: 8px 16px; background: #e5e7eb; border: none; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; display: inline-block; }
 td .secondary-button { padding: 4px 10px; margin-left: 8px; }
+.choice-row td { white-space: normal; background: #f9fafb; }
+.choice { display: grid; grid-template-columns: max-content minmax(0, 320px); align-items: center; gap: 6px 16px; max-width: none; }
+.choice input { padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; }
 </style>

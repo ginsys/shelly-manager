@@ -90,6 +90,9 @@ var upgradeSteps = func() []upgradeStep {
 		// that uses it has no template for that server, which ends it.
 		{number: 16, name: "ask before each device", run: createProvisioningSessions,
 			adds: []string{"provisioning_sessions.ask_template_id"}},
+		// needs stays 0: an older server leaves the column alone, and values are not taken while one runs.
+		{number: 17, name: "chosen for one device", run: createProvisioningSessions,
+			adds: []string{"provisioning_session_devices.choice"}},
 	}
 }
 

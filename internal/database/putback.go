@@ -147,7 +147,8 @@ func PutBack(ctx context.Context, live, file *gorm.DB) error {
 		return errors.Join(
 			tx.Model(&ProvisioningSession{}).Where("template_id <> 0").Update("template_id", 0).Error,
 			tx.Model(&ProvisioningSession{}).Where("ask_template_id <> 0").Update("ask_template_id", 0).Error,
-			tx.Model(&ProvisioningSessionDevice{}).Where("device_id <> 0").Update("device_id", 0).Error)
+			tx.Model(&ProvisioningSessionDevice{}).Where("device_id <> 0").Update("device_id", 0).Error,
+			tx.Model(&ProvisioningSessionDevice{}).Where("choice <> ?", "").Update("choice", "").Error)
 	})
 	var refused *RefusedRowError
 	if errors.As(err, &refused) {
