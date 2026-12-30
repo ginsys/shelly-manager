@@ -70,7 +70,9 @@ func TestServerProcess_ManagedWithKeysFromFiles(t *testing.T) {
 	addr := freeAddr(t)
 	cmd, output := serverCommand(t, buildTestBinary(t), addr, managedOn)
 	cmd.Env = append(cmd.Env, "SHELLY_SECURITY_ADMIN_API_KEY_FILE="+admin, "SHELLY_SECURITY_METRICS_API_KEY_FILE="+scrape)
-	startProcess(t, cmd, output).waitListens(t, addr, 30*time.Second)
+	p := startProcess(t, cmd, output)
+	p.waitListens(t, addr, 30*time.Second)
+	p.output = nil // a later failure prints no log: the test is that the log holds no key
 
 	var answers strings.Builder
 	get := func(path, key string) int {
