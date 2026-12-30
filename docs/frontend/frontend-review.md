@@ -370,6 +370,10 @@ page imports still counts. The Playwright spec is what proves the links are rend
   card of that tab,
   reads that device's settings into the manager (`POST /devices/{id}/config/import`); the words for a failed read are in
   `components/devices/searchReasons.ts`, shared with the search result.
+- **A device that sleeps:** above the tabs of the device page, `components/devices/DeviceWait.vue` offers to read
+  or send when the device wakes, once this visit's read got no answer. The server does the waiting
+  (`GET`, `POST`, `DELETE /devices/{id}/wait`, `ui/src/api/deviceWait.ts`); the page asks every 2 seconds while a
+  wait is open and words the end as the ordinary send and read do (ginsys/shelly-manager#1221).
 - **Metrics** use a WebSocket stream with a REST fallback; the message contract is typed in
   `ui/src/api/metricsContract.ts`. The REST client reuses those types for the dashboard,
   notification and resolution answers; `ui/src/api/metrics.ts` types the test-alert answer from its

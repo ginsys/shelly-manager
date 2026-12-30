@@ -174,6 +174,9 @@ func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool) 
 	if dryRun {
 		return nil
 	}
+	if err = dropDeviceWaits(ctx, tmp); err != nil {
+		return fmt.Errorf("remove the waits for devices from the staged copy: %w", err)
+	}
 	reached("staging")
 	sum, err := fileSHA(tmp)
 	if err != nil {
@@ -599,6 +602,54 @@ func checkFile(ctx context.Context, path string) error {
 		return refuse("The database has no %s table, so it is not a Shelly Manager database", requiredTable)
 	}
 	return nil
+}
+
+// dropDeviceWaits empties the table of the devices that are waited for in the staged copy at path, so
+// that a restored database never starts a send by itself (ginsys/shelly-manager#1221). A copy without
+// the table, as a backup from before it, or without a row in it is not written.
+func dropDeviceWaits(ctx context.Context, path string) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	open := func(query string) (*sql.DB, error) {
+		u := url.URL{Scheme: "file", Path: abs, RawQuery: query}
+		db, openErr := sql.Open(sqlite.DriverName, u.String())
+		if openErr == nil {
+			db.SetMaxOpenConns(1)
+		}
+		return db, openErr
+	}
+
+	read, err := open("mode=ro&immutable=1")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = read.Close() }()
+	var tables, waits int
+	err = read.QueryRowContext(ctx,
+		"SELECT count(*) FROM sqlite_master WHERE type IN ('table','view') AND name='device_waits'").Scan(&tables)
+	if err == nil && tables > 0 {
+		err = read.QueryRowContext(ctx, "SELECT count(*) FROM device_waits").Scan(&waits)
+	}
+	if err != nil || waits == 0 {
+		return err
+	}
+
+	write, err := open("mode=rw")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = write.Close() }()
+	// Only the main file is renamed later. With a rollback journal the delete is in it at the commit; in
+	// WAL mode a checkpoint that failed at the close would leave it in the -wal, and the wait would come
+	// back. The server sets its own mode when it opens the file.
+	for _, statement := range []string{"PRAGMA journal_mode=DELETE", "DELETE FROM device_waits"} {
+		if _, err := write.ExecContext(ctx, statement); err != nil {
+			return err
+		}
+	}
+	return write.Close()
 }
 
 func liveSize(live string) uint64 {

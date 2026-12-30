@@ -81,6 +81,8 @@ type Handler struct {
 	registryPurgedAt atomic.Int64
 	// gate is held by every request and background job while it uses the database.
 	gate *gate.Gate
+	// waits is this server's part of the waits for sleeping devices (device_wait.go).
+	waits deviceWaits
 }
 
 // WaitBackground blocks until the background work that handlers started has finished. Call it

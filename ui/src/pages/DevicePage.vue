@@ -16,6 +16,15 @@
     </div>
     <p v-if="noAddress" class="no-address" data-testid="no-address">{{ why }}</p>
 
+    <DeviceWait
+      v-if="d.id && String(d.id) === route.params.id"
+      :key="d.id"
+      :device-id="d.id"
+      :offer="unanswered"
+      :sendable="!!configStore.status?.pending_changes"
+      @ended="waitEnded"
+    />
+
     <!-- The tabs are links: the tab is part of the address, and the link to the shown one says so. -->
     <nav class="tabs" aria-label="Device">
       <router-link :to="`/devices/${route.params.id}`">Overview</router-link>
@@ -222,6 +231,8 @@ import { getConfigSchema, getDeviceCapabilities } from '../api/typedConfig'
 import DeviceLoginCard from '../components/devices/DeviceLoginCard.vue'
 import DeviceNameField from '../components/devices/DeviceNameField.vue'
 import DeviceNowCard from '../components/devices/DeviceNowCard.vue'
+import DeviceWait from '../components/devices/DeviceWait.vue'
+import type { DeviceWait as Wait } from '../api/deviceWait'
 import FirmwareRow from '../components/devices/FirmwareRow.vue'
 import ReserveDialog from '../components/devices/ReserveDialog.vue'
 import { deviceBusy, forgetSettingsRead, lateWritesOf, readSettingsOf, settingsReadOf } from '../components/devices/settingsReads'
@@ -443,6 +454,21 @@ function rolledBackLate(): boolean {
   void configStore.refresh(openedId).catch((e) => console.error('Refresh failed:', e))
   return true
 }
+// A read of this visit got no answer: the page then offers to wait for the device to wake.
+const unanswered = computed(() => !!settingsReadOf(openedId)?.unanswered)
+watch(unanswered, (now) => {
+  if (now) void configStore.fetchStatus(openedId).catch((e) => console.warn('Failed to load the status:', e))
+}, { immediate: true })
+// The wait ended with a job: what it read or sent is stored, so the page loads it again.
+function waitEnded(wait: Wait) {
+  if (wait.reason !== 'done' && wait.reason !== 'failed') return
+  if (wait.reason === 'done') forgetSettingsRead(openedId)
+  rolledBack()
+  void configStore.fetchStatus(openedId).catch((e) => console.warn('Failed to load the status:', e))
+  void fetchStatus()
+  void fetchEnergy()
+}
+
 // The read may have saved a login, also when it failed, and the Login line shows it. So the device
 // is read again when its read ends, whichever visit started it. The address names the device here, because
 // a page that was just opened may not have its record yet.

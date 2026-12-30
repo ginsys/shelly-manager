@@ -29,6 +29,25 @@ func startJoins(h joiner) (stop func()) {
 	return startTimer(joinLook, h.LookForJoined)
 }
 
+// waitLook is how often the server tries the devices that are waited for.
+const waitLook = time.Second
+
+// waiter waits for devices that sleep; the API handler is one.
+type waiter interface {
+	LookForWaits()
+	StopWaits()
+}
+
+// startWaits starts the looks at the waiting devices. The stop also gives up the waits that no job
+// runs for.
+func startWaits(h waiter) (stop func()) {
+	looks := startTimer(waitLook, h.LookForWaits)
+	return func() {
+		looks()
+		h.StopWaits()
+	}
+}
+
 // startSearchTimer is startTimer for the searches of the server itself. It builds nothing and returns nil
 // where discovery.automatic is false.
 func startSearchTimer(cfg *config.Config, interval time.Duration, look func()) (stop func()) {

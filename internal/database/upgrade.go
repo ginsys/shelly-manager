@@ -93,11 +93,19 @@ var upgradeSteps = func() []upgradeStep {
 		// needs stays 0: an older server leaves the column alone, and values are not taken while one runs.
 		{number: 17, name: "chosen for one device", run: createProvisioningSessions,
 			adds: []string{"provisioning_session_devices.choice"}},
+		// needs stays 0: an older server only leaves the table alone.
+		{number: 18, name: "wait for a device to wake", run: createDeviceWaits, adds: []string{"device_waits"}},
 		// needs stays 0: an older server leaves the column alone. While one runs, it still runs every
 		// schedule that is switched on.
 		{number: 19, name: "one check of all devices", run: createDriftCheck,
 			adds: []string{"drift_detection_schedules.the_check"}},
 	}
+}
+
+// createDeviceWaits is step 18: the table of the devices that are waited for. Step 1 builds it on a
+// new database.
+func createDeviceWaits(db *gorm.DB, _ *logging.Logger) error {
+	return provider.SealOperationError(db.AutoMigrate(&DeviceWait{}))
 }
 
 // createHostnameColumns is step 14: the host name of a device and the description that a person
@@ -238,6 +246,7 @@ func baseModels() []any {
 		&ProvisioningSession{},
 		&ProvisioningSessionDevice{},
 		&SearchSchedule{},
+		&DeviceWait{},
 	}, configuration.Models()...)
 }
 

@@ -3296,6 +3296,96 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIResponse'
 
+  /api/v1/devices/{id}/wait:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      tags: [Devices]
+      summary: Get the wait for a device to wake
+      description: Needs the admin key when the server has one configured. It does not contact the device.
+      operationId: getDeviceWait
+      responses:
+        '200':
+          description: >-
+            data.wait is null where there is no wait, also 24 hours after one ended. Else it holds
+            send, since, until and running, with woke_at, cut_at, ended_at, reason
+            (done, failed, not_asked, stopped or timed_out), message and answer where they apply.
+            Times are Unix milliseconds. answer holds the status and body that the ordinary send or
+            read would have answered with.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '404':
+          description: Device not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+    post:
+      tags: [Devices]
+      summary: Read a device, or send its saved settings, when it wakes
+      description: >-
+        Needs the admin key when the server has one configured. The server asks the device about
+        once a second for at most three hours and does the job at the first answer: with send, the
+        saved settings are sent as the ordinary send does it, then the device is read; without,
+        it is only read. A job that the device does not finish is done again at its next answer.
+        While a wait is open, a further request can add the send and changes no time. A putting
+        back or a restore of a backup takes over no wait.
+      operationId: startDeviceWait
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                send:
+                  type: boolean
+      responses:
+        '200':
+          description: data.wait is the wait, as for GET
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '400':
+          description: Invalid device ID or request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '404':
+          description: Device not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+    delete:
+      tags: [Devices]
+      summary: Stop waiting for a device to wake
+      description: >-
+        Needs the admin key when the server has one configured. A send that already runs is not
+        cut off.
+      operationId: stopDeviceWait
+      responses:
+        '200':
+          description: data.wait is the ended wait, or null where there was none
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+        '404':
+          description: Device not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIResponse'
+
   /api/v1/devices/{id}/config/new/apply:
     post:
       tags: [Configuration]

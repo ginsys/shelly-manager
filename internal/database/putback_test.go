@@ -110,7 +110,11 @@ func TestPutBack_EveryTableAndColumn(t *testing.T) {
 			for _, model := range baseModels() {
 				table, _ := tableContent(t, live, model)
 				assert.NotEqual(t, wanted[table], before[table], "a difference to see: %s", table)
-				if kept[table] {
+				// Neither kept nor taken from the file: a backup put back sends nothing by itself
+				// (ginsys/shelly-manager#1221).
+				if table == "device_waits" {
+					assert.Empty(t, after[table], "emptied: %s", table)
+				} else if kept[table] {
 					found++
 					assert.Equal(t, before[table], after[table], "kept: %s", table)
 				} else {

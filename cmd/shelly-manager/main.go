@@ -595,8 +595,10 @@ func startServer() {
 	}()
 	stopSearches := startSearchTimer(cfg, searchLook, apiHandler.StartDueSearch)
 	stopJoins := startJoins(apiHandler)
+	stopWaits := startWaits(apiHandler)
 	stopScheduler := func() {
 		stopJoins()
+		stopWaits()
 		if stopSearches != nil {
 			stopSearches()
 		}

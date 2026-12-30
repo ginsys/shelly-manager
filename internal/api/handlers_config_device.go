@@ -620,7 +620,15 @@ func (h *Handler) ApplyDeviceNewConfig(w http.ResponseWriter, r *http.Request) {
 	runCtx, cancel := context.WithDeadline(context.WithoutCancel(r.Context()), end)
 	defer cancel()
 	result, err := h.Service.ApplyDesiredConfig(runCtx, uint(id))
-	if runCtx.Err() != nil && applyOutcomeOpen(result, err) {
+	h.answerApply(w, r, id, runCtx.Err() != nil, result, err)
+}
+
+// answerApply answers for a send that ended: ApplyDeviceNewConfig, and a send that waited for its
+// device. cut says that the time limit ended it.
+func (h *Handler) answerApply(w http.ResponseWriter, r *http.Request, id uint64, cut bool,
+	result *configuration.ApplyVerifyResult, err error) {
+	rw := h.responseWriter()
+	if cut && applyOutcomeOpen(result, err) {
 		fields := map[string]any{"device_id": id}
 		if err != nil {
 			fields["error"] = err.Error()

@@ -1,0 +1,163 @@
+<template>
+  <div v-if="offer || wait" class="card" data-testid="device-wait">
+    <!-- In the page before its first text, so that a change is announced. -->
+    <div role="status">
+      <template v-if="open">
+        <p v-if="open.running">The device woke at {{ clock(open.woke_at) }}. {{ open.send ? 'Sending the settings…' : 'Reading it…' }}</p>
+        <template v-else>
+          <p>{{ waiting }}</p>
+          <p class="hint">The button on the device wakes it at once. Stops at {{ clock(open.until) }}.</p>
+        </template>
+      </template>
+      <template v-else-if="ended">
+        <p :class="{ error: ended.failed }">{{ ended.text }}</p>
+        <p v-for="line in ended.lines" :key="line" class="line">{{ line }}</p>
+      </template>
+    </div>
+    <p v-if="offer && !open">A device on a battery is awake only for a few seconds at a time.</p>
+    <p v-if="refused" class="error" data-testid="device-wait-refused">{{ refused }}</p>
+    <div class="buttons">
+      <button v-if="offer && !open" type="button" class="btn" :disabled="pressing" data-testid="wait-read" @click="start(false)">
+        Read it when it wakes
+      </button>
+      <button v-if="sendable && (open ? !open.send && !open.running : offer)" type="button" class="btn" :disabled="pressing"
+        data-testid="wait-send" @click="start(true)">Send when it wakes</button>
+      <button v-if="open && !open.running" type="button" class="btn" :disabled="pressing" data-testid="wait-stop" @click="stop">
+        Stop waiting
+      </button>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { getDeviceWait, startDeviceWait, stopDeviceWait, type DeviceWait } from '@/api/deviceWait'
+import { isAbortError } from '@/api/devices'
+import { readFailureText } from './settingsReads'
+import { sendAnswered, sendFailed } from '@/utils/sendOutcome'
+
+const props = defineProps<{
+  deviceId: number
+  // This visit's read got no answer.
+  offer: boolean
+  // Something saved here was not sent.
+  sendable: boolean
+}>()
+// A wait that this page showed as open has ended.
+const emit = defineEmits<{ ended: [wait: DeviceWait] }>()
+
+const POLL_MS = 2000
+const wait = ref<DeviceWait | null>(null)
+const open = computed(() => (wait.value && !wait.value.ended_at ? wait.value : null))
+const pressing = ref(false)
+const refused = ref('')
+const abort = new AbortController()
+let timer: ReturnType<typeof setTimeout> | null = null
+// Only the answer to the newest request is shown: an older one could bring back a wait that was stopped.
+let asked = 0
+
+function show(next: DeviceWait | null) {
+  const before = open.value
+  wait.value = next
+  if (before && next?.ended_at) emit('ended', next)
+}
+
+// Asks again while a wait is open. A read that fails leaves what is shown and is tried again.
+function follow() {
+  if (timer) clearTimeout(timer)
+  timer = open.value && !abort.signal.aborted ? setTimeout(load, POLL_MS) : null
+}
+
+async function load() {
+  const seq = ++asked
+  try {
+    const next = await getDeviceWait(props.deviceId, abort.signal)
+    if (seq !== asked) return
+    show(next)
+  } catch (e) {
+    if (isAbortError(e) || seq !== asked) return
+    console.warn('Failed to load the wait for the device:', e)
+  }
+  follow()
+}
+
+async function press(request: () => Promise<DeviceWait | null>, could: string) {
+  const seq = ++asked
+  pressing.value = true
+  refused.value = ''
+  try {
+    const next = await request()
+    if (seq !== asked || abort.signal.aborted) return
+    // A press says itself what it did: only a wait that ends by itself is told to the page.
+    wait.value = next
+  } catch (e: any) {
+    if (seq !== asked) return
+    refused.value = `${could}: ${e?.response?.data?.error?.message || e?.message || 'Unknown error'}`
+  } finally {
+    pressing.value = false
+  }
+  follow()
+}
+
+const start = (send: boolean) => press(() => startDeviceWait(props.deviceId, send), 'Could not start waiting')
+const stop = () => press(() => stopDeviceWait(props.deviceId), 'Could not stop waiting')
+
+// The time of day, with the date where it is not today.
+function clock(at?: number): string {
+  const when = new Date(at ?? 0)
+  const time = when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return when.toDateString() === new Date().toDateString() ? time : `${when.toLocaleDateString()} ${time}`
+}
+
+const waiting = computed(() => {
+  const now = open.value!
+  const job = now.send ? 'send' : 'read'
+  if (now.cut_at) return `At ${clock(now.cut_at)} the ${job} did not finish. Waiting to ${job} again.`
+  const what = now.send ? 'to send the saved settings' : 'to read it'
+  return `Waiting since ${clock(now.since)} for this device to wake, ${what}.`
+})
+
+interface Ended { text: string; lines: string[]; failed?: boolean }
+
+const ended = computed((): Ended | null => {
+  const now = wait.value
+  if (!now?.ended_at) return null
+  const at = clock(now.ended_at)
+  switch (now.reason) {
+    case 'stopped':
+      return { text: `Stopped waiting at ${at}.`, lines: [] }
+    case 'timed_out': {
+      const why = now.cut_at ? `the ${now.send ? 'send' : 'read'} did not finish` : 'no answer'
+      return { text: `Stopped waiting at ${at}: ${why} in three hours.`, lines: [] }
+    }
+    case 'not_asked':
+      return { text: `Stopped waiting at ${at}: ${(now.message ?? '').replace(/\.$/, '')}.`, lines: [], failed: true }
+  }
+  const woke = `The device woke at ${clock(now.woke_at)}`
+  const answer = now.answer
+  if (!answer) return { text: `${woke} and was read.`, lines: [] }
+  if (!now.send && answer.status !== 200) {
+    return { text: `${woke}. ${readFailureText(answer.status, answer.body?.error?.details)}`, lines: [], failed: true }
+  }
+  const sent = answer.status === 200 && answer.body?.data
+    ? sendAnswered(answer.body.data, false)
+    : sendFailed({ response: { status: answer.status, data: answer.body } }, false)
+  return { text: `${woke}. ${sent.text}`, lines: [...sent.lines, ...sent.warnings], failed: sent.kind === 'failed' }
+})
+
+onMounted(load)
+onUnmounted(() => {
+  abort.abort()
+  if (timer) clearTimeout(timer)
+})
+</script>
+
+<style scoped>
+.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; }
+.card p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; font: inherit; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.hint, .line { color: #64748b; font-size: 13px; }
+.error { color: #b91c1c; }
+</style>

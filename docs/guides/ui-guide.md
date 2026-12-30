@@ -275,6 +275,23 @@ that the settings were read, or why not:
 
 **Check now**, under **Bulk Operations** on the Devices page, reads each ticked device the same way.
 
+#### A device that sleeps
+
+A device on a battery is awake only for a few seconds at a time. Where the read of a device page gets no answer, the
+page offers, above its tabs:
+
+- **Read it when it wakes**: the server asks the device about once a second and reads it at the first answer.
+- **Send when it wakes**, where something saved here was not sent: at the first answer the saved settings are sent as
+  **Send to device** sends them, those saved at that moment, and the device is read.
+
+The button on the device wakes it at once. Without it, the server waits for the next time the device wakes by itself,
+for at most three hours. You can leave the page: back on it, the page says that the wait goes on, until when, and how
+it ended. **Stop waiting** ends it. A send that already runs is not cut off.
+
+A device that stops answering during a try is waited for again, and a send then starts from the beginning. An answer
+that is not this device's, a refused login or settings that cannot be sent end the wait. The page says how a wait ended
+for 24 hours. Nothing is set on the device for this, and putting a backup back or restoring one starts no wait.
+
 #### Settings a device cannot take
 
 In the form of a template for all models, a setting that Apply can write on some model, but that not

@@ -177,7 +177,7 @@ func testOldAndUpToDateDatabase(t *testing.T, targets []upgradeTarget) {
 
 			for _, statement := range schemaStatement.FindAllString(startOnce(t, cfg), -1) {
 				assert.Regexp(t, "schema_steps|export_contents|server_requirement|running_servers|websocket_keys|device_searches|"+
-					"base_templates|provisioning_session|search_schedules|ALTER TABLE \\W+devices\\W+ADD\\W+(settings_sent_at|hostname|first_hostname|search_name|description)\\W|"+
+					"base_templates|provisioning_session|search_schedules|device_waits|ALTER TABLE \\W+devices\\W+ADD\\W+(settings_sent_at|hostname|first_hostname|search_name|description)\\W|"+
 					"ALTER TABLE \\W+drift_detection_schedules\\W+ADD\\W+the_check\\W|"+macColumnStatements,
 					statement, "the first start changes an existing table")
 			}
