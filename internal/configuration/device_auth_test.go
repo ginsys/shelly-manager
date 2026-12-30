@@ -2,7 +2,9 @@ package configuration
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -48,6 +50,52 @@ func TestCreateClientForDevice_UsesLegacyDeviceCredentials(t *testing.T) {
 	require.Equal(t, ":", seen[0])
 	for _, got := range seen[1:] {
 		require.Equal(t, "legacy:legacypw", got)
+	}
+}
+
+// Whatever the settings hold, no complete "auth" pair is left, a second run changes nothing, the
+// login in use stays the same, and an "auth" that is no pair stays (ginsys/shelly-manager#1210).
+func TestNormalizeDeviceLogin(t *testing.T) {
+	flats := []string{``, `"auth_user":"","auth_pass":"",`, `"auth_user":"root","auth_pass":"x",`,
+		`"auth_user":"root",`, `"auth_pass":12345678,`, `"auth_enabled":false,`}
+	auths := []string{``, `"auth":true,`, `"auth":false,`, `"auth":null,`, `"auth":"********",`, `"auth":{},`,
+		`"auth":{"username":"admin"},`, `"auth":{"password":"pw"},`, `"auth":{"username":"admin","password":""},`,
+		`"auth":{"username":"admin","password":7},`, `"auth":{"username":"admin","password":"pw"},`}
+	for _, flat := range flats {
+		for _, auth := range auths {
+			text := `{` + flat + auth + `"gen":1}`
+			var document map[string]any
+			require.NoError(t, json.Unmarshal([]byte(text), &document))
+			before := maps.Clone(document)
+			user, pass, legacy := LegacyDeviceAuth(text)
+
+			NormalizeDeviceLogin(document)
+
+			pair, _ := document["auth"].(map[string]any)
+			complete := pair["username"] != nil && pair["username"] != "" &&
+				pair["password"] != nil && pair["password"] != "" && pair["password"] != float64(7)
+			require.False(t, complete, "a pair is left of %s", text)
+			if legacy {
+				require.Equal(t, []any{true, user, pass},
+					[]any{document["auth_enabled"], document["auth_user"], document["auth_pass"]}, text)
+			} else {
+				require.Equal(t, before["auth_user"], document["auth_user"], text)
+				require.Equal(t, before["auth_pass"], document["auth_pass"], text)
+			}
+			if _, isPair := before["auth"].(map[string]any); !isPair {
+				require.Equal(t, before["auth"], document["auth"], text)
+			}
+			once := maps.Clone(document)
+			NormalizeDeviceLogin(document)
+			require.Equal(t, once, document, text)
+
+			stored, err := json.Marshal(document)
+			require.NoError(t, err)
+			require.JSONEq(t, string(stored), NormalizeDeviceLoginText(text), text)
+		}
+	}
+	for _, text := range []string{``, `null`, `[]`, `{`} {
+		require.Equal(t, text, NormalizeDeviceLoginText(text))
 	}
 }
 

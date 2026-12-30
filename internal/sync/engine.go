@@ -821,6 +821,7 @@ func (e *SyncEngine) loadExportData(ctx context.Context, filters ExportFilters) 
 		if err != nil {
 			return nil, fmt.Errorf("device %d settings: %w", device.ID, err)
 		}
+		configuration.NormalizeDeviceLogin(settings)
 		model := device.Type
 		if storedModel, ok := settings["model"].(string); ok && strings.TrimSpace(storedModel) != "" {
 			model = storedModel

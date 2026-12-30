@@ -519,6 +519,7 @@ func (h *Handler) AddDevice(w http.ResponseWriter, r *http.Request) {
 		h.responseWriter().WriteValidationError(w, r, fmt.Sprintf("Invalid device settings: %v", err))
 		return
 	}
+	device.Settings = configuration.NormalizeDeviceLoginText(device.Settings)
 
 	if bad := badDescription(device.Description); bad != "" {
 		h.responseWriter().WriteValidationError(w, r, bad)

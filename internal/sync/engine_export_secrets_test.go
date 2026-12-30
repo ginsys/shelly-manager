@@ -41,6 +41,13 @@ var allExportSecrets = []string{expFlat, expLegacy, expSTA, expMQTT, expTmpl, ex
 
 func exportEngine(t *testing.T) (*syncengine.SyncEngine, string) {
 	t.Helper()
+	engine, dir, _ := exportEngineDB(t)
+	return engine, dir
+}
+
+// exportEngineDB is exportEngine that also returns the database, for a test that adds records.
+func exportEngineDB(t *testing.T) (*syncengine.SyncEngine, string, *database.Manager) {
+	t.Helper()
 	db, cleanup := testutil.TestDatabase(t)
 	t.Cleanup(cleanup)
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
@@ -52,13 +59,15 @@ func exportEngine(t *testing.T) (*syncengine.SyncEngine, string) {
 		MAC: "aabbccddeeff", IP: "192.0.2.10", Type: "SHPLG-S", Name: "Kitchen plug", Status: "online",
 		LastSeen: now, CreatedAt: now, UpdatedAt: now,
 		Settings: `{"model":"SHPLG-S","auth_enabled":true,"auth_user":"admin","auth_pass":"` + expFlat + `",` +
-			`"auth":{"username":"admin","password":"` + expLegacy + `"},"wifi_sta":{"ssid":"home","key":"` + expSTA + `"}}`,
+			`"wifi_sta":{"ssid":"home","key":"` + expSTA + `"}}`,
 		DesiredConfig: `{"mqtt":{"enable":true,"server":"mqtt.example.net","pass":"` + expMQTT + `"}}`,
 	}
 	require.NoError(t, db.GetDB().Create(&withDesired).Error)
 	withStored := database.Device{
 		MAC: "112233445566", IP: "192.0.2.11", Type: "SHSW-1", Name: "Hall switch", Status: "online",
-		LastSeen: now, CreatedAt: now, UpdatedAt: now, Settings: `{"model":"SHSW-1"}`,
+		LastSeen: now, CreatedAt: now, UpdatedAt: now,
+		// The older login form, alone.
+		Settings: `{"model":"SHSW-1","auth":{"username":"admin","password":"` + expLegacy + `"}}`,
 	}
 	require.NoError(t, db.GetDB().Create(&withStored).Error)
 	require.NoError(t, db.GetDB().Create(&configuration.DeviceConfig{
@@ -78,7 +87,7 @@ func exportEngine(t *testing.T) (*syncengine.SyncEngine, string) {
 	require.NoError(t, engine.RegisterPlugin(jsonexport.NewPlugin()))
 	require.NoError(t, engine.RegisterPlugin(yamlexport.NewPlugin()))
 	require.NoError(t, engine.RegisterPlugin(gitops.NewPlugin()))
-	return engine, baseDir
+	return engine, baseDir, db
 }
 
 // readAll returns the bytes of a file, or of every file under a directory.
