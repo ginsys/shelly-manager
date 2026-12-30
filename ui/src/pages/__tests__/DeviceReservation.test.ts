@@ -126,55 +126,144 @@ describe('the reservation on the page of a device', () => {
   })
 })
 
+// ginsys/shelly-manager#1205: the list marks what the router holds at the address and the host name.
 describe('the reservation in the device list', () => {
-  const cells = async () => {
-    const wrapper = await open(DevicesPage, '/devices')
-    return {
-      wrapper,
-      head: wrapper.find('[data-column="reservation"]').exists(),
-      rows: wrapper.findAll('[data-testid="device-reservation"]').map(words),
-    }
+  const RESERVES = 'The router reserves this address'
+  const HOLDS = 'The router holds this host name'
+
+  const list = (...items: object[]) => vi.mocked(listDevices).mockResolvedValue({ items } as never)
+  const named = (id: number, over = {}) => ({ ...device(id), hostname: `plug-${id}`, ...over })
+  const routerHolds = (...rows: unknown[]) => { reservations = { configured: true, reservations: rows } }
+  const devices = () => open(DevicesPage, '/devices')
+
+  type Page = Awaited<ReturnType<typeof open>>
+  // What one cell shows: its value, the words of its mark, and its second line.
+  const shownIn = (page: Page, column: 'ip' | 'hostname') => {
+    const td = page.get(`[data-testid="device-${column}"]`)
+    const mark = td.find('[role="img"]')
+    const line = td.find('.reserved')
+    return [td.get('.value').text(), mark.exists() ? mark.attributes('aria-label') : '', line.exists() ? line.text() : '']
+  }
+  const saysNothingOfTheRouter = (page: Page) => {
+    expect(page.find('tbody [role="img"]').exists()).toBe(false)
+    expect(page.find('tbody .reserved').exists()).toBe(false)
+    expect(page.find('[data-testid="router-legend"]').exists()).toBe(false)
   }
 
-  it('has a column that names each reservation, or that there is none', async () => {
-    reservations = { configured: true, reservations: [reserved(2, { ip: '192.0.2.40', address_differs: true })] }
-    const { head, rows } = await cells()
-    expect(head).toBe(true)
-    expect(rows).toEqual(['No reservation', '192.0.2.40 | another address than the device has'])
+  beforeEach(() => {
+    localStorage.clear()
+    list(named(1))
+  })
+
+  it.each([
+    ['the address the device has', {}, [reserved(1)], ['192.0.2.1', RESERVES, '']],
+    ['another address', {}, [reserved(1, { ip: '192.0.2.40' })], ['192.0.2.1', '', 'Reserved: 192.0.2.40']],
+    ['no reservation', {}, [], ['192.0.2.1', '', '']],
+    ['an address that is not known', { ip: '' }, [reserved(1)], ['Not known', '', 'Reserved: 192.0.2.1']],
+    ['nothing known', { ip: '' }, [], ['Not known', '', '']],
+    ['an address with a port', { ip: '192.0.2.1:8080' }, [reserved(1)], ['192.0.2.1:8080', RESERVES, '']],
+    ['a host name as address', { ip: 'plug-1.lan' }, [reserved(1)], ['plug-1.lan', '', 'Reserved: 192.0.2.1']],
+  ])('IP: %s', async (_, over, rows, shown) => {
+    list(named(1, over))
+    routerHolds(...rows)
+    expect(shownIn(await devices(), 'ip')).toEqual(shown)
+  })
+
+  it.each([
+    ['the host name the device has', {}, [reserved(1)], ['plug-1', HOLDS, '']],
+    ['the same in another case', {}, [reserved(1, { hostname: 'Plug-1' })], ['plug-1', HOLDS, '']],
+    ['another host name', {}, [reserved(1, { hostname: 'old-name' })], ['plug-1', '', 'On the router: old-name']],
+    ['no reservation', {}, [], ['plug-1', '', '']],
+    ['a reservation without a host name', {}, [reserved(1, { hostname: '' })], ['plug-1', '', '']],
+    ['a device without a host name', { hostname: '' }, [reserved(1)], ['-', '', 'On the router: plug-1']],
+    ['no host name on either side', { hostname: '' }, [reserved(1, { hostname: '' })], ['-', '', '']],
+  ])('Host name: %s', async (_, over, rows, shown) => {
+    list(named(1, over))
+    routerHolds(...rows)
+    expect(shownIn(await devices(), 'hostname')).toEqual(shown)
+  })
+
+  it('has the host name between the name and the address, and no column Reservation', async () => {
+    routerHolds(reserved(1))
+    const page = await devices()
+    expect(page.findAll('th[data-column]').slice(0, 3).map((th) => th.attributes('data-column')))
+      .toEqual(['name', 'hostname', 'ip'])
+    expect(page.text()).not.toContain('Reservation')
     expect(asked()).toBe(1)
   })
 
-  it('has no column where no router is set up', async () => {
+  it('says above the list what a mark means', async () => {
+    routerHolds()
+    const page = await devices()
+    expect(page.get('[data-testid="router-legend"]').text())
+      .toBe('✓ The router reserves this address, or holds this host name.')
+    expect(page.find('[data-testid="router-trouble"]').exists()).toBe(false)
+  })
+
+  it('gives each mark its words on hover too', async () => {
+    routerHolds(reserved(1))
+    const page = await devices()
+    expect(page.findAll('tbody [role="img"]').map((mark) => mark.attributes('title'))).toEqual([HOLDS, RESERVES])
+  })
+
+  it('shows both columns without marks where no router is set up', async () => {
     reservations = { configured: false, reservations: [] }
-    const { head, rows, wrapper } = await cells()
-    expect(head).toBe(false)
-    expect(rows).toEqual([])
-    expect(wrapper.text()).not.toContain('Reservation')
+    const page = await devices()
+    expect(shownIn(page, 'hostname')).toEqual(['plug-1', '', ''])
+    expect(shownIn(page, 'ip')).toEqual(['192.0.2.1', '', ''])
+    saysNothingOfTheRouter(page)
+    expect(page.find('[data-testid="router-trouble"]').exists()).toBe(false)
   })
 
   it.each([
     ['ROUTER_NO_ANSWER', 'The router does not answer'],
     ['ROUTER_READ_FAILED', 'Could not read the router. See Test under Admin.'],
-  ])('says it once above the list after %s, and never that there is no reservation', async (code, text) => {
+    ['INTERNAL_ERROR', 'Could not read the reservations.'],
+  ])('says it once above the list after %s, and marks no cell', async (code, text) => {
     reservations = code
-    const { wrapper } = await cells()
-    expect(wrapper.get('[data-testid="router-trouble"]').text()).toBe(text)
-    expect(wrapper.text().split(text)).toHaveLength(2)
-    expect(wrapper.findAll('[data-testid="device-reservation"]').map((cell) => cell.text())).toEqual(['-', '-'])
+    const page = await devices()
+    expect(page.get('[data-testid="router-trouble"]').text()).toBe(text)
+    expect(page.text().split(text)).toHaveLength(2)
+    saysNothingOfTheRouter(page)
   })
 
-  // Nothing says then that a router is set up.
-  it('has no column, and no word of a router, where the manager gives no answer about it', async () => {
-    reservations = 'INTERNAL_ERROR'
-    const { wrapper } = await cells()
-    expect(wrapper.get('[data-testid="router-trouble"]').text()).toBe('Could not read the reservations.')
-    expect(wrapper.find('[data-testid="device-reservation"]').exists()).toBe(false)
-    expect(wrapper.find('[data-column="reservation"]').exists()).toBe(false)
+  it('marks the cells when the router answers after the list', async () => {
+    let land: (value: unknown) => void = () => {}
+    vi.mocked(api.get).mockImplementation(() => new Promise((resolve) => { land = resolve }) as never)
+    const page = await devices()
+    expect(shownIn(page, 'ip')).toEqual(['192.0.2.1', '', ''])
+    saysNothingOfTheRouter(page)
+
+    land({ data: { success: true, data: { configured: true, reservations: [reserved(1)] } } })
+    await flushPromises()
+    expect(shownIn(page, 'ip')).toEqual(['192.0.2.1', RESERVES, ''])
+    expect(page.find('[data-testid="router-legend"]').exists()).toBe(true)
   })
 
-  it('has nothing above the list where the router was read', async () => {
-    reservations = { configured: true, reservations: [] }
-    const { wrapper } = await cells()
-    expect(wrapper.find('[data-testid="router-trouble"]').exists()).toBe(false)
+  it.each([
+    ['one that names the column Reservation', { mac: false, reservation: false }],
+    ['one that does not name the host name', { mac: false }],
+  ])('loads a saved column choice, %s, and shows the host name', async (_, saved) => {
+    localStorage.setItem('devices.visibleColumns', JSON.stringify(saved))
+    routerHolds(reserved(1))
+    const page = await devices()
+    expect(page.find('th[data-column="mac"]').exists()).toBe(false)
+    expect(page.find('th[data-column="hostname"]').exists()).toBe(true)
+    expect(shownIn(page, 'hostname')).toEqual(['plug-1', HOLDS, ''])
+  })
+
+  it('sorts by the host name and hides the column', async () => {
+    list(named(1, { hostname: 'b-plug' }), named(2, { hostname: 'a-plug' }))
+    routerHolds()
+    const page = await devices()
+    const names = () => page.findAll('[data-testid="device-hostname"] .value').map((v) => v.text())
+    expect(names()).toEqual(['b-plug', 'a-plug'])
+    await page.get('th[data-column="hostname"]').trigger('click')
+    expect(names()).toEqual(['a-plug', 'b-plug'])
+
+    await page.get('[data-testid="toggle-btn"]').trigger('click')
+    await page.get('[data-testid="column-hostname"] input').trigger('change')
+    expect(page.find('th[data-column="hostname"]').exists()).toBe(false)
+    expect(page.find('[data-testid="device-hostname"]').exists()).toBe(false)
   })
 })

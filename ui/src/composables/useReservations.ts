@@ -27,6 +27,20 @@ export function reservationLines(read: ReservationRead, deviceId: number): strin
   return lines
 }
 
+// What one cell of the device list says of the router: a mark where it holds the value that the cell
+// shows, a second line where it holds another one.
+export function reservationCells(read: ReservationRead, device: { id: number; ip?: string; hostname?: string }) {
+  const reserved = read.state === 'read' ? read.byDevice.get(device.id) : undefined
+  const cell = (held: string | undefined, same: boolean, label: string) =>
+    ({ mark: !!held && same, line: held && !same ? `${label}: ${held}` : '' })
+  return {
+    // The address of a device can carry a port, which a reservation has not.
+    ip: cell(reserved?.ip, reserved?.ip === device.ip?.replace(/:\d+$/, ''), 'Reserved'),
+    hostname: cell(reserved?.hostname,
+      reserved?.hostname.toLowerCase() === device.hostname?.toLowerCase(), 'On the router'),
+  }
+}
+
 async function read(): Promise<ReservationRead> {
   try {
     const answer = await getReservations()
