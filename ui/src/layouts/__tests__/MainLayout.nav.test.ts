@@ -72,7 +72,8 @@ describe('MainLayout navigation', () => {
       const links = wrapper.findAll('nav[data-testid="navigation"] > a.nav-link')
       const active = links.filter((a) => a.classes('active'))
       expect(active.map((a) => [a.text(), a.attributes('href'), a.attributes('aria-current')])).toEqual([
-        ['Drift', '/devices/differences', 'page'],
+        // Current only on the page the link opens: the other three are marked as its section.
+        ['Drift', '/devices/differences', path === '/devices/differences' ? 'page' : undefined],
       ])
       expect(wrapper.findAll('.dropdown-trigger.active')).toHaveLength(0)
     },
