@@ -44,8 +44,8 @@ they are wrong.
 The OPNsense plugin has one format, `firewall_aliases`, and refuses any other. It writes no DHCP reservation; for
 reservations, see [the router](router.md).
 
-File-producing plugins validate paths without creating directories during
-configuration validation. Execution repeats path/security checks and creates
+File-producing plugins validate paths without creating the requested directory
+during configuration validation. Execution repeats path/security checks and creates
 the destination only when needed.
 
 Generic result routes accept lowercase UUIDs only:
@@ -138,7 +138,8 @@ that has its own `-wal` or `-journal`:
 Space: staging needs room for the unpacked backup, and the apply needs room for one copy
 of the live database and its `-wal` and `-journal`, all beside the database file. The check refuses a
 backup that does not fit, with the numbers. The `.pre-restore` copy stays until the next
-restore replaces it, or a rollback uses it. PostgreSQL and MySQL answer `501`: restore is for SQLite only.
+restore replaces it, or a rollback uses it. Staging is for SQLite only: with PostgreSQL or MySQL
+`POST /api/v1/import/restore` puts the backup back at once.
 
 Not detected at restore: a backup made by a newer version. The next start decides. Where
 the database in the backup records that it needs a newer server, the server does not start

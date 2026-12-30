@@ -167,8 +167,9 @@ POST /api/v1/export/preview
 - Preview import: `POST /api/v1/import/preview`
 - No plugin of the server can import. Both routes answer `501` for the `json`, `yaml`, `opnsense`
   and `backup` plugins, with a sentence that says so, and `400` for a plugin name that the server
-  does not have. A request that fails an earlier check (format, configuration or file path) gets
-  the answer of that check instead, so `opnsense` needs a complete configuration to reach `501`.
+  does not have. A request that fails an earlier check (a missing `source.type` on
+  `/import`, format, configuration or file path) gets the answer of that check instead, so
+  `opnsense` needs a complete configuration to reach `501`.
 - Get result: `GET /api/v1/import/{id}`. The answer comes from the history record: it has no
   `changes`, `warnings` or `metadata` (those are in the answer to the import only), only the first
   error, and the time the record was saved as `created_at`. An id with no record answers `404`.

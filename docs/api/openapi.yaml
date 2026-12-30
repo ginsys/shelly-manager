@@ -1366,7 +1366,7 @@ components:
       properties:
         type:
           type: string
-          enum: [file, webhook, database]
+          enum: [file, data, webhook, database]
         path:
           type: string
         url:
@@ -4898,7 +4898,7 @@ paths:
       summary: Delete an export
       description: |
         Removes the record and the stored content of an export of any plugin, and its file if this
-        server has it inside the export directory.
+        server has it inside the export directory. The file of an old SMA or GitOps export stays.
       operationId: deleteBackup
       security:
         - BearerAuth: []

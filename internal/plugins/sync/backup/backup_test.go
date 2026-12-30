@@ -112,7 +112,7 @@ func TestBackupExporter_ExportWithoutDBManager(t *testing.T) {
 
 	// Minimal export data
 	data := &sync.ExportData{Timestamp: time.Now()}
-	cfg := sync.ExportConfig{Format: "sma", Config: map[string]interface{}{}}
+	cfg := sync.ExportConfig{Format: "sqlite", Config: map[string]interface{}{}}
 
 	ctx := context.Background()
 	result, err := exporter.Export(ctx, data, cfg)

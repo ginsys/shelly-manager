@@ -58,6 +58,27 @@ func entries(t *testing.T, dir string) int {
 	return n - 1 // the directory itself
 }
 
+// TestValidateConfigCreatesNothing: checking a configuration accepts a directory that is not there
+// yet and does not make it.
+func TestValidateConfigCreatesNothing(t *testing.T) {
+	for name, newPlugin := range plugins {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			p := newPlugin()
+			if err := p.Initialize(logging.GetDefault()); err != nil {
+				t.Fatal(err)
+			}
+			setRoot(p, root)
+			if err := p.ValidateConfig(map[string]interface{}{"output_path": filepath.Join(root, "not-made")}); err != nil {
+				t.Fatal(err)
+			}
+			if n := entries(t, root); n != 0 {
+				t.Fatalf("checking the configuration made %d entries", n)
+			}
+		})
+	}
+}
+
 // TestExportPathsStayInsideTheRoot: for each plugin and each way of naming the root (handed over by
 // the engine, or the default ./data/exports with nothing handed over), a path inside the root is
 // written and every path that leaves it is refused with nothing created outside.
