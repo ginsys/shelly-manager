@@ -177,8 +177,8 @@ components:
           items:
             type: string
           description: >-
-            Names of the settings of the device with the template that its model does not have. A
-            send leaves them out. No refusal. First generation only
+            Names of the settings of the template that the device's model does not have. A send
+            leaves them out. No refusal. First generation only
         check_failed:
           type: string
           description: "Why the check did not run: a stored record cannot be read, or the check itself failed"

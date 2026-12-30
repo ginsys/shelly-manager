@@ -193,6 +193,37 @@ func TestModelLacks_EveryDeviceFitsFirstGenerationAndSaysWhere(t *testing.T) {
 	assert.NotContains(t, fit.LeftOut[0].Models, "Shelly Plug S")
 }
 
+func TestModelLacks_ADeviceThatWaitsWithNothingToCompareSaysSoToo(t *testing.T) {
+	desired := desiredJSON(t, ledAndEcoMode())
+	for name, reading := range map[string]string{"no reading": "", "a reading that cannot be compared": `[1]`} {
+		t.Run(name, func(t *testing.T) {
+			service, _, db := newDriftService(t, desired)
+			if reading != "" {
+				storeReadingFor(t, db, 1, reading)
+			}
+
+			found, _ := keptDifferences(t, service, waitingDevice(1, desired))
+
+			require.Len(t, found, 1)
+			require.NotNil(t, found[0].NotSent)
+			assert.Equal(t, []string{"LED Indicator"}, found[0].NotSent.Model)
+		})
+	}
+}
+
+// The mode of an RGBW2 is read from the device, after the check of the saved settings.
+func TestModelLacks_ARefusalFromTheDevicesModeStillNamesWhatIsLeftOut(t *testing.T) {
+	desired := rgbw2Lights(SingleLightConfig{DefaultState: StringPtr("off")}, SingleLightConfig{DefaultState: StringPtr("on")})
+	desired.Relay = &RelayConfig{Relays: []SingleRelayConfig{{ID: 0, DefaultState: StringPtr("off")}}}
+	dev := newRGBW2Device("color")
+
+	_, _, _, err := sendModel(t, dev, "SHRGBW2", desired)
+
+	require.ErrorIs(t, err, ErrUnsupportedSettings)
+	assert.Contains(t, err.Error(), "not on this model: Relay Settings")
+	dev.nothingWritten(t)
+}
+
 // assertLeftOut sends the saved settings of device 1 and wants them taken, with something left out.
 func assertLeftOut(t *testing.T, svc *ConfigurationService, dev ShellyClient, model string) {
 	t.Helper()

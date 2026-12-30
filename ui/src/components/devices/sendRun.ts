@@ -60,7 +60,8 @@ export function useSendRun(onEnd: () => Promise<void>) {
     let remarks = false
     try {
       const result = await applyDeviceConfigNew(device.id)
-      wrote = result.applied_count > 0
+      // A send that left out all it had, as its model lacks it, wrote nothing and is still sent.
+      wrote = result.applied_count > 0 || !!result.not_sent?.model?.length
       end = sendAnswered(result, false, CHECK)
       remarks = end.warnings.length > 0 || !!notSentWords(result.not_sent, true)
     } catch (e: any) {
