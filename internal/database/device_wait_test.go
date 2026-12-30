@@ -2,9 +2,11 @@ package database
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // A database from before step 18 gets the table of the waits at its next start
@@ -30,4 +32,50 @@ func TestUpgrade_DeviceWaitStep(t *testing.T) {
 
 func TestUpgradeProviders_DeviceWaitStep(t *testing.T) {
 	testDeviceWaitStep(t, serverUpgradeTargets())
+}
+
+// MySQL with clientFoundRows reports a row for an insert that found the wait there already, so a
+// press must not rest on that count.
+func TestDeviceWait_PressWhereTheInsertReportsARow(t *testing.T) {
+	db := openServer(t, sqliteUpgradeTargets()[0].open(t)).GetDB()
+	require.NoError(t, db.Callback().Create().After("gorm:create").
+		Register("found_rows", func(tx *gorm.DB) { tx.RowsAffected = 1 }))
+	now := time.UnixMilli(1_000_000)
+	row := func() *DeviceWait {
+		wait, err := GetDeviceWait(db, 1)
+		require.NoError(t, err)
+		require.NotNil(t, wait)
+		return wait
+	}
+
+	require.NoError(t, PressDeviceWait(db, 1, "first", false, now, time.Hour))
+	require.NoError(t, PressDeviceWait(db, 1, "second", true, now, time.Hour))
+	assert.True(t, row().Send, "the send pressed during a wait was lost")
+	assert.Equal(t, "first", row().RunID)
+
+	require.NoError(t, StopDeviceWait(db, 1, now))
+	require.NoError(t, PressDeviceWait(db, 1, "third", false, now, time.Hour))
+	assert.Equal(t, "third", row().RunID, "no new wait after a stop")
+	assert.Zero(t, row().EndedAt)
+}
+
+// A server claims from a list that may be old: what it goes on with is the row as it is now.
+func TestDeviceWait_AClaimReadsTheRow(t *testing.T) {
+	db := openServer(t, sqliteUpgradeTargets()[0].open(t)).GetDB()
+	now := time.UnixMilli(1_000_000)
+	require.NoError(t, PressDeviceWait(db, 1, "run", true, now, time.Hour))
+	listed, err := OpenDeviceWaits(db)
+	require.NoError(t, err)
+	stale := listed[0]
+	stale.JobAt = 5 // a job ran when the list was made
+	// Since then another server ended its job and gave the wait up.
+	require.NoError(t, db.Model(&DeviceWait{}).Where("device_id = ?", 1).
+		Updates(map[string]any{"send": false, "answer": "kept"}).Error)
+
+	held, err := HoldDeviceWait(db, &stale, "me", now)
+	require.NoError(t, err)
+	require.True(t, held)
+	assert.False(t, stale.Send)
+	assert.Equal(t, "kept", stale.Answer)
+	assert.Zero(t, stale.CutAt, "a job that had ended was taken for an unfinished one")
 }

@@ -649,6 +649,13 @@ func dropDeviceWaits(ctx context.Context, path string) error {
 			return err
 		}
 	}
+	// A trigger in the file can turn the delete into nothing without an error.
+	if err := write.QueryRowContext(ctx, "SELECT count(*) FROM device_waits").Scan(&waits); err != nil {
+		return err
+	}
+	if waits > 0 {
+		return fmt.Errorf("the waiting devices could not be taken out of the backup")
+	}
 	return write.Close()
 }
 

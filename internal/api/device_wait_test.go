@@ -39,6 +39,10 @@ type sleeper struct {
 	refuses atomic.Bool
 	// garbled makes it answer as something that is no Shelly.
 	garbled atomic.Bool
+	// rpcError makes it refuse in its own words, as a Gen2 device's RPC does.
+	rpcError atomic.Bool
+	// reads counts the reads of the settings; from the one numbered failRead they are refused.
+	reads, failRead atomic.Int32
 }
 
 var sleepers atomic.Int32
@@ -60,6 +64,10 @@ func newSleeper(t *testing.T) *sleeper {
 		}
 		if s.garbled.Load() {
 			_, _ = w.Write([]byte(`<html></html>`))
+			return
+		}
+		if s.rpcError.Load() {
+			_, _ = w.Write([]byte(`{"id":1,"error":{"code":-1,"message":"the-devices-own-words"}}`))
 			return
 		}
 		if r.URL.Path == "/shelly" {
@@ -90,6 +98,11 @@ func newSleeper(t *testing.T) *sleeper {
 			s.mu.Unlock()
 			if hook != nil {
 				hook()
+			}
+			// From that one on: the client repeats a read that got a server error.
+			if n, from := s.reads.Add(1), s.failRead.Load(); from > 0 && n >= from {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"name": s.name.Load()})
 		default:
@@ -185,6 +198,11 @@ func TestDeviceWaitProviders_PostgreSQLAndMySQL(t *testing.T) {
 	for _, name := range []string{"postgresql", "mysql"} {
 		t.Run(name, func(t *testing.T) { checkDeviceWaits(t, serverExportConfig(t, name)) })
 	}
+	t.Run("mysql with clientFoundRows", func(t *testing.T) {
+		config := serverExportConfig(t, "mysql")
+		config.DSN += "&clientFoundRows=true"
+		checkDeviceWaits(t, config)
+	})
 }
 
 // checkDeviceWaits runs what the database has a part in. Each server here has its own connection.
@@ -265,6 +283,15 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 		assert.Equal(t, database.WaitDone, wait.Reason)
 		assert.Equal(t, int32(2), s.writes.Load())
 		assert.True(t, configApplied(t, db, id))
+	})
+
+	t.Run("a send pressed on a waiting read, and again after a stop", func(t *testing.T) {
+		h, db := server(t)
+		id := newSleeper(t).add(t, db)
+		press(t, h, id, false)
+		assert.True(t, press(t, h, id, true).Send)
+		waitCall(t, h.StopDeviceWait, http.MethodDelete, id, "")
+		assert.Zero(t, press(t, h, id, true).EndedAt)
 	})
 
 	t.Run("stop waiting", func(t *testing.T) {
@@ -563,6 +590,71 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
 	})
 
+	// The job waits for the device's apply lock, and meanwhile what it was about to do is done or
+	// taken from it: it decides under the lock.
+	whileTheJobWaits := func(t *testing.T, do func(id uint)) (*sleeper, uint) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		release, _, err := h.Service.ConfigSvc.ConfigurationSvc.LockDevice(context.Background(), id, time.Second)
+		require.NoError(t, err)
+		press(t, h, id, true)
+		s.asleep.Store(false)
+		h.LookForWaits()
+		require.Eventually(t, func() bool { return waitOf(t, h, id).Running }, 5*time.Second, 5*time.Millisecond)
+		do(id)
+		release()
+		h.WaitBackground()
+		return s, id
+	}
+
+	t.Run("a send confirmed while the job waited for the device is not sent again", func(t *testing.T) {
+		s, id := whileTheJobWaits(t, func(id uint) {
+			require.NoError(t, db.GetDB().Exec("UPDATE devices SET config_applied = ?, settings_sent_at = ? WHERE id = ?",
+				true, time.Now().Add(time.Minute), id).Error)
+		})
+		assert.Zero(t, s.writes.Load())
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+		assert.Nil(t, waitOf(t, h, id).Answer)
+	})
+
+	t.Run("a job whose wait another server took sends nothing", func(t *testing.T) {
+		s, id := whileTheJobWaits(t, func(id uint) {
+			require.NoError(t, db.GetDB().Exec("UPDATE device_waits SET owner = 'other' WHERE device_id = ?", id).Error)
+		})
+		assert.Zero(t, s.writes.Load())
+		require.NoError(t, db.GetDB().Exec("UPDATE device_waits SET ended_at = 1 WHERE device_id = ?", id).Error)
+	})
+
+	t.Run("a send confirmed in the second of the press, before it, does not count", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		since := press(t, h, id, true).Since
+		require.NoError(t, db.GetDB().Exec("UPDATE devices SET config_applied = ?, settings_sent_at = ? WHERE id = ?",
+			true, time.UnixMilli(since+500), id).Error)
+		s.asleep.Store(false)
+		look(h)
+		assert.Equal(t, int32(1), s.writes.Load())
+	})
+
+	t.Run("a send whose read afterwards fails says so", func(t *testing.T) {
+		// How many reads one send and its read make, on a device that answers them all.
+		whole := newSleeper(t)
+		press(t, h, whole.add(t, db), true)
+		whole.asleep.Store(false)
+		look(h)
+
+		s := newSleeper(t)
+		id := s.add(t, db)
+		s.failRead.Store(whole.reads.Load())
+		press(t, h, id, true)
+		s.asleep.Store(false)
+		look(h)
+		wait := waitOf(t, h, id)
+		require.Equal(t, database.WaitDone, wait.Reason)
+		assert.Contains(t, string(wait.Answer), `"success":true`)
+		assert.Equal(t, "Its settings were not read afterwards.", wait.Message)
+	})
+
 	t.Run("a send confirmed after a try that was cut leaves no answer of that try", func(t *testing.T) {
 		s := newSleeper(t)
 		id := s.add(t, db)
@@ -693,6 +785,10 @@ func TestDeviceWait_WhatEndsTheWaitAtOnce(t *testing.T) {
 		}, database.WaitNotAsked, "The address of this device is not known"},
 		{"something that says nothing of itself", true, func(s *sleeper, _ uint) { s.garbled.Store(true) },
 			database.WaitNotAsked, "What answered at this address could not be checked"},
+		{"a refusal in the words of what answered", true, func(s *sleeper, id uint) {
+			require.NoError(t, db.GetDB().Exec(`UPDATE devices SET settings = '{"gen":2}' WHERE id = ?`, id).Error)
+			s.rpcError.Store(true)
+		}, database.WaitNotAsked, "What answered at this address could not be checked"},
 		{"a refused login at a send", true, func(s *sleeper, _ uint) { s.refuses.Store(true) }, database.WaitFailed, `"status":502`},
 		{"a refused login at a read", false, func(s *sleeper, _ uint) { s.refuses.Store(true) }, database.WaitFailed, "login"},
 	}
@@ -722,6 +818,7 @@ func TestDeviceWait_WhatEndsTheWaitAtOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(logged), "component=", "the log of the server was not kept")
 	assert.NotContains(t, string(logged), secret)
+	assert.NotContains(t, string(logged), "the-devices-own-words")
 }
 
 // How a wait ended is said for a day.

@@ -510,6 +510,16 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 	}
 	snapshot := device.DesiredConfig
 
+	verifier := NewConfigVerifier(converter, s.logger)
+	for _, option := range options {
+		option(verifier)
+	}
+	if verifier.refuse != nil {
+		if err = verifier.refuse(device); err != nil {
+			return nil, err
+		}
+	}
+
 	// Apply exactly the snapshot that the compare-and-set checks. A second read could see an
 	// edit that is undone before the check, so the device would hold a configuration the
 	// check never saw.
@@ -551,10 +561,6 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		return nil, err
 	}
 
-	verifier := NewConfigVerifier(converter, s.logger)
-	for _, option := range options {
-		option(verifier)
-	}
 	verifier.WithPendingReboot(device.PendingReboot, func(pending bool) error {
 		// A clear can erase the record of another replica that took the lock after ours was lost,
 		// so it is made only while the lock is still held. A failed clear is a warning: the flag

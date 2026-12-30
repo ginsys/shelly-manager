@@ -41,6 +41,16 @@ type ConfigVerifier struct {
 	// and returns the client for every later request, which is the only one the device still
 	// answers.
 	afterLogin func(ctx context.Context, client ShellyClient, change LoginChange) (ShellyClient, error)
+
+	// refuse is asked with the record the apply lock's holder read (Refusing).
+	refuse func(*ServiceDevice) error
+}
+
+// Refusing asks refuse under the apply lock, before the device is asked anything, for a caller
+// whose reason to send may be gone by the time the lock is free. Its error ends the apply with
+// nothing written.
+func Refusing(refuse func(*ServiceDevice) error) ApplyOption {
+	return func(v *ConfigVerifier) { v.refuse = refuse }
 }
 
 // pendingReboot is the reboot an apply owes the device: a write the device only runs after one
