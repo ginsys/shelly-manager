@@ -826,7 +826,8 @@ func TestSubstituteVariables(t *testing.T) {
 
 	// Note: Current implementation just returns config as-is
 	// This test documents the expected behavior when implemented
-	result := service.substituteVariables(config, variables)
+	result, err := service.substituteVariables(config, variables)
+	require.NoError(t, err)
 
 	// For now, it should return the same config
 	assert.JSONEq(t, string(config), string(result))

@@ -145,8 +145,9 @@ func (te *TemplateEngine) addBuiltinFunctions() {
 		"hostName":    generateHostName,
 
 		// Environment variable access with defaults
-		"env":   os.Getenv,
-		"envOr": getEnvWithDefault,
+		"env":       readEnv,
+		"envOr":     getEnvWithDefault,
+		"expandenv": expandEnv, // replaces Sprig's, which reads any name
 
 		// Enhanced validation helpers
 		"requiredMsg": requireValueWithMessage,
@@ -466,11 +467,45 @@ func generateHostName(deviceName string) string {
 
 // Enhanced helper functions
 
-func getEnvWithDefault(key, defaultValue string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
+func getEnvWithDefault(key, defaultValue string) (string, error) {
+	value, err := readEnv(key)
+	if err != nil || value != "" {
+		return value, err
 	}
-	return defaultValue
+	return defaultValue, nil
+}
+
+// ServerSettingError refuses a template that reads a setting of this server. Its text is what
+// the person gets.
+type ServerSettingError struct{ Name string }
+
+func (e *ServerSettingError) Error() string {
+	return "The template reads " + e.Name + ", a setting of this server. A template cannot read it."
+}
+
+// readEnv is the one way a template reads the environment. Names starting with SHELLY_ are the
+// server's own settings, its secrets among them.
+func readEnv(name string) (string, error) {
+	if strings.HasPrefix(strings.ToUpper(name), "SHELLY_") {
+		return "", &ServerSettingError{Name: name}
+	}
+	return os.Getenv(name), nil
+}
+
+// expandEnv is os.ExpandEnv through readEnv. It reports the first refused name.
+func expandEnv(text string) (string, error) {
+	var refused error
+	expanded := os.Expand(text, func(name string) string {
+		value, err := readEnv(name)
+		if refused == nil {
+			refused = err
+		}
+		return value
+	})
+	if refused != nil {
+		return "", refused
+	}
+	return expanded, nil
 }
 
 func requireValueWithMessage(value interface{}, message string) (interface{}, error) {

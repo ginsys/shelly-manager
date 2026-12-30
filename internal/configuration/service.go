@@ -518,7 +518,11 @@ func (s *Service) ApplyTemplate(deviceID uint, templateID uint, variables map[st
 	// Apply variable substitution if needed
 	configData := template.Config
 	if len(variables) > 0 {
-		configData = s.substituteVariables(configData, variables)
+		substituted, err := s.substituteVariables(configData, variables)
+		if err != nil {
+			return err
+		}
+		configData = substituted
 	}
 
 	// Check if config exists
@@ -706,8 +710,10 @@ func (s *Service) compareMaps(path string, expected, actual map[string]interface
 	}
 }
 
-// substituteVariables replaces template variables with actual values using the template engine
-func (s *Service) substituteVariables(config json.RawMessage, variables map[string]interface{}) json.RawMessage {
+// substituteVariables replaces template variables with actual values using the template engine.
+// A substitution that fails returns the configuration unchanged; only a ServerSettingError is
+// returned as an error.
+func (s *Service) substituteVariables(config json.RawMessage, variables map[string]interface{}) (json.RawMessage, error) {
 	// Extract device information from variables if available
 	var device *Device
 	if deviceID, ok := variables["device_id"].(uint); ok {
@@ -796,21 +802,30 @@ func (s *Service) substituteVariables(config json.RawMessage, variables map[stri
 
 	// Perform template substitution
 	result, err := s.templateEngine.SubstituteVariables(config, context)
+	var refused *ServerSettingError
+	if errors.As(err, &refused) {
+		return nil, refused
+	}
 	if err != nil {
 		s.logger.WithFields(map[string]any{
 			"device_id": context.Device.ID,
 			"error":     err.Error(),
 			"component": "configuration",
 		}).Warn("Template variable substitution failed, returning original config")
-		return config
+		return config, nil
 	}
 
-	return result
+	return result, nil
 }
 
-// SubstituteVariables is a public wrapper for template variable substitution
+// SubstituteVariables is a public wrapper for template variable substitution. A configuration
+// that cannot be substituted, a refused one included, comes back unchanged.
 func (s *Service) SubstituteVariables(config json.RawMessage, variables map[string]interface{}) json.RawMessage {
-	return s.substituteVariables(config, variables)
+	result, err := s.substituteVariables(config, variables)
+	if err != nil {
+		return config
+	}
+	return result
 }
 
 // SaveTemplate saves a configuration template to the database
