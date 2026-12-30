@@ -153,11 +153,36 @@ func New(s config.RouterConfig) (*Client, error) {
 }
 
 type subnetRow struct {
-	// UUID is a text; any other value of it must not hide the row's pools.
-	UUID   any    `json:"uuid"`
-	Subnet string `json:"subnet"`
+	// UUID is a text. It stays raw: no value of it may hide the row's pools.
+	UUID   json.RawMessage `json:"uuid"`
+	Subnet string          `json:"subnet"`
 	// Pools is a text with one pool a line, each "first-last" or a network.
 	Pools json.RawMessage `json:"pools"`
+}
+
+type reservationRow struct {
+	// Subnet is the id of the subnet.
+	Subnet   string `json:"subnet"`
+	MAC      string `json:"hw_address"`
+	IP       string `json:"ip_address"`
+	Hostname string `json:"hostname"`
+}
+
+// reservationRows returns the rows of the reservation list that can be read. A list with rows of which
+// none can be read is no empty list.
+func reservationRows(raw []json.RawMessage) ([]reservationRow, error) {
+	var rows []reservationRow
+	for _, one := range raw {
+		var row reservationRow
+		// "null" and "{}" decode without an error and are no rows: every reservation names its subnet.
+		if json.Unmarshal(one, &row) == nil && row.Subnet != "" {
+			rows = append(rows, row)
+		}
+	}
+	if len(raw) > 0 && len(rows) == 0 {
+		return nil, errors.New("no reservation of the router can be read")
+	}
+	return rows, nil
 }
 
 // Test reads the router and says what is wrong, if anything. The error says more, for the log.
@@ -173,8 +198,12 @@ func (c *Client) Test(ctx context.Context) (Result, error) {
 		return result, err
 	}
 	// The key may read the subnets; a test also proves that it may read the reservations.
-	if _, result, err := c.rows(ctx, reservationsPath); err != nil {
+	reserved, result, err := c.rows(ctx, reservationsPath)
+	if err != nil {
 		return result, err
+	}
+	if _, err := reservationRows(reserved); err != nil {
+		return Unreadable, err
 	}
 
 	// Every row of the set network counts: the range must be clear of the pools of each.
@@ -233,8 +262,8 @@ func (c *Client) Reservations(ctx context.Context) ([]Reservation, Result, error
 	ours := map[string]bool{}
 	for _, row := range c.setSubnets(subnets) {
 		// Without its id no reservation can be told to belong to it.
-		id, _ := row.UUID.(string)
-		if id == "" {
+		var id string
+		if json.Unmarshal(row.UUID, &id) != nil || id == "" {
 			return nil, Unreadable, errors.New("the router names no id of the set network")
 		}
 		ours[id] = true
@@ -243,24 +272,16 @@ func (c *Client) Reservations(ctx context.Context) ([]Reservation, Result, error
 		return nil, NoNetwork, errNoNetwork
 	}
 
-	rows, result, err := c.rows(ctx, reservationsPath)
+	reserved, result, err := c.rows(ctx, reservationsPath)
 	if err != nil {
 		return nil, result, err
 	}
+	rows, err := reservationRows(reserved)
+	if err != nil {
+		return nil, Unreadable, err
+	}
 	var reservations []Reservation
-	readable := 0
-	for _, raw := range rows {
-		var row struct {
-			// Subnet is the id of the subnet.
-			Subnet   string `json:"subnet"`
-			MAC      string `json:"hw_address"`
-			IP       string `json:"ip_address"`
-			Hostname string `json:"hostname"`
-		}
-		if json.Unmarshal(raw, &row) != nil {
-			continue
-		}
-		readable++
+	for _, row := range rows {
 		// A text that is no hardware address must not match a device that carries the same text.
 		if _, err := net.ParseMAC(row.MAC); err != nil || !ours[row.Subnet] {
 			continue
@@ -268,10 +289,6 @@ func (c *Client) Reservations(ctx context.Context) ([]Reservation, Result, error
 		if ip, err := netip.ParseAddr(row.IP); err == nil && c.network.Contains(ip) {
 			reservations = append(reservations, Reservation{MAC: row.MAC, IP: ip, Hostname: row.Hostname})
 		}
-	}
-	// Rows of which none can be read are no empty list.
-	if len(rows) > 0 && readable == 0 {
-		return nil, Unreadable, errors.New("no reservation of the router can be read")
 	}
 	return reservations, OK, nil
 }

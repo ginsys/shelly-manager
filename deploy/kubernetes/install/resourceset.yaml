@@ -263,7 +263,7 @@ spec:
           <<- end >>
         <<- else if hasKey $settings "router" >><<- fail "routerSecret: required with settings.router" >><<- end >>
         <<- /* The settings file is no Secret: nothing that could hold a password goes into it. */>>
-        <<- if and $routerSecret (not (regexMatch "^https://[^/@?#]+/?$" (toString $router.url))) >><<- fail "settings.router.url: must be https://host or https://host:port" >><<- end >>
+        <<- if and $routerSecret (not (regexMatch "^(?i:https)://(\\[[0-9A-Fa-f:.]+\\]|[^]\\[/@?#:]+)(:[0-9]+)?/?$" (toString $router.url))) >><<- fail "settings.router.url: must be https://host or https://host:port" >><<- end >>
         <<- $sqlite := eq $type "sqlite" >>
         <<- $created := and (eq $type "postgresql") (eq $provisioning "in-cluster") >>
         <<- $external := and (eq $type "postgresql") (eq $provisioning "external") >>

@@ -57,6 +57,7 @@ func TestRefusals(t *testing.T) {
 		{minimal(with("routerSecret", "router"), with("settings", routerAt("https://user:pw@router.example.test"))), "settings.router.url: must be https://host or https://host:port"},
 		{minimal(with("routerSecret", "router"), with("settings", routerAt("https://router.example.test/?key=k"))), "settings.router.url: must be https://host or https://host:port"},
 		{minimal(with("routerSecret", "router"), with("settings", routerAt("http://router.example.test"))), "settings.router.url: must be https://host or https://host:port"},
+		{minimal(with("routerSecret", "router"), with("settings", routerAt("https://admin:sample-password"))), "settings.router.url: must be https://host or https://host:port"},
 
 		// misspelled names, at each level
 		{minimal(with("replicass", 2)), "replicass: unknown parameter"},

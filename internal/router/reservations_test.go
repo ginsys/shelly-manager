@@ -40,9 +40,10 @@ func TestReservations(t *testing.T) {
 				row("net-1", "02:00:00:00:00:06", "198.51.100.8", "outside") + "," + first,
 			[]Reservation{one}, OK},
 		{"none", ours, "", nil, OK},
-		{"no row that can be read", ours, `7,{"subnet":5}`, nil, Unreadable},
+		{"no row that can be read", ours, `7,{"subnet":5},null,{}`, nil, Unreadable},
 		{"no such network", other, first, nil, NoNetwork},
 		{"a set network without an id", `{"subnet":"192.0.2.0/24"}`, first, nil, Unreadable},
+		{"a set network with an empty id", `{"uuid":"","subnet":"192.0.2.0/24"}`, first, nil, Unreadable},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -64,18 +65,29 @@ func TestReservations(t *testing.T) {
 	}
 }
 
-// The pools of a row of the set network count, whatever its id looks like.
-func TestTestLooksAtARowWithAnOddID(t *testing.T) {
-	ca := newAuthority(t)
-	server := ca.serve(t, standIn(t,
-		`{"rows":[{"uuid":"net-1","subnet":"192.0.2.0/24","pools":""},{"uuid":7,"subnet":"192.0.2.0/24","pools":"192.0.2.0/24"}]}`,
-		`{"rows":[]}`))
-	client, err := New(settings(t, server.URL, ca.pem()))
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	if result, err := client.Test(context.Background()); result != PoolOverlap {
-		t.Errorf("Test() = %q (%v), want %q", result, err, PoolOverlap)
+// Test counts the pools of every row of the set network, whatever its id looks like, and does not pass
+// a reservation list that the reading of the reservations refuses.
+func TestTestOfOddRows(t *testing.T) {
+	free := `{"uuid":"net-1","subnet":"192.0.2.0/24","pools":""}`
+	for _, tt := range []struct {
+		name, subnets, reservations string
+		result                      Result
+	}{
+		{"a number for an id", free + `,{"uuid":7,"subnet":"192.0.2.0/24","pools":"192.0.2.0/24"}`, "", PoolOverlap},
+		{"a number too large to read for an id", free + `,{"uuid":1e400,"subnet":"192.0.2.0/24","pools":"192.0.2.0/24"}`, "", PoolOverlap},
+		{"no reservation that can be read", free, "7,null", Unreadable},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ca := newAuthority(t)
+			server := ca.serve(t, standIn(t, `{"rows":[`+tt.subnets+`]}`, `{"rows":[`+tt.reservations+`]}`))
+			client, err := New(settings(t, server.URL, ca.pem()))
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			if result, err := client.Test(context.Background()); result != tt.result {
+				t.Errorf("Test() = %q (%v), want %q", result, err, tt.result)
+			}
+		})
 	}
 }
 
