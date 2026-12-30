@@ -217,6 +217,11 @@ func databaseContents(t *testing.T, db *database.Manager) map[string]string {
 				if object.Name == "running_servers" {
 					delete(row, "id")
 				}
+				// Every database has the row of the scheduled check, made when the database was.
+				if object.Name == "drift_detection_schedules" {
+					delete(row, "created_at")
+					delete(row, "updated_at")
+				}
 			}
 			value = fmt.Sprintf("rows %v: %s", rows, value)
 		}
