@@ -4,13 +4,18 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
@@ -44,7 +49,7 @@ func killSelf() {
 }
 
 // killAsAsked installs the hook that ends this process where the parent test asked for it.
-func killAsAsked(t *testing.T, child upgradeChild) {
+func killAsAsked(t *testing.T, child upgradeChild) *int {
 	writes, inStep, counting := 0, false, false
 	count := func(*gorm.DB) {
 		if inStep {
@@ -67,6 +72,7 @@ func killAsAsked(t *testing.T, child upgradeChild) {
 			require.NoError(t, callbacks.Delete().Before("gorm:delete").Register("test:count", count))
 		}
 	}
+	return &writes
 }
 
 func TestUpgradeChild(t *testing.T) {
@@ -84,8 +90,9 @@ func TestUpgradeChild(t *testing.T) {
 		require.NoError(t, os.WriteFile(child.Ready, nil, 0o600))
 		waitForFile(t, child.Go)
 	}
+	var writes *int
 	if child.KillAt != "" || child.KillWrite > 0 {
-		killAsAsked(t, child)
+		writes = killAsAsked(t, child)
 	}
 	if child.Needs > 0 {
 		AddStep(t, child.Needs, createProbeTable)
@@ -93,6 +100,9 @@ func TestUpgradeChild(t *testing.T) {
 	manager, err := NewManagerWithLogger(child.Config, logger)
 	require.NoError(t, err)
 	require.NoError(t, manager.Close())
+	if child.KillWrite > 0 {
+		fmt.Printf("writing statements of the steps: %d\n", *writes)
+	}
 }
 
 func waitForFile(t *testing.T, path string) {
@@ -110,7 +120,10 @@ func upgradeCommand(t *testing.T, child upgradeChild) (*exec.Cmd, *bytes.Buffer)
 	require.NoError(t, err)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestUpgradeChild$", "-test.v")
 	// Test mode replaces the SQLite file with a database in memory, which no second process can see.
-	cmd.Env = append(os.Environ(), upgradeChildEnv+"="+string(raw), "SHELLY_SECURITY_VALIDATION_TEST_MODE=")
+	cmd.Env = append(os.Environ(), upgradeChildEnv+"="+string(raw), "SHELLY_SECURITY_VALIDATION_TEST_MODE=",
+		// No second of sleep by the race detector at exit: a race only that second would show is missed.
+		// What is set in GORACE comes after it, and wins.
+		"GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
 	out := &bytes.Buffer{}
 	cmd.Stdout, cmd.Stderr = out, out
 	return cmd, out
@@ -121,6 +134,53 @@ func startOnce(t *testing.T, cfg provider.DatabaseConfig) string {
 	cmd, out := upgradeCommand(t, upgradeChild{Config: cfg})
 	require.NoError(t, cmd.Run(), "server start failed:\n%s", lastLines(out.String()))
 	return out.String()
+}
+
+// sideBySide is how many killed starts run at once: each SQLite start has its own file, a server
+// database is one for all.
+func sideBySide(target upgradeTarget) int {
+	if target.name != "sqlite" {
+		return 1
+	}
+	return min(runtime.GOMAXPROCS(0), 4)
+}
+
+var writesLine = regexp.MustCompile(`writing statements of the steps: (\d+)`)
+
+// startCounting is startOnce that also says how many writing statements the steps ran.
+func startCounting(t *testing.T, cfg provider.DatabaseConfig) (log string, writes int) {
+	t.Helper()
+	cmd, out := upgradeCommand(t, upgradeChild{Config: cfg, KillWrite: math.MaxInt})
+	require.NoError(t, cmd.Run(), "server start failed:\n%s", lastLines(out.String()))
+	found := writesLine.FindStringSubmatch(out.String())
+	require.NotNil(t, found, "the start did not count its statements")
+	writes, err := strconv.Atoi(found[1])
+	require.NoError(t, err)
+	return out.String(), writes
+}
+
+// killBeforeEachWrite runs a subtest for every stride-th writing statement from 1 to writes, where
+// the start must be killed, and one for the first number past them, where it must finish.
+func killBeforeEachWrite(t *testing.T, name string, writes, stride, width int, start func(t *testing.T, write int) (killed bool)) {
+	t.Helper()
+	slots := make(chan struct{}, width)
+	var running sync.WaitGroup
+	for write := 1; ; write += stride {
+		slots <- struct{}{}
+		if t.Failed() {
+			break
+		}
+		running.Go(func() {
+			defer func() { <-slots }()
+			t.Run(fmt.Sprintf(name, write), func(t *testing.T) {
+				assert.Equal(t, write <= writes, start(t, write), "%d writing statements were counted", writes)
+			})
+		})
+		if write > writes {
+			break
+		}
+	}
+	running.Wait()
 }
 
 func startTogether(t *testing.T, cfg provider.DatabaseConfig, count int) {
