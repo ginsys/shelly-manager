@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	// The pure-Go driver: the released binaries are built without CGO.
 	"github.com/glebarez/sqlite"
@@ -142,6 +143,15 @@ func PutBack(ctx context.Context, live, file *gorm.DB) error {
 			if err := moveSequence(tx, model); err != nil {
 				return err
 			}
+		}
+		// A setup that was handed typed values writes none of them once the backup is in place: its task ends.
+		var typed []string
+		if err := tx.Model(&ProvisioningSessionDevice{}).Where("state = ? AND choice <> ?", SessionSettingUp, "").
+			Pluck("task_id", &typed).Error; err != nil {
+			return err
+		}
+		if err := endNamedTasks(tx, time.Now(), "task_id IN ?", typed); err != nil {
+			return err
 		}
 		// In the same step, so that the rows are never replaced with the numbers left as they were.
 		return errors.Join(

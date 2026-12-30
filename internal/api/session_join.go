@@ -248,7 +248,11 @@ func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSes
 		}
 		choice, err = row.Choice()
 	}
-	if err == nil {
+	if err == nil && choice != (database.SessionChoice{}) {
+		// A server whose claim was taken over would write over what the one that has the row wrote.
+		if held, renewErr := store.RenewClaim(ctx, row.ID, claim); renewErr != nil || !held {
+			return "", ""
+		}
 		if choice.TemplateID != 0 {
 			templateID = choice.TemplateID
 		}

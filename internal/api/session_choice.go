@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -89,7 +90,10 @@ func (h *Handler) SetUpSessionDeviceWith(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var choice database.SessionChoice
-	if err = json.NewDecoder(r.Body).Decode(&choice); err != nil && !errors.Is(err, io.EOF) {
+	body := json.NewDecoder(r.Body)
+	// A value under a name that this server does not know would be left out in silence.
+	body.DisallowUnknownFields()
+	if err = body.Decode(&choice); err != nil && !errors.Is(err, io.EOF) {
 		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
 		return
 	}
@@ -97,7 +101,13 @@ func (h *Handler) SetUpSessionDeviceWith(w http.ResponseWriter, r *http.Request)
 	if strings.TrimSpace(choice.Name) == "" {
 		choice.Name = ""
 	}
-	if utf8.RuneCountInString(choice.Name) > maxDeviceName || strings.ContainsRune(choice.Name, 0) {
+	// PostgreSQL takes no NUL in a text, and the poll of the device would fail for ever.
+	typed := []string{choice.Name, choice.WiFiName, choice.WiFiPassword, choice.LoginUser, choice.LoginPassword}
+	if slices.ContainsFunc(typed, func(value string) bool { return strings.ContainsRune(value, 0) }) {
+		h.responseWriter().WriteValidationError(w, r, "A typed value holds a character that cannot be used.")
+		return
+	}
+	if utf8.RuneCountInString(choice.Name) > maxDeviceName {
 		h.responseWriter().WriteValidationError(w, r, "The name is too long.")
 		return
 	}
@@ -143,14 +153,14 @@ func (h *Handler) pollChoice(ctx context.Context, session *database.Provisioning
 	template *database.SessionTemplate,
 ) error {
 	row, choice, err := h.provisionerStore().NextChoice(ctx, session)
-	if err != nil || row == 0 {
+	if err != nil || row.ID == 0 {
 		return err
 	}
 	chosen, err := h.chosenTemplate(session, choice)
 	if err != nil {
 		return err
 	}
-	template.Chosen = &database.ChosenDevice{Row: row, WiFi: chosen.WiFi, Password: chosen.Password,
+	template.Chosen = &database.ChosenDevice{Read: row.Chosen, WiFi: chosen.WiFi, Password: chosen.Password,
 		Refusal: chosen.Refusal}
 	return nil
 }

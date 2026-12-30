@@ -112,8 +112,11 @@ func press(tx *gorm.DB, session *ProvisioningSession, devices []ProvisioningSess
 // end any more. A session that fails does not keep the others from it.
 func (s *ProvisionerStore) SettleSessions(ctx context.Context, now time.Time) error {
 	var open []uint
-	if err := s.db.WithContext(ctx).Model(&ProvisioningSessionDevice{}).Where("state IN ? AND task_id <> ?",
-		[]string{SessionSettingUp, SessionNotKnown}, "").Distinct().Pluck("session_id", &open).Error; err != nil {
+	// Also a session that holds typed values for a waiting device: it ends when it is due, though nobody reads it.
+	if err := s.db.WithContext(ctx).Model(&ProvisioningSessionDevice{}).
+		Where("state IN ? AND task_id <> ? OR state = ? AND choice <> ?",
+			[]string{SessionSettingUp, SessionNotKnown}, "", SessionAllowed, "").
+		Distinct().Pluck("session_id", &open).Error; err != nil {
 		return err
 	}
 	var failed []error
@@ -479,18 +482,22 @@ func sessionWork(tx *gorm.DB, agentID string, t SessionTemplate, now time.Time) 
 		wifi, password := t.WiFi, t.Password
 		if devices[i].Chosen != "" {
 			chosen := t.Chosen
-			// Not read for this row, which was pressed meanwhile: the next poll reads it.
-			if chosen == nil || chosen.Row != devices[i].ID {
+			// Not read, or pressed again since: the next poll reads it.
+			if chosen == nil || chosen.Read != devices[i].Chosen {
 				break
 			}
 			if chosen.Refusal != "" {
-				devices[i].State, devices[i].Reason, devices[i].Chosen = SessionAsking, chosen.Refusal, ""
+				devices[i].State, devices[i].Reason = SessionAsking, chosen.Refusal
+				devices[i].removeChoice()
 				if err := tx.Save(&devices[i]).Error; err != nil {
 					return nil, nil, err
 				}
 				break
 			}
 			wifi, password = chosen.WiFi, chosen.Password
+			if err := devices[i].keepNetwork(wifi); err != nil {
+				return nil, nil, err
+			}
 		}
 		task := &ProvisioningTask{
 			TaskID: fmt.Sprintf("task_%d", time.Now().UnixNano()), Type: named.TaskType, TargetSSID: wifi,

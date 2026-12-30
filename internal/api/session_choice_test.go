@@ -73,6 +73,10 @@ func TestSessionChoice_Refusals(t *testing.T) {
 		`{"loginName":"made-up","loginPassword":"` + typedLoginPassword + `"}`: "It does not fit every device.",
 		`{"name":"` + strings.Repeat("a", 256) + `"}`:                          "The name is too long.",
 		`nonsense`: "Invalid JSON",
+		// A field this server does not know would leave a typed value out in silence.
+		`{"login_password":"` + typedLoginPassword + `"}`:                          "Invalid JSON request body",
+		`{"wifiName":"Other\u0000Net","wifiPassword":"` + typedWiFiPassword + `"}`: "A typed value holds a character that cannot be used.",
+		`{"name":"made\u0000up"}`:                                                  "A typed value holds a character that cannot be used.",
 	} {
 		code, out := b.admin(http.MethodPost, sessionRoute+"/devices/"+id+"/set-up-with", body)
 		assert.Equal(t, http.StatusBadRequest, code, "%s: %s", body, out)
@@ -242,6 +246,24 @@ func TestSessionChoice_AServerThatStoppedAfterTheWriteIsTakenOver(t *testing.T) 
 	require.NoError(t, err)
 	assert.Equal(t, "kitchen", kept.Name)
 	s.keptAsOwn(row.DeviceID)
+}
+
+// A server whose claim was taken over writes nothing on the device record.
+func TestSessionChoice_AServerThatLostItsClaimKeepsNothing(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	d := newJoinDevice(t)
+	s.answers(d)
+	listed := addStandIn(t, s.h, d.address, standInMAC, "")
+	id := s.joins(database.SessionSending, 0)
+	s.choose(id, typedChoice)
+
+	state, _ := s.h.sendToJoined(context.Background(), s.row(id), "another claim", listed.ID)
+
+	assert.Empty(t, state)
+	if own := s.own(listed.ID); own != nil {
+		assert.Nil(t, own.WiFi)
+		assert.Nil(t, own.Auth)
+	}
 }
 
 // Also where the send cannot be made: the typed values are on the device record.

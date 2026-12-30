@@ -76,7 +76,7 @@ func TestProvisioningSession_AChoiceThatCannotBeUsedAsksAgain(t *testing.T) {
 	b.startAsking("shelly-1")
 	require.NoError(t, b.choose("shelly-1", SessionChoice{TemplateID: 7}))
 	template := b.template()
-	template.Chosen = &ChosenDevice{Row: b.row("shelly-1"), Refusal: "There is no such template."}
+	template.Chosen.Refusal = "There is no such template."
 
 	tasks, work, err := b.store.ClaimWork(context.Background(), b.actor("a"), "a", b.now, &template)
 	require.NoError(t, err)
@@ -87,7 +87,35 @@ func TestProvisioningSession_AChoiceThatCannotBeUsedAsksAgain(t *testing.T) {
 	require.NotNil(t, session.Running)
 	assert.Equal(t, SessionAsking, devices[0].State)
 	assert.Equal(t, "There is no such template.", devices[0].Reason)
-	assert.Empty(t, b.stored("shelly-1"))
+	assert.True(t, b.removed("shelly-1"), "the next plain press takes the template, so the row says so")
+
+	require.NoError(t, b.store.AllowSessionDevice(context.Background(), b.row("shelly-1"), b.now))
+	assert.False(t, b.removed("shelly-1"))
+}
+
+// Another press between the read of a poll and its transaction: what the poll read is not used.
+func TestProvisioningSession_AChoiceChangedAfterTheReadWaitsForTheNextPoll(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.startAsking("shelly-1")
+	require.NoError(t, b.choose("shelly-1", typed))
+	template := b.template()
+	require.NoError(t, b.db.GetDB().Exec("UPDATE provisioning_session_devices SET choice = ? WHERE id = ?",
+		`{"wifiName":"ThirdNet","wifiPassword":"third-made-up"}`, b.row("shelly-1")).Error)
+
+	tasks, _, err := b.store.ClaimWork(context.Background(), b.actor("a"), "a", b.now, &template)
+	require.NoError(t, err)
+	assert.Empty(t, tasks)
+	assert.Equal(t, "ThirdNet", b.device("a").TargetSSID)
+}
+
+// A password typed without a network is for the network that the device was handed, also where the template
+// names another one later.
+func TestProvisioningSession_ATypedPasswordKeepsItsNetwork(t *testing.T) {
+	b := newSessionBench(t, sqliteUpgradeTargets()[0])
+	b.startAsking("shelly-1")
+	require.NoError(t, b.choose("shelly-1", SessionChoice{WiFiPassword: typed.WiFiPassword}))
+	b.device("a")
+	assert.Contains(t, b.stored("shelly-1"), `"wifiName":"`+sessionTemplate.WiFi+`"`)
 }
 
 // A poll that read no template for the row it comes to hands out no setup of it.
@@ -224,7 +252,9 @@ func checkTypedValuesAreRemovedAtEveryEnd(t *testing.T, target upgradeTarget) {
 	})
 	t.Run("already in the list", func(t *testing.T) {
 		b, task := setUp(t)
-		require.NoError(t, b.db.GetDB().Create(&Device{MAC: mac, IP: "192.0.2.9", Name: "made-up", Settings: "{}"}).Error)
+		// MySQL refuses a time that is not set.
+		require.NoError(t, b.db.GetDB().Create(&Device{MAC: mac, IP: "192.0.2.9", Name: "made-up", Settings: "{}",
+			LastSeen: b.now}).Error)
 		require.NoError(t, b.said("a", task, mac))
 		b.nothingTyped("shelly-1")
 	})
@@ -257,6 +287,13 @@ func checkTypedValuesAreRemovedAtEveryEnd(t *testing.T, target upgradeTarget) {
 		b.read()
 		b.nothingTyped("shelly-1")
 	})
+	t.Run("over with nobody reading", func(t *testing.T) {
+		b := newSessionBench(t, target)
+		b.startAsking("shelly-1")
+		require.NoError(t, b.choose("shelly-1", typed))
+		require.NoError(t, b.store.SettleSessions(ctx, b.now.Add(2*time.Hour)))
+		b.nothingTyped("shelly-1")
+	})
 }
 
 func TestProvisioningSession_TypedValuesAreRemovedAtEveryEnd(t *testing.T) {
@@ -273,7 +310,7 @@ func checkATypedNameIsWrittenOnce(t *testing.T, target upgradeTarget) {
 	require.NoError(t, b.db.GetDB().Exec("UPDATE provisioning_session_devices SET state = ?, claim = 'claim' WHERE id = ?",
 		SessionSending, id).Error)
 	device := Device{MAC: "020000000001", IP: "192.0.2.9", Name: "shellyplug-s-000001",
-		SearchName: "shellyplug-s-000001", Settings: "{}"}
+		SearchName: "shellyplug-s-000001", Settings: "{}", LastSeen: b.now}
 	require.NoError(t, b.db.GetDB().Create(&device).Error)
 	row := func() ProvisioningSessionDevice {
 		var out ProvisioningSessionDevice
@@ -290,7 +327,8 @@ func checkATypedNameIsWrittenOnce(t *testing.T, target upgradeTarget) {
 	name, _ := named()
 	assert.Equal(t, "shellyplug-s-000001", name, "another server has the row")
 
-	require.NoError(t, b.store.NameJoined(ctx, row(), "claim", device.ID))
+	readBefore := row()
+	require.NoError(t, b.store.NameJoined(ctx, readBefore, "claim", device.ID))
 	name, search := named()
 	assert.Equal(t, typed.Name, name)
 	assert.Empty(t, search, "a person's name: the first host name leaves it")
@@ -302,6 +340,10 @@ func checkATypedNameIsWrittenOnce(t *testing.T, target upgradeTarget) {
 
 	require.NoError(t, b.db.GetDB().Exec("UPDATE devices SET name = 'kitchen' WHERE id = ?", device.ID).Error)
 	require.NoError(t, b.store.NameJoined(ctx, row(), "claim", device.ID))
+	name, _ = named()
+	assert.Equal(t, "kitchen", name)
+	// Nor by a server that read the row before the name was written.
+	require.NoError(t, b.store.NameJoined(ctx, readBefore, "claim", device.ID))
 	name, _ = named()
 	assert.Equal(t, "kitchen", name)
 }
