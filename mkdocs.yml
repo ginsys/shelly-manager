@@ -34,7 +34,6 @@ nav:
   - User guides:
       - Web UI: guides/ui-guide.md
       - Export and import: guides/export-import-system.md
-      - SMA format: guides/sma-format.md
       - Router reservations: guides/router.md
       - Provisioner status: guides/provisioner-status.md
   - Upgrade and recovery:
@@ -60,7 +59,6 @@ nav:
       - Device configuration: features/DEVICE_CONFIGURATION_ARCHITECTURE.md
       - Plugin architecture: features/PLUGIN_ARCHITECTURE_IMPLEMENTATION.md
       - Sync plugin contract: features/EXPORT_PLUGIN_SPECIFICATION.md
-      - Backup format: features/BACKUP_FORMAT_SPECIFICATION.md
   - Development:
       - Development setup: development.md
       - Contributing: contributing.md

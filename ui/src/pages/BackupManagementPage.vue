@@ -16,7 +16,6 @@
       v-model:yamlOptions="yamlOptions"
       v-model:jsonCompression="jsonCompression"
       v-model:yamlCompression="yamlCompression"
-      v-model:smaOptions="smaOptions"
       :submitting="createSubmitting"
       :error="createError2"
       :providerName="providerName"
@@ -117,8 +116,6 @@ import {
   createBackup,
   createJSONExport,
   createYAMLExport,
-  createSMAExport,
-  buildSMAExportConfig,
   outputPathField,
   deleteBackup,
   downloadBackupWithName,
@@ -163,11 +160,6 @@ const contentExports = ref<any[]>([])
   const yamlOptions = reactive({ include_discovered: true })
   const jsonCompression = ref<'none'|'gzip'|'zip'>('none')
   const yamlCompression = ref<'none'|'gzip'|'zip'>('none')
-const smaOptions = reactive({
-  compression_level: 6,
-  include_discovered: true,
-  exclude_sensitive: true,
-})
 const loading = ref(false)
 const { error: errorObj, setError, clearError } = useError()
 const error = computed(() => errorObj.value?.message || '')
@@ -190,7 +182,7 @@ const deleteConfirm = ref<BackupItem | null>(null)
   })
 
   // In-page create backup state
-  const createType = ref<'backup' | 'json' | 'yaml' | 'sma'>('backup')
+  const createType = ref<'backup' | 'json' | 'yaml'>('backup')
   const createName = ref('')
   const createDesc = ref('')
   const createCompression = ref<'none' | 'gzip' | 'zip'>('gzip')
@@ -263,15 +255,14 @@ async function fetchBackups() {
   }
 }
 
-// Fetch content exports (JSON, YAML, SMA)
+// Fetch content exports (JSON, YAML)
 async function fetchContentExports() {
   try {
-    const [jsonList, yamlList, smaList] = await Promise.all([
+    const [jsonList, yamlList] = await Promise.all([
       // Reuse export history API via UI helper
       // Using direct API to filter by plugin
       api.get('/export/history', { params: { page: 1, page_size: 50, plugin: 'json' } }),
       api.get('/export/history', { params: { page: 1, page_size: 50, plugin: 'yaml' } }),
-      api.get('/export/history', { params: { page: 1, page_size: 50, plugin: 'sma' } }),
     ])
     const extract = (res: any) => (res.data?.data?.history || []).map((x: any) => ({
       id: x.id,
@@ -286,7 +277,6 @@ async function fetchContentExports() {
     contentExports.value = [
       ...extract(jsonList),
       ...extract(yamlList),
-      ...extract(smaList),
     ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
   } catch (err) {
     console.error('Failed to fetch content exports:', err)
@@ -371,14 +361,6 @@ async function createBackupPanel() {
       })
       showMessage('YAML export created successfully', 'success')
       await fetchContentExports()
-    } else if (createType.value === 'sma') {
-        await createSMAExport(
-          buildSMAExportConfig(exportOutputDir.value, smaOptions),
-          {},
-          {}
-        )
-        showMessage('SMA export created successfully', 'success')
-        await fetchContentExports()
     }
   } catch (err: any) {
     // A refused backup says why in the answer; the client's own message names a status code only.
@@ -647,7 +629,7 @@ function showMessage(text: string, type: 'success' | 'error') {
 
   })
 
-// Download a content export (JSON/YAML/SMA)
+// Download a content export (JSON/YAML)
 async function downloadContent(id: string) {
   try {
     const { blob, filename } = await downloadExportWithName(id)

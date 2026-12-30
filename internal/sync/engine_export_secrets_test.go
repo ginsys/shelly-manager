@@ -133,7 +133,7 @@ func TestExports_WriteNoSavedSecret(t *testing.T) {
 	}
 }
 
-// The operator can still ask for a full export, as the SMA export allows with the same key.
+// The operator can still ask for a full export.
 func TestExports_ExcludeSensitiveFalseWritesFullExport(t *testing.T) {
 	engine, dir := exportEngine(t)
 	request := exportRequest("json", "json", dir, map[string]interface{}{"exclude_sensitive": false})

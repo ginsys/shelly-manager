@@ -26,7 +26,7 @@ export default defineConfig({
           if (!id.includes('node_modules')) return
           if (/[\\/]node_modules[\\/](vue|vue-router|pinia)[\\/]/.test(id)) return 'vendor-vue'
           if (/[\\/]node_modules[\\/]echarts[\\/]/.test(id)) return 'charts'
-          if (/[\\/]node_modules[\\/](axios|pako)[\\/]/.test(id)) return 'vendor-utils'
+          if (/[\\/]node_modules[\\/]axios[\\/]/.test(id)) return 'vendor-utils'
           if (/[\\/]node_modules[\\/]quasar[\\/]/.test(id)) return 'vendor-ui'
         }
       }

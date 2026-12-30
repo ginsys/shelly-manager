@@ -323,7 +323,7 @@ func TestBackupRouteHasItsOwnDeadline(t *testing.T) {
 		return http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { deadline, _ = routeDeadline(r) })
 	})
 	for path, want := range map[string]time.Duration{
-		"/api/v1/export/backup": 5 * time.Minute, "/api/v1/export/sma": 0,
+		"/api/v1/export/backup": 5 * time.Minute, "/api/v1/export/json": 0,
 		// A preview reads the same large file as the put back that follows it.
 		"/api/v1/import/restore-preview": 5 * time.Minute,
 		// A large file over a slow link.

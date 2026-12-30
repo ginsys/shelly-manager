@@ -200,7 +200,7 @@ func (p *Plugin) Preview(ctx context.Context, data *sync.ExportData, config sync
 }
 
 func (p *Plugin) Import(ctx context.Context, source sync.ImportSource, config sync.ImportConfig) (*sync.ImportResult, error) {
-	return nil, fmt.Errorf("json import is not implemented")
+	return nil, fmt.Errorf("JSON files cannot be imported: %w", sync.ErrImportNotImplemented)
 }
 
 func (p *Plugin) Capabilities() sync.PluginCapabilities {

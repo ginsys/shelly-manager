@@ -205,7 +205,7 @@ func checkImportAddress(tx *gorm.DB, in DeviceData, existing database.Device) er
 		return nil
 	}
 	if in.IP != existing.IP && !configuration.ValidDeviceAddress(in.IP) {
-		return fmt.Errorf("%w: device %s: ip is not a valid device address (see docs/guides/sma-format.md)",
+		return fmt.Errorf("%w: device %s: ip is not a valid device address",
 			ErrInvalidImportData, in.MAC)
 	}
 
@@ -790,8 +790,8 @@ func keysFolded(m map[string]interface{}, name string) []string {
 	return keys
 }
 
-// countPlaceholders counts the placeholders in the value of a URL list, as a bare string (the SMA
-// export) or as list elements (the other exports), and the other elements.
+// countPlaceholders counts the placeholders in the value of a URL list, as a bare string or as list
+// elements, and the other elements.
 func countPlaceholders(urls interface{}) (placeholders, real int) {
 	switch v := urls.(type) {
 	case string:
@@ -814,7 +814,7 @@ func countPlaceholders(urls interface{}) (placeholders, real int) {
 // restore by position and drop an element it cannot restore, so a list of placeholders with nothing
 // stored becomes [], and for an action [] is the explicit clear that erases the device's URLs at the
 // next apply. An action entry is therefore resolved by its own rule, and only where the value holds
-// the placeholder, as a bare string (the SMA export) or as list elements (the other exports):
+// the placeholder, as a bare string or as list elements (what an export writes):
 //
 //   - a list with no placeholder is a value the archive's author wrote: it stays as it is, a clear
 //     included;

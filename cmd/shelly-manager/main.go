@@ -29,7 +29,6 @@ import (
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/opnsense"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/registry"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/sma"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/yamlexport"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
 	dhcprouter "github.com/ginsys/shelly-manager/internal/router"
@@ -875,7 +874,6 @@ func initApp() {
 	syncPlugins := []sync.SyncPlugin{
 		backup.NewPlugin(),
 		opnsense.NewPlugin(),
-		sma.NewPlugin(),
 		jsonexport.NewPlugin(),
 		yamlexport.NewPlugin(),
 	}

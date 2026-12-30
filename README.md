@@ -13,7 +13,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, the main flows and the 
 
 - **Dual-binary design**: API server (containerized) + provisioning agent (host-based)
 - **Multi-provider database**: SQLite, PostgreSQL, MySQL
-- **Plugin-based export/import**: SMA, JSON, YAML, OPNsense, backup
+- **Plugin-based export**: JSON, YAML, OPNsense, backup
 - **Template engine**: Sprig v3 with security controls and inheritance
 
 ## Features
@@ -29,9 +29,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, the main flows and the 
 
 Shelly Manager supports multiple export formats for backing up and sharing device configurations.
 
-An SMA, JSON or YAML export is kept in the database, so every server on the database can
+A JSON or YAML export is kept in the database, so every server on the database can
 serve it. One stored export is at most 32 MiB, and it is removed after 30 days or once it is beyond
-the newest 50. An SMA, JSON or YAML export leaves a file on the server only with
+the newest 50. A JSON or YAML export leaves a file on the server only with
 `config.output_path`. See [Stored exports](docs/api/API_EXPORT_IMPORT.md#stored-exports).
 
 ### Database Backup (`.sqlite`)
@@ -68,21 +68,8 @@ the newest 50. An SMA, JSON or YAML export leaves a file on the server only with
     -d '{"compression_algo": "none"}'
   ```
 
-### SMA Archive (`.sma`)
-- **Use Case**: Shelly Manager Archive format
-- **Format**: Strict `2026.1` JSON schema with RFC 8785 SHA-256 integrity
-- **Compression**: Always GZIP; import preview also accepts raw JSON
-- **Limits**: 100 MiB normalized archive data, 10 MiB HTTP request body,
-  7 MiB browser source before base64 encoding
-- **Import**: The browser and `POST /api/v1/import/preview` show a dry-run
-  preview and write nothing. `POST /api/v1/import` without a preview option
-  restores devices, templates and discovered devices into the database in one
-  transaction. A backup is not imported this way: `POST /api/v1/import/restore`
-  stages a stored SQLite backup and the server applies it at its next start, or
-  `shelly-manager restore <backup file>` applies one at once with the server stopped (see
-  [export and import](docs/guides/export-import-system.md)), and
-  `POST /api/v1/import/restore-preview` only checks that a stored backup file can be opened. See [SMA format](docs/guides/sma-format.md) for matching,
-  `force_overwrite` and the limits
+A JSON or YAML file cannot be imported. To put data back, restore a database backup:
+see [export and import](docs/guides/export-import-system.md).
 
 ### Compression Options
 
@@ -132,10 +119,6 @@ and so does one built with `APP_VERSION=` empty.
 ./bin/shelly-manager list
 ./bin/shelly-manager discover 192.168.1.0/24
 ./bin/shelly-manager add 192.168.1.100 "Living Room Light"
-
-# Export/import
-./bin/shelly-manager export --format sma --output /backups/
-./bin/shelly-manager import --format sma --file backup.sma --dry-run
 
 # Put a SQLite backup back; stop the server first
 ./bin/shelly-manager restore --config /etc/shelly/config.yaml backup.sqlite.gz
@@ -187,7 +170,6 @@ See documentation:
 - [Export/Import API](docs/api/API_EXPORT_IMPORT.md)
 - [Notification API](docs/api/API_NOTIFICATION.md)
 - [Metrics API](docs/api/METRICS_API.md)
-- [SMA Format](docs/guides/sma-format.md)
 
 ## Configuration
 

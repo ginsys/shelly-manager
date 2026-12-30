@@ -112,10 +112,6 @@ func (eh *SyncHandlers) AddExportRoutes(api *mux.Router) {
 	api.HandleFunc("/export/json", eh.CreateJSONExport).Methods("POST")
 	api.HandleFunc("/export/json/{id}/download", eh.DownloadExport).Methods("GET")
 
-	// SMA export endpoints
-	api.HandleFunc("/export/sma", eh.CreateSMAExport).Methods("POST")
-	api.HandleFunc("/export/sma/{id}/download", eh.DownloadExport).Methods("GET")
-
 	// YAML export endpoints (single-file content export)
 	api.HandleFunc("/export/yaml", eh.CreateYAMLExport).Methods("POST")
 	api.HandleFunc("/export/yaml/{id}/download", eh.DownloadExport).Methods("GET")
@@ -384,40 +380,6 @@ func (eh *SyncHandlers) CreateJSONExport(w http.ResponseWriter, r *http.Request)
 	apiresp.NewResponseWriter(eh.logger).WriteSuccess(w, r, result)
 }
 
-// CreateSMAExport creates a new SMA archive export
-func (eh *SyncHandlers) CreateSMAExport(w http.ResponseWriter, r *http.Request) {
-	if !eh.requireAdmin(w, r) {
-		return
-	}
-	eh.logger.Info("Creating SMA export")
-	var requestBody struct {
-		Config  map[string]interface{} `json:"config"`
-		Filters sync.ExportFilters     `json:"filters"`
-		Options sync.ExportOptions     `json:"options"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
-		eh.logger.Error("Invalid request body", "error", err)
-		apiresp.NewResponseWriter(eh.logger).WriteValidationError(w, r, "Invalid request body")
-		return
-	}
-	exportRequest := sync.ExportRequest{
-		PluginName: "sma",
-		Format:     "sma",
-		Config:     requestBody.Config,
-		Filters:    requestBody.Filters,
-		Output:     sync.OutputConfig{Type: "file"},
-		Options:    requestBody.Options,
-	}
-	markAPIExport(&exportRequest)
-	result, err := eh.syncEngine.ExportAndStore(r.Context(), exportRequest, requesterFrom(r))
-	if err != nil {
-		eh.logger.Error("SMA export failed", "error", err)
-		eh.writeSyncError(w, r, err)
-		return
-	}
-	apiresp.NewResponseWriter(eh.logger).WriteSuccess(w, r, result)
-}
-
 // CreateYAMLExport creates a single-file YAML content export
 func (eh *SyncHandlers) CreateYAMLExport(w http.ResponseWriter, r *http.Request) {
 	if !eh.requireAdmin(w, r) {
@@ -676,7 +638,7 @@ func setContentTypeForPath(w http.ResponseWriter, path string) {
 	case ".yaml", ".yml":
 		w.Header().Set("Content-Type", "application/yaml")
 	case ".sma":
-		// SMA is a gzip-compressed archive format
+		// Files of the former SMA export, which were gzip-compressed
 		w.Header().Set("Content-Type", "application/gzip")
 	case ".sqlite":
 		w.Header().Set("Content-Type", "application/octet-stream")

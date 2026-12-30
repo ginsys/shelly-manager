@@ -7,7 +7,7 @@ const backup: BackupItem = {
   id: 1,
   backup_id: 'b1',
   name: 'Backup One',
-  format: 'sma',
+  format: 'json',
   device_count: 3,
   encrypted: false,
   success: true,

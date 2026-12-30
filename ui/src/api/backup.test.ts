@@ -24,7 +24,6 @@ import {
   getRestoreStatus,
   cancelRestore,
   RESTORE_SQLITE_ONLY,
-  buildSMAExportConfig,
   outputPathField,
   type BackupRequest 
 } from './export'
@@ -34,24 +33,9 @@ describe('backup api', () => {
     vi.clearAllMocks()
   })
 
-  it('builds SMA plugin config without removed or inert options', () => {
-    expect(buildSMAExportConfig('/exports', {
-      compression_level: 7,
-      include_discovered: false,
-      exclude_sensitive: true,
-    })).toEqual({
-      output_path: '/exports',
-      compression_level: 7,
-      include_discovered: false,
-      exclude_sensitive: true,
-    })
-  })
-
   it('leaves an empty export output path out of the config', () => {
-    const options = { compression_level: 7, include_discovered: false, exclude_sensitive: true }
-    expect(buildSMAExportConfig('', options)).not.toHaveProperty('output_path')
-    expect(buildSMAExportConfig('  ', options)).not.toHaveProperty('output_path')
     expect(outputPathField('')).toEqual({})
+    expect(outputPathField('  ')).toEqual({})
     expect(outputPathField(' sub ')).toEqual({ output_path: 'sub' })
   })
 
@@ -210,7 +194,7 @@ describe('backup api', () => {
         success: 8,
         failure: 2,
         total_size: 10485760,
-        by_format: { json: 5, sma: 3, yaml: 2 },
+        by_format: { json: 5, sqlite: 3, yaml: 2 },
         last_backup: new Date().toISOString()
       }
 

@@ -5,8 +5,6 @@ import { setActivePinia, createPinia } from 'pinia'
 vi.mock('@/api/import', () => ({
   listImportHistory: vi.fn(),
   getImportStatistics: vi.fn(),
-  previewImport: vi.fn(),
-  BROWSER_DATA_IMPORT_PLUGINS: ['sma'],
 }))
 vi.mock('@/api/export', () => ({
   listExportHistory: vi.fn(),
@@ -20,7 +18,6 @@ import ExportHistoryPage from '../ExportHistoryPage.vue'
 
 const stubs = {
   FilterBar: true,
-  ImportPreviewForm: true,
   ExportPreviewForm: true,
   DataTable: true,
   PaginationBar: true,

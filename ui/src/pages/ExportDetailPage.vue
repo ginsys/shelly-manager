@@ -34,8 +34,8 @@
         </button>
         <div v-if="downloadError" class="err" role="alert" data-testid="download-error">{{ downloadError }}</div>
       </div>
-      <!-- Only for an old GitOps export: the page that deleted one is gone. -->
-      <div v-if="data.plugin_name === 'gitops'" class="card">
+      <!-- Only for an export of a removed format: no other page deletes one. -->
+      <div v-if="['gitops', 'sma'].includes(data.plugin_name)" class="card">
         <button v-if="!confirming" class="btn" type="button" data-testid="delete-btn" @click="confirming = true">
           Delete record
         </button>

@@ -37,9 +37,12 @@ var (
 	ErrBackupNotMade = errors.New("the backup file could not be made")
 )
 
-// FormerGitOpsPlugin names the records of the removed GitOps export. Their path was a folder of the
-// operator's: what is there now is never served and never removed.
-const FormerGitOpsPlugin = "gitops"
+// The records of removed exports keep what is at their path: deleting one removes no file. The path of
+// a GitOps export was a folder of the operator's, so what is there now is never served either.
+const (
+	FormerGitOpsPlugin = "gitops"
+	formerSMAPlugin    = "sma"
+)
 
 // ExportAndStore runs an export, and writes its record, and what it produced, to the database, so that
 // every server on it can serve and delete the export. A plugin that writes under the export directory
@@ -129,7 +132,6 @@ func (e *SyncEngine) ExportAndStore(ctx context.Context, request ExportRequest, 
 
 // writesFiles reports whether what a plugin produces is a file under the export directory, which is
 // what the database keeps. A backup is a file of the database itself and stays where it is written.
-// (The name, not the category: the SMA plugin calls itself a backup too.)
 func writesFiles(plugin SyncPlugin) bool {
 	if plugin.Info().Name == "backup" {
 		return false
@@ -335,7 +337,8 @@ func (e *SyncEngine) DeleteExport(ctx context.Context, exportID string, fileRoot
 	if record == nil {
 		return ErrExportNotFound
 	}
-	if fileRoot != nil && record.FilePath != "" && record.PluginName != FormerGitOpsPlugin {
+	former := record.PluginName == FormerGitOpsPlugin || record.PluginName == formerSMAPlugin
+	if fileRoot != nil && record.FilePath != "" && !former {
 		if err := removeExportFile(fileRoot(record.PluginName), record.FilePath); err != nil {
 			return fmt.Errorf("delete export file: %w", err)
 		}

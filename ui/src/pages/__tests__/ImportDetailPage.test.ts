@@ -23,7 +23,7 @@ const mountPage = () => mount(ImportDetailPage, { global: { stubs: { 'router-lin
 const result = {
   success: true,
   import_id: 'imp-1',
-  plugin_name: 'sma',
+  plugin_name: 'mockfile',
   format: 'json',
   records_imported: 5,
   records_skipped: 2,
@@ -105,7 +105,7 @@ describe('ImportDetailPage', () => {
 
   it('shows a dash for a value the server did not send', async () => {
     vi.mocked(getImportResult).mockResolvedValue({
-      success: true, import_id: 'imp-1', plugin_name: 'sma', format: 'json',
+      success: true, import_id: 'imp-1', plugin_name: 'mockfile', format: 'json',
     })
     const w = mountPage()
     await flushPromises()

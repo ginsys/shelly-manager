@@ -46,11 +46,6 @@ An export plugin receives `ExportData`, `ExportConfig`, filters, output, and
 generic options. Preview must inspect the same data and configuration as
 generation and must not mutate stored data.
 
-SMA additionally joins standalone device configurations into devices before
-filtering, preview, validation, or generation. Its preview counts devices,
-templates, and included discovered devices only. A post-filter empty SMA
-archive returns `ErrInvalidExportData`.
-
 ## Stable errors
 
 Plugins and the engine wrap stable sentinel errors with `%w`:
@@ -70,12 +65,7 @@ configuration failures.
 ## Security and publication
 
 Paths are constrained by the engine and, where applicable, by a plugin base
-directory. Validation never creates the path. SMA uses atomic publication:
-same-directory temporary file, gzip close, file sync, file close, then rename.
-Every failure removes the temporary file.
+directory. Validation never creates the path.
 
 Audit history uses explicit `X-User-ID` or `X-User` headers only, defaulting to
-`api`. Plugins must not copy credentials into result data or archive metadata.
-
-For the full SMA wire and checksum contract, see
-[SMA 2026.1](../guides/sma-format.md).
+`api`. Plugins must not copy credentials into result data or export metadata.

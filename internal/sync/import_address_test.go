@@ -73,7 +73,7 @@ func TestImportRefusesANewBadAddress(t *testing.T) {
 
 			require.ErrorIs(t, err, ErrInvalidImportData)
 			assert.Contains(t, err.Error(), "device AABBCCDD0002: ip ")
-			assert.Contains(t, err.Error(), "docs/guides/sma-format.md")
+			assert.Contains(t, err.Error(), "is not a valid device address")
 			assert.NotContains(t, err.Error(), "192.0.2.1")
 			assert.Empty(t, f.addresses(t))
 			var templates int64

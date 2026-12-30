@@ -227,8 +227,7 @@ watch(() => store.overrides, (newOverrides) => {
 }, { immediate: true, deep: true })
 
 // The saved overrides differ from the ones these changes started from, so a save would overwrite them. Key
-// order is ignored by sorting the keys. `canonicalize` in utils/jcs.ts is not used: it throws on a lone
-// surrogate, a depth over 64 and an undefined member, and a throw inside a computed would break the page.
+// order is ignored by sorting the keys.
 const canonical = (v: unknown) =>
   JSON.stringify(v, (_k, x) => (isSettings(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x))
 const overridesStale = computed(() => changed.value && canonical(store.overrides ?? {}) !== canonical(overridesHeld.value))

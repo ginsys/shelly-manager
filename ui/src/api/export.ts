@@ -260,37 +260,10 @@ export async function createYAMLExport(config: Record<string, any> = {}, filters
   return res.data.data
 }
 
-// Content export: SMA
-export interface SMAExportCreationOptions {
-  compression_level: number
-  include_discovered: boolean
-  exclude_sensitive: boolean
-}
-
 // An empty output path is left out: the server then writes into its export directory.
 export function outputPathField(outputPath: string): { output_path?: string } {
   const trimmed = outputPath.trim()
   return trimmed ? { output_path: trimmed } : {}
-}
-
-export function buildSMAExportConfig(
-  outputPath: string,
-  options: SMAExportCreationOptions,
-): Record<string, unknown> {
-  return {
-    ...outputPathField(outputPath),
-    compression_level: options.compression_level,
-    include_discovered: options.include_discovered,
-    exclude_sensitive: options.exclude_sensitive,
-  }
-}
-
-export async function createSMAExport(config: Record<string, any> = {}, filters: Record<string, any> = {}, options: Record<string, any> = {}) {
-  const res = await api.post<APIResponse<any>>('/export/sma', { config, filters, options })
-  if (!res.data.success || !res.data.data) {
-    throw new Error(res.data.error?.message || 'Failed to create SMA export')
-  }
-  return res.data.data
 }
 
 export async function getBackupResult(id: string): Promise<BackupResult> {

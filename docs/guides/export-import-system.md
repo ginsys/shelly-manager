@@ -19,8 +19,8 @@ plugin/format pair:
 
 ```json
 {
-  "plugin_name": "sma",
-  "format": "sma",
+  "plugin_name": "json",
+  "format": "json",
   "config": {},
   "filters": {},
   "output": {"type": "response"},
@@ -46,8 +46,7 @@ reservations, see [the router](router.md).
 
 File-producing plugins validate paths without creating directories during
 configuration validation. Execution repeats path/security checks and creates
-the destination only when needed. SMA publishes atomically through a
-same-directory temporary file.
+the destination only when needed.
 
 Generic result routes accept lowercase UUIDs only:
 
@@ -60,29 +59,12 @@ Export scheduling is not available. The previous API and UI were removed
 because stored definitions had no execution engine. Drift, notification, and
 device/relay schedules are separate features and remain unchanged.
 
-## Import preview
+## Import
 
-Use `POST /api/v1/import/preview`. The handler always forces dry-run and
-validate-only behavior. Browser data import currently exposes only a registered
-SMA plugin advertising format `sma`; it sends:
-
-```json
-{
-  "plugin_name": "sma",
-  "format": "sma",
-  "source": {"type": "data", "data": "<base64>"},
-  "config": {},
-  "options": {"dry_run": true, "validate_only": true}
-}
-```
-
-The browser accepts `.sma` or `.json` data up to 7 MiB before base64 encoding.
-SMA then applies its 100 MiB normalized-data limit. An SMA import without a
-preview option restores devices, templates and discovered devices in one
-transaction. Preview and validation do not persist.
-
-A backup is not imported through these routes: both routes answer `501` for the
-backup plugin. `POST /api/v1/import/restore-preview` with `{"backup_id": "..."}` only
+No file of an export can be imported: `POST /api/v1/import` and
+`POST /api/v1/import/preview` answer `501` for the `json`, `yaml`, `opnsense`
+and `backup` plugins. To put data back, restore a database backup.
+`POST /api/v1/import/restore-preview` with `{"backup_id": "..."}` only
 checks that the stored backup file is present and can be opened.
 
 ### Uploading a backup file
@@ -215,7 +197,6 @@ Stable engine error identities are classified with `errors.Is`:
 - unsupported import persistence: HTTP 501;
 - stored-data inconsistency or execution failure: HTTP 500.
 
-For SMA, an archive emptied by filtering is invalid export data (400).
 Duplicate devices, orphan/duplicate/conflicting configurations, and nested
 configuration ID mismatches are internal-data failures (500).
 
@@ -225,8 +206,3 @@ Successful and recorded failed operations are stored in export/import history.
 The requester identity is the trimmed `X-User-ID` header, then trimmed
 `X-User`, or `api`. Authorization headers, API keys, and remote addresses are
 never used as audit identities.
-
-Archive provenance is independent of this audit identity. API-created SMA
-archives use `created_by: "api"` and `export_type: "api"`.
-
-See [SMA 2026.1](sma-format.md) for its wire schema and integrity rules.
