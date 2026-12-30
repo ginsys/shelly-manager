@@ -260,16 +260,33 @@ func TestExportPreviewSummary(t *testing.T) {
 	}
 }
 
+// recordingImportPlugin keeps the options that an import reached it with.
+type recordingImportPlugin struct {
+	mockSyncPlugin
+	options sync.ImportOptions
+}
+
+func (*recordingImportPlugin) Info() sync.PluginInfo {
+	return sync.PluginInfo{Name: "recording", Version: "1.0.0", SupportedFormats: []string{"txt"}}
+}
+
+func (p *recordingImportPlugin) Import(ctx context.Context, source sync.ImportSource, config sync.ImportConfig) (*sync.ImportResult, error) {
+	p.options = config.Options
+	return p.mockSyncPlugin.Import(ctx, source, config)
+}
+
 func TestImportPreviewSummary(t *testing.T) {
-	router, _, _, _, cleanup := setupSyncTestRouter(t)
+	router, engine, _, _, cleanup := setupSyncTestRouter(t)
 	defer cleanup()
+	plugin := &recordingImportPlugin{}
+	require.NoError(t, engine.RegisterPlugin(plugin))
 
 	body := map[string]interface{}{
-		"plugin_name": "mockfile",
+		"plugin_name": "recording",
 		"format":      "txt",
 		"source":      map[string]interface{}{"type": "data"},
 		"config":      map[string]interface{}{},
-		"options":     map[string]interface{}{},
+		"options":     map[string]interface{}{"dry_run": false, "validate_only": false},
 	}
 	b, _ := json.Marshal(body)
 	req := httptest.NewRequest("POST", "/api/v1/import/preview", bytes.NewReader(b))
@@ -279,15 +296,26 @@ func TestImportPreviewSummary(t *testing.T) {
 	router.ServeHTTP(rr, req)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 
-	var wrap map[string]interface{}
-	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &wrap))
-	data := wrap["data"].(map[string]interface{})
-	if _, ok := data["preview"].(map[string]interface{}); !ok {
-		t.Fatalf("expected preview in response: %v", data)
+	var response struct {
+		Data struct {
+			ChangesCount int `json:"changes_count"`
+			Summary      struct {
+				WillCreate int `json:"will_create"`
+			} `json:"summary"`
+			Preview sync.ImportResult `json:"preview"`
+		} `json:"data"`
 	}
-	if _, ok := data["summary"].(map[string]interface{}); !ok {
-		t.Fatalf("expected summary in response: %v", data)
-	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &response))
+	require.Equal(t, 1, response.Data.ChangesCount)
+	require.Equal(t, 1, response.Data.Summary.WillCreate)
+	require.Equal(t, "recording", response.Data.Preview.PluginName)
+	// A preview is a dry run whatever the request says, and leaves no history.
+	require.True(t, plugin.options.DryRun)
+	require.True(t, plugin.options.ValidateOnly)
+	history, total, err := engine.ListImportHistory(context.Background(), 1, 20, "", nil)
+	require.NoError(t, err)
+	require.Empty(t, history)
+	require.Zero(t, total)
 }
 
 func TestInvalidExportPathReturnsValidationResponse(t *testing.T) {

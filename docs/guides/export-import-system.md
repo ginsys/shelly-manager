@@ -63,9 +63,12 @@ device/relay schedules are separate features and remain unchanged.
 
 No file of an export can be imported: `POST /api/v1/import` and
 `POST /api/v1/import/preview` answer `501` for the `json`, `yaml`, `opnsense`
-and `backup` plugins. To put data back, restore a database backup.
-`POST /api/v1/import/restore-preview` with `{"backup_id": "..."}` only
-checks that the stored backup file is present and can be opened.
+and `backup` plugins. A request that fails an earlier check (format,
+configuration or file path) gets the answer of that check instead. To put data
+back, restore a database backup. `POST /api/v1/import/restore-preview` with
+`{"backup_id": "..."}` checks the stored backup and restores nothing: with
+SQLite that the file is present and can be opened, with PostgreSQL or MySQL also
+what it holds and how its devices differ from those there now.
 
 ### Uploading a backup file
 
@@ -196,9 +199,6 @@ Stable engine error identities are classified with `errors.Is`:
 - missing plugin detail/schema route: HTTP 404;
 - unsupported import persistence: HTTP 501;
 - stored-data inconsistency or execution failure: HTTP 500.
-
-Duplicate devices, orphan/duplicate/conflicting configurations, and nested
-configuration ID mismatches are internal-data failures (500).
 
 ## History and audit identity
 

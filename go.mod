@@ -6,7 +6,6 @@ toolchain go1.27.4
 
 require (
 	github.com/Masterminds/sprig/v3 v3.3.0
-	github.com/cyberphone/json-canonicalization v0.0.0-20261011152517-32a48195b9b2
 	github.com/glebarez/go-sqlite v1.23.0
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-sql-driver/mysql v1.11.0

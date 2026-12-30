@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -47,7 +48,17 @@ func TestGenericImportRoutesRefuseClearly(t *testing.T) {
 				"source": map[string]any{"type": "data", "data": "e30="},
 			})
 			assert.Equal(t, c.status, rr.Code, "%s %s: %s", c.plugin, path, rr.Body.String())
-			assert.Contains(t, rr.Body.String(), c.says, "%s %s", c.plugin, path)
+			var response struct {
+				Error struct {
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &response))
+			if c.status == http.StatusNotImplemented {
+				assert.Equal(t, c.says, response.Error.Message, "%s %s", c.plugin, path)
+			} else {
+				assert.Contains(t, rr.Body.String(), c.says, "%s %s", c.plugin, path)
+			}
 		}
 	}
 }
