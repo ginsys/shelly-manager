@@ -103,11 +103,16 @@ describe('the devices on Past checks', () => {
 
   it('names each device by its id, in the rows and in the Resolve dialog', async () => {
     vi.mocked(listDevices).mockResolvedValue({ items: [{ id: 2, name: 'Hall relay' }, { id: 5, name: 'Shed heater' }] as any })
-    const page = await open(DriftReportsPage, [trend(1, 5), trend(2, 2)])
+    // No row id is the id of a device.
+    const page = await open(DriftReportsPage, [trend(11, 5), trend(12, 2)])
+    const inDialog = async (row: number) => {
+      await page.findAll('.btn-small')[row].trigger('click')
+      return page.find('.modal .summary-item .value').text()
+    }
 
     expect(devices(page).map(([name]) => name)).toEqual(['Shed heater', 'Hall relay'])
-    await page.findAll('.btn-small')[1].trigger('click')
-    expect(page.find('.modal .summary-item .value').text()).toBe('Hall relay')
+    expect(await inDialog(0)).toBe('Shed heater')
+    expect(await inDialog(1)).toBe('Hall relay')
   })
 
   it('reads the device list again for new rows, and calls none deleted until it has', async () => {
