@@ -189,7 +189,11 @@ func TestPutBack_FromPostgreSQLIntoMySQL(t *testing.T) {
 
 	wanted, after := everyTable(t, from), everyTable(t, live)
 	for _, model := range baseModels() {
-		if table, _ := tableContent(t, live, model); !keptOnPutBack(model) {
+		table, _ := tableContent(t, live, model)
+		// Emptied, as above (ginsys/shelly-manager#1221).
+		if table == "device_waits" {
+			assert.Empty(t, after[table], table)
+		} else if !keptOnPutBack(model) {
 			assert.Equal(t, wanted[table], after[table], table)
 		}
 	}
