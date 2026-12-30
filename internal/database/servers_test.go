@@ -166,6 +166,7 @@ func killedStart(t *testing.T, child upgradeChild) {
 	t.Helper()
 	cmd, out := upgradeCommand(t, child)
 	err := cmd.Run()
+	noPrintedRace(t, out.String())
 	require.Error(t, err, "the start was not killed at %q:\n%s", child.KillAt, lastLines(out.String()))
 	require.Contains(t, err.Error(), "killed", "%s", lastLines(out.String()))
 }

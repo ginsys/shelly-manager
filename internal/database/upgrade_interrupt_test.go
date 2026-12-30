@@ -82,15 +82,20 @@ func wasKilled(t *testing.T, child upgradeChild) bool {
 	t.Helper()
 	cmd, out := upgradeCommand(t, child)
 	err := cmd.Run()
-	// A killed process does not report a race by its exit status, so the printed report is read.
-	if at := strings.Index(out.String(), "WARNING: DATA RACE"); at >= 0 {
-		t.Fatalf("data race in the server start:\n%.3000s", out.String()[at:])
-	}
+	noPrintedRace(t, out.String())
 	if err == nil {
 		return false
 	}
 	require.Equal(t, -1, cmd.ProcessState.ExitCode(), "the start failed by itself:\n%s", lastLines(out.String()))
 	return true
+}
+
+// noPrintedRace reads the output of a killed start for a race report: its exit status does not show one.
+func noPrintedRace(t *testing.T, out string) {
+	t.Helper()
+	if at := strings.Index(out, "WARNING: DATA RACE"); at >= 0 {
+		t.Fatalf("data race in the server start:\n%.3000s", out[at:])
+	}
 }
 
 func testKilledUpgrade(t *testing.T, targets []upgradeTarget) {
