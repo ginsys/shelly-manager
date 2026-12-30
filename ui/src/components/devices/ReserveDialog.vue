@@ -16,7 +16,7 @@
         <p v-if="failure">{{ failure }}</p>
       </div>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-      <p v-if="!state && applied?.applied === 'yes'" class="notice">What is saved on the router was put into effect.</p>
+      <p v-if="!state && applied?.applied === 'yes' && !unapplied" class="notice">What is saved on the router was put into effect.</p>
 
       <template v-if="state">
         <dl v-if="state.reservation">
@@ -208,9 +208,10 @@ const changes = computed(() => !!wanted.value.ip && (!state.value?.reservation |
 
 const full = computed(() => !!state.value?.proposal && !state.value.proposal.ip)
 const unapplied = computed(() => unappliedOf(props.deviceId))
-// A "yes" counts for the reservation that the apply covered, while Kea runs.
+// A "yes" counts for the reservation that the apply covered, while Kea runs and takes settings.
 const appliedNow = computed(() =>
-  applied.value?.applied === 'yes' && !down.value && covered.value === JSON.stringify(state.value?.reservation))
+  applied.value?.applied === 'yes' && !down.value && state.value?.blocked !== 'kea_off' &&
+  state.value?.blocked !== 'kea_own_file' && covered.value === JSON.stringify(state.value?.reservation))
 // Only where something of this device is saved, and Kea takes settings. A stopped Kea is what a failed apply
 // leaves, and applying again is the way back.
 const canApply = computed(() => {
