@@ -291,9 +291,10 @@ so. A send leaves a setting that the device still lacks out and sends the rest.
 A first-generation model also does not have every part, such as a relay, a light, a roller, the LEDs or power
 metering. Where a template or a device holds a setting for a part that the model of the device lacks, a send leaves
 it out and sends the rest. The **Settings** tab, **Settings that differ**, **Devices for this template**, **Add a
-template…** and the answer of the send say **Not on this model** and name it, and it does not count as a difference. A login, Wi-Fi, MQTT, a device name and an action
-are never left out. A value that Apply refuses for a part that the model has, or for a channel that the device does
-not have, is still refused. A second-generation device is not treated this way.
+template…** and the answer of the send say **Not on this model** and name it, and it does not count as a difference.
+This never leaves out a login, Wi-Fi, MQTT, a device name or an action (what an older firmware lacks is the rule
+above). A value that Apply refuses for a part that the model has is still refused. A second-generation device is not
+treated this way.
 
 #### Settings no device can take
 

@@ -63,6 +63,10 @@ func (s *Service) KeptDifferences(devices []ListedDevice) ([]DeviceDifferences, 
 		if at, ok := read[device.ID]; ok {
 			entry.ReadAt = &at
 		}
+		// A device that waits with nothing to compare is still told what a send leaves out.
+		if kind == KindNotSent && entry.NotSent == nil {
+			entry.NotSent = modelNotSent(device)
+		}
 		sent := device.SettingsSentAt
 		entry.BeforeSend = sent != nil && entry.ReadAt != nil && !entry.ReadAt.After(*sent)
 		entry.Lines = []ComparisonLine{}
@@ -78,6 +82,19 @@ func (s *Service) KeptDifferences(devices []ListedDevice) ([]DeviceDifferences, 
 		found = append(found, entry)
 	}
 	return found, notCompared, nil
+}
+
+// modelNotSent names what a send to the device leaves out because its model does not have it.
+func modelNotSent(device ListedDevice) *NotSent {
+	desired, err := parseComparableDesiredConfig(device.DesiredConfig)
+	if err != nil {
+		return nil
+	}
+	_, lacked := withoutModelLacks(desired, DeviceModel(device.Settings, device.Type))
+	if len(lacked) == 0 {
+		return nil
+	}
+	return &NotSent{Model: lacked}
 }
 
 // withoutLogin masks a login typed in front of a broker address. A password has a field of its own,

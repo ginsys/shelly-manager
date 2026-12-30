@@ -403,6 +403,8 @@ describe('the run', () => {
       ` Lamp 1: Sent to the device. The other settings match. ${LEFT_OUT}`],
     ['came with a warning', sent({ warnings: ['A reboot is still owed'] }), ` Lamp 1: ${SENT} A reboot is still owed`],
     ['was sent without a remark', sent(), ''],
+    ['had only settings its model does not have', sent({ applied_count: 0, not_sent: { model: ['LED Indicator'] } }),
+      ' Lamp 1: Nothing was written to the device. Not on this model, so not sent: LED Indicator.'],
   ])('names, after the page is left, a device whose send %s', async (_, result, line) => {
     const first = deferred<ConfigApplyData>()
     vi.mocked(applyDeviceConfigNew).mockReturnValueOnce(first.promise)

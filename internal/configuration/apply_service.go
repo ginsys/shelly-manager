@@ -618,6 +618,10 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 	// Nothing was written, so every flag stands, also where the lock is gone: another replica may
 	// own the device now.
 	if err != nil && !begun {
+		// A refusal that rests on what the device reported names what was left out too.
+		if len(lacked) > 0 && errors.Is(err, ErrUnsupportedSettings) {
+			err = fmt.Errorf("%w; not on this model: %s", err, strings.Join(lacked, ", "))
+		}
 		return nil, err
 	}
 	// Once more at the end of every send that passed the guard: a reading made while it ran does
