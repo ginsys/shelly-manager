@@ -83,6 +83,9 @@ saved. It saves nothing.
   ones, cut at 255 bytes.
 - **A reservation of the device in another network** of the router is named and left as it is.
 
+The router can answer with an empty list of leases where it could not look them up. An address that is in use can
+then count as free.
+
 Nothing can be saved where the device list has no hardware address for the device, where Kea is switched off, does
 not run or uses its own configuration file, and, for a new reservation, where the range leaves the network or meets
 a pool.
@@ -96,7 +99,7 @@ whether the device **uses** the address.
 
 ## Saving a reservation
 
-Both requests need the admin key.
+Both requests need the admin key, where the server has one.
 
 `PUT /api/v1/devices/{id}/reservation` saves. It takes `shown`, the reservation as it was read, or `null` where
 there was none, and `wanted`, the values to save. Only the address can be chosen: host name and description have
@@ -106,13 +109,19 @@ settings of the reservation. Between that reading and the write, somebody can st
 itself refuses a second reservation of one address or of one device in one network.
 
 The answer says `saved`: `yes`, `no` or `unknown`. Where the router gives no usable answer, the server reads it
-again to say which; it sends nothing a second time.
+again and sends nothing a second time. It says `yes` where the values are there, and else `unknown`, because the
+write can still be on its way: read the reservation again before a second save.
 
 A saved reservation is not yet in effect. `POST /api/v1/dhcp/router/apply` puts into effect what is saved on the
 router, also what somebody else saved there and did not apply. It restarts the DHCP service, for every network,
 and waits up to 60 seconds; closing the request does not stop it. The answer says `applied` (`yes`, `no` or
 `unknown`), where it is not `yes` also `why` (`key_refused`, `no_right` or `failed`), and `service` (`running`,
 `stopped` or `unknown`).
+
+Where the router gives no usable answer to the apply, `applied` is `unknown`, because the restart can still be under
+way: wait, and read `service` and the reservation again before a second apply. The router gives one state for all
+parts of Kea that are switched on (DHCPv4, DHCPv6, name updates), so `stopped` can mean that only another part than
+DHCPv4 is down.
 
 **A failed apply can leave DHCP stopped for the whole network.** With `service` at `stopped`, apply again, or
 start Kea on the router (Services, Kea DHCP). While Kea is stopped, nothing can be saved, and apply still works.

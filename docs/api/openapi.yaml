@@ -2263,7 +2263,7 @@ paths:
                 shown:
                   type: object
                   nullable: true
-                  description: The `reservation` that was read, null where there was none.
+                  description: The `reservation` that was read, null where there was none. It may not be left out.
                   properties:
                     ip:
                       type: string
@@ -2285,7 +2285,9 @@ paths:
                       type: string
       responses:
         '200':
-          description: The write was sent; `saved` says how it ended.
+          description: >-
+            `saved` says how the write ended. `no`: the router turned it down or nothing was sent. `unknown`: the
+            router gave no usable answer and the values are not there yet; read again before a second save.
           content:
             application/json:
               schema:
@@ -2314,7 +2316,8 @@ paths:
                               read again.
         '400':
           description: >-
-            The id is not a number, `ip` is no IPv4 address, or a new address lies outside the range.
+            The id is not a number, `shown` is left out, an `ip` is no IPv4 address, or a new address lies outside
+            the range.
         '401':
           description: No admin key, or a wrong one.
         '404':
@@ -7022,7 +7025,9 @@ paths:
                           why:
                             type: string
                             enum: ['', key_refused, no_right, failed]
-                            description: Empty where it is applied.
+                            description: >-
+                              Empty where it is applied. `applied` is `unknown` where the router gave no usable answer:
+                              the restart can still be under way, also where `service` reads `stopped`.
                           service:
                             type: string
                             enum: [running, stopped, unknown]

@@ -341,9 +341,13 @@ func TestBadRangeLeavesAnExistingReservationToChange(t *testing.T) {
 func TestSubnetWithAPaddedMaskIsRead(t *testing.T) {
 	k := quietKea()
 	k.subnets = `{"total":2,"rows":[{"uuid":"s2","subnet":"10.0.0.0/08","pools":""},{"uuid":"s1","subnet":"192.0.2.0/024","pools":""}]}`
+	k.reservations = list(reservationJSON("s2", ourMAC, "10.0.0.5", "", ""))
 	state, _, err := deviceState(t, k, plug())
 	if err != nil || state.Proposal == nil {
 		t.Fatalf("DeviceState() = %+v, %v, want a proposal", state, err)
+	}
+	if len(state.Elsewhere) != 1 || state.Elsewhere[0].Network != "10.0.0.0/8" {
+		t.Errorf("elsewhere = %+v, want one in 10.0.0.0/8", state.Elsewhere)
 	}
 }
 

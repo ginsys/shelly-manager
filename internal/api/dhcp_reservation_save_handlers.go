@@ -29,8 +29,8 @@ const noRouter = "The server has no router"
 
 // reservationSave is the body of a save.
 type reservationSave struct {
-	// Shown is the reservation that the person was shown, null where there was none.
-	Shown  *reservationValues `json:"shown"`
+	// Shown is the reservation that the person was shown, null where there was none. It may not be left out.
+	Shown  json.RawMessage    `json:"shown"`
 	Wanted *reservationValues `json:"wanted"`
 }
 
@@ -56,7 +56,8 @@ func (h *Handler) SaveDeviceReservation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var body reservationSave
-	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Wanted == nil {
+	var was *reservationValues
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Wanted == nil || json.Unmarshal(body.Shown, &was) != nil {
 		h.responseWriter().WriteValidationError(w, r, "Send shown and wanted")
 		return
 	}
@@ -66,9 +67,13 @@ func (h *Handler) SaveDeviceReservation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var shown *dhcprouter.Values
-	if body.Shown != nil {
-		// An address that cannot be read is none that the router holds.
-		values, _ := parseValues(*body.Shown)
+	if was != nil {
+		// A reservation can be one without an address.
+		values, parsed := parseValues(*was)
+		if !parsed && was.IP != "" {
+			h.responseWriter().WriteValidationError(w, r, "Not an IPv4 address")
+			return
+		}
 		shown = &values
 	}
 	device, ok := h.reservationDevice(w, r, uint(id))
@@ -81,7 +86,7 @@ func (h *Handler) SaveDeviceReservation(w http.ResponseWriter, r *http.Request) 
 	}
 	if device.MAC == nil {
 		h.responseWriter().WriteError(w, r, http.StatusConflict, apiresp.ErrCodeReservationChanged,
-			"The device has no hardware address", nil)
+			"The device has no hardware address", noMACState(device))
 		return
 	}
 
@@ -112,14 +117,15 @@ func (h *Handler) SaveDeviceReservation(w http.ResponseWriter, r *http.Request) 
 	switch {
 	case saveErr == nil && refused == "":
 		answer.Saved, answer.Why = "yes", ""
+	case errors.Is(saveErr, dhcprouter.ErrNoID):
+		answer.Saved, answer.Why = "no", "failed"
 	case refused != "":
 		answer.Saved, answer.Why = "no", "refused"
 	case result == dhcprouter.KeyRefused || result == dhcprouter.NoRight:
 		answer.Saved, answer.Why = "no", string(result)
 	case readErr == nil && after.Reservation.Holds(wanted):
+		// Else it stays unknown: a write that got no answer can still be on its way.
 		answer.Saved, answer.Why = "yes", ""
-	case readErr == nil && sameReservation(before.Reservation, after.Reservation):
-		answer.Saved = "no"
 	}
 	fields := map[string]any{"component": "router", "device_id": id, "saved": answer.Saved}
 	if saveErr != nil {
@@ -165,11 +171,4 @@ func parseValues(v reservationValues) (dhcprouter.Values, bool) {
 		ip = netip.Addr{}
 	}
 	return dhcprouter.Values{IP: ip, Hostname: v.Hostname, Description: v.Description}, ok
-}
-
-func sameReservation(a, b *dhcprouter.Reservation) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return a.Holds(dhcprouter.Values{IP: b.IP, Hostname: b.Hostname, Description: b.Description})
 }

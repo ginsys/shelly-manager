@@ -3,6 +3,7 @@ package router
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +37,8 @@ var (
 	ErrAddress = errors.New("a new address has to lie in the set range")
 	// ErrApplying: this server is putting the settings into effect already.
 	ErrApplying = errors.New("the settings are being put into effect already")
+	// ErrNoID: the router names no id of the reservation to change, so nothing was sent.
+	ErrNoID = errors.New("the router names no id of the reservation")
 )
 
 // Values are what a person saves.
@@ -92,7 +95,7 @@ func (c *Client) Save(ctx context.Context, state State, device Device, wanted Va
 		// A change names the three values only, so that whatever else the row holds stays. It names a row
 		// that was read: the router makes a new one for an id it does not know.
 		if !id.MatchString(state.reservationID) {
-			return "", Unreadable, errors.New("the router names no id of the reservation")
+			return "", Unreadable, ErrNoID
 		}
 		path = setPath + "/" + state.reservationID
 	}
@@ -138,8 +141,10 @@ func (c *Client) refusal(validations map[string]json.RawMessage) string {
 		}
 	}
 	text := strings.Join(texts, " ")
-	for _, hidden := range []string{c.key, c.secret, c.base.Hostname()} {
-		text = strings.ReplaceAll(text, hidden, "…")
+	// The request carries the key and the secret together, in base64.
+	sent := base64.StdEncoding.EncodeToString([]byte(c.key + ":" + c.secret))
+	for _, hidden := range []string{sent, c.key, c.secret, c.base.Hostname()} {
+		text = regexp.MustCompile(`(?i)`+regexp.QuoteMeta(hidden)).ReplaceAllString(text, "…")
 	}
 	text = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -215,11 +220,11 @@ func (c *Client) Apply(ctx context.Context) (Outcome, Result, error) {
 	case result == KeyRefused || result == NoRight:
 		// The router turned the call down, so it did nothing.
 		outcome.Applied, outcome.Why = "no", string(result)
-	case err == nil && answer.Status == "ok" && outcome.Service == "running":
+	case err != nil:
+		// No answer says nothing: the restart can still be under way, also where Kea does not run now.
+	case answer.Status == "ok" && outcome.Service == "running":
 		outcome.Applied, outcome.Why = "yes", ""
-	case err == nil && answer.Status != "":
-		outcome.Applied = "no"
-	case outcome.Service == "stopped":
+	case answer.Status == "failed" || outcome.Service == "stopped":
 		outcome.Applied = "no"
 	}
 	return outcome, result, err
