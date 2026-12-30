@@ -2322,8 +2322,8 @@ paths:
           description: >-
             `saved` says what is known. `yes`: the router said saved, or it gave no usable answer and reading it
             again showed the values. `no`: the router turned the write or the key down, or nothing was sent.
-            `unknown`: no usable answer, and reading again did not show the values or did not succeed; read again
-            before a second save.
+            `unknown`: no usable answer, also where the connection for the write failed, and reading again did not
+            show the values or did not succeed; read again before a second save.
           content:
             application/json:
               schema:
@@ -7044,7 +7044,7 @@ paths:
         - ApiKeyAuth: []
       responses:
         '200':
-          description: The apply was sent.
+          description: The apply was tried; `applied` says what is known.
           content:
             application/json:
               schema:

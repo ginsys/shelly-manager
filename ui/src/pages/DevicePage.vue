@@ -68,13 +68,22 @@
             <dd>{{ noAddress ? 'Not known' : d.ip || '-' }}</dd>
             <dt>Hardware address</dt>
             <dd class="mono">{{ d.mac || '-' }}</dd>
-            <dt>Reservation</dt>
-            <dd data-testid="reservation">
-              <template v-if="!d.id">-</template>
-              <template v-else>
-                <div v-for="line in reservationLines(reservations, d.id)" :key="line">{{ line }}</div>
-              </template>
-            </dd>
+            <template v-if="hasRouter(reservations)">
+              <dt>Reservation</dt>
+              <dd data-testid="reservation">
+                <template v-if="!d.id">-</template>
+                <template v-else>
+                  <div v-for="line in reservationLines(reservations, d.id)" :key="line">{{ line }}</div>
+                  <button
+                    v-if="reservations.state === 'read'"
+                    type="button"
+                    class="btn"
+                    data-testid="reserve"
+                    @click="reserving = d.id"
+                  >Reserve an address</button>
+                </template>
+              </dd>
+            </template>
           </dl>
         </div>
 
@@ -192,6 +201,14 @@
       :ended-late="rolledBackLate"
       @changed="rolledBack"
     />
+    <!-- For the device it was opened on: another device's page does not show it. -->
+    <ReserveDialog
+      v-if="reserving && reserving === d.id && String(d.id) === route.params.id"
+      :key="d.id"
+      :device-id="d.id"
+      @close="reserving = 0"
+      @changed="loadReservations"
+    />
   </div>
 </template>
 
@@ -205,13 +222,14 @@ import DeviceLoginCard from '../components/devices/DeviceLoginCard.vue'
 import DeviceNameField from '../components/devices/DeviceNameField.vue'
 import DeviceNowCard from '../components/devices/DeviceNowCard.vue'
 import FirmwareRow from '../components/devices/FirmwareRow.vue'
+import ReserveDialog from '../components/devices/ReserveDialog.vue'
 import { deviceBusy, forgetSettingsRead, lateWritesOf, readSettingsOf, settingsReadOf } from '../components/devices/settingsReads'
 import ErrorDisplay from '../components/shared/ErrorDisplay.vue'
 import DeviceHistoryTab from './DeviceHistoryTab.vue'
 import DeviceSettingsTab from './DeviceSettingsTab.vue'
 import { useDeviceConfigNewStore } from '../stores/deviceConfigNew'
 import { usePageError } from '../composables/useNotice'
-import { reservationLines, useReservations } from '../composables/useReservations'
+import { hasRouter, reservationLines, useReservations } from '../composables/useReservations'
 import { NO_ADDRESS, shownDeviceStatus } from '../utils/deviceStatus'
 import { generationName, readLogin, unreadable } from '../utils/deviceSettings'
 import { CHECKING, readDate, verdict } from '../utils/differences'
@@ -228,6 +246,8 @@ const d = ref<Device>({
   id: 0, ip: '', mac: '', type: '', name: '', firmware: '', status: '', last_seen: ''
 })
 const { reservations, loadReservations } = useReservations()
+// The device whose reservation is open, 0 where none is.
+const reserving = ref(0)
 const status = ref<DeviceStatus | null>(null)
 const energy = ref<DeviceEnergy | null>(null)
 // A live read asks the device and may take as long as the server waits for it. Its card shows

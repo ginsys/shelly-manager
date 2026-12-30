@@ -421,8 +421,9 @@ reading with its date and why there is none newer, and the Settings tab shows no
     or **Cancel** drops what you typed. One **Save** takes both. Once you pressed it, neither takes the save back. Both
     are kept in Shelly Manager and are not sent to the device; a description can be 500 characters long. The host name
     comes from the last reading that held one, and is **Not known** before that. Where the last read found another name
-    stored on the device, a line says so. **Reservation** says what the [router](router.md#what-a-device-shows)
-    reserves for the device.
+    stored on the device, a line says so. Where the server has a router, **Reservation** says what the
+    [router](router.md#what-a-device-shows) reserves for the device, and **Reserve an address** [makes or changes
+    that reservation](router.md#reserving-an-address). Optional, and only for OPNsense: everything else works without a router.
   - **Now**: what the device answers when the page asks it, and the time of that answer.
   - **Settings**: how many settings differ. For up to three of them it says what is **set here** (what Shelly
     Manager is set to send) and what the device has. Of a secret it names the setting and shows no value.

@@ -3,7 +3,7 @@
     <h2>Router</h2>
     <p class="note">
       The OPNsense router whose address reservations this server reads. It is set in the server's settings, not
-      here. Test changes nothing on the router.
+      here. Test changes nothing on the router. Optional, and only for OPNsense: everything else works without a router.
     </p>
     <button type="button" data-testid="router-test" :disabled="testing" @click="onTest">
       {{ testing ? 'Testing...' : 'Test' }}

@@ -49,3 +49,9 @@ describe('RouterCard', () => {
     expect(shown.text()).toBe('The test could not run: Network Error')
   })
 })
+
+describe('a router is optional', () => {
+  it('is said on its card', () => {
+    expect(mount(RouterCard).text()).toContain('Optional, and only for OPNsense: everything else works without a router.')
+  })
+})
