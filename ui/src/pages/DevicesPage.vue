@@ -14,7 +14,7 @@
         {{ store.loading ? 'Refreshing...' : 'Refresh' }}
       </button>
       <ColumnToggle
-        :columns="offeredColumns"
+        :columns="columnOptions"
         :visibleColumns="store.visibleColumns"
         @toggle="handleColumnToggle"
         @selectAll="handleSelectAllColumns"
@@ -101,6 +101,9 @@
     </div>
 
     <p v-if="routerTrouble" class="router-trouble" data-testid="router-trouble">{{ routerTrouble }}</p>
+    <p v-else-if="reservations.state === 'read'" class="small legend" data-testid="router-legend">
+      <span class="mark" aria-hidden="true">✓</span> The router reserves this address, or holds this host name.
+    </p>
 
     <div class="card" data-testid="device-list">
       <!-- A refresh keeps the rows on screen until the new answer lands; only a page with nothing yet says Loading. -->
@@ -156,12 +159,11 @@
               </th>
             </template>
             <th v-if="store.visibleColumns.firmware">Firmware</th>
-            <th v-if="routerSetUp && store.visibleColumns.reservation" data-column="reservation">Reservation</th>
             <th v-if="store.visibleColumns.actions">Actions</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="d in store.pageItems" :key="d.id" data-testid="device-row">
+          <tr v-for="{ d, router } in rows" :key="d.id" data-testid="device-row">
             <td v-if="store.visibleColumns.select" class="select-col">
               <input
                 type="checkbox"
@@ -173,9 +175,17 @@
             </td>
             <td v-if="store.visibleColumns.name">
               <router-link :to="`/devices/${d.id}`" class="rowlink" data-testid="device-link">{{ d.name || '-' }}</router-link>
-              <div v-if="d.hostname && d.hostname !== d.name" class="hostname" data-testid="device-hostname">{{ d.hostname }}</div>
             </td>
-            <td v-if="store.visibleColumns.ip" class="nowrap">{{ d.ip || 'Not known' }}</td>
+            <td v-if="store.visibleColumns.hostname" data-testid="device-hostname">
+              <span class="value">{{ d.hostname || '-' }}</span>
+              <span v-if="router.hostname.mark" class="mark" role="img" :aria-label="HOLDS" :title="HOLDS">✓</span>
+              <div v-if="router.hostname.line" class="reserved">{{ router.hostname.line }}</div>
+            </td>
+            <td v-if="store.visibleColumns.ip" class="nowrap" data-testid="device-ip">
+              <span class="value">{{ d.ip || 'Not known' }}</span>
+              <span v-if="router.ip.mark" class="mark" role="img" :aria-label="RESERVES" :title="RESERVES">✓</span>
+              <div v-if="router.ip.line" class="reserved">{{ router.ip.line }}</div>
+            </td>
             <td v-if="store.visibleColumns.mac" class="mono nowrap">{{ d.mac }}</td>
             <td v-if="store.visibleColumns.type" class="nowrap">{{ d.type }}</td>
             <td v-if="store.visibleColumns.status">
@@ -193,12 +203,6 @@
             </td>
             <td v-if="store.visibleColumns.last_seen">{{ formatDate(d.last_seen) }}</td>
             <td v-if="store.visibleColumns.firmware" class="mono small">{{ d.firmware || '-' }}</td>
-            <td v-if="routerSetUp && store.visibleColumns.reservation" data-testid="device-reservation">
-              <template v-if="routerTrouble">-</template>
-              <template v-else>
-                <div v-for="line in reservationLines(reservations, d.id)" :key="line">{{ line }}</div>
-              </template>
-            </td>
             <td v-if="store.visibleColumns.actions">
               <div class="actions">
                 <button class="action-btn" :disabled="d.ip === ''" @click="handleControl(d.id, 'on')" :title="d.ip === '' ? NO_ADDRESS : 'Turn On'">ON</button>
@@ -262,7 +266,7 @@ import EmptyState from '../components/shared/EmptyState.vue'
 import ColumnToggle from '../components/shared/ColumnToggle.vue'
 import BulkOperationsDialog from '../components/bulk/BulkOperationsDialog.vue'
 import { usePageError } from '../composables/useNotice'
-import { hasRouter, reservationLines, useReservations } from '../composables/useReservations'
+import { reservationCells, reservationLines, useReservations } from '../composables/useReservations'
 import { NO_ADDRESS, shownDeviceStatus } from '../utils/deviceStatus'
 import { settingsKind, settingsWords } from '../utils/settingsSent'
 
@@ -283,6 +287,7 @@ const deviceFormRef = ref<{ setError: (msg: string) => void } | null>(null)
 const columnOptions = [
   { key: 'select', label: 'Select' },
   { key: 'name', label: 'Name' },
+  { key: 'hostname', label: 'Host name' },
   { key: 'ip', label: 'IP Address' },
   { key: 'mac', label: 'MAC Address' },
   { key: 'type', label: 'Type' },
@@ -290,22 +295,22 @@ const columnOptions = [
   { key: 'settings', label: 'Saved settings' },
   { key: 'last_seen', label: 'Last Seen' },
   { key: 'firmware', label: 'Firmware' },
-  { key: 'reservation', label: 'Reservation' },
   { key: 'actions', label: 'Actions' }
 ]
 
-// What the router reserves is read once after each load of the list. The column is there only where the
-// server has a router.
+// What the router reserves is read once after each load of the list. The cells mark it.
 const { reservations, loadReservations } = useReservations()
 watch(() => store.items, () => void loadReservations())
-const routerSetUp = computed(() => hasRouter(reservations.value))
+const rows = computed(() => store.pageItems.map((d) => ({ d, router: reservationCells(reservations.value, d) })))
 // A router that could not be read is said once, above the list, and not in every row.
 const routerTrouble = computed(() =>
   ['no_answer', 'failed', 'unknown'].includes(reservations.value.state) ? reservationLines(reservations.value, 0)[0] : '')
-const offeredColumns = computed(() => columnOptions.filter((c) => c.key !== 'reservation' || routerSetUp.value))
+const RESERVES = 'The router reserves this address'
+const HOLDS = 'The router holds this host name'
 
 const sortableColumns = [
   { key: 'name', label: 'Name' },
+  { key: 'hostname', label: 'Host name' },
   { key: 'ip', label: 'IP' },
   { key: 'mac', label: 'MAC' },
   { key: 'type', label: 'Type' },
@@ -504,7 +509,9 @@ async function handleControl(id: number, action: string) {
 .title { font-size: 20px; margin: 0; }
 .spacer { flex: 1; }
 .search { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; min-width: min(360px, 100%); }
-.hostname { color: #64748b; font-size: 12px; }
+.mark { color: #15803d; }
+.reserved { color: #b45309; font-size: 12px; }
+.legend { margin: 0; }
 .select { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
 .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; overflow-x: auto; }
 .nowrap { white-space: nowrap; }

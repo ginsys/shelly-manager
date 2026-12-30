@@ -112,8 +112,8 @@ afterEach(() => {
 })
 
 describe('Devices page: search for devices', () => {
-  // ginsys/shelly-manager#1127: the second line says something only where the two differ.
-  it('shows the host name under a name that differs from it, as text', async () => {
+  // ginsys/shelly-manager#1205: the host name has a column of its own, also where it is the name.
+  it('shows each host name in its column, as text', async () => {
     vi.mocked(listDevices).mockResolvedValue(list([
       { ...device(1, 'Porch light'), hostname: '<b>porch</b>' },
       { ...device(2, 'kettle-plug'), hostname: 'kettle-plug' },
@@ -122,7 +122,7 @@ describe('Devices page: search for devices', () => {
 
     const w = await mountPage()
 
-    expect(w.findAll('[data-testid="device-hostname"]').map((e) => e.text())).toEqual(['<b>porch</b>'])
+    expect(w.findAll('[data-testid="device-hostname"]').map((e) => e.text())).toEqual(['<b>porch</b>', 'kettle-plug', '-'])
     expect(w.find('tbody b').exists()).toBe(false)
     expect(w.get('[data-testid="device-search"]').attributes('placeholder')).toContain('host name, description')
   })

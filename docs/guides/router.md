@@ -51,10 +51,23 @@ On Kubernetes, give `routerSecret` and `settings.router`: see [the parameters](k
 
 ## What a device shows
 
-Where the server has a router, the page of a device has a line **Reservation**, and the list of devices a column
-with the same words. The server
-asks the router each time one of them is loaded and stores nothing. A reservation counts when it is in the set
-`network` and names the device's hardware address.
+Where the server has a router, the list of devices marks what the router holds, and the page of a device has a line
+**Reservation**. The server asks the router each time one of them is loaded and stores nothing. A reservation counts
+when it is in the set `network` and names the device's hardware address.
+
+In the list, a mark `✓` at the address says that the router reserves that address for the device, and a mark at the
+host name says that the reservation holds that host name. Upper and lower case make no difference.
+
+| In the list | Meaning |
+| --- | --- |
+| `✓` at the address or the host name | The router holds the same. |
+| Reserved: an address | The router reserves this address, and it is not the one in the list. |
+| On the router: a name | The reservation holds this host name, and it is not the one in the list. |
+| No mark and no line under the value | The router holds nothing for this value. |
+
+Where the reservations cannot be read, the list says so once, above the table, and marks nothing.
+
+The line on the page of a device shows one of these:
 
 | Shown | Meaning |
 | --- | --- |
@@ -64,10 +77,7 @@ asks the router each time one of them is loaded and stores nothing. A reservatio
 | No reservation | The router has none for this device in the set network. |
 | The router does not answer | The server got no answer from the router. |
 | Could not read the router. See Test under Admin. | The server reached the router and could not read the reservations. Test and the server's log say more. |
-| Could not read the reservations. | The server gave no answer about them. The list then has no column, and the page of a device no line. |
-
-The list says the last three once, above the table. Where the router does not answer or cannot be read, the column
-shows `-`.
+| Could not read the reservations. | The server gave no answer about them. The page of a device then has no line. |
 
 ## Reserving an address
 

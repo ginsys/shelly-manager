@@ -40,6 +40,7 @@ interface DevicesState {
   visibleColumns: {
     select: boolean
     name: boolean
+    hostname: boolean
     ip: boolean
     mac: boolean
     type: boolean
@@ -47,7 +48,6 @@ interface DevicesState {
     settings: boolean
     last_seen: boolean
     firmware: boolean
-    reservation: boolean
     actions: boolean
   }
 }
@@ -77,6 +77,7 @@ export const useDevicesStore = defineStore('devices', {
     visibleColumns: {
       select: true,
       name: true,
+      hostname: true,
       ip: true,
       mac: true,
       type: true,
@@ -84,7 +85,6 @@ export const useDevicesStore = defineStore('devices', {
       settings: true,
       last_seen: true,
       firmware: true,
-      reservation: true,
       actions: true
     }
   }),

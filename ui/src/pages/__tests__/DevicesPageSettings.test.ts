@@ -541,7 +541,7 @@ describe('Devices page: sortable headers', () => {
 
     const withButton = w.findAll('th[data-column]').filter((th) => th.find('button').exists())
     expect(withButton.map((th) => th.attributes('data-column'))).toEqual(
-      ['name', 'ip', 'mac', 'type', 'status', 'settings', 'last_seen']
+      ['name', 'hostname', 'ip', 'mac', 'type', 'status', 'settings', 'last_seen']
     )
     expect(withButton.every((th) => th.get('button').attributes('type') === 'button')).toBe(true)
   })

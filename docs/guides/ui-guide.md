@@ -91,11 +91,11 @@ A new page needs an entry there, or a link from a page that has one.
 
 The Devices page (`/`) lists every device. Search and the sortable column headers work on all of them, not only on
 the page shown; **Columns** picks what the table shows. Search looks in the name, the host name, the description, the
-IP address, the MAC address and the type. Where a device's host name differs from its name, the host name stands in
-small type under the name.
+IP address, the MAC address and the type. The **Host name** column stands between the name and the address.
 
-Where the server has a [router](router.md), the column **Reservation** says which address the router reserves for the
-device. The column is not there on a server without one.
+Where the server has a [router](router.md#what-a-device-shows), a mark `✓` at the address or the host name says that
+the router reserves or holds the same. Where it holds another one, a second line in the cell says which: **Reserved:**
+at the address, **On the router:** at the host name. A server without a router shows both columns without marks.
 
 The **Saved settings** column says whether the settings saved in Shelly Manager were sent, and what the last reading of
 the device showed:
