@@ -917,6 +917,17 @@ components:
             answers as base_template. It holds no configured value.
           items:
             type: string
+        device_count:
+          type: integer
+          description: >-
+            Only on the list: how many devices use the template. Left out where the server cannot
+            count them, for example because one device's stored list of templates cannot be read.
+        no_settings:
+          type: boolean
+          description: Only on the list. A send with only this template would send nothing.
+        model_name:
+          type: string
+          description: Only on the list, for a device_type template. The name of its model.
 
     ConfigTemplateCreate:
       type: object

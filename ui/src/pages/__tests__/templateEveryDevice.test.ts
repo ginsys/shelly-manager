@@ -34,18 +34,18 @@ beforeEach(() => {
 })
 
 describe('the template list', () => {
-  it('says which templates fit every device, and nothing where there is no answer', async () => {
+  it('says which templates fit every device', async () => {
     vi.mocked(listTemplates).mockResolvedValue([
       template(1, { every_device: { fits: true, refused: [] } }),
       template(2, { every_device: refused }),
-      template(3, { scope: 'device_type', device_type: 'SHSW-25' }),
+      template(3, { every_device: { fits: false, refused: [], check_failed: 'the template cannot be read' } }),
     ])
     const wrapper = mount(TemplatesPage, options)
     await flushPromises()
 
-    expect(wrapper.findAll('th').map(th => th.text())).toContain('Devices')
+    expect(wrapper.findAll('th').map(th => th.text())).toContain('Fits')
     expect(wrapper.findAll('[data-testid="every-device-mark"]').map(mark => mark.text()))
-      .toEqual(['Fits every device', 'Does not fit every device'])
+      .toEqual(['Fits every device', 'Does not fit every device', 'Could not be checked'])
   })
 })
 
