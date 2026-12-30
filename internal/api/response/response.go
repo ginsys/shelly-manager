@@ -98,6 +98,8 @@ const (
 	ErrCodeProvisioningError  = "PROVISIONING_ERROR"
 	ErrCodeMetricsError       = "METRICS_ERROR"
 	ErrCodeNotificationError  = "NOTIFICATION_ERROR"
+	ErrCodeRouterNoAnswer     = "ROUTER_NO_ANSWER"   // 502: the router of the settings did not answer
+	ErrCodeRouterReadFailed   = "ROUTER_READ_FAILED" // 502: the router answered, and could not be read
 )
 
 // ResponseBuilder provides a fluent interface for building responses

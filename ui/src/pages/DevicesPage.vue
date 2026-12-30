@@ -14,7 +14,7 @@
         {{ store.loading ? 'Refreshing...' : 'Refresh' }}
       </button>
       <ColumnToggle
-        :columns="columnOptions"
+        :columns="offeredColumns"
         :visibleColumns="store.visibleColumns"
         @toggle="handleColumnToggle"
         @selectAll="handleSelectAllColumns"
@@ -154,6 +154,7 @@
               </th>
             </template>
             <th v-if="store.visibleColumns.firmware">Firmware</th>
+            <th v-if="routerSetUp && store.visibleColumns.reservation" data-column="reservation">Reservation</th>
             <th v-if="store.visibleColumns.actions">Actions</th>
           </tr>
         </thead>
@@ -190,6 +191,9 @@
             </td>
             <td v-if="store.visibleColumns.last_seen">{{ formatDate(d.last_seen) }}</td>
             <td v-if="store.visibleColumns.firmware" class="mono small">{{ d.firmware || '-' }}</td>
+            <td v-if="routerSetUp && store.visibleColumns.reservation" data-testid="device-reservation">
+              <div v-for="line in reservationLines(reservations, d.id)" :key="line">{{ line }}</div>
+            </td>
             <td v-if="store.visibleColumns.actions">
               <div class="actions">
                 <button class="action-btn" :disabled="d.ip === ''" @click="handleControl(d.id, 'on')" :title="d.ip === '' ? NO_ADDRESS : 'Turn On'">ON</button>
@@ -240,7 +244,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { createDevice, updateDevice, deleteDevice, controlDevice, isAbortError } from '../api/devices'
 import type { Device } from '../api/types'
 import { useDevicesStore } from '../stores/devices'
@@ -253,6 +257,7 @@ import EmptyState from '../components/shared/EmptyState.vue'
 import ColumnToggle from '../components/shared/ColumnToggle.vue'
 import BulkOperationsDialog from '../components/bulk/BulkOperationsDialog.vue'
 import { usePageError } from '../composables/useNotice'
+import { reservationLines, useReservations } from '../composables/useReservations'
 import { NO_ADDRESS, shownDeviceStatus } from '../utils/deviceStatus'
 import { settingsKind, settingsWords } from '../utils/settingsSent'
 
@@ -280,8 +285,16 @@ const columnOptions = [
   { key: 'settings', label: 'Saved settings' },
   { key: 'last_seen', label: 'Last Seen' },
   { key: 'firmware', label: 'Firmware' },
+  { key: 'reservation', label: 'Reservation' },
   { key: 'actions', label: 'Actions' }
 ]
+
+// What the router reserves is read once after each load of the list. The column is there only where the
+// server has a router.
+const { reservations, loadReservations } = useReservations()
+watch(() => store.items, () => void loadReservations())
+const routerSetUp = computed(() => !['pending', 'not_set_up'].includes(reservations.value.state))
+const offeredColumns = computed(() => columnOptions.filter((c) => c.key !== 'reservation' || routerSetUp.value))
 
 const sortableColumns = [
   { key: 'name', label: 'Name' },

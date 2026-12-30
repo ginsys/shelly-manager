@@ -94,6 +94,9 @@ the page shown; **Columns** picks what the table shows. Search looks in the name
 IP address, the MAC address and the type. Where a device's host name differs from its name, the host name stands in
 small type under the name.
 
+Where the server has a [router](router.md), the column **Reservation** says which address the router reserves for the
+device. The column is not there on a server without one.
+
 The **Saved settings** column says whether the settings saved in Shelly Manager were sent, and what the last reading of
 the device showed:
 
@@ -407,7 +410,8 @@ reading with its date and why there is none newer, and the Settings tab shows no
     or **Cancel** drops what you typed. One **Save** takes both. Once you pressed it, neither takes the save back. Both
     are kept in Shelly Manager and are not sent to the device; a description can be 500 characters long. The host name
     comes from the last reading that held one, and is **Not known** before that. Where the last read found another name
-    stored on the device, a line says so.
+    stored on the device, a line says so. **Reservation** says what the [router](router.md#what-a-device-shows)
+    reserves for the device.
   - **Now**: what the device answers when the page asks it, and the time of that answer.
   - **Settings**: how many settings differ. For up to three of them it says what is **set here** (what Shelly
     Manager is set to send) and what the device has. Of a secret it names the setting and shows no value.

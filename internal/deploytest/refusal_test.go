@@ -42,6 +42,18 @@ func TestRefusals(t *testing.T) {
 		params map[string]any
 		want   string
 	}{
+		// the router: its Secret and its four settings, or none of them
+		{minimal(with("routerSecret", "router")), "settings.router.url: required with routerSecret"},
+		{minimal(with("settings", routerSettings("network")), with("routerSecret", "router")), "settings.router.network: required with routerSecret"},
+		{minimal(with("settings", routerSettings("range_start")), with("routerSecret", "router")), "settings.router.range_start: required with routerSecret"},
+		{minimal(with("settings", routerSettings("range_end")), with("routerSecret", "router")), "settings.router.range_end: required with routerSecret"},
+		{minimal(with("settings", routerSettings(""))), "routerSecret: required with settings.router"},
+		{minimal(with("settings", map[string]any{"router": map[string]any{}})), "routerSecret: required with settings.router"},
+		{minimal(with("routerSecret", "a b"), with("settings", routerSettings(""))), "routerSecret: not a valid object name"},
+		{minimal(with("settings", map[string]any{"router": map[string]any{"api_key": "x"}})), "settings.router.api_key: unknown parameter"},
+		{minimal(with("settings", map[string]any{"router": map[string]any{"ca_file": "/x"}})), "settings.router.ca_file: unknown parameter"},
+		{minimal(with("settings", map[string]any{"router": map[string]any{"url": 1}})), "settings.router.url: must be text"},
+
 		// misspelled names, at each level
 		{minimal(with("replicass", 2)), "replicass: unknown parameter"},
 		{minimal(db(map[string]any{"tpye": "sqlite"})), "database.tpye: unknown parameter"},
@@ -187,6 +199,10 @@ func TestSettingsKeysHaveAReader(t *testing.T) {
 		"settings.logging.level":                    {"cmd/shelly-manager/main.go", "cfg.Logging.Level"},
 		"settings.logging.format":                   {"cmd/shelly-manager/main.go", "cfg.Logging.Format"},
 		"settings.drift.scheduler_enabled":          {"cmd/shelly-manager/drift_scheduler.go", "cfg.Drift.SchedulerEnabled"},
+		"settings.router.url":                       {"internal/router/router.go", "s.URL"},
+		"settings.router.network":                   {"internal/router/router.go", "s.Network"},
+		"settings.router.range_start":               {"internal/router/router.go", "s.RangeStart"},
+		"settings.router.range_end":                 {"internal/router/router.go", "s.RangeEnd"},
 		"settings.notifications.email.smtp_host":    {"cmd/shelly-manager/main.go", "cfg.Notifications.Email.SMTPHost"},
 		"settings.notifications.email.smtp_port":    {"cmd/shelly-manager/main.go", "cfg.Notifications.Email.SMTPPort"},
 		"settings.notifications.email.smtp_user":    {"cmd/shelly-manager/main.go", "cfg.Notifications.Email.SMTPUser"},
@@ -282,6 +298,13 @@ func ingressWith(key string, value any) map[string]any {
 		"internalTLSSecret": "pod-tls",
 		"exposure":          map[string]any{"type": "ingress", "tlsSecret": "tls", key: value},
 	})
+}
+
+// routerSettings are the router's four settings, but the one named.
+func routerSettings(leftOut string) map[string]any {
+	router := map[string]any{"url": "https://router.example.test", "network": "192.0.2.0/24", "range_start": "192.0.2.10", "range_end": "192.0.2.20"}
+	delete(router, leftOut)
+	return map[string]any{"router": router}
 }
 
 // nested is the value at the end of a chain of one-key maps.

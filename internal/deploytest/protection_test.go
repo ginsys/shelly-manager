@@ -124,7 +124,7 @@ func TestPodKeepsItsProtection(t *testing.T) {
 				if volume.Get("secret") != nil {
 					// Only these files of these Secrets: never a whole Secret, and never a CA's private key.
 					name, _ := volume.Get("name").(string)
-					files := map[string][]string{"database-ca": {"ca.crt"}, "tls": {"tls.crt", "tls.key"}}[name]
+					files := map[string][]string{"database-ca": {"ca.crt"}, "router-ca": {"ca.crt"}, "tls": {"tls.crt", "tls.key"}}[name]
 					var want []any
 					for _, f := range files {
 						want = append(want, map[string]any{"key": f, "path": f})

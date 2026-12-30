@@ -607,7 +607,7 @@ A `pending`, `preapproved` or `rejected` row shows its state as `status` and is 
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/v1/dhcp/reservations` | Get DHCP reservations |
+| GET | `/api/v1/dhcp/reservations` | What the [router](../guides/router.md) reserves for the devices: `data.configured` and `data.reservations`, one per device with a reservation: `device_id`, `ip`, `hostname`, `address_differs`, `hostname_differs` |
 | GET | `/api/v1/dhcp/router/test` | Read the [router](../guides/router.md) of the settings and say what is wrong (admin key). Past the admin key check, always `200` with `data.result`: `not_configured`, `no_answer`, `certificate`, `key_refused`, `no_right`, `no_network`, `range_outside`, `pool_overlap`, `unreadable` or `ok` |
 
 ---
@@ -672,6 +672,8 @@ All API responses follow this envelope:
 | `CONFIGURATION_ERROR` | 400 | Config operation failed |
 | `TEMPLATE_ERROR` | 400 | Template processing error |
 | `EXTERNAL_SERVICE_ERROR` | 502 | A device rejected the login the manager sent, or asks a request that sends none for one, on a route that talks to the device (a login asked on the identity read is a `409` on control, and on the other routes where the device has a login, stored or configured): the four live reads (`/devices/{id}/status`, `/energy`, `/config/current` and `/config/current/normalized`), apply and verify (`/devices/{id}/config/new/apply` and `/config/new/verify`), control (`/devices/{id}/control`), and the drift check and drift report of one device (`/devices/{id}/config/drift` and `/drift-report`). Store the right login with `PUT /devices/{id}/config/auth`. |
+| `ROUTER_NO_ANSWER` | 502 | The [router](../guides/router.md) of the settings did not answer `GET /dhcp/reservations` |
+| `ROUTER_READ_FAILED` | 502 | The router answered and its reservations could not be read; the Test on the Router card says why |
 
 `PUT /devices/{id}/config/auth` takes `{"username", "password"}`. A username with an empty password returns 400 `VALIDATION_FAILED`. An empty username turns device auth off.
 

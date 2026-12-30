@@ -85,8 +85,9 @@ func installations() []installation {
 	})
 	// The ingress route with TLS has no CA ConfigMap, so no ServiceMonitor goes with it.
 	integrations := minimal(map[string]any{
-		"agentKeySecret": "agent", "smtpSecret": "smtp",
+		"agentKeySecret": "agent", "smtpSecret": "smtp", "routerSecret": "router",
 		"settings": map[string]any{
+			"router":    routerSettings("")["router"],
 			"discovery": map[string]any{"timeout": 5, "automatic": false},
 			"logging":   map[string]any{"level": "debug", "format": "json"},
 			"drift":     map[string]any{"scheduler_enabled": true},

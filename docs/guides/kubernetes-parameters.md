@@ -44,6 +44,7 @@ combination, and a misspelled name, stop the ResourceSet with a message, such as
 | `metrics.keySecret` | none | Opens the Prometheus address `/api/v1/metrics/prometheus` for this key |
 | `metrics.serviceMonitor` | `false` | Creates a Prometheus ServiceMonitor. Needs `metrics.keySecret`, and with `internalTLSSecret` also `internalTLSCAConfigMap` |
 | `smtpSecret` | none | Password for mail |
+| `routerSecret` | none | Secret with the API key and secret of your [router](router.md) and the certificate authority it is checked against. Only with `settings.router` |
 | `settings` | none | Other server settings, from the list below |
 | `images.server`, `images.agent`, `images.postgres`, `source.url` | from the package | For a private registry. `images.postgres` is read at creation |
 | `source.verify` | `true` | Signature check of the second download. Switch it off for a registry that does not copy signatures |
@@ -64,6 +65,7 @@ combination, and a misspelled name, stop the ResourceSet with a message, such as
 | `agent.seedSecret` | `agent-seed`: made with `shelly-provisioner seed` |
 | `metrics.keySecret` | `metrics-api-key` |
 | `smtpSecret` | `password` |
+| `routerSecret` | `api-key`, `api-secret`, `ca.crt` (in PEM form) |
 
 No parameter holds a secret value. How the Secrets reach the cluster is your choice. A changed Secret does not
 replace the pods: see [Changed Secret](kubernetes-upgrade-and-recovery.md#changed-secret).
@@ -88,6 +90,18 @@ settings:
       smtp_port: 587
       smtp_user: shelly
       from_address: shelly@example.org
+```
+
+The server reads an OPNsense [router](router.md) with a Secret and four settings, all of them or none:
+
+```yaml
+routerSecret: router
+settings:
+  router:
+    url: https://router.example.test
+    network: 192.0.2.0/24
+    range_start: 192.0.2.10
+    range_end: 192.0.2.20
 ```
 
 Keys that no server code reads, keys that hold a secret and keys that change the protection of the server are

@@ -1,0 +1,50 @@
+import { shallowRef } from 'vue'
+import { getReservations, type DeviceReservation } from '@/api/dhcp'
+import { errorEnvelopeCode } from '@/api/errorBody'
+
+// What the newest read of the router's reservations gave. A router that could not be read is never
+// taken for one without reservations.
+export type ReservationRead =
+  | { state: 'pending' | 'not_set_up' | 'no_answer' | 'failed' }
+  | { state: 'read'; byDevice: Map<number, DeviceReservation> }
+
+const WORDS = {
+  pending: 'Reading the router…',
+  not_set_up: 'Not set up',
+  no_answer: 'The router does not answer',
+  failed: 'Could not read the router. See Test under Admin.',
+} as const
+
+// What is shown for one device: the first line, and under it what differs from the device.
+export function reservationLines(read: ReservationRead, deviceId: number): string[] {
+  if (read.state !== 'read') return [WORDS[read.state]]
+  const reserved = read.byDevice.get(deviceId)
+  if (!reserved) return ['No reservation']
+  const lines = [reserved.ip]
+  if (reserved.address_differs) lines.push('another address than the device has')
+  if (reserved.hostname_differs) lines.push(`another host name: ${reserved.hostname}`)
+  return lines
+}
+
+async function read(): Promise<ReservationRead> {
+  try {
+    const answer = await getReservations()
+    if (!answer.configured) return { state: 'not_set_up' }
+    return { state: 'read', byDevice: new Map(answer.reservations.map((r) => [r.device_id, r])) }
+  } catch (e: any) {
+    const code = await errorEnvelopeCode(e?.response?.data)
+    return { state: code === 'ROUTER_NO_ANSWER' ? 'no_answer' : 'failed' }
+  }
+}
+
+export function useReservations() {
+  const reservations = shallowRef<ReservationRead>({ state: 'pending' })
+  // Only the newest read lands: an older answer can arrive after it.
+  let latest = 0
+  async function loadReservations() {
+    const mine = ++latest
+    const answer = await read()
+    if (mine === latest) reservations.value = answer
+  }
+  return { reservations, loadReservations }
+}

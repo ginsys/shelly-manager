@@ -75,7 +75,8 @@ func TestPlaceholderRoutesAnswerTheEnvelope(t *testing.T) {
 			name: "dhcp reservations", method: "GET", path: "/api/v1/dhcp/reservations",
 			serve: handler.GetDHCPReservations,
 			check: func(t *testing.T, data json.RawMessage) {
-				assert.JSONEq(t, `[]`, string(data), "an empty list is sent as data, not left out")
+				assert.JSONEq(t, `{"configured":false,"reservations":[]}`, string(data),
+					"an empty list is sent as data, not left out")
 			},
 		},
 	}
