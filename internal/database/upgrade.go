@@ -86,6 +86,10 @@ var upgradeSteps = func() []upgradeStep {
 		{number: 14, name: "host name and description", run: createHostnameColumns, adds: []string{
 			"devices.hostname", "devices.first_hostname", "devices.search_name", "devices.description",
 		}},
+		// Number 15 is another change's. needs stays 0: an older server leaves the column alone, and a session
+		// that uses it has no template for that server, which ends it.
+		{number: 16, name: "ask before each device", run: createProvisioningSessions,
+			adds: []string{"provisioning_sessions.ask_template_id"}},
 	}
 }
 

@@ -45,9 +45,9 @@ func (s *ProvisionerStore) JoinOrigin(ctx context.Context, row ProvisioningSessi
 		return 0, time.Time{}, err
 	}
 	if len(tasks) > 0 {
-		return session.TemplateID, tasks[0].CreatedAt, nil
+		return session.Template(), tasks[0].CreatedAt, nil
 	}
-	return session.TemplateID, session.StartedAt, nil
+	return session.Template(), session.StartedAt, nil
 }
 
 // changeRows writes values over the rows that the condition names and says whether there was one.

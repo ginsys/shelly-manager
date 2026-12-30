@@ -13,6 +13,9 @@ export type SessionDeviceState =
   | 'failed'
   | 'not_known'
   | 'in_list'
+  // Of a session that asks before each device.
+  | 'asking'
+  | 'skipped'
 
 export interface SessionDevice {
   id: number
@@ -30,6 +33,8 @@ export interface ProvisioningSession {
   templateName: string
   wifiName: string
   loginSet: boolean
+  // Each new device waits for a press. Absent from a server that is older than the page.
+  asks?: boolean
   agentId?: string
   running: boolean
   startedAt: string
@@ -71,9 +76,19 @@ export async function getSession(): Promise<SessionAnswer> {
   return answer(res.data, 'Failed to load the provisioning session')
 }
 
-export async function startSession(templateId: number): Promise<SessionAnswer> {
-  const res = await api.post<APIResponse<SessionAnswer>>('/provisioning/session', { templateId })
+export async function startSession(templateId: number, ask: boolean): Promise<SessionAnswer> {
+  const res = await api.post<APIResponse<SessionAnswer>>('/provisioning/session', { templateId, ask })
   return answer(res.data, 'Failed to start the session')
+}
+
+export async function setUp(deviceId: number): Promise<SessionAnswer> {
+  const res = await api.post<APIResponse<SessionAnswer>>(`/provisioning/session/devices/${deviceId}/set-up`, {})
+  return answer(res.data, 'Failed to set the device up')
+}
+
+export async function skip(deviceId: number): Promise<SessionAnswer> {
+  const res = await api.post<APIResponse<SessionAnswer>>(`/provisioning/session/devices/${deviceId}/skip`, {})
+  return answer(res.data, 'Failed to skip the device')
 }
 
 export async function stopSession(): Promise<SessionAnswer> {

@@ -60,7 +60,7 @@ func (b *sessionBench) register(agent string) {
 
 func (b *sessionBench) start() {
 	b.t.Helper()
-	require.NoError(b.t, b.store.StartSession(context.Background(), sessionTemplate, b.now))
+	require.NoError(b.t, b.store.StartSession(context.Background(), sessionTemplate, false, b.now))
 }
 
 func (b *sessionBench) poll(agent string) ([]ProvisioningTask, *named.SessionWork) {
@@ -484,7 +484,7 @@ func checkTwoStarts(t *testing.T, target upgradeTarget) {
 		errs := make([]error, 2)
 		var wg sync.WaitGroup
 		for i, store := range []*ProvisionerStore{b.store, other} {
-			wg.Go(func() { errs[i] = store.StartSession(context.Background(), sessionTemplate, b.now) })
+			wg.Go(func() { errs[i] = store.StartSession(context.Background(), sessionTemplate, false, b.now) })
 		}
 		wg.Wait()
 		assert.ElementsMatch(t, []error{nil, ErrSessionRunning}, errs, "round %d", round)

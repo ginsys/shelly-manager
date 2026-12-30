@@ -146,6 +146,7 @@ func PutBack(ctx context.Context, live, file *gorm.DB) error {
 		// In the same step, so that the rows are never replaced with the numbers left as they were.
 		return errors.Join(
 			tx.Model(&ProvisioningSession{}).Where("template_id <> 0").Update("template_id", 0).Error,
+			tx.Model(&ProvisioningSession{}).Where("ask_template_id <> 0").Update("ask_template_id", 0).Error,
 			tx.Model(&ProvisioningSessionDevice{}).Where("device_id <> 0").Update("device_id", 0).Error)
 	})
 	var refused *RefusedRowError

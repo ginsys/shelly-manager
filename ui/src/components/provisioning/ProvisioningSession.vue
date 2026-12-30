@@ -10,7 +10,7 @@
     <template v-if="running">
       <p>
         Session running since {{ time(running.startedAt) }}. Template: {{ running.templateName }}. Wi-Fi:
-        {{ running.wifiName }}.
+        {{ running.wifiName }}.<template v-if="running.asks"> Asks before each device.</template>
       </p>
       <p v-for="warning in running.warnings" :key="warning" class="warning">{{ warning }}</p>
       <p>Power a new device on near the agent.</p>
@@ -42,8 +42,17 @@
           <p>Wi-Fi: {{ chosen.config.wifi.ssid }}</p>
           <p v-if="chosen.has_auth_password">The login of the template is sent after the device has joined.</p>
         </template>
+        <label class="check"><input v-model="ask" type="checkbox" /> Ask before each device</label>
+        <p class="help-text">
+          Each new device waits until you press Set up or Skip. The session ends after 30 minutes with no press, no new
+          device and no finished setup.
+        </p>
         <p v-if="answer.agentWarning" class="warning">{{ answer.agentWarning }}</p>
-        <p class="warning">
+        <p v-if="ask" class="warning">
+          A device gets your Wi-Fi password only when you press Set up. A network name can be imitated: set up only a
+          device you just powered on.
+        </p>
+        <p v-else class="warning">
           While the session runs, every new Shelly in range gets your Wi-Fi password, also a neighbour's. Somebody
           nearby who imitates a Shelly network can get it too.
         </p>
@@ -86,6 +95,24 @@
                   {{ again[device.state] }}
                 </button>
                 <button
+                  v-if="shown.running && (device.state === 'asking' || device.state === 'skipped')"
+                  type="button"
+                  class="secondary-button"
+                  :disabled="busy"
+                  @click="allow(device.id)"
+                >
+                  Set up
+                </button>
+                <button
+                  v-if="shown.running && device.state === 'asking'"
+                  type="button"
+                  class="secondary-button"
+                  :disabled="busy"
+                  @click="leave(device.id)"
+                >
+                  Skip
+                </button>
+                <button
                   v-if="device.state === 'not_seen'"
                   type="button"
                   class="secondary-button"
@@ -113,7 +140,9 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   getSession,
   lookAgain,
+  setUp,
   setUpAgain,
+  skip,
   startSession,
   stopSession,
   type SessionAnswer,
@@ -138,6 +167,7 @@ const unread = ref(false)
 const templates = ref<ConfigTemplate[] | null>(null)
 const templatesFailed = ref(false)
 const templateId = ref<number | null>(null)
+const ask = ref(false)
 const busy = ref(false)
 const actionError = ref('')
 
@@ -169,11 +199,13 @@ const words: Record<SessionDeviceState, string> = {
   failed: 'Failed',
   not_known: 'Not known',
   in_list: 'Already in your list',
+  asking: 'Waiting for you',
+  skipped: 'Skipped',
 }
 
 const stateText = (device: SessionDevice) => {
   // After the end nothing waits any more.
-  if (device.state === 'waiting' && !running.value) return 'Not set up'
+  if ((device.state === 'waiting' || device.state === 'asking') && !running.value) return 'Not set up'
   return device.reason && ['failed', 'not_known', 'partly'].includes(device.state)
     ? `${words[device.state]}: ${device.reason}`
     : words[device.state]
@@ -253,7 +285,9 @@ async function press(action: string, send: () => Promise<SessionAnswer>) {
   busy.value = false
 }
 
-const start = () => press('Start session', () => startSession(templateId.value!))
+const start = () => press('Start session', () => startSession(templateId.value!, ask.value))
+const allow = (id: number) => press('Set up', () => setUp(id))
+const leave = (id: number) => press('Skip', () => skip(id))
 const stop = () => press('Stop session', stopSession)
 const retry = (id: number) => press('Set up again', () => setUpAgain(id))
 const search = (id: number) => press('Look again', () => lookAgain(id))
@@ -291,6 +325,7 @@ onBeforeUnmount(() => {
 .session p { margin: 8px 0; }
 form { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 520px; }
 label { font-weight: 500; color: #374151; }
+.check { display: flex; align-items: center; gap: 8px; }
 select { padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; min-width: 260px; }
 table { width: 100%; border-collapse: collapse; margin-top: 16px; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e5e7eb; }
