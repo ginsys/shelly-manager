@@ -126,16 +126,16 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 | Route | Page | Linked from |
 |-------|------|-------------|
 | `/` | Devices | top bar, Device page |
-| `/devices/differences` | Settings that differ (the drifted devices and those not sent, each with the settings that differ in its last reading; ticked devices get their saved settings sent, one after another) | Devices |
-| `/devices/:id` | Device page, Overview tab (facts, name, live state, differences, login, control) | Devices, Drift reports, Task details |
+| `/devices/differences` | Settings that differ (the drifted devices and those not sent, each with the settings that differ in its last reading; ticked devices get their saved settings sent, one after another) | top bar (Drift), Devices |
+| `/devices/:id` | Device page, Overview tab (facts, name, live state, differences, login, control) | Devices, Past checks, Task details |
 | `/devices/:id/settings` | Device page, Settings tab (templates in use, settings table, overrides, apply, last reading of the device and create template from it) | the tabs of the device page |
 | `/devices/:id/history` | Device page, History tab (what was set here with rollback, what the device had) | the tabs of the device page |
 | `/templates` | Configuration templates | top bar, Template detail |
 | `/templates/common-settings` | Common settings (compare the imports of several devices, save what they share as a template) | Templates |
 | `/templates/:id` | Template detail | Templates |
-| `/drift/schedules` | Drift schedules (create, edit, enable or disable, delete, recent runs; see section 5) | top bar (Drift) |
-| `/drift/reports` | Drift reports | top bar (Drift) |
-| `/drift/trends` | Drift trends | top bar (Drift) |
+| `/drift/schedules` | Drift schedules (create, edit, enable or disable, delete, recent runs; see section 5) | Settings that differ |
+| `/drift/reports` | Past checks (the recorded drift items, with Resolve) | Settings that differ |
+| `/drift/trends` | Drift trends | Settings that differ |
 | `/export/backup` | Backup management | top bar (Export & Import) |
 | `/export/gitops` | GitOps export | top bar (Export & Import) |
 | `/export/history` | Export history | top bar (Export & Import) |
@@ -159,8 +159,7 @@ Any other path falls through to the Devices page.
 ### Pages a user cannot reach by clicking
 
 None. A page is reachable when a chain of links leads to it from the top bar. The top bar links
-Devices, Templates, Metrics and Admin, and has four menus: Drift (schedules, reports,
-trends), Notifications (channels, rules, history), Provisioning (dashboard, tasks, agents) and
+Devices, Templates, Drift, Metrics and Admin, and has three menus: Notifications (channels, rules, history), Provisioning (dashboard, tasks, agents) and
 Export & Import (backup, GitOps, export history, import history). Every other route (the `:id` detail
 pages) is linked from its list page, and the tabs of the device page from that page. This was fixed by
 ginsys/shelly-manager#645 (ginsys/shelly-manager#641); a mocked end-to-end spec
@@ -361,8 +360,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
   dialog checks the ticked devices that are not on the shown page with one unpaged list request
   (`page_size` 0) and drops those the server no longer lists, with one line under the selection
   count. A failed request keeps every device. Ticked devices on the shown page are not asked about,
-  unless a load is running: the loaded rows are the truth for them (ginsys/shelly-manager#618). The card **Add to Drift
-  Reports** records each difference on the Drift Reports page through
+  unless a load is running: the loaded rows are the truth for them (ginsys/shelly-manager#618). The card **Add to Past
+  checks** records each difference on the Past checks page through
   `POST /api/v1/config/bulk-drift-detect-enhanced`. The card Download
   Configuration, saves the desired configuration of the picked devices as one JSON file through
   `POST /api/v1/config/bulk-download`. It reads the database and contacts no device, every secret in the

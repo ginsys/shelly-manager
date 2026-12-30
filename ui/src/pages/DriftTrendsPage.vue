@@ -1,5 +1,6 @@
 <template>
   <div class="page">
+    <p data-testid="back-link"><router-link to="/devices/differences">← Settings that differ</router-link></p>
     <div class="page-header">
       <h1>Drift Trends</h1>
       <div class="filters">

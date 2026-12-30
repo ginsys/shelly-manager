@@ -1,5 +1,6 @@
 <template>
   <div class="page">
+    <p data-testid="back-link"><router-link to="/devices/differences">← Settings that differ</router-link></p>
     <div class="page-header">
       <h1>Drift Detection Schedules</h1>
       <button class="primary-button" data-testid="new-schedule" :disabled="opening" @click="openForm(null)">New schedule</button>

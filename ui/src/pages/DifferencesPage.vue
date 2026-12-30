@@ -1,6 +1,13 @@
 <template>
   <div class="page">
-    <h1>Settings that differ</h1>
+    <div class="head">
+      <h1>Settings that differ</h1>
+      <nav class="drift-pages" aria-label="Drift pages" data-testid="drift-pages">
+        <router-link class="btn" to="/drift/reports">Past checks</router-link>
+        <router-link class="btn" to="/drift/trends">Trends</router-link>
+        <router-link class="btn" to="/drift/schedules">Schedules</router-link>
+      </nav>
+    </div>
     <p data-testid="differences-intro">
       From the last reading of each device. No device is contacted until you send. To read them all again, press Check
       all devices on the <router-link to="/">Devices page</router-link>.
@@ -148,6 +155,9 @@ const notCompared = computed(() => {
 <style scoped>
 .page { display: flex; flex-direction: column; gap: 8px; }
 h1 { font-size: 20px; margin: 0; }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.drift-pages { display: flex; flex-wrap: wrap; gap: 8px; }
+a.btn { color: inherit; text-decoration: none; }
 p { margin: 0; }
 .state { padding: 16px; text-align: center; color: #64748b; }
 .legend { font-size: 12px; color: #475569; }

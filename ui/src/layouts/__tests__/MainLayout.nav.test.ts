@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import MainLayout from '../MainLayout.vue'
+import { routes } from '@/router/routes'
 
 // The global test setup replaces document.createElement('a') with a mock object, so router links
 // would render nothing real. Restore the real one for this file.
@@ -30,10 +31,9 @@ async function mountAt(path: string, category?: string) {
 let wrapper: VueWrapper | null = null
 
 // Every top-bar entry: the link or menu item, with the route it must lead to.
-const topLevelLinks = ['/', '/templates', '/dashboard', '/admin']
+const topLevelLinks = ['/', '/templates', '/devices/differences', '/dashboard', '/admin']
 const menus: Record<string, string[]> = {
   'Export & Import': ['/export/backup', '/export/gitops', '/export/history', '/import/history'],
-  Drift: ['/drift/schedules', '/drift/reports', '/drift/trends'],
   Notifications: ['/notifications/channels', '/notifications/rules', '/notifications/history'],
   Provisioning: ['/provisioning', '/provisioning/tasks', '/provisioning/agents'],
 }
@@ -60,8 +60,25 @@ describe('MainLayout navigation', () => {
     expect(found).toEqual(menus)
   })
 
+  // ginsys/shelly-manager#1207. The real route table, so that a page that loses its mark fails here.
+  it.each(['/devices/differences', '/drift/reports', '/drift/trends', '/drift/schedules'])(
+    'marks the Drift link, and no other, on %s',
+    async (path) => {
+      const router = createRouter({ history: createMemoryHistory(), routes })
+      await router.push(path)
+      await router.isReady()
+      wrapper = mount(MainLayout, { global: { plugins: [router], stubs: { RouterView: true } } })
+      await flushPromises()
+      const links = wrapper.findAll('nav[data-testid="navigation"] > a.nav-link')
+      const active = links.filter((a) => a.classes('active'))
+      expect(active.map((a) => [a.text(), a.attributes('href'), a.attributes('aria-current')])).toEqual([
+        ['Drift', '/devices/differences', 'page'],
+      ])
+      expect(wrapper.findAll('.dropdown-trigger.active')).toHaveLength(0)
+    },
+  )
+
   it.each([
-    ['Drift', '/drift/reports', 'drift'],
     ['Notifications', '/notifications/channels/42', 'notifications'],
     ['Provisioning', '/provisioning/tasks/7', 'provisioning'],
     ['Export & Import', '/export/9', 'export'],

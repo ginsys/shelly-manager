@@ -59,10 +59,10 @@ Top bar:
 │   └── a device                 /devices/:id (from the list), with its configuration and history
 ├── Templates                    /templates
 │   └── a template               /templates/:id (from the list)
-├── Drift ▼
-│   ├── Schedules                /drift/schedules
-│   ├── Reports                  /drift/reports
-│   └── Trends                   /drift/trends
+├── Drift                        /devices/differences (Settings that differ)
+│   ├── Past checks              /drift/reports (a button of that page)
+│   ├── Trends                   /drift/trends (a button of that page)
+│   └── Schedules                /drift/schedules (a button of that page)
 ├── Notifications ▼
 │   ├── Channels                 /notifications/channels
 │   │   └── a channel            /notifications/channels/:id (Edit, from the list)
@@ -124,7 +124,8 @@ goes back and clears the search box.
 The page reads the list when you open it or return to it, and on **Refresh**.
 
 Where a device is drifted or not sent, that line also links **Show which settings differ**. The page it opens,
-**Settings that differ** (`/devices/differences`), lists the drifted devices and then those not sent yet, each with
+**Settings that differ** (`/devices/differences`), is also what **Drift** in the top bar opens. Its buttons **Past
+checks**, **Trends** and **Schedules** open the other drift pages, and each of those links back. The page lists the drifted devices and then those not sent yet, each with
 what is set here and what its last reading holds, for the settings that differ. A device that waits for a send and
 cannot be compared says why, with the age of its stored reading where there is one. A reading from before the last send
 is marked as that. Opening the page reads no device.
@@ -147,7 +148,8 @@ without a summary.
 
 #### What a drift schedule run found
 
-**Recent runs** on a card of **Drift → Schedules** lists the runs of that schedule. A completed run says what it found:
+**Recent runs** on a card of the **Schedules** page (a button of **Settings that differ**) lists the runs of that
+schedule. A completed run says what it found:
 how many devices were in sync, drifted, could not be checked, have no saved settings or were left out because the run ended early.
 
 **Show devices** opens a run that has drifted devices or devices that could not be checked. It lists, under the names
@@ -176,8 +178,8 @@ devices exists any more, the page says that nothing was checked.
 
 A device that did not answer a check reads **no answer** in the **Status** column until a later reading of it.
 
-The card **Add to Drift Reports** of the same window is another thing: it compares the ticked devices with their saved
-settings, also with settings not sent yet, records each difference on **Drift → Reports** and sends the drift
+The card **Add to Past checks** of the same window is another thing: it compares the ticked devices with their saved
+settings, also with settings not sent yet, records each difference on the **Past checks** page and sends the drift
 notification. A run whose time limit leaves a device unread answers in the window only and records nothing there.
 
 Where the check could not read a device, the **Saved settings** column says why, until a later reading of the device:

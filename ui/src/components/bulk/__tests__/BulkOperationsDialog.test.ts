@@ -96,12 +96,13 @@ describe('BulkOperationsDialog', () => {
   it('calls the drift card, its form and its button by one name, and has no Bulk Import', async () => {
     const wrapper = open()
     expect(wrapper.text()).not.toContain('Bulk Import')
-    expect(byId(wrapper, 'bulk-op-drift-enhanced').find('h3').text()).toBe('Add to Drift Reports')
+    expect(byId(wrapper, 'bulk-op-drift-enhanced').find('h3').text()).toBe('Add to Past checks')
+    expect(byId(wrapper, 'bulk-op-drift-enhanced').text()).toContain('on the Past checks page')
 
     await byId(wrapper, 'bulk-op-drift-enhanced').trigger('click')
 
-    expect(wrapper.find('h3').text()).toBe('Add to Drift Reports')
-    expect(byId(wrapper, 'bulk-submit').text()).toBe('Add to Drift Reports')
+    expect(wrapper.find('h3').text()).toBe('Add to Past checks')
+    expect(byId(wrapper, 'bulk-submit').text()).toBe('Add to Past checks')
   })
 
   // ginsys/shelly-manager#1169: saved settings are sent from Settings that differ; no form for typed JSON.
@@ -211,7 +212,7 @@ describe('BulkOperationsDialog', () => {
 
     const shown = byId(wrapper, 'bulk-error').text()
     expect(shown).toContain('TIMEOUT')
-    expect(shown).toContain('Add to Drift Reports')
+    expect(shown).toContain('Add to Past checks')
     expect(shown).toContain('2 devices')
     expect(shown).not.toContain('UNKNOWN')
   })

@@ -161,7 +161,7 @@ export const useDriftStore = defineStore('drift', () => {
   }
 
   // Per-path drift items (DriftTrend rows). Populates `trends` which the
-  // "Drift Reports" page renders and the "Drift Trends" page aggregates.
+  // "Past checks" page renders and the "Drift Trends" page aggregates.
   async function fetchTrends(resolved?: boolean, limit = 500, deviceId?: number) {
     loading.value = true
     error.value = null

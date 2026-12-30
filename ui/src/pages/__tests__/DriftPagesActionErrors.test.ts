@@ -10,6 +10,8 @@ import { useDriftStore } from '@/stores/drift'
 // alert(). The store only rethrows, so `error` stays the failure of the list load; the page shows the
 // failure of its own action where the user acted, and keeps its rows.
 
+vi.mock('@/api/devices', () => ({ listDevices: vi.fn(async () => ({ items: [] })) }))
+
 const RouterLinkStub = { props: ['to'], render(this: any) { return h('a', this.$slots.default?.()) } }
 
 const trend = {
