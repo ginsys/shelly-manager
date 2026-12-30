@@ -431,6 +431,7 @@ td:nth-child(-n + 3) { white-space: nowrap; }
 .primary-button:disabled, .secondary-button:disabled { opacity: 0.5; cursor: not-allowed; }
 .secondary-button { padding: 8px 16px; background: #e5e7eb; border: none; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; display: inline-block; }
 td .secondary-button { padding: 4px 10px; margin-left: 8px; }
+td span.help-text { margin-left: 8px; }
 .choice-row td { white-space: normal; background: #f9fafb; }
 .choice { display: grid; grid-template-columns: max-content minmax(0, 320px); align-items: center; gap: 6px 16px; max-width: none; }
 .choice input { padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; }
