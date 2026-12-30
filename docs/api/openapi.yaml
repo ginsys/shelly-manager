@@ -1027,7 +1027,7 @@ components:
         last_run:
           type: [string, 'null']
           format: date-time
-          description: When the check last started, or was skipped. Null if it never did.
+          description: When the check last started. Null if it never did.
         next_run:
           type: [string, 'null']
           format: date-time

@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"slices"
 	"time"
 
@@ -54,6 +55,9 @@ func createDriftCheck(db *gorm.DB, _ *logging.Logger) error {
 	if !ran {
 		fields["enabled"], fields["next_run"] = false, nil
 	}
-	return provider.SealOperationError(db.Model(&configuration.DriftDetectionSchedule{}).
-		Where("id = ?", on[0].ID).Updates(fields).Error)
+	marking := db.Model(&configuration.DriftDetectionSchedule{}).Where("id = ?", on[0].ID).Updates(fields)
+	if marking.Error == nil && marking.RowsAffected == 0 {
+		return provider.SealOperationError(errors.New("the chosen drift schedule was deleted during the upgrade; start again"))
+	}
+	return provider.SealOperationError(marking.Error)
 }

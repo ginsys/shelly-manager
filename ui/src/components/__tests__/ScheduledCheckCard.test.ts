@@ -72,6 +72,7 @@ describe('ScheduledCheckCard', () => {
     const card = await open(stored({ allowed: false }))
 
     expect(at(card, 'check-refused').text()).toContain('drift.scheduler_enabled to false')
+    expect(at(card, 'check-refused').text()).toContain('SHELLY_DRIFT_SCHEDULER_ENABLED')
     expect(input(card, 'check-enabled').checked).toBe(false)
     for (const id of ['check-enabled', 'check-often', 'check-time']) {
       expect(input(card, id).disabled).toBe(true)
@@ -165,11 +166,35 @@ describe('ScheduledCheckCard', () => {
     await flushPromises()
 
     expect(input(card, 'check-often').value).toBe('day')
-    expect(at(card, 'check-save-error').text()).toBe('Not saved: the database is away')
+    expect(at(card, 'check-save-error').text()).toBe('Saving failed: the database is away')
 
     await at(card, 'check-enabled').setValue(false)
     await flushPromises()
     expect(input(card, 'check-enabled').checked).toBe(true)
+  })
+
+  it('shows what the server holds after a save whose answer was lost', async () => {
+    const card = await open(stored({ enabled: false }))
+    read.mockResolvedValue(stored())
+    write.mockRejectedValue(new Error('no answer'))
+
+    await at(card, 'check-enabled').setValue(true)
+    await flushPromises()
+
+    expect(input(card, 'check-enabled').checked).toBe(true)
+    expect(at(card, 'check-save-error').text()).toBe('Saving failed: no answer')
+  })
+
+  it('shows no state where it cannot read it back after a failed save', async () => {
+    const card = await open()
+    read.mockRejectedValue(new Error('down'))
+    write.mockRejectedValue(new Error('no answer'))
+
+    await at(card, 'check-enabled').setValue(false)
+    await flushPromises()
+
+    expect(at(card, 'check-load-error').text()).toContain('could not be read: down')
+    expect(at(card, 'check-enabled').exists()).toBe(false)
   })
 
   it('locks the controls while a save runs', async () => {
@@ -180,6 +205,7 @@ describe('ScheduledCheckCard', () => {
 
     expect(input(card, 'check-enabled').disabled).toBe(true)
     expect(input(card, 'check-often').disabled).toBe(true)
+    expect(at(card, 'check-saving').text()).toBe('Saving...')
   })
 
   it('says that it could not read the check, and reads again on Retry', async () => {

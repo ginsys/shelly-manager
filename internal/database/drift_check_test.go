@@ -171,6 +171,20 @@ func TestUpgrade_DriftCheck(t *testing.T) {
 	checkDriftCheckStep(t, sqliteUpgradeTargets())
 }
 
+// An older server can delete the chosen schedule while the step runs. The step then fails, so that it
+// is not recorded as done and chooses again at the next start.
+func TestUpgrade_DriftCheckChosenScheduleDeleted(t *testing.T) {
+	t.Setenv("SHELLY_SECURITY_VALIDATION_TEST_MODE", "")
+	db, _ := databaseBeforeTheCheck(t, sqliteUpgradeTargets()[0],
+		[]oldSchedule{{name: "gone", cron: "0 1 * * *", lastRun: time.Hour, nextRun: day}})
+	require.NoError(t, db.Migrator().AddColumn(&configuration.DriftDetectionSchedule{}, "TheCheck"))
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:delete-first", func(tx *gorm.DB) {
+		require.NoError(t, tx.Session(&gorm.Session{NewDB: true}).Exec("DELETE FROM drift_detection_schedules").Error)
+	}))
+
+	assert.ErrorContains(t, createDriftCheck(db, testLogger(t)), "deleted during the upgrade")
+}
+
 func TestUpgradeProviders_DriftCheck(t *testing.T) {
 	checkDriftCheckStep(t, serverUpgradeTargets())
 }

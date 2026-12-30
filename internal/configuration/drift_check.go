@@ -12,8 +12,8 @@ import (
 )
 
 // The check of all devices is one row of the drift schedules, the one with TheCheck
-// (ginsys/shelly-manager#1206), so that it holds for every server on the database. Of two such rows,
-// which only two first changes at once could make, the oldest is the check.
+// (ginsys/shelly-manager#1206), so that it holds for every server on the database. Were there ever two
+// such rows, the oldest is the check.
 
 // ErrInvalidDriftCheck wraps every refusal of a change of the check, so a caller can tell a bad
 // request from a failure of the database.
@@ -32,6 +32,19 @@ func CreateDriftCheck(db *gorm.DB) error {
 }
 
 func theCheck(db *gorm.DB) *gorm.DB { return db.Where("the_check = ?", true).Order("id") }
+
+// driftCheckLockClass is the first key of the PostgreSQL advisory lock of the first change.
+const driftCheckLockClass int32 = 0x53484d43 // "SHMC"
+
+// lockFirstDriftCheck makes first changes wait for each other until the commit. With no row there is no
+// row to lock, and PostgreSQL would let each add its own. MySQL locks the gap the row goes into, and
+// RepeatTransaction runs the one it gives up for that again; SQLite has one writer.
+func lockFirstDriftCheck(tx *gorm.DB) error {
+	if tx.Name() != "postgres" {
+		return nil
+	}
+	return tx.Exec("SELECT pg_advisory_xact_lock(?::int4, 0)", driftCheckLockClass).Error
+}
 
 // DriftCheck returns the row of the check. Where the database has none, which a server of an older
 // release can do by deleting it, the answer is a row with no ID, switched off.
@@ -83,6 +96,11 @@ func (s *Service) setDriftCheck(enabled *bool, cronSpec *string, now time.Time) 
 		// Locked until the commit: a second change waits and reads what this one wrote.
 		read := func() error { return theCheck(tx.Clauses(clause.Locking{Strength: "UPDATE"})).Take(&row).Error }
 		err := read()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			if err = lockFirstDriftCheck(tx); err == nil {
+				err = read() // the change waited for may have added it
+			}
+		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			if err = CreateDriftCheck(tx); err == nil {
 				err = read()

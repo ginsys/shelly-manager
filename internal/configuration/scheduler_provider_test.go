@@ -166,8 +166,13 @@ func lockWaiters(t *testing.T, db *gorm.DB) int64 {
 // assumed from elapsed time, and a competing statement that does neither fails the case.
 func afterFirstScheduleRead(t *testing.T, db *gorm.DB, fn func()) {
 	t.Helper()
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:after-schedule-read", onFirstSchedules(t, db, fn)))
+}
+
+// onFirstSchedules is the callback of afterFirstScheduleRead, for any statement of the schedules table.
+func onFirstSchedules(t *testing.T, db *gorm.DB, fn func()) func(*gorm.DB) {
 	fired := false
-	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:after-schedule-read", func(tx *gorm.DB) {
+	return func(tx *gorm.DB) {
 		if fired || tx.Statement.Table != "drift_detection_schedules" {
 			return
 		}
@@ -188,7 +193,36 @@ func afterFirstScheduleRead(t *testing.T, db *gorm.DB, fn func()) {
 				return
 			}
 		}
-	}))
+	}
+}
+
+// Two first saves find no row, as after an older server deleted it: the second changes the row of the
+// first and makes none of its own. It starts when the first is about to insert.
+func TestDriftCheckProviders_TwoFirstChangesMakeOneRow(t *testing.T) {
+	for _, srv := range lockServers(t) {
+		t.Run(srv.name, func(t *testing.T) {
+			sa, sb, db := openSchedulerReplicas(t, srv)
+			other := make(chan struct{})
+			var otherErr error
+			require.NoError(t, db.Callback().Create().Before("gorm:create").Register("test:before-schedule-create",
+				onFirstSchedules(t, db, func() {
+					defer close(other)
+					cron := "7 4 * * *"
+					_, otherErr = sb.svc.SetDriftCheck(nil, &cron)
+				})))
+
+			_, err := sa.svc.SetDriftCheck(boolPtr(true), nil)
+			require.NoError(t, err)
+			<-other
+			require.NoError(t, otherErr)
+
+			var rows []DriftDetectionSchedule
+			require.NoError(t, db.Find(&rows).Error)
+			require.Len(t, rows, 1)
+			assert.True(t, rows[0].Enabled)
+			assert.Equal(t, "7 4 * * *", rows[0].CronSpec)
+		})
+	}
 }
 
 // A switch and a time changed at once: the second change waits for the first and keeps what it wrote,
