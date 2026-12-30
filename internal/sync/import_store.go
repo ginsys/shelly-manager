@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -254,8 +253,7 @@ func importDevices(tx *gorm.DB, data *ExportData, opts ImportOptions, result *Im
 				return fmt.Errorf("read the configuration of device %s: %w", in.MAC, err)
 			}
 		}
-		archived, storedSettings := importLogin(in.Settings, storedSettings)
-		settings, err := restoreObject(archived, storedSettings, result)
+		settings, err := restoreObject(in.Settings, storedSettings, result)
 		if err != nil {
 			return fmt.Errorf("device %s settings: %w", in.MAC, err)
 		}
@@ -595,38 +593,6 @@ func writeDeviceConfigRow(tx *gorm.DB, deviceID uint, desired string, hasConfigs
 			"config": json.RawMessage(desired), "sync_status": "pending",
 		}).Error
 	}
-}
-
-// importLogin returns the archived and the stored settings of a device with each login in the newer
-// form (ginsys/shelly-manager#1210). An archive can hide an older login, as its password or as the
-// whole "auth" value, which is how the SMA export writes it. Where it then states no flat login and
-// a login is stored, the stored one stays, user and password: its flat keys are marked as redacted,
-// so that the restore fills them in.
-func importLogin(archived map[string]interface{}, stored string) (map[string]interface{}, string) {
-	var current map[string]interface{}
-	// A stored value that is not an object holds no login.
-	_ = json.Unmarshal([]byte(stored), &current)
-	configuration.NormalizeDeviceLogin(current)
-
-	// The values are replaced below, and the archived map is read again by a repeated import.
-	out := maps.Clone(archived)
-	pair, _ := out["auth"].(map[string]interface{})
-	hidden := out["auth"] == RedactedValue || pair["password"] == RedactedValue
-	unset := func(value interface{}) bool { return value == nil || value == "" }
-	if hidden && unset(out["auth_user"]) && unset(out["auth_pass"]) && !unset(current["auth_pass"]) {
-		for _, key := range []string{"auth_enabled", "auth_user", "auth_pass"} {
-			if _, ok := current[key]; ok {
-				out[key] = RedactedValue
-			}
-		}
-	}
-	configuration.NormalizeDeviceLogin(out)
-
-	text, err := json.Marshal(current)
-	if current == nil || err != nil {
-		return out, stored
-	}
-	return out, string(text)
 }
 
 // restoreObject returns the JSON text of m with each redacted value replaced by the one in the

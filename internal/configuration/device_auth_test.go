@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -53,49 +52,36 @@ func TestCreateClientForDevice_UsesLegacyDeviceCredentials(t *testing.T) {
 	}
 }
 
-// Whatever the settings hold, no complete "auth" pair is left, a second run changes nothing, the
-// login in use stays the same, and an "auth" that is no pair stays (ginsys/shelly-manager#1210).
-func TestNormalizeDeviceLogin(t *testing.T) {
+// Whatever the settings hold, no user name or password stays in "auth" beside a complete flat
+// login, nothing else is moved or removed, and a second run changes nothing
+// (ginsys/shelly-manager#1210).
+func TestDropOlderLogin(t *testing.T) {
 	flats := []string{``, `"auth_user":"","auth_pass":"",`, `"auth_user":"root","auth_pass":"x",`,
-		`"auth_user":"root",`, `"auth_pass":12345678,`, `"auth_enabled":false,`}
+		`"auth_user":"root",`, `"auth_pass":12345678,`, `"AUTH_USER":"root","AUTH_PASS":"x",`}
 	auths := []string{``, `"auth":true,`, `"auth":false,`, `"auth":null,`, `"auth":"********",`, `"auth":{},`,
-		`"auth":{"username":"admin"},`, `"auth":{"password":"pw"},`, `"auth":{"username":"admin","password":""},`,
-		`"auth":{"username":"admin","password":7},`, `"auth":{"username":"admin","password":"pw"},`}
+		`"auth":{"username":"admin"},`, `"auth":{"username":"admin","password":"pw"},`,
+		`"auth":{"Username":"admin","PaſſWord":"pw"},`, `"auth":{"username":"admin","password":"pw","realm":"r"},`,
+		`"auth":{"realm":"r"},`}
 	for _, flat := range flats {
 		for _, auth := range auths {
 			text := `{` + flat + auth + `"gen":1}`
-			var document map[string]any
+			var document, want map[string]any
 			require.NoError(t, json.Unmarshal([]byte(text), &document))
-			before := maps.Clone(document)
-			user, pass, legacy := LegacyDeviceAuth(text)
-
-			NormalizeDeviceLogin(document)
-
-			pair, _ := document["auth"].(map[string]any)
-			complete := pair["username"] != nil && pair["username"] != "" &&
-				pair["password"] != nil && pair["password"] != "" && pair["password"] != float64(7)
-			require.False(t, complete, "a pair is left of %s", text)
-			if legacy {
-				require.Equal(t, []any{true, user, pass},
-					[]any{document["auth_enabled"], document["auth_user"], document["auth_pass"]}, text)
-			} else {
-				require.Equal(t, before["auth_user"], document["auth_user"], text)
-				require.Equal(t, before["auth_pass"], document["auth_pass"], text)
+			require.NoError(t, json.Unmarshal([]byte(text), &want))
+			if pair, ok := want["auth"].(map[string]any); ok && want["auth_user"] == "root" && want["auth_pass"] == "x" {
+				for _, name := range []string{"username", "password", "Username", "PaſſWord"} {
+					delete(pair, name)
+				}
+				if len(pair) == 0 {
+					delete(want, "auth")
+				}
 			}
-			if _, isPair := before["auth"].(map[string]any); !isPair {
-				require.Equal(t, before["auth"], document["auth"], text)
-			}
-			once := maps.Clone(document)
-			NormalizeDeviceLogin(document)
-			require.Equal(t, once, document, text)
 
-			stored, err := json.Marshal(document)
-			require.NoError(t, err)
-			require.JSONEq(t, string(stored), NormalizeDeviceLoginText(text), text)
+			DropOlderLogin(document)
+			require.Equal(t, want, document, text)
+			require.False(t, DropOlderLogin(document), text)
+			require.Equal(t, want, document, text)
 		}
-	}
-	for _, text := range []string{``, `null`, `[]`, `{`} {
-		require.Equal(t, text, NormalizeDeviceLoginText(text))
 	}
 }
 

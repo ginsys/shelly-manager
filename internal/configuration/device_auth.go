@@ -1,37 +1,35 @@
 package configuration
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
-// NormalizeDeviceLogin moves the older "auth" pair of a settings document to the flat keys and
-// removes it, so that a login is held once (ginsys/shelly-manager#1210). Beside a flat value the
-// pair is only dropped: the flat keys are the ones in use. An "auth" that is no complete pair, such
-// as the true or false of a Gen1 reading, stays.
-func NormalizeDeviceLogin(settings map[string]any) {
-	pair, _ := settings["auth"].(map[string]any)
-	user, _ := pair["username"].(string)
-	pass, _ := pair["password"].(string)
-	if user == "" || pass == "" {
-		return
+// RemoveOlderPair removes the user name and password of the older "auth" pair, and "auth" itself
+// when nothing is left in it. The true or false of a Gen1 reading is no pair and stays. It reports
+// whether it changed the document.
+func RemoveOlderPair(settings map[string]any) bool {
+	pair, ok := settings["auth"].(map[string]any)
+	before := len(pair)
+	for name := range pair {
+		// The client builders read the names in any case.
+		if strings.EqualFold(name, "username") || strings.EqualFold(name, "password") {
+			delete(pair, name)
+		}
 	}
-	unset := func(value any) bool { return value == nil || value == "" }
-	if unset(settings["auth_user"]) && unset(settings["auth_pass"]) {
-		settings["auth_enabled"], settings["auth_user"], settings["auth_pass"] = true, user, pass
+	if ok && len(pair) == 0 {
+		delete(settings, "auth")
+		return true
 	}
-	delete(settings, "auth")
+	return len(pair) != before
 }
 
-// NormalizeDeviceLoginText is NormalizeDeviceLogin for the Settings text of a record. A text with no
-// pair to remove, or that is no JSON object, comes back as it is.
-func NormalizeDeviceLoginText(settings string) string {
-	var document map[string]any
-	if json.Unmarshal([]byte(settings), &document) != nil || document["auth"] == nil {
-		return settings
-	}
-	NormalizeDeviceLogin(document)
-	if text, err := json.Marshal(document); err == nil && document["auth"] == nil {
-		return string(text)
-	}
-	return settings
+// DropOlderLogin removes the older pair beside a complete flat login, which is the one in use, so
+// that a login is held once (ginsys/shelly-manager#1210). Without one, the pair stays.
+func DropOlderLogin(settings map[string]any) bool {
+	user, _ := settings["auth_user"].(string)
+	pass, _ := settings["auth_pass"].(string)
+	return user != "" && pass != "" && RemoveOlderPair(settings)
 }
 
 // LegacyDeviceAuth returns the device credentials that an older UpdateDeviceAuth stored as

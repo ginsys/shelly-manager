@@ -169,11 +169,6 @@ func (s *ShellyService) UpdateDeviceKeepingLogin(basis, incoming *database.Devic
 		}
 		incoming.Settings = merged
 	}
-	// A login that a client sends in the older form is stored once (ginsys/shelly-manager#1210). This
-	// comes after the merge: a pair moved before it would read as a login that the request changed.
-	if !slices.Contains(unsent, "settings") {
-		incoming.Settings = configuration.NormalizeDeviceLoginText(incoming.Settings)
-	}
 	// The compare above is not enough: a writer that does not take clientMu can commit before this
 	// save. So the save repeats the compare in its own UPDATE, against the value that the database
 	// gave us (ginsys/shelly-manager#509). A body with no updated_at is saved the same way, against

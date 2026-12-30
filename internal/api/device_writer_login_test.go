@@ -166,51 +166,6 @@ func TestUpdateDevice_SavesALoginTheRequestChanges(t *testing.T) {
 	requireStoredLogin(t, db, device.ID, "carol", "carolpw")
 }
 
-// A login that a client sends in the older form is stored in the newer one
-// (ginsys/shelly-manager#1210).
-func TestAClientsOlderLoginIsStoredInTheNewerForm(t *testing.T) {
-	const older = `{"gen":1,"auth":{"username":"carol","password":"carolpw"}}`
-	newer := map[string]any{"auth_enabled": true, "auth_user": "carol", "auth_pass": "carolpw"}
-	requireNewer := func(t *testing.T, db database.DatabaseInterface, id uint) {
-		t.Helper()
-		stored, err := db.GetDevice(id)
-		require.NoError(t, err)
-		var settings map[string]any
-		require.NoError(t, json.Unmarshal([]byte(stored.Settings), &settings))
-		assert.NotContains(t, settings, "auth")
-		for key, want := range newer {
-			assert.Equal(t, want, settings[key], key)
-		}
-	}
-
-	t.Run("PUT", func(t *testing.T) {
-		handler, db, device := loginDeviceHandlerWith(t, `{"gen":1}`)
-		read := readForPut(t, handler, device)
-		read["settings"] = older
-		body, err := json.Marshal(read)
-		require.NoError(t, err)
-
-		put := serve(handler.UpdateDevice, "PUT", "/api/v1/devices/1", idString(device), string(body))
-		require.Equal(t, http.StatusOK, put.Code, put.Body.String())
-		requireNewer(t, db, device.ID)
-	})
-
-	t.Run("POST", func(t *testing.T) {
-		handler, db := newTestHandler(t)
-		body, err := json.Marshal(map[string]any{
-			"ip": "127.0.0.1:1", "mac": "A4:CF:12:34:56:79", "type": "Shelly1", "name": "added",
-			"settings": older,
-		})
-		require.NoError(t, err)
-
-		post := serve(handler.AddDevice, "POST", "/api/v1/devices", "", string(body))
-		require.Equal(t, http.StatusCreated, post.Code, post.Body.String())
-		var added database.Device
-		require.NoError(t, json.Unmarshal(dataOf(t, post.Body.Bytes()), &added))
-		requireNewer(t, db, added.ID)
-	})
-}
-
 // A PUT keeps every other setting that the request sends, and drops none of the stored ones.
 func TestUpdateDevice_KeepsTheRequestsOtherSettings(t *testing.T) {
 	handler, db, device := loginDeviceHandler(t)
