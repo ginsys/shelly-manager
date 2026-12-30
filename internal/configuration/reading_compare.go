@@ -323,6 +323,10 @@ func (s *Service) logNotCompared(deviceID uint, err error) {
 	if errors.As(err, &wrong) {
 		text = fmt.Sprintf("field %q cannot be read as %s", wrong.Field, wrong.Type)
 	}
+	var noTime *time.ParseError
+	if errors.As(err, &noTime) {
+		text = "a value cannot be read as a time"
+	}
 	s.logger.WithFields(map[string]any{"device_id": deviceID, "error": text}).
 		Warn("The desired configuration cannot be compared with the stored reading")
 }

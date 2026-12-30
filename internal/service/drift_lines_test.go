@@ -66,6 +66,23 @@ func (f *linesFixture) set(columns map[string]any) {
 	}
 }
 
+func (f *linesFixture) afterQuery(do func(tx *gorm.DB)) {
+	f.t.Helper()
+	if err := f.db.GetDB().Callback().Query().After("gorm:query").Register("lines:after", do); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// between runs change once, after the renewal has looked at the devices and before it writes.
+func (f *linesFixture) between(change func()) {
+	var once sync.Once
+	f.afterQuery(func(tx *gorm.DB) {
+		if _, open := tx.Statement.Dest.(*[]uint); open && tx.Statement.Table == "drift_trends" {
+			once.Do(change)
+		}
+	})
+}
+
 // line stores an open line as an earlier check left it.
 func (f *linesFixture) line(path string) {
 	f.t.Helper()
@@ -139,6 +156,7 @@ func checkDriftLines(t *testing.T, open func(t *testing.T) *database.Manager) {
 		f := newLinesFixture(t, open(t), savedSameName)
 		f.line(namePath)
 		f.line("actions.made_up")
+		f.line("actions") // what a report writes for a model with no list of actions
 		check(t, f.service)
 		line := f.lines()[namePath]
 		if !line.Resolved || line.ResolvedAt == nil || !line.ResolvedAt.After(earlier) {
@@ -146,6 +164,62 @@ func checkDriftLines(t *testing.T, open func(t *testing.T) *database.Manager) {
 		}
 		// A stored reading does not compare actions.
 		f.untouched("actions.made_up")
+		f.untouched("actions")
+	})
+	t.Run("what changes while the lines are renewed counts", func(t *testing.T) {
+		for name, change := range map[string]map[string]any{
+			// Another check stored a newer reading that differs; a save shows the same here.
+			"a difference that appears stays open": {"desired_config": savedOtherName},
+		} {
+			t.Run(name, func(t *testing.T) {
+				f := newLinesFixture(t, open(t), savedSameName)
+				check(t, f.service) // stores a reading
+				f.line(namePath)
+				f.between(func() { f.set(change) })
+				f.service.ConfigSvc.RenewDriftLines([]uint{f.device.ID})
+				line := f.lines()[namePath]
+				if line.Resolved || line.Occurrences != 6 {
+					t.Errorf("line is %+v, want it renewed", line)
+				}
+			})
+		}
+		t.Run("a removed device gets no line", func(t *testing.T) {
+			f := newLinesFixture(t, open(t), savedOtherName)
+			check(t, f.service)
+			db := f.db.GetDB()
+			if err := db.Where("device_id = ?", f.device.ID).Delete(&configuration.DriftTrend{}).Error; err != nil {
+				t.Fatal(err)
+			}
+			f.between(func() {
+				if err := db.Exec("DELETE FROM devices WHERE id = ?", f.device.ID).Error; err != nil {
+					t.Error(err)
+				}
+			})
+			f.service.ConfigSvc.RenewDriftLines([]uint{f.device.ID})
+			f.only()
+		})
+	})
+	t.Run("a line resolved while the lines are renewed stays resolved", func(t *testing.T) {
+		f := newLinesFixture(t, open(t), savedOtherName)
+		check(t, f.service)
+		var once sync.Once
+		// A person presses Resolve between the read of the open lines and the write.
+		f.afterQuery(func(tx *gorm.DB) {
+			if _, lines := tx.Statement.Dest.(*[]configuration.DriftTrend); !lines {
+				return
+			}
+			once.Do(func() {
+				err := tx.Session(&gorm.Session{NewDB: true}).Model(&configuration.DriftTrend{}).
+					Where("device_id = ?", f.device.ID).Updates(map[string]any{"resolved": true}).Error
+				if err != nil {
+					t.Error(err)
+				}
+			})
+		})
+		f.service.ConfigSvc.RenewDriftLines([]uint{f.device.ID})
+		if line := f.lines()[namePath]; !line.Resolved || line.Occurrences != 1 {
+			t.Errorf("line is %+v, want it resolved as the person left it", line)
+		}
 	})
 	t.Run("a device that does not answer keeps its lines", func(t *testing.T) {
 		f := newLinesFixture(t, open(t), savedOtherName)

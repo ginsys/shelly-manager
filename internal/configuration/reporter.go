@@ -593,7 +593,10 @@ func (r *Reporter) updateDriftTrends(devices []DeviceDriftAnalysis) error {
 			continue
 		}
 		// It closes nothing: a report reads live, and compares settings that were not sent too.
-		if err := writeDriftLines(r.db, device.DeviceID, device.Differences, false); err != nil {
+		err := writeDriftLines(r.db, device.DeviceID, false, func(*gorm.DB) ([]ConfigDifference, bool, error) {
+			return device.Differences, true, nil
+		})
+		if err != nil {
 			r.logger.WithFields(map[string]any{
 				"device_id": device.DeviceID,
 				"error":     err.Error(),
