@@ -45,7 +45,7 @@ func (h *Handler) holdGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if route := mux.CurrentRoute(r); route != nil &&
 			slices.Contains([]string{restoreRouteName, restoreStatusRouteName, versionRouteName,
-				deviceReservationRouteName}, route.GetName()) {
+				deviceReservationRouteName, deviceReservationSaveRouteName, dhcpApplyRouteName}, route.GetName()) {
 			next.ServeHTTP(w, r)
 			return
 		}

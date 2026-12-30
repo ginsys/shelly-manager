@@ -2218,7 +2218,9 @@ paths:
                           in_effect:
                             type: string
                             enum: ['yes', unknown]
-                            description: With a reservation only.
+                            description: >-
+                              With a reservation only. It speaks of the address: a change of only the host name
+                              or the description still reads `yes` before it is applied.
                           used:
                             type: string
                             enum: ['yes', 'no', unknown]
@@ -2237,6 +2239,93 @@ paths:
           description: >-
             The router could not be read: `ROUTER_NO_ANSWER` where it does not answer, else
             `ROUTER_READ_FAILED`.
+        '503':
+          description: A backup is being put back.
+
+    put:
+      tags: [Devices]
+      summary: Save the device's reservation on the router
+      description: >-
+        Reads the router again and writes only where that is still what `shown` says. Nothing is put into effect.
+        A request that the client closes is still carried out.
+      operationId: saveDeviceReservation
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shown, wanted]
+              properties:
+                shown:
+                  type: object
+                  nullable: true
+                  description: The `reservation` that was read, null where there was none.
+                  properties:
+                    ip:
+                      type: string
+                    hostname:
+                      type: string
+                    description:
+                      type: string
+                wanted:
+                  type: object
+                  description: >-
+                    The values to save. `hostname` and `description` have to be those of the `proposal`; `ip` can
+                    be another free address of the range.
+                  properties:
+                    ip:
+                      type: string
+                    hostname:
+                      type: string
+                    description:
+                      type: string
+      responses:
+        '200':
+          description: The write was sent; `saved` says how it ended.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [saved, why, router_text, state]
+                        properties:
+                          saved:
+                            type: string
+                            enum: ['yes', 'no', unknown]
+                          why:
+                            type: string
+                            enum: ['', refused, key_refused, no_right, failed]
+                          router_text:
+                            type: string
+                            description: Why the router turned the values down, cut to 200 bytes.
+                          state:
+                            type: object
+                            nullable: true
+                            description: >-
+                              What the router holds after it, as `data` of the GET; null where it could not be
+                              read again.
+        '400':
+          description: >-
+            The id is not a number, `ip` is no IPv4 address, or a new address lies outside the range.
+        '401':
+          description: No admin key, or a wrong one.
+        '404':
+          description: Device not found.
+        '409':
+          description: >-
+            Nothing was written. `RESERVATION_CHANGED` carries the new state in `details`; `CONFLICT` where the
+            server has no router.
+        '502':
+          description: >-
+            The router could not be read before the write: `ROUTER_NO_ANSWER` or `ROUTER_READ_FAILED`.
         '503':
           description: A backup is being put back.
 
@@ -6900,6 +6989,52 @@ paths:
                               - ok
         '401':
           description: No admin key, or a wrong one.
+
+  /api/v1/dhcp/router/apply:
+    post:
+      tags: [Admin]
+      summary: Put the router's saved settings into effect
+      description: >-
+        Restarts the DHCP service of the router, which applies everything that is saved there. It waits up to 60
+        seconds, and a request that the client closes is still carried out. A failure can leave the service
+        stopped.
+      operationId: applyDhcpRouter
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: The apply was sent.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [applied, why, service]
+                        properties:
+                          applied:
+                            type: string
+                            enum: ['yes', 'no', unknown]
+                          why:
+                            type: string
+                            enum: ['', key_refused, no_right, failed]
+                            description: Empty where it is applied.
+                          service:
+                            type: string
+                            enum: [running, stopped, unknown]
+        '401':
+          description: No admin key, or a wrong one.
+        '409':
+          description: >-
+            Nothing was sent: `CONFLICT` where the server has no router or is applying already,
+            `RESERVATION_CHANGED` with `details.blocked` where Kea is off or uses its own configuration file.
+        '502':
+          description: >-
+            The router could not be read before the apply: `ROUTER_NO_ANSWER` or `ROUTER_READ_FAILED`.
 
   # Admin Endpoints
   /api/v1/admin/rotate-admin-key:
