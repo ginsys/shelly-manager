@@ -2137,6 +2137,109 @@ paths:
         '204':
           description: Device deleted
 
+  /api/v1/devices/{id}/reservation:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+
+    get:
+      tags: [Devices]
+      summary: What the router reserves for a device, and what could be saved
+      description: >-
+        Reads the router of the settings and changes nothing on it. With no router, `configured` is false and
+        nothing else is said.
+      operationId: getDeviceReservation
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: The state of the reservation.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [configured, blocked, reservation, proposal, elsewhere, hostname_unusable, device_address]
+                        properties:
+                          configured:
+                            type: boolean
+                          blocked:
+                            type: string
+                            enum: ['', no_mac, kea_off, kea_own_file, kea_stopped, range_unusable]
+                            description: Why nothing can be saved, empty where something can.
+                          reservation:
+                            type: object
+                            nullable: true
+                            description: The device's reservation in the set network.
+                            properties:
+                              ip:
+                                type: string
+                              hostname:
+                                type: string
+                              description:
+                                type: string
+                          proposal:
+                            type: object
+                            nullable: true
+                            description: >-
+                              What could be saved; null where `blocked` is set or there is no router. `ip` is
+                              empty where the range has no free address.
+                            properties:
+                              ip:
+                                type: string
+                              hostname:
+                                type: string
+                              description:
+                                type: string
+                          elsewhere:
+                            type: array
+                            description: Reservations of the device in other networks of the router.
+                            items:
+                              type: object
+                              properties:
+                                network:
+                                  type: string
+                                ip:
+                                  type: string
+                          hostname_unusable:
+                            type: boolean
+                            description: The device reports a host name that the router does not take.
+                          device_address:
+                            type: string
+                            description: The address the device has now, empty where it is not known.
+                          in_effect:
+                            type: string
+                            enum: ['yes', unknown]
+                            description: With a reservation only.
+                          used:
+                            type: string
+                            enum: ['yes', 'no', unknown]
+                            description: With a reservation only. Whether the device has the reserved address.
+                          range_start:
+                            type: string
+                          range_end:
+                            type: string
+        '400':
+          description: The id is not a number.
+        '401':
+          description: No admin key, or a wrong one.
+        '404':
+          description: Device not found.
+        '502':
+          description: >-
+            The router could not be read: `ROUTER_NO_ANSWER` where it does not answer, else
+            `ROUTER_READ_FAILED`.
+        '503':
+          description: A backup is being put back.
+
   /api/v1/devices/{id}/control:
     post:
       tags: [Devices]

@@ -162,10 +162,11 @@ type subnetRow struct {
 
 type reservationRow struct {
 	// Subnet is the id of the subnet.
-	Subnet   string `json:"subnet"`
-	MAC      string `json:"hw_address"`
-	IP       string `json:"ip_address"`
-	Hostname string `json:"hostname"`
+	Subnet      string `json:"subnet"`
+	MAC         string `json:"hw_address"`
+	IP          string `json:"ip_address"`
+	Hostname    string `json:"hostname"`
+	Description string `json:"description"`
 }
 
 // reservationRows returns the rows of the reservation list that can be read. A list with rows of which
@@ -247,6 +248,8 @@ type Reservation struct {
 	MAC      string
 	IP       netip.Addr
 	Hostname string
+	// Description is set where one device's reservation is read.
+	Description string
 }
 
 // Reservations reads the reservations of the set network, in the router's order. A row without a
@@ -333,14 +336,28 @@ func poolBounds(pool string) (first, last netip.Addr, ok bool) {
 	return network.Masked().Addr(), netip.AddrFrom4(end), true
 }
 
-// rows reads one of the two lists. The error of a failed read is said in words of its own: Go quotes a
-// broken answer in its error texts.
+// rows reads one of the two lists.
 func (c *Client) rows(ctx context.Context, path string) ([]json.RawMessage, Result, error) {
+	var answer struct {
+		Rows []json.RawMessage `json:"rows"`
+	}
+	if result, err := c.object(ctx, path, &answer); err != nil {
+		return nil, result, err
+	}
+	if answer.Rows == nil {
+		return nil, Unreadable, fmt.Errorf("%s: the answer is no list of rows", path)
+	}
+	return answer.Rows, OK, nil
+}
+
+// object reads one answer of the router into the given value. The error of a failed read is said in
+// words of its own: Go quotes a broken answer in its error texts.
+func (c *Client) object(ctx context.Context, path string, into any) (Result, error) {
 	var answered atomic.Bool
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotFirstResponseByte: func() { answered.Store(true) }})
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base.JoinPath(path).String(), nil)
 	if err != nil {
-		return nil, NoAnswer, fmt.Errorf("%s: %w", path, err)
+		return NoAnswer, fmt.Errorf("%s: %w", path, err)
 	}
 	req.SetBasicAuth(c.key, c.secret)
 	resp, err := c.http.Do(req)
@@ -349,13 +366,13 @@ func (c *Client) rows(ctx context.Context, path string) ([]json.RawMessage, Resu
 		var dial *net.OpError
 		switch {
 		case errors.As(err, &certificate):
-			return nil, Certificate, fmt.Errorf("%s: %w", path, certificate)
+			return Certificate, fmt.Errorf("%s: %w", path, certificate)
 		case errors.As(err, &dial) && dial.Op == "dial":
-			return nil, NoAnswer, fmt.Errorf("%s: %w", path, dial)
+			return NoAnswer, fmt.Errorf("%s: %w", path, dial)
 		case answered.Load():
-			return nil, Unreadable, fmt.Errorf("%s: the answer of the router cannot be read", path)
+			return Unreadable, fmt.Errorf("%s: the answer of the router cannot be read", path)
 		default:
-			return nil, NoAnswer, fmt.Errorf("%s: no answer from the router", path)
+			return NoAnswer, fmt.Errorf("%s: no answer from the router", path)
 		}
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -363,21 +380,18 @@ func (c *Client) rows(ctx context.Context, path string) ([]json.RawMessage, Resu
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		return nil, KeyRefused, fmt.Errorf("%s: the router answered 401", path)
+		return KeyRefused, fmt.Errorf("%s: the router answered 401", path)
 	case http.StatusForbidden:
-		return nil, NoRight, fmt.Errorf("%s: the router answered 403", path)
+		return NoRight, fmt.Errorf("%s: the router answered 403", path)
 	default:
-		return nil, Unreadable, fmt.Errorf("%s: the router answered %d", path, resp.StatusCode)
+		return Unreadable, fmt.Errorf("%s: the router answered %d", path, resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil {
-		return nil, Unreadable, fmt.Errorf("%s: the answer of the router broke off", path)
+		return Unreadable, fmt.Errorf("%s: the answer of the router broke off", path)
 	}
-	var answer struct {
-		Rows []json.RawMessage `json:"rows"`
+	if len(body) > maxAnswer || json.Unmarshal(body, into) != nil {
+		return Unreadable, fmt.Errorf("%s: the answer cannot be read as one of at most %d bytes", path, maxAnswer)
 	}
-	if len(body) > maxAnswer || json.Unmarshal(body, &answer) != nil || answer.Rows == nil {
-		return nil, Unreadable, fmt.Errorf("%s: the answer is no list of rows of at most %d bytes", path, maxAnswer)
-	}
-	return answer.Rows, OK, nil
+	return OK, nil
 }

@@ -65,6 +65,30 @@ asks the router each time one of them is loaded and stores nothing. A reservatio
 The list says the last three once, above the table. Where the router does not answer or cannot be read, the column
 shows `-`.
 
+## What could be reserved
+
+`GET /api/v1/devices/{id}/reservation` reads the router and says what it holds for one device and what could be
+saved. It saves nothing.
+
+- **The address the device has** is the one of the lease of its hardware address, else the one in the device list.
+- **A new reservation** gets that address where it lies in the range and is free, else the lowest free address of
+  the range. Free means: no reservation, no lease of another hardware address, and not the address of another
+  device in the list. A device with a fixed address that is not in the list is not seen.
+- **An existing reservation** keeps its own address, also outside the range.
+- **The host name** is the one the device reports. A name with other signs than letters, digits, `-`, `_` and dots
+  counts as not known. With no name, a new reservation has none and an existing one keeps its own.
+- **The description** is the device's name, its description, its first host name and its model, without the empty
+  ones, cut at 255 bytes.
+- **A reservation of the device in another network** of the router is named and left as it is.
+
+Nothing can be saved where the device list has no hardware address for the device, where Kea is switched off, does
+not run or uses its own configuration file, and, for a new reservation, where the range leaves the network or meets
+a pool.
+
+With a reservation, the answer says whether it is **in effect**: `yes` where the running Kea marks the device's
+lease as reserved and the lease holds that address, else `unknown`, because the router has no call that says it.
+It also says whether the device **uses** the address.
+
 ## What Test answers
 
 | Answer | What to look at |
