@@ -2294,7 +2294,10 @@ paths:
                 shown:
                   type: object
                   nullable: true
-                  description: The `reservation` that was read, null where there was none. It may not be left out.
+                  description: >-
+                    The `reservation` that was read, null where there was none. It may not be left out, and an object
+                    needs all three values as text; `ip` is empty for a reservation without an address.
+                  required: [ip, hostname, description]
                   properties:
                     ip:
                       type: string
@@ -2317,8 +2320,10 @@ paths:
       responses:
         '200':
           description: >-
-            `saved` says how the write ended. `no`: the router turned it down or nothing was sent. `unknown`: the
-            router gave no usable answer and the values are not there yet; read again before a second save.
+            `saved` says what is known. `yes`: the router said saved, or it gave no usable answer and reading it
+            again showed the values. `no`: the router turned the write or the key down, or nothing was sent.
+            `unknown`: no usable answer, and reading again did not show the values or did not succeed; read again
+            before a second save.
           content:
             application/json:
               schema:

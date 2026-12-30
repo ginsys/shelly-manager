@@ -343,6 +343,32 @@ func TestSaveNeedsWhatWasShown(t *testing.T) {
 	assert.Empty(t, kea.writes)
 }
 
+// A reservation can be one without an address. It is shown as "", and nothing else stands for that.
+func TestSaveNeedsAllThatWasShown(t *testing.T) {
+	h, _ := captureHandler(t)
+	addLamp(t, h)
+	kea := newKea(t, h)
+	row := heldByHand()
+	row["ip_address"] = ""
+	kea.rows = []map[string]string{row}
+	for _, shown := range []string{
+		`{}`,
+		`{"hostname":"lamp","description":"by hand"}`,
+		`{"ip":null,"hostname":"lamp","description":"by hand"}`,
+		`{"ip":"","description":"by hand"}`,
+		`{"ip":"","hostname":null,"description":"by hand"}`,
+		`{"ip":"","hostname":"lamp"}`,
+		`{"ip":"","hostname":"lamp","description":null}`,
+	} {
+		w := save(h, shown, lampWanted)
+		require.Equal(t, http.StatusBadRequest, w.Code, shown+" "+w.Body.String())
+	}
+	assert.Empty(t, kea.writes)
+	answer := saved(t, save(h, `{"ip":"","hostname":"lamp","description":"by hand"}`, lampWanted))
+	assert.Equal(t, "yes", answer.Saved)
+	assert.Len(t, kea.writes, 1)
+}
+
 // A device without an Ethernet address has nothing to reserve for, and a save says so with the state.
 func TestReservationNeedsAnEthernetAddress(t *testing.T) {
 	for _, mac := range []string{"", "02:00:00:00:00:00:00:01"} {
@@ -457,6 +483,14 @@ func TestApply(t *testing.T) {
 		"an answer of another kind": {"running", func(_ *fakeKea, w http.ResponseWriter) {
 			_, _ = io.WriteString(w, `{"status":"later"}`)
 		}, "unknown", "running", "failed"},
+		// What can be read of an unreadable answer says nothing.
+		"an answer that cannot be read": {"running", func(_ *fakeKea, w http.ResponseWriter) {
+			_, _ = io.WriteString(w, `{"status":"failed","Status":1}`)
+		}, "unknown", "running", "failed"},
+		"an answer of another kind, and stopped": {"running", func(k *fakeKea, w http.ResponseWriter) {
+			k.status = "stopped"
+			_, _ = io.WriteString(w, `{}`)
+		}, "unknown", "stopped", "failed"},
 		"the key is refused":    {"running", answers(401), "no", "running", "key_refused"},
 		"the key may not apply": {"running", answers(403), "no", "running", "no_right"},
 		"no right, and stopped": {"running", func(k *fakeKea, w http.ResponseWriter) {

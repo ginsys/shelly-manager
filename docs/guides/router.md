@@ -123,8 +123,9 @@ way: wait, and read `service` and the reservation again before a second apply. T
 parts of Kea that are switched on (DHCPv4, DHCPv6, name updates), so `stopped` can mean that only another part than
 DHCPv4 is down.
 
-**A failed apply can leave DHCP stopped for the whole network.** With `service` at `stopped`, apply again, or
-start Kea on the router (Services, Kea DHCP). While Kea is stopped, nothing can be saved, and apply still works.
+**A failed apply can leave DHCP stopped for the whole network.** With `applied` at `no` and `service` at
+`stopped`, apply again, or start Kea on the router (Services, Kea DHCP). With `applied` at `unknown`, wait first.
+While Kea is stopped, nothing can be saved, and apply still works.
 
 A device takes its new address only when it asks the router again, for example after a restart. Shelly Manager
 does not restart it.
