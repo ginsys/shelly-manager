@@ -644,6 +644,9 @@ func (m *Manager) DeleteDevice(id uint) error {
 		if deleted = result.RowsAffected; deleted == 0 {
 			return nil
 		}
+		if err := tx.Where("device_id = ?", id).Delete(&DeviceWait{}).Error; err != nil {
+			return err
+		}
 		return tx.Where("device_id = ?", id).Delete(&configuration.DesiredConfigHistory{}).Error
 	})
 	duration := time.Since(start)

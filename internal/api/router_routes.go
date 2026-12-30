@@ -163,6 +163,9 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	api.HandleFunc("/devices/{id}/config/new/rollback", admin(handler.RollbackDeviceDesiredConfig)).Methods("POST")
 	api.HandleFunc("/devices/{id}/config/new/apply", handler.ApplyDeviceNewConfig).Methods("POST").Name(configApplyRouteName)
 	api.HandleFunc("/devices/{id}/config/new/status", admin(handler.GetDeviceNewConfigStatus)).Methods("GET")
+	api.HandleFunc("/devices/{id}/wait", admin(handler.GetDeviceWait)).Methods("GET")
+	api.HandleFunc("/devices/{id}/wait", admin(handler.StartDeviceWait)).Methods("POST")
+	api.HandleFunc("/devices/{id}/wait", admin(handler.StopDeviceWait)).Methods("DELETE")
 	api.HandleFunc("/devices/{id}/config/new/verify", admin(handler.VerifyDeviceNewConfig)).Methods("POST")
 
 	// Notification routes

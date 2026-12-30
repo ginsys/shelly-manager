@@ -133,6 +133,10 @@ func PutBack(ctx context.Context, live, file *gorm.DB) error {
 			}
 		}
 		for _, model := range models {
+			// A file's waits are not taken: putting a backup back never starts a send by itself.
+			if _, wait := model.(*DeviceWait); wait {
+				continue
+			}
 			nullable, err := nullableOnMySQL(tx, model)
 			if err != nil {
 				return err

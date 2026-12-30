@@ -49,12 +49,15 @@ export const deviceBusy = (id: DeviceId): boolean => !!settingsReadOf(id)?.busy 
 
 // The server puts the reason of a failed read in the error's details.
 async function failureText(e: any): Promise<string> {
-  const status = e?.response?.status
+  return readFailureText(e?.response?.status, await errorEnvelopeDetails(e?.response?.data))
+}
+
+// What the page says of a read that the server answered with this status and reason.
+export function readFailureText(status: number | undefined, reason: unknown): string {
   if (status === 408) {
     return 'Reading the settings took too long. It can still finish. Wait a little before you press the button again.'
   }
   const could = 'The settings could not be read'
-  const reason = await errorEnvelopeDetails(e?.response?.data)
   // Before the 409 below, whose advice is for another device.
   if (reason === 'no_address') return `${could}. ${NO_ADDRESS}`
   if (status === 409) {
