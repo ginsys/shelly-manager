@@ -95,17 +95,17 @@ All test commands are organized into logical groups and defined in the `Makefile
 
 #### Database provider migration matrix (CI job `database-providers`)
 
-- **Purpose**: the startup schema repair (`internal/database/migrations.go`) runs
-  on every provider, so the legacy-upgrade path is exercised against real
-  PostgreSQL and MySQL servers, not just SQLite.
+- **Purpose**: tests that need a real server, such as those of the database
+  upgrade, run against PostgreSQL and MySQL, not just SQLite.
 - **Where**: the `database-providers` job in `.github/workflows/test.yml`, using
   health-checked `postgres:16` and `mysql:8` service containers.
-- **Command**: `go test ./internal/database -run '^TestConfigTemplateScopeMigrationProviders$'`
-- **Deliberately narrow**: the test name is pinned rather than running the whole
-  package with the provider env vars set, because `POSTGRES_TEST_HOST` also
+- **Command**: the `go test` lines of that job in
+  [test.yml](../../.github/workflows/test.yml), which pick the tests by name.
+- **Deliberately narrow**: the test names are pinned rather than running whole
+  packages with the provider env vars set, because `POSTGRES_TEST_HOST` also
   switches on the repository's other env-gated PostgreSQL suites. Enabling those
   is a separate decision, not a side effect of this job.
-- **Running it locally**:
+- **Running it locally**, here one of those tests:
 
   ```bash
   docker run -d --rm --name pg -e POSTGRES_PASSWORD=postgres -p 55432:5432 postgres:16
