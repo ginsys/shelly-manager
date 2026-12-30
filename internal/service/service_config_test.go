@@ -352,11 +352,9 @@ func TestShellyService_UpdateDeviceAuth(t *testing.T) {
 	if settings["auth_user"] != "admin" || settings["auth_pass"] != "newpassword" {
 		t.Errorf("auth_user/auth_pass = %v/%v, want admin/newpassword", settings["auth_user"], settings["auth_pass"])
 	}
-	// The nested pair stays in step, so a forced SMA restore of an archive in the older shape
-	// keeps the login.
-	legacy, _ := settings["auth"].(map[string]interface{})
-	if legacy["username"] != "admin" || legacy["password"] != "newpassword" {
-		t.Errorf("settings.auth = %v, want the same admin/newpassword pair", settings["auth"])
+	// The login is stored once (ginsys/shelly-manager#1210).
+	if _, ok := settings["auth"]; ok {
+		t.Errorf("settings.auth = %v, want no older pair", settings["auth"])
 	}
 }
 

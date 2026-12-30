@@ -218,6 +218,8 @@ pair the wrong values. A bare `[REDACTED]` list entry with no stored text value
 at its position is removed from the list. A new record is written without the key. The result
 warns with the number of redacted values.
 
+A device login is exported and imported as `auth_user` and `auth_pass` in the device settings. An older archive can hold it as `auth` with `username` and `password`; the import stores it in the newer form. Where such an archive redacts that login, the device keeps the login that is stored now, user and password.
+
 An archive's device record holds no description and no host name: a replaced record keeps its own, and a new record
 starts without them. A stored reading in the archive can hold the host name that the device answered.
 
