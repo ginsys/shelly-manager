@@ -70,9 +70,15 @@ func callAPI(t *testing.T, h http.Handler, method, path string, body any) *httpt
 // that the database keeps.
 func (s oldExportServer) record(t *testing.T, path string, content []byte) string {
 	t.Helper()
+	return s.recordOf(t, "gitops", path, content)
+}
+
+// recordOf is record for an export of the named plugin.
+func (s oldExportServer) recordOf(t *testing.T, plugin, path string, content []byte) string {
+	t.Helper()
 	id := uuid.NewString()
 	require.NoError(t, s.engine.SaveExportHistory(context.Background(),
-		sync.ExportRequest{PluginName: "gitops", Format: "yaml"},
+		sync.ExportRequest{PluginName: plugin, Format: "yaml"},
 		&sync.ExportResult{Success: true, ExportID: id, OutputPath: path}, "test"))
 	if content != nil {
 		require.NoError(t, s.db.GetDB().Create(&database.ExportContent{ExportID: id, Filename: "gitops.zip", Content: content}).Error)
@@ -133,17 +139,46 @@ func TestOldGitOpsExportIsCleanedUp(t *testing.T) {
 	assert.FileExists(t, filepath.Join(dir, "lamp.yaml"))
 }
 
-// Without a stored copy there is nothing to give: the folder is not packed any more.
+// Without a stored copy there is nothing to give, whatever is at the recorded path now.
 func TestOldGitOpsExportWithoutAStoredCopyIsNotFound(t *testing.T) {
 	s := newOldExportServer(t)
-	id := s.record(t, s.folder(t), nil)
+	file := filepath.Join(s.root, "since.yaml")
+	outside := filepath.Join(t.TempDir(), "gone")
+	require.NoError(t, os.WriteFile(file, []byte("written-since-4711"), 0o600))
 
-	for _, path := range []string{"/api/v1/export/" + id + "/download", "/api/v1/export/backup/" + id + "/download"} {
-		rr := callAPI(t, s.router, http.MethodGet, path, nil)
-		assert.Equal(t, http.StatusNotFound, rr.Code, "%s: %s", path, rr.Body.String())
-		assert.Contains(t, rr.Body.String(), "Export file not found", path)
-		assert.NotContains(t, rr.Body.String(), "lamp.yaml", path)
+	for _, recorded := range []string{s.folder(t), file, outside} {
+		id := s.record(t, recorded, nil)
+		for _, path := range []string{"/api/v1/export/" + id + "/download", "/api/v1/export/backup/" + id + "/download"} {
+			rr := callAPI(t, s.router, http.MethodGet, path, nil)
+			assert.Equal(t, http.StatusNotFound, rr.Code, "%s: %s", recorded, rr.Body.String())
+			assert.Contains(t, rr.Body.String(), "Export file not found", recorded)
+			assert.NotContains(t, rr.Body.String(), "lamp.yaml", recorded)
+			assert.NotContains(t, rr.Body.String(), "written-since-4711", recorded)
+		}
 	}
+}
+
+// The path of an old record was a folder of the operator's: deleting the record removes no file,
+// also when a file has that path now.
+func TestDeletingAnOldGitOpsRecordKeepsAFileAtItsPath(t *testing.T) {
+	s := newOldExportServer(t)
+	file := filepath.Join(s.root, "since.yaml")
+	require.NoError(t, os.WriteFile(file, []byte("written since"), 0o600))
+	id := s.record(t, file, nil)
+
+	rr := callAPI(t, s.router, http.MethodDelete, "/api/v1/export/backup/"+id, nil)
+	require.Equal(t, http.StatusNoContent, rr.Code, rr.Body.String())
+	assert.FileExists(t, file)
+}
+
+// A recorded folder has no file to give: it is neither listed nor packed.
+func TestRecordedFolderIsNotServed(t *testing.T) {
+	s := newOldExportServer(t)
+	id := s.recordOf(t, "yaml", s.folder(t), nil)
+
+	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
+	assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+	assert.NotContains(t, rr.Body.String(), "lamp.yaml")
 }
 
 // The GitOps routes answer as any name that no route has. POST /import/{name} answers 405, because
@@ -175,7 +210,7 @@ func TestRecordedFileThatLinksOutOfTheExportDirectoryIsRefused(t *testing.T) {
 	require.NoError(t, os.WriteFile(outside, []byte("outside-secret-4711"), 0o600))
 	link := filepath.Join(s.root, "link.yaml")
 	require.NoError(t, os.Symlink(outside, link))
-	id := s.record(t, link, nil)
+	id := s.recordOf(t, "yaml", link, nil)
 
 	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
 	assert.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())

@@ -28,7 +28,7 @@ This document describes the Export/Import endpoints, request/response schemas an
 - Download: `GET /api/v1/export/{id}/download` (see Stored exports)
 - Delete: `DELETE /api/v1/export/backup/{id}` removes the record and the stored content and answers
   `204`, for an export of any plugin. It also removes the export's file if this server has it
-  inside the export directory; a directory is left. A file that cannot be removed answers `500` and
+  inside the export directory; a directory is left, and so are the files of a former GitOps export. A file that cannot be removed answers `500` and
   keeps the record. An unknown id answers `404`.
 - History: `GET /api/v1/export/history` (pagination: `page`, `page_size`; filters: `plugin`, `success`)
 - History item: `GET /api/v1/export/history/{export_id}`

@@ -41,7 +41,7 @@
         </button>
         <template v-else>
           <p>Delete the record of <strong>{{ id }}</strong>?</p>
-          <button class="btn" type="button" data-testid="delete-cancel" @click="confirming = false">Cancel</button>
+          <button class="btn" type="button" data-testid="delete-cancel" :disabled="deleting" @click="confirming = false">Cancel</button>
           <button class="btn err" type="button" data-testid="delete-confirm" :disabled="deleting" @click="remove">
             Delete record
           </button>
@@ -109,7 +109,7 @@ async function remove() {
     await deleteBackup(id)
     router.push('/export/history')
   } catch (e: any) {
-    deleteError.value = e?.message || 'Failed to delete the record'
+    deleteError.value = e?.response?.data?.error?.message || e?.message || 'Failed to delete the record'
   } finally {
     deleting.value = false
   }

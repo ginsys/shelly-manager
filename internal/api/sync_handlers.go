@@ -636,7 +636,7 @@ func (eh *SyncHandlers) serveExportByID(w http.ResponseWriter, r *http.Request, 
 		http.ServeContent(w, r, content.Filename, rec.CreatedAt, bytes.NewReader(content.Content))
 		return
 	}
-	if rec.FilePath == "" {
+	if rec.FilePath == "" || rec.PluginName == sync.FormerGitOpsPlugin {
 		rw.WriteNotFoundError(w, r, "Export file")
 		return
 	}
@@ -645,7 +645,7 @@ func (eh *SyncHandlers) serveExportByID(w http.ResponseWriter, r *http.Request, 
 		rw.WriteError(w, r, http.StatusForbidden, apiresp.ErrCodeForbidden, "Download path not allowed", nil)
 		return
 	}
-	// A directory is what an old export wrote: it has no file to give.
+	// A directory has no file to give, and is never listed.
 	info, err := os.Stat(rec.FilePath)
 	if errors.Is(err, fs.ErrNotExist) || (err == nil && info.IsDir()) {
 		rw.WriteNotFoundError(w, r, "Export file")
