@@ -182,6 +182,11 @@ The card **Add to Past checks** of the same window is another thing: it compares
 settings, also with settings not sent yet, records each difference on the **Past checks** page and sends the drift
 notification. A run whose time limit leaves a device unread answers in the window only and records nothing there.
 
+**Check all devices**, **Check now** and a drift schedule run also renew the lines of the **Past checks** page. A
+difference that is still there gets the new time, a new one gets a line, and one that is gone is closed. A device that
+did not answer, waits for a send or cannot be compared keeps its lines. These checks do not read a device's actions, so
+close the line of an action with **Resolve**.
+
 Where the check could not read a device, the **Saved settings** column says why, until a later reading of the device:
 
 - **No answer**: the device did not answer.

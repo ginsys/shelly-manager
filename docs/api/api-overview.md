@@ -369,7 +369,7 @@ no revision: it flips the stored flag.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/v1/config/drift-reports` | Get all drift reports |
-| GET | `/api/v1/config/drift-trends` | Get drift trends over time |
+| GET | `/api/v1/config/drift-trends` | The lines of **Past checks**, one per device and setting. A device check and a scheduled run renew and close them |
 | POST | `/api/v1/config/drift-trends/{id}/resolve` | Mark trend as resolved |
 | POST | `/api/v1/devices/{id}/drift-report` | Generate device drift report |
 

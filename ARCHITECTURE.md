@@ -63,6 +63,7 @@ Flow C. Drift detection
 4. When a device differs, a notifier (set up in `main.go`) sends a `drift_detected` event to `notification`.
 5. The device list is not such a check and contacts no device: `GET /devices` compares the stored reading of each device of the page with its saved settings (`settings_check`). `GET /devices/differences` gives the differing lines of every drifted and every not sent device from the same function (`compareListed`, in `internal/configuration/reading_compare.go`), so the two give one number.
 6. "Check all devices" and "Check now" for the ticked devices (`POST /devices/check`, `service/check.go`) make those readings. A check claims the same row of `device_searches` as the search, so only one of the two runs at a time, and reads each device as the search does (`readDeviceSettings`), a few at once. It writes nothing to a device and sends no notification. What it could not read is kept in a second row of that table, and `GET /devices` gives it as `check_failed` until a later reading is stored. A check of some devices changes only their entries in that row.
+7. At the end of a device check and of a scheduled run, `RenewDriftLines` (`internal/configuration/drift_lines.go`) brings the drift lines (`drift_trends`, the page Past checks) of the devices that were read up to their stored readings, by `compareListed`. It and the drift report write lines through one function (`writeDriftLines`), under the lock of the device's row.
 
 Flow D. Import an SMA archive
 
