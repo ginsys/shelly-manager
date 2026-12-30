@@ -510,6 +510,7 @@ async function handleControl(id: number, action: string) {
 .spacer { flex: 1; }
 .search { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; min-width: min(360px, 100%); }
 .mark { color: #15803d; }
+.table .mark { margin-left: 4px; }
 .reserved { color: #b45309; font-size: 12px; }
 .legend { margin: 0; }
 .select { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
