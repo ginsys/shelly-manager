@@ -44,6 +44,35 @@ type EveryRefusing struct {
 // model, so it accepts them.
 var secondGenParts = []string{"relay.", "input.", "light.", "roller.", "network.eth.", "system.device.ble."}
 
+// sentFrom is what a send to a device with only this template would check. The string says why the
+// template cannot be read, without a stored value.
+func (s *ConfigurationService) sentFrom(template *ServiceConfigTemplate) (*DeviceConfiguration, string) {
+	const cannot = "the template cannot be read"
+	var config DeviceConfiguration
+	if json.Unmarshal(template.Config, &config) != nil {
+		return nil, cannot
+	}
+	if unknown := unknownSettings(template.Config); unknown != "" {
+		return nil, "the template " + unknown
+	}
+	raw, err := s.desiredFromLayers([]ConfigLayer{{Name: template.Name, Config: &config}})
+	if err != nil {
+		return nil, cannot
+	}
+	desired, err := parseComparableDesiredConfig(string(raw))
+	if err != nil {
+		return nil, cannot
+	}
+	return desired, ""
+}
+
+// HoldsNoSetting says that a send with only this template would send nothing. It is false for a
+// template that cannot be read.
+func (s *ConfigurationService) HoldsNoSetting(template *ServiceConfigTemplate) bool {
+	desired, unreadable := s.sentFrom(template)
+	return unreadable == "" && len(settingsHeld(desired)) == 0
+}
+
 // FitEveryDevice checks a template that is bound to no one model: with the check a send uses, for each
 // first generation model and once for the second generation, and then for what only some second
 // generation devices have and what two devices cannot share. It returns nil for a template of one model
@@ -59,21 +88,9 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 		return &EveryDevice{Refused: []EveryRefusing{}, CheckFailed: why}
 	}
 
-	var config DeviceConfiguration
-	if json.Unmarshal(template.Config, &config) != nil {
-		return failed("the template cannot be read")
-	}
-	if unknown := unknownSettings(template.Config); unknown != "" {
-		return failed("the template " + unknown)
-	}
-	// What a send to a device with only this template would check.
-	raw, err := s.desiredFromLayers([]ConfigLayer{{Name: template.Name, Config: &config}})
-	if err != nil {
-		return failed("the template cannot be read")
-	}
-	desired, err := parseComparableDesiredConfig(string(raw))
-	if err != nil {
-		return failed("the template cannot be read")
+	desired, unreadable := s.sentFrom(template)
+	if unreadable != "" {
+		return failed(unreadable)
 	}
 	held := settingsHeld(desired)
 	if len(held) == 0 {

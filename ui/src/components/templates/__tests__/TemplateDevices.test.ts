@@ -60,6 +60,22 @@ describe('TemplateDevices', () => {
     dismissNotice()
   })
 
+  // The number in the list of templates links to this card, whose place is known after the first read.
+  it.each([['#devices', 1], ['', 0]])('with the address ending in "%s" scrolls to itself %i times', async (hash, times) => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    window.location.hash = hash
+    const wrapper = await mountList()
+
+    await wrapper.setProps({ revision: 2 })
+    await flushPromises()
+
+    expect(getTemplateFit).toHaveBeenCalledTimes(2)
+    expect(scroll).toHaveBeenCalledTimes(times)
+    window.location.hash = ''
+    wrapper.unmount()
+  })
+
   it('shows each device by name in its group, with the reason', async () => {
     const wrapper = await mountList()
 

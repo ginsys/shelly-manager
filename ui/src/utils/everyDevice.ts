@@ -1,7 +1,21 @@
 // What the template list and a template's page say of the server's answer to "does every device take
 // all the settings?" (the every_device field of a template).
-import type { EveryDevice, EveryDeviceLeftOut, EveryDeviceRefusal } from '@/api/templates'
+import type { ConfigTemplate, EveryDevice, EveryDeviceLeftOut, EveryDeviceRefusal } from '@/api/templates'
 import { placed } from '@/utils/templateFit'
+
+// The column Devices of the list. No number is not the same as no device.
+export function devicesText(count?: number): string {
+  if (count === undefined) return 'not known'
+  if (count === 0) return 'none'
+  return count === 1 ? '1 device' : `${count} devices`
+}
+
+// The column Fits of the list. A template without a setting says so before its model.
+export function fitsText(template: ConfigTemplate): string {
+  if (template.no_settings) return 'No settings yet'
+  if (template.model_name) return `Only ${template.model_name}`
+  return everyDeviceMark(template.every_device) || 'not known'
+}
 
 export function everyDeviceMark(every?: EveryDevice): string {
   if (!every) return ''

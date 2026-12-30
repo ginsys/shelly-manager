@@ -45,6 +45,7 @@
             <th>Updated</th>
             <th>Secrets</th>
             <th>Devices</th>
+            <th>Fits</th>
             <th>Actions</th>
           </tr>
         </thead>
@@ -60,13 +61,16 @@
               <span v-if="hasSecrets(template)" class="pill warning">has secrets</span>
               <span v-else class="pill">none</span>
             </td>
+            <td data-testid="devices-count">
+              <router-link v-if="template.device_count !== undefined" :to="`/templates/${template.id}#devices`" class="link">{{ devicesText(template.device_count) }}</router-link>
+              <span v-else>{{ devicesText() }}</span>
+            </td>
             <td>
               <span
-                v-if="template.every_device"
                 class="pill"
-                :class="{ warning: !template.every_device.fits }"
+                :class="{ warning: template.every_device && !template.every_device.fits }"
                 data-testid="every-device-mark"
-              >{{ everyDeviceMark(template.every_device) }}</span>
+              >{{ fitsText(template) }}</span>
             </td>
             <td>
               <div class="actions">
@@ -190,7 +194,7 @@ import ConfigEditor from '@/components/config/ConfigEditor.vue'
 import { clone, sameValue, savedSecretBaseline, templateSchemaTarget, type ConfigBody } from '@/utils/config-form'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useLateFailure, usePageError } from '@/composables/useNotice'
-import { everyDeviceMark } from '@/utils/everyDevice'
+import { devicesText, fitsText } from '@/utils/everyDevice'
 
 const store = useTemplatesStore()
 const reportLate = useLateFailure()

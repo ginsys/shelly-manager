@@ -28,6 +28,10 @@ export interface ConfigTemplate {
   // Whether every device takes all the settings. The list and the read of one template carry it,
   // for a template of no one model that holds a setting.
   every_device?: EveryDevice
+  // Only the list carries these. device_count is left out where the number cannot be known.
+  device_count?: number
+  no_settings?: boolean
+  model_name?: string
 }
 
 export interface EveryDevice {

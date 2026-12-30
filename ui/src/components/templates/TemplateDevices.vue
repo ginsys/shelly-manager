@@ -1,5 +1,5 @@
 <template>
-  <div class="card" data-testid="template-devices">
+  <div id="devices" ref="card" class="card" data-testid="template-devices">
     <h2 class="h2">Devices for this template</h2>
 
     <ul v-if="results.length > 0" class="results" role="status" data-testid="assign-results">
@@ -66,7 +66,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   assignTemplateToDevice,
   getTemplateFit,
@@ -179,7 +179,15 @@ function remove(device: TemplateFitDevice) {
   )
 }
 
-onMounted(load)
+// The browser does not find the card by its #devices, because the page shows it after its own read.
+const card = ref<HTMLElement | null>(null)
+
+onMounted(async () => {
+  await load()
+  if (window.location.hash !== '#devices') return
+  await nextTick()
+  card.value?.scrollIntoView?.()
+})
 watch(() => props.revision, load)
 </script>
 

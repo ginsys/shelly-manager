@@ -61,6 +61,11 @@ type TemplateResponse struct {
 	// where it can. The list, the read of one template and the marking carry both.
 	IsBase      bool     `json:"base_template,omitempty"`
 	BaseRefused []string `json:"base_refused,omitempty"`
+	// Only the list carries these. DeviceCount is the number of devices that use the template, left
+	// out where it cannot be known. ModelName names the model of a template of one model.
+	DeviceCount *int   `json:"device_count,omitempty"`
+	NoSettings  bool   `json:"no_settings,omitempty"`
+	ModelName   string `json:"model_name,omitempty"`
 }
 
 // applyConfig is the configuration service apply uses: only that one holds the login hooks, which
@@ -111,11 +116,28 @@ func (h *Handler) GetNewConfigTemplates(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// A count that fails leaves the list: it says of each template that the number is not known.
+	counts, err := h.ConfigService.ConfigurationSvc.TemplateUseCounts()
+	if err != nil {
+		h.logger.WithFields(map[string]any{"error": err.Error(), "component": "api"}).
+			Warn("Could not count the devices of the templates")
+	}
+
 	// Convert to response format with secret redaction
 	responses := make([]TemplateResponse, 0, len(templates))
 	for _, tmpl := range templates {
 		resp := templateToResponse(&tmpl)
 		h.describeForSetup(&resp, &tmpl, baseID)
+		if counts != nil {
+			count := counts[tmpl.ID]
+			resp.DeviceCount = &count
+		}
+		if svc := h.applyConfig(); svc != nil {
+			resp.NoSettings = svc.HoldsNoSetting(&tmpl)
+		}
+		if tmpl.Scope == configuration.ScopeDeviceType {
+			resp.ModelName = configuration.DeviceTypeName(tmpl.DeviceType)
+		}
 		responses = append(responses, resp)
 	}
 

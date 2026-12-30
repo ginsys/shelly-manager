@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -791,6 +792,29 @@ func (s *ConfigurationService) GetAffectedDevices(templateID uint) ([]uint, erro
 	}
 
 	return affected, nil
+}
+
+// TemplateUseCounts counts the devices that use each template, in one read of the devices. A list of
+// templates that cannot be read is an error, unlike in GetAffectedDevices: a count without that
+// device could be too low.
+func (s *ConfigurationService) TemplateUseCounts() (map[uint]int, error) {
+	devices, err := s.repo.GetDevices()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get devices: %w", err)
+	}
+	counts := map[uint]int{}
+	for _, device := range devices {
+		ids, err := s.parseTemplateIDs(device.TemplateIDs)
+		if err != nil {
+			// The error is not passed on: its text can quote the stored value.
+			return nil, fmt.Errorf("device %d: its list of templates cannot be read", device.ID)
+		}
+		slices.Sort(ids)
+		for _, id := range slices.Compact(ids) {
+			counts[id]++
+		}
+	}
+	return counts, nil
 }
 
 func (s *ConfigurationService) RecomputeAffectedDevices(templateID uint) (int, error) {

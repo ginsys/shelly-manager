@@ -321,11 +321,18 @@ press **Set up**, and **Change for this device** gives that one another name, te
 
 #### A base template for every new device
 
-The list of templates has a column **Devices**, and the page of a template has a card **Every device**. It says
+The list of templates has the columns **Devices** and **Fits**. **Devices** says how many devices use the template,
+and a click on it opens the page of the template at **Devices for this template**. It says **not known** in every row
+when the server cannot count them, for example because the stored list of templates of one device cannot be read; the
+server log then names that device. **Fits** says **No settings yet** for a template without a setting, and **Only**
+with the name of the model for a template made for one model. For the other templates it says **Fits every device**,
+**Does not fit every device** or **Could not be checked**.
+
+The page of a template has a card **Every device**, unless the template is made for one model. It says
 **Fits every device**, or **Does not fit every device** and one line for each setting that some device would refuse,
 with what refuses it. It also has a line for each setting that a send leaves out on some models, which does not count
-against the fit ([what a model lacks](#settings-a-device-cannot-take)). A template made for one model has neither, and a template with no setting is not marked in the
-column. A template that does not fit can still be saved and used on the devices that take it.
+against the fit ([what a model lacks](#settings-a-device-cannot-take)). A template that does not fit can still be
+saved and used on the devices that take it.
 
 A template that holds a setting name Shelly Manager does not know, as an import can bring, **Could not be checked**;
 the card names it. Such a template cannot be made the base template. One that already is keeps the mark, and its card
