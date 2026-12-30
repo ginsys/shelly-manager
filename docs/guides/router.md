@@ -72,8 +72,9 @@ saved. It saves nothing.
 
 - **The address the device has** is the one of the lease of its hardware address, else the one in the device list.
 - **A new reservation** gets that address where it lies in the range and is free, else the lowest free address of
-  the range. Free means: no reservation, no lease of another hardware address that has not run out, and not the
-  address of another device in the list. A device with a fixed address that is not in the list is not seen.
+  the range. Free means: no reservation, no lease of another hardware address that has not run out, no declined
+  lease that has not run out, and not the address of another device in the list. A device with a fixed address that
+  is not in the list is not seen.
 - **An existing reservation** keeps its own address, also outside the range.
 - **The host name** is the one the device reports. A name with other signs than letters, digits, `-`, `_` and dots
   counts as not known. With no name, a new reservation has none and an existing one keeps its own.
