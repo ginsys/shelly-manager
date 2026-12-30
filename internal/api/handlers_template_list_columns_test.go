@@ -132,19 +132,23 @@ func TestTemplateList_HasNoCountWhereAListCannotBeRead(t *testing.T) {
 
 	answer := listAnswer(t, handler)
 
+	assert.Contains(t, string(answer), `"name":"empty plugs"`)
 	assert.NotContains(t, string(answer), "device_count")
+	assert.NotContains(t, string(answer), "424242")
 	logged, err := os.ReadFile(logFile)
 	require.NoError(t, err)
 	assert.Contains(t, string(logged), "device 2:")
 	assert.NotContains(t, string(logged), "424242")
 }
 
-// A send writes no empty password, so a template that holds nothing else has no setting yet.
+// A send writes no empty password, so a template that holds nothing else has no setting yet. It does
+// write an empty network name.
 func TestTemplateList_AnEmptyPasswordIsNoSetting(t *testing.T) {
 	handler := setupColumnHandler(t)
 	for _, body := range []string{
 		`{"name":"blank","scope":"global","config":{"wifi":{"password":""}}}`,
 		`{"name":"blank plugs","scope":"device_type","device_type":"SHPLG-S","config":{"wifi":{"password":""}}}`,
+		`{"name":"no name","scope":"global","config":{"wifi":{"ssid":""}}}`,
 	} {
 		w := httptest.NewRecorder()
 		handler.CreateNewConfigTemplate(w,
@@ -158,14 +162,14 @@ func TestTemplateList_AnEmptyPasswordIsNoSetting(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(listAnswer(t, handler), &list))
 
-	seen := 0
+	noSettings := map[string]bool{}
 	for _, row := range list.Data.Templates {
-		if strings.HasPrefix(row.Name, "blank") {
-			seen++
-			assert.True(t, row.NoSettings, row.Name)
-		}
+		noSettings[row.Name] = row.NoSettings
 	}
-	assert.Equal(t, 2, seen)
+	assert.True(t, noSettings["blank"])
+	assert.True(t, noSettings["blank plugs"])
+	require.Contains(t, noSettings, "no name")
+	assert.False(t, noSettings["no name"])
 }
 
 func TestTemplateList_ReadsTheDevicesOnce(t *testing.T) {
