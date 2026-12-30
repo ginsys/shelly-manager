@@ -52,14 +52,16 @@ database can serve and delete it. The file is kept as it is.
   `warnings`: only that server can serve it. The web page does not show the warning. An SMA, JSON
   or YAML export without `output_path` answers `400` with the size and the limit.
 - Download an export that is not stored from the server that made it. Another server answers with
-  whatever is at the recorded path on its own disk.
+  whatever is at the recorded path on its own disk. A former GitOps export is never read from disk:
+  without a stored copy its download answers `404`.
 - MySQL and MariaDB refuse a statement above `max_allowed_packet`. Its default is 64 MiB on MySQL 8,
   16 MiB on MariaDB and 4 MiB on MySQL 5.7. Raise it to at least 34 MiB where it is lower, or an
   export above it fails.
 - After each stored export the server removes stored exports that are older than 30 days or beyond
   the newest 50: the record and the content, never a file. Records without stored content stay.
 - An export made before the database kept the content, or above the limit, is served from its file,
-  and only by the server that has it. A file that is not there answers `404`.
+  and only by the server that has it. A file that is not there answers `404`. This does not hold for a
+  former GitOps export (see above).
 - A backup (the `backup` plugin) is stored in the database only with PostgreSQL or MySQL (see
   Backup export, above). With SQLite it is a file on the server.
 
@@ -94,7 +96,7 @@ empty value stays empty, except in the SMA export, whose own wider key rule
 replaces a matching field whatever it holds. Set `"exclude_sensitive": false`
 in `config` to ask for a full export with the secrets in clear.
 
-Only the SMA import reads the marker, as "keep the stored value". The JSON,
+Only the SMA import reads the marker, as "keep the stored value". The JSON and
 YAML plugins have no import, so a file they wrote cannot be
 restored.
 
