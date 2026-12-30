@@ -274,10 +274,7 @@ func TestApplyDimmerSettings_StatusLEDIsWrittenAndPowerLEDRefused(t *testing.T) 
 
 	setDesired(t, repo, &DeviceConfiguration{LED: &LEDConfig{PowerIndication: BoolPtr(false)}})
 	dev = newDimmerDevice()
-	result, err = svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHDM-1")
-	require.ErrorIs(t, err, ErrUnsupportedSettings)
-	assert.Nil(t, result)
-	assert.Contains(t, err.Error(), "led", "the section that came back empty is named")
+	assertLeftOut(t, svc, dev, "SHDM-1")
 	assert.Equal(t, 0, dev.setCalls)
 }
 
@@ -304,24 +301,20 @@ func TestApplyDimmerSettings_FieldsWithoutAParameterAreRefused(t *testing.T) {
 	}
 }
 
-// A model that is not a Dimmer has no such keys: a desired dimming section is refused there, and
+// A model that is not a Dimmer has no such keys: a desired dimming section is left out there, and
 // the plugs keep both of their LED keys.
 func TestApplyDimmerSettings_OtherModelsKeepTheirResults(t *testing.T) {
 	svc, repo := newServiceWithDesiredName(t, "plug")
 	setDesired(t, repo, dimmingConfig(DimmingConfig{FadeRate: IntPtr(3)}))
 	dev := newFakeGen1Device()
 
-	result, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHPLG-S")
-
-	require.ErrorIs(t, err, ErrUnsupportedSettings)
-	assert.Nil(t, result)
-	assert.Contains(t, err.Error(), "dimming", "the section the model does not have is named")
+	assertLeftOut(t, svc, dev, "SHPLG-S")
 	assert.Equal(t, 0, dev.setCalls)
 
 	setDesired(t, repo, &DeviceConfiguration{LED: &LEDConfig{PowerIndication: BoolPtr(false), NetworkIndication: BoolPtr(false)}})
 	dev = newFakeGen1Device()
 	dev.settings["led_power_disable"], dev.settings["led_status_disable"] = false, false
-	result, err = svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHPLG-S")
+	result, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHPLG-S")
 	require.NoError(t, err)
 	assert.True(t, result.ConfigApplied, "verify: %+v", result.VerifyResult)
 	require.Len(t, dev.posted, 1)

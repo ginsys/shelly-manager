@@ -95,6 +95,24 @@ func TestGetDeviceDifferences_GivesTheLinesAndASchemaForTheirNames(t *testing.T)
 	assert.Zero(t, hits.Load(), "the answer contacted a device")
 }
 
+// ginsys/shelly-manager#1190: the answer names what a send leaves out for the model of a device.
+func TestGetDeviceDifferences_NamesWhatTheModelDoesNotHave(t *testing.T) {
+	db, cleanup := testutil.TestDatabase(t)
+	defer cleanup()
+	handler := exportHandler(t, db)
+	device := readDevice(t, db, "192.0.2.10", "02:00:00:00:00:10", "another-name")
+	require.NoError(t, db.GetDB().Exec(
+		"UPDATE devices SET type = ?, settings = ?, config_applied = ?, desired_config = ? WHERE id = ?",
+		"SHSW-1", `{"model":"SHSW-1","gen":1}`, false,
+		`{"led":{"power_indication":false},"system":{"device":{"name":"bulk-name"}}}`, device.ID).Error)
+
+	got, raw := allDifferences(t, handler)
+
+	require.Len(t, got.Data.Devices, 1, raw)
+	assert.Equal(t, 1, got.Data.Devices[0].Differs)
+	assert.Contains(t, raw, `"not_sent":{"model":["LED Indicator"]}`)
+}
+
 // No password or key is compared, so beside a setting that differs the answer has no line and no
 // value of one, saved or read.
 func TestGetDeviceDifferences_HoldsNoValueOfASecret(t *testing.T) {

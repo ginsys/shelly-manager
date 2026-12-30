@@ -308,6 +308,7 @@ export function deviceText(row: TableRow, unread = false): string {
   if (row.line?.secret && row.line.device != null) return secretText(row.line.device)
   if (row.line?.why === 'not_on_device') return 'Not on the device'
   if (row.line?.why === 'not_in_reading') return 'Not in the reading'
+  if (row.line?.why === 'not_on_model') return 'Not on this model'
   if (isNotSent(row)) return 'Not on this device'
   if (unread) return 'Not read yet'
   return valueText(row.line?.device)
@@ -355,8 +356,9 @@ export function goesAlong(schema: ConfigSchema | null, comparison: KeptCompariso
 
 export const isSetHere = (row: TableRow): boolean => row.line !== undefined && row.line.state !== 'not_set'
 
-// Set here and left out of a send: the device does not report it.
-export const isNotSent = (row: TableRow): boolean => row.line?.why === 'not_reported'
+// Set here and left out of a send: the device does not report it, or its model does not have it.
+export const isNotSent = (row: TableRow): boolean =>
+  row.line?.why === 'not_reported' || row.line?.why === 'not_on_model'
 
 // A list of action addresses is secret too and no password. `why` does not tell the two apart where
 // nothing was compared, so the path does.

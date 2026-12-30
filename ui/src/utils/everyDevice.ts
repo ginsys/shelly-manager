@@ -1,6 +1,6 @@
 // What the template list and a template's page say of the server's answer to "does every device take
 // all the settings?" (the every_device field of a template).
-import type { EveryDevice, EveryDeviceRefusal } from '@/api/templates'
+import type { EveryDevice, EveryDeviceLeftOut, EveryDeviceRefusal } from '@/api/templates'
 import { placed } from '@/utils/templateFit'
 
 export function everyDeviceMark(every?: EveryDevice): string {
@@ -17,6 +17,9 @@ const SHARED = {
 // "a", "a and b", "a, b and c".
 const listed = (parts: string[]) =>
   parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+
+export const everyDeviceLeftOutLine = (left: EveryDeviceLeftOut): string =>
+  `${placed(left.name)}: not on ${listed(left.models)}; a send leaves it out there.`
 
 export function everyDeviceLine(refusal: EveryDeviceRefusal): string {
   const who = refusal.all_first_gen ? ['every first generation device'] : [...(refusal.models ?? [])]

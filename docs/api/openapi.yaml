@@ -97,6 +97,20 @@ components:
         check_failed:
           type: string
           description: Why the check did not run
+        left_out:
+          type: array
+          description: >-
+            Settings that a send leaves out on the first generation models that do not have them.
+            They do not count against fits. Left out where there is none.
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              models:
+                type: array
+                items:
+                  type: string
 
     EveryDeviceRefusal:
       type: object
@@ -158,6 +172,13 @@ components:
             of those a send may leave out on older firmware (the API overview lists them), without
             those that the model lacks or apply refuses. A send leaves out what the device still
             lacks. No refusal. First generation only
+        not_on_model:
+          type: array
+          items:
+            type: string
+          description: >-
+            Names of the settings of the device with the template that its model does not have. A
+            send leaves them out. No refusal. First generation only
         check_failed:
           type: string
           description: "Why the check did not run: a stored record cannot be read, or the check itself failed"
@@ -550,8 +571,8 @@ components:
               not_sent:
                 type: object
                 description: >-
-                  Gen1 settings left out because the device does not report them. Absent where
-                  nothing was left out.
+                  Gen1 settings left out: settings that the device does not report, model that its
+                  model does not have. Absent where nothing was left out.
                 properties:
                   settings:
                     type: array
@@ -559,6 +580,10 @@ components:
                       type: string
                   firmware:
                     type: string
+                  model:
+                    type: array
+                    items:
+                      type: string
               requires_reboot:
                 type: boolean
 
@@ -2036,6 +2061,12 @@ paths:
                                     of the MQTT server address is masked here.
                                   items:
                                     type: object
+                                not_sent:
+                                  type: object
+                                  description: >-
+                                    Present where a send would leave settings out: settings (with
+                                    firmware) that the device does not report, model that its model
+                                    does not have. These are not counted in differs.
                                 schema:
                                   type: string
                                   description: The key of this device's schema in schemas.
@@ -2884,8 +2915,8 @@ paths:
             not_checked or not_read), set, device, source, item (the number of a channel or
             action in a list), name (of an action), secret and why (not_on_device,
             not_in_reading or not_reported). A secret line never holds set or device. Where a send
-            would leave settings out, comparison also holds not_sent (settings and firmware); their
-            lines have why not_reported and are not counted in differs.
+            would leave settings out, comparison also holds not_sent (settings and firmware, or
+            model); their lines have why not_reported or not_on_model and are not counted in differs.
           content:
             application/json:
               schema:
@@ -3164,7 +3195,8 @@ paths:
         out of range and the recovery reboot on a Shelly i3 return 422 and write nothing. A Gen1
         setting the device does not report (eco mode, discoverable, the LEDs, CoIoT, the SNTP
         server, the MQTT clean_session, keep_alive and update_period, roaming and the recovery
-        reboot) is not sent and not compared; the rest is sent and not_sent names it. Where the
+        reboot) is not sent and not compared; the rest is sent and not_sent names it. So is a
+        setting of a part that the device's Gen1 model does not have (not_sent.model). Where the
         reading holds no settings at all, roaming and the recovery reboot are refused. Applies
         to one device are serialized, from the snapshot to the flag update and the pending-reboot
         record, inside one server process and, on PostgreSQL and MySQL, across manager replicas
@@ -3193,7 +3225,7 @@ paths:
             line and on Gen1 so do MQTT and CoIoT, and one for each setting that reads back
             different, with the setting's name, no secret value), warnings and, on Gen1 where
             settings were left out, not_sent (settings, their names; firmware, where the reading
-            names one). unconfirmed is true when a Wi-Fi write changed the station network and
+            names one; model, the names of those the model does not have). unconfirmed is true when a Wi-Fi write changed the station network and
             the device stopped answering (Gen1, Gen2 and Gen3); it is neither a success nor a failure, and the device
             stays pending. requires_reboot is also true when an earlier apply wrote a setting that
             needs a reboot and failed before the device rebooted; it stays owed until a later

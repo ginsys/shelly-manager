@@ -72,8 +72,9 @@
             {{ everyDeviceMark(template.every_device) }}: {{ template.every_device.check_failed }}.
           </p>
           <p v-else>{{ everyDeviceMark(template.every_device) }}.</p>
-          <ul v-if="template.every_device.refused.length > 0">
+          <ul v-if="template.every_device.refused.length > 0 || template.every_device.left_out?.length">
             <li v-for="refusal in template.every_device.refused" :key="refusal.path">{{ everyDeviceLine(refusal) }}</li>
+            <li v-for="left in template.every_device.left_out" :key="left.name" data-testid="left-out">{{ everyDeviceLeftOutLine(left) }}</li>
           </ul>
         </template>
         <p v-if="baseState" data-testid="base-state">{{ baseState }}</p>
@@ -85,7 +86,7 @@
         <p v-if="moved" data-testid="base-moved">{{ moved }}</p>
         <p class="hint" data-testid="base-note">
           Searches, checks and reads of a device try the login of the base template. A session that sets up new devices
-          chooses this template first, and sends them only its Wi-Fi so far.
+          chooses this template first: it gives them its Wi-Fi, and the rest of its settings once they joined.
         </p>
         <button v-if="template.base_template" class="btn" data-testid="stop-base" :disabled="busy" @click="stopBase">
           Stop using as base template
@@ -162,7 +163,7 @@ import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import TemplateDevices from '@/components/templates/TemplateDevices.vue'
 import { usePageError, useLateFailure } from '@/composables/useNotice'
 import { clone, sameValue, savedSecretBaseline, templateSchemaTarget, type ConfigBody } from '@/utils/config-form'
-import { everyDeviceLine, everyDeviceMark } from '@/utils/everyDevice'
+import { everyDeviceLeftOutLine, everyDeviceLine, everyDeviceMark } from '@/utils/everyDevice'
 
 const route = useRoute()
 const router = useRouter()

@@ -123,36 +123,55 @@ func TestApplyWhiteBulbLight_ReadBackMismatchFails(t *testing.T) {
 	}
 }
 
-// The pages list no mode parameter and no effect, so neither is written, and a mode word is refused
-// like any other on a model with no mode.
-func TestApplyWhiteBulb_ModeAndEffectAreRefusedBeforeAnyWrite(t *testing.T) {
-	cases := map[string]struct {
-		config *DeviceConfiguration
-		path   string
-	}{
-		"effect":            {bulbLights(SingleLightConfig{Effect: IntPtr(1)}), "light.lights[0].effect"},
-		"mode color":        {withBulbMode(bulbLights(SingleLightConfig{DefaultState: StringPtr("on")}), "color"), "system.device.mode"},
-		"mode white (same)": {withBulbMode(bulbLights(SingleLightConfig{DefaultState: StringPtr("on")}), "white"), "system.device.mode"},
+// The pages list no mode parameter and no effect, so neither is written: both are left out, as on
+// any model that lacks what another has.
+func TestApplyWhiteBulb_ModeAndEffectAreLeftOut(t *testing.T) {
+	cases := map[string]*DeviceConfiguration{
+		"effect":            bulbLights(SingleLightConfig{Effect: IntPtr(1)}),
+		"mode color":        withBulbMode(bulbLights(SingleLightConfig{DefaultState: StringPtr("on")}), "color"),
+		"mode white (same)": withBulbMode(bulbLights(SingleLightConfig{DefaultState: StringPtr("on")}), "white"),
 	}
 	for _, model := range whiteBulbModels {
-		for name, tc := range cases {
+		for name, config := range cases {
 			t.Run(model+"/"+name, func(t *testing.T) {
 				svc, repo := newServiceWithDesiredName(t, "lamp")
-				setDesired(t, repo, tc.config)
+				setDesired(t, repo, config)
 				dev := newWhiteBulb()
 
-				_, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, model)
+				assertLeftOut(t, svc, dev, model)
+				for _, write := range dev.lightWrites {
+					assert.NotContains(t, write.form, "effect")
+					assert.NotContains(t, write.form, "mode")
+				}
+			})
+		}
+	}
+}
 
-				require.ErrorIs(t, err, ErrUnsupportedSettings)
-				assert.Contains(t, err.Error(), tc.path)
+// A key that the Duo and Vintage pages do not list, and another light has, is left out.
+func TestApplyWhiteBulbLight_LeavesOutKeysItDoesNotHave(t *testing.T) {
+	cases := map[string]SingleLightConfig{
+		"transition":   {Transition: IntPtr(500)},
+		"btn_reverse":  {ButtonReverse: BoolPtr(true)},
+		"btn_type":     {ButtonType: StringPtr("toggle")},
+		"btn_debounce": {ButtonDebounce: IntPtr(80)},
+		"swap_inputs":  {SwapInputs: BoolPtr(true)},
+	}
+	for _, model := range whiteBulbModels {
+		for name, light := range cases {
+			t.Run(model+"/"+name, func(t *testing.T) {
+				svc, repo := newServiceWithDesiredName(t, "lamp")
+				setDesired(t, repo, bulbLights(light))
+				dev := newWhiteBulb()
+
+				assertLeftOut(t, svc, dev, model)
 				dev.nothingWritten(t)
 			})
 		}
 	}
 }
 
-// The keys the pages do not list, a second channel, a bad state, a negative timer and a bad rule are
-// refused before any write.
+// A second channel, a bad state, a negative timer and a bad rule are refused before any write.
 func TestApplyWhiteBulbLight_RefusesValuesTheDeviceDoesNotTake(t *testing.T) {
 	badRules := []string{"0800-0123456-on,2200-0123456-off"}
 	cases := map[string]struct {
@@ -164,11 +183,6 @@ func TestApplyWhiteBulbLight_RefusesValuesTheDeviceDoesNotTake(t *testing.T) {
 		"negative auto_off":    {[]SingleLightConfig{{AutoOff: IntPtr(-1)}}, "light.lights[0].auto_off"},
 		"a rule with a comma":  {[]SingleLightConfig{{ScheduleRules: &badRules}}, "light.lights[0].schedule_rules"},
 		"a second channel":     {[]SingleLightConfig{{}, {Name: StringPtr("two")}}, "light.lights[1]"},
-		"transition":           {[]SingleLightConfig{{Transition: IntPtr(500)}}, "light.lights[0].transition"},
-		"btn_reverse":          {[]SingleLightConfig{{ButtonReverse: BoolPtr(true)}}, "light.lights[0].btn_reverse"},
-		"btn_type":             {[]SingleLightConfig{{ButtonType: StringPtr("toggle")}}, "light.lights[0].btn_type"},
-		"btn_debounce":         {[]SingleLightConfig{{ButtonDebounce: IntPtr(80)}}, "light.lights[0].btn_debounce"},
-		"swap_inputs":          {[]SingleLightConfig{{SwapInputs: BoolPtr(true)}}, "light.lights[0].swap_inputs"},
 	}
 	for _, model := range whiteBulbModels {
 		for name, tc := range cases {
@@ -260,8 +274,7 @@ func TestApplyWhiteBulbNightMode_OutOfRangeIsRefusedBeforeAnyWrite(t *testing.T)
 }
 
 // The Duo and Vintage pages have no warm-up and the flat parameters of a Dimmer (fade_rate and the
-// rest, but not transition, which they list) are not theirs: the round trip refuses them before any
-// write, as it does on the Bulb.
+// rest, but not transition, which they list) are not theirs: they are left out.
 func TestApplyWhiteBulbDimming_OnlyTheNightObjectIsTaken(t *testing.T) {
 	cases := map[string]DimmingConfig{
 		"fade_rate":        {FadeRate: IntPtr(3)},
@@ -276,27 +289,25 @@ func TestApplyWhiteBulbDimming_OnlyTheNightObjectIsTaken(t *testing.T) {
 				setDesired(t, repo, whiteBulbNight(dimming))
 				dev := newWhiteBulb()
 
-				_, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, model)
-
-				require.ErrorIs(t, err, ErrUnsupportedSettings)
-				dev.nothingWritten(t)
+				assertLeftOut(t, svc, dev, model)
+				assert.Empty(t, dev.lightWrites)
+				if name != "night and a flat" {
+					dev.nothingWritten(t)
+				}
 			})
 		}
 	}
 }
 
-// Night mode belongs to the Dimmer, Duo and Vintage: every other model refuses it before any write.
-func TestApplyNightMode_OnOtherModelsIsRefused(t *testing.T) {
+// Night mode belongs to the Dimmer, Duo and Vintage: every other model leaves it out.
+func TestApplyNightMode_OnOtherModelsIsLeftOut(t *testing.T) {
 	for _, model := range []string{"SHBLB-1", "SHRGBW2", "SHSW-1"} {
 		t.Run(model, func(t *testing.T) {
 			svc, repo := newServiceWithDesiredName(t, "lamp")
 			setDesired(t, repo, whiteBulbNight(DimmingConfig{NightModeEnabled: BoolPtr(true)}))
 			dev := newWhiteBulb()
 
-			_, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, model)
-
-			require.ErrorIs(t, err, ErrUnsupportedSettings)
-			assert.Contains(t, err.Error(), "dimming")
+			assertLeftOut(t, svc, dev, model)
 			dev.nothingWritten(t)
 		})
 	}

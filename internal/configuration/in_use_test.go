@@ -223,9 +223,10 @@ func TestFitTemplate_OlderFirmwareIsANoteAndNoRefusal(t *testing.T) {
 	assert.Empty(t, fit(eco, ScopeGlobal, "", firstGen("", "SHPLG-S", madeUpReading(t))).OlderFirmware)
 	assert.Empty(t, fit(eco, ScopeGlobal, "", firstGen("", "SHPLG-S", nil)).OlderFirmware)
 
-	// A Shelly 1 has no such light: that is a refusal, and "a send leaves it out" would be false.
+	// A Shelly 1 has no such light: that is the model, so the note does not speak of its firmware.
 	relay := fit(light, ScopeGlobal, "", firstGen("", "SHSW-1", older))
-	assert.NotEmpty(t, relay.Blocked)
+	assert.Empty(t, relay.Blocked)
+	assert.Equal(t, []string{"LED Indicator"}, relay.NotOnModel)
 	assert.Empty(t, relay.OlderFirmware)
 
 	other := fit(eco, ScopeDeviceType, "SHSW-25", firstGen("", "SHPLG-S", older))

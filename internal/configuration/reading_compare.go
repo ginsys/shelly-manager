@@ -29,6 +29,7 @@ const (
 	WhyNotInReading = "not_in_reading" // a read of the device does not ask for this setting
 	WhyNotOnDevice  = "not_on_device"  // the device has no such channel or section
 	WhyNotReported  = "not_reported"   // the device's firmware lacks it, so a send leaves it out
+	WhyNotOnModel   = "not_on_model"   // the device's model lacks it, so a send leaves it out
 )
 
 // KeptComparison is the desired configuration of a device against its last reading.
@@ -118,7 +119,17 @@ func (s *Service) CompareKeptReading(deviceID uint) (*KeptComparison, error) {
 		if answer.Reason != "" {
 			state = LineNotChecked
 		}
-		answer.listSet(desired, state, sources)
+		// The strict parse refused what reasonDesired lists, so that stays whole.
+		had := desired
+		if answer.Reason != reasonDesired {
+			var lacked []string
+			had, lacked = withoutModelLacks(desired, DeviceModel(device.Settings, device.Type))
+			if len(lacked) > 0 {
+				answer.NotSent = &NotSent{Model: lacked}
+			}
+		}
+		answer.listSet(had, state, sources)
+		answer.listLacked(desired, had, sources)
 	}
 	return answer, nil
 }
@@ -228,8 +239,13 @@ func (s *Service) compareListed(devices []ListedDevice) (map[uint]*KeptCompariso
 		}
 		answer := &KeptComparison{ReadAt: row.LastSynced}
 		s.compareStored(answer, p.device.ID, p.desired, nil, row.Config, DeviceModel(p.device.Settings, p.device.Type))
-		// Without a difference the list says "In sync", which needs one setting found equal.
-		if answer.Reason == "" && answer.Differs == 0 &&
+		// Without a difference the list says "In sync", which needs one setting found equal, or
+		// nothing saved that the model has.
+		onlyLacked := answer.NotSent != nil && len(answer.NotSent.Model) > 0 &&
+			!slices.ContainsFunc(answer.Lines, func(line ComparisonLine) bool {
+				return line.State != LineNotSet && line.Why != WhyNotOnModel
+			})
+		if answer.Reason == "" && answer.Differs == 0 && !onlyLacked &&
 			!slices.ContainsFunc(answer.Lines, func(line ComparisonLine) bool { return line.State == LineSame }) {
 			answer.Reason = reasonNothingCompared
 		}
@@ -344,11 +360,19 @@ func (s *Service) compareReading(answer *KeptComparison, desired *DeviceConfigur
 		imported.Auth = gen2LoginAsRead(*document.DeviceInfo.AuthEnabled)
 	}
 
+	// What the model does not have is neither compared nor listed.
+	var lacked []string
+	whole := desired
+	if _, gen1 := converter.(*Gen1Converter); gen1 {
+		desired, lacked = withoutModelLacks(desired, deviceType)
+	}
+
 	// A read does not ask a device for its actions, so they are listed and not compared.
 	compared := *comparableSettings(desired)
 	compared.Actions = nil
 	imported.Actions = nil
 	result, notSent := NewConfigVerifier(converter, s.logger).compareRead(&compared, imported, raw, deviceType, nil)
+	notSent.Model = lacked
 	answer.NotSent = notSent.Named()
 
 	listed, onDevice := map[string]bool{}, map[string]int{}
@@ -397,7 +421,31 @@ func (s *Service) compareReading(answer *KeptComparison, desired *DeviceConfigur
 		}
 		answer.add(line)
 	}
+	answer.listLacked(whole, desired, sources)
 	return result, nil
+}
+
+// listLacked lists what is set here and the model lacks: the values of whole that kept, the same
+// settings without them, does not hold. Such a line replaces one that only says what the device has.
+func (c *KeptComparison) listLacked(whole, kept *DeviceConfiguration, sources map[string]string) {
+	all, has := &KeptComparison{}, &KeptComparison{}
+	all.listSet(whole, LineNotChecked, sources)
+	has.listSet(kept, LineNotChecked, sources)
+	path := func(p string) func(ComparisonLine) bool {
+		return func(line ComparisonLine) bool { return line.Path == p }
+	}
+	for _, line := range all.Lines {
+		if slices.ContainsFunc(has.Lines, path(line.Path)) {
+			continue
+		}
+		line.Why = WhyNotOnModel
+		if at := slices.IndexFunc(c.Lines, path(line.Path)); at >= 0 {
+			line.Device = c.Lines[at].Device
+			c.Lines[at] = line
+			continue
+		}
+		c.add(line)
+	}
 }
 
 // underAbsent reports whether path lies in a channel or section that the device does not have.

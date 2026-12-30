@@ -337,6 +337,29 @@ func TestSessionJoin_ASettingTheDeviceDoesNotHaveIsNotConfigured(t *testing.T) {
 	}
 }
 
+// ginsys/shelly-manager#1190: what the model of the device does not have is left out and said, and
+// the device reads as configured.
+func TestSessionJoin_WhatTheModelDoesNotHaveIsSaidAndTheDeviceIsConfigured(t *testing.T) {
+	s := newJoinServer(t, joinTemplate)
+	// A base template must fit every device to start a session, so the part that the plug lacks
+	// comes from a template of the device's own.
+	d := newJoinDevice(t)
+	listed := addStandIn(t, s.h, d.address, standInMAC, "")
+	own, err := strconv.Atoi(s.adminTemplate("own", "global", `{"roller":{"max_open_time":20}}`))
+	require.NoError(t, err)
+	require.NoError(t, s.h.applyConfig().AddTemplateToDevice(listed.ID, uint(own), -1))
+	s.answers(d)
+	id := s.joins(database.SessionDone, 0)
+
+	s.look()
+	s.look()
+
+	row := s.row(id)
+	assert.Equal(t, database.SessionConfigured, row.State, row.Reason)
+	assert.Equal(t, "not on this model: Roller/Shutter Settings", row.Reason)
+	assert.Contains(t, s.read(), "not on this model")
+}
+
 // A found device that cannot be sent to waits for its time and then ends: it is not tried for ever.
 func TestSessionJoin_AFoundDeviceThatCannotBeSentToEnds(t *testing.T) {
 	for name, c := range map[string]struct {

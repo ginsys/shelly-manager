@@ -12,16 +12,19 @@ import (
 // not report the key, so a send leaves the setting out and sends the rest, and a comparison does not
 // count it (ginsys/shelly-manager#1107).
 
-// NotSent names the settings left out because the device does not report them.
+// NotSent names the settings left out: the ones the device does not report and the ones its model
+// does not have.
 type NotSent struct {
-	Settings []string `json:"settings"`
+	Settings []string `json:"settings,omitempty"`
 	Firmware string   `json:"firmware,omitempty"`
-	paths    []string
+	// Model names what the model of the device does not have; no firmware brings it.
+	Model []string `json:"model,omitempty"`
+	paths []string
 }
 
 // Named is n for an answer, or nil when nothing was left out.
 func (n NotSent) Named() *NotSent {
-	if len(n.Settings) == 0 {
+	if len(n.Settings) == 0 && len(n.Model) == 0 {
 		return nil
 	}
 	return &n

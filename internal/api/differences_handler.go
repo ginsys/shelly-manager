@@ -19,6 +19,8 @@ type differingDevice struct {
 	Reason     string                         `json:"reason,omitempty"`
 	Differs    int                            `json:"differs"`
 	Lines      []configuration.ComparisonLine `json:"lines"`
+	// NotSent names what a send to the device leaves out.
+	NotSent *configuration.NotSent `json:"not_sent,omitempty"`
 	// Schema is the key of the settings schema of this device in the schemas of the answer.
 	Schema string `json:"schema"`
 	// Gone says, of a device of a drift run, that no record stands for it now.
@@ -54,7 +56,7 @@ func (h *Handler) GetDeviceDifferences(w http.ResponseWriter, r *http.Request) {
 		}
 		answer[i] = differingDevice{
 			ID: d.ID, Name: device.Name, Kind: d.Kind, ReadAt: d.ReadAt, BeforeSend: d.BeforeSend,
-			Reason: d.Reason, Differs: d.Differs, Lines: d.Lines, Schema: key,
+			Reason: d.Reason, Differs: d.Differs, Lines: d.Lines, NotSent: d.NotSent, Schema: key,
 		}
 	}
 	h.responseWriter().WriteSuccess(w, r, map[string]any{

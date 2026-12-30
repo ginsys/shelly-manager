@@ -92,7 +92,8 @@ func TestFitEveryDevice_AgreesWithTheSendCheck(t *testing.T) {
 
 		_, gen1 := svc.checkFor(1, true)
 		for _, info := range SupportedDeviceTypeInfos() {
-			paths, checkErr := gen1(desired, info.DeviceType)
+			had, _ := withoutModelLacks(desired, info.DeviceType)
+			paths, checkErr := gen1(had, info.DeviceType)
 			require.NoError(t, checkErr)
 			named := false
 			for _, r := range fit.Refused {
@@ -147,7 +148,7 @@ func TestFitEveryDevice_PartsOfSomeDevices(t *testing.T) {
 			fit := every(config)
 			got := refusing(t, fit, path)
 			assert.Equal(t, "some", got.SecondGen)
-			assert.NotEmpty(t, got.Models)
+			assert.True(t, len(got.Models) > 0 || len(fit.LeftOut) > 0, "a first generation model lacks it")
 			assert.False(t, fit.Fits)
 			assert.Len(t, fit.Refused, 1, "the id of an entry and an unset switch are no settings: %+v", fit.Refused)
 		})
@@ -258,6 +259,8 @@ func TestFitEveryDevice_EveryRefusalBeforeTheFirstWrite(t *testing.T) {
 		// absent is a row the card does not hold.
 		absent string
 		fits   bool
+		// leftOutOn is a model to which a send leaves a part of the template out.
+		leftOutOn string
 		// guide is what the guide says about a refusal that the card cannot know.
 		guide string
 	}{
@@ -278,9 +281,9 @@ func TestFitEveryDevice_EveryRefusalBeforeTheFirstWrite(t *testing.T) {
 		{name: "inputs of a roller", config: mode("roller", `"input":{"inputs":[{"id":0,"mode":"momentary"}]}`),
 			path: "input.inputs.0.mode", second: "some", model: "Shelly 2.5"},
 		{name: "leading edge", config: `{"dimming":{"leading_edge":true}}`,
-			path: "dimming.leading_edge", second: "every", model: "Shelly Dimmer", notModel: "Shelly Dimmer 2"},
+			path: "dimming.leading_edge", second: "every", notModel: "Shelly Dimmer 2", leftOutOn: "Shelly Dimmer"},
 		{name: "a light the device does not report", config: `{"light":{"lights":[{"id":0}]}}`,
-			path: "light", model: "Shelly 1", guide: "a part, input or light the device does not report"},
+			leftOutOn: "Shelly 1", guide: "a part, input or light the device does not report"},
 		{name: "a light with only its id", config: `{"light":{"lights":[{"id":0}]}}`,
 			path: "light.lights.0", second: "some", label: "Item 0"},
 		{name: "a light with only its id beside one with a setting", config: `{"light":{"lights":[{"id":0,"default_state":"off"},{"id":1}]}}`,
@@ -320,6 +323,13 @@ func TestFitEveryDevice_EveryRefusalBeforeTheFirstWrite(t *testing.T) {
 				for _, r := range fit.Refused {
 					assert.NotEqual(t, c.absent, r.Path)
 				}
+			}
+			if c.leftOutOn != "" {
+				var models []string
+				for _, left := range fit.LeftOut {
+					models = append(models, left.Models...)
+				}
+				assert.Contains(t, models, c.leftOutOn)
 			}
 			if c.path == "" {
 				return

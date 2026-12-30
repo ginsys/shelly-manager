@@ -288,6 +288,13 @@ update period, Wi-Fi roaming and the Wi-Fi recovery restart. Where the last read
 a template, its model has it and Apply does not refuse it, **Devices for this template** and **Add a template…** say
 so. A send leaves a setting that the device still lacks out and sends the rest.
 
+A first-generation model also does not have every part, such as a relay, a light, a roller, the LEDs or power
+metering. Where a template or a device holds a setting for a part that the model of the device lacks, a send leaves
+it out and sends the rest. The **Settings** tab, **Settings that differ**, **Devices for this template**, **Add a
+template…** and the answer of the send say **Not on this model** and name it, and it does not count as a difference. A login, Wi-Fi, MQTT, a device name and an action
+are never left out. A value that Apply refuses for a part that the model has, or for a channel that the device does
+not have, is still refused. A second-generation device is not treated this way.
+
 #### Settings no device can take
 
 The form of a template for all devices or for a group shows a setting when at least one of your devices can take it,
@@ -313,7 +320,8 @@ press **Set up**, and **Change for this device** gives that one another name, te
 
 The list of templates has a column **Devices**, and the page of a template has a card **Every device**. It says
 **Fits every device**, or **Does not fit every device** and one line for each setting that some device would refuse,
-with what refuses it. A template made for one model has neither, and a template with no setting is not marked in the
+with what refuses it. It also has a line for each setting that a send leaves out on some models, which does not count
+against the fit ([what a model lacks](#settings-a-device-cannot-take)). A template made for one model has neither, and a template with no setting is not marked in the
 column. A template that does not fit can still be saved and used on the devices that take it.
 
 A template that holds a setting name Shelly Manager does not know, as an import can bring, **Could not be checked**;
@@ -353,7 +361,7 @@ every device say neither.
 A fixed address does not fit, because two devices cannot share it. Leave out a static Wi-Fi mode without an
 address too: the card does not refuse it, because a send passes it on, and what a device then does is not known.
 The card does name a static Ethernet mode. Parts such as a relay, a cover, a light or Ethernet do not fit,
-because some devices do not have them. "Second generation" on the card includes the later generations.
+because not every second-generation device has them. "Second generation" on the card includes the later generations.
 
 The card goes by the template and the model. It cannot see the state of a device, so a send can still refuse:
 

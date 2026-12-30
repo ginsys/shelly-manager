@@ -268,7 +268,7 @@ const words: Record<SessionDeviceState, string> = {
 const stateText = (device: SessionDevice) => {
   // After the end nothing waits any more.
   if ((device.state === 'waiting' || device.state === 'asking') && !running.value) return 'Not set up'
-  return device.reason && ['asking', 'failed', 'not_known', 'partly'].includes(device.state)
+  return device.reason && ['asking', 'configured', 'failed', 'not_known', 'partly'].includes(device.state)
     ? `${words[device.state]}: ${device.reason}`
     : words[device.state]
 }

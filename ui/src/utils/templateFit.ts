@@ -44,6 +44,10 @@ export function fitNotes(fit: TemplateFit, deviceType?: string): string[] {
       : ''
     notes.push(`This device cannot take with this template: ${brought.join(', ')}.${from}`)
   }
+  const lacked = fit.not_on_model ?? []
+  if (lacked.length > 0) {
+    notes.push(`Not on this model: ${lacked.join(', ')}. A send leaves ${lacked.length > 1 ? 'them' : 'it'} out.`)
+  }
   const older = fit.older_firmware ?? []
   if (older.length > 0) {
     notes.push(`Its firmware does not have: ${older.join(', ')}. A send leaves ${older.length > 1 ? 'them' : 'it'} out.`)

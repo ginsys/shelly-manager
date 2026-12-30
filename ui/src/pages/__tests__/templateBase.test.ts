@@ -72,7 +72,8 @@ describe('the base template on the page of one template', () => {
     expect(button.attributes('disabled')).toBeUndefined()
     expect(wrapper.find(card + '[data-testid="base-note"]').text())
       .toBe('Searches, checks and reads of a device try the login of the base template. ' +
-        'A session that sets up new devices chooses this template first, and sends them only its Wi-Fi so far.')
+        'A session that sets up new devices chooses this template first: it gives them its Wi-Fi, ' +
+        'and the rest of its settings once they joined.')
     expect(wrapper.find(card + '[data-testid="base-refused"]').exists()).toBe(false)
 
     vi.mocked(getTemplate).mockResolvedValue(template(1, { base_template: true }))

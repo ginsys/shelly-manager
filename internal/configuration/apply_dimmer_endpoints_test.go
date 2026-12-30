@@ -221,7 +221,8 @@ func TestApplyDimmerNightMode_ADeviceThatKeepsTheOldValueFailsAtItsPath(t *testi
 	assert.Equal(t, 1, result.FailedCount)
 }
 
-// Only a Dimmer takes the two endpoints: another model is refused before any write.
+// Only a Dimmer takes the two endpoints: another model leaves the section out, and an unknown model
+// is refused before any write.
 func TestApplyDimmerNightMode_IsForTheDimmerOnly(t *testing.T) {
 	for _, model := range []string{"SHPLG-S", "SHSW-1", "SHRGBW2", "SHUNKNOWN-9"} {
 		t.Run(model, func(t *testing.T) {
@@ -229,10 +230,12 @@ func TestApplyDimmerNightMode_IsForTheDimmerOnly(t *testing.T) {
 			setDesired(t, repo, dimmingConfig(DimmingConfig{NightModeBrightness: IntPtr(20), WarmupEnabled: BoolPtr(true)}))
 			dev := newNightDimmer()
 
-			result, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, model)
-
-			require.ErrorIs(t, err, ErrUnsupportedSettings)
-			assert.Nil(t, result)
+			if model == "SHUNKNOWN-9" {
+				_, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, model)
+				require.ErrorIs(t, err, ErrUnsupportedSettings)
+			} else {
+				assertLeftOut(t, svc, dev, model)
+			}
 			assert.Equal(t, 0, dev.setCalls)
 			assert.Empty(t, dev.nightPosts)
 			assert.Empty(t, dev.warmPosts)

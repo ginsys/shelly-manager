@@ -54,7 +54,7 @@ func TestFitTemplate_OtherModelIsBlocked(t *testing.T) {
 	assert.False(t, fit.Assigned)
 }
 
-func TestFitTemplate_GlobalTemplateNamesTheSettingTheModelLacks(t *testing.T) {
+func TestFitTemplate_GlobalTemplateNamesWhatTheModelLacks(t *testing.T) {
 	svc, repo := fitService(ServiceDevice{})
 	template := fitTemplate(t, repo, "rollers", ScopeGlobal, "", `{"roller":{"max_open_time":20}}`)
 
@@ -64,9 +64,10 @@ func TestFitTemplate_GlobalTemplateNamesTheSettingTheModelLacks(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Empty(t, roller.Blocked)
-	require.NotEmpty(t, plain.Blocked)
-	assert.True(t, strings.HasPrefix(plain.Blocked[0].Path, "roller"), plain.Blocked[0].Path)
-	assert.NotEqual(t, plain.Blocked[0].Path, plain.Blocked[0].Name, "a setting of ours has a form name")
+	assert.Empty(t, roller.NotOnModel)
+	assert.Empty(t, plain.Blocked)
+	require.Len(t, plain.NotOnModel, 1)
+	assert.NotContains(t, plain.NotOnModel[0], "max_open_time", "a setting of ours has a form name")
 }
 
 func TestFitTemplate_AssignedDeviceIsReported(t *testing.T) {
@@ -117,7 +118,7 @@ func TestFitTemplate_AssignedTemplateOfAnotherModelIsChecked(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, fit.OtherModel)
-	assert.NotEmpty(t, fit.Blocked)
+	assert.NotEmpty(t, fit.NotOnModel)
 }
 
 func TestFitTemplate_AlreadyRefusedIsNotBlamedOnTheTemplate(t *testing.T) {
@@ -196,9 +197,10 @@ func TestFitTemplate_MarksASettingTheTemplateDoesNotHold(t *testing.T) {
 // A setting in a list is named with its number; the entry's id is not a setting.
 func TestFitTemplate_NamesTheSettingsOfAListEntry(t *testing.T) {
 	svc, repo := fitService(ServiceDevice{})
-	template := fitTemplate(t, repo, "channels", ScopeGlobal, "", `{"relay":{"relays":[{"id":0,"name":"made-up-channel"}]}}`)
+	template := fitTemplate(t, repo, "channels", ScopeGlobal, "",
+		`{"relay":{"relays":[{"id":0,"name":"made-up-channel","default_state":"restore_last"}]}}`)
 
-	fit, err := svc.FitTemplate(template, FitDevice{ID: 1, Model: "SHDM-2", Generation: 1})
+	fit, err := svc.FitTemplate(template, FitDevice{ID: 1, Model: "SHSW-1", Generation: 1})
 	require.NoError(t, err)
 	require.NotEmpty(t, fit.Blocked)
 	raw, err := json.Marshal(fit.Blocked)
@@ -452,7 +454,8 @@ func TestFitTemplate_AgreesWithApply(t *testing.T) {
 				}
 				require.ErrorIs(t, applyErr, ErrUnsupportedSettings)
 				sort.Strings(reported)
-				assert.Equal(t, ErrUnsupportedSettings.Error()+": "+strings.Join(reported, ", "), applyErr.Error())
+				refusal, _, _ := strings.Cut(applyErr.Error(), "; not on this model: ")
+				assert.Equal(t, ErrUnsupportedSettings.Error()+": "+strings.Join(reported, ", "), refusal)
 			})
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -305,17 +306,20 @@ func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSes
 		h.logJoin(row.ID, err, "Could not send the settings to a new device")
 	}
 	entry := bulkApplyOutcome(bulkApplyEntry{DeviceID: device}, result, err)
-	// Named whether or not the rest arrived.
-	lacks := ""
-	if entry.NotSent != nil {
+	// Named whether or not the rest arrived. What the firmware lacks leaves the device partly
+	// configured; what its model does not have is only said.
+	lacks, model := "", ""
+	if entry.NotSent != nil && len(entry.NotSent.Settings) > 0 {
 		lacks = "the device does not have these settings: " + strings.Join(entry.NotSent.Settings, ", ")
 	}
+	if entry.NotSent != nil && len(entry.NotSent.Model) > 0 {
+		model = "not on this model: " + strings.Join(entry.NotSent.Model, ", ")
+	}
+	also := func(why ...string) string {
+		return strings.Join(slices.DeleteFunc(append(why, lacks, model), func(s string) bool { return s == "" }), "; ")
+	}
 	if entry.Status != bulkApplyApplied {
-		why := append([]string{entry.Reason}, entry.Failures...)
-		if lacks != "" {
-			why = append(why, lacks)
-		}
-		return database.SessionPartly, strings.Join(why, "; ")
+		return database.SessionPartly, also(append([]string{entry.Reason}, entry.Failures...)...)
 	}
 	// The Wi-Fi password was not sent, and no device reports the one it has.
 	desired, _, err := h.applyConfig().GetDesiredConfig(device)
@@ -334,15 +338,12 @@ func (h *Handler) sendToJoined(ctx context.Context, row database.ProvisioningSes
 		if err = h.applyConfig().MarkNotApplied(device); err != nil {
 			h.logJoin(row.ID, err, "Could not mark a new device as not applied")
 		}
-		if lacks != "" {
-			reason += "; " + lacks
-		}
-		return database.SessionPartly, reason
+		return database.SessionPartly, also(reason)
 	}
 	if lacks != "" {
-		return database.SessionPartly, lacks
+		return database.SessionPartly, also()
 	}
-	return database.SessionConfigured, ""
+	return database.SessionConfigured, also()
 }
 
 // LookForSessionDeviceAgain handles POST /api/v1/provisioning/session/devices/{id}/look-again, for a device

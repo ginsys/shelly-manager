@@ -118,8 +118,8 @@ func TestApplyDesiredConfig_Gen1RGBW2RefusesEffectAndTransitionOutOfRange(t *tes
 	}
 }
 
-// The Dimmer has none of the RGBW2's own keys: effect and name stay refused there.
-func TestApplyDesiredConfig_DimmerStillRefusesRGBW2Keys(t *testing.T) {
+// The Dimmer has none of the RGBW2's own keys: effect and name are left out there.
+func TestApplyDesiredConfig_DimmerLeavesOutRGBW2Keys(t *testing.T) {
 	for name, light := range map[string]SingleLightConfig{
 		"effect": {Effect: IntPtr(1)},
 		"name":   {Name: StringPtr("x")},
@@ -129,10 +129,9 @@ func TestApplyDesiredConfig_DimmerStillRefusesRGBW2Keys(t *testing.T) {
 			setDesired(t, repo, rgbw2Lights(light))
 			dev := newDimmerDevice()
 
-			_, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHDM-1")
-
-			require.ErrorIs(t, err, ErrUnsupportedSettings)
+			assertLeftOut(t, svc, dev, "SHDM-1")
 			assert.Equal(t, 0, dev.setCalls)
+			assert.Empty(t, dev.lightWrites)
 		})
 	}
 }

@@ -53,6 +53,9 @@ type TemplateFit struct {
 	// OlderFirmware names the template's settings that the device's firmware does not have. A send
 	// leaves them out and sends the rest.
 	OlderFirmware []string `json:"older_firmware,omitempty"`
+	// NotOnModel names the template's settings that the device's model does not have. A send leaves
+	// them out and sends the rest.
+	NotOnModel []string `json:"not_on_model,omitempty"`
 	// CheckFailed names the stored record that kept the check from running. It holds no stored value.
 	CheckFailed string `json:"check_failed,omitempty"`
 }
@@ -141,6 +144,9 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 	// layers. paired are the lists named that way.
 	paired := map[string][]int{}
 	refused := func(config *DeviceConfiguration) ([]string, error) {
+		if device.Generation == 1 {
+			config, _ = withoutModelLacks(config, device.Model)
+		}
 		paths, checkErr := check(config, device.Model)
 		channels := listChannels(config)
 		maps.Copy(paired, channels)
@@ -208,9 +214,10 @@ func (s *ConfigurationService) FitTemplate(template *ServiceConfigTemplate, devi
 	// refuses with the template, and what the model does not have, is no such setting, and a template
 	// of another model that is not assigned gets no such note.
 	if device.Generation == 1 && (fit.Assigned || !fit.OtherModel) {
-		_, left := withoutUnreported(mine, device.Reading,
+		had, lacked := withoutModelLacks(mine, device.Model)
+		_, left := withoutUnreported(had, device.Reading,
 			unreportedExcept(slices.Concat(after, modelLacks(device.Model))))
-		fit.OlderFirmware = left.Settings
+		fit.OlderFirmware, fit.NotOnModel = left.Settings, lacked
 	}
 	return fit, nil
 }

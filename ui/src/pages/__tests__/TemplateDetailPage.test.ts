@@ -446,6 +446,20 @@ describe('TemplateDetailPage outcomes of its actions', () => {
     wrapper.unmount()
   })
 
+  // ginsys/shelly-manager#1190
+  it('says on the card of every device where a send leaves a setting out', async () => {
+    vi.mocked(getTemplate).mockResolvedValue({
+      ...stored,
+      every_device: { fits: true, refused: [], left_out: [{ name: 'LED Indicator', models: ['Shelly 1'] }] },
+    } as any)
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="left-out"]').map(li => li.text()))
+      .toEqual(['LED Indicator: not on Shelly 1; a send leaves it out there.'])
+    wrapper.unmount()
+  })
+
   it('keeps a refused save out of the app notice while its form is open', async () => {
     vi.mocked(updateTemplate).mockRejectedValue(refusal())
     const wrapper = mountPage()

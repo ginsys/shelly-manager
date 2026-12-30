@@ -13,8 +13,18 @@ import (
 type EveryDevice struct {
 	Fits    bool            `json:"fits"`
 	Refused []EveryRefusing `json:"refused"`
+	// LeftOut are the settings that some first generation models do not have. A send to one of them
+	// leaves the setting out, so it does not count against Fits.
+	LeftOut []EveryLeftOut `json:"left_out,omitempty"`
 	// CheckFailed says why the check did not run. It holds no stored value.
 	CheckFailed string `json:"check_failed,omitempty"`
+}
+
+// EveryLeftOut is one part that some models do not have: the name the forms give it, and the names
+// of those models.
+type EveryLeftOut struct {
+	Name   string   `json:"name"`
+	Models []string `json:"models"`
 }
 
 // EveryRefusing is one setting that not every device takes: its path, the name the forms give it, and why.
@@ -82,6 +92,11 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 	// under runs one generation's check and returns the settings it refuses, each once.
 	under := func(generation int, model string) ([]string, error) {
 		converter, check := s.checkFor(generation, s.loginHooks != nil)
+		desired, held := desired, held
+		if generation == 1 {
+			desired, _ = withoutModelLacks(desired, model)
+			held = settingsHeld(desired)
+		}
 		paths, checkErr := check(desired, model)
 		// A refused section stands for what apply compares of it: not a value that apply moves to
 		// the channels.
@@ -111,7 +126,12 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 	}
 
 	models := SupportedDeviceTypeInfos()
+	lacking := map[string][]string{}
 	for _, model := range models {
+		_, names := withoutModelLacks(desired, model.DeviceType)
+		for _, name := range names {
+			lacking[name] = append(lacking[name], model.Name)
+		}
 		settings, checkErr := under(1, model.DeviceType)
 		if checkErr != nil {
 			return failed("the settings check could not run")
@@ -162,6 +182,9 @@ func (s *ConfigurationService) FitEveryDevice(template *ServiceConfigTemplate) *
 	fit := &EveryDevice{Fits: len(refused) == 0, Refused: []EveryRefusing{}}
 	for _, setting := range slices.Sorted(maps.Keys(refused)) {
 		fit.Refused = append(fit.Refused, *refused[setting])
+	}
+	for _, name := range slices.Sorted(maps.Keys(lacking)) {
+		fit.LeftOut = append(fit.LeftOut, EveryLeftOut{Name: name, Models: lacking[name]})
 	}
 	return fit
 }

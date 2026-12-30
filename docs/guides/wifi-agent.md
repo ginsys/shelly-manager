@@ -199,7 +199,8 @@ Until its settings have arrived, a new device has no login, so anybody on your n
 server searches `discovery.networks` for it, so it must reach the network the device joins. Where it finds the
 device, it adds it to the device list, assigns it the session's template and sends it the settings, the login
 last. It does not send the Wi-Fi the device has just joined. A device reads **Configured** only when the settings
-were read back from it. A device that was in the list already keeps its own templates, and they win over the
+were read back from it; a setting for a part its model does not have is left out, and the reason beside
+**Configured** names it ([what a model lacks](ui-guide.md#settings-a-device-cannot-take)). A device that was in the list already keeps its own templates, and they win over the
 session's. Where you set a device up again, only the newest setup sends to it. With `discovery.automatic: false`
 the server searches for nothing: search on the Devices page within 5 minutes.
 
