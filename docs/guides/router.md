@@ -6,9 +6,12 @@ and changes nothing on the router. Set the router up, then press **Test** under 
 ## What the router needs
 
 - An API key and secret of a user on the router.
-- For that user, the right **Services: DHCP: Kea(v4)**, and no other. OPNsense has no smaller right that lets the
-  key read reservations. It also lets the key change the Kea settings and restart Kea, for every network the router
-  serves, so keep the key as safe as a password of the router.
+- For that user, two rights and no other. **Services: DHCP: Kea(v4)** lets the key read reservations; OPNsense has
+  no smaller right that does. **System: Deny config write** makes the router refuse to save a change of its
+  settings made with this key. Remove the second right for a server that is to make reservations
+  ([issue 1134](https://github.com/ginsys/shelly-manager/issues/1134)).
+- The key can still start, stop and restart Kea, for every network the router serves, so keep it as safe as a
+  password of the router.
 
 The calls are those of the API of OPNsense 26.7.11.
 
@@ -25,7 +28,7 @@ Set all seven or none. With only some of them set, the server does not start and
 
 | Setting (`router:`) | Environment variable | What it holds |
 | --- | --- | --- |
-| `url` | `SHELLY_ROUTER_URL` | `https://host` or `https://host:port`, with nothing after it |
+| `url` | `SHELLY_ROUTER_URL` | `https://host` or `https://host:port`, with no path after it (a final `/` is fine) |
 | `api_key` | `SHELLY_ROUTER_API_KEY` or `_FILE` | the API key |
 | `api_secret` | `SHELLY_ROUTER_API_SECRET` or `_FILE` | the API secret |
 | `ca_file` | `SHELLY_ROUTER_CA_FILE` | path of the PEM file, as the server sees it |
@@ -33,7 +36,8 @@ Set all seven or none. With only some of them set, the server does not start and
 | `range_start` | `SHELLY_ROUTER_RANGE_START` | first address to choose reservations from |
 | `range_end` | `SHELLY_ROUTER_RANGE_END` | last address |
 
-The range must lie in the network and outside the address pools that the router's Kea hands out.
+The range must lie in the network and outside the address pools that the router's Kea hands out. With its last
+address before its first, the server does not start.
 
 Keep the key and secret in the environment or in files, not in the settings file: see
 [secrets](../security/SECURITY_SECRETS.md). With Docker Compose, mount the certificate file into the server's

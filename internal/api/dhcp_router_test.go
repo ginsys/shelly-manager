@@ -28,7 +28,7 @@ func TestDHCPRouterTestRoute(t *testing.T) {
 	h, logs := captureHandler(t)
 	assert.Contains(t, answer(h), `"data":{"result":"not_configured"}`)
 
-	// A stand-in whose certificate the server does not trust: the client is told so, and the cause is logged.
+	// A router that is gone: the client is told so, and the cause is logged.
 	stand := httptest.NewTLSServer(nil)
 	t.Cleanup(stand.Close)
 	other := httptest.NewTLSServer(nil)

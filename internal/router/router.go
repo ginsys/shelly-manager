@@ -1,24 +1,29 @@
 // Package router reads the address reservations of an OPNsense router (Kea, DHCPv4).
 //
 // It sends GET requests only, over HTTPS, to a server whose certificate checks out against the authority of
-// the settings, and follows no redirect. There is no switch for less. No error text holds the key or the
-// secret. What the router answers is outside data: bounded in size and time.
+// the settings, and follows no redirect. There is no switch for less. What the router answers is outside
+// data: bounded in size and time, and never quoted in an error, so that no error holds an echo of the key.
+// Only what a certificate that does not check out says of itself stands in one.
 package router
 
 import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/ginsys/shelly-manager/internal/config"
@@ -59,7 +64,6 @@ type Client struct {
 	network     netip.Prefix
 	first, last netip.Addr
 	http        *http.Client
-	hide        *strings.Replacer
 	// timeout is testTimeout, but in a test of it.
 	timeout time.Duration
 }
@@ -91,6 +95,11 @@ func New(s config.RouterConfig) (*Client, error) {
 		(base.Path != "" && base.Path != "/") || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" {
 		return nil, errors.New("router.url: must be https://host or https://host:port, with nothing else")
 	}
+	if port := base.Port(); port != "" {
+		if number, portErr := strconv.ParseUint(port, 10, 16); portErr != nil || number == 0 {
+			return nil, errors.New("router.url: the port is not one of 1 to 65535")
+		}
+	}
 	c.base = base
 
 	network, err := netip.ParsePrefix(s.Network)
@@ -108,10 +117,18 @@ func New(s config.RouterConfig) (*Client, error) {
 		}
 		*end.into = addr
 	}
+	if c.last.Less(c.first) {
+		return nil, errors.New("router.range_end: before router.range_start")
+	}
 
 	pem, err := os.ReadFile(s.CAFile) // #nosec G304 -- the operator names the file
 	if err != nil {
-		return nil, fmt.Errorf("router.ca_file: %w", err)
+		// Without the path, which can be a key in the wrong place.
+		var path *fs.PathError
+		if errors.As(err, &path) {
+			err = path.Err
+		}
+		return nil, fmt.Errorf("router.ca_file: the file cannot be read: %w", err)
 	}
 	authorities := x509.NewCertPool()
 	if !authorities.AppendCertsFromPEM(pem) {
@@ -122,18 +139,22 @@ func New(s config.RouterConfig) (*Client, error) {
 		Transport: &http.Transport{
 			DialContext:     netguard.DialContext,
 			TLSClientConfig: &tls.Config{RootCAs: authorities, MinVersion: tls.VersionTLS12},
+			// Go goes on with a handshake after its request gave up, and without a limit of its own.
+			TLSHandshakeTimeout: testTimeout,
+			// Go logs what arrives on a connection it keeps, which can be an echo of the request.
+			DisableKeepAlives: true,
+			// The size limit counts what comes out of a compressed answer, not what is read of it.
+			DisableCompression: true,
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	token := base64.StdEncoding.EncodeToString([]byte(c.key + ":" + c.secret))
-	c.hide = strings.NewReplacer(token, "***", c.key, "***", c.secret, "***")
 	return c, nil
 }
 
 type subnetRow struct {
 	Subnet string `json:"subnet"`
-	// Pools holds one pool a line, each "first-last" or a network.
-	Pools string `json:"pools"`
+	// Pools is a text with one pool a line, each "first-last" or a network.
+	Pools json.RawMessage `json:"pools"`
 }
 
 // Test reads the router and says what is wrong, if anything. The error says more, for the log.
@@ -153,6 +174,7 @@ func (c *Client) Test(ctx context.Context) (Result, error) {
 		return result, err
 	}
 
+	found := false
 	for _, raw := range subnets {
 		var row subnetRow
 		// A row nobody can read is skipped, so that it does not hide the others.
@@ -163,14 +185,25 @@ func (c *Client) Test(ctx context.Context) (Result, error) {
 		if err != nil || network.Masked() != c.network {
 			continue
 		}
-		return c.checkRange(row.Pools)
+		// Every row of the set network counts: the range must be clear of the pools of each.
+		found = true
+		var pools *string
+		if json.Unmarshal(row.Pools, &pools) != nil || pools == nil {
+			return Unreadable, errors.New("the router does not say which pools the set network has")
+		}
+		if result, err := c.checkRange(*pools); err != nil {
+			return result, err
+		}
 	}
-	return NoNetwork, errors.New("no subnet of the router is the set network")
+	if !found {
+		return NoNetwork, errors.New("no subnet of the router is the set network")
+	}
+	return OK, nil
 }
 
 // checkRange says whether the set range lies in the network and outside the router's pools.
 func (c *Client) checkRange(pools string) (Result, error) {
-	if !c.network.Contains(c.first) || !c.network.Contains(c.last) || c.last.Less(c.first) {
+	if !c.network.Contains(c.first) || !c.network.Contains(c.last) {
 		return RangeOutside, errors.New("the set range does not lie within the set network")
 	}
 	for _, pool := range strings.Split(pools, "\n") {
@@ -208,22 +241,30 @@ func poolBounds(pool string) (first, last netip.Addr, ok bool) {
 	return network.Masked().Addr(), netip.AddrFrom4(end), true
 }
 
-// rows reads one of the two lists. The error of a failed read never holds what the router sent, but where
-// the transport quotes it, and there the key and the secret are struck out.
+// rows reads one of the two lists. The error of a failed read is said in words of its own: Go quotes a
+// broken answer in its error texts.
 func (c *Client) rows(ctx context.Context, path string) ([]json.RawMessage, Result, error) {
+	var answered atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotFirstResponseByte: func() { answered.Store(true) }})
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base.JoinPath(path).String(), nil)
 	if err != nil {
-		return nil, NoAnswer, errors.New(c.hide.Replace(err.Error()))
+		return nil, NoAnswer, fmt.Errorf("%s: %w", path, err)
 	}
 	req.SetBasicAuth(c.key, c.secret)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		result := NoAnswer
 		var certificate *tls.CertificateVerificationError
-		if errors.As(err, &certificate) {
-			result = Certificate
+		var dial *net.OpError
+		switch {
+		case errors.As(err, &certificate):
+			return nil, Certificate, fmt.Errorf("%s: %w", path, certificate)
+		case errors.As(err, &dial) && dial.Op == "dial":
+			return nil, NoAnswer, fmt.Errorf("%s: %w", path, dial)
+		case answered.Load():
+			return nil, Unreadable, fmt.Errorf("%s: the answer of the router cannot be read", path)
+		default:
+			return nil, NoAnswer, fmt.Errorf("%s: no answer from the router", path)
 		}
-		return nil, result, errors.New(c.hide.Replace(err.Error()))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -238,7 +279,7 @@ func (c *Client) rows(ctx context.Context, path string) ([]json.RawMessage, Resu
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil {
-		return nil, NoAnswer, errors.New(c.hide.Replace(err.Error()))
+		return nil, Unreadable, fmt.Errorf("%s: the answer of the router broke off", path)
 	}
 	var answer struct {
 		Rows []json.RawMessage `json:"rows"`

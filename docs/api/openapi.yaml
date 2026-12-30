@@ -6618,6 +6618,8 @@ paths:
                               - pool_overlap
                               - unreadable
                               - ok
+        '401':
+          description: No admin key, or a wrong one.
 
   # Admin Endpoints
   /api/v1/admin/rotate-admin-key:

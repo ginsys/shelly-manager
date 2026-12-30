@@ -1095,7 +1095,7 @@ A server can run without an admin key (`security.admin_auth: none`, see the inst
 ### Admin page: Router
 
 The Router card on the Admin page has one button, **Test**. It asks the server to read the router of its settings
-and says in one sentence what it found. It changes nothing on the router. The sentences and the settings are in the
+and says what it found. It changes nothing on the router. The answers and the settings are in the
 [router guide](router.md).
 
 ### Debug Information
