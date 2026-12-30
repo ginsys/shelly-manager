@@ -206,6 +206,10 @@ func (o *OPNSensePlugin) Export(ctx context.Context, data *sync.ExportData, conf
 
 // Preview generates a preview of what would be exported
 func (o *OPNSensePlugin) Preview(ctx context.Context, data *sync.ExportData, config sync.ExportConfig) (*sync.PreviewResult, error) {
+	if config.Format != formatFirewallAliases {
+		return nil, fmt.Errorf("unsupported export format: %s", config.Format)
+	}
+
 	deviceMappings := o.convertToDeviceMappings(data, config.Config)
 
 	var sampleData strings.Builder
