@@ -206,11 +206,47 @@ func TestDeviceWaitProviders_PostgreSQLAndMySQL(t *testing.T) {
 }
 
 // checkDeviceWaits runs what the database has a part in. Each server here has its own connection.
+// Taking the send off waits for the wait's row while a save and a Send press are stored: it must not
+// judge the device as it was when it began to wait.
+func checkPressWhileGivingUp(t *testing.T, db *database.Manager, h *Handler) {
+	id := newSleeper(t).add(t, db)
+	press(t, h, id, true)
+	require.NoError(t, db.GetDB().Exec("UPDATE devices SET config_applied = ? WHERE id = ?", true, id).Error)
+	wait, err := database.GetDeviceWait(db.GetDB(), id)
+	require.NoError(t, err)
+	now, err := h.waitNow()
+	require.NoError(t, err)
+	require.True(t, h.holdWait(wait, now))
+
+	// Another writer holds the row, as a press on a second server does.
+	other := db.GetDB().Begin()
+	require.NoError(t, other.Error)
+	t.Cleanup(func() { other.Rollback() })
+	require.NoError(t, other.Exec("UPDATE device_waits SET send = ? WHERE device_id = ?", true, id).Error)
+	gaveUp := make(chan bool, 1)
+	held := *wait
+	go func() { gaveUp <- h.giveUpSend(&held, h.waitOwner()) }()
+	require.Never(t, func() bool { return len(gaveUp) > 0 }, time.Second, 20*time.Millisecond, "it did not wait for the row")
+
+	// The save the press went with: in the same transaction here, as SQLite has one writer.
+	require.NoError(t, other.Exec("UPDATE devices SET config_applied = ? WHERE id = ?", false, id).Error)
+	require.NoError(t, other.Commit().Error)
+	assert.False(t, <-gaveUp, "the send was given up with something unsent")
+	row, err := database.GetDeviceWait(db.GetDB(), id)
+	require.NoError(t, err)
+	assert.True(t, row.Send, "the press was erased")
+}
+
 func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 	server := func(t *testing.T) (*Handler, *database.Manager) {
 		db := openWaitDB(t, config)
 		return exportHandler(t, db), db
 	}
+
+	t.Run("a press that comes while the send is taken off stays", func(t *testing.T) {
+		h, db := server(t)
+		checkPressWhileGivingUp(t, db, h)
+	})
 
 	t.Run("a read waits for the device", func(t *testing.T) {
 		h, db := server(t)
@@ -545,10 +581,10 @@ func TestDeviceWait_ASendThatNeverFinished(t *testing.T) {
 	assert.Equal(t, int32(1), s.writes.Load())
 }
 
-// givesSendUp reports the statement that takes the send off a wait.
-func givesSendUp(tx *gorm.DB) bool {
-	values, ok := tx.Statement.Dest.(map[string]any)
-	return ok && values["send"] == false
+// locksToGiveUp reports the statement that locks a wait's row to take its send off.
+func locksToGiveUp(tx *gorm.DB) bool {
+	_, locks := tx.Statement.Clauses["FOR"]
+	return locks && tx.Statement.Table == "device_waits"
 }
 
 func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
@@ -605,15 +641,15 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		require.NoError(t, err)
 		// The job's first try to give its send up is over: what do changes, it meets under the lock.
 		tried := make(chan struct{}, 1)
-		require.NoError(t, db.GetDB().Callback().Update().After("gorm:update").Register("tried", func(tx *gorm.DB) {
-			if givesSendUp(tx) {
+		require.NoError(t, db.GetDB().Callback().Query().After("gorm:query").Register("tried", func(tx *gorm.DB) {
+			if locksToGiveUp(tx) {
 				select {
 				case tried <- struct{}{}:
 				default:
 				}
 			}
 		}))
-		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Update().Remove("tried")) })
+		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Query().Remove("tried")) })
 		press(t, h, id, true)
 		s.asleep.Store(false)
 		h.LookForWaits()
@@ -678,19 +714,22 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		h.WaitBackground()
 	})
 
-	// Right before a job gives its send up: a save, and the press that goes with it.
-	pressAgain := func(t *testing.T, id uint) {
-		var once sync.Once
-		require.NoError(t, db.GetDB().Callback().Update().Before("gorm:update").Register("press_again", func(tx *gorm.DB) {
-			if givesSendUp(tx) {
-				once.Do(func() {
-					other := tx.Session(&gorm.Session{NewDB: true})
-					assert.NoError(t, other.Exec("UPDATE devices SET config_applied = ? WHERE id = ?", false, id).Error)
-					assert.NoError(t, other.Exec("UPDATE device_waits SET send = ? WHERE device_id = ?", true, id).Error)
-				})
+	// Right before a job next looks whether it can give its send up: a save, and the press that goes
+	// with it. The returned function sets that for one device.
+	pressAgain := func(t *testing.T) (arm func(id uint)) {
+		var armed atomic.Uint64
+		require.NoError(t, db.GetDB().Callback().Query().Before("gorm:query").Register("press_again", func(tx *gorm.DB) {
+			if !locksToGiveUp(tx) {
+				return
+			}
+			if id := armed.Swap(0); id > 0 {
+				other := tx.Session(&gorm.Session{NewDB: true})
+				assert.NoError(t, other.Exec("UPDATE devices SET config_applied = ? WHERE id = ?", false, id).Error)
+				assert.NoError(t, other.Exec("UPDATE device_waits SET send = ? WHERE device_id = ?", true, id).Error)
 			}
 		}))
-		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Update().Remove("press_again")) })
+		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Query().Remove("press_again")) })
+		return func(id uint) { armed.Store(uint64(id)) }
 	}
 
 	t.Run("a save and a send pressed while the wait was being met are still sent", func(t *testing.T) {
@@ -698,7 +737,7 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		id := s.add(t, db)
 		press(t, h, id, true)
 		sent(t, id, time.Now())
-		pressAgain(t, id)
+		pressAgain(t)(id)
 		s.asleep.Store(false)
 		look(h)
 		assert.Equal(t, int32(1), s.writes.Load(), "the press was erased")
@@ -706,9 +745,10 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 	})
 
 	t.Run("a save and a send pressed while the job waited for the device are still sent", func(t *testing.T) {
+		arm := pressAgain(t)
 		s, id := whileTheJobWaits(t, func(id uint) {
 			sent(t, id, time.Now())
-			pressAgain(t, id)
+			arm(id)
 		})
 		wait := waitOf(t, h, id)
 		require.Zero(t, wait.EndedAt, "the wait ended with something unsent and a send pressed")

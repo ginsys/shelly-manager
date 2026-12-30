@@ -128,6 +128,15 @@ describe('DeviceWait', () => {
     expect(wrapper.emitted('ended')).toEqual([[done]])
   })
 
+  it('tells the page of a wait that ended before its press was answered', async () => {
+    const wrapper = await card(null, { offer: true })
+    const done = ended({ reason: 'done' })
+    vi.mocked(startDeviceWait).mockResolvedValue(done)
+    await wrapper.get('[data-testid="wait-read"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('ended')).toEqual([[done]])
+  })
+
   it('says that a sent device was not read afterwards', async () => {
     const wrapper = await card(ended({
       send: true,

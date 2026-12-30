@@ -296,11 +296,10 @@ func outcomeReason(err error) string {
 	return database.WaitDone
 }
 
-// giveUpSend takes the send, and the answer of an earlier try, off a wait where nothing saved is
-// unsent, and reports whether it did. One statement: a save, and the Send pressed with it, stay.
+// giveUpSend takes the send off a wait where nothing saved is unsent (database.GiveUpSend), and
+// reports whether it did.
 func (h *Handler) giveUpSend(wait *database.DeviceWait, owner string) bool {
-	done, err := database.UpdateDeviceWait(h.DB.GetDB(), wait, owner, map[string]any{"send": false, "answer": ""},
-		"EXISTS (SELECT 1 FROM devices WHERE devices.id = ? AND devices.config_applied = ?)", wait.DeviceID, true)
+	done, err := database.GiveUpSend(h.DB.GetDB(), wait, owner)
 	h.logWaitError(wait, err)
 	if done {
 		wait.Send = false
