@@ -248,6 +248,8 @@ func TestCompareKeptReading_TheLogQuotesNoValue(t *testing.T) {
 		_, err = parseComparableDesiredConfig(`{"power_metering":{"energy_reset":"` + value + `"}}`)
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, ErrUnsupportedSettings)
+		// The bulk download logs the error's own text.
+		assert.NotContains(t, err.Error(), "made-up-token")
 		service.logNotCompared(1, err)
 		logged, err = os.ReadFile(file)
 		require.NoError(t, err)
