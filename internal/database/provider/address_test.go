@@ -19,6 +19,11 @@ func TestAddress(t *testing.T) {
 		{"sqlite", "postgres://made-up:MARKER@192.0.2.20/shelly", "", false},
 		{"sqlite", "postgres://made-up:MARKER?MARKER@192.0.2.20/shelly", "", false},
 		{"sqlite", "host=192.0.2.20 password=MARKER", "", false},
+		// The same with its "@host" missing: only the colon tells it from a file name.
+		{"sqlite", "postgres://made-up:MARKER", "", false},
+		{"sqlite", "made-up:MARKER", "", false},
+		{"sqlite", "file:/data/shelly.db", "file:/data/shelly.db", true},
+		{"sqlite", "data/shelly.db", "data/shelly.db", true},
 		{"mysql", "made-up:MARKER@unix(run/MARKER.sock)/shelly", "local socket, database shelly", true},
 		{"postgresql", "postgres://made-up:MARKER@192.0.2.20:port/shelly", "", false},
 		{"mysql", "MARKER", "", false},
