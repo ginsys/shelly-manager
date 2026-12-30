@@ -70,7 +70,8 @@ func (s *ConfigurationService) sentFrom(template *ServiceConfigTemplate) (*Devic
 // template that cannot be read.
 func (s *ConfigurationService) HoldsNoSetting(template *ServiceConfigTemplate) bool {
 	desired, unreadable := s.sentFrom(template)
-	return unreadable == "" && !sendsSetting(*desired)
+	// sendsSetting leaves out an empty network name, which a send does write.
+	return unreadable == "" && !sendsSetting(*desired) && (desired.WiFi == nil || desired.WiFi.SSID == nil)
 }
 
 // FitEveryDevice checks a template that is bound to no one model: with the check a send uses, for each

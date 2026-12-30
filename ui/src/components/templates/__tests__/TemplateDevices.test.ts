@@ -72,6 +72,7 @@ describe('TemplateDevices', () => {
 
     answer(fleet())
     await flushPromises()
+    expect(scrolled).toEqual(Array(times).fill(wrapper.element))
     await wrapper.setProps({ revision: 2 })
     await flushPromises()
 
