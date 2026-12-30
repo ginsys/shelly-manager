@@ -2,7 +2,6 @@ package api
 
 import (
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/api/middleware"
 	"github.com/ginsys/shelly-manager/internal/config"
+	"github.com/ginsys/shelly-manager/internal/security"
 	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
@@ -80,7 +80,11 @@ func (h *Handler) SetConfiguration(cfg *config.Config) {
 			origin := cfg.Origin(name)
 			value := "not set"
 			if slices.Contains(g.shown, name) {
-				value = shownValue(cfg, name)
+				used := usedValue(cfg, name)
+				if !reflect.DeepEqual(used, cfg.Value(name)) {
+					origin = config.Origin{Kind: config.FromDefault}
+				}
+				value = shownValue(cfg, name, used)
 			} else if reflect.ValueOf(cfg.Value(name)).Len() > 0 { // a text or the database options
 				value = "set"
 			}
@@ -108,77 +112,98 @@ func (h *Handler) GetConfiguration(w http.ResponseWriter, r *http.Request) {
 	h.responseWriter().WriteSuccess(w, r, answer)
 }
 
-// shownValue is the value the server uses, as text. Where the server replaced what was written, it is the
-// replacement.
-func shownValue(cfg *config.Config, name string) string {
+// usedValue is what the server takes for a setting. It differs from the configured value where the server puts
+// its own there for nothing or a zero. What the connection pool or the logger then make of a value is theirs.
+func usedValue(cfg *config.Config, name string) any {
 	database := cfg.GetDatabaseConfig()
 	defaults := middleware.DefaultSecurityConfig()
 	cors := cfg.Security.CORS
 	switch name {
 	case "database.provider":
-		return valueText(database.Provider)
-	case "database.path":
-		if cfg.Database.DSN == "" {
-			return valueText(database.DSN)
-		}
-	case "database.dsn":
-		if cfg.Database.DSN == "" {
-			break
-		}
-		if address, ok := database.Address(); ok {
-			return address
-		}
-		return notShown
+		return database.Provider
 	case "database.max_open_conns":
-		return valueText(database.MaxOpenConns)
+		return database.MaxOpenConns
 	case "database.max_idle_conns":
-		return valueText(database.MaxIdleConns)
+		return database.MaxIdleConns
 	case "database.conn_max_lifetime":
-		return valueText(int(database.ConnMaxLifetime.Seconds()))
+		return int(database.ConnMaxLifetime.Seconds())
 	case "database.conn_max_idle_time":
-		return valueText(int(database.ConnMaxIdleTime.Seconds()))
+		return int(database.ConnMaxIdleTime.Seconds())
 	case "database.slow_query_time":
-		return valueText(int(database.SlowQueryThreshold.Milliseconds()))
+		return int(database.SlowQueryThreshold.Milliseconds())
 	case "database.log_level":
-		return valueText(database.LogLevel)
+		return database.LogLevel
 	case "discovery.timeout":
 		if cfg.Discovery.Timeout <= 0 {
-			return "2" // as a search waits then
+			return 2 // as a search waits then
 		}
 	case "export.output_directory":
 		if cfg.ExportRoot() == "" {
 			return sync.DefaultExportRoot
 		}
+	case "security.cors.allowed_methods":
+		if len(cors.AllowedMethods) == 0 {
+			return defaults.CORSAllowedMethods
+		}
+	case "security.cors.allowed_headers":
+		if len(cors.AllowedHeaders) == 0 {
+			return defaults.CORSAllowedHeaders
+		}
+	case "security.cors.max_age":
+		if cors.MaxAge <= 0 {
+			return defaults.CORSMaxAge
+		}
+	}
+	return cfg.Value(name)
+}
+
+// shownValue is the used value as the card shows it: without what can hold a secret, and without what another
+// setting overrides.
+func shownValue(cfg *config.Config, name string, used any) string {
+	switch name {
+	case "database.path":
+		if cfg.Database.DSN == "" {
+			return databaseAddress(cfg) // the path is the connection text then
+		}
+		if cfg.Database.Path != "" {
+			return "not used: database.dsn is set"
+		}
+	case "database.dsn":
+		if cfg.Database.DSN != "" {
+			return databaseAddress(cfg)
+		}
+	case "export.output_directory":
+		if cfg.Sync.ExportBaseDir != "" && cfg.Export.OutputDirectory != "" {
+			return "not used: sync.export_base_dir is set"
+		}
 	case "router.url":
 		return valueText(bareAddress(cfg.Router.URL))
 	case "security.trusted_proxies":
 		return valueText(each(cfg.Security.TrustedProxies, func(entry string) string {
-			if _, _, err := net.ParseCIDR(entry); err == nil || net.ParseIP(entry) != nil {
-				return entry
+			if security.InvalidTrustedProxies([]string{entry}) == nil {
+				return strings.TrimSpace(entry)
 			}
 			return notShown
 		}))
 	case "security.cors.allowed_origins":
-		return valueText(each(cors.AllowedOrigins, func(entry string) string {
+		if len(cfg.Security.CORS.AllowedOrigins) == 0 {
+			return "not set" // what is allowed then depends on the kind of installation
+		}
+		return valueText(each(cfg.Security.CORS.AllowedOrigins, func(entry string) string {
 			if entry == "*" || bareAddress(entry) == entry {
 				return entry
 			}
 			return notShown
 		}))
-	case "security.cors.allowed_methods":
-		if len(cors.AllowedMethods) == 0 {
-			return valueText(defaults.CORSAllowedMethods)
-		}
-	case "security.cors.allowed_headers":
-		if len(cors.AllowedHeaders) == 0 {
-			return valueText(defaults.CORSAllowedHeaders)
-		}
-	case "security.cors.max_age":
-		if cors.MaxAge <= 0 {
-			return valueText(defaults.CORSMaxAge)
-		}
 	}
-	return valueText(cfg.Value(name))
+	return valueText(used)
+}
+
+func databaseAddress(cfg *config.Config) string {
+	if address, ok := cfg.GetDatabaseConfig().Address(); ok {
+		return address
+	}
+	return notShown
 }
 
 // bareAddress is scheme and host of an address, without a login, path or parameter.

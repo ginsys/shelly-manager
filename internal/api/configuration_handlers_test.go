@@ -168,6 +168,62 @@ func TestConfiguration_NamesWhatChangedSinceTheStart(t *testing.T) {
 	assert.Equal(t, changedRunning, after["metrics.enabled"].Origin)
 }
 
+// A value the server replaces is given as its own default, and one another setting overrides is called unused.
+func TestConfiguration_ShowsWhatTheServerUses(t *testing.T) {
+	load := func(t *testing.T, text string) map[string]settingRow {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "settings.yaml")
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+		cfg, err := config.Load(path)
+		require.NoError(t, err)
+		h := &Handler{}
+		h.SetConfiguration(cfg)
+		rows := map[string]settingRow{}
+		for _, row := range h.configuration.Settings {
+			rows[row.Name] = settingRow{Value: row.Value, Origin: row.Origin}
+		}
+		return rows
+	}
+	fromFile := func(value string) settingRow { return settingRow{Value: value, Origin: config.FromFile} }
+	replaced := func(value string) settingRow { return settingRow{Value: value, Origin: config.FromDefault} }
+
+	for name, c := range map[string]struct {
+		settings string
+		want     map[string]settingRow
+	}{
+		"a SQLite file, a zero and an overridden folder": {`
+database: {provider: sqlite, path: "data/shelly.db?_key=zqmarker"}
+discovery: {timeout: 0}
+security: {trusted_proxies: [" 192.0.2.7 "]}
+export: {output_directory: /srv/other}
+sync: {export_base_dir: /srv/exports}
+`, map[string]settingRow{
+			"database.path":                 fromFile("data/shelly.db"),
+			"discovery.timeout":             replaced("2"),
+			"security.trusted_proxies":      fromFile("192.0.2.7"),
+			"security.cors.allowed_origins": replaced("not set"),
+			"export.output_directory":       fromFile("not used: sync.export_base_dir is set"),
+		}},
+		"a connection text in the path": {`
+database: {provider: postgresql, path: "postgres://made-up:zqmarker@192.0.2.30/shelly"}
+`, map[string]settingRow{
+			"database.path": fromFile("host 192.0.2.30, port 5432, database shelly"),
+		}},
+		"a path beside a connection text": {`
+database: {provider: postgresql, path: "postgres://made-up:zqmarker@192.0.2.30/shelly", dsn: "postgres://192.0.2.31/shelly"}
+`, map[string]settingRow{
+			"database.path": fromFile("not used: database.dsn is set"),
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows := load(t, c.settings)
+			for setting, want := range c.want {
+				assert.Equal(t, want, rows[setting], setting)
+			}
+		})
+	}
+}
+
 // A new setting goes into one list, so that nobody sends a new secret by mistake.
 func TestConfiguration_EverySettingIsInOneList(t *testing.T) {
 	listed := slices.Clone(agentOnlySettings)

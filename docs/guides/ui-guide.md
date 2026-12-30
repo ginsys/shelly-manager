@@ -1118,9 +1118,10 @@ and says what it found. It changes nothing on the router. The answers and the se
 
 The Configuration card shows how the running server is set up. It is read only: change a setting where it comes from,
 then restart the server. It gives the path of the settings file the server read, then each setting by the name the file
-uses, with the value the server uses and where that value came from:
+uses, with the value the server uses and where that value came from. The settings that are not at their default come
+first; the others are folded under **At their default**. A value comes from one of:
 
-- `default`: nothing set it;
+- `default`: nothing set it, or the server puts its own value in place of what is set, such as for a zero;
 - `settings file`;
 - `variable SHELLY_…`: an environment variable, which wins over the file;
 - `secret file (SHELLY_…_FILE)`: a file that variable names;
@@ -1128,9 +1129,11 @@ uses, with the value the server uses and where that value came from:
   switched off, since the start. The restart brings back what is configured.
 
 A row that does not come from the default is marked. A key or password shows only as `set` or `not set`. Of a database
-connection text the card shows the host, port and database name (for SQLite the file), and of a router address the
-scheme, host and port. `set, not shown` stands for a value the card cannot show safely. Settings that only the Wi-Fi
-agent reads are not listed.
+connection text the card shows the host, port and database name (for SQLite the file; the path of a local socket is
+not shown), and of a router address the scheme, host and port. `set, not shown` stands for a value the card cannot show
+safely, and `not used` for a setting that another one overrides. The connection limits and the log words are the ones
+given to the database and the log, which can use others: SQLite keeps one connection, and an unknown log word counts as
+the usual level. Settings that only the Wi-Fi agent reads are not listed.
 
 ### Debug Information
 

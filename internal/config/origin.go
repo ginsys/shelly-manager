@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/spf13/viper"
@@ -59,19 +60,21 @@ func (c *Config) recordOrigins() {
 	}
 }
 
-// setVariable names the variable that gives key, or one of its entries, its value, and is "" for none. An
-// empty variable counts as not set, as viper counts it.
+// setVariable names the variables that give key, or entries of it, their value, and is "" for none. An empty
+// variable counts as not set, as viper counts it.
 func setVariable(key string) string {
+	var names []string
 	for _, k := range append([]string{key}, viper.AllKeys()...) {
 		if k != key && !strings.HasPrefix(k, key+".") {
 			continue
 		}
 		name := "SHELLY_" + strings.ToUpper(strings.ReplaceAll(k, ".", "_"))
 		if os.Getenv(name) != "" {
-			return name
+			names = append(names, name)
 		}
 	}
-	return ""
+	slices.Sort(names)
+	return strings.Join(slices.Compact(names), ", ")
 }
 
 // Keys is the name of every setting of Config, as the settings file writes it.

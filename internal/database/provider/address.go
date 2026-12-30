@@ -10,8 +10,9 @@ import (
 )
 
 // Address is the host, port and database name the connection text names, or the file of a SQLite database, for
-// a page that must show no login and no parameter. The driver's own parser reads it. It is false where the text
-// cannot be read; the parser's error is dropped, because it quotes the text.
+// a page that must show no login and no parameter. The path of a local socket is not given. The driver's own
+// parser reads the text. It is false where the text cannot be read or names several hosts; the parser's error
+// is dropped, because it quotes the text.
 func (c DatabaseConfig) Address() (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(c.Provider)) {
 	case "sqlite", "sqlite3":
@@ -20,6 +21,12 @@ func (c DatabaseConfig) Address() (string, bool) {
 		parsed, err := pgx.ParseConfig(c.DSN)
 		if err != nil {
 			return "", false
+		}
+		// With a list of hosts the text does not say which one answers, and a mistyped password can stand in it.
+		for _, other := range parsed.Fallbacks {
+			if other.Host != parsed.Host || other.Port != parsed.Port {
+				return "", false
+			}
 		}
 		return address(parsed.Host, fmt.Sprint(parsed.Port), parsed.Database), true
 	case "mysql":
@@ -37,6 +44,9 @@ func (c DatabaseConfig) Address() (string, bool) {
 
 func address(host, port, database string) string {
 	text := "host " + host
+	if strings.HasPrefix(host, "/") {
+		text = "local socket"
+	}
 	if port != "" {
 		text += ", port " + port
 	}
