@@ -143,7 +143,8 @@ func TestGetTemplateFit_ByDeviceGivesTheRowsOfEachTemplate(t *testing.T) {
 
 	require.Len(t, byDevice, 3)
 	assert.Equal(t, true, byDevice[1]["assigned"])
-	assert.NotEmpty(t, byDevice[2]["blocked"])
+	assert.Empty(t, byDevice[2]["blocked"])
+	assert.NotEmpty(t, byDevice[2]["not_on_model"], "a plug has no roller")
 	assert.Equal(t, true, byDevice[3]["other_model"])
 	for id, row := range byDevice {
 		one := fitRows(t, getTemplateFit(handler, "?template_id="+strconv.Itoa(int(id))), "devices")

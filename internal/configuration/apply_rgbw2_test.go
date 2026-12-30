@@ -219,8 +219,6 @@ func TestApplyDesiredConfig_Gen1RGBW2RefusesValuesTheDeviceDoesNotTake(t *testin
 		"btn_type one_button (a Dimmer word)":  {"color", SingleLightConfig{ButtonType: StringPtr("one_button")}, "light.lights[0].btn_type"},
 		"negative auto_on":                     {"color", SingleLightConfig{AutoOn: IntPtr(-1)}, "light.lights[0].auto_on"},
 		"a schedule rule with a comma":         {"white", SingleLightConfig{ScheduleRules: &rules}, "light.lights[0].schedule_rules"},
-		"debounce is a Dimmer key":             {"color", SingleLightConfig{ButtonDebounce: IntPtr(80)}, "light.lights[0].btn_debounce"},
-		"swap_inputs is a Dimmer key":          {"white", SingleLightConfig{SwapInputs: BoolPtr(true)}, "light.lights[0].swap_inputs"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -237,30 +235,41 @@ func TestApplyDesiredConfig_Gen1RGBW2RefusesValuesTheDeviceDoesNotTake(t *testin
 	}
 }
 
+// The Dimmer's own keys are no keys of an RGBW2: they are left out.
+func TestApplyDesiredConfig_Gen1RGBW2LeavesOutDimmerKeys(t *testing.T) {
+	for name, light := range map[string]SingleLightConfig{
+		"debounce":    {ButtonDebounce: IntPtr(80)},
+		"swap_inputs": {SwapInputs: BoolPtr(true)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, repo := newServiceWithDesiredName(t, "rgbw2")
+			setDesired(t, repo, rgbw2Lights(light))
+			dev := newRGBW2Device("color")
+
+			assertLeftOut(t, svc, dev, "SHRGBW2")
+			dev.nothingWritten(t)
+		})
+	}
+}
+
 // An RGBW2 has no relay: its channels are /settings/color/0 and /settings/white/<n>.
-func TestApplyDesiredConfig_Gen1RGBW2RefusesARelay(t *testing.T) {
+func TestApplyDesiredConfig_Gen1RGBW2LeavesOutARelay(t *testing.T) {
 	svc, repo := newServiceWithDesiredName(t, "rgbw2")
 	setDesired(t, repo, &DeviceConfiguration{Relay: &RelayConfig{Relays: []SingleRelayConfig{{ID: 0, AutoOff: IntPtr(60)}}}})
 	dev := newRGBW2Device("color")
 
-	_, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHRGBW2")
-
-	require.ErrorIs(t, err, ErrUnsupportedSettings)
-	assert.Contains(t, err.Error(), "relay")
+	assertLeftOut(t, svc, dev, "SHRGBW2")
 	dev.nothingWritten(t)
 }
 
-// The Dimmer's device-level group is not an RGBW2's: a desired dimming section is refused, and the
+// The Dimmer's device-level group is not an RGBW2's: a desired dimming section is left out, and the
 // schema of the model holds no such section.
-func TestApplyDesiredConfig_Gen1RGBW2RefusesADimmingSection(t *testing.T) {
+func TestApplyDesiredConfig_Gen1RGBW2LeavesOutADimmingSection(t *testing.T) {
 	svc, repo := newServiceWithDesiredName(t, "rgbw2")
 	setDesired(t, repo, &DeviceConfiguration{Dimming: &DimmingConfig{MinBrightness: IntPtr(5)}})
 	dev := newRGBW2Device("color")
 
-	_, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHRGBW2")
-
-	require.ErrorIs(t, err, ErrUnsupportedSettings)
-	assert.Contains(t, err.Error(), "dimming")
+	assertLeftOut(t, svc, dev, "SHRGBW2")
 	dev.nothingWritten(t)
 
 	sections, _ := GetDeviceConfigurationSchema("SHRGBW2")["properties"].(map[string]interface{})

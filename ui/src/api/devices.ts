@@ -1,7 +1,7 @@
 import api from './client'
 import { DEVICE_CALL_TIMEOUT_MS } from './deviceCallTimeout'
 import type { APIResponse, Device, Metadata } from './types'
-import type { ComparisonLine } from './configNew'
+import type { ComparisonLine, NotSent } from './configNew'
 import type { ConfigSchema } from './typedConfig'
 
 export interface ListDevicesParams {
@@ -45,6 +45,8 @@ export interface DifferingDevice {
   before_send?: boolean
   // Why nothing could be compared.
   reason?: string
+  // What a send leaves out.
+  not_sent?: NotSent
   differs: number
   // Only the lines that differ.
   lines: ComparisonLine[]

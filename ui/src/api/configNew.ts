@@ -153,7 +153,7 @@ export type LineState = 'same' | 'differs' | 'not_set' | 'not_checked' | 'not_re
 export interface ComparisonLine {
   path: string
   state: LineState
-  why?: 'not_in_reading' | 'not_on_device' | 'not_reported'
+  why?: 'not_in_reading' | 'not_on_device' | 'not_reported' | 'not_on_model'
   set?: unknown
   device?: unknown
   secret?: boolean
@@ -164,11 +164,12 @@ export interface ComparisonLine {
   name?: string
 }
 
-// Settings a send leaves out because the device does not report them, by their names, and the firmware of the
-// reading where it names one.
+// Settings a send leaves out, by their names: those the device does not report, with the firmware of the
+// reading where it names one, and those its model does not have.
 export interface NotSent {
-  settings: string[]
+  settings?: string[]
   firmware?: string
+  model?: string[]
 }
 
 export interface KeptComparison {

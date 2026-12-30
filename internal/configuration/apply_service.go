@@ -513,12 +513,21 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		return nil, err
 	}
 
+	// What the model does not have is left out before the check, and named in the result.
+	var lacked []string
+	if _, gen1 := converter.(*Gen1Converter); gen1 {
+		desired, lacked = withoutModelLacks(desired, deviceType)
+	}
 	unsupported, err := check(desired, deviceType)
 	if err != nil {
 		return nil, err
 	}
 	if len(unsupported) > 0 {
-		return nil, fmt.Errorf("%w: %s", ErrUnsupportedSettings, strings.Join(unsupported, ", "))
+		refusal := strings.Join(unsupported, ", ")
+		if len(lacked) > 0 {
+			refusal += "; not on this model: " + strings.Join(lacked, ", ")
+		}
+		return nil, fmt.Errorf("%w: %s", ErrUnsupportedSettings, refusal)
 	}
 
 	if hooks != nil {
@@ -603,6 +612,9 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		})
 	}
 	result, err := verifier.ApplyAndVerify(ctx, client, desired, deviceType)
+	if result != nil && result.ApplyResult != nil {
+		result.ApplyResult.NotSent.Model = lacked
+	}
 	// Nothing was written, so every flag stands, also where the lock is gone: another replica may
 	// own the device now.
 	if err != nil && !begun {

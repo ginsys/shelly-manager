@@ -398,6 +398,17 @@ describe('the devices of a session', () => {
   })
 })
 
+// ginsys/shelly-manager#1190
+describe('a configured device whose model lacks a setting', () => {
+  it('says which one was left out', async () => {
+    const w = await show({
+      session: session({ devices: [device(1, 'configured', 'not on this model: LED Indicator')] }),
+    })
+
+    expect(w.findAll('tbody tr')[0].findAll('td')[3].text()).toBe('Configured: not on this model: LED Indicator')
+  })
+})
+
 // ginsys/shelly-manager#1124
 describe('what is changed for one device', () => {
   const asked = (more: Record<string, unknown> = {}) => ({

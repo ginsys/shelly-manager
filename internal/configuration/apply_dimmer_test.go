@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // dimmerDevice is a Gen1 Dimmer as the apply sees it: a fakeGen1Device that also keeps the
@@ -53,21 +52,16 @@ func (d *dimmerDevice) GetLightSettings(_ context.Context, channel int) (map[str
 }
 
 // A Dimmer has no relay: its channel is /settings/light/<n>, and the reference lists no
-// /settings/relay path for it. A desired relay is refused before any write, never sent to a path the
-// device does not have.
-func TestApplyDimmer_RelayIsRefusedBeforeAnyWrite(t *testing.T) {
+// /settings/relay path for it. A desired relay is left out, never sent to a path the device does not
+// have.
+func TestApplyDimmer_RelayIsLeftOut(t *testing.T) {
 	svc, repo := newServiceWithDesiredName(t, "dimmer")
 	setDesired(t, repo, &DeviceConfiguration{
 		Relay: &RelayConfig{Relays: []SingleRelayConfig{{ID: 0, AutoOff: IntPtr(60)}}},
 	})
 	dev := newDimmerDevice()
 
-	result, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHDM-1")
-
-	require.Error(t, err)
-	assert.Nil(t, result)
-	require.ErrorIs(t, err, ErrUnsupportedSettings)
-	assert.Contains(t, err.Error(), "relay")
+	assertLeftOut(t, svc, dev, "SHDM-1")
 	assert.Equal(t, 0, dev.setCalls, "nothing may be written to /settings")
 	assert.Empty(t, dev.relayWrites, "nothing may reach /settings/relay/<n>")
 	assert.Empty(t, dev.lightWrites, "nothing may reach /settings/light/<n>")

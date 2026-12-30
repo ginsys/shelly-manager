@@ -33,7 +33,14 @@ export interface ConfigTemplate {
 export interface EveryDevice {
   fits: boolean
   refused: EveryDeviceRefusal[]
+  // Settings that some first generation models do not have; a send leaves them out there.
+  left_out?: EveryDeviceLeftOut[]
   check_failed?: string
+}
+
+export interface EveryDeviceLeftOut {
+  name: string
+  models: string[]
 }
 
 // One setting that not every device takes.
@@ -219,6 +226,8 @@ export interface TemplateFit {
   already_refused: TemplateFitSetting[]
   // The template's settings that the device's firmware does not have; a send leaves them out.
   older_firmware?: string[]
+  // Those the device's model does not have; a send leaves them out.
+  not_on_model?: string[]
   check_failed?: string
 }
 

@@ -230,12 +230,6 @@ func TestApplyBulbLight_RefusesValuesTheDeviceDoesNotTake(t *testing.T) {
 		"negative auto_off":         {[]SingleLightConfig{{AutoOff: IntPtr(-1)}}, "light.lights[0].auto_off"},
 		"a schedule rule, a comma":  {[]SingleLightConfig{{ScheduleRules: &badRules}}, "light.lights[0].schedule_rules"},
 		"a second channel":          {[]SingleLightConfig{{}, {Effect: IntPtr(1)}}, "light.lights[1]"},
-		"name (not on the page)":    {[]SingleLightConfig{{Name: StringPtr("lamp")}}, "light.lights[0].name"},
-		"transition":                {[]SingleLightConfig{{Transition: IntPtr(500)}}, "light.lights[0].transition"},
-		"btn_reverse":               {[]SingleLightConfig{{ButtonReverse: BoolPtr(true)}}, "light.lights[0].btn_reverse"},
-		"btn_type (a Dimmer key)":   {[]SingleLightConfig{{ButtonType: StringPtr("toggle")}}, "light.lights[0].btn_type"},
-		"btn_debounce (a Dimmer)":   {[]SingleLightConfig{{ButtonDebounce: IntPtr(80)}}, "light.lights[0].btn_debounce"},
-		"swap_inputs (a Dimmer)":    {[]SingleLightConfig{{SwapInputs: BoolPtr(true)}}, "light.lights[0].swap_inputs"},
 		"effect 7 with a good rest": {[]SingleLightConfig{{DefaultState: StringPtr("on"), Effect: IntPtr(7)}}, "light.lights[0].effect"},
 	}
 	for name, tc := range cases {
@@ -268,9 +262,30 @@ func TestApplyBulbLight_EdgesOfTheEffectListAreAccepted(t *testing.T) {
 	}
 }
 
-// The Bulb has no relay and no Dimmer group: a desired relay or dimming section is refused before any
-// write, and hasDimmerSettings stays Dimmer-only.
-func TestApplyBulb_RefusesRelayAndDimmingSections(t *testing.T) {
+// A key that the Bulb's page does not have, and another light has, is left out.
+func TestApplyBulbLight_LeavesOutKeysItDoesNotHave(t *testing.T) {
+	for name, light := range map[string]SingleLightConfig{
+		"name":         {Name: StringPtr("lamp")},
+		"transition":   {Transition: IntPtr(500)},
+		"btn_reverse":  {ButtonReverse: BoolPtr(true)},
+		"btn_type":     {ButtonType: StringPtr("toggle")},
+		"btn_debounce": {ButtonDebounce: IntPtr(80)},
+		"swap_inputs":  {SwapInputs: BoolPtr(true)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, repo := newServiceWithDesiredName(t, "bulb")
+			setDesired(t, repo, bulbLights(light))
+			dev := newBulbDevice("white")
+
+			assertLeftOut(t, svc, dev, "SHBLB-1")
+			dev.nothingWritten(t)
+		})
+	}
+}
+
+// The Bulb has no relay and no Dimmer group: a desired relay or dimming section is left out, and
+// hasDimmerSettings stays Dimmer-only.
+func TestApplyBulb_LeavesOutRelayAndDimmingSections(t *testing.T) {
 	cases := map[string]*DeviceConfiguration{
 		"relay":   {Relay: &RelayConfig{Relays: []SingleRelayConfig{{ID: 0, AutoOff: IntPtr(60)}}}},
 		"dimming": {Dimming: &DimmingConfig{MinBrightness: IntPtr(5)}},
@@ -281,10 +296,7 @@ func TestApplyBulb_RefusesRelayAndDimmingSections(t *testing.T) {
 			setDesired(t, repo, desired)
 			dev := newBulbDevice("white")
 
-			_, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHBLB-1")
-
-			require.ErrorIs(t, err, ErrUnsupportedSettings)
-			assert.Contains(t, err.Error(), name)
+			assertLeftOut(t, svc, dev, "SHBLB-1")
 			dev.nothingWritten(t)
 		})
 	}

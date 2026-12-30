@@ -226,6 +226,16 @@ describe('choosing and confirming', () => {
       .toBe('This page cannot tell whether the network settings change for: Lamp 3, Lamp 4.')
   })
 
+  // ginsys/shelly-manager#1190
+  it('says what the model lacks, and leaves the firmware to the Settings tab', () => {
+    const lacked = device(1, { not_sent: { settings: ['Eco mode'], model: ['LED Indicator'] } })
+
+    const list = mount(DifferencesList, { props: { devices: [lacked], schemas: {} }, global })
+
+    expect(list.find('[data-testid="not-on-model"]').text())
+      .toBe('Not on this model, so a send leaves it out: LED Indicator.')
+  })
+
   it('has no tick box in a list that was not asked for one', () => {
     const list = mount(DifferencesList, { props: { devices: [device(1)], schemas: {} }, global })
 
