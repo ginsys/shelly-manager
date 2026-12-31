@@ -12,7 +12,6 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/registry"
 	"github.com/ginsys/shelly-manager/internal/sync"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
@@ -29,7 +28,7 @@ func postBackupWithoutFormat(t *testing.T) (*httptest.ResponseRecorder, string) 
 	engine := sync.NewSyncEngine(db, logger)
 	plugin, ok := backup.NewPlugin().(*backup.BackupPlugin)
 	require.True(t, ok)
-	plugin.SetDatabaseManager(&registry.DatabaseManagerAdapter{Manager: db})
+	plugin.SetDatabaseManager(&backup.DatabaseManagerAdapter{Manager: db})
 	require.NoError(t, engine.RegisterPlugin(plugin))
 	dir := t.TempDir()
 	engine.SetExportBaseDir(dir)

@@ -8,8 +8,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/sync"
 )
+
+// liveBackup returns the plugin on a real SQLite provider, and the directory of its temporary
+// database.
+func liveBackup(t *testing.T) (*BackupPlugin, string) {
+	t.Helper()
+	dir := t.TempDir()
+	p := provider.NewSQLiteProvider(logging.GetDefault())
+	if err := p.Connect(provider.DatabaseConfig{Provider: "sqlite", DSN: filepath.Join(dir, "live.db")}); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+	if err := p.GetDB().Exec("CREATE TABLE notes (v TEXT)").Error; err != nil {
+		t.Fatal(err)
+	}
+	plugin := NewBackupExporter(&MockDatabaseManager{provider: p})
+	if err := plugin.Initialize(logging.GetDefault()); err != nil {
+		t.Fatalf("Initialize: %v", err)
+	}
+	return plugin, dir
+}
 
 // exportTo runs the plugin's Export with one output_path and returns what it reports.
 func exportTo(t *testing.T, plugin *BackupPlugin, outputPath string) (*sync.ExportResult, error) {
@@ -33,7 +55,7 @@ func mustNotExist(t *testing.T, pattern string) {
 // With sync.export_base_dir set (the engine hands it over through SetExportBaseDir) that directory
 // is the backup root: a relative output_path joins under it and an absolute one must lie inside it.
 func TestBackupOutputPathUnderConfiguredRoot(t *testing.T) {
-	plugin, _, _ := liveBackup(t)
+	plugin, _ := liveBackup(t)
 	work := filepath.Join(t.TempDir(), "work")
 	if err := os.Mkdir(work, 0o755); err != nil {
 		t.Fatal(err)
@@ -69,7 +91,7 @@ func TestBackupOutputPathUnderConfiguredRoot(t *testing.T) {
 // A backup is written only inside the backup root. With no configured root that is ./data/backups
 // under the working directory, and it does not exist yet on a fresh install.
 func TestBackupOutputPathStaysInsideRoot(t *testing.T) {
-	plugin, _, _ := liveBackup(t)
+	plugin, _ := liveBackup(t)
 
 	work := filepath.Join(t.TempDir(), "work")
 	if err := os.Mkdir(work, 0o755); err != nil {
@@ -128,7 +150,7 @@ func TestBackupOutputPathStaysInsideRoot(t *testing.T) {
 // The shared check follows symbolic links: a directory inside the backup root that leads outside it
 // cannot be written through, and nothing is created outside.
 func TestBackupOutputPathRefusesASymbolicLinkOutOfTheRoot(t *testing.T) {
-	plugin, _, _ := liveBackup(t)
+	plugin, _ := liveBackup(t)
 	work := filepath.Join(t.TempDir(), "work")
 	if err := os.Mkdir(work, 0o755); err != nil {
 		t.Fatal(err)
@@ -160,7 +182,7 @@ func TestBackupOutputPathRefusesASymbolicLinkOutOfTheRoot(t *testing.T) {
 // With no root configured the backup root is ./data/backups, never the export root, and the first
 // request creates it.
 func TestBackupRootWithNoKeyIsTheBackupDirectoryAndIsCreated(t *testing.T) {
-	plugin, _, _ := liveBackup(t)
+	plugin, _ := liveBackup(t)
 	work := filepath.Join(t.TempDir(), "work")
 	if err := os.Mkdir(work, 0o755); err != nil {
 		t.Fatal(err)

@@ -144,8 +144,8 @@ When `security.admin_api_key` is set, every `/api/v1` route requires the admin A
 the scoped agent key (`security.agent_api_key`). That includes:
 - `/api/v1/devices/*` and `/api/v1/tags/*` - Devices and tags
 - `/api/v1/notifications/*` - Notification channels, rules and history
-- `/api/v1/export/*` - All export endpoints
-- `/api/v1/import/*` - All import endpoints
+- `/api/v1/export/*` and `/api/v1/import/*` - Backups and restore
+- `/api/v1/devices-file` - The file with devices and templates
 - `/api/v1/admin/*` - Admin operations
 
 The web UI sends the key only when it has one (`VITE_ADMIN_KEY` at build time, as above), so a UI
@@ -254,7 +254,7 @@ shelly-manager/
 ├── internal/               # Backend code
 │   ├── api/               # HTTP handlers & routing
 │   ├── database/          # Database layer
-│   ├── plugins/           # Plugin system
+│   ├── plugins/           # The backup plugin
 │   ├── metrics/           # Metrics & monitoring
 │   └── ...
 ├── ui/                    # Frontend (Vue 3 + TypeScript)
@@ -294,7 +294,7 @@ VITE_DEV_MODE=true
 ## Next Steps
 
 1. **Add Test Data**: Use the API or UI to add some devices
-2. **Explore Features**: Try export/import, metrics dashboard, plugin management
+2. **Explore Features**: Try backups, the devices file, the metrics dashboard
 3. **Read API Docs**: Check `docs/` directory for API documentation
 4. **Contribute**: See `CONTRIBUTING.md` for contribution guidelines
 

@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 - `cmd/shelly-manager`, `cmd/shelly-provisioner`: CLI entry points and main binaries.
-- `internal/...`: application packages (API, configuration, database, discovery, metrics, notification, opnsense, plugins, service, shelly, sync, testutil).
+- `internal/...`: application packages (API, configuration, database, discovery, metrics, notification, plugins, router, service, shelly, sync, testutil).
 - `configs/*.yaml`: runtime configuration examples; `.env.example` for environment variables.
 - `deploy/`: Docker, Docker Compose, and Kubernetes manifests.
 - `ui/`: New SPA (Vue 3 + Quasar) replacing the legacy UI.

@@ -67,36 +67,3 @@ func TestFindExportResult_ADatabaseErrorIsReturned(t *testing.T) {
 	require.Error(t, err)
 	require.Nil(t, res)
 }
-
-func TestFindImportResult_DescribesTheHistoryRecord(t *testing.T) {
-	engine, db := findResultEngine(t)
-	createdAt := time.Date(2026, 11, 1, 9, 30, 0, 0, time.UTC)
-	require.NoError(t, db.GetDB().Create(&database.ImportHistory{
-		ImportID: "imp-2", PluginName: "sma", Format: "sma", Success: false, RecordsImported: 4, RecordsSkipped: 2,
-		DurationMs: 250, ErrorMessage: "template exists", CreatedAt: createdAt,
-	}).Error)
-
-	res, err := engine.FindImportResult(context.Background(), "imp-2")
-	require.NoError(t, err)
-	require.Equal(t, &ImportResult{
-		Success: false, ImportID: "imp-2", PluginName: "sma", Format: "sma", RecordsImported: 4, RecordsSkipped: 2,
-		Duration: 250 * time.Millisecond, Errors: []string{"template exists"}, CreatedAt: createdAt,
-	}, res)
-}
-
-func TestFindImportResult_UnknownIDIsNilWithoutError(t *testing.T) {
-	engine, _ := findResultEngine(t)
-
-	res, err := engine.FindImportResult(context.Background(), "nope")
-	require.NoError(t, err)
-	require.Nil(t, res)
-}
-
-func TestFindImportResult_ADatabaseErrorIsReturned(t *testing.T) {
-	engine, db := findResultEngine(t)
-	require.NoError(t, db.GetDB().Migrator().DropTable(&database.ImportHistory{}))
-
-	res, err := engine.FindImportResult(context.Background(), "imp-3")
-	require.Error(t, err)
-	require.Nil(t, res)
-}

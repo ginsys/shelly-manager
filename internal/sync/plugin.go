@@ -7,28 +7,12 @@ import (
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
-// SyncPlugin defines the unified interface for sync plugins (export/import)
+// SyncPlugin is what the engine needs from the plugin that makes a backup.
 type SyncPlugin interface {
-	// Metadata
 	Info() PluginInfo
-
-	// Configuration
-	ConfigSchema() ConfigSchema
 	ValidateConfig(config map[string]interface{}) error
-
-	// Export Operations
 	Export(ctx context.Context, data *ExportData, config ExportConfig) (*ExportResult, error)
-	Preview(ctx context.Context, data *ExportData, config ExportConfig) (*PreviewResult, error)
-
-	// Import Operations
-	Import(ctx context.Context, source ImportSource, config ImportConfig) (*ImportResult, error)
-
-	// Capabilities
-	Capabilities() PluginCapabilities
-
-	// Lifecycle
 	Initialize(logger *logging.Logger) error
-	Cleanup() error
 }
 
 // ExportPlugin defines the interface for all export plugins (backward compatibility)
@@ -42,14 +26,10 @@ type PathRestrictedPlugin interface {
 	SetBaseDir(baseDir string)
 }
 
-// ExportPathRestrictedPlugin and ImportPathRestrictedPlugin let plugins apply
-// the engine's distinct approved roots at their filesystem boundary.
+// ExportPathRestrictedPlugin lets a plugin apply the engine's approved root at its filesystem
+// boundary.
 type ExportPathRestrictedPlugin interface {
 	SetExportBaseDir(baseDir string)
-}
-
-type ImportPathRestrictedPlugin interface {
-	SetImportBaseDir(baseDir string)
 }
 
 // PluginInfo provides metadata about a plugin
@@ -76,37 +56,6 @@ const (
 	CategoryDocumentation  PluginCategory = "documentation"
 	CategoryCustom         PluginCategory = "custom"
 )
-
-// PluginCapabilities describes what a plugin can do
-type PluginCapabilities struct {
-	SupportsIncremental    bool     `json:"supports_incremental"`
-	RequiresAuthentication bool     `json:"requires_authentication"`
-	SupportedOutputs       []string `json:"supported_outputs"` // "file", "webhook", "api"
-	MaxDataSize            int64    `json:"max_data_size"`
-	ConcurrencyLevel       int      `json:"concurrency_level"`
-}
-
-// ConfigSchema defines the configuration schema for a plugin
-type ConfigSchema struct {
-	Version    string                    `json:"version"`
-	Properties map[string]PropertySchema `json:"properties"`
-	Required   []string                  `json:"required"`
-	Examples   []map[string]interface{}  `json:"examples,omitempty"`
-}
-
-// PropertySchema defines a single configuration property
-type PropertySchema struct {
-	Type        string                    `json:"type"` // "string", "number", "boolean", "array", "object"
-	Description string                    `json:"description"`
-	Default     interface{}               `json:"default,omitempty"`
-	Enum        []interface{}             `json:"enum,omitempty"`
-	Pattern     string                    `json:"pattern,omitempty"` // regex for string validation
-	Minimum     *float64                  `json:"minimum,omitempty"`
-	Maximum     *float64                  `json:"maximum,omitempty"`
-	Items       *PropertySchema           `json:"items,omitempty"`      // for arrays
-	Properties  map[string]PropertySchema `json:"properties,omitempty"` // for objects
-	Sensitive   bool                      `json:"sensitive,omitempty"`  // marks sensitive data like passwords
-}
 
 // ExportConfig holds configuration for an export operation
 type ExportConfig struct {
@@ -174,13 +123,4 @@ type ExportResult struct {
 	Warnings    []string               `json:"warnings,omitempty"`
 	Metadata    map[string]interface{} `json:"metadata,omitempty"`
 	CreatedAt   time.Time              `json:"created_at"`
-}
-
-// PreviewResult contains a preview of what would be exported
-type PreviewResult struct {
-	Success       bool     `json:"success"`
-	SampleData    []byte   `json:"sample_data"`
-	RecordCount   int      `json:"record_count"`
-	EstimatedSize int64    `json:"estimated_size"`
-	Warnings      []string `json:"warnings,omitempty"`
 }

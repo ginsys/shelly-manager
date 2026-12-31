@@ -10,16 +10,18 @@ import (
 	"github.com/ginsys/shelly-manager/internal/version"
 )
 
-// An export says which application version made it, from the one variable a build stamps.
-func TestLoadExportData_MetadataCarriesTheStampedVersion(t *testing.T) {
+// A backup says which application version made it, from the one variable a build stamps.
+func TestExport_CarriesTheStampedVersion(t *testing.T) {
 	engine, _ := findResultEngine(t)
+	plugin := &MockPlugin{name: "test", formats: []string{"json"}}
+	require.NoError(t, engine.RegisterPlugin(plugin))
 
 	old := version.Version
 	t.Cleanup(func() { version.Version = old })
 	for _, stamped := range []string{old, "v9.9.9-test"} {
 		version.Version = stamped
-		data, err := engine.loadExportData(context.Background(), ExportFilters{})
+		_, err := engine.Export(context.Background(), ExportRequest{PluginName: "test", Format: "json"})
 		require.NoError(t, err)
-		assert.Equal(t, stamped, data.Metadata.SystemVersion)
+		assert.Equal(t, stamped, plugin.got.SystemVersion)
 	}
 }

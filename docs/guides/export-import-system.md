@@ -134,18 +134,16 @@ lasts. Stop such a server yourself: it stays unseen when the lock works again.
 
 ## Errors
 
-Stable engine error identities are classified with `errors.Is`:
+How `POST /api/v1/export/backup` answers when it cannot make the backup:
 
-- invalid plugin configuration, missing operational plugin, unsupported
-  format, invalid import data, invalid export data, or invalid export path:
-  HTTP 400;
-- missing plugin detail/schema route: HTTP 404;
-- unsupported import persistence: HTTP 501;
-- stored-data inconsistency or execution failure: HTTP 500.
+- invalid backup settings, unsupported format, a path outside the backup
+  directory, or a file too large to keep: HTTP 400;
+- a database of a newer version than the server: HTTP 409;
+- any other failure: HTTP 500.
 
 ## History and audit identity
 
-Successful and recorded failed operations are stored in export/import history.
+Successful and recorded failed backups are stored in the export history.
 The requester identity is the trimmed `X-User-ID` header, then trimmed
 `X-User`, or `api`. Authorization headers, API keys, and remote addresses are
 never used as audit identities.

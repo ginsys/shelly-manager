@@ -183,7 +183,7 @@ jobs:
         go test ./internal/database -run '^(TestRawJSONProviders|TestTemplateCreatedAtProviders|TestSealProviders|TestEncryptionKeyProviders)$' -v
         go test ./internal/database -run '^TestProvisioningSessionProviders_' -v
         go test ./internal/database -run '^TestCopyToSQLite_' -v
-        go test ./internal/api -run '^TestBackupFileProviders$' -v
+        go test ./internal/api -run '^(TestBackupFileProviders|TestBackupCountProviders)$' -v
         go test ./internal/database -run '^TestPutBack_' -v
         go test ./internal/api -run '^TestPutBackProviders$' -v
         go test ./internal/api -run '^TestUploadProviders$' -v

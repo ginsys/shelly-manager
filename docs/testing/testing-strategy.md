@@ -82,7 +82,7 @@ sits in the internal or the external test package.
 
 - **What it covers:** `http.DefaultTransport` (so `http.DefaultClient` and every client that does
   not set its own transport), `net.DefaultResolver`, and the three transports the code builds
-  itself (OPNsense, Shelly gen1 and gen2). Those three dial through `internal/netguard`, which
+  itself (the OPNsense router, Shelly gen1 and gen2). Those three dial through `internal/netguard`, which
   production leaves at the plain dialer.
 - **A test database host** must be a literal loopback address or `localhost`. A host name is a DNS
   query, and the guard refuses it.

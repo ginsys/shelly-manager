@@ -85,7 +85,7 @@ func (b *BackupPlugin) resolveOutputDir(outputPath string) (string, error) {
 	return dir, nil
 }
 
-// NewPlugin creates a new backup plugin (for registry)
+// NewPlugin creates a new backup plugin
 func NewPlugin() sync.SyncPlugin {
 	return &BackupPlugin{}
 }
@@ -111,51 +111,6 @@ func (b *BackupPlugin) Info() sync.PluginInfo {
 		},
 		Tags:     []string{"backup", "database", "system"},
 		Category: sync.CategoryBackup,
-	}
-}
-
-// ConfigSchema returns the configuration schema
-func (b *BackupPlugin) ConfigSchema() sync.ConfigSchema {
-	return sync.ConfigSchema{
-		Version: "1.0",
-		Properties: map[string]sync.PropertySchema{
-			"output_path": {
-				Type:        "string",
-				Description: "Directory for backup files; must be inside sync.export_base_dir when set, else inside ./data/backups",
-				Default:     DefaultBackupDir,
-			},
-			"compression": {
-				Type:        "boolean",
-				Description: "Enable gzip compression for backup files",
-				Default:     true,
-			},
-			"compression_algo": {
-				Type:        "string",
-				Description: "Compression algorithm to use when compression is enabled (gzip|zip)",
-				Default:     "gzip",
-				Enum:        []interface{}{"gzip", "zip"},
-			},
-			"include_discovered": {
-				Type:        "boolean",
-				Description: "Include discovered devices in backup",
-				Default:     true,
-			},
-			"backup_type": {
-				Type:        "string",
-				Description: "Type of backup to perform",
-				Default:     "full",
-				Enum:        []interface{}{"full", "incremental", "differential"},
-			},
-		},
-		Required: []string{},
-		Examples: []map[string]interface{}{
-			{
-				"output_path":        DefaultBackupDir,
-				"compression":        true,
-				"include_discovered": true,
-				"backup_type":        "full",
-			},
-		},
 	}
 }
 
@@ -196,7 +151,7 @@ func (b *BackupPlugin) Export(ctx context.Context, data *sync.ExportData, config
 	if b != nil && b.logger != nil {
 		b.logger.Info("Starting backup export",
 			"format", config.Format,
-			"devices", len(data.Devices),
+			"devices", data.Devices,
 		)
 	}
 
@@ -258,8 +213,8 @@ func (b *BackupPlugin) Export(ctx context.Context, data *sync.ExportData, config
 	}
 
 	// Add metadata to backup options
-	backupConfig.Options["export_id"] = data.Metadata.ExportID
-	backupConfig.Options["system_version"] = data.Metadata.SystemVersion
+	backupConfig.Options["export_id"] = data.ExportID
+	backupConfig.Options["system_version"] = data.SystemVersion
 	backupConfig.Options["timestamp"] = data.Timestamp.Format(time.RFC3339)
 
 	if !ownFile {
@@ -306,7 +261,7 @@ func (b *BackupPlugin) Export(ctx context.Context, data *sync.ExportData, config
 		providerName = b.dbManager.GetProvider().Name()
 	}
 	// Logical records as device count if provider doesn't report
-	logicalRecords := len(data.Devices)
+	logicalRecords := data.Devices
 	if backupResult.RecordCount > 0 {
 		logicalRecords = int(backupResult.RecordCount)
 	}
@@ -366,79 +321,10 @@ func (b *BackupPlugin) copyDatabase(ctx context.Context, db provider.DatabasePro
 	return backups, remove, nil
 }
 
-// Preview generates a preview of what would be backed up
-func (b *BackupPlugin) Preview(ctx context.Context, data *sync.ExportData, config sync.ExportConfig) (*sync.PreviewResult, error) {
-	// Resolve provider name safely
-	providerName := "unknown"
-	if b != nil && b.dbManager != nil && b.dbManager.GetProvider() != nil {
-		providerName = b.dbManager.GetProvider().Name()
-	}
-	// Get rough size estimates
-	deviceCount := len(data.Devices)
-	configCount := len(data.Configurations)
-	templateCount := len(data.Templates)
-	discoveredCount := len(data.DiscoveredDevices)
-
-	totalRecords := deviceCount + configCount + templateCount + discoveredCount
-
-	// Rough size estimation (average record size)
-	avgRecordSize := int64(500) // bytes per record
-	estimatedSize := int64(totalRecords) * avgRecordSize
-
-	compression, _ := config.Config["compression"].(bool)
-	if compression {
-		estimatedSize = estimatedSize / 3 // Rough compression ratio
-	}
-
-	sampleData := fmt.Sprintf(`Backup Preview:
-- Devices: %d
-- Configurations: %d  
-- Templates: %d
-- Discovered Devices: %d
-- Database Provider: %s
-- Compression: %v
-- Estimated Size: %d bytes`,
-		deviceCount, configCount, templateCount, discoveredCount,
-		providerName, compression, estimatedSize)
-
-	return &sync.PreviewResult{
-		Success:       true,
-		SampleData:    []byte(sampleData),
-		RecordCount:   totalRecords,
-		EstimatedSize: estimatedSize,
-	}, nil
-}
-
-// Import refuses every source. POST /import and POST /import/preview would reach it with a
-// client-named path, the preview included; a backup is restored by id through
-// POST /api/v1/import/restore.
-func (b *BackupPlugin) Import(_ context.Context, _ sync.ImportSource, _ sync.ImportConfig) (*sync.ImportResult, error) {
-	return nil, fmt.Errorf("restoring a backup through the import route is not offered; "+
-		"use POST /api/v1/import/restore, which stages it with SQLite and replaces the data at once with PostgreSQL or MySQL: %w",
-		sync.ErrImportNotImplemented)
-}
-
-// Capabilities returns plugin capabilities
-func (b *BackupPlugin) Capabilities() sync.PluginCapabilities {
-	return sync.PluginCapabilities{
-		SupportsIncremental:    true,
-		RequiresAuthentication: false,
-		SupportedOutputs:       []string{"file"},
-		MaxDataSize:            1024 * 1024 * 1024 * 10, // 10GB
-		ConcurrencyLevel:       1,                       // Database backups should be sequential
-	}
-}
-
 // Initialize initializes the plugin
 func (b *BackupPlugin) Initialize(logger *logging.Logger) error {
 	b.logger = logger
 	b.logger.Info("Initialized backup exporter plugin")
-	return nil
-}
-
-// Cleanup cleans up plugin resources
-func (b *BackupPlugin) Cleanup() error {
-	b.logger.Info("Cleaning up backup exporter plugin")
 	return nil
 }
 

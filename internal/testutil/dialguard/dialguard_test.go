@@ -2,6 +2,7 @@ package dialguard_test
 
 import (
 	"context"
+	"encoding/pem"
 	"go/ast"
 	"go/build"
 	"go/build/constraint"
@@ -17,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ginsys/shelly-manager/internal/logging"
-	"github.com/ginsys/shelly-manager/internal/opnsense"
+	"github.com/ginsys/shelly-manager/internal/config"
+	"github.com/ginsys/shelly-manager/internal/router"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 	"github.com/ginsys/shelly-manager/internal/shelly/gen1"
 	"github.com/ginsys/shelly-manager/internal/shelly/gen2"
@@ -35,10 +36,7 @@ const offHost = "192.0.2.1"
 // Each client kind the guard covers must be refused on its own: a guard that works for
 // http.DefaultClient says nothing about a client that builds its own transport.
 func TestGuardRefusesEachClientKind(t *testing.T) {
-	op, err := opnsense.NewClient(opnsense.ClientConfig{Host: offHost, Port: 80, APIKey: "k", APISecret: "s", Timeout: time.Second}, logging.GetDefault())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dhcp := routerClient(t)
 	for name, call := range map[string]func(ctx context.Context) error{
 		"http.DefaultClient": func(ctx context.Context) error {
 			req, _ := http.NewRequestWithContext(ctx, "GET", "http://"+offHost+"/", nil)
@@ -48,9 +46,9 @@ func TestGuardRefusesEachClientKind(t *testing.T) {
 			}
 			return err
 		},
-		"gen1":     func(ctx context.Context) error { _, err := gen1.NewClient(offHost).GetInfo(ctx); return err },
-		"gen2":     func(ctx context.Context) error { _, err := gen2.NewClient(offHost).GetInfo(ctx); return err },
-		"opnsense": func(ctx context.Context) error { return op.TestConnection(ctx) },
+		"gen1":   func(ctx context.Context) error { _, err := gen1.NewClient(offHost).GetInfo(ctx); return err },
+		"gen2":   func(ctx context.Context) error { _, err := gen2.NewClient(offHost).GetInfo(ctx); return err },
+		"router": func(ctx context.Context) error { _, err := dhcp.Test(ctx); return err },
 		"shelly.DetectGeneration": func(ctx context.Context) error {
 			_, err := shelly.DetectGeneration(ctx, offHost)
 			return err
@@ -66,6 +64,26 @@ func TestGuardRefusesEachClientKind(t *testing.T) {
 			t.Errorf("%s: err %v, refused %v", name, err, refused)
 		}
 	}
+}
+
+// routerClient is the client of the OPNsense router, with a certificate made for this test.
+func routerClient(t *testing.T) *router.Client {
+	t.Helper()
+	server := httptest.NewTLSServer(nil)
+	t.Cleanup(server.Close)
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	if err := os.WriteFile(ca, certificate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client, err := router.New(config.RouterConfig{
+		URL: "https://" + offHost, APIKey: "k", APISecret: "s", CAFile: ca,
+		Network: "192.0.2.0/24", RangeStart: "192.0.2.10", RangeEnd: "192.0.2.20",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
 }
 
 func TestGuardNamesTheAddress(t *testing.T) {

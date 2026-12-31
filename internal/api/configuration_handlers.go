@@ -43,7 +43,7 @@ var settingGroups = []struct {
 		"security.validation_test_mode"},
 		[]string{"security.admin_api_key", "security.agent_api_key", "security.metrics_api_key",
 			"security.encryption_key", "security.encryption_key_old"}},
-	{"Files", []string{"export.output_directory", "sync.import_base_dir", "sync.export_base_dir"}, nil},
+	{"Files", []string{"export.output_directory", "sync.export_base_dir"}, nil},
 }
 
 // The settings only the Wi-Fi agent and the commands that use its Wi-Fi card read. The running server does not.

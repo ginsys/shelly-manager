@@ -161,11 +161,8 @@ type Config struct {
 		OutputDirectory string `mapstructure:"output_directory"`
 	} `mapstructure:"export"`
 
-	// Sync settings (import/export base directories for path traversal protection)
+	// Sync settings (the export base directory for path traversal protection)
 	Sync struct {
-		// ImportBaseDir restricts file imports to paths within this directory.
-		// If empty, no restriction is applied.
-		ImportBaseDir string `mapstructure:"import_base_dir"`
 		// ExportBaseDir is the export directory and wins over export.output_directory. Exports
 		// are confined to it, downloads are served only from it, and it is the backup directory.
 		// If both keys are empty the export directory is ./data/exports.
@@ -510,6 +507,5 @@ func setDefaults() {
 	viper.SetDefault("export.output_directory", "")
 
 	// Sync defaults (path restriction disabled by default)
-	viper.SetDefault("sync.import_base_dir", "")
 	viper.SetDefault("sync.export_base_dir", "")
 }

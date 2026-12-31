@@ -58,8 +58,6 @@ nav:
       - Code map: architecture.md
       - Database: features/DATABASE_ARCHITECTURE.md
       - Device configuration: features/DEVICE_CONFIGURATION_ARCHITECTURE.md
-      - Plugin architecture: features/PLUGIN_ARCHITECTURE_IMPLEMENTATION.md
-      - Sync plugin contract: features/EXPORT_PLUGIN_SPECIFICATION.md
   - Development:
       - Development setup: development.md
       - Contributing: contributing.md
@@ -94,7 +92,6 @@ nav:
       - Designs:
           - Kubernetes deployment: development/KUBERNETES_DEPLOYMENT_DESIGN.md
           - Provisioner registry: development/PROVISIONER_REGISTRY_DESIGN.md
-          - Plugin configuration: development/PLUGIN_CONFIG_DESIGN.md
           - Bulk apply and download: development/BULK_APPLY_AND_DOWNLOAD_DESIGN.md
           - Desired configuration rollback: development/DESIRED_CONFIG_ROLLBACK_DESIGN.md
           - Secrets at rest: development/SECRETS_AT_REST_DESIGN.md

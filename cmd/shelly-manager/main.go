@@ -24,12 +24,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/metrics"
 	"github.com/ginsys/shelly-manager/internal/notification"
-	"github.com/ginsys/shelly-manager/internal/plugins"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/opnsense"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/registry"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/yamlexport"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
 	dhcprouter "github.com/ginsys/shelly-manager/internal/router"
 	"github.com/ginsys/shelly-manager/internal/security"
@@ -49,8 +44,6 @@ var (
 	metricsCollector    *metrics.Collector
 	metricsHandler      *metrics.Handler
 	syncEngine          *sync.SyncEngine
-	basePluginRegistry  *plugins.Registry
-	pluginRegistry      *registry.PluginRegistry
 	cfg                 *config.Config
 	logger              *logging.Logger
 	configFile          string
@@ -855,37 +848,10 @@ func initApp() {
 	shellyProvisioner := provisioning.NewShellyProvisioner(logger, netInterface, cfg.Network.Interface)
 	provisioningManager.SetDeviceProvisioner(shellyProvisioner)
 
-	// Initialize base plugin registry
-	basePluginRegistry = plugins.NewRegistry(logger)
-
-	// Initialize sync-specific plugin registry
-	pluginRegistry = registry.NewPluginRegistry(basePluginRegistry, logger)
-
-	// Register all sync plugins
-	if err := pluginRegistry.RegisterAllPlugins(); err != nil {
-		logger.WithFields(map[string]any{
-			"error":     err.Error(),
-			"component": "plugins",
-		}).Warn("Some sync plugins failed to register")
-		// Continue startup even if some plugins fail to register
-	} else {
-		logger.WithFields(map[string]any{
-			"component": "plugins",
-		}).Info("All sync plugins registered successfully")
-	}
-
-	// Initialize sync engine and register plugins with it
+	// The sync engine makes backups with its one plugin.
 	syncEngine = sync.NewSyncEngine(dbManager, logger)
 
-	// Configure base directories for path traversal protection (if set)
-	if cfg.Sync.ImportBaseDir != "" {
-		syncEngine.SetImportBaseDir(cfg.Sync.ImportBaseDir)
-		logger.WithFields(map[string]any{
-			"import_base_dir": cfg.Sync.ImportBaseDir,
-			"component":       "sync_engine",
-		}).Info("Import base directory configured for path validation")
-	}
-	// One export root for plugins and downloads: sync.export_base_dir, else export.output_directory, else
+	// One export root for backups and downloads: sync.export_base_dir, else export.output_directory, else
 	// sync.DefaultExportRoot. It is created here, so the path checks run against a directory that exists.
 	if err := sync.EnsureExportRoot(cfg.ExportRoot()); err != nil {
 		log.Fatal("Export directory cannot be created: ", err)
@@ -898,48 +864,24 @@ func initApp() {
 		}).Info("Export base directory configured for path validation")
 	}
 
-	// Register sync plugins directly with the sync engine using the old interface
-	syncPlugins := []sync.SyncPlugin{
-		backup.NewPlugin(),
-		opnsense.NewPlugin(),
-		jsonexport.NewPlugin(),
-		yamlexport.NewPlugin(),
-	}
-
-	for _, plugin := range syncPlugins {
-		if err := syncEngine.RegisterPlugin(plugin); err != nil {
-			logger.WithFields(map[string]any{
-				"plugin":    plugin.Info().Name,
-				"error":     err.Error(),
-				"component": "sync_engine",
-			}).Warn("Failed to register plugin with sync engine")
-		} else {
-			logger.WithFields(map[string]any{
-				"plugin":    plugin.Info().Name,
-				"component": "sync_engine",
-			}).Info("Plugin registered with sync engine")
-		}
+	if err := syncEngine.RegisterPlugin(backup.NewPlugin()); err != nil {
+		logger.WithFields(map[string]any{
+			"plugin":    "backup",
+			"error":     err.Error(),
+			"component": "sync_engine",
+		}).Warn("Failed to register plugin with sync engine")
 	}
 
 	// Inject database manager into the backup plugin registered in the sync engine
 	if p, err := syncEngine.GetPlugin("backup"); err == nil {
 		if bp, ok := p.(*backup.BackupPlugin); ok {
-			// Use the existing adapter to satisfy backup.DatabaseManagerInterface
-			bp.SetDatabaseManager(&registry.DatabaseManagerAdapter{Manager: dbManager})
+			bp.SetDatabaseManager(&backup.DatabaseManagerAdapter{Manager: dbManager})
 			logger.WithFields(map[string]any{"component": "sync_engine", "plugin": "backup"}).Info("Database manager injected into backup plugin")
 		} else {
 			logger.WithFields(map[string]any{"component": "sync_engine", "plugin": "backup"}).Warn("Registered backup plugin is not *backup.BackupPlugin; cannot inject DB manager")
 		}
 	} else if err != nil {
 		logger.WithFields(map[string]any{"component": "sync_engine", "plugin": "backup", "error": err.Error()}).Warn("Backup plugin not found for DB manager injection")
-	}
-
-	// Register backup plugin with database manager for enhanced functionality
-	if err := pluginRegistry.RegisterPluginWithDatabaseManager(dbManager); err != nil {
-		logger.WithFields(map[string]any{
-			"error":     err.Error(),
-			"component": "plugins",
-		}).Warn("Failed to register backup plugin with database manager")
 	}
 
 	logger.WithFields(map[string]any{

@@ -2,11 +2,8 @@ package sync
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -17,7 +14,6 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
-	"github.com/ginsys/shelly-manager/internal/security"
 	"github.com/ginsys/shelly-manager/internal/version"
 )
 
@@ -28,7 +24,8 @@ type DatabaseManagerInterface interface {
 	Close() error
 }
 
-// SyncEngine manages sync plugins and operations (unified export/import)
+// SyncEngine makes backups with its plugin and keeps their records, and it writes and reads the
+// file with devices and templates.
 type SyncEngine struct {
 	plugins   map[string]SyncPlugin
 	dbManager DatabaseManagerInterface
@@ -40,9 +37,7 @@ type SyncEngine struct {
 	keepCount  int
 	keepAge    time.Duration
 
-	// Security: Base directories for path validation
-	// If set, file imports/exports are restricted to these directories
-	importBaseDir string
+	// exportBaseDir is the directory that backups and exports stay in.
 	exportBaseDir string
 }
 
@@ -58,19 +53,6 @@ func NewSyncEngine(dbManager DatabaseManagerInterface, logger *logging.Logger) *
 		storeLimit: maxStoredExport,
 		keepCount:  keptExports,
 		keepAge:    keptExportAge,
-	}
-}
-
-// SetImportBaseDir sets the base directory for import path validation.
-// If set, file-based imports are restricted to paths within this directory.
-func (e *SyncEngine) SetImportBaseDir(dir string) {
-	e.mutex.Lock()
-	defer e.mutex.Unlock()
-	e.importBaseDir = dir
-	for _, plugin := range e.plugins {
-		if restricted, ok := plugin.(ImportPathRestrictedPlugin); ok {
-			restricted.SetImportBaseDir(dir)
-		}
 	}
 }
 
@@ -109,26 +91,6 @@ func (e *SyncEngine) FindExportResult(ctx context.Context, id string) (*ExportRe
 	}, nil
 }
 
-// FindImportResult is FindExportResult for an import. The change list and the warnings are part of the
-// answer to the import only: the record does not hold them.
-func (e *SyncEngine) FindImportResult(ctx context.Context, id string) (*ImportResult, error) {
-	rec, err := e.GetImportHistory(ctx, id)
-	if err != nil || rec == nil {
-		return nil, err
-	}
-	return &ImportResult{
-		Success:         rec.Success,
-		ImportID:        rec.ImportID,
-		PluginName:      rec.PluginName,
-		Format:          rec.Format,
-		RecordsImported: rec.RecordsImported,
-		RecordsSkipped:  rec.RecordsSkipped,
-		Duration:        time.Duration(rec.DurationMs) * time.Millisecond,
-		Errors:          recordedErrors(rec.ErrorMessage),
-		CreatedAt:       rec.CreatedAt,
-	}, nil
-}
-
 // recordedErrors turns the one error message a history record keeps into the list a result has.
 func recordedErrors(message string) []string {
 	if message == "" {
@@ -162,15 +124,11 @@ func (e *SyncEngine) RegisterPlugin(plugin SyncPlugin) error {
 		return fmt.Errorf("failed to initialize plugin %s: %w", info.Name, err)
 	}
 
-	// Give plugins the distinct roots they must enforce at the filesystem
-	// boundary. Retain the legacy export-root hook for older plugins.
+	// Give the plugin the root it must enforce at the filesystem boundary.
 	if restricted, ok := plugin.(ExportPathRestrictedPlugin); ok {
 		restricted.SetExportBaseDir(e.exportBaseDir)
 	} else if restricted, ok := plugin.(PathRestrictedPlugin); ok {
 		restricted.SetBaseDir(e.exportBaseDir)
-	}
-	if restricted, ok := plugin.(ImportPathRestrictedPlugin); ok {
-		restricted.SetImportBaseDir(e.importBaseDir)
 	}
 
 	e.plugins[info.Name] = plugin
@@ -181,40 +139,6 @@ func (e *SyncEngine) RegisterPlugin(plugin SyncPlugin) error {
 	)
 
 	return nil
-}
-
-// UnregisterPlugin removes a plugin from the engine
-func (e *SyncEngine) UnregisterPlugin(pluginName string) error {
-	e.mutex.Lock()
-	defer e.mutex.Unlock()
-
-	plugin, exists := e.plugins[pluginName]
-	if !exists {
-		return fmt.Errorf("plugin %s is not registered", pluginName)
-	}
-
-	// Cleanup the plugin
-	if err := plugin.Cleanup(); err != nil {
-		e.logger.Warn("Error cleaning up plugin", "name", pluginName, "error", err)
-	}
-
-	delete(e.plugins, pluginName)
-	e.logger.Info("Unregistered export plugin", "name", pluginName)
-
-	return nil
-}
-
-// ListPlugins returns information about all registered plugins
-func (e *SyncEngine) ListPlugins() []PluginInfo {
-	e.mutex.RLock()
-	defer e.mutex.RUnlock()
-
-	plugins := make([]PluginInfo, 0, len(e.plugins))
-	for _, plugin := range e.plugins {
-		plugins = append(plugins, plugin.Info())
-	}
-
-	return plugins
 }
 
 // GetPlugin returns a specific plugin by name
@@ -248,26 +172,18 @@ func (e *SyncEngine) Export(ctx context.Context, request ExportRequest) (*Export
 		return failedExportResult(exportID, request, startTime, err), err
 	}
 
-	// Load data from database
-	data, err := e.loadExportData(ctx, request.Filters)
+	// The count is what the result of a backup reports. The backup copies the database itself, so a
+	// failed count does not stop it.
+	devices, err := e.countDevices(ctx, request.Filters)
 	if err != nil {
-		wrapped := fmt.Errorf("failed to load data: %w", err)
-		return failedExportResult(exportID, request, startTime, wrapped), wrapped
+		e.logger.Warn("Failed to count the devices of a backup", "export_id", exportID, "error", err)
 	}
-
-	maskExportSecrets(data, request.Config)
-
-	// Enhance metadata with export information
-	data.Metadata.ExportID = exportID
-	data.Metadata.RequestedBy = strings.TrimSpace(request.CreatedBy)
-	if data.Metadata.RequestedBy == "" {
-		data.Metadata.RequestedBy = "shelly-manager"
+	data := &ExportData{
+		Devices:       devices,
+		ExportID:      exportID,
+		SystemVersion: version.Version,
+		Timestamp:     time.Now(),
 	}
-	data.Metadata.ExportType = strings.TrimSpace(request.ExportType)
-	if data.Metadata.ExportType == "" {
-		data.Metadata.ExportType = "manual"
-	}
-	data.Timestamp = time.Now()
 
 	// Create export config
 	config := exportConfigFromRequest(request)
@@ -324,160 +240,6 @@ func exportConfigFromRequest(request ExportRequest) ExportConfig {
 	}
 }
 
-// Preview generates a preview of what would be exported
-func (e *SyncEngine) Preview(ctx context.Context, request ExportRequest) (*PreviewResult, error) {
-	e.logger.Info("Starting export preview",
-		"plugin", request.PluginName,
-		"format", request.Format,
-	)
-
-	plugin, err := e.validateRequest(&request, true)
-	if err != nil {
-		return nil, err
-	}
-
-	// Load data from database
-	data, err := e.loadExportData(ctx, request.Filters)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load data: %w", err)
-	}
-	maskExportSecrets(data, request.Config)
-	data.Metadata.RequestedBy = strings.TrimSpace(request.CreatedBy)
-	if data.Metadata.RequestedBy == "" {
-		data.Metadata.RequestedBy = "shelly-manager"
-	}
-	data.Metadata.ExportType = strings.TrimSpace(request.ExportType)
-	if data.Metadata.ExportType == "" {
-		data.Metadata.ExportType = "manual"
-	}
-
-	// Create export config
-	config := exportConfigFromRequest(request)
-
-	// Generate preview
-	preview, err := plugin.Preview(ctx, data, config)
-	if err != nil {
-		e.logger.Error("Export preview failed",
-			"plugin", request.PluginName,
-			"error", err,
-		)
-		return nil, err
-	}
-
-	e.logger.Info("Export preview completed",
-		"plugin", request.PluginName,
-		"records", preview.RecordCount,
-		"estimated_size", preview.EstimatedSize,
-	)
-
-	return preview, nil
-}
-
-// Import performs an import operation using the specified plugin
-func (e *SyncEngine) Import(ctx context.Context, request ImportRequest) (*ImportResult, error) {
-	startTime := time.Now()
-
-	// Generate unique import ID
-	importID := uuid.New().String()
-
-	e.logger.Info("Starting import operation",
-		"import_id", importID,
-		"plugin", request.PluginName,
-		"format", request.Format,
-	)
-
-	plugin, pluginErr := e.GetPlugin(request.PluginName)
-	if pluginErr != nil {
-		return &ImportResult{
-			Success:   false,
-			ImportID:  importID,
-			Errors:    []string{pluginErr.Error()},
-			CreatedAt: time.Now(),
-		}, pluginErr
-	}
-
-	if err := validatePluginFormat(plugin, request.Format); err != nil {
-		return &ImportResult{
-			Success:   false,
-			ImportID:  importID,
-			Errors:    []string{err.Error()},
-			CreatedAt: time.Now(),
-		}, err
-	}
-
-	if validationErr := plugin.ValidateConfig(request.Config); validationErr != nil {
-		err := fmt.Errorf("%w: %v", ErrInvalidPluginConfig, validationErr)
-		return &ImportResult{
-			Success:   false,
-			ImportID:  importID,
-			Errors:    []string{err.Error()},
-			CreatedAt: time.Now(),
-		}, err
-	}
-
-	if request.Source.Type == "file" && request.Source.Path != "" {
-		validatedPath, pathErr := e.validateImportPath(request.Source.Path)
-		if pathErr != nil {
-			return &ImportResult{
-				Success:   false,
-				ImportID:  importID,
-				Errors:    []string{fmt.Sprintf("path validation failed: %v", pathErr)},
-				CreatedAt: time.Now(),
-			}, pathErr
-		}
-		request.Source.Path = validatedPath
-	}
-
-	// Create import config
-	config := ImportConfig{
-		PluginName: request.PluginName,
-		Format:     request.Format,
-		Config:     request.Config,
-		Options:    request.Options,
-	}
-
-	// Perform the import
-	result, err := plugin.Import(ctx, request.Source, config)
-	if err != nil {
-		e.logger.Error("Import operation failed",
-			"import_id", importID,
-			"plugin", request.PluginName,
-			"error", err,
-		)
-		return &ImportResult{
-			Success:   false,
-			ImportID:  importID,
-			Errors:    []string{err.Error()},
-			Duration:  time.Since(startTime),
-			CreatedAt: time.Now(),
-		}, err
-	}
-
-	// Update result with common fields
-	result.ImportID = importID
-	result.PluginName = request.PluginName
-	result.Format = request.Format
-	result.Duration = time.Since(startTime)
-	result.CreatedAt = time.Now()
-
-	e.logger.Info("Import operation completed",
-		"import_id", importID,
-		"plugin", request.PluginName,
-		"success", result.Success,
-		"duration", result.Duration,
-		"records", result.RecordsImported,
-		"skipped", result.RecordsSkipped,
-	)
-
-	return result, nil
-}
-
-// ValidateExport validates an export configuration without performing the export
-func (e *SyncEngine) ValidateExport(request ExportRequest) error {
-	_, err := e.validateRequest(&request, true)
-	return err
-}
-
 func validatePluginFormat(plugin SyncPlugin, format string) error {
 	for _, supported := range plugin.Info().SupportedFormats {
 		if supported == format {
@@ -520,28 +282,6 @@ func (e *SyncEngine) validateRequest(request *ExportRequest, normalizePaths bool
 		}
 	}
 	return plugin, nil
-}
-
-// Shutdown cleanly shuts down the export engine
-func (e *SyncEngine) Shutdown() error {
-	e.mutex.Lock()
-	defer e.mutex.Unlock()
-
-	e.logger.Info("Shutting down export engine")
-
-	var errors []string
-	for name, plugin := range e.plugins {
-		if err := plugin.Cleanup(); err != nil {
-			errors = append(errors, fmt.Sprintf("plugin %s: %v", name, err))
-		}
-	}
-
-	if len(errors) > 0 {
-		return fmt.Errorf("errors during shutdown: %v", errors)
-	}
-
-	e.logger.Info("Export engine shutdown complete")
-	return nil
 }
 
 // SaveExportHistory persists an export operation record for audit/history purposes.
@@ -606,36 +346,6 @@ func exportRecord(request ExportRequest, result *ExportResult, requestedBy strin
 	}
 }
 
-// SaveImportHistory persists an import operation record.
-func (e *SyncEngine) SaveImportHistory(ctx context.Context, request ImportRequest, result *ImportResult, requestedBy string) error {
-	db := e.dbManager.GetDB()
-	if db == nil || result == nil {
-		return nil
-	}
-	rec := &database.ImportHistory{
-		ImportID:        result.ImportID,
-		PluginName:      request.PluginName,
-		Format:          request.Format,
-		RequestedBy:     requestedBy,
-		Success:         result.Success,
-		RecordsImported: result.RecordsImported,
-		RecordsSkipped:  result.RecordsSkipped,
-		DurationMs:      result.Duration.Milliseconds(),
-		ErrorMessage: func() string {
-			if len(result.Errors) > 0 {
-				return result.Errors[0]
-			}
-			return ""
-		}(),
-		CreatedAt: time.Now(),
-	}
-	if err := db.WithContext(ctx).Create(rec).Error; err != nil {
-		e.logger.WithFields(map[string]any{"error": err.Error(), "component": "sync_engine"}).Warn("Failed to save import history")
-		return err
-	}
-	return nil
-}
-
 // ListExportHistory returns paginated export history with optional filters.
 func (e *SyncEngine) ListExportHistory(ctx context.Context, page, pageSize int, plugin string, success *bool) ([]database.ExportHistory, int, error) {
 	db := e.dbManager.GetDB()
@@ -676,386 +386,43 @@ func (e *SyncEngine) GetExportHistory(ctx context.Context, exportID string) (*da
 	return &rec, nil
 }
 
-// ExportStatistics provides aggregate statistics for export operations.
-func (e *SyncEngine) GetExportStatistics(ctx context.Context) (map[string]interface{}, error) {
+// countDevices counts the devices that the filters name. A device is configured when it holds a
+// desired configuration or a device_configs row. No stored value is parsed.
+func (e *SyncEngine) countDevices(ctx context.Context, filters ExportFilters) (int, error) {
 	db := e.dbManager.GetDB()
 	if db == nil {
-		return map[string]interface{}{"total": 0}, nil
+		return 0, nil
 	}
-	var total int64
-	_ = db.WithContext(ctx).Model(&database.ExportHistory{}).Count(&total).Error
-	var successCnt int64
-	_ = db.WithContext(ctx).Model(&database.ExportHistory{}).Where("success = ?", true).Count(&successCnt).Error
-	// Count by plugin
-	type Row struct {
-		PluginName string
-		Cnt        int64
-	}
-	var rows []Row
-	_ = db.WithContext(ctx).Model(&database.ExportHistory{}).Select("plugin_name, COUNT(*) as cnt").Group("plugin_name").Find(&rows).Error
-	byPlugin := map[string]int64{}
-	for _, r := range rows {
-		byPlugin[r.PluginName] = r.Cnt
-	}
-	return map[string]interface{}{
-		"total":     total,
-		"success":   successCnt,
-		"failure":   total - successCnt,
-		"by_plugin": byPlugin,
-	}, nil
-}
-
-// ListImportHistory returns paginated import history with optional filters.
-func (e *SyncEngine) ListImportHistory(ctx context.Context, page, pageSize int, plugin string, success *bool) ([]database.ImportHistory, int, error) {
-	db := e.dbManager.GetDB()
-	if db == nil {
-		return []database.ImportHistory{}, 0, nil
-	}
-	var items []database.ImportHistory
-	q := db.WithContext(ctx).Model(&database.ImportHistory{})
-	if plugin != "" {
-		q = q.Where("plugin_name = ?", plugin)
-	}
-	if success != nil {
-		q = q.Where("success = ?", *success)
-	}
-	var total int64
-	if err := q.Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-	if err := q.Order("created_at desc").Limit(pageSize).Offset((page - 1) * pageSize).Find(&items).Error; err != nil {
-		return nil, 0, err
-	}
-	return items, int(total), nil
-}
-
-// GetImportHistory fetches a single import history record by import ID.
-func (e *SyncEngine) GetImportHistory(ctx context.Context, importID string) (*database.ImportHistory, error) {
-	db := e.dbManager.GetDB()
-	if db == nil {
-		return nil, nil
-	}
-	var rec database.ImportHistory
-	if err := db.WithContext(ctx).Where("import_id = ?", importID).First(&rec).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return &rec, nil
-}
-
-// ImportStatistics provides aggregate statistics for import operations.
-func (e *SyncEngine) GetImportStatistics(ctx context.Context) (map[string]interface{}, error) {
-	db := e.dbManager.GetDB()
-	if db == nil {
-		return map[string]interface{}{"total": 0}, nil
-	}
-	var total int64
-	_ = db.WithContext(ctx).Model(&database.ImportHistory{}).Count(&total).Error
-	var successCnt int64
-	_ = db.WithContext(ctx).Model(&database.ImportHistory{}).Where("success = ?", true).Count(&successCnt).Error
-	type Row struct {
-		PluginName string
-		Cnt        int64
-	}
-	var rows []Row
-	_ = db.WithContext(ctx).Model(&database.ImportHistory{}).Select("plugin_name, COUNT(*) as cnt").Group("plugin_name").Find(&rows).Error
-	byPlugin := map[string]int64{}
-	for _, r := range rows {
-		byPlugin[r.PluginName] = r.Cnt
-	}
-	return map[string]interface{}{
-		"total":     total,
-		"success":   successCnt,
-		"failure":   total - successCnt,
-		"by_plugin": byPlugin,
-	}, nil
-}
-
-// loadExportData loads data from the database based on filters
-func (e *SyncEngine) loadExportData(ctx context.Context, filters ExportFilters) (*ExportData, error) {
-	db := e.dbManager.GetDB()
-
-	// Handle nil database (testing mode)
-	if db == nil {
-		return &ExportData{
-			Devices:           []DeviceData{},
-			Configurations:    []ConfigurationData{},
-			DiscoveredDevices: []DiscoveredDeviceData{},
-			Templates:         []TemplateData{},
-			Metadata:          ExportMetadata{},
-			Timestamp:         time.Now(),
-		}, nil
-	}
-
-	// Load devices
-	var devices []database.Device
-	deviceQuery := db.WithContext(ctx)
-
-	// Apply device filters
+	db = db.WithContext(ctx)
+	query := db.Model(&database.Device{})
 	if len(filters.DeviceIDs) > 0 {
-		deviceQuery = deviceQuery.Where("id IN ?", filters.DeviceIDs)
+		query = query.Where("id IN ?", filters.DeviceIDs)
 	}
 	if len(filters.DeviceTypes) > 0 {
-		deviceQuery = deviceQuery.Where("type IN ?", filters.DeviceTypes)
+		query = query.Where("type IN ?", filters.DeviceTypes)
 	}
 	if len(filters.DeviceStatus) > 0 {
-		deviceQuery = deviceQuery.Where("status IN ?", filters.DeviceStatus)
+		query = query.Where("status IN ?", filters.DeviceStatus)
 	}
 	if filters.LastSeenAfter != nil {
-		deviceQuery = deviceQuery.Where("last_seen > ?", *filters.LastSeenAfter)
+		query = query.Where("last_seen > ?", *filters.LastSeenAfter)
 	}
-
-	if err := deviceQuery.Find(&devices).Error; err != nil {
-		return nil, fmt.Errorf("failed to load devices: %w", err)
-	}
-
-	// Convert devices to export format
-	exportDevices := make([]DeviceData, len(devices))
-	for i, device := range devices {
-		settings, err := parseJSONToMap(device.Settings)
-		if err != nil {
-			return nil, fmt.Errorf("device %d settings: %w", device.ID, err)
-		}
-		configuration.DropOlderLogin(settings)
-		model := device.Type
-		if storedModel, ok := settings["model"].(string); ok && strings.TrimSpace(storedModel) != "" {
-			model = storedModel
-		}
-		exportDevices[i] = DeviceData{
-			ID:        device.ID,
-			MAC:       device.MAC,
-			IP:        device.IP,
-			Type:      device.Type,
-			Name:      device.Name,
-			Model:     model,
-			Firmware:  device.Firmware,
-			Status:    device.Status,
-			LastSeen:  device.LastSeen,
-			Settings:  settings,
-			CreatedAt: device.CreatedAt,
-			UpdatedAt: device.UpdatedAt,
-		}
-	}
-
-	// Load the persisted per-device configuration rows. DesiredConfig is the
-	// authoritative export payload when present; the older device_configs row
-	// supplies its synchronization metadata and remains the fallback for
-	// installations that have not populated DesiredConfig yet.
-	configRows := make([]configuration.DeviceConfig, 0)
-	if db.WithContext(ctx).Migrator().HasTable(&configuration.DeviceConfig{}) && len(devices) > 0 {
-		deviceIDs := make([]uint, len(devices))
-		for i := range devices {
-			deviceIDs[i] = devices[i].ID
-		}
-		if err := db.WithContext(ctx).
-			Where("device_id IN ?", deviceIDs).
-			Find(&configRows).Error; err != nil {
-			return nil, fmt.Errorf("failed to load device configurations: %w", err)
-		}
-	}
-	configByDevice := make(map[uint]configuration.DeviceConfig, len(configRows))
-	for _, stored := range configRows {
-		if _, duplicate := configByDevice[stored.DeviceID]; duplicate {
-			return nil, fmt.Errorf("duplicate stored configurations for device %d", stored.DeviceID)
-		}
-		configByDevice[stored.DeviceID] = stored
-	}
-
-	configurations := make([]ConfigurationData, 0, len(devices))
-	configuredDevices := make(map[uint]bool, len(devices))
-	for _, device := range devices {
-		stored, hasStored := configByDevice[device.ID]
-		raw := strings.TrimSpace(device.DesiredConfig)
-		hasDesired := raw != "" && raw != "{}" && raw != "null"
-		if !hasDesired && hasStored {
-			raw = string(stored.Config)
-		}
-		if !hasDesired && !hasStored {
-			continue
-		}
-		config, err := parseJSONToMap(raw)
-		if err != nil {
-			return nil, fmt.Errorf("device %d desired configuration: %w", device.ID, err)
-		}
-		item := ConfigurationData{
-			DeviceID:   device.ID,
-			Config:     config,
-			SyncStatus: "pending",
-			UpdatedAt:  device.UpdatedAt,
-		}
-		if device.ConfigApplied {
-			item.SyncStatus = "synced"
-		}
-		if hasStored {
-			item.TemplateID = stored.TemplateID
-			item.LastSynced = stored.LastSynced
-			if !hasDesired && stored.SyncStatus != "" {
-				item.SyncStatus = stored.SyncStatus
-			}
-			if !stored.UpdatedAt.IsZero() {
-				item.UpdatedAt = stored.UpdatedAt
-			}
-		}
-		configurations = append(configurations, item)
-		configuredDevices[device.ID] = true
-	}
-
 	if filters.HasConfig != nil {
-		filteredDevices := make([]DeviceData, 0, len(exportDevices))
-		for _, device := range exportDevices {
-			if configuredDevices[device.ID] == *filters.HasConfig {
-				filteredDevices = append(filteredDevices, device)
-			}
+		configured := db.Where("TRIM(COALESCE(desired_config, '')) NOT IN ?", []string{"", "{}", "null"})
+		if db.Migrator().HasTable(&configuration.DeviceConfig{}) {
+			configured = configured.Or("id IN (?)", db.Model(&configuration.DeviceConfig{}).Select("device_id"))
 		}
-		exportDevices = filteredDevices
-		filteredConfigurations := make([]ConfigurationData, 0, len(configurations))
-		for _, item := range configurations {
-			if *filters.HasConfig {
-				filteredConfigurations = append(filteredConfigurations, item)
-			}
-		}
-		configurations = filteredConfigurations
-	}
-
-	// Load reusable templates with their full configuration payload.
-	var storedTemplates []configuration.ConfigTemplate
-	templateQuery := db.WithContext(ctx)
-	if len(filters.TemplateIDs) > 0 {
-		templateQuery = templateQuery.Where("id IN ?", filters.TemplateIDs)
-	}
-	if err := templateQuery.Find(&storedTemplates).Error; err != nil {
-		return nil, fmt.Errorf("failed to load configuration templates: %w", err)
-	}
-	templates := make([]TemplateData, len(storedTemplates))
-	for i, stored := range storedTemplates {
-		config, err := parseJSONBytesToMap(stored.Config)
-		if err != nil {
-			return nil, fmt.Errorf("template %d config: %w", stored.ID, err)
-		}
-		variables, err := parseJSONBytesToMap(stored.Variables)
-		if err != nil {
-			return nil, fmt.Errorf("template %d variables: %w", stored.ID, err)
-		}
-		templates[i] = TemplateData{
-			ID:          stored.ID,
-			Name:        stored.Name,
-			Description: stored.Description,
-			DeviceType:  stored.DeviceType,
-			Scope:       stored.Scope,
-			Generation:  stored.Generation,
-			Config:      config,
-			Variables:   variables,
-			IsDefault:   stored.IsDefault,
-			CreatedAt:   stored.CreatedAt,
-			UpdatedAt:   stored.UpdatedAt,
-		}
-	}
-
-	// Load discovered devices if not filtered out
-	var discoveredDevices []DiscoveredDeviceData
-	if !filters.excludeDiscoveredDevices() {
-		var dbDiscoveredDevices []database.DiscoveredDevice
-		if err := db.WithContext(ctx).Find(&dbDiscoveredDevices).Error; err != nil {
-			e.logger.Warn("Failed to load discovered devices", "error", err)
+		if *filters.HasConfig {
+			query = query.Where(configured)
 		} else {
-			discoveredDevices = make([]DiscoveredDeviceData, len(dbDiscoveredDevices))
-			for i, dd := range dbDiscoveredDevices {
-				discoveredDevices[i] = DiscoveredDeviceData{
-					MAC:        dd.MAC,
-					SSID:       dd.SSID,
-					Model:      dd.Model,
-					Generation: dd.Generation,
-					IP:         dd.IP,
-					Signal:     dd.Signal,
-					AgentID:    dd.AgentID,
-					Discovered: dd.Discovered,
-				}
-			}
+			query = query.Not(configured)
 		}
 	}
-
-	// Create metadata
-	metadata := ExportMetadata{
-		TotalDevices:  len(exportDevices),
-		TotalConfigs:  len(configurations),
-		FilterApplied: e.hasFilters(filters),
-		SystemVersion: version.Version,
-		DatabaseType:  e.dbManager.GetProvider().Name(),
+	var count int64
+	if err := query.Count(&count).Error; err != nil {
+		return 0, err
 	}
-
-	return &ExportData{
-		Devices:           exportDevices,
-		Configurations:    configurations,
-		Templates:         templates,
-		DiscoveredDevices: discoveredDevices,
-		Metadata:          metadata,
-		Timestamp:         time.Now(),
-	}, nil
-}
-
-// Helper functions
-
-func parseJSONToMap(jsonText string) (map[string]interface{}, error) {
-	return parseJSONBytesToMap([]byte(jsonText))
-}
-
-func parseJSONBytesToMap(data []byte) (map[string]interface{}, error) {
-	if len(strings.TrimSpace(string(data))) == 0 {
-		return map[string]interface{}{}, nil
-	}
-	var result map[string]interface{}
-	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, fmt.Errorf("invalid JSON object: %w", err)
-	}
-	if result == nil {
-		return nil, fmt.Errorf("JSON object must not be null")
-	}
-	return result, nil
-}
-
-func (filters ExportFilters) excludeDiscoveredDevices() bool {
-	// For now, always include discovered devices unless explicitly filtered
-	return false
-}
-
-func (e *SyncEngine) hasFilters(filters ExportFilters) bool {
-	return len(filters.DeviceIDs) > 0 ||
-		len(filters.DeviceTypes) > 0 ||
-		len(filters.DeviceStatus) > 0 ||
-		filters.LastSeenAfter != nil ||
-		filters.HasConfig != nil ||
-		len(filters.TemplateIDs) > 0 ||
-		len(filters.Tags) > 0
-}
-
-// validateImportPath validates a file path for import operations.
-// If importBaseDir is set, it ensures the path is within that directory.
-// Returns the validated absolute path or an error.
-func (e *SyncEngine) validateImportPath(path string) (string, error) {
-	if path == "" {
-		return "", fmt.Errorf("import path cannot be empty")
-	}
-
-	// If no base directory is configured, validate that the path is absolute
-	// and doesn't contain traversal sequences as a basic safety check
-	if e.importBaseDir == "" {
-		// Basic validation: ensure path is absolute
-		absPath, err := filepath.Abs(path)
-		if err != nil {
-			return "", fmt.Errorf("invalid import path: %w", err)
-		}
-		return absPath, nil
-	}
-
-	// Use security.ValidatePath for comprehensive validation
-	validatedPath, err := security.ValidatePath(e.importBaseDir, path)
-	if err != nil {
-		return "", fmt.Errorf("import path validation failed: %w", err)
-	}
-
-	return validatedPath, nil
+	return int(count), nil
 }
 
 // validateExportPath validates a file path for export operations: it must lie inside the export root
