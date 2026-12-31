@@ -199,7 +199,13 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 			if strictErr != nil {
 				return provider.SealOperationError(strictErr)
 			}
-			defer func() { failed = errors.Join(failed, back()) }()
+			defer func() {
+				if failed == nil {
+					at = "setting the SQL mode back"
+					reached("resetting", tx)
+				}
+				failed = errors.Join(failed, back())
+			}()
 		}
 		at = "changing the stored passwords"
 		if err = passTables(tx, due.old, due.lost != "", w.key); err != nil {
@@ -268,10 +274,15 @@ func answered(conn *gorm.DB, at *string, do func(conn *gorm.DB) error) error {
 	timer := time.AfterFunc(limit, cancel)
 	defer timer.Stop()
 	err := do(conn.Session(&gorm.Session{NewDB: true, Context: ctx, Logger: answers{conn.Logger, timer, limit}}))
-	if err != nil && ctx.Err() != nil {
+	var said *provider.Refusal
+	switch {
+	case err == nil || errors.As(err, &said):
+		return err
+	case ctx.Err() != nil:
 		return fmt.Errorf("no answer from the database within %s while %s: %w", limit, *at, err)
 	}
-	return err
+	// A driver can have a limit of its own that ends a wait first: the step is named all the same.
+	return fmt.Errorf("while %s: %w", *at, err)
 }
 
 // answers starts the time limit again after each statement: gorm calls Trace when one has ended.
@@ -369,11 +380,6 @@ func cleanUp(db *gorm.DB, lock *fileLock, logger *logging.Logger) {
 // encrypted with a key that is gone, and ends the tasks that wait for such a value. It takes no
 // server: the caller sees to it that nobody else writes.
 func passTables(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key) error {
-	if lost {
-		if err := endTasks(tx); err != nil {
-			return err
-		}
-	}
 	columns, err := sealedColumns(tx)
 	if err != nil {
 		return err
@@ -391,6 +397,12 @@ func passTables(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key) error {
 		})
 		if err != nil {
 			return fmt.Errorf("%s.%s: %w", column.table, column.name, err)
+		}
+	}
+	// After the columns: a lost password is a mark by then, and no later write of the pass touches a task.
+	if lost {
+		if err = endTasks(tx); err != nil {
+			return err
 		}
 	}
 	_, err = notification.RemoveLegacyDeliveryErrors(tx)
@@ -492,36 +504,69 @@ func readPage(tx *gorm.DB, query string, args []any) (ids []any, values []string
 
 // endTasks fails the tasks that are not over and takes their passwords out: they were lost.
 func endTasks(tx *gorm.DB) error {
-	// Over is what ended() says: an agent reports a status in its own words. A task that was ended
-	// here leaves the query, so each page starts at the front.
-	const open = "SELECT id, COALESCE(config, '') FROM provisioning_tasks" +
-		" WHERE status NOT IN ('completed', 'failed') ORDER BY id LIMIT ?"
+	// ended() says what is over, not the database: an agent reports a status in its own words, and a
+	// MySQL column can compare them without case.
+	const page = "SELECT id, COALESCE(status, '') FROM provisioning_tasks WHERE id > ? ORDER BY id LIMIT ?"
+	var last any = 0
 	for {
-		ids, configs, err := readPage(tx, open, []any{passPage})
+		ids, statuses, err := readPage(tx, page, []any{last, passPage})
 		if err != nil {
 			return err
 		}
-		for i, config := range configs {
-			if err := endTask(tx, ids[i], config); err != nil {
+		for i, status := range statuses {
+			if ended(status) {
+				continue
+			}
+			if err := endTask(tx, ids[i]); err != nil {
 				return err
 			}
 		}
-		if len(configs) < passPage {
+		if len(statuses) < passPage {
 			return nil
 		}
+		last = ids[len(ids)-1]
 	}
 }
 
-func endTask(tx *gorm.DB, id any, stored string) error {
-	doc, _ := redact.DecodeJSON([]byte(stored))
+// keepLost puts back into masked every lost mark that stored holds, at any depth.
+func keepLost(stored, masked any) any {
+	switch from := stored.(type) {
+	case string:
+		if from == seal.Lost {
+			return from
+		}
+	case map[string]any:
+		if to, ok := masked.(map[string]any); ok {
+			for name, value := range to {
+				to[name] = keepLost(from[name], value)
+			}
+		}
+	case []any:
+		if to, ok := masked.([]any); ok && len(to) == len(from) {
+			for i, value := range to {
+				to[i] = keepLost(from[i], value)
+			}
+		}
+	}
+	return masked
+}
+
+func endTask(tx *gorm.DB, id any) error {
+	var stored sql.NullString
+	if err := tx.Raw("SELECT config FROM provisioning_tasks WHERE id = ?", id).Row().Scan(&stored); err != nil {
+		return err
+	}
+	before, _ := redact.DecodeJSON([]byte(stored.String))
+	doc, _ := redact.DecodeJSON([]byte(stored.String))
 	config, _ := doc.(map[string]any)
 	if config == nil {
 		config = map[string]any{}
 	}
 	task := ProvisioningTask{Config: config}
 	dropOutcome(&task)
-	// A password that the lost key had encrypted stays: marked, it says that it was lost.
-	removeReadableSecrets(&task)
+	removeSecrets(&task)
+	// A password that the lost key had encrypted stays marked: it says that it was lost.
+	keepLost(before, config)
 	config["_error"] = "This task ended because the encryption key was lost. Create the task again."
 	text, err := json.Marshal(config)
 	if err != nil {

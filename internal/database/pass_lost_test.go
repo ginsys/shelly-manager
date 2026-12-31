@@ -72,7 +72,22 @@ func testPassLost(t *testing.T, target upgradeTarget, keyA, keyC *seal.Key) {
 				LastSeen: time.Now(), RegisteredAt: time.Now()}).Error)
 			require.NoError(t, db.Exec("UPDATE provisioning_tasks SET status = 'working', agent_id = 'made-up-agent' "+
 				"WHERE task_id = 'made-up-waits'").Error)
+			// Another spelling of a word that ends a task, in a column that compares without case, and a
+			// password that is not at the top of the config.
+			if db.Name() == "mysql" {
+				require.NoError(t, db.Exec("ALTER TABLE provisioning_tasks MODIFY status varchar(191) "+
+					"CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci").Error)
+			}
+			require.NoError(t, db.Create(&ProvisioningTask{TaskID: "made-up-nested", Type: "setup", Status: "FAILED",
+				Config:    map[string]any{"wifi": map[string]any{"password": "made-up", "name": "home"}},
+				CreatedAt: time.Now(), UpdatedAt: time.Now()}).Error)
 		})
+		var nested ProvisioningTask
+		require.NoError(t, db.First(&nested, "task_id = ?", "made-up-nested").Error)
+		assert.Equal(t, "failed", nested.Status)
+		assert.Equal(t, map[string]any{"wifi": map[string]any{"password": seal.Lost, "name": "home"}, "_error": lostTask},
+			nested.Config)
+
 		var task ProvisioningTask
 		require.NoError(t, db.First(&task, "task_id = ?", "made-up-waits").Error)
 		assert.Equal(t, "failed", task.Status)
