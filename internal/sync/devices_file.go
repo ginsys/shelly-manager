@@ -269,20 +269,25 @@ func storedObject(text string) (map[string]any, error) {
 	return object, err
 }
 
-// storedVariables decodes the variables of a template. An empty object or list is no variables.
+// storedVariables decodes the variables of a template.
 func storedVariables(text string) (any, error) {
 	value, err := storedValue(text)
-	switch v := value.(type) {
+	return noneIfEmpty(value), err
+}
+
+// noneIfEmpty reads an empty object or list of variables as no variables, saved or in a file.
+func noneIfEmpty(variables any) any {
+	switch v := variables.(type) {
 	case map[string]any:
 		if len(v) == 0 {
-			return nil, err
+			return nil
 		}
 	case []any:
 		if len(v) == 0 {
-			return nil, err
+			return nil
 		}
 	}
-	return value, err
+	return variables
 }
 
 // removePasswords replaces every saved password of the file with RedactedValue.

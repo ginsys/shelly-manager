@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	stdsync "sync"
 	"testing"
@@ -101,7 +102,7 @@ func TestDevicesFileImport_NeedPasswordOfAnEqualRecord(t *testing.T) {
 	engine, _ := devicesFileEngine(t)
 	content := []byte(fileHead +
 		"templates:\n  - name: Net\n    scope: global\n    settings: {wifi: {ssid: net, password: '[REDACTED]'}}\n" +
-		"devices:\n  - mac: AABBCC000001\n    login: {enabled: true, user: admin, password: '[REDACTED]'}\n")
+		"devices:\n  - mac: AABBCC000001\n    generation: 1\n    login: {enabled: true, user: admin, password: '[REDACTED]'}\n")
 	first := importFile(t, engine, content, DevicesImportChoice{})
 	require.Len(t, first.NeedPassword, 2)
 
@@ -218,6 +219,168 @@ func TestDevicesFileImport_AppliedBecomesPending(t *testing.T) {
 
 	importFile(t, engine, content, choice)
 	assert.Equal(t, []bool{false, false}, applied())
+}
+
+// The older login pair goes in any spelling, as the client reads it in any spelling.
+func TestDevicesFileImport_OlderPairInAnyCase(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	id := addFileDevice(t, manager, database.Device{
+		MAC: "AABBCC000001", Settings: `{"gen":1,"Auth":{"Username":"admin","Password":"old-pw"}}`,
+	})
+
+	report := importFile(t, engine, []byte(fileHead+"devices:\n  - mac: AABBCC000001\n    generation: 1\n"),
+		DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001"}})
+
+	assert.Equal(t, []string{"login.password"}, report.Different[0].LostPasswords)
+	stored, err := manager.GetDevice(id)
+	require.NoError(t, err)
+	assert.NotContains(t, stored.Settings, "old-pw")
+}
+
+// A record without a MAC address in the file can be chosen by its address, and also by the MAC
+// address of the device here that has it, which the answer names.
+func TestDevicesFileImport_ChoiceByTheFileAddress(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	id := addFileDevice(t, manager, database.Device{MAC: "AABBCC000001", IP: "192.0.2.10", Name: "old"})
+	for name, key := range map[string]string{"by address": "192.0.2.10", "by MAC": "aa:bb:cc:00:00:01"} {
+		importFile(t, engine, []byte(fileHead+"devices:\n  - address: 192.0.2.10\n    name: "+name+"\n"),
+			DevicesImportChoice{ReplaceDevices: []string{key}})
+
+		stored, err := manager.GetDevice(id)
+		require.NoError(t, err)
+		assert.Equal(t, name, stored.Name)
+	}
+}
+
+// A holder of an address whose MAC is none is named by its number, so its text stays out.
+func TestDevicesFileImport_AddressHolderWithoutAMAC(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	id := addFileDevice(t, manager, database.Device{MAC: "user:pa55@host", IP: "192.0.2.10"})
+
+	message := refused(t, engine, fileHead+"devices:\n  - mac: AABBCC000002\n    address: 192.0.2.10\n",
+		DevicesImportChoice{})
+
+	assert.NotContains(t, message, "pa55")
+	assert.Contains(t, message, fmt.Sprintf("the device %d here", id))
+}
+
+// The scope is checked on the template as it is written, after the marker is taken out.
+func TestDevicesFileImport_ScopeOfTheWrittenTemplate(t *testing.T) {
+	engine, _ := devicesFileEngine(t)
+
+	message := refused(t, engine,
+		fileHead+"templates:\n  - name: Plugs\n    scope: device_type\n    device_type: '[REDACTED]'\n",
+		DevicesImportChoice{})
+
+	assert.Contains(t, message, "field scope")
+}
+
+// A login needs a generation, from the file or saved here: the client refuses settings without one.
+func TestDevicesFileImport_LoginNeedsAGeneration(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	id := addFileDevice(t, manager, database.Device{
+		MAC:      "AABBCC000001",
+		Settings: `{"gen":2,"auth_enabled":true,"auth_user":"admin","auth_pass":"old-pw"}`,
+	})
+	addFileDevice(t, manager, database.Device{MAC: "AABBCC000002"})
+	login := "    login: {enabled: true, user: admin, password: new-pw}\n"
+	for mac, choice := range map[string]DevicesImportChoice{
+		"AABBCC000002": {ReplaceDevices: []string{"AABBCC000002"}}, // saved here
+		"AABBCC000003": {},                                         // new
+	} {
+		message := refused(t, engine, fileHead+"devices:\n  - mac: "+mac+"\n"+login, choice)
+
+		assert.Contains(t, message, "field generation", mac)
+	}
+
+	importFile(t, engine, []byte(fileHead+"devices:\n  - mac: AABBCC000001\n"+login),
+		DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001"}})
+
+	stored, err := manager.GetDevice(id)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"gen":2,"auth_enabled":true,"auth_user":"admin","auth_pass":"new-pw"}`, stored.Settings)
+}
+
+// An empty list or object of variables is none, as what is saved is read.
+func TestDevicesFileImport_EmptyVariables(t *testing.T) {
+	engine, _ := devicesFileEngine(t)
+	for name, variables := range map[string]string{"List": "[]", "Object": "{}"} {
+		content := []byte(fileHead + "templates:\n  - name: " + name + "\n    scope: global\n    variables: " + variables + "\n")
+		importFile(t, engine, content, DevicesImportChoice{})
+
+		again := importFile(t, engine, content, DevicesImportChoice{})
+
+		assert.Empty(t, again.Different, name)
+	}
+}
+
+// In a list, each saved password needs a place of its own: two equal ones and one left is one lost.
+func TestResolveDevicesFile_LostInAListByCount(t *testing.T) {
+	_, _, lost, _ := resolveDevice(t,
+		`{"settings":{"nets":[{"ssid":"one","pass":"[REDACTED]"}]}}`,
+		`{"settings":{"nets":[{"ssid":"one","pass":"same-pw"},{"ssid":"two","pass":"same-pw"}]}}`)
+
+	assert.Equal(t, []string{"settings.nets[1].pass"}, lost)
+}
+
+// A login that is on and has no password is named, unless the device is not chosen.
+func TestDevicesFileImport_NeedPasswordOfAnEmptyLogin(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	addFileDevice(t, manager, database.Device{
+		MAC:      "AABBCC000001",
+		Settings: `{"gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":"old-pw"}`,
+	})
+	content := []byte(fileHead +
+		"devices:\n  - mac: AABBCC000001\n    generation: 1\n    login: {enabled: true, user: admin}\n" +
+		"  - mac: AABBCC000002\n    generation: 1\n    login: {enabled: true, user: admin}\n" +
+		"  - mac: AABBCC000003\n    generation: 1\n    login: {enabled: false, user: admin}\n")
+
+	unchosen, err := engine.ImportDevicesFile(context.Background(), content, DevicesImportChoice{}, true)
+	require.NoError(t, err)
+	chosen := importFile(t, engine, content, DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001"}})
+
+	assert.Equal(t, []string{"device AABBCC000002: login.password"}, unchosen.NeedPassword)
+	assert.Equal(t, []string{
+		"device AABBCC000001: login.password", "device AABBCC000002: login.password",
+	}, chosen.NeedPassword)
+}
+
+// The login goes to a device only after it showed its stored MAC address, so it stays where the file
+// gives that device another address.
+func TestDevicesFileImport_LoginStaysAtANewAddress(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	id := addFileDevice(t, manager, database.Device{
+		MAC: "AABBCC000001", IP: "192.0.2.10",
+		Settings: `{"gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":"old-pw"}`,
+	})
+
+	importFile(t, engine, []byte(fileHead+"devices:\n  - mac: AABBCC000001\n    address: 192.0.2.20\n"+
+		"    generation: 1\n    login: {enabled: true, user: admin, password: '[REDACTED]'}\n"),
+		DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001"}})
+
+	stored, err := manager.GetDevice(id)
+	require.NoError(t, err)
+	assert.Equal(t, "192.0.2.20", stored.IP)
+	assert.Contains(t, stored.Settings, "old-pw")
+}
+
+// A template whose settings cannot be read gives the devices computed here nothing, so the answer
+// names it, without a value of it.
+func TestDevicesFileImport_UnreadableTemplate(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "Broken", Scope: "global", Config: json.RawMessage(`{"mqtt":{"port":"made-up-word"}}`),
+	})
+	content := []byte(fileHead + "devices:\n  - mac: AABBCC000001\n    templates: [Broken]\n" +
+		"  - mac: AABBCC000002\n    templates: [Broken]\n")
+
+	for _, checkOnly := range []bool{true, false} {
+		report, err := engine.ImportDevicesFile(context.Background(), content, DevicesImportChoice{}, checkOnly)
+		require.NoError(t, err)
+
+		assert.Equal(t, []string{"Broken"}, report.UnreadableTemplates)
+		assert.NotContains(t, asJSON(t, report), "made-up-word")
+	}
 }
 
 // MySQL takes names that differ only in accents for one. Such a template is not reported as added,

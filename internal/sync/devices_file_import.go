@@ -51,6 +51,9 @@ type DevicesImportReport struct {
 	SendAgain []string `json:"send_again"`
 	// NeedPassword are the places the file leaves a password out and none is saved here.
 	NeedPassword []string `json:"need_password"`
+	// UnreadableTemplates are the templates whose settings the devices computed here do not get,
+	// because the settings cannot be read.
+	UnreadableTemplates []string `json:"unreadable_templates"`
 }
 
 // errCheckOnly rolls the transaction of a check back.
@@ -75,6 +78,7 @@ func (e *SyncEngine) ImportDevicesFile(ctx context.Context, content []byte, choi
 			report: &DevicesImportReport{
 				NewDevices: []string{}, NewTemplates: []string{}, Different: []DevicesImportDifference{},
 				Followers: []string{}, SendAgain: []string{}, NeedPassword: []string{},
+				UnreadableTemplates: []string{},
 			},
 			replaced: map[uint]bool{}, written: map[uint]bool{},
 			deviceChoice:   newReplaceList("replace_devices", choice.ReplaceDevices),
@@ -120,12 +124,12 @@ func newReplaceList(field string, keys []string) *replaceList {
 	return &replaceList{field: field, keys: slices.Compact(slices.Sorted(slices.Values(keys))), fits: map[string]int{}}
 }
 
-// chooses notes a record of the file and reports whether a key names it. A MAC address is compared
-// in the form it is stored in.
-func (l *replaceList) chooses(key string, isMAC bool) bool {
+// chooses notes a record of the file and reports whether a key names it: by its MAC address,
+// compared in the form it is stored in, or by its exact name or address. An empty one names nothing.
+func (l *replaceList) chooses(mac, text string) bool {
 	chosen := false
 	for _, named := range l.keys {
-		if named == key || (isMAC && configuration.StoredMAC(named) == configuration.StoredMAC(key)) {
+		if text != "" && named == text || mac != "" && configuration.StoredMAC(named) == configuration.StoredMAC(mac) {
 			l.fits[named]++
 			chosen = true
 		}
@@ -237,9 +241,6 @@ func (i *devicesImport) template(incoming FileTemplate) error {
 	if strings.TrimSpace(incoming.Name) == "" {
 		return mistake("a template has no name")
 	}
-	if configuration.ValidateTemplateScope(incoming.Scope, incoming.DeviceType) != nil {
-		return mistake("%s, field scope: not a scope that goes with this device type", place)
-	}
 	stored := i.templates[incoming.Name]
 	var view, masked *FileTemplate
 	if stored != nil {
@@ -258,7 +259,7 @@ func (i *devicesImport) template(incoming FileTemplate) error {
 	if err != nil {
 		return err
 	}
-	chosen := i.templateChoice.chooses(incoming.Name, false)
+	chosen := i.templateChoice.chooses("", incoming.Name)
 	switch {
 	case stored == nil:
 		i.report.NewTemplates = append(i.report.NewTemplates, incoming.Name)
@@ -279,6 +280,10 @@ func (i *devicesImport) template(incoming FileTemplate) error {
 		}
 	}
 	i.needPassword(place, need)
+	// Of the template as it is written: a marker can leave a field empty.
+	if configuration.ValidateTemplateScope(resolved.Scope, resolved.DeviceType) != nil {
+		return mistake("%s, field scope: not a scope that goes with this device type", place)
+	}
 	schemaType := ""
 	if resolved.Scope == configuration.ScopeDeviceType {
 		schemaType = resolved.DeviceType
@@ -365,6 +370,12 @@ func (i *devicesImport) importDevices(devices []FileDevice) error {
 	matched := map[uint]bool{}
 	for n, incoming := range devices {
 		place := devicePlace(incoming.MAC, incoming.Address, n)
+		// A record that the file names by its address only can be chosen by that address, also
+		// where what is saved gives it a MAC address below.
+		byAddress := ""
+		if incoming.MAC == "" {
+			byAddress = incoming.Address
+		}
 		stored, err := i.savedDevice(incoming)
 		if err != nil {
 			return err
@@ -385,21 +396,27 @@ func (i *devicesImport) importDevices(devices []FileDevice) error {
 			}); err != nil {
 				return err
 			}
-			// The host name is what the device said last, and an absent address or MAC is none known.
+			// The host name is what the device said last, and an absent address, MAC or generation is
+			// none known.
 			incoming.Hostname, incoming.MAC = current.Hostname, current.MAC
 			if incoming.Address == "" {
 				incoming.Address = current.Address
+			}
+			if incoming.Generation == 0 {
+				incoming.Generation = current.Generation
 			}
 		}
 		resolved, different, lost, need, err := resolveRecord(&incoming, view, masked)
 		if err != nil {
 			return err
 		}
-		key := incoming.MAC
-		if key == "" {
-			key = incoming.Address
+		// A login that is on and has no password is named, where no marker named it already.
+		if login := resolved.Login; login != nil && login.Enabled && login.Password == "" &&
+			!slices.ContainsFunc(need, func(at string) bool { return strings.HasPrefix(at, "login.password") }) {
+			need = append(need, "login.password")
 		}
-		chosen := i.deviceChoice.chooses(key, incoming.MAC != "")
+		key := cmp.Or(incoming.MAC, incoming.Address)
+		chosen := i.deviceChoice.chooses(incoming.MAC, byAddress)
 		switch {
 		case stored == nil:
 			i.report.NewDevices = append(i.report.NewDevices, key)
@@ -418,6 +435,10 @@ func (i *devicesImport) importDevices(devices []FileDevice) error {
 		i.needPassword(place, need)
 		if err := checkTexts(place, stored, resolved); err != nil {
 			return err
+		}
+		// The client refuses settings that hold a login and no generation.
+		if resolved.Login != nil && resolved.Generation == 0 {
+			return mistake("%s, field generation: a device with a login needs one", place)
 		}
 		record := deviceRecord{place: place, stored: stored, resolved: resolved, ids: []uint{}}
 		for _, name := range resolved.Templates {
@@ -521,8 +542,12 @@ func (i *devicesImport) checkAddress(w deviceRecord) error {
 	if err != nil {
 		return fmt.Errorf("look up an address: %w", err)
 	}
-	return mistake("%s, field address: the device %s here has this address", w.place,
-		cmp.Or(holder.MAC, holder.Name, strconv.FormatUint(uint64(holder.ID), 10)))
+	// Named by its MAC address only where it is one, so a password written there stays out.
+	named := strconv.FormatUint(uint64(holder.ID), 10)
+	if macShape.MatchString(holder.MAC) {
+		named = holder.MAC
+	}
+	return mistake("%s, field address: the device %s here has this address", w.place, named)
 }
 
 func (i *devicesImport) writeDevice(w deviceRecord) error {
@@ -623,6 +648,26 @@ func clientSettings(stored string, in *FileDevice) (string, error) {
 	return string(raw), err
 }
 
+// noteUnreadable names the templates of a device whose settings the recompute cannot read, and so
+// leaves out. A template that this run wrote was checked before.
+func (i *devicesImport) noteUnreadable(templateIDs string) {
+	var ids []uint
+	if json.Unmarshal([]byte(templateIDs), &ids) != nil {
+		return
+	}
+	for _, id := range ids {
+		name := i.names[id]
+		template := i.templates[name]
+		if template == nil || i.replaced[id] || slices.Contains(i.report.UnreadableTemplates, name) {
+			continue
+		}
+		if json.Unmarshal(template.Config, new(configuration.DeviceConfiguration)) != nil {
+			i.report.UnreadableTemplates = append(i.report.UnreadableTemplates, name)
+			slices.Sort(i.report.UnreadableTemplates)
+		}
+	}
+}
+
 // recompute makes the desired configuration of every device this run wrote and of every device that
 // follows a replaced template, as a save does. A device whose configuration changes waits to be sent.
 func (i *devicesImport) recompute() error {
@@ -650,6 +695,7 @@ func (i *devicesImport) recompute() error {
 		if !follows && !i.written[device.ID] {
 			continue
 		}
+		i.noteUnreadable(device.TemplateIDs)
 		var last uint
 		if err := i.tx.Model(&configuration.DesiredConfigHistory{}).Select("COALESCE(MAX(id), 0)").Scan(&last).Error; err != nil {
 			return fmt.Errorf("read the history: %w", err)
