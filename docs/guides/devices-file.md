@@ -22,7 +22,12 @@ keeps no copy of it.
 Without `include_passwords`, every saved password is written as `[REDACTED]`: the login of a
 device, every value under a password, key, secret or token name, each action address, and the login
 in front of an address, such as `[REDACTED]@192.0.2.5`: under `server`, in a URL, and in a template
-variable. An object under a secret name is one `[REDACTED]`, because its own names can be secrets.
+variable. In a URL a login without a password goes too, because it can be a token. An object under a
+secret name is one `[REDACTED]`, because its own names can be secrets.
+
+Where a text cannot be told from a login, it is left out. A template variable such as
+`lab:west/upstairs@home` reads `[REDACTED]@home`, and `http://broker:8443/a@example.com` reads
+`http://[REDACTED]@example.com`, because the part before the `@` can be a password.
 
 With `"include_passwords": true`, the passwords are readable in the file. Keep it as you keep a
 password.
