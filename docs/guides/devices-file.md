@@ -26,6 +26,9 @@ under a secret name is one `[REDACTED]`, because its own names can be secrets.
 A login in front of an address is `[REDACTED]`, such as `[REDACTED]@192.0.2.5`. A text with an `@`
 that is no plain address is left out whole, because the part before the `@` can be a password.
 
+A secret in the query of an address stays in the file: `http://192.0.2.5/hook?token=abc123` is
+written as it is. Look for such addresses before you give the file to somebody.
+
 With `"include_passwords": true`, the passwords are readable in the file. Keep it as you keep a
 password.
 
