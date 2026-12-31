@@ -19,7 +19,7 @@ The Shelly Manager UI provides a comprehensive, user-friendly interface for mana
 ### 🎯 Core UI Components
 
 #### Backups Page
-- **One page**: Backups, the devices file and older exports are all on [Backups](#backups)
+- **One page**: Backups and the devices file are both on [Backups](#backups)
 
 #### Schema-Driven Forms
 - **Dynamic Forms**: Forms generated from backend schemas

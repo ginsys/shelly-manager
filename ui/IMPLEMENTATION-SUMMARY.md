@@ -3,11 +3,7 @@
 > **⚠️ Accuracy note (2026-07).** This document was written when SMA support was
 > prototyped and overstates import. The truth: **SMA export works end to end; SMA
 > import has no UI.** The prototype form was removed and the app's SMA import
-> helpers target non-existent `/import/sma*` routes (404). The generic
-> `POST /api/v1/import` (`plugin_name: "sma"`) previews with a preview option and
-> writes nothing. Without one, it restores devices, templates and discovered
-> devices in one transaction (#284; #272 had replaced the old fake success with
-> HTTP 501 until then). The
+> helpers target non-existent `/import/sma*` routes (404). The
 > ✅-marked "Import Features", "Import Configuration", and import-related "User
 > Experience" items below (conflict resolution, merge strategies, safety backups,
 > drag-and-drop, progress UI, etc.) describe **intended design, not shipped
@@ -47,11 +43,8 @@ banner above and the Status section).
 **File: `src/api/export.ts` (Extended)**
 - SMA **export**: `createSMAExport` (`POST /export/sma`) and download work, but
   ⚠️ `getSMAExportResult` targets `/export/sma/{id}` and `previewSMAExport` targets
-  `/export/sma-preview` — **neither route is registered** (both 404); use the
-  generic `/export/{id}` and `/export/preview` instead. These helpers need rewiring.
-- ⚠️ SMA **import** helpers target `/import/sma*` routes that do not exist (404);
-  the working backend path is the generic `POST /api/v1/import` (a non-preview
-  import restores records in one transaction, #284). These helpers need rewiring.
+  `/export/sma-preview` — **neither route is registered** (both 404).
+- ⚠️ SMA **import** helpers target `/import/sma*` routes that do not exist (404).
 - TypeScript interfaces for SMA operations
 - Error handling and response parsing
 
@@ -77,16 +70,11 @@ banner above and the Status section).
 - Export metadata configuration
 - Real-time validation and preview
 
-**SMA import — backend restore and preview, no UI**
+**SMA import — no UI**
 - A prototype `src/components/SMAImportForm.vue` existed but was never mounted by
   any page or route, so the workflow was unreachable. It has been removed.
-- `POST /api/v1/import` with `plugin_name: "sma"` dispatches to the registered SMA
-  plugin (`file`/`data` sources; `url` unimplemented). **Validation and dry-run
-  preview write nothing; a non-preview import restores devices, templates and
-  discovered devices in one transaction (#284).** There is no dedicated
-  `/import/sma*` route.
 - Frontend gap: no import UI, and the app's SMA import helpers target the
-  non-existent `/import/sma*` paths (404) instead of the generic route.
+  non-existent `/import/sma*` paths (404).
 
 **File: `src/components/BackupForm.vue` (Enhanced)**
 - Integrated SMA configuration when SMA format selected
@@ -124,8 +112,6 @@ UI Updates ← State Updates ← Response ← SMA Plugin
 
 ```
 Export (working):      Generated Data → Generator → Compression → Download
-Import preview (OK):   SMA File → POST /api/v1/import (dry_run) → validated preview
-Import restore (OK):   non-preview POST /api/v1/import → one-transaction restore (#284)
 Import frontend (gap): app's SMA helpers call /import/sma* (404); no import UI
 ```
 
@@ -258,9 +244,7 @@ is **not present** — there is no import screen:
 ### Backend Integration
 - Export uses the established SMA export endpoints (`POST /export/sma`,
   `GET /export/sma/{id}/download`)
-- Import backend: generic `POST /import` (`plugin_name: "sma"`) previews with a
-  preview option and otherwise restores records in one transaction (#284); no
-  `/import/sma` route, no frontend import UI
+- No frontend import UI
 - Follows existing authentication patterns
 - Maintains API response consistency
 
@@ -275,7 +259,7 @@ is **not present** — there is no import screen:
 2. **Format Selection** → Dynamic configuration appears
 3. **Configuration** → Real-time validation and preview
 4. **Creation** → Progress tracking and result display
-5. **Import** → no UI; generic `POST /import` previews or restores in one transaction (#284)
+5. **Import** → no UI
 
 ## ✨ Key Benefits
 
@@ -289,19 +273,14 @@ is **not present** — there is no import screen:
 
 ## Status
 
-SMA **export** is implemented and wired end to end. SMA **import** works in the
-backend: the generic `POST /api/v1/import` (`plugin_name: "sma"`) route
-dispatches to the plugin, previews with a preview option and otherwise restores
-devices, templates and discovered devices in one transaction (#284). There is
-no frontend UI.
+SMA **export** is implemented and wired end to end. There is no frontend UI for SMA
+import.
 
 - ✅ **Export**: create + download wired to `POST /export/sma` and
   `GET /export/sma/{id}/download` (note: the `getSMAExportResult` /
   `previewSMAExport` helpers target unregistered `/export/sma/{id}` and
-  `/export/sma-preview` and 404 — use the generic `/export/{id}` / `/export/preview`)
+  `/export/sma-preview` and 404)
 - ✅ **Codec**: parser/generator with checksum verification, unit-tested
-- ✅ **Import backend**: generic `POST /import` (`plugin_name: "sma"`) validates,
-  previews and restores in one transaction (#284)
 - ❌ **Import frontend**: no UI; SMA helpers target `/import/sma*` (404)
 - ⚠️ **Docs**: older "production-ready / complete import workflow" claims in this
   file and the SMA guides referred to the export path and the prototyped-but-
