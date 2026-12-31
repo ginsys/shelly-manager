@@ -371,6 +371,67 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 		})
 	}
 
+	// The read is pressed after each statement of the send press in turn. Where that press holds the
+	// row, the read waits for it; where it does not, the read is stored between two statements.
+	t.Run("a send pressed with a read at the same moment is kept", func(t *testing.T) {
+		type sending struct{}
+		for _, before := range []string{"no wait", "an ended wait"} {
+			for after := 1; after <= 3; after++ {
+				t.Run(fmt.Sprintf("%s, after statement %d", before, after), func(t *testing.T) {
+					h, db := server(t)
+					id := newSleeper(t).add(t, db)
+					now, err := h.waitNow()
+					require.NoError(t, err)
+					pressWith := func(on *gorm.DB, run string, send bool) error {
+						return database.PressDeviceWait(on, id, run, send, now, deviceWaitLength)
+					}
+					if before == "an ended wait" {
+						require.NoError(t, pressWith(db.GetDB(), "old", false))
+						require.NoError(t, database.StopDeviceWait(db.GetDB(), id, now))
+					}
+					var statements atomic.Int32
+					read := make(chan error, 1)
+					var pressed bool
+					meanwhile := func(tx *gorm.DB) {
+						if tx.Statement.Context.Value(sending{}) == nil || statements.Add(1) != int32(after) {
+							return
+						}
+						pressed = true
+						done := make(chan struct{})
+						go func() {
+							defer close(done)
+							read <- pressWith(db.GetDB(), "read", false)
+						}()
+						select {
+						case <-done:
+						case <-time.After(500 * time.Millisecond):
+						}
+					}
+					calls := db.GetDB().Callback()
+					require.NoError(t, calls.Create().After("gorm:create").Register("with_read", meanwhile))
+					require.NoError(t, calls.Query().After("gorm:query").Register("with_read", meanwhile))
+					require.NoError(t, calls.Update().After("gorm:update").Register("with_read", meanwhile))
+					t.Cleanup(func() {
+						require.NoError(t, calls.Create().Remove("with_read"))
+						require.NoError(t, calls.Query().Remove("with_read"))
+						require.NoError(t, calls.Update().Remove("with_read"))
+					})
+
+					require.NoError(t, pressWith(db.GetDB().WithContext(context.WithValue(context.Background(), sending{}, true)), "send", true))
+					if pressed {
+						require.NoError(t, <-read)
+					}
+					require.True(t, pressed || after > 2, "control: the read was not pressed")
+
+					wait, err := database.GetDeviceWait(db.GetDB(), id)
+					require.NoError(t, err)
+					assert.Zero(t, wait.EndedAt)
+					assert.True(t, wait.Send, "the send was dropped")
+				})
+			}
+		}
+	})
+
 	t.Run("a send pressed on a waiting read, and again after a stop", func(t *testing.T) {
 		h, db := server(t)
 		id := newSleeper(t).add(t, db)
@@ -634,7 +695,9 @@ func TestDeviceWait_ASendThatNeverFinished(t *testing.T) {
 // locksToGiveUp reports the statement that locks a wait's row to take its send off.
 func locksToGiveUp(tx *gorm.DB) bool {
 	_, locks := tx.Statement.Clauses["FOR"]
-	return locks && tx.Statement.Table == "device_waits"
+	// A press locks the row too, and reads all of it.
+	_, ids := tx.Statement.Dest.(*[]uint)
+	return locks && ids && tx.Statement.Table == "device_waits"
 }
 
 func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
@@ -855,7 +918,7 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		assert.Nil(t, wait.Answer)
 	})
 
-	t.Run("a send pressed between the claim and the start of a read is done at the next wake", func(t *testing.T) {
+	t.Run("a send pressed between the claim and the start of a read is sent at this wake", func(t *testing.T) {
 		s := newSleeper(t)
 		id := s.add(t, db)
 		press(t, h, id, false)
@@ -874,10 +937,38 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		s.asleep.Store(false)
 		look(h)
 		require.False(t, armed.Load(), "control: no job started")
-		wait := waitOf(t, h, id)
-		require.Zero(t, wait.EndedAt, "the read ended the wait that holds a send")
-		assert.True(t, wait.Send)
+		assert.Equal(t, int32(1), s.writes.Load(), "the job ran with the flag of before the press")
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+	})
+
+	t.Run("a job whose wait was replaced as it started asks the device nothing", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		press(t, h, id, false)
+		var started, armed atomic.Bool
+		armed.Store(true)
+		require.NoError(t, db.GetDB().Callback().Update().Before("gorm:update").Register("see_job_start", func(tx *gorm.DB) {
+			values, _ := tx.Statement.Dest.(map[string]any)
+			if _, starts := values["woke_at"]; starts {
+				started.Store(true)
+			}
+		}))
+		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Update().Remove("see_job_start")) })
+		require.NoError(t, db.GetDB().Callback().Update().After("gorm:commit_or_rollback_transaction").
+			Register("replace_after_start", func(tx *gorm.DB) {
+				if started.Load() && armed.CompareAndSwap(true, false) {
+					press(t, h, id, true)
+				}
+			}))
+		t.Cleanup(func() {
+			require.NoError(t, db.GetDB().Callback().Update().Remove("replace_after_start"))
+		})
+		s.asleep.Store(false)
+		look(h)
+		require.False(t, armed.Load(), "control: no job started")
+		assert.Zero(t, s.reads.Load(), "the replaced job asked the device")
 		assert.Zero(t, s.writes.Load())
+		assert.Zero(t, waitOf(t, h, id).EndedAt)
 
 		look(h)
 		assert.Equal(t, int32(1), s.writes.Load())

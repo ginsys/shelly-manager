@@ -28,6 +28,7 @@ import { getDeviceWait } from '../../api/deviceWait'
 const device = {
   id: 7, ip: '192.0.2.14', mac: '020000000014', type: 'SHHT-1', name: 'Cellar', firmware: '',
   status: 'online', last_seen: new Date().toISOString(), settings: '{}',
+  desired_config: '{"led":{"power_indication":true}}',
 }
 const silent = { response: { status: 504, data: { success: false, error: { message: 'no', details: 'no_answer' } } } }
 const waiting = { send: false, since: Date.now(), until: Date.now() + 3600_000, running: false }
@@ -65,6 +66,15 @@ describe('DeviceDetailPage with a device that sleeps', () => {
 
     expect(wrapper.get('[data-testid="wait-read"]').text()).toBe('Read it when it wakes')
     expect(wrapper.find('[data-testid="wait-send"]').exists()).toBe(true)
+  })
+
+  it.each([undefined, '', '{}', 'null'])('offers no send where no settings are saved (%s)', async (desired_config) => {
+    vi.mocked(getDevice).mockResolvedValue({ ...device, desired_config })
+    vi.mocked(readDeviceSettings).mockRejectedValue(silent)
+    const wrapper = await openPage()
+
+    expect(wrapper.find('[data-testid="wait-read"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="wait-send"]').exists()).toBe(false)
   })
 
   it('offers nothing for a device that was read', async () => {

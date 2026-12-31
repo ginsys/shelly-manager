@@ -60,11 +60,11 @@ func TestDeviceWait_PressWhereTheInsertReportsARow(t *testing.T) {
 	assert.Zero(t, row().EndedAt)
 }
 
-// onceAfterAnUpdate runs f, on the same connection, right after the next update statement.
-func onceAfterAnUpdate(t *testing.T, db *gorm.DB, f string) {
+// onceMeanwhile runs f, on the same connection, when the callback next runs.
+func onceMeanwhile(t *testing.T, register func(string, func(*gorm.DB)) error, f string) {
 	t.Helper()
 	var once sync.Once
-	require.NoError(t, db.Callback().Update().After("gorm:update").Register("meanwhile", func(tx *gorm.DB) {
+	require.NoError(t, register("meanwhile", func(tx *gorm.DB) {
 		once.Do(func() { require.NoError(t, tx.Session(&gorm.Session{NewDB: true}).Exec(f).Error) })
 	}))
 }
@@ -74,7 +74,8 @@ func TestDeviceWait_PressOnAWaitThatEndsMeanwhile(t *testing.T) {
 	db := openServer(t, sqliteUpgradeTargets()[0].open(t)).GetDB()
 	now := time.UnixMilli(1_000_000)
 	require.NoError(t, PressDeviceWait(db, 1, "read", false, now, time.Hour))
-	onceAfterAnUpdate(t, db, "UPDATE device_waits SET ended_at = 1, reason = 'done'")
+	onceMeanwhile(t, db.Callback().Create().After("gorm:create").Register,
+		"UPDATE device_waits SET ended_at = 1, reason = 'done'")
 
 	require.NoError(t, PressDeviceWait(db, 1, "send", true, now, time.Hour))
 
@@ -91,7 +92,8 @@ func TestDeviceWait_AClaimThatIsLostAtOnce(t *testing.T) {
 	require.NoError(t, PressDeviceWait(db, 1, "run", true, now, time.Hour))
 	listed, err := OpenDeviceWaits(db)
 	require.NoError(t, err)
-	onceAfterAnUpdate(t, db, "UPDATE device_waits SET run_id = 'new', owner = 'other'")
+	onceMeanwhile(t, db.Callback().Update().After("gorm:update").Register,
+		"UPDATE device_waits SET run_id = 'new', owner = 'other'")
 
 	held, err := HoldDeviceWait(db, &listed[0], "me", now)
 	require.NoError(t, err)

@@ -233,6 +233,19 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait) {
 		return
 	}
 
+	// A send pressed before that write is on the row, and one pressed after it is a new wait: the row
+	// read now says what this job does.
+	row, err := database.GetDeviceWait(h.DB.GetDB(), wait.DeviceID)
+	if err != nil {
+		h.logWaitError(wait, err)
+		h.waitGoesOn(wait, owner, wait.Send, wait.Answer, false)
+		return
+	}
+	if row == nil || row.RunID != wait.RunID {
+		return
+	}
+	wait.Send, wait.Answer = row.Send, row.Answer
+
 	id := wait.DeviceID
 	send, answer := wait.Send, wait.Answer
 	// Where nothing is unsent there is no send, and no wait for the device's lock while it is awake.
@@ -341,37 +354,23 @@ func (h *Handler) stillThere(id uint) bool {
 }
 
 // jobDone ends the wait with what came of its job, also one that was stopped while the job ran. A
-// send pressed while the job ran made a new wait, which this does not touch; one pressed just before
-// the job began, which only reads, keeps the wait open.
+// send pressed while the job ran made a new wait, which this does not touch.
 func (h *Handler) jobDone(wait *database.DeviceWait, owner, reason, message, answer string) {
 	now, err := h.waitNow()
 	if err != nil {
 		return
 	}
-	values := map[string]any{"job_at": 0, "ended_at": now.UnixMilli(), "reason": reason, "message": message, "answer": answer}
-	var done bool
-	if wait.Send {
-		done, err = database.UpdateDeviceWait(h.DB.GetDB(), wait, owner, values)
-	} else {
-		done, err = database.UpdateDeviceWait(h.DB.GetDB(), wait, owner, values, "send = ?", false)
-	}
+	_, err = database.UpdateDeviceWait(h.DB.GetDB(), wait, owner,
+		map[string]any{"job_at": 0, "ended_at": now.UnixMilli(), "reason": reason, "message": message, "answer": answer})
 	h.logWaitError(wait, err)
-	if err == nil && !done && !wait.Send {
-		_, err = database.UpdateDeviceWait(h.DB.GetDB(), wait, owner, map[string]any{"job_at": 0})
-		h.logWaitError(wait, err)
-	}
 }
 
 // waitGoesOn leaves the wait open after a job that the device did not finish. cut says that the
 // device stopped answering.
 func (h *Handler) waitGoesOn(wait *database.DeviceWait, owner string, send bool, answer string, cut bool) {
-	values := map[string]any{"job_at": 0, "answer": answer}
+	values := map[string]any{"job_at": 0, "answer": answer, "send": send}
 	if now, err := h.waitNow(); err == nil && cut {
 		values["cut_at"] = now.UnixMilli()
-	}
-	// A send that was asked for while the job only read stays.
-	if wait.Send {
-		values["send"] = send
 	}
 	_, err := database.UpdateDeviceWait(h.DB.GetDB(), wait, owner, values)
 	h.logWaitError(wait, err)

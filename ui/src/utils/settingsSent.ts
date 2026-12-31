@@ -34,12 +34,16 @@ export function settingsKind(device: Device, now: number = Date.now()): Settings
   return 'check-failed'
 }
 
-// What the saved settings and the last reading say. The server's rule for "no saved settings"
-// (hasDesiredConfig): an empty text, null or {}. A text that does not parse, as a masked one does not,
-// counts as saved.
-function readingKind(device: Device, now: number): Exclude<SettingsKind, 'check-failed'> {
+// The server's rule for "no saved settings" (hasDesiredConfig): an empty text, null or {}. A text
+// that does not parse, as a masked one does not, counts as saved.
+export function hasSavedSettings(device: Pick<Device, 'desired_config'>): boolean {
   const text = (device.desired_config ?? '').trim()
-  if (text === '' || text === 'null' || /^\{\s*\}$/.test(text)) return 'none'
+  return !(text === '' || text === 'null' || /^\{\s*\}$/.test(text))
+}
+
+// What the saved settings and the last reading say.
+function readingKind(device: Device, now: number): Exclude<SettingsKind, 'check-failed'> {
+  if (!hasSavedSettings(device)) return 'none'
   if (!device.config_applied) return 'not-sent'
   // The server leaves the check out where the device was not read since the last send.
   const check = device.settings_check
