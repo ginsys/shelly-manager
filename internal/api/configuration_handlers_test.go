@@ -237,4 +237,6 @@ func TestConfiguration_EverySettingIsInOneList(t *testing.T) {
 	}
 	assert.ElementsMatch(t, config.Keys(), listed,
 		"put each setting of config.Config into shown, setOnly or agentOnlySettings in configuration_handlers.go")
+	// Nothing imports from a directory any more, so the page has no row for one.
+	assert.NotContains(t, listed, "sync.import_base_dir")
 }

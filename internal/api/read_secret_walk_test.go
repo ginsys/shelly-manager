@@ -23,7 +23,6 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/notification"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/registry"
 	"github.com/ginsys/shelly-manager/internal/sync"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
@@ -203,7 +202,7 @@ func newSecretWalk(t *testing.T) (*secretWalk, *Handler) {
 	require.NoError(t, engine.RegisterPlugin(backups))
 	backupPlugin, ok := backups.(*backup.BackupPlugin)
 	require.True(t, ok)
-	backupPlugin.SetDatabaseManager(&registry.DatabaseManagerAdapter{Manager: manager})
+	backupPlugin.SetDatabaseManager(&backup.DatabaseManagerAdapter{Manager: manager})
 	h.ExportHandlers = NewSyncHandlers(engine, logger)
 	h.ExportHandlers.SetAdminAPIKey(walkKey)
 	h.ImportHandlers = NewImportHandlers(engine, logger)

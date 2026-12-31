@@ -15,7 +15,6 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/registry"
 	"github.com/ginsys/shelly-manager/internal/sync"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
@@ -41,7 +40,7 @@ func newRestoreRig(t *testing.T, withBase bool) *restoreRig {
 	require.NoError(t, err)
 
 	engine := sync.NewSyncEngine(db, logger)
-	require.NoError(t, engine.RegisterPlugin(backup.NewBackupExporter(&registry.DatabaseManagerAdapter{Manager: db})))
+	require.NoError(t, engine.RegisterPlugin(backup.NewBackupExporter(&backup.DatabaseManagerAdapter{Manager: db})))
 	imp := NewImportHandlers(engine, logger)
 	dir := t.TempDir()
 	if withBase {

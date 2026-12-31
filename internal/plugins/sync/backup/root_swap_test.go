@@ -19,8 +19,8 @@ var backupFormats = []string{".sqlite", ".sqlite.gz", ".sqlite.zip"}
 
 func liveProvider(t *testing.T) (*BackupPlugin, provider.BackupProvider, string) {
 	t.Helper()
-	plugin, livePath, _ := liveBackup(t)
-	return plugin, plugin.dbManager.GetProvider().(provider.BackupProvider), filepath.Dir(livePath)
+	plugin, dir := liveBackup(t)
+	return plugin, plugin.dbManager.GetProvider().(provider.BackupProvider), dir
 }
 
 // ginsys/shelly-manager#815: the path check (ResolveUnderRoot) can pass and a link be swapped in before the

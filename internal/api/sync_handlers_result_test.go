@@ -25,14 +25,8 @@ type mockSyncPlugin struct{}
 func (m *mockSyncPlugin) Info() sync.PluginInfo {
 	return sync.PluginInfo{Name: "mockfile", Version: "1.0.0", SupportedFormats: []string{"txt"}}
 }
-func (m *mockSyncPlugin) ConfigSchema() sync.ConfigSchema             { return sync.ConfigSchema{Version: "1.0.0"} }
 func (m *mockSyncPlugin) ValidateConfig(map[string]interface{}) error { return nil }
-func (m *mockSyncPlugin) Capabilities() sync.PluginCapabilities       { return sync.PluginCapabilities{} }
 func (m *mockSyncPlugin) Initialize(*logging.Logger) error            { return nil }
-func (m *mockSyncPlugin) Cleanup() error                              { return nil }
-func (m *mockSyncPlugin) Preview(ctx context.Context, data *sync.ExportData, cfg sync.ExportConfig) (*sync.PreviewResult, error) {
-	return &sync.PreviewResult{Success: true, RecordCount: 0}, nil
-}
 
 // Export writes a small file to the destination (if provided) and returns OutputPath
 func (m *mockSyncPlugin) Export(_ context.Context, _ *sync.ExportData, cfg sync.ExportConfig) (*sync.ExportResult, error) {
@@ -42,9 +36,6 @@ func (m *mockSyncPlugin) Export(_ context.Context, _ *sync.ExportData, cfg sync.
 		_ = os.WriteFile(path, []byte("hello world"), 0o644)
 	}
 	return &sync.ExportResult{Success: true, OutputPath: path, RecordCount: 0}, nil
-}
-func (m *mockSyncPlugin) Import(_ context.Context, _ sync.ImportSource, _ sync.ImportConfig) (*sync.ImportResult, error) {
-	return &sync.ImportResult{Success: true, Changes: []sync.ImportChange{{Type: "create", Resource: "device"}}}, nil
 }
 
 // mockBackupPlugin stands in for the backup plugin: it writes a small file below output_path.

@@ -15,12 +15,12 @@ import (
 
 // MockPlugin implements ExportPlugin for testing
 type MockPlugin struct {
-	name         string
-	formats      []string
-	initError    error
-	exportError  error
-	configError  error
-	previewError error
+	name        string
+	formats     []string
+	initError   error
+	exportError error
+	configError error
+	got         *ExportData // what the last Export was handed
 }
 
 func (m *MockPlugin) Info() PluginInfo {
@@ -36,14 +36,6 @@ func (m *MockPlugin) Info() PluginInfo {
 	}
 }
 
-func (m *MockPlugin) ConfigSchema() ConfigSchema {
-	return ConfigSchema{
-		Version:    "1.0",
-		Properties: map[string]PropertySchema{},
-		Required:   []string{},
-	}
-}
-
 func (m *MockPlugin) ValidateConfig(config map[string]interface{}) error {
 	return m.configError
 }
@@ -53,54 +45,18 @@ func (m *MockPlugin) Export(ctx context.Context, data *ExportData, config Export
 		return nil, m.exportError
 	}
 
+	m.got = data
 	return &ExportResult{
 		Success:     true,
-		RecordCount: len(data.Devices),
+		RecordCount: data.Devices,
 		FileSize:    1024,
 		Duration:    time.Millisecond * 100,
 		CreatedAt:   time.Now(),
 	}, nil
 }
 
-func (m *MockPlugin) Preview(ctx context.Context, data *ExportData, config ExportConfig) (*PreviewResult, error) {
-	if m.previewError != nil {
-		return nil, m.previewError
-	}
-
-	return &PreviewResult{
-		Success:       true,
-		SampleData:    []byte("mock preview data"),
-		RecordCount:   len(data.Devices),
-		EstimatedSize: 1024,
-	}, nil
-}
-
-func (m *MockPlugin) Capabilities() PluginCapabilities {
-	return PluginCapabilities{
-		SupportsIncremental:    false,
-		RequiresAuthentication: false,
-		SupportedOutputs:       []string{"file"},
-		MaxDataSize:            1024 * 1024,
-		ConcurrencyLevel:       1,
-	}
-}
-
 func (m *MockPlugin) Initialize(logger *logging.Logger) error {
 	return m.initError
-}
-
-func (m *MockPlugin) Import(ctx context.Context, source ImportSource, config ImportConfig) (*ImportResult, error) {
-	return &ImportResult{
-		Success:         true,
-		RecordsImported: 1,
-		RecordsSkipped:  0,
-		Changes:         []ImportChange{},
-		Errors:          []string{},
-	}, nil
-}
-
-func (m *MockPlugin) Cleanup() error {
-	return nil
 }
 
 // MockDatabaseManager implements DatabaseManagerInterface for testing
@@ -216,40 +172,6 @@ func TestExportEngine_RegisterPlugin(t *testing.T) {
 	}
 }
 
-func TestExportEngine_ListPlugins(t *testing.T) {
-	logger := logging.GetDefault()
-	mockDB := createMockDatabase()
-	engine := NewExportEngine(mockDB, logger)
-
-	// Test empty list
-	plugins := engine.ListPlugins()
-	if len(plugins) != 0 {
-		t.Error("Should return empty list when no plugins registered")
-	}
-
-	// Add some plugins
-	plugin1 := &MockPlugin{name: "plugin1", formats: []string{"json"}}
-	plugin2 := &MockPlugin{name: "plugin2", formats: []string{"yaml"}}
-
-	_ = engine.RegisterPlugin(plugin1)
-	_ = engine.RegisterPlugin(plugin2)
-
-	plugins = engine.ListPlugins()
-	if len(plugins) != 2 {
-		t.Errorf("Expected 2 plugins, got %d", len(plugins))
-	}
-
-	// Check plugin names are present
-	names := make(map[string]bool)
-	for _, plugin := range plugins {
-		names[plugin.Name] = true
-	}
-
-	if !names["plugin1"] || !names["plugin2"] {
-		t.Error("Plugin names not found in list")
-	}
-}
-
 func TestExportEngine_GetPlugin(t *testing.T) {
 	logger := logging.GetDefault()
 	mockDB := createMockDatabase()
@@ -275,6 +197,12 @@ func TestExportEngine_GetPlugin(t *testing.T) {
 	}
 }
 
+// validate is what Export checks before it does anything.
+func validate(engine *SyncEngine, request ExportRequest) error {
+	_, err := engine.validateRequest(&request, true)
+	return err
+}
+
 func TestExportEngine_ValidateExport(t *testing.T) {
 	logger := logging.GetDefault()
 	mockDB := createMockDatabase()
@@ -293,14 +221,14 @@ func TestExportEngine_ValidateExport(t *testing.T) {
 		Config:     map[string]interface{}{},
 	}
 
-	err := engine.ValidateExport(request)
+	err := validate(engine, request)
 	if err != nil {
 		t.Errorf("Valid request should not return error: %v", err)
 	}
 
 	// Test invalid plugin
 	request.PluginName = "nonexistent"
-	err = engine.ValidateExport(request)
+	err = validate(engine, request)
 	if err == nil {
 		t.Error("Should return error for invalid plugin")
 	}
@@ -308,7 +236,7 @@ func TestExportEngine_ValidateExport(t *testing.T) {
 	// Test unsupported format
 	request.PluginName = "test-plugin"
 	request.Format = "unsupported"
-	err = engine.ValidateExport(request)
+	err = validate(engine, request)
 	if err == nil {
 		t.Error("Should return error for unsupported format")
 	}
@@ -316,7 +244,7 @@ func TestExportEngine_ValidateExport(t *testing.T) {
 	// Test config validation error
 	mockPlugin.configError = &PluginError{"invalid config"}
 	request.Format = "json"
-	err = engine.ValidateExport(request)
+	err = validate(engine, request)
 	if err == nil {
 		t.Error("Should return error when config validation fails")
 	}
@@ -334,7 +262,7 @@ func TestValidateExportStableErrorsAndPrecedence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := engine.ValidateExport(ExportRequest{
+	err := validate(engine, ExportRequest{
 		PluginName: "missing",
 		Format:     "invalid",
 		Config:     map[string]interface{}{"output_path": "../outside"},
@@ -343,7 +271,7 @@ func TestValidateExportStableErrorsAndPrecedence(t *testing.T) {
 		t.Fatalf("unknown plugin must win precedence, got %v", err)
 	}
 
-	err = engine.ValidateExport(ExportRequest{
+	err = validate(engine, ExportRequest{
 		PluginName: "test-plugin",
 		Format:     "invalid",
 		Config:     map[string]interface{}{"output_path": "../outside"},
@@ -352,7 +280,7 @@ func TestValidateExportStableErrorsAndPrecedence(t *testing.T) {
 		t.Fatalf("unsupported format must precede config and path validation, got %v", err)
 	}
 
-	err = engine.ValidateExport(ExportRequest{
+	err = validate(engine, ExportRequest{
 		PluginName: "test-plugin",
 		Format:     "json",
 		Config:     map[string]interface{}{"output_path": "../outside"},
@@ -398,57 +326,6 @@ func TestExportEngine_Export(t *testing.T) {
 
 	if result.ExportID == "" {
 		t.Error("Result should contain export ID")
-	}
-}
-
-func TestExportEngine_Preview(t *testing.T) {
-	logger := logging.GetDefault()
-	mockDB := createMockDatabase()
-	engine := NewExportEngine(mockDB, logger)
-
-	mockPlugin := &MockPlugin{
-		name:    "test-plugin",
-		formats: []string{"json"},
-	}
-	_ = engine.RegisterPlugin(mockPlugin)
-
-	request := ExportRequest{
-		PluginName: "test-plugin",
-		Format:     "json",
-		Config:     map[string]interface{}{},
-	}
-
-	ctx := context.Background()
-	result, err := engine.Preview(ctx, request)
-
-	if err != nil {
-		t.Fatalf("Preview failed: %v", err)
-	}
-
-	if !result.Success {
-		t.Error("Preview should succeed")
-	}
-
-	if len(result.SampleData) == 0 {
-		t.Error("Preview should contain sample data")
-	}
-}
-
-func TestExportEngine_Shutdown(t *testing.T) {
-	logger := logging.GetDefault()
-	mockDB := createMockDatabase()
-	engine := NewExportEngine(mockDB, logger)
-
-	// Add some plugins
-	plugin1 := &MockPlugin{name: "plugin1", formats: []string{"json"}}
-	plugin2 := &MockPlugin{name: "plugin2", formats: []string{"yaml"}}
-
-	_ = engine.RegisterPlugin(plugin1)
-	_ = engine.RegisterPlugin(plugin2)
-
-	err := engine.Shutdown()
-	if err != nil {
-		t.Errorf("Shutdown failed: %v", err)
 	}
 }
 

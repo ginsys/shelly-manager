@@ -67,8 +67,6 @@ docs/
 |----------|-------------|
 | [DATABASE_ARCHITECTURE.md](features/DATABASE_ARCHITECTURE.md) | Multi-provider database abstraction (SQLite, PostgreSQL, MySQL) |
 | [DEVICE_CONFIGURATION_ARCHITECTURE.md](features/DEVICE_CONFIGURATION_ARCHITECTURE.md) | Capability-based device configuration system |
-| [EXPORT_PLUGIN_SPECIFICATION.md](features/EXPORT_PLUGIN_SPECIFICATION.md) | Export plugin architecture and development |
-| [PLUGIN_ARCHITECTURE_IMPLEMENTATION.md](features/PLUGIN_ARCHITECTURE_IMPLEMENTATION.md) | Plugin registry and extensibility system |
 
 ---
 
@@ -115,7 +113,6 @@ Internal documentation for contributors:
 - `PHASE_8_WEB_UI_PLAN.md` - Vue 3 SPA modernization roadmap
 - [`development/BULK_APPLY_AND_DOWNLOAD_DESIGN.md`](development/BULK_APPLY_AND_DOWNLOAD_DESIGN.md) - design note: bulk apply and bulk download of device configuration (ginsys/shelly-manager#594, ginsys/shelly-manager#595)
 - [`development/PROVISIONER_REGISTRY_DESIGN.md`](development/PROVISIONER_REGISTRY_DESIGN.md) - proposal: provisioner agents, tokens and tasks in the database, and agent enrolment
-- [`development/PLUGIN_CONFIG_DESIGN.md`](development/PLUGIN_CONFIG_DESIGN.md) - proposal: stored plugin configuration, plugin test and plugin enablement (ginsys/shelly-manager#290)
 - [`development/RELEASING.md`](development/RELEASING.md) - how to cut a release: the Release workflow (a call of the shared ginsys release workflow), its inputs and what to do when it is red (ginsys/shelly-manager#846)
 - [`development/RELEASE_WORKFLOW_DESIGN.md`](development/RELEASE_WORKFLOW_DESIGN.md) - record, superseded by the shared release workflow: versioning, artifacts and a release workflow (ginsys/shelly-manager#846)
 - [`development/DESIRED_CONFIG_ROLLBACK_DESIGN.md`](development/DESIRED_CONFIG_ROLLBACK_DESIGN.md) - design note: roll a device's desired configuration back to an earlier version (ginsys/shelly-manager#775)

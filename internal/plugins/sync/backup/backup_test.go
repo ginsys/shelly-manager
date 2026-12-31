@@ -147,30 +147,6 @@ func TestBackupExporter_Info(t *testing.T) {
 	}
 }
 
-func TestBackupExporter_ConfigSchema(t *testing.T) {
-	mockDB := &MockDatabaseManager{}
-	exporter := NewBackupExporter(mockDB)
-
-	schema := exporter.ConfigSchema()
-
-	if schema.Version != "1.0" {
-		t.Errorf("Expected version '1.0', got '%s'", schema.Version)
-	}
-
-	if len(schema.Properties) == 0 {
-		t.Error("Schema should have properties")
-	}
-
-	// Check for expected properties
-	if _, exists := schema.Properties["output_path"]; !exists {
-		t.Error("Schema should have 'output_path' property")
-	}
-
-	if _, exists := schema.Properties["compression"]; !exists {
-		t.Error("Schema should have 'compression' property")
-	}
-}
-
 func TestBackupExporter_ValidateConfig(t *testing.T) {
 	mockDB := &MockDatabaseManager{}
 	exporter := NewBackupExporter(mockDB)
@@ -233,14 +209,10 @@ func TestBackupExporter_Export(t *testing.T) {
 
 	// Create test data
 	testData := &sync.ExportData{
-		Devices: []sync.DeviceData{
-			{ID: 1, Name: "Test Device", MAC: "00:11:22:33:44:55"},
-		},
-		Metadata: sync.ExportMetadata{
-			ExportID:      "test-export-123",
-			SystemVersion: "1.0.0",
-		},
-		Timestamp: time.Now(),
+		Devices:       1,
+		ExportID:      "test-export-123",
+		SystemVersion: "1.0.0",
+		Timestamp:     time.Now(),
 	}
 
 	// Create export config
@@ -287,8 +259,6 @@ func TestBackupExporter_ExportWithProviderError(t *testing.T) {
 	}
 
 	testData := &sync.ExportData{
-		Devices:   []sync.DeviceData{},
-		Metadata:  sync.ExportMetadata{},
 		Timestamp: time.Now(),
 	}
 
@@ -308,77 +278,6 @@ func TestBackupExporter_ExportWithProviderError(t *testing.T) {
 
 	if result != nil && result.Success {
 		t.Error("Result should indicate failure")
-	}
-}
-
-func TestBackupExporter_Preview(t *testing.T) {
-	mockProvider := &MockBackupProvider{}
-	mockDB := &MockDatabaseManager{provider: mockProvider}
-	exporter := NewBackupExporter(mockDB)
-	if err := exporter.Initialize(logging.GetDefault()); err != nil {
-		t.Logf("Failed to initialize exporter: %v", err)
-	}
-
-	testData := &sync.ExportData{
-		Devices: []sync.DeviceData{
-			{ID: 1, Name: "Device 1"},
-			{ID: 2, Name: "Device 2"},
-		},
-		Configurations: []sync.ConfigurationData{
-			{DeviceID: 1},
-		},
-		Templates: []sync.TemplateData{
-			{ID: 1, Name: "Template 1"},
-		},
-	}
-
-	config := sync.ExportConfig{
-		Config: map[string]interface{}{
-			"compression": true,
-		},
-	}
-
-	ctx := context.Background()
-	result, err := exporter.Preview(ctx, testData, config)
-
-	if err != nil {
-		t.Fatalf("Preview failed: %v", err)
-	}
-
-	if !result.Success {
-		t.Error("Preview should succeed")
-	}
-
-	if result.RecordCount != 4 { // 2 devices + 1 config + 1 template
-		t.Errorf("Expected record count 4, got %d", result.RecordCount)
-	}
-
-	if len(result.SampleData) == 0 {
-		t.Error("Preview should contain sample data")
-	}
-
-	// With compression, estimated size should be smaller
-	if result.EstimatedSize >= 4*500 { // 4 records * 500 bytes average
-		t.Error("Compressed size should be smaller than uncompressed")
-	}
-}
-
-func TestBackupExporter_Capabilities(t *testing.T) {
-	mockDB := &MockDatabaseManager{}
-	exporter := NewBackupExporter(mockDB)
-
-	caps := exporter.Capabilities()
-
-	if !caps.SupportsIncremental {
-		t.Error("Backup should support incremental backups")
-	}
-
-	if caps.RequiresAuthentication {
-		t.Error("Backup should not require authentication")
-	}
-
-	if caps.ConcurrencyLevel != 1 {
-		t.Error("Backup should have concurrency level 1")
 	}
 }
 

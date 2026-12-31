@@ -26,7 +26,6 @@ import (
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/notification"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/registry"
 	"github.com/ginsys/shelly-manager/internal/sync"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
@@ -40,7 +39,7 @@ func (n noOwnFile) GetProvider() provider.DatabaseProvider {
 }
 
 type noOwnFilePlugin struct {
-	*registry.DatabaseManagerAdapter
+	*backup.DatabaseManagerAdapter
 }
 
 func (n noOwnFilePlugin) GetProvider() provider.DatabaseProvider {
@@ -82,10 +81,10 @@ func newBackupServerIn(t *testing.T, cfg provider.DatabaseConfig, hideFile bool,
 func backupEngine(t *testing.T, manager *database.Manager, hideFile bool, root string, logger *logging.Logger) *sync.SyncEngine {
 	t.Helper()
 	var forEngine sync.DatabaseManagerInterface = manager
-	var forPlugin backup.DatabaseManagerInterface = &registry.DatabaseManagerAdapter{Manager: manager}
+	var forPlugin backup.DatabaseManagerInterface = &backup.DatabaseManagerAdapter{Manager: manager}
 	if hideFile {
 		forEngine = noOwnFile{manager}
-		forPlugin = noOwnFilePlugin{&registry.DatabaseManagerAdapter{Manager: manager}}
+		forPlugin = noOwnFilePlugin{&backup.DatabaseManagerAdapter{Manager: manager}}
 	}
 	engine := sync.NewSyncEngine(forEngine, logger)
 	if root != "" {

@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-This document outlines the comprehensive database architecture enhancement plan for Shelly Manager, including database abstraction, backup/restore capabilities, and export/import systems. The current SQLite-based implementation will be enhanced with multi-database support, plugin-based export systems, and robust backup strategies.
+This document outlines the comprehensive database architecture enhancement plan for Shelly Manager, including database abstraction and backup/restore capabilities. The current SQLite-based implementation will be enhanced with multi-database support and robust backup strategies.
 
 ## Current State Analysis
 
@@ -214,127 +214,10 @@ type RestoreResult struct {
 }
 ```
 
-## Export & Import System Architecture
+## Export & Import
 
-### Export Data Flow
-
-```
-┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│   Data Sources  │───▶│  Export Engine   │───▶│  Format Plugins │
-│                 │    │                  │    │                 │
-│ • Devices       │    │ • Data Query     │    │ • Home Assistant│
-│ • Configurations│    │ • Transformation │    │ • DHCP Servers  │
-│ • Templates     │    │ • Validation     │    │ • Network Docs  │
-│ • History       │    │ • Scheduling     │    │ • Custom Format │
-└─────────────────┘    └──────────────────┘    └─────────────────┘
-                              │                          │
-                              ▼                          ▼
-                    ┌──────────────────┐    ┌─────────────────┐
-                    │  Export History  │    │  Output Files   │
-                    │                  │    │                 │
-                    │ • Success/Failure│    │ • Multiple      │
-                    │ • Validation     │    │   Formats       │
-                    │ • Scheduling     │    │ • Webhooks      │
-                    └──────────────────┘    └─────────────────┘
-```
-
-### Import Data Flow
-
-```
-┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│  Input Sources  │───▶│  Import Engine   │───▶│   Data Store    │
-│                 │    │                  │    │                 │
-│ • Device Config │    │ • Format Detection│   │ • Database      │
-│ • Bulk Upload   │    │ • Validation     │    │ • Configuration │
-│ • API Calls     │    │ • Transformation │    │ • History       │
-│ • File Upload   │    │ • Conflict Res.  │    │ • Audit Trail   │
-└─────────────────┘    └──────────────────┘    └─────────────────┘
-                              │                          
-                              ▼                          
-                    ┌──────────────────┐                 
-                    │  Import History  │                 
-                    │                  │                 
-                    │ • Success/Failure│                 
-                    │ • Conflict Log   │                 
-                    │ • Data Changes   │                 
-                    └──────────────────┘                 
-```
-
-### Export Plugin System
-
-#### Built-in Exporters
-
-1. **Home Assistant Exporter**
-   - MQTT Discovery format
-   - Direct entity configuration YAML
-   - Custom component integration files
-
-2. **DHCP Reservation Exporter**
-   - OPNSense API format
-   - ISC DHCP configuration
-   - pfSense XML format
-   - Generic CSV format
-
-3. **Network Documentation Exporter**
-   - Hosts file format (`/etc/hosts`)
-   - Ansible inventory YAML
-   - NetBox import JSON
-   - Network topology diagrams (GraphViz)
-
-4. **Monitoring Integration Exporter**
-   - Prometheus targets
-   - Nagios configuration
-   - Zabbix host definitions
-
-#### Plugin Interface
-
-```go
-type ExportPlugin interface {
-    // Plugin Metadata
-    Name() string
-    Version() string
-    Description() string
-    SupportedFormats() []string
-    
-    // Configuration
-    ConfigSchema() map[string]interface{}
-    ValidateConfig(config map[string]interface{}) error
-    
-    // Export Operations
-    Export(data ExportData, config ExportConfig) (*ExportResult, error)
-    ExportPreview(data ExportData, config ExportConfig) ([]byte, error)
-    
-    // Capabilities
-    SupportsIncremental() bool
-    RequiresAuthentication() bool
-}
-
-type ExportData struct {
-    Devices        []database.Device
-    Configurations []configuration.DeviceConfig
-    Templates      []configuration.ConfigTemplate
-    Metadata       map[string]interface{}
-    Timestamp      time.Time
-}
-
-type ExportConfig struct {
-    Format     string
-    Options    map[string]interface{}
-    OutputPath string
-    Webhook    *WebhookConfig
-}
-
-type ExportResult struct {
-    Success     bool
-    OutputPath  string
-    RecordCount int
-    FileSize    int64
-    Checksum    string
-    Errors      []error
-    Warnings    []string
-    Duration    time.Duration
-}
-```
+The export plugin system that this plan described is gone. What an admin can export and import is
+in [Export and Import](../guides/export-import-system.md).
 
 ## Implementation Roadmap
 
@@ -406,45 +289,14 @@ type ExportResult struct {
 - [ ] Web UI integration
 - [ ] Automated testing and validation
 
-### Phase 4: Export Plugin System (3-4 weeks)
-
-**Week 1: Plugin Infrastructure**
-- [ ] Create `internal/export/` package
-- [ ] Define plugin interfaces and contracts
-- [ ] Implement plugin discovery and loading
-- [ ] Create template-based export engine
-
-**Week 2: Built-in Exporters**
-- [ ] Home Assistant MQTT exporter
-- [ ] DHCP reservation exporter (multiple formats)
-- [ ] Network documentation exporter
-- [ ] Generic CSV/JSON/YAML exporters
-
-**Week 3: Export Management**
-- [ ] Export scheduling system
-- [ ] Export history and audit trails
-- [ ] Webhook integration for automation
-- [ ] Export validation and dry-run capabilities
-
-**Week 4: Import System**
-- [ ] Import engine with format detection
-- [ ] Conflict resolution strategies
-- [ ] Bulk import capabilities
-- [ ] Import validation and rollback
-
-### Phase 5: Advanced Features (2-3 weeks)
+### Phase 4: Advanced Features (2-3 weeks)
 
 **Week 1: MySQL Support**
 - [ ] Implement `MySQLProvider`
 - [ ] Performance optimization
 - [ ] Feature parity validation
 
-**Week 2: External Plugin Support**
-- [ ] External process plugin architecture
-- [ ] Plugin sandboxing and security
-- [ ] Plugin marketplace concept
-
-**Week 3: Production Features**
+**Week 2: Production Features**
 - [ ] High availability configurations
 - [ ] Load balancing support
 - [ ] Monitoring and alerting integration
@@ -462,10 +314,6 @@ type ExportResult struct {
    - **Risk**: Abstraction layer overhead
    - **Mitigation**: Performance benchmarking, optimization, caching strategies
 
-3. **Plugin Security**
-   - **Risk**: Malicious or buggy plugins
-   - **Mitigation**: Plugin sandboxing, validation, review process
-
 ### Operational Risks
 
 1. **Backward Compatibility**
@@ -481,26 +329,21 @@ type ExportResult struct {
 ### Technical Metrics
 - Database operation performance (target: <5% overhead)
 - Backup/restore speed (target: <10 minutes for typical datasets)
-- Plugin loading time (target: <1 second per plugin)
-- Export processing time (target: <30 seconds for standard exports)
 
 ### Operational Metrics
 - Migration success rate (target: 100% with proper procedures)
 - Backup reliability (target: 99.9% success rate)
-- Export accuracy (target: 100% data integrity)
 - System uptime during migrations (target: >95%)
 
 ### User Experience Metrics
 - Configuration complexity reduction (target: 50% fewer manual steps)
 - Time to recovery from backup (target: <1 hour)
-- Export setup time (target: <5 minutes per format)
 - Learning curve for new features (target: <2 hours for power users)
 
 ## Conclusion
 
 This architecture enhancement provides Shelly Manager with enterprise-grade database capabilities while maintaining the simplicity and reliability of the current system. The modular design allows for gradual implementation and provides flexibility for future growth and integration requirements.
 
-The plugin-based export system enables seamless integration with various home automation and network management platforms, while the robust backup/restore system ensures data reliability and disaster recovery capabilities.
 
 ---
 
