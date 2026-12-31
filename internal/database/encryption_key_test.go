@@ -148,6 +148,9 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 				db := openTarget(t, cfg)
 				require.NoError(t, db.Exec("INSERT INTO encryption_key (id, key_id, word, cleanup_owed) "+
 					"SELECT 2, key_id, word, cleanup_owed FROM encryption_key").Error)
+				if target.name == "sqlite" {
+					require.NoError(t, db.Exec("UPDATE encryption_key SET cleanup_owed = 'made up' WHERE id = 2").Error)
+				}
 				closeTarget(t, db)
 				assert.ErrorContains(t, refusedStart(t, withKey(cfg, keyA)), "key row of this database is damaged")
 			})
@@ -161,7 +164,17 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 						`VALUES ('kept', 'global', 'all', '{}')`).Error)
 					require.NoError(t, db.Exec("PRAGMA journal_mode = DELETE").Error)
 					closeTarget(t, db)
+					before := readFile(t, cfg.DSN)
 					assert.ErrorContains(t, refusedStart(t, withKey(cfg, keyB)), wrongText)
+					// Connecting sets the write-ahead mode, which the header says; no page of a table differs.
+					db = openTarget(t, cfg)
+					var rows, mode []string
+					require.NoError(t, db.Raw("SELECT name || config FROM config_templates").Scan(&rows).Error)
+					require.NoError(t, db.Raw("PRAGMA journal_mode").Scan(&mode).Error)
+					closeTarget(t, db)
+					assert.Equal(t, []string{"kept{}"}, rows)
+					assert.Equal(t, []string{"wal"}, mode)
+					assert.Equal(t, len(before), len(readFile(t, cfg.DSN)))
 					m := openServer(t, withKey(cfg, keyA))
 					var names []string
 					require.NoError(t, m.GetDB().Raw("SELECT name FROM config_templates").Scan(&names).Error)
@@ -177,22 +190,17 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 				assert.ErrorContains(t, refusedStart(t, cfg), noKeyText)
 			})
 
-			for name, table := range map[string]bool{"a key and no table": false, "a key and no row": true} {
-				t.Run(name, func(t *testing.T) {
-					cfg := target.open(t)
-					if table {
-						require.NoError(t, openTarget(t, cfg).AutoMigrate(&EncryptionKey{}))
-					}
-					m, logged := loggedStart(t, withKey(cfg, keyA))
-					assert.Contains(t, logged(), notYet)
-					require.NoError(t, m.GetDB().Create(&ConfigTemplate{
-						Name: "plain", Scope: "global", DeviceType: "all", Config: json.RawMessage(`{"wifi":{"sta":{"pass":"made-up-word"}}}`),
-					}).Error)
-					var stored string
-					require.NoError(t, m.GetDB().Raw("SELECT config FROM config_templates WHERE name = 'plain'").Scan(&stored).Error)
-					assert.Contains(t, stored, "made-up-word")
-				})
-			}
+			t.Run("a key and no table", func(t *testing.T) {
+				cfg := target.open(t)
+				m, logged := loggedStart(t, withKey(cfg, keyA))
+				assert.Contains(t, logged(), notYet)
+				require.NoError(t, m.GetDB().Create(&ConfigTemplate{
+					Name: "plain", Scope: "global", DeviceType: "all", Config: json.RawMessage(`{"wifi":{"sta":{"pass":"made-up-word"}}}`),
+				}).Error)
+				var stored string
+				require.NoError(t, m.GetDB().Raw("SELECT config FROM config_templates WHERE name = 'plain'").Scan(&stored).Error)
+				assert.Contains(t, stored, "made-up-word")
+			})
 
 			t.Run("the row changes while the server joins the list", func(t *testing.T) {
 				cfg := encrypted(t, target.open(t), keyA)
@@ -362,7 +370,7 @@ func TestEncryptionKeyLock(t *testing.T) {
 		require.NoError(t, m.Close())
 		release, err := restore.Lock(live, true)
 		require.NoError(t, err)
-		assert.ErrorContains(t, refusedStart(t, sqlite("file:"+live)), "a restore is running")
+		assert.ErrorContains(t, refusedStart(t, sqlite("file:"+live)), "a restore or a key change is running")
 		release()
 		_, ok := RestoreTarget(sqlite("file:" + live))
 		assert.False(t, ok, "a restore must go on refusing a file: address")
@@ -396,7 +404,7 @@ func TestEncryptionKeyLock(t *testing.T) {
 			require.NoError(t, m.Close())
 		})
 	}
-	for _, dsn := range []string{":memory:", "file::memory:?cache=shared", "file:x?mode=memory", "x?vfs=memdb", ""} {
+	for _, dsn := range []string{":memory:", "file::memory:?cache=shared", "file:x?mode=memory", "file:%3Amemory%3A", "x?vfs=memdb", ""} {
 		_, ok := lockTarget(sqlite(dsn))
 		assert.False(t, ok, dsn)
 	}

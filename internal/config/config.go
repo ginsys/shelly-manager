@@ -176,8 +176,10 @@ type Config struct {
 	origins map[string]Origin
 	file    string
 
-	// encryptionKey is Security.EncryptionKey read, set by ValidateEncryptionKeys.
-	encryptionKey *seal.Key
+	// encryptionKey is Security.EncryptionKey read, set by ValidateEncryptionKeys, and oldKey and
+	// lostKeyID are what Security.EncryptionKeyOld gives: a key, or the id of a lost one.
+	encryptionKey, oldKey *seal.Key
+	lostKeyID             string
 }
 
 // errNotValid is all a config that does not load may show. Nothing in it comes from the file, the environment or the

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"regexp"
+	"strings"
 
 	"github.com/ginsys/shelly-manager/internal/database/seal"
 )
@@ -12,7 +13,7 @@ import (
 var lostKey = regexp.MustCompile(`^lost:[0-9a-f]{8}$`)
 
 // ValidateEncryptionKeys stops the start on a security.encryption_key or security.encryption_key_old
-// that is not what it should be, and keeps the key for GetDatabaseConfig. The reason never holds the
+// that is not what it should be, and keeps the keys for GetDatabaseConfig. The reason never holds the
 // value.
 func (c *Config) ValidateEncryptionKeys() error {
 	const how = " is not 32 random bytes in base64: make one with openssl rand -base64 32"
@@ -23,7 +24,7 @@ func (c *Config) ValidateEncryptionKeys() error {
 		}
 		return seal.NewKey(raw)
 	}
-	c.encryptionKey = nil
+	c.encryptionKey, c.oldKey, c.lostKeyID = nil, nil, ""
 	if value := c.Security.EncryptionKey; value != "" {
 		key, err := read(value)
 		if err != nil {
@@ -31,10 +32,15 @@ func (c *Config) ValidateEncryptionKeys() error {
 		}
 		c.encryptionKey = key
 	}
-	if old := c.Security.EncryptionKeyOld; old != "" && !lostKey.MatchString(old) {
-		if _, err := read(old); err != nil {
+	switch old := c.Security.EncryptionKeyOld; {
+	case lostKey.MatchString(old):
+		c.lostKeyID = strings.TrimPrefix(old, "lost:")
+	case old != "":
+		key, err := read(old)
+		if err != nil {
 			return errors.New("security.encryption_key_old" + how)
 		}
+		c.oldKey = key
 	}
 	return nil
 }

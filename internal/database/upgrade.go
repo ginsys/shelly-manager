@@ -257,14 +257,19 @@ func baseModels() []any {
 	}, configuration.Models()...)
 }
 
+// stepsPending says whether a step has no record, or the record cannot be read.
+func stepsPending(db *gorm.DB, steps []upgradeStep) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), recordReadLimit)
+	defer cancel()
+	done, err := finishedSteps(db.WithContext(ctx))
+	return err != nil || slices.ContainsFunc(steps, func(s upgradeStep) bool { return !done[s.number] })
+}
+
 // upgradeDatabase runs every step that has no record. An up-to-date database is only read: it takes
 // no lock and its schema is left alone.
 func upgradeDatabase(db *gorm.DB, logger *logging.Logger, steps []upgradeStep, limit time.Duration) error {
 	// Bounded: a read that hangs on a locked table goes the way of the lock, which waits and says so.
-	ctx, cancel := context.WithTimeout(context.Background(), recordReadLimit)
-	done, err := finishedSteps(db.WithContext(ctx))
-	cancel()
-	if err == nil && !slices.ContainsFunc(steps, func(s upgradeStep) bool { return !done[s.number] }) {
+	if !stepsPending(db, steps) {
 		return nil
 	}
 	wait := &upgradeWait{logger: logger, limit: limit}

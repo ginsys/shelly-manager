@@ -1,6 +1,6 @@
 # Passwords, keys and tokens encrypted in the database
 
-Status: design for ginsys/shelly-manager#1220. Build steps 1, 2, 3a and 3b are built; no database is encrypted,
+Status: design for ginsys/shelly-manager#1220. Build steps 1, 2 and 3a to 3c are built, without the lost-key mode of 3c, which follows; no database is encrypted,
 because no upgrade step makes the table `encryption_key`. That issue carries the rest.
 
 The database encrypts the values that the API already hides, and a few more places where a password can sit, one
@@ -95,10 +95,19 @@ small installation is not measured yet.
   reads the key row again once it is on the list, before it reads or writes anything encrypted and before it
   serves; if its key does not match, it takes itself off the list and stops with the wrong-key text. So a server
   is either on the list before the pass reads it, or joins after the commit and sees the new key row, and of two
-  passes the second finds the work done. On SQLite the pass needs the exclusive file lock, which the build extends
-  to a database named with a `file:` address; what a restore refuses for such an address does not change. With a
-  key, a server that cannot take that lock does not start, and says which file; without a key it warns, except
-  where a restore holds the lock, where it does not start, as today.
+  passes the second finds the work done. While a server is listed it logs
+  `Waiting for a running server to stop before the stored passwords are encrypted`, and after 15 minutes it ends:
+  `A server is still running on this database. Nothing was changed. Stop every server, then start this one.`
+  On SQLite the pass needs the exclusive file lock, also for a database named with a `file:` address; what a
+  restore refuses for such an address does not change. A server with a key takes it exclusively where no other
+  program holds it, and shares it as soon as no pass and no cleanup is due, before the upgrade; where the table is
+  missing and a step is still to run, it shares it after the pass. The change of lock is not one step, so a server
+  stops where the file was replaced meanwhile. Where a pass is due and another program has the database open:
+  `Another program has this database open, so the stored passwords cannot be encrypted. Nothing was changed. Stop
+  every other shelly-manager program, then start again. The lock file is <file>.` Where another program holds the
+  lock exclusively, no program starts: `a restore or a key change is running on this database: start again when it
+  has ended`. With a key, a server that cannot take the lock does not start, and says which file; without a key it
+  warns.
 - **A server that was away.** With each renewal of its list entry (every 5 seconds) a server reads the key row.
   If its key does not match, it stops with the wrong-key text. It also stops where the row it started with is
   gone (`The encryption key row of this database is gone. This server stops.`), and where a row comes while it
@@ -138,7 +147,8 @@ small installation is not measured yet.
   `TEXT` columns on MySQL to `MEDIUMTEXT` (base64 adds a third), and needs itself. It encrypts nothing; the pass
   does, at a start that has a key and finds no key row. When interrupted, the transaction rolls back and the next
   start repeats it.
-- After a pass on SQLite the server runs `VACUUM`; the "cleanup owed" mark stays until that succeeded.
+- After a pass on SQLite the server runs `VACUUM` and empties the write-ahead file; the "cleanup owed" mark stays
+  until that succeeded, and a later server start tries again.
 - **Way back:** an older version refuses this database. Going back means restoring a backup from before the
   upgrade into the older version, so make one. The server makes no readable copy.
 - **Backups** copy columns as stored, so they hold encrypted values.
@@ -147,7 +157,8 @@ small installation is not measured yet.
   it on the unpacked copy.
 - **Stored export files** are encrypted whole, except a backup that this server wrote itself, which is encrypted
   inside. The new column says which, and only the server's own backup code sets it. Files stored before the
-  upgrade are encrypted whole, so without the key they are gone with everything in them.
+  upgrade are encrypted whole, so without the key they are gone with everything in them. The new column and the
+  pass over these files are part of step 6.
 
 ## What stays readable
 
@@ -214,12 +225,12 @@ of step 2 applies at once.
 | 2 | `database/seal`: format, rules, serializer on the listed columns; the database copy (`database/copy.go`) keeps the stored text; templates refuse `SHELLY_` names. | A template that reads a `SHELLY_` name is refused and stores nothing; reading gives back byte for byte; the column test. |
 | 3a | Done. The refusal to send. | A lost password is never sent. |
 | 3b | Key reading, key row, start check. | A start with a wrong key writes no stored data; a file left in write-ahead mode stays byte for byte the same. |
-| 3c | The pass with replace, lost and the lost mark, exclusion of other servers. | An interrupted pass changes no byte; after a kill that follows the commit the cleanup still happens; a server with the old key that waits to join the list while the pass works reads the new key row and stops. |
+| 3c | Done but for the lost-key mode. The pass with replace, lost and the lost mark, exclusion of other servers. | An interrupted pass changes no byte; after a kill that follows the commit the cleanup still happens; a server with the old key that waits to join the list while the pass works reads the new key row and stops. |
 | 4 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
 | 5 | Dashboard card and the refusal texts. | The list shrinks when a password is saved. |
 | 6 | Switch on: the upgrade step, writing with the callback, the first pass, `VACUUM`, the key rule, install files, guides. | A known word written to every place is in no column; the login save stores none; the tests of apply, recompute, rollback, session and import pass with a key set; upgrade, interrupted upgrade and two starting servers on SQLite, PostgreSQL and MySQL; a server of the release before, started on the encrypted database, refuses and changes no row. |
 
-To settle in the build: releasing and taking again the SQLite lock, and its message; the option of the restore command; the words of the UI for a lost address; the exact paths of the
+To settle in the build: the option of the restore command; the words of the UI for a lost address; the exact paths of the
 action addresses a device reports; how the test of step 6 gets the server of the release before; whether a start
 with the right key also encrypts a value that it finds readable in a listed column, which reads every such column
 at each start (measure that first).

@@ -39,6 +39,8 @@ type upgradeChild struct {
 	KillWrite int
 	// Needs adds a step that needs this step of a server, where it is not 0.
 	Needs int
+	// Key is the byte of a made-up encryption key that is set, where it is not 0.
+	Key byte
 }
 
 func killSelf() {
@@ -96,6 +98,9 @@ func TestUpgradeChild(t *testing.T) {
 	}
 	if child.Needs > 0 {
 		AddStep(t, child.Needs, createProbeTable)
+	}
+	if child.Key != 0 {
+		child.Config.Key = keyOf(t, child.Key)
 	}
 	manager, err := NewManagerWithLogger(child.Config, logger)
 	require.NoError(t, err)

@@ -23,7 +23,10 @@ import (
 func TestStopOnLostKey(t *testing.T) {
 	lost, stopped, status := make(chan struct{}), make(chan struct{}), make(chan int, 1)
 	close(lost)
-	go stopOnLostKey(nil, lost, func() { close(stopped) }, time.Millisecond, func(code int) { status <- code })
+	// The stop never returns, as one that writes to a log nobody reads.
+	hang := make(chan struct{})
+	t.Cleanup(func() { close(hang) })
+	go stopOnLostKey(lost, func() { close(stopped); <-hang }, time.Millisecond, func(code int) { status <- code })
 	select {
 	case code := <-status:
 		assert.Equal(t, 1, code)

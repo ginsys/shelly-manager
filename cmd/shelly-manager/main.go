@@ -594,7 +594,7 @@ func startServer() {
 		os.Exit(128 + int(second.(syscall.Signal))) // the status a shell shows for that signal
 	}()
 	// A key that no longer fits the database ends the server as a signal does.
-	go stopOnLostKey(serveCtx.Done(), dbManager.KeyLost(), beginStop, shutdownTimeout+10*time.Second, os.Exit)
+	go stopOnLostKey(dbManager.KeyLost(), beginStop, shutdownTimeout+10*time.Second, os.Exit)
 	stopSearches := startSearchTimer(cfg, searchLook, apiHandler.StartDueSearch)
 	stopJoins := startJoins(apiHandler)
 	stopWaits := startWaits(apiHandler)
@@ -645,14 +645,11 @@ func startServer() {
 }
 
 // stopOnLostKey stops the server as a signal does, and ends it with a failure after limit at the
-// latest: no second signal comes here, and a log nobody reads can hold the stop for good.
-func stopOnLostKey(stopping, lost <-chan struct{}, stop func(), limit time.Duration, exit func(int)) {
-	select {
-	case <-lost:
-		time.AfterFunc(limit, func() { exit(1) })
-		stop()
-	case <-stopping:
-	}
+// latest, also when a signal is already stopping it: a log nobody reads can hold the stop for good.
+func stopOnLostKey(lost <-chan struct{}, stop func(), limit time.Duration, exit func(int)) {
+	<-lost
+	time.AfterFunc(limit, func() { exit(1) })
+	stop()
 }
 
 // The server's own limits, for a client that never finishes its request header or that holds an
@@ -751,10 +748,6 @@ func initApp() {
 
 	if cfg.Security.AdminAuth == config.AdminAuthNone {
 		logger.Warn("security.admin_auth is none: anybody who can reach this server can use it without a key")
-	}
-
-	if cfg.Security.EncryptionKeyOld != "" {
-		logger.Warn("SHELLY_SECURITY_ENCRYPTION_KEY_OLD is set: this version does not use it yet.")
 	}
 
 	// A warning, not a refused start: the server has run with such an entry until now.
