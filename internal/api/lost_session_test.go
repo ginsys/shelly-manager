@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 )
 
@@ -44,6 +45,24 @@ func TestSession_AValueLostWhileItRuns(t *testing.T) {
 	assert.Contains(t, agent(http.MethodGet, "agent-1/tasks", "", http.StatusOK), `"count":0`, "no task goes out")
 	_, out = b.admin(http.MethodGet, sessionRoute, "")
 	assert.Contains(t, out, `"endReason":"Wi-Fi password: This password was lost with the old key. Type it again."`)
+}
+
+// The read after the join tries the login of the base template, whatever template the session has. A
+// lost one ends the start, before a device gets the Wi-Fi.
+func TestSessionStart_ALostBaseLogin(t *testing.T) {
+	b := newSessionHarness(t, nil)
+	base := b.adminTemplate("base", "global", `{"auth":{"enable":true,"user":"admin","pass":"made-up-password"}}`)
+	id := b.adminTemplate("all", "global", wifiConfig)
+	baseID, err := strconv.ParseUint(base, 10, 32)
+	require.NoError(t, err)
+	require.NoError(t, b.h.DB.GetDB().Create(&configuration.BaseTemplateMark{ID: 1, TemplateID: uint(baseID)}).Error)
+	require.NoError(t, b.h.DB.GetDB().Exec("UPDATE config_templates SET config = ? WHERE id = ?",
+		`{"auth":{"enable":true,"user":"admin","pass":"enc:lost"}}`, base).Error)
+
+	code, out := b.admin(http.MethodPost, sessionRoute, `{"templateId":`+id+`}`)
+
+	assert.Equal(t, http.StatusBadRequest, code, out)
+	assert.Contains(t, out, "base template login password: This password was lost with the old key. Type it again.")
 }
 
 // ginsys/shelly-manager#1220: no session starts with a lost value to give a device, and a typed one
