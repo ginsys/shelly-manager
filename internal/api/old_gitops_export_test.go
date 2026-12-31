@@ -96,24 +96,25 @@ func (s oldExportServer) folder(t *testing.T) string {
 	return dir
 }
 
-func TestOldGitOpsExportIsListedDownloadedAndDeleted(t *testing.T) {
+func TestOldGitOpsExportIsNotListedButDownloadedAndDeleted(t *testing.T) {
 	s := newOldExportServer(t)
 	dir := s.folder(t)
 	id := s.record(t, dir, []byte("the stored zip"))
 
-	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/history?plugin=gitops", nil)
+	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/backups", nil)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	assert.Contains(t, rr.Body.String(), id)
+	assert.NotContains(t, rr.Body.String(), id)
 
-	rr = callAPI(t, s.router, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
+	rr = callAPI(t, s.router, http.MethodGet, "/api/v1/export/backup/"+id+"/download", nil)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Equal(t, "the stored zip", rr.Body.String())
 	assert.Equal(t, `attachment; filename="gitops.zip"`, rr.Header().Get("Content-Disposition"))
 
 	rr = callAPI(t, s.router, http.MethodDelete, "/api/v1/export/backup/"+id, nil)
 	require.Equal(t, http.StatusNoContent, rr.Code, rr.Body.String())
-	rr = callAPI(t, s.router, http.MethodGet, "/api/v1/export/history/"+id, nil)
-	assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+	record, err := s.engine.GetExportHistory(context.Background(), id)
+	require.NoError(t, err)
+	assert.Nil(t, record)
 	content, err := s.engine.GetExportContent(context.Background(), id)
 	require.NoError(t, err)
 	assert.Nil(t, content)
@@ -148,13 +149,11 @@ func TestOldGitOpsExportWithoutAStoredCopyIsNotFound(t *testing.T) {
 
 	for _, recorded := range []string{s.folder(t), file, outside} {
 		id := s.record(t, recorded, nil)
-		for _, path := range []string{"/api/v1/export/" + id + "/download", "/api/v1/export/backup/" + id + "/download"} {
-			rr := callAPI(t, s.router, http.MethodGet, path, nil)
-			assert.Equal(t, http.StatusNotFound, rr.Code, "%s: %s", recorded, rr.Body.String())
-			assert.Contains(t, rr.Body.String(), "Export file not found", recorded)
-			assert.NotContains(t, rr.Body.String(), "lamp.yaml", recorded)
-			assert.NotContains(t, rr.Body.String(), "written-since-4711", recorded)
-		}
+		rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/backup/"+id+"/download", nil)
+		assert.Equal(t, http.StatusNotFound, rr.Code, "%s: %s", recorded, rr.Body.String())
+		assert.Contains(t, rr.Body.String(), "Export file not found", recorded)
+		assert.NotContains(t, rr.Body.String(), "lamp.yaml", recorded)
+		assert.NotContains(t, rr.Body.String(), "written-since-4711", recorded)
 	}
 }
 
@@ -182,13 +181,13 @@ func TestRecordedRelativePathIsCheckedWhereItIsServed(t *testing.T) {
 
 	t.Chdir(work)
 	id := s.recordOf(t, "yaml", filepath.Join(filepath.Base(s.root), "in.yaml"), nil)
-	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
+	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/backup/"+id+"/download", nil)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Equal(t, "an export", rr.Body.String())
 
 	t.Chdir(filepath.Dir(outside))
 	id = s.recordOf(t, "yaml", "private.yaml", nil)
-	rr = callAPI(t, s.router, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
+	rr = callAPI(t, s.router, http.MethodGet, "/api/v1/export/backup/"+id+"/download", nil)
 	assert.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
 	assert.NotContains(t, rr.Body.String(), "outside-secret-4711")
 }
@@ -198,13 +197,12 @@ func TestRecordedFolderIsNotServed(t *testing.T) {
 	s := newOldExportServer(t)
 	id := s.recordOf(t, "yaml", s.folder(t), nil)
 
-	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
+	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/backup/"+id+"/download", nil)
 	assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
 	assert.NotContains(t, rr.Body.String(), "lamp.yaml")
 }
 
-// The GitOps routes answer as any name that no route has. POST /import/{name} answers 405, because
-// GET /import/{id} has that path.
+// The GitOps routes answer as any name that no route has.
 func TestGitOpsRoutesAreGone(t *testing.T) {
 	s := newOldExportServer(t)
 	id := s.record(t, s.folder(t), []byte("the stored zip"))
@@ -216,8 +214,8 @@ func TestGitOpsRoutesAreGone(t *testing.T) {
 		{http.MethodPost, "/api/v1/export/gitops", http.StatusNotFound},
 		{http.MethodGet, "/api/v1/export/gitops/" + id + "/download", http.StatusNotFound},
 		{http.MethodDelete, "/api/v1/export/gitops/" + id, http.StatusNotFound},
-		{http.MethodPost, "/api/v1/import/gitops", http.StatusMethodNotAllowed},
-		{http.MethodPost, "/api/v1/import/no-such-name", http.StatusMethodNotAllowed},
+		{http.MethodPost, "/api/v1/import/gitops", http.StatusNotFound},
+		{http.MethodPost, "/api/v1/import/no-such-name", http.StatusNotFound},
 		{http.MethodPost, "/api/v1/import/gitops/preview", http.StatusNotFound},
 	} {
 		rr := callAPI(t, s.router, c.method, c.path, map[string]any{"source_path": "/nowhere"})
@@ -234,7 +232,7 @@ func TestRecordedFileThatLinksOutOfTheExportDirectoryIsRefused(t *testing.T) {
 	require.NoError(t, os.Symlink(outside, link))
 	id := s.recordOf(t, "yaml", link, nil)
 
-	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
+	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/backup/"+id+"/download", nil)
 	assert.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
 	assert.NotContains(t, rr.Body.String(), "outside-secret-4711")
 }

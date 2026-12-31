@@ -25,7 +25,7 @@ const (
 	// waiting is what the server logs while step 4 cannot write to the database.
 	waiting = "waiting for a lock for upgrade step 4"
 	// guarded is a route that answers 401 without the admin key.
-	guarded = "/api/v1/export/plugins"
+	guarded = "/api/v1/export/backups"
 	// installed and upgraded are the records that show what the database kept.
 	installed = "written-at-install"
 	upgraded  = "written-after-upgrade"

@@ -10,17 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
-	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/logging"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/yamlexport"
 	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
@@ -30,42 +25,6 @@ type exportServer struct {
 	root string
 }
 
-func newExportServer(t *testing.T, cfg provider.DatabaseConfig) exportServer {
-	t.Helper()
-	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
-	require.NoError(t, err)
-	manager, err := database.NewManagerWithLogger(cfg, logger)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = manager.Close() })
-
-	root := t.TempDir()
-	engine := sync.NewSyncEngine(manager, logger)
-	engine.SetExportBaseDir(root)
-	for _, plugin := range []sync.SyncPlugin{&mockSyncPlugin{}, jsonexport.NewPlugin(), yamlexport.NewPlugin()} {
-		require.NoError(t, engine.RegisterPlugin(plugin))
-	}
-	exports := NewSyncHandlers(engine, logger)
-	exports.SetExportBaseDir(root)
-	router := mux.NewRouter()
-	routes := router.PathPrefix("/api/v1").Subrouter()
-	exports.AddExportRoutes(routes)
-	NewImportHandlers(engine, logger).AddImportRoutes(routes)
-	return exportServer{Handler: router, root: root}
-}
-
-// twoServers returns two servers on one database that holds one device.
-func twoServers(t *testing.T, cfg provider.DatabaseConfig) (exportServer, exportServer) {
-	t.Helper()
-	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
-	require.NoError(t, err)
-	manager, err := database.NewManagerWithLogger(cfg, logger)
-	require.NoError(t, err)
-	// MySQL refuses a zero time, so the device has been seen.
-	require.NoError(t, manager.AddDevice(&database.Device{IP: "192.0.2.1", MAC: "AA0000000001", Type: "SHSW-1", Name: "kitchen", Status: "online", Settings: "{}", LastSeen: time.Now()}))
-	require.NoError(t, manager.Close())
-	return newExportServer(t, cfg), newExportServer(t, cfg)
-}
-
 func answerData(t *testing.T, body []byte) map[string]any {
 	t.Helper()
 	var wrap struct {
@@ -73,15 +32,6 @@ func answerData(t *testing.T, body []byte) map[string]any {
 	}
 	require.NoError(t, json.Unmarshal(body, &wrap), string(body))
 	return wrap.Data
-}
-
-func createExport(t *testing.T, server exportServer, path string, config map[string]any) string {
-	t.Helper()
-	rr := callAPI(t, server, http.MethodPost, path, map[string]any{"config": config})
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	id, _ := answerData(t, rr.Body.Bytes())["export_id"].(string)
-	require.NotEmpty(t, id)
-	return id
 }
 
 // filesIn lists the files below dir, so a test can say what an export left there.
@@ -97,54 +47,38 @@ func filesIn(t *testing.T, dir string) []string {
 	return files
 }
 
-// An export made on one server is downloaded and deleted on another, and is then gone on both.
-func checkTwoServers(t *testing.T, cfg provider.DatabaseConfig) {
-	first, second := twoServers(t, cfg)
-	for _, format := range []string{"json", "yaml"} {
-		t.Run(format, func(t *testing.T) {
-			id := createExport(t, first, "/api/v1/export/"+format, map[string]any{})
-			download, remove := "/api/v1/export/"+id+"/download", "/api/v1/export/backup/"+id
+// A backup made on one server is downloaded and deleted on another, and is then gone on both.
+// hideFile makes a SQLite database behave as a server database does.
+func checkTwoServers(t *testing.T, cfg provider.DatabaseConfig, hideFile bool) {
+	first, manager := newBackupServer(t, cfg, hideFile)
+	second, _ := newBackupServer(t, cfg, hideFile)
+	addKitchen(t, manager)
 
-			here := callAPI(t, first, http.MethodGet, download, nil)
-			require.Equal(t, http.StatusOK, here.Code, here.Body.String())
-			there := callAPI(t, second, http.MethodGet, download, nil)
-			require.Equal(t, http.StatusOK, there.Code, there.Body.String())
-			assert.Equal(t, here.Body.Bytes(), there.Body.Bytes())
-			assert.Equal(t, here.Header().Get("Content-Disposition"), there.Header().Get("Content-Disposition"))
+	rr := postBackup(t, first)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	id, _ := answerData(t, rr.Body.Bytes())["export_id"].(string)
+	require.NotEmpty(t, id)
+	download, remove := "/api/v1/export/backup/"+id+"/download", "/api/v1/export/backup/"+id
 
-			rr := callAPI(t, second, http.MethodDelete, remove, nil)
-			require.Equal(t, http.StatusNoContent, rr.Code, rr.Body.String())
-			for _, server := range []exportServer{first, second} {
-				rr = callAPI(t, server, http.MethodGet, download, nil)
-				assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
-				rr = callAPI(t, server, http.MethodDelete, remove, nil)
-				assert.Equal(t, http.StatusNotFound, rr.Code, "a second delete: %s", rr.Body.String())
-			}
-		})
+	here := callAPI(t, first, http.MethodGet, download, nil)
+	require.Equal(t, http.StatusOK, here.Code, here.Body.String())
+	there := callAPI(t, second, http.MethodGet, download, nil)
+	require.Equal(t, http.StatusOK, there.Code, there.Body.String())
+	assert.Equal(t, here.Body.Bytes(), there.Body.Bytes())
+	assert.Equal(t, here.Header().Get("Content-Disposition"), there.Header().Get("Content-Disposition"))
+
+	rr = callAPI(t, second, http.MethodDelete, remove, nil)
+	require.Equal(t, http.StatusNoContent, rr.Code, rr.Body.String())
+	for _, server := range []exportServer{first, second} {
+		rr = callAPI(t, server, http.MethodGet, download, nil)
+		assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+		rr = callAPI(t, server, http.MethodDelete, remove, nil)
+		assert.Equal(t, http.StatusNotFound, rr.Code, "a second delete: %s", rr.Body.String())
 	}
 
-	// Without output_path, no file stays on either server.
+	// No file stays on either server.
 	assert.Empty(t, filesIn(t, first.root))
 	assert.Empty(t, filesIn(t, second.root))
-}
-
-// Every server answers an import id from the record, the one that ran the import included.
-func checkImportResult(t *testing.T, cfg provider.DatabaseConfig) {
-	first, second := twoServers(t, cfg)
-	rr := callAPI(t, first, http.MethodPost, "/api/v1/import", map[string]any{
-		"plugin_name": "mockfile", "format": "txt",
-		"source": map[string]any{"type": "data"},
-	})
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	answer := answerData(t, rr.Body.Bytes())
-	require.NotEmpty(t, answer["changes"], "the import answer is where the change list stays")
-	importID, _ := answer["import_id"].(string)
-
-	here := callAPI(t, first, http.MethodGet, "/api/v1/import/"+importID, nil)
-	require.Equal(t, http.StatusOK, here.Code, here.Body.String())
-	there := callAPI(t, second, http.MethodGet, "/api/v1/import/"+importID, nil)
-	require.Equal(t, http.StatusOK, there.Code, there.Body.String())
-	assert.Equal(t, answerData(t, here.Body.Bytes()), answerData(t, there.Body.Bytes()))
 }
 
 func sqliteExportConfig(t *testing.T) provider.DatabaseConfig {
@@ -153,11 +87,7 @@ func sqliteExportConfig(t *testing.T) provider.DatabaseConfig {
 }
 
 func TestExportStore_TwoServers(t *testing.T) {
-	checkTwoServers(t, sqliteExportConfig(t))
-}
-
-func TestExportStore_ImportResult(t *testing.T) {
-	checkImportResult(t, sqliteExportConfig(t))
+	checkTwoServers(t, sqliteExportConfig(t), true)
 }
 
 // The engine's refusal of an export above the limit is the client's to fix, so it is a 400 that names
@@ -166,7 +96,7 @@ func TestExportStore_TooLargeIsABadRequest(t *testing.T) {
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 	require.NoError(t, err)
 	rr := httptest.NewRecorder()
-	NewSyncHandlers(nil, logger).writeSyncError(rr, httptest.NewRequest(http.MethodPost, "/api/v1/export/json", nil),
+	NewSyncHandlers(nil, logger).writeSyncError(rr, httptest.NewRequest(http.MethodPost, "/api/v1/export/backup", nil),
 		fmt.Errorf("%w: it is 2 bytes, above the limit of 1 bytes", sync.ErrExportTooLarge))
 	assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 	assert.Contains(t, rr.Body.String(), "above the limit of 1 bytes")
@@ -218,10 +148,7 @@ func serverExportConfig(t *testing.T, name string) provider.DatabaseConfig {
 func TestExportStoreProviders_TwoServers(t *testing.T) {
 	for _, name := range []string{"postgresql", "mysql"} {
 		t.Run(name, func(t *testing.T) {
-			checkTwoServers(t, serverExportConfig(t, name))
-		})
-		t.Run(name+"/import", func(t *testing.T) {
-			checkImportResult(t, serverExportConfig(t, name))
+			checkTwoServers(t, serverExportConfig(t, name), false)
 		})
 	}
 }

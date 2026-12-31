@@ -13,26 +13,19 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, the main flows and the 
 
 - **Dual-binary design**: API server (containerized) + provisioning agent (host-based)
 - **Multi-provider database**: SQLite, PostgreSQL, MySQL
-- **Plugin-based export**: JSON, YAML, OPNsense, backup
+- **Backups and one file** of all devices and templates
 - **Template engine**: Sprig v3 with security controls and inheritance
 
 ## Features
 
 - Device discovery and management (Gen1 & Gen2+ devices)
 - Configuration templates with inheritance and validation
-- Registry-backed export and preview across multiple formats
+- Backup and restore, and a JSON or YAML file of devices and templates that can be imported
 - Real-time metrics via WebSocket
 - Web UI with configuration wizards and diff tools
 - Multi-channel notifications (email, webhook, Slack)
 
-## Export Formats
-
-Shelly Manager supports multiple export formats for backing up and sharing device configurations.
-
-A JSON or YAML export is kept in the database, so every server on the database can
-serve it. One stored export is at most 32 MiB, and it is removed after 30 days or once it is beyond
-the newest 50. A JSON or YAML export leaves a file on the server only with
-`config.output_path`. See [Stored exports](docs/api/API_EXPORT_IMPORT.md#stored-exports).
+## Backups and the devices file
 
 ### Database Backup (`.sqlite`)
 - **Use Case**: All data of Shelly Manager, passwords included. A backup of a PostgreSQL or MySQL
@@ -44,32 +37,7 @@ the newest 50. A JSON or YAML export leaves a file on the server only with
   computer, at most 32 MiB, goes into that list with **Upload a backup file**, so a new, empty
   installation can take it. Keep a backup of the database too, made by whoever runs it.
 
-### JSON Export (`.json`)
-- **Use Case**: Structured data export for processing
-- **Format**: JSON with devices, templates, and metadata
-- **Compression**: None, GZIP, or ZIP
-- **Best For**: API integration, data analysis, automation
-- **Example**:
-  ```bash
-  curl -X POST http://localhost:8080/api/v1/export/json \
-    -H "Authorization: Bearer $API_KEY" \
-    -d '{"config": {"compression": true, "compression_algo": "gzip"}}'
-  ```
-
-### YAML Export (`.yaml`)
-- **Use Case**: Human-readable configuration export
-- **Format**: YAML with devices and templates
-- **Compression**: None, GZIP, or ZIP
-- **Best For**: GitOps workflows, manual review, documentation
-- **Example**:
-  ```bash
-  curl -X POST http://localhost:8080/api/v1/export/yaml \
-    -H "Authorization: Bearer $API_KEY" \
-    -d '{}'
-  ```
-
-A JSON or YAML export cannot be imported. To put data back, restore a database backup:
-see [export and import](docs/guides/export-import-system.md).
+### Devices and templates as a file (`.yaml`, `.json`)
 
 For all devices and templates in one readable file, with or without passwords, see
 [the devices file](docs/guides/devices-file.md). That file can be imported.

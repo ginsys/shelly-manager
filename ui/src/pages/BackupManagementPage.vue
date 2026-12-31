@@ -51,15 +51,6 @@
 
     <DevicesFile :data-generation="dataGeneration" />
 
-    <!-- Older JSON and YAML exports, only where there are any -->
-    <ContentExportsList
-      v-if="contentExports.length || contentExportsFailed"
-      :content-exports="contentExports"
-      :error="contentExportsFailed ? 'The older exports could not be read.' : ''"
-      :truncated="contentExportsTruncated"
-      @download="downloadContent"
-    />
-
     <!-- Restore Modal -->
     <RestoreModal
       :show="showRestoreModal"
@@ -101,7 +92,6 @@ import {
   createBackup,
   deleteBackup,
   downloadBackupWithName,
-  downloadExportWithName,
   previewRestore,
   stageRestore,
   putBack,
@@ -115,7 +105,6 @@ import api from '@/api/client'
 import type { Metadata } from '@/api/types'
 import PaginationBar from '@/components/PaginationBar.vue'
 import BackupList from '@/components/backup/BackupList.vue'
-import ContentExportsList from '@/components/backup/ContentExportsList.vue'
 import RestoreModal from '@/components/backup/RestoreModal.vue'
 import RestoreStatus from '@/components/backup/RestoreStatus.vue'
 import BackupUpload from '@/components/backup/BackupUpload.vue'
@@ -126,9 +115,6 @@ import DevicesFile from '@/components/backup/DevicesFile.vue'
 // State
 const backups = ref<BackupItem[]>([])
 const meta = ref<Metadata>()
-const contentExports = ref<any[]>([])
-const contentExportsFailed = ref(false)
-const contentExportsTruncated = ref(false)
 const loading = ref(false)
 const { error: errorObj, setError, clearError } = useError()
 const error = computed(() => errorObj.value?.message || '')
@@ -169,8 +155,7 @@ const restoreStatus = ref<RestoreStatusData | null>(null)
 const restoreReadFailed = ref(false)
 let restoreCheckId = 0 // identifies the newest backup check or stage call; older answers are dropped
 let restoreStatusId = 0 // the same for status reads
-let contentExportsId = 0 // and for reads of the older exports
-let backupsId = 0 // and for reads of the backups
+let backupsId = 0 // the same for reads of the backups
 const dataGeneration = ref(0) // another one after a put back
 
 // Initialize
@@ -186,7 +171,6 @@ function loadInitialData() {
   // Fire and forget - don't block UI rendering
   Promise.all([
     fetchBackups().catch(err => console.warn('Failed to fetch backups:', err)),
-    fetchContentExports().catch(err => console.warn('Failed to fetch content exports:', err)),
     loadRestoreStatus(),
   ]).catch(err => {
     console.warn('Some data failed to load:', err)
@@ -222,50 +206,6 @@ async function fetchBackups() {
   }
 }
 
-// Fetch content exports (JSON, YAML)
-async function fetchContentExports() {
-  const mine = ++contentExportsId
-  try {
-    const [jsonList, yamlList] = await Promise.all([
-      // Reuse export history API via UI helper
-      // Using direct API to filter by plugin
-      api.get('/export/history', { params: { page: 1, page_size: 50, plugin: 'json' } }),
-      api.get('/export/history', { params: { page: 1, page_size: 50, plugin: 'yaml' } }),
-    ])
-    const extract = (res: any) => (res.data?.data?.history || []).map((x: any) => ({
-      id: x.id,
-      export_id: x.export_id,
-      plugin_name: x.plugin_name,
-      format: x.format,
-      record_count: x.record_count,
-      file_size: x.file_size,
-      created_at: x.created_at,
-      success: x.success,
-      error_message: x.error_message,
-    }))
-    if (mine !== contentExportsId) return // an older read must not undo a newer one
-    contentExports.value = [
-      ...extract(jsonList),
-      ...extract(yamlList),
-    ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-    contentExportsTruncated.value = [jsonList, yamlList].some(res => res.data?.meta?.pagination?.has_next)
-    contentExportsFailed.value = false
-  } catch (err) {
-    console.error('Failed to fetch content exports:', err)
-    if (mine !== contentExportsId) return
-    contentExports.value = []
-    contentExportsTruncated.value = false
-    contentExportsFailed.value = true
-  }
-}
-
-/**
- * The backups and the older exports: storing a backup can remove the oldest stored export.
- */
-function reloadLists() {
-  return Promise.all([fetchBackups(), fetchContentExports()])
-}
-
 async function createBackupPanel() {
   createSubmitting.value = true
   createError2.value = ''
@@ -287,7 +227,7 @@ async function createBackupPanel() {
     createError2.value = err.response?.data?.error?.message || err.message || 'Failed to create backup'
   } finally {
     // Also after a failure: the server may have made the backup and not answered.
-    await reloadLists()
+    await fetchBackups()
     createSubmitting.value = false
   }
 }
@@ -374,15 +314,14 @@ watch(
   (running, was) => {
     if (was && !running) {
       dataGeneration.value++
-      reloadLists()
+      fetchBackups()
     }
   },
 )
 
 async function refreshAfterUpload() {
-  // The content exports too: the history keeps the newest 50, so an upload can push one out.
-  // And the status: a put back that another window started refuses an upload.
-  await Promise.all([reloadLists(), loadRestoreStatus()])
+  // The status too: a put back that another window started refuses an upload.
+  await Promise.all([fetchBackups(), loadRestoreStatus()])
 }
 
 /**
@@ -439,7 +378,7 @@ async function handlePutBack(backupId: string) {
     // A checked devices file was compared with what is replaced now.
     dataGeneration.value++
     // The data was replaced and a copy was added, also when the window was closed meanwhile.
-    await Promise.all([loadRestoreStatus(), reloadLists()])
+    await Promise.all([loadRestoreStatus(), fetchBackups()])
   }
 }
 
@@ -501,11 +440,12 @@ async function performDelete() {
     showMessage(`Backup "${target.name}" deleted successfully`, 'success')
     if (deleteConfirm.value?.backup_id === target.backup_id) deleteConfirm.value = null
 
+
   } catch (err: any) {
     showMessage(err.message || 'Failed to delete backup', 'error')
   } finally {
     deleting.delete(target.backup_id)
-    await reloadLists()
+    await fetchBackups()
   }
 }
 
@@ -552,22 +492,6 @@ function showMessage(text: string, type: 'success' | 'error') {
     } catch {}
 
   })
-
-// Download a content export (JSON/YAML)
-async function downloadContent(id: string) {
-  try {
-    const { blob, filename } = await downloadExportWithName(id)
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename || `export-${id}`
-    a.click()
-    URL.revokeObjectURL(url)
-    showMessage('Export downloaded successfully', 'success')
-  } catch (err: any) {
-    showMessage(err.message || 'Failed to download export', 'error')
-  }
-}
 </script>
 
 <style scoped>

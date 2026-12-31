@@ -38,20 +38,24 @@ func TestBackupDownload_OutlastsTheDefaultDeadline(t *testing.T) {
 	secCfg.RequestTimeout = 150 * time.Millisecond
 	router := SetupRoutesWithSecurity(handler, logger, secCfg, middleware.DefaultValidationConfig())
 
-	download := func(path string) (rr *httptest.ResponseRecorder, cut any) {
+	download := func() (rr *httptest.ResponseRecorder, cut any) {
 		rr = httptest.NewRecorder()
 		defer func() { cut = recover() }()
-		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/export/backup/"+id+"/download", nil)
 		req.Header.Set("User-Agent", "TestAgent/1.0")
 		router.ServeHTTP(slowReader{rr, 100 * time.Millisecond}, req)
 		return rr, nil
 	}
 
-	rr, cut := download("/api/v1/export/backup/" + id + "/download")
+	rr, cut := download()
 	require.Nil(t, cut, "the transfer was cut")
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Equal(t, len(content), rr.Body.Len())
 
-	_, cut = download("/api/v1/export/" + id + "/download")
-	assert.Equal(t, http.ErrAbortHandler, cut, "every other download keeps the default deadline")
+	// The longer deadline of the route is what carried it: with a short one the same transfer is cut.
+	long := backupDeadline
+	backupDeadline = secCfg.RequestTimeout
+	t.Cleanup(func() { backupDeadline = long })
+	_, cut = download()
+	assert.Equal(t, http.ErrAbortHandler, cut)
 }

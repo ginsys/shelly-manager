@@ -1,6 +1,6 @@
-# Export/Import API
+# Backup and devices file API
 
-This document describes the Export/Import endpoints, request/response schemas and examples. All responses use the standardized wrapper:
+This document describes the backup, restore and devices file endpoints, request/response schemas and examples. All responses use the standardized wrapper:
 
 ```
 {
@@ -29,138 +29,55 @@ with what the import does: `new_devices`, `new_templates`, `different`, `same_de
 imported answers `400` with the place of the mistake, and another field in the body answers `400`.
 See [import a file](../guides/devices-file.md#import-a-file).
 
-## Export
+## Backups
 
-- List plugins: `GET /api/v1/export/plugins`
-- Plugin info: `GET /api/v1/export/plugins/{name}`
-- Plugin schema: `GET /api/v1/export/plugins/{name}/schema`
-- Generic export: `POST /api/v1/export`
-- Preview export: `POST /api/v1/export/preview`
-- Get result: `GET /api/v1/export/{id}` (and `GET /api/v1/export/backup/{id}`). The answer comes
-  from the history record, so every server on the database gives the same one: it has no
-  `checksum`, `warnings` or `metadata` (those are in the answer to the export only), only the
-  first error, and the time the record was saved as `created_at`. An id with no record answers
-  `404`.
-- Download: `GET /api/v1/export/{id}/download` (see Stored exports)
+- Make a backup: `POST /api/v1/export/backup`. `format` can be left out, and `sqlite` is used then. With PostgreSQL or MySQL the server copies the database into a SQLite file, keeps it in the database and ignores `output_path`. That copy holds all data except the stored export files and their entries in the export history.
+- List: `GET /api/v1/export/backups` (`page`, `page_size`).
+- Details: `GET /api/v1/export/backup/{id}`. The answer comes from the history record, so every
+  server on the database gives the same one: it has no `checksum`, `warnings` or `metadata` (those
+  are in the answer to the backup only), only the first error, and the time the record was saved as
+  `created_at`. An id with no record answers `404`.
+- Download: `GET /api/v1/export/backup/{id}/download` (see Stored exports)
 - Delete: `DELETE /api/v1/export/backup/{id}` removes the record and the stored content and answers
-  `204`, for an export of any plugin. It also removes the export's file if this server has it
-  inside the export directory; a directory is left, and so are the files of a former GitOps or SMA
-  export. A file that cannot be removed answers `500` and keeps the record. An unknown id answers
+  `204`. It also removes the file if this server has it inside the export directory; a directory is
+  left. A file that cannot be removed answers `500` and keeps the record. An unknown id answers
   `404`.
-- History: `GET /api/v1/export/history` (pagination: `page`, `page_size`; filters: `plugin`, `success`)
-- History item: `GET /api/v1/export/history/{export_id}`
-- Statistics: `GET /api/v1/export/statistics`. They count the history records that are there now, so
-  an export that was deleted or cleaned up is no longer counted.
-- Backup export: `POST /api/v1/export/backup`. `format` can be left out, and `sqlite` is used then. With PostgreSQL or MySQL the server copies the database into a SQLite file, keeps it in the database and ignores `output_path`. That copy holds all data except the stored export files and their entries in the export history.
-- Backup download: `GET /api/v1/export/backup/{id}/download`
-- Export scheduling is not available. The former scheduling routes were
-  removed because no scheduler executed the stored definitions.
 
 ### Stored exports
 
-An export of the JSON or YAML plugin is kept in the database, so every server on the
-database can serve and delete it, except one above 32 MiB with its own `output_path`: that one is not stored, so
-a server can serve it only while it finds that file at the recorded path. The file is kept as it is.
+With PostgreSQL or MySQL a backup is kept in the database, so every server on the database can serve
+and delete it. With SQLite it is a file on the server.
 
-- Without `config.output_path`, a JSON or YAML export leaves no file on the server, and the
-  answer has an empty `output_path`. To keep a file there as well, set `output_path`.
-- One export may be up to 32 MiB (33554432 bytes). Above that, an export that has a file on the
-  server (an `output_path`) succeeds, is not stored, and says so in
-  `warnings`: only that server can serve it. The web page does not show the warning. A JSON
-  or YAML export without `output_path` answers `400` with the size and the limit.
-- Download an export that is not stored from the server that made it. Another server answers with
-  whatever is at the recorded path on its own disk. A former GitOps export is never read from disk:
-  without a stored copy its download answers `404`.
+- One stored file may be up to 32 MiB (33554432 bytes).
 - MySQL and MariaDB refuse a statement above `max_allowed_packet`. Its default is 64 MiB on MySQL 8,
-  16 MiB on MariaDB and 4 MiB on MySQL 5.7. Raise it to at least 34 MiB where it is lower, or an
-  export above it fails.
-- After each stored export the server removes stored exports that are older than 30 days or beyond
+  16 MiB on MariaDB and 4 MiB on MySQL 5.7. Raise it to at least 34 MiB where it is lower, or a
+  backup above it fails.
+- After each stored backup the server removes stored exports that are older than 30 days or beyond
   the newest 50: the record and the content, never a file. Records without stored content stay.
-- An export made before the database kept the content, or above the limit, is served from its file,
-  and only by the server that has it. A file that is not there answers `404`. This does not hold for a
-  former GitOps export (see above).
-- A backup (the `backup` plugin) is stored in the database only with PostgreSQL or MySQL (see
-  Backup export, above). With SQLite it is a file on the server.
 
-A stored export holds what the export wrote, saved secrets included if it was made with
-`"exclude_sensitive": false`. It is served on the admin routes only. A SQLite backup, or a backup
-of the database itself, made afterwards holds it; the copy made with PostgreSQL or MySQL does not.
+Earlier versions also made JSON, YAML, OPNsense firewall alias, GitOps and SMA exports. The server
+lists none of them and makes no new one. One whose id you have is still served by the download route
+above and removed by the delete route: from the database if its content is stored there, else from its
+file on the server that made it (a former GitOps export only from the database). Deleting removes no
+file of a former GitOps or SMA export. Such a file holds what the export wrote, saved secrets included
+if it was made with `"exclude_sensitive": false`.
 
-### Request schema (Generic Export)
+The `backup` snapshot holds every secret by design, so protect that file as you protect the database.
+The only device write is the apply, `POST /api/v1/devices/{id}/config/new/apply`, which sends the
+desired configuration.
 
-```
-POST /api/v1/export
-{
-  "plugin_name": "backup|<plugin>",
-  "format": "json|yaml|sqlite|...",   // the backup plugin takes "sqlite" only
-  "config": { ... },
-  "filters": { ... },
-  "output": { "type": "file|webhook", "destination": "/path/to/file" },
-  "options": { "dry_run": false, "validate_only": false }
-}
-```
+### Result of a backup
 
-### Saved secrets in exports
-
-The generic export and its preview replace every saved
-secret with the marker `[REDACTED]`: the values under a secret-named key (a
-name that contains `pass`, `pwd`, `psk`, `secret` or `token`, or ends in `key`,
-and `pin_code`)
-in the device settings, the device configurations, the templates and the
-template variables. This holds for the JSON and YAML plugins. A
-secret under a key that holds a list or an object is replaced throughout. An
-empty value stays empty. Set `"exclude_sensitive": false`
-in `config` to ask for a full export with the secrets in clear.
-
-The JSON and YAML plugins have no import, so a file they wrote cannot be
-restored.
-
-The `backup` plugin is not covered: it writes a database snapshot, which holds
-every secret by design, so protect that file as you protect the database. The
-manager has no route that writes a stored import/export record to a device: the
-only device write is the apply, `POST /api/v1/devices/{id}/config/new/apply`,
-which sends the desired configuration.
-
-### Preview export
-
-```
-POST /api/v1/export/preview
-{
-  ... same body as export ...
-}
-
-200 OK
-{
-  "success": true,
-  "data": {
-    "preview": {
-      "success": true,
-      "record_count": 123,
-      "estimated_size": 45678,
-      "warnings": []
-    },
-    "summary": {
-      "record_count": 123,
-      "estimated_size": 45678
-    }
-  },
-  "timestamp": "...",
-  "request_id": "..."
-}
-```
-
-### Result structure (Export)
-
-`duration` is a number of nanoseconds, in the import result as well.
+`duration` is a number of nanoseconds.
 
 ```
 {
   "success": true,
   "data": {
-    "export_id": "exp_...",
-    "plugin_name": "...",
-    "format": "...",
-    "output_path": "/abs/path/file.ext",
+    "export_id": "...",
+    "plugin_name": "backup",
+    "format": "sqlite",
+    "output_path": "/abs/path/file.sqlite.gz",
     "record_count": 100,
     "file_size": 4096,
     "checksum": "sha256:...",
@@ -171,25 +88,8 @@ POST /api/v1/export/preview
 }
 ```
 
-### Query parameters (history)
+## Restore
 
-- `page` (int): 1-based page. Invalid or `<=0` defaults to `1`. Non-integer values default to `1`.
-- `page_size` (int): page size. Values `>100` default to `20`. `0` or omitted returns a single page with all items for endpoints that support it.
-- `plugin` (string): case-sensitive plugin name filter. Unknown names return an empty list.
-- `success` (bool): accepts `true/false`, `1/0`, `yes/no` (case-insensitive). Invalid values are treated as no filter (or may be interpreted as false depending on endpoint implementation; see tests for current behavior).
-
-## Import
-
-- Generic import: `POST /api/v1/import`
-- Preview import: `POST /api/v1/import/preview`
-- No plugin of the server can import. Both routes answer `501` for the `json`, `yaml`, `opnsense`
-  and `backup` plugins, with a sentence that says so, and `400` for a plugin name that the server
-  does not have. A request that fails an earlier check (a missing `source.type` on
-  `/import`, format, configuration or file path) gets the answer of that check instead, so
-  `opnsense` needs a complete configuration to reach `501`.
-- Get result: `GET /api/v1/import/{id}`. The answer comes from the history record: it has no
-  `changes`, `warnings` or `metadata` (those are in the answer to the import only), only the first
-  error, and the time the record was saved as `created_at`. An id with no record answers `404`.
 - Check a stored backup: `POST /api/v1/import/restore-preview` with `{"backup_id": "<export id>"}`.
   With PostgreSQL or MySQL it opens the copy that the database keeps and compares it, see below.
   With SQLite it works on a file. It takes no path: the file is the one the export history records for that id, and it must
@@ -234,53 +134,23 @@ POST /api/v1/export/preview
   answers `content`: the devices and templates in the file, and how the devices differ from those
   there now. A SQLite database without a file (in memory, or named by a URI) answers `501` on the
   restore routes.
-- History: `GET /api/v1/import/history` (pagination: `page`, `page_size`; filters: `plugin`, `success`)
-- History item: `GET /api/v1/import/history/{import_id}`
-- Statistics: `GET /api/v1/import/statistics`
-
-### Request schema (Generic Import)
-
-```
-POST /api/v1/import
-{
-  "plugin_name": "<plugin>",   // "backup" is refused with 501: see "Check a stored backup"
-  "format": "json|yaml|...",
-  "source": { "type": "file|url|data", "path": "/path" },
-  "config": { ... },
-  "options": {
-    "dry_run": false,
-    "validate_only": false,
-    "force_overwrite": false,
-    "backup_before": false
-  }
-}
-```
-
-### Preview import
-
-The API enforces dry run + validate-only for preview routes. It takes the same body as import
-and answers as import does.
-
-### Query parameters (history)
-
-Same semantics as Export history: `page`, `page_size`, `plugin` (case-sensitive), and `success` value parsing.
-
 ## Error responses
 
 Common error codes include `VALIDATION_FAILED`, `INTERNAL_SERVER_ERROR`, and `NOT_FOUND`. Details are provided in `error.details` when safe.
 
 ## Security and RBAC
 
-- Admin-only endpoints: All export/import operations, downloads, previews, results, schedules, history and statistics require admin authorization when an admin API key is configured.
+- Admin-only endpoints: every endpoint on this page requires admin authorization when an admin API key is configured.
 - Provide either header `Authorization: Bearer <ADMIN_KEY>` or `X-API-Key: <ADMIN_KEY>`.
 - If no admin key is configured, endpoints remain open (development mode). Configure `security.admin_api_key` to enable protection.
 
 ## Safe Downloads
 
 - Exports and downloads are confined to one export directory. It is `sync.export_base_dir` if set, else `export.output_directory`, else `./data/exports`. The server creates it at start-up.
-- A relative `output_path` (or output destination) is joined under the export directory; empty means the directory itself. An absolute path must already be inside it. A path that leaves it, by `..`, an absolute path elsewhere or a symbolic link, is refused with `400` and a message naming the export directory.
-- A download is served only for a file inside the export directory; otherwise the API returns `403 FORBIDDEN`. An export recorded earlier outside it can no longer be downloaded. The one exception is a backup with no export directory configured: it is served from `./data/backups`, where the backup plugin writes it.
-- The check is made before the write. The JSON, YAML and backup exports then write through the opened export directory, which refuses any link that leads out of it, and also a link whose target is an absolute path, even one that points inside.
+- A relative `output_path` is joined under the export directory; empty means the directory itself. An absolute path must already be inside it. A path that leaves it, by `..`, an absolute path elsewhere or a symbolic link, is refused with `400` and a message naming the export directory.
+- A download is served only for a file inside the export directory; otherwise the API returns `403 FORBIDDEN`. A file recorded earlier outside it can no longer be downloaded. The one exception is a backup with no export directory configured: it is served from `./data/backups`, where the backup plugin writes it.
+- The check is made before the write. The backup then writes through the opened export directory, which refuses any link that leads out of it, and also a link whose target is an absolute path, even one that points inside.
+
 ### Backup export (Provider snapshot)
 
 The Backup plugin takes a database snapshot via the active DB provider.
@@ -315,4 +185,4 @@ POST /api/v1/export/backup
 }
 ```
 
-Note: JSON and YAML exports use the generic export endpoints. The web UI does not create them: its Backups page makes [the devices file](../guides/devices-file.md). The Backup endpoint is for provider-level snapshots only.
+For all devices and templates in one readable file, see [the devices file](../guides/devices-file.md).

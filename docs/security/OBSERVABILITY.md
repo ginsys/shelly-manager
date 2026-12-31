@@ -43,9 +43,7 @@ List endpoints include pagination metadata when `page`/`page_size` are provided;
 
 Endpoints updated to include pagination support:
 - `GET /api/v1/devices` (single-page default when `page_size` omitted or `0`)
-- `GET /api/v1/export/history` (with `plugin` and `success` filters)
-- `GET /api/v1/import/history` (with `plugin` and `success` filters)
-- `GET /api/v1/export/plugins`
+- `GET /api/v1/export/backups`
 
 ## Request ID Propagation
 

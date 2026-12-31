@@ -116,10 +116,6 @@ export function downloadBackupWithName(id: string): Promise<{ blob: Blob; filena
   return downloadBlobWithName(() => api.get(`/export/backup/${id}/download`, { responseType: 'blob', timeout: BACKUP_TIMEOUT }))
 }
 
-export function downloadExportWithName(id: string): Promise<{ blob: Blob; filename?: string }> {
-  return downloadBlobWithName(() => api.get(`/export/${id}/download`, { responseType: 'blob' }))
-}
-
 export async function listBackups(params: ListBackupsParams = {}): Promise<ListBackupsResult> {
   const { page = 1, pageSize = 20 } = params
   const res = await api.get<APIResponse<{ backups: BackupItem[] }>>('/export/backups', {

@@ -18,12 +18,8 @@ const backup = {
   success: true, created_at: '2026-11-19T10:00:00Z',
 }
 const failedBackup = { ...backup, id: 2, backup_id: 'b2', name: 'broken', success: false, error_message: 'disk is full' }
-const oldExport = { id: 3, export_id: 'e1', plugin_name: 'json', format: 'json', success: true, created_at: '2026-01-02T03:04:05Z' }
-
 let database = 'SQLite'
 let backups: unknown[] = []
-let older: unknown[] = []
-let more = false
 let wrapper: VueWrapper
 
 async function open() {
@@ -39,8 +35,6 @@ describe('the Backups page', () => {
   beforeEach(() => {
     database = 'SQLite'
     backups = [backup]
-    older = []
-    more = false
     vi.mocked(document.createElement).mockImplementation(
       ((tag: string, opts?: ElementCreationOptions) => realCreateElement(tag, opts)) as any,
     )
@@ -48,10 +42,6 @@ describe('the Backups page', () => {
     vi.mocked(api.post as any).mockReset().mockImplementation(() => ok({ backup_id: 'b9' }))
     vi.mocked(api.get as any).mockImplementation((path: string, config?: any) => {
       if (path === '/export/backups') return ok({ backups })
-      if (path === '/export/history') {
-        const json = config.params.plugin === 'json'
-        return ok({ history: json ? older : [] }, { pagination: { has_next: json && more } })
-      }
       if (path === '/version') return ok({ database_provider_name: database, database_provider_version: '1' })
       return ok({})
     })
@@ -95,26 +85,10 @@ describe('the Backups page', () => {
     expect(vi.mocked(api.get as any).mock.calls.map(([p]) => p)).not.toContain('/export/backup-statistics')
   })
 
-  it('shows Failed and the reason for an older export that failed, and no Download', async () => {
-    older = [{ ...oldExport, success: false, error_message: 'no space left' }]
+  it('lists no export of another kind and reads no export history', async () => {
     await open()
-    const part = wrapper.get('[data-testid="older-exports"]')
-    expect(part.find('.download-btn').exists()).toBe(false)
-    expect(part.text()).toContain('Failed')
-    expect(part.text()).toContain('no space left')
-  })
-
-  it('says that only the newest 50 of each format are listed where there are more', async () => {
-    older = [oldExport]
-    more = true
-    await open()
-    expect(wrapper.get('[data-testid="older-exports"]').text()).toContain('Only the newest 50 of each format are listed.')
-  })
-
-  it('says nothing about 50 where all older exports are listed', async () => {
-    older = [oldExport]
-    await open()
-    expect(wrapper.get('[data-testid="older-exports"]').text()).not.toContain('newest 50')
+    expect(wrapper.find('[data-testid="older-exports"]').exists()).toBe(false)
+    expect(vi.mocked(api.get as any).mock.calls.map(([p]) => p)).not.toContain('/export/history')
   })
 
   const note =
@@ -177,22 +151,6 @@ describe('the Backups page', () => {
   it('names the delete button for a screen reader', async () => {
     await open()
     expect(wrapper.get('.delete-btn').attributes('aria-label')).toBe('Delete backup nightly')
-  })
-
-  it('does not speak of the newest 50 after the older exports could not be read', async () => {
-    older = [oldExport]
-    more = true
-    await open()
-    const read = vi.mocked(api.get as any).getMockImplementation()!
-    vi.mocked(api.get as any).mockImplementation((path: string, config?: any) =>
-      path === '/export/history' ? Promise.reject(new Error('gone')) : read(path, config),
-    )
-    await makeButton().trigger('click')
-    await flushPromises()
-
-    const part = wrapper.get('[data-testid="older-exports"]')
-    expect(part.text()).toContain('The older exports could not be read.')
-    expect(part.text()).not.toContain('newest 50')
   })
 
   it('keeps the newer list when an older read answers late', async () => {
@@ -300,46 +258,10 @@ describe('the Backups page', () => {
     await makeButton().trigger('click')
     await flushPromises()
     await wrapper.get('.delete-btn').trigger('click')
+    expect(wrapper.find('.confirm-modal').exists()).toBe(true)
     answer()
     await flushPromises()
 
     expect(wrapper.find('.confirm-modal').exists()).toBe(false)
-  })
-
-  describe('downloading an older export', () => {
-    let clicked: HTMLAnchorElement[] = []
-
-    async function download(answer: () => Promise<unknown>) {
-      older = [oldExport]
-      clicked = []
-      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-        clicked.push(this)
-      })
-      const read = vi.mocked(api.get as any).getMockImplementation()!
-      vi.mocked(api.get as any).mockImplementation((path: string, config?: any) =>
-        path === '/export/e1/download' ? answer() : read(path, config),
-      )
-      await open()
-      await wrapper.get('[data-testid="older-exports"] .download-btn').trigger('click')
-      await flushPromises()
-    }
-
-    it.each([
-      [{ 'content-disposition': 'attachment; filename="export-2026.json"' }, 'export-2026.json'],
-      [{}, 'export-e1'],
-    ])('saves the file under the name the server sends, else a fixed one', async (headers, name) => {
-      await download(() => Promise.resolve({ data: new Blob(['x']), headers }))
-      expect(clicked.map((a) => a.download)).toEqual([name])
-    })
-
-    it('says why it could not be downloaded', async () => {
-      // As the client throws it: the reason of the server lies in the Blob, not in the message.
-      const body = { success: false, error: { code: 'UNAUTHORIZED', message: 'Admin authorization required' } }
-      await download(() => Promise.reject(Object.assign(new Error('Request failed with status code 401'), {
-        response: { data: new Blob([JSON.stringify(body)]) },
-      })))
-      expect(clicked).toEqual([])
-      expect(wrapper.text()).toContain('Admin authorization required')
-    })
   })
 })

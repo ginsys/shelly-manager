@@ -719,12 +719,6 @@ still running. A proxy in front of the server must allow a request of 33 MiB.
 
 This part makes and imports the [devices file](devices-file.md).
 
-### Older JSON and YAML exports
-
-The page lists such exports where there are any, to download them; it makes no new ones and deletes none. An
-export that failed shows **Failed** and the reason, without **Download**. Only the newest 50 of each format are
-listed, and the page says so when there are more.
-
 ## Metrics Dashboard
 
 ### Real-time Metrics Interface

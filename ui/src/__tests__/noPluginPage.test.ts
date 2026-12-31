@@ -35,7 +35,6 @@ describe('the Plugins page is gone', () => {
   })
 
   it.each([
-    ['components/backup/ContentExportsList', ['Export format', 'Variant']],
   ])('keeps the format and its variant apart in %s', (file, words) => {
     const texts = shownTexts(parse(sources[`../${file}.vue`]).descriptor.template?.ast).map(text => text.trim())
     expect(texts).toEqual(expect.arrayContaining(words))

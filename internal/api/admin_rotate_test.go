@@ -18,8 +18,6 @@ import (
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
 
-// Reuse mockSyncPlugin from sync_handlers_result_test.go via package scope
-
 func TestRotateAdminKey_AuthAndPropagation(t *testing.T) {
 	// This test requires the production router (not test-mode) to verify
 	// authentication and key propagation work correctly with full middleware.
@@ -42,9 +40,7 @@ func TestRotateAdminKey_AuthAndPropagation(t *testing.T) {
 	msvc := metrics.NewService(db.GetDB(), logger, nil)
 	mhandler := metrics.NewHandler(msvc, logger)
 
-	// Sync engine for export/import with mock plugin
 	engine := sync.NewSyncEngine(db, logger)
-	require.NoError(t, engine.RegisterPlugin(&mockSyncPlugin{}))
 	exp := NewSyncHandlers(engine, logger)
 	imp := NewImportHandlers(engine, logger)
 
@@ -105,23 +101,9 @@ func TestRotateAdminKey_AuthAndPropagation(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr4.Code, rr4.Body.String())
 
 	// 4) Export endpoint should also reflect new key requirement
-	exportReq := map[string]any{
-		"plugin_name": "mockfile",
-		"format":      "txt",
-		"config":      map[string]any{},
-		"filters":     map[string]any{},
-		"output": map[string]any{
-			"type":        "file",
-			"destination": "",
-		},
-		"options": map[string]any{},
-	}
-	b, _ := json.Marshal(exportReq)
-
 	// old key -> 401
 	rr5 := httptest.NewRecorder()
-	req5 := httptest.NewRequest("POST", "/api/v1/export", bytes.NewReader(b))
-	req5.Header.Set("Content-Type", "application/json")
+	req5 := httptest.NewRequest("GET", "/api/v1/export/backups", nil)
 	req5.Header.Set("Authorization", "Bearer "+initialKey)
 	req5.Header.Set("User-Agent", "TestAgent/1.0")
 	r.ServeHTTP(rr5, req5)
@@ -129,8 +111,7 @@ func TestRotateAdminKey_AuthAndPropagation(t *testing.T) {
 
 	// new key -> 200
 	rr6 := httptest.NewRecorder()
-	req6 := httptest.NewRequest("POST", "/api/v1/export", bytes.NewReader(b))
-	req6.Header.Set("Content-Type", "application/json")
+	req6 := httptest.NewRequest("GET", "/api/v1/export/backups", nil)
 	req6.Header.Set("Authorization", "Bearer new-secret")
 	req6.Header.Set("User-Agent", "TestAgent/1.0")
 	r.ServeHTTP(rr6, req6)

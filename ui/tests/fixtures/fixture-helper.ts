@@ -5,7 +5,6 @@
 import { Page } from '@playwright/test'
 import devicesFixture from './devices.json' with { type: 'json' }
 import metricsFixture from './metrics.json' with { type: 'json' }
-import exportHistoryFixture from './export-history.json' with { type: 'json' }
 
 export interface FixtureOptions {
   /** Mock API calls with fixture data */
@@ -83,27 +82,6 @@ export async function setupFixtures(page: Page, options: FixtureOptions = {}) {
     })
   })
 
-  // Mock export history API
-  await page.route('**/api/v1/export/history**', async (route) => {
-    if (simulateFailures && Math.random() < 0.1) {
-      return route.fulfill({
-        status: 500,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'Simulated server error' })
-      })
-    }
-
-    if (responseDelay > 0) {
-      await new Promise(resolve => setTimeout(resolve, responseDelay))
-    }
-
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(exportHistoryFixture)
-    })
-  })
-
   // Mock WebSocket connections for metrics
   await page.route('**/ws/metrics**', async (route) => {
     // For WebSocket routes, just continue - they need special handling
@@ -140,8 +118,7 @@ export async function setupComprehensiveFixtures(page: Page) {
  */
 export const fixtures = {
   devices: devicesFixture,
-  metrics: metricsFixture,
-  exportHistory: exportHistoryFixture
+  metrics: metricsFixture
 }
 
 /**

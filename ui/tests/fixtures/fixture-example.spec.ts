@@ -64,10 +64,5 @@ test.describe('Fixture Example Tests', () => {
     // Even with potential errors, the page should still load
     const pageContent = page.locator('main, .page-content, #app')
     await expect(pageContent).toBeVisible()
-
-    // Verify export history fixture data
-    expect(fixtures.exportHistory.exports).toHaveLength(3)
-    expect(fixtures.exportHistory.stats.completed).toBe(2)
-    expect(fixtures.exportHistory.stats.failed).toBe(1)
   })
 })

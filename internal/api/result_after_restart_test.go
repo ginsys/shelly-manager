@@ -71,50 +71,42 @@ func postJSON(t *testing.T, router http.Handler, path string, body map[string]in
 const (
 	missingExportID    = "00000000-0000-4000-8000-000000000647"
 	directExportID     = "11111111-1111-4111-8111-111111111647"
-	directImportID     = "import-direct-647"
-	missingImportID    = "import-missing-647"
 	recordCreatedAtRaw = "2026-11-01T09:30:00Z"
 )
 
-// After a restart an export that the history lists answers its detail routes from the history
+// After a restart an export that the history lists answers its detail route from the history
 // record. The answer carries what the record holds and leaves out what it lacks.
 func TestExportDetailAfterRestart_AnswersFromHistory(t *testing.T) {
-	router, _, logger, db, cleanup := setupSyncTestRouter(t)
+	router, engine, logger, db, cleanup := setupSyncTestRouter(t)
 	defer cleanup()
+	require.NoError(t, engine.RegisterPlugin(&mockBackupPlugin{}))
 
-	out := filepath.Join(t.TempDir(), "export.txt")
-	created := postJSON(t, router, "/api/v1/export", map[string]interface{}{
-		"plugin_name": "mockfile",
-		"format":      "txt",
-		"config":      map[string]interface{}{},
-		"filters":     map[string]interface{}{},
-		"output":      map[string]interface{}{"type": "file", "destination": out},
-		"options":     map[string]interface{}{},
+	dir := t.TempDir()
+	out := filepath.Join(dir, "backup.txt")
+	created := postJSON(t, router, "/api/v1/export/backup", map[string]interface{}{
+		"config": map[string]interface{}{"output_path": dir},
 	})
 	id := created["export_id"].(string)
 
 	var rec database.ExportHistory
 	require.NoError(t, db.GetDB().Where("export_id = ?", id).First(&rec).Error, "the export writes a history row")
 
-	after := restartedRouter(t, db, logger)
-	for _, path := range []string{"/api/v1/export/" + id, "/api/v1/export/backup/" + id} {
-		code, wrap := getJSON(t, after, path)
-		require.Equal(t, http.StatusOK, code, "%s: %v", path, wrap)
-		data := resultData(t, wrap)
+	code, wrap := getJSON(t, restartedRouter(t, db, logger), "/api/v1/export/backup/"+id)
+	require.Equal(t, http.StatusOK, code, "%v", wrap)
+	data := resultData(t, wrap)
 
-		require.Equal(t, id, data["export_id"])
-		require.Equal(t, rec.PluginName, data["plugin_name"])
-		require.Equal(t, rec.Format, data["format"])
-		require.Equal(t, rec.Success, data["success"])
-		require.Equal(t, out, data["output_path"])
-		require.EqualValues(t, rec.RecordCount, data["record_count"])
-		require.EqualValues(t, rec.FileSize, data["file_size"])
-		// The record keeps whole milliseconds, and a quick export can round to zero of them.
-		require.EqualValues(t, time.Duration(rec.DurationMs)*time.Millisecond, time.Duration(data["duration"].(float64)))
-		require.Equal(t, "", data["checksum"], "a checksum the record never held is not invented")
-		require.NotContains(t, data, "warnings")
-		require.NotContains(t, data, "errors", "a successful export has no error to show")
-	}
+	require.Equal(t, id, data["export_id"])
+	require.Equal(t, rec.PluginName, data["plugin_name"])
+	require.Equal(t, rec.Format, data["format"])
+	require.Equal(t, rec.Success, data["success"])
+	require.Equal(t, out, data["output_path"])
+	require.EqualValues(t, rec.RecordCount, data["record_count"])
+	require.EqualValues(t, rec.FileSize, data["file_size"])
+	// The record keeps whole milliseconds, and a quick export can round to zero of them.
+	require.EqualValues(t, time.Duration(rec.DurationMs)*time.Millisecond, time.Duration(data["duration"].(float64)))
+	require.Equal(t, "", data["checksum"], "a checksum the record never held is not invented")
+	require.NotContains(t, data, "warnings")
+	require.NotContains(t, data, "errors", "a successful export has no error to show")
 }
 
 // A failed export and a row with every field set: the detail route shows the stored error and
@@ -131,7 +123,7 @@ func TestExportDetailAfterRestart_ShowsAStoredRow(t *testing.T) {
 		ErrorMessage: "disk full", CreatedAt: createdAt,
 	}).Error)
 
-	code, wrap := getJSON(t, restartedRouter(t, db, logger), "/api/v1/export/"+directExportID)
+	code, wrap := getJSON(t, restartedRouter(t, db, logger), "/api/v1/export/backup/"+directExportID)
 	require.Equal(t, http.StatusOK, code, "%v", wrap)
 	data := resultData(t, wrap)
 
@@ -145,23 +137,16 @@ func TestExportDetailAfterRestart_ShowsAStoredRow(t *testing.T) {
 	require.Equal(t, "", data["checksum"])
 }
 
-// An id that no record holds is still a 404, on every route that serves a result.
+// An id that no record holds is still a 404.
 func TestResultDetail_NoRecordIsStillNotFound(t *testing.T) {
 	_, _, logger, db, cleanup := setupSyncTestRouter(t)
 	defer cleanup()
-	after := restartedRouter(t, db, logger)
 
-	for _, path := range []string{
-		"/api/v1/export/" + missingExportID,
-		"/api/v1/export/backup/" + missingExportID,
-		"/api/v1/import/" + missingImportID,
-	} {
-		code, wrap := getJSON(t, after, path)
-		require.Equal(t, http.StatusNotFound, code, "%s: %v", path, wrap)
-		errObj, ok := wrap["error"].(map[string]interface{})
-		require.True(t, ok, "%s: expected an error object, got %v", path, wrap)
-		require.Equal(t, "NOT_FOUND", errObj["code"], path)
-	}
+	code, wrap := getJSON(t, restartedRouter(t, db, logger), "/api/v1/export/backup/"+missingExportID)
+	require.Equal(t, http.StatusNotFound, code, "%v", wrap)
+	errObj, ok := wrap["error"].(map[string]interface{})
+	require.True(t, ok, "expected an error object, got %v", wrap)
+	require.Equal(t, "NOT_FOUND", errObj["code"])
 }
 
 // A history table that cannot be read is a server error. It is not a not-found answer, which
@@ -169,72 +154,8 @@ func TestResultDetail_NoRecordIsStillNotFound(t *testing.T) {
 func TestResultDetail_UnreadableHistoryIsAServerError(t *testing.T) {
 	_, _, logger, db, cleanup := setupSyncTestRouter(t)
 	defer cleanup()
-	require.NoError(t, db.GetDB().Migrator().DropTable(&database.ExportHistory{}, &database.ImportHistory{}))
-	after := restartedRouter(t, db, logger)
+	require.NoError(t, db.GetDB().Migrator().DropTable(&database.ExportHistory{}))
 
-	for _, path := range []string{
-		"/api/v1/export/" + missingExportID,
-		"/api/v1/import/" + missingImportID,
-	} {
-		code, wrap := getJSON(t, after, path)
-		require.Equal(t, http.StatusInternalServerError, code, "%s: %v", path, wrap)
-	}
-}
-
-// The same for an import: the detail route answers from the history record after a restart.
-func TestImportDetailAfterRestart_AnswersFromHistory(t *testing.T) {
-	router, _, logger, db, cleanup := setupSyncTestRouter(t)
-	defer cleanup()
-
-	created := postJSON(t, router, "/api/v1/import", map[string]interface{}{
-		"plugin_name": "mockfile",
-		"format":      "txt",
-		"source":      map[string]interface{}{"type": "data"},
-		"config":      map[string]interface{}{},
-		"options":     map[string]interface{}{},
-	})
-	id := created["import_id"].(string)
-
-	var rec database.ImportHistory
-	require.NoError(t, db.GetDB().Where("import_id = ?", id).First(&rec).Error, "the import writes a history row")
-
-	code, wrap := getJSON(t, restartedRouter(t, db, logger), "/api/v1/import/"+id)
-	require.Equal(t, http.StatusOK, code, "%v", wrap)
-	data := resultData(t, wrap)
-
-	require.Equal(t, id, data["import_id"])
-	require.Equal(t, rec.PluginName, data["plugin_name"])
-	require.Equal(t, rec.Format, data["format"])
-	require.Equal(t, rec.Success, data["success"])
-	require.EqualValues(t, rec.RecordsImported, data["records_imported"])
-	require.EqualValues(t, rec.RecordsSkipped, data["records_skipped"])
-	require.EqualValues(t, time.Duration(rec.DurationMs)*time.Millisecond, time.Duration(data["duration"].(float64)))
-	require.NotContains(t, data, "changes", "the record holds no change list, so none is invented")
-	require.NotContains(t, data, "warnings")
-}
-
-// A row with every field set: the stored counts and the stored error, and no change list.
-func TestImportDetailAfterRestart_ShowsAStoredRow(t *testing.T) {
-	_, _, logger, db, cleanup := setupSyncTestRouter(t)
-	defer cleanup()
-
-	createdAt, err := time.Parse(time.RFC3339, recordCreatedAtRaw)
-	require.NoError(t, err)
-	require.NoError(t, db.GetDB().Create(&database.ImportHistory{
-		ImportID: directImportID, PluginName: "sma", Format: "sma", Success: false,
-		RecordsImported: 4, RecordsSkipped: 2, DurationMs: 250,
-		ErrorMessage: "template exists", CreatedAt: createdAt,
-	}).Error)
-
-	code, wrap := getJSON(t, restartedRouter(t, db, logger), "/api/v1/import/"+directImportID)
-	require.Equal(t, http.StatusOK, code, "%v", wrap)
-	data := resultData(t, wrap)
-
-	require.Equal(t, false, data["success"])
-	require.EqualValues(t, 4, data["records_imported"])
-	require.EqualValues(t, 2, data["records_skipped"])
-	require.EqualValues(t, int64(250*time.Millisecond), data["duration"])
-	require.Equal(t, []interface{}{"template exists"}, data["errors"])
-	require.Equal(t, recordCreatedAtRaw, data["created_at"])
-	require.NotContains(t, data, "changes")
+	code, wrap := getJSON(t, restartedRouter(t, db, logger), "/api/v1/export/backup/"+missingExportID)
+	require.Equal(t, http.StatusInternalServerError, code, "%v", wrap)
 }

@@ -45,7 +45,6 @@ test.describe('Smoke Tests - Application Health', () => {
       { name: 'admin', path: '/admin', title: 'Admin' }
     ]
 
-    let successCount = 0
     const errors: string[] = []
 
     for (const route of mainRoutes) {
@@ -62,26 +61,17 @@ test.describe('Smoke Tests - Application Health', () => {
         const errorElement = page.locator('[data-testid="error-state"], .q-banner--negative')
         const isErrorVisible = await errorElement.first().isVisible().catch(() => false)
         
-        if (!isErrorVisible) {
-          successCount++
-          console.log(`✅ Route ${route.path} is accessible`)
-        } else {
-          console.log(`⚠️ Route ${route.path} has error state (may be unimplemented)`)
+        if (isErrorVisible) {
           errors.push(`${route.path}: Error state visible`)
         }
-        
+
       } catch (error) {
-        console.log(`⚠️ Route ${route.path} failed: ${error}`)
         errors.push(`${route.path}: ${error}`)
       }
     }
 
-    // At least half of the routes should be working
-    expect(successCount).toBeGreaterThanOrEqual(Math.ceil(mainRoutes.length / 2))
-    
-    if (errors.length > 0) {
-      console.warn('Route errors:', errors)
-    }
+    // Every route must work
+    expect(errors).toEqual([])
   })
 
   test('responsive design works on different screen sizes', async ({ page }) => {
