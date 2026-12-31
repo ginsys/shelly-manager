@@ -419,12 +419,13 @@ func (i *devicesImport) importDevices(devices []FileDevice) error {
 		}
 		key := cmp.Or(incoming.MAC, incoming.Address)
 		chosen := i.deviceChoice.chooses(incoming.MAC, byAddress)
+		known := knownAs(resolved.Name, key)
 		switch {
 		case stored == nil:
-			i.report.NewDevices = append(i.report.NewDevices, key)
+			i.report.NewDevices = append(i.report.NewDevices, known)
 		case len(different) == 0:
 			i.report.SameDevices++
-			i.needPassword(place, need)
+			i.needPassword("device "+known, need)
 			continue
 		default:
 			i.report.Different = append(i.report.Different, DevicesImportDifference{
@@ -434,7 +435,7 @@ func (i *devicesImport) importDevices(devices []FileDevice) error {
 				continue
 			}
 		}
-		i.needPassword(place, need)
+		i.needPassword("device "+known, need)
 		if err := checkTexts(place, stored, resolved); err != nil {
 			return err
 		}
@@ -450,12 +451,21 @@ func (i *devicesImport) importDevices(devices []FileDevice) error {
 			}
 			record.ids = append(record.ids, template.ID)
 		}
-		if _, err := checkedSettings(place, resolved.Model, resolved.Settings); err != nil {
+		// The type stands for an absent model, as configuration.DeviceModel reads a saved device.
+		if _, err := checkedSettings(place, cmp.Or(resolved.Model, resolved.Type), resolved.Settings); err != nil {
 			return err
 		}
 		writes = append(writes, record)
 	}
 	return i.writeDevices(writes)
+}
+
+// knownAs is a device as a person knows it: its name, then the key that chooses it.
+func knownAs(name, key string) string {
+	if name == "" || name == key {
+		return key
+	}
+	return name + " (" + key + ")"
 }
 
 // needPassword names the places of a record that have no password.
@@ -692,7 +702,7 @@ func (i *devicesImport) recompute() error {
 			key = device.IP
 		}
 		if follows {
-			i.report.Followers = append(i.report.Followers, key)
+			i.report.Followers = append(i.report.Followers, knownAs(device.Name, key))
 		}
 		if !follows && !i.written[device.ID] {
 			continue
@@ -730,7 +740,7 @@ func (i *devicesImport) recompute() error {
 				return fmt.Errorf("end the waiting send of device %d: %w", device.ID, err)
 			}
 			if ended {
-				i.report.SendAgain = append(i.report.SendAgain, key)
+				i.report.SendAgain = append(i.report.SendAgain, knownAs(device.Name, key))
 			}
 		}
 	}
