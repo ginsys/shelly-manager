@@ -11,7 +11,7 @@
 
     <details class="options">
       <summary>Options</summary>
-      <div class="form-field">
+      <div class="form-field passwords-field">
         <label class="field-label">
           <input v-model="localCreatePasswords" type="checkbox" data-testid="backup-passwords" /> Include passwords
         </label>
@@ -186,6 +186,10 @@ watch(localCreatePasswords, (val) => emit('update:createPasswords', val))
 .options summary {
   cursor: pointer;
   margin-bottom: 8px;
+}
+
+.passwords-field {
+  margin-bottom: 12px;
 }
 
 .primary-button {
