@@ -56,8 +56,8 @@
         <template v-if="answer.canReserve || reserve">
           <label class="check"><input v-model="reserve" type="checkbox" /> Reserve an address for each device</label>
           <p class="help-text">
-            For each new device the DHCP service of the router restarts for a moment, which also puts into effect what
-            somebody saved there and did not apply.
+            For each new reservation the DHCP service of the router restarts for a moment, which also puts into effect
+            what somebody saved there and did not apply.
           </p>
         </template>
         <p v-if="answer.agentWarning && !(quietNoAgent && answer.agentWarning === NO_AGENT)" class="warning">

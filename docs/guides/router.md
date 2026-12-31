@@ -111,20 +111,24 @@ A [session that sets up new devices](wifi-agent.md#6-set-up-new-devices-in-the-w
 each one: tick **Reserve an address for each device** before you press **Start session**. The box is there where the
 server has a router, and is off at first.
 
-The server saves the reservation and puts it into effect after the agent has read the device's hardware address.
-The agent waits for this before it writes to the device, so the device asks for its address when the reservation is
-there. Where the router is slow, the agent goes on before the work ends, and the row can then say to restart the
-device. For each new device this **restarts the DHCP service of the router** for a moment, and also applies what
-somebody saved on the router and did not apply yet.
+The server does this after the agent has read the device's hardware address. The agent waits for it before it writes
+to the device, so a device whose reservation is saved and in effect by then asks for that address. Where the router is
+slow, the agent goes on before the work ends, and the row can then say to restart the device.
 
-- The address is chosen as for **Reserve an address**, from the set range. The reservation of a new device has no
-  host name. A device that is in the list, set up with **Set up again**, gets the host name the server holds for it.
-- A device that has a reservation in the set network keeps it. Nothing on the router is changed or deleted, also not
-  when the setup of the device fails.
+Where the server saves a new reservation, it then puts it into effect. That **restarts the DHCP service of the
+router** for a moment, and also applies what somebody saved on the router and did not apply yet. Where that fails, the
+row says so.
+
+- The address of a new reservation is chosen as for **Reserve an address**, from the set range. A device that is not
+  in the list gets a reservation without a host name. A device that is in the list, set up with **Set up again**, gets
+  the host name the server holds for it, where that is a valid host name.
+- A device that has a reservation in the set network keeps it as it is, and the router does not restart for it.
+  Nothing on the router is changed or deleted, also not when the setup of the device fails.
 - Where no address is reserved, the device is set up all the same, and its row says why. Where a save got no answer,
   the server reads the router again; where that does not show the reservation, the row says that it is not known.
 - With a slow router and reports of the agent that get lost, the setup can fail before anything is written to the
-  device; the server finishes its work on the router, and **Try again** finds the reservation.
+  device. The server finishes its work on the router all the same, and after **Try again** a reservation that it saved
+  is found there.
 
 Each row of the session says how its reservation ended. Where it says **DHCP can be down for the whole network**,
 start Kea on the router (**Services**, **Kea DHCP**). Where it says that something is not known, do what the row
