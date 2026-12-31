@@ -211,9 +211,7 @@ func TestDevicesFileImport_MarkerKeepsTheSavedPassword(t *testing.T) {
 	seedDevicesFile(t, manager)
 	saved := string(fileContent(t, engine, true, "json"))
 
-	report := importFile(t, engine, fileContent(t, engine, false, "yaml"), DevicesImportChoice{
-		ReplaceDevices: []string{"AABBCC000001"}, ReplaceTemplates: []string{"Home network"},
-	})
+	report := importFile(t, engine, fileContent(t, engine, false, "yaml"), DevicesImportChoice{})
 
 	assert.Empty(t, report.Different)
 	assert.Empty(t, report.NeedPassword)
@@ -748,7 +746,7 @@ func TestDevicesFileImport_MistakesChangeNothing(t *testing.T) {
 
 			require.ErrorIs(t, err, ErrDevicesFileMistake)
 			assert.Contains(t, err.Error(), c.place)
-			assert.NotContains(t, err.Error(), "Xk9 1")
+			assert.NotContains(t, err.Error(), "Xk9")
 			for _, table := range []any{&database.Device{}, &configuration.ConfigTemplate{}} {
 				var count int64
 				require.NoError(t, manager.GetDB().Model(table).Count(&count).Error)

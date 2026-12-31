@@ -109,7 +109,7 @@ the device is still read when it wakes. Press Send again for the devices that `s
   name.
 - New devices and templates are added. One that is here and differs stays as it is, unless the
   body names it: `replace_devices` takes MAC addresses (or addresses), `replace_templates` takes
-  names.
+  names. A name there that fits two records of the file, or none that differs, stops the import.
 - A replaced record holds what the file holds: a field or a password that is not in the file is
   empty afterwards. An address that is not in the file stays.
 - The host name of a device that is here stays. The scope of a template cannot change.
@@ -131,9 +131,16 @@ waiting send ended (`send_again`) and the places that still need a password (`ne
 A list of addresses with one that cannot be filled is left out whole.
 
 A saved password also stays behind where the server, user name or network name beside it reads
-differently in the file; `need_password` says which of them changed. Only the names beside it count.
-A server that stands in a template and its password on a device are not compared, so check such
-passwords after you change the server of a template.
+differently in the file, and also the port, the certificate (`ssl_ca`) or the server name check
+(`enable_sni`) of a server; `need_password` says which of them changed. Only the fields beside it
+count. A server that stands in a template and its password on a device are not compared, so check
+such passwords after you change the server of a template. The same holds the other way round: a
+device with a server of its own takes the password of its template where it has none, so look at
+such devices before you press Send.
+
+A device whose login is enabled and has no password here is asked with the setup login of the
+server's configuration (`provisioning`), where one is set; a login that works is saved for the
+device.
 
 The file is JSON or YAML, at most 10 MB with the request around it. YAML anchors and aliases are
 not read. A file with a mistake changes nothing; the answer names the place, such as

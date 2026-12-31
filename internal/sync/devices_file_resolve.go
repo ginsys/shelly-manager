@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/redact"
 )
 
@@ -102,9 +103,7 @@ func resolveRecord[T any](incoming, view, masked *T) (resolved *T, different, lo
 				different = append(different, name)
 			}
 		}
-		held := map[string]bool{}
-		addValues(held, any(result))
-		lost = lostPlaces("", stored, hidden, held)
+		lost = lostPlaces("", stored, hidden, result, nil)
 	}
 	return resolved, different, lost, r.need, nil
 }
@@ -194,13 +193,17 @@ func ownerField(name string) string {
 	return ownerFields[at]
 }
 
-// changedOwner names the owner field of object that does not read as it was saved. A saved owner
+// boundFields say where a password is sent: its owners, and what a rollback binds a secret to. A
+// port says nothing by itself, so it makes no part answer for itself as an owner does.
+var boundFields = append(configuration.SecretBindingFields(), ownerFields...)
+
+// changedOwner names the bound field of object that does not read as it was saved. A saved field
 // that holds the marker itself never does.
 func changedOwner(object, masked, saved map[string]any) string {
 	for _, name := range slices.Sorted(maps.Keys(union(object, masked))) {
-		owner := ownerField(name)
-		if owner != "" && (!sameJSON(object[name], masked[name]) || holdsText(saved[name], RedactedValue)) {
-			return owner
+		at := slices.IndexFunc(boundFields, func(bound string) bool { return strings.EqualFold(bound, name) })
+		if at >= 0 && (!sameJSON(object[name], masked[name]) || holdsText(saved[name], RedactedValue)) {
+			return boundFields[at]
 		}
 	}
 	return ""
@@ -299,10 +302,10 @@ func join(at, name string) string {
 	return at + "." + name
 }
 
-// lostPlaces are the places of a saved password whose text the result holds nowhere. held has
-// every value of the result, so the same text saved in a second place of the record is not
-// reported while one of them stays.
-func lostPlaces(at string, stored, masked any, held map[string]bool) []string {
+// lostPlaces are the places of a saved password whose text the result no longer holds there. In an
+// object the place counts. The entries of a list can move, so inside one held has every value of
+// that list of the result, and the text anywhere in it counts.
+func lostPlaces(at string, stored, masked, result any, held map[string]bool) []string {
 	if sameJSON(stored, masked) {
 		return nil
 	}
@@ -310,20 +313,25 @@ func lostPlaces(at string, stored, masked any, held map[string]bool) []string {
 	switch v := stored.(type) {
 	case map[string]any:
 		if hidden, isObject := masked.(map[string]any); isObject {
+			object, _ := result.(map[string]any)
 			for _, name := range slices.Sorted(maps.Keys(v)) {
-				lost = append(lost, lostPlaces(join(at, name), v[name], hidden[name], held)...)
+				lost = append(lost, lostPlaces(join(at, name), v[name], hidden[name], object[name], held)...)
 			}
 			return lost
 		}
 	case []any:
 		if hidden, isList := masked.([]any); isList && len(hidden) == len(v) {
+			if held == nil {
+				held = map[string]bool{}
+				addValues(held, result)
+			}
 			for n := range v {
-				lost = append(lost, lostPlaces(fmt.Sprintf("%s[%d]", at, n), v[n], hidden[n], held)...)
+				lost = append(lost, lostPlaces(fmt.Sprintf("%s[%d]", at, n), v[n], hidden[n], nil, held)...)
 			}
 			return lost
 		}
 	}
-	if text, ok := canonicalJSON(stored); ok && held[text] {
+	if text, ok := canonicalJSON(stored); ok && held[text] || held == nil && sameJSON(stored, result) {
 		return nil
 	}
 	return []string{at}

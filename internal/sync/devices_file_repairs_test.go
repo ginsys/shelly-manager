@@ -1,0 +1,284 @@
+package sync
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	stdsync "sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/logging"
+)
+
+const fileHead = "format: shelly-manager-devices\nversion: 1\n"
+
+// refused imports content and returns the message of the mistake it must be.
+func refused(t *testing.T, engine *SyncEngine, content string, choice DevicesImportChoice) string {
+	t.Helper()
+	_, err := engine.ImportDevicesFile(context.Background(), []byte(content), choice, false)
+	require.ErrorIs(t, err, ErrDevicesFileMistake)
+	return err.Error()
+}
+
+// A password goes to another service where the port, the certificate or the server name check of
+// its server changes, as a rollback reads it.
+func TestResolveDevicesFile_AnotherService(t *testing.T) {
+	const saved = `{"settings":{"mqtt":{"server":"192.0.2.5","port":1883,"ssl_ca":"ca.pem","enable_sni":false,"pass":"mqtt-pw"}}}`
+	file := strings.Replace(saved, "mqtt-pw", RedactedValue, 1)
+	for field, change := range map[string][2]string{
+		"port":       {`"port":1883`, `"port":1884`},
+		"ssl_ca":     {`"ssl_ca":"ca.pem"`, `"ssl_ca":"*"`},
+		"enable_sni": {`"enable_sni":false`, `"enable_sni":true`},
+	} {
+		got, _, lost, need := resolveDevice(t, strings.Replace(file, change[0], change[1], 1), saved)
+
+		assert.NotContains(t, got, "mqtt-pw", field)
+		assert.Equal(t, []string{"settings.mqtt.pass: the " + field + " changed, so type its password"}, need)
+		assert.Equal(t, []string{"settings.mqtt.pass"}, lost, field)
+	}
+}
+
+// A saved password is lost where its own place no longer holds it, also when another place has the
+// same text. In a list, whose entries can move, the text anywhere in that list counts.
+func TestResolveDevicesFile_LostByPlace(t *testing.T) {
+	_, _, lost, _ := resolveDevice(t,
+		`{"login":{"enabled":true,"user":"admin"},"settings":{"mqtt":{"server":"192.0.2.5","pass":"[REDACTED]"}}}`,
+		`{"login":{"enabled":true,"user":"admin","password":"same-pw"},"settings":{"mqtt":{"server":"192.0.2.5","pass":"same-pw"}}}`)
+
+	assert.Equal(t, []string{"login.password"}, lost)
+
+	_, _, lost, _ = resolveDevice(t,
+		`{"settings":{"nets":[{"ssid":"two","pass":"[REDACTED]"},{"ssid":"one","pass":"[REDACTED]"}]}}`,
+		`{"settings":{"nets":[{"ssid":"one","pass":"one-pw"},{"ssid":"two","pass":"two-pw"}]}}`)
+
+	assert.Empty(t, lost)
+}
+
+// A choice that names no record that differs, or two records, is refused and names it. A MAC address
+// is compared in the form it is stored in.
+func TestDevicesFileImport_Choices(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	seedDevicesFile(t, manager)
+	addFileDevice(t, manager, database.Device{IP: "AABBCC000001", Name: "Odd host"})
+	saved := string(fileContent(t, engine, true, "json"))
+
+	for name, choice := range map[string]DevicesImportChoice{
+		"AABBCC000009": {ReplaceDevices: []string{"AABBCC000009"}},
+		"AABBCC000002": {ReplaceDevices: []string{"AABBCC000002"}},
+		"Plgs":         {ReplaceTemplates: []string{"Plgs"}},
+	} {
+		assert.Contains(t, refused(t, engine, saved, choice), name)
+	}
+
+	changed := strings.NewReplacer("Kitchen plug", "Kettle", "Odd host", "Other").Replace(saved)
+	message := refused(t, engine, changed, DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001"}})
+	assert.Contains(t, message, "AABBCC000001 fits two records")
+	assert.Equal(t, saved, string(fileContent(t, engine, true, "json")))
+
+	report := importFile(t, engine, []byte(changed), DevicesImportChoice{ReplaceDevices: []string{"aa:bb:cc:00:00:01"}})
+
+	stored, err := manager.GetDeviceByMAC("AABBCC000001")
+	require.NoError(t, err)
+	assert.Equal(t, "Kettle", stored.Name)
+	assert.Len(t, report.Different, 2)
+}
+
+// A place without a password is named also where the record is as the one saved here, so a second
+// check says it too.
+func TestDevicesFileImport_NeedPasswordOfAnEqualRecord(t *testing.T) {
+	engine, _ := devicesFileEngine(t)
+	content := []byte(fileHead +
+		"templates:\n  - name: Net\n    scope: global\n    settings: {wifi: {ssid: net, password: '[REDACTED]'}}\n" +
+		"devices:\n  - mac: AABBCC000001\n    login: {enabled: true, user: admin, password: '[REDACTED]'}\n")
+	first := importFile(t, engine, content, DevicesImportChoice{})
+	require.Len(t, first.NeedPassword, 2)
+
+	second := importFile(t, engine, content, DevicesImportChoice{})
+
+	assert.Equal(t, 1, second.SameDevices)
+	assert.Equal(t, 1, second.SameTemplates)
+	assert.Equal(t, first.NeedPassword, second.NeedPassword)
+}
+
+// A setting that the send cannot read is refused, not saved and then left out.
+func TestDevicesFileImport_SettingTheSendCannotRead(t *testing.T) {
+	engine, _ := devicesFileEngine(t)
+	// JSON, which keeps the number as it is written.
+	for name, list := range map[string]string{
+		"device AABBCC000001": `"devices":[{"mac":"AABBCC000001","settings":{"mqtt":{"keep_alive":6e1}}}]`,
+		"template Plugs":      `"templates":[{"name":"Plugs","scope":"global","settings":{"mqtt":{"keep_alive":6e1}}}]`,
+	} {
+		message := refused(t, engine, `{"format":"shelly-manager-devices","version":1,`+list+`}`, DevicesImportChoice{})
+
+		assert.Contains(t, message, name)
+		assert.Contains(t, message, "mqtt.keep_alive")
+	}
+}
+
+// A device without settings of its own keeps none, so it is still read as before. A change of the
+// model leaves what the file does not hold.
+func TestDevicesFileImport_ClientSettings(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	other := addFileDevice(t, manager, database.Device{MAC: "AABBCC000002", Settings: `{"gen":1,"auth":true,"mode":"relay"}`})
+	legacy := addFileDevice(t, manager, database.Device{
+		MAC: "AABBCC000003", Settings: `{"gen":1,"auth":{"username":"admin","password":"old-pw","realm":"home"}}`,
+	})
+
+	importFile(t, engine, []byte(fileHead+"devices:\n  - mac: AABBCC000001\n    name: New\n"+
+		"  - mac: AABBCC000002\n    generation: 1\n    model: SHPLG-S\n"+
+		"  - mac: AABBCC000003\n    generation: 1\n    model: SHPLG-S\n"+
+		"    login: {enabled: true, user: admin, password: old-pw}\n"),
+		DevicesImportChoice{ReplaceDevices: []string{"AABBCC000002", "AABBCC000003"}})
+
+	added, err := manager.GetDeviceByMAC("AABBCC000001")
+	require.NoError(t, err)
+	assert.Empty(t, added.Settings)
+	stored, err := manager.GetDevice(other)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"gen":1,"model":"SHPLG-S","auth":true,"mode":"relay"}`, stored.Settings)
+	stored, err = manager.GetDevice(legacy)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"gen":1,"model":"SHPLG-S","auth":{"realm":"home"},
+		"auth_enabled":true,"auth_user":"admin","auth_pass":"old-pw"}`, stored.Settings)
+}
+
+// A name or an address cannot be the marker, and a name and a description keep the limits of the
+// device pages.
+func TestDevicesFileImport_IdentityAndLimits(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	long := strings.Repeat("d", 501)
+	for name, c := range map[string]struct{ content, place string }{
+		"MAC":           {"devices:\n  - mac: '[REDACTED]'\n", "device 1"},
+		"address":       {"devices:\n  - mac: AABBCC000001\n    address: '[REDACTED]'\n", "device AABBCC000001"},
+		"device name":   {"devices:\n  - mac: AABBCC000001\n    name: 'x [REDACTED]'\n", "device AABBCC000001"},
+		"template name": {"templates:\n  - name: '[REDACTED]'\n    scope: global\n", "[REDACTED]"},
+		"description":   {"devices:\n  - mac: AABBCC000001\n    description: " + long + "\n", "field description"},
+		"a NUL":         {"devices:\n  - mac: AABBCC000001\n    name: \"a\\0b\"\n", "field name"},
+	} {
+		assert.Contains(t, refused(t, engine, fileHead+c.content, DevicesImportChoice{}), c.place, name)
+	}
+
+	// A longer description that is saved here already is no reason to refuse its own file.
+	id := addFileDevice(t, manager, database.Device{MAC: "AABBCC000002", Name: "old", Description: long})
+	importFile(t, engine, []byte(fileHead+"devices:\n  - mac: AABBCC000002\n    name: new\n    description: "+long+"\n"),
+		DevicesImportChoice{ReplaceDevices: []string{"AABBCC000002"}})
+	stored, err := manager.GetDevice(id)
+	require.NoError(t, err)
+	assert.Equal(t, "new", stored.Name)
+}
+
+// An address that another device here has names that device, so it can be chosen too.
+func TestDevicesFileImport_AddressNamesItsHolder(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	addFileDevice(t, manager, database.Device{MAC: "AABBCC000001", IP: "192.0.2.10", Name: "Hall"})
+
+	message := refused(t, engine, fileHead+"devices:\n  - mac: AABBCC000002\n    address: 192.0.2.10\n",
+		DevicesImportChoice{})
+
+	assert.Contains(t, message, "AABBCC000001")
+}
+
+// An import makes an applied device, and one that follows a replaced template, wait to be sent. A
+// check leaves both as they are.
+func TestDevicesFileImport_AppliedBecomesPending(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	template := addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "Plugs", Scope: "global", Config: json.RawMessage(`{"mqtt":{"keep_alive":60}}`),
+	})
+	addFileDevice(t, manager, database.Device{MAC: "AABBCC000001", Overrides: `{"mqtt":{"keep_alive":30}}`,
+		DesiredConfig: `{"mqtt":{"keep_alive":30}}`})
+	addFileDevice(t, manager, database.Device{MAC: "AABBCC000002", TemplateIDs: asJSON(t, []uint{template}),
+		DesiredConfig: `{"mqtt":{"keep_alive":60}}`})
+	require.NoError(t, manager.GetDB().Model(&database.Device{}).Where("1 = 1").
+		UpdateColumn("config_applied", true).Error)
+	content := []byte(fileHead + "templates:\n  - name: Plugs\n    scope: global\n    settings: {mqtt: {keep_alive: 90}}\n" +
+		"devices:\n  - mac: AABBCC000001\n    settings: {mqtt: {keep_alive: 45}}\n")
+	choice := DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001"}, ReplaceTemplates: []string{"Plugs"}}
+	applied := func() []bool {
+		var states []bool
+		require.NoError(t, manager.GetDB().Model(&database.Device{}).Order("mac").Pluck("config_applied", &states).Error)
+		return states
+	}
+
+	_, err := engine.ImportDevicesFile(context.Background(), content, choice, true)
+	require.NoError(t, err)
+	assert.Equal(t, []bool{true, true}, applied())
+
+	importFile(t, engine, content, choice)
+	assert.Equal(t, []bool{false, false}, applied())
+}
+
+// MySQL takes names that differ only in accents for one. Such a template is not reported as added,
+// also where the server counts a matched row as a changed one.
+func TestExportStoreProviders_DevicesFileImportNames(t *testing.T) {
+	shared := providerImportConfig(t, "mysql")
+	first := openImportManager(t, shared)
+	addFileTemplate(t, first, configuration.ConfigTemplate{Name: "Cafe", Scope: "global", Config: json.RawMessage(`{}`)})
+	for _, option := range []string{"", "&clientFoundRows=true"} {
+		cfg := shared
+		cfg.DSN += option
+		engine := devicesFileEngineOn(t, openImportManager(t, cfg))
+
+		message := refused(t, engine, fileHead+"templates:\n  - name: Café\n    scope: global\n", DevicesImportChoice{})
+
+		assert.Contains(t, message, "takes for the same", option)
+	}
+}
+
+// Another server gives a device the template that the import replaces, while the import runs. The
+// device ends with the new template, whichever of the two writes first.
+func TestExportStoreProviders_DevicesFileImportAttach(t *testing.T) {
+	for _, name := range []string{"postgresql", "mysql"} {
+		t.Run(name, func(t *testing.T) {
+			shared := providerImportConfig(t, name)
+			dbA, dbB := openImportManager(t, shared), openImportManager(t, shared)
+			engine := devicesFileEngineOn(t, dbA)
+			template := addFileTemplate(t, dbA, configuration.ConfigTemplate{
+				Name: "Plugs", Scope: "global", Config: json.RawMessage(`{"mqtt":{"keep_alive":60}}`),
+			})
+			id := addFileDevice(t, dbA, database.Device{MAC: "AABBCC000001"})
+			logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
+			require.NoError(t, err)
+			other := configuration.NewConfigurationService(configuration.NewGormConfigRepository(dbB.GetDB(), logger), nil, logger)
+
+			// Right after the import has listed the devices, server B attaches the template.
+			done := make(chan error, 1)
+			var once stdsync.Once
+			require.NoError(t, dbA.GetDB().Callback().Query().After("gorm:query").Register("test:attach",
+				func(tx *gorm.DB) {
+					if tx.Statement.Table != "devices" || strings.Contains(tx.Statement.SQL.String(), "WHERE") {
+						return
+					}
+					once.Do(func() {
+						go func() { done <- other.SetDeviceTemplates(id, []uint{template}) }()
+						// Without a row lock server B finishes within this time.
+						select {
+						case failed := <-done:
+							done <- failed
+						case <-time.After(3 * time.Second):
+						}
+					})
+				}))
+
+			importFile(t, engine, []byte(fileHead+"templates:\n  - name: Plugs\n    scope: global\n"+
+				"    settings: {mqtt: {keep_alive: 90}}\n"), DevicesImportChoice{ReplaceTemplates: []string{"Plugs"}})
+
+			select {
+			case failed := <-done:
+				require.NoError(t, failed, "server B")
+			case <-time.After(time.Minute):
+				t.Fatal("server B's attach did not return")
+			}
+			stored, err := dbB.GetDevice(id)
+			require.NoError(t, err)
+			assert.Contains(t, stored.DesiredConfig, `"keep_alive":90`)
+		})
+	}
+}

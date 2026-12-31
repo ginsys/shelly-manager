@@ -3,6 +3,7 @@ package configuration
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,6 +33,18 @@ func SecretBindingPaths() []string {
 	}
 	sort.Strings(paths)
 	return paths
+}
+
+// SecretBindingFields are the names of the fields that a secret of any slot is bound to, sorted.
+func SecretBindingFields() []string {
+	var fields []string
+	for _, bound := range secretBindings {
+		for _, path := range bound {
+			fields = append(fields, path[strings.LastIndexByte(path, '.')+1:])
+		}
+	}
+	slices.Sort(fields)
+	return slices.Compact(fields)
 }
 
 // DuplicateActionSlotMark follows the base key of an action whose identity another entry of the same

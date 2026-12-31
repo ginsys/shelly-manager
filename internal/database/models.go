@@ -60,6 +60,9 @@ type Device struct {
 	Description string `json:"description" gorm:"size:500;not null;default:''"`
 }
 
+// DescriptionLimit is the most characters a description of a device can have.
+const DescriptionLimit = 500
+
 // BeforeSave writes the MAC address in its stored form (devices_mac.go). It also
 // seeds the JSON text columns so an unset field is stored as an empty document
 // rather than an empty string. This replaces the column defaults these fields
