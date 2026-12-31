@@ -235,19 +235,56 @@ func named(place string, need []string) bool {
 	})
 }
 
+// plainLost are the places of the file that hold no marker and that the result does not hold as the
+// file has them. A list of texts with a marker may be left out whole: a shorter one would clear
+// addresses on the device.
+func plainLost(at string, in, out any) (found []string) {
+	if !holdsText(in, RedactedValue) {
+		if !sameJSON(in, out) {
+			found = append(found, at)
+		}
+		return found
+	}
+	switch v := in.(type) {
+	case map[string]any:
+		object, _ := out.(map[string]any)
+		for name, child := range v {
+			found = append(found, plainLost(join(at, name), child, object[name])...)
+		}
+	case []any:
+		list, kept := out.([]any)
+		if !kept && slices.ContainsFunc(v, func(entry any) bool {
+			_, isObject := entry.(map[string]any)
+			return !isObject && holdsText(entry, RedactedValue)
+		}) {
+			return nil
+		}
+		for n, child := range v {
+			var item any
+			if n < len(list) {
+				item = list[n]
+			}
+			found = append(found, plainLost(fmt.Sprintf("%s[%d]", at, n), child, item)...)
+		}
+	}
+	return found
+}
+
 // owned notes for every password below value the owners of the nearest object around it that has
-// one. A variable's name is its owner.
+// one; a field that holds null names none. A variable's name counts beside them, so a variable under
+// a changed owner is not filled either.
 func owned(value any, owners string, into map[string]string) {
 	switch v := value.(type) {
 	case map[string]any:
 		var own []string
+		label := ""
 		for name, child := range v {
 			if _, variable := v["default_value"]; variable && name == "name" {
 				raw, _ := json.Marshal(child)
-				own = append(own, "name="+string(raw))
+				label = " name=" + string(raw)
 			}
 			for _, owner := range ownerNames {
-				if strings.EqualFold(name, owner) {
+				if child != nil && strings.EqualFold(name, owner) {
 					raw, _ := json.Marshal(child)
 					own = append(own, owner+"="+string(raw))
 				}
@@ -257,6 +294,7 @@ func owned(value any, owners string, into map[string]string) {
 		if len(own) > 0 {
 			owners = strings.Join(own, " ")
 		}
+		owners += label
 		for _, child := range v {
 			owned(child, owners, into)
 		}
@@ -367,6 +405,7 @@ func TestResolveDevicesFile_EditProperty(t *testing.T) {
 		for _, place := range markers("", edited) {
 			require.True(t, kept[place] || named(place, need), "record %d: %s is not named in %v\nfile %s", n, place, need, raw)
 		}
+		require.Empty(t, plainLost("", edited, after), "record %d: plain values of the file are gone\nfile %s\ngot  %s", n, raw, got)
 		was, is := map[string]string{}, map[string]string{}
 		owned(before, "", was)
 		owned(after, "", is)
