@@ -1059,7 +1059,6 @@ func assertKnownRouteBypasses(t *testing.T, root string, calls []routeContractCa
 	}{
 		{"ui/src/App.vue", "GET", "/api/v1/version", "api.get", 1},
 		{"ui/src/pages/BackupManagementPage.vue", "GET", "/api/v1/export/history", "api.get", 2},
-		{"ui/src/pages/BackupManagementPage.vue", "GET", "/api/v1/devices", "api.get", 1},
 		{"ui/src/pages/BackupManagementPage.vue", "GET", "/api/v1/version", "api.get", 1},
 		{"ui/src/stores/metrics.ts", "GET", "/metrics/ws", "useWebSocket", 1},
 	}

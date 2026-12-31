@@ -31,7 +31,7 @@ spec:
           args:
             - restore
             - --config=/app/configs/shelly-manager.yaml
-            # Where the Backup Management page puts a backup, with the Output Directory it proposes.
+            # Where the Backups page puts a backup, with the Output Directory it proposes.
             - /data/exports/data/backups/BACKUP-FILE-NAME
           env:
             - name: SHELLY_DATABASE_PROVIDER

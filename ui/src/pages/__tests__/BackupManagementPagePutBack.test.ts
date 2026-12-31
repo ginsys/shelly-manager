@@ -160,14 +160,17 @@ describe('putting a backup back at once', () => {
         ? ok({ applies: 'now', pending: null, running, last_result: null })
         : others(path, ...rest),
     )
+    vi.useFakeTimers()
     const wrapper = await openWithCheckedFile()
 
+    // While a put back runs, the page reads the status every five seconds.
     running = false
-    await wrapper.findAll('button').find((b) => b.text().includes('Refresh'))!.trigger('click')
+    await vi.advanceTimersByTimeAsync(5000)
     await flushPromises()
 
     expect(wrapper.find(offered).exists()).toBe(false)
     wrapper.unmount()
+    vi.useRealTimers()
   })
 
   it.each([

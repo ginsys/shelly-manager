@@ -113,7 +113,7 @@ func (d *sqlite) refusedUpgrade(ctx context.Context) (string, error) {
 	return "ResourceSet showed the reason, pods unchanged, the old tag recovered", s.unchanged(ctx, pods)
 }
 
-// backup makes a backup the way the Backup Management page does, and downloads it.
+// backup makes a backup the way the Backups page does, and downloads it.
 func (d *sqlite) backup(ctx context.Context) error {
 	s := d.s
 	content, err := s.status(ctx, http.MethodPost, "/api/v1/export/backup", s.key,

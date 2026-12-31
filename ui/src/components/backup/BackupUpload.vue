@@ -59,7 +59,6 @@ async function chosen() {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  margin-bottom: 16px;
 }
 
 .upload-button {

@@ -47,6 +47,14 @@ function refused(status: number, message: string) {
   return { response: { status, data: { success: false, error: { message } } } }
 }
 
+// The page reads the status again after an upload.
+async function readStatusAgain(wrapper: ReturnType<typeof mount>) {
+  const input = wrapper.get('[data-testid="backup-upload-input"]')
+  Object.defineProperty(input.element, 'files', { value: [new File(['made up'], 'house.sqlite')], configurable: true })
+  await input.trigger('change')
+  await flushPromises()
+}
+
 describe('BackupManagementPage backup check', () => {
   beforeEach(() => {
     vi.mocked(api.get as any).mockReset()
@@ -218,7 +226,7 @@ describe('BackupManagementPage backup check', () => {
       wrapper.unmount()
     })
 
-    it('reads the restore status again when the page is refreshed', async () => {
+    it('reads the restore status again after an upload', async () => {
       restoreStatus = statusAnswer({ pending: { backup_id: 'a', staged_at: '2026-11-20T18:00:00Z', sha256: 'x' }, last_result: null })
       const wrapper = mount(BackupManagementPage)
       await flushPromises()
@@ -226,8 +234,7 @@ describe('BackupManagementPage backup check', () => {
       // The server was restarted meanwhile and applied the restore.
       restoreStatus = statusAnswer({ pending: null, last_result: { status: 'applied', backup_id: 'a', at: '2026-11-20T19:00:00Z' } })
 
-      await wrapper.get('.refresh-button').trigger('click')
-      await flushPromises()
+      await readStatusAgain(wrapper)
 
       expect(wrapper.find('[data-testid="restore-pending"]').exists()).toBe(false)
       expect(wrapper.get('[data-testid="restore-last-result"]').text()).toContain('applied')
@@ -241,16 +248,14 @@ describe('BackupManagementPage backup check', () => {
       expect(wrapper.find('[data-testid="restore-read-failed"]').exists()).toBe(false)
       restoreStatus = () => Promise.reject(refused(500, 'Internal error'))
 
-      await wrapper.get('.refresh-button').trigger('click')
-      await flushPromises()
+      await readStatusAgain(wrapper)
 
       expect(wrapper.get('[data-testid="restore-read-failed"]').text()).toContain('could not be read')
       // The last known status stays on screen.
       expect(wrapper.find('[data-testid="restore-pending"]').exists()).toBe(true)
 
       restoreStatus = statusAnswer({ pending: null, last_result: null })
-      await wrapper.get('.refresh-button').trigger('click')
-      await flushPromises()
+      await readStatusAgain(wrapper)
 
       expect(wrapper.find('[data-testid="restore-read-failed"]').exists()).toBe(false)
       wrapper.unmount()
@@ -276,7 +281,7 @@ describe('BackupManagementPage backup check', () => {
       wrapper.unmount()
     })
 
-    it('lets an older refresh that answers late neither override nor hide a newer refresh failure', async () => {
+    it('lets an older read that answers late neither override nor hide a newer read failure', async () => {
       let answerOlder: (v: unknown) => void = () => {}
       let reads = 0
       restoreStatus = () => {
@@ -291,10 +296,8 @@ describe('BackupManagementPage backup check', () => {
       }
       const wrapper = mount(BackupManagementPage)
       await flushPromises()
-      await wrapper.get('.refresh-button').trigger('click')
-      await flushPromises()
-      await wrapper.get('.refresh-button').trigger('click')
-      await flushPromises()
+      await readStatusAgain(wrapper)
+      await readStatusAgain(wrapper)
       expect(wrapper.find('[data-testid="restore-read-failed"]').exists()).toBe(true)
 
       answerOlder(await statusAnswer({ pending: null, last_result: null })())
@@ -305,7 +308,7 @@ describe('BackupManagementPage backup check', () => {
       wrapper.unmount()
     })
 
-    it('shows the failure of a status read that fails after Refresh already reported', async () => {
+    it('shows the failure of a status read that fails after an earlier one succeeded', async () => {
       let failCancelRead: (e: unknown) => void = () => {}
       let reads = 0
       restoreStatus = () => {
@@ -320,9 +323,7 @@ describe('BackupManagementPage backup check', () => {
       vi.mocked(api.delete as any).mockResolvedValue({ status: 204 })
       const wrapper = mount(BackupManagementPage)
       await flushPromises()
-      await wrapper.get('.refresh-button').trigger('click')
-      await flushPromises()
-      expect(wrapper.get('.message').text()).toContain('Data refreshed successfully')
+      await readStatusAgain(wrapper)
 
       await wrapper.get('[data-testid="restore-cancel"]').trigger('click')
       await flushPromises()
@@ -334,7 +335,7 @@ describe('BackupManagementPage backup check', () => {
       wrapper.unmount()
     })
 
-    it('shows the failure of the newest status read, made by a cancel during a Refresh', async () => {
+    it('shows the failure of the newest status read, made by a cancel while another one runs', async () => {
       let failOlder: (e: unknown) => void = () => {}
       let reads = 0
       restoreStatus = () => {
@@ -352,8 +353,7 @@ describe('BackupManagementPage backup check', () => {
       vi.mocked(api.delete as any).mockResolvedValue({ status: 204 })
       const wrapper = mount(BackupManagementPage)
       await flushPromises()
-      await wrapper.get('.refresh-button').trigger('click')
-      await flushPromises()
+      await readStatusAgain(wrapper)
 
       await wrapper.get('[data-testid="restore-cancel"]').trigger('click')
       await flushPromises()

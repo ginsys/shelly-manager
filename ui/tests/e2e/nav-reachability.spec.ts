@@ -7,9 +7,6 @@ import { expect, test, type Page } from '@playwright/test'
 // pages sit on parked work (notifications) and are linked all the same.
 
 const now = '2026-11-19T00:00:00Z'
-const exportId = '123e4567-e89b-42d3-a456-426614174000'
-const importId = '223e4567-e89b-42d3-a456-426614174001'
-
 const envelope = (data: unknown, meta?: unknown) => ({
   success: true,
   data,
@@ -47,18 +44,6 @@ const answers: Record<string, unknown> = {
   '/config/drift-trends': envelope([]),
   '/devices': envelope({ devices: [] }, pagination),
   '/devices/differences': envelope({ devices: [], schemas: {}, not_compared: 0 }),
-  '/export/history': envelope(
-    { history: [{ id: 1, export_id: exportId, plugin_name: 'json', format: 'json', success: true, record_count: 0, created_at: now }] },
-    pagination,
-  ),
-  '/export/statistics': envelope({ total: 1, success: 1, failure: 0, by_plugin: { json: 1 } }),
-  [`/export/${exportId}`]: envelope({ export_id: exportId, plugin_name: 'json', format: 'json', record_count: 0 }),
-  '/import/history': envelope(
-    { history: [{ id: 1, import_id: importId, plugin_name: 'json', format: 'json', success: true, records_imported: 0, created_at: now }] },
-    pagination,
-  ),
-  '/import/statistics': envelope({ total: 1, success: 1, failure: 0, by_plugin: { json: 1 } }),
-  [`/import/${importId}`]: envelope({ import_id: importId, plugin_name: 'json', format: 'json', success: true }),
 }
 
 // Page errors per visited path, filled while the test runs.
@@ -85,8 +70,6 @@ const menuEntries: [string, string, string, string][] = [
   ['Notifications', 'Channels', '/notifications/channels', 'Notification Channels'],
   ['Notifications', 'Rules', '/notifications/rules', 'Notification Rules'],
   ['Notifications', 'History', '/notifications/history', 'Notification History'],
-  ['Export & Import', 'Export History', '/export/history', 'Export History'],
-  ['Export & Import', 'Import History', '/import/history', 'Import History'],
 ]
 
 test.describe('navigation reachability', () => {
@@ -107,11 +90,15 @@ test.describe('navigation reachability', () => {
     })
   }
 
-  test('Export & Import menu still leads to backup', async ({ page }) => {
+  // ginsys/shelly-manager#1211: one link for the backups, and no menu.
+  test('Backups is a top-bar link', async ({ page }) => {
     await page.goto('/')
-    await page.getByRole('button', { name: 'Export & Import' }).click()
-    await page.locator('.nav-dropdown.open .dropdown-item', { hasText: 'Backup Management' }).click()
+    const link = page.getByTestId('navigation').getByRole('link', { name: 'Backups' })
+    await link.click()
     await expect(page).toHaveURL(/\/export\/backup$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Backups' })).toBeVisible()
+    await expect(link).toHaveClass(/active/)
+    await expect(page.getByRole('button', { name: 'Export & Import' })).toHaveCount(0)
   })
 
   test('Templates is a top-bar link, and its detail page opens from the list', async ({ page }) => {
@@ -135,18 +122,6 @@ test.describe('navigation reachability', () => {
     await page.getByRole('link', { name: 'View' }).click()
     await expect(page).toHaveURL(/\/provisioning\/tasks\/t1$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Task Details' })).toBeVisible()
-  })
-
-  test('the history rows open the export and import detail pages', async ({ page }) => {
-    await page.goto('/export/history')
-    await page.getByRole('link', { name: exportId }).click()
-    await expect(page).toHaveURL(new RegExp(`/export/${exportId}$`))
-    await expect(page.getByRole('heading', { level: 1, name: 'Export Result' })).toBeVisible()
-
-    await page.goto('/import/history')
-    await page.getByRole('link', { name: importId }).click()
-    await expect(page).toHaveURL(new RegExp(`/import/${importId}$`))
-    await expect(page.getByRole('heading', { level: 1, name: 'Import Result' })).toBeVisible()
   })
 
   test('the old Schedules address opens the Admin page', async ({ page }) => {

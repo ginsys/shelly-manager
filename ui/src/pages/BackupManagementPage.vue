@@ -1,10 +1,9 @@
 <template>
   <main style="padding:16px" data-testid="backup-management-page">
     <div class="page-header">
-      <h1 data-testid="page-title">Backup Management</h1>
+      <h1 data-testid="page-title">Backups</h1>
     </div>
 
-    <!-- In-page Create Backup Panel -->
     <BackupCreateForm
       v-model:createName="createName"
       v-model:createDesc="createDesc"
@@ -15,20 +14,9 @@
       :providerName="providerName"
       :providerVersion="providerVersion"
       @submit="createBackupPanel"
-    />
-
-    <DevicesFile :data-generation="dataGeneration" />
-
-    <!-- Backup Statistics -->
-    <BackupStatisticsComponent :statistics="statistics" />
-
-    <!-- Filters -->
-    <BackupFilterBar
-      v-model:filters="filters"
-      :loading="loading"
-      @filter-change="fetchBackups"
-      @refresh="refreshData"
-    />
+    >
+      <BackupUpload :status="restoreStatus" @uploaded="refreshAfterUpload" />
+    </BackupCreateForm>
 
     <!-- Staged restore and the result of the last start -->
     <RestoreStatus
@@ -38,8 +26,6 @@
       :cancelling="restoreCancelling"
       @cancel="cancelPendingRestore"
     />
-
-    <BackupUpload :status="restoreStatus" @uploaded="refreshAfterUpload" />
 
     <!-- Backups Table -->
     <BackupList
@@ -53,14 +39,6 @@
       @delete="confirmDelete"
     />
 
-    <!-- Older JSON and YAML exports, only where there are any -->
-    <ContentExportsList
-      v-if="contentExports.length || contentExportsFailed"
-      :content-exports="contentExports"
-      :error="contentExportsFailed ? 'The older exports could not be read.' : ''"
-      @download="downloadContent"
-    />
-
     <!-- Pagination -->
     <PaginationBar
       v-if="meta?.pagination"
@@ -69,6 +47,17 @@
       :hasNext="meta.pagination.has_next"
       :hasPrev="meta.pagination.has_previous"
       @update:page="(p: number) => { currentPage = p; fetchBackups() }"
+    />
+
+    <DevicesFile :data-generation="dataGeneration" />
+
+    <!-- Older JSON and YAML exports, only where there are any -->
+    <ContentExportsList
+      v-if="contentExports.length || contentExportsFailed"
+      :content-exports="contentExports"
+      :error="contentExportsFailed ? 'The older exports could not be read.' : ''"
+      :truncated="contentExportsTruncated"
+      @download="downloadContent"
     />
 
     <!-- Restore Modal -->
@@ -109,7 +98,6 @@ import { onMounted, onUnmounted, ref, reactive, computed, watch } from 'vue'
 import { useError } from '@/composables/useError'
 import {
   listBackups,
-  getBackupStatistics,
   createBackup,
   deleteBackup,
   downloadBackupWithName,
@@ -120,15 +108,12 @@ import {
   getRestoreStatus,
   cancelRestore,
   type BackupItem,
-  type BackupStatistics,
     type RestorePreview,
     type RestoreStatus as RestoreStatusData
   } from '@/api/export'
 import api from '@/api/client'
-import type { Device, Metadata } from '@/api/types'
+import type { Metadata } from '@/api/types'
 import PaginationBar from '@/components/PaginationBar.vue'
-import BackupStatisticsComponent from '@/components/backup/BackupStatistics.vue'
-import BackupFilterBar from '@/components/backup/BackupFilterBar.vue'
 import BackupList from '@/components/backup/BackupList.vue'
 import ContentExportsList from '@/components/backup/ContentExportsList.vue'
 import RestoreModal from '@/components/backup/RestoreModal.vue'
@@ -140,26 +125,14 @@ import DevicesFile from '@/components/backup/DevicesFile.vue'
 
 // State
 const backups = ref<BackupItem[]>([])
-const statistics = ref<BackupStatistics>({
-  total: 0,
-  success: 0, 
-  failure: 0,
-  total_size: 0,
-  by_format: {}
-})
-const availableDevices = ref<Device[]>([])
 const meta = ref<Metadata>()
 const contentExports = ref<any[]>([])
 const contentExportsFailed = ref(false)
+const contentExportsTruncated = ref(false)
 const loading = ref(false)
 const { error: errorObj, setError, clearError } = useError()
 const error = computed(() => errorObj.value?.message || '')
 
-// Filters
-const filters = reactive({
-  format: '',
-  success: undefined as boolean | undefined
-})
 const currentPage = ref(1)
 const pageSize = ref(20)
 
@@ -212,8 +185,6 @@ function loadInitialData() {
   // Fire and forget - don't block UI rendering
   Promise.all([
     fetchBackups().catch(err => console.warn('Failed to fetch backups:', err)),
-    fetchStatistics().catch(err => console.warn('Failed to fetch statistics:', err)),
-    fetchAvailableDevices().catch(err => console.warn('Failed to fetch devices:', err)),
     fetchContentExports().catch(err => console.warn('Failed to fetch content exports:', err)),
     loadRestoreStatus(),
   ]).catch(err => {
@@ -222,7 +193,7 @@ function loadInitialData() {
 }
 
 /**
- * Fetch backups list with current filters
+ * Fetch one page of the backups list
  */
 async function fetchBackups() {
   loading.value = true
@@ -232,8 +203,6 @@ async function fetchBackups() {
     const result = await listBackups({
       page: currentPage.value,
       pageSize: pageSize.value,
-      format: filters.format || undefined,
-      success: filters.success
     })
 
     backups.value = result.items
@@ -264,12 +233,14 @@ async function fetchContentExports() {
       file_size: x.file_size,
       created_at: x.created_at,
       success: x.success,
+      error_message: x.error_message,
     }))
     if (mine !== contentExportsId) return // an older read must not undo a newer one
     contentExports.value = [
       ...extract(jsonList),
       ...extract(yamlList),
     ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    contentExportsTruncated.value = [jsonList, yamlList].some(res => res.data?.meta?.pagination?.has_next)
     contentExportsFailed.value = false
   } catch (err) {
     console.error('Failed to fetch content exports:', err)
@@ -280,45 +251,10 @@ async function fetchContentExports() {
 }
 
 /**
- * Fetch backup statistics
+ * The backups and the older exports: storing a backup can remove the oldest stored export.
  */
-async function fetchStatistics() {
-  try {
-    statistics.value = await getBackupStatistics()
-  } catch (err) {
-    console.error('Failed to load backup statistics:', err)
-  }
-}
-
-/**
- * Fetch available devices for backup selection
- */
-async function fetchAvailableDevices() {
-  try {
-    const res = await api.get('/devices', { params: { page_size: 1000 } })
-    if (res.data && res.data.success && res.data.data && res.data.data.devices) {
-      availableDevices.value = res.data.data.devices
-    } else {
-      availableDevices.value = []
-    }
-  } catch (err) {
-    console.error('Failed to load devices:', err)
-    availableDevices.value = []
-  }
-}
-
-/**
- * Refresh all data
- */
-async function refreshData() {
-  await Promise.all([
-    fetchBackups(),
-    fetchStatistics(),
-    fetchAvailableDevices(),
-    fetchContentExports(),
-    loadRestoreStatus()
-  ])
-  showMessage('Data refreshed successfully', 'success')
+function reloadLists() {
+  return Promise.all([fetchBackups(), fetchContentExports()])
 }
 
 async function createBackupPanel() {
@@ -337,11 +273,12 @@ async function createBackupPanel() {
     }
     await createBackup(payload)
     showMessage(`Backup "${createName.value || 'snapshot'}" created successfully`, 'success')
-    await Promise.all([fetchBackups(), fetchStatistics()])
   } catch (err: any) {
     // A refused backup says why in the answer; the client's own message names a status code only.
     createError2.value = err.response?.data?.error?.message || err.message || 'Failed to create backup'
   } finally {
+    // Also after a failure: the server may have made the backup and not answered.
+    await reloadLists()
     createSubmitting.value = false
   }
 }
@@ -428,7 +365,7 @@ watch(
   (running, was) => {
     if (was && !running) {
       dataGeneration.value++
-      Promise.all([fetchBackups(), fetchStatistics(), fetchAvailableDevices(), fetchContentExports()])
+      reloadLists()
     }
   },
 )
@@ -436,7 +373,7 @@ watch(
 async function refreshAfterUpload() {
   // The content exports too: the history keeps the newest 50, so an upload can push one out.
   // And the status: a put back that another window started refuses an upload.
-  await Promise.all([fetchBackups(), fetchStatistics(), fetchContentExports(), loadRestoreStatus()])
+  await Promise.all([reloadLists(), loadRestoreStatus()])
 }
 
 /**
@@ -493,13 +430,7 @@ async function handlePutBack(backupId: string) {
     // A checked devices file was compared with what is replaced now.
     dataGeneration.value++
     // The data was replaced and a copy was added, also when the window was closed meanwhile.
-    await Promise.all([
-      loadRestoreStatus(),
-      fetchBackups(),
-      fetchStatistics(),
-      fetchAvailableDevices(),
-      fetchContentExports(),
-    ])
+    await Promise.all([loadRestoreStatus(), reloadLists()])
   }
 }
 
@@ -555,11 +486,10 @@ async function performDelete() {
     showMessage(`Backup "${deleteConfirm.value.name}" deleted successfully`, 'success')
     deleteConfirm.value = null
     
-    // Refresh the list
-    await fetchBackups()
-    await fetchStatistics()
   } catch (err: any) {
     showMessage(err.message || 'Failed to delete backup', 'error')
+  } finally {
+    await reloadLists()
   }
 }
 
@@ -637,241 +567,9 @@ async function downloadContent(id: string) {
   color: #1f2937;
 }
 
-.primary-button {
-  background-color: #3b82f6;
-  color: white;
-  border: none;
-  padding: 10px 20px;
-  border-radius: 6px;
-  font-weight: 500;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  transition: background-color 0.2s;
-}
-
-.primary-button:hover {
-  background-color: #2563eb;
-}
-
-/* In-page create backup panel styles */
-.create-section { 
-  margin-bottom: 24px; 
-  padding: 16px; 
-  background: #f9fafb; 
-  border: 1px solid #e5e7eb; 
-  border-radius: 6px 
-}
-.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
-.form-actions { margin-top: 12px; display:flex; align-items:center; gap: 8px }
-
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 16px;
-}
-
-.modal-content {
-  background: white;
-  border-radius: 8px;
-  max-width: 800px;
-  width: 100%;
-  max-height: 90vh;
-  overflow: auto;
-}
-
-.restore-modal {
-  max-width: 600px;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 24px;
-  border-bottom: 1px solid #e5e7eb;
-}
-
-.modal-header h3 {
-  margin: 0;
-  color: #1f2937;
-}
-
-.close-button {
-  background: none;
-  border: none;
-  color: #6b7280;
-  cursor: pointer;
-  font-size: 1.2rem;
-  padding: 4px;
-  line-height: 1;
-  transition: color 0.2s;
-}
-
-.close-button:hover {
-  color: #374151;
-}
-
-.restore-content {
-  padding: 24px;
-}
-
-.backup-info {
-  margin-bottom: 24px;
-  padding: 16px;
-  background: #f3f4f6;
-  border-radius: 6px;
-}
-
-.backup-info h4 {
-  margin: 0 0 8px 0;
-  color: #1f2937;
-}
-
-.backup-info p {
-  margin: 0 0 12px 0;
-  color: #4b5563;
-}
-
-.backup-details {
-  font-size: 0.875rem;
-  color: #6b7280;
-}
-
-.form-section {
-  margin-bottom: 24px;
-}
-
-.form-section h4 {
-  margin: 0 0 12px 0;
-  color: #1f2937;
-  font-size: 1rem;
-}
-
-.checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  cursor: pointer;
-}
-
-.restore-preview {
-  margin-bottom: 24px;
-  padding: 16px;
-  background: #f0f9ff;
-  border: 1px solid #bae6fd;
-  border-radius: 6px;
-}
-
-.restore-preview h4 {
-  margin: 0 0 12px 0;
-  color: #1f2937;
-}
-
-.preview-stats {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  margin-bottom: 16px;
-  font-size: 0.875rem;
-}
-
-.warnings, .conflicts {
-  margin-bottom: 12px;
-}
-
-.warnings h5, .conflicts h5 {
-  margin: 0 0 8px 0;
-  color: #1f2937;
-}
-
-.warnings ul, .conflicts ul {
-  margin: 0;
-  padding-left: 20px;
-  font-size: 0.875rem;
-}
-
-.warnings {
-  color: #d97706;
-}
-
-.conflicts {
-  color: #dc2626;
-}
-
-.confirm-modal {
-  padding: 24px;
-  max-width: 400px;
-}
-
-.confirm-modal h3 {
-  margin: 0 0 16px 0;
-  color: #1f2937;
-}
-
-.confirm-modal p {
-  margin: 0 0 8px 0;
-  color: #4b5563;
-}
-
-.confirm-modal .warning {
-  color: #dc2626;
-  font-weight: 500;
-  margin-bottom: 24px;
-}
-
-.modal-actions {
-  display: flex;
-  gap: 12px;
-  justify-content: flex-end;
-}
-
-.secondary-button {
-  background: #f3f4f6;
-  color: #374151;
-  border: 1px solid #d1d5db;
-  padding: 8px 16px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-
-.secondary-button:hover {
-  background: #e5e7eb;
-}
-
-.danger-button {
-  background: #dc2626;
-  color: white;
-  border: none;
-  padding: 8px 16px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-
-.danger-button:hover {
-  background: #b91c1c;
-}
-
-.form-error {
-  margin-bottom: 20px;
-  padding: 12px;
-  background: #fee2e2;
-  border: 1px solid #fecaca;
-  border-radius: 6px;
-  color: #dc2626;
-  font-size: 0.875rem;
+/* A list of one page has no pagination below it. */
+.devices-file {
+  margin-top: 24px;
 }
 
 .message {
@@ -917,36 +615,5 @@ async function downloadContent(id: string) {
     gap: 16px;
   }
 
-  .stats {
-    flex-direction: column;
-  }
-
-  .filter-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 12px;
-  }
-
-  .filter-actions {
-    margin-left: 0;
-  }
-
-  .action-buttons {
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .action-btn {
-    width: 100%;
-    text-align: center;
-  }
-
-  .modal-content {
-    margin: 8px;
-  }
-
-  .preview-stats {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

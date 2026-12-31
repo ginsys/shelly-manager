@@ -18,7 +18,7 @@ function shownTexts(node: any): string[] {
 }
 
 describe('the Plugins page is gone', () => {
-  it('leads the old address to Backup Management', async () => {
+  it('leads the old address to the Backups page', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes })
     await router.push('/plugins')
     expect(router.currentRoute.value.path).toBe('/export/backup')
@@ -35,13 +35,7 @@ describe('the Plugins page is gone', () => {
   })
 
   it.each([
-    ['components/ExportPreviewForm', ['Export format', 'Select an export format…', 'Variant', 'Select a variant…']],
-    ['components/FilterBar', ['Format:']],
     ['components/backup/ContentExportsList', ['Export format', 'Variant']],
-    ['pages/ExportHistoryPage', ['Export format', 'Variant']],
-    ['pages/ImportHistoryPage', ['Import format', 'Variant']],
-    ['pages/ExportDetailPage', ['Export format:', 'Variant:']],
-    ['pages/ImportDetailPage', ['Import format:', 'Variant:']],
   ])('keeps the format and its variant apart in %s', (file, words) => {
     const texts = shownTexts(parse(sources[`../${file}.vue`]).descriptor.template?.ast).map(text => text.trim())
     expect(texts).toEqual(expect.arrayContaining(words))

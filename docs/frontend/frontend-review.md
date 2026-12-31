@@ -8,8 +8,6 @@ A number you quote comes from a command in this file, run at the commit you name
 before you quote a number. Change the date and commit in this header when you refresh the findings in the file.
 Tool: ripgrep (`rg` 15.2.0). On this project's host `grep` may be another program; use `rg`.
 
-Preview capture: [registry-backed export](images/registry-export-preview.png).
-
 ---
 
 ## 1. API coverage
@@ -135,13 +133,11 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 | `/drift/schedules` | Redirects to Admin settings (the former Schedules page) | old links |
 | `/drift/reports` | Past checks (the recent scheduled checks and the recorded drift items, with Resolve) | Settings that differ |
 | `/drift/trends` | Drift trends | Settings that differ |
-| `/export/backup` | Backup management | top bar (Export & Import) |
-| `/export/history` | Export history | top bar (Export & Import) |
-| `/export/:id` | Export result | Export history |
-| `/import/history` | Import history | top bar (Export & Import) |
-| `/import/:id` | Import result | Import history |
-| `/plugins` | Redirects to Backup management (the former Plugins page) | old links |
-| `/export/gitops` | Redirects to Backup management (the former GitOps export page) | old links |
+| `/export/backup` | Backups | top bar |
+| `/export/history`, `/export/:id` | Redirect to Backups (the former export history and result pages) | old links |
+| `/import/history`, `/import/:id` | Redirect to Backups (the former import history and result pages) | old links |
+| `/plugins` | Redirects to Backups (the former Plugins page) | old links |
+| `/export/gitops` | Redirects to Backups (the former GitOps export page) | old links |
 | `/dashboard` | Metrics dashboard | top bar |
 | `/admin` | Admin settings (admin key rotation, scheduled check, router test, configuration) | top bar |
 | `/notifications/channels` | Notification channels | top bar (Notifications), Channel detail |
@@ -158,20 +154,14 @@ Any other path falls through to the Devices page.
 ### Pages a user cannot reach by clicking
 
 None. A page is reachable when a chain of links leads to it from the top bar. The top bar links
-Devices, Templates, Drift, New devices, Metrics and Admin, and has two menus: Notifications (channels, rules, history) and
-Export & Import (backup, export history, import history). The two other drift pages are linked from
+Devices, Templates, Drift, New devices, Backups, Metrics and Admin, and has one menu: Notifications (channels, rules,
+history). The two other drift pages are linked from
 Settings that differ, and Earlier set-ups from New devices. Every other route (the `:id` detail pages) is linked from its list page, and the
 tabs of the device page from that page. This was fixed by
 ginsys/shelly-manager#645 (ginsys/shelly-manager#641); a mocked end-to-end spec
 (`ui/tests/e2e/nav-reachability.spec.ts`) walks the links.
 
-Linked is not the same as working: the export and import detail pages answer from the
-stored history record, which lacks the checksum and warnings of an export and the changes and warnings of an import (ginsys/shelly-manager#647). Both pages show the main fields
-of a result that the record holds (status, created time, duration, the first error; ginsys/shelly-manager#139). They do not show the export `output_path`,
-`webhook_sent` and `metadata`, nor the import `metadata`. The export page downloads the file
-through the API client, because a plain link sends no admin key; an import has no download because the
-API has no such route. The import history page shows the statistics, and both history pages show the
-error of a failed statistics request instead of zeros. The routes live in `ui/src/router/routes.ts`, and the unit
+The routes live in `ui/src/router/routes.ts`, and the unit
 test `ui/src/__tests__/route-reachability.test.ts` fails when a route with no `:` in its path has no top-bar entry and
 no link from another page (ginsys/shelly-manager#646). It does not check the pages with a path parameter (the `:id`
 pages). The Playwright spec opens those it has data for; it lists no device, so it opens no device page. The unit test
@@ -183,9 +173,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
 ## 4. Components, stores and utilities
 
 - **Components** (`ui/src/components`): the directories `backup/`, `bulk/` (the bulk dialog), `charts/`, `config/`, `devices/`, `provisioning/` and `shared/`, and the
-  top-level files `DataTable`, `FilterBar`, `PaginationBar`, `ExportPreviewForm` and
-  `ImportPreviewForm`.
-- **Stores** (`ui/src/stores`): devices, deviceConfigNew, drift, export, import, metrics,
+  top-level files (`DataTable`, `PaginationBar`, `NavMenu`, dialogs and cards).
+- **Stores** (`ui/src/stores`): devices, deviceConfigNew, drift, metrics,
   notifications, provisioning, templates, typedConfig.
 - **Composables:** `useError` (normalises an error into a message, suggestions and a retry flag),
   `useNotice` (`usePageError`: the same, but a failure the page cannot show goes to the app notice
@@ -271,9 +260,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
   longer with the stored import record (ginsys/shelly-manager#606). A device with no desired
   configuration cannot be checked: the drift route answers 404 and a bulk run marks it skipped.
 - **No page shows plugins** (ginsys/shelly-manager#1115). The server's plugins are the export and import
-  formats, and each export choice says what it makes (`utils/format-texts.ts`; a name it does not know
-  shows the server's description). The pages say "Export format" or "Import format". There is no backend
-  model for stored plugin configuration (ginsys/shelly-manager#290).
+  formats, and no page offers a choice of one. There is no backend model for stored plugin configuration
+  (ginsys/shelly-manager#290).
 
 - **A list of channels (relays) shows and edits as fields, not as JSON** (ginsys/shelly-manager#765).
   The device configuration view shows a nested value by its shape: an object as fields, a list of
@@ -303,17 +291,17 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
   ![The template page with its devices in four groups](images/template-devices.png)
 
-- **The devices file** (ginsys/shelly-manager#1216): `components/backup/DevicesFile.vue` on Backup Management makes
+- **The devices file** (ginsys/shelly-manager#1216): `components/backup/DevicesFile.vue` on the Backups page makes
   one JSON or YAML file of all devices and templates and imports one (`api/devicesFile.ts`). A chosen file is checked
   at once and each change of a **Replace** box checks it again; the answer of an older check is dropped. The file is
   held in the page's memory only, and the client removes it from the error of a failed request.
-- **Export and import.** Export preview reads the live plugin registry and the backend schemas.
-  The browser has no import of an export file; the devices file above is not one. A stored backup can be checked from Backup Management (`POST /import/restore-preview`,
+- **Backups** (ginsys/shelly-manager#1211): one page, behind one link in the top bar. The browser makes no export
+  and has no import of an export file; the devices file above is not one. A stored backup can be checked from that page (`POST /import/restore-preview`,
   the file's presence and size only), then staged (`POST /import/restore`); the server applies a
   staged restore at its next start. The page shows the staged restore with Cancel (`DELETE`) and the
   last result (`GET /import/restore`). With PostgreSQL or MySQL the status says `applies: now`: the
   window checks the file as it opens, shows what it holds, and **Put back** replaces the data at once
-  (ginsys/shelly-manager#1114). **Upload a backup file** above the list sends a file from the person's
+  (ginsys/shelly-manager#1114). **Upload a backup file** beside **Make a backup** sends a file from the person's
   computer (`POST /import/backup-file`), which adds an entry and restores nothing; where a read of
   the status finds a put back running, the page says so and reads it again until it is done. Export
   to the device was retired in favour of apply (ginsys/shelly-manager#604).
@@ -499,13 +487,11 @@ Found by reading the code at this commit; not a plan.
 2. **Quasar is a dependency nothing imports** (section 2).
 3. **Large pages:** `BackupManagementPage.vue`, `MetricsDashboardPage.vue` and
    `DeviceSettingsTab.vue`. Read the size with `wc -l ui/src/pages/*.vue | sort -n`.
-4. **One shared form, two forms:** only `ExportPreviewForm` uses `shared/SchemaForm.vue`;
-   `ImportPreviewForm` does not.
-5. **No generated API client.** The API functions measured in section 1 are written by hand. The coverage
+4. **No generated API client.** The API functions measured in section 1 are written by hand. The coverage
    is measured by `ui/src/__tests__/api-coverage.test.ts` (ginsys/shelly-manager#643), which also fails when a
    function gains or loses its last UI caller without `NO_UI_CALLER` changing; it does not check that a
    referenced function is called on a live path, and no figure of it is committed.
-6. **No page calls `alert(` any more** (ginsys/shelly-manager#614), and
+5. **No page calls `alert(` any more** (ginsys/shelly-manager#614), and
    `ui/src/pages/__tests__/noAlertPages.test.ts` fails if one does. A store action (add, modify,
    remove, cancel, resolve, refresh, bulk, create, update) only rethrows its failure and sets no
    error field, so the store's error field (`channelsError`, `tasksError`, `error` and the like)

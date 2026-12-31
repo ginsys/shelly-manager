@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
   testDir: './tests/e2e',
-  testMatch: ['devices_file.spec.ts', 'export_history.spec.ts','import_history.spec.ts', 'provisioning_agents.spec.ts', 'provisioning_session.spec.ts'],
+  testMatch: ['devices_file.spec.ts', 'backups.spec.ts', 'provisioning_agents.spec.ts', 'provisioning_session.spec.ts'],
   fullyParallel: true,
   workers: 2,
   retries: 0,

@@ -40,9 +40,7 @@ test.describe('Smoke Tests - Application Health', () => {
   test('all main navigation routes are accessible', async ({ page }) => {
     const mainRoutes = [
       { name: 'devices', path: '/', title: 'Devices' },
-      { name: 'export-history', path: '/export/history', title: 'Export History' },
-      { name: 'import-history', path: '/import/history', title: 'Import History' },
-      { name: 'backup-management', path: '/export/backup', title: 'Backup Management' },
+      { name: 'backups', path: '/export/backup', title: 'Backups' },
       { name: 'metrics', path: '/dashboard', title: 'Metrics' },
       { name: 'admin', path: '/admin', title: 'Admin' }
     ]
@@ -202,7 +200,7 @@ test.describe('Smoke Tests - Application Health', () => {
     })
     
     // Navigate through main pages
-    const pages = ['/', '/devices', '/export/history', '/import/history']
+    const pages = ['/', '/devices', '/export/backup']
     
     for (const pagePath of pages) {
       await page.goto(pagePath)

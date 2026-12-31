@@ -8,11 +8,11 @@ For an installation made as [Install Shelly Manager on Kubernetes](kubernetes.md
 
 **Back up before every upgrade: an upgrade of the database cannot be undone.**
 
-- **SQLite:** create a database backup on the Backup Management page and download it. Keep the Output Directory
+- **SQLite:** create a database backup on the Backups page (in an older version Backup Management) and download it. Keep the Output Directory
   that the form proposes, `./data/backups`: the file is then in `/data/exports/data/backups` on the volume, under
   the same name as the download. Note the name, a restore needs it. With an empty Output Directory the file is
   directly in `/data/exports`.
-- **PostgreSQL or MySQL, from the page:** a backup made on the Backup Management page is a SQLite file with all
+- **PostgreSQL or MySQL, from the page:** a backup made on that page is a SQLite file with all
   data except the stored export files, passwords included. **Restore** on that page does not undo an upgrade: the
   database keeps what the upgrade changed in its tables, and an upgrade can shut the older version out. So before
   an upgrade also make the database's own backup, below.
@@ -120,7 +120,7 @@ database, it does not become ready. Then restore the backup you made before the 
 
 ## Restore
 
-With PostgreSQL or MySQL, **Restore** on the Backup page puts a backup from that page's list back while the
+With PostgreSQL or MySQL, **Restore** on the Backups page puts a backup from that page's list back while the
 server runs. Run one server replica and let a rolling update end first: it refuses while another server runs on
 the database. Stop the Wi-Fi agent before, as below. The setup of new devices stays as it is. On a new
 installation, approve the agent there again. This does not help when the database itself is lost.

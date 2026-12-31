@@ -8,8 +8,7 @@ The Shelly Manager UI provides a comprehensive, user-friendly interface for mana
 
 - [Key Features](#key-features)
 - [Navigation and Layout](#navigation-and-layout)
-- [Export Management](#export-management)
-- [Import Management](#import-management)
+- [Backups](#backups)
 - [Metrics Dashboard](#metrics-dashboard)
 - [Notification System](#notification-system)
 - [Accessibility Features](#accessibility-features)
@@ -22,7 +21,6 @@ The Shelly Manager UI provides a comprehensive, user-friendly interface for mana
 #### Export/Import Dashboard
 - **Unified Interface**: Single dashboard for all export/import operations
 - **Real-time Status**: Live updates on operation progress
-- **History View**: Comprehensive history with search and filtering
 - **Quick Actions**: One-click access to common operations
 
 #### Schema-Driven Forms
@@ -65,17 +63,12 @@ Top bar:
 ├── New devices                  /provisioning
 │   └── Earlier set-ups          /provisioning/tasks (a button of that page)
 │       └── a set-up             /provisioning/tasks/:id (View, from the list)
+├── Backups                      /export/backup
 ├── Notifications ▼
 │   ├── Channels                 /notifications/channels
 │   │   └── a channel            /notifications/channels/:id (Edit, from the list)
 │   ├── Rules                    /notifications/rules
 │   └── History                  /notifications/history
-├── Export & Import ▼
-│   ├── Backup Management        /export/backup
-│   ├── Export History           /export/history
-│   │   └── an export            /export/:id (the Export ID, from the list)
-│   ├── Import History           /import/history
-│   │   └── an import            /import/:id (the Import ID, from the list)
 ├── Metrics                      /dashboard
 └── Admin                        /admin, with the card Wi-Fi agents (/admin#wifi-agents)
 ```
@@ -686,192 +679,53 @@ several devices and offers what they share as a template.
   and one generation, the dialog checks the settings against that form.
 - A second-generation import offers only the sections that the typed form reads (listed in the section above); its other top-level keys are not compared.
 
-### Export/Import Section
-
-#### Navigation Structure
-- **Backup Management**: **Devices and templates as a file** makes and imports the [devices file](devices-file.md). **Older JSON and YAML exports** lists such exports where there are any, to download them; the page makes no new ones. **Create Backup** makes one SQLite file that holds all data, passwords included: download it and keep it as you keep a password. With PostgreSQL or MySQL the server copies the database into that file, with all data except the stored export files and their entries: the files made earlier on this page and on the export page are not in it. The server keeps the file itself and removes it when a newer export is stored and it is older than 30 days, or when 50 newer ones are there. The page shows no **Output Directory**. There a backup's **Restore** button opens a window that says when the backup was added to the list, how many devices and templates it holds, and how its devices differ from those there now. **Put back** then replaces everything with what the file holds, at once, except the list of backups and exports with their files, and the setup of new devices: on a new installation, approve the agent there again. Putting it back contacts no device; timed searches and the scheduled check then follow what the file holds and the settings of the server. A backup of what was there is kept first, under the name "Before putting back …"; where the database refuses the file's data, nothing is changed and that copy is removed again. Where the server cannot tell whether the backup was put back, the page says so: look at the devices before you try again. The cleanup after a put back keeps the backup that was put back. A file that unpacks to more than 1 GiB cannot be put back. Stop any other server on the database and end a running setup of new devices first, and wait until no device of a setup is still being configured. With SQLite, a backup's **Restore** button opens a dialog. **Check backup** confirms that the stored file is still there and can be opened (its size and record count are shown, its contents are not read); **Stage restore** then runs the server's full checks and keeps a copy, and the live database is not touched. A restore is applied when the server next starts, so restart the server. In Kubernetes the base Deployment stops the old pod before it starts the new one; a Deployment on a rolling update must be scaled to 0 and back to 1, because a restore is never applied under a running server (see the export and import guide). The page shows a staged restore with a **Cancel restore** button, and after the restart the result of the last restore.
-- **Export History** and **Import History**: past operations, with their statistics (Total, Success, Failure). A statistics request that fails shows its error in place of the numbers.
-- **Export details**: status, created time, duration, record count, file size and the first error of the run. **Download** fetches the file with the admin key and saves it under the name the server gives it. An entry that the former GitOps or SMA export made also has **Delete record**, which removes the entry after you confirm; the files that export wrote stay on the server. A link back leads to the history.
-- **Import details**: status, created time, duration, records imported and skipped, and the first error of the run. An import has no download, because the API has no such route.
-- Both detail pages read the history record, so they work after a restart. The record keeps no checksum, warnings or list of changes, so the pages show none.
-- **Formats**: each export choice has a short text that says what the format is for and whether Shelly Manager can put it back. No page lists the formats; the old address `/plugins` leads to Backup Management.
-
-#### Breadcrumb Navigation
-```
-Home > Export & Import > Backup Management
-Home > Export & Import > Export History > Export Details
-Home > Export & Import > Import History > Import Details
-```
-
 ### Responsive Layout
 
 The UI has one layout for every screen size. There is no separate phone design.
 
 - The top bar wraps to more rows when the screen is too narrow for one. Every link, menu and admin key button stays on screen.
 - At 768px and narrower, the menu links sit below the name and the admin key buttons, and an open menu spans the screen, with a small margin at each side.
-- At 768px and narrower, some pages (Backup Management, Metrics) stack their columns.
+- At 768px and narrower, some pages (Backups, Metrics) stack their columns.
 - Pages with wide tables or filter rows can still be wider than a phone screen. Scroll sideways to see the rest.
 
-## Export Management
+## Backups
 
-### Export Operation Workflow
+The **Backups** link in the top bar opens one page (`/export/backup`). The breadcrumb is `Home > Backups`.
+The old addresses `/export/history`, `/export/<id>`, `/import/history`, `/import/<id>`, `/export/gitops` and
+`/plugins` lead to it.
 
-#### 1. Create New Export
+**Make a backup** makes one SQLite file that holds all data, passwords included: download it and keep it as you
+keep a password. **Options** holds the name, the description, the compression and, with SQLite, the **Output
+Directory**. If the backup is not made, the page says why beside the button.
 
-**Navigation**: Export/Import > Export Operations > Create Export
+With PostgreSQL or MySQL the server copies the database into that SQLite file, with all data except the stored
+export files and their entries: the files made earlier on this page are not in it. **Restore** puts the data of
+the file back into the server's own database. The server keeps the file itself and removes it when a newer export
+is stored and it is older than 30 days, or when 50 newer ones are there.
 
-**Workflow Steps**:
-1. **Format Selection**
-   - Visual format picker with descriptions
-   - Format-specific configuration options
-   - Real-time validation of format requirements
+### Restore
 
-2. **Data Selection**
-   - Device filter with multi-select capabilities
-   - Template selection with dependency checking
-   - Date range filters for time-based exports
+With PostgreSQL or MySQL a backup's **Restore** button opens a window that says when the backup was added to the list, how many devices and templates it holds, and how its devices differ from those there now. **Put back** then replaces everything with what the file holds, at once, except the list of backups and exports with their files, and the setup of new devices: on a new installation, approve the agent there again. Putting it back contacts no device; timed searches and the scheduled check then follow what the file holds and the settings of the server. A backup of what was there is kept first, under the name "Before putting back …"; where the database refuses the file's data, nothing is changed and that copy is removed again. Where the server cannot tell whether the backup was put back, the page says so: look at the devices before you try again. The cleanup after a put back keeps the backup that was put back. A file that unpacks to more than 1 GiB cannot be put back. Stop any other server on the database and end a running setup of new devices first, and wait until no device of a setup is still being configured.
 
-3. **Configuration**
-   - Format-specific configuration forms
-   - Output destination selection
-   - Compression and optimization settings
+With SQLite, a backup's **Restore** button opens a dialog. **Check backup** confirms that the stored file is still there and can be opened (its size and record count are shown, its contents are not read); **Stage restore** then runs the server's full checks and keeps a copy, and the live database is not touched. A restore is applied when the server next starts, so restart the server. In Kubernetes the base Deployment stops the old pod before it starts the new one; a Deployment on a rolling update must be scaled to 0 and back to 1, because a restore is never applied under a running server (see the export and import guide). The page shows a staged restore with a **Cancel restore** button, and after the restart the result of the last restore.
 
-4. **Preview**
-   - Export preview with record counts
-   - File size estimation
-   - Validation warnings and errors
+### Put a backup file back
 
-5. **Execution**
-   - Real-time progress tracking
-   - Cancel capability during operation
-   - Automatic download on completion
+A backup is not imported here. **Upload a backup file**, beside **Make a backup**, takes a `.sqlite`,
+`.sqlite.gz` or `.sqlite.zip` file of at most 32 MiB from your computer and adds it to the list of backups, marked
+**Uploaded from a file**. Nothing is restored until you press **Restore** on that entry. The file is checked before
+it is added, and a refused file adds nothing. While an upload runs, a put back waits or says that something is
+still running. A proxy in front of the server must allow a request of 33 MiB.
 
-#### Export Form Components
+### Devices and templates as a file
 
-##### Format Selection Component
-```vue
-<ExportFormatSelector
-  :formats="availableFormats"
-  v-model="selectedFormat"
-  :show-descriptions="true"
-  :allow-custom="false"
-/>
-```
+This part makes and imports the [devices file](devices-file.md).
 
-Features:
-- Visual format cards with icons and descriptions
-- Real-time validation of format availability
-- Context-sensitive help and documentation links
+### Older JSON and YAML exports
 
-##### Device Filter Component
-```vue
-<DeviceFilterForm
-  :devices="devices"
-  v-model="selectedDevices"
-  :show-filters="true"
-  :allow-bulk-select="true"
-/>
-```
-
-Features:
-- Search and filter devices by name, type, status
-- Bulk selection with select all/none options
-- Visual device status indicators
-- Device count and selection summary
-
-##### Export Configuration Component
-```vue
-<ExportConfigForm
-  :format="selectedFormat"
-  :schema="formatSchema"
-  v-model="exportConfig"
-  :show-preview="true"
-/>
-```
-
-Features:
-- Dynamic form generation from backend schemas
-- Real-time validation with error highlighting
-- Context-sensitive help tooltips
-- Advanced options with expand/collapse
-
-#### Export Preview Modal
-
-The export preview provides a comprehensive view of what will be exported:
-
-```typescript
-interface ExportPreview {
-  success: boolean
-  record_count: number
-  estimated_size: number
-  warnings: string[]
-  summary: {
-    devices: number
-    templates: number
-    configurations: number
-  }
-  validation_errors: ValidationError[]
-}
-```
-
-**Preview Features**:
-- **Record Summary**: Detailed breakdown of what will be exported
-- **Size Estimation**: Accurate file size prediction
-- **Validation Results**: Comprehensive validation with error details
-- **Warning System**: Non-blocking warnings with explanations
-- **Export Options**: Final configuration review and modification
-
-### Export History and Monitoring
-
-#### Export History Table
-
-The export history provides comprehensive tracking of all export operations:
-
-**Table Columns**:
-- **Date/Time**: Operation timestamp with timezone
-- **Format**: Export format with icon
-- **Status**: Visual status indicators (success, failed, in-progress)
-- **Records**: Number of records exported
-- **File Size**: Actual file size with compression ratio
-- **Duration**: Operation duration
-- **Actions**: Download, retry, delete options
-
-**Filtering and Search**:
-- **Date Range**: Filter exports by date range
-- **Format Filter**: Filter by export format
-- **Status Filter**: Filter by operation status
-- **Search**: Full-text search across export metadata
-
-#### Export Statistics Dashboard
-
-Visual dashboard showing export analytics:
-
-**Metrics Displayed**:
-- Total exports by format (pie chart)
-- Export success rate over time (line chart)
-- Average export size by format (bar chart)
-- Export frequency heatmap (calendar view)
-- Top exported devices (list view)
-
-## Import Management
-
-### Import Operation Workflow
-
-#### Put a backup file back
-
-A backup is not imported here. On **Backup Management**, **Upload a backup file** takes a
-`.sqlite`, `.sqlite.gz` or `.sqlite.zip` file of at most 32 MiB from your computer and adds it to
-the list of backups, marked **Uploaded from a file**. Nothing is restored until you press
-**Restore** on that entry. The file is checked before it is added, and a refused file adds nothing.
-While an upload runs, a put back waits or says that something is still running. A proxy in front of
-the server must allow a request of 33 MiB.
-
-#### Import history
-
-**Navigation**: Export & Import > Import History
-
-The table lists the time, import ID, plugin, format, success and number of
-imported records, with filters for plugin and success, and totals below.
+The page lists such exports where there are any, to download them; it makes no new ones and deletes none. An
+export that failed shows **Failed** and the reason, without **Download**. Only the newest 50 of each format are
+listed, and the page says so when there are more.
 
 ## Metrics Dashboard
 

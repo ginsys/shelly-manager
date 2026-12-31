@@ -84,42 +84,19 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: 'Drift Trends', category: 'drift' }
   },
 
-  // Export & Import routes
-  // Consolidated: content exports are integrated into Backups & Exports page
+  // Backups
   {
     path: '/export/backup',
     name: 'export-backup',
     component: () => import('../pages/BackupManagementPage.vue'),
-    meta: { title: 'Backup Management', category: 'export' }
+    meta: { title: 'Backups', category: 'export' }
   },
-  // The former GitOps Export page
+  // The addresses of the pages this one replaced.
   { path: '/export/gitops', redirect: '/export/backup' },
-  {
-    path: '/export/history',
-    name: 'export-history',
-    component: () => import('../pages/ExportHistoryPage.vue'),
-    meta: { title: 'Export History', category: 'export' }
-  },
-  {
-    path: '/export/:id',
-    name: 'export-detail',
-    component: () => import('../pages/ExportDetailPage.vue'),
-    meta: { title: 'Export Details', category: 'export', narrow: true }
-  },
-  {
-    path: '/import/history',
-    name: 'import-history',
-    component: () => import('../pages/ImportHistoryPage.vue'),
-    meta: { title: 'Import History', category: 'import' }
-  },
-  {
-    path: '/import/:id',
-    name: 'import-detail',
-    component: () => import('../pages/ImportDetailPage.vue'),
-    meta: { title: 'Import Details', category: 'import', narrow: true }
-  },
-
-  // The former Plugins page
+  { path: '/export/history', redirect: '/export/backup' },
+  { path: '/export/:id', redirect: '/export/backup' },
+  { path: '/import/history', redirect: '/export/backup' },
+  { path: '/import/:id', redirect: '/export/backup' },
   { path: '/plugins', redirect: '/export/backup' },
 
   // Metrics and monitoring

@@ -3,16 +3,14 @@
     :rows="backups"
     :loading="loading"
     :error="error"
-    :cols="8"
+    :cols="6"
     :rowKey="(row: any) => row.backup_id"
   >
     <template #header>
       <th>Name</th>
-      <th>Format</th>
       <th>Devices</th>
       <th>Size</th>
       <th>Status</th>
-      <th>Encrypted</th>
       <th>Created</th>
       <th>Actions</th>
     </template>
@@ -23,9 +21,6 @@
           <div class="backup-description" v-if="row.description">{{ row.description }}</div>
           <div class="backup-id">ID: {{ row.backup_id }}</div>
         </div>
-      </td>
-      <td>
-        <span class="format-badge">{{ row.format.toUpperCase() }}</span>
       </td>
       <td>{{ row.device_count }}</td>
       <td>
@@ -44,11 +39,6 @@
         <div v-if="!row.success && row.error_message" class="error-message">
           {{ row.error_message }}
         </div>
-      </td>
-      <td>
-        <span :class="['encryption-badge', row.encrypted ? 'encrypted' : 'plain']">
-          {{ row.encrypted ? '🔒 Yes' : '🔓 No' }}
-        </span>
       </td>
       <td>
         <div class="time-info">
@@ -152,16 +142,6 @@ function formatDate(dateString: string): string {
   font-family: monospace;
 }
 
-.format-badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  background: #dbeafe;
-  color: #1e40af;
-}
-
 .file-size {
   display: flex;
   flex-direction: column;
@@ -200,24 +180,6 @@ function formatDate(dateString: string): string {
   font-size: 0.75rem;
   color: #dc2626;
   margin-top: 4px;
-}
-
-.encryption-badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 0.75rem;
-  font-weight: 500;
-}
-
-.encryption-badge.encrypted {
-  background: #fef3c7;
-  color: #92400e;
-}
-
-.encryption-badge.plain {
-  background: #f3f4f6;
-  color: #6b7280;
 }
 
 .time-info {

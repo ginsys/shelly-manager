@@ -87,7 +87,7 @@ func TestKubernetesRestoreJob(t *testing.T) {
 		return text, resp.Header
 	}
 
-	// The guides tell the administrator to back up on the Backup Management page, to download the file, and
+	// The guides tell the administrator to back up on the Backups page, to download the file, and
 	// to note its name. The request is the page's, with the directory its form proposes.
 	var made struct {
 		Data struct {

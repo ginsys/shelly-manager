@@ -53,7 +53,7 @@ describe('MainLayout width', () => {
 
   it('marks the pages of one thing and the two forms, and no list', () => {
     expect(routes.filter((route) => route.meta?.narrow).map((route) => route.name)).toEqual([
-      'device-detail', 'template-common-settings', 'template-detail', 'export-detail', 'import-detail',
+      'device-detail', 'template-common-settings', 'template-detail',
       'admin', 'notification-channel-detail', 'provisioning-task-detail',
     ])
   })

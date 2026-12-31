@@ -125,8 +125,8 @@ describe('measureApiCoverage on this repository', () => {
     expect(find(result, 'rotateAdminKey')?.referenced).toBe(true)
   })
 
-  it('counts getBackupResult, named only in its own module and in a test, as unreferenced', () => {
-    expect(find(result, 'getBackupResult')?.referenced).toBe(false)
+  it('counts updateDeviceConfig, named only in its own module and in a test, as unreferenced', () => {
+    expect(find(result, 'updateDeviceConfig')?.referenced).toBe(false)
   })
 
   it('finds every api module (a count of zero is a broken measurement)', () => {
@@ -139,8 +139,6 @@ describe('measureApiCoverage on this repository', () => {
 // changes the measurement and fails the case below until this list says so: reference the function,
 // delete it, or change the list. Names only; the counts are never committed.
 const NO_UI_CALLER = [
-  'downloadExport',
-  'getBackupResult',
   'isDashboardMessage',
   'updateDeviceConfig',
 ]
