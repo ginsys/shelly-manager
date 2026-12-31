@@ -59,7 +59,7 @@
             somebody saved there and did not apply.
           </p>
         </template>
-        <p v-if="answer.agentWarning &&!(quietNoAgent && answer.agentWarning === NO_AGENT)" class="warning">
+        <p v-if="answer.agentWarning && !(quietNoAgent && answer.agentWarning === NO_AGENT)" class="warning">
           {{ answer.agentWarning }}
         </p>
         <p v-if="ask" class="warning">
@@ -149,7 +149,12 @@
                   <router-link v-if="listed(device)" :to="`/devices/${device.deviceId}`" class="secondary-button">
                     Open device
                   </router-link>
-                  <div v-if="device.reservation" class="help-text reservation" data-testid="reservation">
+                  <div
+                    v-if="device.reservation"
+                    class="reservation"
+                    :class="device.dhcpDown ? 'warning' : 'help-text'"
+                    data-testid="reservation"
+                  >
                     {{ device.reservation }}
                   </div>
                 </td>
