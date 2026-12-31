@@ -335,8 +335,8 @@ var knownAddress = regexp.MustCompile(`^((?:[A-Za-z][A-Za-z0-9+.-]*:)?//)?([^\s/
 
 // plainHostURL is a URL with no login: its host is a name without a port, or a name with a dot or an
 // IPv6 address with or without one. An "@" after it stands in the path or the query.
-var plainHostURL = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:)?//(?:[A-Za-z0-9_.-]*|` +
-	`(?:[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]*|` + ipv6Host + `)(?::[0-9]*)?)[/?#]\S*$`)
+var plainHostURL = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:)?//(?:[A-Za-z0-9_.-]+|` +
+	`(?:[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]*|` + ipv6Host + `)(?::[0-9]+)?)[/?#]\S*$`)
 
 // withoutAddressLogin leaves the login in front of an address out of a text. Every text with an "@"
 // that is not a known address is left out whole. Outside "server" a text without "//" stays, unless
