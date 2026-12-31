@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
@@ -257,6 +259,67 @@ func TestDevicesFileImport_WhatAWriteLeaves(t *testing.T) {
 	assert.Empty(t, added.Status)
 	assert.False(t, added.LastSeen.IsZero())
 	assert.Equal(t, "shelly-attic", added.Hostname)
+}
+
+// A MAC address typed in another form names the saved device.
+func TestDevicesFileImport_MACInAnotherForm(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	seedDevicesFile(t, manager)
+
+	report := importFile(t, engine, []byte("format: shelly-manager-devices\nversion: 1\ndevices:\n"+
+		"  - mac: 'aa:bb:cc:00:00:02'\n    name: Hallway\n    address: 192.0.2.22\n"), DevicesImportChoice{})
+
+	assert.Empty(t, report.NewDevices)
+	require.Len(t, report.Different, 1)
+	assert.Equal(t, "AABBCC000002", report.Different[0].Key)
+}
+
+// An import that fails at its last step leaves what was there.
+func TestDevicesFileImport_FailedRecomputeWritesNothing(t *testing.T) {
+	source, sourceDB := devicesFileEngine(t)
+	seedDevicesFile(t, sourceDB)
+	content := fileContent(t, source, true, "yaml")
+	target, manager := devicesFileEngine(t)
+	require.NoError(t, manager.GetDB().Callback().Update().Before("gorm:update").Register("test:no_desired_config",
+		func(db *gorm.DB) {
+			if values, ok := db.Statement.Dest.(map[string]any); ok {
+				if _, desired := values["desired_config"]; desired {
+					_ = db.AddError(errors.New("no desired configuration today"))
+				}
+			}
+		}))
+
+	_, err := target.ImportDevicesFile(context.Background(), content, DevicesImportChoice{}, false)
+
+	require.ErrorContains(t, err, "recompute device")
+	for _, table := range []any{&database.Device{}, &configuration.ConfigTemplate{}} {
+		var count int64
+		require.NoError(t, manager.GetDB().Model(table).Count(&count).Error)
+		assert.Zero(t, count, "%T", table)
+	}
+}
+
+// A template that is saved under the same name while the import runs is named, not written over.
+func TestDevicesFileImport_TemplateSavedMeanwhile(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	saved := false
+	require.NoError(t, manager.GetDB().Callback().Create().Before("gorm:create").Register("test:same_name",
+		func(db *gorm.DB) {
+			if db.Statement.Table != "config_templates" || saved {
+				return
+			}
+			saved = true
+			require.NoError(t, db.Session(&gorm.Session{NewDB: true}).Create(&configuration.ConfigTemplate{
+				Name: "Plugs", Scope: "global", Config: json.RawMessage(`{}`),
+			}).Error)
+		}))
+
+	_, err := engine.ImportDevicesFile(context.Background(), []byte("format: shelly-manager-devices\nversion: 1\n"+
+		"templates:\n  - name: Plugs\n    scope: global\n    settings: {mqtt: {keep_alive: 60}}\n"),
+		DevicesImportChoice{}, false)
+
+	require.ErrorIs(t, err, ErrDevicesFileMistake)
+	assert.Contains(t, err.Error(), "template Plugs")
 }
 
 // A file with a mistake changes nothing, and the message says where the mistake is, without a value.

@@ -370,7 +370,8 @@ func (i *devicesImport) importDevices(devices []FileDevice) error {
 // savedDevice is the device saved here that the file names, by its MAC address or without one by
 // its address. It is read under a row lock.
 func (i *devicesImport) savedDevice(incoming FileDevice) (*database.Device, error) {
-	locked := i.tx.Clauses(clause.Locking{Strength: "UPDATE"})
+	// A session, because the lookup by MAC asks twice and must not keep its first condition.
+	locked := i.tx.Clauses(clause.Locking{Strength: "UPDATE"}).Session(&gorm.Session{})
 	var device database.Device
 	var err error
 	if incoming.MAC != "" {
