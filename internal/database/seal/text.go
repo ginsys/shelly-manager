@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -152,8 +153,15 @@ func holdsLogin(s string) bool {
 		s = rest
 	}
 	at := strings.LastIndex(s, "@")
-	return at > 0 && strings.Contains(s[:at], ":")
+	if at <= 0 || !strings.Contains(s[:at], ":") {
+		return false
+	}
+	// In "host:8443/users/a@example.com" the @ is in the path: what is before it is a host and a port.
+	end := strings.IndexAny(s, "/?#")
+	return end < 0 || !hostAndPort.MatchString(s[:end])
 }
+
+var hostAndPort = regexp.MustCompile(`^[^:@]+:[0-9]+$`)
 
 // pathsOf says of the object of a difference whether a path of it names a secret, or the broker
 // address. A name given twice counts each time.

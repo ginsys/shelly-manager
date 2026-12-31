@@ -13,11 +13,14 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm/schema"
+
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 )
 
 // A sealed column is opened by the serializer of the struct field that reads it. This test reads the
@@ -56,7 +59,7 @@ const (
 )
 
 // readsAround names the places in file, whose path is name, that go around the serializer of a column.
-func readsAround(name string, file *ast.File, columns map[string]bool) []string {
+func readsAround(name string, file *ast.File, columns map[string]string) []string {
 	var found []string
 	naming := schema.NamingStrategy{}
 	add := func(owner, what string) { found = append(found, name+": "+owner+what) }
@@ -77,7 +80,7 @@ func readsAround(name string, file *ast.File, columns map[string]bool) []string 
 			case *ast.StructType:
 				for _, field := range n.Fields.List {
 					switch types.ExprString(field.Type) {
-					case "string", "*string", "[]byte", "json.RawMessage":
+					case "string", "*string", "[]byte", "[]uint8", "json.RawMessage", "sql.RawBytes", "sql.NullString", "*sql.NullString":
 					default:
 						continue
 					}
@@ -95,7 +98,7 @@ func readsAround(name string, file *ast.File, columns map[string]bool) []string 
 						if column == "" {
 							column = naming.ColumnName("", ident.Name)
 						}
-						if ident.IsExported() && columns[column] {
+						if ident.IsExported() && columns[column] != "" {
 							add(owner, "."+ident.Name)
 						}
 					}
@@ -110,10 +113,9 @@ func readsAround(name string, file *ast.File, columns map[string]bool) []string 
 					add(owner, " calls "+called.Sel.Name)
 				case "Pluck":
 					if literal, ok := n.Args[0].(*ast.BasicLit); ok {
-						// gorm takes "DesiredConfig" and "devices.desired_config" too.
+						// gorm takes the name of the field and "devices.desired_config" too.
 						written, _ := strconv.Unquote(literal.Value)
-						column := naming.ColumnName("", written[strings.LastIndex(written, ".")+1:])
-						if columns[column] {
+						if column := columns[written[strings.LastIndex(written, ".")+1:]]; column != "" {
 							add(owner, " plucks "+column)
 						}
 					}
@@ -125,13 +127,19 @@ func readsAround(name string, file *ast.File, columns map[string]bool) []string 
 	return found
 }
 
-func sealedColumnNames(t *testing.T) map[string]bool {
+// sealedColumnNames are the names gorm takes for a sealed column, the column's and its field's, each
+// with the column.
+func sealedColumnNames(t *testing.T) map[string]string {
 	t.Helper()
-	sealed, _ := columnsOf(t, baseModels())
-	names := map[string]bool{}
-	for name := range sealed {
-		_, column, _ := strings.Cut(name, ".")
-		names[column] = true
+	names := map[string]string{}
+	for _, model := range baseModels() {
+		parsed, err := schema.Parse(model, &sync.Map{}, schema.NamingStrategy{})
+		require.NoError(t, err)
+		for _, field := range parsed.Fields {
+			if field.DBName != "" && seal.Sealed(field) {
+				names[field.DBName], names[field.Name] = field.DBName, field.DBName
+			}
+		}
 	}
 	return names
 }
@@ -192,6 +200,8 @@ type view struct {
 	Overrides     string ` + "`gorm:\"-\"`" + `
 	Name          string
 	Config        string ` + "`gorm:\"serializer:emptyasnull\"`" + `
+	Choice        sql.NullString
+	Changes       []uint8
 }
 func read(db DB) {
 	var stored []string
@@ -199,6 +209,7 @@ func read(db DB) {
 	db.Model(&view{}).Pluck("DesiredConfig", &stored)
 	db.Model(&view{}).Pluck("devices.settings", &stored)
 	db.Model(&view{}).Pluck("name", &stored)
+	db.Model(&view{}).Pluck("Chosen", &stored)
 	db.Assign(view{}).FirstOrCreate(&view{})
 	var row struct{ NewDesired *string }
 	db.Scan(&row)
@@ -208,7 +219,8 @@ func read(db DB) {
 	found := readsAround("made.go", file, sealedColumnNames(t))
 	assert.ElementsMatch(t, []string{
 		"made.go: view.DesiredConfig", "made.go: view.Held", "made.go: view.Config", "made.go: read plucks overrides",
-		"made.go: read plucks desired_config", "made.go: read plucks settings",
+		"made.go: read plucks desired_config", "made.go: read plucks settings", "made.go: read plucks choice",
+		"made.go: view.Choice", "made.go: view.Changes",
 		"made.go: read calls FirstOrCreate", "made.go: read.NewDesired",
 	}, found)
 

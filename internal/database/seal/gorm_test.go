@@ -205,6 +205,15 @@ func TestUse_AContextCarriesNoKey(t *testing.T) {
 		"create": func() *gorm.DB { row := secretOf(1); return keyed.Create(&row) },
 		"update": func() *gorm.DB { return keyed.Model(&secretRow{ID: 1}).Updates(secretOf(0)) },
 		"query":  func() *gorm.DB { return keyed.Find(&[]secretRow{}) },
+		// The caller of a row read scans after the callbacks, so its key stays, and encrypts nothing.
+		"scan": func() *gorm.DB { return keyed.Raw("SELECT * FROM secret_rows").Scan(&[]secretRow{}) },
+		"rows": func() *gorm.DB {
+			read := keyed.Model(&secretRow{}).Where("id > ?", 0)
+			rows, err := read.Rows()
+			require.NoError(t, err)
+			require.NoError(t, rows.Close())
+			return read
+		},
 	} {
 		statement := done()
 		require.NoError(t, statement.Error, name)
@@ -234,10 +243,23 @@ func TestUse_TheRulesAreThoseOfTheWrittenTable(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&channel{}))
 	require.NoError(t, Use(db, testKey(t, 1)))
 	require.NoError(t, db.Create(&channel{ID: 1}).Error)
-	require.NoError(t, db.Model(&channel{ID: 1}).Updates(view{Config: `{"url":"https://h.example/` + word + `"}`}).Error)
-	var stored string
-	require.NoError(t, db.Raw("SELECT config FROM notification_channels").Row().Scan(&stored))
-	assert.NotContains(t, stored, word)
+	for name, write := range map[string]func(config view) *gorm.DB{
+		"a model": func(config view) *gorm.DB { return db.Model(&channel{ID: 1}).Updates(config) },
+		// gorm keeps the alias as the name of the statement's table.
+		"an alias": func(config view) *gorm.DB {
+			return db.Table("notification_channels AS nc").Where("id = ?", 1).Updates(config)
+		},
+		"a named schema": func(config view) *gorm.DB {
+			return db.Table("main.notification_channels").Where("id = ?", 1).Updates(config)
+		},
+	} {
+		require.NoError(t, db.Exec("UPDATE notification_channels SET config = ''").Error)
+		require.NoError(t, write(view{Config: `{"url":"https://h.example/` + word + `"}`}).Error, name)
+		var stored string
+		require.NoError(t, db.Raw("SELECT config FROM notification_channels").Row().Scan(&stored))
+		assert.Contains(t, stored, "enc:v1:", name)
+		assert.NotContains(t, stored, word, name)
+	}
 }
 
 func TestUse_NeedsAKey(t *testing.T) {
