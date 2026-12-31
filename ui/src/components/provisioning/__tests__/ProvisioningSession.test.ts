@@ -98,10 +98,11 @@ describe('before a session', () => {
     expect(w.text()).toContain("also a neighbour's")
     expect(w.text()).not.toContain('login')
 
-    await w.find('form').trigger('submit')
-    expect(startSession).toHaveBeenCalledWith(7, false)
-    // The one input is the choice to be asked, which is off.
+    // Without a router the one input is the choice to be asked, which is off.
     expect(w.findAll('input').map((i) => (i.element as HTMLInputElement).type)).toEqual(['checkbox'])
+
+    await w.find('form').trigger('submit')
+    expect(startSession).toHaveBeenCalledWith(7, false, false)
   })
 
   it('starts a session that asks, and then warns about a press and not about neighbours', async () => {
@@ -113,7 +114,7 @@ describe('before a session', () => {
     expect(w.text()).not.toContain("also a neighbour's")
 
     await w.find('form').trigger('submit')
-    expect(startSession).toHaveBeenCalledWith(7, true)
+    expect(startSession).toHaveBeenCalledWith(7, true, false)
   })
 
   it('says when the login of a template is sent', async () => {
@@ -407,6 +408,64 @@ describe('a configured device whose model lacks a setting', () => {
     })
 
     expect(w.findAll('tbody tr')[0].findAll('td')[3].text()).toBe('Configured: not on this model: LED Indicator')
+  })
+})
+
+// ginsys/shelly-manager#1131
+describe('a session that reserves addresses', () => {
+  const LABEL = 'Reserve an address for each device'
+  const DROPPED =
+    'This session reserves no addresses: an older server started it. Stop it and start again when the update is over.'
+  const box = (w: VueWrapper) => w.findAll('label.check').find((l) => l.text() === LABEL)
+  const startWith = async (answer: SessionAnswer, tick: boolean) => {
+    vi.mocked(startSession).mockResolvedValue(answer)
+    const w = await show({ session: null, canReserve: true })
+    if (tick) await box(w)!.find('input').setValue(true)
+    vi.mocked(getSession).mockResolvedValue(answer)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    return w
+  }
+
+  it('offers the choice only where the server has a router, off at first', async () => {
+    const without = await show()
+    expect(box(without)).toBeUndefined()
+    without.unmount()
+
+    const w = await show({ session: null, canReserve: true })
+    expect((box(w)!.find('input').element as HTMLInputElement).checked).toBe(false)
+    expect(w.text()).toContain(
+      'For each new device the DHCP service of the router restarts for a moment, which also puts into effect ' +
+        'what somebody saved there and did not apply.',
+    )
+  })
+
+  it.each([true, false])('starts as chosen: %s', async (tick) => {
+    const w = await startWith({ session: session({ reserve: tick }) }, tick)
+    expect(startSession).toHaveBeenCalledWith(7, false, tick)
+    expect(w.text().includes('Reserves an address for each device.')).toBe(tick)
+    expect(w.text()).not.toContain(DROPPED)
+  })
+
+  // An older server drops the field in silence.
+  it.each([undefined, false])('says that a started session reserves nothing, answered %s', async (reserve) => {
+    const w = await startWith({ session: session({ reserve }) }, true)
+    expect(w.text()).toContain(DROPPED)
+
+    vi.mocked(getSession).mockResolvedValue({ session: session({ id: 2 }) })
+    await pass(10_000)
+    expect(w.text()).not.toContain(DROPPED)
+  })
+
+  it('says on each row how the reservation ended', async () => {
+    const w = await show({
+      session: session({
+        running: false,
+        devices: [{ ...device(1, 'configured'), reservation: 'Reserved address: 192.0.2.50.' }, device(2, 'failed')],
+      }),
+    })
+    const lines = w.findAll('tbody tr').map((row) => row.find('[data-testid="reservation"]'))
+    expect(lines.map((line) => line.exists() && line.text())).toEqual(['Reserved address: 192.0.2.50.', false])
   })
 })
 

@@ -151,7 +151,8 @@ template for all models that fits every device, with a Wi-Fi name and password; 
 [base template](ui-guide.md#a-base-template-for-every-new-device) and the page chooses it for you.
 
 1. On the web page, open **New devices**. Under **Set up new devices**, check the template and its Wi-Fi name.
-2. To decide for each device, tick **Ask before each device**. Press **Start session**.
+2. To decide for each device, tick **Ask before each device**. Where the server has a [router](router.md), you can
+   tick **Reserve an address for each device**. Press **Start session**.
 3. Power a new device near the machine. Its own network has a name that starts with `shelly`, such as
    `shelly1-AABBCC`. The list on the page shows what happens to it.
 4. Press **Stop session** when you are done. A session also ends after 30 minutes with nothing to set up.
@@ -171,6 +172,10 @@ template; and a login that has no name, here or in the template, is `admin`. The
 become the device's own settings, so a later send of a template does not put the template's values back. A typed
 password is not shown again. Where the setup fails or the device is not seen, what you typed is removed and the row says so: **Try again**
 then uses the template as it is, and **Look again** sends nothing.
+
+**A session that reserves addresses** saves a reservation on the router for each new device before the device gets
+your Wi-Fi, and restarts the DHCP service of the router for a moment each time. Each row says how it ended; see
+[what it does on the router](router.md#reserving-for-each-new-device-of-a-session).
 
 The agent looks for new devices when it has nothing else to do, about every 15 seconds. It writes to no device
 that is already in your device list; **Set up again** overrides that for one device. A device that reads

@@ -1,8 +1,8 @@
 # The router
 
 The server reads the DHCP address reservations of an OPNsense router (Kea, IPv4). On request it also saves the
-reservation of one device and puts the router's saved settings into effect. It deletes nothing on the router. Set
-the router up, then press **Test** under Admin, on the Router card.
+reservation of one device, or of each new device of a session, and puts the router's saved settings into effect. It
+deletes nothing on the router. Set the router up, then press **Test** under Admin, on the Router card.
 
 Optional, and only for OPNsense: everything else works without a router.
 
@@ -104,6 +104,29 @@ router saved or applied something, the dialog says so and sends nothing more: wa
 dialog again, and only then send it a second time. After a save the dialog does not show the change as in effect until
 an apply succeeds. Where it is not known how an apply ended, **In effect** says **Not known** until an apply succeeds.
 After a reload of the web page, the dialog only says what the router says.
+
+## Reserving for each new device of a session
+
+A [session that sets up new devices](wifi-agent.md#6-set-up-new-devices-in-the-web-page) can reserve an address for
+each one: tick **Reserve an address for each device** before you press **Start session**. The box is there where the
+server has a router, and is off at first.
+
+The server saves the reservation and puts it into effect after the agent has read the device's hardware address and
+before the agent writes to the device, so the device asks for its address when the reservation is there. For each new
+device this **restarts the DHCP service of the router** for a moment, and also applies what somebody saved on the
+router and did not apply yet.
+
+- The address is chosen as for **Reserve an address**, from the set range. The host name is the one the device
+  reports; where it reports none, the reservation has none.
+- A device that has a reservation in the set network keeps it. Nothing on the router is changed or deleted, also not
+  when the setup of the device fails.
+- Where the router does not answer or refuses, the device is set up all the same, and its row says why no address was
+  reserved. With a slow router and reports of the agent that get lost, the setup can fail before anything is written
+  to the device; the server finishes its work on the router, and **Set up again** finds the reservation.
+
+Each row of the session says how its reservation ended. Where it says **DHCP can be down for the whole network**,
+start Kea on the router (**Services**, **Kea DHCP**). Where it says that something is not known, do what the row
+says before you reserve again.
 
 ## What could be reserved
 
