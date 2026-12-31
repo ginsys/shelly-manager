@@ -11,7 +11,7 @@
           <td :colspan="cols">Loading…</td>
         </tr>
         <tr v-else-if="error">
-          <td :colspan="cols" class="error">{{ error }}</td>
+          <td :colspan="cols" class="error" data-testid="error-state">{{ error }}</td>
         </tr>
         <tr v-else-if="rows.length === 0">
           <td :colspan="cols">{{ empty ?? 'No data' }}</td>
