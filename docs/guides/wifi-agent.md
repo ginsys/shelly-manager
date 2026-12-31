@@ -173,8 +173,8 @@ become the device's own settings, so a later send of a template does not put the
 password is not shown again. Where the setup fails or the device is not seen, what you typed is removed and the row says so: **Try again**
 then uses the template as it is, and **Look again** sends nothing.
 
-**A session that reserves addresses** saves a reservation on the router for each new device before the device gets
-your Wi-Fi, and restarts the DHCP service of the router for a moment each time. Each row says how it ended; see
+**A session that reserves addresses** saves a reservation on the router for each new device, as a rule before the
+device gets your Wi-Fi, and restarts the DHCP service of the router for a moment each time. Each row says how it ended; see
 [what it does on the router](router.md#reserving-for-each-new-device-of-a-session).
 
 The agent looks for new devices when it has nothing else to do, about every 15 seconds. It writes to no device

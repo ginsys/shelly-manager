@@ -52,7 +52,8 @@
           <template v-if="ask">Each new device waits until you press Set up or Skip.</template>
           The session ends after 30 minutes with no press, no new device and no finished setup.
         </p>
-        <template v-if="answer.canReserve">
+        <!-- A ticked box stays: an older server's answer, during an update, names no router. -->
+        <template v-if="answer.canReserve || reserve">
           <label class="check"><input v-model="reserve" type="checkbox" /> Reserve an address for each device</label>
           <p class="help-text">
             For each new device the DHCP service of the router restarts for a moment, which also puts into effect what
@@ -399,7 +400,7 @@ const older = (cannot: string) => (e: unknown) => {
 const start = () =>
   press('Start session', async () => {
     const asked = ask.value
-    const reserving = reserve.value && !!answer.value?.canReserve
+    const reserving = reserve.value
     const sent = startSession(templateId.value!, asked, reserving)
     const next = await (asked ? sent.catch(older('ask before each device')) : sent)
     notReserving.value = reserving && next.session && !next.session.reserve ? next.session.id : null
