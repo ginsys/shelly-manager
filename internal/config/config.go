@@ -13,6 +13,8 @@ import (
 	"unicode"
 
 	"github.com/spf13/viper"
+
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 )
 
 // ServerConfig is the server section: where it listens and whether it speaks HTTPS.
@@ -144,6 +146,10 @@ type Config struct {
 		ManagedDeployment bool `mapstructure:"managed_deployment"`
 		// MetricsAPIKey opens /api/v1/metrics/prometheus and nothing else.
 		MetricsAPIKey string `mapstructure:"metrics_api_key"`
+		// EncryptionKey is the key of the secrets in the database, 32 bytes in base64. EncryptionKeyOld is
+		// the key it replaces, or "lost:<id>". See ValidateEncryptionKeys.
+		EncryptionKey    string `mapstructure:"encryption_key"`
+		EncryptionKeyOld string `mapstructure:"encryption_key_old"`
 		// Test mode to bypass security validations (for E2E testing)
 		ValidationTestMode bool `mapstructure:"validation_test_mode"`
 	} `mapstructure:"security"`
@@ -169,6 +175,9 @@ type Config struct {
 	// Where each value came from, and the settings file that was read: see origin.go.
 	origins map[string]Origin
 	file    string
+
+	// encryptionKey is Security.EncryptionKey read, set by ValidateEncryptionKeys.
+	encryptionKey *seal.Key
 }
 
 // errNotValid is all a config that does not load may show. Nothing in it comes from the file, the environment or the
@@ -482,6 +491,8 @@ func setDefaults() {
 	viper.SetDefault("security.cors.max_age", 86400)
 	// Admin API key disabled by default (empty)
 	viper.SetDefault("security.admin_api_key", "")
+	viper.SetDefault("security.encryption_key", "")
+	viper.SetDefault("security.encryption_key_old", "")
 	viper.SetDefault("security.agent_api_key", "")
 	viper.SetDefault("security.managed_deployment", false)
 	viper.SetDefault("security.metrics_api_key", "")

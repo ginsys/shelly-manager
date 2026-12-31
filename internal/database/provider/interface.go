@@ -9,6 +9,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
@@ -71,6 +72,8 @@ type DatabaseConfig struct {
 	// ServerStep is the highest upgrade step this program knows. A PostgreSQL or MySQL connection
 	// carries it in its tag and is refused where the database needs a newer server. 0: neither.
 	ServerStep int `mapstructure:"-"`
+	// Key is the encryption key that is set, or nil. It prints as its id only.
+	Key *seal.Key `mapstructure:"-" json:"-"`
 }
 
 // String prints the configuration for a log or a %v, so a %v or %+v of the

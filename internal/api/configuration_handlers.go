@@ -41,7 +41,8 @@ var settingGroups = []struct {
 		"security.use_proxy_headers", "security.trusted_proxies", "security.cors.allowed_origins",
 		"security.cors.allowed_methods", "security.cors.allowed_headers", "security.cors.max_age",
 		"security.validation_test_mode"},
-		[]string{"security.admin_api_key", "security.agent_api_key", "security.metrics_api_key"}},
+		[]string{"security.admin_api_key", "security.agent_api_key", "security.metrics_api_key",
+			"security.encryption_key", "security.encryption_key_old"}},
 	{"Files", []string{"export.output_directory", "sync.import_base_dir", "sync.export_base_dir"}, nil},
 }
 

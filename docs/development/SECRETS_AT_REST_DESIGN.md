@@ -1,7 +1,7 @@
 # Passwords, keys and tokens encrypted in the database
 
-Status: design for ginsys/shelly-manager#1220. Build steps 1, 2 and 3a are built; no database is encrypted,
-because nothing gives one a key. That issue carries the rest.
+Status: design for ginsys/shelly-manager#1220. Build steps 1, 2, 3a and 3b are built; no database is encrypted,
+because no upgrade step makes the table `encryption_key`. That issue carries the rest.
 
 The database encrypts the values that the API already hides, and a few more places where a password can sit, one
 value at a time, with one key that is not in the database. Records, settings and templates stay readable without
@@ -20,8 +20,8 @@ rule the admin key follows.
 ## What a person meets
 
 `<id>` is the first 8 characters of a fingerprint of a key. It is safe to show. The key is the setting
-`security.encryption_key`. `..._ENCRYPTION_KEY`, with `_FILE` and `_OLD`, stands for its environment names,
-written short here because the server reads none of them yet.
+`security.encryption_key`. `..._ENCRYPTION_KEY`, with `_FILE` and `_OLD`, stands for its environment names
+(`SHELLY_SECURITY_ENCRYPTION_KEY`), written short here.
 
 | Case | What happens |
 |---|---|
@@ -29,6 +29,8 @@ written short here because the server reads none of them yet.
 | Upgrade with a key | All servers are stopped and upgraded. The first start encrypts what is stored. Log: `Stored passwords are now encrypted with key <id>. Keep a copy of that key: without it the passwords cannot be read.` |
 | No key | A managed installation does not start: `No encryption key. Set ..._ENCRYPTION_KEY or ..._ENCRYPTION_KEY_FILE to a new key (openssl rand -base64 32) and keep a copy of it outside this server.` Another installation starts; the log and the Dashboard say `Passwords are stored readable: no encryption key is set.` An encrypted database never starts without its key. |
 | Wrong key | No start, nothing changed: `This database was encrypted with key <id1>, and the key that is set is <id2>. Nothing was changed. Set the right key. To replace the key, also give the old one in ..._ENCRYPTION_KEY_OLD. If the old key is lost, set ..._ENCRYPTION_KEY_OLD=lost:<id1>: the stored passwords are then removed.` |
+| Encrypted database, no key | No start, nothing changed: `No encryption key. This database was encrypted with key <id1>. Set ..._ENCRYPTION_KEY or ..._ENCRYPTION_KEY_FILE to that key. If it is lost, set a new key: the server then says how to go on.` |
+| A value that is no key | No start: `security.encryption_key is not 32 random bytes in base64: make one with openssl rand -base64 32`. The same for `_OLD`, which also takes `lost:<id>`. The value is never quoted. |
 | Replaced key | Stop all servers, set the new key and `..._OLD` (or `..._OLD_FILE`), start one. Log: `Passwords encrypted again with key <id2>. Remove ..._ENCRYPTION_KEY_OLD.` Backups from before still ask for the old key. |
 | Lost key | Set a new key and `..._OLD=lost:<id1>`. The server removes what it cannot open, marks each place, says `The passwords stored with key <id1> are removed. Remove ..._ENCRYPTION_KEY_OLD and start again.` and stops, so that the setting cannot stay behind. Devices, settings and templates are there. Hidden action addresses and texts with an `@` are gone too, stored export files made with that key cannot be opened, and unfinished set-up tasks are failed. |
 | After a loss | The Dashboard card **Passwords to enter again** lists each place (`Device Kitchen plug: login password`, `Template Plug default: Wi-Fi password`, `Channel Ops: address`) until a new value is saved. Anything that would send a lost password is refused: `This password was lost with the old key. Type it again.` |
@@ -79,8 +81,9 @@ small installation is not measured yet.
   included, and asks again. Where the server says whether a password is saved, a lost one is none; the devices
   file writes `[REDACTED]` for it.
 - **Right key.** A new one-row table `encryption_key` holds the `<id>`, an encrypted fixed word and a "cleanup
-  owed" mark. A server start opens the word before it writes anything. Opening a backup file does not check the
-  live key: the restore reads the backup's own row.
+  owed" mark. A server start opens the word before it writes anything; where the id is right and the word does not
+  open, it does not start: `The encryption key row of this database is damaged. Nothing was changed.` Opening a
+  backup file does not check the live key: the restore reads the backup's own row.
 - **One pass, four uses:** first encryption, key replacement, lost key, restore. It reads the raw column text in
   one transaction, from one key (or none) to another, all or nothing. It also runs the cleanup of old delivery
   errors that quote an address, and fails if that cleanup fails.
@@ -96,8 +99,12 @@ small installation is not measured yet.
   key, a server that cannot take that lock does not start, and says which file; without a key it warns, except
   where a restore holds the lock, where it does not start, as today.
 - **A server that was away.** With each renewal of its list entry (every 5 seconds) a server reads the key row.
-  If its key does not match, it stops with the wrong-key text. No renewal and no answer changes nothing, as
-  today. What is left: a server that was paused for over a minute and wakes after a key change can write,
+  If its key does not match, it stops with the wrong-key text. It also stops where the row it started with is
+  gone (`The encryption key row of this database is gone. This server stops.`), and where a row comes while it
+  runs (with the right key: `This database was encrypted while this server ran: start it again.`). From then on
+  it writes nothing to the database, takes itself off the list, finishes as at a stop signal and ends with a
+  failure status. A send that was under way is not recorded as sent, as after a killed server. No renewal and no
+  answer changes nothing, as today. What is left: a server that was paused for over a minute and wakes after a key change can write,
   readable or with the old key, until a renewal of its list entry gets an answer, normally within 5 seconds. That
   is one more reason to stop every server first.
 - **Database comparisons.** With a new random nonce at each write, SQL cannot compare a stored text. Recompute,
