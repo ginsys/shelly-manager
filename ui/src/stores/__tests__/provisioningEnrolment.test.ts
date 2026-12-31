@@ -6,14 +6,13 @@ vi.mock('@/api/provisioning', async (importOriginal) => {
   return {
     ...actual,
     getAgents: vi.fn(),
-    getAgentStatus: vi.fn(),
     approveAgent: vi.fn(),
     rejectAgent: vi.fn(),
     preapproveFingerprint: vi.fn(),
   }
 })
 
-import { getAgents, getAgentStatus, approveAgent, rejectAgent, preapproveFingerprint } from '@/api/provisioning'
+import { getAgents, approveAgent, rejectAgent, preapproveFingerprint } from '@/api/provisioning'
 import { useProvisioningStore } from '../provisioning'
 
 const FP = '0123-4567-89ab-cdef-0123-4567-89ab-cdef'
@@ -28,7 +27,7 @@ describe('provisioning store: enrolment', () => {
     vi.clearAllMocks()
   })
 
-  it('counts only working agents, and lists pending and not enrolled rows separately', () => {
+  it('lists only the pending rows as waiting', () => {
     const store = useProvisioningStore()
     store.agents = [
       agent({ id: '1', enrolmentState: 'approved', fingerprint: FP }),
@@ -37,20 +36,7 @@ describe('provisioning store: enrolment', () => {
       agent({ id: '4', enrolmentState: 'preapproved', status: 'preapproved' }),
       agent({ id: '5', enrolmentState: 'rejected', status: 'offline' }),
     ]
-    expect(store.workingAgents.map((a) => a.id)).toEqual(['1', '2'])
-    expect(store.onlineAgents.map((a) => a.id)).toEqual(['1'])
-    expect(store.busyAgents.map((a) => a.id)).toEqual(['2'])
-    expect(store.offlineAgents).toEqual([]) // the stale rejected row is not an offline agent
     expect(store.pendingAgents.map((a) => a.id)).toEqual(['3'])
-    expect(store.notEnrolledAgents.map((a) => a.id)).toEqual(['3', '4', '5'])
-  })
-
-  it('Refresh Status keeps the row\'s state and fingerprint', async () => {
-    const store = useProvisioningStore()
-    store.agents = [agent({ id: 'k', enrolmentState: 'approved', fingerprint: FP, status: 'busy' })]
-    vi.mocked(getAgentStatus).mockResolvedValue(agent({ id: 'k', enrolmentState: 'approved', fingerprint: FP, status: 'online' }))
-    await store.refreshAgentStatus('k')
-    expect(store.agents[0]).toMatchObject({ status: 'online', enrolmentState: 'approved', fingerprint: FP })
   })
 
   it('each act calls the API, then loads the list again', async () => {
@@ -84,19 +70,6 @@ describe('provisioning store: enrolment', () => {
     await refresh
     expect(store.agents[0].enrolmentState).toBe('approved')
     expect(store.agentsLoading).toBe(false)
-  })
-
-  it('an older Refresh Status that lands after the reload of an act does not replace the row', async () => {
-    const store = useProvisioningStore()
-    store.agents = [agent({ id: 'k', enrolmentState: 'pending', status: 'pending', fingerprint: FP })]
-    const older = deferred<any>()
-    vi.mocked(getAgentStatus).mockReturnValueOnce(older.promise)
-    const status = store.refreshAgentStatus('k')
-    vi.mocked(getAgents).mockResolvedValueOnce([agent({ id: 'k', enrolmentState: 'approved', fingerprint: FP })])
-    await store.approveAgent('k')
-    older.resolve(agent({ id: 'k', enrolmentState: 'pending', status: 'pending', fingerprint: FP }))
-    await status
-    expect(store.agents[0].enrolmentState).toBe('approved')
   })
 
   it('a refused act rethrows, loads nothing and leaves agentsError and the list alone', async () => {

@@ -12,7 +12,7 @@
         Session running since {{ time(running.startedAt) }}. Template: {{ running.templateName }}. Wi-Fi:
         {{ running.wifiName }}.<template v-if="running.asks"> Asks before each device.</template>
       </p>
-      <p v-for="warning in running.warnings" :key="warning" class="warning">{{ warning }}</p>
+      <p v-for="warning in runningWarnings" :key="warning" class="warning">{{ warning }}</p>
       <p>Power a new device on near the agent.</p>
       <button type="button" class="secondary-button" :disabled="busy" data-testid="session-stop" @click="stop">
         Stop session
@@ -47,7 +47,7 @@
           <template v-if="ask">Each new device waits until you press Set up or Skip.</template>
           The session ends after 30 minutes with no press, no new device and no finished setup.
         </p>
-        <p v-if="answer.agentWarning" class="warning">{{ answer.agentWarning }}</p>
+        <p v-if="answer.agentWarning && !quietNoAgent" class="warning">{{ answer.agentWarning }}</p>
         <p v-if="ask" class="warning">
           A device gets your Wi-Fi password only when you press Set up. A network name can be imitated: set up only a
           device you just powered on.
@@ -193,12 +193,19 @@ import {
 import type { Device } from '@/api/types'
 import DevicesSetUp from './DevicesSetUp.vue'
 import { listTemplates, type ConfigTemplate } from '@/api/templates'
-import { errorEnvelopeDetails, errorEnvelopeMessage } from '@/api/errorBody'
+import { errorEnvelopeDetails, errorEnvelopeMessage, retryAfter } from '@/api/errorBody'
 import { useLateFailure } from '@/composables/useNotice'
 
 // How long until the next read, with and without a running session.
 const RUNNING_MS = 10_000
 const IDLE_MS = 60_000
+
+// The page says that no Wi-Fi agent is online, so the session does not say it a second time.
+const props = defineProps<{ quietNoAgent?: boolean }>()
+// Every answer of the session, for the page around it.
+const emit = defineEmits<{ read: [answer: SessionAnswer] }>()
+// Written by agentWarning in internal/api/session_handlers.go.
+const NO_AGENT = 'No approved agent is online.'
 
 const reportLate = useLateFailure()
 
@@ -215,6 +222,10 @@ const actionError = ref('')
 const shown = computed(() => answer.value?.session ?? null)
 const running = computed(() => (shown.value?.running ? shown.value : null))
 const chosen = computed(() => templates.value?.find((t) => t.id === templateId.value))
+const runningWarnings = computed(() =>
+  (running.value?.warnings ?? []).filter((w) => !(props.quietNoAgent && w === NO_AGENT)),
+)
+watch(answer, (next) => next && emit('read', next))
 
 // What is typed for one device, by row. It is dropped as soon as the row has no Set up any more.
 const choices = ref<Record<number, { typed: SessionChoice; refusal: string }>>({})
@@ -306,7 +317,7 @@ async function read() {
   } catch (e) {
     if (gone || mine !== reads) return
     unread.value = true
-    const seconds = (e as { response?: { data?: { meta?: { retry_after?: number } } } }).response?.data?.meta?.retry_after
+    const seconds = retryAfter(e)
     if (seconds) notBefore = Date.now() + seconds * 1000
   }
   timer = setTimeout(read, Math.max(notBefore - Date.now(), changing() ? RUNNING_MS : IDLE_MS))

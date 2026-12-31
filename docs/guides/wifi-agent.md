@@ -129,8 +129,8 @@ docker compose up -d
 docker compose logs agent
 ```
 
-The log shows the agent's fingerprint. Compare it with the one the server shows as pending (the web UI's
-Provisioning Agents page), then approve it. [Enrolling by key](provisioner-status.md#enrolling-by-key) has the
+The log shows the agent's fingerprint. Compare it with the one the server shows as pending (the **Wi-Fi agents**
+card on the web UI's **Admin** page), then approve it. [Enrolling by key](provisioner-status.md#enrolling-by-key) has the
 details.
 
 ## 5. Check the card
@@ -150,7 +150,7 @@ A session gives new devices the agent sees the Wi-Fi of one template, one device
 template for all models that fits every device, with a Wi-Fi name and password; mark it as the
 [base template](ui-guide.md#a-base-template-for-every-new-device) and the page chooses it for you.
 
-1. On the web page, open **Provisioning**. Under **Set up new devices**, check the template and its Wi-Fi name.
+1. On the web page, open **New devices**. Under **Set up new devices**, check the template and its Wi-Fi name.
 2. To decide for each device, tick **Ask before each device**. Press **Start session**.
 3. Power a new device near the machine. Its own network has a name that starts with `shelly`, such as
    `shelly1-AABBCC`. The list on the page shows what happens to it.

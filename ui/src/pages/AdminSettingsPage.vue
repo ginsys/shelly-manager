@@ -1,10 +1,12 @@
 <template>
   <main style="padding:16px">
     <h1>Admin Settings</h1>
+    <WifiAgentsCard />
     <p v-if="noAdminKey" class="note">
       This server runs without an admin key (security.admin_auth: none), so there is no key to rotate.
     </p>
     <template v-else>
+    <h2 class="key-heading">Admin key</h2>
     <form @submit.prevent="onRotate">
       <label for="admin-new-key">New admin key</label>
       <input
@@ -53,6 +55,7 @@ import { errorEnvelopeDetails, errorEnvelopeMessage } from '@/api/errorBody'
 import ScheduledCheckCard from '../components/ScheduledCheckCard.vue'
 import RouterCard from '../components/RouterCard.vue'
 import ConfigurationCard from '../components/ConfigurationCard.vue'
+import WifiAgentsCard from '../components/provisioning/WifiAgentsCard.vue'
 
 // The configuration card reads again after a rotation: it says that the key was changed here.
 const rotations = ref(0)
@@ -97,6 +100,7 @@ async function onRotate() {
 <style scoped>
 form { display:flex; flex-direction:column; gap:8px; align-items:flex-start; margin:8px 0; max-width:24rem; }
 input { width:100%; }
+.key-heading { font-size:16px; margin:24px 0 4px; }
 .note { max-width:40rem; color:#4b5563 }
 .ok { color:#065f46 }
 .err { color:#b91c1c }

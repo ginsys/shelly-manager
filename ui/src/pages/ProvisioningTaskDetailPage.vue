@@ -45,7 +45,7 @@
           </template>
 
           <dt>Task Type</dt>
-          <dd><span class="badge">{{ task.taskType }}</span></dd>
+          <dd>{{ taskTypeWords(task.taskType) }}</dd>
 
           <dt>Status</dt>
           <dd><TaskStatusBadge :task="task" /></dd>
@@ -95,6 +95,7 @@ import { useProvisioningStore } from '@/stores/provisioning'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { usePageError } from '@/composables/useNotice'
 import TaskStatusBadge from '@/components/provisioning/TaskStatusBadge.vue'
+import { taskTypeWords } from '@/api/provisioning'
 
 const route = useRoute()
 const store = useProvisioningStore()
@@ -142,7 +143,6 @@ dd { margin: 0; color: #6b7280; }
 .config-block { background: #f9fafb; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
 .error-box { background: #fee2e2; color: #991b1b; padding: 12px; border-radius: 6px; }
 .actions { display: flex; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid #e5e7eb; }
-.badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; background: #e5e7eb; }
 .waiting-box { background: #fef3c7; color: #92400e; padding: 12px; border-radius: 6px; }
 .link { color: #2563eb; text-decoration: underline; }
 .back-button { color: #2563eb; text-decoration: none; }

@@ -10,8 +10,13 @@ vi.mock('vue-router', async () => {
   return { useRoute: () => reactiveRoute }
 })
 
+vi.mock('@/api/serverAuth', async () => {
+  const { ref } = await import('vue')
+  return { noAdminKey: ref(false), provisioningClosed: ref(false), readAdminAuth: () => Promise.resolve() }
+})
+
 import { useRoute } from 'vue-router'
-import ProvisioningAgentsPage from '../ProvisioningAgentsPage.vue'
+import WifiAgentsCard from '../../components/provisioning/WifiAgentsCard.vue'
 import ProvisioningTasksPage from '../ProvisioningTasksPage.vue'
 import ProvisioningTaskDetailPage from '../ProvisioningTaskDetailPage.vue'
 import { useProvisioningStore } from '@/stores/provisioning'
@@ -58,14 +63,15 @@ function mountWith(page: any, provisioning: Record<string, unknown>) {
 const count = (text: string, needle: string) => text.split(needle).length - 1
 
 describe('provisioning pages: a failed action', () => {
-  it('ProvisioningAgentsPage: refresh failure shows once, above the table, keeps the rows, raises no alert', async () => {
-    const { wrapper, store } = mountWith(ProvisioningAgentsPage, { agents: [agent], agentsLoading: false, agentsError: '' })
-    vi.mocked(store.refreshAgentStatus).mockRejectedValue(new Error('Failed to refresh agent status'))
+  it('WifiAgentsCard: approve failure shows once, above the table, keeps the rows, raises no alert', async () => {
+    const waiting = { ...agent, status: 'pending', enrolmentState: 'pending' }
+    const { wrapper, store } = mountWith(WifiAgentsCard, { agents: [waiting], agentsLoading: false, agentsError: '' })
+    vi.mocked(store.approveAgent).mockRejectedValue(new Error('Failed to approve the agent'))
     await flushPromises()
-    await wrapper.find('button.link-button').trigger('click')
+    await wrapper.find('[data-testid="approve-a-1"]').trigger('click')
     await flushPromises()
     expect(alertSpy).not.toHaveBeenCalled()
-    expect(count(wrapper.text(), 'Failed to refresh agent status')).toBe(1)
+    expect(count(wrapper.text(), 'Failed to approve the agent')).toBe(1)
     expect(wrapper.find('[data-testid="agent-action-error"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Agent one')
     expect(store.agentsError).toBe('')

@@ -3,10 +3,12 @@ import { describe, it, expect } from 'vitest'
 // ginsys/shelly-manager#614: no page opens a browser dialog with alert(). A failure shows on the page
 // (an error panel, or the store's own error text), and a success shows as a line of text. This reads
 // every page, so a new alert() fails here.
-const pages = import.meta.glob('../*.vue', { query: '?raw', import: 'default', eager: true }) as Record<
-  string,
-  string
->
+// The card "Wi-Fi agents" was a page of its own, so it stays under the guard.
+const pages = import.meta.glob(['../*.vue', '../../components/provisioning/WifiAgentsCard.vue'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>
 
 // A word boundary before `alert`, so `window.alert(` and `alert (` match and `showalert(` does not.
 const ALERT_CALL = /\balert\s*\(/
@@ -18,7 +20,7 @@ const FORMER_ALERT_PAGES = [
   '../NotificationChannelDetailPage.vue',
   '../NotificationChannelsPage.vue',
   '../NotificationRulesPage.vue',
-  '../ProvisioningAgentsPage.vue',
+  '../../components/provisioning/WifiAgentsCard.vue',
   '../ProvisioningTaskDetailPage.vue',
   '../ProvisioningTasksPage.vue',
   '../TemplateDetailPage.vue',

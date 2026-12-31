@@ -7,11 +7,16 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: 'x-1' } }),
 }))
 
+vi.mock('@/api/serverAuth', async () => {
+  const { ref } = await import('vue')
+  return { noAdminKey: ref(false), provisioningClosed: ref(false), readAdminAuth: () => Promise.resolve() }
+})
+
 import DriftReportsPage from '../DriftReportsPage.vue'
 import NotificationChannelsPage from '../NotificationChannelsPage.vue'
 import NotificationRulesPage from '../NotificationRulesPage.vue'
 import NotificationChannelDetailPage from '../NotificationChannelDetailPage.vue'
-import ProvisioningAgentsPage from '../ProvisioningAgentsPage.vue'
+import WifiAgentsCard from '../../components/provisioning/WifiAgentsCard.vue'
 import ProvisioningTasksPage from '../ProvisioningTasksPage.vue'
 import ProvisioningTaskDetailPage from '../ProvisioningTaskDetailPage.vue'
 import { useDriftStore } from '@/stores/drift'
@@ -130,12 +135,16 @@ const cases: Case[] = [
     message: 'Failed to update channel',
   },
   {
-    name: 'ProvisioningAgentsPage refresh',
-    page: ProvisioningAgentsPage,
-    initialState: { provisioning: { agents: [agent], agentsLoading: false, agentsError: '' } },
-    action: () => useProvisioningStore().refreshAgentStatus,
-    start: (w) => w.find('button.link-button').trigger('click'),
-    message: 'Failed to refresh agent status',
+    name: 'WifiAgentsCard approve',
+    page: WifiAgentsCard,
+    initialState: {
+      provisioning: {
+        agents: [{ ...agent, status: 'pending', enrolmentState: 'pending' }], agentsLoading: false, agentsError: '',
+      },
+    },
+    action: () => useProvisioningStore().approveAgent,
+    start: (w) => w.find('[data-testid="approve-a-1"]').trigger('click'),
+    message: 'Failed to approve the agent',
   },
   {
     name: 'ProvisioningTasksPage cancel',

@@ -21,7 +21,6 @@ vi.mock('@/api/provisioning', async (importOriginal) => {
     getTasks: vi.fn(),
     cancelTask: vi.fn(),
     getAgents: vi.fn(),
-    getAgentStatus: vi.fn(),
   }
 })
 vi.mock('@/api/drift', async (importOriginal) => {
@@ -118,7 +117,6 @@ describe('notifications store', () => {
 
 describe('provisioning store', () => {
   const task = { id: 't-1', status: 'running' } as any
-  const agent = { id: 'a-1', status: 'online' } as any
 
   it.each([
     ['cancelProvisioningTask', () => vi.mocked(provisioningApi.cancelTask), (s: any) => s.cancelProvisioningTask('t-1')],
@@ -130,16 +128,6 @@ describe('provisioning store', () => {
     expect(store.tasks).toEqual([task])
     expect(store.tasksError).toBe('')
     expect(store.tasksLoading).toBe(false)
-  })
-
-  it('refreshAgentStatus that fails keeps the agents and sets no error', async () => {
-    const store = useProvisioningStore()
-    store.agents = [agent]
-    vi.mocked(provisioningApi.getAgentStatus).mockRejectedValue(boom())
-    await expect(store.refreshAgentStatus('a-1')).rejects.toThrow('backend said no')
-    expect(store.agents).toEqual([agent])
-    expect(store.agentsError).toBe('')
-    expect(store.agentsLoading).toBe(false)
   })
 
   it('a failed list load still sets the error', async () => {

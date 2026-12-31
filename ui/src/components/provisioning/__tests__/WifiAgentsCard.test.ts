@@ -2,12 +2,18 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createTestingPinia } from '@pinia/testing'
 
-import ProvisioningAgentsPage from '../ProvisioningAgentsPage.vue'
+import WifiAgentsCard from '../WifiAgentsCard.vue'
 import { useProvisioningStore } from '@/stores/provisioning'
 
-// The agents page shows how each agent enrolled, lists the agents that wait for approval, and lets the
+// The card "Wi-Fi agents" shows how each agent enrolled, lists the agents that wait for approval, and lets the
 // operator approve, reject and pre-approve (ginsys/shelly-manager#638, slice 4). The store's actions are
 // spies here; the manager's answers are read by the API tests.
+
+vi.mock('vue-router', () => ({ useRoute: () => ({ hash: '' }) }))
+vi.mock('@/api/serverAuth', async () => {
+  const { ref } = await import('vue')
+  return { noAdminKey: ref(false), provisioningClosed: ref(false), readAdminAuth: () => Promise.resolve() }
+})
 
 const FP_KEYED = 'aaaa-aaaa-aaaa-aaaa-aaaa-aaaa-aaaa-aaaa'
 const FP_PENDING = 'bbbb-bbbb-bbbb-bbbb-bbbb-bbbb-bbbb-bbbb'
@@ -35,7 +41,7 @@ afterEach(() => {
 })
 
 function mountWith(agents: unknown[]) {
-  const wrapper = mount(ProvisioningAgentsPage, {
+  const wrapper = mount(WifiAgentsCard, {
     global: {
       plugins: [createTestingPinia({ createSpy: vi.fn, initialState: { provisioning: { agents, agentsLoading: false, agentsError: '' } } })],
     },
@@ -46,7 +52,7 @@ function mountWith(agents: unknown[]) {
 const cells = (tr: { findAll: (s: string) => { text: () => string }[] }) => tr.findAll('td').map((td) => td.text())
 const all = [approved, legacy, pending, preapproved, rejected]
 
-describe('ProvisioningAgentsPage: enrolment', () => {
+describe('WifiAgentsCard: enrolment', () => {
   it('shows each row\'s state and fingerprint, and no fingerprint for a keyless row', async () => {
     const { wrapper } = mountWith(all)
     await flushPromises()
@@ -69,7 +75,7 @@ describe('ProvisioningAgentsPage: enrolment', () => {
     expect(row.text()).not.toContain('Just now')
   })
 
-  it('does not repeat the state in the Activity column and counts only working agents', async () => {
+  it('does not repeat the state in the Activity column, and has no counts', async () => {
     const { wrapper } = mountWith(all)
     await flushPromises()
     const rows = wrapper.findAll('.data-table tbody tr')
@@ -79,13 +85,8 @@ describe('ProvisioningAgentsPage: enrolment', () => {
     expect(activity('legacy-host')).toBe('online')
     expect(activity('waiting-host')).toBe('—')
     expect(activity('refused-host')).toBe('—')
-    const summary = wrapper.find('.stats').text()
-    // "Enrolled" is the complement of "Not enrolled": together they are every row.
-    expect(summary).toContain('Enrolled: 2')
-    expect(summary).not.toContain('Total')
-    expect(summary).toContain('Online: 2')
-    expect(summary).toContain('Offline: 0')
-    expect(summary).toContain('Not enrolled: 3')
+    expect(wrapper.text()).not.toContain('Summary')
+    expect(wrapper.text()).not.toContain('Enrolled:')
   })
 
   it('does not repeat `approved` in Activity for a row just approved, before it registers', async () => {
@@ -221,9 +222,10 @@ describe('ProvisioningAgentsPage: enrolment', () => {
     expect(wrapper.html()).not.toContain('SECRET')
   })
 
-  it('keeps Refresh Status the first action of a row', async () => {
+  // It read one row as Refresh reads all of them.
+  it('has no Refresh Status on a row', async () => {
     const { wrapper } = mountWith([approved])
     await flushPromises()
-    expect(wrapper.find('button.link-button').text()).toBe('Refresh Status')
+    expect(wrapper.findAll('.data-table button').map((b) => b.text())).toEqual(['Reject'])
   })
 })

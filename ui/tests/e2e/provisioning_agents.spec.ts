@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 
-// The Provisioning Agents page with the API mocked, so no device is contacted and nothing is written.
-// It holds a pending, an approved and a keyless (legacy) agent, as the manager lists them, and a mock of
-// the approve route that moves the pending agent to approved.
+// The Wi-Fi agents card on the Admin page with the API mocked, so no device is contacted and nothing is
+// written. It holds a pending, an approved and a keyless (legacy) agent, as the manager lists them, and a
+// mock of the approve route that moves the pending agent to approved.
 
 const now = new Date().toISOString()
 const envelope = (data: unknown) => ({ success: true, data, timestamp: now })
@@ -24,6 +24,11 @@ const pending = {
 
 async function mockAgents(page: Page) {
   const agents = [approved, legacy, { ...pending }]
+  // Registered first, so the routes below win: the other cards of the Admin page never reach a server.
+  await page.route('**/api/v1/**', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify(envelope({})),
+  }))
   await page.route('**/api/v1/provisioning/agents', route => route.fulfill({
     contentType: 'application/json',
     body: JSON.stringify(envelope({ agents, count: agents.length })),
@@ -36,7 +41,7 @@ async function mockAgents(page: Page) {
   })
 }
 
-test.describe('mocked provisioning agents page', () => {
+test.describe('mocked Wi-Fi agents card', () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await mockAgents(page)
@@ -44,15 +49,33 @@ test.describe('mocked provisioning agents page', () => {
 
   test('shows the state and fingerprint of each agent, and the pending one first', async ({ page }) => {
     await page.goto('/provisioning/agents')
-    await expect(page.getByRole('heading', { level: 1, name: 'Provisioning Agents' })).toBeVisible()
+    await expect(page).toHaveURL(/\/admin#wifi-agents$/)
+    await expect(page.getByRole('heading', { level: 2, name: 'Wi-Fi agents' })).toBeInViewport()
     const pendingSection = page.getByTestId('pending-agents')
     await expect(pendingSection).toContainText('workshop-pi')
     await expect(pendingSection).toContainText(pending.fingerprint)
     await expect(page.getByText(approved.fingerprint)).toBeVisible()
-    await page.screenshot({
+    await page.getByTestId('wifi-agents-card').screenshot({
       path: '../docs/frontend/images/provisioning-agents-enrolment.png',
-      fullPage: true,
     })
+  })
+
+  // ginsys/shelly-manager#1208: a long name wraps, and the table stays inside the card.
+  test('the card fits at 1280 px with a long agent name and a full fingerprint', async ({ page }) => {
+    const long = 'a-raspberry-pi-on-the-shelf-in-the-back-of-the-workshop-behind-the-drill-press-number-two'
+    await page.route('**/api/v1/provisioning/agents', route => route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify(envelope({ agents: [{ ...pending, name: long }, { ...approved, name: long }] })),
+    }))
+    await page.goto('/admin')
+    await expect(page.getByTestId('pending-agents')).toContainText(pending.fingerprint)
+    const card = page.getByTestId('wifi-agents-card')
+    const edge = (await card.boundingBox())!
+    for (const table of await card.locator('table').all()) {
+      const box = (await table.boundingBox())!
+      expect(box.x + box.width, 'table, right edge').toBeLessThanOrEqual(edge.x + edge.width + 1)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(1280)
   })
 
   test('approving the pending agent moves it out of the waiting list', async ({ page }) => {

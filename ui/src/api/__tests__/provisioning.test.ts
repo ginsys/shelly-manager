@@ -16,7 +16,6 @@ import {
   getTask,
   cancelTask,
   getAgents,
-  getAgentStatus,
   approveAgent,
   rejectAgent,
   preapproveFingerprint,
@@ -151,31 +150,6 @@ describe('provisioning api', () => {
       expect(api.get).toHaveBeenCalledWith('/provisioning/agents')
     })
 
-    it('getAgentStatus returns agent status', async () => {
-      const mockAgent: ProvisioningAgent = {
-        id: 'agent-1',
-        name: 'Agent 1',
-        status: 'busy',
-        version: '1.0.0',
-        capabilities: ['configure', 'update', 'restart'],
-        lastSeen: '2023-01-01T00:05:00Z',
-        enrolmentState: 'approved',
-        fingerprint: '0123-4567-89ab-cdef-0123-4567-89ab-cdef'
-      }
-
-      ;(api.get as any).mockResolvedValue({
-        data: {
-          success: true,
-          data: mockAgent,
-          timestamp: new Date().toISOString()
-        }
-      })
-
-      const agent = await getAgentStatus('agent-1')
-      expect(agent).toEqual(mockAgent)
-      expect(api.get).toHaveBeenCalledWith('/provisioning/agents/agent-1/status')
-    })
-
     it('getAgents handles empty list', async () => {
       ;(api.get as any).mockResolvedValue({
         data: {
@@ -187,17 +161,6 @@ describe('provisioning api', () => {
 
       const agents = await getAgents()
       expect(agents).toEqual([])
-    })
-  })
-
-  describe('agent status of an id with a slash or a space', () => {
-    it('getAgentStatus escapes the id in the path, and a plain id is unchanged', async () => {
-      const row = { id: 'x', name: 'x', status: 'online', version: '1', capabilities: [], lastSeen: '', enrolmentState: 'legacy' }
-      ;(api.get as any).mockResolvedValue({ data: { success: true, data: row, timestamp: '' } })
-      await getAgentStatus('provisioner-lab/pi 1')
-      expect(api.get).toHaveBeenLastCalledWith('/provisioning/agents/provisioner-lab%2Fpi%201/status')
-      await getAgentStatus('agent-1')
-      expect(api.get).toHaveBeenLastCalledWith('/provisioning/agents/agent-1/status')
     })
   })
 

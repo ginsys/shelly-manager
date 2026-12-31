@@ -50,6 +50,23 @@ export function agentActivity(agent: ProvisioningAgent): string | null {
   return isWorkingAgent(agent) && ['online', 'busy', 'offline'].includes(agent.status) ? agent.status : null
 }
 
+// The server keeps a setup whose end nobody saw as failed, and says so in the result. A canceled task stays
+// canceled whatever its agent reports afterwards.
+export function isNotKnown(task: ProvisioningTask): boolean {
+  return task.status === 'failed' && task.error !== 'canceled' && task.result?.not_known === true
+}
+
+const TASK_TYPE_WORDS: Record<ProvisioningTask['taskType'], string> = {
+  provision_named_device: 'Set up a new device',
+  provision_device: 'Set up a device',
+  discover_devices: 'Search for devices',
+}
+
+// A type that this page does not know is shown as the server writes it.
+export function taskTypeWords(type: ProvisioningTask['taskType']): string {
+  return TASK_TYPE_WORDS[type] ?? type
+}
+
 export interface GetTasksParams {
   status?: string
   page?: number
@@ -93,17 +110,6 @@ export async function getAgents(): Promise<ProvisioningAgent[]> {
     throw new Error(msg)
   }
   return res.data.data?.agents || []
-}
-
-export async function getAgentStatus(id: string): Promise<ProvisioningAgent> {
-  // The id may hold a slash or a space, so it is escaped in the path, as for approve and reject below.
-  const agentId = encodeURIComponent(id)
-  const res = await api.get<APIResponse<ProvisioningAgent>>(`/provisioning/agents/${agentId}/status`)
-  if (!res.data.success || !res.data.data) {
-    const msg = res.data.error?.message || 'Failed to load agent status'
-    throw new Error(msg)
-  }
-  return res.data.data
 }
 
 // The three enrolment acts (admin key, sent by the shared client). Each answers with the manager's own view
