@@ -1,6 +1,6 @@
 # Passwords, keys and tokens encrypted in the database
 
-Status: design for ginsys/shelly-manager#1220. Build steps 1, 2 and 3a to 3c are built, without the lost-key mode of 3c, which follows; no database is encrypted,
+Status: design for ginsys/shelly-manager#1220. Build steps 1, 2 and 3a to 3c are built; no database is encrypted,
 because no upgrade step makes the table `encryption_key`. That issue carries the rest.
 
 The database encrypts the values that the API already hides, and a few more places where a password can sit, one
@@ -61,7 +61,9 @@ small installation is not measured yet.
 - **How.** AES-256-GCM from the Go standard library, a random 12-byte nonce per value. No new module.
 - **One stored value** is the JSON string `"enc:v1:<base64 of nonce and ciphertext>"` in place of the value. The
   plaintext is the value's own JSON bytes. Only that part of the text changes, so reading gives back byte for
-  byte what the column's serializer made. A removed value is `"enc:lost"`.
+  byte what the column's serializer made. A removed value is `"enc:lost"`. Lost action addresses read
+  `["enc:lost"]` and lost headers `{"enc:lost":"enc:lost"}`, so that what holds them still reads and a person can
+  save over them; a later save leaves these marks as they are.
 - **One place.** The package `database/seal`: a gorm field serializer on every JSON column and the listed text
   columns. It wraps the column's own serializer and encrypts inside what that serializer makes, so a column is
   stored as the same type as before, a string on PostgreSQL included. A JSON serializer compacts a value given
@@ -87,7 +89,9 @@ small installation is not measured yet.
   backup file does not check the live key: the restore reads the backup's own row.
 - **One pass, four uses:** first encryption, key replacement, lost key, restore. It reads the raw column text in
   one transaction, from one key (or none) to another, all or nothing. It also runs the cleanup of old delivery
-  errors that quote an address, and fails if that cleanup fails.
+  errors that quote an address, and fails if that cleanup fails. After a lost key it marks every value that still
+  reads as encrypted and that the new key does not open, also a typed text at a plain place that only looks like
+  one, and it fails the unfinished tasks and takes their passwords out.
 - **Nobody else writes.** At a start the pass runs before that server puts itself on the server list (a restore
   runs it while it prepares the restored data, see Restore). On PostgreSQL and MySQL it is one transaction (read
   committed on PostgreSQL) that first locks the `server_requirement` row, which a server needs in order to join the list, then reads the key row again and then
@@ -234,7 +238,7 @@ of step 2 applies at once.
 | 2 | `database/seal`: format, rules, serializer on the listed columns; the database copy (`database/copy.go`) keeps the stored text; templates refuse `SHELLY_` names. | A template that reads a `SHELLY_` name is refused and stores nothing; reading gives back byte for byte; the column test. |
 | 3a | Done. The refusal to send. | A lost password is never sent. |
 | 3b | Key reading, key row, start check. | A start with a wrong key writes no stored data; a file left in write-ahead mode stays byte for byte the same. |
-| 3c | Done but for the lost-key mode. The pass with replace, lost and the lost mark, exclusion of other servers. | An interrupted pass changes no byte; after a kill that follows the commit the cleanup still happens; a server with the old key that waits to join the list while the pass works reads the new key row and stops. |
+| 3c | Done. The pass with replace, lost and the lost mark, exclusion of other servers. | An interrupted pass changes no byte; after a kill that follows the commit the cleanup still happens; a server with the old key that waits to join the list while the pass works reads the new key row and stops. |
 | 4 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
 | 5 | Dashboard card and the refusal texts. | The list shrinks when a password is saved. |
 | 6 | Switch on: the upgrade step, writing with the callback, the first pass, `VACUUM`, the key rule, install files, guides. | A known word written to every place is in no column; the login save stores none; the tests of apply, recompute, rollback, session and import pass with a key set; upgrade, interrupted upgrade and two starting servers on SQLite, PostgreSQL and MySQL; a server of the release before, started on the encrypted database, refuses and changes no row. |
@@ -247,10 +251,6 @@ at each start (measure that first).
 Also to settle:
 
 - Before step 6: a full export and the files of the export plugins still write a lost value as it stands.
-- A lost list of texts is written as `["enc:lost"]`, so that a template or an override still reads and a person
-  can save over it; the same question stands for every other secret place that holds no text. The writer then
-  leaves that list as it is on a later save, as it leaves `"enc:lost"`; today it would encrypt the list as a new
-  value.
 
 ## Also decided
 
