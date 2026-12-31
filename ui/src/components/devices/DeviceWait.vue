@@ -79,9 +79,10 @@ async function load() {
   try {
     const next = await getDeviceWait(props.deviceId, abort.signal)
     if (seq !== asked) return
-    // A start whose answer was lost made the wait that this finds: one still open, or one that began
-    // since the wait shown here, which can have ended already.
-    const made = unknown === 'start' && next && (live(next) || next.since !== wait.value?.since) ? next : null
+    // A start whose answer was lost made the wait that this finds: one still open, one that began since
+    // the wait shown here, or that one with the send it did not have. The last two can have ended already.
+    const added = open.value && !open.value.send && (next?.send || next?.answer?.status === 200)
+    const made = unknown === 'start' && next && (live(next) || next.since !== wait.value?.since || added) ? next : null
     if (made) refused.value = ''
     // An end that no look saw open is told to the page here.
     const unseen = made && !live(made) && !open.value

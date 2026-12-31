@@ -3335,10 +3335,11 @@ paths:
         once a second for at most three hours and does the job at the first answer: with send, the
         saved settings are sent as the ordinary send does it, then the device is read; without,
         it is only read. Where nothing saved is unsent by then, it is only read too.
-        A job that the device does not finish is done again at its next answer. A send is for
-        one time and for the device of the press: once the device has confirmed the settings,
-        by this wait or by another send, what is saved later needs a new request. Where the
-        record has another MAC than at the request, or had none then, the wait ends with
+        A job that the device does not finish is done again at its next answer. A send holds
+        until the job is done, the wait is stopped or its time is over, also where the settings
+        are sent another way meanwhile. Once the device has confirmed the send of this wait,
+        what is saved later needs a new request. A send goes only to the device of the request:
+        where the record has another MAC than then, or had none then, the wait ends with
         not_asked and nothing is sent.
         While a wait is open and no job runs, a further request can add the send and changes no
         time. A send asked for while a job runs starts the wait anew, with its own times: that job
@@ -3377,8 +3378,8 @@ paths:
       tags: [Devices]
       summary: Stop waiting for a device to wake
       description: >-
-        Needs the admin key when the server has one configured. A send that has begun to write is
-        not cut off.
+        Needs the admin key when the server has one configured. A send that has started is not
+        cut off.
       operationId: stopDeviceWait
       responses:
         '200':
