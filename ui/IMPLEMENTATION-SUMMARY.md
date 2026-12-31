@@ -4,7 +4,7 @@
 > prototyped and overstates import. The truth: **SMA export works end to end; SMA
 > import has no UI.** The prototype form was removed and the app's SMA import
 > helpers target non-existent `/import/sma*` routes (404). The
-> ✅-marked "Import Features", "Import Configuration", and import-related "User
+> "Import Features", "Import Configuration", and import-related "User
 > Experience" items below (conflict resolution, merge strategies, safety backups,
 > drag-and-drop, progress UI, etc.) describe **intended design, not shipped
 > behavior**. See the "Status" section at the end for the verified state.
