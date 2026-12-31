@@ -80,6 +80,9 @@ func TestLostLogin_RoutesRefuseWithTheSentence(t *testing.T) {
 		assert.Contains(t, w.Body.String(), lostSentence, name)
 		assert.NotContains(t, w.Body.String(), "enc:", name)
 	}
+	// The device page words a failed read of the settings by this reason.
+	w := deviceRequest(handler.ImportDeviceConfig, "POST", device.ID, "")
+	assert.Contains(t, w.Body.String(), `"details":"stored_login_refused"`)
 	assert.Zero(t, logins.Load())
 	assert.Equal(t, lostLogin, rawSettings(t, handler, device.ID))
 }

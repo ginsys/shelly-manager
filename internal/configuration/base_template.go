@@ -139,8 +139,8 @@ func (s *ConfigurationService) BaseLogin() (name, user, password string, err err
 	if a == nil || a.Enable == nil || !*a.Enable || a.Username == nil || a.Password == nil {
 		return "", "", "", nil
 	}
-	// A lost login is not "no login": no other one takes its place. Before the other tests, which a
-	// still encrypted text would fail for its length.
+	// A lost login is not "no login": no other one takes its place. Before the other tests: with an
+	// empty user, a lost password would else read as no login.
 	if err := cmp.Or(seal.Check("base template login user", *a.Username),
 		seal.Check("base template login password", *a.Password)); err != nil {
 		return "", "", "", err
