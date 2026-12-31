@@ -7,6 +7,11 @@ after it merges.
 It answers ginsys/shelly-manager#775, "No way to restore a device's stored config to an earlier
 history version". All `file:line` references are at origin/main `82b3985268c4`.
 
+The archive import that this note names (`internal/sync/import_store.go`) was removed later
+(ginsys/shelly-manager#1216). The import of a devices file (`internal/sync/devices_file_import.go`)
+writes templates and overrides and recomputes the desired configuration; it writes no desired text
+of its own.
+
 ## 1. What the issue asks, and what the code makes of it
 
 The issue asks that the Restore button of the history page put the stored configuration back to an
