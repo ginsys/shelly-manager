@@ -41,7 +41,7 @@ func TestSession_AValueLostWhileItRuns(t *testing.T) {
 	require.NoError(t, b.h.DB.GetDB().Exec("UPDATE config_templates SET config = ? WHERE id = ?",
 		`{"wifi":{"ssid":"HomeNet","password":"enc:lost"}}`, id).Error)
 
-	assert.NotContains(t, agent(http.MethodGet, "agent-1/tasks", "", http.StatusOK), `"task_id"`)
+	assert.Contains(t, agent(http.MethodGet, "agent-1/tasks", "", http.StatusOK), `"count":0`, "no task goes out")
 	_, out = b.admin(http.MethodGet, sessionRoute, "")
 	assert.Contains(t, out, `"endReason":"Wi-Fi password: This password was lost with the old key. Type it again."`)
 }

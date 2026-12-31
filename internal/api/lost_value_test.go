@@ -87,6 +87,18 @@ func TestLostLogin_RoutesRefuseWithTheSentence(t *testing.T) {
 	assert.Equal(t, lostLogin, rawSettings(t, handler, device.ID))
 }
 
+func TestLostSettings_TheImportRefusesWithTheSentence(t *testing.T) {
+	handler, cleanup := setupTestHandler(t)
+	defer cleanup()
+	device, logins := lostDevice(t, handler, "enc:lost")
+
+	w := deviceRequest(handler.ImportDeviceConfig, "POST", device.ID, "")
+
+	assert.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "settings: This text was lost with the old key. Type it again.")
+	assert.Zero(t, logins.Load())
+}
+
 func TestLostLogin_TheDeviceAnswerHoldsNoPasswordAndASaveKeepsIt(t *testing.T) {
 	handler, cleanup := setupTestHandler(t)
 	defer cleanup()

@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/redact"
 )
 
 // ginsys/shelly-manager#1220: an earlier task with a lost or still encrypted value is handed to no
@@ -18,7 +20,7 @@ func checkLostTaskIsNotHandedOut(t *testing.T, manager *Manager) {
 	register(t, s, adminActor, "lost-agent", "tok-lost", now)
 
 	lost := newTask("lost-1", "pending", "lost-agent", 1, now)
-	lost.Config = map[string]interface{}{"password": "enc:lost"}
+	lost.Config = map[string]interface{}{"password": "enc:lost", "auth_password": "made-up-login"}
 	require.NoError(t, s.CreateTask(ctx, lost))
 	// The text of an earlier outcome is dropped at the hand-out, so a lost one stops nothing.
 	fine := newTask("fine-1", "pending", "lost-agent", 0, now)
@@ -34,6 +36,7 @@ func checkLostTaskIsNotHandedOut(t *testing.T, manager *Manager) {
 	assert.Equal(t, "failed", stored.Status)
 	assert.Equal(t, "password: This password was lost with the old key. Type it again.", stored.Config["_error"])
 	assert.Equal(t, "enc:lost", stored.Config["password"])
+	assert.Equal(t, redact.Placeholder, stored.Config["auth_password"], "an ended task keeps no usable password")
 }
 
 func TestProvisionerStore_ALostValueIsNotHandedOut(t *testing.T) {

@@ -96,6 +96,40 @@ func TestLostStoredLogin_OfALoginThatIsOff(t *testing.T) {
 	assert.Empty(t, sent())
 }
 
+// A login that is off was not sent, so a device that refuses a request says nothing about it.
+func TestLostStoredLogin_ARefusalLeavesIt(t *testing.T) {
+	const settings = `{"gen":1,"auth_enabled":false,"auth_user":"old","auth_pass":"enc:lost"}`
+	for name, ask := range map[string]func(*gatedDevice){
+		"a refused command": func(g *gatedDevice) { g.gatePOST = true },
+		"a refused read":    func(g *gatedDevice) { g.gateGET = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, device, _ := lostFixture(t, settings, ask)
+
+			// The command fails only where the device refuses the command itself.
+			_ = svc.ControlDevice(device.ID, "on", nil)
+
+			stored, err := svc.DB.GetDevice(device.ID)
+			require.NoError(t, err)
+			assert.Equal(t, settings, stored.Settings)
+		})
+	}
+}
+
+// A settings column that is lost whole is refused with the sentence, not as a text that does not parse.
+func TestLostSettings_AreRefused(t *testing.T) {
+	for _, settings := range []string{"enc:lost", `"enc:lost"`, sealedValue, `"` + sealedValue + `"`} {
+		svc, device, sent := lostFixture(t, settings)
+
+		_, err := svc.getClientWithRetry(device, true)
+		require.ErrorIs(t, err, seal.ErrGone, settings)
+		_, _, err = svc.readDeviceSettings(device.ID, []deviceLogin{{"admin", "typed"}})
+		require.ErrorIs(t, err, seal.ErrGone, settings)
+
+		assert.Empty(t, sent())
+	}
+}
+
 func TestLostStoredLogin_TheWayOut(t *testing.T) {
 	for name, c := range map[string]struct {
 		user, pass string

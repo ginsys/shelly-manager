@@ -661,6 +661,10 @@ func parseClientSettings(raw string) (clientSettings, error) {
 	}
 	var settings clientSettings
 	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+		// A column that is lost whole does not parse: say that it is lost.
+		if gone := seal.CheckJSON("settings", []byte(raw)); gone != nil {
+			return settings, gone
+		}
 		return settings, fmt.Errorf("failed to parse device settings: %w", err)
 	}
 	// Credentials saved before the flat keys existed are still honoured.
@@ -965,6 +969,10 @@ func (s *ShellyService) clearRejectedLogin(device *database.Device, rejectedUser
 		moved := configuration.StoredMAC(record.MAC) != configuration.StoredMAC(device.MAC)
 		if moved || stored.AuthUser != rejectedUser || stored.AuthPass != rejectedPass {
 			kept = true
+			return "", false, nil
+		}
+		// A lost login was not sent, so a refusal says nothing about it: it stays.
+		if seal.Gone(stored.AuthUser) || seal.Gone(stored.AuthPass) {
 			return "", false, nil
 		}
 
