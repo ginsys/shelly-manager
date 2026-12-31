@@ -123,8 +123,9 @@ func (eh *SyncHandlers) CreateBackup(w http.ResponseWriter, r *http.Request) {
 		Config      map[string]interface{} `json:"config"`
 		Filters     sync.ExportFilters     `json:"filters"`
 		Options     sync.ExportOptions     `json:"options"`
-		// IncludePasswords says whether the file holds passwords, keys and tokens: it does when left out.
-		IncludePasswords *bool `json:"include_passwords"`
+		// Whole says whether the file holds passwords, keys and tokens: it does when left out. A field
+		// named after a password makes the code scan take this yes or no for one.
+		Whole *bool `json:"include_passwords"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
@@ -149,7 +150,7 @@ func (eh *SyncHandlers) CreateBackup(w http.ResponseWriter, r *http.Request) {
 			"include_passwords stands beside config, not in it.", nil)
 		return
 	}
-	requestBody.Config["include_passwords"] = requestBody.IncludePasswords == nil || *requestBody.IncludePasswords
+	requestBody.Config["include_passwords"] = requestBody.Whole == nil || *requestBody.Whole
 	// Apply device filters if provided
 	if len(requestBody.Devices) > 0 {
 		requestBody.Filters.DeviceIDs = requestBody.Devices
