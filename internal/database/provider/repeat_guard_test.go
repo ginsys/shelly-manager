@@ -21,6 +21,7 @@ var ownTransactions = map[string]int{
 	"database/pass.go":                         1, // SQLite, before the server is listed: a busy file fails the start unchanged
 	"database/copy.go":                         2, // a read that takes no lock, into a private file
 	"database/remove_passwords.go":             1, // a private copy that nobody else opens
+	"sync/keep_passwords.go":                   1, // the same: the unpacked backup
 	"database/provisioner_store.go":            1, // a savepoint inside a repeated transaction
 	"database/session_store.go":                1, // a savepoint inside a repeated transaction
 	"database/provider/repeat.go":              2, // the helper
