@@ -62,7 +62,8 @@ test.describe('mocked Wi-Fi agents card', () => {
 
   // ginsys/shelly-manager#1208: a long name wraps, and the table stays inside the card.
   test('the card fits at 1280 px with a long agent name and a full fingerprint', async ({ page }) => {
-    const long = 'a-raspberry-pi-on-the-shelf-in-the-back-of-the-workshop-behind-the-drill-press-number-two'
+    // No space or hyphen: only the card's own rule can break it.
+    const long = 'raspberrypiontheshelfinthebackoftheworkshop'.repeat(4)
     await page.route('**/api/v1/provisioning/agents', route => route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify(envelope({ agents: [{ ...pending, name: long }, { ...approved, name: long }] })),

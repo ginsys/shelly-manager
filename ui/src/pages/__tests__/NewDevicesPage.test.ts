@@ -254,6 +254,15 @@ describe('New devices: who speaks about the agents', () => {
     expect(sentences(await open(), SESSION_NONE)).toBe(1)
   })
 
+  it('never hides that the agent needs an update, also with an older read of the agents', async () => {
+    const update = 'The agent needs an update before it can run a session.'
+    vi.mocked(getSession).mockResolvedValue({ session: null, agentWarning: update })
+    vi.mocked(getAgents).mockResolvedValue([])
+    const w = await open()
+    expect(said(w)).toBe(NEVER)
+    expect(sentences(w, update)).toBe(1)
+  })
+
   it('does the same in a running session, and keeps the other warnings', async () => {
     vi.mocked(getSession).mockResolvedValue(running([SESSION_NONE, 'The agent of this session is silent.']))
     vi.mocked(getAgents).mockResolvedValue([])

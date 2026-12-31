@@ -413,17 +413,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
   ![Provisioning agents with a pending, an approved and a keyless agent](images/provisioning-agents-enrolment.png)
 
-- **One new device from the web page** (ginsys/shelly-manager#961): the dashboard's **Set up a new device** form
-  (`ui/src/components/provisioning/NewDeviceSetup.vue`) asks for the device's own network name, the Wi-Fi name
-  and the Wi-Fi password, creates a `provision_named_device` task and links to it. The task page shows the
-  device's model, hardware address and generation as the agent read them, why a task waits when the agent needs
-  an update, and what the agent reports. A setup whose end nobody saw reads "Not known"
-  (`ui/src/components/provisioning/TaskStatusBadge.vue`). It replaces the "Bulk Provisioning" card. Not in the UI: a list of devices in range, several
-  devices at once, and a check that the device joined. Before and after:
-
-  ![Provisioning dashboard with the Bulk Provisioning card](images/provisioning-dashboard-before.png)
-
-  ![Provisioning dashboard with the form for one new device](images/provisioning-dashboard-after.png)
+- **The task page** (ginsys/shelly-manager#961) shows the device's model, hardware address and generation as the
+  agent read them, why a task waits when the agent needs an update, and what the agent reports. A setup whose end
+  nobody saw reads "Not known" (`ui/src/components/provisioning/TaskStatusBadge.vue`).
 
 - **One page for new devices** (ginsys/shelly-manager#1208): `/provisioning`
   (`ui/src/pages/NewDevicesPage.vue`) holds a line about the Wi-Fi agents, the session card and the

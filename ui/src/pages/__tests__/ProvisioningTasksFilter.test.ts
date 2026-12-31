@@ -42,4 +42,23 @@ describe('Earlier set-ups, the status filter', () => {
     expect(again.text()).toContain('Hall plug')
     expect(again.text()).toContain('Shed plug')
   })
+
+  it('is not overtaken by the slow answer to an earlier filter', async () => {
+    vi.mocked(document.createElement).mockImplementation(((tag: string, opts?: any) => realCreateElement(tag, opts)) as any)
+    let answerFirst!: (tasks: ProvisioningTask[]) => void
+    vi.mocked(getTasks).mockReset().mockImplementation((params) =>
+      params?.status ? new Promise((resolve) => (answerFirst = resolve)) : Promise.resolve(all))
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const page = mount(ProvisioningTasksPage, { global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+
+    await page.get('select').setValue('failed')
+    await page.get('select').setValue('')
+    await flushPromises()
+    answerFirst([all[1]])
+    await flushPromises()
+    expect(page.text()).toContain('Hall plug')
+    expect(page.text()).not.toContain('Loading')
+  })
 })

@@ -47,7 +47,9 @@
           <template v-if="ask">Each new device waits until you press Set up or Skip.</template>
           The session ends after 30 minutes with no press, no new device and no finished setup.
         </p>
-        <p v-if="answer.agentWarning && !quietNoAgent" class="warning">{{ answer.agentWarning }}</p>
+        <p v-if="answer.agentWarning && !(quietNoAgent && answer.agentWarning === NO_AGENT)" class="warning">
+          {{ answer.agentWarning }}
+        </p>
         <p v-if="ask" class="warning">
           A device gets your Wi-Fi password only when you press Set up. A network name can be imitated: set up only a
           device you just powered on.

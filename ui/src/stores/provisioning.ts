@@ -13,6 +13,7 @@ import {
 } from '@/api/provisioning'
 
 let latestTaskRead = 0
+let latestTaskListRead = 0
 let latestAgentsRead = 0
 
 export const useProvisioningStore = defineStore('provisioning', {
@@ -43,7 +44,10 @@ export const useProvisioningStore = defineStore('provisioning', {
 
   actions: {
     // Tasks
+    // As with the agents below, only the newest read may set the list: a slow answer for an earlier filter
+    // must not put its rows under the one chosen since.
     async fetchTasks(params?: GetTasksParams) {
+      const read = ++latestTaskListRead
       this.tasksLoading = true
       this.tasksError = ''
       try {
@@ -52,13 +56,15 @@ export const useProvisioningStore = defineStore('provisioning', {
           page: params?.page || this.tasksPage,
           limit: params?.limit || this.tasksLimit
         }
-        this.tasks = await getTasks(options)
+        const tasks = await getTasks(options)
+        if (read !== latestTaskListRead) return
+        this.tasks = tasks
         if (params?.page) this.tasksPage = params.page
         if (params?.limit) this.tasksLimit = params.limit
       } catch (e: any) {
-        this.tasksError = e?.message || 'Failed to load tasks'
+        if (read === latestTaskListRead) this.tasksError = e?.message || 'Failed to load tasks'
       } finally {
-        this.tasksLoading = false
+        if (read === latestTaskListRead) this.tasksLoading = false
       }
     },
 
