@@ -1378,26 +1378,6 @@ func (s *ShellyService) ApplyDesiredConfig(ctx context.Context, deviceID uint,
 		return nil, fmt.Errorf("failed to create client: %w", err)
 	}
 
-	// A Send that waits for this device to wake stands for one send (ginsys/shelly-manager#1221):
-	// whoever sends, the wait that held it then is done with it once the device confirms. It is read
-	// here, before the send takes the settings: what is pressed from here on stays.
-	wait, waitErr := database.GetDeviceWait(s.DB.GetDB(), deviceID)
-	options = append(options, configuration.OnConfirmed(func() (func(), error) {
-		if waitErr != nil {
-			// A wait that cannot be read would keep its send, and send again later.
-			return nil, fmt.Errorf("failed to look for a send that waits for the device: %w", waitErr)
-		}
-		if wait == nil || wait.EndedAt > 0 || !wait.Send {
-			return nil, nil
-		}
-		return func() {
-			if err := database.DeviceWaitSent(s.DB.GetDB(), wait); err != nil {
-				s.logger.WithFields(map[string]any{"device_id": deviceID, "error": err.Error(), "component": "wait"}).
-					Warn("Could not store that the send waited for was done")
-			}
-		}, nil
-	}))
-
 	return s.ConfigSvc.ConfigurationSvc.ApplyDesiredConfig(ctx, deviceID, client, DeviceModel(device), options...)
 }
 

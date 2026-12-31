@@ -34,6 +34,8 @@ type sleeper struct {
 	asleep               atomic.Bool
 	writes               atomic.Int32
 	name                 atomic.Value
+	// form is what the last write carried.
+	form atomic.Value
 	// onWrite runs before a write is answered, onRead before the settings are.
 	mu              sync.Mutex
 	onWrite, onRead func()
@@ -92,6 +94,7 @@ func newSleeper(t *testing.T) *sleeper {
 				s.name.Store(v)
 			}
 			s.writes.Add(1)
+			s.form.Store(r.PostForm.Encode())
 			s.mu.Lock()
 			hook := s.onWrite
 			s.mu.Unlock()
@@ -833,6 +836,7 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		w := serve(h.ApplyDeviceNewConfig, http.MethodPost, sendPath(id), fmt.Sprint(id), "")
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		require.Equal(t, int32(1), s.writes.Load())
+		assert.True(t, waitOf(t, h, id).Send, "the ordinary send changed the wait")
 
 		look(h)
 		assert.Equal(t, int32(1), s.writes.Load())
@@ -1164,8 +1168,8 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 			`{"system":{"device":{"name":"`+name+`"}}}`, false, id).Error)
 	}
 
-	// A press stands for one send: once the device took and confirmed it, what is saved later waits
-	// for its own press.
+	// Once the device took and confirmed the job's send, what was saved meanwhile is not sent, also
+	// where the device sleeps before it is read.
 	t.Run("a save during a send that the device confirms is not sent at the next wake", func(t *testing.T) {
 		s := newSleeper(t)
 		id := s.add(t, db)
@@ -1189,7 +1193,8 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
 	})
 
-	t.Run("an ordinary send takes the send of the wait, also before a later save", func(t *testing.T) {
+	// The press stands until the device woke: what is saved then is sent.
+	t.Run("a save after an ordinary send is sent at the wake", func(t *testing.T) {
 		s := newSleeper(t)
 		id := s.add(t, db)
 		press(t, h, id, true)
@@ -1197,8 +1202,13 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		w := serve(h.ApplyDeviceNewConfig, http.MethodPost, sendPath(id), fmt.Sprint(id), "")
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		save(t, id, "saved-meanwhile")
+		wait := waitOf(t, h, id)
+		require.Zero(t, wait.EndedAt)
+		assert.True(t, wait.Send, "the page no longer says that the send waits")
+
 		look(h)
-		assert.Equal(t, int32(1), s.writes.Load(), "settings saved without Send were sent")
+		assert.Equal(t, int32(2), s.writes.Load())
+		assert.Equal(t, "name=saved-meanwhile", s.form.Load())
 		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
 	})
 
@@ -1218,7 +1228,7 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		}
 	}
 
-	t.Run("a job that waited behind an ordinary send does not send a save made during it", func(t *testing.T) {
+	t.Run("a job that waited behind an ordinary send sends a save made during it", func(t *testing.T) {
 		s := newSleeper(t)
 		id := s.add(t, db)
 		tried := make(chan struct{}, 1)
@@ -1244,8 +1254,8 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		finish()
 		h.WaitBackground()
 		look(h)
-		assert.Equal(t, int32(1), s.writes.Load(), "settings saved without Send were sent")
-		assert.False(t, configApplied(t, db, id), "control: the save is not shown as unsent")
+		assert.Equal(t, int32(2), s.writes.Load())
+		assert.Equal(t, "saved-meanwhile", s.name.Load())
 		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
 	})
 
@@ -1264,27 +1274,6 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		assert.Equal(t, int32(2), s.writes.Load())
 		assert.Equal(t, "saved-meanwhile", s.name.Load())
 		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
-	})
-
-	// Without the wait's row the send could not be taken off it, and it would be sent again later.
-	t.Run("an ordinary send that cannot look for a waiting send sends nothing", func(t *testing.T) {
-		s := newSleeper(t)
-		id := s.add(t, db)
-		press(t, h, id, true)
-		s.asleep.Store(false)
-		var armed atomic.Bool
-		armed.Store(true)
-		require.NoError(t, db.GetDB().Callback().Query().Before("gorm:query").Register("no_wait_row", func(tx *gorm.DB) {
-			if _, row := tx.Statement.Dest.(*database.DeviceWait); row && armed.CompareAndSwap(true, false) {
-				_ = tx.AddError(errors.New("the database did not answer"))
-			}
-		}))
-		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Query().Remove("no_wait_row")) })
-		w := serve(h.ApplyDeviceNewConfig, http.MethodPost, sendPath(id), fmt.Sprint(id), "")
-		require.False(t, armed.Load(), "control: the wait was not looked for")
-		assert.NotEqual(t, http.StatusOK, w.Code, w.Body.String())
-		assert.Zero(t, s.writes.Load())
-		waitCall(t, h.StopDeviceWait, http.MethodDelete, id, "")
 	})
 
 	t.Run("a send done before the three hours end is still said", func(t *testing.T) {
@@ -1356,28 +1345,6 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		assert.Equal(t, int32(1), s.writes.Load())
 		assert.Equal(t, "saved-meanwhile", s.name.Load())
 		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
-	})
-
-	// The save and the press fall beside the start of the older send, which takes them or leaves them.
-	t.Run("a save and a send pressed as an ordinary send starts reach the device", func(t *testing.T) {
-		s := newSleeper(t)
-		id := s.add(t, db)
-		press(t, h, id, true)
-		s.asleep.Store(false)
-		var armed atomic.Bool
-		armed.Store(true)
-		require.NoError(t, db.GetDB().Callback().Query().Before("gorm:query").Register("press_beside", func(tx *gorm.DB) {
-			if _, row := tx.Statement.Dest.(*database.DeviceWait); row && armed.CompareAndSwap(true, false) {
-				save(t, id, "saved-later")
-				press(t, h, id, true)
-			}
-		}))
-		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Query().Remove("press_beside")) })
-		w := serve(h.ApplyDeviceNewConfig, http.MethodPost, sendPath(id), fmt.Sprint(id), "")
-		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		require.False(t, armed.Load(), "control: the wait was not looked for")
-		look(h)
-		assert.Equal(t, "saved-later", s.name.Load())
 	})
 
 	// The send is checked against the record that the send took, which its identity read is held to,

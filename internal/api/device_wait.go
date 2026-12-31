@@ -280,6 +280,13 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait) {
 				h.answerApply(w, r, uint64(id), cut, result, err)
 			})
 			if err != nil || !result.ConfigApplied {
+				// The device can hold what was sent although the record stays pending, as after a save
+				// made during this send. That is stored before the device is asked anything more: a device
+				// that sleeps now must not get the later save at its next wake.
+				if err == nil && result.VerifyResult != nil && result.VerifyResult.Match {
+					_, storeErr := database.UpdateDeviceWait(h.DB.GetDB(), wait, owner, map[string]any{"send": false})
+					h.logWaitError(wait, storeErr)
+				}
 				if h.stillThere(id) {
 					h.jobDone(wait, owner, outcomeReason(err), "", answer)
 				} else {
@@ -349,7 +356,7 @@ func (h *Handler) stillToSend(wait database.DeviceWait, owner string) func(*conf
 			return errWaitTaken
 		case row.EndedAt > 0:
 			return errWaitStopped
-		// The send of this press is done, also where something was saved anew since.
+		// The job's own send is done, or nothing saved is unsent.
 		case !row.Send || stored.ConfigApplied:
 			return errWaitSent
 		case !row.SendGoesTo(stored.MAC):

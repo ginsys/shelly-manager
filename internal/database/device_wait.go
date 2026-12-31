@@ -179,15 +179,6 @@ func GiveUpSend(db *gorm.DB, wait *DeviceWait, owner string) (bool, error) {
 	return done && err == nil, provider.SealOperationError(err)
 }
 
-// DeviceWaitSent takes the send, and the answer of an earlier try, off the wait that held it when a
-// send began that the device has confirmed since. A press stands for one send; a press made while
-// that send ran is a new wait, which this does not touch.
-func DeviceWaitSent(db *gorm.DB, wait *DeviceWait) error {
-	return provider.SealOperationError(ownStatement(db).Model(&DeviceWait{}).
-		Where("device_id = ? AND run_id = ?", wait.DeviceID, wait.RunID).
-		Updates(map[string]any{"send": false, "answer": ""}).Error)
-}
-
 // StopDeviceWait ends the open wait of a device. A job that runs finishes and writes what came of it.
 func StopDeviceWait(db *gorm.DB, deviceID uint, now time.Time) error {
 	return provider.SealOperationError(ownStatement(db).Model(&DeviceWait{}).

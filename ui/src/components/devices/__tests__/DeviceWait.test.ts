@@ -196,6 +196,17 @@ describe('DeviceWait', () => {
     expect(wrapper.emitted('ended')).toEqual([[done]])
   })
 
+  it('says how a send added to the open wait came out, where its answer was lost', async () => {
+    const wrapper = await card(open(), { offer: true, sendable: true })
+    vi.mocked(startDeviceWait).mockRejectedValue(new Error('timeout'))
+    await wrapper.get('[data-testid="wait-send"]').trigger('click')
+    await flushPromises()
+    const done = ended({ reason: 'done', send: false, answer: { status: 200, body: { data: { config_applied: true } } } })
+    vi.mocked(getDeviceWait).mockResolvedValue(done)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.find('[data-testid="device-wait-refused"]').exists()).toBe(false)
+  })
+
   it('keeps the words of a failed start where only an older wait shows', async () => {
     const wrapper = await card(ended({ reason: 'done' }), { offer: true })
     vi.mocked(startDeviceWait).mockRejectedValue(new Error('timeout'))
