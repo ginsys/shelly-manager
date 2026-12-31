@@ -126,7 +126,15 @@ type resolver struct {
 	marker string
 	keep   bool
 	need   []string
+	// also are fields that say where a password is sent in this record, beside boundFields.
+	also []string
+	// moved: a server, user or network of the merged configuration changed, so only a server or a
+	// network beside a password says that it still goes where it did.
+	moved bool
 }
+
+// movedWhy is the reason around a value of the merged configuration where moved.
+const movedWhy = ": a server, user or network changed"
 
 // value resolves one value of the file against the saved one and its masked form. A false result
 // means that nothing is saved for it and the place is left out. why is set where an owner around the
@@ -152,7 +160,7 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool, why stri
 			current = nil
 		}
 		changed := func(owner string) string { return ": the " + owner + " changed, so type its password" }
-		if owner := r.changedOwner(v, hidden, current, boundFields); current != nil && owner != "" {
+		if owner := r.changedOwner(v, hidden, current, slices.Concat(boundFields, r.also)); current != nil && owner != "" {
 			why = changed(owner)
 		}
 		out := map[string]any{}
@@ -162,6 +170,10 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool, why stri
 			// what stands beside it. Under a new name nothing saved for the default_value is used, also
 			// not where it has a server of its own.
 			childWhy := why
+			// The device's own login goes with the device, and an address names its server itself.
+			if why == movedWhy && (strings.EqualFold(name, "auth") || strings.Contains(strings.ToLower(name), "urls")) {
+				childWhy = ""
+			}
 			if current != nil && strings.EqualFold(name, "default_value") &&
 				r.changedOwner(v, hidden, current, []string{"name"}) != "" {
 				child, has, childWhy = nil, false, cmp.Or(why, changed("name"))
@@ -196,11 +208,15 @@ func (r *resolver) bareMarker(value any) bool {
 		return slices.ContainsFunc(v, r.bareMarker)
 	case map[string]any:
 		for name, child := range v {
-			if child != nil && ownerField(name) != "" {
+			owner := ownerField(name)
+			if child != nil && owner != "" && (!r.moved || owner == "server" || owner == "ssid") {
 				return false
 			}
 		}
-		return slices.ContainsFunc(slices.Collect(maps.Values(v)), r.bareMarker)
+		return slices.ContainsFunc(slices.Collect(maps.Keys(v)), func(name string) bool {
+			// An address names its server itself.
+			return (!r.moved || !strings.Contains(strings.ToLower(name), "urls")) && r.bareMarker(v[name])
+		})
 	}
 	return false
 }
@@ -243,6 +259,7 @@ func (r *resolver) list(at string, in []any, stored, masked any, why string) (an
 		current, hidden = nil, nil
 	}
 	out := make([]any, 0, len(in))
+	taken := map[int]bool{}
 	for n, entry := range in {
 		place := fmt.Sprintf("%s[%d]", at, n)
 		if !holdsText(entry, r.marker) {
@@ -251,7 +268,7 @@ func (r *resolver) list(at string, in []any, stored, masked any, why string) (an
 		}
 		// Under a changed owner a whole saved entry comes back only where it has its own.
 		whole := why == "" || !r.bareMarker(entry)
-		if match, ok := r.onlyMatch(entry, current, hidden); ok && whole {
+		if match, ok := r.onlyMatch(entry, current, hidden, taken); ok && whole {
 			out = append(out, match)
 			continue
 		}
@@ -280,16 +297,20 @@ func (r *resolver) list(at string, in []any, stored, masked any, why string) (an
 	return out, true
 }
 
-// onlyMatch is the one saved entry that reads like entry in a file without passwords.
-func (r *resolver) onlyMatch(entry any, stored, masked []any) (any, bool) {
+// onlyMatch is the one saved entry that reads like entry in a file without passwords. A saved entry
+// fills one place: taken has those that did.
+func (r *resolver) onlyMatch(entry any, stored, masked []any, taken map[int]bool) (any, bool) {
 	var found any
-	count := 0
+	at, count := 0, 0
 	for n := range masked {
-		if n < len(stored) && sameJSON(entry, masked[n]) && !holdsText(stored[n], r.marker) &&
+		if !taken[n] && n < len(stored) && sameJSON(entry, masked[n]) && !holdsText(stored[n], r.marker) &&
 			(count == 0 || !sameJSON(found, stored[n])) {
-			found = stored[n]
+			found, at = stored[n], n
 			count++
 		}
+	}
+	if count == 1 {
+		taken[at] = true
 	}
 	return found, count == 1
 }

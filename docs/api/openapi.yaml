@@ -4929,7 +4929,10 @@ paths:
         and POST on this path and the metrics WebSocket. With `dry_run` true nothing is changed.
         A backup without passwords gets the ones saved here: for the device with the same MAC
         address, and the template or channel of the same name, where what says where a password is
-        sent reads as saved. Every successful answer names the rest in `need_password`.
+        sent reads as saved. Where a server, user name or network of any template or device
+        configuration reads differently, a password there without a server or network of its own is
+        not kept, but for a device's own login. Every successful answer names the rest in
+        `need_password`.
       operationId: stageRestore
       security:
         - BearerAuth: []

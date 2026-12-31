@@ -30,6 +30,21 @@ func OpenUpload(ctx context.Context, path, dir string, logger *logging.Logger) (
 	return openChecked(ctx, path, dir, logger, checkUpload)
 }
 
+// RefuseForeignObjects returns ErrForeignObject for a file that holds more than tables and indexes:
+// a trigger of it would run at a write.
+func RefuseForeignObjects(db *gorm.DB) error {
+	// Counted in the file: its catalog can be large. A table without a page of its own is virtual.
+	var foreign int64
+	if err := db.Raw("SELECT count(*) FROM sqlite_master WHERE type NOT IN ('table', 'index') " +
+		"OR type = 'table' AND coalesce(rootpage, 0) = 0").Scan(&foreign).Error; err != nil {
+		return fmt.Errorf("read what the file holds: %w", err)
+	}
+	if foreign > 0 {
+		return ErrForeignObject
+	}
+	return nil
+}
+
 // checkUpload reads the unpacked file before anything writes to it.
 func checkUpload(ctx context.Context, path string) error {
 	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: gormlogger.Discard})
@@ -41,14 +56,8 @@ func checkUpload(ctx context.Context, path string) error {
 	}
 	db = db.WithContext(ctx)
 
-	// Counted in the file: its catalog can be large. A table without a page of its own is virtual.
-	var foreign int64
-	if err = db.Raw("SELECT count(*) FROM sqlite_master WHERE type NOT IN ('table', 'index') " +
-		"OR type = 'table' AND coalesce(rootpage, 0) = 0").Scan(&foreign).Error; err != nil {
-		return fmt.Errorf("read what the file holds: %w", err)
-	}
-	if foreign > 0 {
-		return ErrForeignObject
+	if err = RefuseForeignObjects(db); err != nil {
+		return err
 	}
 
 	recorded, err := finishedSteps(db)

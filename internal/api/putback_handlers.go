@@ -350,6 +350,13 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 			"Devices that just got the Wi-Fi are still being configured. Try again in a few minutes.")
 	}
 
+	// The passwords saved now: read behind the closed gate, so that none can change before the rows
+	// do. Before the copy of what is there, so that a failed read leaves none.
+	need, err := sync.KeepPasswords(ctx, ih.live.db, file)
+	if err != nil {
+		return "", nil, err
+	}
+
 	keptAs := "Before putting back " + rec.Name
 	request := sync.ExportRequest{
 		PluginName: "backup", Format: "sqlite", Output: sync.OutputConfig{Type: "file"}, NoCleanup: true,
@@ -359,12 +366,6 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 	if err != nil || made == nil || !made.Success {
 		ih.logger.Error("Restore: the backup of what is there was not made", "error", err)
 		return "", nil, refused(http.StatusInternalServerError, "A copy of what is there now could not be made.")
-	}
-
-	// The passwords saved now: read behind the closed gate, so that none can change before the rows do.
-	need, err := sync.KeepPasswords(ctx, ih.live.db, file)
-	if err != nil {
-		return "", nil, err
 	}
 
 	err = database.PutBack(ctx, ih.live.db, file)

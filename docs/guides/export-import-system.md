@@ -25,7 +25,10 @@ restore it:
 - the passwords of a template or notification channel of the same name;
 - only where the server, user name and network beside a password read as saved, with the port and the
   certificate settings of a server, so that no password goes to another server than the one it was
-  saved for.
+  saved for;
+- where a server, user name or network in any template or device configuration reads differently from
+  the one saved here, no password that stands there without a server or network of its own. A device's
+  own login and the addresses of actions are still kept.
 
 What stays without a password is named before you say yes, and again in the answer (`need_password`),
 for example `Device kitchen (AA0000000001): login password`. Nothing is sent with a missing password:
@@ -33,7 +36,8 @@ type it again first. The history of changes stays without passwords.
 
 With SQLite the passwords are read when the restore is staged, so one that you change before the next
 start is overwritten. With PostgreSQL or MySQL they are read while the server takes no other requests,
-after the copy of what is there. That copy holds the passwords, and so does the `.pre-restore` copy.
+before the copy of what is there is made. That copy holds the passwords, and so does the `.pre-restore`
+copy. A file without passwords that holds something a backup never holds, such as a trigger, is refused.
 
 ### Uploading a backup file
 

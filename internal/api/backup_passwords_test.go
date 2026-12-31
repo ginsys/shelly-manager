@@ -299,6 +299,30 @@ func (rig *putBackRig) elsewhere(t *testing.T) {
 		Config: json.RawMessage(`{"url":"https://hooks.test/made-up-channel-1219"}`)}).Error)
 }
 
+// A password step that fails leaves no copy of what is there behind.
+func TestRestoreBackupWithoutPasswords_AFailedStepLeavesNoCopy(t *testing.T) {
+	rig := newPutBackRig(t, sqliteExportConfig(t), true)
+	addWithPassword(t, rig.manager)
+	id := rig.backUpWithout(t, "Bare")
+	// The stored file gets something that the password step refuses.
+	path := filepath.Join(t.TempDir(), "with-trigger.db")
+	require.NoError(t, os.WriteFile(path, unpacked(t, rig.download(t, id)), 0o600))
+	db, err := sql.Open(sqlite.DriverName, path)
+	require.NoError(t, err)
+	_, err = db.Exec("CREATE TRIGGER extra AFTER UPDATE ON devices BEGIN SELECT 1; END")
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+	changed, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NoError(t, rig.manager.GetDB().Model(&database.ExportContent{}).Where("export_id = ?", id).
+		UpdateColumns(map[string]any{"content": changed, "filename": "changed.sqlite"}).Error)
+
+	rr := rig.putBack(t, id)
+
+	assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+	assert.Len(t, rig.backups(t), 1, "a copy was made for a restore that did nothing")
+}
+
 // A preview, a dry run and the restore itself name what will need a password, and a restore at the
 // next start keeps the ones saved when it was staged.
 func TestRestoreBackupWithoutPasswords_AtTheNextStart(t *testing.T) {
