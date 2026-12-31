@@ -48,7 +48,7 @@ type ConfigVerifier struct {
 	sending func() (confirmed func(), err error)
 }
 
-// OnConfirmed calls sending under the apply lock, before the settings to send are read, and what it
+// OnConfirmed calls sending under the apply lock, when the settings to send are read, and what it
 // returns once the device has confirmed that it holds them, also where they were saved anew since.
 // An error from sending ends the apply with nothing written.
 func OnConfirmed(sending func() (confirmed func(), err error)) ApplyOption {
