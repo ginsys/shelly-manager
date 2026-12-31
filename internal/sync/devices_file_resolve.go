@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -152,11 +153,12 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool, why stri
 		for _, name := range slices.Sorted(maps.Keys(v)) {
 			child, has := current[name]
 			// The name of a variable says whether its default_value is a password, and says nothing of
-			// what stands beside it.
+			// what stands beside it. Under a new name nothing saved for the default_value is used, also
+			// not where it has a server of its own.
 			childWhy := why
-			if current != nil && why == "" && strings.EqualFold(name, "default_value") &&
+			if current != nil && strings.EqualFold(name, "default_value") &&
 				changedOwner(v, hidden, current, []string{"name"}) != "" {
-				childWhy = changed("name")
+				child, has, childWhy = nil, false, cmp.Or(why, changed("name"))
 			}
 			if result, ok := r.value(join(at, name), v[name], child, hidden[name], has, childWhy); ok {
 				out[name] = result
