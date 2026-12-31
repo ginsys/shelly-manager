@@ -435,7 +435,7 @@ describe('a session that reserves addresses', () => {
     const w = await show({ session: null, canReserve: true })
     expect((box(w)!.find('input').element as HTMLInputElement).checked).toBe(false)
     expect(w.text()).toContain(
-      'For each new device the DHCP service of the router restarts for a moment, which also puts into effect ' +
+      'For each new reservation the DHCP service of the router restarts for a moment, which also puts into effect ' +
         'what somebody saved there and did not apply.',
     )
   })
