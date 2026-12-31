@@ -101,15 +101,19 @@ describe('putting a backup back at once', () => {
     wrapper.unmount()
   })
 
-  it('drops a checked devices file, which was compared with what is replaced', async () => {
-    const report = {
-      new_devices: ['Kitchen plug (AABBCC000001)'], new_templates: [], different: [], same_devices: 0,
-      same_templates: 0, followers: [], send_again: [], need_password: [], unreadable_templates: [],
-    }
+  const report = {
+    new_devices: ['Kitchen plug (AABBCC000001)'], new_templates: [], different: [], same_devices: 0,
+    same_templates: 0, followers: [], send_again: [], need_password: [], unreadable_templates: [],
+  }
+  const offered = '[data-testid="devices-file-import"]'
+
+  // The window open, and a devices file chosen and checked; `imported` answers an import.
+  async function openWithCheckedFile(imported: () => Promise<unknown> = () => ok(report)) {
     const others = vi.mocked(api.post as any).getMockImplementation()!
-    vi.mocked(api.post as any).mockImplementation((path: string, ...rest: unknown[]) =>
-      path === '/devices-file/check' ? ok(report) : others(path, ...rest),
-    )
+    vi.mocked(api.post as any).mockImplementation((path: string, ...rest: unknown[]) => {
+      if (path === '/devices-file/check') return ok(report)
+      return path === '/devices-file/import' ? imported() : others(path, ...rest)
+    })
     const wrapper = await openWindow()
     const input = wrapper.get('[data-testid="devices-file-input"]')
     Object.defineProperty(input.element, 'files', {
@@ -118,12 +122,49 @@ describe('putting a backup back at once', () => {
     })
     await input.trigger('change')
     // The browser reads a file over several turns of the event loop, which flushPromises does not wait for.
-    await new Promise((resolve) => setTimeout(resolve, 25))
-    await flushPromises()
-    const offered = '[data-testid="devices-file-import"]'
-    expect(wrapper.find(offered).exists()).toBe(true)
+    await vi.waitFor(() => expect(wrapper.find(offered).exists()).toBe(true))
+    return wrapper
+  }
+
+  it('drops a checked devices file, which was compared with what is replaced', async () => {
+    const wrapper = await openWithCheckedFile()
 
     await press(wrapper)
+
+    expect(wrapper.find(offered).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the report of a devices file import that runs while a put back is refused', async () => {
+    let answer = () => {}
+    putBack = () => Promise.reject({ response: { status: 409, data: { success: false, error: { message: 'No.' } } } })
+    const wrapper = await openWithCheckedFile(
+      () => new Promise((done) => (answer = () => done(ok(report)))),
+    )
+    await wrapper.get(offered).trigger('click')
+
+    await press(wrapper)
+    answer()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="devices-file-outcome"]').text()).toContain('Imported 1 device.')
+    wrapper.unmount()
+  })
+
+  // A put back with no answer goes on, and a file can be checked before the server closes its doors.
+  it('drops a devices file checked while a put back ran, once that has ended', async () => {
+    const others = vi.mocked(api.get as any).getMockImplementation()!
+    let running = true
+    vi.mocked(api.get as any).mockImplementation((path: string, ...rest: unknown[]) =>
+      path === '/import/restore'
+        ? ok({ applies: 'now', pending: null, running, last_result: null })
+        : others(path, ...rest),
+    )
+    const wrapper = await openWithCheckedFile()
+
+    running = false
+    await wrapper.findAll('button').find((b) => b.text().includes('Refresh'))!.trigger('click')
+    await flushPromises()
 
     expect(wrapper.find(offered).exists()).toBe(false)
     wrapper.unmount()

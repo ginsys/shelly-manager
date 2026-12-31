@@ -119,7 +119,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import {
   checkDevicesFile,
   downloadDevicesFile,
@@ -130,6 +130,9 @@ import {
   type DevicesImportReport,
 } from '@/api/devicesFile'
 import ShortList from './ShortList.vue'
+
+// Another number after a put back: the devices and templates here may be others.
+const props = defineProps<{ dataGeneration?: number }>()
 
 const format = ref<'yaml' | 'json'>('yaml')
 const passwords = ref(false)
@@ -182,6 +185,16 @@ function fail(text: string) {
   checked.value = null
   checking.value = false
 }
+
+// A check compared the file with what may be replaced now, so it goes. A running import keeps its answer.
+watch(
+  () => props.dataGeneration,
+  () => {
+    if (importing.value) return
+    newest++
+    fail(failure.value)
+  },
+)
 
 function readBytes(file: File): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {

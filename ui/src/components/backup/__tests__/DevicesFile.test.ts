@@ -54,8 +54,10 @@ const disabled = (el: { element: Element }) => (el.element as HTMLButtonElement)
 const sent = (path: string) => post.mock.calls.filter(([p]: any[]) => p === path).map(([, body]: any[]) => body)
 
 /** The browser reads a file over several turns of the event loop, which flushPromises does not wait for. */
+const reading: Promise<unknown>[] = []
+const readFile = FileReader.prototype.readAsArrayBuffer
 async function settle() {
-  await new Promise((resolve) => setTimeout(resolve, 25))
+  await Promise.all(reading.splice(0))
   await flushPromises()
 }
 
@@ -77,6 +79,10 @@ async function replace(w: VueWrapper, key: string, on = true) {
 beforeEach(() => {
   post.mockReset()
   answers()
+  vi.spyOn(FileReader.prototype, 'readAsArrayBuffer').mockImplementation(function (this: FileReader, blob) {
+    reading.push(new Promise((done) => this.addEventListener('loadend', done)))
+    readFile.call(this, blob)
+  })
 })
 
 describe('making the file', () => {
