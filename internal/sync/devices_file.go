@@ -325,37 +325,31 @@ func withoutPasswords(name string, value any, anyAddress bool) any {
 	return value
 }
 
-// urlScheme is the start of a URL. A password that holds "://" is none.
-var urlScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+// urlStart is the start of a URL, with or without the name of its scheme: at the start of a text,
+// after a space or after a sign that opens a value. A "://" after ":" is part of a password.
+var urlStart = regexp.MustCompile(`(^|[\s"'(,;<=\[{])([A-Za-z][A-Za-z0-9+.-]*:)?//`)
 
-// plainHost is a host with or without a port. A password of digits only in front of a "/" reads the
-// same as a port, so such a password stays.
-var plainHost = regexp.MustCompile(`^(\[[^\]]*\]|[^\[\]:]*)(:[0-9]+)?$`)
+// sureHost cannot be the start of a login with a password: a name without a port, or a name with a
+// dot or an IPv6 address, with or without one.
+var sureHost = regexp.MustCompile(`^([^:@\[\]]*|([^:@\[\]]*\.[^:@\[\]]*|\[[^\]]*\])(:[0-9]*)?)$`)
 
-// withoutAddressLogin masks the login in front of an address: under the name server any login, in a
-// URL one with a password. With anyAddress a login with a password counts without a scheme too.
+// withoutAddressLogin masks the login in front of an address: under the name server and in a URL
+// any login, because a single name can be a token. With anyAddress a login with a ":" counts without
+// a scheme too. Where a text cannot be told from a login, it is masked.
 func withoutAddressLogin(name, text string, anyAddress bool) string {
-	scheme := urlScheme.FindString(text)
+	scheme := ""
+	if found := urlStart.FindStringIndex(text); found != nil {
+		scheme = text[:found[1]]
+	}
 	rest := text[len(scheme):]
 	server := strings.EqualFold(name, "server")
-	end := len(rest)
-	// A URL carries its login before the path, so what stands there with an "@" or as a plain host
-	// ends the search. Anything else is the start of a password that holds "/", "?" or "#", as in an
-	// address without a scheme, which has no path.
-	if i := strings.IndexAny(rest, "/?#"); i >= 0 && scheme != "" && !server {
-		if strings.Contains(rest[:i], "@") || plainHost.MatchString(rest[:i]) {
-			end = i
-		}
-	}
-	at := strings.LastIndex(rest[:end], "@")
-	if at < 0 {
+	// An "@" after a host and a "/", "?" or "#" belongs to the path or the query.
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 && scheme != "" && !server && sureHost.MatchString(rest[:i]) {
 		return text
 	}
-	if !server {
-		user, _, password := strings.Cut(rest[:at], ":")
-		if !password || strings.ContainsAny(user, "/ ") || (scheme == "" && !anyAddress) {
-			return text
-		}
+	at := strings.LastIndex(rest, "@")
+	if at <= 0 || (!server && scheme == "" && (!anyAddress || !strings.Contains(rest[:at], ":"))) {
+		return text
 	}
 	return scheme + RedactedValue + rest[at:]
 }

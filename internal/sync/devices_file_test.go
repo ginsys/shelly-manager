@@ -2,6 +2,7 @@ package sync
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"reflect"
@@ -252,6 +253,10 @@ func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
 		`"push":"http://user:pa/` + word + `@192.0.2.9","poll":"http://user:pa?` + word + `@192.0.2.9/in",` +
 		`"pull":"http://user:pa#` + word + `@[2001:db8::1]:80","page":"http://192.0.2.9:8443/users/a@example.com",` +
 		`"page6":"http://[2001:db8::1]:8443/users/a@example.com",` +
+		// An address that starts with "//" is a URL without the name of its scheme.
+		`"cdn":"//user:` + word + `@192.0.2.9/a",` +
+		// A URL can follow a space or other words.
+		`"hint":" http://user:` + word + `@192.0.2.9","memo":"backup at ftp://user:` + word + `@192.0.2.9/x",` +
 		`"actions":[{"name":"out_on_url","index":0,"secret_urls":["http://192.0.2.9/` + word + `","http://192.0.2.9/b"]}]}`
 	template := addFileTemplate(t, manager, configuration.ConfigTemplate{
 		Name: "Secrets", Scope: "global", Config: json.RawMessage(settings),
@@ -279,7 +284,8 @@ func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
 	for _, kept := range []string{
 		`"push":"http://[REDACTED]@192.0.2.9"`, `"poll":"http://[REDACTED]@192.0.2.9/in"`,
 		`"pull":"http://[REDACTED]@[2001:db8::1]:80"`, `"page":"http://192.0.2.9:8443/users/a@example.com"`,
-		`"page6":"http://[2001:db8::1]:8443/users/a@example.com"`,
+		`"page6":"http://[2001:db8::1]:8443/users/a@example.com"`, `"cdn":"//[REDACTED]@192.0.2.9/a"`,
+		`"hint":" http://[REDACTED]@192.0.2.9"`, `"memo":"backup at ftp://[REDACTED]@192.0.2.9/x"`,
 	} {
 		assert.Contains(t, asJSON(t, file.Templates[0].Settings), kept)
 	}
@@ -287,6 +293,78 @@ func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
 	open, err := engine.DevicesFile(context.Background(), true)
 	require.NoError(t, err)
 	assert.Contains(t, asJSON(t, open), word)
+}
+
+// Every form of a login in front of an address, as a setting and as a template variable. Xk9 is the
+// password. Where a form cannot be told from a login it is masked: the marker costs a person one
+// value, a kept login costs the password.
+func TestDevicesFile_AddressForms(t *testing.T) {
+	const kept = "" // the text stays as it is
+	type form struct{ text, setting, variable string }
+	both := func(text, shown string) form { return form{text, shown, shown} }
+	// Without a scheme a setting is an address only under "server"; a variable can be one anywhere.
+	bare := func(text, shown string) form { return form{text, kept, shown} }
+
+	forms := []form{
+		both("http://u:Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
+		both("HTTP://u:Xk9@192.0.2.9", "HTTP://[REDACTED]@192.0.2.9"),
+		both("//u:Xk9@192.0.2.9", "//[REDACTED]@192.0.2.9"),
+		bare("u:Xk9@192.0.2.9", "[REDACTED]@192.0.2.9"),
+		// A login of one name can be a token in a URL. Without a scheme it is a user or a mail address.
+		both("http://Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
+		both("//Xk9@192.0.2.9/x", "//[REDACTED]@192.0.2.9/x"),
+		both("admin@example.com", kept),
+		both("http://:Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
+		both("//:Xk9@192.0.2.9", "//[REDACTED]@192.0.2.9"),
+		bare(":Xk9@192.0.2.9", "[REDACTED]@192.0.2.9"),
+		both("http://@192.0.2.9", kept),
+		both("@home", kept),
+		// Hosts.
+		both("http://u:Xk9@broker", "http://[REDACTED]@broker"),
+		both("http://u:Xk9@[2001:db8::1]", "http://[REDACTED]@[2001:db8::1]"),
+		both("http://u:Xk9@[2001:db8::1]:80/x", "http://[REDACTED]@[2001:db8::1]:80/x"),
+		both("mqtt://u:Xk9@broker.example:8883/x", "mqtt://[REDACTED]@broker.example:8883/x"),
+		both("mqtt://u:Xk9@broker.example:", "mqtt://[REDACTED]@broker.example:"),
+		// An "@" after a host is part of the path or the query.
+		both("http://192.0.2.9:8443/users/a@example.com", kept),
+		both("http://broker.example:/users/a@example.net", kept),
+		both("http://[2001:db8::1]:8443/users/a@example.com", kept),
+		both("http://broker/users/a@example.com", kept),
+		both("http://192.0.2.9?to=a@example.com", kept),
+		both("http://192.0.2.9#a@example.com", kept),
+		// These cannot be told from a password that holds "/".
+		both("http://broker:8443/a@example.com", "http://[REDACTED]@example.com"),
+		both("http://u:12/Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
+		both("http://u:Xk9@192.0.2.9/a@example.com", "http://[REDACTED]@example.com"),
+		both("http://u:p@Xk9/Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
+		// Text in front of the address.
+		both(" http://u:Xk9@192.0.2.9", " http://[REDACTED]@192.0.2.9"),
+		both("\nhttp://u:Xk9@192.0.2.9", "\nhttp://[REDACTED]@192.0.2.9"),
+		both("backup at ftp://u:Xk9@192.0.2.9/x", "backup at ftp://[REDACTED]@192.0.2.9/x"),
+		both("url=http://u:Xk9@192.0.2.9", "url=http://[REDACTED]@192.0.2.9"),
+		bare(" u:Xk9@192.0.2.9", "[REDACTED]@192.0.2.9"),
+		bare("at\nu:Xk9@192.0.2.9", "[REDACTED]@192.0.2.9"),
+		// A password that holds "://" is no URL, and a variable of this form cannot be told from a login.
+		bare("u:Xk9://@192.0.2.9", "[REDACTED]@192.0.2.9"),
+		bare("lab:west@home", "[REDACTED]@home"),
+	}
+	for _, c := range []string{"/", "?", "#", "@", ":", "%40", " "} {
+		login := "u:Xk9" + c + "Xk9@192.0.2.9"
+		forms = append(forms, both("http://"+login, "http://[REDACTED]@192.0.2.9"),
+			both("//"+login, "//[REDACTED]@192.0.2.9"), bare(login, "[REDACTED]@192.0.2.9"))
+	}
+
+	for _, f := range forms {
+		for _, place := range []struct {
+			variable bool
+			shown    string
+		}{{false, f.setting}, {true, f.variable}} {
+			want := cmp.Or(place.shown, f.text)
+
+			assert.Equal(t, want, withoutAddressLogin("url", f.text, place.variable), "%q variable %v", f.text, place.variable)
+		}
+		assert.NotContains(t, withoutAddressLogin("server", f.text, false), "Xk9", "%q under server", f.text)
+	}
 }
 
 // A variable with two names is secret when either names a secret.
