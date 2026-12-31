@@ -383,6 +383,58 @@ func TestDevicesFileImport_UnreadableTemplate(t *testing.T) {
 	}
 }
 
+// A variable's name says whether its value is a password. The saved value does not move to another
+// name, where the next export would show it.
+func TestDevicesFileImport_RenamedVariable(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	id := addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "Plugs", Scope: "global", Config: json.RawMessage(`{}`),
+		Variables: json.RawMessage(`{"name":"mqtt_password","default_value":"made-up-pw"}`),
+	})
+	file := fileHead + "templates:\n  - name: Plugs\n    scope: global\n" +
+		"    variables: {name: %s, default_value: '[REDACTED]', note: new}\n"
+	choice := DevicesImportChoice{ReplaceTemplates: []string{"Plugs"}}
+	variables := func() string {
+		var template configuration.ConfigTemplate
+		require.NoError(t, manager.GetDB().Take(&template, id).Error)
+		return string(template.Variables)
+	}
+
+	renamed, err := engine.ImportDevicesFile(context.Background(), []byte(fmt.Sprintf(file, "label")), choice, true)
+	require.NoError(t, err)
+	require.Len(t, renamed.NeedPassword, 1)
+	assert.Contains(t, renamed.NeedPassword[0], "default_value")
+
+	importFile(t, engine, []byte(fmt.Sprintf(file, "mqtt_password")), choice)
+	assert.Contains(t, variables(), "made-up-pw")
+
+	importFile(t, engine, []byte(fmt.Sprintf(file, "label")), choice)
+	assert.NotContains(t, variables(), "made-up-pw")
+}
+
+// The recompute leaves out a device's own settings as a whole when it cannot read them. The import
+// refuses instead of taking the settings from the device, and names it without a value.
+func TestDevicesFileImport_UnreadableDeviceSettings(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	template := addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "Plugs", Scope: "global", Config: json.RawMessage(`{}`),
+	})
+	const desired = `{"wifi":{"enable":true,"ssid":"home"}}`
+	id := addFileDevice(t, manager, database.Device{
+		MAC: "AABBCC000001", TemplateIDs: fmt.Sprintf("[%d]", template), DesiredConfig: desired,
+		Overrides: `{"wifi":{"enable":true,"ssid":"home"},"mqtt":{"keep_alive":"made-up-word"}}`,
+	})
+
+	message := refused(t, engine, fileHead+"templates:\n  - name: Plugs\n    scope: global\n    description: new\n",
+		DevicesImportChoice{ReplaceTemplates: []string{"Plugs"}})
+
+	assert.Contains(t, message, "device AABBCC000001, field settings")
+	assert.NotContains(t, message, "made-up-word")
+	stored, err := manager.GetDevice(id)
+	require.NoError(t, err)
+	assert.Equal(t, desired, stored.DesiredConfig)
+}
+
 // MySQL takes names that differ only in accents for one. Such a template is not reported as added,
 // also where the server counts a matched row as a changed one.
 func TestExportStoreProviders_DevicesFileImportNames(t *testing.T) {
