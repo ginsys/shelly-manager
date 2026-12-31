@@ -52,6 +52,7 @@ func TestSealText(t *testing.T) {
 		{"secrets inside a secret, and a login before one", `{"a":{"token":{"pass":"w1","x":"u:w2@h"}},"pass":"w3","b":"u:w4@h"}`,
 			`{"a":{"token":"*"},"pass":"*","b":"*"}`},
 		{"a broker login with no password", `{"mqtt":{"server":"u@broker.example"}}`, `{"mqtt":{"server":"*"}}`},
+		{"a login before an address", `{"a":"u:w1@h.example/?next=http://x.example"}`, `{"a":"*"}`},
 		{"a person's own prefixed value", `{"pass":"enc:v1:abc","name":"enc:v1:abc"}`, `{"pass":"*","name":"enc:v1:abc"}`},
 		{"a lost value is not sealed again", `{"pass":"enc:lost","token":"w1"}`, `{"pass":"enc:lost","token":"*"}`},
 		{"a lost login address", `"enc:lost"`, `"enc:lost"`},
@@ -69,6 +70,41 @@ func TestSealText(t *testing.T) {
 			assert.Equal(t, c.in, string(key.OpenText(sealed)))
 		})
 	}
+}
+
+// A string that the key opens reads back as written, wherever it stands, and opening goes one level deep.
+func TestSealText_ALiteralValueOfTheKey(t *testing.T) {
+	key := testKey(t, 1)
+	envelope := string(key.Seal([]byte(`"made-up-word"`)))
+	twice := string(key.Seal([]byte(envelope)))
+	spelled := strings.Replace(envelope, "enc:", `enc\u003a`, 1)
+	for _, c := range []struct {
+		rules Rules
+		text  string
+	}{
+		{Rules{}, `{"name":` + envelope + `}`},
+		{Rules{}, `[` + envelope + `,{"pass":"x"}]`},
+		{Rules{}, envelope},
+		{Rules{}, `{"name":` + twice + `,"pass":` + envelope + `}`},
+		// Texts that are sealed whole.
+		{Rules{}, `name=` + envelope},
+		{Rules{Differences: true}, `{"name":` + envelope + `}`},
+		// Spelled with an escape it is no value of the writer, whatever else the text holds.
+		{Rules{}, `{"name":` + spelled + `,"other":"enc:v1:"}`},
+		{Rules{}, `{"name":` + spelled + `,"pass":"x"}`},
+	} {
+		sealed := key.SealText([]byte(c.text), c.rules)
+		assert.Equal(t, c.text, string(key.OpenText(sealed)))
+		again := key.SealText(sealed, c.rules)
+		assert.Equal(t, string(sealed), string(key.OpenText(again)), "a sealed text of a sealed text")
+	}
+}
+
+// A difference list with a number that no float holds is still read by its paths.
+func TestPlaces_ALargeNumberInADifference(t *testing.T) {
+	const text = `[{"path":"mqtt.user","actual":1e1000},{"path":"mqtt.pass","actual":"w1"}]`
+	sealed := testKey(t, 1).SealText([]byte(text), RulesFor("config_histories", "changes"))
+	assert.Equal(t, `[{"path":"mqtt.user","actual":1e1000},{"path":"mqtt.pass","actual":"*"}]`, marked(sealed))
 }
 
 // What the API masks is sealed. The texts are the examples of the masking tests, and "sealed" names every

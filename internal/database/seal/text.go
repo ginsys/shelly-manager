@@ -77,30 +77,44 @@ func Places(text []byte, rules Rules) []Span {
 	return outermost(found)
 }
 
-// SealText returns text with every secret place encrypted.
+// SealText returns text with every secret place encrypted. A string that this key already opens is
+// encrypted too, wherever it stands: OpenText would else turn a copied value into the secret it holds.
 func (k *Key) SealText(text []byte, rules Rules) []byte {
-	return splice(text, Places(text, rules), func(value []byte) []byte { return k.Seal(value) })
+	places := Places(text, rules)
+	if copied, _ := k.sealedStrings(text); len(copied) > 0 {
+		places = outermost(append(places, copied...))
+	}
+	return splice(text, places, func(value []byte) []byte { return k.Seal(value) })
 }
 
-// OpenText returns text with every value that the key authenticates decrypted. Every other byte stays,
-// a value that does not open included.
+// OpenText returns text with every value that the key authenticates decrypted, one level deep. Every
+// other byte stays, a value that does not open included.
 func (k *Key) OpenText(text []byte) []byte {
-	if !bytes.Contains(text, []byte(prefix)) || !json.Valid(text) {
-		return text
+	places, values := k.sealedStrings(text)
+	next := 0
+	return splice(text, places, func([]byte) []byte { next++; return values[next-1] })
+}
+
+// sealedStrings returns the places of the strings of a JSON text that the key opens, with their values.
+// Only a string that starts as Seal writes it counts: one spelled with an escape there is not it.
+func (k *Key) sealedStrings(text []byte) (places []Span, values [][]byte) {
+	start := []byte(`"` + prefix)
+	if !bytes.Contains(text, start) || !json.Valid(text) {
+		return nil, nil
 	}
-	var places []Span
-	var values [][]byte
 	w := newWalker(text)
 	w.text_ = func(n node, s string) {
+		if !bytes.HasPrefix(text[n.Start:n.End], start) {
+			return
+		}
 		if value, err := k.Open(s); err == nil {
 			places, values = append(places, n.Span), append(values, value)
 		}
 	}
 	if w.value(0); w.err != nil {
-		return text
+		return nil, nil
 	}
-	next := 0
-	return splice(text, places, func([]byte) []byte { next++; return values[next-1] })
+	return places, values
 }
 
 // splice returns text with each of the places, which are in order, replaced.
@@ -133,7 +147,8 @@ func outermost(places []Span) []Span {
 
 // holdsLogin reports whether s is an address with "user:password@" in it.
 func holdsLogin(s string) bool {
-	if _, rest, ok := strings.Cut(s, "://"); ok {
+	// Only a scheme is cut off: "user:password@host/?next=http://…" starts with the login.
+	if scheme, rest, ok := strings.Cut(s, "://"); ok && !strings.ContainsAny(scheme, ":@/") {
 		s = rest
 	}
 	at := strings.LastIndex(s, "@")
@@ -158,16 +173,19 @@ func pathsOf(members []member) (secret, server bool) {
 	return secret, server
 }
 
-// differenceList reports whether text is null or a list of objects that each have a text path.
+// differenceList reports whether text is null or a list of objects that each have a text path. It
+// decodes as the API does, which takes a number of any size.
 func differenceList(text []byte) bool {
-	var list []map[string]any
-	if json.Unmarshal(text, &list) != nil {
-		return false
+	doc, ok := redact.DecodeJSON(text)
+	if !ok || doc == nil {
+		return ok
 	}
+	list, ok := doc.([]any)
 	for _, item := range list {
-		if _, ok := item["path"].(string); !ok {
+		diff, _ := item.(map[string]any)
+		if _, isText := diff["path"].(string); !isText {
 			return false
 		}
 	}
-	return true
+	return ok
 }

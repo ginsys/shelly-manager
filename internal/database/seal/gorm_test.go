@@ -170,3 +170,89 @@ func TestUse_TwoDatabases(t *testing.T) {
 	}
 	assert.Contains(t, raw(t, plain, 1).Text, word)
 }
+
+// untagged reads the table of secretRow as a struct with no serializer does.
+type untagged struct {
+	ID    uint
+	Text  string
+	Maybe *string
+}
+
+func (untagged) TableName() string { return "secret_rows" }
+
+// A text column is read as gorm reads it with no serializer, also into a filled struct.
+func TestTextSerializer_ReadsAsNoSerializerDoes(t *testing.T) {
+	db := openRows(t)
+	require.NoError(t, db.Exec("INSERT INTO secret_rows (id) VALUES (1)").Error)
+	before, plainBefore := "kept", "kept"
+	row := secretRow{ID: 1, Text: "kept", Maybe: &before}
+	plain := untagged{ID: 1, Text: "kept", Maybe: &plainBefore}
+	require.NoError(t, db.Find(&row).Error)
+	require.NoError(t, db.Find(&plain).Error)
+	assert.Equal(t, plain.Text, row.Text)
+	assert.Equal(t, plain.Maybe, row.Maybe)
+
+	var number secretRow
+	require.NoError(t, db.Select("id", "7 AS text").Find(&number).Error)
+	assert.Equal(t, "7", number.Text)
+}
+
+// The key stays with the statements of its database.
+func TestUse_AContextCarriesNoKey(t *testing.T) {
+	keyed, plain := openRows(t), openRows(t)
+	require.NoError(t, Use(keyed, testKey(t, 1)))
+	for name, done := range map[string]func() *gorm.DB{
+		"create": func() *gorm.DB { row := secretOf(1); return keyed.Create(&row) },
+		"update": func() *gorm.DB { return keyed.Model(&secretRow{ID: 1}).Updates(secretOf(0)) },
+		"query":  func() *gorm.DB { return keyed.Find(&[]secretRow{}) },
+	} {
+		statement := done()
+		require.NoError(t, statement.Error, name)
+		written := secretOf(0)
+		require.NoError(t, plain.WithContext(statement.Statement.Context).Create(&written).Error, name)
+		assert.Equal(t, written.Text, raw(t, plain, written.ID).Text, name)
+	}
+}
+
+// view writes the table of a notification channel through another struct.
+type view struct {
+	ID     uint
+	Config string `gorm:"serializer:text"`
+}
+
+func (view) TableName() string { return "views" }
+
+type channel struct {
+	ID     uint
+	Config string `gorm:"serializer:text"`
+}
+
+func (channel) TableName() string { return "notification_channels" }
+
+func TestUse_TheRulesAreThoseOfTheWrittenTable(t *testing.T) {
+	db := openRows(t)
+	require.NoError(t, db.AutoMigrate(&channel{}))
+	require.NoError(t, Use(db, testKey(t, 1)))
+	require.NoError(t, db.Create(&channel{ID: 1}).Error)
+	require.NoError(t, db.Model(&channel{ID: 1}).Updates(view{Config: `{"url":"https://h.example/` + word + `"}`}).Error)
+	var stored string
+	require.NoError(t, db.Raw("SELECT config FROM notification_channels").Row().Scan(&stored))
+	assert.NotContains(t, stored, word)
+}
+
+func TestUse_NeedsAKey(t *testing.T) {
+	assert.Error(t, Use(openRows(t), nil))
+	assert.Error(t, Use(openRows(t), &Key{}))
+}
+
+// With a key no error of a sealed column holds its value.
+func TestSerializers_AnErrorHoldsNoValue(t *testing.T) {
+	db := openRows(t)
+	require.NoError(t, Use(db, testKey(t, 1)))
+	require.NoError(t, db.Exec("INSERT INTO secret_rows (id, members) VALUES (1, ?)", `{"token":90807060504}`).Error)
+	var read secretRow
+	err := db.Find(&read).Error
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "90807060504")
+	assert.Contains(t, err.Error(), "secret_rows.members")
+}

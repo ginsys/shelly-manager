@@ -52,18 +52,22 @@ small installation is not measured yet.
   addresses); in lists of differences the value whose `path` names a secret; `url`, `webhook_url` and `headers`
   of a notification channel; also the action addresses as a device reports them (`urls`), and any address with
   `user:password@`, and a broker address (`server`) with any `@`. Text that should be JSON and is not is encrypted
-  whole, and so is a list of differences of another shape. Empty values and `********` stay.
+  whole, and so is a list of differences of another shape. Empty values and `********` stay, and so do `true` and
+  `false`, also under a secret parent in a list of differences, where the API masks them.
 - **How.** AES-256-GCM from the Go standard library, a random 12-byte nonce per value. No new module.
 - **One stored value** is the JSON string `"enc:v1:<base64 of nonce and ciphertext>"` in place of the value. The
   plaintext is the value's own JSON bytes. Only that part of the text changes, so reading gives back byte for
-  byte what was written. A removed value is `"enc:lost"`.
+  byte what the column's serializer made. A removed value is `"enc:lost"`.
 - **One place.** The package `database/seal`: a gorm field serializer on every JSON column and the listed text
-  columns. It wraps the column's own serializer, so a column is stored as the same type as before, a string on
-  PostgreSQL included. Still to build: one registered gorm callback for map and single-column writes, which gorm
-  does without the serializer. A callback also runs where model hooks do not, as in the login save.
+  columns. It wraps the column's own serializer and encrypts inside what that serializer makes, so a column is
+  stored as the same type as before, a string on PostgreSQL included. A JSON serializer compacts a value given
+  to it formatted, as before. Still to build: one registered gorm callback for map and single-column writes,
+  which gorm does without the serializer. A callback also runs where model hooks do not, as in the login save.
 - **When.** Only on a database that has a key row. Then the writer encrypts every value at a secret place,
   whatever it starts with (only `"enc:lost"` stays as it is), and the reader opens only strings that the key
-  authenticates.
+  authenticates. The writer also encrypts any other string that the key would open: a value copied to a plain
+  field reads back as the copy, not as the secret. A pass from one key to another opens with the old key before
+  it writes with the new one, so that a copy made under the old key stays a copy.
 - **Never sent.** Every point that takes a password for use refuses `enc:lost` or a still-encrypted value before
   it computes anything from it: login lookup, apply, the login write, task hand-out to the agent, delivery of a
   notification.

@@ -176,6 +176,28 @@ func TestSeal_EveryColumnIsSealedOrListed(t *testing.T) {
 	}
 }
 
+// madeBySQL are the text columns of the tables that the upgrade makes with SQL, which no model holds.
+var madeBySQL = map[string]bool{
+	"running_servers.id": true, "running_servers.version": true, "running_servers.host": true, "schema_steps.name": true,
+}
+
+// The models are not all the tables: each text or byte column of the upgraded database is known.
+func TestSeal_EveryColumnOfTheDatabaseIsKnown(t *testing.T) {
+	cfg := sqliteUpgradeTargets()[0].open(t)
+	require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), upgradeSteps(), time.Minute))
+	var columns []string
+	require.NoError(t, openTarget(t, cfg).Raw("SELECT t.name||'.'||c.name FROM sqlite_master t JOIN pragma_table_info(t.name) c "+
+		"WHERE t.type = 'table' AND (c.type LIKE '%char%' OR c.type LIKE '%text%' OR c.type LIKE '%blob%' OR c.type LIKE '%json%')").
+		Scan(&columns).Error)
+	require.Greater(t, len(columns), 100, "the database has too few columns to mean anything")
+
+	sealed, readable := columnsOf(t, baseModels())
+	for _, name := range columns {
+		_, listed := readable[name]
+		assert.True(t, sealed[name] || listed || madeBySQL[name], "%s is in no model: seal it, or add it to madeBySQL", name)
+	}
+}
+
 func TestSeal_AColumnInNeitherFails(t *testing.T) {
 	type madeUp struct {
 		ID       uint
