@@ -49,8 +49,10 @@ func carriedBy(ctx context.Context) (carried, bool) {
 // are opened. A database that Use was not called for stores and reads as it did without this package.
 //
 // It does not reach a write of a single column or of a map, a value gorm builds before the create
-// callbacks run (as FirstOrCreate does from Assign), or a column read into a map or a single value. A
-// context taken from a row read of db (Scan, Rows) still opens, in whatever database it is given to.
+// callbacks run (as FirstOrCreate does from Assign), a column read into a map or a single value, or the
+// row a Delete returns (clause.Returning), which comes back as stored. A context taken from a row read
+// of db (Scan, Rows) still opens, in whatever database it is given to, and one taken in a model's After
+// hook still seals there too.
 func Use(db *gorm.DB, key *Key) error {
 	if key == nil || key.aead == nil {
 		return errors.New("no encryption key")

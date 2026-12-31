@@ -5,8 +5,9 @@ nothing gives one a key. That issue carries the rest.
 
 The database encrypts the values that the API already hides, and a few more places where a password can sit, one
 value at a time, with one key that is not in the database. Records, settings and templates stay readable without
-the key, so a lost key loses passwords and other secrets. Two things are lost whole: a stored text that should be
-JSON and is not, and a stored export file.
+the key, so a lost key loses passwords, other secrets and any text with an `@` (so also an e-mail address in a
+notification channel). Two things are lost whole: a stored text that should be JSON and is not, and a stored
+export file.
 
 ## The rule: a managed installation needs a key
 
@@ -29,10 +30,10 @@ written short here because the server reads none of them yet.
 | No key | A managed installation does not start: `No encryption key. Set ..._ENCRYPTION_KEY or ..._ENCRYPTION_KEY_FILE to a new key (openssl rand -base64 32) and keep a copy of it outside this server.` Another installation starts; the log and the Dashboard say `Passwords are stored readable: no encryption key is set.` An encrypted database never starts without its key. |
 | Wrong key | No start, nothing changed: `This database was encrypted with key <id1>, and the key that is set is <id2>. Nothing was changed. Set the right key. To replace the key, also give the old one in ..._ENCRYPTION_KEY_OLD. If the old key is lost, set ..._ENCRYPTION_KEY_OLD=lost:<id1>: the stored passwords are then removed.` |
 | Replaced key | Stop all servers, set the new key and `..._OLD` (or `..._OLD_FILE`), start one. Log: `Passwords encrypted again with key <id2>. Remove ..._ENCRYPTION_KEY_OLD.` Backups from before still ask for the old key. |
-| Lost key | Set a new key and `..._OLD=lost:<id1>`. The server removes what it cannot open, marks each place, says `The passwords stored with key <id1> are removed. Remove ..._ENCRYPTION_KEY_OLD and start again.` and stops, so that the setting cannot stay behind. Devices, settings and templates are there. Hidden action addresses are gone too, stored export files made with that key cannot be opened, and unfinished set-up tasks are failed. |
+| Lost key | Set a new key and `..._OLD=lost:<id1>`. The server removes what it cannot open, marks each place, says `The passwords stored with key <id1> are removed. Remove ..._ENCRYPTION_KEY_OLD and start again.` and stops, so that the setting cannot stay behind. Devices, settings and templates are there. Hidden action addresses and texts with an `@` are gone too, stored export files made with that key cannot be opened, and unfinished set-up tasks are failed. |
 | After a loss | The Dashboard card **Passwords to enter again** lists each place (`Device Kitchen plug: login password`, `Template Plug default: Wi-Fi password`, `Channel Ops: address`) until a new value is saved. Anything that would send a lost password is refused: `This password was lost with the old key. Type it again.` |
 | Restore, same key | Nothing new to do. |
-| Restore, other key | The check on the Backups page says `This backup's passwords are encrypted with another key (<id1>).`, with a field **Old key** and the buttons **Restore** and **Restore without the passwords**. The old key goes in the body of that request, is used in memory, and is neither stored nor logged. Without the old key, what was encrypted with it is missing: passwords, hidden action addresses, whole stored export files, and a stored text that should be JSON and is not. The restore command takes `..._OLD` or an option that drops the passwords. |
+| Restore, other key | The check on the Backups page says `This backup's passwords are encrypted with another key (<id1>).`, with a field **Old key** and the buttons **Restore** and **Restore without the passwords**. The old key goes in the body of that request, is used in memory, and is neither stored nor logged. Without the old key, what was encrypted with it is missing: passwords, hidden action addresses, texts with an `@`, whole stored export files, and a stored text that should be JSON and is not. The restore command takes `..._OLD` or an option that drops the passwords. |
 | Backup from before encryption | Restores as before. On a server with a key, its passwords are encrypted before they reach the live database. |
 
 ## Upgrade note for the Kubernetes ResourceSet
@@ -50,9 +51,9 @@ small installation is not measured yet.
 
 - **What.** What the API masks, found by the same rules: the value under a secret key name (this includes action
   addresses); in lists of differences the value whose `path` names a secret; `url`, `webhook_url` and `headers`
-  of a notification channel; also the action addresses as a device reports them (`urls`), and any address with
-  `user:password@`, and a broker address (`server`) with any `@`. Text that should be JSON and is not is encrypted
-  whole, and so is a list of differences of another shape. Empty values and `********` stay, and so do `true` and
+  of a notification channel; also the action addresses as a device reports them (`urls`), the `default_value` of
+  a template variable whose `name` is a secret name, and any text with an `@` (so also an e-mail address in a
+  notification channel). Text that should be JSON and is not is encrypted whole, and so is a list of differences of another shape. Empty values and `********` stay, and so do `true` and
   `false`, also under a secret parent in a list of differences, where the API masks them. A difference is known
   by its shape, in any column: an object whose `path` names a secret has its `expected` and `actual` encrypted.
 - **How.** AES-256-GCM from the Go standard library, a random 12-byte nonce per value. No new module.
@@ -144,9 +145,9 @@ small installation is not measured yet.
   SQLite `-wal` file and the `.pre-restore` copy that a restore keeps.
 - Backup and export files on disk from before the upgrade, and an old backup uploaded to a SQLite installation:
   the file is kept as it was given.
-- Tokens inside other addresses (path or query), Wi-Fi names, login names, addresses and free text. Error texts
-  from an agent are free text: they stay readable, cut to a maximum length
-  (`provisioning_sessions.scan_problem`, `provisioning_session_devices.reason`).
+- Tokens inside other addresses (path or query), Wi-Fi names, login names, addresses and free text. Of these, a
+  text with an `@` in an encrypted column is encrypted. Error texts from an agent are free text: they stay
+  readable, cut to a maximum length (`provisioning_sessions.scan_problem`, `provisioning_session_devices.reason`).
 - The server's own secrets (database, mail, router): they are not in the database.
 - Somebody who can write to the database can move one encrypted value to another row.
 
