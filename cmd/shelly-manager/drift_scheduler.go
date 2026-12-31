@@ -19,12 +19,18 @@ import (
 const shutdownTimeout = api.LongestRequestDeadline + 30*time.Second
 
 // finishBackground waits until by for the work that still holds the database, such as a send or a
-// search that no request waits for, and lets none start. The database is closed after it
+// search that no request waits for, or a put back whose request was answered. It closes the gate to
+// new work; at by the gate opens again and what still runs is cut off. The database is closed after it
 // (ginsys/shelly-manager#1244).
 func finishBackground(work *gate.Gate, by time.Time, logger *logging.Logger) {
 	ctx, cancel := context.WithDeadline(context.Background(), by)
 	defer cancel()
 	_, err := work.Close(ctx)
+	// A put back has the gate closed already, and opens it when it ends.
+	for errors.Is(err, gate.ErrClosed) && ctx.Err() == nil {
+		time.Sleep(100 * time.Millisecond)
+		_, err = work.Close(ctx)
+	}
 	if err == nil {
 		return // never opened again
 	}
