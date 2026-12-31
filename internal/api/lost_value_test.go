@@ -71,6 +71,7 @@ func TestLostLogin_RoutesRefuseWithTheSentence(t *testing.T) {
 		"energy":         {handler.GetDeviceEnergy, "GET", ""},
 		"control":        {handler.ControlDevice, "POST", `{"action":"on"}`},
 		"current config": {handler.GetCurrentDeviceConfig, "GET", ""},
+		"config import":  {handler.ImportDeviceConfig, "POST", ""},
 		"login mask":     {handler.UpdateDeviceAuth, "PUT", `{"username":"admin","password":"********"}`},
 	} {
 		w := deviceRequest(call.handle, call.method, device.ID, call.body)

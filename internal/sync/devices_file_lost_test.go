@@ -60,6 +60,11 @@ func TestDevicesFile_MarksLostValues(t *testing.T) {
 		Overrides: `{"mqtt":{"server":"192.0.2.5","pass":"enc:v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="}}`,
 	})
 
+	// A text that is the whole of the variables.
+	addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "Whole", Scope: "global", Config: json.RawMessage(`{}`), Variables: json.RawMessage(`"enc:lost"`),
+	})
+
 	for _, includePasswords := range []bool{true, false} {
 		file, err := engine.DevicesFile(context.Background(), includePasswords)
 		require.NoError(t, err)
@@ -68,7 +73,8 @@ func TestDevicesFile_MarksLostValues(t *testing.T) {
 		require.Len(t, file.Devices, 1)
 		assert.JSONEq(t, `{"enabled":true,"user":"admin","password":"[REDACTED]"}`, asJSON(t, file.Devices[0].Login))
 		assert.JSONEq(t, `{"mqtt":{"server":"192.0.2.5","pass":"[REDACTED]"}}`, asJSON(t, file.Devices[0].Settings))
-		require.Len(t, file.Templates, 1)
+		require.Len(t, file.Templates, 2)
+		assert.JSONEq(t, `"[REDACTED]"`, asJSON(t, file.Templates[1].Variables))
 		assert.JSONEq(t, `{"wifi":{"ssid":"ExampleNet","password":"[REDACTED]"},`+
 			`"actions":[{"name":"out_on_url","index":0,"secret_urls":["[REDACTED]"]}]}`,
 			asJSON(t, file.Templates[0].Settings))

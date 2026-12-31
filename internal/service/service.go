@@ -724,10 +724,8 @@ func newDeviceClient(gen int, ip, user, pass string) (shelly.Client, error) {
 	if ip == "" {
 		return nil, configuration.ErrNoAddress
 	}
-	if user != "" && pass != "" {
-		if err := cmp.Or(seal.Check("login user", user), seal.Check("login password", pass)); err != nil {
-			return nil, err
-		}
+	if err := cmp.Or(seal.Check("login user", user), seal.Check("login password", pass)); err != nil {
+		return nil, err
 	}
 	switch gen {
 	case 1:

@@ -376,7 +376,8 @@ func (s *ShellyService) readDeviceSettings(id uint, logins []deviceLogin) (*conf
 	if err != nil {
 		return nil, "", err
 	}
-	stored := settings.AuthUser != "" && settings.AuthPass != ""
+	// A lost half counts as stored: no other login is tried in its place.
+	stored := settings.AuthUser != "" && settings.AuthPass != "" || seal.Gone(settings.AuthUser) || seal.Gone(settings.AuthPass)
 
 	refused, notKept := false, false
 	if settings.AuthEnabled && !stored {

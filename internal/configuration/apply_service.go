@@ -511,7 +511,7 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		return nil, fmt.Errorf("%w: %v", ErrDeviceNotFound, err)
 	}
 	snapshot := device.DesiredConfig
-	// Before the parse: the mark can stand where the model expects a list.
+	// Before the parse: a lost text can be the whole of the settings.
 	if err = seal.CheckJSON("settings", []byte(snapshot)); err != nil {
 		return nil, err
 	}

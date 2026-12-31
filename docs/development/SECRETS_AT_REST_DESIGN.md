@@ -71,11 +71,13 @@ small installation is not measured yet.
   field reads back as the copy, not as the secret. A pass from one key to another opens with the old key before
   it writes with the new one, so that a copy made under the old key stays a copy.
 - **Never sent.** A value that reads `enc:lost`, or that is still encrypted (`enc:v1:...`), is used as no
-  password, address or recipient. It is refused before a request is made: the stored login of a device and of the
-  base template, an apply, saving a login, the set-up session, the hand-out of a task to the agent and the
-  delivery of a notification. The refusal names the place, never the value, and changes nothing that is stored: a
-  typed value takes the lost one's place. Where the server says whether a password is saved, a lost one is none;
-  the devices file writes `[REDACTED]` for it.
+  password, address or recipient. It is refused before it goes into a request: the stored login of a device and of
+  the base template, an apply, saving a login, the set-up session, the hand-out of a task to the agent and the
+  delivery of a notification. The server may first read what a device is, which takes none of it. The refusal
+  names the place, never the value, and changes nothing that is stored: a typed value takes the lost one's place.
+  One exception: a set-up session drops what a person typed for one device at every refusal, a lost value
+  included, and asks again. Where the server says whether a password is saved, a lost one is none; the devices
+  file writes `[REDACTED]` for it.
 - **Right key.** A new one-row table `encryption_key` holds the `<id>`, an encrypted fixed word and a "cleanup
   owed" mark. A server start opens the word before it writes anything. Opening a backup file does not check the
   live key: the restore reads the backup's own row.

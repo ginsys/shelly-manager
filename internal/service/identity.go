@@ -6,6 +6,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 )
 
 // identityProbeUserAgent names the identity read in a device's own log.
@@ -52,7 +53,8 @@ func (s *ShellyService) loginToSend(settings clientSettings) (user, pass string,
 	if !settings.AuthEnabled {
 		return "", "", false
 	}
-	if settings.AuthUser != "" && settings.AuthPass != "" {
+	// A lost half is no reason to send another login: the client builder refuses this pair.
+	if settings.AuthUser != "" && settings.AuthPass != "" || seal.Gone(settings.AuthUser) || seal.Gone(settings.AuthPass) {
 		return settings.AuthUser, settings.AuthPass, false
 	}
 	global := s.Config.Provisioning

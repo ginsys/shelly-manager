@@ -136,14 +136,17 @@ func (s *ConfigurationService) BaseLogin() (name, user, password string, err err
 		return "", "", "", fmt.Errorf("the settings of template %d cannot be parsed", template.ID)
 	}
 	a := held.Auth
-	if a == nil || a.Enable == nil || !*a.Enable || a.Username == nil || *a.Username == "" ||
-		a.Password == nil || !gen2WiFiPasswordUsable(*a.Password) {
+	if a == nil || a.Enable == nil || !*a.Enable || a.Username == nil || a.Password == nil {
 		return "", "", "", nil
 	}
-	// A lost login is not "no login": no other one takes its place.
+	// A lost login is not "no login": no other one takes its place. Before the other tests, which a
+	// still encrypted text would fail for its length.
 	if err := cmp.Or(seal.Check("base template login user", *a.Username),
 		seal.Check("base template login password", *a.Password)); err != nil {
 		return "", "", "", err
+	}
+	if *a.Username == "" || !gen2WiFiPasswordUsable(*a.Password) {
+		return "", "", "", nil
 	}
 	return template.Name, *a.Username, *a.Password, nil
 }
