@@ -57,7 +57,8 @@ func createDriftCheck(db *gorm.DB, _ *logging.Logger) error {
 	}
 	marking := db.Model(&configuration.DriftDetectionSchedule{}).Where("id = ?", on[0].ID).Updates(fields)
 	if marking.Error == nil && marking.RowsAffected == 0 {
-		return provider.SealOperationError(errors.New("the chosen drift schedule was deleted during the upgrade; start again"))
+		// Not sealed: a fixed text, and the person who starts the server reads it.
+		return errors.New("the chosen drift schedule was deleted during the upgrade; start again")
 	}
 	return provider.SealOperationError(marking.Error)
 }
