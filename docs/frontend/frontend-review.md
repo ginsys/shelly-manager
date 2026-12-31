@@ -421,7 +421,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
   (`ui/src/pages/NewDevicesPage.vue`) holds a line about the Wi-Fi agents, the session card and the
   **Earlier set-ups** button. It reads the agents when it opens, when the session's words about the agent change,
   when the tab comes into view and every 5 minutes while visible, because the server allows 50 provisioning
-  reads an hour.
+  requests an hour.
 
 - **The session card** (ginsys/shelly-manager#1121): the **Set up new devices** card of New devices
   (`ui/src/components/provisioning/ProvisioningSession.vue`, `ui/src/api/session.ts`) starts and stops a session

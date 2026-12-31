@@ -219,7 +219,7 @@ is missing, the page says which.
 
 For each device the agent asks for its generation, model and hardware address and reports them to the server
 **before it writes anything**. Then it sends the Wi-Fi settings and asks for a restart. It gives the device no
-name and no login. Each setup is also a task under **Provisioning > Tasks**, named after the device's network.
+name and no login. Each setup is also a task, listed under **Earlier set-ups** on New devices and named after the device's network.
 If the report does not reach the server, no settings are sent to the device, and the task reads `failed` once
 the agent can send that result. A step that fails after the device took the Wi-Fi settings reads `failed` and
 says to look on your network; a restart request that gets no answer is not such a failure, because the device
