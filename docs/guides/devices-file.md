@@ -21,8 +21,8 @@ keeps no copy of it.
 
 Without `include_passwords`, every saved password is written as `[REDACTED]`: the login of a
 device, every value under a password, key, secret or token name, each action address, and the login
-in front of an address, such as `[REDACTED]@192.0.2.5`. An object under a secret name is one
-`[REDACTED]`, because its own names can be secrets.
+in front of an address, such as `[REDACTED]@192.0.2.5`: under `server`, in a URL, and in a template
+variable. An object under a secret name is one `[REDACTED]`, because its own names can be secrets.
 
 With `"include_passwords": true`, the passwords are readable in the file. Keep it as you keep a
 password.

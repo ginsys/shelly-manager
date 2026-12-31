@@ -18,6 +18,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/rawtext"
 	"github.com/ginsys/shelly-manager/internal/redact"
 )
 
@@ -144,7 +145,9 @@ func fileTemplate(stored *configuration.ConfigTemplate) (FileTemplate, error) {
 	if template.Settings, err = storedObject(string(stored.Config)); err != nil {
 		return FileTemplate{}, fmt.Errorf("%w: the settings of template %q", ErrDevicesFileUnreadable, stored.Name)
 	}
-	if template.Variables, err = storedVariables(string(stored.Variables)); err != nil {
+	template.Variables, err = storedVariables(string(stored.Variables))
+	// A stored text that is no JSON arrives here as a stand-in text.
+	if err != nil || rawtext.IsUnreadable(stored.Variables) {
 		return FileTemplate{}, fmt.Errorf("%w: the variables of template %q", ErrDevicesFileUnreadable, stored.Name)
 	}
 	return template, nil
@@ -160,7 +163,8 @@ func fileDevice(stored *database.Device, names map[uint]string) (FileDevice, err
 		MAC: stored.MAC, Name: stored.Name, Description: stored.Description,
 		Address: stored.IP, Hostname: stored.Hostname, Type: stored.Type,
 	}
-	if _, err := storedObject(stored.Settings); err != nil {
+	// The client reads a few names of these settings, so two other names that differ in case stay.
+	if _, err := storedMap(stored.Settings); err != nil {
 		return unreadable("settings")
 	}
 	readClientSettings(stored.Settings, &device)
@@ -224,18 +228,27 @@ func storedValue(text string) (any, error) {
 	return value, nil
 }
 
-// storedObject decodes stored settings: an object, or nothing. A name that stands twice is refused,
-// because the object keeps only one of its values.
-func storedObject(text string) (map[string]any, error) {
+// storedMap decodes a stored JSON object. No text and null are no object.
+func storedMap(text string) (map[string]any, error) {
 	value, err := storedValue(text)
 	if err != nil || value == nil {
 		return nil, err
 	}
 	object, ok := value.(map[string]any)
-	if !ok || redact.HasRepeatedMember([]byte(text)) {
-		return nil, errors.New("not an object with each name once")
+	if !ok {
+		return nil, errors.New("not an object")
 	}
 	return object, nil
+}
+
+// storedObject decodes stored configuration. A name that stands twice, in any case, is refused: the
+// server reads both as one setting and the file would keep only one of the values.
+func storedObject(text string) (map[string]any, error) {
+	object, err := storedMap(text)
+	if object != nil && redact.HasRepeatedMember([]byte(text)) {
+		return nil, errors.New("a name stands twice")
+	}
+	return object, err
 }
 
 // storedVariables decodes the variables of a template. An empty object or list is no variables.
@@ -260,11 +273,12 @@ func (f *DevicesFile) removePasswords() {
 		if login := f.Devices[i].Login; login != nil && login.Password != "" {
 			login.Password = RedactedValue
 		}
-		withoutPasswords("", f.Devices[i].Settings)
+		withoutPasswords("", f.Devices[i].Settings, false)
 	}
 	for i := range f.Templates {
-		withoutPasswords("", f.Templates[i].Settings)
-		withoutPasswords("", f.Templates[i].Variables)
+		withoutPasswords("", f.Templates[i].Settings, false)
+		// A variable can hold the address that a setting takes, under any name.
+		withoutPasswords("", f.Templates[i].Variables, true)
 	}
 }
 
@@ -272,30 +286,36 @@ func (f *DevicesFile) removePasswords() {
 // changed in place. A secret name is the one the server masks on every read, which holds the action
 // addresses too. An object under one is left out as a whole, because its own names can be secrets; a
 // list keeps its length. A variable in a list carries its name beside its value.
-func withoutPasswords(name string, value any) any {
+func withoutPasswords(name string, value any, anyAddress bool) any {
 	secret := redact.SecretKey(name)
 	switch v := value.(type) {
 	case map[string]any:
 		if secret && len(v) > 0 {
 			return RedactedValue
 		}
-		variable, _ := v["name"].(string)
+		// The server reads the names of a variable in any case.
+		variable := ""
+		for key, child := range v {
+			if strings.EqualFold(key, "name") {
+				variable, _ = child.(string)
+			}
+		}
 		for key, child := range v {
 			held := key
-			if key == "default_value" && redact.SecretKey(variable) {
+			if strings.EqualFold(key, "default_value") && redact.SecretKey(variable) {
 				held = variable
 			}
-			v[key] = withoutPasswords(held, child)
+			v[key] = withoutPasswords(held, child, anyAddress)
 		}
 	case []any:
 		for i, child := range v {
-			v[i] = withoutPasswords(name, child)
+			v[i] = withoutPasswords(name, child, anyAddress)
 		}
 	case string:
 		if secret && v != "" {
 			return RedactedValue
 		}
-		return withoutAddressLogin(name, v)
+		return withoutAddressLogin(name, v, anyAddress)
 	case json.Number:
 		if secret {
 			return RedactedValue
@@ -304,28 +324,32 @@ func withoutPasswords(name string, value any) any {
 	return value
 }
 
-// withoutAddressLogin masks the login in front of an address. Under the name server any login goes,
-// elsewhere one with a password.
-func withoutAddressLogin(name, text string) string {
-	scheme, rest := "", text
-	if i := strings.Index(text, "://"); i >= 0 {
-		scheme, rest = text[:i+3], text[i+3:]
+// urlScheme is the start of a URL. A password that holds "://" is none.
+var urlScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+
+// withoutAddressLogin masks the login in front of an address: under the name server any login, in a
+// URL one with a password. With anyAddress a login with a password counts without a scheme too.
+func withoutAddressLogin(name, text string, anyAddress bool) string {
+	scheme := urlScheme.FindString(text)
+	rest := text[len(scheme):]
+	server := strings.EqualFold(name, "server")
+	end := len(rest)
+	// A URL carries its login before the path. An address without a scheme has no path, so a "/" in
+	// front of its "@" belongs to the password.
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 && scheme != "" && !server {
+		end = i
 	}
-	if strings.EqualFold(name, "server") {
-		if at := strings.LastIndex(rest, "@"); at >= 0 {
-			return scheme + RedactedValue + rest[at:]
+	at := strings.LastIndex(rest[:end], "@")
+	if at < 0 {
+		return text
+	}
+	if !server {
+		user, _, password := strings.Cut(rest[:at], ":")
+		if !password || strings.ContainsAny(user, "/ ") || (scheme == "" && !anyAddress) {
+			return text
 		}
-		return text
 	}
-	host, path := rest, ""
-	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
-		host, path = rest[:i], rest[i:]
-	}
-	at := strings.LastIndex(host, "@")
-	if at < 0 || !strings.Contains(host[:at], ":") || strings.Contains(host[:at], " ") {
-		return text
-	}
-	return scheme + RedactedValue + host[at:] + path
+	return scheme + RedactedValue + rest[at:]
 }
 
 // Encode writes the file as "json" or "yaml".
@@ -399,9 +423,27 @@ func yamlNode(decoder *json.Decoder) (*yaml.Node, error) {
 		return node, nil
 	case nil:
 		return &yaml.Node{Kind: yaml.ScalarNode, Value: "null"}, nil
+	case json.Number:
+		return &yaml.Node{Kind: yaml.ScalarNode, Value: yamlNumber(v.String())}, nil
 	default:
 		return &yaml.Node{Kind: yaml.ScalarNode, Value: fmt.Sprint(v)}, nil
 	}
+}
+
+// yamlNumber spells a JSON number so that a YAML 1.1 reader takes it for one: with an exponent it
+// needs a point and a signed exponent. The value stays.
+func yamlNumber(number string) string {
+	mantissa, exponent, found := strings.Cut(strings.ToLower(number), "e")
+	if !found {
+		return number
+	}
+	if !strings.Contains(mantissa, ".") {
+		mantissa += ".0"
+	}
+	if !strings.HasPrefix(exponent, "+") && !strings.HasPrefix(exponent, "-") {
+		exponent = "+" + exponent
+	}
+	return mantissa + "e" + exponent
 }
 
 // olderYAMLValue matches the texts that a YAML 1.1 reader takes for a truth value or for a number in

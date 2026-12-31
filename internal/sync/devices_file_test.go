@@ -149,7 +149,10 @@ func TestDevicesFile_OlderLoginPair(t *testing.T) {
 func TestDevicesFile_LoginAsTheClientReadsIt(t *testing.T) {
 	engine, manager := devicesFileEngine(t)
 	addFileDevice(t, manager, database.Device{
-		MAC: "AABBCC000001", Settings: `{"AUTH_USER":"admin","AUTH_PASS":"pw","Auth_Enabled":true,"Model":"SHSW-1","GEN":1}`,
+		MAC: "AABBCC000001",
+		// Two names that differ only in case, in a part the client does not read, stop nothing.
+		Settings: `{"AUTH_USER":"admin","AUTH_PASS":"pw","Auth_Enabled":true,"Model":"SHSW-1","GEN":1,` +
+			`"metadata":{"site":1,"Site":2}}`,
 	})
 
 	file, err := engine.DevicesFile(context.Background(), true)
@@ -164,7 +167,9 @@ func TestDevicesFile_LoginAsTheClientReadsIt(t *testing.T) {
 func TestDevicesFile_VariableList(t *testing.T) {
 	const word = "Xk9-made-up-word"
 	const list = `[{"name":"wifi_password","type":"string","default_value":"` + word + `"},` +
-		`{"name":"broker","default_value":"user:` + word + `@192.0.2.7"},{"name":"room","default_value":"hall"}]`
+		`{"name":"broker","default_value":"user:` + word + `@192.0.2.7"},{"name":"room","default_value":"hall"},` +
+		`{"Name":"ap_password","DEFAULT_VALUE":"` + word + `"},` +
+		`{"name":"feed","default_value":"home:pa/` + word + `@broker:1883"}]`
 	engine, manager := devicesFileEngine(t)
 	addFileTemplate(t, manager, configuration.ConfigTemplate{
 		Name: "List", Scope: "global", Config: json.RawMessage(`{}`), Variables: json.RawMessage(list),
@@ -177,8 +182,19 @@ func TestDevicesFile_VariableList(t *testing.T) {
 	file, err = engine.DevicesFile(context.Background(), false)
 	require.NoError(t, err)
 	assert.JSONEq(t, `[{"name":"wifi_password","type":"string","default_value":"[REDACTED]"},`+
-		`{"name":"broker","default_value":"[REDACTED]@192.0.2.7"},{"name":"room","default_value":"hall"}]`,
+		`{"name":"broker","default_value":"[REDACTED]@192.0.2.7"},{"name":"room","default_value":"hall"},`+
+		`{"Name":"ap_password","DEFAULT_VALUE":"[REDACTED]"},`+
+		`{"name":"feed","default_value":"[REDACTED]@broker:1883"}]`,
 		asJSON(t, file.Templates[0].Variables))
+
+	// Variables that cannot be read are no variables: the template is named.
+	require.NoError(t, manager.GetDB().Table("config_templates").Where("name = ?", "List").
+		UpdateColumn("variables", `{"room":`).Error)
+
+	_, err = engine.DevicesFile(context.Background(), true)
+
+	require.ErrorIs(t, err, ErrDevicesFileUnreadable)
+	assert.Contains(t, err.Error(), `"List"`)
 }
 
 // A reader of the older YAML rules takes these texts for something else unless they are quoted, and
@@ -188,7 +204,7 @@ func TestDevicesFile_YAMLForOtherReaders(t *testing.T) {
 	engine, manager := devicesFileEngine(t)
 	addFileTemplate(t, manager, configuration.ConfigTemplate{
 		Name: "Values", Scope: "global", Config: json.RawMessage(`{}`),
-		Variables: json.RawMessage(`{"on":"off","at":"12:34","big":9007199254740993.0,"` + long + `":1}`),
+		Variables: json.RawMessage(`{"on":"off","at":"12:34","big":9007199254740993.0,"low":1e3,"high":2.5E-7,"` + long + `":1}`),
 	})
 
 	file, err := engine.DevicesFile(context.Background(), true)
@@ -196,7 +212,8 @@ func TestDevicesFile_YAMLForOtherReaders(t *testing.T) {
 
 	raw, err := file.Encode("yaml")
 	require.NoError(t, err)
-	for _, text := range []string{`"on": "off"`, `at: "12:34"`, `big: 9007199254740993.0`} {
+	// A number with an exponent is a number to such a reader only with a point and a signed exponent.
+	for _, text := range []string{`"on": "off"`, `at: "12:34"`, `big: 9007199254740993.0`, `low: 1.0e+3`, `high: 2.5e-7`} {
 		assert.Contains(t, string(raw), text)
 	}
 	var out map[string]any
@@ -229,6 +246,8 @@ func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
 		`"auth":{"password":"` + word + `"},"sta":{"paſſword":"` + word + `"},` +
 		`"cloud":{"server":"user:` + word + `@192.0.2.6"},"api_tokens":{"` + word + `":true},` +
 		`"note":"mqtt://user:` + word + `@192.0.2.8/topic",` +
+		// A password that holds "://" is not a scheme, and a Wi-Fi name with ":" and "@" is no address.
+		`"sntp":{"server":"user:` + word + `://@192.0.2.9"},"roam":{"ssid":"lab:west@home"},` +
 		`"actions":[{"name":"out_on_url","index":0,"secret_urls":["http://192.0.2.9/` + word + `","http://192.0.2.9/b"]}]}`
 	template := addFileTemplate(t, manager, configuration.ConfigTemplate{
 		Name: "Secrets", Scope: "global", Config: json.RawMessage(settings),
@@ -252,6 +271,7 @@ func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
 	assert.Equal(t, "admin", file.Devices[0].Login.User)
 	assert.Contains(t, asJSON(t, file.Templates[0].Settings), `"secret_urls":["[REDACTED]","[REDACTED]"]`)
 	assert.Contains(t, asJSON(t, file.Templates[0].Settings), `"Server":"[REDACTED]@192.0.2.5"`)
+	assert.Contains(t, asJSON(t, file.Templates[0].Settings), `"ssid":"lab:west@home"`)
 
 	open, err := engine.DevicesFile(context.Background(), true)
 	require.NoError(t, err)
