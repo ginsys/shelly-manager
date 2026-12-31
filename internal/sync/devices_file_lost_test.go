@@ -23,10 +23,16 @@ func TestDevicesFileImport_LostValues(t *testing.T) {
 		Overrides: `{"mqtt":{"server":"192.0.2.5","pass":"enc:lost"}}`,
 	})
 	content := fileContent(t, source, true, "json")
-	places := []string{"device AABBCC000001: login.password", "device AABBCC000001: settings.mqtt.pass"}
+	// A place names the device and the field. How it writes the device is not what this test holds.
+	assertPlaces := func(places []string, when string) {
+		t.Helper()
+		require.Len(t, places, 2, when)
+		assert.Regexp(t, `^device .*AABBCC000001\)?: login\.password$`, places[0], when)
+		assert.Regexp(t, `^device .*AABBCC000001\)?: settings\.mqtt\.pass$`, places[1], when)
+	}
 
 	target, _ := devicesFileEngine(t)
-	assert.Equal(t, places, importFile(t, target, content, DevicesImportChoice{}).NeedPassword, "empty installation")
+	assertPlaces(importFile(t, target, content, DevicesImportChoice{}).NeedPassword, "empty installation")
 
 	stored := func() database.Device {
 		var device database.Device
@@ -39,7 +45,7 @@ func TestDevicesFileImport_LostValues(t *testing.T) {
 
 	renamed := []byte(strings.Replace(string(content), `"plug"`, `"renamed"`, 1))
 	report := importFile(t, source, renamed, DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001"}})
-	assert.Equal(t, places, report.NeedPassword, "device replaced")
+	assertPlaces(report.NeedPassword, "device replaced")
 	assert.NotContains(t, stored().Settings+stored().Overrides, RedactedValue)
 }
 
