@@ -113,6 +113,12 @@ var passThroughExact = []error{
 	sql.ErrNoRows, sql.ErrTxDone, sql.ErrConnDone,
 }
 
+// Refusal is a reason of this program's own why a statement was not run. It reaches the caller as it
+// is: it holds no driver text.
+type Refusal struct{ Reason string }
+
+func (r *Refusal) Error() string { return r.Reason }
+
 // SealOperationError is sealOpenError for the code that uses the pool directly,
 // outside GORM (sql.DB.Conn, QueryRowContext), where no dialector sees the error.
 func SealOperationError(err error) error { return sealOpenError(err) }
@@ -128,6 +134,11 @@ func sealOpenError(err error) error {
 	var failure *connectFailure
 	if errors.As(err, &failure) {
 		return err
+	}
+	// Bare, so that nothing joined to it comes along.
+	var refusal *Refusal
+	if errors.As(err, &refusal) {
+		return refusal
 	}
 	// The dialector's Translate joins the sentinel it chose with the driver's own
 	// error ("duplicated key not allowed: ...: <driver text> (SQLSTATE 23505)"),

@@ -99,13 +99,19 @@ type serving struct {
 func (s *serving) stop(db *gorm.DB) error {
 	s.cancel()
 	<-s.done
-	limited, done := context.WithTimeout(context.Background(), serverRenewLimit)
-	defer done()
-	return db.WithContext(limited).Exec("DELETE FROM running_servers WHERE id = ?", s.id).Error
+	return removeServer(db, s.id)
 }
 
-// startServing writes the row of this server, which knows step, and starts renewing it.
-func startServing(db *gorm.DB, logger *logging.Logger, step int) (*serving, error) {
+// removeServer takes a server off the list, also one whose key is lost.
+func removeServer(db *gorm.DB, id string) error {
+	limited, done := context.WithTimeout(context.WithValue(context.Background(), passRefusal{}, true), serverRenewLimit)
+	defer done()
+	return db.WithContext(limited).Exec("DELETE FROM running_servers WHERE id = ?", id).Error
+}
+
+// startServing writes the row of this server, which knows step, and starts renewing it. With each
+// renewal it reads the key row: a key that no longer fits takes the server off the list.
+func startServing(db *gorm.DB, logger *logging.Logger, step int, key *keyWatch) (*serving, error) {
 	log := logger.WithFields(map[string]any{"component": "database"})
 	// Both statements are bounded: a locked table ends the start instead of hanging it.
 	limited, done := context.WithTimeout(context.Background(), serverRenewLimit)
@@ -123,6 +129,19 @@ func startServing(db *gorm.DB, logger *logging.Logger, step int) (*serving, erro
 		return renewServer(limited, db, id, step)
 	}); err != nil {
 		return nil, fmt.Errorf("failed to enter this server in the server list: %w", err)
+	}
+
+	// Read again now that the server is listed: the key can have changed before.
+	reached("listed", db)
+	unfit := key.atStart(db)
+	if unfit == nil {
+		unfit = key.refuseWrites(db)
+	}
+	if unfit != nil {
+		if removeErr := removeServer(db, id); removeErr != nil {
+			log.WithFields(map[string]any{"error": removeErr.Error()}).Warn("Failed to remove this server from the server list; its row expires by itself")
+		}
+		return nil, unfit
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -151,6 +170,20 @@ func startServing(db *gorm.DB, logger *logging.Logger, step int) (*serving, erro
 				log.Info("Renewed this server in the server list again")
 			}
 			failing = err != nil
+
+			limited, done = context.WithTimeout(ctx, serverRenewLimit)
+			why := key.atRenewal(limited, db)
+			done()
+			if why != nil && ctx.Err() == nil {
+				// Writes are refused first, then the server leaves the list, then the caller hears of it.
+				key.refused.Store(&why)
+				if removeErr := removeServer(db, id); removeErr != nil {
+					log.WithFields(map[string]any{"error": removeErr.Error()}).Warn("Failed to remove this server from the server list; its row expires by itself")
+				}
+				log.Error(why.Error())
+				close(key.lost)
+				return
+			}
 		}
 	}()
 	return s, nil

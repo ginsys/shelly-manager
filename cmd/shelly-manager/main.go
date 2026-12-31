@@ -593,6 +593,14 @@ func startServer() {
 		second := <-signals
 		os.Exit(128 + int(second.(syscall.Signal))) // the status a shell shows for that signal
 	}()
+	// A key that no longer fits the database ends the server as a signal does.
+	go func() {
+		select {
+		case <-dbManager.KeyLost():
+			beginStop()
+		case <-serveCtx.Done():
+		}
+	}()
 	stopSearches := startSearchTimer(cfg, searchLook, apiHandler.StartDueSearch)
 	stopJoins := startJoins(apiHandler)
 	stopWaits := startWaits(apiHandler)
@@ -636,6 +644,9 @@ func startServer() {
 	finishBackground(apiHandler.Gate(), stopBy, logger)
 	if err := dbManager.Close(); err != nil {
 		logger.WithFields(map[string]any{"error": err.Error(), "component": "database"}).Warn("Failed to close the database")
+	}
+	if err := dbManager.KeyRefusal(); err != nil {
+		log.Fatal(err)
 	}
 }
 
@@ -706,6 +717,9 @@ func initApp() {
 	if err = cfg.ValidateAgentPort(); err != nil {
 		log.Fatalf("Invalid configuration: %v", err)
 	}
+	if err = cfg.ValidateEncryptionKeys(); err != nil {
+		log.Fatalf("Invalid configuration: %v", err)
+	}
 	if dhcpRouter, err = dhcprouter.New(cfg.Router); err != nil {
 		log.Fatalf("Invalid configuration: %v", err)
 	}
@@ -732,6 +746,10 @@ func initApp() {
 
 	if cfg.Security.AdminAuth == config.AdminAuthNone {
 		logger.Warn("security.admin_auth is none: anybody who can reach this server can use it without a key")
+	}
+
+	if cfg.Security.EncryptionKeyOld != "" {
+		logger.Warn("SHELLY_SECURITY_ENCRYPTION_KEY_OLD is set: this version does not use it yet.")
 	}
 
 	// A warning, not a refused start: the server has run with such an entry until now.

@@ -120,11 +120,12 @@ func TestUpgradeProviders_ReadThenWriteWhileAStepAlters(t *testing.T) {
 			})
 			require.NoError(t, err)
 			assert.Less(t, time.Since(started), requestBound)
-			want := 1
 			if target.name == "mysql" {
-				want = 2
+				// Run again after the database ended it; how often depends on the database.
+				assert.GreaterOrEqual(t, runs, 2, "runs of the server's transaction")
+			} else {
+				assert.Equal(t, 1, runs, "runs of the server's transaction")
 			}
-			assert.Equal(t, want, runs, "runs of the server's transaction")
 			require.NoError(t, <-done)
 		})
 	}

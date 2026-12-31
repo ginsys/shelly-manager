@@ -1,0 +1,95 @@
+package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
+	"github.com/ginsys/shelly-manager/internal/logging"
+)
+
+// The built program: its exit status and what it says, when the key does not fit the database.
+func TestServerProcess_EncryptionKey(t *testing.T) {
+	binary := buildTestBinary(t)
+	// Made-up keys.
+	mine, other := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
+	mineID, err := seal.NewKey(mine)
+	require.NoError(t, err)
+	otherKey, err := seal.NewKey(other)
+	require.NoError(t, err)
+	env := func(cmd *exec.Cmd, raw []byte) {
+		cmd.Env = append(cmd.Env, "SHELLY_SECURITY_ENCRYPTION_KEY="+base64.StdEncoding.EncodeToString(raw))
+	}
+	wrong := "This database was encrypted with key " + otherKey.ID() + ", and the key that is set is " + mineID.ID()
+
+	ended := func(t *testing.T, p *process) {
+		t.Helper()
+		select {
+		case <-p.done:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("the server goes on:\n%s", p.output.String())
+		}
+		var exit *exec.ExitError
+		require.True(t, errors.As(p.err, &exit), "exit: %v\n%s", p.err, p.output.String())
+		assert.Equal(t, 1, exit.ExitCode())
+		assert.Contains(t, p.output.String(), wrong)
+		assert.NotContains(t, p.output.String(), base64.StdEncoding.EncodeToString(mine))
+	}
+
+	addr := freeAddr(t)
+	cmd, output := serverCommand(t, binary, addr, "")
+	env(cmd, mine)
+	running := startProcess(t, cmd, output)
+	running.waitListens(t, addr, 30*time.Second)
+	assert.Contains(t, output.String(), "this version does not encrypt yet")
+
+	// What the next change does in one pass, under the running server.
+	quiet, err := logging.New(logging.Config{Level: "error", Format: "text", Output: "stderr"})
+	require.NoError(t, err)
+	db := provider.DatabaseConfig{Provider: "sqlite", DSN: filepath.Join(cmd.Dir, "server.db"), LogLevel: "silent"}
+	m, err := database.NewManagerKeepingRestore(db, quiet)
+	require.NoError(t, err)
+	require.NoError(t, m.GetDB().AutoMigrate(&database.EncryptionKey{}))
+	require.NoError(t, database.WriteEncryptionKey(m.GetDB(), otherKey))
+	require.NoError(t, m.Close())
+	ended(t, running)
+
+	// And the start on the same database.
+	again := exec.Command(binary, cmd.Args[1:]...)
+	again.Dir, again.Env = cmd.Dir, cmd.Env
+	said := &lockedBuffer{}
+	again.Stdout, again.Stderr = said, said
+	ended(t, startProcess(t, again, said))
+
+	t.Run("no base64", func(t *testing.T) {
+		cmd, output := serverCommand(t, binary, freeAddr(t), "")
+		cmd.Env = append(cmd.Env, "SHELLY_SECURITY_ENCRYPTION_KEY=made-up words")
+		p := startProcess(t, cmd, output)
+		select {
+		case <-p.done:
+		case <-time.After(30 * time.Second):
+			t.Fatal("the server goes on")
+		}
+		assert.Error(t, p.err)
+		assert.Contains(t, output.String(), "security.encryption_key is not 32 random bytes in base64")
+		assert.NotContains(t, output.String(), "made-up words")
+	})
+
+	t.Run("an old key", func(t *testing.T) {
+		addr := freeAddr(t)
+		cmd, output := serverCommand(t, binary, addr, "")
+		cmd.Env = append(cmd.Env, "SHELLY_SECURITY_ENCRYPTION_KEY_OLD=lost:0123abcd")
+		startProcess(t, cmd, output).waitListens(t, addr, 30*time.Second)
+		assert.Contains(t, output.String(), "SHELLY_SECURITY_ENCRYPTION_KEY_OLD is set: this version does not use it yet.")
+	})
+}

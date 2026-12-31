@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,8 @@ type Manager struct {
 	serving *serving
 	// unlock releases the lock on a SQLite file; nil where there is none.
 	unlock func()
+	// key is nil for a backup file that was opened: its key is not this server's to compare.
+	key *keyWatch
 }
 
 // NewManager creates a new database manager using provider abstraction
@@ -42,17 +45,23 @@ func NewManager(config provider.DatabaseConfig) (*Manager, error) {
 // NewManagerWithLogger creates a new database manager with custom logger. A restore staged before
 // the last stop is applied first.
 func NewManagerWithLogger(config provider.DatabaseConfig, logger *logging.Logger) (*Manager, error) {
-	return newManager(config, logger, true)
+	return newManager(config, logger, true, true)
 }
 
 // NewManagerKeepingRestore opens the database as NewManagerWithLogger does but leaves a staged
 // restore alone. A short-lived command uses it: it may run while the server owns the database, and
 // only the server's own start may swap the file.
 func NewManagerKeepingRestore(config provider.DatabaseConfig, logger *logging.Logger) (*Manager, error) {
-	return newManager(config, logger, false)
+	return newManager(config, logger, false, true)
 }
 
-func newManager(config provider.DatabaseConfig, logger *logging.Logger, applyRestore bool) (*Manager, error) {
+// openBackupFile opens the database of a backup, or makes one. Its key row is left unread.
+func openBackupFile(config provider.DatabaseConfig, logger *logging.Logger) (*Manager, error) {
+	return newManager(config, logger, false, false)
+}
+
+// newManager opens the database. server: this is a server start. checkKey: the key has to fit it.
+func newManager(config provider.DatabaseConfig, logger *logging.Logger, server, checkKey bool) (*Manager, error) {
 	if logger == nil {
 		logger = logging.GetDefault()
 	}
@@ -69,17 +78,18 @@ func newManager(config provider.DatabaseConfig, logger *logging.Logger, applyRes
 	// restored database then cannot be opened or migrated, the previous one is put back and opened.
 	livePath, restorable := RestoreTarget(config)
 	unlock := func() {}
-	if restorable {
+	if file, ok := lockTarget(config); ok {
 		var err error
-		if unlock, err = lockDatabase(livePath, logger); err != nil {
+		// A server with a key does not start where it cannot take the lock.
+		if unlock, err = lockDatabase(file, server && config.Key != nil, logger); err != nil {
 			return nil, err
 		}
 	}
-	applied := applyRestore && restorable && restore.ApplyPending(livePath, logger)
+	applied := server && restorable && restore.ApplyPending(livePath, logger)
 	// Only a server start applies a restore, and only a server is entered in the server list.
-	m, err := openManager(factory, config, logger, applyRestore)
+	m, err := openManager(factory, config, logger, server, checkKey)
 	if err != nil && applied && restore.Rollback(livePath, err, logger) {
-		m, err = openManager(factory, config, logger, applyRestore)
+		m, err = openManager(factory, config, logger, server, checkKey)
 	}
 	if err != nil {
 		unlock()
@@ -90,13 +100,16 @@ func newManager(config provider.DatabaseConfig, logger *logging.Logger, applyRes
 }
 
 // lockDatabase holds the lock that shuts out the restore command, for as long as the database is open.
-func lockDatabase(live string, logger *logging.Logger) (func(), error) {
+func lockDatabase(live string, required bool, logger *logging.Logger) (func(), error) {
 	// The first start makes the directory later, when it connects; the lock needs it now.
 	_ = os.MkdirAll(filepath.Dir(live), 0o755) // #nosec G301 -- the mode the SQLite provider uses
 	release, err := restore.Lock(live, false)
 	switch {
 	case errors.Is(err, restore.ErrLocked):
 		return nil, errors.New("a restore is running on this database: start again when it has ended")
+	case err != nil && required:
+		return nil, fmt.Errorf("the lock file %s cannot be taken, and a server with an encryption key does not start without it: %w",
+			restore.LockPath(live), err)
 	case err != nil:
 		logger.WithFields(map[string]any{"file": restore.LockPath(live), "error": err.Error(), "component": "database"}).
 			Warn("The database lock cannot be taken, so the restore command does not see this program")
@@ -115,8 +128,22 @@ func RestoreTarget(config provider.DatabaseConfig) (string, bool) {
 	return "", false
 }
 
+// lockTarget is the SQLite file that is locked: also one named with a file: address, which a restore
+// refuses to replace.
+func lockTarget(config provider.DatabaseConfig) (string, bool) {
+	dsn, isAddress := strings.CutPrefix(config.DSN, "file:")
+	if isAddress {
+		_, query, _ := strings.Cut(dsn, "?")
+		if options, _ := url.ParseQuery(query); options.Get("mode") == "memory" {
+			return "", false
+		}
+	}
+	config.DSN = dsn
+	return RestoreTarget(config)
+}
+
 // openManager creates the provider, connects, and upgrades the database.
-func openManager(factory *provider.Factory, config provider.DatabaseConfig, logger *logging.Logger, server bool) (m *Manager, err error) {
+func openManager(factory *provider.Factory, config provider.DatabaseConfig, logger *logging.Logger, server, checkKey bool) (m *Manager, err error) {
 	steps := upgradeSteps()
 	config.ServerStep = steps[len(steps)-1].number
 
@@ -150,15 +177,27 @@ func openManager(factory *provider.Factory, config provider.DatabaseConfig, logg
 		return nil, err
 	}
 
+	// Before the first write: a server whose key does not fit the database changes nothing.
+	if checkKey {
+		manager.key = &keyWatch{key: config.Key, logger: logger, lost: make(chan struct{})}
+		if err = manager.key.atStart(dbProvider.GetDB()); err != nil {
+			return nil, err
+		}
+	}
+
 	if err = upgradeDatabase(dbProvider.GetDB(), logger, steps, upgradeWaitLimit); err != nil {
 		return nil, err
 	}
 
 	// A server is listed before it writes anything else.
 	if server {
-		if manager.serving, err = startServing(dbProvider.GetDB(), logger, manager.step); err != nil {
+		if manager.serving, err = startServing(dbProvider.GetDB(), logger, manager.step, manager.key); err != nil {
 			return nil, err
 		}
+	}
+	if config.Key != nil && manager.key != nil && !manager.key.used {
+		logger.WithFields(map[string]any{"component": "database"}).
+			Warn("An encryption key is set, but this version does not encrypt yet: passwords are stored readable.")
 	}
 
 	warnFoldedCollationMySQL(dbProvider.GetDB(), logger)
@@ -203,9 +242,32 @@ func (m *Manager) Ping() error {
 	return m.provider.Ping()
 }
 
-// Ready says why this server may not serve from the database, or nil: the database does not
-// answer, or it needs a newer server.
+// KeyLost is closed when the key no longer fits the database while this server runs: it then stops.
+// It is nil, and never closed, where no database was checked.
+func (m *Manager) KeyLost() <-chan struct{} {
+	if m.key == nil {
+		return nil
+	}
+	return m.key.lost
+}
+
+// KeyRefusal is why the key no longer fits, or nil.
+func (m *Manager) KeyRefusal() error {
+	if m.key == nil {
+		return nil
+	}
+	if why := m.key.refused.Load(); why != nil {
+		return *why
+	}
+	return nil
+}
+
+// Ready says why this server may not serve from the database, or nil: its key no longer fits, the
+// database does not answer, or it needs a newer server.
 func (m *Manager) Ready(ctx context.Context) error {
+	if why := m.KeyRefusal(); why != nil {
+		return why
+	}
 	return checkServerStep(ctx, m.GetDB(), m.step)
 }
 

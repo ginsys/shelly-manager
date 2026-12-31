@@ -1,0 +1,167 @@
+package database
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync/atomic"
+
+	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
+	"github.com/ginsys/shelly-manager/internal/logging"
+)
+
+// EncryptionKey is the one row of the table encryption_key: the key the database is encrypted with.
+// No upgrade step makes the table yet, so a database has none until the pass that encrypts it.
+type EncryptionKey struct {
+	ID    int    `gorm:"primaryKey;autoIncrement:false"`
+	KeyID string `gorm:"size:8;not null"`
+	// Word is keyWord encrypted with the key.
+	Word string `gorm:"size:255;not null"`
+	// CleanupOwed says that the database file still has to lose what it held before the pass.
+	CleanupOwed bool `gorm:"not null"`
+}
+
+// TableName keeps the name of the design.
+func (EncryptionKey) TableName() string { return "encryption_key" }
+
+// keyWord is what every key row holds encrypted: a key that opens it is the database's key.
+const keyWord = "shelly-manager"
+
+// readEncryptionKey is the key row of db, or nil where there is no table or no row. The table is looked
+// for in the catalog: gorm's HasTable answers "no" for a database that does not answer.
+func readEncryptionKey(db *gorm.DB) (*EncryptionKey, error) {
+	db = db.Session(&gorm.Session{NewDB: true})
+	table := "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'encryption_key'"
+	switch db.Name() {
+	case "postgres":
+		table = "SELECT COUNT(*) FROM pg_catalog.pg_class WHERE oid = to_regclass('encryption_key')"
+	case "mysql":
+		table = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'encryption_key'"
+	}
+	var tables int
+	if err := db.Raw(table).Scan(&tables).Error; err != nil || tables == 0 {
+		return nil, err
+	}
+	var rows []EncryptionKey
+	err := db.Raw("SELECT id, key_id, word, cleanup_owed FROM encryption_key WHERE id = 1").Scan(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return &rows[0], nil
+}
+
+// keyRefusal is why a server with key, which can be nil, may not use a database with this key row, or nil.
+func keyRefusal(row *EncryptionKey, key *seal.Key) error {
+	switch {
+	case key == nil:
+		return refusal("No encryption key. This database was encrypted with key %s. Set SHELLY_SECURITY_ENCRYPTION_KEY "+
+			"or SHELLY_SECURITY_ENCRYPTION_KEY_FILE to that key. If it is lost, set a new key: the server then says how to go on.", row.KeyID)
+	case row.KeyID != key.ID():
+		return refusal("This database was encrypted with key %[1]s, and the key that is set is %[2]s. Nothing was changed. "+
+			"Set the right key. To replace the key, also give the old one in SHELLY_SECURITY_ENCRYPTION_KEY_OLD. If the old key "+
+			"is lost, set SHELLY_SECURITY_ENCRYPTION_KEY_OLD=lost:%[1]s: the stored passwords are then removed.", row.KeyID, key.ID())
+	}
+	if word, err := key.Open(row.Word); err != nil || string(word) != keyWord {
+		return refusal("The encryption key row of this database is damaged. Nothing was changed.")
+	}
+	return nil
+}
+
+// refusal is an error that a refused write gives to its caller as it is.
+func refusal(format string, args ...any) error {
+	return &provider.Refusal{Reason: fmt.Sprintf(format, args...)}
+}
+
+var (
+	errKeyRowGone   = refusal("The encryption key row of this database is gone. This server stops.")
+	errEncryptedNow = refusal("This database was encrypted while this server ran: start it again.")
+)
+
+// keyWatch holds what one open database knows of its key.
+type keyWatch struct {
+	key *seal.Key
+	// used says that the key row was there at the start, so the key is in use.
+	used    bool
+	logger  *logging.Logger
+	failing bool
+	// refused is why the key no longer fits, set before lost is closed.
+	refused atomic.Pointer[error]
+	lost    chan struct{}
+}
+
+// atStart compares the key with the database and, where they fit, switches it on. It runs before the
+// first write, and for a server once more when it is listed: the key can change in between.
+func (w *keyWatch) atStart(db *gorm.DB) error {
+	ctx, done := context.WithTimeout(context.Background(), serverRenewLimit)
+	defer done()
+	row, err := readEncryptionKey(db.WithContext(ctx))
+	switch {
+	case err != nil:
+		return fmt.Errorf("read the encryption key row: %w", provider.SealOperationError(err))
+	case row == nil && w.used:
+		return errKeyRowGone
+	case row == nil:
+		return nil
+	}
+	if why := keyRefusal(row, w.key); why != nil || w.used {
+		return why
+	}
+	w.used = true
+	return seal.Use(db, w.key)
+}
+
+// atRenewal is why a running server has to stop, or nil. A database that does not answer changes nothing.
+func (w *keyWatch) atRenewal(ctx context.Context, db *gorm.DB) error {
+	row, err := readEncryptionKey(db.WithContext(ctx))
+	if err != nil {
+		if !w.failing && ctx.Err() != context.Canceled {
+			w.logger.WithFields(map[string]any{"error": provider.SealOperationError(err).Error(), "component": "database"}).
+				Warn("Failed to read the encryption key row")
+		}
+		w.failing = true
+		return nil
+	}
+	w.failing = false
+	switch {
+	case row == nil && w.used:
+		return errKeyRowGone
+	case row == nil:
+		return nil
+	}
+	if why := keyRefusal(row, w.key); why != nil || w.used {
+		return why
+	}
+	return errEncryptedNow
+}
+
+// passRefusal marks the context of a write that a server with a lost key still makes.
+type passRefusal struct{}
+
+// refuseWrites makes every write through db fail once w has a refusal, so that nothing more is written
+// with a key that is no longer the database's, or readable into one that is encrypted.
+func (w *keyWatch) refuseWrites(db *gorm.DB) error {
+	refuse := func(tx *gorm.DB) {
+		if why := w.refused.Load(); why != nil && tx.Statement.Context.Value(passRefusal{}) == nil {
+			_ = tx.AddError(*why)
+		}
+	}
+	const name = "key:refuse"
+	calls := db.Callback()
+	return errors.Join(
+		calls.Create().Before("gorm:create").Register(name, refuse),
+		calls.Update().Before("gorm:update").Register(name, refuse),
+		calls.Delete().Before("gorm:delete").Register(name, refuse),
+		calls.Raw().Before("gorm:raw").Register(name, refuse),
+	)
+}
+
+// WriteEncryptionKey records key as the key of db. The table must be there.
+func WriteEncryptionKey(db *gorm.DB, key *seal.Key) error {
+	return db.Save(&EncryptionKey{
+		ID: 1, KeyID: key.ID(), Word: strings.Trim(string(key.Seal([]byte(keyWord))), `"`),
+	}).Error
+}

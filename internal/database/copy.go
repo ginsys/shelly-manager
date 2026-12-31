@@ -34,7 +34,7 @@ func CopyToSQLite(ctx context.Context, db *gorm.DB, path string, logger *logging
 		return nil, fmt.Errorf("the path %s holds a \"?\", which the SQLite driver reads as its end: "+
 			"change sync.export_base_dir or export.output_directory", path)
 	}
-	copied, err := NewManagerKeepingRestore(provider.DatabaseConfig{
+	copied, err := openBackupFile(provider.DatabaseConfig{
 		Provider: "sqlite", DSN: path, LogLevel: "silent",
 		// Rows are written table by table, as the source holds them.
 		Options: map[string]string{"foreign_keys": "OFF"},

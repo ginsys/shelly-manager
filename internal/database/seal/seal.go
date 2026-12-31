@@ -51,6 +51,12 @@ func NewKey(raw []byte) (*Key, error) {
 // ID names the key without giving anything of it away: the first 8 characters of its fingerprint.
 func (k *Key) ID() string { return k.id }
 
+// String and GoString show the id only, so that a printed configuration gives nothing of the key away.
+func (k Key) String() string { return "encryption key " + k.id }
+
+// GoString is String, for %#v.
+func (k Key) GoString() string { return k.String() }
+
 // Seal returns value encrypted, as the JSON string that takes its place in a text.
 func (k *Key) Seal(value []byte) []byte {
 	sealed := k.aead.Seal(nil, nil, value, nil)

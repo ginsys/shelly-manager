@@ -69,7 +69,7 @@ func openChecked(ctx context.Context, path, dir string, logger *logging.Logger,
 			return nil, err
 		}
 	}
-	opened, err := NewManagerKeepingRestore(provider.DatabaseConfig{Provider: "sqlite", DSN: unpacked, LogLevel: "silent"}, logger)
+	opened, err := openBackupFile(provider.DatabaseConfig{Provider: "sqlite", DSN: unpacked, LogLevel: "silent"}, logger)
 	if err != nil {
 		return nil, err
 	}

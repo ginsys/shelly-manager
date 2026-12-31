@@ -21,6 +21,7 @@ import (
 // - SHELLY_SECURITY_ADMIN_API_KEY (protects sensitive endpoints and WS)
 // - SHELLY_SECURITY_AGENT_API_KEY (the manager's key for the provisioner agent routes)
 // - SHELLY_SECURITY_METRICS_API_KEY (opens the Prometheus address, nothing else)
+// - SHELLY_SECURITY_ENCRYPTION_KEY and SHELLY_SECURITY_ENCRYPTION_KEY_OLD (the key of the stored secrets and the one it replaces)
 // - SHELLY_API_KEY (used by provisioner agent config)
 // - SHELLY_PROVISIONING_AGENT_SEED (the provisioner agent's signing seed; the manager reads it and uses it nowhere)
 // - SHELLY_ROUTER_API_KEY and SHELLY_ROUTER_API_SECRET (the OPNsense router whose reservations are read)
@@ -40,6 +41,8 @@ func ApplyToConfig(cfg *config.Config) error {
 		{&cfg.Notifications.Email.SMTPPassword, "SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD", "notifications.email.smtp_password"},
 		{&cfg.Security.AdminAPIKey, "SHELLY_SECURITY_ADMIN_API_KEY", "security.admin_api_key"},
 		{&cfg.Security.AgentAPIKey, "SHELLY_SECURITY_AGENT_API_KEY", "security.agent_api_key"},
+		{&cfg.Security.EncryptionKey, "SHELLY_SECURITY_ENCRYPTION_KEY", "security.encryption_key"},
+		{&cfg.Security.EncryptionKeyOld, "SHELLY_SECURITY_ENCRYPTION_KEY_OLD", "security.encryption_key_old"},
 		{&cfg.API.Key, "SHELLY_API_KEY", "api.key"},
 		{&cfg.Provisioning.AgentSeed, "SHELLY_PROVISIONING_AGENT_SEED", "provisioning.agent_seed"},
 		{&cfg.Router.APIKey, "SHELLY_ROUTER_API_KEY", "router.api_key"},
