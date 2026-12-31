@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
@@ -27,6 +28,20 @@ func ServerTargets() []ServerTarget {
 		targets = append(targets, ServerTarget{Name: target.name, Open: target.open})
 	}
 	return targets
+}
+
+// Filled is a database of the named target as filled makes it, a key to encrypt it with, and how
+// its sealed columns are stored now.
+func Filled(t *testing.T, name string) (cfg provider.DatabaseConfig, key *seal.Key, read func() map[string]string) {
+	t.Helper()
+	for _, target := range serverUpgradeTargets() {
+		if target.name == name {
+			filledCfg, columns := filled(t, target)
+			return filledCfg, passKey(t, 'a'), func() map[string]string { return stored(t, filledCfg, columns) }
+		}
+	}
+	t.Fatalf("no target %s", name)
+	return
 }
 
 // ShortServerTimes makes the server rows renew and expire quickly for one test.

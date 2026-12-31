@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
@@ -161,8 +162,9 @@ func (w *keyWatch) changeKey(db *gorm.DB, lock *fileLock) error {
 // pass makes the change in one transaction and says which it made: nil where another server made it
 // first. SQLite takes the exclusive lock for it; the others wait until no server is listed.
 func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
+	var at string // what the pass does, for a database that stops answering
 	in := func(tx *gorm.DB) (failed error) {
-		made = nil
+		made, at = nil, "looking at what has to change"
 		table, row, readErr := lookAtKeyRow(tx)
 		if readErr != nil {
 			return readErr
@@ -188,14 +190,16 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 			}
 			defer func() { failed = errors.Join(failed, back()) }()
 		}
+		at = "changing the stored passwords"
 		if err = passTables(tx, due.old, w.key); err != nil {
 			return fmt.Errorf("change the stored passwords: %w", provider.SealOperationError(err))
 		}
+		at = "writing the encryption key row"
 		if err = writeKeyRow(tx, w.key, tx.Name() == "sqlite"); err != nil {
 			return fmt.Errorf("write the encryption key row: %w", provider.SealOperationError(err))
 		}
 		reached("passing", tx)
-		made = due
+		made, at = due, "committing the change"
 		return nil
 	}
 	if db.Name() == "sqlite" {
@@ -210,14 +214,17 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 	for waiting, since := false, time.Now(); ; {
 		err = withUpgradeLock(db, wait, func(conn *gorm.DB) error {
 			return wait.retry("the stored passwords", func() error {
-				return upgradeTransaction(conn, func(tx *gorm.DB) error {
-					// A server that lists itself now waits for the end of this transaction.
-					var step int
-					if lockErr := tx.Raw("SELECT oldest_step FROM server_requirement WHERE id = 1 FOR UPDATE").Scan(&step).Error; lockErr != nil {
-						return lockErr
-					}
-					return in(tx)
-				}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+				return answered(conn, &at, func(conn *gorm.DB) error {
+					return upgradeTransaction(conn, func(tx *gorm.DB) error {
+						// A server that lists itself now waits for the end of this transaction.
+						at = "locking the server record"
+						var step int
+						if lockErr := tx.Raw("SELECT oldest_step FROM server_requirement WHERE id = 1 FOR UPDATE").Scan(&step).Error; lockErr != nil {
+							return lockErr
+						}
+						return in(tx)
+					}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+				})
 			})
 		})
 		switch {
@@ -232,6 +239,34 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 		}
 		time.Sleep(passRetryEvery)
 	}
+}
+
+// answered runs do on conn and gives up where no statement has ended for stepLimit: each statement
+// and each wait for a lock has a limit, and the whole pass has none. The connection is gone then, and
+// the transaction with it.
+func answered(conn *gorm.DB, at *string, do func(conn *gorm.DB) error) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	limit := stepLimit
+	timer := time.AfterFunc(limit, cancel)
+	defer timer.Stop()
+	err := do(conn.Session(&gorm.Session{NewDB: true, Context: ctx, Logger: answers{conn.Logger, timer, limit}}))
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("no answer from the database within %s while %s: %w", limit, *at, err)
+	}
+	return err
+}
+
+// answers starts the time limit again after each statement: gorm calls Trace when one has ended.
+type answers struct {
+	gormlogger.Interface
+	timer *time.Timer
+	limit time.Duration
+}
+
+func (a answers) Trace(ctx context.Context, begin time.Time, statement func() (string, int64), err error) {
+	a.timer.Reset(a.limit)
+	a.Interface.Trace(ctx, begin, statement, err)
 }
 
 // atDeleteJournal runs work while SQLite keeps its journal in a file that it removes after each
@@ -369,6 +404,7 @@ func (c secretColumn) rewrite(tx *gorm.DB, change func([]byte) []byte) error {
 				if err := tx.Exec("UPDATE "+table+" SET "+name+" = ? WHERE "+id+" = ?", changed, ids[i]).Error; err != nil {
 					return err
 				}
+				reached("written", tx)
 				// A database can report a write that it did not make, or make another one: what is there counts.
 				var stored sql.NullString
 				err := tx.Raw("SELECT "+name+" FROM "+table+" WHERE "+id+" = ?", ids[i]).Row().Scan(&stored)
