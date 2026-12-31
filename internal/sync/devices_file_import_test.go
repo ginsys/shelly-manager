@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database/provider/locktest"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/service"
+	"github.com/ginsys/shelly-manager/internal/shelly"
 )
 
 // seedDevicesFile saves two templates and two devices that use every part of the file.
@@ -83,6 +85,7 @@ func TestDevicesFileImport_RoundTrip(t *testing.T) {
 					assert.Equal(t, string(content), got)
 					assert.Empty(t, report.NeedPassword)
 				} else {
+					// A marker with nothing saved here to fill it is named under need_password.
 					assert.NotEmpty(t, report.NeedPassword)
 					for _, word := range []string{"wifi-pw", "var-pw", "url-pw", "login-pw", "server-pw"} {
 						assert.NotContains(t, got, word)
@@ -422,6 +425,147 @@ func TestDevicesFileImport_FollowerOutsideTheFile(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, stored.DesiredConfig, `"keep_alive":90`)
 	assert.False(t, stored.ConfigApplied, "the changed settings wait to be sent")
+	var history configuration.DesiredConfigHistory
+	require.NoError(t, manager.GetDB().Where("device_id = ?", id).Order("id desc").Take(&history).Error)
+	assert.Equal(t, "import", history.Action)
+	require.NotNil(t, history.OldDesired)
+	require.NotNil(t, history.NewDesired)
+	assert.JSONEq(t, `{"mqtt":{"keep_alive":60}}`, *history.OldDesired)
+	assert.JSONEq(t, `{"mqtt":{"keep_alive":90}}`, *history.NewDesired)
+}
+
+// fileDeviceAnswer answers what a drift check asks of a Gen1 plug. Any other call panics.
+type fileDeviceAnswer struct {
+	shelly.Client
+	raw json.RawMessage
+}
+
+func (a fileDeviceAnswer) GetInfo(context.Context) (*shelly.DeviceInfo, error) {
+	return &shelly.DeviceInfo{MAC: "AABBCC000001", Generation: 1, Model: "SHPLG-S"}, nil
+}
+
+func (a fileDeviceAnswer) GetGeneration() int { return 1 }
+
+func (a fileDeviceAnswer) GetIP() string { return "192.0.2.21" }
+
+func (a fileDeviceAnswer) GetConfig(context.Context) (*shelly.DeviceConfig, error) {
+	return &shelly.DeviceConfig{Raw: a.raw}, nil
+}
+
+// The configuration routes read an imported device, and its drift check compares the device with what
+// the import wrote (ginsys/shelly-manager#411).
+func TestDevicesFileImport_ImportedDeviceIsReadAndDriftChecked(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	importFile(t, engine, []byte("format: shelly-manager-devices\nversion: 1\ndevices:\n"+
+		"  - mac: AABBCC000001\n    address: 192.0.2.21\n    model: SHPLG-S\n    generation: 1\n"+
+		"    settings: {system: {device: {name: tv-office}}, mqtt: {enable: true, server: broker.local, port: 1883}}\n"),
+		DevicesImportChoice{})
+	var device database.Device
+	require.NoError(t, manager.GetDB().Where("mac = ?", "AABBCC000001").Take(&device).Error)
+	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
+	require.NoError(t, err)
+	routes := configuration.NewService(manager.GetDB(), logger)
+
+	row, err := routes.GetDeviceConfig(device.ID)
+	require.NoError(t, err)
+	assert.JSONEq(t, device.DesiredConfig, string(row.Config))
+
+	same := `{"name":"tv-office","mqtt":{"enable":true,"server":"broker.local:1883"}}`
+	drift, err := routes.DetectDrift(device.ID, fileDeviceAnswer{raw: json.RawMessage(same)})
+	require.NoError(t, err)
+	assert.Nil(t, drift)
+
+	other := strings.Replace(same, "broker.local", "other.local", 1)
+	drift, err = routes.DetectDrift(device.ID, fileDeviceAnswer{raw: json.RawMessage(other)})
+	require.NoError(t, err)
+	require.NotNil(t, drift)
+	assert.Len(t, drift.Differences, 1)
+}
+
+// An address that looks like the one a moving device waits on is an address like any other.
+func TestDevicesFileImport_PlaceholderTakesNoRealAddress(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	mover := addFileDevice(t, manager, database.Device{MAC: "AABBCC000001", IP: "192.0.2.10"})
+	bystander := addFileDevice(t, manager, database.Device{MAC: "AABBCC000002", IP: "import-hold-1"})
+	move := func(address string) {
+		importFile(t, engine, []byte("format: shelly-manager-devices\nversion: 1\ndevices:\n"+
+			"  - mac: AABBCC000001\n    address: "+address+"\n"),
+			DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001"}})
+	}
+
+	for _, address := range []string{"192.0.2.11", "import-hold-2"} {
+		move(address)
+
+		for id, want := range map[uint]string{mover: address, bystander: "import-hold-1"} {
+			stored, err := manager.GetDevice(id)
+			require.NoError(t, err)
+			assert.Equal(t, want, stored.IP)
+		}
+	}
+}
+
+// Two imports that take the same two devices in opposite order both succeed, and each writes both
+// devices or neither.
+func TestExportStoreProviders_DevicesFileImportOppositeOrder(t *testing.T) {
+	for _, name := range []string{"postgresql", "mysql"} {
+		t.Run(name, func(t *testing.T) {
+			shared := providerImportConfig(t, name)
+			dbA := openImportManager(t, shared)
+			// PostgreSQL looks for a deadlock after one second, so its lock limit is longer than that.
+			if name == "mysql" {
+				shared.DSN += "&innodb_lock_wait_timeout=1"
+			} else {
+				shared.DSN += "?lock_timeout=10000"
+			}
+			dbB := openImportManager(t, shared)
+			engines := []*SyncEngine{devicesFileEngineOn(t, dbA), devicesFileEngineOn(t, dbB)}
+			for n, mac := range []string{"AABBCC000001", "AABBCC000002"} {
+				addFileDevice(t, dbA, database.Device{MAC: mac, IP: fmt.Sprintf("192.0.2.%d", 21+n), Name: "stored"})
+			}
+			// Each import waits, holding its first device, until the other holds its own.
+			locked := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+			for i, db := range []*database.Manager{dbA, dbB} {
+				var once stdsync.Once
+				require.NoError(t, db.GetDB().Callback().Query().After("gorm:query").Register("test:meet",
+					func(tx *gorm.DB) {
+						if tx.Statement.Table != "devices" || !strings.Contains(tx.Statement.SQL.String(), "FOR UPDATE") {
+							return
+						}
+						once.Do(func() {
+							close(locked[i])
+							select {
+							case <-locked[1-i]:
+							case <-time.After(30 * time.Second):
+								t.Error("the other import never held its first device")
+							}
+						})
+					}))
+			}
+			entry := func(n int, filed string) string {
+				return fmt.Sprintf("  - mac: AABBCC00000%d\n    name: %s\n    address: 192.0.2.%d\n", n, filed, 20+n)
+			}
+			files := []string{entry(1, "one") + entry(2, "one"), entry(2, "two") + entry(1, "two")}
+
+			var wg stdsync.WaitGroup
+			for i, engine := range engines {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					_, err := engine.ImportDevicesFile(context.Background(),
+						[]byte("format: shelly-manager-devices\nversion: 1\ndevices:\n"+files[i]),
+						DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001", "AABBCC000002"}}, false)
+					assert.NoError(t, err)
+				}()
+			}
+			wg.Wait()
+
+			var names []string
+			require.NoError(t, dbA.GetDB().Model(&database.Device{}).Order("mac").Pluck("name", &names).Error)
+			require.Len(t, names, 2)
+			assert.Contains(t, []string{"one", "two"}, names[0])
+			assert.Equal(t, names[0], names[1])
+		})
+	}
 }
 
 // A MAC address typed in another form names the saved device.
