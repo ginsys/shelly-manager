@@ -195,6 +195,7 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 		}
 		if tx.Name() == "mysql" {
 			// A sealed value is longer than the text: one that does not fit has to fail, not be cut.
+			at = "setting the SQL mode"
 			back, strictErr := strictMySQL(tx)
 			if strictErr != nil {
 				return provider.SealOperationError(strictErr)
@@ -380,6 +381,12 @@ func cleanUp(db *gorm.DB, lock *fileLock, logger *logging.Logger) {
 // encrypted with a key that is gone, and ends the tasks that wait for such a value. It takes no
 // server: the caller sees to it that nobody else writes.
 func passTables(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key) error {
+	// Before the columns: the passwords of a task are removed while none is sealed as part of more.
+	if lost {
+		if err := endTasks(tx); err != nil {
+			return err
+		}
+	}
 	columns, err := sealedColumns(tx)
 	if err != nil {
 		return err
@@ -397,12 +404,6 @@ func passTables(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key) error {
 		})
 		if err != nil {
 			return fmt.Errorf("%s.%s: %w", column.table, column.name, err)
-		}
-	}
-	// After the columns: a lost password is a mark by then, and no later write of the pass touches a task.
-	if lost {
-		if err = endTasks(tx); err != nil {
-			return err
 		}
 	}
 	_, err = notification.RemoveLegacyDeliveryErrors(tx)
@@ -506,10 +507,13 @@ func readPage(tx *gorm.DB, query string, args []any) (ids []any, values []string
 func endTasks(tx *gorm.DB) error {
 	// ended() says what is over, not the database: an agent reports a status in its own words, and a
 	// MySQL column can compare them without case.
-	const page = "SELECT id, COALESCE(status, '') FROM provisioning_tasks WHERE id > ? ORDER BY id LIMIT ?"
-	var last any = 0
+	var last any
 	for {
-		ids, statuses, err := readPage(tx, page, []any{last, passPage})
+		query, args := "SELECT id, COALESCE(status, '') FROM provisioning_tasks", []any{}
+		if last != nil {
+			query, args = query+" WHERE id > ?", []any{last}
+		}
+		ids, statuses, err := readPage(tx, query+" ORDER BY id LIMIT ?", append(args, passPage))
 		if err != nil {
 			return err
 		}
@@ -528,35 +532,11 @@ func endTasks(tx *gorm.DB) error {
 	}
 }
 
-// keepLost puts back into masked every lost mark that stored holds, at any depth.
-func keepLost(stored, masked any) any {
-	switch from := stored.(type) {
-	case string:
-		if from == seal.Lost {
-			return from
-		}
-	case map[string]any:
-		if to, ok := masked.(map[string]any); ok {
-			for name, value := range to {
-				to[name] = keepLost(from[name], value)
-			}
-		}
-	case []any:
-		if to, ok := masked.([]any); ok && len(to) == len(from) {
-			for i, value := range to {
-				to[i] = keepLost(from[i], value)
-			}
-		}
-	}
-	return masked
-}
-
 func endTask(tx *gorm.DB, id any) error {
 	var stored sql.NullString
 	if err := tx.Raw("SELECT config FROM provisioning_tasks WHERE id = ?", id).Row().Scan(&stored); err != nil {
 		return err
 	}
-	before, _ := redact.DecodeJSON([]byte(stored.String))
 	doc, _ := redact.DecodeJSON([]byte(stored.String))
 	config, _ := doc.(map[string]any)
 	if config == nil {
@@ -565,8 +545,6 @@ func endTask(tx *gorm.DB, id any) error {
 	task := ProvisioningTask{Config: config}
 	dropOutcome(&task)
 	removeSecrets(&task)
-	// A password that the lost key had encrypted stays marked: it says that it was lost.
-	keepLost(before, config)
 	config["_error"] = "This task ended because the encryption key was lost. Create the task again."
 	text, err := json.Marshal(config)
 	if err != nil {

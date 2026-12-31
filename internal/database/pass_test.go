@@ -263,7 +263,7 @@ func testPass(t *testing.T, targets []upgradeTarget) {
 				require.NoError(t, db.First(&ended, "task_id = ?", endedTask).Error)
 				closeTarget(t, db)
 				assert.Equal(t, "failed", waits.Status)
-				assert.Equal(t, map[string]any{"wifi_password": seal.Lost, "ssid": "home", "_error": lostTask}, waits.Config)
+				assert.Equal(t, map[string]any{"wifi_password": "********", "ssid": "home", "_error": lostTask}, waits.Config)
 				assert.Equal(t, "completed", ended.Status)
 				assert.Equal(t, map[string]any{"wifi_password": seal.Lost, "ssid": "home"}, ended.Config)
 
