@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -85,6 +86,27 @@ func TestResolveDevicesFile_ListUnderAChangedOwner(t *testing.T) {
 
 	assert.JSONEq(t, `{"settings":{"group":{"server":"192.0.2.9","nets":[{"ssid":"three"},{"ssid":"two","pass":"two-pw"}]}}}`, got)
 	assert.Equal(t, []string{"settings.group.nets[0].pass"}, need)
+}
+
+// An object without an owner of its own belongs to the owner around it, also inside a list. A field
+// "user" that holds null is no owner.
+func TestResolveDevicesFile_PartWithoutAnOwner(t *testing.T) {
+	for _, part := range []string{
+		`{"auth":{"password":%s}}`,
+		`{"logins":[{"id":1,"pass":%s}]}`,
+		`{"deep":{"more":{"password":%s}}}`,
+		`{"auth":{"user":null,"password":%s}}`,
+	} {
+		saved := fmt.Sprintf(part, `"part-pw"`)
+		in := strings.Replace(fmt.Sprintf(part, `"[REDACTED]"`), "{", `{"server":"192.0.2.9",`, 1)
+
+		got, _, _, need := resolveDevice(t, `{"settings":{"x":`+in+`}}`,
+			`{"settings":{"x":`+strings.Replace(saved, "{", `{"server":"192.0.2.5",`, 1)+`}}`)
+
+		assert.NotContains(t, got, "part-pw", part)
+		require.Len(t, need, 1, part)
+		assert.Contains(t, need[0], ": the server changed, so type its password", part)
+	}
 }
 
 // Two spellings of "name" name no variable.

@@ -146,7 +146,7 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool) (any, bo
 		}
 		out := map[string]any{}
 		for _, name := range slices.Sorted(maps.Keys(v)) {
-			// An object inside has its own owners; everything else belongs to this one.
+			// A part with owners of its own answers for itself; everything else belongs to these.
 			if why != "" && bareMarker(v[name]) {
 				r.need = append(r.need, join(at, name)+why)
 				continue
@@ -164,13 +164,21 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool) (any, bo
 	return nil, false
 }
 
-// bareMarker reports whether the marker stands in value outside any object.
+// bareMarker reports whether the marker stands in value outside any object that has an owner field.
+// A field that holds null names no owner.
 func bareMarker(value any) bool {
 	switch v := value.(type) {
 	case string:
 		return strings.Contains(v, RedactedValue)
 	case []any:
 		return slices.ContainsFunc(v, bareMarker)
+	case map[string]any:
+		for name, child := range v {
+			if child != nil && ownerField(name) != "" {
+				return false
+			}
+		}
+		return slices.ContainsFunc(slices.Collect(maps.Values(v)), bareMarker)
 	}
 	return false
 }
@@ -178,13 +186,22 @@ func bareMarker(value any) bool {
 // ownerFields are the fields that say whose password stands beside them.
 var ownerFields = []string{"server", "user", "ssid", "username", "auth_user"}
 
+// ownerField is the owner field that name spells, or "". Names fold as the settings decoder folds them.
+func ownerField(name string) string {
+	at := slices.IndexFunc(ownerFields, func(owner string) bool { return strings.EqualFold(owner, name) })
+	if at < 0 {
+		return ""
+	}
+	return ownerFields[at]
+}
+
 // changedOwner names the owner field of object that does not read as it was saved. A saved owner
-// that holds the marker itself never does. Names fold as the settings decoder folds them.
+// that holds the marker itself never does.
 func changedOwner(object, masked, saved map[string]any) string {
 	for _, name := range slices.Sorted(maps.Keys(union(object, masked))) {
-		at := slices.IndexFunc(ownerFields, func(owner string) bool { return strings.EqualFold(owner, name) })
-		if at >= 0 && (!sameJSON(object[name], masked[name]) || holdsText(saved[name], RedactedValue)) {
-			return ownerFields[at]
+		owner := ownerField(name)
+		if owner != "" && (!sameJSON(object[name], masked[name]) || holdsText(saved[name], RedactedValue)) {
+			return owner
 		}
 	}
 	return ""

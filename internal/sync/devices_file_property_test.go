@@ -76,6 +76,13 @@ func (m *recordMaker) object(depth int) map[string]any {
 	if m.random.IntN(6) == 0 {
 		object["url"] = "http://u:" + m.password() + "@192.0.2.7/x"
 	}
+	// Parts without an owner of their own.
+	if m.random.IntN(5) == 0 {
+		object["extra"] = map[string]any{"password": m.password()}
+	}
+	if m.random.IntN(5) == 0 {
+		object["logins"] = []any{map[string]any{"id": 1, "pass": m.password()}}
+	}
 	if depth > 1 {
 		return object
 	}
@@ -228,8 +235,8 @@ func named(place string, need []string) bool {
 	})
 }
 
-// owned notes for every password below value the owners of the object that holds it. A variable's
-// name is its owner.
+// owned notes for every password below value the owners of the nearest object around it that has
+// one. A variable's name is its owner.
 func owned(value any, owners string, into map[string]string) {
 	switch v := value.(type) {
 	case map[string]any:
@@ -247,8 +254,11 @@ func owned(value any, owners string, into map[string]string) {
 			}
 		}
 		slices.Sort(own)
+		if len(own) > 0 {
+			owners = strings.Join(own, " ")
+		}
 		for _, child := range v {
-			owned(child, strings.Join(own, " "), into)
+			owned(child, owners, into)
 		}
 	case []any:
 		for _, child := range v {
