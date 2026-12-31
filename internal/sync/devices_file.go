@@ -89,18 +89,16 @@ func (e *SyncEngine) DevicesFile(ctx context.Context, includePasswords bool) (*D
 	if db.Name() != "sqlite" {
 		options = append(options, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	}
-	if err := provider.Repeat(ctx, func() error {
-		return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			devices, templates = nil, nil
-			if err := tx.Find(&devices).Error; err != nil {
-				return fmt.Errorf("load devices: %w", err)
-			}
-			if err := tx.Find(&templates).Error; err != nil {
-				return fmt.Errorf("load templates: %w", err)
-			}
-			return nil
-		}, options...)
-	}); err != nil {
+	if err := provider.RepeatTransaction(db.WithContext(ctx), func(tx *gorm.DB) error {
+		devices, templates = nil, nil
+		if err := tx.Find(&devices).Error; err != nil {
+			return fmt.Errorf("load devices: %w", err)
+		}
+		if err := tx.Find(&templates).Error; err != nil {
+			return fmt.Errorf("load templates: %w", err)
+		}
+		return nil
+	}, options...); err != nil {
 		return nil, err
 	}
 	// Sorted here, because the three databases order text differently.
