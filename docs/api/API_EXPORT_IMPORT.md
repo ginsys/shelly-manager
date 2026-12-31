@@ -33,7 +33,8 @@ See [import a file](../guides/devices-file.md#import-a-file).
 
 - Make a backup: `POST /api/v1/export/backup`. `format` can be left out, and `sqlite` is used then. With PostgreSQL or MySQL the server copies the database into a SQLite file, keeps it in the database and ignores `output_path`. That copy holds all data except the stored export files and their entries in the export history.
 - Make a backup without passwords: add `"include_passwords": false` beside `format`. Left out, the
-  file holds them. See [without passwords](#without-passwords).
+  file holds them. A `config` that holds this name is refused with 400. See
+  [without passwords](#without-passwords).
 - List: `GET /api/v1/export/backups` (`page`, `page_size`). `without_passwords` is `true` for a file
   that holds none; a file that is gone or cannot be read says `false`.
 - Details: `GET /api/v1/export/backup/{id}`. The answer comes from the history record, so every

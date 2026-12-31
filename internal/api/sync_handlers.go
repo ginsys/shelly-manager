@@ -143,7 +143,12 @@ func (eh *SyncHandlers) CreateBackup(w http.ResponseWriter, r *http.Request) {
 	if requestBody.Description != "" {
 		requestBody.Config["description"] = requestBody.Description
 	}
-	// The request's own field is the one way to ask, whatever the plugin's configuration says.
+	// The request's own field is the one way to ask.
+	if _, set := requestBody.Config["include_passwords"]; set {
+		apiresp.NewResponseWriter(eh.logger).WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeValidationFailed,
+			"include_passwords stands beside config, not in it.", nil)
+		return
+	}
 	requestBody.Config["include_passwords"] = requestBody.IncludePasswords == nil || *requestBody.IncludePasswords
 	// Apply device filters if provided
 	if len(requestBody.Devices) > 0 {

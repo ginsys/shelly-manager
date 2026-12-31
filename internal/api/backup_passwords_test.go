@@ -103,10 +103,6 @@ func checkWithoutPasswords(t *testing.T, cfg provider.DatabaseConfig, hideFile b
 		"left out of the request": {map[string]any{}, true},
 		"asked with":              {map[string]any{"include_passwords": true}, true},
 		"asked without":           {map[string]any{"include_passwords": false}, false},
-		// The plugin's configuration is no second way to ask.
-		"only the config says without": {map[string]any{"config": map[string]any{"include_passwords": false}}, true},
-		"the config says with": {map[string]any{"include_passwords": false,
-			"config": map[string]any{"include_passwords": true}}, false},
 	} {
 		id, file := makeBackup(t, server, c.body)
 		assert.Equal(t, c.kept, bytes.Contains(file, []byte(backupWord)), "%s: the password in the file", name)
@@ -118,6 +114,24 @@ func checkWithoutPasswords(t *testing.T, cfg provider.DatabaseConfig, hideFile b
 	require.NoError(t, err)
 	require.Len(t, devices, 1)
 	assert.Contains(t, devices[0].Settings, backupWord, "the live database changed")
+}
+
+// The plugin's configuration is no second way to ask: a request that tries it is told, and gets no file.
+func TestBackupWithoutPasswords_RefusesTheFieldInConfig(t *testing.T) {
+	server, manager := newBackupServer(t, sqliteExportConfig(t), false)
+	addWithPassword(t, manager)
+
+	for name, body := range map[string]map[string]any{
+		"only the config says it": {"config": map[string]any{"include_passwords": false}},
+		"both say it": {"include_passwords": false,
+			"config": map[string]any{"include_passwords": true}},
+	} {
+		body["format"] = "sqlite"
+		rr := callAPI(t, server, http.MethodPost, "/api/v1/export/backup", body)
+		assert.Equal(t, http.StatusBadRequest, rr.Code, "%s: %s", name, rr.Body.String())
+		assert.Contains(t, rr.Body.String(), "include_passwords stands beside config, not in it.", name)
+	}
+	assert.Empty(t, listedWithout(t, server), "a refused request made a backup")
 }
 
 func TestBackupWithoutPasswords(t *testing.T) {
