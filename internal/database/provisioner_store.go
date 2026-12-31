@@ -344,6 +344,7 @@ func (s *ProvisionerStore) ClaimWork(ctx context.Context, actor ProvisionerActor
 				return err
 			}
 			if text := seal.Refusal(seal.CheckJSON("task", values)); text != "" {
+				removeReadableSecrets(&candidate)
 				candidate.Config["_error"] = text
 				candidate.Status, candidate.UpdatedAt = "failed", now
 				// Another server can have taken the task since the read, so only a waiting one is failed.
