@@ -237,6 +237,12 @@ func LoadWithName(configFile string, configName string) (*Config, error) {
 			"./configs, ., $HOME/.shelly-manager, /etc/shelly-manager", err)
 	}
 
+	// No one variable holds all database options. viper would take it for the whole set and give none, so the file's
+	// sslmode would be dropped without a word.
+	if os.Getenv("SHELLY_DATABASE_OPTIONS") != "" {
+		return nil, notValid(viper.ConfigFileUsed())
+	}
+
 	var config Config
 	if err := viper.Unmarshal(&config); err != nil {
 		return nil, notValid(viper.ConfigFileUsed())
@@ -425,13 +431,13 @@ func setDefaults() {
 	viper.SetDefault("database.conn_max_idle_time", int(defaultConnMaxIdleTime.Seconds()))
 	viper.SetDefault("database.slow_query_time", 500) // 500ms
 	viper.SetDefault("database.log_level", "warn")
-	viper.SetDefault("database.options", map[string]string{
-		"foreign_keys": "true",
-		"journal_mode": "WAL",
-		"synchronous":  "NORMAL",
-		"cache_size":   "-64000", // 64MB
-		"busy_timeout": "5000",   // 5 seconds
-	})
+	// One default for each option, never one map: viper would hold the map and each option's own key, and merge
+	// them in an order that differs from start to start, so a variable lost to the file at some starts.
+	viper.SetDefault("database.options.foreign_keys", "true")
+	viper.SetDefault("database.options.journal_mode", "WAL")
+	viper.SetDefault("database.options.synchronous", "NORMAL")
+	viper.SetDefault("database.options.cache_size", "-64000") // 64MB
+	viper.SetDefault("database.options.busy_timeout", "5000") // 5 seconds
 
 	// Discovery defaults
 	viper.SetDefault("discovery.networks", []string{"192.168.1.0/24"})
