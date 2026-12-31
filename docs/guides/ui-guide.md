@@ -1139,9 +1139,10 @@ The card shows the last and the next check, and links **Recent checks**. Where t
 can be changed there.
 
 An earlier release had drift schedules. The upgrade makes the oldest one that was switched on the scheduled check, with
-its time, and it then checks every device. It stays on only where at least one schedule that was switched on has run,
-and was next due after that run at most 7 days before the upgrade. So a server that stopped running its schedules less
-than that long ago starts to read devices again. Otherwise the check is off. The other schedules no longer run.
+its time, and it then checks every device that has saved settings. It stays on only where at least one schedule that was
+switched on has run, and the time it was next due after that run is still to come or at most 7 days past. So a server
+that stopped running its schedules less than that long ago starts to read devices again. Otherwise the check is off. The
+other schedules no longer run.
 
 ### Admin page: Router
 

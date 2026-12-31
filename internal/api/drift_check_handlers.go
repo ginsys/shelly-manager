@@ -61,37 +61,52 @@ type driftCheckChange struct {
 	CronSpec *string
 }
 
-// readDriftCheckChange reads one JSON object. It goes over the object's names itself: decoding into a
-// struct takes a null for a field left out, and "ENABLED" for enabled.
+// readDriftCheckChange reads one JSON object, member by member: decoding into a struct takes a null
+// for a field left out, "ENABLED" for enabled, and the last of a name given twice.
 func readDriftCheckChange(body io.Reader) (driftCheckChange, error) {
 	var in driftCheckChange
-	var fields map[string]json.RawMessage
 	decoder := json.NewDecoder(body)
-	if err := decoder.Decode(&fields); err != nil {
+	start, err := decoder.Token()
+	if err != nil {
 		return in, err
 	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) { // one JSON value, nothing after it
-		return in, errors.New("unexpected text after the JSON value")
-	}
-	if fields == nil {
+	if start != json.Delim('{') {
 		return in, errors.New("an object is needed")
 	}
-	for name, value := range fields {
+	for decoder.More() {
+		name, err := decoder.Token()
+		if err != nil {
+			return in, err
+		}
 		var into any
+		var given bool
 		switch name {
 		case "enabled":
-			into = &in.Enabled
+			into, given = &in.Enabled, in.Enabled != nil
 		case "cron_spec":
-			into = &in.CronSpec
+			into, given = &in.CronSpec, in.CronSpec != nil
 		default:
 			return in, fmt.Errorf("unknown field %q", name)
 		}
-		if string(value) == "null" {
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return in, err
+		}
+		switch {
+		case given:
+			return in, fmt.Errorf("%s is given twice", name)
+		case string(value) == "null":
 			return in, fmt.Errorf("%s is null", name)
 		}
 		if err := json.Unmarshal(value, into); err != nil {
 			return in, fmt.Errorf("%s: %w", name, err)
 		}
+	}
+	if _, err := decoder.Token(); err != nil { // the closing brace
+		return in, errors.New("the object is not closed")
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) { // one JSON value, nothing after it
+		return in, errors.New("unexpected text after the JSON value")
 	}
 	return in, nil
 }

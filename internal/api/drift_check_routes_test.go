@@ -147,6 +147,9 @@ func TestDriftCheckRoute_RefusesABadBodyAndKeepsTheCheck(t *testing.T) {
 		"null":          `null`,
 		"a list":        `[]`,
 		"a text switch": `{"enabled":"yes"}`,
+		"a name twice":  `{"enabled":"yes","enabled":true}`,
+		"twice, one ok": `{"enabled":false,"enabled":true}`,
+		"not closed":    `{"enabled":true`,
 	} {
 		w := a.call(http.MethodPut, checkURL, body)
 		assert.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", name, w.Body.String())

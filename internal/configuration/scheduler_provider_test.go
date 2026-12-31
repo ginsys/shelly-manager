@@ -197,10 +197,19 @@ func onFirstSchedules(t *testing.T, db *gorm.DB, fn func()) func(*gorm.DB) {
 }
 
 // Two first saves find no row, as after an older server deleted it: the second changes the row of the
-// first and makes none of its own. It starts when the first is about to insert.
+// first and makes none of its own. It starts when the first is about to insert. Also where a
+// PostgreSQL is configured for repeatable read; MySQL is so by default.
 func TestDriftCheckProviders_TwoFirstChangesMakeOneRow(t *testing.T) {
 	for _, srv := range lockServers(t) {
 		t.Run(srv.name, func(t *testing.T) {
+			if srv.name == "postgres" {
+				setup := srv.open(t)
+				var name, isolation string
+				require.NoError(t, setup.Raw("SELECT current_database()").Scan(&name).Error)
+				require.NoError(t, setup.Exec(`ALTER DATABASE "`+name+`" SET default_transaction_isolation = 'repeatable read'`).Error)
+				require.NoError(t, srv.open(t).Raw("SHOW transaction_isolation").Scan(&isolation).Error)
+				require.Equal(t, "repeatable read", isolation, "control: the database default")
+			}
 			sa, sb, db := openSchedulerReplicas(t, srv)
 			other := make(chan struct{})
 			var otherErr error
