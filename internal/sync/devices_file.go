@@ -331,7 +331,7 @@ var urlStart = regexp.MustCompile(`(^|[\s"'(,;<=\[{])([A-Za-z][A-Za-z0-9+.-]*:)?
 
 // sureHost cannot be the start of a login with a password: a name without a port, or a name with a
 // dot or an IPv6 address, with or without one.
-var sureHost = regexp.MustCompile(`^([^:@\[\]]*|([^:@\[\]]*\.[^:@\[\]]*|\[[^\]]*\])(:[0-9]*)?)$`)
+var sureHost = regexp.MustCompile(`^([^:@\s\[\]]*|([^:@\s\[\]]*\.[^:@\s\[\]]*|\[[^\]\s]*\])(:[0-9]*)?)$`)
 
 // withoutAddressLogin masks the login in front of an address: under the name server and in a URL
 // any login, because a single name can be a token. With anyAddress a login with a ":" counts without
@@ -343,9 +343,10 @@ func withoutAddressLogin(name, text string, anyAddress bool) string {
 	}
 	rest := text[len(scheme):]
 	server := strings.EqualFold(name, "server")
-	// An "@" after a host and a "/", "?" or "#" belongs to the path or the query.
+	// An "@" after a host and a "/", "?" or "#" belongs to the path or the query, which can hold
+	// another address.
 	if i := strings.IndexAny(rest, "/?#"); i >= 0 && scheme != "" && !server && sureHost.MatchString(rest[:i]) {
-		return text
+		return scheme + rest[:i] + withoutAddressLogin(name, rest[i:], anyAddress)
 	}
 	at := strings.LastIndex(rest, "@")
 	if at <= 0 || (!server && scheme == "" && (!anyAddress || !strings.Contains(rest[:at], ":"))) {
