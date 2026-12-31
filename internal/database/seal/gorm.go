@@ -1,7 +1,10 @@
 package seal
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -18,25 +21,44 @@ func init() {
 
 type contextKey struct{}
 
+// carried is what a statement of a database with a key gives the serializers.
+type carried struct {
+	key   *Key
+	table string // the table the statement writes, which the rules go by
+}
+
+func carriedBy(ctx context.Context) (carried, bool) {
+	c, _ := ctx.Value(contextKey{}).(carried)
+	return c, c.key != nil
+}
+
 // Use gives db its key: from now on the models written through db are sealed and those read through it
 // are opened. A database that Use was not called for stores and reads as it did without this package.
 //
 // It does not reach a write of a single column or of a map, a value gorm builds before the create
 // callbacks run (as FirstOrCreate does from Assign), or a column read into a map or a single value.
 func Use(db *gorm.DB, key *Key) error {
-	give := func(tx *gorm.DB) { tx.Statement.Context = context.WithValue(tx.Statement.Context, contextKey{}, key) }
-	const name = "seal:key"
+	if key == nil || key.aead == nil {
+		return errors.New("no encryption key")
+	}
+	carry := func(tx *gorm.DB, c carried) {
+		tx.Statement.Context = context.WithValue(tx.Statement.Context, contextKey{}, c)
+	}
+	give := func(tx *gorm.DB) { carry(tx, carried{key, tx.Statement.Table}) }
+	// Taken back, so that a context taken from the statement later gives no other database the key. A
+	// row read keeps it: its caller scans after the callbacks.
+	take := func(tx *gorm.DB) { carry(tx, carried{}) }
+	const giving, taking = "seal:key", "seal:done"
 	calls := db.Callback()
-	if err := calls.Create().Before("gorm:create").Replace(name, give); err != nil {
-		return err
-	}
-	if err := calls.Update().Before("gorm:update").Replace(name, give); err != nil {
-		return err
-	}
-	if err := calls.Query().Before("gorm:query").Replace(name, give); err != nil {
-		return err
-	}
-	return calls.Row().Before("gorm:row").Replace(name, give)
+	return errors.Join(
+		calls.Create().Before("gorm:create").Replace(giving, give),
+		calls.Create().After("gorm:create").Replace(taking, take),
+		calls.Update().Before("gorm:update").Replace(giving, give),
+		calls.Update().After("gorm:update").Replace(taking, take),
+		calls.Query().Before("gorm:query").Replace(giving, give),
+		calls.Query().After("gorm:query").Replace(taking, take),
+		calls.Row().Before("gorm:row").Replace(giving, give),
+	)
 }
 
 // Wrap makes a serializer whose column is sealed. Without a key it is inner alone.
@@ -53,34 +75,47 @@ func Sealed(field *schema.Field) bool {
 // Value seals what inner would store, and keeps its Go type: a driver stores a string and bytes apart.
 func (s sealing) Value(ctx context.Context, field *schema.Field, dst reflect.Value, fieldValue any) (any, error) {
 	value, err := s.inner.Value(ctx, field, dst, fieldValue)
-	key, ok := ctx.Value(contextKey{}).(*Key)
-	if err != nil || !ok {
+	now, keyed := carriedBy(ctx)
+	if !keyed {
 		return value, err
 	}
-	rules := RulesFor(field.Schema.Table, field.DBName)
+	if err != nil {
+		return nil, failed(field, "written")
+	}
+	rules := RulesFor(cmp.Or(now.table, field.Schema.Table), field.DBName)
 	switch v := value.(type) {
 	case string:
-		return string(key.SealText([]byte(v), rules)), nil
+		return string(now.key.SealText([]byte(v), rules)), nil
 	case []byte:
-		return key.SealText(v, rules), nil
+		return now.key.SealText(v, rules), nil
 	}
 	return value, nil
 }
 
 func (s sealing) Scan(ctx context.Context, field *schema.Field, dst reflect.Value, dbValue any) error {
-	if key, ok := ctx.Value(contextKey{}).(*Key); ok {
-		switch v := dbValue.(type) {
-		case string:
-			dbValue = string(key.OpenText([]byte(v)))
-		case []byte:
-			dbValue = key.OpenText(v)
-		}
+	now, keyed := carriedBy(ctx)
+	if !keyed {
+		return s.inner.Scan(ctx, field, dst, dbValue)
 	}
-	return s.inner.Scan(ctx, field, dst, dbValue)
+	switch v := dbValue.(type) {
+	case string:
+		dbValue = string(now.key.OpenText([]byte(v)))
+	case []byte:
+		dbValue = now.key.OpenText(v)
+	}
+	if s.inner.Scan(ctx, field, dst, dbValue) != nil {
+		return failed(field, "read")
+	}
+	return nil
 }
 
-// textSerializer stores a string or *string field as it is. A nil pointer is NULL, and NULL reads as
-// the zero value.
+// failed stands for the error of the inner serializer, which can quote the value it was given.
+func failed(field *schema.Field, what string) error {
+	return fmt.Errorf("the sealed column %s.%s cannot be %s", field.Schema.Table, field.DBName, what)
+}
+
+// textSerializer stores and reads a string or *string field as gorm does with no serializer. A nil
+// pointer is NULL.
 type textSerializer struct{}
 
 func (textSerializer) Value(_ context.Context, field *schema.Field, _ reflect.Value, fieldValue any) (any, error) {
@@ -95,24 +130,22 @@ func (textSerializer) Value(_ context.Context, field *schema.Field, _ reflect.Va
 }
 
 func (textSerializer) Scan(ctx context.Context, field *schema.Field, dst reflect.Value, dbValue any) error {
-	value := reflect.New(field.FieldType).Elem()
-	if dbValue != nil {
-		var s string
-		switch v := dbValue.(type) {
-		case string:
-			s = v
-		case []byte:
-			s = string(v)
-		default:
-			return fmt.Errorf("scan %T into the text column %s", dbValue, field.DBName)
-		}
-		target := value
-		if value.Kind() == reflect.Pointer {
-			value.Set(reflect.New(field.FieldType.Elem()))
-			target = value.Elem()
-		}
-		target.SetString(s)
+	var s sql.NullString // the conversion of database/sql
+	if err := s.Scan(dbValue); err != nil {
+		return err
 	}
-	field.ReflectValueOf(ctx, dst).Set(value)
+	value := field.ReflectValueOf(ctx, dst)
+	if value.Kind() == reflect.Pointer {
+		if !s.Valid {
+			value.SetZero()
+			return nil
+		}
+		value.Set(reflect.New(field.FieldType.Elem()))
+		value = value.Elem()
+	}
+	// A NULL leaves a string field as it is.
+	if s.Valid {
+		value.SetString(s.String)
+	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package database
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -8,6 +9,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,14 +23,15 @@ import (
 // A sealed column is opened by the serializer of the struct field that reads it. This test reads the
 // source for what goes around that. It reads syntax only, so it sees:
 //
-//   - a struct field of a text type, named as a sealed column, without a serializer tag;
-//   - a Pluck of a sealed column, which scans with no serializer;
+//   - a struct field of a text type, named as a sealed column, without a sealing serializer tag;
+//   - a Pluck of a sealed column, by any spelling written out, which scans with no serializer;
 //   - a FirstOrCreate or FirstOrInit, which builds what Assign gives before the key is there.
 //
 // It does not see raw SQL, a Scan into a map or a single value, Rows, a write of a single column or of a
 // map, or a column name that is not written out in the call.
 
-// readingAround are the places the test finds that are right as they are, each with why.
+// readingAround are the places the test finds that are right as they are, each with why. One entry
+// covers one place: a second such call in the same function is found again.
 var readingAround = map[string]string{
 	"internal/api/bulk_apply.go: bulkApplyRequestBody.Config":                  requestBody,
 	"internal/api/handlers_config_templates.go: readTemplateBody.Config":       requestBody,
@@ -84,7 +87,7 @@ func readsAround(name string, file *ast.File, columns map[string]bool) []string 
 						tag = reflect.StructTag(unquoted).Get("gorm")
 					}
 					settings := schema.ParseTagSetting(tag, ";")
-					if tag == "-" || settings["SERIALIZER"] != "" {
+					if tag == "-" || slices.Contains([]string{"text", "json", "rawtext"}, settings["SERIALIZER"]) {
 						continue
 					}
 					for _, ident := range field.Names {
@@ -107,7 +110,10 @@ func readsAround(name string, file *ast.File, columns map[string]bool) []string 
 					add(owner, " calls "+called.Sel.Name)
 				case "Pluck":
 					if literal, ok := n.Args[0].(*ast.BasicLit); ok {
-						if column, _ := strconv.Unquote(literal.Value); columns[column] {
+						// gorm takes "DesiredConfig" and "devices.desired_config" too.
+						written, _ := strconv.Unquote(literal.Value)
+						column := naming.ColumnName("", written[strings.LastIndex(written, ".")+1:])
+						if columns[column] {
 							add(owner, " plucks "+column)
 						}
 					}
@@ -132,7 +138,7 @@ func sealedColumnNames(t *testing.T) map[string]bool {
 
 func TestSeal_NothingReadsAroundTheFields(t *testing.T) {
 	columns := sealedColumnNames(t)
-	found := map[string]bool{}
+	var found []string
 	files := 0
 	for _, root := range []string{"../../internal", "../../cmd"} {
 		require.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -144,27 +150,36 @@ func TestSeal_NothingReadsAroundTheFields(t *testing.T) {
 				return err
 			}
 			files++
-			for _, place := range readsAround(strings.TrimPrefix(filepath.ToSlash(path), "../../"), file, columns) {
-				found[place] = true
-			}
+			found = append(found, readsAround(strings.TrimPrefix(filepath.ToSlash(path), "../../"), file, columns)...)
 			return nil
 		}))
 	}
 	require.Greater(t, files, 200, "the walk found too few files to mean anything")
+	assert.Empty(t, wrongReads(found, readingAround))
+}
 
+// wrongReads says what is wrong with the places found and the list of those that are right.
+func wrongReads(found []string, listed map[string]string) []string {
+	times := map[string]int{}
+	for _, place := range found {
+		times[place]++
+	}
 	var wrong []string
-	for place := range found {
-		if readingAround[place] == "" {
+	for place, count := range times {
+		switch {
+		case listed[place] == "":
 			wrong = append(wrong, place+": give the field a serializer, or list it in readingAround with why")
+		case count > 1:
+			wrong = append(wrong, fmt.Sprintf("%s: %d times, and readingAround covers one", place, count))
 		}
 	}
-	for place := range readingAround {
-		if !found[place] {
+	for place := range listed {
+		if times[place] == 0 {
 			wrong = append(wrong, place+": is in readingAround and is not found")
 		}
 	}
 	sort.Strings(wrong)
-	assert.Empty(t, wrong)
+	return wrong
 }
 
 func TestSeal_AReadAroundAFieldFails(t *testing.T) {
@@ -176,10 +191,13 @@ type view struct {
 	Settings      string ` + "`gorm:\"serializer:text\"`" + `
 	Overrides     string ` + "`gorm:\"-\"`" + `
 	Name          string
+	Config        string ` + "`gorm:\"serializer:emptyasnull\"`" + `
 }
 func read(db DB) {
 	var stored []string
 	db.Model(&view{}).Pluck("overrides", &stored)
+	db.Model(&view{}).Pluck("DesiredConfig", &stored)
+	db.Model(&view{}).Pluck("devices.settings", &stored)
 	db.Model(&view{}).Pluck("name", &stored)
 	db.Assign(view{}).FirstOrCreate(&view{})
 	var row struct{ NewDesired *string }
@@ -187,8 +205,17 @@ func read(db DB) {
 }`
 	file, err := parser.ParseFile(token.NewFileSet(), "made.go", source, parser.SkipObjectResolution)
 	require.NoError(t, err)
+	found := readsAround("made.go", file, sealedColumnNames(t))
 	assert.ElementsMatch(t, []string{
-		"made.go: view.DesiredConfig", "made.go: view.Held", "made.go: read plucks overrides",
+		"made.go: view.DesiredConfig", "made.go: view.Held", "made.go: view.Config", "made.go: read plucks overrides",
+		"made.go: read plucks desired_config", "made.go: read plucks settings",
 		"made.go: read calls FirstOrCreate", "made.go: read.NewDesired",
-	}, readsAround("made.go", file, sealedColumnNames(t)))
+	}, found)
+
+	// One entry of the list covers one call.
+	const call = "made.go: read calls FirstOrCreate"
+	listed := map[string]string{call: "made up", "made.go: gone": "made up"}
+	assert.Equal(t, []string{
+		"made.go: gone: is in readingAround and is not found", call + ": 2 times, and readingAround covers one",
+	}, wrongReads([]string{call, call}, listed))
 }
