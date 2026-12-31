@@ -101,7 +101,9 @@ jq -n --rawfile file devices.yaml '{file: $file}' |
 ```
 
 `/api/v1/devices-file/import` takes the same body and writes the file, all of it or nothing.
-Nothing is sent to a device: changed settings wait until you send them.
+Nothing is sent to a device: changed settings wait until you send them. Where a device waits for
+its wake with **Send when it wakes** and the import changes its settings, the import ends that send;
+the device is still read when it wakes. Press Send again for the devices that `send_again` names.
 
 - A device is found by its MAC address, or without one by its address. A template is found by its
   name.
@@ -115,8 +117,8 @@ Nothing is sent to a device: changed settings wait until you send them.
 
 The answer lists the new records (`new_devices`, `new_templates`), the different ones with their
 fields and the passwords that go away (`different`), how many are equal (`same_devices`,
-`same_templates`), the devices that follow a replaced template (`followers`) and the places that
-still need a password (`need_password`).
+`same_templates`), the devices that follow a replaced template (`followers`), the devices whose
+waiting send ended (`send_again`) and the places that still need a password (`need_password`).
 
 `[REDACTED]` keeps the password that is saved here. Where none is saved, the place stays empty and
 `need_password` names it. Two kinds of place ask that the rest matches what is saved:

@@ -44,6 +44,8 @@ type DevicesImportReport struct {
 	SameTemplates int                       `json:"same_templates"`
 	// Followers are the devices that follow a replaced template.
 	Followers []string `json:"followers"`
+	// SendAgain are the devices whose waiting Send ended because their settings changed.
+	SendAgain []string `json:"send_again"`
 	// NeedPassword are the places the file leaves a password out and none is saved here.
 	NeedPassword []string `json:"need_password"`
 }
@@ -69,7 +71,7 @@ func (e *SyncEngine) ImportDevicesFile(ctx context.Context, content []byte, choi
 			tx: tx, engine: e, choice: choice,
 			report: &DevicesImportReport{
 				NewDevices: []string{}, NewTemplates: []string{}, Different: []DevicesImportDifference{},
-				Followers: []string{}, NeedPassword: []string{},
+				Followers: []string{}, SendAgain: []string{}, NeedPassword: []string{},
 			},
 			replaced: map[uint]bool{}, written: map[uint]bool{},
 		}
@@ -540,11 +542,11 @@ func (i *devicesImport) recompute() error {
 	}
 	for _, device := range devices {
 		follows := usesAnyTemplate(device.TemplateIDs, i.replaced)
+		key := device.MAC
+		if key == "" {
+			key = device.IP
+		}
 		if follows {
-			key := device.MAC
-			if key == "" {
-				key = device.IP
-			}
 			i.report.Followers = append(i.report.Followers, key)
 		}
 		if !follows && !i.written[device.ID] {
@@ -568,6 +570,14 @@ func (i *devicesImport) recompute() error {
 		if after.DesiredConfig != device.DesiredConfig {
 			if err := writeDeviceConfigRow(i.tx, device.ID, after.DesiredConfig, hasConfigs); err != nil {
 				return fmt.Errorf("device %d configuration row: %w", device.ID, err)
+			}
+			// A waiting Send sends what is saved when the device wakes: the person presses it again.
+			ended, err := database.EndWaitingSend(i.tx, device.ID)
+			if err != nil {
+				return fmt.Errorf("end the waiting send of device %d: %w", device.ID, err)
+			}
+			if ended {
+				i.report.SendAgain = append(i.report.SendAgain, key)
 			}
 		}
 	}

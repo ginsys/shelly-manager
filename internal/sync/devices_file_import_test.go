@@ -570,6 +570,85 @@ func TestExportStoreProviders_DevicesFileImportOppositeOrder(t *testing.T) {
 	}
 }
 
+// A waiting Send sends what is saved when the device wakes, so an import that changes a device's
+// settings ends its send and names it (ginsys/shelly-manager#1221). The read that is waited for goes
+// on, and so does the send of a device whose settings stay. A check ends nothing.
+func TestDevicesFileImport_ChangedSettingsEndTheWaitingSend(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	checkWaitingSendEnds(t, engine, manager)
+}
+
+func TestExportStoreProviders_DevicesFileImportWaitingSend(t *testing.T) {
+	for _, name := range []string{"postgresql", "mysql"} {
+		t.Run(name, func(t *testing.T) {
+			manager := openImportManager(t, providerImportConfig(t, name))
+			checkWaitingSendEnds(t, devicesFileEngineOn(t, manager), manager)
+		})
+	}
+}
+
+func checkWaitingSendEnds(t *testing.T, engine *SyncEngine, manager *database.Manager) {
+	t.Helper()
+	template := addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "Plugs", Scope: "global", Config: json.RawMessage(`{"mqtt":{"keep_alive":60}}`),
+	})
+	db := manager.GetDB()
+	// Each device waits: 1 and 4 get new settings, 2 a new name only, 3 follows the replaced template.
+	ids := map[int]uint{}
+	for n := 1; n <= 4; n++ {
+		device := database.Device{MAC: fmt.Sprintf("AABBCC00000%d", n), IP: fmt.Sprintf("192.0.2.%d", 20+n),
+			Name: "stored", DesiredConfig: `{"mqtt":{"keep_alive":30}}`, Overrides: `{"mqtt":{"keep_alive":30}}`}
+		if n == 3 {
+			device.TemplateIDs, device.Overrides = asJSON(t, []uint{template}), ""
+			device.DesiredConfig = `{"mqtt":{"keep_alive":60}}`
+		}
+		ids[n] = addFileDevice(t, manager, device)
+		require.NoError(t, database.PressDeviceWait(db, ids[n], "run", n != 4, time.Now(), time.Hour))
+		require.NoError(t, db.Model(&database.DeviceWait{}).Where("device_id = ?", ids[n]).
+			UpdateColumn("answer", `{"status":500}`).Error)
+	}
+	content := []byte("format: shelly-manager-devices\nversion: 1\ntemplates:\n" +
+		"  - name: Plugs\n    scope: global\n    settings: {mqtt: {keep_alive: 90}}\ndevices:\n" +
+		"  - mac: AABBCC000001\n    name: stored\n    address: 192.0.2.21\n    settings: {mqtt: {keep_alive: 45}}\n" +
+		"  - mac: AABBCC000002\n    name: renamed\n    address: 192.0.2.22\n    settings: {mqtt: {keep_alive: 30}}\n" +
+		"  - mac: AABBCC000004\n    name: stored\n    address: 192.0.2.24\n    settings: {mqtt: {keep_alive: 45}}\n")
+	choice := DevicesImportChoice{
+		ReplaceDevices:   []string{"AABBCC000001", "AABBCC000002", "AABBCC000004"},
+		ReplaceTemplates: []string{"Plugs"},
+	}
+	waits := func() map[int]database.DeviceWait {
+		out := map[int]database.DeviceWait{}
+		for n, id := range ids {
+			wait, err := database.GetDeviceWait(db, id)
+			require.NoError(t, err)
+			require.NotNil(t, wait)
+			out[n] = *wait
+		}
+		return out
+	}
+	before := waits()
+	named := []string{"AABBCC000001", "AABBCC000003"}
+
+	report, err := engine.ImportDevicesFile(context.Background(), content, choice, true)
+
+	require.NoError(t, err)
+	assert.ElementsMatch(t, named, report.SendAgain)
+	assert.Equal(t, before, waits(), "a check ends nothing")
+
+	report = importFile(t, engine, content, choice)
+
+	assert.ElementsMatch(t, named, report.SendAgain)
+	after := waits()
+	for _, n := range []int{1, 3} {
+		want := before[n]
+		want.Send, want.Answer = false, ""
+		assert.Equal(t, want, after[n], "device %d", n)
+	}
+	for _, n := range []int{2, 4} {
+		assert.Equal(t, before[n], after[n], "device %d", n)
+	}
+}
+
 // A MAC address typed in another form names the saved device.
 func TestDevicesFileImport_MACInAnotherForm(t *testing.T) {
 	engine, manager := devicesFileEngine(t)

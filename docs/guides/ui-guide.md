@@ -286,7 +286,9 @@ page offers, above its tabs:
   woke and the job is done, you press **Stop waiting**, or the time is over, also where you send in another way
   meanwhile. Where nothing is unsent then, the device is only read. Once the device confirmed this send, what you save
   next waits for a new press. A send goes only to the device it was pressed for: where the record got another MAC
-  since, or had none when you pressed, nothing is sent, and you press it again.
+  since, or had none when you pressed, nothing is sent, and you press it again. An
+  [import of a devices file](devices-file.md#import-a-file) that changes the device's settings also ends the send; the
+  device is still read, and you press Send again.
 
 The button on the device wakes it at once. Without it, the server waits for the next time the device wakes by itself,
 for at most three hours. You can leave the page: back on it, the page says that the wait goes on, until when, and how

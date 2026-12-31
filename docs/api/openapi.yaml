@@ -5011,8 +5011,8 @@ paths:
       responses: &devicesFileImportAnswers
         '200':
           description: >-
-            new_devices, new_templates, different, same_devices, same_templates, followers and
-            need_password
+            new_devices, new_templates, different, same_devices, same_templates, followers,
+            send_again and need_password
           content:
             application/json:
               schema:
