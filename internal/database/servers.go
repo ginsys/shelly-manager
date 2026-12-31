@@ -174,13 +174,18 @@ func startServing(db *gorm.DB, logger *logging.Logger, step int, key *keyWatch) 
 			limited, done = context.WithTimeout(ctx, serverRenewLimit)
 			why := key.atRenewal(limited, db)
 			done()
-			if why != nil && ctx.Err() == nil {
+			// A mismatch that was read counts also when a stop arrived meanwhile.
+			if why != nil {
 				// Writes are refused first, then the server leaves the list, then the caller hears of it.
 				key.refused.Store(&why)
-				if removeErr := removeServer(db, id); removeErr != nil {
-					log.WithFields(map[string]any{"error": removeErr.Error()}).Warn("Failed to remove this server from the server list; its row expires by itself")
-				}
-				log.Error(why.Error())
+				removeErr := removeServer(db, id)
+				// Logged aside: a log nobody reads must not hold up the stop.
+				go func() {
+					if removeErr != nil {
+						log.WithFields(map[string]any{"error": removeErr.Error()}).Warn("Failed to remove this server from the server list; its row expires by itself")
+					}
+					log.Error(why.Error())
+				}()
 				close(key.lost)
 				return
 			}

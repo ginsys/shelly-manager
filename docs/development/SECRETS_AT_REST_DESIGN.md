@@ -103,7 +103,7 @@ small installation is not measured yet.
   gone (`The encryption key row of this database is gone. This server stops.`), and where a row comes while it
   runs (with the right key: `This database was encrypted while this server ran: start it again.`). From then on
   it writes nothing to the database, takes itself off the list, finishes as at a stop signal and ends with a
-  failure status. A send that was under way is not recorded as sent, as after a killed server. No renewal and no
+  failure status. A send that was under way does not end as applied: the device stays pending, as after a killed server. No renewal and no
   answer changes nothing, as today. What is left: a server that was paused for over a minute and wakes after a key change can write,
   readable or with the old key, until a renewal of its list entry gets an answer, normally within 5 seconds. That
   is one more reason to stop every server first.

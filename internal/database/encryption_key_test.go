@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,12 +126,29 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 				assert.ErrorContains(t, err, "If it is lost, set a new key: the server then says how to go on.")
 			})
 
-			t.Run("a word that does not open", func(t *testing.T) {
+			for name, change := range map[string][]any{
+				"a word that does not open": {"UPDATE encryption_key SET word = ?", "enc:v1:AAAA"},
+				"another word": {"UPDATE encryption_key SET word = ?",
+					strings.Trim(string(keyA.Seal([]byte("made-up-word"))), `"`)},
+				"an id of another shape": {"UPDATE encryption_key SET key_id = ?", "not-an-i"},
+			} {
+				t.Run(name, func(t *testing.T) {
+					cfg := encrypted(t, target.open(t), keyA)
+					db := openTarget(t, cfg)
+					require.NoError(t, db.Exec(change[0].(string), change[1:]...).Error)
+					closeTarget(t, db)
+					err := refusedStart(t, withKey(cfg, keyA))
+					assert.ErrorContains(t, err, "key row of this database is damaged")
+					assert.NotContains(t, err.Error(), "not-an-i")
+				})
+			}
+
+			t.Run("a row with another number", func(t *testing.T) {
 				cfg := encrypted(t, target.open(t), keyA)
 				db := openTarget(t, cfg)
-				require.NoError(t, db.Exec("UPDATE encryption_key SET word = 'enc:v1:AAAA'").Error)
+				require.NoError(t, db.Exec("UPDATE encryption_key SET id = 2").Error)
 				closeTarget(t, db)
-				assert.ErrorContains(t, refusedStart(t, withKey(cfg, keyA)), "key row of this database is damaged")
+				assert.ErrorContains(t, refusedStart(t, cfg), noKeyText)
 			})
 
 			for name, table := range map[string]bool{"a key and no table": false, "a key and no row": true} {
@@ -214,21 +232,23 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 				})
 			}
 
-			// A send that runs when the key is lost cannot save that it happened, as when the server is killed.
-			t.Run("a send under way is never recorded as sent", func(t *testing.T) {
+			// A send marks the device pending before its first write to it. The key is lost under it, so
+			// it cannot record the end, as when the server is killed.
+			t.Run("a send under way does not end as applied", func(t *testing.T) {
 				cfg := encrypted(t, target.open(t), keyA)
 				m := openServer(t, withKey(cfg, keyA))
-				require.NoError(t, m.GetDB().Create(&Device{ID: 1, MAC: "AA0000000001", IP: "192.0.2.1", LastSeen: time.Now(), ConfigApplied: true}).Error)
+				require.NoError(t, m.GetDB().Create(&Device{ID: 1, MAC: "AA0000000001", IP: "192.0.2.1", LastSeen: time.Now()}).Error)
+				repo := configuration.NewGormConfigRepository(m.GetDB(), testLogger(t))
+				require.NoError(t, repo.SetDeviceSettingsSentAt(1, time.Now()))
+				require.NoError(t, repo.SetDeviceConfigApplied(1, false))
 				require.NoError(t, openTarget(t, cfg).Exec("UPDATE encryption_key SET key_id = ?", keyB.ID()).Error)
 				lost(t, m, keyB.ID())
-				repo := configuration.NewGormConfigRepository(m.GetDB(), testLogger(t))
 				assert.ErrorContains(t, repo.SetDeviceSettingsSentAt(1, time.Now()), keyB.ID())
+				assert.ErrorContains(t, repo.SetDeviceConfigApplied(1, true), keyB.ID())
 				require.NoError(t, m.Close())
-				require.NoError(t, openTarget(t, cfg).Exec("UPDATE encryption_key SET key_id = ?", keyA.ID()).Error)
-				again := openServer(t, withKey(cfg, keyA))
-				var sent int
-				require.NoError(t, again.GetDB().Raw("SELECT COUNT(*) FROM devices WHERE settings_sent_at IS NOT NULL").Scan(&sent).Error)
-				assert.Zero(t, sent)
+				var pending int
+				require.NoError(t, openTarget(t, cfg).Raw("SELECT COUNT(*) FROM devices WHERE NOT config_applied").Scan(&pending).Error)
+				assert.Equal(t, 1, pending)
 			})
 
 			t.Run("no answer changes nothing", func(t *testing.T) {
@@ -252,6 +272,9 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 				}
 				require.NoError(t, m.Ready(context.Background()))
 				require.NoError(t, m.GetDB().Create(&Device{MAC: "AA0000000009", LastSeen: time.Now()}).Error)
+				// And it goes on reading.
+				require.NoError(t, openTarget(t, cfg).Exec("UPDATE encryption_key SET key_id = ?", keyB.ID()).Error)
+				lost(t, m, keyB.ID())
 			})
 		})
 	}
@@ -315,6 +338,15 @@ func TestEncryptionKeyLock(t *testing.T) {
 		_, ok := RestoreTarget(sqlite("file:" + live))
 		assert.False(t, ok, "a restore must go on refusing a file: address")
 	})
+	t.Run("a file: address with an escape is locked where SQLite opens it", func(t *testing.T) {
+		dir := t.TempDir()
+		m := openServer(t, sqlite("file://"+dir+"/my%20db.db"))
+		t.Cleanup(func() { _ = m.Close() })
+		opened := filepath.Join(dir, "my db.db")
+		require.FileExists(t, opened)
+		_, err := restore.Lock(opened, true)
+		assert.ErrorIs(t, err, restore.ErrLocked)
+	})
 	for _, form := range []string{"", "file:"} {
 		t.Run("no lock to take, "+form, func(t *testing.T) {
 			live := filepath.Join(t.TempDir(), "shelly.db")
@@ -343,6 +375,11 @@ func TestEncryptionKeyStagedRestore(t *testing.T) {
 	var id string
 	require.NoError(t, m.GetDB().Raw("SELECT key_id FROM encryption_key").Scan(&id).Error)
 	assert.Equal(t, keyOf(t, 1).ID(), id)
+	result, err := restore.LastResult(live.DSN)
+	require.NoError(t, err)
+	require.NotNil(t, result, "no restore was tried")
+	assert.Equal(t, restore.StatusFailed, result.Status)
+	assert.Contains(t, result.Error, "the previous database was put back")
 }
 
 // Opening a backup file does not look at the key of the server, which it does not have.

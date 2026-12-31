@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -70,6 +71,29 @@ func TestServerProcess_EncryptionKey(t *testing.T) {
 	said := &lockedBuffer{}
 	again.Stdout, again.Stderr = said, said
 	ended(t, startProcess(t, again, said))
+
+	t.Run("a log nobody reads", func(t *testing.T) {
+		addr := freeAddr(t)
+		cmd, _ := serverCommand(t, binary, addr, "")
+		env(cmd, mine)
+		unread, log, err := os.Pipe()
+		require.NoError(t, err)
+		cmd.Stdout, cmd.Stderr = log, log
+		p := startProcess(t, cmd, nil)
+		t.Cleanup(func() {
+			_ = unread.Close()
+			_ = log.Close()
+		})
+		require.NoError(t, p.listens(addr, 30*time.Second))
+		fillPipe(t, log)
+		m, err := database.NewManagerKeepingRestore(provider.DatabaseConfig{Provider: "sqlite",
+			DSN: filepath.Join(cmd.Dir, "server.db"), LogLevel: "silent"}, quiet)
+		require.NoError(t, err)
+		require.NoError(t, m.GetDB().AutoMigrate(&database.EncryptionKey{}))
+		require.NoError(t, database.WriteEncryptionKey(m.GetDB(), otherKey))
+		require.NoError(t, m.Close())
+		waitForClosed(t, addr, 30*time.Second)
+	})
 
 	t.Run("no base64", func(t *testing.T) {
 		cmd, output := serverCommand(t, binary, freeAddr(t), "")

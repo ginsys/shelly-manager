@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync/atomic"
 
@@ -47,7 +48,7 @@ func readEncryptionKey(db *gorm.DB) (*EncryptionKey, error) {
 		return nil, err
 	}
 	var rows []EncryptionKey
-	err := db.Raw("SELECT id, key_id, word, cleanup_owed FROM encryption_key WHERE id = 1").Scan(&rows).Error
+	err := db.Raw("SELECT id, key_id, word, cleanup_owed FROM encryption_key").Scan(&rows).Error
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -56,7 +57,11 @@ func readEncryptionKey(db *gorm.DB) (*EncryptionKey, error) {
 
 // keyRefusal is why a server with key, which can be nil, may not use a database with this key row, or nil.
 func keyRefusal(row *EncryptionKey, key *seal.Key) error {
+	damaged := refusal("The encryption key row of this database is damaged. Nothing was changed.")
 	switch {
+	// The id is printed, so text of another shape is not.
+	case !keyIDForm.MatchString(row.KeyID):
+		return damaged
 	case key == nil:
 		return refusal("No encryption key. This database was encrypted with key %s. Set SHELLY_SECURITY_ENCRYPTION_KEY "+
 			"or SHELLY_SECURITY_ENCRYPTION_KEY_FILE to that key. If it is lost, set a new key: the server then says how to go on.", row.KeyID)
@@ -66,10 +71,12 @@ func keyRefusal(row *EncryptionKey, key *seal.Key) error {
 			"is lost, set SHELLY_SECURITY_ENCRYPTION_KEY_OLD=lost:%[1]s: the stored passwords are then removed.", row.KeyID, key.ID())
 	}
 	if word, err := key.Open(row.Word); err != nil || string(word) != keyWord {
-		return refusal("The encryption key row of this database is damaged. Nothing was changed.")
+		return damaged
 	}
 	return nil
 }
+
+var keyIDForm = regexp.MustCompile(`^[0-9a-f]{8}$`)
 
 // refusal is an error that a refused write gives to its caller as it is.
 func refusal(format string, args ...any) error {
