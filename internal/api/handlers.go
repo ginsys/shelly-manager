@@ -481,7 +481,7 @@ func listedForComparison(devices []database.Device) []configuration.ListedDevice
 const badDeviceAddress = "ip must be an IPv4 address, a host name or a bracketed IPv6 address, each with an optional :port"
 
 // descriptionLimit is the most characters a description of a device can have.
-const descriptionLimit = 500
+const descriptionLimit = database.DescriptionLimit
 
 // badDescription says why a description cannot be stored, or nothing where it can.
 func badDescription(text string) string {

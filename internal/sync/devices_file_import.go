@@ -1,13 +1,16 @@
 package sync
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -74,6 +77,8 @@ func (e *SyncEngine) ImportDevicesFile(ctx context.Context, content []byte, choi
 				Followers: []string{}, SendAgain: []string{}, NeedPassword: []string{},
 			},
 			replaced: map[uint]bool{}, written: map[uint]bool{},
+			deviceChoice:   newReplaceList("replace_devices", choice.ReplaceDevices),
+			templateChoice: newReplaceList("replace_templates", choice.ReplaceTemplates),
 		}
 		if failed := run.apply(file); failed != nil {
 			return failed
@@ -101,6 +106,50 @@ type devicesImport struct {
 	names     map[uint]string // the templates as they are saved, by id
 	replaced  map[uint]bool   // templates this run replaced
 	written   map[uint]bool   // devices whose templates or settings this run wrote
+
+	deviceChoice, templateChoice *replaceList
+}
+
+// replaceList is one list of a choice, and the records of the file that each of its keys fits.
+type replaceList struct {
+	field string
+	keys  []string
+	fits  map[string]int
+	used  map[string]bool // keys of a record that differs
+}
+
+func newReplaceList(field string, keys []string) *replaceList {
+	return &replaceList{field: field, keys: slices.Compact(slices.Sorted(slices.Values(keys))),
+		fits: map[string]int{}, used: map[string]bool{}}
+}
+
+// chooses notes a record of the file and reports whether it differs and a key names it. A MAC
+// address is compared in the form it is stored in.
+func (l *replaceList) chooses(key string, isMAC, differs bool) bool {
+	chosen := false
+	for _, named := range l.keys {
+		if named != key && (!isMAC || configuration.StoredMAC(named) != configuration.StoredMAC(key)) {
+			continue
+		}
+		l.fits[named]++
+		if differs {
+			l.used[named], chosen = true, true
+		}
+	}
+	return chosen
+}
+
+// check refuses a key that names two records, or none that the import could replace.
+func (l *replaceList) check() error {
+	for _, named := range l.keys {
+		switch {
+		case l.fits[named] > 1:
+			return mistake("%s: %s fits two records of the file", l.field, named)
+		case !l.used[named]:
+			return mistake("%s: %s names no record of the file that differs from the one saved here", l.field, named)
+		}
+	}
+	return nil
 }
 
 func (i *devicesImport) apply(file *DevicesFile) error {
@@ -126,6 +175,11 @@ func (i *devicesImport) apply(file *DevicesFile) error {
 	if err := i.importDevices(file.Devices); err != nil {
 		return err
 	}
+	for _, choice := range []*replaceList{i.templateChoice, i.deviceChoice} {
+		if err := choice.check(); err != nil {
+			return err
+		}
+	}
 	return i.recompute()
 }
 
@@ -149,6 +203,9 @@ func (i *devicesImport) checkNames(file *DevicesFile) error {
 			return mistake("template %s: the file holds two templates of this name", t.Name)
 		}
 		templates[key(t.Name)] = true
+		if strings.Contains(t.Name, RedactedValue) {
+			return mistake("template %s: a name cannot hold %s", t.Name, RedactedValue)
+		}
 		if name, ok := saved[key(t.Name)]; ok && name != t.Name {
 			return mistake("template %s: a template here has this name in another case", t.Name)
 		}
@@ -158,6 +215,11 @@ func (i *devicesImport) checkNames(file *DevicesFile) error {
 		place := devicePlace(d.MAC, d.Address, n)
 		if d.MAC == "" && d.Address == "" {
 			return mistake("%s: a device needs a MAC address or an address", place)
+		}
+		if slices.ContainsFunc([]string{d.MAC, d.Address, d.Name}, func(text string) bool {
+			return strings.Contains(text, RedactedValue)
+		}) {
+			return mistake("%s: a name, MAC address or address cannot hold %s", place, RedactedValue)
 		}
 		if mac := strings.ToUpper(configuration.StoredMAC(d.MAC)); mac != "" {
 			if macs[mac] {
@@ -201,14 +263,15 @@ func (i *devicesImport) template(incoming FileTemplate) error {
 	if err != nil {
 		return err
 	}
+	chosen := i.templateChoice.chooses(incoming.Name, false, stored != nil && len(different) > 0)
 	switch {
 	case stored == nil:
 		i.report.NewTemplates = append(i.report.NewTemplates, incoming.Name)
 	case len(different) == 0:
 		i.report.SameTemplates++
+		i.needPassword(place, need)
 		return nil
 	default:
-		chosen := slices.Contains(i.choice.ReplaceTemplates, incoming.Name)
 		i.report.Different = append(i.report.Different, DevicesImportDifference{
 			Kind: "template", Name: incoming.Name, Key: incoming.Name,
 			Fields: different, LostPasswords: lost, Replaced: chosen,
@@ -220,9 +283,7 @@ func (i *devicesImport) template(incoming FileTemplate) error {
 			return mistake("%s, field scope: an import does not change the scope of a template", place)
 		}
 	}
-	for _, at := range need {
-		i.report.NeedPassword = append(i.report.NeedPassword, place+": "+at)
-	}
+	i.needPassword(place, need)
 	schemaType := ""
 	if resolved.Scope == configuration.ScopeDeviceType {
 		schemaType = resolved.DeviceType
@@ -247,8 +308,9 @@ func (i *devicesImport) template(incoming FileTemplate) error {
 		if result.Error != nil {
 			return fmt.Errorf("create a template: %w", result.Error)
 		}
-		if result.RowsAffected == 0 {
-			return mistake("%s: a template of this name was saved while the import ran; import again", place)
+		if result.RowsAffected == 0 || created.ID == 0 {
+			return mistake("%s: a template here has a name that the database takes for the same: "+
+				"one saved while the import ran, or one that differs in case or accents", place)
 		}
 		i.templates[created.Name] = &created
 		return nil
@@ -284,6 +346,13 @@ func checkedSettings(place, deviceType string, settings map[string]any) (json.Ra
 		}
 		slices.Sort(paths)
 		return nil, mistake("%s: these settings cannot be saved: %s", place, strings.Join(slices.Compact(paths), ", "))
+	}
+	// The recompute reads settings into this type and leaves out a whole layer that it cannot read.
+	var mistyped *json.UnmarshalTypeError
+	if err := json.Unmarshal(raw, new(configuration.DeviceConfiguration)); errors.As(err, &mistyped) {
+		return nil, mistake("%s: these settings cannot be saved: %s", place, mistyped.Field)
+	} else if err != nil {
+		return nil, mistake("%s: these settings cannot be read", place)
 	}
 	return raw, nil
 }
@@ -335,14 +404,15 @@ func (i *devicesImport) importDevices(devices []FileDevice) error {
 		if key == "" {
 			key = incoming.Address
 		}
+		chosen := i.deviceChoice.chooses(key, incoming.MAC != "", stored != nil && len(different) > 0)
 		switch {
 		case stored == nil:
 			i.report.NewDevices = append(i.report.NewDevices, key)
 		case len(different) == 0:
 			i.report.SameDevices++
+			i.needPassword(place, need)
 			continue
 		default:
-			chosen := slices.Contains(i.choice.ReplaceDevices, key)
 			i.report.Different = append(i.report.Different, DevicesImportDifference{
 				Kind: "device", Name: stored.Name, Key: key, Fields: different, LostPasswords: lost, Replaced: chosen,
 			})
@@ -350,8 +420,9 @@ func (i *devicesImport) importDevices(devices []FileDevice) error {
 				continue
 			}
 		}
-		for _, at := range need {
-			i.report.NeedPassword = append(i.report.NeedPassword, place+": "+at)
+		i.needPassword(place, need)
+		if err := checkTexts(place, stored, resolved); err != nil {
+			return err
 		}
 		record := deviceRecord{place: place, stored: stored, resolved: resolved, ids: []uint{}}
 		for _, name := range resolved.Templates {
@@ -367,6 +438,29 @@ func (i *devicesImport) importDevices(devices []FileDevice) error {
 		writes = append(writes, record)
 	}
 	return i.writeDevices(writes)
+}
+
+// needPassword names the places of a record that have no password.
+func (i *devicesImport) needPassword(place string, need []string) {
+	for _, at := range need {
+		i.report.NeedPassword = append(i.report.NeedPassword, place+": "+at)
+	}
+}
+
+// checkTexts holds a name and a description that change to the limits of the device routes.
+func checkTexts(place string, stored *database.Device, in *FileDevice) error {
+	if stored == nil {
+		stored = &database.Device{}
+	}
+	if in.Description != stored.Description && (utf8.RuneCountInString(in.Description) > database.DescriptionLimit ||
+		strings.ContainsRune(in.Description, 0)) {
+		return mistake("%s, field description: at most %d characters and no NUL character",
+			place, database.DescriptionLimit)
+	}
+	if in.Name != stored.Name && strings.ContainsRune(in.Name, 0) {
+		return mistake("%s, field name: no NUL character", place)
+	}
+	return nil
 }
 
 // savedDevice is the device saved here that the file names, by its MAC address or without one by
@@ -424,14 +518,16 @@ func (i *devicesImport) checkAddress(w deviceRecord) error {
 	if (w.stored == nil || w.stored.IP != address) && !configuration.ValidDeviceAddress(address) {
 		return mistake("%s, field address: not a device address", w.place)
 	}
-	var holders int64
-	if err := i.tx.Model(&database.Device{}).Where("ip = ? AND id <> ?", address, id).Count(&holders).Error; err != nil {
+	var holder database.Device
+	err := i.tx.Where("ip = ? AND id <> ?", address, id).Take(&holder).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("look up an address: %w", err)
 	}
-	if holders > 0 {
-		return mistake("%s, field address: another device here has this address", w.place)
-	}
-	return nil
+	return mistake("%s, field address: the device %s here has this address", w.place,
+		cmp.Or(holder.MAC, holder.Name, strconv.FormatUint(uint64(holder.ID), 10)))
 }
 
 func (i *devicesImport) writeDevice(w deviceRecord) error {
@@ -499,7 +595,8 @@ func (i *devicesImport) writeDevice(w deviceRecord) error {
 }
 
 // clientSettings writes the model, the generation and the login of in into the stored settings of a
-// device and leaves every other name. The older login pair goes, because it would be read again.
+// device and leaves every other name. The older login pair goes, because it would be read again. A
+// device without settings of its own keeps none: the client reads none as a Gen1 device.
 func clientSettings(stored string, in *FileDevice) (string, error) {
 	settings, err := storedMap(stored)
 	if err != nil {
@@ -509,11 +606,12 @@ func clientSettings(stored string, in *FileDevice) (string, error) {
 		settings = map[string]any{}
 	}
 	for name := range settings {
-		if slices.ContainsFunc([]string{"model", "gen", "auth_enabled", "auth_user", "auth_pass", "auth"},
+		if slices.ContainsFunc([]string{"model", "gen", "auth_enabled", "auth_user", "auth_pass"},
 			func(own string) bool { return strings.EqualFold(name, own) }) {
 			delete(settings, name)
 		}
 	}
+	configuration.RemoveOlderPair(settings)
 	if in.Model != "" {
 		settings["model"] = in.Model
 	}
@@ -523,6 +621,9 @@ func clientSettings(stored string, in *FileDevice) (string, error) {
 	if in.Login != nil {
 		settings["auth_enabled"], settings["auth_user"], settings["auth_pass"] = in.Login.Enabled, in.Login.User, in.Login.Password
 	}
+	if len(settings) == 0 {
+		return "", nil
+	}
 	raw, err := json.Marshal(settings)
 	return string(raw), err
 }
@@ -530,8 +631,10 @@ func clientSettings(stored string, in *FileDevice) (string, error) {
 // recompute makes the desired configuration of every device this run wrote and of every device that
 // follows a replaced template, as a save does. A device whose configuration changes waits to be sent.
 func (i *devicesImport) recompute() error {
+	// Every row is locked, so no other server edits a follower, or gives a device a replaced template,
+	// between this list and the commit.
 	var devices []database.Device
-	if err := i.tx.Find(&devices).Error; err != nil {
+	if err := i.tx.Clauses(clause.Locking{Strength: "UPDATE"}).Find(&devices).Error; err != nil {
 		return fmt.Errorf("list devices: %w", err)
 	}
 	service := configuration.NewConfigurationService(configuration.NewGormConfigRepositoryOn(i.tx, i.engine.logger),
