@@ -55,6 +55,11 @@ test.describe('mocked Wi-Fi agents card', () => {
     await expect(pendingSection).toContainText('workshop-pi')
     await expect(pendingSection).toContainText(pending.fingerprint)
     await expect(page.getByText(approved.fingerprint)).toBeVisible()
+    // The whole Admin page with the real card, its own headings included: no level is skipped.
+    const levels = await page.locator('main h1, main h2, main h3, main h4, main h5, main h6')
+      .evaluateAll(headings => headings.map(h => Number(h.tagName[1])))
+    expect(levels).toContain(3)
+    levels.slice(1).forEach((level, i) => expect(level - levels[i], `headings ${levels}`).toBeLessThanOrEqual(1))
     await page.getByTestId('wifi-agents-card').screenshot({
       path: '../docs/frontend/images/provisioning-agents-enrolment.png',
     })
@@ -75,6 +80,13 @@ test.describe('mocked Wi-Fi agents card', () => {
     for (const table of await card.locator('table').all()) {
       const box = (await table.boundingBox())!
       expect(box.x + box.width, 'table, right edge').toBeLessThanOrEqual(edge.x + edge.width + 1)
+      const scrolled = await table.evaluate((t) => {
+        for (let el = t.parentElement; el; el = el.parentElement) {
+          if (el.scrollWidth > el.clientWidth + 1) return el.className || el.tagName
+        }
+        return ''
+      })
+      expect(scrolled, 'a frame around the table that must be scrolled').toBe('')
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(1280)
   })

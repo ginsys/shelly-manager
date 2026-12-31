@@ -14,6 +14,8 @@ import {
 
 let latestTaskRead = 0
 let latestTaskListRead = 0
+// What the list read now under way was asked for.
+let listReadUnderWay: { params?: GetTasksParams } | null = null
 let latestAgentsRead = 0
 
 export const useProvisioningStore = defineStore('provisioning', {
@@ -48,6 +50,7 @@ export const useProvisioningStore = defineStore('provisioning', {
     // must not put its rows under the one chosen since.
     async fetchTasks(params?: GetTasksParams) {
       const read = ++latestTaskListRead
+      listReadUnderWay = { params }
       this.tasksLoading = true
       this.tasksError = ''
       try {
@@ -64,7 +67,10 @@ export const useProvisioningStore = defineStore('provisioning', {
       } catch (e: any) {
         if (read === latestTaskListRead) this.tasksError = e?.message || 'Failed to load tasks'
       } finally {
-        if (read === latestTaskListRead) this.tasksLoading = false
+        if (read === latestTaskListRead) {
+          this.tasksLoading = false
+          listReadUnderWay = null
+        }
       }
     },
 
@@ -99,6 +105,8 @@ export const useProvisioningStore = defineStore('provisioning', {
         if (this.currentTask?.id === id) {
           this.currentTask.status = 'failed'
         }
+        // A list read that started before the cancel ended may hold the old row: asking again drops it.
+        if (listReadUnderWay) await this.fetchTasks(listReadUnderWay.params)
       } finally {
         this.tasksLoading = false
       }
