@@ -2,7 +2,9 @@ package api
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gorilla/mux"
@@ -52,6 +54,12 @@ func TestDownloadDevicesFile(t *testing.T) {
 	assert.Contains(t, rr.Body.String(), `"password": "made-up-pw"`)
 
 	assert.Equal(t, http.StatusBadRequest, callAPI(t, router, http.MethodPost, path, map[string]any{"format": "xml"}).Code)
+
+	// Text after the request object is not a request.
+	trailing := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"format":"json"} more`))
+	answer := httptest.NewRecorder()
+	router.ServeHTTP(answer, trailing)
+	assert.Equal(t, http.StatusBadRequest, answer.Code, "text after the request")
 
 	records, contents := int64(0), int64(0)
 	require.NoError(t, manager.GetDB().Model(&database.ExportHistory{}).Count(&records).Error)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,7 +142,83 @@ func TestDevicesFile_OlderLoginPair(t *testing.T) {
 	file, err := engine.DevicesFile(context.Background(), true)
 	require.NoError(t, err)
 
-	assert.JSONEq(t, `{"enabled":false,"user":"admin","password":"pw"}`, asJSON(t, file.Devices[0].Login))
+	assert.JSONEq(t, `{"enabled":true,"user":"admin","password":"pw"}`, asJSON(t, file.Devices[0].Login))
+}
+
+// The login, model and generation are read as the client reads them, which takes a name in any case.
+func TestDevicesFile_LoginAsTheClientReadsIt(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	addFileDevice(t, manager, database.Device{
+		MAC: "AABBCC000001", Settings: `{"AUTH_USER":"admin","AUTH_PASS":"pw","Auth_Enabled":true,"Model":"SHSW-1","GEN":1}`,
+	})
+
+	file, err := engine.DevicesFile(context.Background(), true)
+	require.NoError(t, err)
+
+	assert.JSONEq(t, `{"enabled":true,"user":"admin","password":"pw"}`, asJSON(t, file.Devices[0].Login))
+	assert.Equal(t, "SHSW-1", file.Devices[0].Model)
+	assert.Equal(t, 1, file.Devices[0].Generation)
+}
+
+// Template variables are an object or a list of variables. A password is left out of either.
+func TestDevicesFile_VariableList(t *testing.T) {
+	const word = "Xk9-made-up-word"
+	const list = `[{"name":"wifi_password","type":"string","default_value":"` + word + `"},` +
+		`{"name":"broker","default_value":"user:` + word + `@192.0.2.7"},{"name":"room","default_value":"hall"}]`
+	engine, manager := devicesFileEngine(t)
+	addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "List", Scope: "global", Config: json.RawMessage(`{}`), Variables: json.RawMessage(list),
+	})
+
+	file, err := engine.DevicesFile(context.Background(), true)
+	require.NoError(t, err)
+	assert.JSONEq(t, list, asJSON(t, file.Templates[0].Variables))
+
+	file, err = engine.DevicesFile(context.Background(), false)
+	require.NoError(t, err)
+	assert.JSONEq(t, `[{"name":"wifi_password","type":"string","default_value":"[REDACTED]"},`+
+		`{"name":"broker","default_value":"[REDACTED]@192.0.2.7"},{"name":"room","default_value":"hall"}]`,
+		asJSON(t, file.Templates[0].Variables))
+}
+
+// A reader of the older YAML rules takes these texts for something else unless they are quoted, and
+// a number keeps every digit it was saved with.
+func TestDevicesFile_YAMLForOtherReaders(t *testing.T) {
+	long := strings.Repeat("n", 1025)
+	engine, manager := devicesFileEngine(t)
+	addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "Values", Scope: "global", Config: json.RawMessage(`{}`),
+		Variables: json.RawMessage(`{"on":"off","at":"12:34","big":9007199254740993.0,"` + long + `":1}`),
+	})
+
+	file, err := engine.DevicesFile(context.Background(), true)
+	require.NoError(t, err)
+
+	raw, err := file.Encode("yaml")
+	require.NoError(t, err)
+	for _, text := range []string{`"on": "off"`, `at: "12:34"`, `big: 9007199254740993.0`} {
+		assert.Contains(t, string(raw), text)
+	}
+	var out map[string]any
+	require.NoError(t, yaml.Unmarshal(raw, &out))
+	assert.Contains(t, asJSON(t, out), long)
+
+	raw, err = file.Encode("json")
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "9007199254740993.0")
+}
+
+// A name that stands twice would lose one of its values without a word.
+func TestDevicesFile_RepeatedSettingNamesTheDevice(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	addFileDevice(t, manager, database.Device{
+		MAC: "AABBCC000001", Name: "Kitchen plug", Overrides: `{"mqtt":{"enable":true},"mqtt":{"keep_alive":30}}`,
+	})
+
+	_, err := engine.DevicesFile(context.Background(), true)
+
+	require.ErrorIs(t, err, ErrDevicesFileUnreadable)
+	assert.Contains(t, err.Error(), "Kitchen plug")
 }
 
 func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
@@ -149,7 +226,9 @@ func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
 	engine, manager := devicesFileEngine(t)
 	settings := `{"wifi":{"password":"` + word + `","ap":{"pass":"` + word + `","key":"` + word + `"}},` +
 		`"MQTT":{"Server":"user:` + word + `@192.0.2.5","pass":"` + word + `"},` +
-		`"auth":{"password":"` + word + `"},` +
+		`"auth":{"password":"` + word + `","paſſword":"` + word + `"},` +
+		`"cloud":{"server":"user:` + word + `@192.0.2.6"},"api_tokens":{"` + word + `":true},` +
+		`"note":"mqtt://user:` + word + `@192.0.2.8/topic",` +
 		`"actions":[{"name":"out_on_url","index":0,"secret_urls":["http://192.0.2.9/` + word + `","http://192.0.2.9/b"]}]}`
 	template := addFileTemplate(t, manager, configuration.ConfigTemplate{
 		Name: "Secrets", Scope: "global", Config: json.RawMessage(settings),
