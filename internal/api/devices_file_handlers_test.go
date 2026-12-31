@@ -38,7 +38,7 @@ func TestImportDevicesFile(t *testing.T) {
 	rr := callAPI(t, router, http.MethodPost, "/api/v1/devices-file/check", body)
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	assert.Contains(t, rr.Body.String(), `"new_devices":["AABBCC000009"]`)
+	assert.Contains(t, rr.Body.String(), `"new_devices":["Attic (AABBCC000009)"]`)
 	assert.Zero(t, devices())
 
 	rr = callAPI(t, router, http.MethodPost, "/api/v1/devices-file/import", body)

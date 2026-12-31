@@ -240,7 +240,8 @@ func TestDevicesFileImport_ReplaceOnlyWhenChosen(t *testing.T) {
 
 	assert.Equal(t, string(changed), string(fileContent(t, engine, true, "json")))
 	assert.True(t, report.Different[0].Replaced)
-	assert.Equal(t, []string{"AABBCC000001"}, report.Followers)
+	// The name is the one the import wrote.
+	assert.Equal(t, []string{"Kettle (AABBCC000001)"}, report.Followers)
 	var device database.Device
 	require.NoError(t, manager.GetDB().Where("mac = ?", "AABBCC000001").Take(&device).Error)
 	assert.Contains(t, device.DesiredConfig, `"keep_alive":45`)
@@ -627,7 +628,7 @@ func checkWaitingSendEnds(t *testing.T, engine *SyncEngine, manager *database.Ma
 		return out
 	}
 	before := waits()
-	named := []string{"AABBCC000001", "AABBCC000003"}
+	named := []string{"stored (AABBCC000001)", "stored (AABBCC000003)"}
 
 	report, err := engine.ImportDevicesFile(context.Background(), content, choice, true)
 

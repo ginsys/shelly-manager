@@ -383,6 +383,27 @@ func TestDevicesFileImport_UnreadableTemplate(t *testing.T) {
 	}
 }
 
+// The answer names a device as a person knows it: its name, then the key that chooses it.
+func TestDevicesFileImport_AnswerNamesDevices(t *testing.T) {
+	engine, _ := devicesFileEngine(t)
+	report := importFile(t, engine, []byte(fileHead+"devices:\n"+
+		"  - mac: AABBCC000001\n    name: Kitchen plug\n    generation: 1\n    login: {enabled: true, user: admin}\n"+
+		"  - mac: AABBCC000002\n    name: AABBCC000002\n"+
+		"  - address: 192.0.2.23\n"), DevicesImportChoice{})
+
+	assert.Equal(t, []string{"Kitchen plug (AABBCC000001)", "AABBCC000002", "192.0.2.23"}, report.NewDevices)
+	assert.Equal(t, []string{"device Kitchen plug (AABBCC000001): login.password"}, report.NeedPassword)
+}
+
+// A device without a model is checked against its type, as the configuration routes take the model.
+// An SHPLG-S is a plug and has no roller.
+func TestDevicesFileImport_TypeStandsForAModel(t *testing.T) {
+	engine, _ := devicesFileEngine(t)
+	_, err := engine.ImportDevicesFile(context.Background(), []byte(fileHead+"devices:\n"+
+		"  - mac: AABBCC000001\n    type: SHPLG-S\n    settings: {roller: {}}\n"), DevicesImportChoice{}, false)
+	require.ErrorContains(t, err, "cannot be saved: roller")
+}
+
 // A variable's name says whether its value is a password. The saved value does not move to another
 // name, where the next export would show it.
 func TestDevicesFileImport_RenamedVariable(t *testing.T) {
@@ -410,6 +431,36 @@ func TestDevicesFileImport_RenamedVariable(t *testing.T) {
 
 	importFile(t, engine, []byte(fmt.Sprintf(file, "label")), choice)
 	assert.NotContains(t, variables(), "made-up-pw")
+}
+
+// A variable's name says nothing of the other passwords beside its default_value, so a new name keeps
+// them. A server that changes with the name takes them all.
+func TestDevicesFileImport_RenamedVariableKeepsItsOtherPasswords(t *testing.T) {
+	for _, tc := range []struct {
+		name, server string
+		asked        int
+	}{
+		{"the name changed", "192.0.2.5", 1},
+		{"the name and the server changed", "192.0.2.6", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			engine, manager := devicesFileEngine(t)
+			id := addFileTemplate(t, manager, configuration.ConfigTemplate{
+				Name: "Plugs", Scope: "global", Config: json.RawMessage(`{}`),
+				Variables: json.RawMessage(`{"name":"mqtt_password","default_value":"made-up-pw",` +
+					`"password":"made-up-other","server":"192.0.2.5"}`),
+			})
+			report := importFile(t, engine, []byte(fileHead+"templates:\n  - name: Plugs\n    scope: global\n"+
+				"    variables: {name: label, default_value: '[REDACTED]', password: '[REDACTED]', server: "+
+				tc.server+"}\n"), DevicesImportChoice{ReplaceTemplates: []string{"Plugs"}})
+
+			var template configuration.ConfigTemplate
+			require.NoError(t, manager.GetDB().Take(&template, id).Error)
+			assert.Len(t, report.NeedPassword, tc.asked)
+			assert.NotContains(t, string(template.Variables), "made-up-pw")
+			assert.Equal(t, tc.asked == 1, strings.Contains(string(template.Variables), "made-up-other"))
+		})
+	}
 }
 
 // The recompute leaves out a device's own settings as a whole when it cannot read them. The import

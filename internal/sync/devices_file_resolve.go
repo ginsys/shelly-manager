@@ -144,13 +144,21 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool, why stri
 		if !isObject {
 			current = nil
 		}
-		if owner := changedOwner(v, hidden, current); current != nil && owner != "" {
-			why = ": the " + owner + " changed, so type its password"
+		changed := func(owner string) string { return ": the " + owner + " changed, so type its password" }
+		if owner := changedOwner(v, hidden, current, boundFields); current != nil && owner != "" {
+			why = changed(owner)
 		}
 		out := map[string]any{}
 		for _, name := range slices.Sorted(maps.Keys(v)) {
 			child, has := current[name]
-			if result, ok := r.value(join(at, name), v[name], child, hidden[name], has, why); ok {
+			// The name of a variable says whether its default_value is a password, and says nothing of
+			// what stands beside it.
+			childWhy := why
+			if current != nil && why == "" && strings.EqualFold(name, "default_value") &&
+				changedOwner(v, hidden, current, []string{"name"}) != "" {
+				childWhy = changed("name")
+			}
+			if result, ok := r.value(join(at, name), v[name], child, hidden[name], has, childWhy); ok {
 				out[name] = result
 			}
 		}
@@ -197,16 +205,10 @@ func ownerField(name string) string {
 // port says nothing by itself, so it makes no part answer for itself as an owner does.
 var boundFields = append(configuration.SecretBindingFields(), ownerFields...)
 
-// changedOwner names the bound field of object that does not read as it was saved. A saved field
-// that holds the marker itself never does. Beside a default_value the name is bound too: it says
-// whether that value is a password.
-func changedOwner(object, masked, saved map[string]any) string {
-	names := slices.Sorted(maps.Keys(union(object, masked)))
-	bound := boundFields
-	if slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, "default_value") }) {
-		bound = append(slices.Clip(bound), "name")
-	}
-	for _, name := range names {
+// changedOwner names the field of bound in object that does not read as it was saved. A saved field
+// that holds the marker itself never does.
+func changedOwner(object, masked, saved map[string]any, bound []string) string {
+	for _, name := range slices.Sorted(maps.Keys(union(object, masked))) {
 		at := slices.IndexFunc(bound, func(field string) bool { return strings.EqualFold(field, name) })
 		if at >= 0 && (!sameJSON(object[name], masked[name]) || holdsText(saved[name], RedactedValue)) {
 			return bound[at]

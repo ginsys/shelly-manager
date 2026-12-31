@@ -114,7 +114,8 @@ the device is still read when it wakes. Press Send again for the devices that `s
   empty afterwards. An address or a generation that is not in the file stays.
 - The host name of a device that is here stays. The scope of a template cannot change.
 - A device with a login needs a `generation`, in the file or saved here.
-- Settings that the pages refuse to save stop the import. So do the saved settings of a device that
+- Settings that the pages refuse to save stop the import; a device without a `model` is checked
+  against its `type`. So do the saved settings of a device that
   the import changes or that follows a replaced template, where the server cannot read them.
 
 Import while nobody else saves: what another person saves at the same moment, on a second server of
@@ -125,9 +126,12 @@ fields and the passwords that go away (`different`), how many are equal (`same_d
 `same_templates`), the devices that follow a replaced template (`followers`), the devices whose
 waiting send ended (`send_again`) and the places that still need a password (`need_password`).
 `unreadable_templates` names templates saved here whose settings cannot be read: the devices that
-use them do not get those settings.
+use them do not get those settings. In `new_devices`, `followers`, `send_again` and
+`need_password` a device is its name, then its MAC address or address in brackets, such as
+`Kitchen plug (AABBCC000001)`; without a name of its own, the address alone.
 
-`[REDACTED]` keeps the password that is saved here. Where none is saved, the place stays empty and
+`[REDACTED]` is reserved for this: in a file it never stands for itself. It keeps the password that
+is saved here. Where none is saved, the place stays empty and
 `need_password` names it. Two kinds of place ask that the rest matches what is saved:
 
 - A login in front of an address comes back only where the rest of the address is the same.
@@ -139,8 +143,8 @@ A list of addresses with one that cannot be filled is left out whole.
 
 A saved password also stays behind where the server, user name or network name beside it reads
 differently in the file, and also the port, the certificate (`ssl_ca`) or the server name check
-(`enable_sni`) of a server, and the name of a variable beside its `default_value`; `need_password`
-says which of them changed. Only the fields beside it count. A server that stands in a template and its password on a device are not compared, so check
+(`enable_sni`) of a server; `need_password` says which of them changed. The `default_value` of a
+variable also stays behind where the name of the variable changes. Only the fields beside it count. A server that stands in a template and its password on a device are not compared, so check
 such passwords after you change the server of a template. The same holds the other way round: a
 device with a server of its own takes the password of its template where it has none, so look at
 such devices before you press Send.
