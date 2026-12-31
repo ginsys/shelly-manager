@@ -212,30 +212,59 @@ describe('the Backups page', () => {
     expect(wrapper.get('tbody').text()).not.toContain('broken')
   })
 
-  it('goes back a page when the last backup of a page is deleted', async () => {
-    let second = [{ ...backup, id: 9, backup_id: 'b9', name: 'oldest' }]
+  it('goes back one page when the last backup of a page is deleted', async () => {
+    let pages = [
+      [backup],
+      [{ ...backup, id: 5, backup_id: 'b5', name: 'middle' }],
+      [{ ...backup, id: 9, backup_id: 'b9', name: 'oldest' }],
+    ]
     const read = vi.mocked(api.get as any).getMockImplementation()!
     vi.mocked(api.get as any).mockImplementation((path: string, config?: any) => {
       if (path !== '/export/backups') return read(path, config)
       const page = config.params.page
-      const pages = second.length ? 2 : 1
       return ok(
-        { backups: page === 1 ? [backup] : second },
-        { pagination: { page, total_pages: pages, has_next: page < pages, has_previous: page > 1 } },
+        { backups: pages[page - 1] ?? [] },
+        { pagination: { page, total_pages: pages.length, has_next: page < pages.length, has_previous: page > 1 } },
       )
     })
-    await open()
-    await wrapper.findAll('button').find((b) => b.text() === 'Next')!.trigger('click')
-    await flushPromises()
-    vi.mocked(api.delete as any).mockReset().mockImplementation(() => {
-      second = []
+    vi.mocked(api.delete as any).mockReset().mockImplementation((path: string) => {
+      pages = pages
+        .map((rows) => rows.filter((r) => `/export/backup/${r.backup_id}` !== path))
+        .filter((rows) => rows.length)
       return Promise.resolve({ status: 204 })
     })
+    await open()
+    const next = () => wrapper.findAll('button').find((b) => b.text() === 'Next')!.trigger('click')
+    await next()
+    await flushPromises()
+    await next()
+    await flushPromises()
+    expect(wrapper.get('tbody').text()).toContain('oldest')
+
     await wrapper.get('.delete-btn').trigger('click')
     await wrapper.get('.danger-button').trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('tbody').text()).toContain('nightly')
+    expect(api.delete).toHaveBeenCalledWith('/export/backup/b9')
+    expect(wrapper.get('tbody').text()).toContain('middle')
+  })
+
+  it('asks the server once, also when the question is confirmed twice', async () => {
+    await open()
+    vi.mocked(api.delete as any).mockReset().mockImplementation(() => new Promise(() => {}))
+    await wrapper.get('.delete-btn').trigger('click')
+    await wrapper.get('.danger-button').trigger('click')
+    await wrapper.get('.danger-button').trigger('click')
+
+    expect(api.delete).toHaveBeenCalledTimes(1)
+  })
+
+  it('says nothing about the kind of database when the server does not name it', async () => {
+    database = ''
+    await open()
+    const notes = wrapper.get('[data-testid="backup-notes"]').text()
+    expect(notes).toContain('The file holds passwords.')
+    expect(notes).not.toContain('all data')
   })
 
   it('names the backup it deleted, also when another question is open by then', async () => {
@@ -284,7 +313,11 @@ describe('the Backups page', () => {
     })
 
     it('says why it could not be downloaded', async () => {
-      await download(() => Promise.reject(new Error('Admin authorization required')))
+      // As the client throws it: the reason of the server lies in the Blob, not in the message.
+      const body = { success: false, error: { code: 'UNAUTHORIZED', message: 'Admin authorization required' } }
+      await download(() => Promise.reject(Object.assign(new Error('Request failed with status code 401'), {
+        response: { data: new Blob([JSON.stringify(body)]) },
+      })))
       expect(clicked).toEqual([])
       expect(wrapper.text()).toContain('Admin authorization required')
     })

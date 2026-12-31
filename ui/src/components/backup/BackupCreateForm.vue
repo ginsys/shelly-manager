@@ -45,7 +45,10 @@
         The file holds all data of Shelly Manager except the stored export files, passwords included: the files made
         earlier on this page are not in it. Keep it as you keep a password.
       </p>
-      <p v-else>The file holds all data of Shelly Manager, passwords included. Keep it as you keep a password.</p>
+      <p v-else-if="providerName">
+        The file holds all data of Shelly Manager, passwords included. Keep it as you keep a password.
+      </p>
+      <p v-else>The file holds passwords. Keep it as you keep a password.</p>
       <p>To put it back, press Restore in the list below. On another installation, upload it there first.</p>
       <template v-if="otherDatabase">
         <p>A backup of the database itself is made by whoever runs the database.</p>

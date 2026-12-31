@@ -208,7 +208,7 @@ async function fetchBackups() {
     })
     if (mine !== backupsId) return // an older read must not undo a newer one
 
-    // The last backup of a page can be deleted; such a page has no rows and no way back.
+    // Deleting the last backup of a page removes that page: step back to the one before.
     if (!result.items.length && currentPage.value > 1) {
       currentPage.value--
       return fetchBackups()
@@ -484,13 +484,17 @@ function confirmDelete(backup: BackupItem) {
   deleteConfirm.value = backup
 }
 
+const deleting = new Set<string>() // backups whose delete the server has not answered yet
+
 /**
  * Perform backup deletion
  */
 async function performDelete() {
   // The question can be closed, or asked for another backup, while the server works.
   const target = deleteConfirm.value
-  if (!target) return
+  // A second press would ask the server to delete what the first one removes.
+  if (!target || deleting.has(target.backup_id)) return
+  deleting.add(target.backup_id)
 
   try {
     await deleteBackup(target.backup_id)
@@ -500,6 +504,7 @@ async function performDelete() {
   } catch (err: any) {
     showMessage(err.message || 'Failed to delete backup', 'error')
   } finally {
+    deleting.delete(target.backup_id)
     await reloadLists()
   }
 }
