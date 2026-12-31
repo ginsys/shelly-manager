@@ -79,8 +79,9 @@ func (w *keyWatch) due(table bool, row *EncryptionKey) *change {
 		return nil
 	case w.old != nil && keyRefusal(row, w.old) == nil:
 		return &change{old: w.old}
-	// The key that is set is not a lost one: a row that it does not open is damaged.
-	case w.lostID == row.KeyID && row.KeyID != w.key.ID():
+	// Nothing is lost that the set key opens, and a set key whose own id the row names is not a lost
+	// one: such a row is damaged.
+	case w.lostID == row.KeyID && row.KeyID != w.key.ID() && !opensWord(row, w.key):
 		return &change{lost: row.KeyID}
 	}
 	return nil
@@ -258,8 +259,12 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 			return nil, errServerStaysAfter
 		case !waiting:
 			waiting = true
+			what := "the stored passwords are encrypted"
+			if w.lostID != "" {
+				what = "the passwords of the lost key are removed"
+			}
 			w.logger.WithFields(map[string]any{"component": "database", "limit": passWaitLimit.String()}).
-				Info("Waiting for a running server to stop before the stored passwords are encrypted")
+				Info("Waiting for a running server to stop before " + what)
 		}
 		time.Sleep(passRetryEvery)
 	}
