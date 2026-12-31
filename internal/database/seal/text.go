@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -16,7 +15,9 @@ type Span struct{ Start, End int }
 
 // Rules are what one column hides beside what every column hides: the value under a secret key name
 // (redact.SecretKey) and under "urls" (action addresses), the values of a difference whose path names
-// a secret, and an address with a login in it.
+// a secret, the "default_value" beside a "name" that is a secret name, and every string with an "@".
+// An "@" is not looked into: a login in front of an address has too many spellings, and a string
+// sealed without need reads back byte for byte.
 type Rules struct {
 	// RootSlots are names that hold a credential at the root of the text only.
 	RootSlots redact.Slots
@@ -27,7 +28,8 @@ type Rules struct {
 
 // RulesFor returns the rules of a column.
 func RulesFor(table, column string) Rules {
-	switch table + "." + column {
+	// SQLite takes a table name in any case.
+	switch strings.ToLower(table) + "." + column {
 	case "notification_channels.config":
 		return Rules{RootSlots: redact.ChannelSlots}
 	case "config_histories.changes":
@@ -50,24 +52,23 @@ func Places(text []byte, rules Rules) []Span {
 	var found []Span
 	w := newWalker(text)
 	w.text_ = func(n node, s string) {
-		if holdsLogin(s) {
+		if strings.Contains(s, "@") {
 			found = append(found, n.Span)
 		}
 	}
 	w.object = func(members []member, root bool) {
-		secretPath, serverPath := pathsOf(members)
+		secretPath := namesSecretPath(members)
+		// A template variable holds its value beside its name.
+		variable := slices.ContainsFunc(members, func(m member) bool {
+			return m.isString && redact.FoldName(m.name) == redact.FoldName("name") && redact.SecretKey(m.text)
+		})
 		for _, m := range members {
 			name := redact.FoldName(m.name)
 			side := name == redact.FoldName("expected") || name == redact.FoldName("actual")
-			switch {
-			case redact.SecretKey(m.name) || name == redact.FoldName("urls") ||
-				root && rules.RootSlots.Has(m.name) || side && secretPath:
-				if m.holds() {
-					found = append(found, m.Span)
-				}
-			case m.isString && strings.Contains(m.text, "@") &&
-				(name == redact.FoldName("server") || side && serverPath):
-				// The broker address takes a login with no password too.
+			secret := redact.SecretKey(m.name) || name == redact.FoldName("urls") ||
+				root && rules.RootSlots.Has(m.name) || side && secretPath ||
+				variable && name == redact.FoldName("default_value")
+			if secret && m.holds() {
 				found = append(found, m.Span)
 			}
 		}
@@ -146,41 +147,20 @@ func outermost(places []Span) []Span {
 	})
 }
 
-// holdsLogin reports whether s is an address with "user:password@" in it.
-func holdsLogin(s string) bool {
-	// Only a scheme is cut off: "user:password@host/?next=http://…" starts with the login.
-	if scheme, rest, ok := strings.Cut(s, "://"); ok && !strings.ContainsAny(scheme, ":@/") {
-		s = rest
-	}
-	at := strings.LastIndex(s, "@")
-	if at <= 0 || !strings.Contains(s[:at], ":") {
-		return false
-	}
-	// In "host:8443/users/a@example.com" the @ is in the path: what is before it is a host and a port.
-	// A text that goes on after the address, with a space or a second address, is not read that way.
-	end := strings.IndexAny(s, "/?#")
-	return end < 0 || !hostAndPort.MatchString(s[:end]) || strings.ContainsAny(s, " \t\r\n,;") || strings.Contains(s, "://")
-}
-
-// hostAndPort is a host with a port, or an IPv6 host with or without one.
-var hostAndPort = regexp.MustCompile(`^([^:@]+:[0-9]+|\[[^\]@]*\](:[0-9]+)?)$`)
-
-// pathsOf says of the object of a difference whether a path of it names a secret, or the broker
-// address. A name given twice counts each time.
-func pathsOf(members []member) (secret, server bool) {
+// namesSecretPath says of the object of a difference whether a path of it names a secret. A name given
+// twice counts each time.
+func namesSecretPath(members []member) bool {
 	for _, m := range members {
 		if redact.FoldName(m.name) != redact.FoldName("path") || !m.isString {
 			continue
 		}
-		segments := strings.Split(m.text, ".")
-		for _, segment := range segments {
+		for _, segment := range strings.Split(m.text, ".") {
 			if redact.SecretKey(segment) || redact.FoldName(segment) == redact.FoldName("urls") {
-				secret = true
+				return true
 			}
 		}
-		server = server || redact.FoldName(segments[len(segments)-1]) == redact.FoldName("server")
 	}
-	return secret, server
+	return false
 }
 
 // differenceList reports whether text is null or a list of objects that each have a text path. It
