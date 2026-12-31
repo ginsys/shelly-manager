@@ -186,6 +186,15 @@ func StopDeviceWait(db *gorm.DB, deviceID uint, now time.Time) error {
 		Updates(map[string]any{"ended_at": now.UnixMilli(), "reason": WaitStopped}).Error)
 }
 
+// EndWaitingSend takes the send, and the answer of an earlier try, off the open wait of a device, and
+// reports whether there was one. The wait goes on as a read. A send that has started is not cut off.
+func EndWaitingSend(db *gorm.DB, deviceID uint) (bool, error) {
+	result := ownStatement(db).Model(&DeviceWait{}).
+		Where("device_id = ? AND ended_at = 0 AND send = ?", deviceID, true).
+		Updates(map[string]any{"send": false, "answer": ""})
+	return result.RowsAffected == 1, provider.SealOperationError(result.Error)
+}
+
 // ReleaseDeviceWaits gives up the claims of owner that no job runs under, so that another server,
 // or the next start, takes them at once.
 func ReleaseDeviceWaits(db *gorm.DB, owner string) error {
