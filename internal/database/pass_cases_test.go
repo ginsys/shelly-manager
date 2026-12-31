@@ -210,6 +210,19 @@ func testPassSQLite(t *testing.T, target upgradeTarget, keyA, keyB *seal.Key) {
 		})
 	}
 
+	t.Run("a task that is not ended", func(t *testing.T) {
+		cfg, columns := filled(t, target)
+		started(t, keyed(cfg, keyA, nil, ""))
+		db := openTarget(t, cfg)
+		require.NoError(t, db.Exec("CREATE TRIGGER kept BEFORE UPDATE OF status ON provisioning_tasks BEGIN SELECT RAISE(IGNORE); END").Error)
+		closeTarget(t, db)
+		before := stored(t, cfg, columns)
+		_, _, err := start(t, keyed(cfg, keyB, nil, keyA.ID()))
+		assert.ErrorContains(t, err, "The column is provisioning_tasks.status.")
+		assert.Equal(t, before, stored(t, cfg, columns))
+		assert.Equal(t, keyA.ID(), keyRow(t, cfg).KeyID)
+	})
+
 	t.Run("a key row that is not written", func(t *testing.T) {
 		cfg, columns := filled(t, target)
 		started(t, keyed(cfg, keyA, nil, ""))

@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -15,11 +16,12 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/notification"
+	"github.com/ginsys/shelly-manager/internal/redact"
 )
 
 // The pass is what a server start does when the stored passwords are not as its settings say: it
-// encrypts them, or encrypts them with another key, in one transaction and while no other server
-// writes.
+// encrypts them, encrypts them with another key, or marks them lost, in one transaction and while no
+// other server writes.
 
 const oldKeyVar = "SHELLY_SECURITY_ENCRYPTION_KEY_OLD"
 
@@ -42,8 +44,11 @@ var (
 	errServerStaysAfter = refusal("A server is still running on this database. No stored password was changed. Stop every server, then start this one.")
 )
 
-// change is what a pass does: from no key, or from old.
-type change struct{ old *seal.Key }
+// change is what a pass does: from no key or from old, or from the lost key id.
+type change struct {
+	old  *seal.Key
+	lost string
+}
 
 // lookAtKeyRow says whether db has the key table, and reads its row.
 func lookAtKeyRow(db *gorm.DB) (table bool, row *EncryptionKey, err error) {
@@ -74,11 +79,13 @@ func (w *keyWatch) due(table bool, row *EncryptionKey) *change {
 		return nil
 	case w.old != nil && keyRefusal(row, w.old) == nil:
 		return &change{old: w.old}
+	case w.lostID == row.KeyID:
+		return &change{lost: row.KeyID}
 	}
 	return nil
 }
 
-// stays refuses a lost key id where the set key fits or none is recorded: it cannot stay in the settings.
+// stays refuses a lost key id that there is nothing to do with: it cannot stay in the settings.
 func (w *keyWatch) stays(table bool, row *EncryptionKey) error {
 	if w.lostID == "" || !table || row != nil && keyRefusal(row, w.key) != nil {
 		return nil
@@ -146,6 +153,8 @@ func (w *keyWatch) changeKey(db *gorm.DB, lock *fileLock) error {
 	log := w.logger.WithFields(map[string]any{"component": "database"})
 	switch {
 	case made == nil:
+	case made.lost != "":
+		return settled{refusal("The passwords stored with key %s are removed. Remove %s and start again.", made.lost, oldKeyVar)}
 	case made.old != nil:
 		log.Info("Passwords encrypted again with key " + w.key.ID() + ". Remove " + oldKeyVar + ".")
 		return nil
@@ -191,7 +200,7 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 			defer func() { failed = errors.Join(failed, back()) }()
 		}
 		at = "changing the stored passwords"
-		if err = passTables(tx, due.old, w.key); err != nil {
+		if err = passTables(tx, due.old, due.lost != "", w.key); err != nil {
 			return fmt.Errorf("change the stored passwords: %w", provider.SealOperationError(err))
 		}
 		at = "writing the encryption key row"
@@ -334,9 +343,15 @@ func cleanUp(db *gorm.DB, lock *fileLock, logger *logging.Logger) {
 	}
 }
 
-// passTables rewrites every sealed column of tx from old, nil for readable, to key. It takes no
+// passTables rewrites every sealed column of tx from old, nil for readable, to key. lost marks what was
+// encrypted with a key that is gone, and ends the tasks that wait for such a value. It takes no
 // server: the caller sees to it that nobody else writes.
-func passTables(tx *gorm.DB, old, key *seal.Key) error {
+func passTables(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key) error {
+	if lost {
+		if err := endTasks(tx); err != nil {
+			return err
+		}
+	}
 	columns, err := sealedColumns(tx)
 	if err != nil {
 		return err
@@ -346,6 +361,9 @@ func passTables(tx *gorm.DB, old, key *seal.Key) error {
 		err = column.rewrite(tx, func(text []byte) []byte {
 			if old != nil {
 				return key.SealText(old.OpenText(text), rules, old)
+			}
+			if lost {
+				text = key.LoseText(text)
 			}
 			return key.SealText(text, rules)
 		})
@@ -448,6 +466,47 @@ func readPage(tx *gorm.DB, query string, args []any) (ids []any, values []string
 		ids, values = append(ids, id), append(values, value)
 	}
 	return ids, values, rows.Err()
+}
+
+// endTasks fails the tasks that are not over and takes their passwords out: they were lost.
+func endTasks(tx *gorm.DB) error {
+	var tasks []struct {
+		ID     uint
+		Config string
+	}
+	if err := tx.Raw("SELECT id, config FROM provisioning_tasks WHERE status IN ?",
+		[]string{"pending", "assigned", "in_progress", "running"}).Scan(&tasks).Error; err != nil {
+		return err
+	}
+	for _, stored := range tasks {
+		doc, _ := redact.DecodeJSON([]byte(stored.Config))
+		config, _ := doc.(map[string]any)
+		if config == nil {
+			config = map[string]any{}
+		}
+		task := ProvisioningTask{Config: config}
+		dropOutcome(&task)
+		removeSecrets(&task)
+		config["_error"] = "The passwords of this task were lost with the old key. Create the task again."
+		text, err := json.Marshal(config)
+		if err != nil {
+			return err
+		}
+		if err = tx.Exec("UPDATE provisioning_tasks SET status = 'failed', config = ?, updated_at = ? WHERE id = ?",
+			string(text), time.Now(), stored.ID).Error; err != nil {
+			return err
+		}
+		// Read back as every write of the pass is: a task that stays open would be handed out.
+		var status, written sql.NullString
+		err = tx.Raw("SELECT status, config FROM provisioning_tasks WHERE id = ?", stored.ID).Row().Scan(&status, &written)
+		switch {
+		case err != nil && !errors.Is(err, sql.ErrNoRows):
+			return err
+		case status.String != "failed" || written.String != string(text):
+			return notWritten("provisioning_tasks", "status")
+		}
+	}
+	return nil
 }
 
 // fileLock is the lock a program holds on a SQLite file for as long as it has it open.

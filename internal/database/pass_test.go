@@ -37,8 +37,11 @@ func passKey(t *testing.T, b byte) *seal.Key {
 	return keyOf(t, b)
 }
 
+// sealWordKept is a task of the pass tests that has ended, which the pass leaves as a task.
+const endedTask = "made-up-ended"
+
 // filled is a database with a made-up word at a secret place of every sealed column, an old delivery
-// error and the key table with no row.
+// error, a task that waits and one that ended, and the key table with no row.
 func filled(t *testing.T, target upgradeTarget) (provider.DatabaseConfig, []sealedColumn) {
 	t.Helper()
 	cfg := target.open(t)
@@ -48,6 +51,10 @@ func filled(t *testing.T, target upgradeTarget) (provider.DatabaseConfig, []seal
 	require.NoError(t, db.Exec("INSERT INTO notification_histories (rule_id, channel_id, error) VALUES "+
 		"((SELECT MIN(id) FROM notification_rules), (SELECT MIN(id) FROM notification_channels), ?)",
 		"failed to send webhook: https://h.example/"+sealWord).Error)
+	for id, status := range map[string]string{"made-up-waits": "pending", endedTask: "completed"} {
+		require.NoError(t, db.Create(&ProvisioningTask{TaskID: id, Type: "setup", Status: status,
+			Config: map[string]any{"wifi_password": sealWord, "ssid": "home"}, CreatedAt: time.Now(), UpdatedAt: time.Now()}).Error)
+	}
 	require.NoError(t, db.AutoMigrate(&EncryptionKey{}))
 	closeTarget(t, db)
 	return cfg, columns
@@ -117,6 +124,17 @@ func opened(t *testing.T, cfg provider.DatabaseConfig, columns []sealedColumn, k
 	}
 }
 
+// lostForm is written with the mark of a lost value at every secret place.
+func lostForm(column sealedColumn) string {
+	text := []byte(column.written)
+	places := seal.Places(text, seal.RulesFor(column.table, column.column))
+	slices.Reverse(places)
+	for _, place := range places {
+		text = slices.Concat(text[:place.Start], []byte(`"`+seal.Lost+`"`), text[place.End:])
+	}
+	return string(text)
+}
+
 func keyRow(t *testing.T, cfg provider.DatabaseConfig) *EncryptionKey {
 	t.Helper()
 	db := openTarget(t, cfg)
@@ -164,6 +182,7 @@ func setHook(t *testing.T, at string, do func(db *gorm.DB)) {
 const (
 	encryptedSaid = "Stored passwords are now encrypted with key "
 	replacedSaid  = "Passwords encrypted again with key "
+	removedSaid   = "are removed. Remove SHELLY_SECURITY_ENCRYPTION_KEY_OLD and start again."
 	removeOldSaid = "Remove SHELLY_SECURITY_ENCRYPTION_KEY_OLD and start again."
 	notNeededSaid = "SHELLY_SECURITY_ENCRYPTION_KEY_OLD is set and not needed. Remove it."
 )
@@ -174,7 +193,7 @@ func testPass(t *testing.T, targets []upgradeTarget) {
 		t.Run(target.name, func(t *testing.T) {
 			sqlite := target.name == "sqlite"
 
-			t.Run("first encryption and another key", func(t *testing.T) {
+			t.Run("first encryption, another key, a lost key", func(t *testing.T) {
 				cfg, columns := filled(t, target)
 				db := openTarget(t, cfg)
 				// The test holds a value of every column the pass rewrites.
@@ -222,6 +241,35 @@ func testPass(t *testing.T, targets []upgradeTarget) {
 				opened(t, cfg, columns, keyB, keyA)
 				assert.Equal(t, written, loaded(t, cfg, columns, keyB), "what a model reads after another key")
 				assert.Equal(t, keyB.ID(), keyRow(t, cfg).KeyID)
+
+				_, _, err = start(t, keyed(cfg, keyC, nil, keyB.ID()))
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "The passwords stored with key "+keyB.ID()+" "+removedSaid)
+				read := stored(t, cfg, columns)
+				for _, column := range columns {
+					assert.Equal(t, lostForm(column), string(keyC.OpenText([]byte(read[column.name]))), column.name)
+					assert.NotContains(t, read[column.name], "enc:v1:", column.name)
+				}
+				loaded(t, cfg, columns, keyC) // every model still reads
+				assert.Equal(t, keyC.ID(), keyRow(t, cfg).KeyID)
+				assert.False(t, keyRow(t, cfg).CleanupOwed)
+
+				db = openTarget(t, cfg)
+				require.NoError(t, seal.Use(db, keyC))
+				var waits, ended ProvisioningTask
+				require.NoError(t, db.First(&waits, "task_id = ?", "made-up-waits").Error)
+				require.NoError(t, db.First(&ended, "task_id = ?", endedTask).Error)
+				closeTarget(t, db)
+				assert.Equal(t, "failed", waits.Status)
+				assert.Equal(t, map[string]any{"wifi_password": "********", "ssid": "home",
+					"_error": "The passwords of this task were lost with the old key. Create the task again."}, waits.Config)
+				assert.Equal(t, "completed", ended.Status)
+				assert.Equal(t, map[string]any{"wifi_password": seal.Lost, "ssid": "home"}, ended.Config)
+
+				// The setting cannot stay behind.
+				_, _, err = start(t, keyed(cfg, keyC, nil, keyB.ID()))
+				assert.ErrorContains(t, err, removeOldSaid)
+				started(t, keyed(cfg, keyC, nil, ""))
 			})
 
 			t.Run("a copied value", func(t *testing.T) { testPassCopies(t, target, keyA, keyB) })
@@ -267,30 +315,16 @@ func testPass(t *testing.T, targets []upgradeTarget) {
 				assert.Contains(t, logged, encryptedSaid+keyA.ID())
 				assert.Contains(t, logged, notNeededSaid)
 
-				// A key that is neither the row's nor helped by the old one refuses as before. A lost key id
-				// is not helped yet, and cannot stay where the key fits.
+				// A key that is neither the row's nor helped by the old one refuses as before.
 				before = stored(t, cfg, columns)
-				row := *keyRow(t, cfg)
-				other := "the key that is set is " + keyB.ID()
-				for name, c := range map[string]struct {
-					cfg  provider.DatabaseConfig
-					want string
-				}{
-					"an old key of another database": {keyed(cfg, keyB, keyC, ""), other},
-					"the id of the row's key":        {keyed(cfg, keyB, nil, keyA.ID()), other},
-					"an id of another key":           {keyed(cfg, keyB, nil, keyC.ID()), other},
-					"a lost id and the row's key":    {keyed(cfg, keyA, nil, keyC.ID()), removeOldSaid},
-					"the lost id of the set key":     {keyed(cfg, keyA, nil, keyA.ID()), removeOldSaid},
+				for name, c := range map[string]provider.DatabaseConfig{
+					"an old key of another database": keyed(cfg, keyB, keyC, ""),
+					"a lost id of another key":       keyed(cfg, keyB, nil, keyC.ID()),
 				} {
-					_, _, err = start(t, c.cfg)
-					assert.ErrorContains(t, err, c.want, name)
+					_, _, err = start(t, c)
+					assert.ErrorContains(t, err, "the key that is set is "+keyB.ID(), name)
 				}
 				assert.Equal(t, before, stored(t, cfg, columns))
-				assert.Equal(t, row, *keyRow(t, cfg))
-
-				// Without the table, as every database is today, the server starts and says so.
-				logged = started(t, keyed(target.open(t), keyA, nil, keyB.ID()))
-				assert.Contains(t, logged, "SHELLY_SECURITY_ENCRYPTION_KEY_OLD is set: this version does not use it yet.")
 			})
 
 			t.Run("an error in the middle changes nothing", func(t *testing.T) {
@@ -483,14 +517,14 @@ func TestPassStagedRestore(t *testing.T) {
 		assert.Equal(t, keyA.ID(), rowOf(t, live))
 	})
 
-	t.Run("a refused setting", func(t *testing.T) {
+	t.Run("the stop after a lost key", func(t *testing.T) {
 		live, _ := filled(t, sqlite)
 		staged, _ := filled(t, sqlite)
 		started(t, keyed(staged, keyA, nil, ""))
 		require.NoError(t, restore.Stage(context.Background(), live.DSN, staged.DSN, "backup-2", false))
-		_, _, err := start(t, keyed(live, keyA, nil, keyB.ID()))
-		require.ErrorContains(t, err, removeOldSaid)
-		assert.Equal(t, keyA.ID(), rowOf(t, live), "the restore was put back")
+		_, _, err := start(t, keyed(live, keyB, nil, keyA.ID()))
+		require.ErrorContains(t, err, removedSaid)
+		assert.Equal(t, keyB.ID(), rowOf(t, live), "the restore was put back")
 	})
 
 	t.Run("a journal mode that is not set back", func(t *testing.T) {
@@ -505,6 +539,8 @@ func TestPassStagedRestore(t *testing.T) {
 		setHook(t, "restoring", func(db *gorm.DB) { _ = db.AddError(errors.New("made-up failure")) })
 		_, _, err := start(t, keyed(live, keyA, nil, ""))
 		require.ErrorContains(t, err, "set the journal mode persist")
+		// The failed start left the restored and encrypted database in place.
+		assert.Equal(t, keyA.ID(), rowOf(t, live))
 
 		setHook(t, "restoring", func(*gorm.DB) {})
 		started(t, keyed(live, keyA, nil, ""))
