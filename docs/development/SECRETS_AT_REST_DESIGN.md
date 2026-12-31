@@ -99,6 +99,8 @@ small installation is not measured yet.
   `Waiting for a running server to stop before the stored passwords are encrypted`, and after 15 minutes it ends:
   `A server is still running on this database. No stored password was changed. Stop every server, then start this
   one.` A pass writes in MySQL's strict mode, whatever the server is set to: a value that does not fit fails.
+  The pass reads each value and the key row back before it commits; where one is not as written it ends with
+  `A stored password could not be written. No stored password was changed.` and names the table and column.
   On SQLite the pass needs the exclusive file lock, also for a database named with a `file:` address; what a
   restore refuses for such an address does not change. A server with a key takes it exclusively where no other
   program holds it, and shares it as soon as no pass and no cleanup is due, before the upgrade; where the table is
@@ -152,9 +154,10 @@ small installation is not measured yet.
 - After a pass on SQLite the server runs `VACUUM` and empties the write-ahead file; the "cleanup owed" mark stays
   until that succeeded, and a later server start tries again. Where the journal mode is neither `WAL` nor `DELETE`,
   pass and cleanup run in `DELETE` and then set the configured mode again: with a journal in memory or none a
-  killed pass stays half done, and a journal that is kept holds what was there before.
-- A replaced key opens nothing that the pass writes: a sealed value that somebody copied to another place of a
-  sealed column is sealed again. The pass reads no other column.
+  killed pass stays half done, and a journal that is kept holds what was there before. One limit: with
+  `locking_mode=EXCLUSIVE` in the database address, the journal holds the old text until the server stops.
+- A sealed value that somebody copied to another value of a sealed column is sealed again, so a replaced key
+  does not open it. The pass reads values, not member names, and no other column.
 - **Way back:** an older version refuses this database. Going back means restoring a backup from before the
   upgrade into the older version, so make one. The server makes no readable copy.
 - **Backups** copy columns as stored, so they hold encrypted values.

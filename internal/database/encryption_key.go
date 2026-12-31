@@ -194,7 +194,18 @@ func writeKeyRow(db *gorm.DB, key *seal.Key, cleanupOwed bool) error {
 	if err := db.Exec("DELETE FROM encryption_key WHERE id <> 1").Error; err != nil {
 		return err
 	}
-	return db.Save(&EncryptionKey{
+	row := EncryptionKey{
 		ID: 1, KeyID: key.ID(), Word: strings.Trim(string(key.Seal([]byte(keyWord))), `"`), CleanupOwed: cleanupOwed,
-	}).Error
+	}
+	if err := db.Save(&row).Error; err != nil {
+		return err
+	}
+	// A write that the database reports and did not make would leave the row of another key.
+	switch stored, err := readEncryptionKey(db); {
+	case err != nil:
+		return err
+	case stored == nil || *stored != row:
+		return notWritten(row.TableName(), "word")
+	}
+	return nil
 }
