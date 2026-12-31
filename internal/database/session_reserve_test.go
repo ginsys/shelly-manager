@@ -79,6 +79,11 @@ func checkReservationRows(t *testing.T, target upgradeTarget) {
 	claimed, err = other.ClaimReservation(ctx, *row, since+1)
 	require.NoError(t, err)
 	assert.False(t, claimed, "a second server does not take it")
+	for of, want := range map[int64]bool{since: true, since + 1: false} {
+		held, heldErr := other.ReservationClaimed(ctx, row.ID, of)
+		require.NoError(t, heldErr)
+		assert.Equal(t, want, held, "claimed at %d", of-since)
+	}
 	require.NoError(t, other.LateReservation(ctx, row.ID, since+1))
 	assert.Equal(t, ReserveRunning, read().Reserve, "a waiter of another claim")
 
@@ -97,6 +102,9 @@ func checkReservationRows(t *testing.T, target upgradeTarget) {
 	require.NoError(t, b.store.LateReservation(ctx, row.ID, since))
 	require.NoError(t, b.store.EndReservation(ctx, row.ID, since, Reservation{State: ReserveNone, Why: "x"}))
 	assert.Equal(t, ReserveRestart, read().Reserve)
+	held, err := b.store.ReservationClaimed(ctx, row.ID, since)
+	require.NoError(t, err)
+	assert.False(t, held, "ended work has no claim")
 
 	// A setup that fails and is run again reserves again.
 	b.status("a", task, "failed")

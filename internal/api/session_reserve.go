@@ -135,7 +135,7 @@ func (h *Handler) startReservation(ctx context.Context, row database.Provisionin
 	go func() {
 		defer h.background.Done()
 		defer leave()
-		end := h.reserveAddress(ctx, row, until)
+		end := h.reserveAddress(ctx, row, now.UnixMilli(), until)
 		h.logger.WithFields(map[string]any{"component": "router", "session_device": row.ID, "reservation": end.State}).
 			Info("Reserved an address for a new device")
 		if err := store.EndReservation(ctx, row.ID, now.UnixMilli(), end); err != nil {
@@ -158,15 +158,15 @@ func noReservationOn(state dhcprouter.State, why string) database.Reservation {
 	return end
 }
 
-// reserveAddress saves a reservation for the device of the row, until then at the latest, and puts it into
-// effect.
+// reserveAddress saves a reservation for the device of the row, under the claim since and until then at the
+// latest, and puts it into effect.
 func (h *Handler) reserveAddress(
-	ctx context.Context, row database.ProvisioningSessionDevice, until time.Time,
+	ctx context.Context, row database.ProvisioningSessionDevice, since int64, until time.Time,
 ) database.Reservation {
 	if h.DHCPRouter == nil {
 		return noReservation("this server has no router")
 	}
-	address, end := h.saveNewReservation(ctx, row, until)
+	address, end := h.saveNewReservation(ctx, row, since, until)
 	if end.State != "" {
 		return end
 	}
@@ -188,7 +188,7 @@ var reserveBlocks = map[dhcprouter.Block]string{
 
 // saveNewReservation returns the address that it saved, or how the work ended without one.
 func (h *Handler) saveNewReservation(
-	ctx context.Context, row database.ProvisioningSessionDevice, until time.Time,
+	ctx context.Context, row database.ProvisioningSessionDevice, since int64, until time.Time,
 ) (string, database.Reservation) {
 	h.reserving.one.Lock()
 	defer h.reserving.one.Unlock()
@@ -206,10 +206,11 @@ func (h *Handler) saveNewReservation(
 		switch {
 		case err != nil:
 			h.routerFailed("Could not read the router", result)
+			// The state holds what was read before the error: a Kea that does not run is still said.
 			if result == dhcprouter.NoAnswer {
-				return "", noReservation("the router does not answer")
+				return "", noReservationOn(state, "the router does not answer")
 			}
-			return "", noReservation("the router could not be read, see Test under Admin")
+			return "", noReservationOn(state, "the router could not be read, see Test under Admin")
 		case state.Reservation != nil && state.Reservation.IP.IsValid():
 			end := database.Reservation{State: database.ReserveExisting, Address: state.Reservation.IP.String()}
 			if state.Block == dhcprouter.KeaStopped {
@@ -229,6 +230,14 @@ func (h *Handler) saveNewReservation(
 		// The claim can have run out, and another job could have taken the row.
 		if !time.Now().Before(until) {
 			return "", database.Reservation{State: database.ReserveUnknown}
+		}
+		// A report of another device under the same network name clears the claim. This read narrows that to
+		// the time between here and the save, and does not close it.
+		if held, err := h.provisionerStore().ReservationClaimed(ctx, row.ID, since); err != nil || !held {
+			if err != nil {
+				h.reservationUnread(err)
+			}
+			return "", noReservation("the claim on the row could not be confirmed")
 		}
 		tried = state.Proposal.IP
 		wanted := dhcprouter.Values{IP: tried, Hostname: state.Proposal.Hostname, Description: state.Proposal.Description}
