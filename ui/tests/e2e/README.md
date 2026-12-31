@@ -19,9 +19,7 @@ tests/e2e/
 ├── README.md                 # This file
 ├── global-setup.ts          # Test environment setup
 ├── global-teardown.ts       # Test environment cleanup
-├── export_history.spec.ts   # Export history functionality
-├── export_preview.spec.ts   # Export preview forms
-├── import_preview.spec.ts   # Import preview forms
+├── backups.spec.ts          # The Backups page, on a fake API
 ├── metrics_dashboard.spec.ts # Metrics and WebSocket
 └── api.spec.ts              # Backend API testing
 ```
@@ -54,7 +52,7 @@ npm run test:e2e:ui
 npm run test:e2e:headed
 
 # Debug specific test
-npm run test:e2e:debug -- tests/e2e/export_history.spec.ts
+npm run test:e2e:mocked -- backups.spec.ts --debug
 ```
 
 ### Specific Test Categories
@@ -93,33 +91,11 @@ npx playwright test --project="Mobile Chrome"
 
 ## Test Categories
 
-### 1. Export History (`export_history.spec.ts`)
-- ✅ Pagination functionality
-- ✅ Plugin filtering
-- ✅ Success/failure filtering
-- ✅ Empty state handling
-- ✅ Details view navigation
-- ✅ Cross-page filter persistence
+### 1. Backups (`backups.spec.ts`)
+- ✅ The former addresses lead to the page
+- ✅ Make, upload and download a backup, stage a restore, delete
 
-### 2. Export Preview (`export_preview.spec.ts`)
-- ✅ Dynamic form generation from plugin schemas
-- ✅ Plugin and format selection
-- ✅ Configuration validation
-- ✅ Preview generation and display
-- ✅ Copy/download functionality
-- ✅ localStorage persistence
-- ✅ API error handling
-
-### 3. Import Preview (`import_preview.spec.ts`)
-- ✅ File upload functionality
-- ✅ Text input with JSON validation
-- ✅ Preview with create/update/skip counts
-- ✅ Large file handling
-- ✅ Import execution flow
-- ✅ Warning display
-- ✅ Configuration persistence
-
-### 4. Metrics Dashboard (`metrics_dashboard.spec.ts`)
+### 2. Metrics Dashboard (`metrics_dashboard.spec.ts`)
 - ✅ WebSocket connection status
 - ✅ Real-time chart updates
 - ✅ Connection error handling
@@ -128,7 +104,7 @@ npx playwright test --project="Mobile Chrome"
 - ✅ Health status indicators
 - ✅ Data refresh functionality
 
-### 5. API Integration (`api.spec.ts`)
+### 3. API Integration (`api.spec.ts`)
 - ✅ Health check endpoint
 - ✅ Device management API
 - ✅ Export/Import API endpoints

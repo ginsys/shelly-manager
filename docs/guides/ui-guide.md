@@ -18,10 +18,8 @@ The Shelly Manager UI provides a comprehensive, user-friendly interface for mana
 
 ### 🎯 Core UI Components
 
-#### Export/Import Dashboard
-- **Unified Interface**: Single dashboard for all export/import operations
-- **Real-time Status**: Live updates on operation progress
-- **Quick Actions**: One-click access to common operations
+#### Backups Page
+- **One page**: Backups, the devices file and older exports are all on [Backups](#backups)
 
 #### Schema-Driven Forms
 - **Dynamic Forms**: Forms generated from backend schemas
@@ -685,7 +683,7 @@ The UI has one layout for every screen size. There is no separate phone design.
 
 - The top bar wraps to more rows when the screen is too narrow for one. Every link, menu and admin key button stays on screen.
 - At 768px and narrower, the menu links sit below the name and the admin key buttons, and an open menu spans the screen, with a small margin at each side.
-- At 768px and narrower, some pages (Backups, Metrics) stack their columns.
+- At 768px and narrower, the Metrics page stacks its columns.
 - Pages with wide tables or filter rows can still be wider than a phone screen. Scroll sideways to see the rest.
 
 ## Backups
@@ -1095,9 +1093,6 @@ console.log(useApiStore().state)
 
 // Monitor WebSocket state
 console.log(useWebSocketStore().connectionState)
-
-// View export/import state
-console.log(useExportStore().currentOperation)
 ```
 
 ### Error Recovery

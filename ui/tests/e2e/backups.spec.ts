@@ -17,7 +17,13 @@ async function fakeServer(page: Page) {
     const request = route.request()
     const path = new URL(request.url()).pathname.replace('/api/v1', '')
     const method = request.method()
-    if (method !== 'GET') calls.push(`${method} ${path}`)
+    // What a call is about: the file of an upload, else the backup it names.
+    if (method !== 'GET') {
+      const about = path === '/import/backup-file'
+        ? /name="file"; filename="([^"]+)"/.exec(request.postDataBuffer()?.toString() ?? '')?.[1]
+        : path.startsWith('/import/') ? request.postDataJSON()?.backup_id : undefined
+      calls.push([method, path, about].filter(Boolean).join(' '))
+    }
     if (path === '/export/backup/b1/download') {
       return route.fulfill({
         body: 'made up',
@@ -60,7 +66,7 @@ for (const address of [
   })
 }
 
-test('makes, uploads, downloads, restores and deletes a backup', async ({ page }) => {
+test('makes, uploads and downloads a backup, stages a restore of it and deletes it', async ({ page }) => {
   const calls = await fakeServer(page)
   await page.goto('/')
   await page.getByTestId('navigation').getByRole('link', { name: 'Backups' }).click()
@@ -92,7 +98,7 @@ test('makes, uploads, downloads, restores and deletes a backup', async ({ page }
   await expect(row).toHaveCount(0)
 
   expect(calls).toEqual([
-    'POST /export/backup', 'POST /import/backup-file', 'POST /import/restore-preview', 'POST /import/restore',
-    'DELETE /export/backup/b1'
+    'POST /export/backup', 'POST /import/backup-file house.sqlite', 'POST /import/restore-preview b1',
+    'POST /import/restore b1', 'DELETE /export/backup/b1'
   ])
 })

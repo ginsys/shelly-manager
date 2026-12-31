@@ -1,8 +1,8 @@
 # Export and Import
 
 Shelly Manager routes exports and imports through the runtime sync-plugin
-registry. The frontend reads the same registry and plugin schemas rather than
-maintaining a separate list of formats or mock previews.
+registry. The API lists that registry and the schema of each plugin. The web UI has no export form:
+[its Backups page](ui-guide.md#backups) makes backups and the devices file.
 
 ## Export
 

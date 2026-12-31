@@ -167,4 +167,126 @@ describe('the Backups page', () => {
     expect(api.delete).toHaveBeenCalledWith('/export/backup/b1')
     expect(listReads()).toBe(before + 1)
   })
+
+  it('says that there are no backups yet', async () => {
+    backups = []
+    await open()
+    expect(wrapper.get('tbody').text()).toBe('No backups yet.')
+  })
+
+  it('names the delete button for a screen reader', async () => {
+    await open()
+    expect(wrapper.get('.delete-btn').attributes('aria-label')).toBe('Delete backup nightly')
+  })
+
+  it('does not speak of the newest 50 after the older exports could not be read', async () => {
+    older = [oldExport]
+    more = true
+    await open()
+    const read = vi.mocked(api.get as any).getMockImplementation()!
+    vi.mocked(api.get as any).mockImplementation((path: string, config?: any) =>
+      path === '/export/history' ? Promise.reject(new Error('gone')) : read(path, config),
+    )
+    await makeButton().trigger('click')
+    await flushPromises()
+
+    const part = wrapper.get('[data-testid="older-exports"]')
+    expect(part.text()).toContain('The older exports could not be read.')
+    expect(part.text()).not.toContain('newest 50')
+  })
+
+  it('keeps the newer list when an older read answers late', async () => {
+    const read = vi.mocked(api.get as any).getMockImplementation()!
+    let answerLate = () => {}
+    vi.mocked(api.get as any).mockImplementationOnce(
+      () => new Promise((resolve) => { answerLate = () => resolve(ok({ backups: [failedBackup] })) }),
+    )
+    await open()
+    vi.mocked(api.get as any).mockImplementation(read)
+    await makeButton().trigger('click')
+    await flushPromises()
+    answerLate()
+    await flushPromises()
+
+    expect(wrapper.get('tbody').text()).toContain('nightly')
+    expect(wrapper.get('tbody').text()).not.toContain('broken')
+  })
+
+  it('goes back a page when the last backup of a page is deleted', async () => {
+    let second = [{ ...backup, id: 9, backup_id: 'b9', name: 'oldest' }]
+    const read = vi.mocked(api.get as any).getMockImplementation()!
+    vi.mocked(api.get as any).mockImplementation((path: string, config?: any) => {
+      if (path !== '/export/backups') return read(path, config)
+      const page = config.params.page
+      const pages = second.length ? 2 : 1
+      return ok(
+        { backups: page === 1 ? [backup] : second },
+        { pagination: { page, total_pages: pages, has_next: page < pages, has_previous: page > 1 } },
+      )
+    })
+    await open()
+    await wrapper.findAll('button').find((b) => b.text() === 'Next')!.trigger('click')
+    await flushPromises()
+    vi.mocked(api.delete as any).mockReset().mockImplementation(() => {
+      second = []
+      return Promise.resolve({ status: 204 })
+    })
+    await wrapper.get('.delete-btn').trigger('click')
+    await wrapper.get('.danger-button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('tbody').text()).toContain('nightly')
+  })
+
+  it('names the backup it deleted, also when another question is open by then', async () => {
+    backups = [backup, { ...backup, id: 4, backup_id: 'b4', name: 'weekly' }]
+    await open()
+    let answer = () => {}
+    vi.mocked(api.delete as any).mockReset().mockImplementation(
+      () => new Promise((resolve) => { answer = () => resolve({ status: 204 }) }),
+    )
+    const ask = wrapper.findAll('.delete-btn')
+    await ask[0].trigger('click')
+    await wrapper.get('.danger-button').trigger('click')
+    await wrapper.get('.secondary-button').trigger('click')
+    await ask[1].trigger('click')
+    answer()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Backup "nightly" deleted successfully')
+    expect(wrapper.get('.confirm-modal').text()).toContain('weekly')
+  })
+
+  describe('downloading an older export', () => {
+    let clicked: HTMLAnchorElement[] = []
+
+    async function download(answer: () => Promise<unknown>) {
+      older = [oldExport]
+      clicked = []
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        clicked.push(this)
+      })
+      const read = vi.mocked(api.get as any).getMockImplementation()!
+      vi.mocked(api.get as any).mockImplementation((path: string, config?: any) =>
+        path === '/export/e1/download' ? answer() : read(path, config),
+      )
+      await open()
+      await wrapper.get('[data-testid="older-exports"] .download-btn').trigger('click')
+      await flushPromises()
+    }
+
+    it.each([
+      [{ 'content-disposition': 'attachment; filename="export-2026.json"' }, 'export-2026.json'],
+      [{}, 'export-e1'],
+    ])('saves the file under the name the server sends, else a fixed one', async (headers, name) => {
+      await download(() => Promise.resolve({ data: new Blob(['x']), headers }))
+      expect(clicked.map((a) => a.download)).toEqual([name])
+    })
+
+    it('says why it could not be downloaded', async () => {
+      await download(() => Promise.reject(new Error('Admin authorization required')))
+      expect(clicked).toEqual([])
+      expect(wrapper.text()).toContain('Admin authorization required')
+    })
+  })
 })

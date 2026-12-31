@@ -170,6 +170,7 @@ const restoreReadFailed = ref(false)
 let restoreCheckId = 0 // identifies the newest backup check or stage call; older answers are dropped
 let restoreStatusId = 0 // the same for status reads
 let contentExportsId = 0 // and for reads of the older exports
+let backupsId = 0 // and for reads of the backups
 const dataGeneration = ref(0) // another one after a put back
 
 // Initialize
@@ -196,6 +197,7 @@ function loadInitialData() {
  * Fetch one page of the backups list
  */
 async function fetchBackups() {
+  const mine = ++backupsId
   loading.value = true
   clearError()
 
@@ -204,13 +206,19 @@ async function fetchBackups() {
       page: currentPage.value,
       pageSize: pageSize.value,
     })
+    if (mine !== backupsId) return // an older read must not undo a newer one
 
+    // The last backup of a page can be deleted; such a page has no rows and no way back.
+    if (!result.items.length && currentPage.value > 1) {
+      currentPage.value--
+      return fetchBackups()
+    }
     backups.value = result.items
     meta.value = result.meta
   } catch (err: any) {
-    setError(err, { action: 'Loading backups', resource: 'Backup' })
+    if (mine === backupsId) setError(err, { action: 'Loading backups', resource: 'Backup' })
   } finally {
-    loading.value = false
+    if (mine === backupsId) loading.value = false
   }
 }
 
@@ -246,6 +254,7 @@ async function fetchContentExports() {
     console.error('Failed to fetch content exports:', err)
     if (mine !== contentExportsId) return
     contentExports.value = []
+    contentExportsTruncated.value = false
     contentExportsFailed.value = true
   }
 }
@@ -479,13 +488,15 @@ function confirmDelete(backup: BackupItem) {
  * Perform backup deletion
  */
 async function performDelete() {
-  if (!deleteConfirm.value) return
-  
+  // The question can be closed, or asked for another backup, while the server works.
+  const target = deleteConfirm.value
+  if (!target) return
+
   try {
-    await deleteBackup(deleteConfirm.value.backup_id)
-    showMessage(`Backup "${deleteConfirm.value.name}" deleted successfully`, 'success')
-    deleteConfirm.value = null
-    
+    await deleteBackup(target.backup_id)
+    showMessage(`Backup "${target.name}" deleted successfully`, 'success')
+    if (deleteConfirm.value === target) deleteConfirm.value = null
+
   } catch (err: any) {
     showMessage(err.message || 'Failed to delete backup', 'error')
   } finally {
