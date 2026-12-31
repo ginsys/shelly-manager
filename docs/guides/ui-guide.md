@@ -289,7 +289,7 @@ page offers, above its tabs:
 
 The button on the device wakes it at once. Without it, the server waits for the next time the device wakes by itself,
 for at most three hours. You can leave the page: back on it, the page says that the wait goes on, until when, and how
-it ended. **Stop waiting** ends it. A send that already runs is not cut off.
+it ended. **Stop waiting** ends it. A send that has begun to write is not cut off.
 
 A device that stops answering during a try is waited for again, and a send then starts from the beginning. An answer
 that is not this device's, a refused login or settings that cannot be sent end the wait. The page says how a wait ended

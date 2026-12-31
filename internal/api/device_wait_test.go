@@ -1317,6 +1317,68 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		assert.False(t, wait.Running)
 	})
 
+	t.Run("a stop while the job reads the settings writes nothing", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		press(t, h, id, true)
+		s.asleep.Store(false)
+		var once sync.Once
+		s.mu.Lock()
+		s.onRead = func() {
+			once.Do(func() {
+				serve(h.StopDeviceWait, http.MethodDelete, sendPath(id), fmt.Sprint(id), "")
+			})
+		}
+		s.mu.Unlock()
+		look(h)
+		assert.Zero(t, s.writes.Load())
+		assert.Equal(t, database.WaitStopped, waitOf(t, h, id).Reason)
+	})
+
+	t.Run("a save and a send pressed while the job reads the settings are sent by the next look", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		press(t, h, id, true)
+		s.asleep.Store(false)
+		var once sync.Once
+		s.mu.Lock()
+		s.onRead = func() {
+			once.Do(func() {
+				save(t, id, "saved-meanwhile")
+				press(t, h, id, true)
+			})
+		}
+		s.mu.Unlock()
+		look(h)
+		require.Zero(t, s.writes.Load(), "the older job wrote after the newer press")
+		look(h)
+		assert.Equal(t, int32(1), s.writes.Load())
+		assert.Equal(t, "saved-meanwhile", s.name.Load())
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+	})
+
+	// The save and the press fall beside the start of the older send, which takes them or leaves them.
+	t.Run("a save and a send pressed as an ordinary send starts reach the device", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		press(t, h, id, true)
+		s.asleep.Store(false)
+		var armed atomic.Bool
+		armed.Store(true)
+		require.NoError(t, db.GetDB().Callback().Query().Before("gorm:query").Register("press_beside", func(tx *gorm.DB) {
+			if _, row := tx.Statement.Dest.(*database.DeviceWait); row && armed.CompareAndSwap(true, false) {
+				save(t, id, "saved-later")
+				press(t, h, id, true)
+			}
+		}))
+		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Query().Remove("press_beside")) })
+		w := serve(h.ApplyDeviceNewConfig, http.MethodPost, sendPath(id), fmt.Sprint(id), "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.False(t, armed.Load(), "control: the wait was not looked for")
+		look(h)
+		assert.Equal(t, "saved-later", s.name.Load())
+	})
+
 	// The send is checked against the record that the identity read is held to, not against a later
 	// read of it, which can name another device again.
 	t.Run("a record changed to and fro around the check sends nothing to the other device", func(t *testing.T) {

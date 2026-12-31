@@ -184,6 +184,27 @@ describe('DeviceWait', () => {
     expect(wrapper.get('[data-testid="device-wait-refused"]').text()).toBe('Could not start waiting: timeout')
   })
 
+  it('says how a start whose answer was lost came out, also where it ended before the look-up', async () => {
+    const wrapper = await card(null, { offer: true })
+    vi.mocked(startDeviceWait).mockRejectedValue(new Error('timeout'))
+    await wrapper.get('[data-testid="wait-read"]').trigger('click')
+    await flushPromises()
+    const done = ended({ reason: 'done' })
+    vi.mocked(getDeviceWait).mockResolvedValue(done)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.find('[data-testid="device-wait-refused"]').exists()).toBe(false)
+    expect(wrapper.emitted('ended')).toEqual([[done]])
+  })
+
+  it('keeps the words of a failed start where only an older wait shows', async () => {
+    const wrapper = await card(ended({ reason: 'done' }), { offer: true })
+    vi.mocked(startDeviceWait).mockRejectedValue(new Error('timeout'))
+    await wrapper.get('[data-testid="wait-read"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.get('[data-testid="device-wait-refused"]').text()).toBe('Could not start waiting: timeout')
+    expect(wrapper.emitted('ended')).toBeUndefined()
+  })
+
   it('keeps the words of a failed stop while the wait is still there', async () => {
     const wrapper = await card(open())
     vi.mocked(stopDeviceWait).mockRejectedValue(new Error('timeout'))
