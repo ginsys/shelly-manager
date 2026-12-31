@@ -124,6 +124,23 @@ func TestDatabaseOptionsWrittenEmptyNameNoVariable(t *testing.T) {
 	checkLoads(t, settingsWith(t, "database:\n  options:\n"), 1, defaultOptions(), Origin{Kind: FromDefault})
 }
 
+// A dotted key beside a null section is merged in a random order, so a variable can still lose there. The origin
+// names it only where its value arrived.
+func TestDatabaseOptionsOriginFollowsTheLoadedValue(t *testing.T) {
+	t.Setenv(optionVariable("journal_mode"), "DELETE")
+	path := settingsWith(t, "database:\n  options: null\n  options.journal_mode: WAL\n")
+	for i := range loads {
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		arrived := cfg.Database.Options["journal_mode"] == "DELETE"
+		if got := cfg.Origin("database.options"); (got.Kind == FromVariable) != arrived {
+			t.Fatalf("load %d: Origin(database.options) = %+v, options = %v", i, got, cfg.Database.Options)
+		}
+	}
+}
+
 // One variable for all options was never read. Ignored, it would drop every option of the file, sslmode included.
 func TestDatabaseOptionsInOneVariableAreRefused(t *testing.T) {
 	t.Setenv("SHELLY_DATABASE_OPTIONS", "journal_mode=MEMORY")
