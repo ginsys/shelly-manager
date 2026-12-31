@@ -274,6 +274,21 @@ func testPassSQLite(t *testing.T, target upgradeTarget, keyA, keyB *seal.Key) {
 		})
 	}
 
+	t.Run("no write after a task is ended can open it again", func(t *testing.T) {
+		cfg, _ := filled(t, target)
+		started(t, keyed(cfg, keyA, nil, ""))
+		db := openTarget(t, cfg)
+		require.NoError(t, db.Exec("CREATE TRIGGER kept AFTER UPDATE OF config ON provisioning_tasks "+
+			"WHEN OLD.status = 'failed' BEGIN UPDATE provisioning_tasks SET status = 'pending' WHERE id = NEW.id; END").Error)
+		closeTarget(t, db)
+		removed(t, cfg, keyB, keyA)
+		db = openTarget(t, cfg)
+		defer closeTarget(t, db)
+		var status string
+		require.NoError(t, db.Raw("SELECT status FROM provisioning_tasks WHERE task_id = 'made-up-waits'").Row().Scan(&status))
+		assert.Equal(t, "failed", status)
+	})
+
 	t.Run("a key row that is not written", func(t *testing.T) {
 		cfg, columns := filled(t, target)
 		started(t, keyed(cfg, keyA, nil, ""))
