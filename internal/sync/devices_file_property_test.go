@@ -211,17 +211,17 @@ func markers(at string, value any) (found []string) {
 	return found
 }
 
-// present notes every place that value has.
-func present(at string, value any, into map[string]bool) {
-	into[at] = true
+// filled notes every place of value that holds something: not null and not an empty text.
+func filled(at string, value any, into map[string]bool) {
+	into[at] = value != nil && value != ""
 	switch v := value.(type) {
 	case map[string]any:
 		for name, child := range v {
-			present(join(at, name), child, into)
+			filled(join(at, name), child, into)
 		}
 	case []any:
 		for n, child := range v {
-			present(fmt.Sprintf("%s[%d]", at, n), child, into)
+			filled(fmt.Sprintf("%s[%d]", at, n), child, into)
 		}
 	}
 }
@@ -341,7 +341,9 @@ func TestResolveDevicesFile_RoundTripProperty(t *testing.T) {
 	for n := range 700 {
 		settings := m.object(0)
 		settings["readings"] = []any{json.Number("1.0"), json.Number("1e3"), json.Number("-0"),
-			json.Number("12345678901234567890"), json.Number("2.5E-7")}
+			json.Number("12345678901234567890"), json.Number("2.5E-7"), json.Number("1e400")}
+		// Texts that look like numbers past the float range stay texts.
+		settings["texts"] = []any{"1e400", "1.0e+400", "-1.0e+400"}
 		saved := deviceText(t, settings)
 		stored, err := storedMap(mustJSON(t, settings))
 		require.NoError(t, err)
@@ -401,7 +403,7 @@ func TestResolveDevicesFile_EditProperty(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(got), &after))
 		require.NoError(t, json.Unmarshal(raw, &edited))
 		kept := map[string]bool{}
-		present("", after, kept)
+		filled("", after, kept)
 		for _, place := range markers("", edited) {
 			require.True(t, kept[place] || named(place, need), "record %d: %s is not named in %v\nfile %s", n, place, need, raw)
 		}

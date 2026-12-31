@@ -451,7 +451,7 @@ func yamlNode(decoder *json.Decoder) (*yaml.Node, error) {
 	case string:
 		node := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v}
 		// The block form of a text with a line break cannot be read back when it starts with a tab.
-		if strings.Contains(v, "\n") || olderYAMLValue.MatchString(v) {
+		if strings.Contains(v, "\n") || olderYAMLValue.MatchString(v) || beyondFloat(v) {
 			node.Style = yaml.DoubleQuotedStyle
 		}
 		return node, nil

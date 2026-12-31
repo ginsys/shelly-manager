@@ -187,6 +187,10 @@ func TestReadDevicesFile_Refused(t *testing.T) {
 		"an address with a login":  {yamlHead + "devices:\n  - address: 'u:Xk9@192.0.2.5'\n    generation: x\n", "device 1"},
 		"a login where the MAC is": {yamlHead + "devices:\n  - mac: 'u:Xk9@x'\n    generation: x\n", "device 1"},
 		"not a number":             {device + "settings: {x: .nan}\n", "line 5"},
+		"a number in base 16":      {device + "settings: {x: 0x10}\n", "line 5: write this number in digits"},
+		"a grouped number":         {device + "settings: {x: 1_000}\n", "line 5: write this number in digits"},
+		"a bare point":             {device + "settings: {x: 9007199254740993.}\n", "line 5: write this number in digits"},
+		"a plus sign":              {device + "settings: {x: +9007199254740993.0}\n", "line 5: write this number in digits"},
 		"YAML that starts with {":  {"{format: shelly-manager-devices, version: 1}", "starts with {"},
 	}
 	for name, c := range cases {
