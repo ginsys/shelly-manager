@@ -4977,6 +4977,63 @@ paths:
         '500':
           description: A stored record cannot be read; the message names the device or template
 
+  /api/v1/devices-file/check:
+    post:
+      tags: [Export]
+      summary: Say what an import of a devices file would do
+      description: Writes nothing. The answer is in the data of the standard envelope.
+      operationId: checkDevicesFile
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody: &devicesFileImport
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  description: The text of the file, JSON or YAML
+                replace_devices:
+                  type: array
+                  items:
+                    type: string
+                  description: MAC addresses, or addresses, of devices here that the file replaces
+                replace_templates:
+                  type: array
+                  items:
+                    type: string
+                  description: Names of templates here that the file replaces
+      responses: &devicesFileImportAnswers
+        '200':
+          description: >-
+            new_devices, new_templates, different, same_devices, same_templates, followers and
+            need_password
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: A body that is not this object, or a file with a mistake; the message names the place
+        '401':
+          description: Admin authorization required
+
+  /api/v1/devices-file/import:
+    post:
+      tags: [Export]
+      summary: Import a devices file
+      description: Writes all of the file or nothing, and sends nothing to a device.
+      operationId: importDevicesFile
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody: *devicesFileImport
+      responses: *devicesFileImportAnswers
+
   /api/v1/export/history:
     get:
       tags: [Export]

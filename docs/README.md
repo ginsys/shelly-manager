@@ -44,7 +44,7 @@ docs/
 | Document | Description |
 |----------|-------------|
 | [export-import-system.md](guides/export-import-system.md) | Complete guide to export/import functionality |
-| [devices-file.md](guides/devices-file.md) | All devices and templates in one JSON or YAML file: how to download it, what it holds and how passwords are written |
+| [devices-file.md](guides/devices-file.md) | All devices and templates in one JSON or YAML file: how to download and import it, what it holds and how passwords are written |
 | [ui-guide.md](guides/ui-guide.md) | Web UI navigation and features guide |
 | [router.md](guides/router.md) | Reading the address reservations of an OPNsense router: the rights the key needs, the settings, the Test button, which reservation each device shows |
 | [provisioner-status.md](guides/provisioner-status.md) | What `shelly-provisioner status` reports for the Wi-Fi device, and how a device that cannot scan fails discovery |
