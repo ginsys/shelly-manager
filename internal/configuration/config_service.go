@@ -718,10 +718,11 @@ func (s *ConfigurationService) recomputeDesiredConfigOnce(deviceID uint) error {
 	for _, tmpl := range templates {
 		var tmplConfig DeviceConfiguration
 		if parseErr := json.Unmarshal(tmpl.Config, &tmplConfig); parseErr != nil {
+			// Without the error text, which can quote a value of the template.
 			s.logger.WithFields(map[string]any{
-				"template_id": tmpl.ID,
-				"error":       parseErr.Error(),
-				"component":   "config_service",
+				"template_id":   tmpl.ID,
+				"template_name": tmpl.Name,
+				"component":     "config_service",
 			}).Warn("Failed to parse template config")
 			continue
 		}
