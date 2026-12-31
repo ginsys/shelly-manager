@@ -14,6 +14,27 @@ To put data back, restore a database backup. `POST /api/v1/import/restore-previe
 present and can be opened, with PostgreSQL or MySQL also what it holds and how its devices differ
 from those there now.
 
+### A backup without passwords
+
+A backup made with **Include passwords** off (`"include_passwords": false`) holds no password, key or
+token. Restore it only with this version or a newer one. A restore keeps what is saved where you
+restore it:
+
+- the passwords of a device with the same MAC address, or, for a device without one, the same
+  address;
+- the passwords of a template or notification channel of the same name;
+- only where the server, user name and network beside a password read as saved, with the port and the
+  certificate settings of a server, so that no password goes to another server than the one it was
+  saved for.
+
+What stays without a password is named before you say yes, and again in the answer (`need_password`),
+for example `Device kitchen (AA0000000001): login password`. Nothing is sent with a missing password:
+type it again first. The history of changes stays without passwords.
+
+With SQLite the passwords are read when the restore is staged, so one that you change before the next
+start is overwritten. With PostgreSQL or MySQL they are read while the server takes no other requests,
+after the copy of what is there. That copy holds the passwords, and so does the `.pre-restore` copy.
+
 ### Uploading a backup file
 
 **Upload a backup file** on the Backups page, or `POST /api/v1/import/backup-file` (admin key,
@@ -118,6 +139,9 @@ It loads the configuration file and uses only the database and log settings, so 
 missing key file does not stop it. It runs
 the checks of the staged restore, keeps the present file as `.pre-restore`, and does not open or
 upgrade the restored database, so it also replaces a damaged file or one from a newer version.
+For a backup without passwords it takes them from the present file, and names what needs one. Where
+that file cannot be read, such a backup is refused, because its passwords would be lost: move the
+file away to restore without them.
 It exits non-zero and leaves the database as it was when a server or command has the database
 open, when the backup fails a check, and for PostgreSQL and MySQL. It also refuses a backup with
 a non-empty `-wal` or `-journal` beside it, because it reads one file only: to go back to such a

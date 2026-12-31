@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -208,17 +209,30 @@ func (ih *ImportHandlers) PreviewRestore(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	valid := res.Valid
-	if without, err := restore.FileHoldsNoPasswords(path); err == nil && without {
-		valid, problems = false, append(problems, restore.ErrNoPasswords.Reason)
+	// A file without passwords is also opened as a restore opens it, to name what will need one.
+	need := []string{}
+	if without, err := restore.FileHoldsNoPasswords(path); err == nil && without && valid && ih.restoreLive != "" {
+		var refused *restore.CheckError
+		err = restore.Stage(r.Context(), ih.restoreLive, path, rec.ExportID, true, ih.keepSaved(&need))
+		switch {
+		case errors.As(err, &refused):
+			valid, problems = false, append(problems, refused.Reason)
+		case err != nil:
+			ih.logger.Error("Restore preview: check failed", "export_id", rec.ExportID, "error", err)
+			rw.WriteInternalError(w, r, err)
+			return
+		}
+		warnings = []string{}
 	}
 	rw.WriteSuccess(w, r, map[string]interface{}{
-		"backup_id":    rec.ExportID,
-		"name":         rec.Name,
-		"valid":        valid,
-		"file_size":    size,
-		"record_count": rec.RecordCount,
-		"created_at":   rec.CreatedAt,
-		"errors":       problems,
-		"warnings":     warnings,
+		"backup_id":     rec.ExportID,
+		"name":          rec.Name,
+		"valid":         valid,
+		"file_size":     size,
+		"record_count":  rec.RecordCount,
+		"created_at":    rec.CreatedAt,
+		"errors":        problems,
+		"warnings":      warnings,
+		"need_password": need,
 	})
 }

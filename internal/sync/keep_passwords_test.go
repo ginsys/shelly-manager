@@ -1,0 +1,245 @@
+package sync
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
+	"github.com/ginsys/shelly-manager/internal/notification"
+)
+
+// madeUp is one made-up installation, as the rows that hold its passwords.
+type madeUp struct {
+	devices   []database.Device
+	typed     map[string]string // MAC to the device's stored configuration
+	templates []configuration.ConfigTemplate
+	channels  []notification.NotificationChannel
+}
+
+func installation() *madeUp {
+	broker := `{"mqtt":{"server":"broker.test:1883","user":"shelly","pass":"mqtt-word"},` +
+		`"wifi":{"ssid":"home","password":"wifi-word"}}`
+	return &madeUp{
+		devices: []database.Device{
+			{MAC: "AA0000000001", IP: "192.0.2.1", Name: "kitchen",
+				Settings: `{"auth_user":"admin","auth_pass":"login-word"}`, DesiredConfig: broker},
+			{IP: "192.0.2.2", Name: "hall", Settings: `{"auth_pass":"hall-word"}`},
+		},
+		typed: map[string]string{"AA0000000001": broker},
+		templates: []configuration.ConfigTemplate{{Name: "base", Scope: "global",
+			Config: json.RawMessage(`{"mqtt":{"server":"broker.test:1883","pass":"template-word"}}`)}},
+		channels: []notification.NotificationChannel{{Name: "ops", Type: "webhook",
+			Config: json.RawMessage(`{"url":"https://hooks.test/aaa","headers":{"X-Token":"token-word"},"secret":"sign-word"}`)}},
+	}
+}
+
+func (m *madeUp) seed(t *testing.T) *gorm.DB {
+	t.Helper()
+	db := openImportManager(t, provider.DatabaseConfig{Provider: "sqlite",
+		DSN: filepath.Join(t.TempDir(), "shelly.db")}).GetDB()
+	for n := range m.devices {
+		device := m.devices[n]
+		device.LastSeen = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		require.NoError(t, db.Create(&device).Error)
+		if typed, ok := m.typed[device.MAC]; ok {
+			require.NoError(t, db.Create(&configuration.DeviceConfig{DeviceID: device.ID, Config: json.RawMessage(typed)}).Error)
+		}
+	}
+	for n := range m.templates {
+		row := m.templates[n]
+		require.NoError(t, db.Create(&row).Error)
+	}
+	for n := range m.channels {
+		row := m.channels[n]
+		require.NoError(t, db.Create(&row).Error)
+	}
+	require.NoError(t, db.Create(&configuration.ConfigHistory{DeviceID: 1, Action: "apply",
+		NewConfig: json.RawMessage(`{"mqtt":{"pass":"history-word"}}`)}).Error)
+	return db
+}
+
+// fileWithoutPasswords is what a backup without passwords of m holds.
+func (m *madeUp) fileWithoutPasswords(t *testing.T) *gorm.DB {
+	t.Helper()
+	db := m.seed(t)
+	require.NoError(t, database.RemovePasswords(context.Background(), db))
+	return db
+}
+
+// texts are the columns that hold the passwords, by the row they stand in.
+func texts(t *testing.T, db *gorm.DB) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for what, query := range map[string]string{
+		"login":   "SELECT name, settings FROM devices",
+		"desired": "SELECT name, desired_config FROM devices",
+		"typed":   "SELECT d.name, c.config FROM device_configs c JOIN devices d ON d.id = c.device_id",
+		"tpl":     "SELECT name, config FROM config_templates",
+		"channel": "SELECT name, config FROM notification_channels",
+		"history": "SELECT device_id, new_config FROM config_histories",
+	} {
+		rows, err := db.Raw(query).Rows()
+		require.NoError(t, err)
+		for rows.Next() {
+			var name string
+			var text *string
+			require.NoError(t, rows.Scan(&name, &text))
+			if text != nil {
+				out[what+" "+name] = *text
+			}
+		}
+		require.NoError(t, rows.Close())
+	}
+	return out
+}
+
+func markOf(t *testing.T, db *gorm.DB) int64 {
+	t.Helper()
+	var mark int64
+	require.NoError(t, db.Raw("PRAGMA application_id").Scan(&mark).Error)
+	return mark
+}
+
+func TestKeepPasswords_TheSameRowsKeepTheirs(t *testing.T) {
+	live := installation().seed(t)
+	file := installation().fileWithoutPasswords(t)
+	require.EqualValues(t, restore.NoPasswordsMark, markOf(t, file))
+
+	need, err := KeepPasswords(context.Background(), live, file)
+
+	require.NoError(t, err)
+	assert.Empty(t, need)
+	want, got := texts(t, live), texts(t, file)
+	assert.NotContains(t, got["history 1"], "history-word", "a history row stays without")
+	delete(want, "history 1")
+	delete(got, "history 1")
+	assert.Equal(t, want, got)
+	assert.Zero(t, markOf(t, file), "the file is no longer one without passwords")
+}
+
+func TestKeepPasswords_NamesWhatIsNotSavedHere(t *testing.T) {
+	live := installation().seed(t)
+	then := installation()
+	// The address of the kitchen device was another one, which is no reason to lose its login.
+	then.devices[0].IP = "192.0.2.99"
+	// The server and the Wi-Fi name in the file are not the ones saved here.
+	other := `{"mqtt":{"server":"old.test:1883","user":"shelly","pass":"x"},"wifi":{"ssid":"old","password":"x"}}`
+	then.devices[0].DesiredConfig, then.typed["AA0000000001"] = other, other
+	then.templates[0].Config = json.RawMessage(`{"mqtt":{"server":"old.test:1883","pass":"x"}}`)
+	then.devices = append(then.devices, database.Device{MAC: "AA0000000009", IP: "192.0.2.9", Name: "attic",
+		Settings: `{"auth_pass":"x"}`})
+	then.templates = append(then.templates, configuration.ConfigTemplate{Name: "spare", Scope: "global",
+		Config: json.RawMessage(`{"mqtt":{"server":"broker.test:1883","pass":"x"}}`)})
+	then.channels = append(then.channels, notification.NotificationChannel{Name: "chat", Type: "slack",
+		Config: json.RawMessage(`{"webhook_url":"https://hooks.test/bbb"}`)})
+	file := then.fileWithoutPasswords(t)
+
+	need, err := KeepPasswords(context.Background(), live, file)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"Device kitchen (AA0000000001): mqtt.pass, wifi.password",
+		"Device attic (AA0000000009): login password",
+		"Template base: mqtt.pass",
+		"Template spare: mqtt.pass",
+		"Channel chat: webhook_url",
+	}, need)
+	got := texts(t, file)
+	assert.Contains(t, got["login kitchen"], "login-word")
+	assert.Contains(t, got["login hall"], "hall-word", "a device without a MAC is found by its address")
+	assert.NotContains(t, got["desired kitchen"]+got["typed kitchen"]+got["tpl base"], "-word",
+		"a password went to another server or network")
+	assert.Contains(t, got["desired kitchen"], `"old.test:1883"`)
+	assert.Contains(t, got["desired kitchen"], `"enc:lost"`)
+}
+
+func TestKeepPasswords_WithNothingSavedHere(t *testing.T) {
+	file := installation().fileWithoutPasswords(t)
+
+	need, err := KeepPasswords(context.Background(), nil, file)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"Device kitchen (AA0000000001): login password, mqtt.pass, wifi.password",
+		"Device hall (192.0.2.2): login password",
+		"Template base: mqtt.pass",
+		"Channel ops: headers, secret, url",
+	}, need)
+	assert.Zero(t, markOf(t, file))
+}
+
+// The same file restored twice: a mark that is saved here is no password. Its place is named again,
+// and what the first restore kept stays.
+func TestKeepPasswords_AMarkSavedHereIsNoPassword(t *testing.T) {
+	saved := installation()
+	saved.devices[0].DesiredConfig = `{"mqtt":{"server":"broker.test:1883","user":"shelly","pass":"enc:lost"},` +
+		`"wifi":{"ssid":"home","password":"wifi-word"}}`
+	saved.devices[1].Settings = `{"auth_pass":"enc:lost"}`
+	live := saved.seed(t)
+	first := installation().fileWithoutPasswords(t)
+	need, err := KeepPasswords(context.Background(), live, first)
+	require.NoError(t, err)
+	require.Equal(t, []string{
+		"Device kitchen (AA0000000001): mqtt.pass",
+		"Device hall (192.0.2.2): login password",
+	}, need)
+	require.Contains(t, texts(t, first)["desired kitchen"], "wifi-word")
+	second := installation().fileWithoutPasswords(t)
+
+	repeated, err := KeepPasswords(context.Background(), first, second)
+
+	require.NoError(t, err)
+	assert.Equal(t, need, repeated)
+	assert.Equal(t, texts(t, first), texts(t, second))
+}
+
+// A present database that cannot be read is no database without passwords. The reason names no path.
+func TestKeepPasswordsFromFile_RefusesADatabaseThatCannotBeRead(t *testing.T) {
+	dir := t.TempDir()
+	then := installation().fileWithoutPasswords(t)
+	unpacked := filepath.Join(dir, "unpacked.db")
+	require.NoError(t, then.Exec("VACUUM INTO '"+unpacked+"'").Error)
+	// One that is no database, and one that opens and has a table that cannot be read.
+	garbage := filepath.Join(dir, "garbage.db")
+	require.NoError(t, os.WriteFile(garbage, []byte("SQLite format 3\x00 and then no database"), 0o600))
+	broken := filepath.Join(dir, "broken.db")
+	require.NoError(t, then.Exec("VACUUM INTO '"+broken+"'").Error)
+	odd := openImportManager(t, provider.DatabaseConfig{Provider: "sqlite", DSN: broken}).GetDB()
+	require.NoError(t, odd.Exec("DROP TABLE config_templates").Error)
+	require.NoError(t, odd.Exec("CREATE TABLE config_templates (name text)").Error)
+
+	for _, live := range []string{garbage, broken} {
+		_, err := KeepPasswordsFromFile(context.Background(), live, unpacked)
+
+		var refused *restore.CheckError
+		require.ErrorAs(t, err, &refused, live)
+		assert.ErrorIs(t, err, ErrSavedUnreadable, live)
+		assert.Contains(t, refused.Reason, "cannot be read, so its passwords cannot be kept")
+		assert.NotContains(t, refused.Reason, dir)
+	}
+}
+
+// A file with passwords is taken as it is, also where one of them was lost before it was made.
+func TestKeepPasswords_LeavesAFileWithPasswords(t *testing.T) {
+	then := installation()
+	then.devices[1].Settings = `{"auth_pass":"enc:lost"}`
+	file := then.seed(t)
+	want := texts(t, file)
+
+	need, err := KeepPasswords(context.Background(), installation().seed(t), file)
+
+	require.NoError(t, err)
+	assert.Empty(t, need)
+	assert.Equal(t, want, texts(t, file))
+}

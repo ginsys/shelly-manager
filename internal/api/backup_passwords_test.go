@@ -10,9 +10,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	stdsync "sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,10 +24,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/notification"
 )
 
 const backupWord = "made-up-password-1219"
@@ -263,52 +268,172 @@ func markedFile(t *testing.T, path string, names ...string) {
 	require.NoError(t, err)
 }
 
-// Until a restore keeps the saved passwords, it takes no file without them: not to check it, not to
-// stage it and not to put it back.
-func TestRestoreRefusesABackupWithoutPasswords_AtTheNextStart(t *testing.T) {
-	rg := newStageRig(t)
-	path := filepath.Join(rg.dir, goodBackupName)
-	markedFile(t, path, "backup-1")
-	rg.record(t, "bare", "backup", path, true)
+// backUpWithout makes a backup without passwords, and returns its id.
+func (rig *putBackRig) backUpWithout(t *testing.T, name string) string {
+	t.Helper()
+	rr := rig.call(t, http.MethodPost, "/api/v1/export/backup",
+		map[string]any{"name": name, "format": "sqlite", "include_passwords": false})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	id, _ := answerData(t, rr.Body.Bytes())["export_id"].(string)
+	return id
+}
 
-	for _, body := range []string{`{"backup_id":"bare","dry_run":true}`, `{"backup_id":"bare"}`} {
-		rr := rg.do(t, http.MethodPost, restorePath, body)
-		require.Equal(t, http.StatusUnprocessableEntity, rr.Code, rr.Body.String())
-		assert.Equal(t, restore.ErrNoPasswords.Reason, errorMessage(t, rr))
+func (rig *putBackRig) changeSettings(t *testing.T, device, settings string) {
+	t.Helper()
+	require.NoError(t, rig.manager.GetDB().Model(&database.Device{}).Where("name = ?", device).
+		UpdateColumn("settings", settings).Error)
+}
+
+// elsewhere are made-up passwords outside a device's row: a template, a channel and the stored
+// configuration of the cellar.
+func (rig *putBackRig) elsewhere(t *testing.T) {
+	t.Helper()
+	db := rig.manager.GetDB()
+	var cellar database.Device
+	require.NoError(t, db.Where("name = ?", "cellar").First(&cellar).Error)
+	require.NoError(t, db.Create(&configuration.DeviceConfig{DeviceID: cellar.ID,
+		Config: json.RawMessage(`{"mqtt":{"server":"broker.test:1883","pass":"made-up-typed-1219"}}`)}).Error)
+	require.NoError(t, db.Create(&configuration.ConfigTemplate{Name: "base", Scope: "global",
+		Config: json.RawMessage(`{"mqtt":{"server":"broker.test:1883","pass":"made-up-template-1219"}}`)}).Error)
+	require.NoError(t, db.Create(&notification.NotificationChannel{Name: "ops", Type: "webhook",
+		Config: json.RawMessage(`{"url":"https://hooks.test/made-up-channel-1219"}`)}).Error)
+}
+
+// A preview, a dry run and the restore itself name what will need a password, and a restore at the
+// next start keeps the ones saved when it was staged.
+func TestRestoreBackupWithoutPasswords_AtTheNextStart(t *testing.T) {
+	cfg := sqliteExportConfig(t)
+	rig := newPutBackRig(t, cfg, false)
+	rig.handler.ImportHandlers.SetRestoreDatabase(cfg)
+	addWithPassword(t, rig.manager)
+	id := rig.backUpWithout(t, "Bare")
+	addKitchen(t, rig.manager)
+	rig.changeSettings(t, "kitchen", `{"gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":"made-up-kitchen-1219"}`)
+	addedLater := rig.backUpWithout(t, "Later")
+	rig.changeSettings(t, "cellar", `{"auth_pass":"made-up-new-password-1219"}`)
+	require.NoError(t, rig.manager.GetDB().Where("name = ?", "kitchen").Delete(&database.Device{}).Error)
+	// The staged route reads no backup outside the backup directory.
+	rig.handler.ImportHandlers.SetExportBaseDir(filepath.Dir(rig.backups(t)[0].FilePath))
+
+	need := []any{"Device kitchen (AA0000000001): login password"}
+	for _, call := range []struct {
+		path string
+		body map[string]any
+		code int
+	}{
+		{"/api/v1/import/restore-preview", map[string]any{"backup_id": addedLater}, http.StatusOK},
+		{restorePath, map[string]any{"backup_id": addedLater, "dry_run": true}, http.StatusOK},
+		{restorePath, map[string]any{"backup_id": addedLater}, http.StatusAccepted},
+	} {
+		rr := rig.call(t, http.MethodPost, call.path, call.body)
+		require.Equal(t, call.code, rr.Code, "%s: %s", call.path, rr.Body.String())
+		assert.Equal(t, need, answerData(t, rr.Body.Bytes())["need_password"], call.path)
 	}
-	pending, err := restore.Pending(rg.live)
-	require.NoError(t, err)
-	assert.Nil(t, pending)
+	none := rig.call(t, http.MethodPost, restorePath, map[string]any{"backup_id": id})
+	require.Equal(t, http.StatusAccepted, none.Code, none.Body.String())
+	assert.Equal(t, []any{}, answerData(t, none.Body.Bytes())["need_password"])
 
-	preview := rg.do(t, http.MethodPost, "/api/v1/import/restore-preview", `{"backup_id":"bare"}`)
-	require.Equal(t, http.StatusOK, preview.Code, preview.Body.String())
-	answer := answerData(t, preview.Body.Bytes())
-	assert.Equal(t, false, answer["valid"])
-	assert.Equal(t, []any{restore.ErrNoPasswords.Reason}, answer["errors"])
+	// A present database that cannot be read: the check and the restore say so, and name no path.
+	damaged := filepath.Join(t.TempDir(), "damaged.db")
+	require.NoError(t, os.WriteFile(damaged, []byte("SQLite format 3\x00 and then no database"), 0o600))
+	rig.handler.ImportHandlers.SetRestoreDatabase(provider.DatabaseConfig{Provider: "sqlite", DSN: damaged})
+	refused := rig.call(t, http.MethodPost, restorePath, map[string]any{"backup_id": id})
+	assert.Equal(t, http.StatusUnprocessableEntity, refused.Code, refused.Body.String())
+	checked := rig.call(t, http.MethodPost, "/api/v1/import/restore-preview", map[string]any{"backup_id": id})
+	assert.Equal(t, false, answerData(t, checked.Body.Bytes())["valid"], checked.Body.String())
+	for _, answer := range []string{refused.Body.String(), checked.Body.String()} {
+		assert.Contains(t, answer, "its passwords cannot be kept")
+		assert.NotContains(t, answer, filepath.Dir(damaged))
+	}
+	rig.handler.ImportHandlers.SetRestoreDatabase(cfg)
+
+	require.NoError(t, rig.manager.Close())
+	restarted, err := database.NewManagerWithLogger(cfg, rig.handler.logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = restarted.Close() })
+	devices, err := restarted.GetDevices()
+	require.NoError(t, err)
+	require.Len(t, devices, 1)
+	assert.Equal(t, `{"auth_pass":"made-up-new-password-1219"}`, devices[0].Settings)
 }
 
 func checkPutBackWithoutPasswords(t *testing.T, cfg provider.DatabaseConfig, hideFile bool) {
 	rig := newPutBackRig(t, cfg, hideFile)
+	addWithPassword(t, rig.manager)
 	addKitchen(t, rig.manager)
-	made := rig.call(t, http.MethodPost, "/api/v1/export/backup",
-		map[string]any{"name": "Bare", "format": "sqlite", "include_passwords": false})
-	require.Equal(t, http.StatusOK, made.Code, made.Body.String())
-	id, _ := answerData(t, made.Body.Bytes())["export_id"].(string)
-	rig.changeDevices(t)
+	rig.changeSettings(t, "kitchen", `{"gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":"made-up-kitchen-1219"}`)
+	rig.elsewhere(t)
+	id := rig.backUpWithout(t, "Bare")
+	// A password of the kitchen that is no longer here: only its row goes.
+	require.NoError(t, rig.manager.GetDB().Where("name = ?", "kitchen").Delete(&database.Device{}).Error)
 
+	// The template sends to another server now: the password saved for that one stays out of the file.
+	require.NoError(t, rig.manager.GetDB().Model(&configuration.ConfigTemplate{}).Where("name = ?", "base").
+		UpdateColumn("config", `{"mqtt":{"server":"other.test:1883","pass":"made-up-other-1219"}}`).Error)
+
+	need := []any{"Device kitchen (AA0000000001): login password", "Template base: mqtt.pass"}
 	preview := rig.call(t, http.MethodPost, "/api/v1/import/restore-preview", map[string]any{"backup_id": id})
 	require.Equal(t, http.StatusOK, preview.Code, preview.Body.String())
-	answer := answerData(t, preview.Body.Bytes())
-	assert.Equal(t, false, answer["valid"])
-	assert.Equal(t, []any{restore.ErrNoPasswords.Reason}, answer["errors"])
+	assert.Equal(t, true, answerData(t, preview.Body.Bytes())["valid"], preview.Body.String())
+	assert.Equal(t, need, answerData(t, preview.Body.Bytes())["need_password"])
+	dry := rig.call(t, http.MethodPost, restorePath, map[string]any{"backup_id": id, "dry_run": true})
+	require.Equal(t, http.StatusOK, dry.Code, dry.Body.String())
+	assert.Equal(t, need, answerData(t, dry.Body.Bytes())["need_password"])
 
+	// Changed after the preview: the restore keeps the password that is saved when it runs.
+	rig.changeSettings(t, "cellar", `{"auth_pass":"made-up-new-password-1219"}`)
 	rr := rig.putBack(t, id)
-	require.Equal(t, http.StatusUnprocessableEntity, rr.Code, rr.Body.String())
-	assert.Equal(t, restore.ErrNoPasswords.Reason, errorMessage(t, rr))
-	assert.Equal(t, []string{"hall"}, rig.names(t))
-	assert.Len(t, rig.backups(t), 1, "no copy of what is there was made for a refused restore")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	answer := answerData(t, rr.Body.Bytes())
+	assert.Equal(t, need, answer["need_password"])
+	settings := map[string]string{}
+	devices, err := rig.manager.GetDevices()
+	require.NoError(t, err)
+	for _, device := range devices {
+		settings[device.Name] = device.Settings
+	}
+	assert.Equal(t, map[string]string{
+		"cellar":  `{"auth_pass":"made-up-new-password-1219"}`,
+		"kitchen": `{"gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":"enc:lost"}`,
+	}, settings)
+	for column, want := range map[string]string{
+		"device_configs":        "made-up-typed-1219",
+		"config_templates":      `{"mqtt":{"pass":"enc:lost","server":"broker.test:1883"}}`,
+		"notification_channels": "made-up-channel-1219",
+	} {
+		var saved string
+		require.NoError(t, rig.manager.GetDB().Table(column).Select("config").Row().Scan(&saved))
+		assert.Contains(t, saved, want, column)
+		assert.NotContains(t, saved, "made-up-other-1219", column)
+	}
+	// Nothing is sent to the kitchen device: the request is refused in plain words.
+	var kitchen database.Device
+	require.NoError(t, rig.manager.GetDB().Where("name = ?", "kitchen").First(&kitchen).Error)
+	// A made-up device answers at its address, and counts the logins it gets.
+	var logins atomic.Int32
+	device := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			logins.Add(1)
+		}
+		_, _ = w.Write([]byte(`{"type":"SHSW-1","mac":"AA0000000001","auth":true,"fw":"1.14.0"}`))
+	}))
+	t.Cleanup(device.Close)
+	require.NoError(t, rig.manager.GetDB().Model(&database.Device{}).Where("id = ?", kitchen.ID).
+		UpdateColumn("ip", strings.TrimPrefix(device.URL, "http://")).Error)
+	sent := deviceRequest(rig.handler.ControlDevice, http.MethodPost, kitchen.ID, `{"action":"on"}`)
+	assert.Equal(t, http.StatusUnprocessableEntity, sent.Code, sent.Body.String())
+	assert.Contains(t, sent.Body.String(), "login password: This password is not saved here. Type it again.")
+	assert.Zero(t, logins.Load())
+
+	// The copy that was made of what was there holds its passwords.
+	kept, _ := answer["kept_as"].(string)
+	var copied database.ExportHistory
+	require.NoError(t, rig.manager.GetDB().Where("name = ?", kept).First(&copied).Error)
+	file := unpacked(t, rig.download(t, copied.ExportID))
+	assert.False(t, restore.HoldsNoPasswords(file), "the copy of what was there is without passwords")
+	assert.True(t, bytes.Contains(file, []byte("made-up-new-password-1219")), "the copy lacks the password")
 }
 
-func TestRestoreRefusesABackupWithoutPasswords_AtOnce(t *testing.T) {
+func TestRestoreBackupWithoutPasswords_AtOnce(t *testing.T) {
 	checkPutBackWithoutPasswords(t, sqliteExportConfig(t), true)
 }

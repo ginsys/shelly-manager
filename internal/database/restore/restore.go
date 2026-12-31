@@ -119,8 +119,8 @@ func LivePath(dsn string) (string, bool) {
 // a copy in the restore directory; a failure removes the copy and leaves the live file and any
 // pending restore as they were. The copy is capped by the free space, after reserving what the apply
 // will need for the copy of the live file. A staged file that exists stays until the new one is
-// checked, so its bytes count as used.
-func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool) error {
+// checked, so its bytes count as used. Each keep may write to the checked copy, also on a dry run.
+func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool, keep ...Keep) error {
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -171,8 +171,10 @@ func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool) 
 	if err = checkFile(ctx, tmp); err != nil {
 		return err
 	}
-	if err = CheckHoldsPasswords(ctx, tmp); err != nil {
-		return err
+	for _, k := range keep {
+		if err = k(ctx, tmp); err != nil {
+			return err
+		}
 	}
 	if dryRun {
 		return nil
@@ -327,8 +329,9 @@ func ApplyPending(live string, logger *logging.Logger) bool {
 
 // Now stages the backup and applies it at once, or reports that the live file already holds it. Call
 // it only while the lock from Lock is held exclusively.
-func Now(ctx context.Context, live, backupPath, backupID string, logger *logging.Logger) (already bool, err error) {
-	if err = Stage(ctx, live, backupPath, backupID, false); err != nil {
+func Now(ctx context.Context, live, backupPath, backupID string, logger *logging.Logger,
+	keep ...Keep) (already bool, err error) {
+	if err = Stage(ctx, live, backupPath, backupID, false, keep...); err != nil {
 		return false, err
 	}
 	if already, err = dropIfInPlace(live); already || err != nil {

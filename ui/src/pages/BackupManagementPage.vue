@@ -9,6 +9,7 @@
       v-model:createDesc="createDesc"
       v-model:createCompression="createCompression"
       v-model:createOutputDir="createOutputDir"
+      v-model:createPasswords="createPasswords"
       :submitting="createSubmitting"
       :error="createError2"
       :providerName="providerName"
@@ -64,6 +65,7 @@
       :replaces-pending="!!restoreStatus?.pending"
       :live="!!restoreStatus?.live"
       :kept-as="restoreKeptAs"
+      :restored-need-password="restoreNeed"
       @close="closeRestoreModal"
       @preview-restore="handlePreviewRestore"
       @stage-restore="handleStageRestore"
@@ -136,6 +138,7 @@ const deleteConfirm = ref<BackupItem | null>(null)
   const createDesc = ref('')
   const createCompression = ref<'none' | 'gzip' | 'zip'>('gzip')
   const createOutputDir = ref('./data/backups')
+  const createPasswords = ref(true)
   const createSubmitting = ref(false)
   const createError2 = ref('')
   const providerName = ref('')
@@ -149,6 +152,7 @@ const restoreError = ref('')
 const restoreStaging = ref(false)
 const restoreStaged = ref(false)
 const restoreKeptAs = ref('')
+const restoreNeed = ref<string[]>([]) // what the answer of the restore names
 const restoreCancelling = ref(false)
 // What the server reports; null until it answers. Only a 501 turns staging off.
 const restoreStatus = ref<RestoreStatusData | null>(null)
@@ -214,6 +218,7 @@ async function createBackupPanel() {
       name: createName.value,
       description: createDesc.value,
       format: 'sqlite',
+      include_passwords: createPasswords.value,
       config: {
         output_path: createOutputDir.value,
         compression: createCompression.value !== 'none',
@@ -338,8 +343,11 @@ async function handleStageRestore() {
   restoreError.value = ''
 
   try {
-    await stageRestore(restoreBackup.value.backup_id)
-    if (mine === restoreCheckId) restoreStaged.value = true
+    const need = await stageRestore(restoreBackup.value.backup_id)
+    if (mine === restoreCheckId) {
+      restoreNeed.value = need
+      restoreStaged.value = true
+    }
     await loadRestoreStatus()
   } catch (err: any) {
     if (err.status === 501) {
@@ -366,9 +374,10 @@ async function handlePutBack(backupId: string) {
   restoreError.value = ''
 
   try {
-    const keptAs = await putBack(backupId)
+    const { keptAs, needPassword } = await putBack(backupId)
     if (mine === restoreCheckId) {
       restoreKeptAs.value = keptAs
+      restoreNeed.value = needPassword
       restoreStaged.value = true
     }
   } catch (err: any) {

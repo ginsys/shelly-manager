@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 )
@@ -17,8 +16,9 @@ import (
 // start takes it away: a live database holds passwords again as soon as somebody types one.
 const NoPasswordsMark = 0x53484e50
 
-// ErrNoPasswords is the refusal of a backup that holds no passwords.
-var ErrNoPasswords = &CheckError{Reason: "This backup holds no passwords, and this version cannot restore it yet. Nothing was changed."}
+// Keep changes the checked, unpacked copy of a backup before it is staged. It is how a restore gives a
+// backup without passwords the ones saved now: this package cannot read them.
+type Keep func(ctx context.Context, unpacked string) error
 
 const (
 	// headerSize reaches past the application id, which stands at byte 68 of a SQLite file.
@@ -75,16 +75,4 @@ func FileHoldsNoPasswords(path string) (bool, error) {
 		return false, err
 	}
 	return HoldsNoPasswords(start[:n]), nil
-}
-
-// CheckHoldsPasswords refuses the backup file at path where it holds no passwords.
-func CheckHoldsPasswords(_ context.Context, path string) error {
-	without, err := FileHoldsNoPasswords(path)
-	if err != nil {
-		return fmt.Errorf("read the start of the backup: %w", err)
-	}
-	if without {
-		return ErrNoPasswords
-	}
-	return nil
 }

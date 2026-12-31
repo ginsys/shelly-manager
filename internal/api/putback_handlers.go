@@ -136,9 +136,6 @@ func (ih *ImportHandlers) openStored(ctx context.Context, rec *database.ExportHi
 	switch {
 	case errors.Is(err, database.ErrNewerDatabase):
 		return nil, 0, refused(http.StatusUnprocessableEntity, "This file is from a newer version of Shelly Manager.")
-	case errors.Is(err, restore.ErrNoPasswords):
-		// The sentence already ends as refused would end it.
-		return nil, 0, &refusal{status: http.StatusUnprocessableEntity, reason: restore.ErrNoPasswords.Reason}
 	case errors.As(err, &damaged):
 		ih.logger.Warn("Restore: backup refused", "export_id", rec.ExportID, "reason", damaged.Reason)
 		return nil, 0, refused(http.StatusUnprocessableEntity, "This file is damaged or is no backup.")
@@ -210,12 +207,18 @@ func (ih *ImportHandlers) previewLive(w http.ResponseWriter, r *http.Request, ba
 		return
 	}
 	defer func() { _ = file.Close() }()
+	need, err := sync.KeepPasswords(r.Context(), ih.live.db, file.GetDB())
+	if err != nil {
+		ih.writePutBackError(w, r, err)
+		return
+	}
 	content, err := database.CompareBackup(r.Context(), ih.live.db, file.GetDB())
 	if err != nil {
 		ih.writePutBackError(w, r, err)
 		return
 	}
 	answer["valid"], answer["file_size"], answer["content"] = true, size, content
+	answer["need_password"] = append([]string{}, need...)
 	apiresp.NewResponseWriter(ih.logger).WriteSuccess(w, r, answer)
 }
 
@@ -263,18 +266,25 @@ func (ih *ImportHandlers) putBackNow(w http.ResponseWriter, r *http.Request, bac
 	}
 	defer func() { _ = file.Close() }()
 	if dryRun {
-		apiresp.NewResponseWriter(ih.logger).WriteSuccess(w, r, map[string]any{"backup_id": rec.ExportID, "dry_run": true, "valid": true})
+		need, kept := sync.KeepPasswords(ctx, ih.live.db, file.GetDB())
+		if kept != nil {
+			ih.writePutBackError(w, r, kept)
+			return
+		}
+		apiresp.NewResponseWriter(ih.logger).WriteSuccess(w, r, map[string]any{"backup_id": rec.ExportID, "dry_run": true,
+			"valid": true, "need_password": append([]string{}, need...)})
 		return
 	}
 
-	keptAs, err := ih.replace(ctx, r, rec, file.GetDB())
+	keptAs, need, err := ih.replace(ctx, r, rec, file.GetDB())
 	result = howItEnded(rec, keptAs, err)
 	if err != nil {
 		ih.writePutBackError(w, r, err)
 		return
 	}
 	ih.logger.Info("Restore: backup put back", "export_id", rec.ExportID, "kept_as", keptAs)
-	apiresp.NewResponseWriter(ih.logger).WriteSuccess(w, r, map[string]any{"backup_id": rec.ExportID, "applies": "now", "kept_as": keptAs})
+	apiresp.NewResponseWriter(ih.logger).WriteSuccess(w, r, map[string]any{"backup_id": rec.ExportID, "applies": "now",
+		"kept_as": keptAs, "need_password": append([]string{}, need...)})
 }
 
 const (
@@ -299,43 +309,44 @@ func howItEnded(rec *database.ExportHistory, keptAs string, err error) *putBackR
 }
 
 // replace closes the gate, keeps a backup of what is there, and puts the opened file back. It returns
-// the name of the backup it kept.
-func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *database.ExportHistory, file *gorm.DB) (string, error) {
+// the name of the backup it kept, and what needs a password after a backup without them.
+func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *database.ExportHistory, file *gorm.DB) (
+	string, []string, error) {
 	waiting, cancel := context.WithTimeout(ctx, gateWait)
 	defer cancel()
 	open, err := ih.live.gate.Close(waiting)
 	if err != nil {
-		return "", refused(http.StatusConflict, "Something is still running. Try again when it has ended.")
+		return "", nil, refused(http.StatusConflict, "Something is still running. Try again when it has ended.")
 	}
 	defer open()
 
 	others, listed, err := ih.live.servers(ctx)
 	if err != nil {
-		return "", fmt.Errorf("list the servers: %w", err)
+		return "", nil, fmt.Errorf("list the servers: %w", err)
 	}
 	if !listed {
-		return "", refused(http.StatusConflict, "This server is not listed on the database. Try again in a moment.")
+		return "", nil, refused(http.StatusConflict, "This server is not listed on the database. Try again in a moment.")
 	}
 	if others > 0 {
-		return "", refused(http.StatusConflict,
+		return "", nil, refused(http.StatusConflict,
 			fmt.Sprintf("Stop the other Shelly Manager servers first: %d run on this database.", others+1))
 	}
 	store := database.NewProvisionerStore(ih.live.db)
 	session, err := store.RunningSession(ctx)
 	if err != nil {
-		return "", fmt.Errorf("read the running setup: %w", err)
+		return "", nil, fmt.Errorf("read the running setup: %w", err)
 	}
 	if session != nil {
-		return "", refused(http.StatusConflict, "End the setup of new devices first.")
+		return "", nil, refused(http.StatusConflict, "End the setup of new devices first.")
 	}
 	// A report since the last look is not on its row yet, and the closed gate holds the next look off.
 	settled := store.SettleSessions(ctx, time.Now())
 	joining, err := store.JoiningDevices(ctx)
 	if err = errors.Join(settled, err); err != nil {
-		return "", fmt.Errorf("read the devices that wait to be configured: %w", err)
+		return "", nil, fmt.Errorf("read the devices that wait to be configured: %w", err)
 	}
 	if len(joining) > 0 {
-		return "", refused(http.StatusConflict,
+		return "", nil, refused(http.StatusConflict,
 			"Devices that just got the Wi-Fi are still being configured. Try again in a few minutes.")
 	}
 
@@ -347,7 +358,13 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 	made, err := ih.syncEngine.ExportAndStore(ctx, request, requesterFrom(r))
 	if err != nil || made == nil || !made.Success {
 		ih.logger.Error("Restore: the backup of what is there was not made", "error", err)
-		return "", refused(http.StatusInternalServerError, "A copy of what is there now could not be made.")
+		return "", nil, refused(http.StatusInternalServerError, "A copy of what is there now could not be made.")
+	}
+
+	// The passwords saved now: read behind the closed gate, so that none can change before the rows do.
+	need, err := sync.KeepPasswords(ctx, ih.live.db, file)
+	if err != nil {
+		return "", nil, err
 	}
 
 	err = database.PutBack(ctx, ih.live.db, file)
@@ -358,17 +375,17 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 		if gone := ih.syncEngine.DeleteExport(ctx, made.ExportID, nil); gone != nil {
 			ih.logger.Warn("Restore: the copy was not removed", "export_id", made.ExportID, "error", gone)
 		}
-		return "", refused(http.StatusUnprocessableEntity,
+		return "", nil, refused(http.StatusUnprocessableEntity,
 			fmt.Sprintf("The database did not take a row of %s. The server log says why.", row.Table))
 	}
 	// The database may have committed before an error, so the rows may be other rows now.
 	ih.live.forget()
 	if err != nil {
 		ih.logger.Error("Restore: the end of the put back is not known", "error", err)
-		return keptAs, &refusal{http.StatusInternalServerError, putBackUnsure + " What was there was kept as '" + keptAs + "'."}
+		return keptAs, nil, &refusal{http.StatusInternalServerError, putBackUnsure + " What was there was kept as '" + keptAs + "'."}
 	}
 	if old := ih.syncEngine.CleanupExports(ctx, rec.ExportID); old != nil {
 		ih.logger.Warn("Old exports were not cleaned up", "error", old)
 	}
-	return keptAs, nil
+	return keptAs, need, nil
 }

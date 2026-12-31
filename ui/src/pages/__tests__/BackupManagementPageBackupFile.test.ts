@@ -80,6 +80,32 @@ describe('the backup file on the backup page', () => {
     wrapper.unmount()
   })
 
+  it.each(['SQLite', 'PostgreSQL', ''])('leaves the passwords out when the box is off, on %s', async (database) => {
+    vi.mocked(api.post as any).mockResolvedValue({ data: { success: true, data: { backup_id: 'b2' } } })
+    const wrapper = await page(database)
+    const box = wrapper.get<HTMLInputElement>('[data-testid="backup-passwords"]')
+    const notes = () => wrapper.get('[data-testid="backup-notes"]').text().replace(/\s+/g, ' ')
+
+    expect(box.element.checked).toBe(true)
+    expect(wrapper.get('#create-backup .options').text().replace(/\s+/g, ' ')).toContain(
+      'Include passwords Off: the file holds no password, key or token. Texts with an @, such as e-mail addresses, are left out too. What stands after a ? in an address, such as a token, stays in the file.',
+    )
+    await create(wrapper)
+    await flushPromises()
+    await box.setValue(false)
+    await create(wrapper)
+    await flushPromises()
+
+    const sent = vi.mocked(api.post as any).mock.calls.map((call: any[]) => call[1].include_passwords)
+    expect(sent).toEqual([true, false])
+    // Nothing on the page still says that the file holds passwords.
+    expect(notes()).not.toContain('passwords included')
+    expect(notes()).not.toContain('holds passwords')
+    expect(notes()).not.toContain('as you keep a password')
+    expect(notes()).toContain('without passwords')
+    wrapper.unmount()
+  })
+
   it('waits as long as the server does for the backup', async () => {
     vi.mocked(api.post as any).mockResolvedValue({ data: { success: true, data: { backup_id: 'b2' } } })
     const wrapper = await page('PostgreSQL')

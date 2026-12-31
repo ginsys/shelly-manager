@@ -46,9 +46,10 @@ func keptOnPutBack(model any) bool {
 }
 
 // OpenBackup opens the database that the backup file at path holds, as a file in dir that is brought
-// to this server's version. The caller closes it and removes dir.
+// to this server's version. The caller closes it and removes dir. A backup without passwords keeps its
+// mark: the caller fills the passwords in before it puts such a file back.
 func OpenBackup(ctx context.Context, path, dir string, logger *logging.Logger) (*Manager, error) {
-	return openChecked(ctx, path, dir, logger, restore.CheckHoldsPasswords)
+	return openChecked(ctx, path, dir, logger, nil)
 }
 
 // openChecked is OpenBackup with a further check of the unpacked file, before anything writes to it.

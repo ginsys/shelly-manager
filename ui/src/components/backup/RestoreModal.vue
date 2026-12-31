@@ -70,6 +70,13 @@
           </div>
         </div>
 
+        <div v-if="needPassword.length" class="warnings" data-testid="need-passwords">
+          <h5>These need a password:</h5>
+          <ul>
+            <li v-for="line in needPassword" :key="line">{{ line }}</li>
+          </ul>
+        </div>
+
         <div v-if="error" class="form-error">
           <strong>Error:</strong> {{ error }}
         </div>
@@ -128,6 +135,8 @@ interface Props {
   // The server puts a backup back at once, and names the copy it kept of what was there.
   live?: boolean
   keptAs?: string
+  // What the restore's own answer says is not saved here.
+  restoredNeedPassword?: string[]
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -137,7 +146,11 @@ const props = withDefaults(defineProps<Props>(), {
   replacesPending: false,
   live: false,
   keptAs: '',
+  restoredNeedPassword: () => [],
 })
+
+// Before the yes what the check found; after it what the restore itself found.
+const needPassword = computed(() => (props.staged ? props.restoredNeedPassword : (props.preview?.need_password ?? [])))
 
 // The check of a backup also says so, so the button never promises a restart that does not come.
 const atOnce = computed(() => props.live || !!props.preview?.content)

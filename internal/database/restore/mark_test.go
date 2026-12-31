@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,8 +17,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The command and the next start restore no file without passwords, however it is packed.
-func TestStageRefusesADatabaseWithoutPasswords(t *testing.T) {
+// However the file is packed, it is seen to hold no passwords, and what keeps the saved ones gets the
+// unpacked copy, also on a dry run. Its failure stages nothing.
+func TestStageHandsTheUnpackedCopyToKeep(t *testing.T) {
 	plain := filepath.Join(t.TempDir(), "backup.sqlite")
 	db, err := sql.Open(sqlite.DriverName, plain)
 	require.NoError(t, err)
@@ -49,8 +51,15 @@ func TestStageRefusesADatabaseWithoutPasswords(t *testing.T) {
 		require.NoError(t, os.WriteFile(file, content, 0o600))
 		for _, dryRun := range []bool{true, false} {
 			live := filepath.Join(t.TempDir(), "shelly.db")
-			err = Stage(context.Background(), live, file, "bare", dryRun)
-			assert.ErrorIs(t, err, ErrNoPasswords, name)
+			var got []byte
+			failed := errors.New("made up")
+			err = Stage(context.Background(), live, file, "bare", dryRun, func(_ context.Context, unpacked string) error {
+				got, err = os.ReadFile(unpacked)
+				require.NoError(t, err)
+				return failed
+			})
+			assert.ErrorIs(t, err, failed, name)
+			assert.Equal(t, data, got, name)
 			assert.NoFileExists(t, filepath.Join(Dir(live), stagedName), name)
 		}
 	}

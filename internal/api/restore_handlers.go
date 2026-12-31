@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
+	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
 // SetRestoreDatabase tells the restore routes which database a restore replaces.
@@ -69,7 +71,8 @@ func (ih *ImportHandlers) StageRestore(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := restore.Stage(r.Context(), ih.restoreLive, path, rec.ExportID, requestBody.DryRun)
+	need := []string{}
+	err := restore.Stage(r.Context(), ih.restoreLive, path, rec.ExportID, requestBody.DryRun, ih.keepSaved(&need))
 	var refused *restore.CheckError
 	if errors.As(err, &refused) {
 		ih.logger.Warn("Restore: backup refused", "export_id", rec.ExportID, "reason", refused.Reason)
@@ -83,16 +86,28 @@ func (ih *ImportHandlers) StageRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	if requestBody.DryRun {
 		rw.WriteSuccess(w, r, map[string]interface{}{
-			"backup_id": rec.ExportID,
-			"dry_run":   true,
-			"valid":     true,
+			"backup_id":     rec.ExportID,
+			"dry_run":       true,
+			"valid":         true,
+			"need_password": need,
 		})
 		return
 	}
 	rw.WriteAccepted(w, r, map[string]interface{}{
-		"backup_id": rec.ExportID,
-		"applies":   "at the next start",
+		"backup_id":     rec.ExportID,
+		"applies":       "at the next start",
+		"need_password": need,
 	})
+}
+
+// keepSaved gives a backup without passwords, as it is staged, the ones saved now, and adds to need the
+// places that stay without one.
+func (ih *ImportHandlers) keepSaved(need *[]string) restore.Keep {
+	return func(ctx context.Context, unpacked string) error {
+		names, err := sync.KeepPasswordsFromFile(ctx, ih.restoreLive, unpacked)
+		*need = append(*need, names...)
+		return err
+	}
 }
 
 // GetRestoreStatus reports the staged restore, if any, and what the last start did with one.
