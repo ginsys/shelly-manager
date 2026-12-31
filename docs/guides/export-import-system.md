@@ -1,7 +1,8 @@
 # Export and Import
 
 Shelly Manager makes two kinds of file. A **backup** holds all data and is put back with a restore.
-With PostgreSQL and MySQL it leaves out the stored backup files and their entries in the backup list.
+With PostgreSQL and MySQL it leaves out the export files stored in the database and their history
+entries.
 [The devices file](devices-file.md) holds all devices and templates in a readable form, and
 [can be imported](devices-file.md#import-a-file). Both are on the web UI's
 [Backups page](ui-guide.md#backups).
