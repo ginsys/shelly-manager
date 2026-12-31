@@ -313,13 +313,23 @@ func yamlValue(node *yaml.Node, depth int) (any, error) {
 	return nil, refused
 }
 
-// yamlScalar is the value of a single YAML node. A number keeps its spelling where JSON has it.
+// beyondFloat reports whether text is a JSON number past the range of a float, which the YAML parser
+// takes for a text. The writer quotes a text spelled so, and a plain one is the number.
+func beyondFloat(text string) bool {
+	_, err := strconv.ParseFloat(text, 64)
+	return errors.Is(err, strconv.ErrRange) && json.Valid([]byte(text))
+}
+
+// yamlScalar is the value of a single YAML node. A number is spelled as JSON spells it.
 func yamlScalar(node *yaml.Node) (any, error) {
 	unreadable := mistake("line %d: not a value this file can hold", node.Line)
 	switch node.ShortTag() {
 	case "!!str", "!!timestamp":
 		if brokenText(node.Value) {
 			return nil, mistake("line %d: not UTF-8 text", node.Line)
+		}
+		if node.Style == 0 && beyondFloat(node.Value) {
+			return json.Number(node.Value), nil
 		}
 		return node.Value, nil
 	case "!!null":
@@ -331,18 +341,10 @@ func yamlScalar(node *yaml.Node) (any, error) {
 		}
 		return value, nil
 	case "!!int", "!!float":
-		if json.Valid([]byte(node.Value)) {
-			return json.Number(node.Value), nil
+		if !json.Valid([]byte(node.Value)) {
+			return nil, mistake("line %d: write this number in digits, such as 16, -1.5 or 1e3", node.Line)
 		}
-		var value any
-		if node.Decode(&value) != nil {
-			return nil, unreadable
-		}
-		raw, err := json.Marshal(value)
-		if err != nil {
-			return nil, unreadable
-		}
-		return json.Number(raw), nil
+		return json.Number(node.Value), nil
 	}
 	return nil, unreadable
 }
