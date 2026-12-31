@@ -3,6 +3,7 @@
     :rows="backups"
     :loading="loading"
     :error="error"
+    empty="No backups yet."
     :cols="6"
     :rowKey="(row: any) => row.backup_id"
   >
@@ -73,6 +74,7 @@
             class="action-btn delete-btn"
             @click="emit('delete', row)"
             title="Delete backup"
+            :aria-label="`Delete backup ${row.name}`"
           >
             🗑️
           </button>

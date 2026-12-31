@@ -60,7 +60,7 @@ See [import a file](../guides/devices-file.md#import-a-file).
 
 An export of the JSON or YAML plugin is kept in the database, so every server on the
 database can serve and delete it, except one above 32 MiB with its own `output_path`: that one is not stored, so
-only the server that made it can serve it, for as long as it keeps the file. The file is kept as it is.
+a server can serve it only while it finds that file at the recorded path. The file is kept as it is.
 
 - Without `config.output_path`, a JSON or YAML export leaves no file on the server, and the
   answer has an empty `output_path`. To keep a file there as well, set `output_path`.

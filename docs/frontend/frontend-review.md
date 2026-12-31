@@ -180,8 +180,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
   `useNotice` (`usePageError`: the same, but a failure the page cannot show goes to the app notice
   that `MainLayout` mounts; `useLateFailure` and `useLateResult` for what a page shows itself while
   it is open) and `useWebSocket`.
-- **Utilities** (`ui/src/utils`): plugin schema helpers, config form helpers, the texts of the export
-  formats, a version banner.
+- **Utilities** (`ui/src/utils`): among them the config form helpers and a version banner.
 
 ---
 
