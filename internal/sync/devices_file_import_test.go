@@ -100,6 +100,38 @@ func TestDevicesFileImport_RoundTrip(t *testing.T) {
 	}
 }
 
+// The same on PostgreSQL and MySQL: the file of one database gives the same file in another one, and
+// a second import changes nothing. MySQL takes names that differ only in case for one.
+func TestExportStoreProviders_DevicesFileImport(t *testing.T) {
+	for _, name := range []string{"postgresql", "mysql"} {
+		t.Run(name, func(t *testing.T) {
+			source, sourceDB := devicesFileEngine(t)
+			seedDevicesFile(t, sourceDB)
+			content := fileContent(t, source, true, "json")
+			manager := openImportManager(t, providerImportConfig(t, name))
+			target := devicesFileEngineOn(t, manager)
+
+			importFile(t, target, content, DevicesImportChoice{})
+
+			assert.Equal(t, string(content), string(fileContent(t, target, true, "json")))
+			second := importFile(t, target, content, DevicesImportChoice{})
+			assert.Empty(t, second.Different)
+			assert.Equal(t, 2, second.SameDevices)
+
+			swapped := strings.NewReplacer("192.0.2.21", "192.0.2.22", "192.0.2.22", "192.0.2.21").Replace(string(content))
+			importFile(t, target, []byte(swapped), DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001", "AABBCC000002"}})
+			assert.JSONEq(t, swapped, string(fileContent(t, target, true, "json")))
+
+			other := strings.Replace(string(content), `"name": "Plugs"`, `"name": "PLUGS"`, 1)
+			_, err := target.ImportDevicesFile(context.Background(), []byte(other), DevicesImportChoice{}, true)
+			if name == "mysql" {
+				require.ErrorIs(t, err, ErrDevicesFileMistake)
+				assert.Contains(t, err.Error(), "another case")
+			}
+		})
+	}
+}
+
 // Without passwords, an import where they are saved keeps every one of them and changes nothing.
 func TestDevicesFileImport_MarkerKeepsTheSavedPassword(t *testing.T) {
 	engine, manager := devicesFileEngine(t)
