@@ -24,19 +24,12 @@ import {
   getRestoreStatus,
   cancelRestore,
   RESTORE_SQLITE_ONLY,
-  outputPathField,
-  type BackupRequest 
+  type BackupRequest
 } from './export'
 
 describe('backup api', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-  })
-
-  it('leaves an empty export output path out of the config', () => {
-    expect(outputPathField('')).toEqual({})
-    expect(outputPathField('  ')).toEqual({})
-    expect(outputPathField(' sub ')).toEqual({ output_path: 'sub' })
   })
 
   describe('createBackup', () => {

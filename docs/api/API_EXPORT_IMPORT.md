@@ -314,4 +314,4 @@ POST /api/v1/export/backup
 }
 ```
 
-Note: JSON/YAML live under “Content Exports” and use the generic export endpoints. The Backup endpoint is for provider-level snapshots only.
+Note: JSON and YAML exports use the generic export endpoints. The web UI does not create them: its Backup Management page makes [the devices file](../guides/devices-file.md). The Backup endpoint is for provider-level snapshots only.

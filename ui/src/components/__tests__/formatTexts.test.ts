@@ -9,7 +9,6 @@ vi.mock('@/api/client', () => ({
 }))
 
 import ExportPreviewForm from '../ExportPreviewForm.vue'
-import BackupCreateForm from '../backup/BackupCreateForm.vue'
 
 // What a person reads under the chosen export format (ginsys/shelly-manager#1115).
 const texts: Record<string, string> = {
@@ -37,24 +36,5 @@ describe('the text of an export format', () => {
     await wrapper.get('#export-plugin').setValue(name)
     await flushPromises()
     expect(shown(wrapper)).toEqual([text])
-  })
-
-  const createForm = (createType: string) => mount(BackupCreateForm, {
-    props: {
-      createType, createName: '', createDesc: '', createCompression: 'none', createOutputDir: '', exportOutputDir: '',
-      jsonOptions: { pretty: true, include_discovered: true }, yamlOptions: { include_discovered: true },
-      jsonCompression: 'none', yamlCompression: 'none',
-      submitting: false, error: '',
-    },
-  })
-
-  it.each(['json', 'yaml'])('is shown on Backup Management for %s', type => {
-    expect(shown(createForm(type))).toEqual([texts[type]])
-  })
-
-  it('is left to the notes for the backup file', () => {
-    const wrapper = createForm('backup')
-    expect(shown(wrapper)).toEqual([])
-    expect(wrapper.find('[data-testid="backup-notes"]').exists()).toBe(true)
   })
 })
