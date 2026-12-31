@@ -83,17 +83,19 @@ func TestApplyDesiredConfig_StoresTheTimeOfTheSendBeforeTheFirstWrite(t *testing
 	for _, tc := range sendCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			_, repo, send := tc.new(t)
-			repo.devices[1].SettingsSentAt = &longAgo
+			repo.devices[1].ConfigApplied, repo.devices[1].SettingsSentAt = true, &longAgo
 			started := time.Now()
 			var atFirstWrite time.Time
+			var appliedAtFirstWrite bool
 			_, err := send(func() {
 				if atFirstWrite.IsZero() {
-					atFirstWrite = *repo.devices[1].SettingsSentAt
+					atFirstWrite, appliedAtFirstWrite = *repo.devices[1].SettingsSentAt, repo.devices[1].ConfigApplied
 				}
 			})
 
 			require.NoError(t, err)
 			require.False(t, atFirstWrite.IsZero(), "nothing was written")
+			assert.False(t, appliedAtFirstWrite, "a send that stops here leaves the device pending")
 			assert.False(t, atFirstWrite.Before(started), "a send that stops here leaves the old reading standing")
 			assert.True(t, repo.devices[1].SettingsSentAt.After(atFirstWrite), "the end of the send stores its time too")
 		})

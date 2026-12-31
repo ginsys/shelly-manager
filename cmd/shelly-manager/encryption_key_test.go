@@ -19,6 +19,24 @@ import (
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
+// A lost key stops the server, and ends it even where the stop hangs.
+func TestStopOnLostKey(t *testing.T) {
+	lost, stopped, status := make(chan struct{}), make(chan struct{}), make(chan int, 1)
+	close(lost)
+	go stopOnLostKey(nil, lost, func() { close(stopped) }, time.Millisecond, func(code int) { status <- code })
+	select {
+	case code := <-status:
+		assert.Equal(t, 1, code)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the program goes on")
+	}
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the server was not stopped")
+	}
+}
+
 // The built program: its exit status and what it says, when the key does not fit the database.
 func TestServerProcess_EncryptionKey(t *testing.T) {
 	binary := buildTestBinary(t)
