@@ -1140,11 +1140,12 @@ func (h *Handler) writeSettingsReadError(w http.ResponseWriter, r *http.Request,
 			err.Error(), "base_template_unreadable")
 		return
 	}
+	// A lost login, of the device or the base template, is no failure of the device.
+	if h.writeLostValue(w, r, err) {
+		return
+	}
 	var read *service.SettingsReadError
 	if !errors.As(err, &read) {
-		if h.writeLostValue(w, r, err) { // the login of the base template
-			return
-		}
 		h.responseWriter().WriteInternalError(w, r, err)
 		return
 	}

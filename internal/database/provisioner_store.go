@@ -336,7 +336,10 @@ func (s *ProvisionerStore) ClaimWork(ctx context.Context, actor ProvisionerActor
 		for _, candidate := range candidates {
 			// A task that holds a lost or still encrypted value fails with the sentence and goes to nobody.
 			// An earlier run left it; the value stays as it is.
-			values, err := json.Marshal(candidate.Config)
+			// What an earlier outcome said is dropped at the hand-out, so it is not checked.
+			checked := ProvisioningTask{Config: maps.Clone(candidate.Config)}
+			dropOutcome(&checked)
+			values, err := json.Marshal(checked.Config)
 			if err != nil {
 				return err
 			}

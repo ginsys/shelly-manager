@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -57,6 +58,9 @@ func TestLostStoredLogin_IsNeverSent(t *testing.T) {
 		"sealed password": `{"gen":1,"auth_enabled":true,"auth_user":"old","auth_pass":"` + sealedValue + `"}`,
 		"lost user":       `{"gen":1,"auth_enabled":true,"auth_user":"enc:lost","auth_pass":"made-up"}`,
 		"older form":      `{"gen":1,"auth":{"username":"old","password":"enc:lost"}}`,
+		// Half a login is no reason to send another one.
+		"lost password and no user": `{"gen":1,"auth_enabled":true,"auth_user":"","auth_pass":"enc:lost"}`,
+		"lost user and no password": `{"gen":1,"auth_enabled":true,"auth_user":"enc:lost","auth_pass":""}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			svc, device, sent := lostFixture(t, settings)
@@ -114,9 +118,31 @@ func TestLostStoredLogin_TheWayOut(t *testing.T) {
 	}
 }
 
+// Discovery fills in a settings text that it cannot read. A lost one stays, or the device would
+// count as one without a saved login.
+func TestLostSettings_DiscoveryKeepsThem(t *testing.T) {
+	for _, settings := range []string{"enc:lost", sealedValue} {
+		svc, device, _ := lostFixture(t, settings)
+
+		require.NoError(t, svc.backfillDiscoverySettings(device, "SHSW-1", 1, true))
+
+		stored, err := svc.DB.GetDevice(device.ID)
+		require.NoError(t, err)
+		assert.Equal(t, settings, stored.Settings)
+	}
+}
+
 // A lost login of the base template is not "the base template has none": the configured login does
-// not take its place, and no device is asked.
+// not take its place, and no device is asked. A still encrypted one is longer than a Wi-Fi password
+// may be, which would else read as "no login".
 func TestLostBaseLogin_NoLoginIsTried(t *testing.T) {
+	for _, password := range []string{"enc:lost", "enc:v1:" + strings.Repeat("A", 88)} {
+		lostBaseLogin(t, password)
+	}
+}
+
+func lostBaseLogin(t *testing.T, password string) {
+	t.Helper()
 	svc, _, _ := lostFixture(t, `{"gen":1}`)
 	templates := svc.ConfigSvc.ConfigurationSvc
 	template := &configuration.ServiceConfigTemplate{
@@ -126,7 +152,7 @@ func TestLostBaseLogin_NoLoginIsTried(t *testing.T) {
 	require.NoError(t, templates.CreateTemplate(template))
 	require.NoError(t, svc.DB.GetDB().Create(&configuration.BaseTemplateMark{ID: 1, TemplateID: template.ID}).Error)
 	require.NoError(t, svc.DB.GetDB().Exec("UPDATE config_templates SET config = ? WHERE id = ?",
-		`{"auth":{"enable":true,"user":"admin","pass":"enc:lost"}}`, template.ID).Error)
+		`{"auth":{"enable":true,"user":"admin","pass":"`+password+`"}}`, template.ID).Error)
 
 	logins, err := svc.loginsToTry("admin", "typed")
 

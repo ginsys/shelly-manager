@@ -42,6 +42,8 @@ func TestCheckNamesThePlaceAndNeverTheValue(t *testing.T) {
 		{`"enc:lost"`, "settings: This text" + tail},
 		{`enc:lost`, "settings: This text" + tail},
 		{`{"b":"enc:lost","a":"enc:lost"}`, "a: This text" + tail},
+		// A reader can take the first of two members of one name, so each counts.
+		{`{"secret":"enc:lost","secret":null}`, "settings: This text" + tail},
 		{`{"wifi":{"password":"secret"}}`, ""},
 		{`not JSON`, ""},
 		{``, ""},

@@ -20,7 +20,10 @@ func checkLostTaskIsNotHandedOut(t *testing.T, manager *Manager) {
 	lost := newTask("lost-1", "pending", "lost-agent", 1, now)
 	lost.Config = map[string]interface{}{"password": "enc:lost"}
 	require.NoError(t, s.CreateTask(ctx, lost))
-	require.NoError(t, s.CreateTask(ctx, newTask("fine-1", "pending", "lost-agent", 0, now)))
+	// The text of an earlier outcome is dropped at the hand-out, so a lost one stops nothing.
+	fine := newTask("fine-1", "pending", "lost-agent", 0, now)
+	fine.Config = map[string]interface{}{"password": "made-up", "_error": "enc:lost"}
+	require.NoError(t, s.CreateTask(ctx, fine))
 
 	claimed, err := s.ClaimTasks(ctx, tokenActor("tok-lost"), "lost-agent", now)
 

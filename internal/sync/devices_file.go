@@ -152,7 +152,7 @@ func fileTemplate(stored *configuration.ConfigTemplate) (FileTemplate, error) {
 		return FileTemplate{}, fmt.Errorf("%w: the variables of template %q", ErrDevicesFileUnreadable, stored.Name)
 	}
 	markGone(template.Settings)
-	markGone(template.Variables)
+	template.Variables = markGone(template.Variables) // the variables can be one text
 	return template, nil
 }
 

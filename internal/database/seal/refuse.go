@@ -72,7 +72,12 @@ func CheckJSON(whole string, text []byte) error {
 	}
 	place, found := gonePlace("", doc)
 	if !found {
-		return nil
+		// The decoded text keeps one of two members of one name, and a reader can take the other.
+		w := newWalker(text)
+		w.text_ = func(_ node, s string) { found = found || Gone(s) }
+		if w.value(0); !found {
+			return nil
+		}
 	}
 	if place == "" {
 		place = whole

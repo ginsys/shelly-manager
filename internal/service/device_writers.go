@@ -10,6 +10,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 )
 
 // The writers in this file hold clientMu, reload the row and apply only their own change, so they
@@ -203,6 +204,10 @@ func (s *ShellyService) backfillDiscoverySettings(device *database.Device, model
 
 	wrote := false
 	record, err := s.writeSettings(device.ID, func(record *database.Device) (string, bool, error) {
+		// A lost text stays: filled in, the device would count as one without a saved login.
+		if seal.Gone(record.Settings) {
+			return "", false, nil
+		}
 		// A settings text that does not parse starts a new document, as it always did here.
 		settings, decodeErr := decodeSettings(record.Settings)
 		if decodeErr != nil {

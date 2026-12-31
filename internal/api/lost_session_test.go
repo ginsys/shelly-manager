@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"testing"
@@ -10,6 +11,40 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/database"
 )
+
+// The template is read at each poll: a value that is lost while a session runs stops the next
+// hand-out, and the session ends with the sentence.
+func TestSession_AValueLostWhileItRuns(t *testing.T) {
+	b := newSessionHarness(t, nil)
+	headers := map[string]string{"Content-Type": "application/json", "User-Agent": "made-up-agent", "X-API-Key": "agent-secret"}
+	agent := func(method, path, body string, want int) string {
+		t.Helper()
+		w := call(b.router, method, "/api/v1/provisioner/agents/"+path, body, headers)
+		require.Equal(t, want, w.Code, w.Body.String())
+		return w.Body.String()
+	}
+	out := agent(http.MethodPost, "register",
+		`{"id":"agent-1","hostname":"h","capabilities":["report-device-first","provisioning-session"]}`, http.StatusCreated)
+	var registered struct {
+		Data struct {
+			Token string `json:"agent_token"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &registered))
+	headers["X-Agent-Token"] = registered.Data.Token
+	id := b.adminTemplate("all", "global", wifiConfig)
+	status, out := b.admin(http.MethodPost, sessionRoute, `{"templateId":`+id+`}`)
+	require.Equal(t, http.StatusCreated, status, out)
+	agent(http.MethodGet, "agent-1/tasks", "", http.StatusOK)
+	agent(http.MethodPost, "agent-1/session-scan", `{"devices":[{"network":"shelly1-AABBCC"}],"wifi_seen":true}`, http.StatusOK)
+
+	require.NoError(t, b.h.DB.GetDB().Exec("UPDATE config_templates SET config = ? WHERE id = ?",
+		`{"wifi":{"ssid":"HomeNet","password":"enc:lost"}}`, id).Error)
+
+	assert.NotContains(t, agent(http.MethodGet, "agent-1/tasks", "", http.StatusOK), `"task_id"`)
+	_, out = b.admin(http.MethodGet, sessionRoute, "")
+	assert.Contains(t, out, `"endReason":"Wi-Fi password: This password was lost with the old key. Type it again."`)
+}
 
 // ginsys/shelly-manager#1220: no session starts with a lost value to give a device, and a typed one
 // takes its place.
@@ -24,6 +59,10 @@ func TestSessionStart_ALostValue(t *testing.T) {
 		"login password": {`{"wifi":{"ssid":"HomeNet","password":"made-up-password"},"auth":{"enable":true,"user":"admin","pass":"enc:lost"}}`,
 			"login password: This password was lost with the old key. Type it again.",
 			database.SessionChoice{LoginUser: "admin", LoginPassword: "made-up-password"}},
+		// What a setup sends after the join counts too: else the device changes networks first.
+		"broker password": {`{"wifi":{"ssid":"HomeNet","password":"made-up-password"},"mqtt":{"enable":true,"server":"broker.example","port":1883,"user":"made-up-user","pass":"enc:lost"}}`,
+			"mqtt.pass: This password was lost with the old key. Type it again.",
+			database.SessionChoice{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newSessionHarness(t, nil)
@@ -35,6 +74,9 @@ func TestSessionStart_ALostValue(t *testing.T) {
 			assert.Contains(t, out, c.want)
 			assert.NotContains(t, out, "enc:")
 
+			if c.typed == (database.SessionChoice{}) {
+				return
+			}
 			// What a person types for one device takes its place.
 			templateID, err := strconv.ParseUint(id, 10, 32)
 			require.NoError(t, err)

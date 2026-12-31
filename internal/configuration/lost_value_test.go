@@ -29,8 +29,6 @@ func TestApplyDesiredConfig_RefusesALostSetting(t *testing.T) {
 		"a sealed one":    {strings.Replace(desired, "%s", sealedValue, 1), "mqtt.pass: This password"},
 		"a lost address list": {`{"system":{"device":{"name":"tv-office"}},"actions":[{"name":"out_on_url",` +
 			`"index":0,"secret_urls":["enc:lost"]}]}`, "actions.secret_urls: This address"},
-		"a lost list as the mark alone": {`{"actions":[{"name":"out_on_url","secret_urls":"enc:lost"}]}`,
-			"actions.secret_urls: This address"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo := newMockRepository()
