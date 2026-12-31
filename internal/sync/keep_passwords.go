@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/redact"
@@ -26,6 +27,14 @@ import (
 var ErrSavedUnreadable error = &restore.CheckError{Reason: "The present database cannot be read, so its passwords " +
 	"cannot be kept. To restore without them, stop the server, move the database file away and run " +
 	"shelly-manager restore with this backup."}
+
+// merged are the columns that merge into the configuration of a device: a password in one of them
+// goes to the server that any of them names.
+var merged = map[string][]string{
+	"config_templates": {"config", "variables"},
+	"devices":          {"overrides", "desired_config"},
+	"device_configs":   {"config"},
+}
 
 // row is one row as the database holds it: no hook and no serializer is between.
 type row = map[string]any
@@ -65,6 +74,8 @@ func rowsOf(db *gorm.DB, table string) ([]row, error) {
 type keeper struct {
 	live, file *gorm.DB
 	need       []string
+	// moved: a server, user or network name of the layered configuration is not the saved one.
+	moved bool
 }
 
 // KeepPasswords gives a backup without passwords, unpacked in file, the passwords saved in live, and
@@ -84,9 +95,18 @@ func KeepPasswords(ctx context.Context, live, file *gorm.DB) ([]string, error) {
 	if live != nil {
 		live = live.WithContext(ctx)
 	}
+	// A trigger of the file would see each password that is written into it.
+	if err := database.RefuseForeignObjects(file); errors.Is(err, database.ErrForeignObject) {
+		return nil, &restore.CheckError{Reason: "The file holds something a backup never holds."}
+	} else if err != nil {
+		return nil, err
+	}
 	k := &keeper{live: live}
-	err := file.Transaction(func(tx *gorm.DB) error {
+	err := file.Transaction(func(tx *gorm.DB) (err error) {
 		k.file = tx
+		if k.moved, err = k.elsewhere(); err != nil {
+			return err
+		}
 		if err := k.devices(); err != nil {
 			return err
 		}
@@ -146,6 +166,79 @@ func KeepPasswordsFromFile(ctx context.Context, live, unpacked string) ([]string
 	return KeepPasswords(ctx, saved, file)
 }
 
+// elsewhere reports whether the file names other servers, users or networks than are saved, in a
+// template or a device's configuration. A device that is only saved here does not count.
+func (k *keeper) elsewhere() (bool, error) {
+	var saved, held [3][]row
+	for n, table := range []string{"config_templates", "devices", "device_configs"} {
+		var err, other error
+		saved[n], err = rowsOf(k.live, table)
+		held[n], other = rowsOf(k.file, table)
+		if err = errors.Join(err, other); err != nil {
+			return false, err
+		}
+	}
+	here, there := map[string]string{}, map[string]string{}
+	for _, r := range saved[0] {
+		destinations(here, "template "+cell(r, "name"), "config_templates", r, true)
+	}
+	for _, r := range held[0] {
+		destinations(there, "template "+cell(r, "name"), "config_templates", r, false)
+	}
+	for _, device := range held[1] {
+		key := fmt.Sprint("device ", device["id"])
+		if match := sameDevice(saved[1], device); match != nil {
+			destinations(here, key, "devices", match, true)
+			destinations(here, key, "device_configs", byDevice(saved[2], match["id"]), true)
+		}
+		destinations(there, key, "devices", device, false)
+		destinations(there, key, "device_configs", byDevice(held[2], device["id"]), false)
+	}
+	return !maps.Equal(here, there), nil
+}
+
+// destinations adds the server, user and network fields of a row to into, by key, column and place. A
+// saved row is read as a file without passwords holds it.
+func destinations(into map[string]string, key, table string, r row, saved bool) {
+	var add func(at string, value any)
+	add = func(at string, value any) {
+		switch v := value.(type) {
+		case map[string]any:
+			for name, child := range v {
+				place := join(at, strings.ToLower(name))
+				if !slices.ContainsFunc(boundFields, func(f string) bool { return strings.EqualFold(f, name) }) {
+					add(place, child)
+				} else if text, ok := canonicalJSON(child); ok && child != nil && child != "" {
+					into[place] = text
+				}
+			}
+		case []any:
+			for n, child := range v {
+				add(fmt.Sprintf("%s[%d]", at, n), child)
+			}
+		}
+	}
+	for _, column := range merged[table] {
+		text := []byte(cell(r, column))
+		if saved {
+			text = seal.Remove(text, seal.RulesFor(table, column))
+		}
+		if value, ok := redact.DecodeJSON(text); ok {
+			add(key+" "+column, value)
+		}
+	}
+}
+
+// byDevice is the first row of rows that belongs to the device of that number, which is the one the
+// server reads.
+func byDevice(rows []row, id any) row {
+	at := slices.IndexFunc(rows, func(r row) bool { return fmt.Sprint(r["device_id"]) == fmt.Sprint(id) })
+	if at < 0 {
+		return nil
+	}
+	return rows[at]
+}
+
 // devices fills the passwords of each device and of its stored configuration.
 func (k *keeper) devices() error {
 	saved, err := rowsOf(k.live, "devices")
@@ -163,13 +256,6 @@ func (k *keeper) devices() error {
 	configs, err := rowsOf(k.file, "device_configs")
 	if err != nil {
 		return err
-	}
-	byDevice := func(rows []row, id any) row {
-		at := slices.IndexFunc(rows, func(r row) bool { return fmt.Sprint(r["device_id"]) == fmt.Sprint(id) })
-		if at < 0 {
-			return nil
-		}
-		return rows[at]
 	}
 	for _, device := range devices {
 		match := sameDevice(saved, device)
@@ -255,7 +341,12 @@ func (k *keeper) column(table, column string, r, saved row, places map[string]bo
 		return nil
 	}
 	if have := cell(saved, column); have != "" {
-		filled, err := fill(column, text, have, seal.RulesFor(table, column))
+		res := &resolver{marker: seal.Lost, keep: true, moved: k.moved && slices.Contains(merged[table], column)}
+		if table == "notification_channels" {
+			// The address of a channel is where its other secrets go.
+			res.also = []string{"url", "webhook_url"}
+		}
+		filled, err := fill(res, column, text, have, seal.RulesFor(table, column))
 		if err != nil {
 			return fmt.Errorf("%s.%s: %w", table, column, err)
 		}
@@ -274,11 +365,11 @@ func (k *keeper) column(table, column string, r, saved row, places map[string]bo
 	return nil
 }
 
-// fill is text, which leaves passwords out, with those of saved.
-func fill(column, text, saved string, rules seal.Rules) (string, error) {
+// fill is text, which leaves passwords out, with those that r takes from saved.
+func fill(r *resolver, column, text, saved string, rules seal.Rules) (string, error) {
 	masked := seal.Remove([]byte(saved), rules)
 	// A column that did not change comes back byte for byte.
-	if text == string(masked) {
+	if !r.moved && text == string(masked) {
 		return saved, nil
 	}
 	in, inOK := redact.DecodeJSON([]byte(text))
@@ -287,8 +378,11 @@ func fill(column, text, saved string, rules seal.Rules) (string, error) {
 	if !inOK || !storedOK || !hiddenOK {
 		return text, nil
 	}
-	r := &resolver{marker: seal.Lost, keep: true}
-	value, _ := r.value(column, in, stored, hidden, true, "")
+	why := ""
+	if r.moved {
+		why = movedWhy
+	}
+	value, _ := r.value(column, in, stored, hidden, true, why)
 	filled, err := json.Marshal(value)
 	return string(filled), err
 }

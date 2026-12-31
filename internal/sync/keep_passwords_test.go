@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -228,6 +229,187 @@ func TestKeepPasswordsFromFile_RefusesADatabaseThatCannotBeRead(t *testing.T) {
 		assert.Contains(t, refused.Reason, "cannot be read, so its passwords cannot be kept")
 		assert.NotContains(t, refused.Reason, dir)
 	}
+}
+
+// layered has passwords that stand without their server, which another layer of the configuration
+// names: in a device's own settings and in a template.
+func layered() *madeUp {
+	login := `"auth":{"user":"admin","pass":"ap-word"}`
+	return &madeUp{
+		devices: []database.Device{{MAC: "AA0000000001", IP: "192.0.2.1", Name: "kitchen",
+			Settings:      `{"auth_user":"admin","auth_pass":"login-word"}`,
+			Overrides:     `{"mqtt":{"user":"sensors","pass":"override-word"},` + login + `}`,
+			DesiredConfig: `{"mqtt":{"server":"broker.test:1883","pass":"override-word"},` + login + `}`}},
+		templates: []configuration.ConfigTemplate{
+			// A user with an @ is left out of the file, and is still the same user.
+			{Name: "base", Scope: "global", Config: json.RawMessage(`{"mqtt":{"server":"broker.test:1883","user":"a@example.test"}}`)},
+			{Name: "spare", Scope: "global", Config: json.RawMessage(`{"mqtt":{"server":"spare.test:1883"}}`)},
+			{Name: "secretonly", Scope: "global", Config: json.RawMessage(`{"mqtt":{"pass":"orphan-word"}}`)},
+		},
+	}
+}
+
+func server(name string) json.RawMessage {
+	return json.RawMessage(`{"mqtt":{"server":"` + name + `"}}`)
+}
+
+// A password without its server beside it goes to the server that another layer names. Where any
+// server differs from the one saved here, it is not kept; a device's own login is.
+func TestKeepPasswords_APasswordWithoutItsServerFollowsNoOtherServer(t *testing.T) {
+	for name, change := range map[string]func(live, then *madeUp){
+		"the template's server changed": func(live, _ *madeUp) {
+			live.templates[0].Config = server("other.test:1883")
+		},
+		"two templates swapped their servers": func(live, _ *madeUp) {
+			live.templates[0].Config, live.templates[1].Config = live.templates[1].Config, live.templates[0].Config
+		},
+		"the device moved to another server": func(live, _ *madeUp) {
+			live.devices[0].DesiredConfig = strings.Replace(live.devices[0].DesiredConfig, "broker.test", "spare.test", 1)
+		},
+		"a template with a server is gone here": func(live, _ *madeUp) {
+			live.templates = append(live.templates[:1], live.templates[2])
+		},
+		"a template with a server is new here": func(live, _ *madeUp) {
+			live.templates = append(live.templates, configuration.ConfigTemplate{Name: "new", Scope: "global",
+				Config: server("new.test:1883")})
+		},
+		"only the user changed": func(live, then *madeUp) {
+			then.templates[0].Config = json.RawMessage(`{"mqtt":{"server":"broker.test:1883","user":"sensors"}}`)
+			live.templates[0].Config = json.RawMessage(`{"mqtt":{"server":"broker.test:1883","user":"cameras"}}`)
+		},
+		"a device with a server is only in the file": func(_, then *madeUp) {
+			then.devices = append(then.devices, database.Device{MAC: "AA0000000009", IP: "192.0.2.9", Name: "attic",
+				DesiredConfig: `{"mqtt":{"server":"broker.test:1883"}}`})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			saved, then := layered(), layered()
+			change(saved, then)
+			file := then.fileWithoutPasswords(t)
+
+			need, err := KeepPasswords(context.Background(), saved.seed(t), file)
+
+			require.NoError(t, err)
+			assert.Contains(t, need, "Template secretonly: mqtt.pass")
+			assert.Contains(t, need, "Device kitchen (AA0000000001): mqtt.pass")
+			got := texts(t, file)
+			assert.NotContains(t, got["tpl secretonly"], "-word")
+			var overrides string
+			require.NoError(t, file.Raw("SELECT overrides FROM devices WHERE name = 'kitchen'").Scan(&overrides).Error)
+			assert.NotContains(t, overrides, "override-word")
+			assert.Contains(t, overrides, "ap-word", "the device's own login goes with the device")
+			assert.Contains(t, got["login kitchen"], "login-word")
+		})
+	}
+}
+
+// The address of an action names its server itself, so another server elsewhere costs it nothing.
+func TestKeepPasswords_AnActionAddressNeedsNoServerBesideIt(t *testing.T) {
+	then := layered()
+	then.devices[0].Overrides = `{"mqtt":{"pass":"override-word"},"urls":["http://hook.test/top-word"],` +
+		`"actions":[{"name":"press","index":0,"secret_urls":["http://u:url-word@hook.test/a"]},` +
+		`{"name":"hold","index":0,"secret_urls":["http://hook.test/b"],"pass":"entry-word"}]}`
+	saved := layered()
+	saved.devices[0].Overrides = then.devices[0].Overrides
+	saved.templates[0].Config = server("other.test:1883")
+	file := then.fileWithoutPasswords(t)
+
+	_, err := KeepPasswords(context.Background(), saved.seed(t), file)
+
+	require.NoError(t, err)
+	var overrides string
+	require.NoError(t, file.Raw("SELECT overrides FROM devices WHERE name = 'kitchen'").Scan(&overrides).Error)
+	assert.Contains(t, overrides, "url-word")
+	assert.Contains(t, overrides, "top-word")
+	assert.NotContains(t, overrides, "override-word")
+	assert.NotContains(t, overrides, "entry-word", "another password beside an address has no server with it")
+}
+
+// Only the device's own login goes with the device: a part named auth inside a server's part is that
+// server's.
+func TestKeepPasswords_ALoginOfAChangedServerStaysOut(t *testing.T) {
+	proxy := func(server string) *madeUp {
+		return &madeUp{templates: []configuration.ConfigTemplate{{Name: "proxy", Scope: "global",
+			Config: json.RawMessage(`{"proxy":{"server":"` + server + `","auth":{"pass":"proxy-word"}}}`)}}}
+	}
+	file := proxy("one.test").fileWithoutPasswords(t)
+
+	need, err := KeepPasswords(context.Background(), proxy("two.test").seed(t), file)
+
+	require.NoError(t, err)
+	assert.NotContains(t, texts(t, file)["tpl proxy"], "proxy-word")
+	assert.Equal(t, []string{"Template proxy: proxy.auth.pass"}, need)
+}
+
+// A device added after the backup costs no password.
+func TestKeepPasswords_ADeviceAddedSinceChangesNothing(t *testing.T) {
+	saved := layered()
+	saved.devices = append(saved.devices, database.Device{MAC: "AA0000000009", IP: "192.0.2.9", Name: "attic",
+		DesiredConfig: `{"mqtt":{"server":"new.test:1883"}}`})
+	file := layered().fileWithoutPasswords(t)
+
+	need, err := KeepPasswords(context.Background(), saved.seed(t), file)
+
+	require.NoError(t, err)
+	assert.Empty(t, need)
+	var overrides string
+	require.NoError(t, file.Raw("SELECT overrides FROM devices WHERE name = 'kitchen'").Scan(&overrides).Error)
+	assert.Contains(t, overrides, "override-word")
+	assert.Contains(t, texts(t, file)["tpl secretonly"], "orphan-word")
+}
+
+// A channel's address is where its headers are sent: a file with another one gets none.
+func TestKeepPasswords_AChannelAtAnotherAddressGetsNoHeaders(t *testing.T) {
+	file := installation().fileWithoutPasswords(t)
+	var config map[string]any
+	require.NoError(t, json.Unmarshal([]byte(texts(t, file)["channel ops"]), &config))
+	config["url"] = "https://elsewhere.test/x"
+	moved, err := json.Marshal(config)
+	require.NoError(t, err)
+	require.NoError(t, file.Exec("UPDATE notification_channels SET config = ?", string(moved)).Error)
+
+	need, err := KeepPasswords(context.Background(), installation().seed(t), file)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Channel ops: headers, secret"}, need)
+	got := texts(t, file)["channel ops"]
+	assert.NotContains(t, got, "token-word")
+	assert.NotContains(t, got, "sign-word")
+}
+
+// One saved recipient fills one place, not every one.
+func TestKeepPasswords_ASavedRecipientCountsOnce(t *testing.T) {
+	mail := func(recipients string) *madeUp {
+		return &madeUp{channels: []notification.NotificationChannel{{Name: "mail", Type: "email",
+			Config: json.RawMessage(`{"recipients":[` + recipients + `]}`)}},
+			devices: []database.Device{{MAC: "AA0000000001", IP: "192.0.2.1", Name: "kitchen"}}}
+	}
+	file := mail(`"a@home.test","b@home.test"`).fileWithoutPasswords(t)
+
+	need, err := KeepPasswords(context.Background(), mail(`"a@home.test"`).seed(t), file)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Channel mail: recipients"}, need)
+	assert.LessOrEqual(t, strings.Count(texts(t, file)["channel mail"], "a@home.test"), 1)
+}
+
+// A trigger of the file would see each password that is written into it.
+func TestKeepPasswords_RefusesAFileThatCanRunSomething(t *testing.T) {
+	const trigger = "CREATE TRIGGER extra AFTER UPDATE ON devices BEGIN SELECT 1; END"
+	file := installation().fileWithoutPasswords(t)
+	require.NoError(t, file.Exec(trigger).Error)
+
+	_, err := KeepPasswords(context.Background(), installation().seed(t), file)
+
+	var refused *restore.CheckError
+	require.ErrorAs(t, err, &refused)
+	assert.NotContains(t, texts(t, file)["login kitchen"], "login-word")
+
+	// A file with passwords is restored as before.
+	full := installation().seed(t)
+	require.NoError(t, full.Exec(trigger).Error)
+	_, err = KeepPasswords(context.Background(), installation().seed(t), full)
+	require.NoError(t, err)
 }
 
 // A file with passwords is taken as it is, also where one of them was lost before it was made.
