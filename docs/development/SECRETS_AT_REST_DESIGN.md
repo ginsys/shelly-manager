@@ -178,8 +178,9 @@ Paths are below `internal/`.
 
 **No field for one:** `provisioner_agents.token_hash` and `websocket_keys.hash` (hashes), the agent's public key
 and challenge, `discovered_devices`, `provisioning_sessions` (of a login only whether one is set), the history
-texts of notifications, exports and imports, and the search, schedule, tag, upgrade and server tables. Free text
-among them stays readable, see above. `provisioning_session_devices.claim` is a short-lived token of the server
+texts of notifications, exports and imports, the waits for a device on a battery (of an answer only the one the
+API gives, with its passwords masked), and the search, schedule, tag, upgrade and server tables. Free text among
+them stays readable, see above. `provisioning_session_devices.claim` is a short-lived token of the server
 itself; the database compares it, and it stays readable. **Left out:** the
 GitOps and SMA exports, which ginsys/shelly-manager#1217 and ginsys/shelly-manager#1218 remove.
 
