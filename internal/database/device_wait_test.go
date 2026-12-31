@@ -57,31 +57,30 @@ func TestDeviceWait_PressForADeviceThatIsGone(t *testing.T) {
 	assert.Nil(t, wait, "a wait with no device")
 }
 
-// The MAC at the press says which device a send is for, and the address where there is none.
+// The MAC at the press says which device a send is for; without one, no send is made.
 func TestDeviceWait_SendGoesTo(t *testing.T) {
 	db := waitDB(t)
 	require.NoError(t, db.Create(&Device{ID: 2, IP: "192.0.2.2"}).Error)
 	for id, device := range map[uint][]struct {
-		now  Device
+		mac  string
 		goes bool
 	}{
 		1: {
-			{Device{IP: "192.0.2.1", MAC: "a4:cf:12:21:00:01"}, true},
-			{Device{IP: "192.0.2.9", MAC: "A4CF12210001"}, true},
-			{Device{IP: "192.0.2.1", MAC: "A4CF12210002"}, false},
-			{Device{IP: "192.0.2.1"}, false},
+			{"a4:cf:12:21:00:01", true},
+			{"A4CF12210001", true},
+			{"A4CF12210002", false},
+			{"", false},
 		},
 		2: {
-			{Device{IP: "192.0.2.2"}, true},
-			{Device{IP: "192.0.2.2", MAC: "A4CF12210002"}, true},
-			{Device{IP: "192.0.2.9", MAC: "A4CF12210002"}, false},
+			{"", false},
+			{"A4CF12210002", false},
 		},
 	} {
 		require.NoError(t, PressDeviceWait(db, id, "run", true, time.UnixMilli(1_000_000), time.Hour))
 		wait, err := GetDeviceWait(db, id)
 		require.NoError(t, err)
 		for _, of := range device {
-			assert.Equal(t, of.goes, wait.SendGoesTo(&of.now), "device %d as %s %s", id, of.now.IP, of.now.MAC)
+			assert.Equal(t, of.goes, wait.SendGoesTo(of.mac), "device %d as %q", id, of.mac)
 		}
 	}
 }
@@ -103,7 +102,8 @@ func TestDeviceWait_PressWhereTheInsertReportsARow(t *testing.T) {
 	require.NoError(t, PressDeviceWait(db, 1, "first", false, now, time.Hour))
 	require.NoError(t, PressDeviceWait(db, 1, "second", true, now, time.Hour))
 	assert.True(t, row().Send, "the send pressed during a wait was lost")
-	assert.Equal(t, "first", row().RunID)
+	assert.Equal(t, "second", row().RunID, "what began before the send press can still write into it")
+	assert.Equal(t, now.UnixMilli(), row().StartedAt)
 
 	require.NoError(t, StopDeviceWait(db, 1, now))
 	require.NoError(t, PressDeviceWait(db, 1, "third", false, now, time.Hour))

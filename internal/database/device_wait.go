@@ -2,7 +2,6 @@ package database
 
 import (
 	"errors"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -34,10 +33,10 @@ const (
 // milliseconds on the database's clock (DatabaseTime); 0 is none.
 type DeviceWait struct {
 	DeviceID uint `gorm:"primaryKey;autoIncrement:false"`
-	// RunID is one wait: a job that ends writes nothing once another wait took the row.
+	// RunID is one wait, or one press of its Send: what began under another writes nothing into it.
 	RunID string `gorm:"size:64"`
 	Send  bool
-	// SendTo says which device a Send was pressed for (sendTo).
+	// SendTo is the MAC of the record at the press, "" where it had none: a Send goes to that device.
 	SendTo    string `gorm:"size:191"`
 	StartedAt int64
 	StopsAt   int64
@@ -52,40 +51,26 @@ type DeviceWait struct {
 	Answer    string
 }
 
-// A record without a MAC is told apart by its address.
-const sendToAddress = "at "
-
-// sendTo names the device that a record means now: its MAC, or its address where it has none.
-func sendTo(device *Device) string {
-	if device.MAC != "" {
-		return configuration.StoredMAC(device.MAC)
-	}
-	return sendToAddress + device.IP
-}
-
-// SendGoesTo reports whether the record still means the device that the Send was pressed for. A MAC
-// that the record got since, at the same address, is that device.
-func (w *DeviceWait) SendGoesTo(device *Device) bool {
-	if address, noMAC := strings.CutPrefix(w.SendTo, sendToAddress); noMAC {
-		return device.IP == address
-	}
-	return w.SendTo == sendTo(device)
+// SendGoesTo reports whether mac is the device that the Send was pressed for. Without a MAC at the
+// press nothing says which device that was, whatever the record names since.
+func (w *DeviceWait) SendGoesTo(mac string) bool {
+	return w.SendTo != "" && w.SendTo == configuration.StoredMAC(mac)
 }
 
 // PressDeviceWait starts a wait that stops after length. A device that waits already keeps its
-// times and only takes a send on. A send pressed while a job runs, which the job may not see, is a
-// new wait instead: the job writes nothing into it. Where the device is gone, the error is
-// gorm.ErrRecordNotFound.
+// times and only takes a send on, as a new run: what a try of before the press finds out, or a send
+// that began before it, writes nothing into it. A send pressed while a job runs, which the job may
+// not see, is a new wait instead. Where the device is gone, the error is gorm.ErrRecordNotFound.
 func PressDeviceWait(db *gorm.DB, deviceID uint, run string, send bool, now time.Time, length time.Duration) error {
 	err := provider.RepeatTransaction(db, func(tx *gorm.DB) error {
 		// The device's row is locked first, so that a delete comes before this press or takes its wait.
 		var device Device
 		err := ownStatement(tx).Clauses(clause.Locking{Strength: "UPDATE"}).
-			Select("id", "mac", "ip").Where("id = ?", deviceID).Take(&device).Error
+			Select("id", "mac").Where("id = ?", deviceID).Take(&device).Error
 		if err != nil {
 			return provider.SealOperationError(err)
 		}
-		wait := &DeviceWait{DeviceID: deviceID, RunID: run, Send: send, SendTo: sendTo(&device),
+		wait := &DeviceWait{DeviceID: deviceID, RunID: run, Send: send, SendTo: configuration.StoredMAC(device.MAC),
 			StartedAt: now.UnixMilli(), StopsAt: now.Add(length).UnixMilli()}
 		// The insert's row count does not say whether there was a wait: MySQL with clientFoundRows
 		// counts a row for an insert that did nothing. The row is read under its lock, so that no job
@@ -104,7 +89,7 @@ func PressDeviceWait(db *gorm.DB, deviceID uint, run string, send bool, now time
 		case send:
 			err = ownStatement(tx).Model(&DeviceWait{}).
 				Where("device_id = ?", deviceID).
-				Updates(map[string]any{"send": true, "send_to": wait.SendTo}).Error
+				Updates(map[string]any{"run_id": run, "send": true, "send_to": wait.SendTo}).Error
 		}
 		return provider.SealOperationError(err)
 	})
@@ -192,6 +177,15 @@ func GiveUpSend(db *gorm.DB, wait *DeviceWait, owner string) (bool, error) {
 		return provider.SealOperationError(err)
 	})
 	return done && err == nil, provider.SealOperationError(err)
+}
+
+// DeviceWaitSent takes the send, and the answer of an earlier try, off the wait that held it when a
+// send began that the device has confirmed since. A press stands for one send; a press made while
+// that send ran is a new wait, which this does not touch.
+func DeviceWaitSent(db *gorm.DB, wait *DeviceWait) error {
+	return provider.SealOperationError(ownStatement(db).Model(&DeviceWait{}).
+		Where("device_id = ? AND run_id = ?", wait.DeviceID, wait.RunID).
+		Updates(map[string]any{"send": false, "answer": ""}).Error)
 }
 
 // StopDeviceWait ends the open wait of a device. A job that runs finishes and writes what came of it.

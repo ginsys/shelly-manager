@@ -44,6 +44,8 @@ type sleeper struct {
 	rpcError atomic.Bool
 	// reads counts the reads of the settings; from the one numbered failRead they are refused.
 	reads, failRead atomic.Int32
+	// onAsk runs once, before the device next says who it is.
+	onAsk atomic.Pointer[func()]
 }
 
 var sleepers atomic.Int32
@@ -72,6 +74,9 @@ func newSleeper(t *testing.T) *sleeper {
 			return
 		}
 		if r.URL.Path == "/shelly" {
+			if hook := s.onAsk.Swap(nil); hook != nil {
+				(*hook)()
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"type": "SHPLG-S", "mac": s.mac, "auth": s.refuses.Load(), "fw": "1.14.0"})
 			return
 		}
@@ -470,8 +475,9 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 		assert.Equal(t, int32(1), second.writes.Load())
 	})
 
-	// As a search does, which fills the MAC in. The record is the same one.
-	t.Run("a MAC that the record gets after the press is accepted", func(t *testing.T) {
+	// Without a MAC nothing says which device the press meant: whatever a search finds at that
+	// address later gets nothing.
+	t.Run("a send pressed for a record without a MAC sends nothing, also when a MAC came since", func(t *testing.T) {
 		h, db := server(t)
 		s := newSleeper(t)
 		id := s.add(t, db)
@@ -480,27 +486,15 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 		require.NoError(t, db.GetDB().Exec("UPDATE devices SET mac = ? WHERE id = ?", s.storedMAC, id).Error)
 		s.asleep.Store(false)
 		look(h)
-		look(h)
-		assert.Equal(t, int32(1), s.writes.Load())
-		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
-	})
-
-	// Without a MAC the address is all that says which device the record means.
-	t.Run("a record without a MAC moved to another address since the press gets no send", func(t *testing.T) {
-		h, db := server(t)
-		pressedFor, other := newSleeper(t), newSleeper(t)
-		id := pressedFor.add(t, db)
-		require.NoError(t, db.GetDB().Exec("UPDATE devices SET mac = NULL WHERE id = ?", id).Error)
-		press(t, h, id, true)
-		require.NoError(t, db.GetDB().Exec("UPDATE devices SET ip = ?, mac = ? WHERE id = ?",
-			other.addr, other.storedMAC, id).Error)
-		other.asleep.Store(false)
-		look(h)
-		assert.Zero(t, other.writes.Load(), "the settings went to another device")
+		assert.Zero(t, s.writes.Load())
 		wait := waitOf(t, h, id)
 		require.NotNil(t, wait)
 		assert.Equal(t, database.WaitNotAsked, wait.Reason)
 		assert.Equal(t, "The device of this record changed since Send was pressed. Press Send again.", wait.Message)
+
+		press(t, h, id, true)
+		look(h)
+		assert.Equal(t, int32(1), s.writes.Load())
 	})
 
 	// The route has seen the device; it is deleted before the press is stored. A record made later under
@@ -957,10 +951,10 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 	})
 
 	t.Run("a save and a send pressed while the job waited for the device are still sent", func(t *testing.T) {
-		arm := pressAgain(t)
 		s, id := whileTheJobWaits(t, func(id uint) {
 			sent(t, id, time.Now())
-			arm(id)
+			require.NoError(t, db.GetDB().Exec("UPDATE devices SET config_applied = ? WHERE id = ?", false, id).Error)
+			press(t, h, id, true)
 		})
 		wait := waitOf(t, h, id)
 		require.Zero(t, wait.EndedAt, "the wait ended with something unsent and a send pressed")
@@ -1149,6 +1143,239 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		assert.Equal(t, database.WaitDone, waitOf(t, next, id).Reason)
 		release()
 		h.WaitBackground()
+	})
+
+	// afterTheSend runs f once, when a send has stored the time of its end.
+	afterTheSend := func(t *testing.T, f func()) (ran *atomic.Int32) {
+		ran = &atomic.Int32{}
+		require.NoError(t, db.GetDB().Callback().Update().After("gorm:update").Register("after_the_send",
+			func(tx *gorm.DB) {
+				values, _ := tx.Statement.Dest.(map[string]any)
+				if _, at := values["settings_sent_at"]; at && ran.Add(1) == 2 {
+					f()
+				}
+			}))
+		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Update().Remove("after_the_send")) })
+		return ran
+	}
+	save := func(t *testing.T, id uint, name string) {
+		require.NoError(t, db.GetDB().Exec("UPDATE devices SET desired_config = ?, config_applied = ? WHERE id = ?",
+			`{"system":{"device":{"name":"`+name+`"}}}`, false, id).Error)
+	}
+
+	// A press stands for one send: once the device took and confirmed it, what is saved later waits
+	// for its own press.
+	t.Run("a save during a send that the device confirms is not sent at the next wake", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		s.hook(func() { save(t, id, "saved-meanwhile") })
+		ran := afterTheSend(t, func() { s.asleep.Store(true) })
+		press(t, h, id, true)
+		s.asleep.Store(false)
+		look(h)
+		require.Equal(t, int32(2), ran.Load(), "control: the device did not fall asleep behind the send")
+		require.Equal(t, int32(1), s.writes.Load())
+		wait := waitOf(t, h, id)
+		require.Zero(t, wait.EndedAt)
+		assert.False(t, wait.Send, "the send that the device confirmed is waited for again")
+
+		s.hook(nil)
+		s.asleep.Store(false)
+		look(h)
+		assert.Equal(t, int32(1), s.writes.Load(), "settings saved without Send were sent")
+		assert.Equal(t, "bulk-name", s.name.Load())
+		assert.False(t, configApplied(t, db, id), "control: the save is not shown as unsent")
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+	})
+
+	t.Run("an ordinary send takes the send of the wait, also before a later save", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		press(t, h, id, true)
+		s.asleep.Store(false)
+		w := serve(h.ApplyDeviceNewConfig, http.MethodPost, sendPath(id), fmt.Sprint(id), "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		save(t, id, "saved-meanwhile")
+		look(h)
+		assert.Equal(t, int32(1), s.writes.Load(), "settings saved without Send were sent")
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+	})
+
+	// An ordinary Send, held in its write. finish lets it end and checks that it sent.
+	ordinarySend := func(t *testing.T, s *sleeper, id uint) (finish func()) {
+		release := s.holdWrites(t)
+		answered := make(chan int, 1)
+		go func() {
+			w := serve(h.ApplyDeviceNewConfig, http.MethodPost, sendPath(id), fmt.Sprint(id), "")
+			answered <- w.Code
+		}()
+		require.Eventually(t, func() bool { return s.writes.Load() == 1 }, 5*time.Second, 5*time.Millisecond)
+		return func() {
+			release()
+			require.Equal(t, http.StatusOK, <-answered)
+			s.hook(nil)
+		}
+	}
+
+	t.Run("a job that waited behind an ordinary send does not send a save made during it", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		tried := make(chan struct{}, 1)
+		require.NoError(t, db.GetDB().Callback().Query().After("gorm:query").Register("tried", func(tx *gorm.DB) {
+			if locksToGiveUp(tx) {
+				select {
+				case tried <- struct{}{}:
+				default:
+				}
+			}
+		}))
+		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Query().Remove("tried")) })
+		press(t, h, id, true)
+		s.asleep.Store(false)
+		finish := ordinarySend(t, s, id)
+		h.LookForWaits()
+		select {
+		case <-tried:
+		case <-time.After(5 * time.Second):
+			require.Fail(t, "no job ran")
+		}
+		save(t, id, "saved-meanwhile")
+		finish()
+		h.WaitBackground()
+		look(h)
+		assert.Equal(t, int32(1), s.writes.Load(), "settings saved without Send were sent")
+		assert.False(t, configApplied(t, db, id), "control: the save is not shown as unsent")
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+	})
+
+	t.Run("a send pressed while an ordinary send runs is not taken off by it", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		press(t, h, id, true)
+		s.asleep.Store(false)
+		finish := ordinarySend(t, s, id)
+		save(t, id, "saved-meanwhile")
+		press(t, h, id, true)
+		finish()
+		require.True(t, waitOf(t, h, id).Send, "the press went with the send of before it")
+
+		look(h)
+		assert.Equal(t, int32(2), s.writes.Load())
+		assert.Equal(t, "saved-meanwhile", s.name.Load())
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+	})
+
+	// Without the wait's row the send could not be taken off it, and it would be sent again later.
+	t.Run("an ordinary send that cannot look for a waiting send sends nothing", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		press(t, h, id, true)
+		s.asleep.Store(false)
+		var armed atomic.Bool
+		armed.Store(true)
+		require.NoError(t, db.GetDB().Callback().Query().Before("gorm:query").Register("no_wait_row", func(tx *gorm.DB) {
+			if _, row := tx.Statement.Dest.(*database.DeviceWait); row && armed.CompareAndSwap(true, false) {
+				_ = tx.AddError(errors.New("the database did not answer"))
+			}
+		}))
+		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Query().Remove("no_wait_row")) })
+		w := serve(h.ApplyDeviceNewConfig, http.MethodPost, sendPath(id), fmt.Sprint(id), "")
+		require.False(t, armed.Load(), "control: the wait was not looked for")
+		assert.NotEqual(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Zero(t, s.writes.Load())
+		waitCall(t, h.StopDeviceWait, http.MethodDelete, id, "")
+	})
+
+	t.Run("a send done before the three hours end is still said", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		var ahead atomic.Int64
+		clockAhead(h, &ahead)
+		t.Cleanup(func() { h.waits.clock = nil })
+		ran := afterTheSend(t, func() { s.asleep.Store(true) })
+		press(t, h, id, true)
+		s.asleep.Store(false)
+		look(h)
+		require.Equal(t, int32(2), ran.Load(), "control: the device did not fall asleep behind the send")
+		require.Zero(t, waitOf(t, h, id).EndedAt)
+
+		ahead.Store(int64(deviceWaitLength + time.Second))
+		look(h)
+		wait := waitOf(t, h, id)
+		require.Equal(t, database.WaitTimedOut, wait.Reason)
+		assert.Contains(t, string(wait.Answer), `"success":true`)
+	})
+
+	// The page offers no Stop during a job; a page that has not heard of the job yet does.
+	t.Run("a stop before the job has begun to write sends nothing", func(t *testing.T) {
+		s, id := whileTheJobWaits(t, func(id uint) {
+			waitCall(t, h.StopDeviceWait, http.MethodDelete, id, "")
+		})
+		assert.Zero(t, s.writes.Load())
+		wait := waitOf(t, h, id)
+		assert.Equal(t, database.WaitStopped, wait.Reason)
+		assert.False(t, wait.Running)
+	})
+
+	// The send is checked against the record that the identity read is held to, not against a later
+	// read of it, which can name another device again.
+	t.Run("a record changed to and fro around the check sends nothing to the other device", func(t *testing.T) {
+		var other *sleeper
+		var armed atomic.Bool
+		var reads atomic.Int32
+		var id uint
+		var first database.Device
+		moveTo := func(tx *gorm.DB, addr, mac string) {
+			assert.NoError(t, tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE devices SET ip = ?, mac = ? WHERE id = ?",
+				addr, mac, id).Error)
+		}
+		require.NoError(t, db.GetDB().Callback().Query().After("gorm:query").Register("to_and_fro", func(tx *gorm.DB) {
+			if tx.Statement.Table != "devices" || !armed.Load() {
+				return
+			}
+			// The first read finds the holder of the device's lock, the second is what the send takes.
+			switch reads.Add(1) {
+			case 2:
+				moveTo(tx, first.IP, first.MAC)
+			case 3:
+				moveTo(tx, other.addr, other.storedMAC)
+			}
+		}))
+		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Query().Remove("to_and_fro")) })
+		other = newSleeper(t)
+		other.asleep.Store(false)
+		whileTheJobWaits(t, func(waiting uint) {
+			id = waiting
+			device, err := db.GetDevice(id)
+			require.NoError(t, err)
+			first = *device
+			moveTo(db.GetDB(), other.addr, other.storedMAC)
+			armed.Store(true)
+		})
+		require.GreaterOrEqual(t, reads.Load(), int32(2), "control: the record was not read")
+		assert.Zero(t, other.writes.Load(), "the settings went to another device")
+	})
+
+	t.Run("a send pressed while the old address is tried is not ended by that try", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		press(t, h, id, false)
+		require.NoError(t, db.GetDB().Exec("UPDATE devices SET mac = ? WHERE id = ?", "00:11:22:33:44:AA", id).Error)
+		// While the try is out, the record is put right and Send is pressed.
+		hook := func() {
+			assert.NoError(t, db.GetDB().Exec("UPDATE devices SET mac = ? WHERE id = ?", s.storedMAC, id).Error)
+			w := serve(h.StartDeviceWait, http.MethodPost, "/api/v1/devices/1/wait", fmt.Sprint(id), `{"send":true}`)
+			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		}
+		s.onAsk.Store(&hook)
+		s.asleep.Store(false)
+		look(h)
+		require.Nil(t, s.onAsk.Load(), "control: the device was not asked")
+		require.Zero(t, waitOf(t, h, id).EndedAt, "the try of before the press ended it")
+
+		look(h)
+		assert.Equal(t, int32(1), s.writes.Load())
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
 	})
 
 	t.Run("a send pressed while the read runs is still done", func(t *testing.T) {
