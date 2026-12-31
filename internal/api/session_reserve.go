@@ -112,6 +112,12 @@ func (h *Handler) startReservation(ctx context.Context, row database.Provisionin
 	}
 	ctx = context.WithoutCancel(ctx)
 	store := h.provisionerStore()
+	writeFor := reserveWriteFor
+	if h.reserving.writeFor != 0 {
+		writeFor = h.reserving.writeFor
+	}
+	// Taken before the claim is dated, so that the claim is never the younger of the two.
+	until := time.Now().Add(writeFor)
 	now, err := h.reservationNow()
 	claimed := false
 	if err == nil {
@@ -125,11 +131,6 @@ func (h *Handler) startReservation(ctx context.Context, row database.Provisionin
 		leave()
 		return true
 	}
-	writeFor := reserveWriteFor
-	if h.reserving.writeFor != 0 {
-		writeFor = h.reserving.writeFor
-	}
-	until := time.Now().Add(writeFor)
 	h.background.Add(1)
 	go func() {
 		defer h.background.Done()
@@ -189,8 +190,9 @@ func (h *Handler) saveNewReservation(
 		return "", noReservation("the device list could not be read")
 	}
 	refused, tried := "", netip.Addr{}
-	// A refused address can have been taken since it was read: then the next one is tried.
-	for range 3 {
+	// A refused address can have been taken since it was read: then the next one is tried, 3 in all. The
+	// router is read after the last refusal too: somebody else can have reserved for this device.
+	for saves := 0; ; saves++ {
 		state, result, err := h.DHCPRouter.DeviceState(ctx, device)
 		switch {
 		case err != nil:
@@ -212,7 +214,7 @@ func (h *Handler) saveNewReservation(
 		case !state.Proposal.IP.IsValid():
 			return "", noReservation("the range has no free address")
 		}
-		if state.Proposal.IP == tried {
+		if saves == 3 || state.Proposal.IP == tried {
 			break
 		}
 		// The claim can have run out, and another job could have taken the row.
@@ -259,6 +261,9 @@ func (h *Handler) applyNewReservation(ctx context.Context, address string, until
 		switch {
 		case outcome.Applied == "yes":
 			end.State = database.ReserveDone
+		// Without an answer the restart can still be under way, also where Kea does not run now.
+		case outcome.Applied == "unknown" && outcome.Service == "stopped":
+			end.State = database.ReserveUnknownStopped
 		case outcome.Service == "stopped":
 			end.State = database.ReserveStopped
 		case outcome.Applied == "unknown":
@@ -319,6 +324,10 @@ func reservationText(d database.ProvisioningSessionDevice, now time.Time) string
 	case database.ReserveEffectUnknown:
 		return "Reserved address: " + d.ReserveAddress + ". It is not known whether it is in effect: restart the " +
 			"device. Where it then gets another address, use Put into effect on its page."
+	case database.ReserveUnknownStopped:
+		return dhcpDown + "The address " + d.ReserveAddress + " is reserved. It is not known whether it is in " +
+			"effect: when Kea runs, restart the device. Where it then gets another address, use Put into effect " +
+			"on its page."
 	case database.ReserveStopped:
 		return dhcpDown + "The address " + d.ReserveAddress + " is reserved but not in effect: when Kea runs again, " +
 			putIntoEffect + "the device."

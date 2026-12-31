@@ -127,10 +127,11 @@ rolling update the older server cannot start a session that asks, and the page s
 is refused, and a plain **Set up** works. After a rollback, a device that still waits with typed values is set up
 with the values of the template, and what you typed can stay in the database.
 
-A session that reserves addresses on the router cannot start while an older server runs. An older server that
-starts during such a session knows nothing of it: it lets a device whose report it answers go on at once, also
-where a newer server still saves the address. The session page then shows the address as reserved, although the
-device can have joined before: restart the device to get it.
+A newer server starts no session that reserves addresses on the router while an older server runs. A start that
+reaches the older server starts a session that reserves nothing, and its answer has no `reserve`. An older server
+that starts during a session that reserves knows nothing of it: it lets a device whose report it answers go on at
+once, also where a newer server still saves the address. The session then shows the address as reserved, although
+the device can have joined before: restart the device to get it.
 
 ## The repair of legacy schemas
 

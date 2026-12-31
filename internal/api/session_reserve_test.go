@@ -395,6 +395,27 @@ func TestSessionReserve_Outcomes(t *testing.T) {
 			}
 		}, says: "Reserved already: 192.0.2.40. Nothing was changed. Where the device gets another address, " +
 			"use Put into effect on its page.", writes: []string{"add_reservation"}},
+		"saved by another writer before the last try": {setup: func(k *fakeKea) {
+			tries := 0
+			k.onWrite = func(w http.ResponseWriter, row map[string]string) bool {
+				tries++
+				taken := map[string]string{"uuid": "r" + row["ip_address"], "subnet": "net-1",
+					"hw_address": "02:00:00:00:00:09", "ip_address": row["ip_address"]}
+				if tries == 3 {
+					taken["hw_address"], taken["ip_address"] = "02:00:00:00:aa:01", "192.0.2.40"
+				}
+				k.rows = append(k.rows, taken)
+				saveAnswer(w, refused)
+				return true
+			}
+		}, says: "Reserved already: 192.0.2.40. Nothing was changed. Where the device gets another address, " +
+			"use Put into effect on its page.",
+			writes: []string{"add_reservation", "add_reservation", "add_reservation"}},
+		"the apply gets no answer and Kea does not run": {setup: func(k *fakeKea) {
+			k.onApply = func(w http.ResponseWriter) { k.status = "stopped"; saveAnswer(w, "?") }
+		}, says: down + "The address 192.0.2.10 is reserved. It is not known whether it is in effect: when Kea " +
+			"runs, restart the device. Where it then gets another address, use Put into effect on its page.",
+			writes: []string{"add_reservation", "reconfigure"}},
 		"the apply leaves DHCP stopped": {setup: func(k *fakeKea) {
 			k.onApply = func(w http.ResponseWriter) { k.status = "stopped"; saveAnswer(w, `{"status":"failed"}`) }
 		}, says: dhcpDown, writes: []string{"add_reservation", "reconfigure"}},
@@ -668,6 +689,22 @@ func TestSessionReserve_AJobThatIsTooLateWritesNothing(t *testing.T) {
 
 	assert.Empty(t, r.writes())
 	assert.Equal(t, "Not known whether an address was reserved: look on the page of the device.", r.row())
+}
+
+// The claim counts from the time it is dated with, also where the database takes its time to write it.
+func TestSessionReserve_TheLimitCountsFromBeforeTheClaim(t *testing.T) {
+	r := newReserveRun(t, true)
+	r.h.reserving.writeFor = 50 * time.Millisecond
+	r.h.reserving.now = func() (time.Time, error) {
+		at := time.Now()
+		time.Sleep(100 * time.Millisecond)
+		return at, nil
+	}
+
+	r.goesOn(r.task("shelly1-AA01"), newMAC)
+	r.h.WaitBackground()
+
+	assert.Empty(t, r.writes())
 }
 
 func TestSessionReserve_NoSecretInTheLogOrTheRow(t *testing.T) {

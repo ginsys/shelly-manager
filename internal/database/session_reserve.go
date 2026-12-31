@@ -27,9 +27,11 @@ const (
 	ReserveExistingStopped = "existing_stopped"
 	// ReserveNotInEffect is saved and not put into effect, ReserveStopped so with the DHCP service stopped.
 	ReserveNotInEffect = "not_in_effect"
-	// ReserveEffectUnknown is a saved reservation whose apply got no answer.
-	ReserveEffectUnknown = "effect_unknown"
-	ReserveStopped       = "stopped"
+	// ReserveEffectUnknown is a saved reservation whose apply got no answer, ReserveUnknownStopped so with
+	// the DHCP service stopped.
+	ReserveEffectUnknown  = "effect_unknown"
+	ReserveUnknownStopped = "unknown_stopped"
+	ReserveStopped        = "stopped"
 	// ReserveNone is no reservation, with the reason; ReserveUnknown that nobody can tell.
 	ReserveNone    = "none"
 	ReserveUnknown = "unknown"
