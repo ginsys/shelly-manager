@@ -142,7 +142,7 @@ func TestExportStoreProviders_DevicesFileImport(t *testing.T) {
 	}
 }
 
-// An import fills a marked password from the saved record. A login that another server saves between
+// An import writes a device's login from the record it read. A login that another server saves between
 // that read and the write must not be lost (ginsys/shelly-manager#957): the file held only the
 // marker. SQLite has no row locks and serialises its writers, so this runs on the servers only.
 func TestExportStoreProviders_DevicesFileImportTwoServers(t *testing.T) {
@@ -346,8 +346,9 @@ func TestDevicesFileImport_FailsWhenTheTableListCannotBeRead(t *testing.T) {
 	assert.Zero(t, count)
 }
 
-// An import whose first commit lost against a lock runs again from the rows as they are then: it
-// counts what it did once, and keeps a login saved between the two tries.
+// An import whose first commit lost against a lock runs again from the rows as they are then. The
+// file names the user of a login saved between the two tries, so the first try has no password for it
+// and the second keeps the saved one. The answer counts the second try only.
 func TestExportStoreProviders_DevicesFileImportRepeats(t *testing.T) {
 	for _, name := range []string{"postgresql", "mysql"} {
 		t.Run(name, func(t *testing.T) {
@@ -364,10 +365,11 @@ func TestExportStoreProviders_DevicesFileImportRepeats(t *testing.T) {
 
 			report := importFile(t, engine, []byte("format: shelly-manager-devices\nversion: 1\ndevices:\n"+
 				"  - mac: AABBCC000957\n    name: filed\n    address: 192.0.2.19\n"+
-				"    login: {enabled: true, user: filed, password: '[REDACTED]'}\n"),
+				"    login: {enabled: true, user: new, password: '[REDACTED]'}\n"),
 				DevicesImportChoice{ReplaceDevices: []string{"AABBCC000957"}})
 
 			require.Len(t, report.Different, 1)
+			assert.Empty(t, report.NeedPassword)
 			stored, err := dbB.GetDevice(id)
 			require.NoError(t, err)
 			assert.Equal(t, "filed", stored.Name)
