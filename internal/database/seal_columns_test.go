@@ -187,8 +187,8 @@ func textColumns(t *testing.T, db *gorm.DB) []string {
 	t.Helper()
 	var columns []string
 	require.NoError(t, db.Raw("SELECT t.name||'.'||c.name FROM sqlite_master t JOIN pragma_table_info(t.name) c "+
-		"WHERE t.type = 'table' AND (c.type LIKE '%char%' OR c.type LIKE '%clob%' OR c.type LIKE '%text%' "+
-		"OR c.type LIKE '%blob%' OR c.type LIKE '%json%')").
+		"WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite~_%' ESCAPE '~' AND (c.type LIKE '%char%' OR c.type LIKE '%clob%' OR c.type LIKE '%text%' "+
+		"OR c.type LIKE '%blob%' OR c.type LIKE '%json%' OR c.type = '')").
 		Scan(&columns).Error)
 	return columns
 }
@@ -202,8 +202,8 @@ func TestSeal_EveryColumnOfTheDatabaseIsKnown(t *testing.T) {
 	require.Greater(t, len(columns), 100, "the database has too few columns to mean anything")
 
 	// Every type that SQLite keeps as text or bytes is seen.
-	require.NoError(t, db.Exec("CREATE TABLE made_up (a CLOB, b VARCHAR(9), c TEXT, d BLOB, e JSON, f INTEGER)").Error)
-	assert.Subset(t, textColumns(t, db), []string{"made_up.a", "made_up.b", "made_up.c", "made_up.d", "made_up.e"})
+	require.NoError(t, db.Exec("CREATE TABLE made_up (a CLOB, b VARCHAR(9), c TEXT, d BLOB, e JSON, f INTEGER, g)").Error)
+	assert.Subset(t, textColumns(t, db), []string{"made_up.a", "made_up.b", "made_up.c", "made_up.d", "made_up.e", "made_up.g"})
 	assert.NotContains(t, textColumns(t, db), "made_up.f")
 
 	sealed, readable := columnsOf(t, baseModels())

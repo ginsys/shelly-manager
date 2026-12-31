@@ -53,7 +53,8 @@ small installation is not measured yet.
   of a notification channel; also the action addresses as a device reports them (`urls`), and any address with
   `user:password@`, and a broker address (`server`) with any `@`. Text that should be JSON and is not is encrypted
   whole, and so is a list of differences of another shape. Empty values and `********` stay, and so do `true` and
-  `false`, also under a secret parent in a list of differences, where the API masks them.
+  `false`, also under a secret parent in a list of differences, where the API masks them. A difference is known
+  by its shape, in any column: an object whose `path` names a secret has its `expected` and `actual` encrypted.
 - **How.** AES-256-GCM from the Go standard library, a random 12-byte nonce per value. No new module.
 - **One stored value** is the JSON string `"enc:v1:<base64 of nonce and ciphertext>"` in place of the value. The
   plaintext is the value's own JSON bytes. Only that part of the text changes, so reading gives back byte for

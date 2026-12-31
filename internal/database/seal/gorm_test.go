@@ -249,6 +249,9 @@ func TestUse_TheRulesAreThoseOfTheWrittenTable(t *testing.T) {
 		"an alias": func(config view) *gorm.DB {
 			return db.Table("notification_channels AS nc").Where("id = ?", 1).Updates(config)
 		},
+		"a quoted name": func(config view) *gorm.DB {
+			return db.Table("`notification_channels`").Where("id = ?", 1).Updates(config)
+		},
 		"a named schema": func(config view) *gorm.DB {
 			return db.Table("main.notification_channels").Where("id = ?", 1).Updates(config)
 		},

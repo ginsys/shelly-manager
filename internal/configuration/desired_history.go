@@ -15,10 +15,10 @@ import (
 const desiredHistoryKeep = 50
 
 // DesiredConfigHistory is one version of a device's desired configuration: a row per real change,
-// written in the transaction that changed it (ginsys/shelly-manager#775). Both texts have every secret
-// masked at write, so no row holds a secret. A text that could not be masked is NULL, and a row whose
-// NewDesired is NULL is not a version anyone can roll back to. The rollback-only columns exist now so the
-// slice that writes them needs no second migration.
+// written in the transaction that changed it (ginsys/shelly-manager#775). Both texts have what the API
+// masks under a secret name masked at write; a login inside an address stays. A text that could not be
+// masked is NULL, and a row whose NewDesired is NULL is not a version anyone can roll back to. The
+// rollback-only columns exist now so the slice that writes them needs no second migration.
 type DesiredConfigHistory struct {
 	ID                  uint      `gorm:"primaryKey"`
 	DeviceID            uint      `gorm:"index;not null"`
