@@ -3377,8 +3377,8 @@ paths:
       tags: [Devices]
       summary: Stop waiting for a device to wake
       description: >-
-        Needs the admin key when the server has one configured. A send that already runs is not
-        cut off.
+        Needs the admin key when the server has one configured. A send that has begun to write is
+        not cut off.
       operationId: stopDeviceWait
       responses:
         '200':

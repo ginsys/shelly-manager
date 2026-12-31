@@ -502,6 +502,18 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 
 	hooks := s.loginHooks
 
+	verifier := NewConfigVerifier(converter, s.logger)
+	for _, option := range options {
+		option(verifier)
+	}
+	// Asked before the snapshot: what is pressed from here on is not taken off by this send.
+	var confirmed func()
+	if verifier.sending != nil {
+		if confirmed, err = verifier.sending(); err != nil {
+			return nil, err
+		}
+	}
+
 	// Snapshot first: if the desired configuration changes after this read, the final
 	// compare-and-set below fails and the newer configuration stays pending.
 	device, err := s.repo.GetDevice(deviceID)
@@ -509,19 +521,8 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		return nil, fmt.Errorf("%w: %v", ErrDeviceNotFound, err)
 	}
 	snapshot := device.DesiredConfig
-
-	verifier := NewConfigVerifier(converter, s.logger)
-	for _, option := range options {
-		option(verifier)
-	}
 	if verifier.refuse != nil {
 		if err = verifier.refuse(device); err != nil {
-			return nil, err
-		}
-	}
-	var confirmed func()
-	if verifier.sending != nil {
-		if confirmed, err = verifier.sending(); err != nil {
 			return nil, err
 		}
 	}
@@ -598,6 +599,13 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		}
 		if markErr := s.repo.SetDeviceConfigApplied(deviceID, false); markErr != nil {
 			return fmt.Errorf("could not mark configuration pending before applying: %w", markErr)
+		}
+		// Asked again, last: the reads and writes before this took time, in which the reason to send
+		// can have gone. The marks above stay: the settings are not sent.
+		if verifier.refuse != nil {
+			if refused := verifier.refuse(device); refused != nil {
+				return refused
+			}
 		}
 		begun = true
 		return nil

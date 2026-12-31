@@ -79,9 +79,15 @@ async function load() {
   try {
     const next = await getDeviceWait(props.deviceId, abort.signal)
     if (seq !== asked) return
-    if (unknown === 'start' && next && live(next)) refused.value = ''
+    // A start whose answer was lost made the wait that this finds: one still open, or one that began
+    // since the wait shown here, which can have ended already.
+    const made = unknown === 'start' && next && (live(next) || next.since !== wait.value?.since) ? next : null
+    if (made) refused.value = ''
+    // An end that no look saw open is told to the page here.
+    const unseen = made && !live(made) && !open.value
     unknown = null
     show(next)
+    if (unseen) emit('ended', made)
   } catch (e) {
     if (isAbortError(e) || seq !== asked) return
     console.warn('Failed to load the wait for the device:', e)
