@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
@@ -1379,43 +1380,21 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		assert.Equal(t, "saved-later", s.name.Load())
 	})
 
-	// The send is checked against the record that the identity read is held to, not against a later
-	// read of it, which can name another device again.
-	t.Run("a record changed to and fro around the check sends nothing to the other device", func(t *testing.T) {
-		var other *sleeper
-		var armed atomic.Bool
-		var reads atomic.Int32
-		var id uint
-		var first database.Device
-		moveTo := func(tx *gorm.DB, addr, mac string) {
-			assert.NoError(t, tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE devices SET ip = ?, mac = ? WHERE id = ?",
-				addr, mac, id).Error)
-		}
-		require.NoError(t, db.GetDB().Callback().Query().After("gorm:query").Register("to_and_fro", func(tx *gorm.DB) {
-			if tx.Statement.Table != "devices" || !armed.Load() {
-				return
-			}
-			// The first read finds the holder of the device's lock, the second is what the send takes.
-			switch reads.Add(1) {
-			case 2:
-				moveTo(tx, first.IP, first.MAC)
-			case 3:
-				moveTo(tx, other.addr, other.storedMAC)
-			}
-		}))
-		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Query().Remove("to_and_fro")) })
-		other = newSleeper(t)
-		other.asleep.Store(false)
-		whileTheJobWaits(t, func(waiting uint) {
-			id = waiting
-			device, err := db.GetDevice(id)
-			require.NoError(t, err)
-			first = *device
-			moveTo(db.GetDB(), other.addr, other.storedMAC)
-			armed.Store(true)
-		})
-		require.GreaterOrEqual(t, reads.Load(), int32(2), "control: the record was not read")
-		assert.Zero(t, other.writes.Load(), "the settings went to another device")
+	// The send is checked against the record that the send took, which its identity read is held to,
+	// not against a later read of it: by then it can name the device pressed for again.
+	t.Run("a send that took the record of another device writes nothing", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		press(t, h, id, true)
+		row, err := database.GetDeviceWait(db.GetDB(), id)
+		require.NoError(t, err)
+		held, err := database.HoldDeviceWait(db.GetDB(), row, h.waitOwner(), time.Now())
+		require.NoError(t, err)
+		require.True(t, held)
+		check := h.stillToSend(*row, h.waitOwner())
+		require.NoError(t, check(&configuration.ServiceDevice{MAC: s.storedMAC}), "control: the device pressed for")
+		assert.ErrorIs(t, check(&configuration.ServiceDevice{MAC: "A4:CF:12:21:FF:FF"}), errWaitChanged)
+		waitCall(t, h.StopDeviceWait, http.MethodDelete, id, "")
 	})
 
 	t.Run("a send pressed while the old address is tried is not ended by that try", func(t *testing.T) {
