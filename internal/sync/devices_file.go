@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,8 +51,8 @@ type FileDevice struct {
 	Login       *FileLogin `json:"login,omitempty" yaml:"login,omitempty"`
 	// Templates are the names of the device's templates, in the order they apply.
 	Templates []string `json:"templates,omitempty" yaml:"templates,omitempty"`
-	// Differences are the settings the device holds on top of its templates.
-	Differences map[string]any `json:"differences,omitempty" yaml:"differences,omitempty"`
+	// Settings are what the device sets itself, on top of its templates.
+	Settings map[string]any `json:"settings,omitempty" yaml:"settings,omitempty"`
 }
 
 // FileLogin is the login of a device.
@@ -82,16 +83,23 @@ func (e *SyncEngine) DevicesFile(ctx context.Context, includePasswords bool) (*D
 	}
 	var devices []database.Device
 	var templates []configuration.ConfigTemplate
-	// One transaction, so a device never names a template that the file does not hold.
-	if err := provider.RepeatTransaction(db.WithContext(ctx), func(tx *gorm.DB) error {
-		devices, templates = nil, nil
-		if err := tx.Find(&devices).Error; err != nil {
-			return fmt.Errorf("load devices: %w", err)
-		}
-		if err := tx.Find(&templates).Error; err != nil {
-			return fmt.Errorf("load templates: %w", err)
-		}
-		return nil
+	// One snapshot, so a device and its templates are of the same moment. PostgreSQL's default level
+	// would give the second read a later one.
+	var options []*sql.TxOptions
+	if db.Name() != "sqlite" {
+		options = append(options, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	}
+	if err := provider.Repeat(ctx, func() error {
+		return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			devices, templates = nil, nil
+			if err := tx.Find(&devices).Error; err != nil {
+				return fmt.Errorf("load devices: %w", err)
+			}
+			if err := tx.Find(&templates).Error; err != nil {
+				return fmt.Errorf("load templates: %w", err)
+			}
+			return nil
+		}, options...)
 	}); err != nil {
 		return nil, err
 	}
@@ -172,13 +180,13 @@ func fileDevice(stored *database.Device, names map[uint]string) (FileDevice, err
 			device.Templates = append(device.Templates, name)
 		}
 	}
-	if device.Differences, err = storedObject(stored.Overrides); err != nil {
+	if device.Settings, err = storedObject(stored.Overrides); err != nil {
 		return unreadable("differences")
 	}
 	// Without templates and differences, the desired configuration is the only record of what was
 	// saved. With either, an import computes it from them, as the next save here would.
-	if len(device.Templates) == 0 && len(device.Differences) == 0 {
-		if device.Differences, err = storedObject(stored.DesiredConfig); err != nil {
+	if len(device.Templates) == 0 && len(device.Settings) == 0 {
+		if device.Settings, err = storedObject(stored.DesiredConfig); err != nil {
 			return unreadable("saved settings")
 		}
 	}
@@ -251,7 +259,7 @@ func (f *DevicesFile) removePasswords() {
 		if login := f.Devices[i].Login; login != nil && login.Password != "" {
 			login.Password = RedactedValue
 		}
-		removePasswords(f.Devices[i].Differences)
+		removePasswords(f.Devices[i].Settings)
 	}
 	for i := range f.Templates {
 		removePasswords(f.Templates[i].Settings)

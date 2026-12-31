@@ -4834,6 +4834,48 @@ paths:
         '404':
           description: No such export, or no stored content and no file on this server
 
+  /api/v1/devices-file:
+    post:
+      tags: [Export]
+      summary: Download all devices and templates as one file
+      description: >-
+        The server makes the file for this answer and stores nothing. With include_passwords the
+        saved passwords are readable in it; without, each is written as [REDACTED].
+      operationId: downloadDevicesFile
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [format]
+              properties:
+                format:
+                  type: string
+                  enum: [json, yaml]
+                include_passwords:
+                  type: boolean
+                  default: false
+      responses:
+        '200':
+          description: The devices file, as an attachment
+          content:
+            application/json:
+              schema:
+                type: object
+            application/yaml:
+              schema:
+                type: string
+        '400':
+          description: A body that is not JSON, or another format
+        '401':
+          description: Admin authorization required
+        '500':
+          description: A stored record cannot be read; the message names the device or template
+
   /api/v1/export/history:
     get:
       tags: [Export]

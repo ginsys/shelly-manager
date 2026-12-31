@@ -13,6 +13,15 @@ This document describes the Export/Import endpoints, request/response schemas an
 }
 ```
 
+## Devices file
+
+`POST /api/v1/devices-file` (admin key) with `{"format": "yaml", "include_passwords": false}`
+answers with all devices and templates as one file, not wrapped in the response envelope. `format`
+is `yaml` or `json`; another one answers `400`. The answer is an attachment with
+`Cache-Control: no-store`, and nothing is stored on the server: no history record, no content and
+no file. A stored record that cannot be read answers `500` and names the device or template. See
+[the devices file](../guides/devices-file.md) for what it holds.
+
 ## Export
 
 - List plugins: `GET /api/v1/export/plugins`
