@@ -61,8 +61,9 @@ func TestResolveDevicesFile_LostByPlace(t *testing.T) {
 	assert.Empty(t, lost)
 }
 
-// A choice that names no record that differs, or two records, is refused and names it. A MAC address
-// is compared in the form it is stored in.
+// A choice that names no record of the file, or two, is refused and names it. A MAC address is
+// compared in the form it is stored in. A choice for a record that is equal is no mistake, so the
+// same import can be sent twice.
 func TestDevicesFileImport_Choices(t *testing.T) {
 	engine, manager := devicesFileEngine(t)
 	seedDevicesFile(t, manager)
@@ -71,7 +72,6 @@ func TestDevicesFileImport_Choices(t *testing.T) {
 
 	for name, choice := range map[string]DevicesImportChoice{
 		"AABBCC000009": {ReplaceDevices: []string{"AABBCC000009"}},
-		"AABBCC000002": {ReplaceDevices: []string{"AABBCC000002"}},
 		"Plgs":         {ReplaceTemplates: []string{"Plgs"}},
 	} {
 		assert.Contains(t, refused(t, engine, saved, choice), name)
@@ -82,12 +82,17 @@ func TestDevicesFileImport_Choices(t *testing.T) {
 	assert.Contains(t, message, "AABBCC000001 fits two records")
 	assert.Equal(t, saved, string(fileContent(t, engine, true, "json")))
 
-	report := importFile(t, engine, []byte(changed), DevicesImportChoice{ReplaceDevices: []string{"aa:bb:cc:00:00:01"}})
+	choice := DevicesImportChoice{ReplaceDevices: []string{"aa:bb:cc:00:00:01"}}
+	report := importFile(t, engine, []byte(changed), choice)
 
 	stored, err := manager.GetDeviceByMAC("AABBCC000001")
 	require.NoError(t, err)
 	assert.Equal(t, "Kettle", stored.Name)
 	assert.Len(t, report.Different, 2)
+
+	again := importFile(t, engine, []byte(changed), choice)
+	assert.Len(t, again.Different, 1, "only the record that was not chosen")
+	assert.Equal(t, report.SameDevices+1, again.SameDevices)
 }
 
 // A place without a password is named also where the record is as the one saved here, so a second

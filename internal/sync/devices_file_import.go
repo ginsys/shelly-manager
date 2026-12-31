@@ -71,7 +71,7 @@ func (e *SyncEngine) ImportDevicesFile(ctx context.Context, content []byte, choi
 	var report *DevicesImportReport
 	err = provider.RepeatTransaction(db.WithContext(ctx), func(tx *gorm.DB) error {
 		run := &devicesImport{
-			tx: tx, engine: e, choice: choice,
+			tx: tx, engine: e,
 			report: &DevicesImportReport{
 				NewDevices: []string{}, NewTemplates: []string{}, Different: []DevicesImportDifference{},
 				Followers: []string{}, SendAgain: []string{}, NeedPassword: []string{},
@@ -99,7 +99,6 @@ func (e *SyncEngine) ImportDevicesFile(ctx context.Context, content []byte, choi
 type devicesImport struct {
 	tx     *gorm.DB
 	engine *SyncEngine
-	choice DevicesImportChoice
 	report *DevicesImportReport
 
 	templates map[string]*configuration.ConfigTemplate
@@ -115,38 +114,34 @@ type replaceList struct {
 	field string
 	keys  []string
 	fits  map[string]int
-	used  map[string]bool // keys of a record that differs
 }
 
 func newReplaceList(field string, keys []string) *replaceList {
-	return &replaceList{field: field, keys: slices.Compact(slices.Sorted(slices.Values(keys))),
-		fits: map[string]int{}, used: map[string]bool{}}
+	return &replaceList{field: field, keys: slices.Compact(slices.Sorted(slices.Values(keys))), fits: map[string]int{}}
 }
 
-// chooses notes a record of the file and reports whether it differs and a key names it. A MAC
-// address is compared in the form it is stored in.
-func (l *replaceList) chooses(key string, isMAC, differs bool) bool {
+// chooses notes a record of the file and reports whether a key names it. A MAC address is compared
+// in the form it is stored in.
+func (l *replaceList) chooses(key string, isMAC bool) bool {
 	chosen := false
 	for _, named := range l.keys {
-		if named != key && (!isMAC || configuration.StoredMAC(named) != configuration.StoredMAC(key)) {
-			continue
-		}
-		l.fits[named]++
-		if differs {
-			l.used[named], chosen = true, true
+		if named == key || (isMAC && configuration.StoredMAC(named) == configuration.StoredMAC(key)) {
+			l.fits[named]++
+			chosen = true
 		}
 	}
 	return chosen
 }
 
-// check refuses a key that names two records, or none that the import could replace.
+// check refuses a key that names two records of the file, or none. A record that is equal may be
+// named: the same import is then accepted a second time.
 func (l *replaceList) check() error {
 	for _, named := range l.keys {
 		switch {
 		case l.fits[named] > 1:
 			return mistake("%s: %s fits two records of the file", l.field, named)
-		case !l.used[named]:
-			return mistake("%s: %s names no record of the file that differs from the one saved here", l.field, named)
+		case l.fits[named] == 0:
+			return mistake("%s: %s names no record of the file", l.field, named)
 		}
 	}
 	return nil
@@ -263,7 +258,7 @@ func (i *devicesImport) template(incoming FileTemplate) error {
 	if err != nil {
 		return err
 	}
-	chosen := i.templateChoice.chooses(incoming.Name, false, stored != nil && len(different) > 0)
+	chosen := i.templateChoice.chooses(incoming.Name, false)
 	switch {
 	case stored == nil:
 		i.report.NewTemplates = append(i.report.NewTemplates, incoming.Name)
@@ -404,7 +399,7 @@ func (i *devicesImport) importDevices(devices []FileDevice) error {
 		if key == "" {
 			key = incoming.Address
 		}
-		chosen := i.deviceChoice.chooses(key, incoming.MAC != "", stored != nil && len(different) > 0)
+		chosen := i.deviceChoice.chooses(key, incoming.MAC != "")
 		switch {
 		case stored == nil:
 			i.report.NewDevices = append(i.report.NewDevices, key)
