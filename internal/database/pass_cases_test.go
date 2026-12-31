@@ -16,11 +16,57 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/database/seal"
+	"github.com/ginsys/shelly-manager/internal/logging"
 )
+
+// The SQL log of a pass holds no bound value, at the most talkative level.
+func TestPassProviders_TheLogHoldsNoBoundValue(t *testing.T) {
+	for _, target := range serverUpgradeTargets() {
+		t.Run(target.name, func(t *testing.T) {
+			cfg, _ := filled(t, target)
+			cfg = keyed(cfg, passKey(t, 'a'), nil, "")
+			cfg.LogLevel = "info"
+			path := filepath.Join(t.TempDir(), "start.log")
+			logger, err := logging.New(logging.Config{Level: "debug", Format: "text", Output: path})
+			require.NoError(t, err)
+			setHook(t, "passing", func(tx *gorm.DB) {
+				assert.Error(t, tx.Exec("SELECT ? FROM no_such_table", sealWord).Error)
+			})
+
+			// PostgreSQL ends the transaction at the failed statement, MySQL goes on.
+			if m, startErr := NewManagerWithLogger(cfg, logger); startErr == nil {
+				require.NoError(t, m.Close())
+			}
+
+			log, err := os.ReadFile(path)
+			require.NoError(t, err)
+			// Control: the statements of the pass are in the log, the failed one too.
+			assert.Contains(t, string(log), "no_such_table")
+			assert.Contains(t, string(log), "UPDATE ")
+			assert.NotContains(t, string(log), "enc:v1:", "a sealed value or the word of the key row")
+			assert.NotContains(t, string(log), sealWord, "a password")
+		})
+	}
+}
+
+// The logger of the pass keeps its time limit at another log level, and passes on no bound value
+// for a logger that cannot say which to leave out.
+func TestPassLogger(t *testing.T) {
+	wrapped := answers{Interface: struct{ gormlogger.Interface }{gormlogger.Discard}}
+
+	_, kept := wrapped.LogMode(gormlogger.Info).(answers)
+	assert.True(t, kept, "the time limit is lost at another log level")
+	var asked any = wrapped
+	filter, ok := asked.(gorm.ParamsFilter)
+	require.True(t, ok)
+	_, values := filter.ParamsFilter(t.Context(), "SELECT ?", sealWord)
+	assert.Empty(t, values)
+}
 
 // loaded reads the row of every column through its model, on a database with key, which can be nil.
 func loaded(t *testing.T, cfg provider.DatabaseConfig, columns []sealedColumn, key *seal.Key) map[string]any {

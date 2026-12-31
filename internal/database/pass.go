@@ -278,6 +278,20 @@ func (a answers) Trace(ctx context.Context, begin time.Time, statement func() (s
 	a.Interface.Trace(ctx, begin, statement, err)
 }
 
+func (a answers) LogMode(level gormlogger.LogLevel) gormlogger.Interface {
+	a.Interface = a.Interface.LogMode(level)
+	return a
+}
+
+// ParamsFilter is how gorm asks which bound values a logged statement may show: the wrapped
+// logger's answer, and none where it has no answer. Without it every value is logged.
+func (a answers) ParamsFilter(ctx context.Context, sql string, params ...any) (string, []any) {
+	if filter, ok := a.Interface.(gorm.ParamsFilter); ok {
+		return filter.ParamsFilter(ctx, sql, params...)
+	}
+	return sql, nil
+}
+
 // atDeleteJournal runs work while SQLite keeps its journal in a file that it removes after each
 // transaction, and then sets the configured mode again: with a journal in memory or none a killed
 // pass stays half done, and a journal that is kept holds what was there before. A write-ahead file
