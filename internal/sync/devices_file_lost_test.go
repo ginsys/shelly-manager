@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +12,36 @@ import (
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 )
+
+// A file of a server with lost values names each place under need_password, in an empty installation
+// and on the same one with the device replaced. An import that replaces nothing keeps the marks.
+func TestDevicesFileImport_LostValues(t *testing.T) {
+	const settings = `{"gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":"enc:lost"}`
+	source, sourceDB := devicesFileEngine(t)
+	addFileDevice(t, sourceDB, database.Device{
+		MAC: "AABBCC000001", IP: "192.0.2.21", Name: "plug", Settings: settings,
+		Overrides: `{"mqtt":{"server":"192.0.2.5","pass":"enc:lost"}}`,
+	})
+	content := fileContent(t, source, true, "json")
+	places := []string{"device AABBCC000001: login.password", "device AABBCC000001: settings.mqtt.pass"}
+
+	target, _ := devicesFileEngine(t)
+	assert.Equal(t, places, importFile(t, target, content, DevicesImportChoice{}).NeedPassword, "empty installation")
+
+	stored := func() database.Device {
+		var device database.Device
+		require.NoError(t, sourceDB.GetDB().First(&device).Error)
+		return device
+	}
+	before := stored()
+	importFile(t, source, content, DevicesImportChoice{})
+	assert.Equal(t, before, stored(), "nothing replaced")
+
+	renamed := []byte(strings.Replace(string(content), `"plug"`, `"renamed"`, 1))
+	report := importFile(t, source, renamed, DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001"}})
+	assert.Equal(t, places, report.NeedPassword, "device replaced")
+	assert.NotContains(t, stored().Settings+stored().Overrides, RedactedValue)
+}
 
 // ginsys/shelly-manager#1220: the devices file says that a password belongs where a lost or still
 // encrypted value is, with and without passwords, so an import fills no place with one and leaves
