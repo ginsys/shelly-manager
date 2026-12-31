@@ -145,14 +145,14 @@ func readEntry(entry any, into any, place string) error {
 	return nil
 }
 
-// holdsText reports whether a text of value holds part.
+// holdsText reports whether a text or a field name of value holds part.
 func holdsText(value any, part string) bool {
 	switch v := value.(type) {
 	case string:
 		return strings.Contains(v, part)
 	case map[string]any:
-		for _, child := range v {
-			if holdsText(child, part) {
+		for name, child := range v {
+			if strings.Contains(name, part) || holdsText(child, part) {
 				return true
 			}
 		}
@@ -179,12 +179,9 @@ func readJSONDocument(content []byte) (any, error) {
 	return jsonValue(decoder, content, 0)
 }
 
-// halfCharacter reports whether the decoder put its stand-in into text for an escape that is no
-// whole character.
-func halfCharacter(text string, content []byte) bool {
-	return strings.ContainsRune(text, utf8.RuneError) && !bytes.ContainsRune(content, utf8.RuneError) &&
-		!bytes.Contains(bytes.ToLower(content), []byte(`\ufffd`))
-}
+// brokenText reports whether text holds the stand-in of a character that could not be read. The
+// decoder puts it in for an escape that is half a character, so it is refused however it got there.
+func brokenText(text string) bool { return strings.ContainsRune(text, utf8.RuneError) }
 
 func lineAt(content []byte, offset int64) int {
 	return 1 + bytes.Count(content[:min(int(offset), len(content))], []byte("\n"))
@@ -199,7 +196,7 @@ func jsonValue(decoder *json.Decoder, content []byte, depth int) (any, error) {
 	if depth > deepestNesting {
 		return nil, mistake("line %d: nested too deeply", lineAt(content, decoder.InputOffset()))
 	}
-	if text, isText := token.(string); isText && halfCharacter(text, content) {
+	if text, isText := token.(string); isText && brokenText(text) {
 		return nil, mistake("line %d: not UTF-8 text", lineAt(content, decoder.InputOffset()))
 	}
 	switch token {
@@ -214,7 +211,7 @@ func jsonValue(decoder *json.Decoder, content []byte, depth int) (any, error) {
 			if _, twice := object[name]; twice {
 				return nil, mistake("line %d: a name stands twice", lineAt(content, decoder.InputOffset()))
 			}
-			if strings.Contains(name, RedactedValue) || halfCharacter(name, content) {
+			if strings.Contains(name, RedactedValue) || brokenText(name) {
 				return nil, mistake("line %d: not a name of a field", lineAt(content, decoder.InputOffset()))
 			}
 			if object[name], err = jsonValue(decoder, content, depth+1); err != nil {
@@ -285,7 +282,8 @@ func yamlValue(node *yaml.Node, depth int) (any, error) {
 		for n := 0; n+1 < len(node.Content); n += 2 {
 			key := node.Content[n]
 			text := key.ShortTag() == "!!str" || key.ShortTag() == "!!timestamp"
-			if key.Kind != yaml.ScalarNode || !plainNode(key) || !text || strings.Contains(key.Value, RedactedValue) {
+			if key.Kind != yaml.ScalarNode || !plainNode(key) || !text || strings.Contains(key.Value, RedactedValue) ||
+				brokenText(key.Value) {
 				return nil, mistake("line %d: not a name of a field", key.Line)
 			}
 			if _, twice := object[key.Value]; twice {
@@ -319,6 +317,9 @@ func yamlScalar(node *yaml.Node) (any, error) {
 	unreadable := mistake("line %d: not a value this file can hold", node.Line)
 	switch node.ShortTag() {
 	case "!!str", "!!timestamp":
+		if brokenText(node.Value) {
+			return nil, mistake("line %d: not UTF-8 text", node.Line)
+		}
 		return node.Value, nil
 	case "!!null":
 		return nil, nil
