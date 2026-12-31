@@ -28,7 +28,7 @@ func TestPassProviders_ADatabaseThatStopsAnsweringEndsTheStart(t *testing.T) {
 	}
 
 	for _, target := range database.ServerTargets() {
-		for name, point := range map[string]string{"at a statement": "written", "at the commit": "passing"} {
+		for name, point := range map[string]string{"at a statement": "written", "at the commit": "committing"} {
 			t.Run(target.Name+"/"+name, func(t *testing.T) {
 				database.ShortServerTimes(t)
 				direct, key, read := database.Filled(t, target.Name)

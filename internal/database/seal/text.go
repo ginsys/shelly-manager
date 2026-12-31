@@ -24,6 +24,8 @@ type Rules struct {
 	// Differences says that the column holds a list of differences, each with a text path. A text of
 	// another shape cannot be searched by path and is sealed whole, as the API masks it whole.
 	Differences bool
+	// Texts says that the column holds a map of texts: a lost value there is a text, whatever its name.
+	Texts bool
 }
 
 // RulesFor returns the rules of a column.
@@ -34,6 +36,8 @@ func RulesFor(table, column string) Rules {
 		return Rules{RootSlots: redact.ChannelSlots}
 	case "config_histories.changes":
 		return Rules{Differences: true}
+	case "provisioner_agents.metadata":
+		return Rules{Texts: true}
 	}
 	return Rules{}
 }

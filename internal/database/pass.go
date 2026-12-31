@@ -79,7 +79,8 @@ func (w *keyWatch) due(table bool, row *EncryptionKey) *change {
 		return nil
 	case w.old != nil && keyRefusal(row, w.old) == nil:
 		return &change{old: w.old}
-	case w.lostID == row.KeyID:
+	// The key that is set is not a lost one: a row that it does not open is damaged.
+	case w.lostID == row.KeyID && row.KeyID != w.key.ID():
 		return &change{lost: row.KeyID}
 	}
 	return nil
@@ -180,7 +181,8 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 		}
 		due := w.due(table, row)
 		if due == nil {
-			return nil
+			// Another server can have removed the passwords since this start looked.
+			return w.stays(table, row)
 		}
 		if tx.Name() != "sqlite" {
 			servers, listErr := runningServers(tx)
@@ -208,7 +210,7 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 			return fmt.Errorf("write the encryption key row: %w", provider.SealOperationError(err))
 		}
 		reached("passing", tx)
-		made, at = due, "committing the change"
+		made = due
 		return nil
 	}
 	if db.Name() == "sqlite" {
@@ -223,6 +225,7 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 	for waiting, since := false, time.Now(); ; {
 		err = withUpgradeLock(db, wait, func(conn *gorm.DB) error {
 			return wait.retry("the stored passwords", func() error {
+				at = "starting the transaction"
 				return answered(conn, &at, func(conn *gorm.DB) error {
 					return upgradeTransaction(conn, func(tx *gorm.DB) error {
 						// A server that lists itself now waits for the end of this transaction.
@@ -231,7 +234,12 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 						if lockErr := tx.Raw("SELECT oldest_step FROM server_requirement WHERE id = 1 FOR UPDATE").Scan(&step).Error; lockErr != nil {
 							return lockErr
 						}
-						return in(tx)
+						if stop := in(tx); stop != nil {
+							return stop
+						}
+						at = "committing the change"
+						reached("committing", tx)
+						return nil
 					}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 				})
 			})
@@ -377,7 +385,7 @@ func passTables(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key) error {
 				return key.SealText(old.OpenText(text), rules, old)
 			}
 			if lost {
-				text = key.LoseText(text)
+				text = key.LoseText(text, rules)
 			}
 			return key.SealText(text, rules)
 		})
@@ -484,41 +492,55 @@ func readPage(tx *gorm.DB, query string, args []any) (ids []any, values []string
 
 // endTasks fails the tasks that are not over and takes their passwords out: they were lost.
 func endTasks(tx *gorm.DB) error {
-	var tasks []struct {
-		ID     uint
-		Config string
-	}
-	if err := tx.Raw("SELECT id, config FROM provisioning_tasks WHERE status IN ?",
-		[]string{"pending", "assigned", "in_progress", "running"}).Scan(&tasks).Error; err != nil {
-		return err
-	}
-	for _, stored := range tasks {
-		doc, _ := redact.DecodeJSON([]byte(stored.Config))
-		config, _ := doc.(map[string]any)
-		if config == nil {
-			config = map[string]any{}
-		}
-		task := ProvisioningTask{Config: config}
-		dropOutcome(&task)
-		removeSecrets(&task)
-		config["_error"] = "The passwords of this task were lost with the old key. Create the task again."
-		text, err := json.Marshal(config)
+	// Over is what ended() says: an agent reports a status in its own words. A task that was ended
+	// here leaves the query, so each page starts at the front.
+	const open = "SELECT id, COALESCE(config, '') FROM provisioning_tasks" +
+		" WHERE status NOT IN ('completed', 'failed') ORDER BY id LIMIT ?"
+	for {
+		ids, configs, err := readPage(tx, open, []any{passPage})
 		if err != nil {
 			return err
 		}
-		if err = tx.Exec("UPDATE provisioning_tasks SET status = 'failed', config = ?, updated_at = ? WHERE id = ?",
-			string(text), time.Now(), stored.ID).Error; err != nil {
-			return err
+		for i, config := range configs {
+			if err := endTask(tx, ids[i], config); err != nil {
+				return err
+			}
 		}
-		// Read back as every write of the pass is: a task that stays open would be handed out.
-		var status, written sql.NullString
-		err = tx.Raw("SELECT status, config FROM provisioning_tasks WHERE id = ?", stored.ID).Row().Scan(&status, &written)
-		switch {
-		case err != nil && !errors.Is(err, sql.ErrNoRows):
-			return err
-		case status.String != "failed" || written.String != string(text):
-			return notWritten("provisioning_tasks", "status")
+		if len(configs) < passPage {
+			return nil
 		}
+	}
+}
+
+func endTask(tx *gorm.DB, id any, stored string) error {
+	doc, _ := redact.DecodeJSON([]byte(stored))
+	config, _ := doc.(map[string]any)
+	if config == nil {
+		config = map[string]any{}
+	}
+	task := ProvisioningTask{Config: config}
+	dropOutcome(&task)
+	// A password that the lost key had encrypted stays: marked, it says that it was lost.
+	removeReadableSecrets(&task)
+	config["_error"] = "This task ended because the encryption key was lost. Create the task again."
+	text, err := json.Marshal(config)
+	if err != nil {
+		return err
+	}
+	if err = tx.Exec("UPDATE provisioning_tasks SET status = 'failed', config = ?, updated_at = ? WHERE id = ?",
+		string(text), time.Now(), id).Error; err != nil {
+		return err
+	}
+	// Read back as every write of the pass is: a task that stays open would be handed out.
+	var status, written sql.NullString
+	err = tx.Raw("SELECT status, config FROM provisioning_tasks WHERE id = ?", id).Row().Scan(&status, &written)
+	switch {
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return err
+	case status.String != "failed":
+		return notWritten("provisioning_tasks", "status")
+	case written.String != string(text):
+		return notWritten("provisioning_tasks", "config")
 	}
 	return nil
 }

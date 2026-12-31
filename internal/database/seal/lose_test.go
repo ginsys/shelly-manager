@@ -26,9 +26,13 @@ func TestLoseText(t *testing.T) {
 		"no base64":           {`{"pass":"enc:v1:` + strings.Repeat("!", 60) + `"}`, `{"pass":"enc:v1:` + strings.Repeat("!", 60) + `"}`},
 		"already lost":        {`{"urls":["enc:lost"],"pass":"enc:lost"}`, `{"urls":["enc:lost"],"pass":"enc:lost"}`},
 		"no JSON":             {`made up`, `made up`},
+		"a bare sealed value": {strings.Trim(gone(`"w"`), `"`), `"enc:lost"`},
 	} {
-		assert.Equal(t, c.want, string(key.LoseText([]byte(c.text))), name)
+		assert.Equal(t, c.want, string(key.LoseText([]byte(c.text), Rules{})), name)
 	}
+	// In a map of texts, a name that takes a list elsewhere takes a text.
+	assert.Equal(t, `{"urls":"enc:lost","headers":"enc:lost"}`, string(key.LoseText(
+		[]byte(`{"urls":`+gone(`"office"`)+`,"headers":`+gone(`"desk"`)+`}`), RulesFor("provisioner_agents", "metadata"))))
 
 	for _, text := range []string{`{"urls":["enc:lost"]}`, `{"secret_urls":["enc:lost"]}`, `{"headers":{"enc:lost":"enc:lost"}}`} {
 		assert.Equal(t, text, string(key.SealText([]byte(text), RulesFor("notification_channels", "config"))), "a mark is left as it is")

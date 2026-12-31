@@ -48,7 +48,6 @@ var readingAround = map[string]string{
 	"internal/configuration/config_service.go: ServiceDevice.Overrides":        fromView,
 	"internal/configuration/rollback.go: DesiredWrite.Overrides":               fromView,
 	"internal/configuration/models.go: BulkConfigOperation.Config":             "no table holds it",
-	"internal/database/pass.go: endTasks.Config":                               "the pass writes it back as stored text and then rewrites it",
 	"internal/configuration/models.go: BulkConfigOperation.Results":            "no table holds it",
 	"internal/configuration/repository.go: AddDeviceTag calls FirstOrCreate":   "device_tags has no sealed column",
 }
