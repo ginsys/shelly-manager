@@ -23,7 +23,11 @@ import (
 // path, the query or the userinfo, and a header such as Authorization does not look like a secret.
 type Slots []string
 
-func (s Slots) has(name string) bool {
+// ChannelSlots are the slots of a notification channel's config.
+var ChannelSlots = Slots{"url", "webhook_url", "headers"}
+
+// Has reports whether name is one of the slots.
+func (s Slots) Has(name string) bool {
 	for _, n := range s {
 		if strings.EqualFold(n, name) {
 			return true
@@ -65,7 +69,7 @@ func FoldName(s string) string {
 func SecretKey(name string) bool { return IsKey(FoldName(name)) }
 
 func isSecretSlot(k string, root bool, slots Slots) bool {
-	return SecretKey(k) || (root && slots.has(k))
+	return SecretKey(k) || (root && slots.Has(k))
 }
 
 // DecodeJSON decodes one JSON document, keeping numbers as written. It reports false for text that is not

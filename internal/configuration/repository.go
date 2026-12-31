@@ -67,8 +67,8 @@ type DbDevice struct {
 	ID            uint   `gorm:"primaryKey"`
 	MAC           string `gorm:"column:mac"`
 	TemplateIDs   string `gorm:"column:template_ids"`
-	Overrides     string `gorm:"column:overrides"`
-	DesiredConfig string `gorm:"column:desired_config"`
+	Overrides     string `gorm:"column:overrides;serializer:text"`
+	DesiredConfig string `gorm:"column:desired_config;serializer:text"`
 	ConfigApplied bool   `gorm:"column:config_applied"`
 	PendingReboot bool   `gorm:"column:pending_reboot"`
 	// SettingsSentAt is the time of the last send of the saved settings.

@@ -12,6 +12,8 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
+
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 )
 
 // unreadable is what a stored value that is not valid JSON reads as. It encodes, so one corrupt row
@@ -27,7 +29,7 @@ func IsUnreadable(raw []byte) bool { return string(raw) == unreadable }
 // Without it PostgreSQL's string for a text column cannot be scanned into a json.RawMessage.
 type rawTextSerializer struct{}
 
-func init() { schema.RegisterSerializer("rawtext", rawTextSerializer{}) }
+func init() { schema.RegisterSerializer("rawtext", seal.Wrap(rawTextSerializer{})) }
 
 // Scan reads NULL and an empty value as nil.
 func (rawTextSerializer) Scan(ctx context.Context, field *schema.Field, dst reflect.Value, dbValue any) error {

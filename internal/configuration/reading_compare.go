@@ -162,8 +162,8 @@ func (s *Service) compareStored(answer *KeptComparison, deviceID uint, desired *
 type ListedDevice struct {
 	ID             uint
 	Type           string
-	Settings       string
-	DesiredConfig  string
+	Settings       string `gorm:"serializer:text"`
+	DesiredConfig  string `gorm:"serializer:text"`
 	ConfigApplied  bool
 	SettingsSentAt *time.Time
 }

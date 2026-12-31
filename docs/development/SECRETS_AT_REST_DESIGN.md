@@ -1,6 +1,7 @@
 # Passwords, keys and tokens encrypted in the database
 
-Status: design for ginsys/shelly-manager#1220. Only build step 1 is built; that issue carries the rest.
+Status: design for ginsys/shelly-manager#1220. Build step 1 is built, and of step 2 the package `database/seal`
+with its serializers; no database is encrypted, because nothing gives one a key. That issue carries the rest.
 
 The database encrypts the values that the API already hides, and a few more places where a password can sit, one
 value at a time, with one key that is not in the database. Records, settings and templates stay readable without
@@ -50,16 +51,19 @@ small installation is not measured yet.
 - **What.** What the API masks, found by the same rules: the value under a secret key name (this includes action
   addresses); in lists of differences the value whose `path` names a secret; `url`, `webhook_url` and `headers`
   of a notification channel; also the action addresses as a device reports them (`urls`), and any address with
-  `user:password@`. Text that should be JSON and is not is encrypted whole. Empty values and `********` stay.
+  `user:password@`, and a broker address (`server`) with any `@`. Text that should be JSON and is not is encrypted
+  whole, and so is a list of differences of another shape. Empty values and `********` stay.
 - **How.** AES-256-GCM from the Go standard library, a random 12-byte nonce per value. No new module.
 - **One stored value** is the JSON string `"enc:v1:<base64 of nonce and ciphertext>"` in place of the value. The
   plaintext is the value's own JSON bytes. Only that part of the text changes, so reading gives back byte for
   byte what was written. A removed value is `"enc:lost"`.
-- **One place.** A new package `database/seal`: a gorm field serializer on every JSON column and the listed text
-  columns, and one registered gorm callback for map and single-column writes, which gorm does without the
-  serializer. A callback also runs where model hooks do not, as in the login save.
+- **One place.** The package `database/seal`: a gorm field serializer on every JSON column and the listed text
+  columns. It wraps the column's own serializer, so a column is stored as the same type as before, a string on
+  PostgreSQL included. Still to build: one registered gorm callback for map and single-column writes, which gorm
+  does without the serializer. A callback also runs where model hooks do not, as in the login save.
 - **When.** Only on a database that has a key row. Then the writer encrypts every value at a secret place,
-  whatever it starts with, and the reader opens only strings that the key authenticates.
+  whatever it starts with (only `"enc:lost"` stays as it is), and the reader opens only strings that the key
+  authenticates.
 - **Never sent.** Every point that takes a password for use refuses `enc:lost` or a still-encrypted value before
   it computes anything from it: login lookup, apply, the login write, task hand-out to the agent, delivery of a
   notification.
@@ -193,8 +197,7 @@ of step 2 applies at once.
 | 5 | Dashboard card and the refusal texts. | The list shrinks when a password is saved. |
 | 6 | Switch on: the upgrade step, writing with the callback, the first pass, `VACUUM`, the key rule, install files, guides. | A known word written to every place is in no column; the login save stores none; the tests of apply, recompute, rollback, session and import pass with a key set; upgrade, interrupted upgrade and two starting servers on SQLite, PostgreSQL and MySQL; a server of the release before, started on the encrypted database, refuses and changes no row. |
 
-To settle in the build: how the serializer keeps PostgreSQL strings; releasing and taking again the SQLite lock,
-and its message; the option of the restore command; the words of the UI for a lost address; the exact paths of the
+To settle in the build: releasing and taking again the SQLite lock, and its message; the option of the restore command; the words of the UI for a lost address; the exact paths of the
 action addresses a device reports; how the test of step 6 gets the server of the release before; whether a start
 with the right key also encrypts a value that it finds readable in a listed column, which reads every such column
 at each start (measure that first).
