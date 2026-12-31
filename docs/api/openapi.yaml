@@ -1304,7 +1304,7 @@ components:
         include_passwords:
           type: boolean
           default: true
-          description: With false the file holds no password, key or token. No key in `config` asks for this.
+          description: With false the file holds no password, key or token. A `config` that holds this name is refused with 400.
         filters:
           $ref: '#/components/schemas/ExportFilters'
         options:
