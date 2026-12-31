@@ -9,6 +9,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// During an update a server from before the step lets the agent go on while another one still saves.
+func checkReservationWaitsForTheUpdate(t *testing.T, target upgradeTarget) {
+	ctx := context.Background()
+	b := newSessionBench(t, target)
+	other := func(renewed string) {
+		require.NoError(t, b.db.GetDB().Exec("DELETE FROM running_servers WHERE id = 'older'").Error)
+		require.NoError(t, b.db.GetDB().Exec(
+			"INSERT INTO running_servers (id, step, version, host, renewed_at) VALUES ('older', 20, 'made-up', 'made-up', "+
+				renewed+")").Error)
+	}
+
+	other(databaseNow(b.db.GetDB()))
+	assert.ErrorIs(t, b.store.StartSession(ctx, sessionTemplate, false, true, b.now), ErrSessionOlderServerReserve)
+	require.NoError(t, b.store.StartSession(ctx, sessionTemplate, false, false, b.now), "without reserve")
+	require.NoError(t, b.store.StopSession(ctx, b.now))
+
+	other(databaseNow(b.db.GetDB()) + " - 3600")
+	require.NoError(t, b.store.StartSession(ctx, sessionTemplate, false, true, b.now))
+}
+
 // ginsys/shelly-manager#1131: one server takes a row, the agent can be told to go on before the work ends,
 // and only a new setup of the device forgets how it ended.
 func checkReservationRows(t *testing.T, target upgradeTarget) {
@@ -40,18 +60,33 @@ func checkReservationRows(t *testing.T, target upgradeTarget) {
 	assert.InDelta(t, time.Now().UnixMilli(), before.UnixMilli(), 5000, "milliseconds, not seconds")
 	since := before.UnixMilli()
 
-	claimed, err := b.store.ClaimReservation(ctx, row.ID, since)
+	// A report that was held up saw the row as it no longer is.
+	for name, change := range map[string]func(*ProvisioningSessionDevice){
+		"another task":   func(d *ProvisioningSessionDevice) { d.TaskID = "task-before" },
+		"another device": func(d *ProvisioningSessionDevice) { d.MAC = "020000000009" },
+		"another state":  func(d *ProvisioningSessionDevice) { d.State = SessionWaiting },
+	} {
+		stale := *row
+		change(&stale)
+		claimed, claimErr := b.store.ClaimReservation(ctx, stale, since)
+		require.NoError(t, claimErr)
+		assert.False(t, claimed, name)
+	}
+
+	claimed, err := b.store.ClaimReservation(ctx, *row, since)
 	require.NoError(t, err)
 	require.True(t, claimed)
-	claimed, err = other.ClaimReservation(ctx, row.ID, since+1)
+	claimed, err = other.ClaimReservation(ctx, *row, since+1)
 	require.NoError(t, err)
 	assert.False(t, claimed, "a second server does not take it")
+	require.NoError(t, other.LateReservation(ctx, row.ID, since+1))
+	assert.Equal(t, ReserveRunning, read().Reserve, "a waiter of another claim")
 
 	// The work of another claim writes nothing.
 	require.NoError(t, other.EndReservation(ctx, row.ID, since+1, Reservation{State: ReserveDone, Address: "192.0.2.9"}))
 	assert.Equal(t, ReserveRunning, read().Reserve)
 
-	require.NoError(t, other.LateReservation(ctx, row.ID))
+	require.NoError(t, other.LateReservation(ctx, row.ID, since))
 	assert.Equal(t, ReserveLate, read().Reserve)
 	require.NoError(t, b.store.EndReservation(ctx, row.ID, since, Reservation{State: ReserveDone, Address: "192.0.2.10"}))
 	got := read()
@@ -59,7 +94,7 @@ func checkReservationRows(t *testing.T, target upgradeTarget) {
 	assert.Equal(t, "192.0.2.10", got.ReserveAddress)
 
 	// Ended work is not turned late, and not ended again.
-	require.NoError(t, b.store.LateReservation(ctx, row.ID))
+	require.NoError(t, b.store.LateReservation(ctx, row.ID, since))
 	require.NoError(t, b.store.EndReservation(ctx, row.ID, since, Reservation{State: ReserveNone, Why: "x"}))
 	assert.Equal(t, ReserveRestart, read().Reserve)
 
@@ -92,12 +127,20 @@ func checkReservationRows(t *testing.T, target upgradeTarget) {
 
 func TestProvisioningSessionProviders_Reserve(t *testing.T) {
 	for _, target := range serverUpgradeTargets() {
-		t.Run(target.name, func(t *testing.T) { checkReservationRows(t, target) })
+		// Each in a test of its own: the connections of one end before the other makes its database.
+		t.Run(target.name, func(t *testing.T) {
+			t.Run("rows", func(t *testing.T) { checkReservationRows(t, target) })
+			t.Run("older server", func(t *testing.T) { checkReservationWaitsForTheUpdate(t, target) })
+		})
 	}
 }
 
 func TestProvisioningSession_Reserve(t *testing.T) {
 	checkReservationRows(t, sqliteUpgradeTargets()[0])
+}
+
+func TestProvisioningSession_ReserveAndAnOlderServer(t *testing.T) {
+	checkReservationWaitsForTheUpdate(t, sqliteUpgradeTargets()[0])
 }
 
 // A database from before the step gets the columns. A row that an older server writes afterwards, without
@@ -126,12 +169,12 @@ func checkReservationStep(t *testing.T, targets []upgradeTarget) {
 			assertEveryStepRecordedOnce(t, cfg)
 
 			db = openTarget(t, cfg)
-			require.NoError(t, db.Exec("INSERT INTO provisioning_session_devices (session_id, network, state, task_id) "+
-				"VALUES (1, 'shelly1-AABBCC', 'waiting', '')").Error)
+			require.NoError(t, db.Exec("INSERT INTO provisioning_session_devices (session_id, network, state, task_id, mac) "+
+				"VALUES (1, 'shelly1-AABBCC', 'waiting', '', '020000000001')").Error)
 			var row ProvisioningSessionDevice
 			require.NoError(t, db.First(&row).Error)
 			assert.Empty(t, row.Reserve)
-			claimed, err := NewProvisionerStore(db).ClaimReservation(ctx, row.ID, 1)
+			claimed, err := NewProvisionerStore(db).ClaimReservation(ctx, row, 1)
 			require.NoError(t, err)
 			assert.True(t, claimed)
 		})

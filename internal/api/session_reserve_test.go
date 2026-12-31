@@ -318,8 +318,11 @@ func TestSessionReserve_Outcomes(t *testing.T) {
 		refused  = `{"result":"failed","validations":{"reservation.ip_address":"Not that one."}}`
 		unknown  = "Not known whether an address was reserved: look on the page of the device."
 		notLive  = "Reserved address: 192.0.2.10, but it is not in effect: use Put into effect on the page of the device, then restart it."
-		dhcpDown = "DHCP can be down for the whole network: start Kea on the router (Services, Kea DHCP). " +
-			"Reserved address: 192.0.2.10 is not in effect: use Put into effect on the page of the device, then restart the device."
+		down     = "DHCP can be down for the whole network: start Kea on the router (Services, Kea DHCP). "
+		dhcpDown = down + "The address 192.0.2.10 is reserved but not in effect: when Kea runs again, use Put into " +
+			"effect on the page of the device, then restart the device."
+		already = down + "Reserved already: 192.0.2.30. Nothing was changed. Where the device gets another address, " +
+			"use Put into effect on its page."
 	)
 	for name, c := range map[string]struct {
 		setup  func(k *fakeKea)
@@ -328,6 +331,11 @@ func TestSessionReserve_Outcomes(t *testing.T) {
 	}{
 		"Kea does not run": {setup: func(k *fakeKea) { k.status = "stopped" },
 			says: "No address reserved: Kea does not run."},
+		"a reservation while Kea does not run": {setup: func(k *fakeKea) {
+			k.status = "stopped"
+			k.rows = []map[string]string{{"uuid": "row-1", "subnet": "net-1", "hw_address": "02:00:00:00:aa:01",
+				"ip_address": "192.0.2.30", "hostname": "x", "description": "by hand"}}
+		}, says: already},
 		"Kea is switched off": {setup: func(k *fakeKea) { k.general = `{"enabled":"0","manual_config":"0"}` },
 			says: "No address reserved: Kea is switched off."},
 		"a range that meets a pool": {setup: func(k *fakeKea) { k.pools = "192.0.2.10-192.0.2.20" },
@@ -372,6 +380,21 @@ func TestSessionReserve_Outcomes(t *testing.T) {
 		"the apply fails": {setup: func(k *fakeKea) {
 			k.onApply = func(w http.ResponseWriter) { saveAnswer(w, `{"status":"failed"}`) }
 		}, says: notLive, writes: []string{"add_reservation", "reconfigure"}},
+		"the apply gets no answer": {setup: func(k *fakeKea) {
+			k.onApply = func(w http.ResponseWriter) { saveAnswer(w, "?") }
+		}, says: "Reserved address: 192.0.2.10. It is not known whether it is in effect: restart the device. " +
+			"Where it then gets another address, use Put into effect on its page.",
+			writes: []string{"add_reservation", "reconfigure"}},
+		// The router takes one reservation for a device: a save beside this one is refused, then found.
+		"saved by another writer in between": {setup: func(k *fakeKea) {
+			k.onWrite = func(w http.ResponseWriter, _ map[string]string) bool {
+				k.rows = append(k.rows, map[string]string{"uuid": "row-2", "subnet": "net-1",
+					"hw_address": "02:00:00:00:aa:01", "ip_address": "192.0.2.40"})
+				saveAnswer(w, refused)
+				return true
+			}
+		}, says: "Reserved already: 192.0.2.40. Nothing was changed. Where the device gets another address, " +
+			"use Put into effect on its page.", writes: []string{"add_reservation"}},
 		"the apply leaves DHCP stopped": {setup: func(k *fakeKea) {
 			k.onApply = func(w http.ResponseWriter) { k.status = "stopped"; saveAnswer(w, `{"status":"failed"}`) }
 		}, says: dhcpDown, writes: []string{"add_reservation", "reconfigure"}},
@@ -390,10 +413,15 @@ func TestSessionReserve_Outcomes(t *testing.T) {
 
 // The agent tries for 4 s, waits 2 s, tries for 4 s, waits 4 s and tries for 4 s: its tries begin at 0, 6 and
 // 14 s at the latest, or at 0, 5 and 12 s where the server answers each after 3 s.
+// A try at -1 does not get to the server. Where no try is told to go on, the agent gives up and sends the
+// device nothing; the reservation is made all the same, and the next setup finds it.
 func TestSessionReserve_SlowRouter(t *testing.T) {
+	const restart = "Reserved address: 192.0.2.10, but the router was not ready in time: restart the device to get it."
 	for name, at := range map[string]struct{ first, second, third int }{
 		"every try arrives":          {first: 0, second: 5, third: 12},
 		"the first try does not get": {first: -1, second: 6, third: 13},
+		"the third try does not get": {first: 0, second: 5, third: -1},
+		"two tries do not get":       {first: -1, second: -1, third: 13},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newReserveRun(t, true)
@@ -415,17 +443,30 @@ func TestSessionReserve_SlowRouter(t *testing.T) {
 			if at.first >= 0 {
 				busy(at.first)
 			}
-			busy(at.second)
-			reached(t, entered)
-
-			clock.set(start, at.third)
-			r.goesOn(task, newMAC)
+			if at.second >= 0 {
+				busy(at.second)
+			}
+			wentOn := at.first >= 0 && at.third >= 0 || at.second >= 0 && at.third >= 0
+			switch {
+			case wentOn:
+				reached(t, entered)
+				clock.set(start, at.third)
+				r.goesOn(task, newMAC)
+			case at.third >= 0:
+				busy(at.third)
+				reached(t, entered)
+			default:
+				reached(t, entered)
+			}
 
 			assert.Equal(t, "Reserving an address.", r.row())
 			release()
 			r.h.WaitBackground()
-			assert.Equal(t, "Reserved address: 192.0.2.10, but the router was not ready in time: "+
-				"restart the device to get it.", r.row())
+			says := restart
+			if !wentOn {
+				says = "Reserved address: 192.0.2.10."
+			}
+			assert.Equal(t, says, r.row())
 			assert.Equal(t, []string{"add_reservation", "reconfigure"}, r.writes(), "one reservation")
 		})
 	}
@@ -569,7 +610,7 @@ func TestSessionReserve_AServerThatStopped(t *testing.T) {
 	row, err := store.ReservationRow(t.Context(), task)
 	require.NoError(t, err)
 	require.NotNil(t, row)
-	claimed, err := store.ClaimReservation(t.Context(), row.ID, start.UnixMilli())
+	claimed, err := store.ClaimReservation(t.Context(), *row, start.UnixMilli())
 	require.NoError(t, err)
 	require.True(t, claimed)
 
@@ -582,6 +623,51 @@ func TestSessionReserve_AServerThatStopped(t *testing.T) {
 	clock.set(start, int(database.ReserveClaimLimit/time.Second))
 	assert.Equal(t, "Not known whether an address was reserved: look on the page of the device.", r.row())
 	r.goesOn(task, newMAC)
+}
+
+// A connection that is refused names the address of the router in its error.
+func TestSessionReserve_NoRouterAddressInTheLog(t *testing.T) {
+	r := newReserveRun(t, true)
+	out := &bytes.Buffer{}
+	r.h.logger = &logging.Logger{Logger: slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+	r.kea.stand.Close()
+
+	r.goesOn(r.task("shelly1-AA01"), newMAC)
+	r.h.WaitBackground()
+
+	assert.Contains(t, out.String(), "Could not read the router")
+	assert.NotContains(t, out.String(), "127.0.0.1")
+}
+
+// The answer that lets the agent write is read when it is given, not when the report came.
+func TestSessionReserve_ATaskCanceledWhileItWaits(t *testing.T) {
+	r := newReserveRun(t, true)
+	task := r.task("shelly1-AA01")
+	r.kea.onApply = func(w http.ResponseWriter) {
+		_, err := r.h.provisionerStore().CancelTask(context.Background(), task, time.Now())
+		assert.NoError(t, err)
+		saveAnswer(w, `{"status":"ok"}`)
+	}
+
+	code, out := r.report(task, newMAC)
+
+	require.Equal(t, http.StatusOK, code, out)
+	assert.Contains(t, out, `"status":"failed"`)
+}
+
+// A job that waited so long that its claim could run out writes nothing.
+func TestSessionReserve_AJobThatIsTooLateWritesNothing(t *testing.T) {
+	r := newReserveRun(t, true)
+	r.h.reserving.writeFor = 50 * time.Millisecond
+	r.h.reserving.one.Lock()
+	code, out := r.report(r.task("shelly1-AA01"), newMAC)
+	require.Equal(t, http.StatusServiceUnavailable, code, out)
+
+	r.h.reserving.one.Unlock()
+	r.h.WaitBackground()
+
+	assert.Empty(t, r.writes())
+	assert.Equal(t, "Not known whether an address was reserved: look on the page of the device.", r.row())
 }
 
 func TestSessionReserve_NoSecretInTheLogOrTheRow(t *testing.T) {
