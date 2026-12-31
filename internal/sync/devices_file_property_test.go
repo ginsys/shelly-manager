@@ -92,7 +92,7 @@ func (m *recordMaker) object(depth int) map[string]any {
 	if m.random.IntN(5) == 0 {
 		object["vars"] = []any{
 			map[string]any{"name": m.pick("ap_password", "feed"), "default_value": m.password()},
-			map[string]any{"name": m.pick("ap_password", "other"), "default_value": m.password()},
+			map[string]any{"name": m.pick("mqtt_password", "other"), "default_value": m.password()},
 		}
 	}
 	return object
@@ -169,18 +169,76 @@ func (m *recordMaker) edit(value map[string]any) {
 		}
 		place[m.spelled(m.pick(ownerNames...))] = "192.0.2.99"
 	case []any:
+		if len(place) > 1 && m.random.IntN(2) == 0 {
+			// Two entries change places, and read unlike the saved ones.
+			place[0], place[1] = place[1], place[0]
+			for _, entry := range place[:2] {
+				if object, ok := entry.(map[string]any); ok {
+					object["note"] = 1
+				}
+			}
+			return
+		}
 		if len(place) > 0 {
 			place[0] = m.otherKind(place[0])
 		}
 	}
 }
 
-// owned notes for every password below value the owners of the object that holds it.
+// markers are the places of value that hold the marker.
+func markers(at string, value any) (found []string) {
+	switch v := value.(type) {
+	case map[string]any:
+		for name, child := range v {
+			found = append(found, markers(join(at, name), child)...)
+		}
+	case []any:
+		for n, child := range v {
+			found = append(found, markers(fmt.Sprintf("%s[%d]", at, n), child)...)
+		}
+	case string:
+		if strings.Contains(v, RedactedValue) {
+			found = append(found, at)
+		}
+	}
+	return found
+}
+
+// present notes every place that value has.
+func present(at string, value any, into map[string]bool) {
+	into[at] = true
+	switch v := value.(type) {
+	case map[string]any:
+		for name, child := range v {
+			present(join(at, name), child, into)
+		}
+	case []any:
+		for n, child := range v {
+			present(fmt.Sprintf("%s[%d]", at, n), child, into)
+		}
+	}
+}
+
+// named reports whether an entry of need names place or a list or part around it.
+func named(place string, need []string) bool {
+	return slices.ContainsFunc(need, func(entry string) bool {
+		at, _, _ := strings.Cut(entry, ": ")
+		rest, under := strings.CutPrefix(place, at)
+		return under && (rest == "" || rest[0] == '.' || rest[0] == '[')
+	})
+}
+
+// owned notes for every password below value the owners of the object that holds it. A variable's
+// name is its owner.
 func owned(value any, owners string, into map[string]string) {
 	switch v := value.(type) {
 	case map[string]any:
 		var own []string
 		for name, child := range v {
+			if _, variable := v["default_value"]; variable && name == "name" {
+				raw, _ := json.Marshal(child)
+				own = append(own, "name="+string(raw))
+			}
 			for _, owner := range ownerNames {
 				if strings.EqualFold(name, owner) {
 					raw, _ := json.Marshal(child)
@@ -228,33 +286,55 @@ func fileOf(t *testing.T, saved string) map[string]any {
 	return object
 }
 
-// A file that was not changed gives the saved record back, also beside an edit that touches no
-// password.
+// A file that the export wrote, as JSON or as YAML, and that was not changed gives the saved record
+// back, each number in the saved record's spelling, also beside an edit that touches no password.
 func TestResolveDevicesFile_RoundTripProperty(t *testing.T) {
 	m := &recordMaker{random: rand.New(rand.NewPCG(1216, 1))}
 	for n := range 700 {
-		saved := deviceText(t, m.object(0))
-		file := fileOf(t, saved)
-		for _, added := range []bool{false, true} {
-			if added {
-				file["settings"].(map[string]any)["added"] = true
-			}
-			raw, err := json.Marshal(file)
+		settings := m.object(0)
+		settings["readings"] = []any{json.Number("1.0"), json.Number("1e3"), json.Number("-0"),
+			json.Number("12345678901234567890"), json.Number("2.5E-7")}
+		saved := deviceText(t, settings)
+		stored, err := storedMap(mustJSON(t, settings))
+		require.NoError(t, err)
+		view := FileDevice{MAC: "AABBCC000001", Settings: stored}
+		masked, err := maskedCopy(&view, func(d *FileDevice) { (&DevicesFile{Devices: []FileDevice{*d}}).removePasswords() })
+		require.NoError(t, err)
+
+		for _, format := range []string{"json", "yaml"} {
+			content, err := (&DevicesFile{Format: DevicesFileFormat, Version: DevicesFileVersion,
+				Devices: []FileDevice{*masked}}).Encode(format)
 			require.NoError(t, err)
+			file, err := readDevicesFile(content)
+			require.NoError(t, err, "record %d: %s", n, content)
+			incoming := file.Devices[0]
+			for _, added := range []bool{false, true} {
+				if added {
+					incoming.Settings["added"] = true
+				}
 
-			got, different, lost, need := resolveDevice(t, string(raw), saved)
+				got, different, lost, need, err := resolveRecord(&incoming, &view, masked)
 
-			require.Empty(t, need, "record %d: %s", n, saved)
-			require.Empty(t, lost, "record %d: %s", n, saved)
-			if !added {
-				require.Empty(t, different, "record %d: %s", n, saved)
-				require.JSONEq(t, saved, got, "record %d", n)
+				require.NoError(t, err)
+				require.Empty(t, need, "record %d, %s: %s", n, format, saved)
+				require.Empty(t, lost, "record %d, %s: %s", n, format, saved)
+				if !added {
+					require.Empty(t, different, "record %d, %s: %s", n, format, saved)
+					require.Equal(t, mustJSON(t, view), mustJSON(t, got), "record %d, %s", n, format)
+				}
 			}
 		}
 	}
 }
 
-// After an edit of an owner, of a kind or of a list, no saved password stands beside another owner.
+func mustJSON(t *testing.T, value any) string {
+	raw, err := json.Marshal(value)
+	require.NoError(t, err)
+	return string(raw)
+}
+
+// After an edit of an owner, of a kind or of a list, no saved password stands beside another owner,
+// and every marker that stays empty is named.
 func TestResolveDevicesFile_EditProperty(t *testing.T) {
 	m := &recordMaker{random: rand.New(rand.NewPCG(1216, 2)), withMarker: true}
 	for n := range 2000 {
@@ -266,11 +346,17 @@ func TestResolveDevicesFile_EditProperty(t *testing.T) {
 		raw, err := json.Marshal(file)
 		require.NoError(t, err)
 
-		got, _, _, _ := resolveDevice(t, string(raw), saved)
+		got, _, _, need := resolveDevice(t, string(raw), saved)
 
-		var before, after map[string]any
+		var before, after, edited map[string]any
 		require.NoError(t, json.Unmarshal([]byte(saved), &before))
 		require.NoError(t, json.Unmarshal([]byte(got), &after))
+		require.NoError(t, json.Unmarshal(raw, &edited))
+		kept := map[string]bool{}
+		present("", after, kept)
+		for _, place := range markers("", edited) {
+			require.True(t, kept[place] || named(place, need), "record %d: %s is not named in %v\nfile %s", n, place, need, raw)
+		}
 		was, is := map[string]string{}, map[string]string{}
 		owned(before, "", was)
 		owned(after, "", is)

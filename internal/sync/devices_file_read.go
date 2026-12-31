@@ -145,14 +145,15 @@ func readEntry(entry any, into any, place string) error {
 	return nil
 }
 
-// holdsText reports whether a text or a field name of value holds part.
+// holdsText reports whether a text of value holds part. Field names count for the marker alone: the
+// export can write a name that holds the page mask.
 func holdsText(value any, part string) bool {
 	switch v := value.(type) {
 	case string:
 		return strings.Contains(v, part)
 	case map[string]any:
 		for name, child := range v {
-			if strings.Contains(name, part) || holdsText(child, part) {
+			if part == RedactedValue && strings.Contains(name, part) || holdsText(child, part) {
 				return true
 			}
 		}

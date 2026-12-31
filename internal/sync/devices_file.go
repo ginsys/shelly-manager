@@ -216,7 +216,25 @@ func readClientSettings(text string, device *FileDevice) {
 	}
 }
 
-// storedValue decodes a stored JSON value. No text is no value. A number keeps its spelling.
+// spellNumbers writes every number of value as both forms of the file write it, so that the saved
+// record an import compares with reads like the file.
+func spellNumbers(value any) any {
+	switch v := value.(type) {
+	case json.Number:
+		return json.Number(yamlNumber(v.String()))
+	case map[string]any:
+		for name, child := range v {
+			v[name] = spellNumbers(child)
+		}
+	case []any:
+		for n, child := range v {
+			v[n] = spellNumbers(child)
+		}
+	}
+	return value
+}
+
+// storedValue decodes a stored JSON value. No text is no value. A number keeps every digit.
 func storedValue(text string) (any, error) {
 	if strings.TrimSpace(text) == "" {
 		return nil, nil
@@ -225,7 +243,7 @@ func storedValue(text string) (any, error) {
 	if !ok {
 		return nil, errors.New("not one JSON value")
 	}
-	return value, nil
+	return spellNumbers(value), nil
 }
 
 // storedMap decodes a stored JSON object. No text and null are no object.
