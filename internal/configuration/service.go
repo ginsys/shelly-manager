@@ -1,6 +1,7 @@
 package configuration
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/database/rawtext"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/gate"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/shelly"
@@ -947,6 +949,9 @@ func (s *Service) createClientForDevice(deviceID uint) (shelly.Client, error) {
 	// The client sends its login to whatever answers at the address, so that has to be the stored
 	// device (ginsys/shelly-manager#1046).
 	if user != "" && pass != "" {
+		if err := cmp.Or(seal.Check("login user", user), seal.Check("login password", pass)); err != nil {
+			return nil, err
+		}
 		if err := CheckAddressIdentity(context.Background(), settings.Gen, device.IP, device.MAC); err != nil {
 			return nil, err
 		}

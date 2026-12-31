@@ -16,6 +16,7 @@ import (
 
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/redact"
 )
 
@@ -637,13 +638,13 @@ func hasWiFiPassword(config *configuration.DeviceConfiguration) bool {
 	if config.WiFi == nil {
 		return false
 	}
-	if config.WiFi.Password != nil && *config.WiFi.Password != "" {
-		return true
-	}
-	if config.WiFi.AccessPoint != nil && config.WiFi.AccessPoint.Password != nil && *config.WiFi.AccessPoint.Password != "" {
-		return true
-	}
-	return false
+	return savedPassword(config.WiFi.Password) ||
+		config.WiFi.AccessPoint != nil && savedPassword(config.WiFi.AccessPoint.Password)
+}
+
+// savedPassword reports whether there is a password to use: a lost one is none.
+func savedPassword(password *string) bool {
+	return password != nil && *password != "" && !seal.Gone(*password)
 }
 
 // hasMQTTPassword checks if config has MQTT password set
@@ -651,7 +652,7 @@ func hasMQTTPassword(config *configuration.DeviceConfiguration) bool {
 	if config.MQTT == nil {
 		return false
 	}
-	return config.MQTT.Password != nil && *config.MQTT.Password != ""
+	return savedPassword(config.MQTT.Password)
 }
 
 // hasAuthPassword checks if config has auth password set
@@ -659,7 +660,7 @@ func hasAuthPassword(config *configuration.DeviceConfiguration) bool {
 	if config.Auth == nil {
 		return false
 	}
-	return config.Auth.Password != nil && *config.Auth.Password != ""
+	return savedPassword(config.Auth.Password)
 }
 
 // secretMask stands in for a secret that is set. It lets a client tell "has a password" from "has
@@ -899,7 +900,7 @@ func restoreMaskedSecrets(incoming, stored *configuration.DeviceConfiguration) {
 func storedSecretPaths(config *configuration.DeviceConfiguration) []string {
 	paths := []string{}
 	for path, slot := range secretSlots(config) {
-		if slot.get() != "" {
+		if v := slot.get(); v != "" && !seal.Gone(v) {
 			paths = append(paths, path)
 		}
 	}

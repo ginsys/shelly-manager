@@ -37,6 +37,9 @@ Without `include_passwords`, every saved password is written as `[REDACTED]`: th
 device, every value under a password, key, secret or token name, and each action address. An object
 under a secret name is one `[REDACTED]`, because its own names can be secrets.
 
+A password or address that the server has lost, or that is still encrypted, is `[REDACTED]` also
+with `include_passwords`: a value belongs there and is not in the file.
+
 A login in front of an address is `[REDACTED]`, such as `[REDACTED]@192.0.2.5`. A text with an `@`
 that is no plain address is left out whole, because the part before the `@` can be a password.
 

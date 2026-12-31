@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/discovery"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/shelly"
@@ -717,10 +719,15 @@ func ClientGeneration(device *database.Device) (int, error) {
 }
 
 // newDeviceClient builds a client for a device of that generation. It sends no login unless both
-// user and pass are set.
+// user and pass are set, and builds no client that would send a lost or still encrypted one.
 func newDeviceClient(gen int, ip, user, pass string) (shelly.Client, error) {
 	if ip == "" {
 		return nil, configuration.ErrNoAddress
+	}
+	if user != "" && pass != "" {
+		if err := cmp.Or(seal.Check("login user", user), seal.Check("login password", pass)); err != nil {
+			return nil, err
+		}
 	}
 	switch gen {
 	case 1:

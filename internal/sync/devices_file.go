@@ -19,6 +19,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/rawtext"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/redact"
 )
 
@@ -153,7 +154,29 @@ func fileTemplate(stored *configuration.ConfigTemplate) (FileTemplate, error) {
 	if err != nil || rawtext.IsUnreadable(stored.Variables) {
 		return FileTemplate{}, fmt.Errorf("%w: the variables of template %q", ErrDevicesFileUnreadable, stored.Name)
 	}
+	markGone(template.Settings)
+	markGone(template.Variables)
 	return template, nil
+}
+
+// markGone puts RedactedValue where a value is lost or still encrypted: a password belongs there and
+// the file does not hold it. Maps and lists are changed in place.
+func markGone(value any) any {
+	switch v := value.(type) {
+	case string:
+		if seal.Gone(v) {
+			return RedactedValue
+		}
+	case map[string]any:
+		for name, child := range v {
+			v[name] = markGone(child)
+		}
+	case []any:
+		for i, child := range v {
+			v[i] = markGone(child)
+		}
+	}
+	return value
 }
 
 // fileDevice is a stored device as the file holds it. names holds the templates by their id; an id
@@ -171,6 +194,13 @@ func fileDevice(stored *database.Device, names map[uint]string) (FileDevice, err
 		return unreadable("settings")
 	}
 	readClientSettings(stored.Settings, &device)
+	if login := device.Login; login != nil {
+		for _, value := range []*string{&login.User, &login.Password} {
+			if seal.Gone(*value) {
+				*value = RedactedValue
+			}
+		}
+	}
 
 	var ids []uint
 	var err error
@@ -192,6 +222,7 @@ func fileDevice(stored *database.Device, names map[uint]string) (FileDevice, err
 			return unreadable("saved settings")
 		}
 	}
+	markGone(device.Settings)
 	return device, nil
 }
 

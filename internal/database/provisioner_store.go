@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/provisioning/named"
 	"github.com/ginsys/shelly-manager/internal/redact"
 )
@@ -333,6 +334,22 @@ func (s *ProvisionerStore) ClaimWork(ctx context.Context, actor ProvisionerActor
 		}
 		var won []uint
 		for _, candidate := range candidates {
+			// A task that holds a lost or still encrypted value fails with the sentence and goes to nobody.
+			// An earlier run left it; the value stays as it is.
+			values, err := json.Marshal(candidate.Config)
+			if err != nil {
+				return err
+			}
+			if text := seal.Refusal(seal.CheckJSON("task", values)); text != "" {
+				candidate.Config["_error"] = text
+				candidate.Status, candidate.UpdatedAt = "failed", now
+				// Another server can have taken the task since the read, so only a waiting one is failed.
+				if err := tx.Model(&candidate).Where("status = ?", "pending").Select("Status", "Config", "UpdatedAt").
+					UpdateColumns(&candidate).Error; err != nil {
+					return err
+				}
+				continue
+			}
 			// A named task waits for an agent that reports the device before it writes to it.
 			isNamed := candidate.Type == named.TaskType
 			if isNamed && !reads {

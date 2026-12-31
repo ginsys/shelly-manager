@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/service"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
@@ -332,6 +333,9 @@ func (h *Handler) bulkApplyDevice(ctx context.Context, entry bulkApplyEntry, raw
 func bulkApplyOutcome(entry bulkApplyEntry, result *configuration.ApplyVerifyResult, err error) bulkApplyEntry {
 	if err != nil {
 		switch {
+		case errors.Is(err, seal.ErrGone):
+			return bulkApplyStoredEntry(entry, bulkApplyRefused, true,
+				strings.TrimSuffix(seal.Refusal(err), ".")+"; "+refusedAfterStoreTag)
 		case errors.Is(err, configuration.ErrUnsupportedGeneration):
 			return bulkApplyStoredEntry(entry, bulkApplyRefused, true,
 				"this device generation cannot be configured by the manager; "+refusedAfterStoreTag)

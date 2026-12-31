@@ -24,6 +24,7 @@ func TestProvisionerStoreProviders(t *testing.T) {
 		t.Run(spec.name, func(t *testing.T) {
 			fixture := spec.setup(t)
 			checkProvisionerStore(t, startProviderManager(t, fixture))
+			checkLostTaskIsNotHandedOut(t, startProviderManager(t, fixture))
 			checkProvisionerEnrolment(t, startProviderManager(t, fixture))
 			checkProvisionerIDRule(t, startProviderManager(t, fixture))
 			checkProvisionerPurgeByState(t, startProviderManager(t, fixture))

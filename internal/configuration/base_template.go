@@ -1,6 +1,7 @@
 package configuration
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 )
 
 // The base template is the one template that setting up new devices will use
@@ -137,6 +139,11 @@ func (s *ConfigurationService) BaseLogin() (name, user, password string, err err
 	if a == nil || a.Enable == nil || !*a.Enable || a.Username == nil || *a.Username == "" ||
 		a.Password == nil || !gen2WiFiPasswordUsable(*a.Password) {
 		return "", "", "", nil
+	}
+	// A lost login is not "no login": no other one takes its place.
+	if err := cmp.Or(seal.Check("base template login user", *a.Username),
+		seal.Check("base template login password", *a.Password)); err != nil {
+		return "", "", "", err
 	}
 	return template.Name, *a.Username, *a.Password, nil
 }

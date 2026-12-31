@@ -23,6 +23,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
@@ -764,6 +765,10 @@ func (s *Service) sendNotificationForRule(ctx context.Context, event *Notificati
 
 // deliverNotification handles the actual delivery
 func (s *Service) deliverNotification(ctx context.Context, channel *NotificationChannel, history *NotificationHistory) error {
+	// A lost or still encrypted address, recipient or secret reaches nobody: nothing is sent.
+	if err := seal.CheckJSON("channel settings", channel.Config); err != nil {
+		return err
+	}
 	switch channel.Type {
 	case "email":
 		return s.sendEmail(ctx, channel, history)
