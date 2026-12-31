@@ -74,6 +74,10 @@ var notSealed = map[string]string{
 	"drift_detection_schedules.name": noSecret, "drift_detection_schedules.description": freeText,
 	"drift_detection_schedules.cron_spec": noSecret,
 	"drift_detection_runs.status":         noSecret, "drift_detection_runs.error": freeText,
+	"device_waits.run_id": noSecret, "device_waits.owner": noSecret, "device_waits.reason": noSecret,
+	"device_waits.send_to": address, "device_waits.message": freeText,
+	// The body the ordinary send or read answers a client with: a password is masked in it already.
+	"device_waits.answer":   freeText,
 	"config_templates.name": noSecret, "config_templates.description": freeText, "config_templates.scope": noSecret,
 	"config_templates.device_type": noSecret, "device_tags.tag": noSecret,
 	"desired_config_history.action": noSecret, "desired_config_history.previous_template_ids": noSecret,
