@@ -148,6 +148,8 @@ func lockTarget(config provider.DatabaseConfig) (string, bool) {
 	if !isAddress {
 		return RestoreTarget(config)
 	}
+	// SQLite reads nothing after a '#' of a URI.
+	address, _, _ = strings.Cut(address, "#")
 	_, query, _ := strings.Cut(address, "?")
 	if options, _ := url.ParseQuery(query); options.Get("mode") == "memory" {
 		return "", false

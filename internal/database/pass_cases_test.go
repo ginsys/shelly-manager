@@ -1,0 +1,234 @@
+package database
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
+)
+
+// loaded reads the row of every column through its model, on a database with key, which can be nil.
+func loaded(t *testing.T, cfg provider.DatabaseConfig, columns []sealedColumn, key *seal.Key) map[string]any {
+	t.Helper()
+	db := openTarget(t, cfg)
+	defer closeTarget(t, db)
+	if key != nil {
+		require.NoError(t, seal.Use(db, key))
+	}
+	rows := map[string]any{}
+	for _, column := range columns {
+		row := reflect.New(reflect.TypeOf(column.model).Elem()).Interface()
+		require.NoError(t, db.First(row, column.key+" = ?", column.id).Error, column.name)
+		rows[column.name] = row
+	}
+	return rows
+}
+
+var sealedForm = regexp.MustCompile(`enc:v1:[A-Za-z0-9+/_=-]+`)
+
+// nothingOpens reads every column of every table and tries key on each sealed text that stands in it.
+func nothingOpens(t *testing.T, cfg provider.DatabaseConfig, key *seal.Key) {
+	t.Helper()
+	db := openTarget(t, cfg)
+	defer closeTarget(t, db)
+	tables, err := db.Migrator().GetTables()
+	require.NoError(t, err)
+	found := 0
+	for _, table := range tables {
+		rows, err := db.Raw("SELECT * FROM " + db.Statement.Quote(table)).Rows()
+		require.NoError(t, err, table)
+		names, err := rows.Columns()
+		require.NoError(t, err, table)
+		values := make([]any, len(names))
+		pointers := make([]any, len(names))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		for rows.Next() {
+			require.NoError(t, rows.Scan(pointers...), table)
+			for i, value := range values {
+				text := fmt.Sprint(value)
+				if raw, ok := value.([]byte); ok {
+					text = string(raw)
+				}
+				for _, sealed := range sealedForm.FindAllString(text, -1) {
+					found++
+					_, openErr := key.Open(sealed)
+					assert.Error(t, openErr, "%s.%s holds a value that the old key opens", table, names[i])
+				}
+			}
+		}
+		require.NoError(t, rows.Err(), table)
+		require.NoError(t, rows.Close())
+	}
+	assert.Positive(t, found, "no sealed text was read at all")
+}
+
+// testPassCopies: a value that somebody copied, and that the old key opens, does not stay one.
+func testPassCopies(t *testing.T, target upgradeTarget, keyA, keyB *seal.Key) {
+	cfg, _ := filled(t, target)
+	started(t, keyed(cfg, keyA, nil, ""))
+
+	// The stored form of one column, as somebody would copy it out of the database.
+	copied := string(keyA.Seal([]byte(`"made-up-copy"`)))
+	plain := json.RawMessage(`{"note":` + copied + `}`)
+	template := ConfigTemplate{Name: "holds-a-copy", Scope: "global", DeviceType: "all", Config: plain}
+	// MySQL takes no zero time.
+	device := Device{IP: "192.0.2.77", MAC: "AA0000000077", Type: "SHSW-1", Name: "copy", Settings: string(plain), LastSeen: time.Now()}
+	db := openTarget(t, cfg)
+	require.NoError(t, seal.Use(db, keyA))
+	require.NoError(t, db.Create(&template).Error)
+	require.NoError(t, db.Create(&device).Error)
+	closeTarget(t, db)
+
+	started(t, keyed(cfg, keyB, keyA, ""))
+	nothingOpens(t, cfg, keyA)
+
+	db = openTarget(t, cfg)
+	defer closeTarget(t, db)
+	require.NoError(t, seal.Use(db, keyB))
+	var readTemplate ConfigTemplate
+	require.NoError(t, db.First(&readTemplate, template.ID).Error)
+	assert.JSONEq(t, string(plain), string(readTemplate.Config))
+	var readDevice Device
+	require.NoError(t, db.First(&readDevice, device.ID).Error)
+	assert.JSONEq(t, string(plain), readDevice.Settings)
+}
+
+// refusedPass starts a server whose pass has to fail, and asserts that no byte of a column changed.
+func refusedPass(t *testing.T, cfg, start_ provider.DatabaseConfig, columns []sealedColumn, want string) {
+	t.Helper()
+	before := stored(t, cfg, columns)
+	_, _, err := start(t, start_)
+	assert.ErrorContains(t, err, want)
+	assert.Equal(t, before, stored(t, cfg, columns))
+	assert.Nil(t, keyRow(t, cfg))
+}
+
+// oneIDKeys are two keys whose short ids are the same. An id is 32 bits, so some 80,000 keys hold such a pair.
+func oneIDKeys(t *testing.T) (first, second *seal.Key) {
+	t.Helper()
+	seen := map[string]*seal.Key{}
+	for i := range uint64(2_000_000) {
+		raw := make([]byte, 32)
+		binary.LittleEndian.PutUint64(raw, i)
+		key, err := seal.NewKey(raw)
+		require.NoError(t, err)
+		if other, ok := seen[key.ID()]; ok {
+			return other, key
+		}
+		seen[key.ID()] = key
+	}
+	t.Fatal("no two keys share an id")
+	return nil, nil
+}
+
+// testPassMySQLStrict: a server that is not in strict mode cuts a value that does not fit, and says it wrote it.
+func testPassMySQLStrict(t *testing.T, target upgradeTarget, keyA *seal.Key) {
+	cfg, columns := filled(t, target)
+	db := openTarget(t, cfg)
+	// The sealed form is a third longer than the text, and no longer fits the column.
+	long := `{"password":"` + strings.Repeat("x", 60000) + `"}`
+	require.NoError(t, db.Exec("UPDATE devices SET settings = ?", long).Error)
+	closeTarget(t, db)
+
+	lax := cfg
+	separator := "?"
+	if strings.Contains(lax.DSN, "?") {
+		separator = "&"
+	}
+	lax.DSN += separator + "sql_mode=%27%27"
+	refusedPass(t, cfg, keyed(lax, keyA, nil, ""), columns, "MySQL error 1406") // data too long
+}
+
+// A lock that cannot be shared says nothing about the database, so a restore that was applied stays: putting
+// it back would write over the file another program has by then.
+func TestShareRefusalIsSettled(t *testing.T) {
+	live := filepath.Join(t.TempDir(), "shelly.db")
+	alone, err := restore.LockAlone(live)
+	require.NoError(t, err)
+	lock := &fileLock{file: live, alone: alone}
+	defer lock.release()
+
+	err = lock.share() // the database file is not there
+	require.Error(t, err)
+	assert.True(t, errors.As(err, new(settled)), "%v", err)
+}
+
+// testPassSQLite: what SQLite lets a person set up that a pass has to stand.
+func testPassSQLite(t *testing.T, target upgradeTarget, keyA, keyB *seal.Key) {
+	t.Run("two keys with one id", func(t *testing.T) {
+		first, second := oneIDKeys(t)
+		cfg, columns := filled(t, target)
+		started(t, keyed(cfg, first, nil, ""))
+		assert.Contains(t, started(t, keyed(cfg, second, first, "")), replacedSaid+second.ID())
+		opened(t, cfg, columns, second, first)
+	})
+
+	t.Run("an update that writes no row", func(t *testing.T) {
+		cfg, columns := filled(t, target)
+		db := openTarget(t, cfg)
+		require.NoError(t, db.Exec("CREATE TRIGGER kept BEFORE UPDATE ON config_templates BEGIN SELECT RAISE(IGNORE); END").Error)
+		closeTarget(t, db)
+		refusedPass(t, cfg, keyed(cfg, keyA, nil, ""), columns, "changed no row")
+	})
+
+	t.Run("a key row with another number", func(t *testing.T) {
+		cfg, columns := filled(t, target)
+		started(t, keyed(cfg, keyA, nil, ""))
+		db := openTarget(t, cfg)
+		require.NoError(t, db.Exec("UPDATE encryption_key SET id = 2").Error)
+		closeTarget(t, db)
+		started(t, keyed(cfg, keyB, keyA, ""))
+		opened(t, cfg, columns, keyB, keyA)
+		// One row is left, with the new key: a second one would read as damaged.
+		assert.Equal(t, keyB.ID(), keyRow(t, cfg).KeyID)
+		started(t, keyed(cfg, keyB, nil, ""))
+	})
+
+	// A journal in memory or none leaves a killed pass half done, and one that is kept holds the old text.
+	for _, mode := range []string{"persist", "memory", "off"} {
+		t.Run("journal mode "+mode, func(t *testing.T) {
+			cfg, columns := filled(t, target)
+			cfg.Options = map[string]string{"journal_mode": strings.ToUpper(mode)}
+			journal := func(db *gorm.DB) string {
+				var now string
+				require.NoError(t, db.Raw("PRAGMA journal_mode").Scan(&now).Error)
+				return now
+			}
+			before := stored(t, cfg, columns)
+			killedStart(t, upgradeChild{Config: cfg, Key: 'a', KillAt: "passing"})
+			assert.Equal(t, before, stored(t, cfg, columns))
+
+			during := ""
+			setHook(t, "passing", func(db *gorm.DB) { during = journal(db) })
+			killedStart(t, upgradeChild{Config: cfg, Key: 'a', KillAt: "passed"})
+			m, _, err := start(t, keyed(cfg, keyA, nil, ""))
+			require.NoError(t, err)
+			assert.Equal(t, mode, journal(m.GetDB()), "the configured mode after the start")
+			require.NoError(t, m.Close())
+			opened(t, cfg, columns, keyA, nil)
+
+			m, _, err = start(t, keyed(cfg, keyB, keyA, ""))
+			require.NoError(t, err)
+			assert.Equal(t, "delete", during, "the mode during the pass")
+			assert.Equal(t, mode, journal(m.GetDB()), "the configured mode after the pass")
+			require.NoError(t, m.Close())
+			noWordInFile(t, cfg)
+		})
+	}
+}

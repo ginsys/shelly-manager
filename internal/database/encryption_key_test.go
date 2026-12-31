@@ -380,6 +380,7 @@ func TestEncryptionKeyLock(t *testing.T) {
 	for name, c := range map[string]struct{ address, file string }{
 		"an escaped space":         {"my%20db.db", "my db.db"},
 		"an escaped question mark": {"my%3Fdb.db", "my?db.db"},
+		"a fragment":               {"frag.db#live", "frag.db"},
 	} {
 		t.Run("locked where SQLite opens an address with "+name, func(t *testing.T) {
 			dir := t.TempDir()

@@ -97,14 +97,15 @@ small installation is not measured yet.
   is either on the list before the pass reads it, or joins after the commit and sees the new key row, and of two
   passes the second finds the work done. While a server is listed it logs
   `Waiting for a running server to stop before the stored passwords are encrypted`, and after 15 minutes it ends:
-  `A server is still running on this database. Nothing was changed. Stop every server, then start this one.`
+  `A server is still running on this database. No stored password was changed. Stop every server, then start this
+  one.` A pass writes in MySQL's strict mode, whatever the server is set to: a value that does not fit fails.
   On SQLite the pass needs the exclusive file lock, also for a database named with a `file:` address; what a
   restore refuses for such an address does not change. A server with a key takes it exclusively where no other
   program holds it, and shares it as soon as no pass and no cleanup is due, before the upgrade; where the table is
   missing and a step is still to run, it shares it after the pass. The change of lock is not one step, so a server
   stops where the file was replaced meanwhile. Where a pass is due and another program has the database open:
-  `Another program has this database open, so the stored passwords cannot be encrypted. Nothing was changed. Stop
-  every other shelly-manager program, then start again. The lock file is <file>.` Where another program holds the
+  `Another program has this database open, so the stored passwords cannot be encrypted. No stored password was
+  changed. Stop every other shelly-manager program, then start again. The lock file is <file>.` Where another program holds the
   lock exclusively, no program starts: `a restore or a key change is running on this database: start again when it
   has ended`. With a key, a server that cannot take the lock does not start, and says which file; without a key it
   warns.
@@ -115,8 +116,9 @@ small installation is not measured yet.
   it writes nothing to the database, takes itself off the list, finishes as at a stop signal and ends with a
   failure status. A send that was under way does not end as applied: the device stays pending, as after a killed server. No renewal and no
   answer changes nothing, as today. What is left: a server that was paused for over a minute and wakes after a key change can write,
-  readable or with the old key, until a renewal of its list entry gets an answer, normally within 5 seconds. That
-  is one more reason to stop every server first.
+  readable or with the old key, until a renewal of its list entry gets an answer, normally within 5 seconds. A
+  request that such a server had open during the pass can write after it too, with the old state. Both are one
+  more reason to stop every server first.
 - **Database comparisons.** With a new random nonce at each write, SQL cannot compare a stored text. Recompute,
   rollback and apply therefore lock the device's row, read it, compare the readable text and then write, in one
   transaction. The comparison is byte exact, on MySQL too; an edit in between gives "changed" and is never
@@ -148,7 +150,11 @@ small installation is not measured yet.
   does, at a start that has a key and finds no key row. When interrupted, the transaction rolls back and the next
   start repeats it.
 - After a pass on SQLite the server runs `VACUUM` and empties the write-ahead file; the "cleanup owed" mark stays
-  until that succeeded, and a later server start tries again.
+  until that succeeded, and a later server start tries again. Where the journal mode is neither `WAL` nor `DELETE`,
+  pass and cleanup run in `DELETE` and then set the configured mode again: with a journal in memory or none a
+  killed pass stays half done, and a journal that is kept holds what was there before.
+- A replaced key opens nothing that the pass writes: a sealed value that somebody copied to another place of a
+  sealed column is sealed again. The pass reads no other column.
 - **Way back:** an older version refuses this database. Going back means restoring a backup from before the
   upgrade into the older version, so make one. The server makes no readable copy.
 - **Backups** copy columns as stored, so they hold encrypted values.

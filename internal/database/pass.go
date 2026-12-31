@@ -38,7 +38,7 @@ var (
 	errRemoveOld        = settled{refusal("Remove " + oldKeyVar + " and start again.")}
 	errServerRuns       = errors.New("a server runs on this database")
 	errChangeElsewhere  = errors.New("a restore or a key change is running on this database: start again when it has ended")
-	errServerStaysAfter = refusal("A server is still running on this database. Nothing was changed. Stop every server, then start this one.")
+	errServerStaysAfter = refusal("A server is still running on this database. No stored password was changed. Stop every server, then start this one.")
 )
 
 // change is what a pass does: from no key, or from old.
@@ -68,7 +68,8 @@ func (w *keyWatch) due(table bool, row *EncryptionKey) *change {
 			return nil
 		}
 		return &change{}
-	case !keyIDForm.MatchString(row.KeyID) || row.KeyID == w.key.ID():
+	// The word decides, not the id alone: two keys can share the short id.
+	case !keyIDForm.MatchString(row.KeyID) || keyRefusal(row, w.key) == nil:
 		return nil
 	case w.old != nil && keyRefusal(row, w.old) == nil:
 		return &change{old: w.old}
@@ -118,15 +119,28 @@ func (w *keyWatch) changeKey(db *gorm.DB, lock *fileLock) error {
 	if err = w.stays(table, row); err != nil {
 		return err
 	}
+	due := w.due(table, row) != nil
+	owed := db.Name() == "sqlite" && row != nil && row.CleanupOwed
 	var made *change
-	if w.due(table, row) != nil {
-		if made, err = w.pass(db, lock); err != nil {
-			return err
+	work := func(db *gorm.DB) error {
+		if due {
+			if made, err = w.pass(db, lock); err != nil {
+				return err
+			}
+			reached("passed", db)
 		}
-		reached("passed", db)
+		if made != nil && db.Name() == "sqlite" || owed {
+			cleanUp(db, lock, w.logger)
+		}
+		return nil
 	}
-	if made != nil && db.Name() == "sqlite" || row != nil && row.CleanupOwed {
-		cleanUp(db, lock, w.logger)
+	if db.Name() == "sqlite" && lock.alone != nil && (due || owed) {
+		err = atDeleteJournal(db, work)
+	} else {
+		err = work(db)
+	}
+	if err != nil {
+		return err
 	}
 	log := w.logger.WithFields(map[string]any{"component": "database"})
 	switch {
@@ -147,7 +161,7 @@ func (w *keyWatch) changeKey(db *gorm.DB, lock *fileLock) error {
 // pass makes the change in one transaction and says which it made: nil where another server made it
 // first. SQLite takes the exclusive lock for it; the others wait until no server is listed.
 func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
-	in := func(tx *gorm.DB) error {
+	in := func(tx *gorm.DB) (failed error) {
 		made = nil
 		table, row, readErr := lookAtKeyRow(tx)
 		if readErr != nil {
@@ -166,6 +180,14 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 				return errServerRuns
 			}
 		}
+		if tx.Name() == "mysql" {
+			// A sealed value is longer than the text: one that does not fit has to fail, not be cut.
+			back, strictErr := strictMySQL(tx)
+			if strictErr != nil {
+				return provider.SealOperationError(strictErr)
+			}
+			defer func() { failed = errors.Join(failed, back()) }()
+		}
 		if err = passTables(tx, due.old, w.key); err != nil {
 			return fmt.Errorf("change the stored passwords: %w", provider.SealOperationError(err))
 		}
@@ -180,7 +202,8 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 		if !lock.exclusive() {
 			return nil, lock.busy()
 		}
-		return made, db.Transaction(in)
+		err = db.Transaction(in)
+		return made, err
 	}
 
 	wait := &upgradeWait{logger: w.logger, limit: passWaitLimit}
@@ -209,6 +232,39 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 		}
 		time.Sleep(passRetryEvery)
 	}
+}
+
+// atDeleteJournal runs work while SQLite keeps its journal in a file that it removes after each
+// transaction, and then sets the configured mode again: with a journal in memory or none a killed
+// pass stays half done, and a journal that is kept holds what was there before. A write-ahead file
+// stays as it is. The mode belongs to one connection, so work runs on that one.
+func atDeleteJournal(db *gorm.DB, work func(*gorm.DB) error) error {
+	return db.Connection(func(one *gorm.DB) (err error) {
+		conn := one.Session(&gorm.Session{NewDB: true})
+		var mode string
+		if err = conn.Raw("PRAGMA journal_mode").Scan(&mode).Error; err != nil {
+			return fmt.Errorf("read the journal mode: %w", provider.SealOperationError(err))
+		}
+		if mode != "wal" && mode != "delete" {
+			if err = setJournalMode(conn, "delete"); err != nil {
+				return err
+			}
+			defer func() { err = errors.Join(err, setJournalMode(conn, mode)) }()
+		}
+		return work(conn)
+	})
+}
+
+func setJournalMode(db *gorm.DB, mode string) error {
+	var now string
+	err := db.Raw("PRAGMA journal_mode = " + mode).Scan(&now).Error
+	if err == nil && now != mode {
+		err = fmt.Errorf("it stays %s", now)
+	}
+	if err != nil {
+		return fmt.Errorf("set the journal mode %s: %w", mode, provider.SealOperationError(err))
+	}
+	return nil
 }
 
 // cleanUp rewrites a SQLite file, so that what it held before the pass is in none of its pages.
@@ -246,7 +302,7 @@ func passTables(tx *gorm.DB, old, key *seal.Key) error {
 		rules := seal.RulesFor(column.table, column.name)
 		err = column.rewrite(tx, func(text []byte) []byte {
 			if old != nil {
-				text = old.OpenText(text)
+				return key.SealText(old.OpenText(text), rules, old)
 			}
 			return key.SealText(text, rules)
 		})
@@ -302,8 +358,12 @@ func (c secretColumn) rewrite(tx *gorm.DB, change func([]byte) []byte) error {
 		for i, value := range values {
 			if changed := string(change([]byte(value))); changed != value {
 				// As a string: PostgreSQL stores bytes given to a text column as their hex.
-				if err := tx.Exec("UPDATE "+table+" SET "+name+" = ? WHERE "+id+" = ?", changed, ids[i]).Error; err != nil {
-					return err
+				result := tx.Exec("UPDATE "+table+" SET "+name+" = ? WHERE "+id+" = ?", changed, ids[i])
+				switch {
+				case result.Error != nil:
+					return result.Error
+				case result.RowsAffected != 1:
+					return refusal("An update of a stored password changed no row. No stored password was changed.")
 				}
 			}
 		}
@@ -348,8 +408,8 @@ func (l *fileLock) exclusive() bool { return l.file == "" || l.alone != nil }
 
 // busy is why a pass cannot run while the lock is shared.
 func (l *fileLock) busy() error {
-	return settled{refusal("Another program has this database open, so the stored passwords cannot be encrypted. Nothing was "+
-		"changed. Stop every other shelly-manager program, then start again. The lock file is %s.", restore.LockPath(l.file))}
+	return settled{refusal("Another program has this database open, so the stored passwords cannot be encrypted. No stored "+
+		"password was changed. Stop every other shelly-manager program, then start again. The lock file is %s.", restore.LockPath(l.file))}
 }
 
 // share lets others in again, where the lock was exclusive.
@@ -359,10 +419,11 @@ func (l *fileLock) share() error {
 	}
 	err := l.alone.Share()
 	switch {
+	// Settled: another program has the file by now, so no restore is put back over it.
 	case errors.Is(err, restore.ErrLocked):
-		return errChangeElsewhere
+		return settled{errChangeElsewhere}
 	case err != nil:
-		return err
+		return settled{err}
 	}
 	l.shared, l.alone = l.alone.Release, nil
 	return nil
