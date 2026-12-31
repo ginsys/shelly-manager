@@ -51,8 +51,9 @@ export class DevicesFileError extends Error {
 }
 
 async function report(request: () => Promise<{ data: APIResponse<DevicesImportReport> }>): Promise<DevicesImportReport> {
+  let answer: DevicesImportReport | undefined
   try {
-    return (await request()).data.data!
+    answer = (await request()).data?.data
   } catch (e: any) {
     const status: number | undefined = e?.response?.status
     const said =
@@ -60,10 +61,13 @@ async function report(request: () => Promise<{ data: APIResponse<DevicesImportRe
     const fallback = status ? `The server answered ${status}.` : 'No answer from the server.'
     throw new DevicesFileError(said ?? fallback, !!status && status < 500 && status !== 408)
   }
+  // A success answer of something else, a proxy's page for one: what happened is not known.
+  if (!answer?.different) throw new DevicesFileError('The server sent no report.', false)
+  return answer
 }
 
-export function checkDevicesFile(file: string, choice: DevicesImportChoice) {
-  return report(() => api.post('/devices-file/check', { file, ...choice }, { timeout: TIMEOUT }))
+export function checkDevicesFile(file: string, choice: DevicesImportChoice, signal: AbortSignal) {
+  return report(() => api.post('/devices-file/check', { file, ...choice }, { timeout: TIMEOUT, signal }))
 }
 
 export function importDevicesFile(file: string, choice: DevicesImportChoice) {

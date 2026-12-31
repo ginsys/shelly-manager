@@ -101,6 +101,34 @@ describe('putting a backup back at once', () => {
     wrapper.unmount()
   })
 
+  it('drops a checked devices file, which was compared with what is replaced', async () => {
+    const report = {
+      new_devices: ['Kitchen plug (AABBCC000001)'], new_templates: [], different: [], same_devices: 0,
+      same_templates: 0, followers: [], send_again: [], need_password: [], unreadable_templates: [],
+    }
+    const others = vi.mocked(api.post as any).getMockImplementation()!
+    vi.mocked(api.post as any).mockImplementation((path: string, ...rest: unknown[]) =>
+      path === '/devices-file/check' ? ok(report) : others(path, ...rest),
+    )
+    const wrapper = await openWindow()
+    const input = wrapper.get('[data-testid="devices-file-input"]')
+    Object.defineProperty(input.element, 'files', {
+      value: [new File(['format: made up'], 'house.yaml')],
+      configurable: true,
+    })
+    await input.trigger('change')
+    // The browser reads a file over several turns of the event loop, which flushPromises does not wait for.
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    await flushPromises()
+    const offered = '[data-testid="devices-file-import"]'
+    expect(wrapper.find(offered).exists()).toBe(true)
+
+    await press(wrapper)
+
+    expect(wrapper.find(offered).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it.each([
     [409, 'Stop the other Shelly Manager servers first: 2 run on this database. Nothing was changed.'],
     [500, 'A copy of what is there now could not be made. Nothing was changed.'],

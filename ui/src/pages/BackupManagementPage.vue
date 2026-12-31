@@ -17,7 +17,7 @@
       @submit="createBackupPanel"
     />
 
-    <DevicesFile />
+    <DevicesFile :key="dataGeneration" />
 
     <!-- Backup Statistics -->
     <BackupStatisticsComponent :statistics="statistics" />
@@ -196,6 +196,7 @@ const restoreStatus = ref<RestoreStatusData | null>(null)
 const restoreReadFailed = ref(false)
 let restoreCheckId = 0 // identifies the newest backup check or stage call; older answers are dropped
 let restoreStatusId = 0 // the same for status reads
+const dataGeneration = ref(0) // another one after a put back
 
 // Initialize
 onMounted(() => {
@@ -310,6 +311,7 @@ async function refreshData() {
     fetchBackups(),
     fetchStatistics(),
     fetchAvailableDevices(),
+    fetchContentExports(),
     loadRestoreStatus()
   ])
   showMessage('Data refreshed successfully', 'success')
@@ -483,6 +485,8 @@ async function handlePutBack(backupId: string) {
     if (mine === restoreCheckId) restoreError.value = err.message
   } finally {
     if (mine === restoreCheckId) restoreStaging.value = false
+    // A checked devices file was compared with what is replaced now.
+    dataGeneration.value++
     // The data was replaced and a copy was added, also when the window was closed meanwhile.
     await Promise.all([
       loadRestoreStatus(),

@@ -116,6 +116,22 @@ describe('making the file', () => {
     expect(text(w, 'devices-file-warning')).toBe('Passwords are readable in this file. Keep it as you keep a password.')
   })
 
+  it('says what stays in a file without passwords', async () => {
+    const w = open()
+    const said = 'Saved passwords are left out. What stands after a ? in an address, such as a token, stays in the file.'
+    expect(text(w, 'devices-file-query')).toBe(said)
+    await w.get('[data-testid="devices-file-passwords"]').setValue(true)
+    expect(byId(w, 'devices-file-query').exists()).toBe(false)
+  })
+
+  it('takes no other format and no other choice of passwords while a file is made', async () => {
+    post.mockImplementation(() => new Promise(() => {}))
+    const w = open()
+    await w.get('[data-testid="devices-file-download"]').trigger('click')
+    expect(disabled(w.get('[data-testid="devices-file-format"]'))).toBe(true)
+    expect(disabled(w.get('[data-testid="devices-file-passwords"]'))).toBe(true)
+  })
+
   it('says why no file was made', async () => {
     post.mockRejectedValue({
       response: { status: 500, data: new Blob([JSON.stringify({ error: { message: 'device x cannot be read' } })]) },
@@ -136,7 +152,7 @@ describe('checking a file', () => {
     expect(post).toHaveBeenCalledWith(
       '/devices-file/check',
       { file: 'format: made up', replace_devices: [], replace_templates: [] },
-      { timeout: 35_000 },
+      { timeout: 35_000, signal: expect.any(AbortSignal) },
     )
     expect(text(w, 'new-devices')).toContain('New devices (1)')
     expect(text(w, 'new-devices')).toContain('Kitchen plug (AABBCC000001)')
@@ -243,6 +259,77 @@ describe('checking a file', () => {
 
     await choose(w)
     expect(list().findAll('li')).toHaveLength(5)
+  })
+
+  it('says before the import which waiting Sends would end', async () => {
+    answers(report({ different: [template], send_again: ['Desk plug (AABBCC000003)'] }))
+    const w = open()
+    await choose(w)
+    expect(text(w, 'send-ends')).toContain('Devices whose waiting Send would end (1)')
+    expect(text(w, 'send-ends')).toContain('Desk plug (AABBCC000003)')
+  })
+
+  it('says it could not check after a success answer that holds no report', async () => {
+    post.mockImplementation(() => Promise.resolve({ data: '<html></html>' }))
+    const w = open()
+    await choose(w)
+    expect(text(w, 'devices-file-failure')).toBe(
+      'The file could not be checked. Nothing was imported. The server sent no report.',
+    )
+  })
+
+  it('cancels the request of a check that another one replaces', async () => {
+    post.mockImplementation(() => new Promise(() => {}))
+    const w = open()
+    await choose(w, made('one', 'one.yaml'))
+    const first: AbortSignal = post.mock.calls[0][2].signal
+    expect(first.aborted).toBe(false)
+    await choose(w, made('two', 'two.yaml'))
+    expect(first.aborted).toBe(true)
+
+    const second: AbortSignal = post.mock.calls[1][2].signal
+    expect(second.aborted).toBe(false)
+    w.unmount()
+    expect(second.aborted).toBe(true)
+  })
+
+  it('cancels the check of a box that is changed again', async () => {
+    const w = open()
+    await choose(w)
+    post.mockImplementation(() => new Promise(() => {}))
+    await replace(w, 'template-all')
+    await replace(w, 'device-AABBCC000002')
+    expect(post.mock.calls[1][2].signal.aborted).toBe(true)
+    expect(post.mock.calls[2][2].signal.aborted).toBe(false)
+  })
+
+  it('cancels a running check where the next file is not sent', async () => {
+    post.mockImplementation(() => new Promise(() => {}))
+    const w = open()
+    await choose(w)
+    await choose(w, new File([], 'none.yaml'))
+    expect(post.mock.calls[0][2].signal.aborted).toBe(true)
+  })
+
+  it('sends nothing where the page is left while the file is read', async () => {
+    const w = open()
+    const input = w.get('[data-testid="devices-file-input"]')
+    Object.defineProperty(input.element, 'files', { value: [made()], configurable: true })
+    await input.trigger('change')
+    w.unmount()
+    await settle()
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('tells a file that cannot be read from one that is no UTF-8 text', async () => {
+    const read = vi.spyOn(FileReader.prototype, 'readAsArrayBuffer').mockImplementation(function (this: FileReader) {
+      this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>)
+    })
+    const w = open()
+    await choose(w)
+    read.mockRestore()
+    expect(post).not.toHaveBeenCalled()
+    expect(text(w, 'devices-file-failure')).toBe('This file could not be read. Nothing was imported.')
   })
 
   it.each([
@@ -359,6 +446,17 @@ describe('importing', () => {
     expect(disabled(w.get('[data-testid="devices-file-choose"]'))).toBe(false)
     await choose(w)
     expect(text(w, 'new-devices')).toContain('Kitchen plug')
+  })
+
+  it('says it is not known after a success answer that holds no report', async () => {
+    const w = open()
+    await choose(w)
+    post.mockImplementationOnce(() => Promise.resolve({ data: '<html></html>' }))
+    await importButton(w).trigger('click')
+    await settle()
+    expect(text(w, 'devices-file-failure')).toBe(
+      'It is not known whether the file was imported. Choose it again: the check shows what is still missing. The server sent no report.',
+    )
   })
 
   it('drops the text of the first file when another is chosen', async () => {
