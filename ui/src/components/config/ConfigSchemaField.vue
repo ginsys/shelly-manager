@@ -504,6 +504,8 @@ function onJsonInput(text: string) {
 .field-not-on { font-size: 12px; margin: 0; color: #92400e; }
 .field-error { color: #b91c1c; }
 .field-dead, .field-own-target { font-size: 12px; margin: 0; color: #92400e; }
+/* The note comes and goes as a person types: it wraps in the column and does not widen it. */
+.field-own-target { contain: inline-size; }
 .field-actions { display: flex; gap: 12px; }
 .link-btn { border: none; background: none; padding: 0; color: #2563eb; cursor: pointer; font-size: 12px; }
 .link-btn:hover { text-decoration: underline; }
