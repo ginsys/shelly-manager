@@ -105,6 +105,13 @@ func (r *reserveRun) goesOn(task, mac string) {
 // row is what the page says of the address of the one row, or of the last of them.
 func (r *reserveRun) row() string {
 	r.t.Helper()
+	text, _ := r.rowSays()
+	return text
+}
+
+// rowSays is the sentence of that row, and whether the answer says that DHCP can be down.
+func (r *reserveRun) rowSays() (string, bool) {
+	r.t.Helper()
 	code, out := r.admin(http.MethodGet, sessionRoute, "")
 	require.Equal(r.t, http.StatusOK, code, out)
 	for _, secret := range []string{routerKey, routerSecret, "127.0.0.1"} {
@@ -115,13 +122,15 @@ func (r *reserveRun) row() string {
 			Session struct {
 				Devices []struct {
 					Reservation string `json:"reservation"`
+					DHCPDown    bool   `json:"dhcpDown"`
 				} `json:"devices"`
 			} `json:"session"`
 		} `json:"data"`
 	}
 	require.NoError(r.t, json.Unmarshal([]byte(out), &answer))
 	require.NotEmpty(r.t, answer.Data.Session.Devices)
-	return answer.Data.Session.Devices[len(answer.Data.Session.Devices)-1].Reservation
+	last := answer.Data.Session.Devices[len(answer.Data.Session.Devices)-1]
+	return last.Reservation, last.DHCPDown
 }
 
 func (r *reserveRun) writes() []string {
@@ -426,7 +435,10 @@ func TestSessionReserve_Outcomes(t *testing.T) {
 
 			r.goesOn(r.task("shelly1-AA01"), newMAC)
 
-			assert.Equal(t, c.says, r.row())
+			says, dhcpIsDown := r.rowSays()
+			assert.Equal(t, c.says, says)
+			// The page shows such a row as a warning, and takes that from this field.
+			assert.Equal(t, strings.HasPrefix(c.says, down), dhcpIsDown)
 			assert.Equal(t, c.writes, r.writes())
 		})
 	}
