@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -25,24 +27,38 @@ func mistake(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrDevicesFileMistake}, args...)...)
 }
 
-// devicePlace names a device of the file in a message.
+// macShape matches a MAC address, written with or without separators.
+var macShape = regexp.MustCompile(`^[0-9A-Fa-f]{2}(?:[:-]?[0-9A-Fa-f]{2}){5}$`)
+
+// devicePlace names a device of the file in a message. A MAC and an address are named only where
+// they are one, so a password written there stays out of the message.
 func devicePlace(mac, address string, position int) string {
 	switch {
-	case mac != "":
+	case macShape.MatchString(mac):
 		return "device " + mac
-	case address != "":
+	case configuration.ValidDeviceAddress(address):
 		return "device at " + address
 	}
 	return "device " + strconv.Itoa(position+1)
 }
 
+// deepestNesting is the deepest value a file may hold; saved settings stay far below it.
+const deepestNesting = 32
+
 // readDevicesFile reads the JSON or YAML text of a devices file.
 func readDevicesFile(content []byte) (*DevicesFile, error) {
-	read := readYAMLDocument
-	if trimmed := bytes.TrimSpace(content); len(trimmed) > 0 && trimmed[0] == '{' {
-		read = readJSONDocument
+	if !utf8.Valid(content) {
+		return nil, mistake("the file is not UTF-8 text")
 	}
-	document, err := read(content)
+	var document any
+	var err error
+	if trimmed := bytes.TrimSpace(content); len(trimmed) > 0 && trimmed[0] == '{' {
+		if document, err = readJSONDocument(content); err != nil {
+			err = fmt.Errorf("%w (read as JSON because it starts with {)", err)
+		}
+	} else {
+		document, err = readYAMLDocument(content)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -89,11 +105,24 @@ func readDevicesFile(content []byte) (*DevicesFile, error) {
 // readEntry decodes one device or template. An unknown field and a value of another kind are
 // mistakes, and so is the mask that pages show for a password.
 func readEntry(entry any, into any, place string) error {
-	if _, ok := entry.(map[string]any); !ok {
+	object, ok := entry.(map[string]any)
+	if !ok {
 		return mistake("%s: not an entry with fields", place)
 	}
-	if holdsText(entry, redact.Placeholder) {
+	secrets := maps.Clone(object)
+	delete(secrets, "name")
+	delete(secrets, "description")
+	if holdsText(secrets, redact.Placeholder) {
 		return mistake("%s: %s stands where a password belongs", place, redact.Placeholder)
+	}
+	if login, has := object["login"].(map[string]any); has {
+		raw, err := json.Marshal(login)
+		if err != nil {
+			return err
+		}
+		if errs := configuration.CheckRequestKeys(raw, reflect.TypeOf(FileLogin{})); len(errs) > 0 {
+			return mistake("%s, field %s: it stands twice or in another case", place, errs[0].Path)
+		}
 	}
 	raw, err := json.Marshal(entry)
 	if err != nil {
@@ -147,7 +176,14 @@ func readJSONDocument(content []byte) (any, error) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(content))
 	decoder.UseNumber()
-	return jsonValue(decoder, content)
+	return jsonValue(decoder, content, 0)
+}
+
+// halfCharacter reports whether the decoder put its stand-in into text for an escape that is no
+// whole character.
+func halfCharacter(text string, content []byte) bool {
+	return strings.ContainsRune(text, utf8.RuneError) && !bytes.ContainsRune(content, utf8.RuneError) &&
+		!bytes.Contains(bytes.ToLower(content), []byte(`\ufffd`))
 }
 
 func lineAt(content []byte, offset int64) int {
@@ -155,10 +191,16 @@ func lineAt(content []byte, offset int64) int {
 }
 
 // jsonValue reads the next value of decoder. A name that stands twice in an object is refused.
-func jsonValue(decoder *json.Decoder, content []byte) (any, error) {
+func jsonValue(decoder *json.Decoder, content []byte, depth int) (any, error) {
 	token, err := decoder.Token()
 	if err != nil {
 		return nil, mistake("not readable as JSON")
+	}
+	if depth > deepestNesting {
+		return nil, mistake("line %d: nested too deeply", lineAt(content, decoder.InputOffset()))
+	}
+	if text, isText := token.(string); isText && halfCharacter(text, content) {
+		return nil, mistake("line %d: not UTF-8 text", lineAt(content, decoder.InputOffset()))
 	}
 	switch token {
 	case json.Delim('{'):
@@ -172,7 +214,10 @@ func jsonValue(decoder *json.Decoder, content []byte) (any, error) {
 			if _, twice := object[name]; twice {
 				return nil, mistake("line %d: a name stands twice", lineAt(content, decoder.InputOffset()))
 			}
-			if object[name], err = jsonValue(decoder, content); err != nil {
+			if strings.Contains(name, RedactedValue) || halfCharacter(name, content) {
+				return nil, mistake("line %d: not a name of a field", lineAt(content, decoder.InputOffset()))
+			}
+			if object[name], err = jsonValue(decoder, content, depth+1); err != nil {
 				return nil, err
 			}
 		}
@@ -181,7 +226,7 @@ func jsonValue(decoder *json.Decoder, content []byte) (any, error) {
 	case json.Delim('['):
 		list := []any{}
 		for decoder.More() {
-			child, failed := jsonValue(decoder, content)
+			child, failed := jsonValue(decoder, content, depth+1)
 			if failed != nil {
 				return nil, failed
 			}
@@ -195,9 +240,16 @@ func jsonValue(decoder *json.Decoder, content []byte) (any, error) {
 
 var yamlLine = regexp.MustCompile(`line (\d+)`)
 
-// readYAMLDocument reads one YAML document. Anchors and aliases are not read, so a small file
-// cannot grow into a large one.
+// yamlDirective matches a line that starts with "%", after any of the line breaks YAML knows.
+var yamlDirective = regexp.MustCompile("(?:^\ufeff?|[\r\n\u0085\u2028\u2029])%")
+
+// readYAMLDocument reads one YAML document of mappings, lists and plain values. A directive, an
+// anchor and an alias are refused, so a small file cannot grow into a large one.
 func readYAMLDocument(content []byte) (any, error) {
+	// The parser expands a directive before any node can be looked at.
+	if at := yamlDirective.FindIndex(content); at != nil {
+		return nil, mistake("line %d: a YAML directive is not read", lineAt(content, int64(at[1])))
+	}
 	unreadable := func(err error) error {
 		// The library's message can quote the file, so only its line is passed on.
 		if found := yamlLine.FindString(err.Error()); found != "" {
@@ -213,25 +265,33 @@ func readYAMLDocument(content []byte) (any, error) {
 	if err := decoder.Decode(&more); !errors.Is(err, io.EOF) {
 		return nil, mistake("the file holds more than one document")
 	}
-	return yamlValue(document.Content[0])
+	return yamlValue(document.Content[0], 0)
 }
 
-func yamlValue(node *yaml.Node) (any, error) {
-	if node.Kind == yaml.AliasNode || node.Anchor != "" {
-		return nil, mistake("line %d: a YAML anchor or alias is not read", node.Line)
+// plainNode reports whether node has no anchor and no written tag.
+func plainNode(node *yaml.Node) bool {
+	return node.Anchor == "" && node.Style&yaml.TaggedStyle == 0
+}
+
+// yamlValue is the value of a node. What it does not list is refused.
+func yamlValue(node *yaml.Node, depth int) (any, error) {
+	refused := mistake("line %d: an anchor, an alias, a tag or too deep a value is not read", node.Line)
+	if !plainNode(node) || depth > deepestNesting {
+		return nil, refused
 	}
 	switch node.Kind {
 	case yaml.MappingNode:
 		object := map[string]any{}
 		for n := 0; n+1 < len(node.Content); n += 2 {
 			key := node.Content[n]
-			if key.Kind != yaml.ScalarNode || key.Anchor != "" || key.ShortTag() == "!!merge" {
+			text := key.ShortTag() == "!!str" || key.ShortTag() == "!!timestamp"
+			if key.Kind != yaml.ScalarNode || !plainNode(key) || !text || strings.Contains(key.Value, RedactedValue) {
 				return nil, mistake("line %d: not a name of a field", key.Line)
 			}
 			if _, twice := object[key.Value]; twice {
 				return nil, mistake("line %d: a name stands twice", key.Line)
 			}
-			value, err := yamlValue(node.Content[n+1])
+			value, err := yamlValue(node.Content[n+1], depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -241,15 +301,17 @@ func yamlValue(node *yaml.Node) (any, error) {
 	case yaml.SequenceNode:
 		list := []any{}
 		for _, child := range node.Content {
-			value, err := yamlValue(child)
+			value, err := yamlValue(child, depth+1)
 			if err != nil {
 				return nil, err
 			}
 			list = append(list, value)
 		}
 		return list, nil
+	case yaml.ScalarNode:
+		return yamlScalar(node)
 	}
-	return yamlScalar(node)
+	return nil, refused
 }
 
 // yamlScalar is the value of a single YAML node. A number keeps its spelling where JSON has it.

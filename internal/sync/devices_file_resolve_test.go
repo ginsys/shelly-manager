@@ -61,7 +61,7 @@ func TestResolveDevicesFile_LoginInAnotherAddress(t *testing.T) {
 	assert.NotContains(t, got, "server-pw")
 	assert.Equal(t, []string{"settings"}, different)
 	assert.Equal(t, []string{"settings.mqtt.server"}, lost)
-	assert.Equal(t, []string{"settings.mqtt.server"}, need)
+	assert.Equal(t, []string{"settings.mqtt.server: the server changed, so type its password"}, need)
 }
 
 // Action addresses have nothing to be told apart by but their place, so the saved ones come back only
@@ -88,16 +88,23 @@ func TestResolveDevicesFile_ActionAddresses(t *testing.T) {
 // A variable is found by its name, wherever it stands in the list. A place says nothing about any
 // other entry.
 func TestResolveDevicesFile_Lists(t *testing.T) {
-	saved := `{"settings":{"wifi":[{"name":"mqtt_password","default_value":"var-pw"},{"name":"b","default_value":1}],
+	saved := `{"settings":{"wifi":[{"name":"mqtt_password","type":"string","default_value":"var-pw"},{"name":"b","default_value":1}],
 "nets":[{"ssid":"one","pass":"one-pw"},{"ssid":"two","pass":"two-pw"}]}}`
 
+	// The variable reads unlike the saved one, so only its name can find it.
 	got, _, _, need := resolveDevice(t, `{"settings":{"wifi":[{"name":"b","default_value":2},
-{"name":"mqtt_password","default_value":"[REDACTED]"}],
+{"name":"mqtt_password","type":"text","default_value":"[REDACTED]"}],
 "nets":[{"ssid":"changed","pass":"[REDACTED]"},{"ssid":"two","pass":"[REDACTED]"}]}}`, saved)
 
-	assert.JSONEq(t, `{"settings":{"wifi":[{"name":"b","default_value":2},{"name":"mqtt_password","default_value":"var-pw"}],
+	assert.JSONEq(t, `{"settings":{"wifi":[{"name":"b","default_value":2},{"name":"mqtt_password","type":"text","default_value":"var-pw"}],
 "nets":[{"ssid":"changed"},{"ssid":"two","pass":"two-pw"}]}}`, got)
 	assert.Equal(t, []string{"settings.nets[0].pass"}, need)
+
+	got, _, lost, need := resolveDevice(t, `{"settings":{"wifi":[{"name":"renamed","type":"string","default_value":"[REDACTED]"}]}}`, saved)
+
+	assert.NotContains(t, got, "var-pw")
+	assert.Contains(t, lost, "settings.wifi[0].default_value")
+	assert.Equal(t, []string{"settings.wifi[0].default_value"}, need)
 }
 
 // A saved text that is the marker itself is not a password.

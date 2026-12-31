@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ginsys/shelly-manager/internal/redact"
@@ -25,10 +26,48 @@ func jsonMap(record any) (map[string]any, error) {
 	return object, nil
 }
 
+// sameJSON compares two values as JSON, a number by its value and not by its spelling.
 func sameJSON(a, b any) bool {
-	left, leftErr := json.Marshal(a)
-	right, rightErr := json.Marshal(b)
-	return leftErr == nil && rightErr == nil && string(left) == string(right)
+	left, leftOK := canonicalJSON(a)
+	right, rightOK := canonicalJSON(b)
+	return leftOK && rightOK && left == right
+}
+
+// canonicalJSON is the one text of value as JSON.
+func canonicalJSON(value any) (string, bool) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return "", false
+	}
+	decoded, ok := redact.DecodeJSON(raw)
+	if !ok {
+		return "", false
+	}
+	raw, err = json.Marshal(oneSpelling(decoded))
+	return string(raw), err == nil
+}
+
+// oneSpelling writes every number of value the same way.
+func oneSpelling(value any) any {
+	switch v := value.(type) {
+	case json.Number:
+		// A whole number stays as written, so no digit of it is lost.
+		if !strings.ContainsAny(string(v), ".eE") {
+			return v
+		}
+		if number, err := strconv.ParseFloat(string(v), 64); err == nil {
+			return json.Number(strconv.FormatFloat(number, 'f', -1, 64))
+		}
+	case map[string]any:
+		for name, child := range v {
+			v[name] = oneSpelling(child)
+		}
+	case []any:
+		for n, child := range v {
+			v[n] = oneSpelling(child)
+		}
+	}
+	return value
 }
 
 // maskedCopy is record as a file without passwords holds it.
@@ -51,10 +90,11 @@ func unmarshalNumbers(raw []byte, into any) error {
 	return decoder.Decode(into)
 }
 
-// resolveRecord gives every place of incoming that holds RedactedValue what is saved there. view is
-// the saved record and masked the same without passwords; both are nil for a new one. It returns the
-// fields that differ from view, the saved passwords the result no longer holds, and the places for
-// which nothing is saved.
+// resolveRecord gives every place of incoming that holds RedactedValue what is saved there. A place
+// is filled only where its text is exactly what the export writes for the saved value, and server,
+// user and ssid beside it read as saved. view is the saved record and masked the same without
+// passwords; both are nil for a new one. It returns the fields that differ from view, the saved
+// passwords the result no longer holds, and the places the file left out that stay empty.
 func resolveRecord[T any](incoming, view, masked *T) (resolved *T, different, lost, need []string, err error) {
 	object, err := jsonMap(incoming)
 	if err != nil {
@@ -94,7 +134,9 @@ func resolveRecord[T any](incoming, view, masked *T) (resolved *T, different, lo
 				different = append(different, name)
 			}
 		}
-		lost = lostPlaces("", stored, hidden, result)
+		held := map[string]bool{}
+		addValues(held, any(result))
+		lost = lostPlaces("", stored, hidden, held)
 	}
 	return resolved, different, lost, r.need, nil
 }
@@ -118,16 +160,28 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool) (any, bo
 	if !holdsText(in, RedactedValue) {
 		return in, true
 	}
-	// What the export of the saved value writes stands for that value, whole.
-	if saved && !holdsText(stored, RedactedValue) && (in == RedactedValue || sameJSON(in, masked)) {
+	// What the export writes for the saved value stands for that value, and nothing else does.
+	if saved && !holdsText(stored, RedactedValue) && sameJSON(in, masked) {
 		return stored, true
 	}
 	switch v := in.(type) {
 	case map[string]any:
+		// Only a part that the export wrote in the same shape is looked into.
 		current, _ := stored.(map[string]any)
-		hidden, _ := masked.(map[string]any)
+		hidden, isObject := masked.(map[string]any)
+		if !isObject {
+			current = nil
+		}
+		why := ""
+		if owner := changedOwner(v, hidden); current != nil && owner != "" {
+			why = ": the " + owner + " changed, so type its password"
+		}
 		out := map[string]any{}
 		for _, name := range slices.Sorted(maps.Keys(v)) {
+			if why != "" && holdsText(v[name], RedactedValue) && plainValue(v[name]) {
+				r.need = append(r.need, join(at, name)+why)
+				continue
+			}
 			child, has := current[name]
 			if result, ok := r.value(join(at, name), v[name], child, hidden[name], has); ok {
 				out[name] = result
@@ -141,12 +195,39 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool) (any, bo
 	return nil, false
 }
 
+// changedOwner names the field of object that says whose password stands beside it and does not read
+// as it was saved.
+func changedOwner(object, masked map[string]any) string {
+	for _, name := range slices.Sorted(maps.Keys(union(object, masked))) {
+		owner := strings.ToLower(name)
+		if (owner == "server" || owner == "user" || owner == "ssid") && !sameJSON(object[name], masked[name]) {
+			return owner
+		}
+	}
+	return ""
+}
+
+// plainValue reports whether value is a text or a list without objects: it belongs to the object
+// it stands in.
+func plainValue(value any) bool {
+	switch v := value.(type) {
+	case map[string]any:
+		return false
+	case []any:
+		return !slices.ContainsFunc(v, func(entry any) bool { return !plainValue(entry) })
+	}
+	return true
+}
+
 // list resolves the entries of a list. A position never says whose password a marker stands for: an
 // entry is found where exactly one saved entry reads like it without passwords, and a variable also
 // by its name.
 func (r *resolver) list(at string, in []any, stored, masked any) (any, bool) {
 	current, _ := stored.([]any)
 	hidden, _ := masked.([]any)
+	if len(hidden) != len(current) {
+		current, hidden = nil, nil
+	}
 	out := make([]any, 0, len(in))
 	for n, entry := range in {
 		place := fmt.Sprintf("%s[%d]", at, n)
@@ -197,18 +278,20 @@ func onlyMatch(entry any, stored, masked []any) (any, bool) {
 	return found, count == 1
 }
 
-// variableNamed is the position of the one saved variable that has the name of entry.
+// variableNamed is the position of the one saved variable that has the name of entry. A variable
+// with two spellings of "name" has none.
 func variableNamed(entry any, stored []any) (int, bool) {
 	name := func(value any) (string, bool) {
 		object, _ := value.(map[string]any)
-		text, variable := "", false
+		text, names, variable := "", 0, false
 		for key, child := range object {
 			if strings.EqualFold(key, "name") {
 				text, _ = child.(string)
+				names++
 			}
 			variable = variable || strings.EqualFold(key, "default_value")
 		}
-		return text, variable && text != ""
+		return text, variable && names == 1 && text != ""
 	}
 	wanted, ok := name(entry)
 	at, count := 0, 0
@@ -227,35 +310,48 @@ func join(at, name string) string {
 	return at + "." + name
 }
 
-// lostPlaces are the places where a password is saved and the result holds none.
-func lostPlaces(at string, stored, masked, result any) []string {
+// lostPlaces are the places of a saved password whose text the result holds nowhere. held has
+// every value of the result.
+func lostPlaces(at string, stored, masked any, held map[string]bool) []string {
 	if sameJSON(stored, masked) {
 		return nil
 	}
+	var lost []string
 	switch v := stored.(type) {
 	case map[string]any:
-		hidden, isObject := masked.(map[string]any)
-		now, _ := result.(map[string]any)
-		if isObject {
-			var lost []string
+		if hidden, isObject := masked.(map[string]any); isObject {
 			for _, name := range slices.Sorted(maps.Keys(v)) {
-				lost = append(lost, lostPlaces(join(at, name), v[name], hidden[name], now[name])...)
+				lost = append(lost, lostPlaces(join(at, name), v[name], hidden[name], held)...)
 			}
 			return lost
 		}
 	case []any:
-		hidden, isList := masked.([]any)
-		now, _ := result.([]any)
-		if isList && len(hidden) == len(v) && len(now) == len(v) {
-			var lost []string
+		if hidden, isList := masked.([]any); isList && len(hidden) == len(v) {
 			for n := range v {
-				lost = append(lost, lostPlaces(fmt.Sprintf("%s[%d]", at, n), v[n], hidden[n], now[n])...)
+				lost = append(lost, lostPlaces(fmt.Sprintf("%s[%d]", at, n), v[n], hidden[n], held)...)
 			}
 			return lost
 		}
 	}
-	if result == nil || result == "" {
-		return []string{at}
+	if text, ok := canonicalJSON(stored); ok && held[text] {
+		return nil
 	}
-	return nil
+	return []string{at}
+}
+
+// addValues notes value and every value inside it.
+func addValues(held map[string]bool, value any) {
+	if text, ok := canonicalJSON(value); ok {
+		held[text] = true
+	}
+	switch v := value.(type) {
+	case map[string]any:
+		for _, child := range v {
+			addValues(held, child)
+		}
+	case []any:
+		for _, child := range v {
+			addValues(held, child)
+		}
+	}
 }
