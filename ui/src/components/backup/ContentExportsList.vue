@@ -1,6 +1,6 @@
 <template>
-  <section style="margin-top:24px">
-    <h2>Content Exports (JSON / YAML)</h2>
+  <section style="margin-top:24px" data-testid="older-exports">
+    <h2>Older JSON and YAML exports</h2>
     <DataTable
       :rows="contentExports"
       :loading="loading"

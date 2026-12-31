@@ -55,7 +55,7 @@ describe('the backup file on the backup page', () => {
     const wrapper = await page(database)
     const other = database !== 'SQLite'
 
-    expect(wrapper.get('#create-backup select').text()).toContain('Backup file')
+    expect(wrapper.get('#create-backup h2').text()).toBe('Create Backup')
     const notes = wrapper.get('[data-testid="backup-notes"]').text().replace(/\s+/g, ' ')
     expect(notes).toContain('passwords included')
     expect(notes).toContain('To put it back, press Restore in the list below. On another installation, upload it there first.')

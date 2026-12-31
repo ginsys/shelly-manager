@@ -242,30 +242,6 @@ export async function uploadBackup(file: File, byCommand: boolean): Promise<stri
   }
 }
 
-// Content export: JSON
-export async function createJSONExport(config: Record<string, any> = {}, filters: Record<string, any> = {}, options: Record<string, any> = {}) {
-  const res = await api.post<APIResponse<any>>('/export/json', { config, filters, options })
-  if (!res.data.success || !res.data.data) {
-    throw new Error(res.data.error?.message || 'Failed to create JSON export')
-  }
-  return res.data.data
-}
-
-// Content export: YAML (single file)
-export async function createYAMLExport(config: Record<string, any> = {}, filters: Record<string, any> = {}, options: Record<string, any> = {}) {
-  const res = await api.post<APIResponse<any>>('/export/yaml', { config, filters, options })
-  if (!res.data.success || !res.data.data) {
-    throw new Error(res.data.error?.message || 'Failed to create YAML export')
-  }
-  return res.data.data
-}
-
-// An empty output path is left out: the server then writes into its export directory.
-export function outputPathField(outputPath: string): { output_path?: string } {
-  const trimmed = outputPath.trim()
-  return trimmed ? { output_path: trimmed } : {}
-}
-
 export async function getBackupResult(id: string): Promise<BackupResult> {
   const res = await api.get<APIResponse<BackupResult>>(`/export/backup/${id}`)
   if (!res.data.success || !res.data.data) {

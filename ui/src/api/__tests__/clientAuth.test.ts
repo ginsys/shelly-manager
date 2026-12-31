@@ -387,6 +387,15 @@ describe('client admin-key handling', () => {
     await settled
   })
 
+  // The body of these two is a devices file, which can hold every password.
+  it.each(['/devices-file/check', '/devices-file/import'])('hands a page no file in the error of %s', async (path) => {
+    const { api, setAnswer } = await load()
+    setAnswer(() => ({ status: 500, body: { success: false } }))
+    const err: any = await api.post(path, { file: 'password: hunter2' }).catch((e) => e)
+    expect(err.config.url).toBe(path)
+    expect(JSON.stringify([err.config, err.response?.config])).not.toContain('hunter2')
+  })
+
   // Pages log a failed request whole, so no error that reaches them may hold the key.
   it.each([
     ['a refusal that is thrown on', unauthorized],

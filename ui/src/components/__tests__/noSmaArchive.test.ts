@@ -19,13 +19,10 @@ describe('without the SMA archive', () => {
   it('offers no SMA export to create', () => {
     const wrapper = mount(BackupCreateForm, {
       props: {
-        createType: 'backup', createName: '', createDesc: '', createCompression: 'none', createOutputDir: '',
-        exportOutputDir: '', jsonOptions: { pretty: true, include_discovered: true },
-        yamlOptions: { include_discovered: true }, jsonCompression: 'none', yamlCompression: 'none',
+        createName: '', createDesc: '', createCompression: 'none', createOutputDir: '',
         submitting: false, error: '',
       },
     })
-    expect(offered(wrapper).slice(0, 3)).toEqual(['backup', 'json', 'yaml'])
     expect(offered(wrapper)).not.toContain('sma')
   })
 

@@ -6,22 +6,18 @@
 
     <!-- In-page Create Backup Panel -->
     <BackupCreateForm
-      v-model:createType="createType"
       v-model:createName="createName"
       v-model:createDesc="createDesc"
       v-model:createCompression="createCompression"
       v-model:createOutputDir="createOutputDir"
-      v-model:exportOutputDir="exportOutputDir"
-      v-model:jsonOptions="jsonOptions"
-      v-model:yamlOptions="yamlOptions"
-      v-model:jsonCompression="jsonCompression"
-      v-model:yamlCompression="yamlCompression"
       :submitting="createSubmitting"
       :error="createError2"
       :providerName="providerName"
       :providerVersion="providerVersion"
       @submit="createBackupPanel"
     />
+
+    <DevicesFile />
 
     <!-- Backup Statistics -->
     <BackupStatisticsComponent :statistics="statistics" />
@@ -57,12 +53,13 @@
       @delete="confirmDelete"
     />
 
-    <!-- Content Exports Table -->
+    <!-- Older JSON and YAML exports, only where there are any -->
     <ContentExportsList
+      v-if="contentExports.length || contentExportsFailed"
       :content-exports="contentExports"
+      :error="contentExportsFailed ? 'The older exports could not be read.' : ''"
       @download="downloadContent"
     />
-
 
     <!-- Pagination -->
     <PaginationBar
@@ -114,9 +111,6 @@ import {
   listBackups,
   getBackupStatistics,
   createBackup,
-  createJSONExport,
-  createYAMLExport,
-  outputPathField,
   deleteBackup,
   downloadBackupWithName,
   downloadExportWithName,
@@ -142,6 +136,7 @@ import RestoreStatus from '@/components/backup/RestoreStatus.vue'
 import BackupUpload from '@/components/backup/BackupUpload.vue'
 import DeleteConfirmModal from '@/components/backup/DeleteConfirmModal.vue'
 import BackupCreateForm from '@/components/backup/BackupCreateForm.vue'
+import DevicesFile from '@/components/backup/DevicesFile.vue'
 
 // State
 const backups = ref<BackupItem[]>([])
@@ -155,11 +150,7 @@ const statistics = ref<BackupStatistics>({
 const availableDevices = ref<Device[]>([])
 const meta = ref<Metadata>()
 const contentExports = ref<any[]>([])
-// Create Export state
-  const jsonOptions = reactive({ pretty: true, include_discovered: true })
-  const yamlOptions = reactive({ include_discovered: true })
-  const jsonCompression = ref<'none'|'gzip'|'zip'>('none')
-  const yamlCompression = ref<'none'|'gzip'|'zip'>('none')
+const contentExportsFailed = ref(false)
 const loading = ref(false)
 const { error: errorObj, setError, clearError } = useError()
 const error = computed(() => errorObj.value?.message || '')
@@ -182,13 +173,10 @@ const deleteConfirm = ref<BackupItem | null>(null)
   })
 
   // In-page create backup state
-  const createType = ref<'backup' | 'json' | 'yaml'>('backup')
   const createName = ref('')
   const createDesc = ref('')
   const createCompression = ref<'none' | 'gzip' | 'zip'>('gzip')
   const createOutputDir = ref('./data/backups')
-  // A directory under the server's export directory; empty writes into the export directory itself
-  const exportOutputDir = ref('')
   const createSubmitting = ref(false)
   const createError2 = ref('')
   const providerName = ref('')
@@ -278,9 +266,11 @@ async function fetchContentExports() {
       ...extract(jsonList),
       ...extract(yamlList),
     ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    contentExportsFailed.value = false
   } catch (err) {
     console.error('Failed to fetch content exports:', err)
     contentExports.value = []
+    contentExportsFailed.value = true
   }
 }
 
@@ -329,43 +319,22 @@ async function createBackupPanel() {
   createSubmitting.value = true
   createError2.value = ''
   try {
-    if (createType.value === 'backup') {
-        const payload: any = {
-          name: createName.value,
-          description: createDesc.value,
-          format: 'sqlite',
-          config: { 
-            output_path: createOutputDir.value,
-            compression: createCompression.value !== 'none',
-            compression_algo: createCompression.value === 'zip' ? 'zip' : 'gzip',
-          },
-        }
-        await createBackup(payload)
-        showMessage(`Backup "${createName.value || 'snapshot'}" created successfully`, 'success')
-        await Promise.all([fetchBackups(), fetchStatistics()])
-    } else if (createType.value === 'json') {
-      await createJSONExport({
-        ...outputPathField(exportOutputDir.value),
-        ...jsonOptions,
-        compression: jsonCompression.value !== 'none',
-        compression_algo: jsonCompression.value === 'zip' ? 'zip' : 'gzip',
-      })
-      showMessage('JSON export created successfully', 'success')
-      await fetchContentExports()
-    } else if (createType.value === 'yaml') {
-      await createYAMLExport({
-        ...outputPathField(exportOutputDir.value),
-        ...yamlOptions,
-        compression: yamlCompression.value !== 'none',
-        compression_algo: yamlCompression.value === 'zip' ? 'zip' : 'gzip',
-      })
-      showMessage('YAML export created successfully', 'success')
-      await fetchContentExports()
+    const payload: any = {
+      name: createName.value,
+      description: createDesc.value,
+      format: 'sqlite',
+      config: {
+        output_path: createOutputDir.value,
+        compression: createCompression.value !== 'none',
+        compression_algo: createCompression.value === 'zip' ? 'zip' : 'gzip',
+      },
     }
+    await createBackup(payload)
+    showMessage(`Backup "${createName.value || 'snapshot'}" created successfully`, 'success')
+    await Promise.all([fetchBackups(), fetchStatistics()])
   } catch (err: any) {
     // A refused backup says why in the answer; the client's own message names a status code only.
-    const reason = createType.value === 'backup' ? err.response?.data?.error?.message : ''
-    createError2.value = reason || err.message || 'Failed to create backup'
+    createError2.value = err.response?.data?.error?.message || err.message || 'Failed to create backup'
   } finally {
     createSubmitting.value = false
   }

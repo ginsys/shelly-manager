@@ -303,8 +303,12 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
   ![The template page with its devices in four groups](images/template-devices.png)
 
+- **The devices file** (ginsys/shelly-manager#1216): `components/backup/DevicesFile.vue` on Backup Management makes
+  one JSON or YAML file of all devices and templates and imports one (`api/devicesFile.ts`). A chosen file is checked
+  at once and each change of a **Replace** box checks it again; the answer of an older check is dropped. The file is
+  held in the page's memory only, and the client removes it from the error of a failed request.
 - **Export and import.** Export preview reads the live plugin registry and the backend schemas.
-  The browser has no import of an export file. A stored backup can be checked from Backup Management (`POST /import/restore-preview`,
+  The browser has no import of an export file; the devices file above is not one. A stored backup can be checked from Backup Management (`POST /import/restore-preview`,
   the file's presence and size only), then staged (`POST /import/restore`); the server applies a
   staged restore at its next start. The page shows the staged restore with Cancel (`DELETE`) and the
   last result (`GET /import/restore`). With PostgreSQL or MySQL the status says `applies: now`: the
