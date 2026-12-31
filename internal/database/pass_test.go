@@ -48,6 +48,8 @@ func filled(t *testing.T, target upgradeTarget) (provider.DatabaseConfig, []seal
 	require.NoError(t, openServer(t, cfg).Close())
 	db := openTarget(t, cfg)
 	columns := writeSealedRows(t, db)
+	// The task of that list is one that ended, so that a lost key leaves its column as written but marked.
+	require.NoError(t, db.Exec("UPDATE provisioning_tasks SET status = 'completed'").Error)
 	require.NoError(t, db.Exec("INSERT INTO notification_histories (rule_id, channel_id, error) VALUES "+
 		"((SELECT MIN(id) FROM notification_rules), (SELECT MIN(id) FROM notification_channels), ?)",
 		"failed to send webhook: https://h.example/"+sealWord).Error)
@@ -261,8 +263,7 @@ func testPass(t *testing.T, targets []upgradeTarget) {
 				require.NoError(t, db.First(&ended, "task_id = ?", endedTask).Error)
 				closeTarget(t, db)
 				assert.Equal(t, "failed", waits.Status)
-				assert.Equal(t, map[string]any{"wifi_password": "********", "ssid": "home",
-					"_error": "The passwords of this task were lost with the old key. Create the task again."}, waits.Config)
+				assert.Equal(t, map[string]any{"wifi_password": seal.Lost, "ssid": "home", "_error": lostTask}, waits.Config)
 				assert.Equal(t, "completed", ended.Status)
 				assert.Equal(t, map[string]any{"wifi_password": seal.Lost, "ssid": "home"}, ended.Config)
 
@@ -273,6 +274,7 @@ func testPass(t *testing.T, targets []upgradeTarget) {
 			})
 
 			t.Run("a copied value", func(t *testing.T) { testPassCopies(t, target, keyA, keyB) })
+			t.Run("a lost key", func(t *testing.T) { testPassLost(t, target, keyA, keyC) })
 			switch target.name {
 			case "sqlite":
 				testPassSQLite(t, target, keyA, keyB)

@@ -23,21 +23,29 @@ var lostMarks = map[string]string{
 
 // LoseText returns text with every value marked that is Gone and that the key does not open: it was
 // encrypted with a key that is lost, and no reader can tell it from a text that only looks like one. A
-// typed text that is too short, or no base64, is not Gone and stays. A text that is not JSON stays.
-func (k *Key) LoseText(text []byte) []byte {
+// typed text that is too short, or no base64, is not Gone and stays. A text that is not JSON is marked
+// only where it is such a value as a whole, as CheckJSON reads it.
+func (k *Key) LoseText(text []byte, rules Rules) []byte {
+	gone := func(value string) bool {
+		_, err := k.Open(value)
+		return err != nil && value != Lost && Gone(value)
+	}
 	if !json.Valid(text) {
+		if gone(string(text)) {
+			return lost
+		}
 		return text
 	}
 	found := map[Span][]byte{}
 	w := newWalker(text)
 	w.text_ = func(n node, s string) {
-		if _, err := k.Open(s); err != nil && s != Lost && Gone(s) {
+		if gone(s) {
 			found[n.Span] = lost
 		}
 	}
 	w.object = func(members []member, _ bool) {
 		for _, m := range members {
-			if mark, ok := lostMarks[redact.FoldName(m.name)]; ok && found[m.Span] != nil {
+			if mark, ok := lostMarks[redact.FoldName(m.name)]; ok && !rules.Texts && found[m.Span] != nil {
 				found[m.Span] = []byte(mark)
 			}
 		}
