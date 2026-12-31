@@ -238,7 +238,9 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait) {
 	row, err := database.GetDeviceWait(h.DB.GetDB(), wait.DeviceID)
 	if err != nil {
 		h.logWaitError(wait, err)
-		h.waitGoesOn(wait, owner, wait.Send, wait.Answer, false)
+		// The job is over, and nothing else is written: a send pressed just now stays.
+		_, err = database.UpdateDeviceWait(h.DB.GetDB(), wait, owner, map[string]any{"job_at": 0})
+		h.logWaitError(wait, err)
 		return
 	}
 	if row == nil || row.RunID != wait.RunID {
@@ -263,6 +265,10 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait) {
 			return
 		case errors.Is(err, errWaitTaken):
 			return
+		case errors.Is(err, errWaitChanged):
+			h.jobDone(wait, owner, database.WaitNotAsked,
+				"The device of this record changed since Send was pressed. Press Send again.", "")
+			return
 		case errors.Is(err, errWaitSent):
 			// Sent while this job waited for the lock: what is left is a read. Where something was saved
 			// again since, the next wake sends that.
@@ -285,6 +291,10 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait) {
 			}
 		}
 		send = false
+		// Stored at once: a server that dies during the read must not send what is saved later.
+		_, err = database.UpdateDeviceWait(h.DB.GetDB(), wait, owner,
+			map[string]any{"send": false, "answer": answer})
+		h.logWaitError(wait, err)
 	}
 	if _, err := h.Service.ImportDeviceConfig(id); err != nil {
 		switch {
@@ -322,12 +332,14 @@ func (h *Handler) giveUpSend(wait *database.DeviceWait, owner string) bool {
 
 // Why a job that waited for the apply lock sends nothing.
 var (
-	errWaitTaken = errors.New("another server holds this wait")
-	errWaitSent  = errors.New("nothing saved is unsent")
+	errWaitTaken   = errors.New("another server holds this wait")
+	errWaitSent    = errors.New("nothing saved is unsent")
+	errWaitChanged = errors.New("the record means another device than the send was pressed for")
 )
 
 // stillToSend is asked under the apply lock: while a job waited for it, another server may have
-// taken the wait, or the settings may have been sent.
+// taken the wait, or the settings may have been sent. And the send goes only to the device that it
+// was pressed for.
 func (h *Handler) stillToSend(wait database.DeviceWait, owner string) func(*configuration.ServiceDevice) error {
 	return func(stored *configuration.ServiceDevice) error {
 		row, err := database.GetDeviceWait(h.DB.GetDB(), wait.DeviceID)
@@ -338,6 +350,13 @@ func (h *Handler) stillToSend(wait database.DeviceWait, owner string) func(*conf
 			return errWaitTaken
 		case stored.ConfigApplied:
 			return errWaitSent
+		}
+		device, err := h.DB.GetDevice(wait.DeviceID)
+		switch {
+		case err != nil:
+			return err
+		case !row.SendGoesTo(device):
+			return errWaitChanged
 		}
 		return nil
 	}
@@ -496,7 +515,11 @@ func (h *Handler) StartDeviceWait(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = database.PressDeviceWait(h.DB.GetDB(), id, rand.Text(), body.Send, now, deviceWaitLength)
 	}
-	if err != nil {
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound): // deleted just now
+		h.responseWriter().WriteNotFoundError(w, r, "Device")
+		return
+	case err != nil:
 		h.responseWriter().WriteInternalError(w, r, err)
 		return
 	}
