@@ -10,7 +10,7 @@ import (
 )
 
 // ErrGone is what a refusal of a lost or still encrypted value is, for errors.Is.
-var ErrGone = errors.New("the value was lost with the old key")
+var ErrGone = errors.New("the value is not saved here")
 
 // goneError names the place of such a value, never the value.
 type goneError struct{ place string }
@@ -25,7 +25,7 @@ func (e goneError) Error() string {
 	case redact.SecretKey(name):
 		what = "password"
 	}
-	return e.place + ": This " + what + " was lost with the old key. Type it again."
+	return e.place + ": This " + what + " is not saved here. Type it again."
 }
 
 func (goneError) Is(target error) bool { return target == ErrGone }

@@ -34,7 +34,7 @@ func checkLostTaskIsNotHandedOut(t *testing.T, manager *Manager) {
 	stored, err := s.GetTask(ctx, "lost-1")
 	require.NoError(t, err)
 	assert.Equal(t, "failed", stored.Status)
-	assert.Equal(t, "password: This password was lost with the old key. Type it again.", stored.Config["_error"])
+	assert.Equal(t, "password: This password is not saved here. Type it again.", stored.Config["_error"])
 	assert.Equal(t, "enc:lost", stored.Config["password"])
 	assert.Equal(t, redact.Placeholder, stored.Config["auth_password"], "an ended task keeps no usable password")
 }

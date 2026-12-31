@@ -44,13 +44,13 @@ func TestTestChannel_ALostValueIsNotSent(t *testing.T) {
 	require.NoError(t, err)
 
 	for name, c := range map[string]struct{ kind, config, want string }{
-		"webhook address": {"webhook", `{"url":"enc:lost"}`, "url: This address was lost with the old key. Type it again."},
+		"webhook address": {"webhook", `{"url":"enc:lost"}`, "url: This address is not saved here. Type it again."},
 		"webhook secret": {"webhook", `{"url":"` + webhook.URL + `","secret":"enc:lost"}`,
-			"secret: This password was lost with the old key. Type it again."},
+			"secret: This password is not saved here. Type it again."},
 		"one of two recipients": {"email", `{"recipients":["a@example.org","enc:lost"]}`,
-			"recipients: This address was lost with the old key. Type it again."},
+			"recipients: This address is not saved here. Type it again."},
 		"slack address": {"slack", `{"webhook_url":"enc:lost"}`,
-			"webhook_url: This address was lost with the old key. Type it again."},
+			"webhook_url: This address is not saved here. Type it again."},
 	} {
 		channel := &NotificationChannel{Name: name, Type: c.kind, Config: json.RawMessage(c.config), Enabled: true}
 		require.NoError(t, db.Create(channel).Error)

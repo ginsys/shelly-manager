@@ -39,7 +39,7 @@ func TestApplyDesiredConfig_RefusesALostSetting(t *testing.T) {
 			result, err := svc.ApplyDesiredConfig(context.Background(), 1, dev, "SHPLG-S")
 
 			require.ErrorIs(t, err, seal.ErrGone)
-			assert.Equal(t, c.want+" was lost with the old key. Type it again.", err.Error())
+			assert.Equal(t, c.want+" is not saved here. Type it again.", err.Error())
 			assert.Nil(t, result)
 			assert.Zero(t, dev.setCalls, "nothing of the send goes out")
 			assert.Equal(t, c.desired, repo.devices[1].DesiredConfig, "the stored value stays")
@@ -106,7 +106,7 @@ func TestBaseLogin_RefusesALostLogin(t *testing.T) {
 		name, user, password, err := s.BaseLogin()
 
 		require.ErrorIs(t, err, seal.ErrGone)
-		assert.Equal(t, "base template login password: This password was lost with the old key. Type it again.", err.Error())
+		assert.Equal(t, "base template login password: This password is not saved here. Type it again.", err.Error())
 		assert.Empty(t, name+user+password)
 	}
 }

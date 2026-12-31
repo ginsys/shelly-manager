@@ -22,7 +22,7 @@ import (
 
 const (
 	lostLogin    = `{"gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":"enc:lost","note":"keep"}`
-	lostSentence = "login password: This password was lost with the old key. Type it again."
+	lostSentence = "login password: This password is not saved here. Type it again."
 )
 
 // lostDevice stores a device with these settings, at a stand-in that answers who it is and counts
@@ -95,7 +95,7 @@ func TestLostSettings_TheImportRefusesWithTheSentence(t *testing.T) {
 	w := deviceRequest(handler.ImportDeviceConfig, "POST", device.ID, "")
 
 	assert.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), "settings: This text was lost with the old key. Type it again.")
+	assert.Contains(t, w.Body.String(), "settings: This text is not saved here. Type it again.")
 	assert.Zero(t, logins.Load())
 }
 
@@ -151,7 +151,7 @@ func TestLostBaseLogin_ACheckIsRefused(t *testing.T) {
 	handler.CheckDevicesHandler(w, httptest.NewRequest("POST", "/api/v1/devices/check", http.NoBody))
 
 	assert.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), "base template login password: This password was lost with the old key. Type it again.")
+	assert.Contains(t, w.Body.String(), "base template login password: This password is not saved here. Type it again.")
 }
 
 func TestLostSettingIsNotApplied(t *testing.T) {
@@ -164,12 +164,12 @@ func TestLostSettingIsNotApplied(t *testing.T) {
 	w := deviceRequest(handler.ApplyDeviceNewConfig, "POST", device.ID, "")
 
 	assert.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), "mqtt.pass: This password was lost with the old key. Type it again.")
+	assert.Contains(t, w.Body.String(), "mqtt.pass: This password is not saved here. Type it again.")
 
 	_, err := handler.Service.ApplyDesiredConfig(t.Context(), device.ID)
 	entry := bulkApplyOutcome(bulkApplyEntry{DeviceID: device.ID}, nil, err)
 	assert.Equal(t, bulkApplyRefused, entry.Status)
-	assert.Equal(t, "mqtt.pass: This password was lost with the old key. Type it again; "+refusedAfterStoreTag, entry.Reason)
+	assert.Equal(t, "mqtt.pass: This password is not saved here. Type it again; "+refusedAfterStoreTag, entry.Reason)
 }
 
 func templateOf(t *testing.T, w *httptest.ResponseRecorder) TemplateResponse {
