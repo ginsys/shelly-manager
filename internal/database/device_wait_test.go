@@ -35,10 +35,58 @@ func TestUpgradeProviders_DeviceWaitStep(t *testing.T) {
 	testDeviceWaitStep(t, serverUpgradeTargets())
 }
 
+// waitDB is a new database with the device numbered 1.
+func waitDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db := openServer(t, sqliteUpgradeTargets()[0].open(t)).GetDB()
+	require.NoError(t, db.Create(&Device{ID: 1, IP: "192.0.2.1", MAC: "A4CF12210001"}).Error)
+	return db
+}
+
+func TestDeviceWait_PressForADeviceThatIsGone(t *testing.T) {
+	db := waitDB(t)
+
+	err := PressDeviceWait(db, 2, "run", true, time.UnixMilli(1_000_000), time.Hour)
+
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	wait, err := GetDeviceWait(db, 2)
+	require.NoError(t, err)
+	assert.Nil(t, wait, "a wait with no device")
+}
+
+// The MAC at the press says which device a send is for, and the address where there is none.
+func TestDeviceWait_SendGoesTo(t *testing.T) {
+	db := waitDB(t)
+	require.NoError(t, db.Create(&Device{ID: 2, IP: "192.0.2.2"}).Error)
+	for id, device := range map[uint][]struct {
+		now  Device
+		goes bool
+	}{
+		1: {
+			{Device{IP: "192.0.2.1", MAC: "a4:cf:12:21:00:01"}, true},
+			{Device{IP: "192.0.2.9", MAC: "A4CF12210001"}, true},
+			{Device{IP: "192.0.2.1", MAC: "A4CF12210002"}, false},
+			{Device{IP: "192.0.2.1"}, false},
+		},
+		2: {
+			{Device{IP: "192.0.2.2"}, true},
+			{Device{IP: "192.0.2.2", MAC: "A4CF12210002"}, true},
+			{Device{IP: "192.0.2.9", MAC: "A4CF12210002"}, false},
+		},
+	} {
+		require.NoError(t, PressDeviceWait(db, id, "run", true, time.UnixMilli(1_000_000), time.Hour))
+		wait, err := GetDeviceWait(db, id)
+		require.NoError(t, err)
+		for _, of := range device {
+			assert.Equal(t, of.goes, wait.SendGoesTo(&of.now), "device %d as %s %s", id, of.now.IP, of.now.MAC)
+		}
+	}
+}
+
 // MySQL with clientFoundRows reports a row for an insert that found the wait there already, so a
 // press must not rest on that count.
 func TestDeviceWait_PressWhereTheInsertReportsARow(t *testing.T) {
-	db := openServer(t, sqliteUpgradeTargets()[0].open(t)).GetDB()
+	db := waitDB(t)
 	require.NoError(t, db.Callback().Create().After("gorm:create").
 		Register("found_rows", func(tx *gorm.DB) { tx.RowsAffected = 1 }))
 	now := time.UnixMilli(1_000_000)
@@ -71,7 +119,7 @@ func onceMeanwhile(t *testing.T, register func(string, func(*gorm.DB)) error, f 
 
 // On PostgreSQL a job can end the wait between two statements of a press.
 func TestDeviceWait_PressOnAWaitThatEndsMeanwhile(t *testing.T) {
-	db := openServer(t, sqliteUpgradeTargets()[0].open(t)).GetDB()
+	db := waitDB(t)
 	now := time.UnixMilli(1_000_000)
 	require.NoError(t, PressDeviceWait(db, 1, "read", false, now, time.Hour))
 	onceMeanwhile(t, db.Callback().Create().After("gorm:create").Register,
@@ -87,7 +135,7 @@ func TestDeviceWait_PressOnAWaitThatEndsMeanwhile(t *testing.T) {
 
 // Between a claim and its read of the row, a stop and a new press can put another server's wait there.
 func TestDeviceWait_AClaimThatIsLostAtOnce(t *testing.T) {
-	db := openServer(t, sqliteUpgradeTargets()[0].open(t)).GetDB()
+	db := waitDB(t)
 	now := time.UnixMilli(1_000_000)
 	require.NoError(t, PressDeviceWait(db, 1, "run", true, now, time.Hour))
 	listed, err := OpenDeviceWaits(db)
@@ -102,7 +150,7 @@ func TestDeviceWait_AClaimThatIsLostAtOnce(t *testing.T) {
 
 // A server claims from a list that may be old: what it goes on with is the row as it is now.
 func TestDeviceWait_AClaimReadsTheRow(t *testing.T) {
-	db := openServer(t, sqliteUpgradeTargets()[0].open(t)).GetDB()
+	db := waitDB(t)
 	now := time.UnixMilli(1_000_000)
 	require.NoError(t, PressDeviceWait(db, 1, "run", true, now, time.Hour))
 	listed, err := OpenDeviceWaits(db)

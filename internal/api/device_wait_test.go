@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -376,7 +377,7 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 	t.Run("a send pressed with a read at the same moment is kept", func(t *testing.T) {
 		type sending struct{}
 		for _, before := range []string{"no wait", "an ended wait"} {
-			for after := 1; after <= 3; after++ {
+			for after := 1; after <= 4; after++ {
 				t.Run(fmt.Sprintf("%s, after statement %d", before, after), func(t *testing.T) {
 					h, db := server(t)
 					id := newSleeper(t).add(t, db)
@@ -421,7 +422,7 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 					if pressed {
 						require.NoError(t, <-read)
 					}
-					require.True(t, pressed || after > 2, "control: the read was not pressed")
+					require.True(t, pressed || after > 3, "control: the read was not pressed")
 
 					wait, err := database.GetDeviceWait(db.GetDB(), id)
 					require.NoError(t, err)
@@ -431,6 +432,104 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 			}
 		}
 	})
+
+	// A send goes to the device it was pressed for, not to whatever the record names at the wake.
+	t.Run("a record changed to another device since the press gets no send", func(t *testing.T) {
+		h, db := server(t)
+		pressedFor, other := newSleeper(t), newSleeper(t)
+		id := pressedFor.add(t, db)
+		press(t, h, id, true)
+		require.NoError(t, db.GetDB().Exec("UPDATE devices SET ip = ?, mac = ? WHERE id = ?",
+			other.addr, other.storedMAC, id).Error)
+		other.asleep.Store(false)
+		look(h)
+		assert.Zero(t, other.writes.Load(), "the settings went to another device")
+		wait := waitOf(t, h, id)
+		require.NotNil(t, wait)
+		assert.Equal(t, database.WaitNotAsked, wait.Reason)
+		assert.Equal(t, "The device of this record changed since Send was pressed. Press Send again.", wait.Message)
+
+		// Pressed again, the send is meant for the device the record names now.
+		press(t, h, id, true)
+		look(h)
+		assert.Equal(t, int32(1), other.writes.Load())
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+	})
+
+	t.Run("a second press of a send takes the device the record names now", func(t *testing.T) {
+		h, db := server(t)
+		first, second := newSleeper(t), newSleeper(t)
+		id := first.add(t, db)
+		press(t, h, id, false)
+		press(t, h, id, true)
+		require.NoError(t, db.GetDB().Exec("UPDATE devices SET ip = ?, mac = ? WHERE id = ?",
+			second.addr, second.storedMAC, id).Error)
+		press(t, h, id, true)
+		second.asleep.Store(false)
+		look(h)
+		assert.Equal(t, int32(1), second.writes.Load())
+	})
+
+	// As a search does, which fills the MAC in. The record is the same one.
+	t.Run("a MAC that the record gets after the press is accepted", func(t *testing.T) {
+		h, db := server(t)
+		s := newSleeper(t)
+		id := s.add(t, db)
+		require.NoError(t, db.GetDB().Exec("UPDATE devices SET mac = NULL WHERE id = ?", id).Error)
+		press(t, h, id, true)
+		require.NoError(t, db.GetDB().Exec("UPDATE devices SET mac = ? WHERE id = ?", s.storedMAC, id).Error)
+		s.asleep.Store(false)
+		look(h)
+		look(h)
+		assert.Equal(t, int32(1), s.writes.Load())
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+	})
+
+	// Without a MAC the address is all that says which device the record means.
+	t.Run("a record without a MAC moved to another address since the press gets no send", func(t *testing.T) {
+		h, db := server(t)
+		pressedFor, other := newSleeper(t), newSleeper(t)
+		id := pressedFor.add(t, db)
+		require.NoError(t, db.GetDB().Exec("UPDATE devices SET mac = NULL WHERE id = ?", id).Error)
+		press(t, h, id, true)
+		require.NoError(t, db.GetDB().Exec("UPDATE devices SET ip = ?, mac = ? WHERE id = ?",
+			other.addr, other.storedMAC, id).Error)
+		other.asleep.Store(false)
+		look(h)
+		assert.Zero(t, other.writes.Load(), "the settings went to another device")
+		wait := waitOf(t, h, id)
+		require.NotNil(t, wait)
+		assert.Equal(t, database.WaitNotAsked, wait.Reason)
+		assert.Equal(t, "The device of this record changed since Send was pressed. Press Send again.", wait.Message)
+	})
+
+	// The route has seen the device; it is deleted before the press is stored. A record made later under
+	// the same number must find no wait.
+	for _, mac := range []string{"with a MAC", "without a MAC"} {
+		t.Run("a device "+mac+" deleted beside a press leaves no wait", func(t *testing.T) {
+			h, db := server(t)
+			s := newSleeper(t)
+			id := s.add(t, db)
+			if mac == "without a MAC" {
+				require.NoError(t, db.GetDB().Exec("UPDATE devices SET mac = NULL WHERE id = ?", id).Error)
+			}
+			var armed atomic.Bool
+			armed.Store(true)
+			require.NoError(t, db.GetDB().Callback().Query().After("gorm:query").Register("delete_beside", func(tx *gorm.DB) {
+				if armed.CompareAndSwap(true, false) {
+					assert.NoError(t, db.DeleteDevice(id))
+				}
+			}))
+			t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Query().Remove("delete_beside")) })
+
+			w := serve(h.StartDeviceWait, http.MethodPost, "/api/v1/devices/1/wait", fmt.Sprint(id), `{"send":true}`)
+			require.False(t, armed.Load(), "control: the device was not deleted")
+			assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+			wait, err := database.GetDeviceWait(db.GetDB(), id)
+			require.NoError(t, err)
+			assert.Nil(t, wait, "a wait outlived its device")
+		})
+	}
 
 	t.Run("a send pressed on a waiting read, and again after a stop", func(t *testing.T) {
 		h, db := server(t)
@@ -973,6 +1072,83 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		look(h)
 		assert.Equal(t, int32(1), s.writes.Load())
 		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+	})
+
+	t.Run("a failed look at the row keeps a send pressed just before", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		press(t, h, id, false)
+		var armed, fail atomic.Bool
+		armed.Store(true)
+		require.NoError(t, db.GetDB().Callback().Update().Before("gorm:update").Register("press_then_fail", func(tx *gorm.DB) {
+			values, _ := tx.Statement.Dest.(map[string]any)
+			if _, starts := values["woke_at"]; !starts || !armed.CompareAndSwap(true, false) {
+				return
+			}
+			other := tx.Session(&gorm.Session{NewDB: true})
+			assert.NoError(t, other.Exec("UPDATE device_waits SET send = ? WHERE device_id = ?", true, id).Error)
+			fail.Store(true)
+		}))
+		require.NoError(t, db.GetDB().Callback().Query().Before("gorm:query").Register("fail_the_look", func(tx *gorm.DB) {
+			if fail.CompareAndSwap(true, false) {
+				_ = tx.AddError(errors.New("the database did not answer"))
+			}
+		}))
+		t.Cleanup(func() {
+			require.NoError(t, db.GetDB().Callback().Update().Remove("press_then_fail"))
+			require.NoError(t, db.GetDB().Callback().Query().Remove("fail_the_look"))
+		})
+		s.asleep.Store(false)
+		look(h)
+		require.False(t, armed.Load() || fail.Load(), "control: the look was not made to fail")
+		wait := waitOf(t, h, id)
+		require.Zero(t, wait.EndedAt)
+		assert.True(t, wait.Send, "the send pressed was written over")
+
+		look(h)
+		assert.Equal(t, int32(1), s.writes.Load())
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+	})
+
+	t.Run("a server that dies behind a send does not send a later save", func(t *testing.T) {
+		// How many reads one send and its read make: the last is the read that is kept.
+		whole := newSleeper(t)
+		press(t, h, whole.add(t, db), true)
+		whole.asleep.Store(false)
+		look(h)
+		last := whole.reads.Load()
+
+		s := newSleeper(t)
+		id := s.add(t, db)
+		held := make(chan struct{})
+		release := sync.OnceFunc(func() { close(held) })
+		t.Cleanup(release)
+		var holding atomic.Bool
+		s.mu.Lock()
+		s.onRead = func() {
+			if s.reads.Load() == last-1 && holding.CompareAndSwap(false, true) {
+				<-held
+			}
+		}
+		s.mu.Unlock()
+		press(t, h, id, true)
+		s.asleep.Store(false)
+		h.LookForWaits()
+		require.Eventually(t, holding.Load, 5*time.Second, 5*time.Millisecond)
+
+		// Saved without Send, and the first server is dead: its claim runs out.
+		require.NoError(t, db.GetDB().Exec("UPDATE devices SET desired_config = ?, config_applied = ? WHERE id = ?",
+			`{"system":{"device":{"name":"saved-later"}}}`, false, id).Error)
+		next := exportHandler(t, db)
+		var ahead atomic.Int64
+		ahead.Store(int64(database.DeviceWaitJobHold + time.Second))
+		clockAhead(next, &ahead)
+		look(next)
+		assert.Equal(t, int32(1), s.writes.Load(), "settings saved without Send were sent")
+		assert.Equal(t, "bulk-name", s.name.Load())
+		assert.Equal(t, database.WaitDone, waitOf(t, next, id).Reason)
+		release()
+		h.WaitBackground()
 	})
 
 	t.Run("a send pressed while the read runs is still done", func(t *testing.T) {
