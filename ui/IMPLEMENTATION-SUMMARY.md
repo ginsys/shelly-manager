@@ -137,12 +137,10 @@ Backend SMA Plugin
 - **Device Selection**: All devices or specific subset
 
 ### Import Configuration (intended — not shipped)
-- **Validation**: Checksum and structure verification — works in preview
-- **Preview**: Dry-run capability — works
+- **Validation**: Checksum and structure verification — ❌ not implemented
+- **Preview**: Dry-run capability — ❌ not implemented
 - **Conflict Resolution**: Overwrite/merge/skip strategies — ❌ not implemented
-  (backend `ImportOptions` has only `force_overwrite`, no merge strategy)
-- **Safety**: Automatic backup before import — ❌ `backup_before` decoded but
-  unused; part of the persistence work (#284)
+- **Safety**: Automatic backup before import — ❌ not implemented
 - **Selective Import**: Choose specific sections — ❌ not implemented
 
 ## 🚀 Features & Status
@@ -159,14 +157,14 @@ accuracy banner at the top.)
 6. ✅ Size estimation with real-time updates
 7. ✅ Progress tracking and status display
 
-### Import Features (mostly NOT shipped — see banner)
-1. ✅ File validation (structure + integrity) — in preview
-2. ✅ Preview mode with detailed analysis — dry-run works
-3. ❌ Conflict detection and resolution — not implemented (#284)
-4. ❌ Selective section import — not implemented
-5. ❌ Multiple merge strategies — no such backend option
-6. ✅ Dry run capability — works
-7. ❌ Safety backups before import — `backup_before` unused; part of #284
+### Import Features (NOT shipped — see banner)
+1. ❌ File validation (structure + integrity)
+2. ❌ Preview mode with detailed analysis
+3. ❌ Conflict detection and resolution
+4. ❌ Selective section import
+5. ❌ Multiple merge strategies
+6. ❌ Dry run capability
+7. ❌ Safety backups before import
 
 ### User Experience
 Export UX (format selection, size estimation, validation feedback) is shipped.
@@ -190,7 +188,7 @@ is **not present** — there is no import screen:
 
 ### Processing Performance
 - **Export**: 1-5 seconds typical
-- **Import**: not measured (#284 added the restore; no benchmark yet)
+- **Import**: not measured
 - **Memory Usage**: 2-3x file size during processing
 - **Compression**: 30-45% size reduction typical
 

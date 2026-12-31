@@ -408,14 +408,16 @@ func (e *SyncEngine) countDevices(ctx context.Context, filters ExportFilters) (i
 	if filters.LastSeenAfter != nil {
 		query = query.Where("last_seen > ?", *filters.LastSeenAfter)
 	}
+	if filters.HasConfig == nil {
+		var count int64
+		err := query.Count(&count).Error
+		return int(count), err
+	}
 	// Only these two columns are read. The rule for a configuration trims every kind of white space,
 	// which TRIM of a database does not, so it is applied here.
 	var devices []database.Device
 	if err := query.Select("id", "desired_config").Find(&devices).Error; err != nil {
 		return 0, err
-	}
-	if filters.HasConfig == nil {
-		return len(devices), nil
 	}
 	stored := map[uint]bool{}
 	if db.Migrator().HasTable(&configuration.DeviceConfig{}) {
