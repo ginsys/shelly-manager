@@ -339,7 +339,12 @@ func TestSessionReserve_Outcomes(t *testing.T) {
 		writes []string
 	}{
 		"Kea does not run": {setup: func(k *fakeKea) { k.status = "stopped" },
-			says: "No address reserved: Kea does not run."},
+			says: down + "No address reserved: Kea does not run."},
+		"a reservation without an address while Kea does not run": {setup: func(k *fakeKea) {
+			k.status = "stopped"
+			k.rows = []map[string]string{{"uuid": "row-1", "subnet": "net-1", "hw_address": "02:00:00:00:aa:01",
+				"ip_address": "", "hostname": "x", "description": "by hand"}}
+		}, says: down + "No address reserved: the reservation on the router has no address."},
 		"a reservation while Kea does not run": {setup: func(k *fakeKea) {
 			k.status = "stopped"
 			k.rows = []map[string]string{{"uuid": "row-1", "subnet": "net-1", "hw_address": "02:00:00:00:aa:01",

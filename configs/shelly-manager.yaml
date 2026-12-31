@@ -127,6 +127,7 @@ router:
   api_secret: ""                   # Prefer env (SHELLY_ROUTER_API_SECRET or _FILE)
   ca_file: ""                      # The certificate authority of the router, a PEM file (env SHELLY_ROUTER_CA_FILE)
   network: ""                      # The Kea subnet, IPv4, such as 192.0.2.0/24 (env SHELLY_ROUTER_NETWORK)
+  # The range must not hold the router's own address: a host name in url does not tell the server which that is.
   range_start: ""                  # First address to choose reservations from (env SHELLY_ROUTER_RANGE_START)
   range_end: ""                    # Last address (env SHELLY_ROUTER_RANGE_END)
 

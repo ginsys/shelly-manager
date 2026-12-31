@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/ginsys/shelly-manager/internal/config"
 )
 
 const (
@@ -32,6 +35,15 @@ func quietKea() kea {
 // deviceState asks a stand-in that fails the test on any call but the five reads.
 func deviceState(t *testing.T, k kea, device Device) (State, Result, error) {
 	t.Helper()
+	_, state, result, err := deviceStateWith(t, k, device, func(*config.RouterConfig) {})
+	return state, result, err
+}
+
+// deviceStateWith is deviceState with other settings, and gives the client it asked with.
+func deviceStateWith(
+	t *testing.T, k kea, device Device, change func(*config.RouterConfig),
+) (*Client, State, Result, error) {
+	t.Helper()
 	answers := map[string]string{
 		subnetPath: k.subnets, reservationPath: k.reservations,
 		"/api/kea/dhcpv4/get": k.general, "/api/kea/service/status": k.status, "/api/kea/leases4/search": k.leases,
@@ -46,7 +58,9 @@ func deviceState(t *testing.T, k kea, device Device) (State, Result, error) {
 		}
 		_, _ = io.WriteString(w, body)
 	})
-	client, err := New(settings(t, server.URL, ca.pem()))
+	configured := settings(t, server.URL, ca.pem())
+	change(&configured)
+	client, err := New(configured)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +69,27 @@ func deviceState(t *testing.T, k kea, device Device) (State, Result, error) {
 	}
 	state, result, err := client.DeviceState(context.Background(), device)
 	noSecrets(t, err)
-	return state, result, err
+	return client, state, result, err
+}
+
+// The stand-in's own address, 127.0.0.1, is the router's here. It is neither offered nor saved.
+func TestTheRoutersOwnAddressIsNotFree(t *testing.T) {
+	k := quietKea()
+	k.subnets = `{"total":1,"rows":[{"uuid":"s1","subnet":"127.0.0.0/24","pools":""}]}`
+	client, state, _, err := deviceStateWith(t, k, Device{Address: address("127.0.0.1"), Model: "SHSW-1"},
+		func(c *config.RouterConfig) {
+			c.Network, c.RangeStart, c.RangeEnd = "127.0.0.0/24", "127.0.0.1", "127.0.0.5"
+		})
+	if err != nil || state.Proposal == nil {
+		t.Fatalf("DeviceState() = %+v, %v", state, err)
+	}
+	if got := state.Proposal.IP; got != address("127.0.0.2") {
+		t.Errorf("proposed %v, want 127.0.0.2", got)
+	}
+	typed := Values{IP: address("127.0.0.1"), Description: state.Proposal.Description}
+	if err := client.CheckSave(state, nil, typed); !errors.Is(err, ErrTaken) {
+		t.Errorf("CheckSave() of the router's address = %v, want ErrTaken", err)
+	}
 }
 
 func address(text string) netip.Addr {
