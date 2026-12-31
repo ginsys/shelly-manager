@@ -282,9 +282,10 @@ page offers, above its tabs:
 
 - **Read it when it wakes**: the server asks the device about once a second and reads it at the first answer.
 - **Send when it wakes**, where something saved here was not sent: at the first answer the saved settings are sent as
-  **Send to device** sends them, those saved at that moment, and the device is read. Where they were sent in the
-  meantime, it is only read. A send goes only to the device it was pressed for: where the record got another MAC
-  since, or another address while it had no MAC, nothing is sent, and you press it again.
+  **Send to device** sends them, those saved at that moment, and the device is read. One press is one send: what you
+  save after the device took the settings waits for your next press. Where they were sent in the meantime, it is only
+  read. A send goes only to the device it was pressed for: where the record got another MAC since, or had none when you
+  pressed, nothing is sent, and you press it again.
 
 The button on the device wakes it at once. Without it, the server waits for the next time the device wakes by itself,
 for at most three hours. You can leave the page: back on it, the page says that the wait goes on, until when, and how

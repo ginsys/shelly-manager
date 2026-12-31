@@ -143,7 +143,11 @@ const ended = computed((): Ended | null => {
       return { text: `Stopped waiting at ${at}.`, lines: [] }
     case 'timed_out': {
       const why = now.woke_at ? `the ${now.send ? 'send' : 'read'} did not finish` : 'no answer'
-      return { text: `Stopped waiting at ${at}: ${why} in three hours.`, lines: [] }
+      const text = `Stopped waiting at ${at}: ${why} in three hours.`
+      // A send that was done before the time ran out is still said.
+      if (now.send || !now.answer?.body?.data) return { text, lines: [] }
+      const done = sendAnswered(now.answer.body.data, false)
+      return { text, lines: [done.text, ...done.lines, ...done.warnings] }
     }
     case 'not_asked':
       return { text: `Stopped waiting at ${at}: ${(now.message ?? '').replace(/\.$/, '')}.`, lines: [], failed: true }

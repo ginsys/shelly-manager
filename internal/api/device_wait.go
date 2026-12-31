@@ -173,7 +173,7 @@ func (h *Handler) tryWait(id uint) {
 		return
 	}
 	if now.UnixMilli() >= wait.StopsAt {
-		h.endWait(wait, database.WaitTimedOut, "", "")
+		h.endWait(wait, database.WaitTimedOut, "", wait.Answer)
 		return
 	}
 	device, err := h.DB.GetDevice(wait.DeviceID)
@@ -233,8 +233,8 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait) {
 		return
 	}
 
-	// A send pressed before that write is on the row, and one pressed after it is a new wait: the row
-	// read now says what this job does.
+	// A send pressed since the wait was read made it a new run, which that write does not find. An
+	// ordinary send can have taken the send off meanwhile: the row read now says what this job does.
 	row, err := database.GetDeviceWait(h.DB.GetDB(), wait.DeviceID)
 	if err != nil {
 		h.logWaitError(wait, err)
@@ -261,21 +261,19 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait) {
 		cancel()
 		switch {
 		case errors.Is(err, configuration.ErrApplyInProgress):
-			h.waitGoesOn(wait, owner, send, answer, false)
+			h.waitGoesOn(wait, owner, "", false)
 			return
 		case errors.Is(err, errWaitTaken):
+			return
+		case errors.Is(err, errWaitStopped):
+			h.waitGoesOn(wait, owner, "", false)
 			return
 		case errors.Is(err, errWaitChanged):
 			h.jobDone(wait, owner, database.WaitNotAsked,
 				"The device of this record changed since Send was pressed. Press Send again.", "")
 			return
 		case errors.Is(err, errWaitSent):
-			// Sent while this job waited for the lock: what is left is a read. Where something was saved
-			// again since, the next wake sends that.
-			if !h.giveUpSend(wait, owner) {
-				h.waitGoesOn(wait, owner, send, answer, false)
-				return
-			}
+			// Sent while this job waited for the lock: the press is met, and what is left is a read.
 			answer = ""
 		default:
 			answer = recordedAnswer(func(w http.ResponseWriter, r *http.Request) {
@@ -285,12 +283,11 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait) {
 				if h.stillThere(id) {
 					h.jobDone(wait, owner, outcomeReason(err), "", answer)
 				} else {
-					h.waitGoesOn(wait, owner, send, answer, true)
+					h.waitGoesOn(wait, owner, answer, true)
 				}
 				return
 			}
 		}
-		send = false
 		// Stored at once: a server that dies during the read must not send what is saved later.
 		_, err = database.UpdateDeviceWait(h.DB.GetDB(), wait, owner,
 			map[string]any{"send": false, "answer": answer})
@@ -299,7 +296,7 @@ func (h *Handler) runWaitJob(wait *database.DeviceWait) {
 	if _, err := h.Service.ImportDeviceConfig(id); err != nil {
 		switch {
 		case !h.stillThere(id):
-			h.waitGoesOn(wait, owner, send, answer, true)
+			h.waitGoesOn(wait, owner, "", true)
 		case answer != "":
 			h.jobDone(wait, owner, database.WaitDone, "Its settings were not read afterwards.", answer)
 		default:
@@ -333,13 +330,15 @@ func (h *Handler) giveUpSend(wait *database.DeviceWait, owner string) bool {
 // Why a job that waited for the apply lock sends nothing.
 var (
 	errWaitTaken   = errors.New("another server holds this wait")
+	errWaitStopped = errors.New("the wait was stopped before anything was written")
 	errWaitSent    = errors.New("nothing saved is unsent")
 	errWaitChanged = errors.New("the record means another device than the send was pressed for")
 )
 
 // stillToSend is asked under the apply lock: while a job waited for it, another server may have
-// taken the wait, or the settings may have been sent. And the send goes only to the device that it
-// was pressed for.
+// taken the wait, a person may have stopped it, or the settings may have been sent. And the send goes
+// only to the device that it was pressed for: the MAC of the record the send takes, which the device
+// has to answer with before anything is written.
 func (h *Handler) stillToSend(wait database.DeviceWait, owner string) func(*configuration.ServiceDevice) error {
 	return func(stored *configuration.ServiceDevice) error {
 		row, err := database.GetDeviceWait(h.DB.GetDB(), wait.DeviceID)
@@ -348,14 +347,12 @@ func (h *Handler) stillToSend(wait database.DeviceWait, owner string) func(*conf
 			return err
 		case row == nil || row.RunID != wait.RunID || row.Owner != owner:
 			return errWaitTaken
-		case stored.ConfigApplied:
+		case row.EndedAt > 0:
+			return errWaitStopped
+		// The send of this press is done, also where something was saved anew since.
+		case !row.Send || stored.ConfigApplied:
 			return errWaitSent
-		}
-		device, err := h.DB.GetDevice(wait.DeviceID)
-		switch {
-		case err != nil:
-			return err
-		case !row.SendGoesTo(device):
+		case !row.SendGoesTo(stored.MAC):
 			return errWaitChanged
 		}
 		return nil
@@ -385,9 +382,13 @@ func (h *Handler) jobDone(wait *database.DeviceWait, owner, reason, message, ans
 }
 
 // waitGoesOn leaves the wait open after a job that the device did not finish. cut says that the
-// device stopped answering.
-func (h *Handler) waitGoesOn(wait *database.DeviceWait, owner string, send bool, answer string, cut bool) {
-	values := map[string]any{"job_at": 0, "answer": answer, "send": send}
+// device stopped answering; answer is what this job has to say, "" for nothing new. It never writes
+// the send: only a press sets it, and a send that the device confirmed takes it off.
+func (h *Handler) waitGoesOn(wait *database.DeviceWait, owner, answer string, cut bool) {
+	values := map[string]any{"job_at": 0}
+	if answer != "" {
+		values["answer"] = answer
+	}
 	if now, err := h.waitNow(); err == nil && cut {
 		values["cut_at"] = now.UnixMilli()
 	}

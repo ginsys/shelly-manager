@@ -281,6 +281,20 @@ describe('DeviceWait', () => {
     expect(paragraphs(wrapper)).toEqual([`Stopped waiting at ${time('14:31')}: ${words}`])
   })
 
+  it('says that the settings were sent where the time ran out behind the send', async () => {
+    const wrapper = await card(ended({
+      reason: 'timed_out',
+      answer: {
+        status: 200,
+        body: { success: true, data: { success: true, applied_count: 2, failed_count: 0, requires_reboot: false } },
+      },
+    }))
+    expect(paragraphs(wrapper)).toEqual([
+      `Stopped waiting at ${time('14:31')}: the read did not finish in three hours.`,
+      'Sent to the device. What the device shows matches.',
+    ])
+  })
+
   it('gives the date of an end that was not today', async () => {
     vi.setSystemTime(at('15:00') + 24 * 3600 * 1000)
     const wrapper = await card(ended({ reason: 'stopped' }))

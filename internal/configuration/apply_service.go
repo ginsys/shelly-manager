@@ -519,6 +519,12 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 			return nil, err
 		}
 	}
+	var confirmed func()
+	if verifier.sending != nil {
+		if confirmed, err = verifier.sending(); err != nil {
+			return nil, err
+		}
+	}
 
 	// Apply exactly the snapshot that the compare-and-set checks. A second read could see an
 	// edit that is undone before the check, so the device would hold a configuration the
@@ -651,6 +657,9 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 	}
 	if err != nil {
 		return nil, marked(err)
+	}
+	if confirmed != nil && result.ConfigApplied {
+		confirmed()
 	}
 
 	// Without the time of the end of the send, a reading made while it ran would count, so the
