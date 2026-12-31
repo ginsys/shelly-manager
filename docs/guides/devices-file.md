@@ -10,13 +10,13 @@ file. It is readable text, unlike a database backup. To put data back after a lo
 
 - **Download file** saves the file, in YAML or JSON. **Include passwords** is off until you tick it.
 - **Choose a file to import** checks the file at once and writes nothing. The page shows the new
-  records, those that are here and differ, each with a **Replace** box, and the places that still
-  need a password.
+  records, those that are here and differ, each with a **Replace** box, the devices whose waiting
+  Send would end, and the places that still need a password.
 - **Import** writes what its label names. Afterwards the page names the devices to press Send again
   for.
 
 The page sends the file only as UTF-8 text. After a mistake, or after an import with no answer,
-choose the file again.
+choose the file again. Also choose it again after a backup was put back on this page.
 
 ## Download the file
 

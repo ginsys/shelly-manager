@@ -68,6 +68,18 @@ describe('Backup Management and the devices file', () => {
     wrapper.unmount()
   })
 
+  it('reads the older exports again at Refresh', async () => {
+    history = () => Promise.reject(new Error('Network Error'))
+    const wrapper = await open()
+    history = () => ok({ history: [old] })
+    await wrapper.findAll('button').find((b) => b.text().includes('Refresh'))!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get(exportsPart).find('.download-btn').exists()).toBe(true)
+    expect(wrapper.get(exportsPart).text()).not.toContain('could not be read')
+    wrapper.unmount()
+  })
+
   it('says so where the older exports cannot be read', async () => {
     history = () => Promise.reject(new Error('Network Error'))
     const wrapper = await open()

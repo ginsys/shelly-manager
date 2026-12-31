@@ -8,18 +8,24 @@
     <div class="row">
       <label>
         Format
-        <select v-model="format" data-testid="devices-file-format">
+        <select v-model="format" data-testid="devices-file-format" :disabled="downloading">
           <option value="yaml">YAML</option>
           <option value="json">JSON</option>
         </select>
       </label>
-      <label><input v-model="passwords" type="checkbox" data-testid="devices-file-passwords" /> Include passwords</label>
+      <label>
+        <input v-model="passwords" type="checkbox" data-testid="devices-file-passwords" :disabled="downloading" />
+        Include passwords
+      </label>
       <button type="button" data-testid="devices-file-download" :disabled="downloading" @click="download">
         Download file
       </button>
     </div>
     <p v-if="passwords" class="warning" data-testid="devices-file-warning">
       Passwords are readable in this file. Keep it as you keep a password.
+    </p>
+    <p v-else data-testid="devices-file-query">
+      Saved passwords are left out. What stands after a ? in an address, such as a token, stays in the file.
     </p>
     <p v-if="downloadError" class="failed" role="alert" data-testid="devices-file-download-error">
       No file was made. {{ downloadError }}
@@ -67,6 +73,10 @@
         <h3>Devices that follow a replaced template ({{ checked.followers.length }})</h3>
         <ShortList :items="checked.followers" />
       </div>
+      <div v-if="checked.send_again.length" data-testid="send-ends">
+        <h3>Devices whose waiting Send would end ({{ checked.send_again.length }})</h3>
+        <ShortList :items="checked.send_again" />
+      </div>
     </template>
 
     <div v-if="outcome" data-testid="devices-file-outcome" role="status">
@@ -109,7 +119,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import {
   checkDevicesFile,
   downloadDevicesFile,
@@ -157,25 +167,26 @@ const outcome = ref<DevicesImportReport | null>(null)
 const choice = ref<DevicesImportChoice>({ replace_devices: [], replace_templates: [] })
 // The newest choice of a file, check or import. An answer to an older one is dropped.
 let newest = 0
+// The newest check's request. One that no longer counts is cancelled: it holds the file it was made of.
+let checkRequest: AbortController | undefined
+
+onUnmounted(() => {
+  newest++
+  checkRequest?.abort()
+})
 
 function fail(text: string) {
+  checkRequest?.abort()
   failure.value = text
   fileText.value = ''
   checked.value = null
   checking.value = false
 }
 
-// The browser would put other characters where the bytes are no UTF-8, and the server would keep them.
-function readText(file: File): Promise<string> {
+function readBytes(file: File): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => {
-      try {
-        resolve(new TextDecoder('utf-8', { fatal: true }).decode(reader.result as ArrayBuffer))
-      } catch (e) {
-        reject(e)
-      }
-    }
+    reader.onload = () => resolve(reader.result as ArrayBuffer)
     reader.onerror = () => reject(reader.error)
     reader.readAsArrayBuffer(file)
   })
@@ -194,23 +205,30 @@ async function chosen() {
   if (file.size > DEVICES_FILE_LIMIT_MB * 1024 * 1024) {
     return fail(`This file is larger than ${DEVICES_FILE_LIMIT_MB} MB, the most the server takes. Nothing was imported.`)
   }
-  let text: string
+  let bytes: ArrayBuffer
   try {
-    text = await readText(file)
+    bytes = await readBytes(file)
   } catch {
-    if (mine === newest) fail('This file is not UTF-8 text. Nothing was imported.')
+    if (mine === newest) fail('This file could not be read. Nothing was imported.')
     return
   }
   if (mine !== newest) return
-  fileText.value = text
+  try {
+    // The browser would put other characters where the bytes are no UTF-8, and the server would keep them.
+    fileText.value = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return fail('This file is not UTF-8 text. Nothing was imported.')
+  }
   await check()
 }
 
 async function check() {
   const mine = ++newest
   checking.value = true
+  checkRequest?.abort()
+  checkRequest = new AbortController()
   try {
-    const answer = await checkDevicesFile(fileText.value, choice.value)
+    const answer = await checkDevicesFile(fileText.value, choice.value, checkRequest.signal)
     if (mine !== newest) return
     checked.value = answer
     checking.value = false
