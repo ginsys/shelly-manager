@@ -171,8 +171,8 @@ small installation is not measured yet.
 
 ## What stays readable
 
-- The server's memory, and what it hands out on request: an export with `exclude_sensitive: false`, a task's
-  password to its agent.
+- The server's memory, and what it hands out on request: a backup made with passwords, a devices file with
+  passwords, a task's password to its agent.
 - A copy of the database together with the key.
 - Old text until it is overwritten: PostgreSQL free space, MySQL redo and binary logs, filesystem snapshots, the
   SQLite `-wal` file and the `.pre-restore` copy that a restore keeps.
@@ -262,6 +262,7 @@ Also to settle:
 - The ResourceSet keeps its rolling update on PostgreSQL and MySQL; the upgrade notes say to stop first.
 
 Related: ginsys/shelly-manager#1216 (passwords in exported files) can use the package and key for single values,
-ginsys/shelly-manager#1219 (backup without passwords) removes exactly the values these rules find, and
+a backup without passwords (ginsys/shelly-manager#1219, `database.RemovePasswords`) removes exactly the values
+these rules find, and what already stands as lost, and
 ginsys/shelly-manager#1201 (settings on the Admin page) may show whether a key is set and its `<id>`, never the
 key. A later outside key service only has to hand over 32 bytes. Who may log in is not part of this design.

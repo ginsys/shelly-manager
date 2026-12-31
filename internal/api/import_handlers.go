@@ -14,6 +14,7 @@ import (
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/security"
 	"github.com/ginsys/shelly-manager/internal/security/apikey"
@@ -206,10 +207,14 @@ func (ih *ImportHandlers) PreviewRestore(w http.ResponseWriter, r *http.Request)
 			size = fi.Size()
 		}
 	}
+	valid := res.Valid
+	if without, err := restore.FileHoldsNoPasswords(path); err == nil && without {
+		valid, problems = false, append(problems, restore.ErrNoPasswords.Reason)
+	}
 	rw.WriteSuccess(w, r, map[string]interface{}{
 		"backup_id":    rec.ExportID,
 		"name":         rec.Name,
-		"valid":        res.Valid,
+		"valid":        valid,
 		"file_size":    size,
 		"record_count": rec.RecordCount,
 		"created_at":   rec.CreatedAt,

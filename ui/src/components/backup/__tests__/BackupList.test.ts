@@ -20,6 +20,18 @@ function mountList(props: Partial<Record<string, unknown>> = {}) {
   })
 }
 
+describe('BackupList passwords', () => {
+  it('says No passwords on the file that holds none, and on no other', () => {
+    const wrapper = mountList({
+      backups: [backup, { ...backup, id: 2, backup_id: 'b2', name: 'Backup Two', without_passwords: true }],
+    })
+    const rows = wrapper.findAll('tbody tr')
+
+    expect(rows[0].text()).not.toContain('No passwords')
+    expect(rows[1].text()).toContain('No passwords')
+  })
+})
+
 describe('BackupList restore gating (#249/#260)', () => {
   it('fails closed by default: restore button disabled and emits nothing', async () => {
     const wrapper = mountList() // no restoreEnabled -> defaults to disabled

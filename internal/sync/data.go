@@ -31,11 +31,6 @@ type ExportRequest struct {
 	Output     OutputConfig           `json:"output"`
 	Options    ExportOptions          `json:"options"`
 
-	// Archive provenance is assigned by trusted callers and is never decoded
-	// from the request body. Direct engine callers receive the manual/internal
-	// defaults.
-	CreatedBy  string `json:"-"`
-	ExportType string `json:"-"`
 	// NoCleanup leaves the older exports to the caller, which cleans up once it knows how it ended.
 	NoCleanup bool `json:"-"`
 }

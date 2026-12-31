@@ -160,8 +160,12 @@ func (b *BackupPlugin) Export(ctx context.Context, data *sync.ExportData, config
 		return nil, fmt.Errorf("backup plugin is not initialized with a database manager")
 	}
 	dbProvider := b.dbManager.GetProvider()
-	// Only SQLite backs itself up. Another database is first copied into a SQLite file.
+	// Only SQLite backs itself up. Another database is first copied into a SQLite file, and so is any
+	// database whose passwords the file is to leave out.
 	backupProvider, ownFile := dbProvider.(provider.BackupProvider)
+	include, asked := config.Config["include_passwords"].(bool)
+	include = include || !asked
+	copying := !ownFile || !include
 
 	// Parse configuration
 	requested, _ := config.Config["output_path"].(string)
@@ -217,8 +221,8 @@ func (b *BackupPlugin) Export(ctx context.Context, data *sync.ExportData, config
 	backupConfig.Options["system_version"] = data.SystemVersion
 	backupConfig.Options["timestamp"] = data.Timestamp.Format(time.RFC3339)
 
-	if !ownFile {
-		copied, remove, copyErr := b.copyDatabase(ctx, dbProvider, outputPath)
+	if copying {
+		copied, remove, copyErr := b.copyDatabase(ctx, dbProvider, include)
 		if copyErr != nil {
 			return nil, fmt.Errorf("%w: %w", sync.ErrBackupNotMade, copyErr)
 		}
@@ -228,7 +232,7 @@ func (b *BackupPlugin) Export(ctx context.Context, data *sync.ExportData, config
 
 	backupResult, err := b.writeBackup(ctx, backupProvider, root, rel, filename, backupConfig)
 	if err != nil {
-		if !ownFile {
+		if copying {
 			return nil, fmt.Errorf("%w: %w", sync.ErrBackupNotMade, err)
 		}
 		return nil, fmt.Errorf("backup operation failed: %w", err)
@@ -295,10 +299,11 @@ func (b *BackupPlugin) Export(ctx context.Context, data *sync.ExportData, config
 	}, nil
 }
 
-// copyDatabase copies db into a SQLite database in a private directory under dir, and returns what
+// copyDatabase copies db into a SQLite database in a private directory of the backup root, where what
+// a killed run left is removed, and takes the passwords out unless include is set. It returns what
 // backs that copy up, with the function that closes and removes it.
-func (b *BackupPlugin) copyDatabase(ctx context.Context, db provider.DatabaseProvider, dir string) (provider.BackupProvider, func(), error) {
-	private, err := os.MkdirTemp(dir, ".backup-copy-")
+func (b *BackupPlugin) copyDatabase(ctx context.Context, db provider.DatabaseProvider, include bool) (provider.BackupProvider, func(), error) {
+	private, err := os.MkdirTemp(b.backupRoot(), ".backup-copy-")
 	if err != nil {
 		return nil, nil, fmt.Errorf("create a directory for the copy: %w", err)
 	}
@@ -309,8 +314,14 @@ func (b *BackupPlugin) copyDatabase(ctx context.Context, db provider.DatabasePro
 	}
 	remove := func() {
 		_ = copied.Close()
-		if err := os.RemoveAll(private); err != nil && b.logger != nil {
-			b.logger.Warn("The copy of the database was not removed", "path", private, "error", err)
+		if removeErr := os.RemoveAll(private); removeErr != nil && b.logger != nil {
+			b.logger.Warn("The copy of the database was not removed", "path", private, "error", removeErr)
+		}
+	}
+	if !include {
+		if err = database.RemovePasswords(ctx, copied.GetDB()); err != nil {
+			remove()
+			return nil, nil, fmt.Errorf("leave the passwords out: %w", err)
 		}
 	}
 	backups, ok := copied.GetProvider().(provider.BackupProvider)

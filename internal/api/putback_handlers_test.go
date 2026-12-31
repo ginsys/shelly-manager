@@ -177,6 +177,9 @@ func TestPutBackProviders(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			checkPutBack(t, serverExportConfig(t, name), false)
 		})
+		t.Run(name+" without passwords", func(t *testing.T) {
+			checkPutBackWithoutPasswords(t, serverExportConfig(t, name), false)
+		})
 	}
 }
 

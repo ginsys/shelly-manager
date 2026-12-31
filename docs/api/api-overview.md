@@ -233,7 +233,7 @@ The per-capability routes `PUT /devices/{id}/config/relay`, `/dimming`, `/roller
 | PUT | `/api/v1/config/templates/new/{id}/base` | Mark as the base template; the mark moves from any other (admin key) | Path: `id` |
 | DELETE | `/api/v1/config/templates/new/{id}/base` | Take the mark off this template (admin key) | Path: `id` |
 
-No answer of these routes holds a saved password. Among the other routes that read, these answer with saved passwords by design: the download of a backup (`/api/v1/export/backup/{id}/download`, or another download route given the id of a backup), the download of an export made with `exclude_sensitive: false`, and the task list a provisioning agent reads with its own token.
+No answer of these routes holds a saved password. Among the other routes that read, these answer with saved passwords by design: the download of a backup made with passwords (`/api/v1/export/backup/{id}/download`, or another download route given the id of a backup; `include_passwords: false` on `POST /api/v1/export/backup` makes one without), the download of a stored export that an earlier version made with `exclude_sensitive: false`, and the task list a provisioning agent reads with its own token.
 
 **Admin key.** If the server has an admin key configured, these routes need it, as `Authorization: Bearer <key>` or `X-API-Key: <key>`. Without it they return 401 `UNAUTHORIZED`. The same holds for the four routes under `/api/v1/devices/{id}/templates/new` and `GET /api/v1/config/schema`. If no admin key is configured, the routes are open, like the other admin routes. The web UI sends the key it holds.
 

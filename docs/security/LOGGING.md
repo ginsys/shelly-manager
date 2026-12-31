@@ -84,7 +84,7 @@ All logs are output in JSON format for easy parsing and aggregation:
 
 | Field | Type | Description | Example |
 |-------|------|-------------|---------|
-| `plugin_name` | string | Plugin identifier | `yaml-exporter` |
+| `plugin_name` | string | Plugin identifier | `backup` |
 | `plugin_version` | string | Plugin version | `1.0.0` |
 | `operation` | string | Plugin operation | `export`, `sync`, `validate` |
 
@@ -250,7 +250,7 @@ Plugin logs include plugin metadata:
   "level": "info",
   "component": "plugins",
   "request_id": "8f4c2a1b-3d5e-4f6a...",
-  "plugin_name": "yaml-exporter",
+  "plugin_name": "backup",
   "plugin_version": "1.0.0",
   "operation": "export",
   "message": "Plugin export completed"

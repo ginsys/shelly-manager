@@ -171,6 +171,9 @@ func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool) 
 	if err = checkFile(ctx, tmp); err != nil {
 		return err
 	}
+	if err = CheckHoldsPasswords(ctx, tmp); err != nil {
+		return err
+	}
 	if dryRun {
 		return nil
 	}

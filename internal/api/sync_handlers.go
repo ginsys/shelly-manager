@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
 	"github.com/ginsys/shelly-manager/internal/security/apikey"
@@ -121,6 +123,8 @@ func (eh *SyncHandlers) CreateBackup(w http.ResponseWriter, r *http.Request) {
 		Config      map[string]interface{} `json:"config"`
 		Filters     sync.ExportFilters     `json:"filters"`
 		Options     sync.ExportOptions     `json:"options"`
+		// IncludePasswords says whether the file holds passwords, keys and tokens: it does when left out.
+		IncludePasswords *bool `json:"include_passwords"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
@@ -139,6 +143,8 @@ func (eh *SyncHandlers) CreateBackup(w http.ResponseWriter, r *http.Request) {
 	if requestBody.Description != "" {
 		requestBody.Config["description"] = requestBody.Description
 	}
+	// The request's own field is the one way to ask, whatever the plugin's configuration says.
+	requestBody.Config["include_passwords"] = requestBody.IncludePasswords == nil || *requestBody.IncludePasswords
 	// Apply device filters if provided
 	if len(requestBody.Devices) > 0 {
 		requestBody.Filters.DeviceIDs = requestBody.Devices
@@ -157,7 +163,6 @@ func (eh *SyncHandlers) CreateBackup(w http.ResponseWriter, r *http.Request) {
 		Output:  sync.OutputConfig{Type: "file"},
 		Options: requestBody.Options,
 	}
-	markAPIExport(&exportRequest)
 
 	// Perform the export
 	result, err := eh.syncEngine.ExportAndStore(r.Context(), exportRequest, requesterFrom(r))
@@ -193,11 +198,6 @@ func (eh *SyncHandlers) writeSyncError(w http.ResponseWriter, r *http.Request, e
 	default:
 		apiresp.NewResponseWriter(eh.logger).WriteInternalError(w, r, err)
 	}
-}
-
-func markAPIExport(request *sync.ExportRequest) {
-	request.CreatedBy = "api"
-	request.ExportType = "api"
 }
 
 // GetExportResult returns the result of an export operation
@@ -372,6 +372,8 @@ func (eh *SyncHandlers) ListBackupsCompat(w http.ResponseWriter, r *http.Request
 		Error       string    `json:"error_message,omitempty"`
 		CreatedAt   time.Time `json:"created_at"`
 		CreatedBy   string    `json:"created_by,omitempty"`
+		// WithoutPasswords: the file holds no password, key or token.
+		WithoutPasswords bool `json:"without_passwords"`
 	}
 	backups := make([]BackupItem, 0, len(items))
 	for _, it := range items {
@@ -396,11 +398,41 @@ func (eh *SyncHandlers) ListBackupsCompat(w http.ResponseWriter, r *http.Request
 			Error:       it.ErrorMessage,
 			CreatedAt:   it.CreatedAt,
 			CreatedBy:   it.RequestedBy,
+
+			WithoutPasswords: it.Success && eh.withoutPasswords(r.Context(), it.ExportID, it.PluginName, it.FilePath),
 		})
 	}
 	builder := apiresp.NewResponseBuilder(eh.logger).WithPagination(page, pageSize, total)
 	resp := builder.Success(map[string]interface{}{"backups": backups})
 	apiresp.NewResponseWriter(eh.logger).WriteSuccessWithMeta(w, r, resp.Data, resp.Meta)
+}
+
+// withoutPasswords reports whether the file of a listed backup says that it holds no passwords. It
+// reads the start of what the download gives, and by the same path checks: a file that is not there or
+// cannot be read says nothing.
+func (eh *SyncHandlers) withoutPasswords(ctx context.Context, id, pluginName, filePath string) bool {
+	start, err := eh.syncEngine.ExportContentStart(ctx, id, restore.StartSize)
+	if err != nil {
+		eh.logger.Warn("The stored backup was not read", "export_id", id, "error", err)
+		return false
+	}
+	if start != nil {
+		return restore.HoldsNoPasswords(start)
+	}
+	// A record with no path names the working directory here, which is no file.
+	path, err := filepath.Abs(filePath)
+	if err != nil {
+		return false
+	}
+	if _, err = sync.ResolveUnderRoot(eh.downloadRoot(pluginName), path); err != nil {
+		return false
+	}
+	// Opening anything but a file can block.
+	if info, statErr := os.Stat(path); statErr != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	without, err := restore.FileHoldsNoPasswords(path)
+	return err == nil && without
 }
 
 func parseIntDefault(s string, def int) int {

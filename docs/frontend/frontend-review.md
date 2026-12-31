@@ -258,8 +258,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
 - **Drift compares with the desired configuration**, the one apply writes and verify reads, and no
   longer with the stored import record (ginsys/shelly-manager#606). A device with no desired
   configuration cannot be checked: the drift route answers 404 and a bulk run marks it skipped.
-- **No page shows plugins** (ginsys/shelly-manager#1115). The server's plugins are the export and import
-  formats, and no page offers a choice of one. There is no backend model for stored plugin configuration
+- **No page shows plugins** (ginsys/shelly-manager#1115). The server's one plugin makes the backup, and
+  no page offers a choice of one. There is no backend model for stored plugin configuration
   (ginsys/shelly-manager#290).
 
 - **A list of channels (relays) shows and edits as fields, not as JSON** (ginsys/shelly-manager#765).

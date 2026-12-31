@@ -136,6 +136,9 @@ func (ih *ImportHandlers) openStored(ctx context.Context, rec *database.ExportHi
 	switch {
 	case errors.Is(err, database.ErrNewerDatabase):
 		return nil, 0, refused(http.StatusUnprocessableEntity, "This file is from a newer version of Shelly Manager.")
+	case errors.Is(err, restore.ErrNoPasswords):
+		// The sentence already ends as refused would end it.
+		return nil, 0, &refusal{status: http.StatusUnprocessableEntity, reason: restore.ErrNoPasswords.Reason}
 	case errors.As(err, &damaged):
 		ih.logger.Warn("Restore: backup refused", "export_id", rec.ExportID, "reason", damaged.Reason)
 		return nil, 0, refused(http.StatusUnprocessableEntity, "This file is damaged or is no backup.")
@@ -341,7 +344,6 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 		PluginName: "backup", Format: "sqlite", Output: sync.OutputConfig{Type: "file"}, NoCleanup: true,
 		Config: map[string]any{"name": keptAs, "compression": true, "compression_algo": "gzip"},
 	}
-	markAPIExport(&request)
 	made, err := ih.syncEngine.ExportAndStore(ctx, request, requesterFrom(r))
 	if err != nil || made == nil || !made.Success {
 		ih.logger.Error("Restore: the backup of what is there was not made", "error", err)

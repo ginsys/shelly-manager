@@ -62,7 +62,7 @@ func firmwareRoutes(t *testing.T, refuse bool) (call func(method, path, key, bod
 	h := NewHandlerWithLogger(db, svc, testNotificationHandler(t, db), nil, logger)
 	h.SetAdminAPIKey("made-up-admin-key")
 	record := seedDevice(t, db, device.URL[len("http://"):], "68:C6:3A:12:34:56", "porch")
-	record.Settings = fmt.Sprintf(`{"gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":%q}`, madeUpPassword)
+	record.Settings = fmt.Sprintf(`{"gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":%q}`, backupWord)
 	require.NoError(t, db.GetDB().Save(record).Error)
 	router := SetupRoutesWithLogger(h, logger)
 
@@ -107,7 +107,7 @@ func TestFirmwareRoutes(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, body)
 	assert.Contains(t, body, firmwareNow)
 	assert.Contains(t, body, firmwareOffered)
-	assert.NotContains(t, body, madeUpPassword)
+	assert.NotContains(t, body, backupWord)
 
 	code, body = call("POST", "/update", "made-up-admin-key", `{}`)
 	assert.Equal(t, http.StatusBadRequest, code, body)
@@ -136,10 +136,10 @@ func TestFirmwareRoutes(t *testing.T) {
 
 	code, body = call("POST", "/update", "made-up-admin-key", start)
 	assert.Equal(t, http.StatusOK, code, body)
-	assert.NotContains(t, body, madeUpPassword)
+	assert.NotContains(t, body, backupWord)
 	assert.Equal(t, int32(1), updates.Load())
 	assert.Contains(t, log(), "Asking the device to update its firmware")
-	assert.NotContains(t, log(), madeUpPassword)
+	assert.NotContains(t, log(), backupWord)
 }
 
 // from_list takes the version from Shelly's list. An address or a model that the browser names is not read.
@@ -199,6 +199,6 @@ func TestFirmwareRoutes_ARefusedLogin(t *testing.T) {
 	assert.Equal(t, http.StatusBadGateway, code, body)
 	assert.Contains(t, body, "The device rejected the stored credentials")
 	assert.Equal(t, int32(1), updates.Load())
-	assert.NotContains(t, body, madeUpPassword)
-	assert.NotContains(t, log(), madeUpPassword)
+	assert.NotContains(t, body, backupWord)
+	assert.NotContains(t, log(), backupWord)
 }
