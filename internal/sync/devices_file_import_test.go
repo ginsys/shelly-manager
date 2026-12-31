@@ -403,6 +403,27 @@ func TestDevicesFileImport_WhatAWriteLeaves(t *testing.T) {
 	assert.Equal(t, "shelly-attic", added.Hostname)
 }
 
+// A replaced template reaches a device that the file does not name, as a save of the template does.
+func TestDevicesFileImport_FollowerOutsideTheFile(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	template := addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "Plugs", Scope: "global", Config: json.RawMessage(`{"mqtt":{"keep_alive":60}}`),
+	})
+	id := addFileDevice(t, manager, database.Device{
+		MAC: "AABBCC000001", TemplateIDs: asJSON(t, []uint{template}), DesiredConfig: `{"mqtt":{"keep_alive":60}}`,
+	})
+
+	report := importFile(t, engine, []byte("format: shelly-manager-devices\nversion: 1\ntemplates:\n"+
+		"  - name: Plugs\n    scope: global\n    settings: {mqtt: {keep_alive: 90}}\n"),
+		DevicesImportChoice{ReplaceTemplates: []string{"Plugs"}})
+
+	assert.Equal(t, []string{"AABBCC000001"}, report.Followers)
+	stored, err := manager.GetDevice(id)
+	require.NoError(t, err)
+	assert.Contains(t, stored.DesiredConfig, `"keep_alive":90`)
+	assert.False(t, stored.ConfigApplied, "the changed settings wait to be sent")
+}
+
 // A MAC address typed in another form names the saved device.
 func TestDevicesFileImport_MACInAnotherForm(t *testing.T) {
 	engine, manager := devicesFileEngine(t)
