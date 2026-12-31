@@ -122,7 +122,7 @@ router and did not apply yet.
   when the setup of the device fails.
 - Where the router does not answer or refuses, the device is set up all the same, and its row says why no address was
   reserved. With a slow router and reports of the agent that get lost, the setup can fail before anything is written
-  to the device; the server finishes its work on the router, and **Set up again** finds the reservation.
+  to the device; the server finishes its work on the router, and **Try again** finds the reservation.
 
 Each row of the session says how its reservation ended. Where it says **DHCP can be down for the whole network**,
 start Kea on the router (**Services**, **Kea DHCP**). Where it says that something is not known, do what the row

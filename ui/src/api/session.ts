@@ -30,6 +30,8 @@ export interface SessionDevice {
   typedRemoved?: boolean
   // How the reservation of an address on the router ended, as a sentence.
   reservation?: string
+  // The DHCP service of the router did not run after that work: it can be down for the whole network.
+  dhcpDown?: boolean
 }
 
 // What a person changes for one device of a session. A field that is left out is as in the template.

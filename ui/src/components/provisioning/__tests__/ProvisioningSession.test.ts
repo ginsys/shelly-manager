@@ -467,6 +467,14 @@ describe('a session that reserves addresses', () => {
     const lines = w.findAll('tbody tr').map((row) => row.find('[data-testid="reservation"]'))
     expect(lines.map((line) => line.exists() && line.text())).toEqual(['Reserved address: 192.0.2.50.', false])
   })
+
+  // The one sentence that concerns every device in the house. The server says which rows, not their text.
+  it('shows a row as a warning where the DHCP service can be down', async () => {
+    const row = (id: number, dhcpDown?: boolean) => ({ ...device(id, 'done'), reservation: 'A sentence.', dhcpDown })
+    const w = await show({ session: session({ running: false, devices: [row(1, true), row(2)] }) })
+    const lines = w.findAll('[data-testid="reservation"]')
+    expect(lines.map((line) => line.classes().filter((c) => c !== 'reservation'))).toEqual([['warning'], ['help-text']])
+  })
 })
 
 // ginsys/shelly-manager#1124
