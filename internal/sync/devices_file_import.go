@@ -696,6 +696,13 @@ func (i *devicesImport) recompute() error {
 			continue
 		}
 		i.noteUnreadable(device.TemplateIDs)
+		// The recompute would leave out all of them, and the device would lose them.
+		if device.Overrides != "" &&
+			json.Unmarshal([]byte(device.Overrides), new(configuration.DeviceConfiguration)) != nil {
+			// A device without a MAC address and an address is named by its number here.
+			return mistake("%s, field settings: the settings saved here cannot be read",
+				devicePlace(device.MAC, device.IP, int(device.ID)-1))
+		}
 		var last uint
 		if err := i.tx.Model(&configuration.DesiredConfigHistory{}).Select("COALESCE(MAX(id), 0)").Scan(&last).Error; err != nil {
 			return fmt.Errorf("read the history: %w", err)

@@ -198,12 +198,18 @@ func ownerField(name string) string {
 var boundFields = append(configuration.SecretBindingFields(), ownerFields...)
 
 // changedOwner names the bound field of object that does not read as it was saved. A saved field
-// that holds the marker itself never does.
+// that holds the marker itself never does. Beside a default_value the name is bound too: it says
+// whether that value is a password.
 func changedOwner(object, masked, saved map[string]any) string {
-	for _, name := range slices.Sorted(maps.Keys(union(object, masked))) {
-		at := slices.IndexFunc(boundFields, func(bound string) bool { return strings.EqualFold(bound, name) })
+	names := slices.Sorted(maps.Keys(union(object, masked)))
+	bound := boundFields
+	if slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, "default_value") }) {
+		bound = append(slices.Clip(bound), "name")
+	}
+	for _, name := range names {
+		at := slices.IndexFunc(bound, func(field string) bool { return strings.EqualFold(field, name) })
 		if at >= 0 && (!sameJSON(object[name], masked[name]) || holdsText(saved[name], RedactedValue)) {
-			return boundFields[at]
+			return bound[at]
 		}
 	}
 	return ""

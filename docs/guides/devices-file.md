@@ -114,7 +114,8 @@ the device is still read when it wakes. Press Send again for the devices that `s
   empty afterwards. An address or a generation that is not in the file stays.
 - The host name of a device that is here stays. The scope of a template cannot change.
 - A device with a login needs a `generation`, in the file or saved here.
-- Settings that the pages refuse to save stop the import.
+- Settings that the pages refuse to save stop the import. So do the saved settings of a device that
+  the import changes or that follows a replaced template, where the server cannot read them.
 
 Import while nobody else saves: what another person saves at the same moment, on a second server of
 the same database, can be missed.
@@ -138,8 +139,8 @@ A list of addresses with one that cannot be filled is left out whole.
 
 A saved password also stays behind where the server, user name or network name beside it reads
 differently in the file, and also the port, the certificate (`ssl_ca`) or the server name check
-(`enable_sni`) of a server; `need_password` says which of them changed. Only the fields beside it
-count. A server that stands in a template and its password on a device are not compared, so check
+(`enable_sni`) of a server, and the name of a variable beside its `default_value`; `need_password`
+says which of them changed. Only the fields beside it count. A server that stands in a template and its password on a device are not compared, so check
 such passwords after you change the server of a template. The same holds the other way round: a
 device with a server of its own takes the password of its template where it has none, so look at
 such devices before you press Send.
