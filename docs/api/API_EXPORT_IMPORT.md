@@ -59,7 +59,8 @@ See [import a file](../guides/devices-file.md#import-a-file).
 ### Stored exports
 
 An export of the JSON or YAML plugin is kept in the database, so every server on the
-database can serve and delete it. The file is kept as it is.
+database can serve and delete it, except one above 32 MiB with its own `output_path`: that one is not stored, so
+only the server that made it can serve it, for as long as it keeps the file. The file is kept as it is.
 
 - Without `config.output_path`, a JSON or YAML export leaves no file on the server, and the
   answer has an empty `output_path`. To keep a file there as well, set `output_path`.
@@ -314,4 +315,4 @@ POST /api/v1/export/backup
 }
 ```
 
-Note: JSON and YAML exports use the generic export endpoints. The web UI does not create them: its Backup Management page makes [the devices file](../guides/devices-file.md). The Backup endpoint is for provider-level snapshots only.
+Note: JSON and YAML exports use the generic export endpoints. The web UI does not create them: its Backups page makes [the devices file](../guides/devices-file.md). The Backup endpoint is for provider-level snapshots only.

@@ -11,7 +11,7 @@ import api from '@/api/client'
 import BackupManagementPage from '../BackupManagementPage.vue'
 
 const ok = (data: unknown) => Promise.resolve({ data: { success: true, data } })
-const old = { id: 1, export_id: 'e1', plugin_name: 'yaml', format: 'yaml', created_at: '2026-01-02T03:04:05Z' }
+const old = { id: 1, export_id: 'e1', plugin_name: 'yaml', format: 'yaml', success: true, created_at: '2026-01-02T03:04:05Z' }
 const realCreateElement = Document.prototype.createElement.bind(document)
 
 let history: () => Promise<unknown>
@@ -24,7 +24,7 @@ async function open() {
 
 const exportsPart = '[data-testid="older-exports"]'
 
-describe('Backup Management and the devices file', () => {
+describe('the Backups page and the devices file', () => {
   beforeEach(() => {
     history = () => ok({ history: [] })
     vi.mocked(document.createElement).mockImplementation(
@@ -37,6 +37,7 @@ describe('Backup Management and the devices file', () => {
       if (path === '/export/e1/download') return Promise.resolve({ data: new Blob(['x']), headers: {} })
       return ok({})
     })
+    vi.mocked(api.post as any).mockReset().mockImplementation(() => ok({ name: 'house' }))
   })
 
   afterEach(() => vi.restoreAllMocks())
@@ -68,25 +69,31 @@ describe('Backup Management and the devices file', () => {
     wrapper.unmount()
   })
 
-  it('reads the older exports again at Refresh', async () => {
+  // An upload reads the lists again: the server keeps the newest 50, so it can push one out.
+  async function upload(wrapper: Awaited<ReturnType<typeof open>>) {
+    const input = wrapper.get('[data-testid="backup-upload-input"]')
+    Object.defineProperty(input.element, 'files', { value: [new File(['made up'], 'house.sqlite')], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+  }
+
+  it('reads the older exports again after an upload', async () => {
     history = () => Promise.reject(new Error('Network Error'))
     const wrapper = await open()
     history = () => ok({ history: [old] })
-    await wrapper.findAll('button').find((b) => b.text().includes('Refresh'))!.trigger('click')
-    await flushPromises()
+    await upload(wrapper)
 
     expect(wrapper.get(exportsPart).find('.download-btn').exists()).toBe(true)
     expect(wrapper.get(exportsPart).text()).not.toContain('could not be read')
     wrapper.unmount()
   })
 
-  it('keeps what Refresh read where an earlier read fails after it', async () => {
+  it('keeps what a later read brought where an earlier read fails after it', async () => {
     let fail = () => {}
     history = () => new Promise((_, reject) => (fail = () => reject(new Error('Network Error'))))
     const wrapper = await open()
     history = () => ok({ history: [old] })
-    await wrapper.findAll('button').find((b) => b.text().includes('Refresh'))!.trigger('click')
-    await flushPromises()
+    await upload(wrapper)
 
     fail()
     await flushPromises()

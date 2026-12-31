@@ -31,9 +31,8 @@ async function mountAt(path: string, category?: string) {
 let wrapper: VueWrapper | null = null
 
 // Every top-bar entry: the link or menu item, with the route it must lead to.
-const topLevelLinks = ['/', '/templates', '/devices/differences', '/provisioning', '/dashboard', '/admin']
+const topLevelLinks = ['/', '/templates', '/devices/differences', '/provisioning', '/export/backup', '/dashboard', '/admin']
 const menus: Record<string, string[]> = {
-  'Export & Import': ['/export/backup', '/export/history', '/import/history'],
   Notifications: ['/notifications/channels', '/notifications/rules', '/notifications/history'],
 }
 
@@ -95,6 +94,19 @@ describe('MainLayout navigation', () => {
     },
   )
 
+  // ginsys/shelly-manager#1211.
+  it('has one link for the backups, marked on their page', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/export/backup')
+    await router.isReady()
+    wrapper = mount(MainLayout, { global: { plugins: [router], stubs: { RouterView: true } } })
+    await flushPromises()
+    const active = wrapper.findAll('nav[data-testid="navigation"] > a.nav-link').filter((a) => a.classes('active'))
+    expect(active.map((a) => [a.text(), a.attributes('aria-current')])).toEqual([['Backups', 'page']])
+    const crumbs = wrapper.findAll('.breadcrumb-item').map((c) => c.text())
+    expect(crumbs).toEqual([expect.stringContaining('Home'), 'Backups'])
+  })
+
   // The old addresses, in the app's own route table.
   it.each([
     ['/provisioning', '/provisioning', 'new-devices'],
@@ -109,8 +121,6 @@ describe('MainLayout navigation', () => {
 
   it.each([
     ['Notifications', '/notifications/channels/42', 'notifications'],
-    ['Export & Import', '/export/9', 'export'],
-    ['Export & Import', '/import/9', 'import'],
   ])('highlights the %s menu on %s', async (label, path, category) => {
     wrapper = await mountAt(path, category)
     const active = wrapper.findAll('.dropdown-trigger.active').map((t) => t.text())

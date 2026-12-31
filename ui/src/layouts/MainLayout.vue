@@ -39,6 +39,15 @@
           New devices
         </router-link>
 
+        <router-link
+          class="nav-link"
+          to="/export/backup"
+          :class="{ active: $route.meta.category === 'export' }"
+          :aria-current="$route.name === 'export-backup' ? 'page' : undefined"
+        >
+          Backups
+        </router-link>
+
         <NavMenu
           v-for="menu in navMenus"
           :key="menu.label"
@@ -150,23 +159,6 @@ const navMenus: { label: string; categories: string[]; sections: NavMenuSection[
       },
     ],
   },
-  {
-    label: 'Export & Import',
-    categories: ['export', 'import'],
-    sections: [
-      {
-        title: 'Export',
-        items: [
-          { label: 'Backup Management', to: '/export/backup', icon: '💾' },
-          { label: 'Export History', to: '/export/history', icon: '📋' },
-        ],
-      },
-      {
-        title: 'Import',
-        items: [{ label: 'Import History', to: '/import/history', icon: '📥' }],
-      },
-    ],
-  },
 ]
 
 // Breadcrumb configuration
@@ -182,42 +174,9 @@ const breadcrumbs = computed(() => {
       break
       
     case 'export-backup':
-      crumbs.push(
-        { text: 'Export & Import', to: null },
-        { text: 'Backup Management' }
-      )
+      crumbs.push({ text: 'Backups' })
       break
-      
-    case 'export-history':
-      crumbs.push(
-        { text: 'Export & Import', to: null },
-        { text: 'Export History' }
-      )
-      break
-      
-    case 'export-detail':
-      crumbs.push(
-        { text: 'Export & Import', to: null },
-        { text: 'Export History', to: '/export/history' },
-        { text: 'Export Details' }
-      )
-      break
-      
-    case 'import-history':
-      crumbs.push(
-        { text: 'Export & Import', to: null },
-        { text: 'Import History' }
-      )
-      break
-      
-    case 'import-detail':
-      crumbs.push(
-        { text: 'Export & Import', to: null },
-        { text: 'Import History', to: '/import/history' },
-        { text: 'Import Details' }
-      )
-      break
-      
+
     case 'metrics':
       crumbs.push({ text: 'Metrics Dashboard' })
       break

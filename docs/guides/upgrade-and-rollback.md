@@ -32,7 +32,7 @@ the one you run.
    a database change that needs the start-up repair or refuses start-up, a new archive format
    version, or a removed or renamed configuration key. A step from one `alpha.N` to the next is not
    meant to break anything.
-3. **Take a backup of the database.** Create it in the web UI (Export & Import, then Backup Management)
+3. **Take a backup of the database.** Create it in the web UI (Backups; in an older version Export & Import, then Backup Management)
    or with the export API, as [the export and import guide](export-import-system.md) and
    [the UI guide](ui-guide.md) describe. Keep the backup's id: a rollback needs it. Restoring a backup
    works for SQLite only.

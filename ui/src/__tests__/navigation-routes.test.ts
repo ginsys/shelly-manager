@@ -29,12 +29,12 @@ describe('Navigation Routes Configuration', () => {
     // Export routes
     expect(routeNames).not.toContain('export-schedules')
     expect(routeNames).toContain('export-backup')
-    expect(routeNames).toContain('export-history')
-    expect(routeNames).toContain('export-detail')
+    expect(routeNames).not.toContain('export-history')
+    expect(routeNames).not.toContain('export-detail')
 
     // Import routes
-    expect(routeNames).toContain('import-history')
-    expect(routeNames).toContain('import-detail')
+    expect(routeNames).not.toContain('import-history')
+    expect(routeNames).not.toContain('import-detail')
 
     // Other routes
     expect(routeNames).toContain('metrics')
@@ -46,20 +46,18 @@ describe('Navigation Routes Configuration', () => {
     const exportRoutes = routes.filter(r => r.meta?.category === 'export')
     const importRoutes = routes.filter(r => r.meta?.category === 'import')
 
-    expect(exportRoutes).toHaveLength(3)
-    expect(importRoutes).toHaveLength(2) // history, detail
+    expect(exportRoutes).toHaveLength(1)
+    expect(importRoutes).toHaveLength(0)
 
     // Check specific export routes
     const backupRoute = routes.find(r => r.name === 'export-backup')
-    expect(backupRoute?.meta?.title).toBe('Backup Management')
+    expect(backupRoute?.meta?.title).toBe('Backups')
   })
 
   // Test individual route navigation
   const testRoutes = [
     { path: '/', name: 'devices' },
     { path: '/export/backup', name: 'export-backup' },
-    { path: '/export/history', name: 'export-history' },
-    { path: '/import/history', name: 'import-history' },
     { path: '/dashboard', name: 'metrics' },
     { path: '/admin', name: 'admin' }
   ]
@@ -80,18 +78,17 @@ describe('Navigation Routes Configuration', () => {
     // A device id is a number: other text names no page.
     await router.push('/devices/shelly-plus-1-abc123')
     expect(router.currentRoute.value.name).toBe('not-found')
-
-    await router.push('/export/export-456')
-    expect(router.currentRoute.value.name).toBe('export-detail')
-    expect(router.currentRoute.value.params.id).toBe('export-456')
-
-    await router.push('/import/import-789')
-    expect(router.currentRoute.value.name).toBe('import-detail')
-    expect(router.currentRoute.value.params.id).toBe('import-789')
   })
 
-  it('leads the address of the removed GitOps page to the backups page', async () => {
-    await router.push('/export/gitops')
+  it.each([
+    '/export/gitops',
+    '/export/history',
+    '/export/123e4567-e89b-42d3-a456-426614174000',
+    '/import/history',
+    '/import/223e4567-e89b-42d3-a456-426614174001',
+    '/plugins',
+  ])('leads the old address %s to the backups page', async (from) => {
+    await router.push(from)
     expect(router.currentRoute.value.fullPath).toBe('/export/backup')
     expect(router.currentRoute.value.name).toBe('export-backup')
   })
@@ -138,9 +135,8 @@ describe('Navigation Routes Configuration', () => {
 
   it('should categorize routes correctly for navigation menu', () => {
     const mainRoutes = ['devices', 'metrics', 'admin']
-    const exportRoutes = ['export-backup', 'export-history', 'export-detail']
-    const importRoutes = ['import-history', 'import-detail']
-    const detailRoutes = ['device-detail', 'export-detail', 'import-detail']
+    const exportRoutes = ['export-backup']
+    const detailRoutes = ['device-detail']
 
     mainRoutes.forEach(name => {
       const route = routes.find(r => r.name === name)
@@ -150,11 +146,6 @@ describe('Navigation Routes Configuration', () => {
     exportRoutes.forEach(name => {
       const route = routes.find(r => r.name === name)
       expect(route?.meta?.category).toBe('export')
-    })
-
-    importRoutes.forEach(name => {
-      const route = routes.find(r => r.name === name)
-      expect(route?.meta?.category).toBe('import')
     })
 
     detailRoutes.forEach(name => {

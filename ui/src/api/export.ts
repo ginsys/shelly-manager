@@ -3,141 +3,6 @@ import api from './client'
 import { errorEnvelopeDetails, errorEnvelopeMessage } from './errorBody'
 import type { APIResponse, Metadata } from './types'
 
-export interface ExportHistoryItem {
-  id: number
-  export_id: string
-  plugin_name: string
-  format: string
-  name?: string
-  description?: string
-  file_path?: string
-  requested_by?: string
-  success: boolean
-  record_count?: number
-  file_size?: number
-  duration_ms?: number
-  error_message?: string
-  created_at: string
-}
-
-export interface ListExportHistoryParams {
-  page?: number
-  pageSize?: number
-  plugin?: string
-  success?: boolean
-}
-
-export interface ListExportHistoryResult {
-  items: ExportHistoryItem[]
-  meta?: Metadata
-}
-
-export async function listExportHistory(params: ListExportHistoryParams = {}): Promise<ListExportHistoryResult> {
-  const { page = 1, pageSize = 20, plugin, success } = params
-  const res = await api.get<APIResponse<{ history: ExportHistoryItem[] }>>('/export/history', {
-    params: { page, page_size: pageSize, plugin, success },
-  })
-  if (!res.data.success) {
-    throw new Error(res.data.error?.message || 'Failed to load export history')
-  }
-  return { items: res.data.data?.history || [], meta: res.data.meta }
-}
-
-export interface ExportStatistics {
-  total: number
-  success: number
-  failure: number
-  by_plugin: Record<string, number>
-}
-
-export async function getExportStatistics(): Promise<ExportStatistics> {
-  const res = await api.get<APIResponse<ExportStatistics>>('/export/statistics')
-  if (!res.data.success || !res.data.data) {
-    throw new Error(res.data.error?.message || 'Failed to load export statistics')
-  }
-  return res.data.data
-}
-
-export interface ExportResult {
-  success: boolean
-  export_id: string
-  plugin_name: string
-  format: string
-  output_path?: string
-  record_count?: number
-  file_size?: number
-  checksum?: string
-  duration?: number // nanoseconds (a Go time.Duration)
-  errors?: string[]
-  warnings?: string[]
-  created_at?: string
-}
-
-export async function getExportResult(id: string): Promise<ExportResult> {
-  const res = await api.get<APIResponse<ExportResult>>(`/export/${id}`)
-  if (!res.data.success || !res.data.data) {
-    throw new Error(res.data.error?.message || 'Failed to load export result')
-  }
-  return res.data.data
-}
-
-export interface ExportRequest {
-  plugin_name: string
-  format: string
-  config: Record<string, unknown>
-  filters: ExportFilters
-  output: ExportOutput
-  options: ExportOptions
-}
-
-export interface ExportFilters {
-  device_ids?: number[]
-  device_types?: string[]
-  device_status?: string[]
-  last_seen_after?: string
-  has_config?: boolean
-  template_ids?: number[]
-  tags?: string[]
-}
-
-export interface ExportOutput {
-  type: 'response'
-  destination?: string
-  headers?: Record<string, string>
-}
-
-export interface ExportOptions {
-  dry_run: boolean
-  include_history: boolean
-  validate_only: boolean
-  compact_output: boolean
-  include_metadata: boolean
-}
-
-export interface ExportPreview {
-  success: boolean
-  sample_data: string
-  record_count: number
-  estimated_size: number
-  warnings?: string[]
-}
-
-export interface ExportPreviewResponse {
-  preview: ExportPreview
-  summary: {
-    record_count: number
-    estimated_size: number
-  }
-}
-
-export async function previewExport(req: ExportRequest): Promise<ExportPreviewResponse> {
-  const res = await api.post<APIResponse<ExportPreviewResponse>>('/export/preview', req)
-  if (!res.data.success || !res.data.data) {
-    throw new Error(res.data.error?.message || 'Preview failed')
-  }
-  return res.data.data
-}
-
 // Backup-specific interfaces and methods
 
 export interface BackupRequest {
@@ -148,8 +13,6 @@ export interface BackupRequest {
   include_settings?: boolean
   include_schedules?: boolean
   include_metrics?: boolean
-  encrypt?: boolean
-  encryption_password?: string
 }
 
 export interface BackupItem {
@@ -161,45 +24,20 @@ export interface BackupItem {
   device_count: number
   file_size?: number
   checksum?: string
-  encrypted: boolean
   success: boolean
   error_message?: string
   created_at: string
   created_by?: string
 }
 
-export interface BackupResult {
-  backup_id: string
-  name: string
-  format: string
-  device_count: number
-  file_size?: number
-  checksum?: string
-  file_path?: string
-  encrypted: boolean
-  warnings?: string[]
-  duration?: string
-}
-
 export interface ListBackupsParams {
   page?: number
   pageSize?: number
-  success?: boolean
-  format?: string
 }
 
 export interface ListBackupsResult {
   items: BackupItem[]
   meta?: Metadata
-}
-
-export interface BackupStatistics {
-  total: number
-  success: number
-  failure: number
-  total_size: number
-  by_format: Record<string, number>
-  last_backup?: string
 }
 
 // The server gives this call five minutes: a database other than SQLite is copied first.
@@ -242,14 +80,6 @@ export async function uploadBackup(file: File, byCommand: boolean): Promise<stri
   }
 }
 
-export async function getBackupResult(id: string): Promise<BackupResult> {
-  const res = await api.get<APIResponse<BackupResult>>(`/export/backup/${id}`)
-  if (!res.data.success || !res.data.data) {
-    throw new Error(res.data.error?.message || 'Failed to get backup result')
-  }
-  return res.data.data
-}
-
 export async function downloadBackup(id: string): Promise<Blob> {
   const res = await api.get(`/export/backup/${id}/download`, {
     responseType: 'blob'
@@ -286,33 +116,19 @@ export function downloadBackupWithName(id: string): Promise<{ blob: Blob; filena
   return downloadBlobWithName(() => api.get(`/export/backup/${id}/download`, { responseType: 'blob', timeout: BACKUP_TIMEOUT }))
 }
 
-// Generic export download (content or backup)
-export async function downloadExport(id: string): Promise<Blob> {
-  const res = await api.get(`/export/${id}/download`, { responseType: 'blob' })
-  return res.data
-}
-
 export function downloadExportWithName(id: string): Promise<{ blob: Blob; filename?: string }> {
   return downloadBlobWithName(() => api.get(`/export/${id}/download`, { responseType: 'blob' }))
 }
 
 export async function listBackups(params: ListBackupsParams = {}): Promise<ListBackupsResult> {
-  const { page = 1, pageSize = 20, success, format } = params
+  const { page = 1, pageSize = 20 } = params
   const res = await api.get<APIResponse<{ backups: BackupItem[] }>>('/export/backups', {
-    params: { page, page_size: pageSize, success, format },
+    params: { page, page_size: pageSize },
   })
   if (!res.data.success) {
     throw new Error(res.data.error?.message || 'Failed to load backups')
   }
   return { items: res.data.data?.backups || [], meta: res.data.meta }
-}
-
-export async function getBackupStatistics(): Promise<BackupStatistics> {
-  const res = await api.get<APIResponse<BackupStatistics>>('/export/backup-statistics')
-  if (!res.data.success || !res.data.data) {
-    throw new Error(res.data.error?.message || 'Failed to load backup statistics')
-  }
-  return res.data.data
 }
 
 export async function deleteBackup(id: string): Promise<void> {

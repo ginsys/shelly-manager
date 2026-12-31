@@ -252,8 +252,8 @@ A new container keeps the volume. Losing the volume loses all of it, so keep cop
 
 ## Back up
 
-1. On the web page, open **Export & Import**, then **Backup Management**, and create a backup. Keep the Output
-   Directory that the form proposes, `./data/backups`.
+1. On the web page, open **Backups** (in an older version **Export & Import**, then **Backup Management**) and
+   make a backup. Keep the Output Directory that the form proposes, `./data/backups`.
 2. Copy the backups to the folder `backups` beside `compose.yaml`.
 
    ```sh
@@ -291,8 +291,8 @@ ran one in another way than on this page, these steps bring its devices and sett
 with a backup. This works with SQLite. Keep the downloaded file until the new server shows your devices.
 
 1. [Make the folder](#make-the-folder) and run the commands below in it.
-2. On the old web page, open **Export & Import**, then **Backup Management**. Create a backup, download it, and
-   put the file into that folder.
+2. On the old web page, open **Backups** (in an older version **Export & Import**, then **Backup Management**).
+   Make a backup, download it, and put the file into that folder.
 3. Stop the old container, which frees its port. `<container>` is its name.
 
    ```sh
@@ -325,7 +325,7 @@ with a backup. This works with SQLite. Keep the downloaded file until the new se
 
 This works with SQLite, with the backup you made before the upgrade. Everything written after it is lost.
 
-1. With the new version still running, open **Backup Management** and restore that backup. The server applies
+1. With the new version still running, open **Backups** and restore that backup. The server applies
    it at its next start ([how](export-import-system.md#restoring-a-backup-sqlite)).
 2. Stop the server.
 

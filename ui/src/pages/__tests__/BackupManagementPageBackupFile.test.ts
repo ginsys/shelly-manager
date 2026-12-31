@@ -55,7 +55,7 @@ describe('the backup file on the backup page', () => {
     const wrapper = await page(database)
     const other = database !== 'SQLite'
 
-    expect(wrapper.get('#create-backup h2').text()).toBe('Create Backup')
+    expect(wrapper.get('#create-backup h2').text()).toBe('Backup')
     const notes = wrapper.get('[data-testid="backup-notes"]').text().replace(/\s+/g, ' ')
     expect(notes).toContain('passwords included')
     expect(notes).toContain('To put it back, press Restore in the list below. On another installation, upload it there first.')
@@ -63,7 +63,7 @@ describe('the backup file on the backup page', () => {
     expect(notes).not.toContain('shelly-manager restore')
     expect(notes.includes('made by whoever runs the database')).toBe(other)
     // A copy leaves the stored export files out; SQLite's own backup holds them.
-    expect(notes.includes('the files made earlier on this page and on the export page are not in it')).toBe(other)
+    expect(notes.includes('the files made earlier on this page are not in it')).toBe(other)
     // No date is promised: only a later export removes an old one.
     expect(notes.includes('removes this file from its list when a newer export is stored and the file is older than 30 days')).toBe(other)
     expect(wrapper.get('#create-backup').text().includes('Output Directory')).toBe(!other)

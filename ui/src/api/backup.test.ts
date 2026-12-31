@@ -14,10 +14,8 @@ vi.mock('./client', () => {
 import api from './client'
 import { 
   createBackup, 
-  getBackupResult, 
   downloadBackup, 
   listBackups, 
-  getBackupStatistics, 
   deleteBackup,
   previewRestore,
   stageRestore,
@@ -78,35 +76,6 @@ describe('backup api', () => {
     })
   })
 
-  describe('getBackupResult', () => {
-    it('should return backup result', async () => {
-      const mockResult = {
-        backup_id: 'backup-123',
-        name: 'Test Backup',
-        format: 'json',
-        device_count: 5,
-        file_size: 1024,
-        encrypted: false,
-        checksum: 'abc123'
-      }
-
-      const mockResponse = {
-        data: {
-          success: true,
-          data: mockResult,
-          timestamp: new Date().toISOString()
-        }
-      }
-
-      ;(api.get as any).mockResolvedValue(mockResponse)
-
-      const result = await getBackupResult('backup-123')
-      
-      expect(result).toEqual(mockResult)
-      expect(api.get).toHaveBeenCalledWith('/export/backup/backup-123')
-    })
-  })
-
   describe('downloadBackup', () => {
     it('should download backup as blob', async () => {
       const mockBlob = new Blob(['test data'], { type: 'application/zip' })
@@ -123,7 +92,7 @@ describe('backup api', () => {
   })
 
   describe('listBackups', () => {
-    it('should list backups with filters', async () => {
+    it('should list one page of the backups', async () => {
       const mockBackups = [
         {
           id: 1,
@@ -149,17 +118,12 @@ describe('backup api', () => {
 
       ;(api.get as any).mockResolvedValue(mockResponse)
 
-      const result = await listBackups({ 
-        page: 1, 
-        pageSize: 20, 
-        format: 'json', 
-        success: true 
-      })
-      
+      const result = await listBackups({ page: 1, pageSize: 20 })
+
       expect(result.items).toEqual(mockBackups)
       expect(result.meta?.pagination?.page).toBe(1)
       expect(api.get).toHaveBeenCalledWith('/export/backups', {
-        params: { page: 1, page_size: 20, success: true, format: 'json' }
+        params: { page: 1, page_size: 20 }
       })
     })
 
@@ -177,34 +141,6 @@ describe('backup api', () => {
       const result = await listBackups()
       
       expect(result.items).toEqual([])
-    })
-  })
-
-  describe('getBackupStatistics', () => {
-    it('should return backup statistics', async () => {
-      const mockStats = {
-        total: 10,
-        success: 8,
-        failure: 2,
-        total_size: 10485760,
-        by_format: { json: 5, sqlite: 3, yaml: 2 },
-        last_backup: new Date().toISOString()
-      }
-
-      const mockResponse = {
-        data: {
-          success: true,
-          data: mockStats,
-          timestamp: new Date().toISOString()
-        }
-      }
-
-      ;(api.get as any).mockResolvedValue(mockResponse)
-
-      const result = await getBackupStatistics()
-      
-      expect(result).toEqual(mockStats)
-      expect(api.get).toHaveBeenCalledWith('/export/backup-statistics')
     })
   })
 

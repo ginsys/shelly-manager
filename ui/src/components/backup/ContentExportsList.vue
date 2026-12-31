@@ -1,6 +1,7 @@
 <template>
   <section style="margin-top:24px" data-testid="older-exports">
     <h2>Older JSON and YAML exports</h2>
+    <p v-if="truncated">Only the newest 50 of each format are listed.</p>
     <DataTable
       :rows="contentExports"
       :loading="loading"
@@ -26,7 +27,12 @@
         </td>
         <td>{{ formatDate(row.created_at) }}</td>
         <td>
-          <button class="action-btn download-btn" @click="emit('download', row.export_id)">⬇ Download</button>
+          <button v-if="row.success" class="action-btn download-btn" @click="emit('download', row.export_id)">
+            ⬇ Download
+          </button>
+          <div v-else class="failed">
+            Failed<template v-if="row.error_message">: {{ row.error_message }}</template>
+          </div>
         </td>
       </template>
     </DataTable>
@@ -44,12 +50,15 @@ interface ContentExport {
   file_size?: number
   created_at: string
   success: boolean
+  error_message?: string
 }
 
 interface Props {
   contentExports: ContentExport[]
   loading?: boolean
   error?: string
+  // The server has more of a format than the list reads.
+  truncated?: boolean
 }
 
 defineProps<Props>()
@@ -86,6 +95,11 @@ function formatDate(dateString: string): string {
   font-weight: 600;
   background: #dbeafe;
   color: #1e40af;
+}
+
+.failed {
+  font-size: 0.75rem;
+  color: #dc2626;
 }
 
 .no-data {

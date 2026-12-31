@@ -76,7 +76,7 @@ what it holds and how its devices differ from those there now.
 
 ### Uploading a backup file
 
-**Upload a backup file** on the Backup page, or `POST /api/v1/import/backup-file` (admin key,
+**Upload a backup file** on the Backups page, or `POST /api/v1/import/backup-file` (admin key,
 `multipart/form-data`, field `file`), adds a `.sqlite`, `.sqlite.gz` or `.sqlite.zip` backup to the
 list of backups. Nothing is restored: restore the new entry as any other.
 

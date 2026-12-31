@@ -6,7 +6,7 @@ file. It is readable text, unlike a database backup. To put data back after a lo
 
 ## On the page
 
-**Backup Management** in the web UI has the part **Devices and templates as a file**.
+**Backups** in the web UI has the part **Devices and templates as a file**.
 
 - **Download file** saves the file, in YAML or JSON. **Include passwords** is off until you tick it.
 - **Choose a file to import** checks the file at once and writes nothing. The page shows the new

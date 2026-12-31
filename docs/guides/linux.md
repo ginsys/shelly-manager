@@ -281,8 +281,8 @@ An upgrade keeps both. Keep copies of your backups on another computer.
 
 ## Back up
 
-1. On the web page, open **Export & Import**, then **Backup Management**, and create a backup. Keep the Output
-   Directory that the form proposes, `./data/backups`.
+1. On the web page, open **Backups** (in an older version **Export & Import**, then **Backup Management**) and
+   make a backup. Keep the Output Directory that the form proposes, `./data/backups`.
 2. Copy the backups to a folder of your own.
 
    ```sh
@@ -317,7 +317,7 @@ your changes in a [drop-in file](https://www.freedesktop.org/software/systemd/ma
 
 This works with SQLite, with the backup you made before the upgrade. Everything written after it is lost.
 
-1. With the new version still running, open **Backup Management** and restore that backup. The server applies
+1. With the new version still running, open **Backups** and restore that backup. The server applies
    it at its next start ([how](export-import-system.md#restoring-a-backup-sqlite)).
 2. Stop the server.
 

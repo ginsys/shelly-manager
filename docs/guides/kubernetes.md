@@ -315,7 +315,7 @@ shows the address; the installation reads ready also when your cluster gives non
 Releases before this package shipped Kustomize files. An installation made with them keeps running and is not
 converted. To move a SQLite installation: back it up, install anew, and restore.
 
-1. In the old installation, create a database backup on the Backup Management page and download it.
+1. In the old installation, create a database backup on the Backups page (in an older version Backup Management) and download it.
 2. Stop the old server, and install as above in a new namespace, so that the old volume stays as it is. From here
    on, and in the restore, write that namespace wherever a command says `-n shelly-manager`.
 3. In the new installation, create one backup. That makes the directory for backups on the new volume.
