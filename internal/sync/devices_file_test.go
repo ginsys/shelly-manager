@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -185,7 +186,7 @@ func TestDevicesFile_VariableList(t *testing.T) {
 	assert.JSONEq(t, `[{"name":"wifi_password","type":"string","default_value":"[REDACTED]"},`+
 		`{"name":"broker","default_value":"[REDACTED]@192.0.2.7"},{"name":"room","default_value":"hall"},`+
 		`{"Name":"ap_password","DEFAULT_VALUE":"[REDACTED]"},`+
-		`{"name":"feed","default_value":"[REDACTED]@broker:1883"}]`,
+		`{"name":"feed","default_value":"[REDACTED]"}]`,
 		asJSON(t, file.Templates[0].Variables))
 
 	// Variables that cannot be read are no variables: the template is named.
@@ -282,10 +283,10 @@ func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
 	assert.Contains(t, asJSON(t, file.Templates[0].Settings), `"Server":"[REDACTED]@192.0.2.5"`)
 	assert.Contains(t, asJSON(t, file.Templates[0].Settings), `"ssid":"lab:west@home"`)
 	for _, kept := range []string{
-		`"push":"http://[REDACTED]@192.0.2.9"`, `"poll":"http://[REDACTED]@192.0.2.9/in"`,
-		`"pull":"http://[REDACTED]@[2001:db8::1]:80"`, `"page":"http://192.0.2.9:8443/users/a@example.com"`,
+		`"push":"[REDACTED]"`, `"poll":"[REDACTED]"`, `"pull":"[REDACTED]"`,
+		`"page":"http://192.0.2.9:8443/users/a@example.com"`,
 		`"page6":"http://[2001:db8::1]:8443/users/a@example.com"`, `"cdn":"//[REDACTED]@192.0.2.9/a"`,
-		`"hint":" http://[REDACTED]@192.0.2.9"`, `"memo":"backup at ftp://[REDACTED]@192.0.2.9/x"`,
+		`"hint":"[REDACTED]"`, `"memo":"[REDACTED]"`,
 	} {
 		assert.Contains(t, asJSON(t, file.Templates[0].Settings), kept)
 	}
@@ -295,68 +296,69 @@ func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
 	assert.Contains(t, asJSON(t, open), word)
 }
 
-// Every form of a login in front of an address, as a setting and as a template variable. Xk9 is the
-// password. Where a form cannot be told from a login it is masked: the marker costs a person one
-// value, a kept login costs the password.
+// A login in front of an address is left out of a file without passwords. Parts of a text are kept
+// only in the shapes named here; every other text with an "@" is left out whole. Xk9 is the password.
 func TestDevicesFile_AddressForms(t *testing.T) {
 	const kept = "" // the text stays as it is
+	const whole = RedactedValue
 	type form struct{ text, setting, variable string }
 	both := func(text, shown string) form { return form{text, shown, shown} }
-	// Without a scheme a setting is an address only under "server"; a variable can be one anywhere.
+	// Without "//" a setting is an address only under "server"; a variable can be one anywhere.
 	bare := func(text, shown string) form { return form{text, kept, shown} }
 
 	forms := []form{
+		// The known shape of a URL.
 		both("http://u:Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
 		both("HTTP://u:Xk9@192.0.2.9", "HTTP://[REDACTED]@192.0.2.9"),
-		both("//u:Xk9@192.0.2.9", "//[REDACTED]@192.0.2.9"),
-		bare("u:Xk9@192.0.2.9", "[REDACTED]@192.0.2.9"),
-		// A login of one name can be a token in a URL. Without a scheme it is a user or a mail address.
+		both("//u:Xk9@192.0.2.9/x", "//[REDACTED]@192.0.2.9/x"),
 		both("http://Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
-		both("//Xk9@192.0.2.9/x", "//[REDACTED]@192.0.2.9/x"),
-		both("admin@example.com", kept),
 		both("http://:Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
-		both("//:Xk9@192.0.2.9", "//[REDACTED]@192.0.2.9"),
-		bare(":Xk9@192.0.2.9", "[REDACTED]@192.0.2.9"),
-		both("http://@192.0.2.9", kept),
-		both("@home", kept),
-		// Hosts.
+		both("http://u:Xk9:Xk9%40Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
 		both("http://u:Xk9@broker", "http://[REDACTED]@broker"),
-		both("http://u:Xk9@[2001:db8::1]", "http://[REDACTED]@[2001:db8::1]"),
 		both("http://u:Xk9@[2001:db8::1]:80/x", "http://[REDACTED]@[2001:db8::1]:80/x"),
 		both("mqtt://u:Xk9@broker.example:8883/x", "mqtt://[REDACTED]@broker.example:8883/x"),
 		both("mqtt://u:Xk9@broker.example:", "mqtt://[REDACTED]@broker.example:"),
-		// An "@" after a host is part of the path or the query.
+		// The known shape without a scheme.
+		bare("u:Xk9@192.0.2.9", "[REDACTED]@192.0.2.9"),
+		bare(":Xk9@192.0.2.9:80", "[REDACTED]@192.0.2.9:80"),
+		bare("lab:west@home", "[REDACTED]@home"),
+		// Nothing to leave out: no login, a single name without a scheme, or an "@" after a plain host.
+		both("admin@example.com", kept),
+		both("http://@192.0.2.9", kept),
+		both("@home", kept),
 		both("http://192.0.2.9:8443/users/a@example.com", kept),
 		both("http://broker.example:/users/a@example.net", kept),
 		both("http://[2001:db8::1]:8443/users/a@example.com", kept),
 		both("http://broker/users/a@example.com", kept),
-		both("http://192.0.2.9?to=a@example.com", kept),
-		both("http://192.0.2.9#a@example.com", kept),
-		// These cannot be told from a password that holds "/".
-		both("http://broker:8443/a@example.com", "http://[REDACTED]@example.com"),
-		both("http://u:12/Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
-		both("http://u:Xk9@192.0.2.9/a@example.com", "http://[REDACTED]@example.com"),
-		both("http://u:p@Xk9/Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
-		// A second address in the same text.
-		both("http://broker.example/x http://u:Xk9@192.0.2.9", "http://broker.example/x http://[REDACTED]@192.0.2.9"),
-		both("http://proxy.example/?next=http://u:Xk9@192.0.2.9", "http://proxy.example/?next=http://[REDACTED]@192.0.2.9"),
-		both("http://u:Xk9@broker.example/x http://v:Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
-		both("http://broker.example http://u:Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
-		// Text in front of the address.
-		both(" http://u:Xk9@192.0.2.9", " http://[REDACTED]@192.0.2.9"),
-		both("\nhttp://u:Xk9@192.0.2.9", "\nhttp://[REDACTED]@192.0.2.9"),
-		both("backup at ftp://u:Xk9@192.0.2.9/x", "backup at ftp://[REDACTED]@192.0.2.9/x"),
-		both("url=http://u:Xk9@192.0.2.9", "url=http://[REDACTED]@192.0.2.9"),
-		bare(" u:Xk9@192.0.2.9", "[REDACTED]@192.0.2.9"),
-		bare("at\nu:Xk9@192.0.2.9", "[REDACTED]@192.0.2.9"),
-		// A password that holds "://" is no URL, and a variable of this form cannot be told from a login.
-		bare("u:Xk9://@192.0.2.9", "[REDACTED]@192.0.2.9"),
-		bare("lab:west@home", "[REDACTED]@home"),
+		both("http://192.0.2.9/?to=a@example.com", kept),
+		both("//192.0.2.9#a@example.com", kept),
+		// Everything else is left out whole.
+		both("http://broker:8443/a@example.com", whole),
+		both("http://u:12/Xk9@192.0.2.9", whole),
+		both("http://u:Xk9@192.0.2.9/a@example.com", whole),
+		both("http://u:p@Xk9/Xk9@192.0.2.9", whole),
+		both("http://u:Xk9@192.0.2.9?x=1", whole),
+		both("http://broker.example/x http://u:Xk9@192.0.2.9", whole),
+		both("http://proxy.example/?next=http://u:Xk9@192.0.2.9", whole),
+		both("https://proxy.example/https://u:Xk9@192.0.2.9", whole),
+		both("http://u:Xk9@broker.example/x http://v:Xk9@192.0.2.9", whole),
+		both("http://broker.example http://u:Xk9@192.0.2.9", whole),
+		both("http://u:Xk9(https://x)@192.0.2.9", whole),
+		both("u:Xk9(https://x)@192.0.2.9", whole),
+		both("http://[u:Xk9@[2001:db8::1]/x", whole),
+		both("http://{{if .Custom.Room}}u:Xk9@broker.example{{else}}broker.example{{end}}", whole),
+		both(" http://u:Xk9@192.0.2.9", whole),
+		both("\nhttp://u:Xk9@192.0.2.9", whole),
+		both("backup at ftp://u:Xk9@192.0.2.9/x", whole),
+		both("url=http://u:Xk9@192.0.2.9", whole),
+		bare(" u:Xk9@192.0.2.9", whole),
+		bare("at\nu:Xk9@192.0.2.9", whole),
+		bare("u:Xk9@192.0.2.9/x", whole),
+		both("u:Xk9://@192.0.2.9", whole),
 	}
-	for _, c := range []string{"/", "?", "#", "@", ":", "%40", " "} {
+	for _, c := range []string{"/", "?", "#", "@", " "} {
 		login := "u:Xk9" + c + "Xk9@192.0.2.9"
-		forms = append(forms, both("http://"+login, "http://[REDACTED]@192.0.2.9"),
-			both("//"+login, "//[REDACTED]@192.0.2.9"), bare(login, "[REDACTED]@192.0.2.9"))
+		forms = append(forms, both("http://"+login, whole), both("//"+login, whole), bare(login, whole))
 	}
 
 	for _, f := range forms {
@@ -370,6 +372,53 @@ func TestDevicesFile_AddressForms(t *testing.T) {
 		}
 		assert.NotContains(t, withoutAddressLogin("server", f.text, false), "Xk9", "%q under server", f.text)
 	}
+	// Under "server" no "@" in a path is taken for one.
+	assert.Equal(t, whole, withoutAddressLogin("server", "http://192.0.2.9/a@example.com", false))
+	assert.Equal(t, "[REDACTED]@192.0.2.9", withoutAddressLogin("Server", "token@192.0.2.9", false))
+}
+
+// Texts made of the pieces of an address, in every order: the password of a login is in no result,
+// unless the text stays as a whole by the rule.
+func TestDevicesFile_NoMadeAddressKeepsAPassword(t *testing.T) {
+	const word = "Xk9"
+	pieces := []string{"u:" + word, "@", "/", "//", "{{", "}}", " ", "[", "]", "(", "host.example", "http:"}
+	// The "@" stands in the path of a URL: one "//" at its start, no space, and no login before the path.
+	inPath := func(text string) bool {
+		before, after, _ := strings.Cut(text, "//")
+		host, _, path := strings.Cut(after, "/")
+		return path && (before == "" || before == "http:") && strings.Count(text, "//") == 1 &&
+			!strings.Contains(text, " ") && !strings.Contains(host, word) && !strings.Contains(host, "@")
+	}
+
+	var texts []string
+	var leaks []string
+	texts = append(texts, "")
+	for length := 1; length <= 5; length++ {
+		next := make([]string, 0, len(texts)*len(pieces))
+		for _, text := range texts {
+			for _, piece := range pieces {
+				next = append(next, text+piece)
+			}
+		}
+		texts = next
+		for _, text := range texts {
+			first := strings.Index(text, word)
+			if first < 0 || first > strings.LastIndex(text, "@") {
+				continue
+			}
+			for _, place := range []struct {
+				name     string
+				variable bool
+			}{{"url", false}, {"url", true}, {"server", false}} {
+				stays := place.name != "server" && (inPath(text) || (!place.variable && !strings.Contains(text, "//")))
+				if !stays && strings.Contains(withoutAddressLogin(place.name, text, place.variable), word) {
+					leaks = append(leaks, fmt.Sprintf("%q as %s variable %v", text, place.name, place.variable))
+				}
+			}
+		}
+	}
+
+	assert.Empty(t, leaks[:min(len(leaks), 10)], "%d texts keep the password", len(leaks))
 }
 
 // A variable with two names is secret when either names a secret.
