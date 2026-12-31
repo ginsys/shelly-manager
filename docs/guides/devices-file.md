@@ -21,10 +21,14 @@ keeps no copy of it.
 
 Without `include_passwords`, every saved password is written as `[REDACTED]`: the login of a
 device, every value under a password, key, secret or token name, each action address, and the login
-in front of an MQTT server address.
+in front of an address, such as `[REDACTED]@192.0.2.5`. An object under a secret name is one
+`[REDACTED]`, because its own names can be secrets.
 
 With `"include_passwords": true`, the passwords are readable in the file. Keep it as you keep a
 password.
+
+With `security.admin_auth: none` the server asks for no key, so anybody who reaches it can download
+the file, passwords included.
 
 ## What the file holds
 
@@ -74,7 +78,8 @@ templates:
 ```
 
 - A device names its templates, in the order they apply.
-- `settings` of a device: what it sets itself, on top of its templates.
+- `settings` of a device: what it sets itself, on top of its templates. For a device with no
+  template and nothing set of its own, it holds all saved settings of the device.
 - `hostname` is the host name of the last reading of the device.
 - An empty field of a device or a template is left out. Inside `settings` and `variables`, empty
   values stay as they are.
@@ -85,6 +90,8 @@ templates:
   devices.
 - What Shelly Manager reads from a device: its firmware, its status and when it was last seen.
 - Whether settings wait to be sent to a device.
+- The computed settings of a device that has templates or settings of its own: the file holds
+  those, so a stored result that differs from them is not in it.
 - The tags of a device, and which template is the base template.
 
 If a stored record cannot be read, no file is made and the answer names the device or template.

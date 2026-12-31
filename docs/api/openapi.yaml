@@ -4840,7 +4840,9 @@ paths:
       summary: Download all devices and templates as one file
       description: >-
         The server makes the file for this answer and stores nothing. With include_passwords the
-        saved passwords are readable in it; without, each is written as [REDACTED].
+        saved passwords are readable in it; without, each is written as [REDACTED]. With
+        security.admin_auth none no key is asked for, so anybody who reaches the server can
+        download the passwords.
       operationId: downloadDevicesFile
       security:
         - BearerAuth: []
