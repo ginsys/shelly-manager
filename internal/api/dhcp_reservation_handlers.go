@@ -138,6 +138,11 @@ func (h *Handler) reservationDevice(w http.ResponseWriter, r *http.Request, id u
 		h.responseWriter().WriteInternalError(w, r, err)
 		return dhcprouter.Device{}, false
 	}
+	return routerDevice(*stored, others), true
+}
+
+// routerDevice is what a reservation is made from, for the entry stored of the device list others.
+func routerDevice(stored database.Device, others []database.Device) dhcprouter.Device {
 	device := dhcprouter.Device{
 		Address: deviceIPv4(stored.IP),
 		Name:    stored.Name, Description: stored.Description,
@@ -145,15 +150,15 @@ func (h *Handler) reservationDevice(w http.ResponseWriter, r *http.Request, id u
 		Model: stored.Type,
 	}
 	// The router keeps Ethernet addresses only, of six bytes.
-	if mac, macErr := net.ParseMAC(configuration.ColonMAC(stored.MAC)); macErr == nil && len(mac) == 6 {
+	if mac, err := net.ParseMAC(configuration.ColonMAC(stored.MAC)); err == nil && len(mac) == 6 {
 		device.MAC = mac
 	}
 	for _, other := range others {
-		if address := deviceIPv4(other.IP); other.ID != id && address.IsValid() {
+		if address := deviceIPv4(other.IP); other.ID != stored.ID && address.IsValid() {
 			device.Others = append(device.Others, address)
 		}
 	}
-	return device, true
+	return device
 }
 
 // deviceIPv4 is the IPv4 address of an entry of the device list, which can carry a port, and the zero Addr

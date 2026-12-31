@@ -38,6 +38,8 @@ type sessionDeviceView struct {
 	DeviceID uint `json:"deviceId,omitempty"`
 	// TypedRemoved says that something was chosen for the device and dropped before it had it.
 	TypedRemoved bool `json:"typedRemoved,omitempty"`
+	// Reservation says what became of the address that the session reserves for a new device.
+	Reservation string `json:"reservation,omitempty"`
 }
 
 type sessionView struct {
@@ -46,6 +48,7 @@ type sessionView struct {
 	WiFiName     string              `json:"wifiName"`
 	LoginSet     bool                `json:"loginSet"`
 	Asks         bool                `json:"asks"`
+	Reserve      bool                `json:"reserve"`
 	AgentID      string              `json:"agentId,omitempty"`
 	Running      bool                `json:"running"`
 	StartedAt    time.Time           `json:"startedAt"`
@@ -154,6 +157,8 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, ask bool)
 	}
 	var req struct {
 		TemplateID uint `json:"templateId"`
+		// Reserve: each new device gets an address reserved on the router (ginsys/shelly-manager#1131).
+		Reserve bool `json:"reserve"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body")
@@ -183,7 +188,12 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, ask bool)
 		h.responseWriter().WriteValidationError(w, r, template.Refusal)
 		return
 	}
-	if err := h.provisionerStore().StartSession(r.Context(), template, ask, time.Now()); err != nil {
+	if req.Reserve && h.DHCPRouter == nil {
+		h.responseWriter().WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeBadRequest,
+			"The server has no router to reserve addresses on.", nil)
+		return
+	}
+	if err := h.provisionerStore().StartSession(r.Context(), template, ask, req.Reserve, time.Now()); err != nil {
 		h.writeSessionError(w, r, err)
 		return
 	}
@@ -283,7 +293,7 @@ func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request,
 		h.writeProvisionerError(w, r, err)
 		return
 	}
-	answer := map[string]interface{}{"session": nil, "devicesSetUp": setUp}
+	answer := map[string]interface{}{"session": nil, "devicesSetUp": setUp, "canReserve": h.DHCPRouter != nil}
 	if refusal := h.noSessionHere(); refusal != "" {
 		answer["cannotStart"] = refusal
 	}
@@ -301,6 +311,7 @@ func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request,
 		ID: session.ID, TemplateName: session.TemplateName, WiFiName: session.WiFiName, LoginSet: session.LoginSet,
 		AgentID: session.AgentID, Running: session.Running != nil, StartedAt: session.StartedAt,
 		Asks:    session.AskTemplateID != 0,
+		Reserve: session.Reserve,
 		EndedAt: session.EndedAt, EndReason: session.EndReason, Warnings: []string{},
 		Devices: make([]sessionDeviceView, 0, len(devices)),
 	}
@@ -308,10 +319,21 @@ func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request,
 		out.Warnings = h.sessionWarnings(r.Context(), session, time.Now())
 	}
 	waits := false
+	// What a row says of its address depends on the clock only while the work is under way.
+	var reserveNow time.Time
+	for _, d := range devices {
+		if d.Reserving() {
+			if reserveNow, err = h.reservationNow(); err != nil {
+				h.writeProvisionerError(w, r, err)
+				return
+			}
+			break
+		}
+	}
 	for _, d := range devices {
 		view := sessionDeviceView{
 			ID: d.ID, Network: d.Network, Model: d.Model, MAC: d.MAC, State: d.State, Reason: d.Reason,
-			DeviceID: d.DeviceID, TypedRemoved: d.ChoiceRemoved(),
+			DeviceID: d.DeviceID, TypedRemoved: d.ChoiceRemoved(), Reservation: reservationText(d, reserveNow),
 		}
 		if d.State == database.SessionAllowed {
 			view.State = database.SessionWaiting

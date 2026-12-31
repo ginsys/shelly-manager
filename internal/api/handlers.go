@@ -77,6 +77,7 @@ type Handler struct {
 	// background tracks goroutines that handlers start after they answer, such as the cleanup
 	// of expired discovered devices.
 	background sync.WaitGroup
+	reserving  reservations
 	// registryPurgedAt is when the provisioner registry purge last started, in Unix nanoseconds.
 	registryPurgedAt atomic.Int64
 	// gate is held by every request and background job while it uses the database.

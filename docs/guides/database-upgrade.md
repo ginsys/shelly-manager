@@ -127,6 +127,9 @@ rolling update the older server cannot start a session that asks, and the page s
 is refused, and a plain **Set up** works. After a rollback, a device that still waits with typed values is set up
 with the values of the template, and what you typed can stay in the database.
 
+An older server knows nothing of a session that reserves addresses on the router either: it reserves
+nothing for a device whose report it answers, and the session page of a newer server shows no address for it.
+
 ## The repair of legacy schemas
 
 Step 1 repairs legacy schemas before GORM's AutoMigrate runs.
