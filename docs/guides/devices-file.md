@@ -128,6 +128,11 @@ still need a password (`need_password`).
 
 A list of addresses with one that cannot be filled is left out whole.
 
+A saved password also stays behind where the server, user name or network name beside it reads
+differently in the file; `need_password` says which of them changed. Only the names beside it count.
+A server that stands in a template and its password on a device are not compared, so check such
+passwords after you change the server of a template.
+
 The file is JSON or YAML, at most 10 MB with the request around it. YAML anchors and aliases are
 not read. A file with a mistake changes nothing; the answer names the place, such as
 `device AABBCC000001, field generation`.
