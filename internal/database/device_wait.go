@@ -49,7 +49,8 @@ type DeviceWait struct {
 }
 
 // PressDeviceWait starts a wait that stops after length. A device that waits already keeps its
-// times and only takes a send on.
+// times and only takes a send on. A send pressed while a job runs, which the job may not see, is a
+// new wait instead: the job writes nothing into it.
 func PressDeviceWait(db *gorm.DB, deviceID uint, run string, send bool, now time.Time, length time.Duration) error {
 	wait := &DeviceWait{DeviceID: deviceID, RunID: run, Send: send,
 		StartedAt: now.UnixMilli(), StopsAt: now.Add(length).UnixMilli()}
@@ -62,7 +63,11 @@ func PressDeviceWait(db *gorm.DB, deviceID uint, run string, send bool, now time
 		// first is replaced below.
 		if err == nil && send {
 			err = ownStatement(tx).Model(&DeviceWait{}).
-				Where("device_id = ? AND ended_at = 0", deviceID).Update("send", true).Error
+				Where("device_id = ? AND ended_at = 0 AND job_at > 0", deviceID).Select("*").Updates(wait).Error
+			if err == nil {
+				err = ownStatement(tx).Model(&DeviceWait{}).
+					Where("device_id = ? AND ended_at = 0", deviceID).Update("send", true).Error
+			}
 		}
 		if err == nil {
 			err = ownStatement(tx).Model(&DeviceWait{}).

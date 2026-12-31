@@ -64,10 +64,14 @@ function show(next: DeviceWait | null) {
   if (before && next && !live(next)) emit('ended', next)
 }
 
-// Asks again while a wait is open. A read that fails leaves what is shown and is tried again.
+// A request that failed says nothing of what the server has: it is asked until a read succeeds.
+// A start that failed this way may have started the wait all the same.
+let unknown: 'read' | 'start' | null = null
+
+// Asks again while a wait is open or unknown. A read that fails leaves what is shown.
 function follow() {
   if (timer) clearTimeout(timer)
-  timer = open.value && !abort.signal.aborted ? setTimeout(load, POLL_MS) : null
+  timer = (open.value || unknown) && !abort.signal.aborted ? setTimeout(load, POLL_MS) : null
 }
 
 async function load() {
@@ -75,15 +79,18 @@ async function load() {
   try {
     const next = await getDeviceWait(props.deviceId, abort.signal)
     if (seq !== asked) return
+    if (unknown === 'start' && next && live(next)) refused.value = ''
+    unknown = null
     show(next)
   } catch (e) {
     if (isAbortError(e) || seq !== asked) return
     console.warn('Failed to load the wait for the device:', e)
+    unknown ??= 'read'
   }
   follow()
 }
 
-async function press(request: () => Promise<DeviceWait | null>, could: string) {
+async function press(request: () => Promise<DeviceWait | null>, could: string, failed: 'read' | 'start') {
   const seq = ++asked
   // An ask sent now would count as newer, and the press's own answer would not be shown.
   if (timer) clearTimeout(timer)
@@ -92,6 +99,7 @@ async function press(request: () => Promise<DeviceWait | null>, could: string) {
   try {
     const next = await request()
     if (seq !== asked || abort.signal.aborted) return
+    unknown = null
     wait.value = next
     // A press says itself what it did. An end that came by itself is told to the page, also one that
     // this answer is the first to show.
@@ -99,14 +107,15 @@ async function press(request: () => Promise<DeviceWait | null>, could: string) {
   } catch (e: any) {
     if (seq !== asked) return
     refused.value = `${could}: ${e?.response?.data?.error?.message || e?.message || 'Unknown error'}`
+    unknown = failed
   } finally {
     pressing.value = false
   }
   follow()
 }
 
-const start = (send: boolean) => press(() => startDeviceWait(props.deviceId, send), 'Could not start waiting')
-const stop = () => press(() => stopDeviceWait(props.deviceId), 'Could not stop waiting')
+const start = (send: boolean) => press(() => startDeviceWait(props.deviceId, send), 'Could not start waiting', 'start')
+const stop = () => press(() => stopDeviceWait(props.deviceId), 'Could not stop waiting', 'read')
 
 // The time of day, with the date where it is not today.
 function clock(at?: number): string {
