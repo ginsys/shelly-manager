@@ -499,7 +499,7 @@ async function performDelete() {
   try {
     await deleteBackup(target.backup_id)
     showMessage(`Backup "${target.name}" deleted successfully`, 'success')
-    if (deleteConfirm.value === target) deleteConfirm.value = null
+    if (deleteConfirm.value?.backup_id === target.backup_id) deleteConfirm.value = null
 
   } catch (err: any) {
     showMessage(err.message || 'Failed to delete backup', 'error')
