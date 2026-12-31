@@ -31,7 +31,9 @@ async function fakeServer(page: Page) {
       })
     }
     let data: unknown = {}
-    if (method === 'POST' && path === '/export/backup') {
+    if (path === '/version') {
+      data = { database_provider_name: 'SQLite' }
+    } else if (method === 'POST' && path === '/export/backup') {
       backups.push(made('b2', 'new one'))
       data = { backup_id: 'b2' }
     } else if (path === '/import/backup-file') {
