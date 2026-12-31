@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"gorm.io/gorm"
@@ -38,10 +39,11 @@ func Repeat(ctx context.Context, do func() error) error {
 // the table and then writes it.
 //
 // Inside a transaction it runs fn once: the database may have ended the outer transaction, so only
-// that one can be repeated. For the same reason fn returns every lock error it meets.
-func RepeatTransaction(db *gorm.DB, fn func(tx *gorm.DB) error) error {
+// that one can be repeated. For the same reason fn returns every lock error it meets. options are
+// those of db.Transaction.
+func RepeatTransaction(db *gorm.DB, fn func(tx *gorm.DB) error, options ...*sql.TxOptions) error {
 	if _, nested := db.Statement.ConnPool.(gorm.TxCommitter); nested {
-		return db.Transaction(fn)
+		return db.Transaction(fn, options...)
 	}
-	return Repeat(db.Statement.Context, func() error { return db.Transaction(fn) })
+	return Repeat(db.Statement.Context, func() error { return db.Transaction(fn, options...) })
 }
