@@ -7,15 +7,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	stdsync "sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/service"
 )
 
 // seedDevicesFile saves two templates and two devices that use every part of the file.
@@ -130,6 +134,69 @@ func TestExportStoreProviders_DevicesFileImport(t *testing.T) {
 				require.ErrorIs(t, err, ErrDevicesFileMistake)
 				assert.Contains(t, err.Error(), "another case")
 			}
+		})
+	}
+}
+
+// An import fills a marked password from the saved record. A login that another server saves between
+// that read and the write must not be lost (ginsys/shelly-manager#957): the file held only the
+// marker. SQLite has no row locks and serialises its writers, so this runs on the servers only.
+func TestExportStoreProviders_DevicesFileImportTwoServers(t *testing.T) {
+	for _, name := range []string{"postgresql", "mysql"} {
+		t.Run(name, func(t *testing.T) {
+			shared := providerImportConfig(t, name)
+			dbA, dbB := openImportManager(t, shared), openImportManager(t, shared)
+			engine := devicesFileEngineOn(t, dbA)
+			id := addFileDevice(t, dbA, database.Device{
+				MAC: "AABBCC000957", IP: "192.0.2.19", Name: "stored",
+				Settings: `{"gen":1,"auth_enabled":true,"auth_user":"old","auth_pass":"oldpw"}`,
+			})
+			other := service.NewService(dbB, &config.Config{})
+
+			// Right before the import writes the device, server B saves a new login. It commits at
+			// once or waits for the import's row lock, and the import goes on once B is at its write.
+			done := make(chan error, 1)
+			atWrite := make(chan struct{})
+			var atWriteOnce stdsync.Once
+			require.NoError(t, dbB.GetDB().Callback().Update().Before("gorm:update").
+				Register("test:server-b-writes", func(*gorm.DB) { atWriteOnce.Do(func() { close(atWrite) }) }))
+			fired := false
+			require.NoError(t, dbA.GetDB().Callback().Update().Before("gorm:update").
+				Register("test:login-on-server-b", func(tx *gorm.DB) {
+					if fired || tx.Statement.Table != "devices" {
+						return
+					}
+					fired = true
+					go func() { done <- other.UpdateDeviceAuth(id, "new", "newpw") }()
+					select {
+					case <-atWrite:
+					case <-time.After(time.Minute):
+						t.Error("server B did not reach its write")
+					}
+					// Without a row lock server B's write lands within this time.
+					select {
+					case failed := <-done:
+						done <- failed
+					case <-time.After(2 * time.Second):
+					}
+				}))
+
+			importFile(t, engine, []byte("format: shelly-manager-devices\nversion: 1\ndevices:\n"+
+				"  - mac: AABBCC000957\n    name: filed\n    address: 192.0.2.19\n    generation: 1\n"+
+				"    login: {enabled: true, user: filed, password: '[REDACTED]'}\n"),
+				DevicesImportChoice{ReplaceDevices: []string{"AABBCC000957"}})
+
+			require.True(t, fired, "the import did not write the device")
+			select {
+			case failed := <-done:
+				require.NoError(t, failed, "server B")
+			case <-time.After(time.Minute):
+				t.Fatal("server B's login write did not return")
+			}
+			stored, err := dbB.GetDevice(id)
+			require.NoError(t, err)
+			assert.Contains(t, stored.Settings, `"auth_user":"new"`)
+			assert.Contains(t, stored.Settings, `"auth_pass":"newpw"`)
 		})
 	}
 }
