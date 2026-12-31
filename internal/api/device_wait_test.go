@@ -143,6 +143,13 @@ func (s *sleeper) holdWrites(t *testing.T) (release func()) {
 // add stores the stand-in as a device whose saved settings are not sent.
 func (s *sleeper) add(t *testing.T, db *database.Manager) uint {
 	t.Helper()
+	// The cases of one database server share a database, and an address names one device: a new
+	// stand-in can get the port of a case that has ended, whose record still holds it.
+	var ended []uint
+	require.NoError(t, db.GetDB().Raw("SELECT id FROM devices WHERE ip = ?", s.addr).Scan(&ended).Error)
+	for _, id := range ended {
+		require.NoError(t, db.GetDB().Exec("UPDATE devices SET ip = ? WHERE id = ?", fmt.Sprintf("ended-%d", id), id).Error)
+	}
 	id := deviceAt(t, db, s.addr, s.storedMAC).ID
 	require.NoError(t, db.GetDB().Exec("UPDATE devices SET desired_config = ? WHERE id = ?", applyNamePatch, id).Error)
 	return id
@@ -256,6 +263,18 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 	t.Run("a press that comes while the send is taken off stays", func(t *testing.T) {
 		h, db := server(t)
 		checkPressWhileGivingUp(t, db, h)
+	})
+
+	t.Run("a stand-in takes the address of an ended one", func(t *testing.T) {
+		_, db := server(t)
+		ended, next := newSleeper(t), newSleeper(t)
+		first := ended.add(t, db)
+		next.addr = ended.addr
+		second := next.add(t, db)
+		var holders []uint
+		require.NoError(t, db.GetDB().Raw("SELECT id FROM devices WHERE ip = ?", next.addr).Scan(&holders).Error)
+		assert.Equal(t, []uint{second}, holders)
+		assert.NotEqual(t, first, second)
 	})
 
 	t.Run("a read waits for the device", func(t *testing.T) {
@@ -661,6 +680,11 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 		held, err := database.GetDeviceWait(fileDB.GetDB(), id)
 		require.NoError(t, err)
 		require.NotNil(t, held, "control: the file holds no wait")
+		// The server's own wait has to go as well.
+		press(t, h, s.add(t, db), true)
+		own, err := database.OpenDeviceWaits(db.GetDB())
+		require.NoError(t, err)
+		require.Len(t, own, 1, "control: the server holds no wait of its own")
 
 		require.NoError(t, database.PutBack(context.Background(), db.GetDB(), fileDB.GetDB()))
 		taken, err := database.OpenDeviceWaits(db.GetDB())
