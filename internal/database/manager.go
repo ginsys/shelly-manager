@@ -131,14 +131,17 @@ func RestoreTarget(config provider.DatabaseConfig) (string, bool) {
 // lockTarget is the SQLite file that is locked: also one named with a file: address, which a restore
 // refuses to replace.
 func lockTarget(config provider.DatabaseConfig) (string, bool) {
-	dsn, isAddress := strings.CutPrefix(config.DSN, "file:")
-	if isAddress {
-		_, query, _ := strings.Cut(dsn, "?")
+	if address, ok := strings.CutPrefix(config.DSN, "file:"); ok {
+		path, query, _ := strings.Cut(address, "?")
 		if options, _ := url.ParseQuery(query); options.Get("mode") == "memory" {
 			return "", false
 		}
+		// SQLite reads the address as a URI and decodes its escapes.
+		if decoded, err := url.PathUnescape(path); err == nil {
+			path = decoded
+		}
+		config.DSN = path + "?" + query
 	}
-	config.DSN = dsn
 	return RestoreTarget(config)
 }
 
