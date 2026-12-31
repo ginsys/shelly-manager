@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -69,6 +68,25 @@ func TestResolveDevicesFile_MarkerInASavedName(t *testing.T) {
 	assert.Equal(t, []string{"settings.password"}, need)
 }
 
+// Two numbers with absurd exponents are two numbers, also as an owner of a password.
+func TestResolveDevicesFile_AbsurdExponents(t *testing.T) {
+	got, _, _, need := resolveDevice(t, `{"settings":{"mqtt":{"user":1e-9223372036854775808,"pass":"[REDACTED]","n":1}}}`,
+		`{"settings":{"mqtt":{"user":10e9223372036854775807,"pass":"mqtt-pw"}}}`)
+
+	assert.NotContains(t, got, "mqtt-pw")
+	assert.Equal(t, []string{"settings.mqtt.pass: the user changed, so type its password"}, need)
+}
+
+// The entries of a list have their own owners: a changed server above them takes no password away.
+func TestResolveDevicesFile_ListUnderAChangedOwner(t *testing.T) {
+	got, _, _, need := resolveDevice(t,
+		`{"settings":{"group":{"server":"192.0.2.9","nets":[{"ssid":"three","pass":"[REDACTED]"},{"ssid":"two","pass":"[REDACTED]"}]}}}`,
+		`{"settings":{"group":{"server":"192.0.2.5","nets":[{"ssid":"one","pass":"one-pw"},{"ssid":"two","pass":"two-pw"}]}}}`)
+
+	assert.JSONEq(t, `{"settings":{"group":{"server":"192.0.2.9","nets":[{"ssid":"three"},{"ssid":"two","pass":"two-pw"}]}}}`, got)
+	assert.Equal(t, []string{"settings.group.nets[0].pass"}, need)
+}
+
 // Two spellings of "name" name no variable.
 func TestResolveDevicesFile_VariableWithTwoNames(t *testing.T) {
 	for range 20 {
@@ -98,18 +116,13 @@ func TestResolveDevicesFile_Lost(t *testing.T) {
 	assert.Equal(t, []string{"settings.mqtt.server", "settings.nets[0].pass"}, lost)
 }
 
-// A number that the export writes in another spelling is the same number.
+// A number is compared as written: who respells one beside a password types that password again.
 func TestResolveDevicesFile_NumberSpelling(t *testing.T) {
-	_, different, _, _ := resolveDevice(t, `{"settings":{"x":{"n":1.0e+3}}}`, `{"settings":{"x":{"n":1e3}}}`)
+	got, _, _, need := resolveDevice(t, `{"settings":{"mqtt":{"user":1000,"pass":"[REDACTED]"}}}`,
+		`{"settings":{"mqtt":{"user":1e3,"pass":"mqtt-pw"}}}`)
 
-	assert.Empty(t, different)
-}
-
-// A number with a huge exponent costs no more than any other.
-func TestSameJSON_HugeExponent(t *testing.T) {
-	assert.False(t, sameJSON(json.Number("1e600000000"), json.Number("1e600000001")))
-	assert.False(t, sameJSON(json.Number("9007199254740993"), json.Number("9007199254740992")))
-	assert.False(t, sameJSON(json.Number("9007199254740993.0"), json.Number("9007199254740992")))
+	assert.NotContains(t, got, "mqtt-pw")
+	assert.Equal(t, []string{"settings.mqtt.pass: the user changed, so type its password"}, need)
 }
 
 // Only mappings, lists and plain values are read, and a refusal names no value.
@@ -154,7 +167,8 @@ func TestReadDevicesFile_Refused(t *testing.T) {
 // The mask that pages show is refused where a password stands, not in a name or a description.
 func TestReadDevicesFile_StarsInAName(t *testing.T) {
 	file, err := readDevicesFile([]byte("format: shelly-manager-devices\nversion: 1\n" +
-		"devices:\n  - mac: AABBCC000002\n    name: '********'\n    description: '********'\n"))
+		"devices:\n  - mac: AABBCC000002\n    name: '********'\n    description: '********'\n" +
+		"    settings: {'custom********label': true}\n"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "********", file.Devices[0].Description)

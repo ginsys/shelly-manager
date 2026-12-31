@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/ginsys/shelly-manager/internal/redact"
@@ -26,7 +25,7 @@ func jsonMap(record any) (map[string]any, error) {
 	return object, nil
 }
 
-// sameJSON compares two values as JSON, a number by its value and not by its spelling.
+// sameJSON compares two values as JSON, a number as it is written.
 func sameJSON(a, b any) bool {
 	left, leftOK := canonicalJSON(a)
 	right, rightOK := canonicalJSON(b)
@@ -35,54 +34,8 @@ func sameJSON(a, b any) bool {
 
 // canonicalJSON is the one text of a decoded JSON value.
 func canonicalJSON(value any) (string, bool) {
-	raw, err := json.Marshal(oneSpelling(value))
+	raw, err := json.Marshal(value)
 	return string(raw), err == nil
-}
-
-// oneSpelling is a copy of value with every number written the same way.
-func oneSpelling(value any) any {
-	switch v := value.(type) {
-	case json.Number:
-		return oneNumber(v)
-	case map[string]any:
-		object := make(map[string]any, len(v))
-		for name, child := range v {
-			object[name] = oneSpelling(child)
-		}
-		return object
-	case []any:
-		list := make([]any, len(v))
-		for n, child := range v {
-			list[n] = oneSpelling(child)
-		}
-		return list
-	}
-	return value
-}
-
-// oneNumber writes a number as its digits and a power of ten, so that two spellings of one value
-// are one text. No digit is rounded away, and a large exponent costs nothing.
-func oneNumber(number json.Number) json.Number {
-	text, negative := strings.CutPrefix(string(number), "-")
-	text, power, hasPower := strings.Cut(strings.ToLower(text), "e")
-	exponent := 0
-	if hasPower {
-		var err error
-		if exponent, err = strconv.Atoi(power); err != nil {
-			return number
-		}
-	}
-	whole, fraction, _ := strings.Cut(text, ".")
-	digits := strings.TrimLeft(whole+fraction, "0")
-	if digits == "" {
-		return "0"
-	}
-	trimmed := strings.TrimRight(digits, "0")
-	exponent += len(digits) - len(trimmed) - len(fraction)
-	if negative {
-		trimmed = "-" + trimmed
-	}
-	return json.Number(trimmed + "e" + strconv.Itoa(exponent))
 }
 
 // maskedCopy is record as a file without passwords holds it.
@@ -194,7 +147,7 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool) (any, bo
 		out := map[string]any{}
 		for _, name := range slices.Sorted(maps.Keys(v)) {
 			// An object inside has its own owners; everything else belongs to this one.
-			if _, nested := v[name].(map[string]any); why != "" && !nested && holdsText(v[name], RedactedValue) {
+			if why != "" && bareMarker(v[name]) {
 				r.need = append(r.need, join(at, name)+why)
 				continue
 			}
@@ -209,6 +162,17 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool) (any, bo
 	}
 	r.need = append(r.need, at)
 	return nil, false
+}
+
+// bareMarker reports whether the marker stands in value outside any object.
+func bareMarker(value any) bool {
+	switch v := value.(type) {
+	case string:
+		return strings.Contains(v, RedactedValue)
+	case []any:
+		return slices.ContainsFunc(v, bareMarker)
+	}
+	return false
 }
 
 // ownerFields are the fields that say whose password stands beside them.
