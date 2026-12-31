@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
@@ -25,6 +26,17 @@ type contextKey struct{}
 type carried struct {
 	key   *Key
 	table string // the table the statement writes, which the rules go by
+	reads bool   // opens and encrypts nothing
+}
+
+// writtenTable is the table a statement writes: gorm puts an alias in Statement.Table.
+func writtenTable(stmt *gorm.Statement) string {
+	if stmt.TableExpr != nil {
+		if words := strings.Fields(stmt.TableExpr.SQL); len(words) > 1 {
+			return strings.Trim(words[0][strings.LastIndex(words[0], ".")+1:], "`\"")
+		}
+	}
+	return stmt.Table
 }
 
 func carriedBy(ctx context.Context) (carried, bool) {
@@ -44,10 +56,11 @@ func Use(db *gorm.DB, key *Key) error {
 	carry := func(tx *gorm.DB, c carried) {
 		tx.Statement.Context = context.WithValue(tx.Statement.Context, contextKey{}, c)
 	}
-	give := func(tx *gorm.DB) { carry(tx, carried{key, tx.Statement.Table}) }
-	// Taken back, so that a context taken from the statement later gives no other database the key. A
-	// row read keeps it: its caller scans after the callbacks.
+	give := func(tx *gorm.DB) { carry(tx, carried{key: key, table: writtenTable(tx.Statement)}) }
+	// Taken back, so that a context taken from the statement later gives no other database the key.
 	take := func(tx *gorm.DB) { carry(tx, carried{}) }
+	// The caller of a row read scans after the callbacks, so its statement keeps the key, to open only.
+	read := func(tx *gorm.DB) { carry(tx, carried{key: key, reads: true}) }
 	const giving, taking = "seal:key", "seal:done"
 	calls := db.Callback()
 	return errors.Join(
@@ -57,7 +70,7 @@ func Use(db *gorm.DB, key *Key) error {
 		calls.Update().After("gorm:update").Replace(taking, take),
 		calls.Query().Before("gorm:query").Replace(giving, give),
 		calls.Query().After("gorm:query").Replace(taking, take),
-		calls.Row().Before("gorm:row").Replace(giving, give),
+		calls.Row().Before("gorm:row").Replace(giving, read),
 	)
 }
 
@@ -76,7 +89,7 @@ func Sealed(field *schema.Field) bool {
 func (s sealing) Value(ctx context.Context, field *schema.Field, dst reflect.Value, fieldValue any) (any, error) {
 	value, err := s.inner.Value(ctx, field, dst, fieldValue)
 	now, keyed := carriedBy(ctx)
-	if !keyed {
+	if !keyed || now.reads {
 		return value, err
 	}
 	if err != nil {

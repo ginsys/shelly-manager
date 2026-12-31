@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 
 	"github.com/ginsys/shelly-manager/internal/database/seal"
@@ -181,15 +182,29 @@ var madeBySQL = map[string]bool{
 	"running_servers.id": true, "running_servers.version": true, "running_servers.host": true, "schema_steps.name": true,
 }
 
+// textColumns are the columns of an SQLite database that hold text or bytes, as "table.column".
+func textColumns(t *testing.T, db *gorm.DB) []string {
+	t.Helper()
+	var columns []string
+	require.NoError(t, db.Raw("SELECT t.name||'.'||c.name FROM sqlite_master t JOIN pragma_table_info(t.name) c "+
+		"WHERE t.type = 'table' AND (c.type LIKE '%char%' OR c.type LIKE '%clob%' OR c.type LIKE '%text%' "+
+		"OR c.type LIKE '%blob%' OR c.type LIKE '%json%')").
+		Scan(&columns).Error)
+	return columns
+}
+
 // The models are not all the tables: each text or byte column of the upgraded database is known.
 func TestSeal_EveryColumnOfTheDatabaseIsKnown(t *testing.T) {
 	cfg := sqliteUpgradeTargets()[0].open(t)
 	require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), upgradeSteps(), time.Minute))
-	var columns []string
-	require.NoError(t, openTarget(t, cfg).Raw("SELECT t.name||'.'||c.name FROM sqlite_master t JOIN pragma_table_info(t.name) c "+
-		"WHERE t.type = 'table' AND (c.type LIKE '%char%' OR c.type LIKE '%text%' OR c.type LIKE '%blob%' OR c.type LIKE '%json%')").
-		Scan(&columns).Error)
+	db := openTarget(t, cfg)
+	columns := textColumns(t, db)
 	require.Greater(t, len(columns), 100, "the database has too few columns to mean anything")
+
+	// Every type that SQLite keeps as text or bytes is seen.
+	require.NoError(t, db.Exec("CREATE TABLE made_up (a CLOB, b VARCHAR(9), c TEXT, d BLOB, e JSON, f INTEGER)").Error)
+	assert.Subset(t, textColumns(t, db), []string{"made_up.a", "made_up.b", "made_up.c", "made_up.d", "made_up.e"})
+	assert.NotContains(t, textColumns(t, db), "made_up.f")
 
 	sealed, readable := columnsOf(t, baseModels())
 	for _, name := range columns {

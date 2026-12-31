@@ -123,8 +123,9 @@ type DriftRunSummary struct {
 // readRunResult reads the stored result of a run.
 func readRunResult(raw json.RawMessage) (*BulkDriftResult, *RunCounts, error) {
 	var result BulkDriftResult
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return nil, nil, err
+	if json.Unmarshal(raw, &result) != nil {
+		// The error of the decoder can quote a value of the result, and the caller logs it.
+		return nil, nil, errors.New("the stored result is not a drift result")
 	}
 	counts := &RunCounts{Total: result.Total, InSync: result.InSync, Drifted: result.Drifted, Errors: result.Errors}
 	for _, r := range result.Results {
