@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -19,7 +20,8 @@ func (eh *SyncHandlers) DownloadDevicesFile(w http.ResponseWriter, r *http.Reque
 		Format           string `json:"format"`
 		IncludePasswords bool   `json:"include_passwords"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+	body := json.NewDecoder(r.Body)
+	if body.Decode(&request) != nil || !errors.Is(body.Decode(new(json.RawMessage)), io.EOF) {
 		apiresp.NewResponseWriter(eh.logger).WriteValidationError(w, r, "Invalid request body")
 		return
 	}
