@@ -54,24 +54,24 @@ type DeviceWait struct {
 func PressDeviceWait(db *gorm.DB, deviceID uint, run string, send bool, now time.Time, length time.Duration) error {
 	wait := &DeviceWait{DeviceID: deviceID, RunID: run, Send: send,
 		StartedAt: now.UnixMilli(), StopsAt: now.Add(length).UnixMilli()}
-	// No statement's row count says what there was: MySQL with clientFoundRows counts a row for an
-	// insert that did nothing. Each one is a no-op where it does not apply.
 	err := provider.RepeatTransaction(db, func(tx *gorm.DB) error {
+		// The insert's row count does not say whether there was a wait: MySQL with clientFoundRows
+		// counts a row for an insert that did nothing. The row is read under its lock, so that no job
+		// and no other press changes it before this press is stored.
+		var row DeviceWait
 		err := ownStatement(tx).Clauses(clause.OnConflict{DoNothing: true}).Create(wait).Error
-		// The open row before an ended one is replaced: on PostgreSQL a job can end the wait between
-		// two statements. The update holds an open row until the press is stored, and one that ended
-		// first is replaced below.
-		if err == nil && send {
-			err = ownStatement(tx).Model(&DeviceWait{}).
-				Where("device_id = ? AND ended_at = 0 AND job_at > 0", deviceID).Select("*").Updates(wait).Error
-			if err == nil {
-				err = ownStatement(tx).Model(&DeviceWait{}).
-					Where("device_id = ? AND ended_at = 0", deviceID).Update("send", true).Error
-			}
-		}
 		if err == nil {
+			err = ownStatement(tx).Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("device_id = ?", deviceID).Take(&row).Error
+		}
+		switch {
+		case err != nil || row.RunID == run:
+		case row.EndedAt > 0 || (send && row.JobAt > 0):
 			err = ownStatement(tx).Model(&DeviceWait{}).
-				Where("device_id = ? AND ended_at > 0", deviceID).Select("*").Updates(wait).Error
+				Where("device_id = ?", deviceID).Select("*").Updates(wait).Error
+		case send:
+			err = ownStatement(tx).Model(&DeviceWait{}).
+				Where("device_id = ?", deviceID).Update("send", true).Error
 		}
 		return provider.SealOperationError(err)
 	})

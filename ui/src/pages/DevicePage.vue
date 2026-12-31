@@ -21,7 +21,7 @@
       :key="d.id"
       :device-id="d.id"
       :offer="unanswered"
-      :sendable="!!configStore.status?.pending_changes"
+      :sendable="!!configStore.status?.pending_changes && hasSavedSettings(d)"
       @ended="waitEnded"
     />
 
@@ -243,6 +243,7 @@ import { useDeviceConfigNewStore } from '../stores/deviceConfigNew'
 import { usePageError } from '../composables/useNotice'
 import { hasRouter, reservationLines, useReservations } from '../composables/useReservations'
 import { NO_ADDRESS, shownDeviceStatus } from '../utils/deviceStatus'
+import { hasSavedSettings } from '../utils/settingsSent'
 import { generationName, readLogin, unreadable } from '../utils/deviceSettings'
 import { CHECKING, readDate, verdict } from '../utils/differences'
 import { describeReadFailure } from '../utils/readFailure'
