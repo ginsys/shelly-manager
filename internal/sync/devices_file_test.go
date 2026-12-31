@@ -182,7 +182,7 @@ func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
 func TestDevicesFile_BothFormatsKeepValues(t *testing.T) {
 	const saved = `{"a":"no","b":"1e3","c":"007","d":"","e":"two\nlines","f":4503599627370497,"g":0.1,` +
 		`"h":false,"i":0,"j":[],"k":null,"l":{},"m":"  leading\nspace","n":"\ttab\nline","o":"null","p":"~",` +
-		`"q":"2026-01-02","r":"yes","s":18446744073709551615}`
+		`"q":"2026-01-02","r":"yes","s":18446744073709551615,"t":"a\u007f\u0085\u2028b","u":"\n","v":"<&>"}`
 	engine, manager := devicesFileEngine(t)
 	addFileDevice(t, manager, database.Device{MAC: "001122334455", Name: "007", Overrides: saved})
 
