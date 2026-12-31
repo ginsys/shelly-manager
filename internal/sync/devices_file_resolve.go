@@ -33,41 +33,56 @@ func sameJSON(a, b any) bool {
 	return leftOK && rightOK && left == right
 }
 
-// canonicalJSON is the one text of value as JSON.
+// canonicalJSON is the one text of a decoded JSON value.
 func canonicalJSON(value any) (string, bool) {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return "", false
-	}
-	decoded, ok := redact.DecodeJSON(raw)
-	if !ok {
-		return "", false
-	}
-	raw, err = json.Marshal(oneSpelling(decoded))
+	raw, err := json.Marshal(oneSpelling(value))
 	return string(raw), err == nil
 }
 
-// oneSpelling writes every number of value the same way.
+// oneSpelling is a copy of value with every number written the same way.
 func oneSpelling(value any) any {
 	switch v := value.(type) {
 	case json.Number:
-		// A whole number stays as written, so no digit of it is lost.
-		if !strings.ContainsAny(string(v), ".eE") {
-			return v
-		}
-		if number, err := strconv.ParseFloat(string(v), 64); err == nil {
-			return json.Number(strconv.FormatFloat(number, 'f', -1, 64))
-		}
+		return oneNumber(v)
 	case map[string]any:
+		object := make(map[string]any, len(v))
 		for name, child := range v {
-			v[name] = oneSpelling(child)
+			object[name] = oneSpelling(child)
 		}
+		return object
 	case []any:
+		list := make([]any, len(v))
 		for n, child := range v {
-			v[n] = oneSpelling(child)
+			list[n] = oneSpelling(child)
 		}
+		return list
 	}
 	return value
+}
+
+// oneNumber writes a number as its digits and a power of ten, so that two spellings of one value
+// are one text. No digit is rounded away, and a large exponent costs nothing.
+func oneNumber(number json.Number) json.Number {
+	text, negative := strings.CutPrefix(string(number), "-")
+	text, power, hasPower := strings.Cut(strings.ToLower(text), "e")
+	exponent := 0
+	if hasPower {
+		var err error
+		if exponent, err = strconv.Atoi(power); err != nil {
+			return number
+		}
+	}
+	whole, fraction, _ := strings.Cut(text, ".")
+	digits := strings.TrimLeft(whole+fraction, "0")
+	if digits == "" {
+		return "0"
+	}
+	trimmed := strings.TrimRight(digits, "0")
+	exponent += len(digits) - len(trimmed) - len(fraction)
+	if negative {
+		trimmed = "-" + trimmed
+	}
+	return json.Number(trimmed + "e" + strconv.Itoa(exponent))
 }
 
 // maskedCopy is record as a file without passwords holds it.
@@ -173,12 +188,13 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool) (any, bo
 			current = nil
 		}
 		why := ""
-		if owner := changedOwner(v, hidden); current != nil && owner != "" {
+		if owner := changedOwner(v, hidden, current); current != nil && owner != "" {
 			why = ": the " + owner + " changed, so type its password"
 		}
 		out := map[string]any{}
 		for _, name := range slices.Sorted(maps.Keys(v)) {
-			if why != "" && holdsText(v[name], RedactedValue) && plainValue(v[name]) {
+			// An object inside has its own owners; everything else belongs to this one.
+			if _, nested := v[name].(map[string]any); why != "" && !nested && holdsText(v[name], RedactedValue) {
 				r.need = append(r.need, join(at, name)+why)
 				continue
 			}
@@ -195,28 +211,19 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool) (any, bo
 	return nil, false
 }
 
-// changedOwner names the field of object that says whose password stands beside it and does not read
-// as it was saved.
-func changedOwner(object, masked map[string]any) string {
+// ownerFields are the fields that say whose password stands beside them.
+var ownerFields = []string{"server", "user", "ssid", "username", "auth_user"}
+
+// changedOwner names the owner field of object that does not read as it was saved. A saved owner
+// that holds the marker itself never does. Names fold as the settings decoder folds them.
+func changedOwner(object, masked, saved map[string]any) string {
 	for _, name := range slices.Sorted(maps.Keys(union(object, masked))) {
-		owner := strings.ToLower(name)
-		if (owner == "server" || owner == "user" || owner == "ssid") && !sameJSON(object[name], masked[name]) {
-			return owner
+		at := slices.IndexFunc(ownerFields, func(owner string) bool { return strings.EqualFold(owner, name) })
+		if at >= 0 && (!sameJSON(object[name], masked[name]) || holdsText(saved[name], RedactedValue)) {
+			return ownerFields[at]
 		}
 	}
 	return ""
-}
-
-// plainValue reports whether value is a text or a list without objects: it belongs to the object
-// it stands in.
-func plainValue(value any) bool {
-	switch v := value.(type) {
-	case map[string]any:
-		return false
-	case []any:
-		return !slices.ContainsFunc(v, func(entry any) bool { return !plainValue(entry) })
-	}
-	return true
 }
 
 // list resolves the entries of a list. A position never says whose password a marker stands for: an
@@ -311,7 +318,8 @@ func join(at, name string) string {
 }
 
 // lostPlaces are the places of a saved password whose text the result holds nowhere. held has
-// every value of the result.
+// every value of the result, so the same text saved in a second place of the record is not
+// reported while one of them stays.
 func lostPlaces(at string, stored, masked any, held map[string]bool) []string {
 	if sameJSON(stored, masked) {
 		return nil

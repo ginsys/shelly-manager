@@ -12,7 +12,7 @@ import (
 // A marker takes a saved password only where the text is exactly what the export writes for it.
 func TestResolveDevicesFile_OnlyWhatTheExportWrote(t *testing.T) {
 	got, _, _, need := resolveDevice(t, `{"settings":{"cloud":{"url":"[REDACTED]","pass":"[REDACTED]"}}}`,
-		`{"settings":{"cloud":{"url":"u:url-pw@192.0.2.5","pass":""}}}`)
+		`{"settings":{"cloud":{"url":"https://u:url-pw@192.0.2.5","pass":""}}}`)
 
 	assert.JSONEq(t, `{"settings":{"cloud":{}}}`, got)
 	assert.Equal(t, []string{"settings.cloud.pass", "settings.cloud.url"}, need)
@@ -21,14 +21,24 @@ func TestResolveDevicesFile_OnlyWhatTheExportWrote(t *testing.T) {
 // A password is not moved to another server, account or network.
 func TestResolveDevicesFile_AnotherOwner(t *testing.T) {
 	const saved = `{"login":{"enabled":true,"user":"admin","password":"login-pw"},
-"settings":{"mqtt":{"server":"192.0.2.5","user":"alice","pass":"mqtt-pw"},"wifi":{"sta":{"ssid":"home","pass":"wifi-pw"}}}}`
+"settings":{"mqtt":{"server":"192.0.2.5","user":"alice","pass":"mqtt-pw"},"wifi":{"sta":{"ssid":"home","pass":"wifi-pw"}},
+"gen":{"username":"carol","password":"gen-pw"},"old":{"auth_user":"dave","auth_pass":"old-pw"},
+"long":{"ſerver":"192.0.2.5","pass":"long-pw"},"listed":{"server":"192.0.2.5","passwords":["listed-pw",{}]}}}`
 	const file = `{"login":{"enabled":true,"user":"admin","password":"[REDACTED]"},
-"settings":{"mqtt":{"server":"192.0.2.5","user":"alice","pass":"[REDACTED]"},"wifi":{"sta":{"ssid":"home","pass":"[REDACTED]"}}}}`
+"settings":{"mqtt":{"server":"192.0.2.5","user":"alice","pass":"[REDACTED]"},"wifi":{"sta":{"ssid":"home","pass":"[REDACTED]"}},
+"gen":{"username":"carol","password":"[REDACTED]"},"old":{"auth_user":"dave","auth_pass":"[REDACTED]"},
+"long":{"ſerver":"192.0.2.5","pass":"[REDACTED]"},"listed":{"server":"192.0.2.5","passwords":["[REDACTED]",{}]}}}`
 	cases := map[string]struct{ old, new, need string }{
-		"server": {`"server":"192.0.2.5"`, `"server":"192.0.2.9"`, "settings.mqtt.pass: the server changed, so type its password"},
-		"user":   {`"user":"alice"`, `"user":"bob"`, "settings.mqtt.pass: the user changed, so type its password"},
-		"ssid":   {`"ssid":"home"`, `"ssid":"cafe"`, "settings.wifi.sta.pass: the ssid changed, so type its password"},
-		"login":  {`"user":"admin"`, `"user":"root"`, "login.password: the user changed, so type its password"},
+		"server":   {`"mqtt":{"server":"192.0.2.5"`, `"mqtt":{"server":"192.0.2.9"`, "settings.mqtt.pass: the server changed, so type its password"},
+		"user":     {`"user":"alice"`, `"user":"bob"`, "settings.mqtt.pass: the user changed, so type its password"},
+		"ssid":     {`"ssid":"home"`, `"ssid":"cafe"`, "settings.wifi.sta.pass: the ssid changed, so type its password"},
+		"login":    {`"user":"admin"`, `"user":"root"`, "login.password: the user changed, so type its password"},
+		"username": {`"username":"carol"`, `"username":"eve"`, "settings.gen.password: the username changed, so type its password"},
+		"auth_user": {`"auth_user":"dave"`, `"auth_user":"eve"`,
+			"settings.old.auth_pass: the auth_user changed, so type its password"},
+		"long s": {`"ſerver":"192.0.2.5"`, `"ſerver":"192.0.2.9"`, "settings.long.pass: the server changed, so type its password"},
+		"a list with an object": {`"server":"192.0.2.5","passwords"`, `"server":"192.0.2.9","passwords"`,
+			"settings.listed.passwords: the server changed, so type its password"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -36,9 +46,27 @@ func TestResolveDevicesFile_AnotherOwner(t *testing.T) {
 
 			assert.Equal(t, []string{c.need}, need)
 			require.Len(t, lost, 1)
-			assert.True(t, strings.HasPrefix(c.need, lost[0]+":"), "%v", lost)
+			place, _, _ := strings.Cut(c.need, ":")
+			assert.True(t, strings.HasPrefix(lost[0], place), "%v", lost) // a list is lost entry by entry
 		})
 	}
+}
+
+// A saved server that is the marker itself does not come back, so neither does its password.
+func TestResolveDevicesFile_OwnerThatIsTheMarker(t *testing.T) {
+	got, _, _, need := resolveDevice(t, `{"settings":{"mqtt":{"server":"[REDACTED]","pass":"[REDACTED]","n":1}}}`,
+		`{"settings":{"mqtt":{"server":"[REDACTED]","pass":"mqtt-pw"}}}`)
+
+	assert.NotContains(t, got, "mqtt-pw")
+	assert.Len(t, need, 2)
+}
+
+// A saved field name with the marker does not come back with the part that was written as a whole.
+func TestResolveDevicesFile_MarkerInASavedName(t *testing.T) {
+	_, _, _, need := resolveDevice(t, `{"settings":{"password":"[REDACTED]"}}`,
+		`{"settings":{"password":{"[REDACTED]":"inner-pw"}}}`)
+
+	assert.Equal(t, []string{"settings.password"}, need)
 }
 
 // Two spellings of "name" name no variable.
@@ -81,6 +109,7 @@ func TestResolveDevicesFile_NumberSpelling(t *testing.T) {
 func TestSameJSON_HugeExponent(t *testing.T) {
 	assert.False(t, sameJSON(json.Number("1e600000000"), json.Number("1e600000001")))
 	assert.False(t, sameJSON(json.Number("9007199254740993"), json.Number("9007199254740992")))
+	assert.False(t, sameJSON(json.Number("9007199254740993.0"), json.Number("9007199254740992")))
 }
 
 // Only mappings, lists and plain values are read, and a refusal names no value.
@@ -102,6 +131,9 @@ func TestReadDevicesFile_Refused(t *testing.T) {
 		"too deep JSON":            {jsonHead + `,"devices":` + strings.Repeat("[", 40) + strings.Repeat("]", 40) + "}", "nested"},
 		"no UTF-8":                 {device + "name: \"\xff\"\n", "UTF-8"},
 		"a half character":         {jsonHead + `,"devices":[{"name":"\ud800"}]}`, "UTF-8"},
+		"a replacement character":  {device + "name: \"\ufffd\"\n", "line 5"},
+		"a replacement as a name":  {device + "settings: {\"\\uFFFD\": 1}\n", "line 5"},
+		"an escaped replacement":   {jsonHead + `,"devices":[{"description":"\ufffd"}]}`, "line 2"},
 		"the login twice":          {device + "login: {password: Xk9, Password: Xk9}\n", "field Password"},
 		"an address with a login":  {yamlHead + "devices:\n  - address: 'u:Xk9@192.0.2.5'\n    generation: x\n", "device 1"},
 		"a login where the MAC is": {yamlHead + "devices:\n  - mac: 'u:Xk9@x'\n    generation: x\n", "device 1"},
