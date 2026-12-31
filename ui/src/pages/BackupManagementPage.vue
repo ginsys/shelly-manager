@@ -17,7 +17,7 @@
       @submit="createBackupPanel"
     />
 
-    <DevicesFile :key="dataGeneration" />
+    <DevicesFile :data-generation="dataGeneration" />
 
     <!-- Backup Statistics -->
     <BackupStatisticsComponent :statistics="statistics" />
@@ -196,6 +196,7 @@ const restoreStatus = ref<RestoreStatusData | null>(null)
 const restoreReadFailed = ref(false)
 let restoreCheckId = 0 // identifies the newest backup check or stage call; older answers are dropped
 let restoreStatusId = 0 // the same for status reads
+let contentExportsId = 0 // and for reads of the older exports
 const dataGeneration = ref(0) // another one after a put back
 
 // Initialize
@@ -246,6 +247,7 @@ async function fetchBackups() {
 
 // Fetch content exports (JSON, YAML)
 async function fetchContentExports() {
+  const mine = ++contentExportsId
   try {
     const [jsonList, yamlList] = await Promise.all([
       // Reuse export history API via UI helper
@@ -263,6 +265,7 @@ async function fetchContentExports() {
       created_at: x.created_at,
       success: x.success,
     }))
+    if (mine !== contentExportsId) return // an older read must not undo a newer one
     contentExports.value = [
       ...extract(jsonList),
       ...extract(yamlList),
@@ -270,6 +273,7 @@ async function fetchContentExports() {
     contentExportsFailed.value = false
   } catch (err) {
     console.error('Failed to fetch content exports:', err)
+    if (mine !== contentExportsId) return
     contentExports.value = []
     contentExportsFailed.value = true
   }
@@ -423,6 +427,7 @@ watch(
   () => restoreStatus.value?.running,
   (running, was) => {
     if (was && !running) {
+      dataGeneration.value++
       Promise.all([fetchBackups(), fetchStatistics(), fetchAvailableDevices(), fetchContentExports()])
     }
   },
