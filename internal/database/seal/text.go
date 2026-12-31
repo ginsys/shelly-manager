@@ -79,12 +79,15 @@ func Places(text []byte, rules Rules) []Span {
 	return outermost(found)
 }
 
-// SealText returns text with every secret place encrypted. A string that this key already opens is
-// encrypted too, wherever it stands: OpenText would else turn a copied value into the secret it holds.
-func (k *Key) SealText(text []byte, rules Rules) []byte {
+// SealText returns text with every secret place encrypted. A string that this key or one of replaced
+// opens is encrypted too, wherever it stands: it is a copied value, which OpenText would else turn
+// into the secret it holds, and which a replaced key would still open.
+func (k *Key) SealText(text []byte, rules Rules, replaced ...*Key) []byte {
 	places := Places(text, rules)
-	if copied, _ := k.sealedStrings(text); len(copied) > 0 {
-		places = outermost(append(places, copied...))
+	for _, key := range append(replaced, k) {
+		if copied, _ := key.sealedStrings(text); len(copied) > 0 {
+			places = outermost(append(places, copied...))
+		}
 	}
 	return splice(text, places, func(value []byte) []byte { return k.Seal(value) })
 }

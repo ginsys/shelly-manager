@@ -190,6 +190,10 @@ func (w *keyWatch) refuseWrites(db *gorm.DB) error {
 func WriteEncryptionKey(db *gorm.DB, key *seal.Key) error { return writeKeyRow(db, key, false) }
 
 func writeKeyRow(db *gorm.DB, key *seal.Key, cleanupOwed bool) error {
+	// A row under another number is read as the key row: beside it a second one would be made.
+	if err := db.Exec("DELETE FROM encryption_key WHERE id <> 1").Error; err != nil {
+		return err
+	}
 	return db.Save(&EncryptionKey{
 		ID: 1, KeyID: key.ID(), Word: strings.Trim(string(key.Seal([]byte(keyWord))), `"`), CleanupOwed: cleanupOwed,
 	}).Error

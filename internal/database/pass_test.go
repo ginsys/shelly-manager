@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -117,18 +116,6 @@ func opened(t *testing.T, cfg provider.DatabaseConfig, columns []sealedColumn, k
 	}
 }
 
-// readsBack loads the row of every column through its model, on a database with key.
-func readsBack(t *testing.T, cfg provider.DatabaseConfig, columns []sealedColumn, key *seal.Key) {
-	t.Helper()
-	db := openTarget(t, cfg)
-	defer closeTarget(t, db)
-	require.NoError(t, seal.Use(db, key))
-	for _, column := range columns {
-		row := reflect.New(reflect.TypeOf(column.model).Elem()).Interface()
-		assert.NoError(t, db.First(row, column.key+" = ?", column.id).Error, column.name)
-	}
-}
-
 func keyRow(t *testing.T, cfg provider.DatabaseConfig) *EncryptionKey {
 	t.Helper()
 	db := openTarget(t, cfg)
@@ -153,7 +140,7 @@ func noWordInFile(t *testing.T, cfg provider.DatabaseConfig) {
 	if cfg.Provider != "sqlite" {
 		return
 	}
-	for _, path := range []string{cfg.DSN, cfg.DSN + "-wal"} {
+	for _, path := range []string{cfg.DSN, cfg.DSN + "-wal", cfg.DSN + "-journal"} {
 		data, err := os.ReadFile(path)
 		if os.IsNotExist(err) {
 			continue
@@ -209,10 +196,12 @@ func testPass(t *testing.T, targets []upgradeTarget) {
 				require.NoError(t, db.CreateInBatches(many, 50).Error)
 				closeTarget(t, db)
 
+				started(t, cfg) // without a key: a start fills in what old rows leave empty
+				written := loaded(t, cfg, columns, nil)
 				logged := started(t, keyed(cfg, keyA, nil, ""))
 				assert.Contains(t, logged, encryptedSaid+keyA.ID()+". Keep a copy of that key: without it the passwords cannot be read.")
 				opened(t, cfg, columns, keyA, nil)
-				readsBack(t, cfg, columns, keyA)
+				assert.Equal(t, written, loaded(t, cfg, columns, keyA), "what a model reads after the first encryption")
 				assert.Equal(t, keyA.ID(), keyRow(t, cfg).KeyID)
 				assert.False(t, keyRow(t, cfg).CleanupOwed)
 				assert.Equal(t, "failed to send webhook: details removed", deliveryError(t, cfg))
@@ -230,8 +219,27 @@ func testPass(t *testing.T, targets []upgradeTarget) {
 				logged = started(t, keyed(cfg, keyB, keyA, ""))
 				assert.Contains(t, logged, replacedSaid+keyB.ID()+". Remove SHELLY_SECURITY_ENCRYPTION_KEY_OLD.")
 				opened(t, cfg, columns, keyB, keyA)
+				assert.Equal(t, written, loaded(t, cfg, columns, keyB), "what a model reads after another key")
 				assert.Equal(t, keyB.ID(), keyRow(t, cfg).KeyID)
 			})
+
+			t.Run("a copied value", func(t *testing.T) { testPassCopies(t, target, keyA, keyB) })
+			switch target.name {
+			case "sqlite":
+				testPassSQLite(t, target, keyA, keyB)
+			case "mysql":
+				t.Run("a server that cuts long values short", func(t *testing.T) { testPassMySQLStrict(t, target, keyA) })
+			}
+			if !sqlite {
+				t.Run("a cleanup mark on a network database", func(t *testing.T) {
+					cfg, _ := filled(t, target)
+					started(t, keyed(cfg, keyA, nil, ""))
+					db := openTarget(t, cfg)
+					require.NoError(t, db.Exec("UPDATE encryption_key SET cleanup_owed = ?", true).Error)
+					closeTarget(t, db)
+					assert.NotContains(t, started(t, keyed(cfg, keyA, nil, "")), "can still hold")
+				})
+			}
 
 			// In this mode pgx takes a value's type from its Go type: bytes would be stored as hex.
 			if target.name == "postgresql" {
@@ -324,10 +332,10 @@ func testPass(t *testing.T, targets []upgradeTarget) {
 				require.Error(t, err)
 				if sqlite {
 					assert.Contains(t, err.Error(), "Another program has this database open, so the stored passwords cannot be encrypted. "+
-						"Nothing was changed. Stop every other shelly-manager program, then start again. The lock file is "+restore.LockPath(cfg.DSN))
+						"No stored password was changed. Stop every other shelly-manager program, then start again. The lock file is "+restore.LockPath(cfg.DSN))
 				} else {
 					assert.Contains(t, logged, "Waiting for a running server to stop before the stored passwords are encrypted")
-					assert.Contains(t, err.Error(), "A server is still running on this database. Nothing was changed. Stop every server, then start this one.")
+					assert.Contains(t, err.Error(), "A server is still running on this database. No stored password was changed. Stop every server, then start this one.")
 				}
 				assert.Equal(t, before, stored(t, cfg, columns))
 				assert.Nil(t, keyRow(t, cfg))
