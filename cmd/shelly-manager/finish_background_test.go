@@ -64,15 +64,35 @@ func TestFinishBackground(t *testing.T) {
 			}
 		}
 	})
-	t.Run("a put back still runs", func(t *testing.T) {
-		work := &gate.Gate{}
+	// A put back closes the gate and opens it when it ends, which may be after its request was answered.
+	putBack := func(t *testing.T, work *gate.Gate) (ended func()) {
+		t.Helper()
 		open, err := work.Close(t.Context())
 		if err != nil {
 			t.Fatalf("close: %v", err)
 		}
-		defer open()
+		return open
+	}
+	t.Run("a put back that ends in time", func(t *testing.T) {
+		work := &gate.Gate{}
+		time.AfterFunc(300*time.Millisecond, putBack(t, work))
+		if logged := said(t, work, 4*time.Second); logged != "" {
+			t.Errorf("logged %q", logged)
+		}
+		time.Sleep(400 * time.Millisecond) // past the end of the put back, also where the stop did not wait
+		if _, ok := work.Enter(); ok {
+			t.Error("work starts after the stop waited")
+		}
+	})
+	t.Run("a put back still runs at the limit", func(t *testing.T) {
+		work := &gate.Gate{}
+		defer putBack(t, work)()
+		start := time.Now()
 		if logged := said(t, work, time.Second); !strings.Contains(logged, "A backup is still being put back") {
 			t.Errorf("logged %q", logged)
+		}
+		if waited := time.Since(start); waited < time.Second {
+			t.Errorf("the stop gave up after %v, before its limit", waited)
 		}
 	})
 }
