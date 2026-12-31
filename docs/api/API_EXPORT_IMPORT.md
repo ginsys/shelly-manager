@@ -22,6 +22,13 @@ is `yaml` or `json`; another one answers `400`. The answer is an attachment with
 no file. A stored record that cannot be read answers `500` and names the device or template. See
 [the devices file](../guides/devices-file.md) for what it holds.
 
+`POST /api/v1/devices-file/check` and `POST /api/v1/devices-file/import` (admin key) take
+`{"file": "<the text of the file>", "replace_devices": [], "replace_templates": []}` and answer
+with what the import does: `new_devices`, `new_templates`, `different`, `same_devices`,
+`same_templates`, `followers` and `need_password`. `check` writes nothing. A file that cannot be
+imported answers `400` with the place of the mistake, and another field in the body answers `400`.
+See [import a file](../guides/devices-file.md#import-a-file).
+
 ## Export
 
 - List plugins: `GET /api/v1/export/plugins`

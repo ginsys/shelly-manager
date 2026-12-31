@@ -72,7 +72,7 @@ A JSON or YAML export cannot be imported. To put data back, restore a database b
 see [export and import](docs/guides/export-import-system.md).
 
 For all devices and templates in one readable file, with or without passwords, see
-[the devices file](docs/guides/devices-file.md).
+[the devices file](docs/guides/devices-file.md). That file can be imported.
 
 ### Compression Options
 

@@ -383,6 +383,8 @@ that never comes and an unknown key are `400`.
 | POST | `/api/v1/export/json` | Create JSON export |
 | POST | `/api/v1/export/yaml` | Create YAML export |
 | POST | `/api/v1/devices-file` | Download all devices and templates as one JSON or YAML file |
+| POST | `/api/v1/devices-file/check` | What an import of such a file would do; writes nothing |
+| POST | `/api/v1/devices-file/import` | Import such a file, all of it or nothing; sends nothing to a device |
 | POST | `/api/v1/export` | Generic export |
 | POST | `/api/v1/export/preview` | Preview export |
 | GET | `/api/v1/export/{id}` | Get export result (from the history record after a restart) |

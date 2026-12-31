@@ -60,7 +60,8 @@ because stored definitions had no execution engine. Drift, notification, and
 device/relay schedules are separate features and remain unchanged.
 
 For all devices and templates in one readable file, see [the devices file](devices-file.md). It is
-made by its own route and is not one of the plugins.
+made by its own route and is not one of the plugins, and it
+[can be imported](devices-file.md#import-a-file).
 
 ## Import
 

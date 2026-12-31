@@ -89,6 +89,49 @@ templates:
 - An empty field of a device or a template is left out. Inside `settings` and `variables`, empty
   values stay as they are.
 
+## Import a file
+
+Check the file first. `check` answers what an import would do and writes nothing:
+
+```bash
+jq -n --rawfile file devices.yaml '{file: $file}' |
+  curl -X POST http://localhost:8080/api/v1/devices-file/check \
+    -H "Authorization: Bearer <admin key>" \
+    -H "Content-Type: application/json" -d @-
+```
+
+`/api/v1/devices-file/import` takes the same body and writes the file, all of it or nothing.
+Nothing is sent to a device: changed settings wait until you send them.
+
+- A device is found by its MAC address, or without one by its address. A template is found by its
+  name.
+- New devices and templates are added. One that is here and differs stays as it is, unless the
+  body names it: `replace_devices` takes MAC addresses (or addresses), `replace_templates` takes
+  names.
+- A replaced record holds what the file holds: a field or a password that is not in the file is
+  empty afterwards. An address that is not in the file stays.
+- The host name of a device that is here stays. The scope of a template cannot change.
+- Settings that the pages refuse to save stop the import.
+
+The answer lists the new records (`new_devices`, `new_templates`), the different ones with their
+fields and the passwords that go away (`different`), how many are equal (`same_devices`,
+`same_templates`), the devices that follow a replaced template (`followers`) and the places that
+still need a password (`need_password`).
+
+`[REDACTED]` keeps the password that is saved here. Where none is saved, the place stays empty and
+`need_password` names it. Two kinds of place ask that the rest matches what is saved:
+
+- A login in front of an address comes back only where the rest of the address is the same.
+- A password in an entry of a list comes back where one saved entry reads the same without
+  passwords. A variable is also found by its name. An action also comes back where the action at
+  the same place reads the same and there are as many actions.
+
+A list of addresses with one that cannot be filled is left out whole.
+
+The file is JSON or YAML, at most 10 MB with the request around it. YAML anchors and aliases are
+not read. A file with a mistake changes nothing; the answer names the place, such as
+`device AABBCC000001, field generation`.
+
 ## What the file leaves out
 
 - Schedules, checks, their results, notifications, history, provisioning agents and discovered
