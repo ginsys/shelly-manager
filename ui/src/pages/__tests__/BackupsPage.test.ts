@@ -65,7 +65,8 @@ describe('the Backups page', () => {
     const options = wrapper.get('#create-backup details')
     expect(options.attributes('open')).toBeUndefined()
     expect(options.get('summary').text()).toBe('Options')
-    expect(options.findAll('input').length).toBe(3)
+    // Name, description, directory and the box for the passwords.
+    expect(options.findAll('input').length).toBe(4)
   })
 
   it('makes a backup at one press and reads the list again', async () => {

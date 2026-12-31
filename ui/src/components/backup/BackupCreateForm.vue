@@ -11,6 +11,15 @@
 
     <details class="options">
       <summary>Options</summary>
+      <div class="form-field">
+        <label class="field-label">
+          <input v-model="localCreatePasswords" type="checkbox" data-testid="backup-passwords" /> Include passwords
+        </label>
+        <div class="field-help">
+          Off: the file holds no password, key or token. Texts with an @, such as e-mail addresses, are left out too. What
+          stands after a ? in an address, such as a token, stays in the file.
+        </div>
+      </div>
       <div class="grid-2">
         <div class="form-field">
           <label class="field-label">Name</label>
@@ -42,13 +51,12 @@
     </details>
     <div class="backup-notes" data-testid="backup-notes">
       <p v-if="otherDatabase">
-        The file holds all data of Shelly Manager except the stored export files, passwords included: the files made
-        earlier on this page are not in it. Keep it as you keep a password.
+        The file holds all data of Shelly Manager except the stored export files, {{ held }}: the files made earlier on
+        this page are not in it.{{ advice }}
       </p>
-      <p v-else-if="providerName">
-        The file holds all data of Shelly Manager, passwords included. Keep it as you keep a password.
-      </p>
-      <p v-else>The file holds passwords. Keep it as you keep a password.</p>
+      <p v-else-if="providerName">The file holds all data of Shelly Manager, {{ held }}.{{ advice }}</p>
+      <p v-else-if="localCreatePasswords">The file holds passwords.{{ advice }}</p>
+      <p v-else>The file is made without passwords.</p>
       <p>To put it back, press Restore in the list below. On another installation, upload it there first.</p>
       <template v-if="otherDatabase">
         <p>A backup of the database itself is made by whoever runs the database.</p>
@@ -73,6 +81,7 @@ interface Props {
   createDesc: string
   createCompression: string
   createOutputDir: string
+  createPasswords: boolean
   submitting: boolean
   error: string
   providerName?: string
@@ -89,6 +98,7 @@ const emit = defineEmits<{
   'update:createDesc': [value: string]
   'update:createCompression': [value: string]
   'update:createOutputDir': [value: string]
+  'update:createPasswords': [value: boolean]
   submit: []
 }>()
 
@@ -97,12 +107,16 @@ const localCreateName = ref(props.createName)
 const localCreateDesc = ref(props.createDesc)
 const localCreateCompression = ref(props.createCompression)
 const localCreateOutputDir = ref(props.createOutputDir)
+const localCreatePasswords = ref(props.createPasswords)
+const held = computed(() => (localCreatePasswords.value ? 'passwords included' : 'without passwords'))
+const advice = computed(() => (localCreatePasswords.value ? ' Keep it as you keep a password.' : ''))
 
 // Watch local changes and emit
 watch(localCreateName, (val) => emit('update:createName', val))
 watch(localCreateDesc, (val) => emit('update:createDesc', val))
 watch(localCreateCompression, (val) => emit('update:createCompression', val))
 watch(localCreateOutputDir, (val) => emit('update:createOutputDir', val))
+watch(localCreatePasswords, (val) => emit('update:createPasswords', val))
 
 </script>
 

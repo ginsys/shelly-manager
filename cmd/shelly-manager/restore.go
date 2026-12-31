@@ -15,6 +15,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
 var restoreCmd = &cobra.Command{
@@ -69,12 +70,29 @@ func runRestore(w io.Writer, configPath, backup string) error {
 	_, statErr := os.Stat(live)
 	staged, _ := restore.Pending(live)
 	name, kept := filepath.Base(backup), live+".pre-restore"
-	already, err := restore.Now(context.Background(), live, backup, name, quiet)
+	var need []string
+	already, err := restore.Now(context.Background(), live, backup, name, quiet,
+		func(ctx context.Context, unpacked string) (err error) {
+			need, err = sync.KeepPasswordsFromFile(ctx, live, unpacked)
+			return err
+		})
+	if errors.Is(err, sync.ErrSavedUnreadable) {
+		err = fmt.Errorf("the present database cannot be read, so its passwords cannot be kept. "+
+			"Move %s away to restore without them", live)
+	}
 	if err != nil {
 		return restoreFailure(live, err)
 	}
 
 	say := func(format string, args ...any) { _, _ = fmt.Fprintf(w, format+"\n", args...) }
+	defer func() {
+		if len(need) > 0 {
+			say("These need a password:")
+			for _, who := range need {
+				say("  %s", who)
+			}
+		}
+	}()
 	if already {
 		say("%s already holds this backup: it was not changed.", live)
 	} else {

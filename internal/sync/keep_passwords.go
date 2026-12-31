@@ -1,0 +1,334 @@
+package sync
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
+	"github.com/ginsys/shelly-manager/internal/redact"
+)
+
+// ErrSavedUnreadable refuses a backup without passwords over a database that cannot be read: going on
+// would lose the passwords in it without a word. Its reason names no path.
+var ErrSavedUnreadable error = &restore.CheckError{Reason: "The present database cannot be read, so its passwords " +
+	"cannot be kept. To restore without them, stop the server, move the database file away and run " +
+	"shelly-manager restore with this backup."}
+
+// row is one row as the database holds it: no hook and no serializer is between.
+type row = map[string]any
+
+// cell is the text of a column, "" where it holds none.
+func cell(r row, column string) string {
+	switch v := r[column].(type) {
+	case string:
+		return v
+	case []byte:
+		return string(v)
+	}
+	return ""
+}
+
+// rowsOf reads a table, which a database of an older version may not have.
+func rowsOf(db *gorm.DB, table string) ([]row, error) {
+	if db == nil {
+		return nil, nil
+	}
+	// The list of tables, because it says when the database cannot be read: HasTable answers "no" then.
+	tables, err := db.Migrator().GetTables()
+	if err != nil {
+		return nil, fmt.Errorf("read the tables: %w", err)
+	}
+	if !slices.Contains(tables, table) {
+		return nil, nil
+	}
+	var rows []row
+	if err := db.Table(table).Order("id").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("read %s: %w", table, err)
+	}
+	return rows, nil
+}
+
+// keeper fills the rows of one unpacked file from what is saved in live.
+type keeper struct {
+	live, file *gorm.DB
+	need       []string
+}
+
+// KeepPasswords gives a backup without passwords, unpacked in file, the passwords saved in live, and
+// names what stays without one. A password comes back to the device with the same MAC address, without
+// one with the same address, and to the template or channel of the same name, and only where what says
+// where it is sent reads as saved. live is nil where nothing is saved here. A file with passwords is
+// left as it is.
+func KeepPasswords(ctx context.Context, live, file *gorm.DB) ([]string, error) {
+	file = file.WithContext(ctx)
+	var mark int64
+	if err := file.Raw("PRAGMA application_id").Scan(&mark).Error; err != nil {
+		return nil, fmt.Errorf("read the mark of the backup: %w", err)
+	}
+	if mark != restore.NoPasswordsMark {
+		return nil, nil
+	}
+	if live != nil {
+		live = live.WithContext(ctx)
+	}
+	k := &keeper{live: live}
+	err := file.Transaction(func(tx *gorm.DB) error {
+		k.file = tx
+		if err := k.devices(); err != nil {
+			return err
+		}
+		if err := k.named("Template", "config_templates", "config", "variables"); err != nil {
+			return err
+		}
+		if err := k.named("Channel", "notification_channels", "config"); err != nil {
+			return err
+		}
+		// The file now is what a restore takes.
+		return tx.Exec("PRAGMA application_id = 0").Error
+	})
+	if err != nil {
+		return nil, fmt.Errorf("keep the saved passwords: %w", err)
+	}
+	return k.need, nil
+}
+
+// KeepPasswordsFromFile is KeepPasswords for a backup that a restore has unpacked, with what the SQLite
+// file at live holds. Where that file is not there, nothing is saved.
+func KeepPasswordsFromFile(ctx context.Context, live, unpacked string) ([]string, error) {
+	if without, err := restore.FileHoldsNoPasswords(unpacked); err != nil || !without {
+		return nil, err
+	}
+	open := func(path string) (*gorm.DB, func(), error) {
+		db, err := gorm.Open(sqlite.Open(path+"?_pragma=busy_timeout(5000)"), &gorm.Config{Logger: logger.Discard})
+		if err != nil {
+			return nil, nil, fmt.Errorf("open %s: %w", path, err)
+		}
+		pool, err := db.DB()
+		if err != nil {
+			return nil, nil, fmt.Errorf("open %s: %w", path, err)
+		}
+		return db, func() { _ = pool.Close() }, nil
+	}
+	var saved *gorm.DB
+	if _, found := os.Stat(live); found == nil {
+		db, done, err := open(live)
+		if err != nil {
+			return nil, ErrSavedUnreadable
+		}
+		defer done()
+		for _, table := range []string{"devices", "device_configs", "config_templates", "notification_channels"} {
+			if _, err := rowsOf(db, table); err != nil {
+				return nil, ErrSavedUnreadable
+			}
+		}
+		saved = db
+	} else if !errors.Is(found, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read the saved passwords: %w", found)
+	}
+	file, done, err := open(unpacked)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return KeepPasswords(ctx, saved, file)
+}
+
+// devices fills the passwords of each device and of its stored configuration.
+func (k *keeper) devices() error {
+	saved, err := rowsOf(k.live, "devices")
+	if err != nil {
+		return err
+	}
+	stored, err := rowsOf(k.live, "device_configs")
+	if err != nil {
+		return err
+	}
+	devices, err := rowsOf(k.file, "devices")
+	if err != nil {
+		return err
+	}
+	configs, err := rowsOf(k.file, "device_configs")
+	if err != nil {
+		return err
+	}
+	byDevice := func(rows []row, id any) row {
+		at := slices.IndexFunc(rows, func(r row) bool { return fmt.Sprint(r["device_id"]) == fmt.Sprint(id) })
+		if at < 0 {
+			return nil
+		}
+		return rows[at]
+	}
+	for _, device := range devices {
+		match := sameDevice(saved, device)
+		var matched row
+		if match != nil {
+			matched = byDevice(stored, match["id"])
+		}
+		places := map[string]bool{}
+		for _, column := range []string{"settings", "overrides", "desired_config"} {
+			if err := k.column("devices", column, device, match, places); err != nil {
+				return err
+			}
+		}
+		if typed := byDevice(configs, device["id"]); typed != nil {
+			if err := k.column("device_configs", "config", typed, matched, places); err != nil {
+				return err
+			}
+		}
+		mac, address := cell(device, "mac"), cell(device, "ip")
+		if mac == "" {
+			mac = address
+		}
+		k.name("Device "+knownAs(cell(device, "name"), mac), places)
+	}
+	return nil
+}
+
+// sameDevice is the saved row of the device of a file, or nil.
+func sameDevice(saved []row, device row) row {
+	column, want := "mac", cell(device, "mac")
+	if want == "" {
+		column, want = "ip", cell(device, "ip")
+	}
+	if want == "" {
+		return nil
+	}
+	// The text itself first: two rows can still hold two spellings of one MAC address.
+	for _, same := range []func(string) bool{
+		func(have string) bool { return have == want },
+		func(have string) bool {
+			return column == "mac" && configuration.StoredMAC(have) == configuration.StoredMAC(want)
+		},
+	} {
+		if at := slices.IndexFunc(saved, func(r row) bool { return same(cell(r, column)) }); at >= 0 {
+			return saved[at]
+		}
+	}
+	return nil
+}
+
+// named fills the rows of a table that are known by their name.
+func (k *keeper) named(kind, table string, columns ...string) error {
+	saved, err := rowsOf(k.live, table)
+	if err != nil {
+		return err
+	}
+	rows, err := rowsOf(k.file, table)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		// A name stands once in a table: its index is unique.
+		var match row
+		if at := slices.IndexFunc(saved, func(other row) bool { return cell(other, "name") == cell(r, "name") }); at >= 0 {
+			match = saved[at]
+		}
+		places := map[string]bool{}
+		for _, column := range columns {
+			if err := k.column(table, column, r, match, places); err != nil {
+				return err
+			}
+		}
+		k.name(kind+" "+cell(r, "name"), places)
+	}
+	return nil
+}
+
+// column fills one column of a row of the file from the saved row, which can be nil, and adds the
+// places that stay without to places.
+func (k *keeper) column(table, column string, r, saved row, places map[string]bool) error {
+	text := cell(r, column)
+	if !strings.Contains(text, seal.Lost) {
+		return nil
+	}
+	if have := cell(saved, column); have != "" {
+		filled, err := fill(column, text, have, seal.RulesFor(table, column))
+		if err != nil {
+			return fmt.Errorf("%s.%s: %w", table, column, err)
+		}
+		if filled != text {
+			if err := k.file.Table(table).Where("id = ?", r["id"]).UpdateColumn(column, filled).Error; err != nil {
+				return fmt.Errorf("write %s.%s: %w", table, column, err)
+			}
+			text = filled
+		}
+	}
+	if value, ok := redact.DecodeJSON([]byte(text)); ok {
+		markedPlaces("", column, value, places)
+	} else if strings.Contains(text, seal.Lost) {
+		places[column] = true
+	}
+	return nil
+}
+
+// fill is text, which leaves passwords out, with those of saved.
+func fill(column, text, saved string, rules seal.Rules) (string, error) {
+	masked := seal.Remove([]byte(saved), rules)
+	// A column that did not change comes back byte for byte.
+	if text == string(masked) {
+		return saved, nil
+	}
+	in, inOK := redact.DecodeJSON([]byte(text))
+	stored, storedOK := redact.DecodeJSON([]byte(saved))
+	hidden, hiddenOK := redact.DecodeJSON(masked)
+	if !inOK || !storedOK || !hiddenOK {
+		return text, nil
+	}
+	r := &resolver{marker: seal.Lost, keep: true}
+	value, _ := r.value(column, in, stored, hidden, true, "")
+	filled, err := json.Marshal(value)
+	return string(filled), err
+}
+
+// markedPlaces adds the places of value that hold the mark. A place inside the column is named by its
+// path, and the column itself by its name.
+func markedPlaces(at, column string, value any, places map[string]bool) {
+	here := func() {
+		switch {
+		case at == "":
+			places[column] = true
+		case column == "settings" && at == "auth_pass":
+			places["login password"] = true
+		default:
+			places[at] = true
+		}
+	}
+	switch v := value.(type) {
+	case string:
+		if strings.Contains(v, seal.Lost) {
+			here()
+		}
+	case map[string]any:
+		if mark, ok := v[seal.Lost]; ok && len(v) == 1 && mark == seal.Lost {
+			here()
+			return
+		}
+		for name, child := range v {
+			markedPlaces(join(at, name), column, child, places)
+		}
+	case []any:
+		for _, child := range v {
+			markedPlaces(at, column, child, places)
+		}
+	}
+}
+
+// name adds the line of one row, where a place of it stays without.
+func (k *keeper) name(who string, places map[string]bool) {
+	if len(places) > 0 {
+		k.need = append(k.need, who+": "+strings.Join(slices.Sorted(maps.Keys(places)), ", "))
+	}
+}

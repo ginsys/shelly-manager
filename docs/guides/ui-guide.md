@@ -693,8 +693,10 @@ The old addresses `/export/history`, `/export/<id>`, `/import/history`, `/import
 `/plugins` lead to it.
 
 **Make a backup** makes one SQLite file that holds all data, passwords included: download it and keep it as you
-keep a password. **Options** holds the name, the description, the compression and, with SQLite, the **Output
-Directory**. If the backup is not made, the page says why beside the button.
+keep a password. **Options** holds **Include passwords**, on at first, the name, the description, the compression
+and, with SQLite, the **Output Directory**. With **Include passwords** off, the file holds no password, key or token.
+Texts with an `@`, such as e-mail addresses, are left out too. What stands after a `?` in an address, such as a token,
+stays in the file. The list marks such a backup. If the backup is not made, the page says why beside the button.
 
 With PostgreSQL or MySQL the server copies the database into that SQLite file, with all data except the stored
 export files and their entries: the files made earlier on this page are not in it. **Restore** puts the data of
@@ -705,7 +707,11 @@ is stored and it is older than 30 days, or when 50 newer ones are there.
 
 With PostgreSQL or MySQL a backup's **Restore** button opens a window that says when the backup was added to the list, how many devices and templates it holds, and how its devices differ from those there now. **Put back** then replaces everything with what the file holds, at once, except the list of backups and exports with their files, and the setup of new devices: on a new installation, approve the agent there again. Putting it back contacts no device; timed searches and the scheduled check then follow what the file holds and the settings of the server. A backup of what was there is kept first, under the name "Before putting back …"; where the database refuses the file's data, nothing is changed and that copy is removed again. Where the server cannot tell whether the backup was put back, the page says so: look at the devices before you try again. The cleanup after a put back keeps the backup that was put back. A file that unpacks to more than 1 GiB cannot be put back. Stop any other server on the database and end a running setup of new devices first, and wait until no device of a setup is still being configured.
 
-With SQLite, a backup's **Restore** button opens a dialog. **Check backup** confirms that the stored file is still there and can be opened (its size and record count are shown, its contents are not read); **Stage restore** then runs the server's full checks and keeps a copy, and the live database is not touched. A restore is applied when the server next starts, so restart the server. In Kubernetes the base Deployment stops the old pod before it starts the new one; a Deployment on a rolling update must be scaled to 0 and back to 1, because a restore is never applied under a running server (see the export and import guide). The page shows a staged restore with a **Cancel restore** button, and after the restart the result of the last restore.
+With SQLite, a backup's **Restore** button opens a dialog. **Check backup** confirms that the stored file is still there and can be opened (its size and record count are shown; the contents of a file with passwords are not read); **Stage restore** then runs the server's full checks and keeps a copy, and the live database is not touched. A restore is applied when the server next starts, so restart the server. In Kubernetes the base Deployment stops the old pod before it starts the new one; a Deployment on a rolling update must be scaled to 0 and back to 1, because a restore is never applied under a running server (see the export and import guide). The page shows a staged restore with a **Cancel restore** button, and after the restart the result of the last restore.
+
+A restore of a backup without passwords keeps the ones saved here (see [the export and import
+guide](export-import-system.md#a-backup-without-passwords)). Before you say yes, and again after, the window lists under
+**These need a password:** what stays without one. Restore such a file only with this version or a newer one.
 
 ### Put a backup file back
 

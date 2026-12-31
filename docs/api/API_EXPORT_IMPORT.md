@@ -61,7 +61,9 @@ that copy and makes the backup from it. The database stays as it is.
 - Kept: the hashes by which the server knows its agents' tokens and the keys of the live connection,
   an agent's public key, and short-lived claims of the setup of new devices. None is a password.
 - A password typed into free text, or into the path or query of an address, stays.
-- This version restores no such file: the restore and its check refuse it and change nothing.
+- A restore keeps the passwords saved where it restores, and names in `need_password` what stays
+  without one, see [a backup without passwords](../guides/export-import-system.md#a-backup-without-passwords).
+  Restore such a file only with this version or a newer one.
 
 ### Stored exports
 
@@ -116,8 +118,8 @@ desired configuration.
   With SQLite it works on a file. It takes no path: the file is the one the export history records for that id, and it must
   be a regular file named like a backup inside the export directory. The answer says whether
   the file is present and can be opened, with its size and record count. It checks nothing
-  of the file's contents but whether it holds passwords (without them: `valid: false` and the reason),
-  and restores nothing. An empty file, or one the server cannot open,
+  of the contents of a file with passwords, and restores nothing. A file without passwords it opens as
+  a restore does: it answers `need_password`, or `valid: false` with the reason. An empty file, or one the server cannot open,
   answers `200` with `valid: false` and a general message in `errors` (never a path). An
   unknown id, or an id of another plugin, answers `404`; a failed export, or a file that is
   missing, outside the export directory or not a regular backup file, answers `422`; a body
@@ -129,7 +131,8 @@ desired configuration.
   `PRAGMA integrity_check` and looks for the `devices` table, then answers `202` "applies at the
   next start". It never replaces the live database while the server runs; the operator restarts
   the server (in Kubernetes, restart the pod). A dry run runs the same checks, stages nothing
-  and answers `200`. A backup that fails a check, that holds no passwords, or that needs more free space than the
+  and answers `200`. Both answers hold `need_password`, one line per device, template or channel
+  that stays without a password. A backup that fails a check, or that needs more free space than the
   database's directory has, answers `422` with the reason (never a path); a body with any other
   field answers `400`. Staging a second backup replaces the first.
   `GET /api/v1/import/restore` answers `{pending, last_result}`: the staged backup, and what
@@ -139,8 +142,8 @@ desired configuration.
   server runs. It first keeps a new backup of what is there, then replaces every table in one
   transaction, except the export history with its stored files, the setup of new devices with what
   its scans found, the keys that open the live connection, and the server's own records, and answers `200` with `backup_id`, `applies`
-  "now" and the new backup's name as `kept_as`. With `dry_run` it only opens the file. It refuses with a sentence in the error: a file that is damaged, from a newer version or without
-  passwords (`422`), another server on the database, a server that is not listed there itself, a running setup
+  "now", the new backup's name as `kept_as` and `need_password`. With `dry_run` it changes nothing and answers
+  `need_password`. It refuses with a sentence in the error: a file that is damaged or from a newer version (`422`), another server on the database, a server that is not listed there itself, a running setup
   of new devices or one whose devices are still being configured, work that does not end within 10
   seconds, a second restore (`409`), a copy that
   cannot be made (`500`), or a row the database does not take (`422`, and the new backup is removed

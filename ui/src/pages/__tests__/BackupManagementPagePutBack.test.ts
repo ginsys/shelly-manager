@@ -101,6 +101,41 @@ describe('putting a backup back at once', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    ['PostgreSQL', 'Put back'],
+    ['SQLite', 'Stage restore'],
+  ])('names what needs a password before the yes and after it, on %s', async (database, button) => {
+    const before = ['Device kitchen (AA0000000001): login password', 'Template base: mqtt.pass']
+    const after = ['Device kitchen (AA0000000001): login password']
+    const live = database !== 'SQLite'
+    vi.mocked(api.get as any).mockImplementation((path: string) => {
+      if (path === '/version') return ok({ database_provider_name: database })
+      if (path === '/export/backups') return ok({ backups: [backup] })
+      if (path === '/import/restore') return ok({ applies: live ? 'now' : 'next_start', pending: null, last_result: null })
+      return ok({})
+    })
+    vi.mocked(api.post as any).mockImplementation((path: string) =>
+      path === '/import/restore-preview'
+        ? ok({ backup_id: 'b1', name: 'Monday', valid: true, created_at: backup.created_at, content: live ? content : undefined, need_password: before })
+        : ok({ backup_id: 'b1', applies: live ? 'now' : 'next_start', kept_as: 'Before putting back Monday', need_password: after }),
+    )
+    const wrapper = await openWindow()
+    if (!live) {
+      await wrapper.get('.restore-modal .primary-button').trigger('click')
+      await flushPromises()
+    }
+    const named = () => wrapper.findAll('[data-testid="need-passwords"] li').map((line) => line.text())
+
+    expect(words(wrapper)).toContain('These need a password:')
+    expect(named()).toEqual(before)
+    expect(wrapper.get('.stage-button').text()).toBe(button)
+    await press(wrapper)
+
+    // The answer of the restore itself is what counts: it was read at that moment.
+    expect(named()).toEqual(after)
+    wrapper.unmount()
+  })
+
   const report = {
     new_devices: ['Kitchen plug (AABBCC000001)'], new_templates: [], different: [], same_devices: 0,
     same_templates: 0, followers: [], send_again: [], need_password: [], unreadable_templates: [],

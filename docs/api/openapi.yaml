@@ -4553,7 +4553,7 @@ paths:
       summary: Create backup
       description: |
         Makes one SQLite file that holds all data, passwords included unless `include_passwords` is
-        false; this version does not restore a file without passwords. With PostgreSQL or MySQL the
+        false. With PostgreSQL or MySQL the
         server copies the database into that file, keeps it in the database and ignores `output_path`;
         that copy holds all data except the stored export files. The server removes it when a newer
         export is stored and it is older than 30 days, or when 50 newer ones are there. The request
@@ -4832,8 +4832,9 @@ paths:
         Checks the stored backup that the export history records for `backup_id`. It restores
         nothing, and the request takes no path. With SQLite the file must be a regular file named
         like a backup inside the export directory; the check confirms that it is present and can be
-        opened, and does not read its contents. With PostgreSQL or MySQL the server opens the
-        backup and answers `content`.
+        opened, and does not read the contents of a file with passwords. A file without passwords is
+        opened as a restore opens it. With PostgreSQL or MySQL the server opens the backup and
+        answers `content`.
       operationId: previewRestore
       security:
         - BearerAuth: []
@@ -4884,6 +4885,12 @@ paths:
                             type: array
                             items:
                               type: string
+                          need_password:
+                            type: array
+                            description: >-
+                              For a file without passwords, what stays without one after a restore
+                            items:
+                              type: string
                           content:
                             type: object
                             description: PostgreSQL and MySQL only
@@ -4920,6 +4927,9 @@ paths:
         new devices with what its scans found, the websocket keys and the server records. While the
         tables are replaced, other requests answer 503, but for the health checks, the version, GET
         and POST on this path and the metrics WebSocket. With `dry_run` true nothing is changed.
+        A backup without passwords gets the ones saved here: for the device with the same MAC
+        address, and the template or channel of the same name, where what says where a password is
+        sent reads as saved. Every successful answer names the rest in `need_password`.
       operationId: stageRestore
       security:
         - BearerAuth: []
@@ -4940,10 +4950,12 @@ paths:
       responses:
         '200':
           description: >
-            Dry run result; or, with PostgreSQL or MySQL, the backup is in place (`backup_id`,
-            `applies` "now", `kept_as`)
+            Dry run result (`backup_id`, `dry_run`, `valid`, `need_password`); or, with PostgreSQL or
+            MySQL, the backup is in place (`backup_id`, `applies` "now", `kept_as`, `need_password`)
         '202':
-          description: SQLite; the backup is staged and applies at the next start
+          description: >
+            SQLite; the backup is staged and applies at the next start (`backup_id`, `applies`,
+            `need_password`)
         '400':
           description: Missing backup id, invalid JSON or an unknown field
         '404':

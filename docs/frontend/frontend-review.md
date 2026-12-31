@@ -296,13 +296,15 @@ page imports still counts. The Playwright spec is what proves the links are rend
   held in the page's memory only, and the client removes it from the error of a failed request.
 - **Backups** (ginsys/shelly-manager#1211): one page, behind one link in the top bar. The browser makes no export
   and has no import of an export file; the devices file above is not one. A stored backup can be checked from that page (`POST /import/restore-preview`,
-  the file's presence and size only), then staged (`POST /import/restore`); the server applies a
+  the file's presence and size only, for a file with passwords), then staged (`POST /import/restore`); the server applies a
   staged restore at its next start. The page shows the staged restore with Cancel (`DELETE`) and the
   last result (`GET /import/restore`). With PostgreSQL or MySQL the status says `applies: now`: the
   window checks the file as it opens, shows what it holds, and **Put back** replaces the data at once
   (ginsys/shelly-manager#1114). **Upload a backup file** beside **Make a backup** sends a file from the person's
   computer (`POST /import/backup-file`), which adds an entry and restores nothing; where a read of
-  the status finds a put back running, the page says so and reads it again until it is done. Export
+  the status finds a put back running, the page says so and reads it again until it is done. **Include passwords**
+  under **Options** (ginsys/shelly-manager#1219) sends `include_passwords`; the restore window lists `need_password`
+  from the check, and after the restore from its own answer. Export
   to the device was retired in favour of apply (ginsys/shelly-manager#604).
 - **The devices page reads the whole list** in one request (`listDevices({ all: true })`) and applies
   filter, search, sort and pages in the browser, in that order (`stores/devices.ts`). Its **Saved settings**

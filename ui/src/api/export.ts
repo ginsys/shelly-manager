@@ -13,6 +13,7 @@ export interface BackupRequest {
   include_settings?: boolean
   include_schedules?: boolean
   include_metrics?: boolean
+  include_passwords?: boolean // on when left out
 }
 
 export interface BackupItem {
@@ -184,6 +185,8 @@ export interface RestorePreview {
   warnings?: string[]
   // What the file holds against what is there now; only where it is put back at once.
   content?: { devices: number; templates: number; devices_only_here: number; devices_only_in_file: number }
+  // For a file without passwords: what is not saved here either, one line each.
+  need_password?: string[]
 }
 
 export async function previewRestore(backupId: string): Promise<RestorePreview> {
@@ -211,9 +214,11 @@ async function restoreFailure(e: any, fallback: string): Promise<Error & { statu
   return Object.assign(new Error((await errorEnvelopeMessage(e?.response?.data)) || e?.message || fallback), { status })
 }
 
-export async function stageRestore(backupId: string): Promise<void> {
+// Answers with what will need a password after the restore.
+export async function stageRestore(backupId: string): Promise<string[]> {
   try {
-    await api.post('/import/restore', { backup_id: backupId })
+    const res = await api.post<APIResponse<{ need_password?: string[] }>>('/import/restore', { backup_id: backupId })
+    return res.data?.data?.need_password ?? []
   } catch (e: any) {
     const err = await restoreFailure(e, 'Failed to stage the restore')
     // `answered` is true only for a refusal that staged nothing (4xx, or the 501 of a database that
@@ -225,16 +230,16 @@ export async function stageRestore(backupId: string): Promise<void> {
 }
 
 // The answer comes when the backup is in place, and names the copy of what was there before.
-export async function putBack(backupId: string): Promise<string> {
+export async function putBack(backupId: string): Promise<{ keptAs: string; needPassword: string[] }> {
   try {
-    const res = await api.post<APIResponse<{ applies: string; kept_as: string }>>(
+    const res = await api.post<APIResponse<{ applies: string; kept_as: string; need_password?: string[] }>>(
       '/import/restore',
       { backup_id: backupId },
       { timeout: BACKUP_TIMEOUT },
     )
     // Any other answer, a staged one or a proxy's page, does not say that the backup is in place.
     if (res.data.data?.applies !== 'now') throw new Error('not put back')
-    return res.data.data.kept_as ?? ''
+    return { keptAs: res.data.data.kept_as ?? '', needPassword: res.data.data.need_password ?? [] }
   } catch (e: any) {
     // A 502 or 504 is a proxy's answer, and the server may still be at work.
     if (!e?.response || [408, 502, 504].includes(e.response.status)) throw new Error('No answer yet. Reload the page to see the result.')

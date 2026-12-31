@@ -79,7 +79,7 @@ func resolveRecord[T any](incoming, view, masked *T) (resolved *T, different, lo
 			return nil, nil, nil, nil, err
 		}
 	}
-	r := &resolver{}
+	r := &resolver{marker: RedactedValue}
 	value, _ := r.value("", object, stored, hidden, view != nil, "")
 	result, ok := value.(map[string]any)
 	if !ok || holdsText(result, RedactedValue) {
@@ -120,21 +120,27 @@ func union(a, b map[string]any) map[string]bool {
 	return names
 }
 
-type resolver struct{ need []string }
+// resolver fills the places that hold marker. keep: a place nothing is saved for stays as the file
+// has it, and is otherwise left out.
+type resolver struct {
+	marker string
+	keep   bool
+	need   []string
+}
 
 // value resolves one value of the file against the saved one and its masked form. A false result
 // means that nothing is saved for it and the place is left out. why is set where an owner around the
 // value changed: no marker under that owner is filled.
 func (r *resolver) value(at string, in, stored, masked any, saved bool, why string) (any, bool) {
-	if !holdsText(in, RedactedValue) {
+	if !holdsText(in, r.marker) {
 		return in, true
 	}
 	// A part with owners of its own answers for itself; everything else belongs to those around it.
-	if !bareMarker(in) {
+	if !r.bareMarker(in) {
 		why = ""
 	}
 	// What the export writes for the saved value stands for that value, and nothing else does.
-	if why == "" && saved && !holdsText(stored, RedactedValue) && sameJSON(in, masked) {
+	if why == "" && saved && !holdsText(stored, r.marker) && sameJSON(in, masked) {
 		return stored, true
 	}
 	switch v := in.(type) {
@@ -146,7 +152,7 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool, why stri
 			current = nil
 		}
 		changed := func(owner string) string { return ": the " + owner + " changed, so type its password" }
-		if owner := changedOwner(v, hidden, current, boundFields); current != nil && owner != "" {
+		if owner := r.changedOwner(v, hidden, current, boundFields); current != nil && owner != "" {
 			why = changed(owner)
 		}
 		out := map[string]any{}
@@ -157,7 +163,7 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool, why stri
 			// not where it has a server of its own.
 			childWhy := why
 			if current != nil && strings.EqualFold(name, "default_value") &&
-				changedOwner(v, hidden, current, []string{"name"}) != "" {
+				r.changedOwner(v, hidden, current, []string{"name"}) != "" {
 				child, has, childWhy = nil, false, cmp.Or(why, changed("name"))
 			}
 			if result, ok := r.value(join(at, name), v[name], child, hidden[name], has, childWhy); ok {
@@ -169,24 +175,32 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool, why stri
 		return r.list(at, v, stored, masked, why)
 	}
 	r.need = append(r.need, at+why)
+	return r.unfilled(in)
+}
+
+// unfilled is what a place is that nothing saved fills.
+func (r *resolver) unfilled(in any) (any, bool) {
+	if r.keep {
+		return in, true
+	}
 	return nil, false
 }
 
 // bareMarker reports whether the marker stands in value outside any object that has an owner field.
 // A field that holds null names no owner.
-func bareMarker(value any) bool {
+func (r *resolver) bareMarker(value any) bool {
 	switch v := value.(type) {
 	case string:
-		return strings.Contains(v, RedactedValue)
+		return strings.Contains(v, r.marker)
 	case []any:
-		return slices.ContainsFunc(v, bareMarker)
+		return slices.ContainsFunc(v, r.bareMarker)
 	case map[string]any:
 		for name, child := range v {
 			if child != nil && ownerField(name) != "" {
 				return false
 			}
 		}
-		return slices.ContainsFunc(slices.Collect(maps.Values(v)), bareMarker)
+		return slices.ContainsFunc(slices.Collect(maps.Values(v)), r.bareMarker)
 	}
 	return false
 }
@@ -209,10 +223,10 @@ var boundFields = append(configuration.SecretBindingFields(), ownerFields...)
 
 // changedOwner names the field of bound in object that does not read as it was saved. A saved field
 // that holds the marker itself never does.
-func changedOwner(object, masked, saved map[string]any, bound []string) string {
+func (r *resolver) changedOwner(object, masked, saved map[string]any, bound []string) string {
 	for _, name := range slices.Sorted(maps.Keys(union(object, masked))) {
 		at := slices.IndexFunc(bound, func(field string) bool { return strings.EqualFold(field, name) })
-		if at >= 0 && (!sameJSON(object[name], masked[name]) || holdsText(saved[name], RedactedValue)) {
+		if at >= 0 && (!sameJSON(object[name], masked[name]) || holdsText(saved[name], r.marker)) {
 			return bound[at]
 		}
 	}
@@ -231,20 +245,20 @@ func (r *resolver) list(at string, in []any, stored, masked any, why string) (an
 	out := make([]any, 0, len(in))
 	for n, entry := range in {
 		place := fmt.Sprintf("%s[%d]", at, n)
-		if !holdsText(entry, RedactedValue) {
+		if !holdsText(entry, r.marker) {
 			out = append(out, entry)
 			continue
 		}
 		// Under a changed owner a whole saved entry comes back only where it has its own.
-		whole := why == "" || !bareMarker(entry)
-		if match, ok := onlyMatch(entry, current, hidden); ok && whole {
+		whole := why == "" || !r.bareMarker(entry)
+		if match, ok := r.onlyMatch(entry, current, hidden); ok && whole {
 			out = append(out, match)
 			continue
 		}
 		// Actions have nothing to be told apart by but their place, so the saved one comes back only
 		// where the file has as many actions and the action at that place reads the same.
 		if whole && strings.EqualFold(at, "settings.actions") && len(in) == len(current) && len(hidden) == len(current) &&
-			sameJSON(entry, hidden[n]) && !holdsText(current[n], RedactedValue) {
+			sameJSON(entry, hidden[n]) && !holdsText(current[n], r.marker) {
 			out = append(out, current[n])
 			continue
 		}
@@ -261,17 +275,17 @@ func (r *resolver) list(at string, in []any, stored, masked any, why string) (an
 		// A list of texts with one that cannot be filled is left out whole: a shorter list of
 		// action addresses, or an empty one, would clear addresses on the device.
 		r.need = append(r.need, at+why)
-		return nil, false
+		return r.unfilled(in)
 	}
 	return out, true
 }
 
 // onlyMatch is the one saved entry that reads like entry in a file without passwords.
-func onlyMatch(entry any, stored, masked []any) (any, bool) {
+func (r *resolver) onlyMatch(entry any, stored, masked []any) (any, bool) {
 	var found any
 	count := 0
 	for n := range masked {
-		if n < len(stored) && sameJSON(entry, masked[n]) && !holdsText(stored[n], RedactedValue) &&
+		if n < len(stored) && sameJSON(entry, masked[n]) && !holdsText(stored[n], r.marker) &&
 			(count == 0 || !sameJSON(found, stored[n])) {
 			found = stored[n]
 			count++
