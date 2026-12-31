@@ -124,6 +124,20 @@ func TestLostLogin_TheWayOutByTheLoginRoute(t *testing.T) {
 	}
 }
 
+// A lost login of the base template refuses a check of the devices with the sentence.
+func TestLostBaseLogin_ACheckIsRefused(t *testing.T) {
+	handler, cleanup := setupTestHandler(t)
+	defer cleanup()
+	id := newKeepTemplate(t, handler, `{"auth":{"enable":true,"user":"admin","pass":"enc:lost"}}`)
+	require.NoError(t, handler.DB.GetDB().Create(&configuration.BaseTemplateMark{ID: 1, TemplateID: id}).Error)
+
+	w := httptest.NewRecorder()
+	handler.CheckDevicesHandler(w, httptest.NewRequest("POST", "/api/v1/devices/check", http.NoBody))
+
+	assert.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "base template login password: This password was lost with the old key. Type it again.")
+}
+
 func TestLostSettingIsNotApplied(t *testing.T) {
 	handler, cleanup := setupTestHandler(t)
 	defer cleanup()
