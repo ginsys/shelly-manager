@@ -237,7 +237,7 @@ func (h *Handler) saveNewReservation(
 			if err != nil {
 				h.reservationUnread(err)
 			}
-			return "", noReservation("the claim on the row could not be confirmed")
+			return "", noReservation("the database could not be read")
 		}
 		tried = state.Proposal.IP
 		wanted := dhcprouter.Values{IP: tried, Hostname: state.Proposal.Hostname, Description: state.Proposal.Description}
