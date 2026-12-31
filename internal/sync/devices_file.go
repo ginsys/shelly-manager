@@ -325,34 +325,47 @@ func withoutPasswords(name string, value any, anyAddress bool) any {
 	return value
 }
 
-// urlStart is the start of a URL, with or without the name of its scheme: at the start of a text,
-// after a space or after a sign that opens a value. A "://" after ":" is part of a password.
-var urlStart = regexp.MustCompile(`(^|[\s"'(,;<=\[{])([A-Za-z][A-Za-z0-9+.-]*:)?//`)
+// ipv6Host is an IPv6 address in brackets, with or without a zone.
+const ipv6Host = `\[[0-9A-Fa-f:.]+(?:%[A-Za-z0-9._~-]+)?\]`
 
-// sureHost cannot be the start of a login with a password: a name without a port, or a name with a
-// dot or an IPv6 address, with or without one.
-var sureHost = regexp.MustCompile(`^([^:@\s\[\]]*|([^:@\s\[\]]*\.[^:@\s\[\]]*|\[[^\]\s]*\])(:[0-9]*)?)$`)
+// knownAddress is the only text with a login of which parts are kept: [scheme:]//login@host[:port]
+// with or without a path, or login@host[:port].
+var knownAddress = regexp.MustCompile(`^((?:[A-Za-z][A-Za-z0-9+.-]*:)?//)?([^\s/?#@()\[\]{}]*)` +
+	`@((?:[A-Za-z0-9_.-]+|` + ipv6Host + `)(?::[0-9]*)?)(/[^\s@]*)?$`)
 
-// withoutAddressLogin masks the login in front of an address: under the name server and in a URL
-// any login, because a single name can be a token. With anyAddress a login with a ":" counts without
-// a scheme too. Where a text cannot be told from a login, it is masked.
+// plainHostURL is a URL with no login: its host is a name without a port, or a name with a dot or an
+// IPv6 address with or without one. An "@" after it stands in the path or the query.
+var plainHostURL = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:)?//(?:[A-Za-z0-9_.-]*|` +
+	`(?:[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]*|` + ipv6Host + `)(?::[0-9]*)?)[/?#]\S*$`)
+
+// withoutAddressLogin leaves the login in front of an address out of a text. Every text with an "@"
+// that is not a known address is left out whole. Outside "server" a text without "//" stays, unless
+// it can be a variable's address (anyAddress) with a ":" in front of the "@".
 func withoutAddressLogin(name, text string, anyAddress bool) string {
-	scheme := ""
-	if found := urlStart.FindStringIndex(text); found != nil {
-		scheme = text[:found[1]]
-	}
-	rest := text[len(scheme):]
-	server := strings.EqualFold(name, "server")
-	// An "@" after a host and a "/", "?" or "#" belongs to the path or the query, which can hold
-	// another address.
-	if i := strings.IndexAny(rest, "/?#"); i >= 0 && scheme != "" && !server && sureHost.MatchString(rest[:i]) {
-		return scheme + rest[:i] + withoutAddressLogin(name, rest[i:], anyAddress)
-	}
-	at := strings.LastIndex(rest, "@")
-	if at <= 0 || (!server && scheme == "" && (!anyAddress || !strings.Contains(rest[:at], ":"))) {
+	at := strings.LastIndex(text, "@")
+	if at < 0 {
 		return text
 	}
-	return scheme + RedactedValue + rest[at:]
+	if !strings.EqualFold(name, "server") {
+		switch urls := strings.Count(text, "//"); {
+		case urls == 0 && (!anyAddress || !strings.Contains(text[:at], ":")):
+			return text
+		case urls == 1 && plainHostURL.MatchString(text):
+			return text
+		}
+	}
+	parts := knownAddress.FindStringSubmatch(text)
+	if parts == nil {
+		return RedactedValue
+	}
+	scheme, login, host, path := parts[1], parts[2], parts[3], parts[4]
+	switch {
+	case (scheme == "" && path != "") || strings.Contains(path, "//"):
+		return RedactedValue
+	case login == "":
+		return text
+	}
+	return scheme + RedactedValue + "@" + host + path
 }
 
 // Encode writes the file as "json" or "yaml".
