@@ -302,6 +302,15 @@ func reservedAlready(address string) string {
 		"address, use Put into effect on its page."
 }
 
+// saysDHCPDown is whether the sentence for this end of a reservation begins with dhcpDown.
+func saysDHCPDown(state string) bool {
+	switch state {
+	case database.ReserveStopped, database.ReserveUnknownStopped, database.ReserveExistingStopped:
+		return true
+	}
+	return false
+}
+
 // reservationText is what the page says of the address of a row, "" where nothing was reserved.
 func reservationText(d database.ProvisioningSessionDevice, now time.Time) string {
 	const unknown = "Not known whether an address was reserved: look on the page of the device."

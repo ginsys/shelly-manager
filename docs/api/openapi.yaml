@@ -274,6 +274,11 @@ components:
                 description: >-
                   What became of the address that the session reserves for the device, as a sentence to show.
                   Absent where nothing was reserved.
+              dhcpDown:
+                type: boolean
+                description: >-
+                  The DHCP service of the router did not run after the work on this reservation, so it can be down for
+                  the whole network. Show such a row as a warning. Absent otherwise.
     SessionAnswer:
       description: The running session, or the last one, or null when there never was one.
       allOf:

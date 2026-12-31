@@ -40,6 +40,9 @@ type sessionDeviceView struct {
 	TypedRemoved bool `json:"typedRemoved,omitempty"`
 	// Reservation says what became of the address that the session reserves for a new device.
 	Reservation string `json:"reservation,omitempty"`
+	// DHCPDown says that the DHCP service of the router did not run after the work: a page shows such a row
+	// as a warning, without reading the sentence.
+	DHCPDown bool `json:"dhcpDown,omitempty"`
 }
 
 type sessionView struct {
@@ -337,6 +340,7 @@ func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request,
 		view := sessionDeviceView{
 			ID: d.ID, Network: d.Network, Model: d.Model, MAC: d.MAC, State: d.State, Reason: d.Reason,
 			DeviceID: d.DeviceID, TypedRemoved: d.ChoiceRemoved(), Reservation: reservationText(d, reserveNow),
+			DHCPDown: saysDHCPDown(d.Reserve),
 		}
 		if d.State == database.SessionAllowed {
 			view.State = database.SessionWaiting
