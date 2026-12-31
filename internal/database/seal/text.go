@@ -157,11 +157,13 @@ func holdsLogin(s string) bool {
 		return false
 	}
 	// In "host:8443/users/a@example.com" the @ is in the path: what is before it is a host and a port.
+	// A text that goes on after the address, with a space or a second address, is not read that way.
 	end := strings.IndexAny(s, "/?#")
-	return end < 0 || !hostAndPort.MatchString(s[:end])
+	return end < 0 || !hostAndPort.MatchString(s[:end]) || strings.ContainsAny(s, " \t\r\n,;") || strings.Contains(s, "://")
 }
 
-var hostAndPort = regexp.MustCompile(`^[^:@]+:[0-9]+$`)
+// hostAndPort is a host with a port, or an IPv6 host with or without one.
+var hostAndPort = regexp.MustCompile(`^([^:@]+:[0-9]+|\[[^\]@]*\](:[0-9]+)?)$`)
 
 // pathsOf says of the object of a difference whether a path of it names a secret, or the broker
 // address. A name given twice counts each time.

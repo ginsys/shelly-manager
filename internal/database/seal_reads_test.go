@@ -115,7 +115,7 @@ func readsAround(name string, file *ast.File, columns map[string]string) []strin
 					if literal, ok := n.Args[0].(*ast.BasicLit); ok {
 						// gorm takes the name of the field and "devices.desired_config" too.
 						written, _ := strconv.Unquote(literal.Value)
-						if column := columns[written[strings.LastIndex(written, ".")+1:]]; column != "" {
+						if column := columns[strings.Trim(written[strings.LastIndex(written, ".")+1:], "`\"")]; column != "" {
 							add(owner, " plucks "+column)
 						}
 					}
@@ -208,6 +208,7 @@ func read(db DB) {
 	db.Model(&view{}).Pluck("overrides", &stored)
 	db.Model(&view{}).Pluck("DesiredConfig", &stored)
 	db.Model(&view{}).Pluck("devices.settings", &stored)
+	db.Model(&view{}).Pluck("devices.\"new_desired\"", &stored)
 	db.Model(&view{}).Pluck("name", &stored)
 	db.Model(&view{}).Pluck("Chosen", &stored)
 	db.Assign(view{}).FirstOrCreate(&view{})
@@ -220,6 +221,7 @@ func read(db DB) {
 	assert.ElementsMatch(t, []string{
 		"made.go: view.DesiredConfig", "made.go: view.Held", "made.go: view.Config", "made.go: read plucks overrides",
 		"made.go: read plucks desired_config", "made.go: read plucks settings", "made.go: read plucks choice",
+		"made.go: read plucks new_desired",
 		"made.go: view.Choice", "made.go: view.Changes",
 		"made.go: read calls FirstOrCreate", "made.go: read.NewDesired",
 	}, found)

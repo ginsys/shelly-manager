@@ -29,10 +29,11 @@ type carried struct {
 	reads bool   // opens and encrypts nothing
 }
 
-// writtenTable is the table a statement writes: gorm puts an alias in Statement.Table.
+// writtenTable is the table a statement writes. gorm puts an alias in Statement.Table, and not the
+// table of a quoted name: the expression it writes into the statement starts with the table.
 func writtenTable(stmt *gorm.Statement) string {
 	if stmt.TableExpr != nil {
-		if words := strings.Fields(stmt.TableExpr.SQL); len(words) > 1 {
+		if words := strings.Fields(stmt.TableExpr.SQL); len(words) > 0 {
 			return strings.Trim(words[0][strings.LastIndex(words[0], ".")+1:], "`\"")
 		}
 	}
@@ -48,7 +49,8 @@ func carriedBy(ctx context.Context) (carried, bool) {
 // are opened. A database that Use was not called for stores and reads as it did without this package.
 //
 // It does not reach a write of a single column or of a map, a value gorm builds before the create
-// callbacks run (as FirstOrCreate does from Assign), or a column read into a map or a single value.
+// callbacks run (as FirstOrCreate does from Assign), or a column read into a map or a single value. A
+// context taken from a row read of db (Scan, Rows) still opens, in whatever database it is given to.
 func Use(db *gorm.DB, key *Key) error {
 	if key == nil || key.aead == nil {
 		return errors.New("no encryption key")
