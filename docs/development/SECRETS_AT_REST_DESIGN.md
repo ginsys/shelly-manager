@@ -1,7 +1,7 @@
 # Passwords, keys and tokens encrypted in the database
 
-Status: design for ginsys/shelly-manager#1220. Build step 1 is built, and of step 2 the package `database/seal`
-with its serializers; no database is encrypted, because nothing gives one a key. That issue carries the rest.
+Status: design for ginsys/shelly-manager#1220. Build steps 1 and 2 are built; no database is encrypted, because
+nothing gives one a key. That issue carries the rest.
 
 The database encrypts the values that the API already hides, and a few more places where a password can sit, one
 value at a time, with one key that is not in the database. Records, settings and templates stay readable without
@@ -195,7 +195,7 @@ of step 2 applies at once.
 | # | Step | Tests that fail first |
 |---|---|---|
 | 1 | Done. Apply, recompute and rollback compare a device's text after a locked read, not in the SQL condition. | Two writers on SQLite: one gets "changed" or is repeated, none is lost; on MySQL a text that differs only in letter case is a change. |
-| 2 | `database/seal`: format, rules, serializer on the listed columns, the column handling of the database copy (`database/copy.go`). Done: templates refuse `SHELLY_` names. | A template that reads a `SHELLY_` name is refused and stores nothing; reading gives back byte for byte; the column test. |
+| 2 | `database/seal`: format, rules, serializer on the listed columns; the database copy (`database/copy.go`) keeps the stored text; templates refuse `SHELLY_` names. | A template that reads a `SHELLY_` name is refused and stores nothing; reading gives back byte for byte; the column test. |
 | 3 | Key reading, key row, start check, the pass with replace, lost and the lost mark, exclusion of other servers, the refusal to send. | A wrong key changes no byte; an interrupted pass changes none; after a kill that follows the commit the cleanup still happens; a lost password is never sent; a server with the old key that waits to join the list while the pass works reads the new key row and stops. |
 | 4 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
 | 5 | Dashboard card and the refusal texts. | The list shrinks when a password is saved. |
