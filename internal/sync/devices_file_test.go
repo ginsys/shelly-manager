@@ -337,6 +337,11 @@ func TestDevicesFile_AddressForms(t *testing.T) {
 		both("http://u:12/Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
 		both("http://u:Xk9@192.0.2.9/a@example.com", "http://[REDACTED]@example.com"),
 		both("http://u:p@Xk9/Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
+		// A second address in the same text.
+		both("http://broker.example/x http://u:Xk9@192.0.2.9", "http://broker.example/x http://[REDACTED]@192.0.2.9"),
+		both("http://proxy.example/?next=http://u:Xk9@192.0.2.9", "http://proxy.example/?next=http://[REDACTED]@192.0.2.9"),
+		both("http://u:Xk9@broker.example/x http://v:Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
+		both("http://broker.example http://u:Xk9@192.0.2.9", "http://[REDACTED]@192.0.2.9"),
 		// Text in front of the address.
 		both(" http://u:Xk9@192.0.2.9", " http://[REDACTED]@192.0.2.9"),
 		both("\nhttp://u:Xk9@192.0.2.9", "\nhttp://[REDACTED]@192.0.2.9"),
