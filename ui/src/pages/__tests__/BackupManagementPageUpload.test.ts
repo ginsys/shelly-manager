@@ -109,14 +109,14 @@ describe('uploading a backup file', () => {
     wrapper.unmount()
   })
 
-  // The history keeps the newest 50, so an upload can push an older export out.
-  it('reads the content exports again', async () => {
+  // The server keeps the newest 50, so an upload can push an older backup out.
+  it('reads the list of backups again', async () => {
     const wrapper = await open()
-    const before = reads('/export/history')
+    const before = reads('/export/backups')
 
     await choose(wrapper)
 
-    expect(reads('/export/history')).toBe(before + 2)
+    expect(reads('/export/backups')).toBe(before + 1)
     wrapper.unmount()
   })
 

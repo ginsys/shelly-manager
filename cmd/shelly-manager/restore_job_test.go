@@ -100,10 +100,10 @@ func TestKubernetesRestoreJob(t *testing.T) {
 	require.NotEmpty(t, made.Data.ExportID, "%s", text)
 	var record struct {
 		Data struct {
-			FilePath string `json:"file_path"`
+			FilePath string `json:"output_path"`
 		}
 	}
-	text, _ = call("GET", "/api/v1/export/history/"+made.Data.ExportID, "")
+	text, _ = call("GET", "/api/v1/export/backup/"+made.Data.ExportID, "")
 	require.NoError(t, json.Unmarshal(text, &record))
 	name := filepath.Base(record.Data.FilePath)
 	require.Equal(t, filepath.Join(data, "exports", "data", "backups", name), record.Data.FilePath)

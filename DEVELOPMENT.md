@@ -162,7 +162,7 @@ curl http://localhost:8080/api/v1/version
 curl -H "Authorization: Bearer $ADMIN_KEY" \
   http://localhost:8080/api/v1/devices
 curl -H "Authorization: Bearer $ADMIN_KEY" \
-  http://localhost:8080/api/v1/export/plugins
+  http://localhost:8080/api/v1/export/backups
 ```
 
 ---

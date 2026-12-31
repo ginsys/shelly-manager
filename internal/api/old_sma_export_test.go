@@ -25,17 +25,17 @@ func (s oldExportServer) smaFile(t *testing.T) string {
 	return path
 }
 
-func TestOldSMAExportIsListedDownloadedAndDeleted(t *testing.T) {
+func TestOldSMAExportIsNotListedButDownloadedAndDeleted(t *testing.T) {
 	s := newOldExportServer(t)
 	file := s.smaFile(t)
 	id := s.recordOf(t, "sma", file, nil)
 	require.NoError(t, s.db.GetDB().Create(&database.ExportContent{ExportID: id, Filename: "stored.sma", Content: []byte("the stored copy")}).Error)
 
-	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/history?plugin=sma", nil)
+	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/backups", nil)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	assert.Contains(t, rr.Body.String(), id)
+	assert.NotContains(t, rr.Body.String(), id)
 
-	rr = callAPI(t, s.router, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
+	rr = callAPI(t, s.router, http.MethodGet, "/api/v1/export/backup/"+id+"/download", nil)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Equal(t, "the stored copy", rr.Body.String())
 	assert.Equal(t, `attachment; filename="stored.sma"`, rr.Header().Get("Content-Disposition"))
@@ -43,8 +43,9 @@ func TestOldSMAExportIsListedDownloadedAndDeleted(t *testing.T) {
 
 	rr = callAPI(t, s.router, http.MethodDelete, "/api/v1/export/backup/"+id, nil)
 	require.Equal(t, http.StatusNoContent, rr.Code, rr.Body.String())
-	rr = callAPI(t, s.router, http.MethodGet, "/api/v1/export/history/"+id, nil)
-	assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+	record, err := s.engine.GetExportHistory(context.Background(), id)
+	require.NoError(t, err)
+	assert.Nil(t, record)
 	content, err := s.engine.GetExportContent(context.Background(), id)
 	require.NoError(t, err)
 	assert.Nil(t, content)
@@ -57,7 +58,7 @@ func TestOldSMAExportWithoutAStoredCopyIsServedFromItsFile(t *testing.T) {
 	file := s.smaFile(t)
 	id := s.recordOf(t, "sma", file, nil)
 
-	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/"+id+"/download", nil)
+	rr := callAPI(t, s.router, http.MethodGet, "/api/v1/export/backup/"+id+"/download", nil)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Equal(t, "the file on disk", rr.Body.String())
 	assert.Equal(t, "application/gzip", rr.Header().Get("Content-Type"))

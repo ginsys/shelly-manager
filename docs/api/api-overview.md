@@ -17,7 +17,7 @@ The Shelly Manager exposes **112+ REST API endpoints** organized across 6 handle
 **Admin key.** If the server has an admin key configured (`security.admin_api_key`), every `/api/v1` route
 (the CORS `OPTIONS` preflight answer aside) needs it, as `Authorization: Bearer <key>` or `X-API-Key: <key>`, and answers 401 `UNAUTHORIZED` without it.
 The six provisioner agent routes also accept the scoped agent key (`security.agent_api_key`), described with them below. Two routes stay open by design: `GET /api/v1/version` and `GET /api/v1/metrics/prometheus` (the scrape
-endpoint). The device and tag routes, the notification routes, the export plugin reads,
+endpoint). The device and tag routes, the notification routes,
 `GET /api/v1/provisioning/status` and `GET /api/v1/dhcp/reservations` need the key too
 (ginsys/shelly-manager#611); they were open before. If no admin key is configured, every route is open.
 **No admin key, on purpose.** With `security.admin_auth: none` the routes need no key. The provisioner and
@@ -369,59 +369,22 @@ that never comes and an unknown key are `400`.
 
 ---
 
-### 10. Export/Backup Operations
+### 10. Backup and Devices File Operations
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/v1/export/plugins` | List available export plugins |
-| GET | `/api/v1/export/plugins/{name}` | Get plugin details |
-| GET | `/api/v1/export/plugins/{name}/schema` | Get plugin configuration schema |
 | POST | `/api/v1/export/backup` | Create backup |
 | GET | `/api/v1/export/backup/{id}` | Get backup details |
 | GET | `/api/v1/export/backup/{id}/download` | Download backup file |
 | DELETE | `/api/v1/export/backup/{id}` | Delete backup |
 | GET | `/api/v1/export/backups` | List backups (compat) |
-| GET | `/api/v1/export/backup-statistics` | Get backup statistics |
-| POST | `/api/v1/export/json` | Create JSON export |
-| POST | `/api/v1/export/yaml` | Create YAML export |
 | POST | `/api/v1/devices-file` | Download all devices and templates as one JSON or YAML file |
 | POST | `/api/v1/devices-file/check` | What an import of such a file would do; writes nothing |
 | POST | `/api/v1/devices-file/import` | Import such a file, all of it or nothing; sends nothing to a device |
-| POST | `/api/v1/export` | Generic export |
-| POST | `/api/v1/export/preview` | Preview export |
-| GET | `/api/v1/export/{id}` | Get export result (from the history record after a restart) |
-| GET | `/api/v1/export/{id}/download` | Download export |
-| GET | `/api/v1/export/history` | List export history |
-| GET | `/api/v1/export/history/{id}` | Get history item |
-| GET | `/api/v1/export/statistics` | Get export statistics |
-
-**Plugin status, and what "test" means.** Each plugin in `GET /api/v1/export/plugins` has a `status` with two keys,
-`available` and `enabled`. Both are `true`: plugins are compiled into the server and registered at start-up, so a
-listed plugin is always both. There is no `configured` key and no stored plugin configuration; the configuration is
-part of each export or import request. There is no route that tests a plugin. To test one, send the same request to
-`POST /api/v1/export/preview`: it validates the request and builds the preview from your data. For the OPNsense
-plugin the preview does not contact the OPNsense host, so it does not check the API key and secret. Only an export
-connects to the host first, and it fails with the connection error when they are wrong.
-
-**Export Request Model:**
-```json
-{
-  "plugin_name": "json",
-  "format": "json",
-  "config": {"compression": true, "compression_algo": "gzip", "output_path": "weekly"},
-  "filters": {
-    "device_ids": [1, 2, 3],
-    "device_types": ["SHSW-1"],
-    "time_range": {"start": "...", "end": "..."}
-  },
-  "output": {"type": "file"},
-  "options": {}
-}
-```
 
 ---
 
-### 11. Import Operations (13 endpoints)
+### 11. Restore Operations
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -430,21 +393,6 @@ connects to the host first, and it fails with the connection error when they are
 | POST | `/api/v1/import/restore` | Restore a stored backup by `backup_id` (`dry_run` checks only): SQLite applies it at the next start, PostgreSQL and MySQL at once |
 | GET | `/api/v1/import/restore` | The staged restore, and how the last one ended |
 | DELETE | `/api/v1/import/restore` | Cancel a staged restore |
-| GET | `/api/v1/import/history` | List import history |
-| GET | `/api/v1/import/history/{id}` | Get history item |
-| GET | `/api/v1/import/statistics` | Get import statistics |
-| POST | `/api/v1/import` | Generic import |
-| POST | `/api/v1/import/preview` | Preview import |
-| GET | `/api/v1/import/{id}` | Get import result (from the history record after a restart) |
-
-**Import Options:**
-```json
-{
-  "dry_run": true,
-  "validate_only": false,
-  "skip_errors": false
-}
-```
 
 ---
 

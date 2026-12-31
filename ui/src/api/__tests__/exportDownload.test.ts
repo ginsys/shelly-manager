@@ -5,16 +5,14 @@ vi.mock('../client', () => ({
 }))
 
 import api from '../client'
-import { downloadBackupWithName, downloadExportWithName } from '../export'
+import { downloadBackupWithName } from '../export'
 
 const envelope = (message: string) =>
   new Blob([JSON.stringify({ success: false, error: { code: 'UNAUTHORIZED', message } })])
 
-// A content export and a backup download share one request shape and one failure shape.
-describe.each([
-  ['downloadExportWithName', downloadExportWithName, '/export/e1/download', {}],
-  ['downloadBackupWithName', downloadBackupWithName, '/export/backup/e1/download', { timeout: 310_000 }],
-] as const)('%s', (_name, download, path, more) => {
+const download = downloadBackupWithName
+
+describe('downloadBackupWithName', () => {
   beforeEach(() => {
     ;(api.get as any).mockReset()
   })
@@ -26,7 +24,7 @@ describe.each([
       headers: { 'content-disposition': 'attachment; filename="export-1.json"' },
     })
     expect(await download('e1')).toEqual({ blob, filename: 'export-1.json' })
-    expect(api.get).toHaveBeenCalledWith(path, { responseType: 'blob', ...more })
+    expect(api.get).toHaveBeenCalledWith('/export/backup/e1/download', { responseType: 'blob', timeout: 310_000 })
   })
 
   it('throws the message of the server error envelope, which a blob request delivers as a Blob', async () => {

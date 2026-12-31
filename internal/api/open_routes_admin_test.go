@@ -8,8 +8,8 @@ import (
 )
 
 // The routes that answered without the admin key until ginsys/shelly-manager#611: the device and
-// tag writes, the notification routes, and the reads of the device inventory, the tags, the export
-// plugins and two provisioning stubs. The walk in route_guards_test.go proves no route is left
+// tag writes, the notification routes, and the reads of the device inventory, the tags and two
+// provisioning stubs. The walk in route_guards_test.go proves no route is left
 // open; this test proves each of these refuses a wrong or missing key and accepts a right one,
 // through every header the key may arrive in. The notification reads return stored credentials (a
 // channel's config holds webhook URLs, headers and a secret), so they were guarded first.
@@ -34,7 +34,7 @@ var adminGuardedOpenRoutes = []struct{ method, path string }{
 	{"GET", "/api/v1/notifications/rules"},
 	{"GET", "/api/v1/notifications/history"},
 
-	// The other reads: the device inventory and readings, tags, export plugins, and two stubs.
+	// The other reads: the device inventory and readings, tags, and two stubs.
 	{"GET", "/api/v1/devices"},
 	{"GET", "/api/v1/devices/1"},
 	{"GET", "/api/v1/devices/1/capabilities"},
@@ -43,9 +43,6 @@ var adminGuardedOpenRoutes = []struct{ method, path string }{
 	{"GET", "/api/v1/devices/1/tags/new"},
 	{"GET", "/api/v1/tags/new"},
 	{"GET", "/api/v1/tags/new/kitchen/devices"},
-	{"GET", "/api/v1/export/plugins"},
-	{"GET", "/api/v1/export/plugins/json"},
-	{"GET", "/api/v1/export/plugins/json/schema"},
 	{"GET", "/api/v1/provisioning/status"},
 	{"GET", "/api/v1/dhcp/reservations"},
 }

@@ -30,8 +30,6 @@ test('makes a file, checks one, replaces a device and imports', async ({ page })
       sent.push({ path, body })
       const replaced = body.replace_devices.includes('AABBCC000002')
       data = { ...checked, different: [{ ...checked.different[0], replaced }] }
-    } else if (path === '/export/history') {
-      data = { history: [] }
     } else if (path === '/export/backups') {
       data = { backups: [] }
     }

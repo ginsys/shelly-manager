@@ -48,8 +48,6 @@ async function fakeServer(page: Page) {
       backups.splice(backups.findIndex((b) => path.endsWith(`/${b.backup_id}`)), 1)
     } else if (path === '/export/backups') {
       data = { backups }
-    } else if (path === '/export/history') {
-      data = { history: [] }
     }
     await route.fulfill({ json: { success: true, data, timestamp: at } })
   })

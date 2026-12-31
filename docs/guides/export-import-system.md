@@ -1,78 +1,16 @@
 # Export and Import
 
-Shelly Manager routes exports and imports through the runtime sync-plugin
-registry. The API lists that registry and the schema of each plugin. The web UI has no export form:
-[its Backups page](ui-guide.md#backups) makes backups and the devices file.
+Shelly Manager makes two kinds of file. A **backup** holds all data and is put back with a restore.
+[The devices file](devices-file.md) holds all devices and templates in a readable form, and
+[can be imported](devices-file.md#import-a-file). Both are on the web UI's
+[Backups page](ui-guide.md#backups).
 
-## Export
+## Restore
 
-`GET /api/v1/export/plugins` lists registered plugins. Its `capabilities` array
-is the plugin's supported format list. The plugin detail endpoint exposes the
-structured runtime capability object, while
-`GET /api/v1/export/plugins/{name}/schema` returns the recursive configuration
-schema. Each listed plugin has a `status` with `available` and `enabled`, both
-`true`, because plugins are compiled in. Plugin configuration is not stored: it
-travels with each export or import request.
-
-Use `POST /api/v1/export/preview` to validate and preview any registered
-plugin/format pair:
-
-```json
-{
-  "plugin_name": "json",
-  "format": "json",
-  "config": {},
-  "filters": {},
-  "output": {"type": "response"},
-  "options": {
-    "dry_run": true,
-    "validate_only": true,
-    "include_metadata": true
-  }
-}
-```
-
-Validation order is stable: plugin lookup, supported format, plugin
-configuration, then engine-owned path validation and normalization. Preview
-loads actual database data and invokes the selected plugin.
-
-Preview is how to test a plugin: there is no separate test route. For the
-OPNsense plugin it does not contact the OPNsense host, so it does not check the
-API key and secret. An export does, and fails with the connection error when
-they are wrong.
-
-The OPNsense plugin has one format, `firewall_aliases`, and refuses any other. It writes no DHCP reservation; for
-reservations, see [the router](router.md).
-
-File-producing plugins validate paths without creating the requested directory
-during configuration validation. Execution repeats path/security checks and creates
-the destination only when needed.
-
-Generic result routes accept lowercase UUIDs only:
-
-```text
-GET /api/v1/export/{lowercase-uuid}
-GET /api/v1/export/{lowercase-uuid}/download
-```
-
-Export scheduling is not available. The previous API and UI were removed
-because stored definitions had no execution engine. Drift, notification, and
-device/relay schedules are separate features and remain unchanged.
-
-For all devices and templates in one readable file, see [the devices file](devices-file.md). It is
-made by its own route and is not one of the plugins, and it
-[can be imported](devices-file.md#import-a-file).
-
-## Import
-
-No file of an export can be imported: `POST /api/v1/import` and
-`POST /api/v1/import/preview` answer `501` for the `json`, `yaml`, `opnsense`
-and `backup` plugins. A request that fails an earlier check (format,
-configuration or file path) gets the answer of that check instead. To put data
-back, restore a database backup. `POST /api/v1/import/restore-preview` with
-`{"backup_id": "..."}` checks the stored backup and restores nothing: with
-SQLite that the file is present and can be opened, with PostgreSQL or MySQL also
-what it holds and how its devices differ from those there now.
+To put data back, restore a database backup. `POST /api/v1/import/restore-preview` with
+`{"backup_id": "..."}` checks the stored backup and restores nothing: with SQLite that the file is
+present and can be opened, with PostgreSQL or MySQL also what it holds and how its devices differ
+from those there now.
 
 ### Uploading a backup file
 

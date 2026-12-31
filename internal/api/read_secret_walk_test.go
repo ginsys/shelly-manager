@@ -23,9 +23,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/notification"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/jsonexport"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/registry"
-	"github.com/ginsys/shelly-manager/internal/plugins/sync/yamlexport"
 	"github.com/ginsys/shelly-manager/internal/sync"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
@@ -49,7 +47,7 @@ var showsByDesign = map[string]string{
 }
 
 // The floor keeps a walk that lost part of the table from passing.
-const minReadRoutes = 75
+const minReadRoutes = 65
 
 // mustShow names the routes that answer with records of a store that holds a password, and a text each
 // answer holds: an empty list would show no password whatever the route did.
@@ -192,8 +190,7 @@ func (s *secretWalk) fakeDevice() *httptest.Server {
 	return httptest.NewServer(device)
 }
 
-// newSecretWalk builds the real route table with the export plugins a server loads, the network one
-// (opnsense) left out: it would reach for a router.
+// newSecretWalk builds the real route table with the backup plugin.
 func newSecretWalk(t *testing.T) (*secretWalk, *Handler) {
 	t.Helper()
 	t.Chdir(t.TempDir()) // the exports write their files below the working directory
@@ -203,9 +200,7 @@ func newSecretWalk(t *testing.T) (*secretWalk, *Handler) {
 	require.True(t, ok)
 	engine := sync.NewSyncEngine(manager, logger)
 	backups := backup.NewPlugin()
-	for _, plugin := range []sync.SyncPlugin{backups, jsonexport.NewPlugin(), yamlexport.NewPlugin()} {
-		require.NoError(t, engine.RegisterPlugin(plugin))
-	}
+	require.NoError(t, engine.RegisterPlugin(backups))
 	backupPlugin, ok := backups.(*backup.BackupPlugin)
 	require.True(t, ok)
 	backupPlugin.SetDatabaseManager(&registry.DatabaseManagerAdapter{Manager: manager})
@@ -289,37 +284,16 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &tasks))
 	require.Len(t, tasks.Data.Tasks, 2)
 
-	// One export of each kind at its default settings, and an import of one of them.
-	export := map[string]string{}
-	for _, format := range []string{"backup", "json", "yaml"} {
-		id, ok := walk.seed("POST", "/export/"+format, `{"name":"e","config":{},"filters":{},"output":{"type":"file"}}`)["export_id"].(string)
-		require.True(t, ok, format)
-		export[format] = id
-	}
-	// No export plugin imports, so a test plugin makes the import record that the walk reads.
-	require.NoError(t, h.ImportHandlers.syncEngine.RegisterPlugin(&mockSyncPlugin{}))
-	imported, ok := walk.seed("POST", "/import",
-		`{"plugin_name":"mockfile","format":"txt","source":{"type":"data"},"config":{},"options":{"dry_run":true}}`)["import_id"].(string)
+	// A backup at its default settings.
+	backupID, ok := walk.seed("POST", "/export/backup", `{"name":"e","config":{},"filters":{}}`)["export_id"].(string)
 	require.True(t, ok)
 
 	// Control: the backup holds every password, so every one of them is stored.
-	code, out = walk.call("GET", "/api/v1/export/backup/"+export["backup"]+"/download", "")
+	code, out = walk.call("GET", "/api/v1/export/backup/"+backupID+"/download", "")
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, walk.places, walk.shown(out), "a password did not reach the database: the walk would prove nothing for it")
 
-	// Control: the other export files can be read, so finding no password in one means it holds none.
-	downloads := []string{export["json"], export["yaml"]}
-	for _, id := range downloads {
-		code, out = walk.call("GET", "/api/v1/export/"+id+"/download", "")
-		require.Equal(t, http.StatusOK, code)
-		require.Contains(t, strings.ToUpper(strings.ReplaceAll(out, ":", "")), walkMAC, "the walk cannot read this export file")
-		// The mark is in no export (ginsys/shelly-manager#1120). The database backup is the database.
-		require.NotContains(t, out, "base_template")
-	}
-
-	// The paths of the routes whose sample path ("1") reads nothing. The two routes that take any
-	// export id carry their id pattern in the template.
-	const exportID = "/api/v1/export/{id:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}}"
+	// The paths of the routes whose sample path ("1") reads nothing.
 	under := func(prefix, suffix string, ids ...string) []string {
 		paths := make([]string, len(ids))
 		for i, id := range ids {
@@ -328,22 +302,12 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 		return paths
 	}
 	walkPaths := map[string][]string{
-		"/api/v1/config/template-fit":             {"/api/v1/config/template-fit?template_id=1"},
-		"/api/v1/config/drift-check/runs/{runId}": {"/api/v1/config/drift-check/runs/1"},
-		exportID:                              under("/api/v1/export/", "", downloads...),
-		exportID + "/download":                under("/api/v1/export/", "/download", downloads...),
-		"/api/v1/export/backup/{id}":          under("/api/v1/export/backup/", "", export["backup"]),
-		"/api/v1/export/backup/{id}/download": under("/api/v1/export/backup/", "/download", export["backup"]),
-		"/api/v1/export/json/{id}/download":   under("/api/v1/export/json/", "/download", export["json"]),
-		"/api/v1/export/yaml/{id}/download":   under("/api/v1/export/yaml/", "/download", export["yaml"]),
-		"/api/v1/export/history/{id}": under("/api/v1/export/history/", "",
-			export["backup"], export["json"], export["yaml"]),
-		"/api/v1/export/plugins/{name}":                  under("/api/v1/export/plugins/", "", "backup", "json", "yaml"),
-		"/api/v1/export/plugins/{name}/schema":           under("/api/v1/export/plugins/", "/schema", "backup", "json", "yaml"),
+		"/api/v1/config/template-fit":                    {"/api/v1/config/template-fit?template_id=1"},
+		"/api/v1/config/drift-check/runs/{runId}":        {"/api/v1/config/drift-check/runs/1"},
+		"/api/v1/export/backup/{id}":                     under("/api/v1/export/backup/", "", backupID),
+		"/api/v1/export/backup/{id}/download":            under("/api/v1/export/backup/", "/download", backupID),
 		"/api/v1/tags/new/{tag}/devices":                 {"/api/v1/tags/new/walk-tag/devices"},
 		"/api/v1/notifications/channels/{id}":            under("/api/v1/notifications/channels/", "", "1", "2"),
-		"/api/v1/import/history/{id}":                    {"/api/v1/import/history/" + imported},
-		"/api/v1/import/{id}":                            {"/api/v1/import/" + imported},
 		"/api/v1/provisioner/agents/{id:(?s).+}/tasks":   {"/api/v1/provisioner/agents/a1/tasks"},
 		"/api/v1/provisioning/agents/{id:(?s).+}/status": {"/api/v1/provisioning/agents/a1/status"},
 		"/api/v1/provisioning/tasks/{id}":                under("/api/v1/provisioning/tasks/", "", tasks.Data.Tasks[0].ID, tasks.Data.Tasks[1].ID),
