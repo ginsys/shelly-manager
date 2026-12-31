@@ -44,7 +44,7 @@ func TestSession_AValueLostWhileItRuns(t *testing.T) {
 
 	assert.Contains(t, agent(http.MethodGet, "agent-1/tasks", "", http.StatusOK), `"count":0`, "no task goes out")
 	_, out = b.admin(http.MethodGet, sessionRoute, "")
-	assert.Contains(t, out, `"endReason":"Wi-Fi password: This password was lost with the old key. Type it again."`)
+	assert.Contains(t, out, `"endReason":"Wi-Fi password: This password is not saved here. Type it again."`)
 }
 
 // The read after the join tries the login of the base template, whatever template the session has. A
@@ -62,7 +62,7 @@ func TestSessionStart_ALostBaseLogin(t *testing.T) {
 	code, out := b.admin(http.MethodPost, sessionRoute, `{"templateId":`+id+`}`)
 
 	assert.Equal(t, http.StatusBadRequest, code, out)
-	assert.Contains(t, out, "base template login password: This password was lost with the old key. Type it again.")
+	assert.Contains(t, out, "base template login password: This password is not saved here. Type it again.")
 }
 
 // ginsys/shelly-manager#1220: no session starts with a lost value to give a device, and a typed one
@@ -73,14 +73,14 @@ func TestSessionStart_ALostValue(t *testing.T) {
 		typed        database.SessionChoice
 	}{
 		"Wi-Fi password": {`{"wifi":{"ssid":"HomeNet","password":"enc:lost"}}`,
-			"Wi-Fi password: This password was lost with the old key. Type it again.",
+			"Wi-Fi password: This password is not saved here. Type it again.",
 			database.SessionChoice{WiFiPassword: "made-up-password"}},
 		"login password": {`{"wifi":{"ssid":"HomeNet","password":"made-up-password"},"auth":{"enable":true,"user":"admin","pass":"enc:lost"}}`,
-			"login password: This password was lost with the old key. Type it again.",
+			"login password: This password is not saved here. Type it again.",
 			database.SessionChoice{LoginUser: "admin", LoginPassword: "made-up-password"}},
 		// What a setup sends after the join counts too: else the device changes networks first.
 		"broker password": {`{"wifi":{"ssid":"HomeNet","password":"made-up-password"},"mqtt":{"enable":true,"server":"broker.example","port":1883,"user":"made-up-user","pass":"enc:lost"}}`,
-			"mqtt.pass: This password was lost with the old key. Type it again.",
+			"mqtt.pass: This password is not saved here. Type it again.",
 			database.SessionChoice{}},
 	} {
 		t.Run(name, func(t *testing.T) {

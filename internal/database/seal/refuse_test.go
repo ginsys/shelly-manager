@@ -30,7 +30,7 @@ func TestGoneSaysWhatIsLostOrStillEncrypted(t *testing.T) {
 }
 
 func TestCheckNamesThePlaceAndNeverTheValue(t *testing.T) {
-	const tail = " was lost with the old key. Type it again."
+	const tail = " is not saved here. Type it again."
 	for _, c := range []struct{ text, want string }{
 		{`{"wifi":{"ssid":"net","password":"enc:lost"}}`, "wifi.password: This password" + tail},
 		{`{"mqtt":{"server":"enc:lost"}}`, "mqtt.server: This address" + tail},
