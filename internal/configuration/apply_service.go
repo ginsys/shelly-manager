@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 )
 
 // ErrUnsupportedGeneration is returned when the device has no apply path. Gen1 devices and
@@ -509,6 +511,10 @@ func (s *ConfigurationService) ApplyDesiredConfig(ctx context.Context, deviceID 
 		return nil, fmt.Errorf("%w: %v", ErrDeviceNotFound, err)
 	}
 	snapshot := device.DesiredConfig
+	// Before the parse: the mark can stand where the model expects a list.
+	if err = seal.CheckJSON("settings", []byte(snapshot)); err != nil {
+		return nil, err
+	}
 
 	verifier := NewConfigVerifier(converter, s.logger)
 	for _, option := range options {

@@ -176,7 +176,7 @@ func TestSealText_WhatTheAPIMasks(t *testing.T) {
 		{"slack", channel, `{"webhook_url":"https://hooks.slack.com/services/T/B/X","channel":"#ops"}`, `{"webhook_url":"*","channel":"#ops"}`},
 		{"slots in other spellings", channel, `{"URL":"u","Webhook_URL":"v","Headers":{"A":"b"},"opts":{"url":"plain","headers":{"a":"b"}}}`,
 			`{"URL":"*","Webhook_URL":"*","Headers":"*","opts":{"url":"plain","headers":{"a":"b"}}}`},
-		// The one place where more is sealed than the API masks: an @ is not looked into.
+		// The API shows this address; the database seals it for its @.
 		{"an e-mail address is sealed too", channel, `{"recipients":["a@example.com"],"subject":"s"}`,
 			`{"recipients":["*"],"subject":"s"}`},
 		{"a table name in capitals", RulesFor("NOTIFICATION_CHANNELS", "config"), `{"webhook_url":"u"}`, `{"webhook_url":"*"}`},

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/gate"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/metrics"
@@ -1105,7 +1107,7 @@ func (h *Handler) writeDeviceLoginRefused(w http.ResponseWriter, r *http.Request
 // identity error alone), so the order of the two checks is free. A device that did not answer gets
 // 504 (writeDeviceUnanswered).
 func (h *Handler) writeDeviceReadError(w http.ResponseWriter, r *http.Request, err error) {
-	if h.writeDeviceLoginRefused(w, r, err) {
+	if h.writeLostValue(w, r, err) || h.writeDeviceLoginRefused(w, r, err) {
 		return
 	}
 	if errors.Is(err, configuration.ErrDeviceIdentity) {
@@ -1116,6 +1118,16 @@ func (h *Handler) writeDeviceReadError(w http.ResponseWriter, r *http.Request, e
 		return
 	}
 	h.responseWriter().WriteInternalError(w, r, err)
+}
+
+// writeLostValue answers a refusal of a lost or still encrypted value with its sentence, which
+// names the place and no value. The sentence is the message: a page shows no detail that is text.
+func (h *Handler) writeLostValue(w http.ResponseWriter, r *http.Request, err error) bool {
+	text := seal.Refusal(err)
+	if text != "" {
+		h.responseWriter().WriteError(w, r, http.StatusUnprocessableEntity, apiresp.ErrCodeValidationFailed, text, nil)
+	}
+	return text != ""
 }
 
 // writeSettingsReadError reports a failed read of a device's settings into the manager, with the
@@ -1130,6 +1142,9 @@ func (h *Handler) writeSettingsReadError(w http.ResponseWriter, r *http.Request,
 	}
 	var read *service.SettingsReadError
 	if !errors.As(err, &read) {
+		if h.writeLostValue(w, r, err) { // the login of the base template
+			return
+		}
 		h.responseWriter().WriteInternalError(w, r, err)
 		return
 	}
@@ -1533,6 +1548,11 @@ func (h *Handler) UpdateDeviceAuth(w http.ResponseWriter, r *http.Request) {
 	if authConfig.Username != "" && authConfig.Password == "" {
 		h.responseWriter().WriteError(w, r, http.StatusBadRequest, apiresp.ErrCodeValidationFailed,
 			"A device login needs a password; send an empty username to turn device auth off", nil)
+		return
+	}
+	// The mask over a lost password brings the lost one back: that is no password to save.
+	if authConfig.Username != "" && h.writeLostValue(w, r, cmp.Or(seal.Check("login user", authConfig.Username),
+		seal.Check("login password", authConfig.Password))) {
 		return
 	}
 

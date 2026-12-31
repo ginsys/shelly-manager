@@ -10,6 +10,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	secrets "github.com/ginsys/shelly-manager/internal/redact"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
@@ -38,6 +39,9 @@ func failureReason(err error, settings string) string {
 		return FailureNoAddress
 	case errors.Is(err, ErrDeviceIdentity):
 		return FailureOtherDevice
+	// The repair is the login on the device's page, where a refused one is repaired.
+	case errors.Is(err, seal.ErrGone):
+		return FailureStoredLoginRefused
 	case shelly.IsAuthError(err):
 		if user, pass := storedLogin(settings); user != "" && pass != "" {
 			return FailureStoredLoginRefused

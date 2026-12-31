@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/provisioning"
 	"github.com/ginsys/shelly-manager/internal/provisioning/named"
 )
@@ -97,6 +99,11 @@ func (h *Handler) sessionTemplate(id uint, choice database.SessionChoice) (datab
 	out.Login = config.Auth != nil && config.Auth.Password != nil && *config.Auth.Password != ""
 	if out.Login && config.Auth.Username != nil {
 		out.LoginUser, out.LoginPassword = *config.Auth.Username, *config.Auth.Password
+	}
+	// A lost value is none to give to a device. A typed one is laid over the template above.
+	if out.Refusal = seal.Refusal(cmp.Or(seal.Check("Wi-Fi name", out.WiFi), seal.Check("Wi-Fi password", out.Password),
+		seal.Check("login user", out.LoginUser), seal.Check("login password", out.LoginPassword))); out.Refusal != "" {
+		return out, nil
 	}
 	// The rule of a task for one device, and here the network is never open.
 	refusal := taskRefusal(provisioning.TaskNamedDevice, out.WiFi,

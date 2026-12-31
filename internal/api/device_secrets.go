@@ -6,6 +6,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/redact"
 )
 
@@ -93,10 +94,58 @@ func storedAuthPassword(settings string) string {
 	return pass
 }
 
+// loginValues are the keys of a settings document that hold a user name or a password of the device
+// login, each with the object it is in: "" for the document itself, "auth" as older versions wrote.
+var loginValues = map[string]string{"auth_user": "", "auth_pass": "", "username": "auth", "password": "auth"}
+
+func loginObject(doc any, under string) map[string]any {
+	object, _ := doc.(map[string]any)
+	if under != "" {
+		object, _ = object[under].(map[string]any)
+	}
+	return object
+}
+
+// blankLostLogin empties what is lost of the login in a settings answer: a lost value is no
+// password, so the page shows none as saved.
+func blankLostLogin(settings string) string {
+	doc, _ := decodeDocument(settings)
+	found := false
+	for key, under := range loginValues {
+		object := loginObject(doc, under)
+		if value, _ := object[key].(string); seal.Gone(value) {
+			object[key], found = "", true
+		}
+	}
+	if !found {
+		return settings
+	}
+	return encodeDocument(doc)
+}
+
+// keepLostLogin puts the lost values back where a client sends the empty text of blankLostLogin, so
+// that a save of the device keeps the mark and no other login takes its place. So this save cannot
+// clear a lost login, also not on purpose; PUT /devices/{id}/config/auth does.
+func keepLostLogin(incoming, stored string) string {
+	in, _ := decodeDocument(incoming)
+	old, _ := decodeDocument(stored)
+	found := false
+	for key, under := range loginValues {
+		to := loginObject(in, under)
+		if value, _ := loginObject(old, under)[key].(string); seal.Gone(value) && to[key] == "" {
+			to[key], found = value, true
+		}
+	}
+	if !found {
+		return incoming
+	}
+	return encodeDocument(in)
+}
+
 // maskDeviceSecrets returns a copy of the device that is safe to send out. The stored record is
 // never changed: drift detection and apply read the real values from it.
 func maskDeviceSecrets(d database.Device) database.Device {
-	d.Settings = maskJSONText(d.Settings)
+	d.Settings = maskJSONText(blankLostLogin(d.Settings))
 	d.Overrides = maskJSONText(d.Overrides)
 	d.DesiredConfig = maskJSONText(d.DesiredConfig)
 	return d
@@ -113,6 +162,7 @@ func restoreDeviceSecrets(incoming *database.Device, stored *database.Device) er
 	if incoming.Settings, err = restoreMaskedText(incoming.Settings, old.Settings); err != nil {
 		return err
 	}
+	incoming.Settings = keepLostLogin(incoming.Settings, old.Settings)
 	if incoming.Overrides, err = restoreMaskedText(incoming.Overrides, old.Overrides); err != nil {
 		return err
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/discovery"
 	"github.com/ginsys/shelly-manager/internal/shelly"
 )
@@ -135,6 +136,9 @@ func (s *ShellyService) loginsToTry(username, password string) ([]deviceLogin, e
 	if err != nil {
 		s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).
 			Error("Could not read the login of the base template")
+		if errors.Is(err, seal.ErrGone) {
+			return nil, err // the person reads which password to type again
+		}
 		return nil, ErrBaseLogin
 	}
 	next := deviceLogin{user, pass}
@@ -387,6 +391,8 @@ func (s *ShellyService) readDeviceSettings(id uint, logins []deviceLogin) (*conf
 		return config, "", nil
 	case errors.Is(err, configuration.ErrNoAddress): // lost since the record was read above
 		reason = database.ProblemNoAddress
+	case errors.Is(err, seal.ErrGone): // the login on the device's page is the repair
+		reason = database.ProblemStoredLoginRefused
 	case shelly.IsAuthError(err) && sent: // the record's login, one that this read saved too
 		reason = database.ProblemStoredLoginRefused
 	case shelly.IsAuthError(err) && notKept:
