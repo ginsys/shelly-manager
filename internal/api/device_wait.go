@@ -341,7 +341,8 @@ func (h *Handler) stillThere(id uint) bool {
 }
 
 // jobDone ends the wait with what came of its job, also one that was stopped while the job ran. A
-// send that was asked for while the job only read keeps the wait open for it.
+// send pressed while the job ran made a new wait, which this does not touch; one pressed just before
+// the job began, which only reads, keeps the wait open.
 func (h *Handler) jobDone(wait *database.DeviceWait, owner, reason, message, answer string) {
 	now, err := h.waitNow()
 	if err != nil {

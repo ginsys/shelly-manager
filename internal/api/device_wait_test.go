@@ -321,6 +321,56 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 		assert.True(t, configApplied(t, db, id))
 	})
 
+	// Held where the send is written, and where the device is read back after it.
+	for _, at := range []string{"written", "read back"} {
+		t.Run("a save and a send pressed while a send is "+at+" are sent at the next wake", func(t *testing.T) {
+			h, db := server(t)
+			s := newSleeper(t)
+			id := s.add(t, db)
+			press(t, h, id, true)
+			held := make(chan struct{})
+			release := sync.OnceFunc(func() { close(held) })
+			t.Cleanup(release)
+			var holding atomic.Bool
+			hold := func() {
+				if holding.CompareAndSwap(false, true) {
+					<-held
+				}
+			}
+			s.mu.Lock()
+			if at == "written" {
+				s.onWrite = hold
+			} else {
+				// The reads once the send is confirmed are those that read the device back.
+				s.onRead = func() {
+					if device, err := db.GetDevice(id); err == nil && device.ConfigApplied {
+						hold()
+					}
+				}
+			}
+			s.mu.Unlock()
+			s.asleep.Store(false)
+			h.LookForWaits()
+			require.Eventually(t, holding.Load, 5*time.Second, 5*time.Millisecond)
+
+			require.NoError(t, db.GetDB().Exec("UPDATE devices SET desired_config = ?, config_applied = ? WHERE id = ?",
+				`{"system":{"device":{"name":"second-name"}}}`, false, id).Error)
+			press(t, h, id, true)
+			release()
+			h.WaitBackground()
+			wait := waitOf(t, h, id)
+			require.Zero(t, wait.EndedAt, "the send pressed went with the one that ran")
+			assert.True(t, wait.Send)
+			assert.False(t, wait.Running)
+
+			look(h)
+			look(h)
+			assert.Equal(t, int32(2), s.writes.Load())
+			assert.Equal(t, "second-name", s.name.Load())
+			assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
+		})
+	}
+
 	t.Run("a send pressed on a waiting read, and again after a stop", func(t *testing.T) {
 		h, db := server(t)
 		id := newSleeper(t).add(t, db)
@@ -803,6 +853,35 @@ func TestDeviceWait_PressAgainAndOrdinaryWork(t *testing.T) {
 		assert.Equal(t, database.WaitDone, wait.Reason)
 		assert.False(t, wait.Send, "the wait claims the send that was done without it")
 		assert.Nil(t, wait.Answer)
+	})
+
+	t.Run("a send pressed between the claim and the start of a read is done at the next wake", func(t *testing.T) {
+		s := newSleeper(t)
+		id := s.add(t, db)
+		press(t, h, id, false)
+		var armed atomic.Bool
+		armed.Store(true)
+		require.NoError(t, db.GetDB().Callback().Update().Before("gorm:update").Register("press_before_job", func(tx *gorm.DB) {
+			// The write that starts a job; a press then finds none running and only sets the send.
+			values, _ := tx.Statement.Dest.(map[string]any)
+			if _, starts := values["woke_at"]; !starts || !armed.CompareAndSwap(true, false) {
+				return
+			}
+			other := tx.Session(&gorm.Session{NewDB: true})
+			assert.NoError(t, other.Exec("UPDATE device_waits SET send = ? WHERE device_id = ?", true, id).Error)
+		}))
+		t.Cleanup(func() { require.NoError(t, db.GetDB().Callback().Update().Remove("press_before_job")) })
+		s.asleep.Store(false)
+		look(h)
+		require.False(t, armed.Load(), "control: no job started")
+		wait := waitOf(t, h, id)
+		require.Zero(t, wait.EndedAt, "the read ended the wait that holds a send")
+		assert.True(t, wait.Send)
+		assert.Zero(t, s.writes.Load())
+
+		look(h)
+		assert.Equal(t, int32(1), s.writes.Load())
+		assert.Equal(t, database.WaitDone, waitOf(t, h, id).Reason)
 	})
 
 	t.Run("a send pressed while the read runs is still done", func(t *testing.T) {

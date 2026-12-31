@@ -161,6 +161,45 @@ describe('DeviceWait', () => {
     expect(wrapper.get('[data-testid="device-wait-refused"]').text()).toBe('Could not start waiting: Device not found')
   })
 
+  it('asks again after a start whose answer was lost, and takes the words back once the wait shows', async () => {
+    const wrapper = await card(null, { offer: true })
+    vi.mocked(startDeviceWait).mockRejectedValue(new Error('timeout'))
+    await wrapper.get('[data-testid="wait-read"]').trigger('click')
+    await flushPromises()
+    vi.mocked(getDeviceWait).mockRejectedValueOnce(new Error('offline'))
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.get('[data-testid="device-wait-refused"]').text()).toBe('Could not start waiting: timeout')
+    vi.mocked(getDeviceWait).mockResolvedValue(open())
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.text()).toContain('Waiting since')
+    expect(wrapper.find('[data-testid="device-wait-refused"]').exists()).toBe(false)
+  })
+
+  it('keeps the words of a failed start where no wait shows, and stops asking after one read', async () => {
+    const wrapper = await card(null, { offer: true })
+    vi.mocked(startDeviceWait).mockRejectedValue(new Error('timeout'))
+    await wrapper.get('[data-testid="wait-read"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(getDeviceWait).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-testid="device-wait-refused"]').text()).toBe('Could not start waiting: timeout')
+  })
+
+  it('keeps the words of a failed stop while the wait is still there', async () => {
+    const wrapper = await card(open())
+    vi.mocked(stopDeviceWait).mockRejectedValue(new Error('timeout'))
+    await wrapper.get('[data-testid="wait-stop"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.get('[data-testid="device-wait-refused"]').text()).toBe('Could not stop waiting: timeout')
+  })
+
+  it('asks again where the first look-up failed, until one read succeeds', async () => {
+    vi.mocked(getDeviceWait).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(open())
+    const wrapper = mount(DeviceWaitCard, { props: { deviceId: 7, offer: false, sendable: false } })
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.text()).toContain('Waiting since')
+  })
+
   it.each([
     [true, 'Sending the settings…'],
     [false, 'Reading it…'],
