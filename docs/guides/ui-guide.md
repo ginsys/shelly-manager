@@ -684,7 +684,7 @@ The UI has one layout for every screen size. There is no separate phone design.
 
 - The top bar wraps to more rows when the screen is too narrow for one. Every link, menu and admin key button stays on screen.
 - At 768px and narrower, the menu links sit below the name and the admin key buttons, and an open menu spans the screen, with a small margin at each side.
-- At 768px and narrower, some pages (Backup Management, Metrics, New devices) stack their columns.
+- At 768px and narrower, some pages (Backup Management, Metrics) stack their columns.
 - Pages with wide tables or filter rows can still be wider than a phone screen. Scroll sideways to see the rest.
 
 ## Export Management

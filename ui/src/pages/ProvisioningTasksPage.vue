@@ -4,14 +4,14 @@
     <h1>Earlier set-ups</h1>
 
     <div style="margin-bottom:16px;display:flex;gap:12px">
-      <select v-model="statusFilter" @change="applyFilter" class="form-input" style="width:auto">
+      <select v-model="statusFilter" @change="load" class="form-input" style="width:auto">
         <option value="">All Statuses</option>
         <option value="pending">Pending</option>
         <option value="running">Running</option>
         <option value="completed">Completed</option>
         <option value="failed">Failed</option>
       </select>
-      <button class="secondary-button" @click="store.fetchTasks()">Refresh</button>
+      <button class="secondary-button" @click="load">Refresh</button>
     </div>
 
     <ErrorDisplay
@@ -57,16 +57,11 @@ import { taskTypeWords } from '@/api/provisioning'
 const store = useProvisioningStore()
 // The failure of a cancel, above the table. The store keeps no action failure (ginsys/shelly-manager#701).
 const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError()
+// The filter is the page's own, so each visit starts with all set-ups, as many as the button on New devices says.
 const statusFilter = ref('')
+const load = () => store.fetchTasks({ status: statusFilter.value || undefined })
 
-onMounted(() => {
-  store.fetchTasks()
-})
-
-function applyFilter() {
-  store.setTasksStatusFilter(statusFilter.value)
-  store.fetchTasks()
-}
+onMounted(load)
 
 async function handleCancel(id: string) {
   if (!confirm('Cancel this task?')) return

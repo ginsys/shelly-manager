@@ -27,7 +27,6 @@ export const useProvisioningStore = defineStore('provisioning', {
     taskError: '' as string,
     tasksPage: 1,
     tasksLimit: 50,
-    tasksStatusFilter: '' as string,
 
     // Agents
     agents: [] as ProvisioningAgent[],
@@ -49,14 +48,13 @@ export const useProvisioningStore = defineStore('provisioning', {
       this.tasksError = ''
       try {
         const options = {
-          status: params?.status || this.tasksStatusFilter || undefined,
+          status: params?.status,
           page: params?.page || this.tasksPage,
           limit: params?.limit || this.tasksLimit
         }
         this.tasks = await getTasks(options)
         if (params?.page) this.tasksPage = params.page
         if (params?.limit) this.tasksLimit = params.limit
-        if (params?.status !== undefined) this.tasksStatusFilter = params.status
       } catch (e: any) {
         this.tasksError = e?.message || 'Failed to load tasks'
       } finally {
@@ -132,11 +130,6 @@ export const useProvisioningStore = defineStore('provisioning', {
     async preapproveFingerprint(fingerprint: string) {
       await preapproveFingerprint(fingerprint)
       await this.fetchAgents()
-    },
-
-    setTasksStatusFilter(status: string) {
-      this.tasksStatusFilter = status
-      this.tasksPage = 1
     },
 
     setTasksPage(page: number) {

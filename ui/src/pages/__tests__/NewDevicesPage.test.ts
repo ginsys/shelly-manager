@@ -170,17 +170,17 @@ describe('New devices: when the agents and tasks are read', () => {
     expect([vi.mocked(getAgents).mock.calls.length, vi.mocked(getTasks).mock.calls.length]).toEqual([2, 1])
   })
 
-  it('reads the agents when the words of the session on them change, and never twice within 60 s', async () => {
+  it('reads the agents when the words of the session on them change, and never twice within 120 s', async () => {
     vi.mocked(getSession)
       .mockResolvedValueOnce(running())
       .mockResolvedValueOnce(running(['The agent of this session is silent.']))
       .mockResolvedValue(running())
     await open()
-    await pass(59_000)
+    await pass(119_000)
     expect(getAgents).toHaveBeenCalledTimes(1)
     await pass(1_000)
     expect(getAgents).toHaveBeenCalledTimes(2)
-    await pass(60_000)
+    await pass(120_000)
     expect(getAgents).toHaveBeenCalledTimes(2)
   })
 
@@ -191,8 +191,8 @@ describe('New devices: when the agents and tasks are read', () => {
       .mockResolvedValueOnce([waiting('a', 'attic-pi')])
       .mockResolvedValue([agent()])
     const w = await open()
-    // The session reads at 60 s; the agents read it asks for is due just after it.
-    await pass(61_000)
+    // The session reads at 60 s; the agents read it asks for comes 120 s after the one at opening.
+    await pass(120_000)
     expect(said(w)).toBe('A Wi-Fi agent waits for your approval: attic-pi.')
     await pass(300_000)
     expect(said(w)).toBe('')
@@ -219,6 +219,16 @@ describe('New devices: when the agents and tasks are read', () => {
     await pass(3_600_000)
     expect(vi.mocked(getSession).mock.calls.length).toBeGreaterThan(300)
     expect(vi.mocked(getAgents).mock.calls.length + vi.mocked(getTasks).mock.calls.length).toBeLessThanOrEqual(20)
+  })
+
+  // A warning of a session can come and go at every read, such as the one on a Wi-Fi the agent does not see.
+  it('stays under the limit when the words of a running session change at every read', async () => {
+    let reads = 0
+    vi.mocked(getSession).mockImplementation(async () =>
+      running(reads++ % 2 ? ['The agent does not see the Wi-Fi of the template.'] : []))
+    await open()
+    await pass(3_599_000)
+    expect([vi.mocked(getAgents).mock.calls.length, vi.mocked(getTasks).mock.calls.length]).toEqual([30, 1])
   })
 
   it('reads the tasks again when a running session ends', async () => {

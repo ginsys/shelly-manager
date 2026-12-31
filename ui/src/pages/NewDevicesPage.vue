@@ -37,7 +37,7 @@ import type { SessionAnswer } from '@/api/session'
 // the session on them change, when the tab comes back and every 5 minutes; the tasks at opening and when a
 // session ends.
 const AGENTS_MS = 300_000
-const AGENTS_GAP_MS = 60_000
+const AGENTS_GAP_MS = 120_000
 const NAME_LENGTH = 40
 
 // undefined before the first answer, null after a read that failed.
