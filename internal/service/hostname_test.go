@@ -354,14 +354,14 @@ func checkHostname(t *testing.T, db *database.Manager) {
 		assert.Equal(t, "kettle-plug", f.shown(t, id)["name"])
 	})
 
-	t.Run("a name that an archive import wrote stays", func(t *testing.T) {
+	t.Run("a name that the import of a devices file wrote stays", func(t *testing.T) {
 		id := f.found(t, hostSettings("kettle-plug"))
 		device, err := db.GetDevice(id)
 		require.NoError(t, err)
-		_, err = sync.NewSyncEngine(db, f.service.logger).ApplyImport(context.Background(), &sync.ExportData{
-			Devices: []sync.DeviceData{{MAC: hostMAC, IP: "192.0.2.22", Type: device.Type, Name: "Kettle",
-				Settings: map[string]interface{}{"gen": 1, "auth_enabled": false}}},
-		}, sync.ImportOptions{ForceOverwrite: true})
+		file := fmt.Sprintf("format: shelly-manager-devices\nversion: 1\ndevices:\n"+
+			"  - mac: '%s'\n    name: Kettle\n    address: 192.0.2.22\n    type: '%s'\n    generation: 1\n", device.MAC, device.Type)
+		_, err = sync.NewSyncEngine(db, f.service.logger).ImportDevicesFile(context.Background(), []byte(file),
+			sync.DevicesImportChoice{ReplaceDevices: []string{device.MAC}}, false)
 		require.NoError(t, err)
 		f.points(t, id, hostSettings("kettle-plug"))
 

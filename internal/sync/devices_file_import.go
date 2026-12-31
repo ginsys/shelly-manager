@@ -3,6 +3,8 @@ package sync
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -733,4 +735,70 @@ func (i *devicesImport) recompute() error {
 		}
 	}
 	return nil
+}
+
+// releasePlaceholder returns an address for a device that is waiting for its address from the file.
+// The suffix is 128 random bits, so a stored or given value equals it under no collation of the
+// unique IP index (case, trailing spaces, accents) except by a 2^-128 chance, and it stays well
+// under the column limit. crypto/rand.Read never returns an error: it ends the process if the
+// system source fails, which nothing here could recover from.
+func releasePlaceholder(id uint) string {
+	token := make([]byte, 16)
+	_, _ = rand.Read(token)
+	return fmt.Sprintf("import-hold-%d-%s", id, hex.EncodeToString(token))
+}
+
+// usesAnyTemplate reports whether a stored template list names one of templates. A list
+// that does not parse names none, as in the API path.
+func usesAnyTemplate(templateIDs string, templates map[uint]bool) bool {
+	var ids []uint
+	if err := json.Unmarshal([]byte(templateIDs), &ids); err != nil {
+		return false
+	}
+	for _, id := range ids {
+		if templates[id] {
+			return true
+		}
+	}
+	return false
+}
+
+// hasTable reports whether the database has model's table. Unlike the migrator's HasTable it fails
+// where it cannot ask, so that no failure reads as "no table".
+func hasTable(tx *gorm.DB, model any) (bool, error) {
+	statement := &gorm.Statement{DB: tx}
+	if err := statement.Parse(model); err != nil {
+		return false, err
+	}
+	tables, err := tx.Migrator().GetTables()
+	if err != nil {
+		return false, fmt.Errorf("list the tables: %w", err)
+	}
+	return slices.Contains(tables, statement.Table), nil
+}
+
+// writeDeviceConfigRow keeps the device_configs row in step with a desired configuration the
+// import wrote to devices.desired_config. The configuration service (read, import status, drift
+// detection) reads only that table, so a device without a row answered 500 and could not be
+// drift-checked. The row is "pending", like config_applied=false: the device has not received
+// it. An existing row keeps its template. Nothing happens for an empty configuration, or when the
+// installation has no device_configs table.
+func writeDeviceConfigRow(tx *gorm.DB, deviceID uint, desired string, hasConfigs bool) error {
+	if strings.TrimSpace(desired) == "" || !hasConfigs {
+		return nil
+	}
+	var row configuration.DeviceConfig
+	err := tx.Where("device_id = ?", deviceID).First(&row).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return tx.Create(&configuration.DeviceConfig{
+			DeviceID: deviceID, Config: json.RawMessage(desired), SyncStatus: "pending",
+		}).Error
+	case err != nil:
+		return err
+	default:
+		return tx.Model(&row).Updates(map[string]interface{}{
+			"config": json.RawMessage(desired), "sync_status": "pending",
+		}).Error
+	}
 }
