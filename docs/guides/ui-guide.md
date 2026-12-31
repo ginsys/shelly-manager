@@ -556,6 +556,8 @@ this device), what the device held when it was last read, and the state. Read it
 beside it. To stop setting a value on this device, empty the box, pick **Inherited** or **Not set**, or press
 **Reset**. A saved password shows as an empty box: type to replace it. Deleting what you typed keeps the saved one;
 **Reset** removes it. A value that another setting puts there (a port in the server address) has no box.
+Where the password comes from a template and this device names another MQTT server or Wi-Fi network than the
+template does, a note under the password box says so. Saving and sending do not change with it.
 
 A list of values, such as schedule rules, takes one value per line; **Use an empty list** sets none over the rules of
 a template. **Actions** are one box of JSON in their own group, each with `name`, `index`, `enabled` and `secret_urls` in that

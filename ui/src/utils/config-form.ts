@@ -585,6 +585,20 @@ export function savedSecretBaseline(saved: {
   return Object.keys(body).length > 0 ? body : null
 }
 
+// What a password of a template is for, by the setting beside it, as the note says it.
+const TARGETS = [['server', 'server'], ['ssid', 'network']]
+
+// ownTargetNote is what a password field says where its value is the template's and the server or
+// network beside it is the device's own: a send gives that other server the template's password.
+export function ownTargetNote(path: ConfigPath, overrides: ConfigBody, inherited: ConfigBody | null | undefined): string {
+  if (hasAt(overrides, path) || !getAt(inherited, path)) return ''
+  const own = TARGETS.find(([key]) => {
+    const at = [...path.slice(0, -1), key]
+    return hasAt(overrides, at) && !sameValue(getAt(overrides, at), getAt(inherited, at))
+  })
+  return own ? `This password comes from the template, but the ${own[1]} is this device's own.` : ''
+}
+
 // secretPathsOf lists the path of every password field in a schema.
 function secretPathsOf(properties: Record<string, SchemaProperty> | undefined, prefix: ConfigPath = []): ConfigPath[] {
   return Object.entries(properties ?? {}).flatMap(([key, prop]) =>

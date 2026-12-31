@@ -133,6 +133,7 @@
     <p v-if="!bare && !overridden && inheritedValue !== undefined" class="field-inherited">
       Inherited: {{ schema.format === 'password' ? '••••' : inheritedText }}<span v-if="source"> from {{ source }}</span>
     </p>
+    <p v-if="ownTarget" :id="ownTargetId" class="field-own-target" data-note="own-target">{{ ownTarget }}</p>
     <p v-if="clearsSecret" class="field-note" data-note="clears-secret">The stored password is removed when you save.</p>
     <p v-if="readOnly && !dead" class="field-note">Apply cannot write this field to the device yet.</p>
     <p v-if="dead" :id="`${inputId}-dead`" class="field-dead" data-note="dead">{{ deadText }}</p>
@@ -164,6 +165,7 @@ import {
   itemKey,
   listIds,
   notOnText,
+  ownTargetNote,
   pathKey,
   SAVED_SECRET_MASK,
   sourceKey,
@@ -215,10 +217,19 @@ const notOn = computed(() => (props.path.length > 1 ? notOnText(props.schema['x-
 const noteId = computed(() => `${inputId.value}-not-on`)
 const describedBy = computed(() => (notOn.value ? noteId.value : undefined))
 const errorId = computed(() => `${inputId.value}-error`)
-// A line has no name beside its box and no note to point at: the box carries its name and its error.
-const aria = computed(() => (props.bare
-  ? { 'aria-label': label.value, 'aria-invalid': error.value ? true : undefined, 'aria-describedby': error.value ? errorId.value : undefined }
-  : { 'aria-describedby': describedBy.value }))
+// Never in a template form, where the body edited is the template itself.
+const ownTarget = computed(() => (!props.layer && props.schema.format === 'password'
+  ? ownTargetNote(props.path, props.overrides, props.inherited)
+  : ''))
+const ownTargetId = computed(() => `${inputId.value}-own-target`)
+const ids = (...list: (string | false | undefined)[]) => list.filter(Boolean).join(' ') || undefined
+// A line has no name beside its box: the box carries its name, its error and its note.
+const aria = computed(() => {
+  const target = ownTarget.value && ownTargetId.value
+  return props.bare
+    ? { 'aria-label': label.value, 'aria-invalid': error.value ? true : undefined, 'aria-describedby': ids(!!error.value && errorId.value, target) }
+    : { 'aria-describedby': ids(describedBy.value, target) }
+})
 const isGroup = computed(() => props.schema.type === 'object' && !!props.schema.properties)
 
 // The id of a list item says which item it is. It is no field to set or reset: an item without it
@@ -492,7 +503,7 @@ function onJsonInput(text: string) {
 .field-hint, .field-inherited, .field-note { color: #64748b; }
 .field-not-on { font-size: 12px; margin: 0; color: #92400e; }
 .field-error { color: #b91c1c; }
-.field-dead { font-size: 12px; margin: 0; color: #92400e; }
+.field-dead, .field-own-target { font-size: 12px; margin: 0; color: #92400e; }
 .field-actions { display: flex; gap: 12px; }
 .link-btn { border: none; background: none; padding: 0; color: #2563eb; cursor: pointer; font-size: 12px; }
 .link-btn:hover { text-decoration: underline; }
