@@ -17,6 +17,47 @@ import (
 	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
+// A check says what an import would do and writes nothing; the import does it. Both need the admin key.
+func TestImportDevicesFile(t *testing.T) {
+	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
+	require.NoError(t, err)
+	manager, err := database.NewManagerWithLogger(provider.DatabaseConfig{
+		Provider: "sqlite", DSN: filepath.Join(t.TempDir(), "devices-file.db"),
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = manager.Close() })
+	handlers := NewSyncHandlers(sync.NewSyncEngine(manager, logger), logger)
+	router := mux.NewRouter()
+	handlers.AddExportRoutes(router.PathPrefix("/api/v1").Subrouter())
+	body := map[string]any{"file": "format: shelly-manager-devices\nversion: 1\ndevices:\n  - mac: AABBCC000009\n    name: Attic\n"}
+	devices := func() (count int64) {
+		require.NoError(t, manager.GetDB().Model(&database.Device{}).Count(&count).Error)
+		return count
+	}
+
+	rr := callAPI(t, router, http.MethodPost, "/api/v1/devices-file/check", body)
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Contains(t, rr.Body.String(), `"new_devices":["AABBCC000009"]`)
+	assert.Zero(t, devices())
+
+	rr = callAPI(t, router, http.MethodPost, "/api/v1/devices-file/import", body)
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Equal(t, int64(1), devices())
+
+	rr = callAPI(t, router, http.MethodPost, "/api/v1/devices-file/import", map[string]any{"file": "format: x\nversion: 1\n"})
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.Contains(t, rr.Body.String(), "this is not a devices file")
+	rr = callAPI(t, router, http.MethodPost, "/api/v1/devices-file/check", map[string]any{"file": "", "other": true})
+	assert.Equal(t, http.StatusBadRequest, rr.Code, "an unknown request field")
+
+	handlers.SetAdminAPIKey("made-up-admin-key")
+	for _, path := range []string{"/api/v1/devices-file/check", "/api/v1/devices-file/import"} {
+		assert.Equal(t, http.StatusUnauthorized, callAPI(t, router, http.MethodPost, path, body).Code, path)
+	}
+}
+
 // The file goes straight to the person: the server keeps no copy of it and writes no history row.
 func TestDownloadDevicesFile(t *testing.T) {
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
