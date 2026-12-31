@@ -21,7 +21,7 @@ import (
 // The value under such a key is masked whole, whatever its JSON type: a string or a number becomes the
 // placeholder, and so does an object or a list (headers, a list of tokens). Nothing below a secret key
 // is walked, so no shape under it can keep a credential in view.
-var channelSlots = redact.Slots{"url", "webhook_url", "headers"}
+var channelSlots = redact.ChannelSlots
 
 // errRepeatedMember refuses a config in which a member name appears twice. encoding/json reads such a
 // config in text order (a later null is ignored, names fold together), the generic decode used here

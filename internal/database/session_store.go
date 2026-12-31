@@ -171,7 +171,7 @@ type ProvisioningSessionDevice struct {
 	ClaimedAt int64
 	DeviceID  uint
 	// Chosen is a SessionChoice, see session_choice.go. It can hold passwords and is in no answer.
-	Chosen string `gorm:"column:choice" json:"-"`
+	Chosen string `gorm:"column:choice;serializer:text" json:"-"`
 }
 
 // SessionTemplate is what a session takes from its template, read before the transaction that needs it.

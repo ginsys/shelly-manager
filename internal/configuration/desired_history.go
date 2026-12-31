@@ -23,8 +23,8 @@ type DesiredConfigHistory struct {
 	ID                  uint      `gorm:"primaryKey"`
 	DeviceID            uint      `gorm:"index;not null"`
 	Action              string    `gorm:"size:32;not null"` // recompute, import or rollback
-	OldDesired          *string   // masked, NULL when empty or not JSON
-	NewDesired          *string   // masked, NULL when not JSON
+	OldDesired          *string   `gorm:"serializer:text"`  // masked, NULL when empty or not JSON
+	NewDesired          *string   `gorm:"serializer:text"`  // masked, NULL when not JSON
 	PreviousTemplateIDs *string   // a rollback's detached template ids
 	RestoredFrom        *uint     // the version a rollback restored
 	ChangedBy           string    `gorm:"size:64;not null"` // "system": no per-person source exists

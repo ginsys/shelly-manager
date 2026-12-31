@@ -3,6 +3,8 @@ package configuration
 import (
 	"encoding/json"
 	"time"
+
+	_ "github.com/ginsys/shelly-manager/internal/database/seal" // registers the "json" and "text" serializers
 )
 
 // Device represents device information for configuration management
@@ -12,7 +14,7 @@ type Device struct {
 	IP       string    `json:"ip"`
 	Type     string    `json:"type"`
 	Name     string    `json:"name"`
-	Settings string    `json:"settings"`
+	Settings string    `json:"settings" gorm:"serializer:text"`
 	LastSeen time.Time `json:"last_seen"`
 }
 
