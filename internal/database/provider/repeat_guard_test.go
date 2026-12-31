@@ -18,6 +18,7 @@ import (
 var ownTransactions = map[string]int{
 	"database/upgrade_lock.go":                 1, // the upgrade, which repeats by itself
 	"database/upgrade.go":                      2, // the upgrade's steps
+	"database/pass.go":                         1, // SQLite, before the server is listed: a busy file fails the start unchanged
 	"database/copy.go":                         2, // a read that takes no lock, into a private file
 	"database/provisioner_store.go":            1, // a savepoint inside a repeated transaction
 	"database/session_store.go":                1, // a savepoint inside a repeated transaction
