@@ -18,6 +18,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/provider/locktest"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/service"
 )
@@ -295,6 +296,80 @@ func TestDevicesFileImport_Addresses(t *testing.T) {
 
 		require.ErrorIs(t, err, ErrDevicesFileMistake, name)
 		assert.Contains(t, err.Error(), "device AABBCC000009, field address", name)
+	}
+}
+
+// An address that the file does not change is no reason to refuse, and any number of devices have
+// none.
+func TestDevicesFileImport_UnchangedAndEmptyAddresses(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	id := addFileDevice(t, manager, database.Device{MAC: "AABBCC000001", IP: "no address", Name: "Old"})
+
+	importFile(t, engine, []byte("format: shelly-manager-devices\nversion: 1\ndevices:\n"+
+		"  - mac: AABBCC000001\n    name: New\n    address: 'no address'\n"+
+		"  - mac: AABBCC000002\n  - mac: AABBCC000003\n"),
+		DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001"}})
+
+	stored, err := manager.GetDevice(id)
+	require.NoError(t, err)
+	assert.Equal(t, "New", stored.Name)
+	assert.Equal(t, "no address", stored.IP)
+	var count int64
+	require.NoError(t, manager.GetDB().Model(&database.Device{}).Count(&count).Error)
+	assert.EqualValues(t, 3, count)
+}
+
+// An import that cannot ask for the configuration table fails: read as "no table", it would commit
+// and leave that table's row behind.
+func TestDevicesFileImport_FailsWhenTheTableListCannotBeRead(t *testing.T) {
+	source, sourceDB := devicesFileEngine(t)
+	seedDevicesFile(t, sourceDB)
+	content := fileContent(t, source, true, "yaml")
+	target, manager := devicesFileEngine(t)
+	require.NoError(t, manager.GetDB().Callback().Row().Before("gorm:row").Register("test:refuse_table_list",
+		func(db *gorm.DB) {
+			if strings.Contains(db.Statement.SQL.String(), "sqlite_master") {
+				db.Statement.SQL.Reset()
+				db.Statement.SQL.WriteString("SELECT name FROM no_such_table")
+				db.Statement.Vars = nil
+			}
+		}))
+
+	_, err := target.ImportDevicesFile(context.Background(), content, DevicesImportChoice{}, false)
+
+	require.ErrorContains(t, err, "list the tables")
+	var count int64
+	require.NoError(t, manager.GetDB().Model(&database.Device{}).Count(&count).Error)
+	assert.Zero(t, count)
+}
+
+// An import whose first commit lost against a lock runs again from the rows as they are then: it
+// counts what it did once, and keeps a login saved between the two tries.
+func TestExportStoreProviders_DevicesFileImportRepeats(t *testing.T) {
+	for _, name := range []string{"postgresql", "mysql"} {
+		t.Run(name, func(t *testing.T) {
+			shared := providerImportConfig(t, name)
+			dbA, dbB := openImportManager(t, shared), openImportManager(t, shared)
+			engine := devicesFileEngineOn(t, dbA)
+			id := addFileDevice(t, dbA, database.Device{
+				MAC: "AABBCC000957", IP: "192.0.2.19", Name: "stored",
+				Settings: `{"auth_enabled":true,"auth_user":"old","auth_pass":"oldpw"}`,
+			})
+			other := service.NewService(dbB, &config.Config{})
+			commits := locktest.FailCommits(t, dbA.GetDB(), 1)
+			commits.Between = func() { assert.NoError(t, other.UpdateDeviceAuth(id, "new", "newpw")) }
+
+			report := importFile(t, engine, []byte("format: shelly-manager-devices\nversion: 1\ndevices:\n"+
+				"  - mac: AABBCC000957\n    name: filed\n    address: 192.0.2.19\n"+
+				"    login: {enabled: true, user: filed, password: '[REDACTED]'}\n"),
+				DevicesImportChoice{ReplaceDevices: []string{"AABBCC000957"}})
+
+			require.Len(t, report.Different, 1)
+			stored, err := dbB.GetDevice(id)
+			require.NoError(t, err)
+			assert.Equal(t, "filed", stored.Name)
+			assert.Contains(t, stored.Settings, `"auth_pass":"newpw"`)
+		})
 	}
 }
 
