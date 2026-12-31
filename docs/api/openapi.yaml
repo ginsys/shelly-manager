@@ -6546,7 +6546,7 @@ paths:
           description: >-
             No template to use, no agent can work for this server, or reserve is true and the server has no router
         '409':
-          description: A session is running already
+          description: A session is running already, or reserve is true and an older server still runs
 
   /api/v1/provisioning/session/ask:
     post:
@@ -6579,9 +6579,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/SessionAnswer'
         '400':
-          description: No template to use, or no agent can work for this server
+          description: >-
+            No template to use, no agent can work for this server, or reserve is true and the server has no router
         '409':
-          description: A session is running already
+          description: A session is running already, or reserve is true and an older server still runs
 
   /api/v1/provisioning/session/stop:
     post:

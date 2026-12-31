@@ -101,7 +101,7 @@ var upgradeSteps = func() []upgradeStep {
 			adds: []string{"drift_detection_schedules.the_check"}},
 		// Number 20 is another change's. needs stays 0: an older server leaves the columns alone, starts no
 		// session that reserves, and reserves nothing for a report that it takes.
-		{number: 21, name: "an address for each new device", run: createProvisioningSessions, adds: []string{
+		{number: reservationStep, name: "an address for each new device", run: createProvisioningSessions, adds: []string{
 			"provisioning_sessions.reserve", "provisioning_session_devices.reserve",
 			"provisioning_session_devices.reserve_address", "provisioning_session_devices.reserve_why",
 			"provisioning_session_devices.reserve_since",

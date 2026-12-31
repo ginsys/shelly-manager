@@ -272,6 +272,9 @@ func (h *Handler) writeSessionError(w http.ResponseWriter, r *http.Request, err 
 	case errors.Is(err, database.ErrSessionOlderServer):
 		message = "An older server still runs and would set the device up with the template's values. " +
 			"Try again when the update is over."
+	case errors.Is(err, database.ErrSessionOlderServerReserve):
+		message = "An older server still runs and could let a device go on before its address is reserved. " +
+			"Try again when the update is over."
 	default:
 		h.writeProvisionerError(w, r, err)
 		return

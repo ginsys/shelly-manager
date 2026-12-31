@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
@@ -20,18 +21,28 @@ const (
 	// ReserveDone is reserved and in effect, ReserveRestart so but only after the agent was told to go on.
 	ReserveDone    = "done"
 	ReserveRestart = "restart"
-	// ReserveExisting is a reservation that the router had already.
-	ReserveExisting = "existing"
+	// ReserveExisting is a reservation that the router had already, ReserveExistingStopped so with the DHCP
+	// service stopped.
+	ReserveExisting        = "existing"
+	ReserveExistingStopped = "existing_stopped"
 	// ReserveNotInEffect is saved and not put into effect, ReserveStopped so with the DHCP service stopped.
 	ReserveNotInEffect = "not_in_effect"
-	ReserveStopped     = "stopped"
+	// ReserveEffectUnknown is a saved reservation whose apply got no answer.
+	ReserveEffectUnknown = "effect_unknown"
+	ReserveStopped       = "stopped"
 	// ReserveNone is no reservation, with the reason; ReserveUnknown that nobody can tell.
 	ReserveNone    = "none"
 	ReserveUnknown = "unknown"
 )
 
-// ReserveClaimLimit is how long a claim counts as work under way. A reservation takes at most about four
-// minutes.
+// reservationStep is the upgrade step that added the columns.
+const reservationStep = 21
+
+// ErrSessionOlderServerReserve: a server from before the step lets the agent go on while another still saves.
+var ErrSessionOlderServerReserve = errors.New("a server that cannot hold a device for its address still runs")
+
+// ReserveClaimLimit is how long a claim counts as work under way. A job writes nothing that could end after
+// it (reserveWriteFor in internal/api).
 const ReserveClaimLimit = 5 * time.Minute
 
 // Reserving says whether the work on the row is under way or was, as far as the row knows.
@@ -84,17 +95,21 @@ func (s *ProvisionerStore) ReadReservation(ctx context.Context, row uint) (Provi
 	return device, err
 }
 
-// ClaimReservation takes a row that nothing was reserved for. since names the claim.
-func (s *ProvisionerStore) ClaimReservation(ctx context.Context, row uint, since int64) (bool, error) {
+// ClaimReservation takes a row that nothing was reserved for, only while it is the setup that row was read
+// as. since names the claim.
+func (s *ProvisionerStore) ClaimReservation(
+	ctx context.Context, row ProvisioningSessionDevice, since int64,
+) (bool, error) {
 	return s.changeRows(ctx, map[string]any{
 		"reserve": ReserveRunning, "reserve_since": since, "reserve_address": "", "reserve_why": "",
-	}, "id = ? AND COALESCE(reserve, '') = ''", row)
+	}, "id = ? AND task_id = ? AND state = ? AND mac = ? AND COALESCE(reserve, '') = ''",
+		row.ID, row.TaskID, row.State, row.MAC)
 }
 
-// LateReservation records that the agent is told to go on while the work runs.
-func (s *ProvisionerStore) LateReservation(ctx context.Context, row uint) error {
-	_, err := s.changeRows(ctx, map[string]any{"reserve": ReserveLate}, "id = ? AND reserve = ?", row,
-		ReserveRunning)
+// LateReservation records that the agent is told to go on while the work of the claim since runs.
+func (s *ProvisionerStore) LateReservation(ctx context.Context, row uint, since int64) error {
+	_, err := s.changeRows(ctx, map[string]any{"reserve": ReserveLate},
+		"id = ? AND reserve_since = ? AND reserve = ?", row, since, ReserveRunning)
 	return err
 }
 

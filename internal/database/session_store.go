@@ -234,6 +234,15 @@ func (s *ProvisionerStore) StartSession(ctx context.Context, t SessionTemplate, 
 				return ErrSessionRunning
 			}
 		}
+		if reserve {
+			servers, serversErr := runningServers(tx)
+			if serversErr != nil {
+				return serversErr
+			}
+			if slices.ContainsFunc(servers, func(server runningServer) bool { return server.Step < reservationStep }) {
+				return ErrSessionOlderServerReserve
+			}
+		}
 		running := true
 		session := ProvisioningSession{
 			TemplateID: t.ID, TemplateName: t.Name, WiFiName: t.WiFi, LoginSet: t.Login,

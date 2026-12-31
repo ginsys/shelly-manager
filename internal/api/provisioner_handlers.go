@@ -642,11 +642,17 @@ func (h *Handler) UpdateTaskStatus(w http.ResponseWriter, r *http.Request) {
 	}).Info("Provisioning task status updated")
 
 	// A session that reserves addresses holds the agent here, before it writes the Wi-Fi to the device.
-	if _, said := req.Result["device"]; said && req.Status == "in_progress" && task.Status == "in_progress" &&
-		!h.awaitReservation(r.Context(), taskID) {
-		h.responseWriter().WriteError(w, r, http.StatusServiceUnavailable, apiresp.ErrCodeServiceUnavailable,
-			"The address of the device is being reserved. Try again.", nil)
-		return
+	if _, said := req.Result["device"]; said && req.Status == "in_progress" && task.Status == "in_progress" {
+		if !h.awaitReservation(r.Context(), taskID) {
+			h.responseWriter().WriteError(w, r, http.StatusServiceUnavailable, apiresp.ErrCodeServiceUnavailable,
+				"The address of the device is being reserved. Try again.", nil)
+			return
+		}
+		// The task can have been canceled during the wait, and this answer lets the agent write.
+		if task, err = h.provisionerStore().GetTask(r.Context(), taskID); err != nil {
+			h.writeProvisionerError(w, r, err)
+			return
+		}
 	}
 
 	response := map[string]interface{}{
