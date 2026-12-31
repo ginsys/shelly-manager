@@ -19,6 +19,7 @@ var ownTransactions = map[string]int{
 	"database/upgrade_lock.go":                 1, // the upgrade, which repeats by itself
 	"database/upgrade.go":                      2, // the upgrade's steps
 	"database/copy.go":                         2, // a read that takes no lock, into a private file
+	"database/remove_passwords.go":             1, // a private copy that nobody else opens
 	"database/provisioner_store.go":            1, // a savepoint inside a repeated transaction
 	"database/session_store.go":                1, // a savepoint inside a repeated transaction
 	"database/provider/repeat.go":              2, // the helper
