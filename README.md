@@ -236,9 +236,12 @@ stops between devices; a device read already started is not interrupted, and a c
 `interrupted` by the first poll after its recorded start is more than ten minutes old, and until then the check skips
 due times.
 
-On SIGINT or SIGTERM the server takes no new connection and finishes the running requests, for at most 5 minutes
-30 seconds; a second signal ends it at once. Live metrics connections are cut. `docker stop` kills after 10 seconds
-unless you give it `--time 360`; the Compose file sets `stop_grace_period: 6m`.
+On SIGINT or SIGTERM the server takes no new connection and finishes the running requests and the work that it does
+in the background, such as a send to a device that just woke or a search, and closes the database after that. It
+waits for at most 5 minutes 30 seconds from the signal: what still runs then is cut off, and the log says so. A search
+of one /24 network with the default settings holds a stop for up to 45 seconds, and for the reading of the devices
+that it finds. A second signal ends the server at once. Live metrics connections are cut. `docker stop` kills after 10
+seconds unless you give it `--time 360`; the Compose file sets `stop_grace_period: 6m`.
 
 The server speaks HTTPS when `server.tls.cert_file` and `server.tls.key_file` are set (see
 `docs/security/TLS-CONFIGURATION.md`, "HTTPS in the server").

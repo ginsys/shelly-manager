@@ -463,7 +463,7 @@ watch(unanswered, (now) => {
 // The wait ended with a job: what it read or sent is stored, so the page loads it again.
 function waitEnded(wait: Wait) {
   if (wait.reason !== 'done' && wait.reason !== 'failed') return
-  if (wait.reason === 'done') forgetSettingsRead(openedId)
+  if (wait.reason === 'done' && !settingsReadOf(openedId)?.busy) forgetSettingsRead(openedId)
   rolledBack()
   void configStore.fetchStatus(openedId).catch((e) => console.warn('Failed to load the status:', e))
   void fetchStatus()

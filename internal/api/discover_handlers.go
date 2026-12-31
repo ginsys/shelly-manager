@@ -63,8 +63,7 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 			message = "A check of the devices was running, so the search did not start."
 		}
 	} else {
-		// WaitBackground waits for it, so a caller that closes the database never leaves a
-		// discovery running.
+		// It holds the gate until it ends, so a stop of the server waits for it.
 		h.background.Add(1)
 		go func() {
 			defer h.background.Done()

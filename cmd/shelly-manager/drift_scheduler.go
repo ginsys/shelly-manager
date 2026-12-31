@@ -11,11 +11,29 @@ import (
 	"github.com/ginsys/shelly-manager/internal/api"
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/gate"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
 // shutdownTimeout bounds how long a stop waits for requests in flight: longer than the longest of them.
 const shutdownTimeout = api.LongestRequestDeadline + 30*time.Second
+
+// finishBackground waits until by for the work that still holds the database, such as a send or a
+// search that no request waits for, and lets none start. The database is closed after it
+// (ginsys/shelly-manager#1244).
+func finishBackground(work *gate.Gate, by time.Time, logger *logging.Logger) {
+	ctx, cancel := context.WithDeadline(context.Background(), by)
+	defer cancel()
+	_, err := work.Close(ctx)
+	if err == nil {
+		return // never opened again
+	}
+	message := "Stopped waiting for the background work: what still runs is cut off"
+	if errors.Is(err, gate.ErrClosed) {
+		message = "A backup is still being put back: the database closes under it"
+	}
+	logger.WithFields(map[string]any{"component": "server"}).Warn(message)
+}
 
 // startScheduler starts the drift scheduler when drift.scheduler_enabled is set, and builds nothing
 // when it is not: the scheduler reads devices on a timer, so an operator turns it on.

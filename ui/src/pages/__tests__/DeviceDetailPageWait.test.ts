@@ -23,6 +23,7 @@ import { readDeviceSettings } from '../../api/deviceConfig'
 import { getConfigStatusNew, getDesiredConfigNew } from '../../api/configNew'
 import { getDeviceCapabilities } from '../../api/typedConfig'
 import { getDeviceWait } from '../../api/deviceWait'
+import { deviceBusy, readSettingsOf } from '../../components/devices/settingsReads'
 
 // The device page of a device that sleeps on a battery (ginsys/shelly-manager#1221).
 const device = {
@@ -118,5 +119,23 @@ describe('DeviceDetailPage with a device that sleeps', () => {
     expect(vi.mocked(getDevice).mock.calls.length).toBeGreaterThan(before.record)
     expect(vi.mocked(getDesiredConfigNew).mock.calls.length).toBeGreaterThan(before.compared)
     expect(vi.mocked(getDeviceStatus).mock.calls.length).toBeGreaterThan(before.live)
+  })
+
+  // ginsys/shelly-manager#1236 point 22.
+  it('stays busy when the wait ends while a read of the page still runs', async () => {
+    vi.mocked(readDeviceSettings).mockRejectedValueOnce(silent)
+    vi.mocked(getDeviceWait).mockResolvedValue(waiting)
+    const wrapper = await openPage()
+    vi.mocked(readDeviceSettings).mockReturnValue(new Promise<never>(() => {}))
+    void readSettingsOf(7)
+    await flushPromises()
+    expect(deviceBusy(7)).toBe(true)
+
+    vi.mocked(getDeviceWait).mockResolvedValue({ ...waiting, ended_at: Date.now(), woke_at: Date.now(), reason: 'done' })
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('and was read.')
+    expect(deviceBusy(7)).toBe(true)
   })
 })
