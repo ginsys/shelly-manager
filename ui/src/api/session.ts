@@ -28,6 +28,8 @@ export interface SessionDevice {
   deviceId?: number
   // Something was chosen for the device and dropped before it had it.
   typedRemoved?: boolean
+  // How the reservation of an address on the router ended, as a sentence.
+  reservation?: string
 }
 
 // What a person changes for one device of a session. A field that is left out is as in the template.
@@ -47,6 +49,8 @@ export interface ProvisioningSession {
   loginSet: boolean
   // Each new device waits for a press. Absent from a server that is older than the page.
   asks?: boolean
+  // Reserves an address on the router for each new device. Absent from an older server.
+  reserve?: boolean
   agentId?: string
   running: boolean
   startedAt: string
@@ -76,6 +80,8 @@ export interface SessionAnswer {
   cannotStart?: string
   // Why no agent could work for one now. A running session says it in its warnings.
   agentWarning?: string
+  // The server has a router to reserve addresses on.
+  canReserve?: boolean
 }
 
 function answer(body: APIResponse<SessionAnswer>, failure: string): SessionAnswer {
@@ -88,12 +94,14 @@ export async function getSession(): Promise<SessionAnswer> {
   return answer(res.data, 'Failed to load the provisioning session')
 }
 
-export async function startSession(templateId: number, ask: boolean): Promise<SessionAnswer> {
+export async function startSession(templateId: number, ask: boolean, reserve = false): Promise<SessionAnswer> {
   // Asking has a route of its own: an older server refuses it, where it would drop a field in silence.
   // Both routes are written out: the route contract test reads them.
+  // Reserving is a field: an older server drops it, and the page reads that from the answer.
+  const body = reserve ? { templateId, reserve } : { templateId }
   const res = ask
-    ? await api.post<APIResponse<SessionAnswer>>('/provisioning/session/ask', { templateId })
-    : await api.post<APIResponse<SessionAnswer>>('/provisioning/session', { templateId })
+    ? await api.post<APIResponse<SessionAnswer>>('/provisioning/session/ask', body)
+    : await api.post<APIResponse<SessionAnswer>>('/provisioning/session', body)
   return answer(res.data, 'Failed to start the session')
 }
 

@@ -15,6 +15,16 @@ describe('starting a session', () => {
     expect(api.post).toHaveBeenLastCalledWith(route, { templateId: 7 })
   })
 
+  // ginsys/shelly-manager#1131
+  it.each([
+    [false, '/provisioning/session'],
+    [true, '/provisioning/session/ask'],
+  ])('sends the choice to reserve addresses, asking: %s', async (ask, route) => {
+    vi.mocked(api.post).mockResolvedValue({ data: { success: true, data: { session: null } } })
+    await startSession(7, ask, true)
+    expect(api.post).toHaveBeenLastCalledWith(route, { templateId: 7, reserve: true })
+  })
+
   // A route of its own: an older server refuses it, where set-up would drop the values in silence.
   it('sends what was typed for one device to set-up-with', async () => {
     vi.mocked(api.post).mockResolvedValue({ data: { success: true, data: { session: null } } })

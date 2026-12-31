@@ -11,6 +11,11 @@
       <p>
         Session running since {{ time(running.startedAt) }}. Template: {{ running.templateName }}. Wi-Fi:
         {{ running.wifiName }}.<template v-if="running.asks"> Asks before each device.</template>
+        <template v-if="running.reserve"> Reserves an address for each device.</template>
+      </p>
+      <p v-if="running.id === notReserving" class="warning" role="alert">
+        This session reserves no addresses: an older server started it. Stop it and start again when the update is
+        over.
       </p>
       <p v-for="warning in runningWarnings" :key="warning" class="warning">{{ warning }}</p>
       <p>Power a new device on near the agent.</p>
@@ -47,7 +52,14 @@
           <template v-if="ask">Each new device waits until you press Set up or Skip.</template>
           The session ends after 30 minutes with no press, no new device and no finished setup.
         </p>
-        <p v-if="answer.agentWarning && !(quietNoAgent && answer.agentWarning === NO_AGENT)" class="warning">
+        <template v-if="answer.canReserve">
+          <label class="check"><input v-model="reserve" type="checkbox" /> Reserve an address for each device</label>
+          <p class="help-text">
+            For each new device the DHCP service of the router restarts for a moment, which also puts into effect what
+            somebody saved there and did not apply.
+          </p>
+        </template>
+        <p v-if="answer.agentWarning &&!(quietNoAgent && answer.agentWarning === NO_AGENT)" class="warning">
           {{ answer.agentWarning }}
         </p>
         <p v-if="ask" class="warning">
@@ -137,6 +149,9 @@
                   <router-link v-if="listed(device)" :to="`/devices/${device.deviceId}`" class="secondary-button">
                     Open device
                   </router-link>
+                  <div v-if="device.reservation" class="help-text reservation" data-testid="reservation">
+                    {{ device.reservation }}
+                  </div>
                 </td>
               </tr>
               <tr v-if="choices[device.id]" class="choice-row" data-testid="device-choice">
@@ -218,6 +233,9 @@ const templates = ref<ConfigTemplate[] | null>(null)
 const templatesFailed = ref(false)
 const templateId = ref<number | null>(null)
 const ask = ref(false)
+const reserve = ref(false)
+// The session that was started with the choice to reserve, and does not: an older server dropped it.
+const notReserving = ref<number | null>(null)
 const busy = ref(false)
 const actionError = ref('')
 
@@ -374,10 +392,13 @@ const older = (cannot: string) => (e: unknown) => {
 }
 
 const start = () =>
-  press('Start session', () => {
+  press('Start session', async () => {
     const asked = ask.value
-    const sent = startSession(templateId.value!, asked)
-    return asked ? sent.catch(older('ask before each device')) : sent
+    const reserving = reserve.value && !!answer.value?.canReserve
+    const sent = startSession(templateId.value!, asked, reserving)
+    const next = await (asked ? sent.catch(older('ask before each device')) : sent)
+    notReserving.value = reserving && next.session && !next.session.reserve ? next.session.id : null
+    return next
   })
 
 function allow(id: number) {
@@ -445,6 +466,8 @@ td:nth-child(-n + 3) { white-space: nowrap; }
 .secondary-button { padding: 8px 16px; background: #e5e7eb; border: none; border-radius: 6px; cursor: pointer; text-decoration: none; color: inherit; display: inline-block; }
 td .secondary-button { padding: 4px 10px; margin-left: 8px; }
 td span.help-text { margin-left: 8px; }
+/* A sentence or three: without a width of its own the column gets a word or two a line on a narrow screen. */
+.reservation { margin-top: 4px; min-width: 16rem; }
 .choice-row td { white-space: normal; background: #f9fafb; }
 .choice { display: grid; grid-template-columns: max-content minmax(0, 320px); align-items: center; gap: 6px 16px; max-width: none; }
 .choice input { padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; }

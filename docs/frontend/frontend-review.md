@@ -438,8 +438,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   read says. It replaces the form for one new device. With **Ask before each device** (ginsys/shelly-manager#1124)
   each new row has **Set up** and **Skip**, and **Change for this device** for another name, template, Wi-Fi or
   login. A device that was not seen has **Look again**, and **Try again** where its setup was not known to have
-  worked; a device that is in the list has **Open device**. Not in the UI: a task for one chosen device or an open
-  Wi-Fi.
+  worked; a device that is in the list has **Open device**. Where the server has a router, **Reserve an address for
+  each device** (ginsys/shelly-manager#1131) is offered, and each row says how its reservation ended. Not in the UI:
+  a task for one chosen device or an open Wi-Fi.
 
   ![The session card with a running session](images/provisioning-session-running.png)
 
