@@ -27,7 +27,7 @@ async function open(adminAuth: 'key' | 'none', path: string, provisioningOpen?: 
   })
   const router = createRouter({
     history: createMemoryHistory(),
-    // As in the app's own routes, the four provisioning pages carry the category.
+    // As in the app's own routes, the provisioning pages carry the category.
     routes: [
       { path: '/provisioning/:rest(.*)*', component: Page, meta: { category: 'provisioning' } },
       { path: '/:any(.*)*', component: Page },
@@ -50,7 +50,7 @@ describe('MainLayout and the admin key', () => {
   })
 
   it('offers the key buttons on a server with a key', async () => {
-    const w = await open('key', '/provisioning/agents')
+    const w = await open('key', '/provisioning')
     expect(byId(w, 'admin-key-btn').exists()).toBe(true)
     expect(byId(w, 'admin-key-forget-btn').exists()).toBe(true)
     expect(byId(w, 'the-page').exists()).toBe(true)
@@ -64,7 +64,7 @@ describe('MainLayout and the admin key', () => {
     expect(byId(w, 'the-page').exists()).toBe(true)
   })
 
-  it.each(['/provisioning', '/provisioning/tasks', '/provisioning/tasks/a1', '/provisioning/agents'])(
+  it.each(['/provisioning', '/provisioning/tasks', '/provisioning/tasks/a1'])(
     'shows on %s only that the Wi-Fi agent is switched off',
     async (path) => {
       const w = await open('none', path, false)
@@ -79,7 +79,7 @@ describe('MainLayout and the admin key', () => {
   )
 
   it('opens the provisioning pages without an admin key once the agent has its own port', async () => {
-    const w = await open('none', '/provisioning/agents', true)
+    const w = await open('none', '/provisioning', true)
     expect(byId(w, 'the-page').exists()).toBe(true)
     expect(byId(w, 'agent-off').exists()).toBe(false)
     // There is still no admin key to offer.

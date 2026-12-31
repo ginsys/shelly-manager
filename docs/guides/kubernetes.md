@@ -242,8 +242,8 @@ kubectl -n shelly-manager logs shelly-agent-0
 ```
 
 After an upgrade, the package's own image names the new version: until then you read the old pod. The pod
-`shelly-agent-0` reads `Running`, and its log shows a fingerprint. The web page's Provisioning Agents page shows the
-same one as pending: compare them and approve it. What it looks like when something is wrong:
+`shelly-agent-0` reads `Running`, and its log shows a fingerprint. The **Wi-Fi agents** card on the web page's
+**Admin** page shows the same one as pending: compare them and approve it. What it looks like when something is wrong:
 
 | You see | Cause, and where to read it |
 |---|---|

@@ -31,11 +31,10 @@ async function mountAt(path: string, category?: string) {
 let wrapper: VueWrapper | null = null
 
 // Every top-bar entry: the link or menu item, with the route it must lead to.
-const topLevelLinks = ['/', '/templates', '/devices/differences', '/dashboard', '/admin']
+const topLevelLinks = ['/', '/templates', '/devices/differences', '/provisioning', '/dashboard', '/admin']
 const menus: Record<string, string[]> = {
   'Export & Import': ['/export/backup', '/export/history', '/import/history'],
   Notifications: ['/notifications/channels', '/notifications/rules', '/notifications/history'],
-  Provisioning: ['/provisioning', '/provisioning/tasks', '/provisioning/agents'],
 }
 
 describe('MainLayout navigation', () => {
@@ -79,9 +78,37 @@ describe('MainLayout navigation', () => {
     },
   )
 
+  // ginsys/shelly-manager#1208. The real route table, so that a page that loses its mark fails here.
+  it.each(['/provisioning', '/provisioning/tasks', '/provisioning/tasks/7'])(
+    'marks the New devices link, and no other, on %s',
+    async (path) => {
+      const router = createRouter({ history: createMemoryHistory(), routes })
+      await router.push(path)
+      await router.isReady()
+      wrapper = mount(MainLayout, { global: { plugins: [router], stubs: { RouterView: true } } })
+      await flushPromises()
+      const active = wrapper.findAll('nav[data-testid="navigation"] > a.nav-link').filter((a) => a.classes('active'))
+      expect(active.map((a) => [a.text(), a.attributes('aria-current')])).toEqual([
+        ['New devices', path === '/provisioning' ? 'page' : undefined],
+      ])
+      expect(wrapper.findAll('.dropdown-trigger.active')).toHaveLength(0)
+    },
+  )
+
+  // The old addresses, in the app's own route table.
+  it.each([
+    ['/provisioning', '/provisioning', 'new-devices'],
+    ['/provisioning/agents', '/admin#wifi-agents', 'admin'],
+    ['/provisioning/tasks', '/provisioning/tasks', 'provisioning-tasks'],
+    ['/provisioning/tasks/a1', '/provisioning/tasks/a1', 'provisioning-task-detail'],
+  ])('leads %s to %s', async (from, to, name) => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push(from)
+    expect([router.currentRoute.value.fullPath, router.currentRoute.value.name]).toEqual([to, name])
+  })
+
   it.each([
     ['Notifications', '/notifications/channels/42', 'notifications'],
-    ['Provisioning', '/provisioning/tasks/7', 'provisioning'],
     ['Export & Import', '/export/9', 'export'],
     ['Export & Import', '/import/9', 'import'],
   ])('highlights the %s menu on %s', async (label, path, category) => {

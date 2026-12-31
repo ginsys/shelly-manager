@@ -40,3 +40,8 @@ export async function errorEnvelopeMessage(data: unknown): Promise<string | unde
   const message = (await errorEnvelope(data))?.message
   return typeof message === 'string' && message !== '' ? message : undefined
 }
+
+// How many seconds the request limit asks a client to wait, of an error that it refused.
+export function retryAfter(e: unknown): number | undefined {
+  return (e as { response?: { data?: { meta?: { retry_after?: number } } } }).response?.data?.meta?.retry_after
+}

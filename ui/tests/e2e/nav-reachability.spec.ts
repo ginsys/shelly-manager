@@ -85,9 +85,6 @@ const menuEntries: [string, string, string, string][] = [
   ['Notifications', 'Channels', '/notifications/channels', 'Notification Channels'],
   ['Notifications', 'Rules', '/notifications/rules', 'Notification Rules'],
   ['Notifications', 'History', '/notifications/history', 'Notification History'],
-  ['Provisioning', 'Dashboard', '/provisioning', 'Provisioning Dashboard'],
-  ['Provisioning', 'Tasks', '/provisioning/tasks', 'Provisioning Tasks'],
-  ['Provisioning', 'Agents', '/provisioning/agents', 'Provisioning Agents'],
   ['Export & Import', 'Export History', '/export/history', 'Export History'],
   ['Export & Import', 'Import History', '/import/history', 'Import History'],
 ]
@@ -183,9 +180,34 @@ test.describe('navigation reachability', () => {
     })
   }
 
+  // ginsys/shelly-manager#1208: one top-bar link; the earlier set-ups and the agents are reached from it.
+  test('New devices is a top-bar link, and leads to the earlier set-ups and to the agents', async ({ page }) => {
+    await page.goto('/')
+    const link = page.getByTestId('navigation').getByRole('link', { name: 'New devices' })
+    await link.click()
+    await expect(page).toHaveURL(/\/provisioning$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'New devices' })).toBeVisible()
+
+    await page.getByRole('link', { name: 'Earlier set-ups (1)' }).click()
+    await expect(page).toHaveURL(/\/provisioning\/tasks$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Earlier set-ups' })).toBeVisible()
+    await expect(link).toHaveClass(/active/)
+    await page.getByRole('link', { name: '← New devices' }).click()
+
+    await page.getByRole('link', { name: 'Wi-Fi agents on the Admin page' }).click()
+    await expect(page).toHaveURL(/\/admin#wifi-agents$/)
+    await expect(page.getByRole('heading', { level: 2, name: 'Wi-Fi agents' })).toBeInViewport()
+  })
+
+  test('the old address /provisioning/agents leads to the card', async ({ page }) => {
+    await page.goto('/provisioning/agents')
+    await expect(page).toHaveURL(/\/admin#wifi-agents$/)
+    await expect(page.getByRole('heading', { level: 2, name: 'Wi-Fi agents' })).toBeVisible()
+  })
+
   test('a menu opens from the keyboard, its items take focus, and Escape returns to the trigger', async ({ page }) => {
     await page.goto('/')
-    const trigger = page.getByRole('button', { name: 'Provisioning' })
+    const trigger = page.getByRole('button', { name: 'Notifications' })
     await trigger.focus()
     await page.keyboard.press('Enter')
     await expect(page.locator('.nav-dropdown.open')).toHaveCount(1)

@@ -205,7 +205,7 @@ answered there and nowhere else, each needs the agent key, and the admin key cou
 
 Provisioner agents can also enrol by key: an agent that sends an Ed25519 `public_key` waits as `pending` until the
 admin key holder approves its fingerprint (`POST /api/v1/provisioner/agents/{id}/approve`, or pre-approve one with
-`POST /api/v1/provisioner/enrolments`; the web UI's Provisioning Agents page does both, and rejects an agent), then
+`POST /api/v1/provisioner/enrolments`; the web UI's Wi-Fi agents card on the Admin page does both, and rejects an agent), then
 signs a challenge to receive its token. `security.agent_enrolment`
 (`SHELLY_SECURITY_AGENT_ENROLMENT`) is `open` by default: agents that register without a key work as before. Set it to
 `strict` to let in only approved agents: a register without a key is then refused with `403`, and the token of an agent

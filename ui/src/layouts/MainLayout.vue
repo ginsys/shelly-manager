@@ -30,6 +30,15 @@
           Drift
         </router-link>
 
+        <router-link
+          class="nav-link"
+          to="/provisioning"
+          :class="{ active: $route.meta.category === 'provisioning' }"
+          :aria-current="$route.name === 'new-devices' ? 'page' : undefined"
+        >
+          New devices
+        </router-link>
+
         <NavMenu
           v-for="menu in navMenus"
           :key="menu.label"
@@ -101,12 +110,7 @@
     </nav>
     
     <main class="content" :class="{ narrow: $route.meta.narrow }" data-testid="main-content">
-      <p v-if="provisioningClosed && $route.meta.category === 'provisioning'" class="agent-off" data-testid="agent-off">
-        The Wi-Fi agent is switched off on this server. It runs without an admin key (security.admin_auth: none). To
-        provision devices, set a port for the agent (server.agent_port), an agent key (security.agent_api_key) and
-        security.agent_enrolment: strict, or use an admin key instead (security.admin_auth: key and
-        security.admin_api_key).
-      </p>
+      <AgentSwitchedOff v-if="provisioningClosed && $route.meta.category === 'provisioning'" />
       <router-view v-else :key="pageKey" />
     </main>
 
@@ -121,6 +125,7 @@ import { hasStoredKey, openAdminKeyPrompt, forgetAdminKey } from '@/api/adminKey
 import { noAdminKey, provisioningClosed, readAdminAuth } from '@/api/serverAuth'
 import NavMenu, { type NavMenuSection } from '@/components/NavMenu.vue'
 import AppNotice from '@/components/shared/AppNotice.vue'
+import AgentSwitchedOff from '@/components/provisioning/AgentSwitchedOff.vue'
 
 const route = useRoute()
 
@@ -141,19 +146,6 @@ const navMenus: { label: string; categories: string[]; sections: NavMenuSection[
           { label: 'Channels', to: '/notifications/channels', icon: '📡' },
           { label: 'Rules', to: '/notifications/rules', icon: '📏' },
           { label: 'History', to: '/notifications/history', icon: '🕘' },
-        ],
-      },
-    ],
-  },
-  {
-    label: 'Provisioning',
-    categories: ['provisioning'],
-    sections: [
-      {
-        items: [
-          { label: 'Dashboard', to: '/provisioning', icon: '🧭' },
-          { label: 'Tasks', to: '/provisioning/tasks', icon: '🛠️' },
-          { label: 'Agents', to: '/provisioning/agents', icon: '🤖' },
         ],
       },
     ],

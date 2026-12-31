@@ -145,8 +145,8 @@ as the server is back.
 
    Outside the cluster, run `docker compose stop agent` on the agent's machine, in the folder of its `compose.yaml`.
 2. Restore the database, as below. Then start the server; when you [go back](#go-back), only as its step 3 says.
-   Cancel the old tasks on the Provisioning Tasks page, and on the Provisioning Agents page reject the agents that you
-   do not want. The agents are as they were at the backup: one you rejected since is back.
+   Cancel the old tasks under **Earlier set-ups** (a button of the **New devices** page), and on the **Wi-Fi agents**
+   card of the **Admin** page reject the agents that you do not want. The agents are as they were at the backup: one you rejected since is back.
 3. Only then start the agent again. One that you approved after the backup asks for approval again.
 
 ### Restore SQLite
@@ -293,6 +293,6 @@ kubectl -n shelly-manager rollout restart statefulset/shelly-agent --field-manag
 A renewed CA needs no restart of the agent: it reads the new certificate by itself. It keeps trusting the
 certificate it started with until it restarts, so restart it too after the key of your CA leaked.
 
-A new seed is a new identity, which you approve again. Reject the old one on the Provisioning Agents page: it
+A new seed is a new identity, which you approve again. Reject the old one on the **Wi-Fi agents** card: it
 stays approved otherwise, also when you changed the seed because it leaked. For the agent key, an agent
 outside the cluster needs the new key on its machine and a restart.

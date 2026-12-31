@@ -1,7 +1,7 @@
 <template>
   <main style="padding:16px">
-    <h1>Provisioning Tasks</h1>
-    <p style="color:#6b7280;margin-bottom:16px">Manage device provisioning tasks</p>
+    <router-link to="/provisioning" class="link-button">← New devices</router-link>
+    <h1>Earlier set-ups</h1>
 
     <div style="margin-bottom:16px;display:flex;gap:12px">
       <select v-model="statusFilter" @change="applyFilter" class="form-input" style="width:auto">
@@ -24,7 +24,7 @@
     <DataTable :rows="store.tasks" :loading="store.tasksLoading" :error="store.tasksError" :cols="6" :rowKey="row => row.id">
       <template #header>
         <th>Device</th>
-        <th>Task Type</th>
+        <th>Type</th>
         <th>Status</th>
         <th>Created</th>
         <th>Updated</th>
@@ -32,7 +32,7 @@
       </template>
       <template #row="{ row }">
         <td>{{ row.deviceName }}</td>
-        <td><span class="badge">{{ row.taskType }}</span></td>
+        <td>{{ taskTypeWords(row.taskType) }}</td>
         <td><TaskStatusBadge :task="row" /></td>
         <td>{{ new Date(row.createdAt).toLocaleString() }}</td>
         <td>{{ new Date(row.updatedAt).toLocaleString() }}</td>
@@ -42,17 +42,6 @@
         </td>
       </template>
     </DataTable>
-
-    <section style="margin-top:24px">
-      <h2>Summary</h2>
-      <div class="stats">
-        <div class="card">Total: {{ store.tasks.length }}</div>
-        <div class="card">Pending: {{ store.pendingTasks.length }}</div>
-        <div class="card">Running: {{ store.runningTasks.length }}</div>
-        <div class="card">Completed: {{ store.completedTasks.length }}</div>
-        <div class="card">Failed: {{ store.failedTasks.length }}</div>
-      </div>
-    </section>
   </main>
 </template>
 
@@ -63,6 +52,7 @@ import DataTable from '@/components/DataTable.vue'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { usePageError } from '@/composables/useNotice'
 import TaskStatusBadge from '@/components/provisioning/TaskStatusBadge.vue'
+import { taskTypeWords } from '@/api/provisioning'
 
 const store = useProvisioningStore()
 // The failure of a cancel, above the table. The store keeps no action failure (ginsys/shelly-manager#701).
@@ -90,9 +80,6 @@ async function handleCancel(id: string) {
 </script>
 
 <style scoped>
-.badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; background: #e5e7eb; }
-.stats { display: flex; gap: 12px; }
-.card { border: 1px solid #e5e7eb; padding: 8px 12px; border-radius: 6px; }
 .link-button { color: #2563eb; cursor: pointer; background: none; border: none; text-decoration: underline; }
 .text-red-600 { color: #dc2626; }
 .form-input { padding: 8px; border: 1px solid #d1d5db; border-radius: 4px; }

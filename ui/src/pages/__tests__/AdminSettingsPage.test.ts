@@ -11,6 +11,11 @@ vi.mock('@/api/admin', () => ({
 
 // The card of the scheduled check has its own tests; here it stays unread.
 vi.mock('@/api/drift', () => ({ getDriftCheck: vi.fn(() => new Promise(() => {})), setDriftCheck: vi.fn() }))
+// The Wi-Fi agents card has its own tests; here only its place counts.
+vi.mock('../../components/provisioning/WifiAgentsCard.vue', async () => {
+  const { h } = await import('vue')
+  return { default: { render: () => h('section', { id: 'wifi-agents' }, [h('h2', 'Wi-Fi agents')]) } }
+})
 
 const rotate = vi.mocked(rotateAdminKey)
 const configuration = vi.mocked(getConfiguration)
@@ -41,6 +46,15 @@ describe('AdminSettingsPage', () => {
     const w = mount(AdminSettingsPage)
     expect(w.find('form').exists()).toBe(false)
     expect(w.text()).toContain('This server runs without an admin key (security.admin_auth: none)')
+  })
+
+  // ginsys/shelly-manager#1208.
+  it('starts with the Wi-Fi agents, and heads every part at the same level', () => {
+    const headings = () => mount(AdminSettingsPage).findAll('h1, h2').map((h) => `${h.element.tagName} ${h.text()}`)
+    expect(headings().slice(0, 3)).toEqual(['H1 Admin Settings', 'H2 Wi-Fi agents', 'H2 Admin key'])
+    noAdminKey.value = true
+    expect(headings()).not.toContain('H2 Admin key')
+    expect(headings()[1]).toBe('H2 Wi-Fi agents')
   })
 
   it('says that the browser remembers the new key', () => {

@@ -167,15 +167,15 @@ export const routes: RouteRecordRaw[] = [
   // Provisioning
   {
     path: '/provisioning',
-    name: 'provisioning-dashboard',
-    component: () => import('../pages/ProvisioningDashboardPage.vue'),
-    meta: { title: 'Provisioning Dashboard', category: 'provisioning' }
+    name: 'new-devices',
+    component: () => import('../pages/NewDevicesPage.vue'),
+    meta: { title: 'New devices', category: 'provisioning' }
   },
   {
     path: '/provisioning/tasks',
     name: 'provisioning-tasks',
     component: () => import('../pages/ProvisioningTasksPage.vue'),
-    meta: { title: 'Provisioning Tasks', category: 'provisioning' }
+    meta: { title: 'Earlier set-ups', category: 'provisioning' }
   },
   {
     path: '/provisioning/tasks/:id',
@@ -183,12 +183,8 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../pages/ProvisioningTaskDetailPage.vue'),
     meta: { title: 'Task Details', category: 'provisioning', narrow: true }
   },
-  {
-    path: '/provisioning/agents',
-    name: 'provisioning-agents',
-    component: () => import('../pages/ProvisioningAgentsPage.vue'),
-    meta: { title: 'Provisioning Agents', category: 'provisioning' }
-  },
+  // The agents are a card on the Admin page; their old address leads there.
+  { path: '/provisioning/agents', redirect: { path: '/admin', hash: '#wifi-agents' } },
 
   // 404 handler - must be last
   {

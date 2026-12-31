@@ -148,19 +148,19 @@ rg -n --no-heading -o "(to=\"[^\"]+\"|:to=\"[^\"]+\"|to: '[^']+'|router\.(push|r
 | `/notifications/channels/:id` | Channel detail | Channels |
 | `/notifications/rules` | Notification rules | top bar (Notifications) |
 | `/notifications/history` | Notification history | top bar (Notifications) |
-| `/provisioning` | Provisioning dashboard | top bar (Provisioning) |
-| `/provisioning/tasks` | Provisioning tasks | top bar (Provisioning), Provisioning dashboard, Task details |
-| `/provisioning/tasks/:id` | Task details | Tasks, dashboard |
-| `/provisioning/agents` | Provisioning agents | top bar (Provisioning), Provisioning dashboard |
+| `/provisioning` | New devices | top bar |
+| `/provisioning/tasks` | Earlier set-ups | New devices, Task details |
+| `/provisioning/tasks/:id` | Task details | Earlier set-ups |
+| `/provisioning/agents` | Redirects to the Wi-Fi agents card (`/admin#wifi-agents`) | old links |
 
 Any other path falls through to the Devices page.
 
 ### Pages a user cannot reach by clicking
 
 None. A page is reachable when a chain of links leads to it from the top bar. The top bar links
-Devices, Templates, Drift, Metrics and Admin, and has three menus: Notifications (channels, rules, history), Provisioning (dashboard, tasks, agents) and
+Devices, Templates, Drift, New devices, Metrics and Admin, and has two menus: Notifications (channels, rules, history) and
 Export & Import (backup, export history, import history). The two other drift pages are linked from
-Settings that differ. Every other route (the `:id` detail pages) is linked from its list page, and the
+Settings that differ, and Earlier set-ups from New devices. Every other route (the `:id` detail pages) is linked from its list page, and the
 tabs of the device page from that page. This was fixed by
 ginsys/shelly-manager#645 (ginsys/shelly-manager#641); a mocked end-to-end spec
 (`ui/tests/e2e/nav-reachability.spec.ts`) walks the links.
@@ -380,9 +380,9 @@ page imports still counts. The Playwright spec is what proves the links are rend
   and `window.__ADMIN_KEY__` are development sources; a production build has no supported way to get
   the key that way (ginsys/shelly-manager#619). `/version` says `admin_auth`: with `none` the client
   sends no key and the header has no key buttons. Where `/version` also does not say
-  `provisioning_open`, the server's agent has no port of its own and the provisioning pages show
-  only why the Wi-Fi agent is switched off (`ui/src/api/serverAuth.ts`,
-  `ui/src/layouts/MainLayout.vue`).
+  `provisioning_open`, the server's agent has no port of its own, and New devices, its earlier set-ups
+  and the Wi-Fi agents card show only why the Wi-Fi agent is switched off (`ui/src/api/serverAuth.ts`,
+  `ui/src/components/provisioning/AgentSwitchedOff.vue`).
 - **Admin key rotation:** the `/admin` page (`ui/src/pages/AdminSettingsPage.vue`) takes the new key
   in two password fields and rotates only when both match. A key that starts or ends with a space is
   refused on the page, because the key travels in a header that drops such spaces and the server
@@ -396,8 +396,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
   `GET /api/v1/admin/configuration` answers. The server decides which values may be sent; the card
   shows them as they come. The page raises the card's `reload` after a rotation.
 
-- **Provisioning agents and enrolment** (ginsys/shelly-manager#638): the `/provisioning/agents` page
-  (`ui/src/pages/ProvisioningAgentsPage.vue`) shows each agent's enrolment state (`legacy`, `pending`,
+- **Provisioning agents and enrolment** (ginsys/shelly-manager#638): the **Wi-Fi agents** card of the `/admin` page
+  (`ui/src/components/provisioning/WifiAgentsCard.vue`) shows each agent's enrolment state (`legacy`, `pending`,
   `preapproved`, `approved`, `rejected`) and, for an agent enrolled by key, its fingerprint. A "Waiting for
   approval" section lists the `pending` agents with their fingerprints, to compare with the one in the
   agent's own log; the name there is what the agent sent. Approve (`pending`, `rejected`) and
@@ -405,8 +405,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
   `/reject`, and a form pre-approves a fingerprint with `POST /api/v1/provisioner/enrolments`; the list is
   loaded again after each act. Reject asks first and says it fails the agent's assigned and in-progress
   tasks; approving a rejected row asks too. A refusal (`404`, `409`, `400`) shows the server's message above
-  the table. The Activity column shows only `online`, `busy` or `offline`, and the summary counts only keyless
-  and approved agents, because the manager stores the state name in `status` until an enrolled agent
+  the table. The Activity column shows only `online`, `busy` or `offline`,
+  because the manager stores the state name in `status` until an enrolled agent
   registers (a pending row has `pending`, a just approved one `approved`). The list never carries the key, the
   challenge or the token hash. Not in the UI: the manager's `security.agent_enrolment` mode (no route
   returns it), deleting an agent, and cancelling the pending tasks of a rejected agent.
@@ -425,7 +425,13 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
   ![Provisioning dashboard with the form for one new device](images/provisioning-dashboard-after.png)
 
-- **The session page** (ginsys/shelly-manager#1121): the dashboard's **Set up new devices** card
+- **One page for new devices** (ginsys/shelly-manager#1208): `/provisioning`
+  (`ui/src/pages/NewDevicesPage.vue`) holds a line about the Wi-Fi agents, the session card and the
+  **Earlier set-ups** button. It reads the agents when it opens, when the session's words about the agent change,
+  when the tab comes into view and every 5 minutes while visible, because the server allows 50 provisioning
+  reads an hour.
+
+- **The session card** (ginsys/shelly-manager#1121): the **Set up new devices** card of New devices
   (`ui/src/components/provisioning/ProvisioningSession.vue`, `ui/src/api/session.ts`) starts and stops a session
   and lists its devices with their state. It reads the session every 10 seconds while one runs or a device waits
   to be configured and every 60 otherwise, not while the page is hidden or left, and waits as long as a refused
@@ -435,7 +441,7 @@ page imports still counts. The Playwright spec is what proves the links are rend
   worked; a device that is in the list has **Open device**. Not in the UI: a task for one chosen device or an open
   Wi-Fi.
 
-  ![Provisioning dashboard with a running session](images/provisioning-session-running.png)
+  ![The session card with a running session](images/provisioning-session-running.png)
 
 ---
 

@@ -4,14 +4,12 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { ProvisioningTask } from '@/api/provisioning'
+import { isNotKnown, type ProvisioningTask } from '@/api/provisioning'
 
 const props = defineProps<{ task: ProvisioningTask }>()
 
-// The server keeps a setup whose end nobody saw as failed. The page says that the end is not known. A canceled
-// task stays canceled whatever its agent reports afterwards.
-const notKnown = computed(() =>
-  props.task.status === 'failed' && props.task.error !== 'canceled' && props.task.result?.not_known === true)
+// The server keeps a setup whose end nobody saw as failed. The page says that the end is not known.
+const notKnown = computed(() => isNotKnown(props.task))
 </script>
 
 <style scoped>

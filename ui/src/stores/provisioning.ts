@@ -4,11 +4,9 @@ import {
   getTask,
   cancelTask,
   getAgents,
-  getAgentStatus,
   approveAgent,
   rejectAgent,
   preapproveFingerprint,
-  isWorkingAgent,
   type ProvisioningTask,
   type ProvisioningAgent,
   type GetTasksParams
@@ -38,18 +36,7 @@ export const useProvisioningStore = defineStore('provisioning', {
   }),
 
   getters: {
-    pendingTasks: (state) => state.tasks.filter((t) => t.status === 'pending'),
-    runningTasks: (state) => state.tasks.filter((t) => t.status === 'running'),
-    completedTasks: (state) => state.tasks.filter((t) => t.status === 'completed'),
-    failedTasks: (state) => state.tasks.filter((t) => t.status === 'failed'),
-
-    // The counts leave out a row that is not a working agent (see `isWorkingAgent`).
-    workingAgents: (state) => state.agents.filter(isWorkingAgent),
-    onlineAgents: (state) => state.agents.filter((a) => isWorkingAgent(a) && a.status === 'online'),
-    busyAgents: (state) => state.agents.filter((a) => isWorkingAgent(a) && a.status === 'busy'),
-    offlineAgents: (state) => state.agents.filter((a) => isWorkingAgent(a) && a.status === 'offline'),
     pendingAgents: (state) => state.agents.filter((a) => a.enrolmentState === 'pending'),
-    notEnrolledAgents: (state) => state.agents.filter((a) => !isWorkingAgent(a)),
 
     taskById: (state) => (id: string) => state.tasks.find((t) => t.id === id),
     agentById: (state) => (id: string) => state.agents.find((a) => a.id === id)
@@ -127,23 +114,6 @@ export const useProvisioningStore = defineStore('provisioning', {
         if (read === latestAgentsRead) this.agentsError = e?.message || 'Failed to load agents'
       } finally {
         if (read === latestAgentsRead) this.agentsLoading = false
-      }
-    },
-
-    // Like the task actions: a failed refresh rethrows and leaves `agentsError` and the list alone.
-    async refreshAgentStatus(id: string) {
-      const read = latestAgentsRead
-      this.agentsLoading = true
-      try {
-        const updatedAgent = await getAgentStatus(id)
-        const index = this.agents.findIndex((a) => a.id === id)
-        // A list read that started meanwhile is newer than this status read.
-        if (index !== -1 && read === latestAgentsRead) {
-          this.agents[index] = updatedAgent
-        }
-        return updatedAgent
-      } finally {
-        this.agentsLoading = false
       }
     },
 

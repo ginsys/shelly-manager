@@ -62,16 +62,14 @@ Top bar:
 ├── Drift                        /devices/differences (Settings that differ)
 │   ├── Past checks              /drift/reports (a button of that page)
 │   └── Trends                   /drift/trends (a button of that page)
+├── New devices                  /provisioning
+│   └── Earlier set-ups          /provisioning/tasks (a button of that page)
+│       └── a set-up             /provisioning/tasks/:id (View, from the list)
 ├── Notifications ▼
 │   ├── Channels                 /notifications/channels
 │   │   └── a channel            /notifications/channels/:id (Edit, from the list)
 │   ├── Rules                    /notifications/rules
 │   └── History                  /notifications/history
-├── Provisioning ▼
-│   ├── Dashboard                /provisioning
-│   ├── Tasks                    /provisioning/tasks
-│   │   └── a task               /provisioning/tasks/:id (View, from the list)
-│   └── Agents                   /provisioning/agents
 ├── Export & Import ▼
 │   ├── Backup Management        /export/backup
 │   ├── Export History           /export/history
@@ -79,7 +77,7 @@ Top bar:
 │   ├── Import History           /import/history
 │   │   └── an import            /import/:id (the Import ID, from the list)
 ├── Metrics                      /dashboard
-└── Admin                        /admin
+└── Admin                        /admin, with the card Wi-Fi agents (/admin#wifi-agents)
 ```
 
 The menus are listed in `ui/src/layouts/MainLayout.vue` and drawn by `ui/src/components/NavMenu.vue`.
@@ -322,8 +320,10 @@ except other saved passwords and saved action addresses.
 
 #### Set up new devices
 
-The **Provisioning** page starts and stops a session that gives every new device a Wi-Fi agent sees the Wi-Fi of one
-template, and lists each device with its state. With **Ask before each device** on, a device gets it only after you
+The **New devices** page starts and stops a session that gives every new device a Wi-Fi agent sees the Wi-Fi of one
+template, and lists each device with its state. A line above the session says when a Wi-Fi agent waits for your
+approval or none is online, and links to the **Wi-Fi agents** card on the **Admin** page, where you approve, reject
+and pre-approve agents. **Earlier set-ups** opens the list of set-ups, with a filter by status. With **Ask before each device** on, a device gets it only after you
 press **Set up**, and **Change for this device** gives that one another name, template, Wi-Fi or login. Under **Devices set up lately** you name the devices that were set up. See [Set up new devices in the web page](wifi-agent.md#6-set-up-new-devices-in-the-web-page).
 
 #### Which devices can take a template
@@ -684,7 +684,7 @@ The UI has one layout for every screen size. There is no separate phone design.
 
 - The top bar wraps to more rows when the screen is too narrow for one. Every link, menu and admin key button stays on screen.
 - At 768px and narrower, the menu links sit below the name and the admin key buttons, and an open menu spans the screen, with a small margin at each side.
-- At 768px and narrower, some pages (Backup Management, Metrics, the Provisioning Dashboard) stack their columns.
+- At 768px and narrower, some pages (Backup Management, Metrics, New devices) stack their columns.
 - Pages with wide tables or filter rows can still be wider than a phone screen. Scroll sideways to see the rest.
 
 ## Export Management
@@ -1121,7 +1121,7 @@ The UI is designed to meet WCAG 2.1 AA accessibility standards:
 3. The browser remembers the key: a new tab or a restarted browser does not ask again. "Forget key" in the header removes it, for every open tab. So does a refusal of the key by the server. On a shared computer, use "Forget key" when you are done.
 4. On the Metrics page, a socket the server refuses at the handshake shows no error; open the dialog from the header, then reload.
 
-A server can run without an admin key (`security.admin_auth: none`, see the installation guides). Then the header has no "Admin key" or "Forget key" button, the Admin page offers no key rotation, and the provisioning pages only say that the Wi-Fi agent is switched off, unless the agent has [a port of its own](docker.md#the-agents-own-port): then they work, and anybody who reaches the page can approve an agent.
+A server can run without an admin key (`security.admin_auth: none`, see the installation guides). Then the header has no "Admin key" or "Forget key" button, the Admin page offers no key rotation, and New devices, its earlier set-ups and the Wi-Fi agents card only say that the Wi-Fi agent is switched off, unless the agent has [a port of its own](docker.md#the-agents-own-port): then they work, and anybody who reaches the page can approve an agent.
 
 ### Admin page: Scheduled check
 

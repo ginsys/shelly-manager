@@ -1,7 +1,11 @@
 <template>
-  <main style="padding:16px">
-    <h1>Provisioning Agents</h1>
-    <p style="color:#6b7280;margin-bottom:16px">Manage provisioning agents, their status and who may enrol</p>
+  <section id="wifi-agents" ref="card" class="wifi-agents" data-testid="wifi-agents-card">
+    <h2>Wi-Fi agents</h2>
+    <AgentSwitchedOff v-if="provisioningClosed" />
+    <template v-else-if="ready">
+    <p class="note">
+      A Wi-Fi agent sets up new devices near the computer it runs on. Here you say which agents may do that.
+    </p>
 
     <div style="margin-bottom:16px">
       <button class="secondary-button" @click="store.fetchAgents()">Refresh</button>
@@ -15,7 +19,7 @@
     />
 
     <section v-if="store.pendingAgents.length" class="pending" data-testid="pending-agents">
-      <h2>Waiting for approval ({{ store.pendingAgents.length }})</h2>
+      <h3>Waiting for approval ({{ store.pendingAgents.length }})</h3>
       <p class="hint">
         Compare each fingerprint with the one in the agent's own log before you approve. The name is what the
         agent sent: it proves nothing.
@@ -26,7 +30,7 @@
         </thead>
         <tbody>
           <tr v-for="row in store.pendingAgents" :key="row.id">
-            <td>{{ row.name || row.id }}</td>
+            <td><div class="name">{{ row.name || row.id }}</div></td>
             <td><code class="fingerprint">{{ row.fingerprint }}</code></td>
             <td>{{ formatLastSeen(row.lastSeen) }}</td>
             <td>
@@ -63,7 +67,7 @@
       </template>
       <template #row="{ row }">
         <td>
-          <span v-if="row.name">{{ row.name }}</span>
+          <div v-if="row.name" class="name">{{ row.name }}</div>
           <span v-else class="muted">Not registered yet</span>
         </td>
         <td><span :class="['status-badge', `state-${row.enrolmentState}`]">{{ row.enrolmentState }}</span></td>
@@ -83,7 +87,6 @@
           <span v-else>{{ formatLastSeen(row.lastSeen) }}</span>
         </td>
         <td>
-          <button class="link-button" @click="handleRefreshAgent(row.id)">Refresh Status</button>
           <button
             v-if="row.enrolmentState === 'pending' || row.enrolmentState === 'rejected'"
             class="link-button"
@@ -99,17 +102,6 @@
         </td>
       </template>
     </DataTable>
-
-    <section style="margin-top:24px">
-      <h2>Summary</h2>
-      <div class="stats">
-        <div class="card">Enrolled: {{ store.workingAgents.length }}</div>
-        <div class="card">Online: {{ store.onlineAgents.length }}</div>
-        <div class="card">Busy: {{ store.busyAgents.length }}</div>
-        <div class="card">Offline: {{ store.offlineAgents.length }}</div>
-        <div class="card">Not enrolled: {{ store.notEnrolledAgents.length }}</div>
-      </div>
-    </section>
 
     <div v-if="confirming" class="modal-overlay" data-testid="confirm-dialog" @click="confirming = null">
       <div class="modal-content" @click.stop>
@@ -132,11 +124,15 @@
         </div>
       </div>
     </div>
-  </main>
+    </template>
+  </section>
 </template>
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { provisioningClosed, readAdminAuth } from '@/api/serverAuth'
+import AgentSwitchedOff from './AgentSwitchedOff.vue'
 import { useProvisioningStore } from '@/stores/provisioning'
 import { agentActivity, type ProvisioningAgent } from '@/api/provisioning'
 import DataTable from '@/components/DataTable.vue'
@@ -152,8 +148,17 @@ const fingerprintInput = ref('')
 // A dialog of this page can hide the panel, so a failure that arrives then goes to the app notice.
 const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError(() => confirming.value !== null)
 
-onMounted(() => {
-  store.fetchAgents()
+const route = useRoute()
+const card = ref<HTMLElement | null>(null)
+// Whether the server takes the Wi-Fi agent at all is known.
+const ready = ref(false)
+
+onMounted(async () => {
+  // The old address of the agents, and the link on New devices, name this card.
+  if (route.hash === '#wifi-agents') card.value?.scrollIntoView?.()
+  await readAdminAuth()
+  ready.value = true
+  if (!provisioningClosed.value) void store.fetchAgents()
 })
 
 function formatLastSeen(dateStr: string): string {
@@ -170,15 +175,6 @@ function formatLastSeen(dateStr: string): string {
 
   const diffDays = Math.floor(diffHours / 24)
   return `${diffDays}d ago`
-}
-
-async function handleRefreshAgent(id: string) {
-  clearActionError()
-  try {
-    await store.refreshAgentStatus(id)
-  } catch (e) {
-    setActionError(e, { action: 'Refresh agent status', resource: 'Provisioning agent', resourceId: id })
-  }
 }
 
 // Reject always asks, and so does approving a rejected row, which lets a refused key back in. Approving a
@@ -222,7 +218,12 @@ async function handlePreapprove() {
 </script>
 
 <style scoped>
-.badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; background: #e5e7eb; }
+.wifi-agents { margin: 16px 0 24px; scroll-margin-top: 16px; }
+.wifi-agents h2 { font-size: 16px; margin: 0 0 4px; }
+.wifi-agents h3 { font-size: 15px; margin: 0; }
+.note { max-width: 40rem; color: #4b5563; }
+/* A long name breaks, so that the table keeps its width with the fingerprint in one line. */
+.name { overflow-wrap: anywhere; min-width: 7em; }
 .status-badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; }
 .status-online { background: #d1fae5; color: #065f46; }
 .status-busy { background: #fef3c7; color: #92400e; }
@@ -234,8 +235,6 @@ async function handlePreapprove() {
 .state-legacy { background: #f3f4f6; color: #4b5563; }
 .capabilities { display: flex; gap: 4px; flex-wrap: wrap; }
 .capability-badge { padding: 2px 6px; border-radius: 3px; font-size: 11px; background: #dbeafe; color: #1e40af; }
-.stats { display: flex; gap: 12px; }
-.card { border: 1px solid #e5e7eb; padding: 8px 12px; border-radius: 6px; }
 .link-button { color: #2563eb; cursor: pointer; background: none; border: none; text-decoration: underline; }
 .secondary-button { padding: 8px 16px; background: #e5e7eb; border: none; border-radius: 6px; cursor: pointer; }
 .primary-button { padding: 6px 12px; background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; margin-right: 6px; }
