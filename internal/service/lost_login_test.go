@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 
@@ -21,11 +20,14 @@ const sealedValue = "enc:v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
 
 // lostFixture is a device with these settings and the pairs that reached it. The server has a login
 // of its own in the configuration, which must never take the place of a lost one.
-func lostFixture(t *testing.T, settings string) (*ShellyService, *database.Device, func() []string) {
+func lostFixture(t *testing.T, settings string, asks ...func(*gatedDevice)) (*ShellyService, *database.Device, func() []string) {
 	t.Helper()
 	var mu sync.Mutex
 	var sent []string
 	gate := &gatedDevice{accept: map[string]bool{}}
+	for _, ask := range asks {
+		ask(gate)
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if user, pass, ok := r.BasicAuth(); ok {
 			mu.Lock()
@@ -63,7 +65,10 @@ func TestLostStoredLogin_IsNeverSent(t *testing.T) {
 		"lost user and no password": `{"gen":1,"auth_enabled":true,"auth_user":"enc:lost","auth_pass":""}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			svc, device, sent := lostFixture(t, settings)
+			// The device asks for a login and takes the typed one, so a search would try it.
+			svc, device, sent := lostFixture(t, settings, func(g *gatedDevice) {
+				g.gateGET, g.accept["admin"] = true, true
+			})
 
 			_, err := svc.getClientWithRetry(device, true)
 			require.ErrorIs(t, err, seal.ErrGone)
@@ -121,7 +126,8 @@ func TestLostStoredLogin_TheWayOut(t *testing.T) {
 // Discovery fills in a settings text that it cannot read. A lost one stays, or the device would
 // count as one without a saved login.
 func TestLostSettings_DiscoveryKeepsThem(t *testing.T) {
-	for _, settings := range []string{"enc:lost", sealedValue} {
+	// A column that is lost whole holds the mark as a JSON string.
+	for _, settings := range []string{"enc:lost", `"enc:lost"`, sealedValue, `"` + sealedValue + `"`} {
 		svc, device, _ := lostFixture(t, settings)
 
 		require.NoError(t, svc.backfillDiscoverySettings(device, "SHSW-1", 1, true))
@@ -133,15 +139,14 @@ func TestLostSettings_DiscoveryKeepsThem(t *testing.T) {
 }
 
 // A lost login of the base template is not "the base template has none": the configured login does
-// not take its place, and no device is asked. A still encrypted one is longer than a Wi-Fi password
-// may be, which would else read as "no login".
+// not take its place, and no device is asked. Half a lost login counts too.
 func TestLostBaseLogin_NoLoginIsTried(t *testing.T) {
-	for _, password := range []string{"enc:lost", "enc:v1:" + strings.Repeat("A", 88)} {
-		lostBaseLogin(t, password)
+	for _, user := range []string{"admin", ""} {
+		lostBaseLogin(t, user)
 	}
 }
 
-func lostBaseLogin(t *testing.T, password string) {
+func lostBaseLogin(t *testing.T, user string) {
 	t.Helper()
 	svc, _, _ := lostFixture(t, `{"gen":1}`)
 	templates := svc.ConfigSvc.ConfigurationSvc
@@ -152,7 +157,7 @@ func lostBaseLogin(t *testing.T, password string) {
 	require.NoError(t, templates.CreateTemplate(template))
 	require.NoError(t, svc.DB.GetDB().Create(&configuration.BaseTemplateMark{ID: 1, TemplateID: template.ID}).Error)
 	require.NoError(t, svc.DB.GetDB().Exec("UPDATE config_templates SET config = ? WHERE id = ?",
-		`{"auth":{"enable":true,"user":"admin","pass":"`+password+`"}}`, template.ID).Error)
+		`{"auth":{"enable":true,"user":"`+user+`","pass":"enc:lost"}}`, template.ID).Error)
 
 	logins, err := svc.loginsToTry("admin", "typed")
 

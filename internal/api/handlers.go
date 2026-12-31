@@ -1141,12 +1141,19 @@ func (h *Handler) writeSettingsReadError(w http.ResponseWriter, r *http.Request,
 			err.Error(), "base_template_unreadable")
 		return
 	}
-	// A lost login, of the device or the base template, is no failure of the device.
-	if h.writeLostValue(w, r, err) {
+	var read *service.SettingsReadError
+	isRead := errors.As(err, &read)
+	// A lost login, of the device or the base template, is no failure of the device. The reason stays
+	// in the details, which the device page words.
+	if text := seal.Refusal(err); text != "" {
+		var reason any
+		if isRead {
+			reason = read.Reason
+		}
+		h.responseWriter().WriteError(w, r, http.StatusUnprocessableEntity, apiresp.ErrCodeValidationFailed, text, reason)
 		return
 	}
-	var read *service.SettingsReadError
-	if !errors.As(err, &read) {
+	if !isRead {
 		h.responseWriter().WriteInternalError(w, r, err)
 		return
 	}
