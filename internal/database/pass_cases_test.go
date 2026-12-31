@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -153,6 +154,22 @@ func testPassMySQLStrict(t *testing.T, target upgradeTarget, keyA *seal.Key) {
 	}
 	lax.DSN += separator + "sql_mode=%27%27"
 	refusedPass(t, cfg, keyed(lax, keyA, nil, ""), columns, "MySQL error 1406") // data too long
+
+	// Also in strict mode, MySQL cuts spaces at the end of a text and reports the write.
+	short := `{"password":"` + sealWord + `"}`
+	db = openTarget(t, cfg)
+	require.NoError(t, db.Exec("UPDATE devices SET settings = ?", short+strings.Repeat(" ", 65535-len(short))).Error)
+	closeTarget(t, db)
+	refusedPass(t, cfg, keyed(cfg, keyA, nil, ""), columns, "The column is devices.settings.")
+
+	// With clientFoundRows a row that stays as it was counts as written.
+	db = openTarget(t, cfg)
+	require.NoError(t, db.Exec("UPDATE devices SET settings = ?", short).Error)
+	require.NoError(t, db.Exec("CREATE TRIGGER kept BEFORE UPDATE ON devices FOR EACH ROW SET NEW.settings = OLD.settings").Error)
+	closeTarget(t, db)
+	found := cfg
+	found.DSN += separator + "clientFoundRows=true"
+	refusedPass(t, cfg, keyed(found, keyA, nil, ""), columns, "The column is devices.settings.")
 }
 
 // A lock that cannot be shared says nothing about the database, so a restore that was applied stays: putting
@@ -179,12 +196,51 @@ func testPassSQLite(t *testing.T, target upgradeTarget, keyA, keyB *seal.Key) {
 		opened(t, cfg, columns, second, first)
 	})
 
-	t.Run("an update that writes no row", func(t *testing.T) {
+	// A write that SQLite reports and does not keep: the value and the key row are read back.
+	for name, trigger := range map[string]string{
+		"writes no row":       "BEFORE UPDATE ON config_templates BEGIN SELECT RAISE(IGNORE); END",
+		"is taken back again": "AFTER UPDATE ON config_templates BEGIN UPDATE config_templates SET config = OLD.config WHERE id = OLD.id; END",
+	} {
+		t.Run("an update that "+name, func(t *testing.T) {
+			cfg, columns := filled(t, target)
+			db := openTarget(t, cfg)
+			require.NoError(t, db.Exec("CREATE TRIGGER kept "+trigger).Error)
+			closeTarget(t, db)
+			refusedPass(t, cfg, keyed(cfg, keyA, nil, ""), columns, "The column is config_templates.config.")
+		})
+	}
+
+	t.Run("a key row that is not written", func(t *testing.T) {
 		cfg, columns := filled(t, target)
+		started(t, keyed(cfg, keyA, nil, ""))
 		db := openTarget(t, cfg)
-		require.NoError(t, db.Exec("CREATE TRIGGER kept BEFORE UPDATE ON config_templates BEGIN SELECT RAISE(IGNORE); END").Error)
+		require.NoError(t, db.Exec("CREATE TRIGGER kept BEFORE UPDATE ON encryption_key BEGIN SELECT RAISE(IGNORE); END").Error)
 		closeTarget(t, db)
-		refusedPass(t, cfg, keyed(cfg, keyA, nil, ""), columns, "changed no row")
+		before := stored(t, cfg, columns)
+		_, _, err := start(t, keyed(cfg, keyB, keyA, ""))
+		assert.ErrorContains(t, err, "The column is encryption_key.word.")
+		assert.Equal(t, before, stored(t, cfg, columns))
+		assert.Equal(t, keyA.ID(), keyRow(t, cfg).KeyID)
+	})
+
+	t.Run("a kept journal that holds a word", func(t *testing.T) {
+		cfg, _ := filled(t, target)
+		cfg.Options = map[string]string{"journal_mode": "PERSIST"}
+		db := openTarget(t, cfg)
+		require.NoError(t, db.Exec("UPDATE devices SET name = 'touched'").Error)
+		closeTarget(t, db)
+		journal, err := os.ReadFile(cfg.DSN + "-journal")
+		require.NoError(t, err)
+		require.Contains(t, string(journal), sealWord, "the case starts with the word in the journal")
+
+		there := true
+		setHook(t, "passed", func(*gorm.DB) {
+			_, statErr := os.Stat(cfg.DSN + "-journal")
+			there = !os.IsNotExist(statErr)
+		})
+		started(t, keyed(cfg, keyA, nil, ""))
+		assert.False(t, there, "the journal is gone once the mode is switched")
+		noWordInFile(t, cfg)
 	})
 
 	t.Run("a key row with another number", func(t *testing.T) {

@@ -249,7 +249,15 @@ func atDeleteJournal(db *gorm.DB, work func(*gorm.DB) error) error {
 			if err = setJournalMode(conn, "delete"); err != nil {
 				return err
 			}
-			defer func() { err = errors.Join(err, setJournalMode(conn, mode)) }()
+			defer func() {
+				reached("restoring", conn)
+				back := setJournalMode(conn, mode)
+				// Where the work is done, this says nothing about the database: an applied restore stays.
+				if back != nil && err == nil {
+					back = settled{back}
+				}
+				err = errors.Join(err, back)
+			}()
 		}
 		return work(conn)
 	})
@@ -358,12 +366,17 @@ func (c secretColumn) rewrite(tx *gorm.DB, change func([]byte) []byte) error {
 		for i, value := range values {
 			if changed := string(change([]byte(value))); changed != value {
 				// As a string: PostgreSQL stores bytes given to a text column as their hex.
-				result := tx.Exec("UPDATE "+table+" SET "+name+" = ? WHERE "+id+" = ?", changed, ids[i])
+				if err := tx.Exec("UPDATE "+table+" SET "+name+" = ? WHERE "+id+" = ?", changed, ids[i]).Error; err != nil {
+					return err
+				}
+				// A database can report a write that it did not make, or make another one: what is there counts.
+				var stored sql.NullString
+				err := tx.Raw("SELECT "+name+" FROM "+table+" WHERE "+id+" = ?", ids[i]).Row().Scan(&stored)
 				switch {
-				case result.Error != nil:
-					return result.Error
-				case result.RowsAffected != 1:
-					return refusal("An update of a stored password changed no row. No stored password was changed.")
+				case err != nil && !errors.Is(err, sql.ErrNoRows):
+					return err
+				case stored.String != changed:
+					return notWritten(c.table, c.name)
 				}
 			}
 		}
@@ -372,6 +385,11 @@ func (c secretColumn) rewrite(tx *gorm.DB, change func([]byte) []byte) error {
 		}
 		last = ids[len(ids)-1]
 	}
+}
+
+// notWritten ends a pass where a value does not read back as it was written. The value is never named.
+func notWritten(table, column string) error {
+	return refusal("A stored password could not be written. No stored password was changed. The column is %s.%s.", table, column)
 }
 
 // readPage reads all of a page before it returns: SQLite has one connection.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -490,5 +491,28 @@ func TestPassStagedRestore(t *testing.T) {
 		_, _, err := start(t, keyed(live, keyA, nil, keyB.ID()))
 		require.ErrorContains(t, err, removeOldSaid)
 		assert.Equal(t, keyA.ID(), rowOf(t, live), "the restore was put back")
+	})
+
+	t.Run("a journal mode that is not set back", func(t *testing.T) {
+		live, _ := filled(t, sqlite)
+		live.Options = map[string]string{"journal_mode": "PERSIST"}
+		staged, _ := filled(t, sqlite)
+		db := openTarget(t, staged)
+		require.NoError(t, db.Exec("UPDATE devices SET name = 'from-backup'").Error)
+		closeTarget(t, db)
+		require.NoError(t, restore.Stage(context.Background(), live.DSN, staged.DSN, "backup-3", false))
+		// SQLite takes this change at any time: the statement is made to fail.
+		setHook(t, "restoring", func(db *gorm.DB) { _ = db.AddError(errors.New("made-up failure")) })
+		_, _, err := start(t, keyed(live, keyA, nil, ""))
+		require.ErrorContains(t, err, "set the journal mode persist")
+
+		setHook(t, "restoring", func(*gorm.DB) {})
+		started(t, keyed(live, keyA, nil, ""))
+		db = openTarget(t, live)
+		defer closeTarget(t, db)
+		var name string
+		require.NoError(t, db.Raw("SELECT name FROM devices LIMIT 1").Scan(&name).Error)
+		assert.Equal(t, "from-backup", name, "the restore was put back")
+		assert.Equal(t, keyA.ID(), rowOf(t, live))
 	})
 }
