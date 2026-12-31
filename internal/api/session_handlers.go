@@ -101,10 +101,12 @@ func (h *Handler) sessionTemplate(id uint, choice database.SessionChoice) (datab
 		out.LoginUser, out.LoginPassword = *config.Auth.Username, *config.Auth.Password
 	}
 	// A lost value is none to give to a device. A typed one is laid over the template above. The rest of
-	// the template is sent after the join, so a lost one there would stop a device half way.
+	// the template is sent after the join, so a lost one there would stop a device half way. So would a
+	// lost login of the base template, which the read after the join tries, whatever the template here.
+	_, _, _, baseLoginErr := h.applyConfig().BaseLogin()
 	if out.Refusal = seal.Refusal(cmp.Or(seal.Check("Wi-Fi name", out.WiFi), seal.Check("Wi-Fi password", out.Password),
 		seal.Check("login user", out.LoginUser), seal.Check("login password", out.LoginPassword),
-		seal.CheckJSON("base template", typed.Config))); out.Refusal != "" {
+		seal.CheckJSON("base template", typed.Config), baseLoginErr)); out.Refusal != "" {
 		return out, nil
 	}
 	// The rule of a task for one device, and here the network is never open.
