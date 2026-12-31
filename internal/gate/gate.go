@@ -1,4 +1,5 @@
-// Package gate keeps all other work away from the database while a backup is put back.
+// Package gate keeps all other work away from the database while a backup is put back, and says at a
+// stop when no work uses it any more.
 package gate
 
 import (
@@ -14,9 +15,9 @@ var (
 	ErrBusy = errors.New("something is still running")
 )
 
-// Gate is held by every request and background job that reads or writes the database, and closed by
-// the one job that replaces what the database holds. It holds for this server only. A nil Gate is
-// always open.
+// Gate is held by every request and background job that reads or writes the database. It is closed by
+// a put back, which replaces what the database holds, and by a stop of the server, before the database
+// closes. It holds for this server only. A nil Gate is always open.
 type Gate struct {
 	mu     sync.Mutex
 	held   int
@@ -75,6 +76,11 @@ func (g *Gate) Close(ctx context.Context) (open func(), err error) {
 	case <-idle:
 		return open, nil
 	case <-ctx.Done():
+		select { // both can be ready: a gate that nobody holds is not busy
+		case <-idle:
+			return open, nil
+		default:
+		}
 		open()
 		return nil, ErrBusy
 	}

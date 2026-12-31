@@ -85,8 +85,9 @@ type Handler struct {
 	waits deviceWaits
 }
 
-// WaitBackground blocks until the background work that handlers started has finished. Call it
-// before closing the database the handlers use, so that work never reads a closed database.
+// WaitBackground blocks until the background work that handlers started has finished. Only tests
+// call it, with nothing else running; the stop of the server closes Gate instead, which every such
+// work holds while it uses the database.
 func (h *Handler) WaitBackground() { h.background.Wait() }
 
 // NewHandler creates a new API handler

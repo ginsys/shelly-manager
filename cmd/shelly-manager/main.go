@@ -596,7 +596,9 @@ func startServer() {
 	stopSearches := startSearchTimer(cfg, searchLook, apiHandler.StartDueSearch)
 	stopJoins := startJoins(apiHandler)
 	stopWaits := startWaits(apiHandler)
+	var stopBy time.Time // when the stop gives up on what still runs; the requests get the same time
 	stopScheduler := func() {
+		stopBy = time.Now().Add(shutdownTimeout)
 		stopJoins()
 		stopWaits()
 		if stopSearches != nil {
@@ -631,6 +633,7 @@ func startServer() {
 		log.Fatal("Server failed:", err)
 	}
 	// Only after a clean stop: a server whose requests did not end stays listed until its row expires.
+	finishBackground(apiHandler.Gate(), stopBy, logger)
 	if err := dbManager.Close(); err != nil {
 		logger.WithFields(map[string]any{"error": err.Error(), "component": "database"}).Warn("Failed to close the database")
 	}
