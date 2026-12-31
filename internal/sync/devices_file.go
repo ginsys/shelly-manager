@@ -76,6 +76,9 @@ type FileTemplate struct {
 	Settings  map[string]any `json:"settings,omitempty" yaml:"settings,omitempty"`
 }
 
+// ErrImportStoreUnavailable means the engine has no database.
+var ErrImportStoreUnavailable = errors.New("import store unavailable")
+
 // DevicesFile reads the devices and the templates as the file holds them. Without passwords, every
 // saved password is RedactedValue.
 func (e *SyncEngine) DevicesFile(ctx context.Context, includePasswords bool) (*DevicesFile, error) {
