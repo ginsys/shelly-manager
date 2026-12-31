@@ -53,7 +53,7 @@
         Another time is stored: <code>{{ check.cron_spec }}</code>. It stays until you choose one of the four.
       </p>
       <p v-if="saving" role="status" data-testid="check-saving">Saving...</p>
-      <p v-if="saveError" class="err" role="alert" data-testid="check-save-error">Saving failed: {{ saveError }}</p>
+      <p v-if="saveError" class="err" role="alert" data-testid="check-save-error">Saving was not confirmed: {{ saveError }}</p>
       <p data-testid="check-last">{{ check.last_run ? `Last check: ${date(check.last_run)}` : 'No check yet.' }}</p>
       <p v-if="!check.allowed || !check.enabled" data-testid="check-next">Off. No device is read automatically.</p>
       <p v-else-if="check.next_run" data-testid="check-next">Next check: {{ date(check.next_run) }}</p>
@@ -90,6 +90,8 @@ function show() {
 
 async function load() {
   loadError.value = ''
+  // Nothing read earlier is shown, or changed, while this reads.
+  check.value = null
   try {
     check.value = await getDriftCheck()
     show()

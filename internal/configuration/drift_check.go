@@ -93,6 +93,13 @@ func (s *Service) setDriftCheck(enabled *bool, cronSpec *string, now time.Time) 
 	}
 	err := provider.RepeatTransaction(s.db, func(tx *gorm.DB) error {
 		var row DriftDetectionSchedule
+		// The read after the wait for another first change has to see its row, also where the database
+		// is configured for repeatable read.
+		if tx.Name() == "postgres" {
+			if err := tx.Exec("SET TRANSACTION ISOLATION LEVEL READ COMMITTED").Error; err != nil {
+				return err
+			}
+		}
 		// Locked until the commit: a second change waits and reads what this one wrote.
 		read := func() error { return theCheck(tx.Clauses(clause.Locking{Strength: "UPDATE"})).Take(&row).Error }
 		err := read()

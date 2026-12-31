@@ -1027,7 +1027,9 @@ components:
         last_run:
           type: [string, 'null']
           format: date-time
-          description: When the check last started. Null if it never did.
+          description: >-
+            When the check last started. Right after an upgrade, when the drift schedule that became the check last
+            started. Null if neither ever did.
         next_run:
           type: [string, 'null']
           format: date-time

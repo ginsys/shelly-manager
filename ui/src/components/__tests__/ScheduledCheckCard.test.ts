@@ -166,7 +166,7 @@ describe('ScheduledCheckCard', () => {
     await flushPromises()
 
     expect(input(card, 'check-often').value).toBe('day')
-    expect(at(card, 'check-save-error').text()).toBe('Saving failed: the database is away')
+    expect(at(card, 'check-save-error').text()).toBe('Saving was not confirmed: the database is away')
 
     await at(card, 'check-enabled').setValue(false)
     await flushPromises()
@@ -182,7 +182,7 @@ describe('ScheduledCheckCard', () => {
     await flushPromises()
 
     expect(input(card, 'check-enabled').checked).toBe(true)
-    expect(at(card, 'check-save-error').text()).toBe('Saving failed: no answer')
+    expect(at(card, 'check-save-error').text()).toBe('Saving was not confirmed: no answer')
   })
 
   it('shows no state where it cannot read it back after a failed save', async () => {
@@ -194,6 +194,11 @@ describe('ScheduledCheckCard', () => {
     await flushPromises()
 
     expect(at(card, 'check-load-error').text()).toContain('could not be read: down')
+    expect(at(card, 'check-enabled').exists()).toBe(false)
+
+    // Nothing read before the failure is shown again while Retry reads.
+    read.mockImplementation(() => new Promise(() => {}))
+    await at(card, 'check-retry').trigger('click')
     expect(at(card, 'check-enabled').exists()).toBe(false)
   })
 
