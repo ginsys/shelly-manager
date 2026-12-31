@@ -5012,7 +5012,7 @@ paths:
         '200':
           description: >-
             new_devices, new_templates, different, same_devices, same_templates, followers,
-            send_again and need_password
+            send_again, need_password and unreadable_templates
           content:
             application/json:
               schema:

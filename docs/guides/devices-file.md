@@ -111,14 +111,20 @@ the device is still read when it wakes. Press Send again for the devices that `s
   body names it: `replace_devices` takes MAC addresses (or addresses), `replace_templates` takes
   names. A name there that fits two records of the file, or none, stops the import.
 - A replaced record holds what the file holds: a field or a password that is not in the file is
-  empty afterwards. An address that is not in the file stays.
+  empty afterwards. An address or a generation that is not in the file stays.
 - The host name of a device that is here stays. The scope of a template cannot change.
+- A device with a login needs a `generation`, in the file or saved here.
 - Settings that the pages refuse to save stop the import.
+
+Import while nobody else saves: what another person saves at the same moment, on a second server of
+the same database, can be missed.
 
 The answer lists the new records (`new_devices`, `new_templates`), the different ones with their
 fields and the passwords that go away (`different`), how many are equal (`same_devices`,
 `same_templates`), the devices that follow a replaced template (`followers`), the devices whose
 waiting send ended (`send_again`) and the places that still need a password (`need_password`).
+`unreadable_templates` names templates saved here whose settings cannot be read: the devices that
+use them do not get those settings.
 
 `[REDACTED]` keeps the password that is saved here. Where none is saved, the place stays empty and
 `need_password` names it. Two kinds of place ask that the rest matches what is saved:

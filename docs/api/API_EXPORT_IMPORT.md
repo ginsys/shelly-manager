@@ -25,7 +25,7 @@ no file. A stored record that cannot be read answers `500` and names the device 
 `POST /api/v1/devices-file/check` and `POST /api/v1/devices-file/import` (admin key) take
 `{"file": "<the text of the file>", "replace_devices": [], "replace_templates": []}` and answer
 with what the import does: `new_devices`, `new_templates`, `different`, `same_devices`,
-`same_templates`, `followers`, `send_again` and `need_password`. `check` writes nothing. A file that cannot be
+`same_templates`, `followers`, `send_again`, `need_password` and `unreadable_templates`. `check` writes nothing. A file that cannot be
 imported answers `400` with the place of the mistake, and another field in the body answers `400`.
 See [import a file](../guides/devices-file.md#import-a-file).
 

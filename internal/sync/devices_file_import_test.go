@@ -357,7 +357,7 @@ func TestExportStoreProviders_DevicesFileImportRepeats(t *testing.T) {
 			engine := devicesFileEngineOn(t, dbA)
 			id := addFileDevice(t, dbA, database.Device{
 				MAC: "AABBCC000957", IP: "192.0.2.19", Name: "stored",
-				Settings: `{"auth_enabled":true,"auth_user":"old","auth_pass":"oldpw"}`,
+				Settings: `{"gen":1,"auth_enabled":true,"auth_user":"old","auth_pass":"oldpw"}`,
 			})
 			other := service.NewService(dbB, &config.Config{})
 			commits := locktest.FailCommits(t, dbA.GetDB(), 1)

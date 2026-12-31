@@ -303,9 +303,9 @@ func join(at, name string) string {
 }
 
 // lostPlaces are the places of a saved password whose text the result no longer holds there. In an
-// object the place counts. The entries of a list can move, so inside one held has every value of
-// that list of the result, and the text anywhere in it counts.
-func lostPlaces(at string, stored, masked, result any, held map[string]bool) []string {
+// object the place counts. The entries of a list can move, so inside one held counts every value of
+// that list of the result, the text anywhere in it counts, and each saved place takes one.
+func lostPlaces(at string, stored, masked, result any, held map[string]int) []string {
 	if sameJSON(stored, masked) {
 		return nil
 	}
@@ -322,7 +322,7 @@ func lostPlaces(at string, stored, masked, result any, held map[string]bool) []s
 	case []any:
 		if hidden, isList := masked.([]any); isList && len(hidden) == len(v) {
 			if held == nil {
-				held = map[string]bool{}
+				held = map[string]int{}
 				addValues(held, result)
 			}
 			for n := range v {
@@ -331,16 +331,20 @@ func lostPlaces(at string, stored, masked, result any, held map[string]bool) []s
 			return lost
 		}
 	}
-	if text, ok := canonicalJSON(stored); ok && held[text] || held == nil && sameJSON(stored, result) {
+	if held == nil && sameJSON(stored, result) {
+		return nil
+	}
+	if text, ok := canonicalJSON(stored); ok && held[text] > 0 {
+		held[text]--
 		return nil
 	}
 	return []string{at}
 }
 
-// addValues notes value and every value inside it.
-func addValues(held map[string]bool, value any) {
+// addValues counts value and every value inside it.
+func addValues(held map[string]int, value any) {
 	if text, ok := canonicalJSON(value); ok {
-		held[text] = true
+		held[text]++
 	}
 	switch v := value.(type) {
 	case map[string]any:

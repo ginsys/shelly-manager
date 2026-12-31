@@ -9,19 +9,25 @@ import (
 // when nothing is left in it. The true or false of a Gen1 reading is no pair and stays. It reports
 // whether it changed the document.
 func RemoveOlderPair(settings map[string]any) bool {
-	pair, ok := settings["auth"].(map[string]any)
-	before := len(pair)
-	for name := range pair {
-		// The client builders read the names in any case.
-		if strings.EqualFold(name, "username") || strings.EqualFold(name, "password") {
-			delete(pair, name)
+	changed := false
+	// The client builders read all of these names in any case.
+	for key, value := range settings {
+		pair, ok := value.(map[string]any)
+		if !ok || !strings.EqualFold(key, "auth") {
+			continue
+		}
+		before := len(pair)
+		for name := range pair {
+			if strings.EqualFold(name, "username") || strings.EqualFold(name, "password") {
+				delete(pair, name)
+			}
+		}
+		changed = changed || len(pair) == 0 || len(pair) != before
+		if len(pair) == 0 {
+			delete(settings, key)
 		}
 	}
-	if ok && len(pair) == 0 {
-		delete(settings, "auth")
-		return true
-	}
-	return len(pair) != before
+	return changed
 }
 
 // DropOlderLogin removes the older pair beside a complete flat login, which is the one in use, so

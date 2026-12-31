@@ -96,6 +96,7 @@ func readDevicesFile(content []byte) (*DevicesFile, error) {
 			if err := readEntry(entry, &template, "template "+text("name")); err != nil {
 				return nil, err
 			}
+			template.Variables = noneIfEmpty(template.Variables)
 			file.Templates = append(file.Templates, template)
 		}
 	}
