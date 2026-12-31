@@ -140,6 +140,13 @@ func TestDriftCheckRoute_RefusesABadBodyAndKeepsTheCheck(t *testing.T) {
 		"a name":           `{"name":"nightly"}`,
 		"a time of six":    `{"cron_spec":"0 */5 * * * *"}`,
 		"a time that ends": `{"enabled":true,"cron_spec":"0 0 30 2 *"}`,
+		// Decoding into the fields would take these: null for left out, a name of another case.
+		"a null time":   `{"enabled":true,"cron_spec":null}`,
+		"a null switch": `{"enabled":null,"cron_spec":"0 * * * *"}`,
+		"another case":  `{"ENABLED":true}`,
+		"null":          `null`,
+		"a list":        `[]`,
+		"a text switch": `{"enabled":"yes"}`,
 	} {
 		w := a.call(http.MethodPut, checkURL, body)
 		assert.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", name, w.Body.String())

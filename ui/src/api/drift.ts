@@ -123,7 +123,11 @@ async function throwServerReason(e: any): Promise<never> {
   throw e
 }
 
+// The save in flight. A read waits for it, so a page opened during a save shows what the save stored.
+let saving: Promise<unknown> = Promise.resolve()
+
 export async function getDriftCheck(): Promise<DriftCheck> {
+  await saving
   const res = await api.get<APIResponse<DriftCheck>>('/config/drift-check').catch(throwServerReason)
   if (!res.data.success || !res.data.data) {
     throw new Error(res.data.error?.message || 'Failed to read the scheduled check')
@@ -133,7 +137,9 @@ export async function getDriftCheck(): Promise<DriftCheck> {
 
 // A value that is left out stays as it is.
 export async function setDriftCheck(change: { enabled?: boolean; cron_spec?: string }): Promise<DriftCheck> {
-  const res = await api.put<APIResponse<DriftCheck>>('/config/drift-check', change).catch(throwServerReason)
+  const put = api.put<APIResponse<DriftCheck>>('/config/drift-check', change)
+  saving = Promise.resolve(put).catch(() => {})
+  const res = await put.catch(throwServerReason)
   if (!res.data.success || !res.data.data) {
     throw new Error(res.data.error?.message || 'Failed to save the scheduled check')
   }

@@ -77,6 +77,26 @@ describe('Drift API client', () => {
       await expect(setDriftCheck({ enabled: false })).rejects.toBe(original)
     })
 
+    // A page left during a save: what is read next shows what the save stored.
+    it.each(['stored', 'refused'])('reads the check only after a save in flight is %s', async outcome => {
+      let settle!: () => void
+      vi.mocked(api.put).mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          settle = () => (outcome === 'stored' ? resolve(ok(check)) : reject(new Error('refused')))
+        })
+      )
+      vi.mocked(api.get).mockClear()
+      vi.mocked(api.get).mockResolvedValueOnce(ok(check))
+      const saved = setDriftCheck({ enabled: true }).catch(() => {})
+      const read = getDriftCheck()
+      await new Promise(resolve => setTimeout(resolve))
+      expect(api.get).not.toHaveBeenCalled()
+
+      settle()
+      await expect(read).resolves.toEqual(check)
+      await saved
+    })
+
     it('lists the recent checks and reads one', async () => {
       const runs: DriftRun[] = [{ id: 3, schedule_id: 1, status: 'completed', started_at: 'x', created_at: 'x' }]
       vi.mocked(api.get).mockResolvedValueOnce(ok(runs))
