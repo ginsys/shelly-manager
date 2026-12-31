@@ -143,6 +143,32 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 				})
 			}
 
+			t.Run("two rows", func(t *testing.T) {
+				cfg := encrypted(t, target.open(t), keyA)
+				db := openTarget(t, cfg)
+				require.NoError(t, db.Exec("INSERT INTO encryption_key (id, key_id, word, cleanup_owed) "+
+					"SELECT 2, key_id, word, cleanup_owed FROM encryption_key").Error)
+				closeTarget(t, db)
+				assert.ErrorContains(t, refusedStart(t, withKey(cfg, keyA)), "key row of this database is damaged")
+			})
+
+			// A file in another journal mode, as a staged restore leaves it: only the mode is switched.
+			if target.name == "sqlite" {
+				t.Run("another key, a file not in write-ahead mode", func(t *testing.T) {
+					cfg := encrypted(t, target.open(t), keyA)
+					db := openTarget(t, cfg)
+					require.NoError(t, db.Exec("INSERT INTO config_templates (name, scope, device_type, config) "+
+						`VALUES ('kept', 'global', 'all', '{}')`).Error)
+					require.NoError(t, db.Exec("PRAGMA journal_mode = DELETE").Error)
+					closeTarget(t, db)
+					assert.ErrorContains(t, refusedStart(t, withKey(cfg, keyB)), wrongText)
+					m := openServer(t, withKey(cfg, keyA))
+					var names []string
+					require.NoError(t, m.GetDB().Raw("SELECT name FROM config_templates").Scan(&names).Error)
+					assert.Equal(t, []string{"kept"}, names)
+				})
+			}
+
 			t.Run("a row with another number", func(t *testing.T) {
 				cfg := encrypted(t, target.open(t), keyA)
 				db := openTarget(t, cfg)
@@ -237,7 +263,7 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 			t.Run("a send under way does not end as applied", func(t *testing.T) {
 				cfg := encrypted(t, target.open(t), keyA)
 				m := openServer(t, withKey(cfg, keyA))
-				require.NoError(t, m.GetDB().Create(&Device{ID: 1, MAC: "AA0000000001", IP: "192.0.2.1", LastSeen: time.Now()}).Error)
+				require.NoError(t, m.GetDB().Create(&Device{ID: 1, MAC: "AA0000000001", IP: "192.0.2.1", LastSeen: time.Now(), ConfigApplied: true}).Error)
 				repo := configuration.NewGormConfigRepository(m.GetDB(), testLogger(t))
 				require.NoError(t, repo.SetDeviceSettingsSentAt(1, time.Now()))
 				require.NoError(t, repo.SetDeviceConfigApplied(1, false))
@@ -273,7 +299,10 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 				require.NoError(t, m.Ready(context.Background()))
 				require.NoError(t, m.GetDB().Create(&Device{MAC: "AA0000000009", LastSeen: time.Now()}).Error)
 				// And it goes on reading.
-				require.NoError(t, openTarget(t, cfg).Exec("UPDATE encryption_key SET key_id = ?", keyB.ID()).Error)
+				other := openTarget(t, cfg)
+				require.Eventually(t, func() bool {
+					return other.Exec("UPDATE encryption_key SET key_id = ?", keyB.ID()).Error == nil
+				}, 10*time.Second, 20*time.Millisecond, "the renewals keep the file busy")
 				lost(t, m, keyB.ID())
 			})
 		})
@@ -338,15 +367,22 @@ func TestEncryptionKeyLock(t *testing.T) {
 		_, ok := RestoreTarget(sqlite("file:" + live))
 		assert.False(t, ok, "a restore must go on refusing a file: address")
 	})
-	t.Run("a file: address with an escape is locked where SQLite opens it", func(t *testing.T) {
-		dir := t.TempDir()
-		m := openServer(t, sqlite("file://"+dir+"/my%20db.db"))
-		t.Cleanup(func() { _ = m.Close() })
-		opened := filepath.Join(dir, "my db.db")
-		require.FileExists(t, opened)
-		_, err := restore.Lock(opened, true)
-		assert.ErrorIs(t, err, restore.ErrLocked)
-	})
+	// The name in the address, and the file SQLite opens for it.
+	// The test name must not hold the characters itself: it is part of the directory.
+	for name, c := range map[string]struct{ address, file string }{
+		"an escaped space":         {"my%20db.db", "my db.db"},
+		"an escaped question mark": {"my%3Fdb.db", "my?db.db"},
+	} {
+		t.Run("locked where SQLite opens an address with "+name, func(t *testing.T) {
+			dir := t.TempDir()
+			m := openServer(t, sqlite("file://"+dir+"/"+c.address))
+			t.Cleanup(func() { _ = m.Close() })
+			opened := filepath.Join(dir, c.file)
+			require.FileExists(t, opened)
+			_, err := restore.Lock(opened, true)
+			assert.ErrorIs(t, err, restore.ErrLocked)
+		})
+	}
 	for _, form := range []string{"", "file:"} {
 		t.Run("no lock to take, "+form, func(t *testing.T) {
 			live := filepath.Join(t.TempDir(), "shelly.db")

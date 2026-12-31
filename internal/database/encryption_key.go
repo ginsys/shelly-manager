@@ -52,6 +52,10 @@ func readEncryptionKey(db *gorm.DB) (*EncryptionKey, error) {
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
+	// More than one row says nothing about the key: an empty one reads as damaged.
+	if len(rows) > 1 {
+		return &EncryptionKey{}, nil
+	}
 	return &rows[0], nil
 }
 

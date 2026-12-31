@@ -28,7 +28,7 @@ rule the admin key follows.
 | New installation | The operator makes a key once (`openssl rand -base64 32`), sets `..._ENCRYPTION_KEY` or `..._FILE` and keeps a copy outside the server. Passwords are stored encrypted from the first write. |
 | Upgrade with a key | All servers are stopped and upgraded. The first start encrypts what is stored. Log: `Stored passwords are now encrypted with key <id>. Keep a copy of that key: without it the passwords cannot be read.` |
 | No key | A managed installation does not start: `No encryption key. Set ..._ENCRYPTION_KEY or ..._ENCRYPTION_KEY_FILE to a new key (openssl rand -base64 32) and keep a copy of it outside this server.` Another installation starts; the log and the Dashboard say `Passwords are stored readable: no encryption key is set.` An encrypted database never starts without its key. |
-| Wrong key | No start, nothing changed: `This database was encrypted with key <id1>, and the key that is set is <id2>. Nothing was changed. Set the right key. To replace the key, also give the old one in ..._ENCRYPTION_KEY_OLD. If the old key is lost, set ..._ENCRYPTION_KEY_OLD=lost:<id1>: the stored passwords are then removed.` |
+| Wrong key | No start, no stored data changed: `This database was encrypted with key <id1>, and the key that is set is <id2>. Nothing was changed. Set the right key. To replace the key, also give the old one in ..._ENCRYPTION_KEY_OLD. If the old key is lost, set ..._ENCRYPTION_KEY_OLD=lost:<id1>: the stored passwords are then removed.` |
 | Encrypted database, no key | No start, nothing changed: `No encryption key. This database was encrypted with key <id1>. Set ..._ENCRYPTION_KEY or ..._ENCRYPTION_KEY_FILE to that key. If it is lost, set a new key: the server then says how to go on.` |
 | A value that is no key | No start: `security.encryption_key is not 32 random bytes in base64: make one with openssl rand -base64 32`. The same for `_OLD`, which also takes `lost:<id>`. The value is never quoted. |
 | Replaced key | Stop all servers, set the new key and `..._OLD` (or `..._OLD_FILE`), start one. Log: `Passwords encrypted again with key <id2>. Remove ..._ENCRYPTION_KEY_OLD.` Backups from before still ask for the old key. |
@@ -81,8 +81,9 @@ small installation is not measured yet.
   included, and asks again. Where the server says whether a password is saved, a lost one is none; the devices
   file writes `[REDACTED]` for it.
 - **Right key.** A new one-row table `encryption_key` holds the `<id>`, an encrypted fixed word and a "cleanup
-  owed" mark. A server start opens the word before it writes anything; where the id is right and the word does not
-  open, it does not start: `The encryption key row of this database is damaged. Nothing was changed.` Opening a
+  owed" mark. A server start opens the word before it writes any stored data; SQLite may first switch the file's
+  journal mode, as at every start. Where the id is right and the word does not open, or the table holds more than one
+  row, it does not start: `The encryption key row of this database is damaged. Nothing was changed.` Opening a
   backup file does not check the live key: the restore reads the backup's own row.
 - **One pass, four uses:** first encryption, key replacement, lost key, restore. It reads the raw column text in
   one transaction, from one key (or none) to another, all or nothing. It also runs the cleanup of old delivery
@@ -212,7 +213,7 @@ of step 2 applies at once.
 | 1 | Done. Apply, recompute and rollback compare a device's text after a locked read, not in the SQL condition. | Two writers on SQLite: one gets "changed" or is repeated, none is lost; on MySQL a text that differs only in letter case is a change. |
 | 2 | `database/seal`: format, rules, serializer on the listed columns; the database copy (`database/copy.go`) keeps the stored text; templates refuse `SHELLY_` names. | A template that reads a `SHELLY_` name is refused and stores nothing; reading gives back byte for byte; the column test. |
 | 3a | Done. The refusal to send. | A lost password is never sent. |
-| 3b | Key reading, key row, start check. | A wrong key changes no byte. |
+| 3b | Key reading, key row, start check. | A start with a wrong key writes no stored data; a file left in write-ahead mode stays byte for byte the same. |
 | 3c | The pass with replace, lost and the lost mark, exclusion of other servers. | An interrupted pass changes no byte; after a kill that follows the commit the cleanup still happens; a server with the old key that waits to join the list while the pass works reads the new key row and stops. |
 | 4 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
 | 5 | Dashboard card and the refusal texts. | The list shrinks when a password is saved. |

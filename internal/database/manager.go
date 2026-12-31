@@ -131,18 +131,21 @@ func RestoreTarget(config provider.DatabaseConfig) (string, bool) {
 // lockTarget is the SQLite file that is locked: also one named with a file: address, which a restore
 // refuses to replace.
 func lockTarget(config provider.DatabaseConfig) (string, bool) {
-	if address, ok := strings.CutPrefix(config.DSN, "file:"); ok {
-		path, query, _ := strings.Cut(address, "?")
-		if options, _ := url.ParseQuery(query); options.Get("mode") == "memory" {
-			return "", false
-		}
-		// SQLite reads the address as a URI and decodes its escapes.
-		if decoded, err := url.PathUnescape(path); err == nil {
-			path = decoded
-		}
-		config.DSN = path + "?" + query
+	address, isAddress := strings.CutPrefix(config.DSN, "file:")
+	if !isAddress {
+		return RestoreTarget(config)
 	}
-	return RestoreTarget(config)
+	_, query, _ := strings.Cut(address, "?")
+	if options, _ := url.ParseQuery(query); options.Get("mode") == "memory" {
+		return "", false
+	}
+	config.DSN = address
+	path, ok := RestoreTarget(config)
+	// SQLite reads the address as a URI and decodes its escapes.
+	if decoded, err := url.PathUnescape(path); err == nil {
+		path = decoded
+	}
+	return path, ok
 }
 
 // openManager creates the provider, connects, and upgrades the database.

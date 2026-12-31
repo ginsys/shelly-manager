@@ -594,13 +594,7 @@ func startServer() {
 		os.Exit(128 + int(second.(syscall.Signal))) // the status a shell shows for that signal
 	}()
 	// A key that no longer fits the database ends the server as a signal does.
-	go func() {
-		select {
-		case <-dbManager.KeyLost():
-			beginStop()
-		case <-serveCtx.Done():
-		}
-	}()
+	go stopOnLostKey(serveCtx.Done(), dbManager.KeyLost(), beginStop, shutdownTimeout+10*time.Second, os.Exit)
 	stopSearches := startSearchTimer(cfg, searchLook, apiHandler.StartDueSearch)
 	stopJoins := startJoins(apiHandler)
 	stopWaits := startWaits(apiHandler)
@@ -647,6 +641,17 @@ func startServer() {
 	}
 	if err := dbManager.KeyRefusal(); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// stopOnLostKey stops the server as a signal does, and ends it with a failure after limit at the
+// latest: no second signal comes here, and a log nobody reads can hold the stop for good.
+func stopOnLostKey(stopping, lost <-chan struct{}, stop func(), limit time.Duration, exit func(int)) {
+	select {
+	case <-lost:
+		time.AfterFunc(limit, func() { exit(1) })
+		stop()
+	case <-stopping:
 	}
 }
 
