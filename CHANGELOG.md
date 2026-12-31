@@ -4,6 +4,92 @@ All notable changes to this project are documented here. The project follows Con
 
 ## [Unreleased]
 
+## [0.7.0-beta.8] - 2026-12-31
+
+### Added
+- **Reserve an address** on the page of a device makes its reservation on the router, or changes the one
+  that exists after you confirm. Saving then tries to put it into effect, which restarts the DHCP service of the
+  router for a moment and applies what somebody saved there and did not apply yet. The router's key must be
+  able to save. The API has `GET` and `PUT /api/v1/devices/{id}/reservation` and
+  `POST /api/v1/dhcp/router/apply`. Where the server has no router, the page of a device no longer shows a
+  **Reservation** line. Fixes ginsys/shelly-manager#1134.
+- The Admin page shows how the server is set up: the settings file it read, and each setting with its
+  value and where it came from (default, settings file, variable or secret file). A secret shows only
+  as set or not set. Fixes ginsys/shelly-manager#1200.
+- `POST /api/v1/devices-file` answers with all devices and their settings, and all
+  templates, as one JSON or YAML file, with or without passwords. Part of ginsys/shelly-manager#1216.
+- `POST /api/v1/devices-file/check` and `POST /api/v1/devices-file/import` read a devices file
+  and add its devices and templates; what is saved already changes only where the request names
+  it. A waiting "Send when it wakes" of a device whose settings the import changes ends, and the
+  answer names the device. Part of ginsys/shelly-manager#1216.
+- Backup Management has **Devices and templates as a file**: a person downloads the devices file,
+  checks one and imports it. It takes the place of the JSON and YAML choices of the create form;
+  older exports stay listed and downloadable. Refs ginsys/shelly-manager#1216.
+- For a device that sleeps on a battery, its page can read it, or send the saved settings, at the moment it
+  wakes: after a read with no answer, press **Read it when it wakes** or **Send when it wakes**. The server
+  waits for up to three hours, and you can stop it. Fixes ginsys/shelly-manager#1221.
+- On the Settings tab of a device, the MQTT and Wi-Fi password fields now say when the password comes
+  from a template and the device names another server or network than the template does. Fixes
+  ginsys/shelly-manager#1246.
+
+### Changed
+- The template pages ask **Which devices can take it?**, in place of "scope" and its stored values. A new template
+  is for **All models** or **One model**, and the page of a template for one model names the model. The list filters
+  by that and by model name; its columns Scope and Device Type are gone. A template saved earlier keeps its stored
+  value. Fixes ginsys/shelly-manager#1203.
+- The list of devices has a **Host name** column and no Reservation column. A check mark at the address and the host
+  name says that the router holds the same; a second line says what it holds where it differs.
+  Fixes ginsys/shelly-manager#1205.
+- One **Scheduled check** of all devices on the Admin page takes the place of the drift schedules and their page. At
+  the upgrade the oldest schedule that is switched on becomes that check, with its time, and now checks every device
+  that has saved settings; its name and device choice and the other schedules are no longer used. It stays on only where
+  a switched-on schedule has run and the time it was next due is still to come or at most 7 days past, also after putting
+  back an older backup. The routes under `/api/v1/config/drift-schedules` and `/drift-scheduler` are gone, and
+  `drift.scheduler_enabled` now defaults to true. Fixes ginsys/shelly-manager#1206.
+- **Drift** in the top bar is a link and no menu: it opens **Settings that differ**, which has the buttons **Past
+  checks** (until now Drift Reports), **Trends** and **Schedules**. Past checks names each device in place of its
+  number. Fixes ginsys/shelly-manager#1207.
+- The web page has one link **New devices** in place of the menu Provisioning. The page holds the setup session,
+  a line when a Wi-Fi agent needs attention and a button **Earlier set-ups**. The agents moved to the card
+  **Wi-Fi agents** on the Admin page, and `/provisioning/agents` leads there. The count boxes and the Refresh
+  Status button are gone. Fixes ginsys/shelly-manager#1208.
+
+### Removed
+- The older import of the server, which no installed import plugin took a file for. A devices file
+  is what `POST /api/v1/devices-file/import` reads. Refs ginsys/shelly-manager#1216.
+- The GitOps export is gone: its page, its menu entry and its `/api/v1/export/gitops` and
+  `/api/v1/import/gitops` routes. JSON and YAML exports and backups stay. The files that old GitOps exports
+  wrote are not touched. The detail page of an old GitOps entry has **Delete record** to remove it from the
+  history. Fixes ginsys/shelly-manager#1217.
+- The SMA archive: the export, its page controls, its routes and the SMA
+  check form on Import History. An SMA file can no longer be imported, and
+  v0.7.0-beta.7 is the last version that can read one. A database backup
+  holds all data of Shelly Manager; with PostgreSQL or MySQL it leaves out
+  stored export files and their entries. An SMA export already in Export
+  History can still be deleted, and downloaded while the server has its copy
+  or its file. Fixes ginsys/shelly-manager#1218.
+
+### Fixed
+- The list of templates says how many devices use each template, and a new column **Fits** says which devices can
+  take it. Before, the column **Devices** said no number, and it was empty for a template of one model and for one
+  without a setting. Fixes ginsys/shelly-manager#1202.
+- An export shows the login of a device once, not also in the older `auth` form, and saving a login
+  removes that older copy. Fixes ginsys/shelly-manager#1210.
+- A check of the devices, by a button or a drift schedule, now renews the lines of **Past checks** and
+  closes the lines of differences that are gone. Fixes ginsys/shelly-manager#1214.
+- A variable for a database option, such as `SHELLY_DATABASE_OPTIONS_JOURNAL_MODE`, now wins over the settings file at
+  every start. A variable that had no effect until now can take effect, so check its value. Fixes
+  ginsys/shelly-manager#1215.
+- A stop or an update of the server now waits for the work that runs in the background, such as a send
+  to a device that just woke or a search, for at most 5 minutes 30 seconds, and closes the database
+  after that. On the device page, a wait that ends while a read runs keeps Read and Send busy until the
+  read ends. Fixes ginsys/shelly-manager#1244.
+
+### Security
+- A configuration template can no longer read the server's own settings (environment names starting
+  with `SHELLY_`, secrets among them). Applying such a template is refused and nothing is stored.
+  Part of ginsys/shelly-manager#1220.
+
 ## [0.7.0-beta.7] - 2026-12-30
 
 ### Added
