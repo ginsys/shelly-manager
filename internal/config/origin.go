@@ -52,8 +52,7 @@ func (c *Config) SettingsFile() string { return c.file }
 func (c *Config) recordOrigins() {
 	c.file = viper.ConfigFileUsed()
 	for _, key := range Keys() {
-		loaded, _ := c.Value(key).(map[string]string)
-		if name := setVariable(key, loaded); name != "" {
+		if name := setVariable(key); name != "" {
 			c.SetOrigin(key, Origin{Kind: FromVariable, Variable: name})
 		} else if viper.InConfig(key) {
 			c.SetOrigin(key, Origin{Kind: FromFile})
@@ -62,17 +61,16 @@ func (c *Config) recordOrigins() {
 }
 
 // setVariable names the variables that give key, or entries of it, their value, and is "" for none. An empty
-// variable counts as not set, as viper counts it. loaded is the map of a setting made of entries: viper lets an
-// entry's variable lose to the file at some starts, so it counts only where the entry holds its value.
-func setVariable(key string, loaded map[string]string) string {
+// variable counts as not set, as viper counts it. The entries of a setting made of entries are the keys viper holds
+// under it, and only those take a variable.
+func setVariable(key string) string {
 	var names []string
 	for _, k := range append([]string{key}, viper.AllKeys()...) {
 		if k != key && !strings.HasPrefix(k, key+".") {
 			continue
 		}
 		name := "SHELLY_" + strings.ToUpper(strings.ReplaceAll(k, ".", "_"))
-		value := os.Getenv(name)
-		if value == "" || (k != key && loaded[strings.TrimPrefix(k, key+".")] != value) {
+		if os.Getenv(name) == "" {
 			continue
 		}
 		names = append(names, name)
