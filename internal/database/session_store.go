@@ -150,6 +150,8 @@ type ProvisioningSession struct {
 	// ScanProblem is why the last scan failed, and WiFiMissed how many scans in a row did not list the Wi-Fi.
 	ScanProblem string
 	WiFiMissed  int
+	// Reserve says that each new device gets an address reserved on the router (session_reserve.go).
+	Reserve bool
 }
 
 // ProvisioningSessionDevice is one new device a session saw.
@@ -172,6 +174,11 @@ type ProvisioningSessionDevice struct {
 	DeviceID  uint
 	// Chosen is a SessionChoice, see session_choice.go. It can hold passwords and is in no answer.
 	Chosen string `gorm:"column:choice;serializer:text" json:"-"`
+	// See session_reserve.go. ReserveSince is in milliseconds on the database's clock.
+	Reserve        string `gorm:"size:16"`
+	ReserveAddress string `gorm:"size:64"`
+	ReserveWhy     string
+	ReserveSince   int64
 }
 
 // SessionTemplate is what a session takes from its template, read before the transaction that needs it.
@@ -211,7 +218,7 @@ func (s *ProvisionerStore) RunningSession(ctx context.Context) (*ProvisioningSes
 }
 
 // StartSession starts a session with the template, or returns ErrSessionRunning.
-func (s *ProvisionerStore) StartSession(ctx context.Context, t SessionTemplate, ask bool, now time.Time) error {
+func (s *ProvisionerStore) StartSession(ctx context.Context, t SessionTemplate, ask, reserve bool, now time.Time) error {
 	return s.tx(ctx, func(tx *gorm.DB) error {
 		id, err := runningSessionID(tx)
 		if err != nil {
@@ -230,7 +237,7 @@ func (s *ProvisionerStore) StartSession(ctx context.Context, t SessionTemplate, 
 		running := true
 		session := ProvisioningSession{
 			TemplateID: t.ID, TemplateName: t.Name, WiFiName: t.WiFi, LoginSet: t.Login,
-			Running: &running, StartedAt: now, LastActivityAt: now,
+			Running: &running, StartedAt: now, LastActivityAt: now, Reserve: reserve,
 		}
 		if ask {
 			session.TemplateID, session.AskTemplateID = 0, t.ID
@@ -711,6 +718,13 @@ func (s *ProvisionerStore) SetUpSessionDevice(ctx context.Context, deviceID uint
 			device.Again = device.Again || device.State == SessionInList
 			device.State, device.Reason, device.TaskID, device.Chosen = session.queued(), "", "", ""
 			device.JoinSince, device.Claim = 0, ""
+			if device.Reserve != "" {
+				claimNow, err := ReservationTime(tx)
+				if err != nil {
+					return err
+				}
+				device.clearReservation(claimNow)
+			}
 			session.LastActivityAt = now
 			if err := tx.Save(session).Error; err != nil {
 				return err

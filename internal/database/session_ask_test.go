@@ -15,7 +15,7 @@ import (
 func (b *sessionBench) startAsking(networks ...string) {
 	b.t.Helper()
 	b.register("a")
-	require.NoError(b.t, b.store.StartSession(context.Background(), sessionTemplate, true, b.now))
+	require.NoError(b.t, b.store.StartSession(context.Background(), sessionTemplate, true, false, b.now))
 	b.poll("a")
 	b.scan("a", networks...)
 }

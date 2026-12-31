@@ -231,6 +231,9 @@ components:
           format: date-time
         endReason:
           type: string
+        reserve:
+          type: boolean
+          description: The session reserves an address on the router for each new device.
         warnings:
           type: array
           description: What keeps a running session from getting on, as sentences to show.
@@ -266,6 +269,11 @@ components:
               typedRemoved:
                 type: boolean
                 description: Something was typed for this device and was removed before the device had it.
+              reservation:
+                type: string
+                description: >-
+                  What became of the address that the session reserves for the device, as a sentence to show.
+                  Absent where nothing was reserved.
     SessionAnswer:
       description: The running session, or the last one, or null when there never was one.
       allOf:
@@ -283,6 +291,9 @@ components:
                 cannotStart:
                   type: string
                   description: Why no session can work on this server, as a sentence to show. Absent when one can.
+                canReserve:
+                  type: boolean
+                  description: The server has a router, so a session can reserve addresses.
                 agentWarning:
                   type: string
                   description: >-
@@ -6518,6 +6529,9 @@ paths:
                 templateId:
                   type: integer
                   description: The template. Without it, the base template.
+                reserve:
+                  type: boolean
+                  description: Reserve an address on the router for each new device. It needs a configured router.
       responses:
         '201':
           description: Session started
@@ -6526,7 +6540,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/SessionAnswer'
         '400':
-          description: No template to use, or no agent can work for this server
+          description: >-
+            No template to use, no agent can work for this server, or reserve is true and the server has no router
         '409':
           description: A session is running already
 
@@ -6550,6 +6565,9 @@ paths:
                 templateId:
                   type: integer
                   description: The template. Without it, the base template.
+                reserve:
+                  type: boolean
+                  description: Reserve an address on the router for each new device. It needs a configured router.
       responses:
         '201':
           description: Session started
@@ -6920,6 +6938,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIResponse'
+        '503':
+          description: >-
+            An address is being reserved for the device of the report. The report is stored; send it again, and
+            write to the device only once the answer says in_progress
 
   /api/v1/provisioner/discovered-devices:
     get:

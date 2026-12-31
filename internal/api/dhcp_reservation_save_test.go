@@ -38,6 +38,9 @@ type fakeKea struct {
 	// onWrite takes a save over where set; it returns false to go on as usual.
 	onWrite func(w http.ResponseWriter, row map[string]string) bool
 	onApply func(w http.ResponseWriter)
+	// onRead is called for each read, where set.
+	onRead func()
+	stand  *httptest.Server
 }
 
 func (k *fakeKea) ServeHTTP(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -48,6 +51,9 @@ func (k *fakeKea) ServeHTTP(t *testing.T, w http.ResponseWriter, r *http.Request
 		Reservation map[string]string `json:"reservation"`
 	}
 	answer := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+	if r.Method == http.MethodGet && k.onRead != nil {
+		k.onRead()
+	}
 	switch path := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/kea/"); {
 	case path == "GET dhcpv4/search_subnet":
 		answer(map[string]any{"total": 1, "rows": []map[string]string{
@@ -109,6 +115,7 @@ func newKea(t *testing.T, h *Handler) *fakeKea {
 		kea.ServeHTTP(t, w, r)
 	}))
 	t.Cleanup(stand.Close)
+	kea.stand = stand
 	ca := filepath.Join(t.TempDir(), "ca.pem")
 	require.NoError(t, os.WriteFile(ca,
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: stand.Certificate().Raw}), 0o600))
