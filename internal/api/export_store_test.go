@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,8 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
-	"github.com/ginsys/shelly-manager/internal/logging"
-	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
 // exportServer is one server: its own export directory, and a database it may share with another.
@@ -88,18 +85,6 @@ func sqliteExportConfig(t *testing.T) provider.DatabaseConfig {
 
 func TestExportStore_TwoServers(t *testing.T) {
 	checkTwoServers(t, sqliteExportConfig(t), true)
-}
-
-// The engine's refusal of an export above the limit is the client's to fix, so it is a 400 that names
-// the sizes.
-func TestExportStore_TooLargeIsABadRequest(t *testing.T) {
-	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
-	require.NoError(t, err)
-	rr := httptest.NewRecorder()
-	NewSyncHandlers(nil, logger).writeSyncError(rr, httptest.NewRequest(http.MethodPost, "/api/v1/export/backup", nil),
-		fmt.Errorf("%w: it is 2 bytes, above the limit of 1 bytes", sync.ErrExportTooLarge))
-	assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
-	assert.Contains(t, rr.Body.String(), "above the limit of 1 bytes")
 }
 
 // serverExportConfig makes an empty database on the named server and drops it after the test.

@@ -5,14 +5,6 @@ model-extensions:
   - .github/codeql/extensions/security-sanitizers.yaml
 
 query-filters:
-  # SSRF in OPNSense client is intentional - admins need to access
-  # firewalls on private networks. Requires admin API key authentication.
-  # See: internal/opnsense/client.go security documentation comment.
-  - exclude:
-      id: go/request-forgery
-      paths:
-        - internal/opnsense/client.go
-
   # Path injection alerts in sync plugins are false positives.
   # All these files use security.ValidatePath() to validate user-provided
   # paths before use. The validation ensures paths stay within configured
@@ -21,8 +13,6 @@ query-filters:
   - exclude:
       id: go/path-injection
       paths:
-        - internal/plugins/sync/jsonexport/json.go
-        - internal/plugins/sync/yamlexport/yaml.go
         - internal/plugins/sync/backup/backup.go
         # SyncEngine validates paths at the API boundary before plugins
         - internal/sync/engine.go

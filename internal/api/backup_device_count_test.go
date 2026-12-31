@@ -41,17 +41,20 @@ func checkBackupCounts(t *testing.T, cfg provider.DatabaseConfig) {
 	attic := add("AA0000000004", "192.0.2.4", "SHPLG-S", "online", "{}", "")
 	add("AA0000000005", "192.0.2.5", "SHPLG-S", "online", "{}", "{}")
 	require.NoError(t, manager.GetDB().Create(&configuration.DeviceConfig{DeviceID: attic.ID, Config: json.RawMessage(`{}`)}).Error)
+	// Empty documents with white space around them are no configuration.
+	add("AA0000000006", "192.0.2.6", "SHPLG-S", "online", "{}", "\t{}\n")
+	add("AA0000000007", "192.0.2.7", "SHPLG-S", "online", "{}", "\r\n null \n")
 
 	for name, want := range map[string]struct {
 		filters map[string]any
 		records float64
 	}{
-		"all":            {filters: map[string]any{}, records: 5},
+		"all":            {filters: map[string]any{}, records: 7},
 		"ids":            {filters: map[string]any{"device_ids": []uint{hall.ID}}, records: 1},
 		"type":           {filters: map[string]any{"device_types": []string{"SHSW-1"}}, records: 1},
 		"status":         {filters: map[string]any{"device_status": []string{"offline"}}, records: 1},
 		"configured":     {filters: map[string]any{"has_config": true}, records: 2},
-		"not configured": {filters: map[string]any{"has_config": false}, records: 3},
+		"not configured": {filters: map[string]any{"has_config": false}, records: 5},
 		"since":          {filters: map[string]any{"last_seen_after": time.Now().Add(time.Hour)}, records: 0},
 	} {
 		t.Run(name, func(t *testing.T) {

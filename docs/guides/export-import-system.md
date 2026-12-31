@@ -1,6 +1,7 @@
 # Export and Import
 
 Shelly Manager makes two kinds of file. A **backup** holds all data and is put back with a restore.
+With PostgreSQL and MySQL it leaves out the stored backup files and their entries in the backup list.
 [The devices file](devices-file.md) holds all devices and templates in a readable form, and
 [can be imported](devices-file.md#import-a-file). Both are on the web UI's
 [Backups page](ui-guide.md#backups).
@@ -136,8 +137,8 @@ lasts. Stop such a server yourself: it stays unseen when the lock works again.
 
 How `POST /api/v1/export/backup` answers when it cannot make the backup:
 
-- invalid backup settings, unsupported format, a path outside the backup
-  directory, or a file too large to keep: HTTP 400;
+- a body that cannot be read, invalid backup settings, an unsupported format,
+  a path outside the backup directory, or a file too large to keep: HTTP 400;
 - a database of a newer version than the server: HTTP 409;
 - any other failure: HTTP 500.
 

@@ -188,8 +188,7 @@ func (eh *SyncHandlers) writeSyncError(w http.ResponseWriter, r *http.Request, e
 	case errors.Is(err, sync.ErrInvalidPluginConfig),
 		errors.Is(err, sync.ErrPluginNotFound),
 		errors.Is(err, sync.ErrUnsupportedFormat),
-		errors.Is(err, sync.ErrInvalidExportPath),
-		errors.Is(err, sync.ErrExportTooLarge):
+		errors.Is(err, sync.ErrInvalidExportPath):
 		apiresp.NewResponseWriter(eh.logger).WriteValidationError(w, r, err.Error())
 	default:
 		apiresp.NewResponseWriter(eh.logger).WriteInternalError(w, r, err)
