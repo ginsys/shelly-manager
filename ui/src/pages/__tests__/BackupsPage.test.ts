@@ -265,6 +265,7 @@ describe('the Backups page', () => {
     const notes = wrapper.get('[data-testid="backup-notes"]').text()
     expect(notes).toContain('The file holds passwords.')
     expect(notes).not.toContain('all data')
+    expect(notes).not.toMatch(/SQLite|PostgreSQL|MySQL/)
   })
 
   it('names the backup it deleted, also when another question is open by then', async () => {
@@ -284,6 +285,25 @@ describe('the Backups page', () => {
 
     expect(wrapper.text()).toContain('Backup "nightly" deleted successfully')
     expect(wrapper.get('.confirm-modal').text()).toContain('weekly')
+  })
+
+  it('closes the question for a deleted backup, also when the list was read again since', async () => {
+    await open()
+    let answer = () => {}
+    vi.mocked(api.delete as any).mockReset().mockImplementation(
+      () => new Promise((resolve) => { answer = () => resolve({ status: 204 }) }),
+    )
+    await wrapper.get('.delete-btn').trigger('click')
+    await wrapper.get('.danger-button').trigger('click')
+    await wrapper.get('.secondary-button').trigger('click')
+    backups = [{ ...backup }] // a server sends another object at every read
+    await makeButton().trigger('click')
+    await flushPromises()
+    await wrapper.get('.delete-btn').trigger('click')
+    answer()
+    await flushPromises()
+
+    expect(wrapper.find('.confirm-modal').exists()).toBe(false)
   })
 
   describe('downloading an older export', () => {
