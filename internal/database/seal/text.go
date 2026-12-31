@@ -69,7 +69,9 @@ func Places(text []byte, rules Rules) []Span {
 				root && rules.RootSlots.Has(m.name) || side && secretPath ||
 				variable && name == redact.FoldName("default_value")
 			// The marks of a lost list and of lost headers stand as Lost does: they are no value.
-			if value := string(text[m.Start:m.End]); secret && m.holds() && value != lostList && value != lostMap {
+			// A slice, not a string: a copy of every value at every level costs the square of the text.
+			value := text[m.Start:m.End]
+			if secret && m.holds() && string(value) != lostList && string(value) != lostMap {
 				found = append(found, m.Span)
 			}
 		}
