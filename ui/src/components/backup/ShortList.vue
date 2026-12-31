@@ -22,4 +22,14 @@ ul {
   padding-left: 20px;
   overflow-wrap: anywhere;
 }
+
+button {
+  padding: 4px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  background: white;
+  color: #374151;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
 </style>

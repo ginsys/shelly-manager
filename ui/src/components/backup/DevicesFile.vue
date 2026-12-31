@@ -305,13 +305,18 @@ const shown = computed(() => outcome.value ?? checked.value)
 .devices-file {
   margin-bottom: 24px;
   padding: 16px;
+  background: #f9fafb;
   border: 1px solid #e5e7eb;
-  border-radius: 8px;
+  border-radius: 6px;
+  color: #374151;
+  font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
 
+/* As large and dark as the headings of the other parts of the page. */
 .devices-file h2 {
-  margin-top: 0;
+  color: initial;
+  font-size: 1.5rem;
 }
 
 .devices-file h3 {
@@ -336,23 +341,32 @@ button {
   cursor: pointer;
 }
 
-button.primary {
-  margin-top: 12px;
-  border-color: #2563eb;
-  background: #2563eb;
-  color: white;
-}
-
 button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
+button.primary {
+  margin-top: 12px;
+  padding: 10px 20px;
+  border: none;
+  background: #3b82f6;
+  color: white;
+  font-weight: 500;
+}
+
+button.primary:disabled {
+  background: #9ca3af;
+  opacity: 1;
+}
+
 select {
   margin-left: 4px;
-  padding: 6px 8px;
+  padding: 8px 12px;
   border: 1px solid #d1d5db;
-  border-radius: 6px;
+  border-radius: 4px;
+  background: white;
+  font-size: 0.875rem;
 }
 
 .warning {
