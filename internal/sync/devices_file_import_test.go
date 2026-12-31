@@ -211,7 +211,9 @@ func TestDevicesFileImport_MarkerKeepsTheSavedPassword(t *testing.T) {
 	seedDevicesFile(t, manager)
 	saved := string(fileContent(t, engine, true, "json"))
 
-	report := importFile(t, engine, fileContent(t, engine, false, "yaml"), DevicesImportChoice{})
+	report := importFile(t, engine, fileContent(t, engine, false, "yaml"), DevicesImportChoice{
+		ReplaceDevices: []string{"AABBCC000001"}, ReplaceTemplates: []string{"Home network"},
+	})
 
 	assert.Empty(t, report.Different)
 	assert.Empty(t, report.NeedPassword)

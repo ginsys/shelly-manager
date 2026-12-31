@@ -109,7 +109,7 @@ the device is still read when it wakes. Press Send again for the devices that `s
   name.
 - New devices and templates are added. One that is here and differs stays as it is, unless the
   body names it: `replace_devices` takes MAC addresses (or addresses), `replace_templates` takes
-  names. A name there that fits two records of the file, or none that differs, stops the import.
+  names. A name there that fits two records of the file, or none, stops the import.
 - A replaced record holds what the file holds: a field or a password that is not in the file is
   empty afterwards. An address that is not in the file stays.
 - The host name of a device that is here stays. The scope of a template cannot change.
