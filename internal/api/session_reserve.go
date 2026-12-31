@@ -149,6 +149,15 @@ func noReservation(why string) database.Reservation {
 	return database.Reservation{State: database.ReserveNone, Why: why}
 }
 
+// noReservationOn is no reservation on a router that was read.
+func noReservationOn(state dhcprouter.State, why string) database.Reservation {
+	end := noReservation(why)
+	if state.Block == dhcprouter.KeaStopped {
+		end.State = database.ReserveNoneStopped
+	}
+	return end
+}
+
 // reserveAddress saves a reservation for the device of the row, until then at the latest, and puts it into
 // effect.
 func (h *Handler) reserveAddress(
@@ -208,9 +217,9 @@ func (h *Handler) saveNewReservation(
 			}
 			return "", end
 		case state.Reservation != nil:
-			return "", noReservation("the reservation on the router has no address")
+			return "", noReservationOn(state, "the reservation on the router has no address")
 		case state.Block != "":
-			return "", noReservation(reserveBlocks[state.Block])
+			return "", noReservationOn(state, reserveBlocks[state.Block])
 		case !state.Proposal.IP.IsValid():
 			return "", noReservation("the range has no free address")
 		}
@@ -305,10 +314,15 @@ func reservedAlready(address string) string {
 // saysDHCPDown is whether the sentence for this end of a reservation begins with dhcpDown.
 func saysDHCPDown(state string) bool {
 	switch state {
-	case database.ReserveStopped, database.ReserveUnknownStopped, database.ReserveExistingStopped:
+	case database.ReserveStopped, database.ReserveUnknownStopped, database.ReserveExistingStopped,
+		database.ReserveNoneStopped:
 		return true
 	}
 	return false
+}
+
+func noAddress(why string) string {
+	return "No address reserved: " + strings.TrimSuffix(why, ".") + "."
 }
 
 // reservationText is what the page says of the address of a row, "" where nothing was reserved.
@@ -345,7 +359,9 @@ func reservationText(d database.ProvisioningSessionDevice, now time.Time) string
 	case database.ReserveExistingStopped:
 		return dhcpDown + reservedAlready(d.ReserveAddress)
 	case database.ReserveNone:
-		return "No address reserved: " + strings.TrimSuffix(d.ReserveWhy, ".") + "."
+		return noAddress(d.ReserveWhy)
+	case database.ReserveNoneStopped:
+		return dhcpDown + noAddress(d.ReserveWhy)
 	}
 	return unknown
 }

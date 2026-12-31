@@ -41,7 +41,9 @@ Set all seven or none. With only some of them set, the server does not start and
 | `range_end` | `SHELLY_ROUTER_RANGE_END` | last address |
 
 The range must lie in the network and outside the address pools that the router's Kea hands out. With its last
-address before its first, the server does not start.
+address before its first, the server does not start. The range must not hold the router's own address: where `url`
+is that address as an IP address, it is neither proposed nor saved, but from a host name in `url` the server does
+not know it.
 
 Keep the key and secret in the environment or in files, not in the settings file: see
 [secrets](../security/SECURITY_SECRETS.md). With Docker Compose, mount the certificate file into the server's
@@ -112,7 +114,8 @@ saved. It saves nothing.
 - **A new reservation** gets that address where it lies in the range and is free, else the lowest free address of
   the range. Free means: no reservation, no lease of another hardware address that has not run out, no declined
   lease that has not run out, and not the address of another device in the list; the network and broadcast address
-  are never offered. A device with a fixed address that is not in the list is not seen.
+  are never offered, nor is an IP address that `url` names. A device with a fixed address that is not in the list is
+  not seen.
 - **An existing reservation** keeps its own address, also outside the range.
 - **The host name** is the one the device reports. A name with other signs than letters, digits, `-`, `_` and dots
   counts as not known. With no name, a new reservation has none and an existing one keeps its own.

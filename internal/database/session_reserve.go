@@ -32,9 +32,11 @@ const (
 	ReserveEffectUnknown  = "effect_unknown"
 	ReserveUnknownStopped = "unknown_stopped"
 	ReserveStopped        = "stopped"
-	// ReserveNone is no reservation, with the reason; ReserveUnknown that nobody can tell.
-	ReserveNone    = "none"
-	ReserveUnknown = "unknown"
+	// ReserveNone is no reservation, with the reason, ReserveNoneStopped so with the DHCP service stopped;
+	// ReserveUnknown that nobody can tell.
+	ReserveNone        = "none"
+	ReserveNoneStopped = "none_stopped"
+	ReserveUnknown     = "unknown"
 )
 
 // reservationStep is the upgrade step that added the columns.
@@ -134,5 +136,10 @@ func (d *ProvisioningSessionDevice) clearReservation(now time.Time) {
 	if d.Reserving() && !d.ReserveStale(now) {
 		return
 	}
+	d.forgetReservation()
+}
+
+// forgetReservation empties what the row says of an address. Work that still runs for it writes nothing more.
+func (d *ProvisioningSessionDevice) forgetReservation() {
 	d.Reserve, d.ReserveAddress, d.ReserveWhy, d.ReserveSince = "", "", "", 0
 }

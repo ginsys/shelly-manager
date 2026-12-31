@@ -170,6 +170,10 @@ func (c *Client) DeviceState(ctx context.Context, device Device) (State, Result,
 		return state, result, err
 	}
 	taken := map[netip.Addr]bool{}
+	// No device can have the router's own address. A host name in its URL does not say which that is.
+	if own, parseErr := netip.ParseAddr(c.base.Hostname()); parseErr == nil {
+		taken[own.Unmap()] = true
+	}
 	for _, row := range rows {
 		if row.Subnet == "" || row.MAC == nil || row.IP == nil {
 			return state, Unreadable, errors.New("a reservation of the router cannot be read")

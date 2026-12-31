@@ -548,8 +548,13 @@ func takeSessionReport(tx *gorm.DB, task *ProvisioningTask, said map[string]inte
 		return nil
 	}
 	mac, _ := said["mac"].(string)
-	// A person's press was for the device that was there then, not for another one under its network name.
-	asked := row.Again && strings.EqualFold(mac, row.MAC)
+	// A person's press was for the device that was there then, not for another one under its network name. So
+	// is an address that was reserved, or still is being.
+	same := strings.EqualFold(mac, row.MAC)
+	asked := row.Again && same
+	if !same {
+		row.forgetReservation()
+	}
 	row.MAC = mac
 	if model, _ := said["model"].(string); model != "" {
 		row.Model = model

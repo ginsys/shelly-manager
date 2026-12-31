@@ -123,6 +123,29 @@ func checkReservationRows(t *testing.T, target upgradeTarget) {
 		require.NoError(t, b.store.SetUpSessionDevice(ctx, row.ID, b.now))
 		assert.Equal(t, c.want, read().Reserve, name)
 	}
+
+	// Another device under the same network name is not the one the running work is for.
+	task = b.device("a")
+	require.NoError(t, b.said("a", task, "020000000001"))
+	require.NoError(t, b.db.GetDB().Model(&ProvisioningSessionDevice{}).Where("id = ?", row.ID).
+		Updates(map[string]any{"reserve": ReserveRunning, "reserve_since": since, "reserve_address": "192.0.2.10"}).Error)
+	b.status("a", task, "failed")
+	b.read()
+	require.NoError(t, b.store.SetUpSessionDevice(ctx, row.ID, b.now))
+	task = b.device("a")
+	require.NoError(t, b.said("a", task, "020000000002"))
+	got = read()
+	assert.Empty(t, got.Reserve)
+	assert.Empty(t, got.ReserveAddress)
+	assert.Zero(t, got.ReserveSince)
+	claimed, err = b.store.ClaimReservation(ctx, got, since+10)
+	require.NoError(t, err)
+	require.True(t, claimed, "the new device gets its own")
+	require.NoError(t, b.store.EndReservation(ctx, row.ID, since+10,
+		Reservation{State: ReserveDone, Address: "192.0.2.11"}))
+	require.NoError(t, b.store.EndReservation(ctx, row.ID, since,
+		Reservation{State: ReserveDone, Address: "192.0.2.10"}), "the earlier work ends last")
+	assert.Equal(t, "192.0.2.11", read().ReserveAddress)
 }
 
 func TestProvisioningSessionProviders_Reserve(t *testing.T) {
