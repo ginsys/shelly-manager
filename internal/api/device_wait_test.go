@@ -149,6 +149,8 @@ func (s *sleeper) add(t *testing.T, db *database.Manager) uint {
 	require.NoError(t, db.GetDB().Raw("SELECT id FROM devices WHERE ip = ?", s.addr).Scan(&ended).Error)
 	for _, id := range ended {
 		require.NoError(t, db.GetDB().Exec("UPDATE devices SET ip = ? WHERE id = ?", fmt.Sprintf("ended-%d", id), id).Error)
+		// A wait that its case left live would be looked at by a later one, at an address that is none.
+		require.NoError(t, db.GetDB().Exec("DELETE FROM device_waits WHERE device_id = ?", id).Error)
 	}
 	id := deviceAt(t, db, s.addr, s.storedMAC).ID
 	require.NoError(t, db.GetDB().Exec("UPDATE devices SET desired_config = ? WHERE id = ?", applyNamePatch, id).Error)
@@ -266,15 +268,23 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 	})
 
 	t.Run("a stand-in takes the address of an ended one", func(t *testing.T) {
-		_, db := server(t)
+		h, db := server(t)
 		ended, next := newSleeper(t), newSleeper(t)
 		first := ended.add(t, db)
+		press(t, h, first, false)
 		next.addr = ended.addr
 		second := next.add(t, db)
 		var holders []uint
 		require.NoError(t, db.GetDB().Raw("SELECT id FROM devices WHERE ip = ?", next.addr).Scan(&holders).Error)
 		assert.Equal(t, []uint{second}, holders)
 		assert.NotEqual(t, first, second)
+
+		// A look must not ask for the record that lost its address: that is no address, and the dial
+		// guard would fail the whole package.
+		look(h)
+		var waits int64
+		require.NoError(t, db.GetDB().Raw("SELECT count(*) FROM device_waits WHERE device_id = ?", first).Scan(&waits).Error)
+		assert.Zero(t, waits)
 	})
 
 	t.Run("a read waits for the device", func(t *testing.T) {
