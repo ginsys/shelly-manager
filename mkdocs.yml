@@ -34,6 +34,7 @@ nav:
   - User guides:
       - Web UI: guides/ui-guide.md
       - Export and import: guides/export-import-system.md
+      - Devices file: guides/devices-file.md
       - Router reservations: guides/router.md
       - Provisioner status: guides/provisioner-status.md
   - Upgrade and recovery:

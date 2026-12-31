@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
@@ -102,7 +103,7 @@ func TestDevicesFile_HoldsDevicesAndTemplates(t *testing.T) {
 		"hostname":"shellyplug-s-000001","type":"Smart Plug","model":"SHPLG-S","generation":1,
 		"login":{"enabled":true,"user":"admin","password":"pw"},
 		"templates":["Plugs","Home network"],
-		"differences":{"mqtt":{"id":"kitchen-plug"}}
+		"settings":{"mqtt":{"id":"kitchen-plug"}}
 	}]`, asJSON(t, file.Devices))
 	assert.JSONEq(t, `[
 		{"name":"Home network","description":"Wi-Fi at home","scope":"global",
@@ -126,8 +127,8 @@ func TestDevicesFile_SavedSettingsWithoutTemplatesOrDifferences(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Len(t, file.Devices, 2)
-	assert.JSONEq(t, `{"mqtt":{"keep_alive":30}}`, asJSON(t, file.Devices[0].Differences))
-	assert.Empty(t, file.Devices[1].Differences)
+	assert.JSONEq(t, `{"mqtt":{"keep_alive":30}}`, asJSON(t, file.Devices[0].Settings))
+	assert.Empty(t, file.Devices[1].Settings)
 }
 
 // A login that only the older pair holds is the login the server uses, so it is the file's.
@@ -196,8 +197,8 @@ func TestDevicesFile_BothFormatsKeepValues(t *testing.T) {
 		require.True(t, ok, format)
 		assert.Equal(t, "001122334455", device["mac"], format)
 		assert.Equal(t, "007", device["name"], format)
-		assert.JSONEq(t, saved, asJSON(t, device["differences"]), format)
-		assert.Contains(t, asJSON(t, device["differences"]), "4503599627370497", format)
+		assert.JSONEq(t, saved, asJSON(t, device["settings"]), format)
+		assert.Contains(t, asJSON(t, device["settings"]), "4503599627370497", format)
 	}
 }
 
@@ -220,8 +221,8 @@ func TestDevicesFile_EveryFieldIsCarriedOrLeftOut(t *testing.T) {
 	check(reflect.TypeOf(database.Device{}), reflect.TypeOf(FileDevice{}),
 		map[string]string{
 			"IP": "Address", "MAC": "MAC", "Type": "Type", "Name": "Name", "Description": "Description",
-			"Hostname": "Hostname", "Settings": "Login", "TemplateIDs": "Templates", "Overrides": "Differences",
-			"DesiredConfig": "Differences",
+			"Hostname": "Hostname", "Settings": "Login", "TemplateIDs": "Templates", "Overrides": "Settings",
+			"DesiredConfig": "Settings",
 		},
 		map[string]string{
 			"ID": "a number of this database", "Firmware": "a reading", "Status": "a reading", "LastSeen": "a reading",
@@ -246,6 +247,14 @@ func TestDevicesFile_UnreadableRecordNamesTheDevice(t *testing.T) {
 	require.ErrorIs(t, err, ErrDevicesFileUnreadable)
 	assert.Contains(t, err.Error(), "Kitchen plug")
 	assert.NotContains(t, err.Error(), "hidden")
+
+	// A second value after the object would be lost without a word.
+	require.NoError(t, manager.GetDB().Table("devices").Where("mac = ?", "AABBCC000001").
+		UpdateColumn("overrides", `{} {"pass":"hidden"}`).Error)
+
+	_, err = engine.DevicesFile(context.Background(), true)
+
+	require.ErrorIs(t, err, ErrDevicesFileUnreadable)
 }
 
 func TestDevicesFileProviders(t *testing.T) {
@@ -269,6 +278,25 @@ func TestDevicesFileProviders(t *testing.T) {
 			assert.Equal(t, RedactedValue, file.Devices[0].Login.Password)
 			require.Len(t, file.Templates, 1)
 			assert.JSONEq(t, `{"wifi":{"ssid":"ExampleNet"}}`, asJSON(t, file.Templates[0].Settings))
+
+			// A template that is deleted while the file is read is still in it, with its devices.
+			deleted := false
+			require.NoError(t, manager.GetDB().Callback().Query().After("gorm:query").Register("test:delete_template",
+				func(db *gorm.DB) {
+					if db.Statement.Table != "devices" || deleted {
+						return
+					}
+					deleted = true
+					other := manager.GetDB().Session(&gorm.Session{NewDB: true})
+					require.NoError(t, other.Exec("DELETE FROM config_templates WHERE id = ?", template).Error)
+				}))
+
+			file, err = engine.DevicesFile(context.Background(), false)
+
+			require.NoError(t, err)
+			require.True(t, deleted)
+			assert.Equal(t, []string{"Home network"}, file.Devices[0].Templates)
+			assert.Len(t, file.Templates, 1)
 		})
 	}
 }

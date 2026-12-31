@@ -68,8 +68,11 @@ the newest 50. A JSON or YAML export leaves a file on the server only with
     -d '{}'
   ```
 
-A JSON or YAML file cannot be imported. To put data back, restore a database backup:
+A JSON or YAML export cannot be imported. To put data back, restore a database backup:
 see [export and import](docs/guides/export-import-system.md).
+
+For all devices and templates in one readable file, with or without passwords, see
+[the devices file](docs/guides/devices-file.md).
 
 ### Compression Options
 

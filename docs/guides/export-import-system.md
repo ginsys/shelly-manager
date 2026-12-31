@@ -59,6 +59,9 @@ Export scheduling is not available. The previous API and UI were removed
 because stored definitions had no execution engine. Drift, notification, and
 device/relay schedules are separate features and remain unchanged.
 
+For all devices and templates in one readable file, see [the devices file](devices-file.md). It is
+made by its own route and is not one of the plugins.
+
 ## Import
 
 No file of an export can be imported: `POST /api/v1/import` and
