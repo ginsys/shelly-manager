@@ -11,7 +11,7 @@ import (
 )
 
 // A database from before step 18 gets the table of the waits at its next start
-// (ginsys/shelly-manager#1221).
+// (ginsys/shelly-manager#1221), also one that has the later step 19 already.
 func testDeviceWaitStep(t *testing.T, targets []upgradeTarget) {
 	for _, target := range targets {
 		t.Run(target.name, func(t *testing.T) {
@@ -19,6 +19,9 @@ func testDeviceWaitStep(t *testing.T, targets []upgradeTarget) {
 			db := openServer(t, cfg).GetDB()
 			require.NoError(t, db.Migrator().DropTable(&DeviceWait{}))
 			require.NoError(t, db.Exec("DELETE FROM schema_steps WHERE number = 18").Error)
+			var later int64
+			require.NoError(t, db.Raw("SELECT count(*) FROM schema_steps WHERE number = 19").Scan(&later).Error)
+			require.Equal(t, int64(1), later, "control: step 19 is recorded")
 
 			again := openServer(t, cfg).GetDB()
 
