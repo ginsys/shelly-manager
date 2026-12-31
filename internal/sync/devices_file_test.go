@@ -226,7 +226,7 @@ func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
 	engine, manager := devicesFileEngine(t)
 	settings := `{"wifi":{"password":"` + word + `","ap":{"pass":"` + word + `","key":"` + word + `"}},` +
 		`"MQTT":{"Server":"user:` + word + `@192.0.2.5","pass":"` + word + `"},` +
-		`"auth":{"password":"` + word + `","paſſword":"` + word + `"},` +
+		`"auth":{"password":"` + word + `"},"sta":{"paſſword":"` + word + `"},` +
 		`"cloud":{"server":"user:` + word + `@192.0.2.6"},"api_tokens":{"` + word + `":true},` +
 		`"note":"mqtt://user:` + word + `@192.0.2.8/topic",` +
 		`"actions":[{"name":"out_on_url","index":0,"secret_urls":["http://192.0.2.9/` + word + `","http://192.0.2.9/b"]}]}`
