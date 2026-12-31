@@ -118,6 +118,8 @@ func (eh *SyncHandlers) AddExportRoutes(api *mux.Router) {
 
 	// The devices and the templates as one file.
 	api.HandleFunc("/devices-file", guard(eh.DownloadDevicesFile)).Methods("POST")
+	api.HandleFunc("/devices-file/check", guard(eh.CheckDevicesFile)).Methods("POST")
+	api.HandleFunc("/devices-file/import", guard(eh.ImportDevicesFile)).Methods("POST")
 
 	// History & statistics endpoints
 	api.HandleFunc("/export/history", eh.ListExportHistory).Methods("GET")
