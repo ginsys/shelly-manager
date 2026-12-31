@@ -3,6 +3,8 @@ package sync
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,6 +13,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
 // seedDevicesFile saves two templates and two devices that use every part of the file.
@@ -137,6 +140,91 @@ func TestDevicesFileImport_ReplaceOnlyWhenChosen(t *testing.T) {
 	require.NoError(t, manager.GetDB().Where("mac = ?", "AABBCC000001").Take(&device).Error)
 	assert.Contains(t, device.DesiredConfig, `"keep_alive":45`)
 	assert.False(t, device.ConfigApplied)
+}
+
+// A check answers what an import would do and leaves no row and no log line.
+func TestDevicesFileImport_CheckLeavesNoTrace(t *testing.T) {
+	source, sourceDB := devicesFileEngine(t)
+	seedDevicesFile(t, sourceDB)
+	content := fileContent(t, source, true, "yaml")
+	_, manager := devicesFileEngine(t)
+	require.NoError(t, manager.GetDB().AutoMigrate(&configuration.DeviceConfig{}))
+	log := filepath.Join(t.TempDir(), "check.log")
+	logger, err := logging.New(logging.Config{Level: "debug", Format: "text", Output: log})
+	require.NoError(t, err)
+
+	report, err := NewSyncEngine(manager, logger).ImportDevicesFile(context.Background(), content, DevicesImportChoice{}, true)
+
+	require.NoError(t, err)
+	assert.Len(t, report.NewDevices, 2)
+	for _, table := range []any{
+		&database.Device{}, &configuration.ConfigTemplate{}, &configuration.DeviceConfig{},
+		&configuration.DesiredConfigHistory{},
+	} {
+		var count int64
+		require.NoError(t, manager.GetDB().Model(table).Count(&count).Error)
+		assert.Zero(t, count, "%T", table)
+	}
+	// The line written here shows that the log is read: it is the only one.
+	logger.Info("after the check")
+	written, err := os.ReadFile(log)
+	require.NoError(t, err)
+	assert.Contains(t, string(written), "after the check")
+	assert.Equal(t, 1, strings.Count(string(written), "\n"), string(written))
+}
+
+// Addresses can swap between devices. A new address that the device pages refuse, and one that
+// another device here keeps, stop the import.
+func TestDevicesFileImport_Addresses(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	seedDevicesFile(t, manager)
+	saved := string(fileContent(t, engine, true, "json"))
+	all := DevicesImportChoice{ReplaceDevices: []string{"AABBCC000001", "AABBCC000002"}}
+	swapped := strings.NewReplacer("192.0.2.21", "192.0.2.22", "192.0.2.22", "192.0.2.21").Replace(saved)
+
+	importFile(t, engine, []byte(swapped), all)
+
+	assert.JSONEq(t, swapped, string(fileContent(t, engine, true, "json")))
+	refused := map[string]string{
+		"bad address":  "format: shelly-manager-devices\nversion: 1\ndevices:\n  - mac: AABBCC000009\n    address: 'no address'\n",
+		"held address": "format: shelly-manager-devices\nversion: 1\ndevices:\n  - mac: AABBCC000009\n    address: 192.0.2.21\n",
+	}
+	for name, content := range refused {
+		_, err := engine.ImportDevicesFile(context.Background(), []byte(content), DevicesImportChoice{}, false)
+
+		require.ErrorIs(t, err, ErrDevicesFileMistake, name)
+		assert.Contains(t, err.Error(), "device AABBCC000009, field address", name)
+	}
+}
+
+// A written device is past the version a page read it with, has its configuration row and a history
+// row of the import. A new device reads as one that was added by hand.
+func TestDevicesFileImport_WhatAWriteLeaves(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	seedDevicesFile(t, manager)
+	var before database.Device
+	require.NoError(t, manager.GetDB().Where("mac = ?", "AABBCC000002").Take(&before).Error)
+
+	importFile(t, engine, []byte("format: shelly-manager-devices\nversion: 1\ndevices:\n"+
+		"  - mac: AABBCC000002\n    name: Hall\n    address: 192.0.2.22\n    settings: {mqtt: {keep_alive: 90}}\n"+
+		"  - mac: AABBCC000003\n    hostname: shelly-attic\n"),
+		DevicesImportChoice{ReplaceDevices: []string{"AABBCC000002"}})
+
+	var after, added database.Device
+	require.NoError(t, manager.GetDB().Where("mac = ?", "AABBCC000002").Take(&after).Error)
+	assert.True(t, after.UpdatedAt.After(before.UpdatedAt))
+	assert.Contains(t, after.DesiredConfig, `"keep_alive":90`)
+	var row configuration.DeviceConfig
+	require.NoError(t, manager.GetDB().Where("device_id = ?", after.ID).Take(&row).Error)
+	assert.Equal(t, "pending", row.SyncStatus)
+	assert.JSONEq(t, after.DesiredConfig, string(row.Config))
+	var history configuration.DesiredConfigHistory
+	require.NoError(t, manager.GetDB().Where("device_id = ?", after.ID).Order("id desc").Take(&history).Error)
+	assert.Equal(t, "import", history.Action)
+	require.NoError(t, manager.GetDB().Where("mac = ?", "AABBCC000003").Take(&added).Error)
+	assert.Empty(t, added.Status)
+	assert.False(t, added.LastSeen.IsZero())
+	assert.Equal(t, "shelly-attic", added.Hostname)
 }
 
 // A file with a mistake changes nothing, and the message says where the mistake is, without a value.
