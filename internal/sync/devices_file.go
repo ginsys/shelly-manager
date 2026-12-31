@@ -294,10 +294,11 @@ func withoutPasswords(name string, value any, anyAddress bool) any {
 			return RedactedValue
 		}
 		// The server reads the names of a variable in any case.
+		// Where two of them stand, a secret one decides.
 		variable := ""
 		for key, child := range v {
-			if strings.EqualFold(key, "name") {
-				variable, _ = child.(string)
+			if text, ok := child.(string); ok && strings.EqualFold(key, "name") && redact.SecretKey(text) {
+				variable = text
 			}
 		}
 		for key, child := range v {
@@ -327,6 +328,10 @@ func withoutPasswords(name string, value any, anyAddress bool) any {
 // urlScheme is the start of a URL. A password that holds "://" is none.
 var urlScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 
+// plainHost is a host with or without a port. A password of digits only in front of a "/" reads the
+// same as a port, so such a password stays.
+var plainHost = regexp.MustCompile(`^(\[[^\]]*\]|[^\[\]:]*)(:[0-9]+)?$`)
+
 // withoutAddressLogin masks the login in front of an address: under the name server any login, in a
 // URL one with a password. With anyAddress a login with a password counts without a scheme too.
 func withoutAddressLogin(name, text string, anyAddress bool) string {
@@ -334,10 +339,13 @@ func withoutAddressLogin(name, text string, anyAddress bool) string {
 	rest := text[len(scheme):]
 	server := strings.EqualFold(name, "server")
 	end := len(rest)
-	// A URL carries its login before the path. An address without a scheme has no path, so a "/" in
-	// front of its "@" belongs to the password.
+	// A URL carries its login before the path, so what stands there with an "@" or as a plain host
+	// ends the search. Anything else is the start of a password that holds "/", "?" or "#", as in an
+	// address without a scheme, which has no path.
 	if i := strings.IndexAny(rest, "/?#"); i >= 0 && scheme != "" && !server {
-		end = i
+		if strings.Contains(rest[:i], "@") || plainHost.MatchString(rest[:i]) {
+			end = i
+		}
 	}
 	at := strings.LastIndex(rest[:end], "@")
 	if at < 0 {

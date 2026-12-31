@@ -248,6 +248,10 @@ func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
 		`"note":"mqtt://user:` + word + `@192.0.2.8/topic",` +
 		// A password that holds "://" is not a scheme, and a Wi-Fi name with ":" and "@" is no address.
 		`"sntp":{"server":"user:` + word + `://@192.0.2.9"},"roam":{"ssid":"lab:west@home"},` +
+		// A password that holds "/", "?" or "#" ends no URL host. A port and a path are no password.
+		`"push":"http://user:pa/` + word + `@192.0.2.9","poll":"http://user:pa?` + word + `@192.0.2.9/in",` +
+		`"pull":"http://user:pa#` + word + `@[2001:db8::1]:80","page":"http://192.0.2.9:8443/users/a@example.com",` +
+		`"page6":"http://[2001:db8::1]:8443/users/a@example.com",` +
 		`"actions":[{"name":"out_on_url","index":0,"secret_urls":["http://192.0.2.9/` + word + `","http://192.0.2.9/b"]}]}`
 	template := addFileTemplate(t, manager, configuration.ConfigTemplate{
 		Name: "Secrets", Scope: "global", Config: json.RawMessage(settings),
@@ -272,10 +276,29 @@ func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
 	assert.Contains(t, asJSON(t, file.Templates[0].Settings), `"secret_urls":["[REDACTED]","[REDACTED]"]`)
 	assert.Contains(t, asJSON(t, file.Templates[0].Settings), `"Server":"[REDACTED]@192.0.2.5"`)
 	assert.Contains(t, asJSON(t, file.Templates[0].Settings), `"ssid":"lab:west@home"`)
+	for _, kept := range []string{
+		`"push":"http://[REDACTED]@192.0.2.9"`, `"poll":"http://[REDACTED]@192.0.2.9/in"`,
+		`"pull":"http://[REDACTED]@[2001:db8::1]:80"`, `"page":"http://192.0.2.9:8443/users/a@example.com"`,
+		`"page6":"http://[2001:db8::1]:8443/users/a@example.com"`,
+	} {
+		assert.Contains(t, asJSON(t, file.Templates[0].Settings), kept)
+	}
 
 	open, err := engine.DevicesFile(context.Background(), true)
 	require.NoError(t, err)
 	assert.Contains(t, asJSON(t, open), word)
+}
+
+// A variable with two names is secret when either names a secret.
+func TestDevicesFile_AnyNameOfAVariable(t *testing.T) {
+	// A map is walked in a random order, so one run proves nothing.
+	for range 50 {
+		variable := map[string]any{"name": "ap_password", "Name": "feed", "default_value": "made-up"}
+
+		withoutPasswords("", variable, true)
+
+		require.Equal(t, RedactedValue, variable["default_value"])
+	}
 }
 
 // What is saved comes out of both formats as it was, so no value is read as another one.
