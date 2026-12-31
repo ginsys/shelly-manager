@@ -110,6 +110,15 @@ func (s *ProvisionerStore) ClaimReservation(
 		row.ID, row.TaskID, row.State, row.MAC)
 }
 
+// ReservationClaimed says whether the work of the claim since still has the row.
+func (s *ProvisionerStore) ReservationClaimed(ctx context.Context, row uint, since int64) (bool, error) {
+	var found int64
+	err := s.db.WithContext(ctx).Model(&ProvisioningSessionDevice{}).
+		Where("id = ? AND reserve_since = ? AND reserve IN ?", row, since, []string{ReserveRunning, ReserveLate}).
+		Count(&found).Error
+	return found == 1, err
+}
+
 // LateReservation records that the agent is told to go on while the work of the claim since runs.
 func (s *ProvisionerStore) LateReservation(ctx context.Context, row uint, since int64) error {
 	_, err := s.changeRows(ctx, map[string]any{"reserve": ReserveLate},
@@ -139,7 +148,8 @@ func (d *ProvisioningSessionDevice) clearReservation(now time.Time) {
 	d.forgetReservation()
 }
 
-// forgetReservation empties what the row says of an address. Work that still runs for it writes nothing more.
+// forgetReservation empties what the row says of an address. Work that still runs for it writes nothing more
+// to the row, and looks for its claim before it saves on the router.
 func (d *ProvisioningSessionDevice) forgetReservation() {
 	d.Reserve, d.ReserveAddress, d.ReserveWhy, d.ReserveSince = "", "", "", 0
 }

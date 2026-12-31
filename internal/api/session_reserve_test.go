@@ -356,6 +356,8 @@ func TestSessionReserve_Outcomes(t *testing.T) {
 			says: "No address reserved: the address range leaves the network or meets a pool."},
 		"an unreadable list": {setup: func(k *fakeKea) { k.cut = true },
 			says: "No address reserved: the router could not be read, see Test under Admin."},
+		"an unreadable list while Kea does not run": {setup: func(k *fakeKea) { k.status, k.cut = "stopped", true },
+			says: down + "No address reserved: the router could not be read, see Test under Admin."},
 		"no answer": {setup: func(k *fakeKea) { k.stand.Close() },
 			says: "No address reserved: the router does not answer."},
 		"refused": {setup: func(k *fakeKea) {
@@ -706,6 +708,24 @@ func TestSessionReserve_AJobThatIsTooLateWritesNothing(t *testing.T) {
 
 	assert.Empty(t, r.writes())
 	assert.Equal(t, "Not known whether an address was reserved: look on the page of the device.", r.row())
+}
+
+// A report of another device under the same network name clears the claim: the job of the earlier one saves
+// nothing on the router.
+func TestSessionReserve_AJobWhoseClaimIsGoneWritesNothing(t *testing.T) {
+	r := newReserveRun(t, true)
+	r.h.reserving.one.Lock()
+	task := r.task("shelly1-AA01")
+	code, out := r.report(task, newMAC)
+	require.Equal(t, http.StatusServiceUnavailable, code, out)
+	code, out = r.report(task, "02000000AA02")
+	require.Equal(t, http.StatusServiceUnavailable, code, out)
+
+	r.h.reserving.one.Unlock()
+	r.h.WaitBackground()
+
+	assert.Equal(t, []string{"add_reservation", "reconfigure"}, r.writes(), "one reservation")
+	assert.Contains(t, r.added(), `"hw_address":"02:00:00:00:aa:02"`)
 }
 
 // The claim counts from the time it is dated with, also where the database takes its time to write it.
