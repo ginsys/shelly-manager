@@ -91,6 +91,12 @@ func newManager(config provider.DatabaseConfig, logger *logging.Logger, server, 
 	if err != nil && applied && restore.Rollback(livePath, err, logger) {
 		m, err = openManager(factory, config, logger, server, checkKey)
 	}
+	// Before anything can make a backup: a file without passwords put in place by hand is live now.
+	if err == nil && server {
+		if err = forgetNoPasswords(m.GetDB()); err != nil {
+			_ = m.Close()
+		}
+	}
 	if err != nil {
 		unlock()
 		return nil, err

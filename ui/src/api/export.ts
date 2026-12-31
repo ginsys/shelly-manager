@@ -28,6 +28,8 @@ export interface BackupItem {
   error_message?: string
   created_at: string
   created_by?: string
+  // The file holds no password, key or token.
+  without_passwords?: boolean
 }
 
 export interface ListBackupsParams {

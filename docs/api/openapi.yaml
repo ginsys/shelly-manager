@@ -1301,6 +1301,10 @@ components:
             type: integer
         config:
           type: object
+        include_passwords:
+          type: boolean
+          default: true
+          description: With false the file holds no password, key or token. No key in `config` asks for this.
         filters:
           $ref: '#/components/schemas/ExportFilters'
         options:
@@ -4548,7 +4552,8 @@ paths:
       tags: [Export]
       summary: Create backup
       description: |
-        Makes one SQLite file that holds all data, passwords included. With PostgreSQL or MySQL the
+        Makes one SQLite file that holds all data, passwords included unless `include_passwords` is
+        false; this version does not restore a file without passwords. With PostgreSQL or MySQL the
         server copies the database into that file, keeps it in the database and ignores `output_path`;
         that copy holds all data except the stored export files. The server removes it when a newer
         export is stored and it is older than 30 days, or when 50 newer ones are there. The request

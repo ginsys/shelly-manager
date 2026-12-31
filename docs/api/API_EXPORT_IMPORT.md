@@ -32,7 +32,10 @@ See [import a file](../guides/devices-file.md#import-a-file).
 ## Backups
 
 - Make a backup: `POST /api/v1/export/backup`. `format` can be left out, and `sqlite` is used then. With PostgreSQL or MySQL the server copies the database into a SQLite file, keeps it in the database and ignores `output_path`. That copy holds all data except the stored export files and their entries in the export history.
-- List: `GET /api/v1/export/backups` (`page`, `page_size`).
+- Make a backup without passwords: add `"include_passwords": false` beside `format`. Left out, the
+  file holds them. See [without passwords](#without-passwords).
+- List: `GET /api/v1/export/backups` (`page`, `page_size`). `without_passwords` is `true` for a file
+  that holds none; a file that is gone or cannot be read says `false`.
 - Details: `GET /api/v1/export/backup/{id}`. The answer comes from the history record, so every
   server on the database gives the same one: it has no `checksum`, `warnings` or `metadata` (those
   are in the answer to the backup only), only the first error, and the time the record was saved as
@@ -42,6 +45,22 @@ See [import a file](../guides/devices-file.md#import-a-file).
   `204`. It also removes the file if this server has it inside the export directory; a directory is
   left. A file that cannot be removed answers `500` and keeps the record. An unknown id answers
   `404`.
+
+### Without passwords
+
+The server copies the database into a private SQLite file, on SQLite too, takes the passwords out of
+that copy and makes the backup from it. The database stays as it is.
+
+- Left out: the passwords, keys and tokens of devices, templates, Wi-Fi networks, brokers and
+  notification channels, also in the history of changes. Texts with an `@`, such as e-mail
+  addresses, are left out too.
+- Also left out, as from the copy of a PostgreSQL or MySQL database: what is stored inside the
+  database as an export file, with its history entry. With SQLite that is only what an earlier
+  version stored there; the list of made and uploaded backups stays.
+- Kept: the hashes by which the server knows its agents' tokens and the keys of the live connection,
+  an agent's public key, and short-lived claims of the setup of new devices. None is a password.
+- A password typed into free text, or into the path or query of an address, stays.
+- This version restores no such file: the restore and its check refuse it and change nothing.
 
 ### Stored exports
 
@@ -62,7 +81,8 @@ file on the server that made it (a former GitOps export only from the database).
 file of a former GitOps or SMA export. Such a file holds what the export wrote, saved secrets included
 if it was made with `"exclude_sensitive": false`.
 
-The `backup` snapshot holds every secret by design, so protect that file as you protect the database.
+A `backup` snapshot holds every secret unless it was made without passwords, so protect that file as
+you protect the database.
 The only device write is the apply, `POST /api/v1/devices/{id}/config/new/apply`, which sends the
 desired configuration.
 
@@ -95,7 +115,8 @@ desired configuration.
   With SQLite it works on a file. It takes no path: the file is the one the export history records for that id, and it must
   be a regular file named like a backup inside the export directory. The answer says whether
   the file is present and can be opened, with its size and record count. It checks nothing
-  of the file's contents and restores nothing. An empty file, or one the server cannot open,
+  of the file's contents but whether it holds passwords (without them: `valid: false` and the reason),
+  and restores nothing. An empty file, or one the server cannot open,
   answers `200` with `valid: false` and a general message in `errors` (never a path). An
   unknown id, or an id of another plugin, answers `404`; a failed export, or a file that is
   missing, outside the export directory or not a regular backup file, answers `422`; a body
@@ -107,7 +128,7 @@ desired configuration.
   `PRAGMA integrity_check` and looks for the `devices` table, then answers `202` "applies at the
   next start". It never replaces the live database while the server runs; the operator restarts
   the server (in Kubernetes, restart the pod). A dry run runs the same checks, stages nothing
-  and answers `200`. A backup that fails a check, or that needs more free space than the
+  and answers `200`. A backup that fails a check, that holds no passwords, or that needs more free space than the
   database's directory has, answers `422` with the reason (never a path); a body with any other
   field answers `400`. Staging a second backup replaces the first.
   `GET /api/v1/import/restore` answers `{pending, last_result}`: the staged backup, and what
@@ -117,8 +138,8 @@ desired configuration.
   server runs. It first keeps a new backup of what is there, then replaces every table in one
   transaction, except the export history with its stored files, the setup of new devices with what
   its scans found, the keys that open the live connection, and the server's own records, and answers `200` with `backup_id`, `applies`
-  "now" and the new backup's name as `kept_as`. With `dry_run` it only opens the file. It refuses with a sentence in the error: a file that is damaged or from a newer version
-  (`422`), another server on the database, a server that is not listed there itself, a running setup
+  "now" and the new backup's name as `kept_as`. With `dry_run` it only opens the file. It refuses with a sentence in the error: a file that is damaged, from a newer version or without
+  passwords (`422`), another server on the database, a server that is not listed there itself, a running setup
   of new devices or one whose devices are still being configured, work that does not end within 10
   seconds, a second restore (`409`), a copy that
   cannot be made (`500`), or a row the database does not take (`422`, and the new backup is removed

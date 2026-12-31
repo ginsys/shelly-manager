@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -53,6 +54,12 @@ func (e *SyncEngine) ExportAndStore(ctx context.Context, request ExportRequest, 
 	// output_path says: a file with all passwords stays on no server.
 	copied := err == nil && plugin.Info().Name == "backup" && !e.databaseBacksItselfUp()
 	stores := copied || err == nil && writesFiles(plugin)
+	// A backup without passwords copies the database first, and a killed one leaves that copy.
+	if err == nil && plugin.Info().Name == "backup" {
+		if own, ok := plugin.(ownExportRoot); ok {
+			e.removeLeftovers(own.OwnExportRoot())
+		}
+	}
 
 	temporary := ""
 	if outputPath, _ := request.Config["output_path"].(string); stores && (outputPath == "" || copied) {
@@ -152,8 +159,9 @@ func (e *SyncEngine) databaseBacksItselfUp() bool {
 	return ok
 }
 
-// temporaryName is the form of the names that temporaryExportDir makes.
-var temporaryName = regexp.MustCompile(`^\.export-[0-9]+$`)
+// temporaryName is the form of the names that temporaryExportDir makes, and the backup plugin for its
+// private copy of the database.
+var temporaryName = regexp.MustCompile(`^\.(export|backup-copy)-[0-9]+$`)
 
 // leftoverAge is longer than any export runs.
 const leftoverAge = time.Hour
@@ -324,6 +332,22 @@ func (e *SyncEngine) GetExportContent(ctx context.Context, exportID string) (*da
 		return nil, err
 	}
 	return &content, nil
+}
+
+// ExportContentStart returns the first n bytes of an export's stored content, or nil when the database
+// holds none.
+func (e *SyncEngine) ExportContentStart(ctx context.Context, exportID string, n int) ([]byte, error) {
+	db := e.dbManager.GetDB()
+	if db == nil {
+		return nil, nil
+	}
+	var start []byte
+	err := db.WithContext(ctx).Model(&database.ExportContent{}).Where("export_id = ?", exportID).
+		Select("substr(content, 1, ?)", n).Row().Scan(&start)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return start, err
 }
 
 // DeleteExport removes an export's record and content. With fileRoot it also removes the export's

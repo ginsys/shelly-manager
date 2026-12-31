@@ -19,6 +19,7 @@
       <td>
         <div class="backup-name">
           <strong>{{ row.name }}</strong>
+          <span v-if="row.without_passwords" class="status-badge no-passwords">No passwords</span>
           <div class="backup-description" v-if="row.description">{{ row.description }}</div>
           <div class="backup-id">ID: {{ row.backup_id }}</div>
         </div>
@@ -176,6 +177,12 @@ function formatDate(dateString: string): string {
 .status-badge.failure {
   background: #fee2e2;
   color: #991b1b;
+}
+
+.status-badge.no-passwords {
+  align-self: flex-start;
+  background: #fef3c7;
+  color: #92400e;
 }
 
 .error-message {

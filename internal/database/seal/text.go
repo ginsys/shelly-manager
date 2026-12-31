@@ -68,7 +68,8 @@ func Places(text []byte, rules Rules) []Span {
 			secret := redact.SecretKey(m.name) || name == redact.FoldName("urls") ||
 				root && rules.RootSlots.Has(m.name) || side && secretPath ||
 				variable && name == redact.FoldName("default_value")
-			if secret && m.holds() {
+			// The marks of a lost list and of lost headers stand as Lost does: they are no value.
+			if value := string(text[m.Start:m.End]); secret && m.holds() && value != lostList && value != lostMap {
 				found = append(found, m.Span)
 			}
 		}

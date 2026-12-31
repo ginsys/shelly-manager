@@ -27,6 +27,24 @@ func TestBackupCountProviders(t *testing.T) {
 	}
 }
 
+// A row made by hand that names no device does not stop the count of the configured devices.
+func TestBackupCountsDevicesBesideAStrayConfigurationRow(t *testing.T) {
+	server, manager := newBackupServer(t, sqliteExportConfig(t), false)
+	require.NoError(t, manager.GetDB().AutoMigrate(&configuration.DeviceConfig{}))
+	addKitchen(t, manager)
+	devices, err := manager.GetDevices()
+	require.NoError(t, err)
+	require.NoError(t, manager.GetDB().Create(&configuration.DeviceConfig{DeviceID: devices[0].ID, Config: json.RawMessage(`{}`)}).Error)
+	// The column takes no NULL, so a number that no device has is the stray row.
+	require.NoError(t, manager.GetDB().Exec("INSERT INTO device_configs (device_id, config) VALUES (-1, '{}')").Error)
+
+	rr := callAPI(t, server, http.MethodPost, "/api/v1/export/backup",
+		map[string]any{"format": "sqlite", "filters": map[string]any{"has_config": true}})
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.Equal(t, 1.0, answerData(t, rr.Body.Bytes())["record_count"])
+}
+
 func checkBackupCounts(t *testing.T, cfg provider.DatabaseConfig) {
 	server, manager := newBackupServer(t, cfg, false)
 	require.NoError(t, manager.GetDB().AutoMigrate(&configuration.DeviceConfig{}))

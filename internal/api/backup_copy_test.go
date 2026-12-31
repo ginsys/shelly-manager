@@ -62,6 +62,12 @@ func newBackupServerIn(t *testing.T, cfg provider.DatabaseConfig, hideFile bool,
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = manager.Close() })
 
+	return serveBackups(t, manager, hideFile, root, logger), manager
+}
+
+// serveBackups serves the backup routes on manager's database, as the administrator.
+func serveBackups(t *testing.T, manager *database.Manager, hideFile bool, root string, logger *logging.Logger) exportServer {
+	t.Helper()
 	engine := backupEngine(t, manager, hideFile, root, logger)
 	exports := NewSyncHandlers(engine, logger)
 	exports.SetExportBaseDir(root)
@@ -74,7 +80,7 @@ func newBackupServerIn(t *testing.T, cfg provider.DatabaseConfig, hideFile bool,
 		}
 		router.ServeHTTP(w, r)
 	})
-	return exportServer{Handler: admin, root: root}, manager
+	return exportServer{Handler: admin, root: root}
 }
 
 // backupEngine is a sync engine with the backup plugin on manager's database.
@@ -161,6 +167,9 @@ func TestBackupFileProviders(t *testing.T) {
 	for _, name := range []string{"postgresql", "mysql"} {
 		t.Run(name, func(t *testing.T) {
 			checkBackupFile(t, serverExportConfig(t, name), false)
+		})
+		t.Run(name+" without passwords", func(t *testing.T) {
+			checkWithoutPasswords(t, serverExportConfig(t, name), false)
 		})
 	}
 }

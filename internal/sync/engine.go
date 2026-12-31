@@ -422,7 +422,9 @@ func (e *SyncEngine) countDevices(ctx context.Context, filters ExportFilters) (i
 	stored := map[uint]bool{}
 	if db.Migrator().HasTable(&configuration.DeviceConfig{}) {
 		var ids []uint
-		if err := db.Model(&configuration.DeviceConfig{}).Pluck("device_id", &ids).Error; err != nil {
+		// Only rows of devices: a row made by hand can hold a number that is none.
+		if err := db.Model(&configuration.DeviceConfig{}).
+			Where("device_id IN (?)", db.Model(&database.Device{}).Select("id")).Pluck("device_id", &ids).Error; err != nil {
 			return 0, err
 		}
 		for _, id := range ids {
