@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -340,6 +341,11 @@ func checkedSettings(place, deviceType string, settings map[string]any) (json.Ra
 	if err := json.Unmarshal(raw, &plain); err != nil {
 		return nil, mistake("%s: a number is too large", place)
 	}
+	// A section left empty sets nothing and a save takes it, also for a model that lacks it.
+	maps.DeleteFunc(plain, func(_ string, section any) bool {
+		object, ok := section.(map[string]any)
+		return ok && len(object) == 0
+	})
 	errs := append(configuration.CheckConfigKeys(raw), configuration.ValidateConfigBody(deviceType, plain)...)
 	if len(errs) > 0 {
 		paths := make([]string, 0, len(errs))
@@ -697,10 +703,8 @@ func (i *devicesImport) recompute() error {
 	}
 	for _, device := range devices {
 		follows := usesAnyTemplate(device.TemplateIDs, i.replaced)
-		key := device.MAC
-		if key == "" {
-			key = device.IP
-		}
+		// A device without a MAC address and an address is named by its number, as in a mistake.
+		key := cmp.Or(device.MAC, device.IP, fmt.Sprintf("device %d", device.ID))
 		if follows {
 			i.report.Followers = append(i.report.Followers, knownAs(device.Name, key))
 		}
@@ -788,11 +792,10 @@ func hasTable(tx *gorm.DB, model any) (bool, error) {
 }
 
 // writeDeviceConfigRow keeps the device_configs row in step with a desired configuration the
-// import wrote to devices.desired_config. The configuration service (read, import status, drift
-// detection) reads only that table, so a device without a row answered 500 and could not be
-// drift-checked. The row is "pending", like config_applied=false: the device has not received
-// it. An existing row keeps its template. Nothing happens for an empty configuration, or when the
-// installation has no device_configs table.
+// import wrote to devices.desired_config. The reads of a device's configuration and of its import
+// status use only that table, and answered 500 for a device without a row. The row is "pending",
+// like config_applied=false: the device has not received it. An existing row keeps its template.
+// Nothing happens for an empty configuration, or when the installation has no device_configs table.
 func writeDeviceConfigRow(tx *gorm.DB, deviceID uint, desired string, hasConfigs bool) error {
 	if strings.TrimSpace(desired) == "" || !hasConfigs {
 		return nil

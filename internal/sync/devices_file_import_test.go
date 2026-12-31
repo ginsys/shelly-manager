@@ -386,6 +386,10 @@ func TestDevicesFileImport_WhatAWriteLeaves(t *testing.T) {
 	seedDevicesFile(t, manager)
 	var before database.Device
 	require.NoError(t, manager.GetDB().Where("mac = ?", "AABBCC000002").Take(&before).Error)
+	linked := uint(7)
+	require.NoError(t, manager.GetDB().Create(&configuration.DeviceConfig{
+		DeviceID: before.ID, TemplateID: &linked, Config: json.RawMessage(`{}`), SyncStatus: "synced",
+	}).Error)
 
 	importFile(t, engine, []byte("format: shelly-manager-devices\nversion: 1\ndevices:\n"+
 		"  - mac: AABBCC000002\n    name: Hall\n    address: 192.0.2.22\n    settings: {mqtt: {keep_alive: 90}}\n"+
@@ -396,10 +400,12 @@ func TestDevicesFileImport_WhatAWriteLeaves(t *testing.T) {
 	require.NoError(t, manager.GetDB().Where("mac = ?", "AABBCC000002").Take(&after).Error)
 	assert.True(t, after.UpdatedAt.After(before.UpdatedAt))
 	assert.Contains(t, after.DesiredConfig, `"keep_alive":90`)
-	var row configuration.DeviceConfig
-	require.NoError(t, manager.GetDB().Where("device_id = ?", after.ID).Take(&row).Error)
-	assert.Equal(t, "pending", row.SyncStatus)
-	assert.JSONEq(t, after.DesiredConfig, string(row.Config))
+	var rows []configuration.DeviceConfig
+	require.NoError(t, manager.GetDB().Where("device_id = ?", after.ID).Find(&rows).Error)
+	require.Len(t, rows, 1, "the row is updated in place")
+	assert.Equal(t, &linked, rows[0].TemplateID)
+	assert.Equal(t, "pending", rows[0].SyncStatus)
+	assert.JSONEq(t, after.DesiredConfig, string(rows[0].Config))
 	var history configuration.DesiredConfigHistory
 	require.NoError(t, manager.GetDB().Where("device_id = ?", after.ID).Order("id desc").Take(&history).Error)
 	assert.Equal(t, "import", history.Action)

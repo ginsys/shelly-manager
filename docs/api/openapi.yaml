@@ -5014,7 +5014,8 @@ paths:
             new_devices, new_templates, different, same_devices, same_templates, followers,
             send_again, need_password and unreadable_templates. A device in new_devices, followers,
             send_again and need_password is its name, then its MAC address or address in brackets,
-            or the address alone where it has no name of its own
+            or the address alone where it has no name of its own. A follower without a MAC address
+            and an address has "device" and its number there
           content:
             application/json:
               schema:

@@ -395,13 +395,56 @@ func TestDevicesFileImport_AnswerNamesDevices(t *testing.T) {
 	assert.Equal(t, []string{"device Kitchen plug (AABBCC000001): login.password"}, report.NeedPassword)
 }
 
+// A follower that no replace_devices entry can choose is named by its number, as a mistake names it.
+func TestDevicesFileImport_FollowerWithoutAddress(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	home := addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "Home", Scope: "global", Config: json.RawMessage(`{}`),
+	})
+	id := addFileDevice(t, manager, database.Device{Name: "Kitchen", TemplateIDs: asJSON(t, []uint{home})})
+
+	report := importFile(t, engine, []byte(fileHead+
+		"templates:\n  - name: Home\n    scope: global\n    description: new\n"),
+		DevicesImportChoice{ReplaceTemplates: []string{"Home"}})
+
+	assert.Equal(t, []string{fmt.Sprintf("Kitchen (device %d)", id)}, report.Followers)
+}
+
 // A device without a model is checked against its type, as the configuration routes take the model.
-// An SHPLG-S is a plug and has no roller.
+// An SHPLG-S is a plug and has no roller. A section left empty sets nothing, as a save reads it.
 func TestDevicesFileImport_TypeStandsForAModel(t *testing.T) {
 	engine, _ := devicesFileEngine(t)
-	_, err := engine.ImportDevicesFile(context.Background(), []byte(fileHead+"devices:\n"+
-		"  - mac: AABBCC000001\n    type: SHPLG-S\n    settings: {roller: {}}\n"), DevicesImportChoice{}, false)
+	file := fileHead + "devices:\n  - mac: AABBCC000001\n    type: SHPLG-S\n    settings: {roller: %s}\n"
+
+	_, err := engine.ImportDevicesFile(context.Background(),
+		[]byte(fmt.Sprintf(file, "{max_open_time: 10}")), DevicesImportChoice{}, false)
 	require.ErrorContains(t, err, "cannot be saved: roller")
+
+	importFile(t, engine, []byte(fmt.Sprintf(file, "{}")), DevicesImportChoice{})
+}
+
+// A default_value with a server of its own is still the value of its variable: under a new name
+// nothing of it is filled.
+func TestDevicesFileImport_RenamedVariableWithAnObjectDefault(t *testing.T) {
+	for name, server := range map[string]string{"the name changed": "192.0.2.5", "and the server beside it": "192.0.2.6"} {
+		t.Run(name, func(t *testing.T) {
+			engine, manager := devicesFileEngine(t)
+			id := addFileTemplate(t, manager, configuration.ConfigTemplate{
+				Name: "Plugs", Scope: "global", Config: json.RawMessage(`{}`),
+				Variables: json.RawMessage(`{"name":"broker","server":"192.0.2.5",` +
+					`"default_value":{"server":"192.0.2.9","password":"made-up-pw"}}`),
+			})
+			report := importFile(t, engine, []byte(fileHead+"templates:\n  - name: Plugs\n    scope: global\n"+
+				"    variables: {name: label, server: "+server+
+				", default_value: {server: 192.0.2.9, password: '[REDACTED]'}}\n"),
+				DevicesImportChoice{ReplaceTemplates: []string{"Plugs"}})
+
+			var template configuration.ConfigTemplate
+			require.NoError(t, manager.GetDB().Take(&template, id).Error)
+			assert.Len(t, report.NeedPassword, 1)
+			assert.NotContains(t, string(template.Variables), "made-up-pw")
+		})
+	}
 }
 
 // A variable's name says whether its value is a password. The saved value does not move to another
