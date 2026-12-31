@@ -1,0 +1,274 @@
+package sync
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+
+	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/testutil"
+)
+
+func devicesFileEngine(t *testing.T) (*SyncEngine, *database.Manager) {
+	t.Helper()
+	manager, cleanup := testutil.TestDatabase(t)
+	t.Cleanup(cleanup)
+	return devicesFileEngineOn(t, manager), manager
+}
+
+func devicesFileEngineOn(t *testing.T, manager *database.Manager) *SyncEngine {
+	t.Helper()
+	require.NoError(t, manager.GetDB().AutoMigrate(&configuration.DeviceConfig{}))
+	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
+	require.NoError(t, err)
+	return NewSyncEngine(manager, logger)
+}
+
+func addFileDevice(t *testing.T, manager *database.Manager, device database.Device) uint {
+	t.Helper()
+	if device.LastSeen.IsZero() {
+		device.LastSeen = time.Now()
+	}
+	require.NoError(t, manager.AddDevice(&device))
+	return device.ID
+}
+
+func addFileTemplate(t *testing.T, manager *database.Manager, template configuration.ConfigTemplate) uint {
+	t.Helper()
+	require.NoError(t, manager.GetDB().Create(&template).Error)
+	return template.ID
+}
+
+// decodedFile is what a reader of the file gets, in either format.
+func decodedFile(t *testing.T, file *DevicesFile, format string) map[string]any {
+	t.Helper()
+	raw, err := file.Encode(format)
+	require.NoError(t, err)
+	var out map[string]any
+	if format == "json" {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber()
+		require.NoError(t, decoder.Decode(&out))
+		return out
+	}
+	require.NoError(t, yaml.Unmarshal(raw, &out))
+	return out
+}
+
+func asJSON(t *testing.T, value any) string {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	require.NoError(t, err)
+	return string(raw)
+}
+
+func TestDevicesFile_HoldsDevicesAndTemplates(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	home := addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "Home network", Description: "Wi-Fi at home", Scope: "global",
+		Config: json.RawMessage(`{"wifi":{"enable":true,"ssid":"ExampleNet"}}`),
+	})
+	plugs := addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "Plugs", Scope: "device_type", DeviceType: "SHPLG-S", Generation: 1, IsDefault: true,
+		Config: json.RawMessage(`{"mqtt":{"keep_alive":60}}`), Variables: json.RawMessage(`{"room":"kitchen"}`),
+	})
+	id := addFileDevice(t, manager, database.Device{
+		MAC: "AABBCC000001", IP: "192.0.2.21", Type: "Smart Plug", Name: "Kitchen plug", Description: "Behind the kettle",
+		Firmware: "1.14.0", Status: "online",
+		Settings:      `{"model":"SHPLG-S","gen":1,"auth_enabled":true,"auth_user":"admin","auth_pass":"pw","fw_id":"x","mode":"relay"}`,
+		TemplateIDs:   asJSON(t, []uint{plugs, 999, home}),
+		Overrides:     `{"mqtt":{"id":"kitchen-plug"}}`,
+		DesiredConfig: `{"mqtt":{"keep_alive":30}}`,
+	})
+	require.NoError(t, manager.GetDB().Table("devices").Where("id = ?", id).
+		UpdateColumn("hostname", "shellyplug-s-000001").Error)
+
+	file, err := engine.DevicesFile(context.Background(), true)
+	require.NoError(t, err)
+
+	assert.Equal(t, "shelly-manager-devices", file.Format)
+	assert.Equal(t, 1, file.Version)
+	assert.JSONEq(t, `[{
+		"mac":"AABBCC000001","name":"Kitchen plug","description":"Behind the kettle","address":"192.0.2.21",
+		"hostname":"shellyplug-s-000001","type":"Smart Plug","model":"SHPLG-S","generation":1,
+		"login":{"enabled":true,"user":"admin","password":"pw"},
+		"templates":["Plugs","Home network"],
+		"differences":{"mqtt":{"id":"kitchen-plug"}}
+	}]`, asJSON(t, file.Devices))
+	assert.JSONEq(t, `[
+		{"name":"Home network","description":"Wi-Fi at home","scope":"global",
+		 "settings":{"wifi":{"enable":true,"ssid":"ExampleNet"}}},
+		{"name":"Plugs","scope":"device_type","device_type":"SHPLG-S","generation":1,"is_default":true,
+		 "variables":{"room":"kitchen"},"settings":{"mqtt":{"keep_alive":60}}}
+	]`, asJSON(t, file.Templates))
+}
+
+// A device with neither templates nor differences holds its saved settings only in the desired
+// configuration. A device with only the older row has none: nothing sends that row.
+func TestDevicesFile_SavedSettingsWithoutTemplatesOrDifferences(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	addFileDevice(t, manager, database.Device{MAC: "AABBCC000001", DesiredConfig: `{"mqtt":{"keep_alive":30}}`})
+	older := addFileDevice(t, manager, database.Device{MAC: "AABBCC000002"})
+	require.NoError(t, manager.GetDB().Create(&configuration.DeviceConfig{
+		DeviceID: older, Config: json.RawMessage(`{"mqtt":{"keep_alive":90}}`), SyncStatus: "synced",
+	}).Error)
+
+	file, err := engine.DevicesFile(context.Background(), true)
+	require.NoError(t, err)
+
+	require.Len(t, file.Devices, 2)
+	assert.JSONEq(t, `{"mqtt":{"keep_alive":30}}`, asJSON(t, file.Devices[0].Differences))
+	assert.Empty(t, file.Devices[1].Differences)
+}
+
+// A login that only the older pair holds is the login the server uses, so it is the file's.
+func TestDevicesFile_OlderLoginPair(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	addFileDevice(t, manager, database.Device{
+		MAC: "AABBCC000001", Settings: `{"auth":{"username":"admin","password":"pw"}}`,
+	})
+
+	file, err := engine.DevicesFile(context.Background(), true)
+	require.NoError(t, err)
+
+	assert.JSONEq(t, `{"enabled":false,"user":"admin","password":"pw"}`, asJSON(t, file.Devices[0].Login))
+}
+
+func TestDevicesFile_WithoutPasswordsHoldsNoPassword(t *testing.T) {
+	const word = "Xk9-made-up-word"
+	engine, manager := devicesFileEngine(t)
+	settings := `{"wifi":{"password":"` + word + `","ap":{"pass":"` + word + `","key":"` + word + `"}},` +
+		`"MQTT":{"Server":"user:` + word + `@192.0.2.5","pass":"` + word + `"},` +
+		`"auth":{"password":"` + word + `"},` +
+		`"actions":[{"name":"out_on_url","index":0,"secret_urls":["http://192.0.2.9/` + word + `","http://192.0.2.9/b"]}]}`
+	template := addFileTemplate(t, manager, configuration.ConfigTemplate{
+		Name: "Secrets", Scope: "global", Config: json.RawMessage(settings),
+		Variables: json.RawMessage(`{"wifi_password":{"default_value":"` + word + `"}}`),
+	})
+	addFileDevice(t, manager, database.Device{
+		MAC: "AABBCC000001", Settings: `{"auth_user":"admin","auth_pass":"` + word + `","auth":{"password":"` + word + `"}}`,
+		TemplateIDs: asJSON(t, []uint{template}), Overrides: settings,
+	})
+	addFileDevice(t, manager, database.Device{MAC: "AABBCC000002", DesiredConfig: settings})
+
+	file, err := engine.DevicesFile(context.Background(), false)
+	require.NoError(t, err)
+
+	for _, format := range []string{"yaml", "json"} {
+		raw, encodeErr := file.Encode(format)
+		require.NoError(t, encodeErr)
+		assert.NotContains(t, string(raw), word, format)
+	}
+	assert.Equal(t, RedactedValue, file.Devices[0].Login.Password)
+	assert.Equal(t, "admin", file.Devices[0].Login.User)
+	assert.Contains(t, asJSON(t, file.Templates[0].Settings), `"secret_urls":["[REDACTED]","[REDACTED]"]`)
+	assert.Contains(t, asJSON(t, file.Templates[0].Settings), `"Server":"[REDACTED]@192.0.2.5"`)
+
+	open, err := engine.DevicesFile(context.Background(), true)
+	require.NoError(t, err)
+	assert.Contains(t, asJSON(t, open), word)
+}
+
+// What is saved comes out of both formats as it was, so no value is read as another one.
+func TestDevicesFile_BothFormatsKeepValues(t *testing.T) {
+	const saved = `{"a":"no","b":"1e3","c":"007","d":"","e":"two\nlines","f":4503599627370497,"g":0.1,` +
+		`"h":false,"i":0,"j":[],"k":null,"l":{},"m":"  leading\nspace","n":"\ttab\nline","o":"null","p":"~",` +
+		`"q":"2026-01-02","r":"yes","s":18446744073709551615}`
+	engine, manager := devicesFileEngine(t)
+	addFileDevice(t, manager, database.Device{MAC: "001122334455", Name: "007", Overrides: saved})
+
+	file, err := engine.DevicesFile(context.Background(), true)
+	require.NoError(t, err)
+
+	for _, format := range []string{"yaml", "json"} {
+		devices, ok := decodedFile(t, file, format)["devices"].([]any)
+		require.True(t, ok, format)
+		device, ok := devices[0].(map[string]any)
+		require.True(t, ok, format)
+		assert.Equal(t, "001122334455", device["mac"], format)
+		assert.Equal(t, "007", device["name"], format)
+		assert.JSONEq(t, saved, asJSON(t, device["differences"]), format)
+		assert.Contains(t, asJSON(t, device["differences"]), "4503599627370497", format)
+	}
+}
+
+// A new field of a device or a template is in the file, or it is left out for a stated reason.
+func TestDevicesFile_EveryFieldIsCarriedOrLeftOut(t *testing.T) {
+	check := func(stored, filed reflect.Type, carried, leftOut map[string]string) {
+		for i := 0; i < stored.NumField(); i++ {
+			name := stored.Field(i).Name
+			in, isCarried := carried[name]
+			reason, isLeftOut := leftOut[name]
+			assert.True(t, isCarried != isLeftOut, "%s.%s is in the file or left out with a reason", stored.Name(), name)
+			if isCarried {
+				_, found := filed.FieldByName(in)
+				assert.True(t, found, "%s.%s: the file has no field %s", stored.Name(), name, in)
+			} else {
+				assert.NotEmpty(t, reason, "%s.%s", stored.Name(), name)
+			}
+		}
+	}
+	check(reflect.TypeOf(database.Device{}), reflect.TypeOf(FileDevice{}),
+		map[string]string{
+			"IP": "Address", "MAC": "MAC", "Type": "Type", "Name": "Name", "Description": "Description",
+			"Hostname": "Hostname", "Settings": "Login", "TemplateIDs": "Templates", "Overrides": "Differences",
+			"DesiredConfig": "Differences",
+		},
+		map[string]string{
+			"ID": "a number of this database", "Firmware": "a reading", "Status": "a reading", "LastSeen": "a reading",
+			"CreatedAt": "local", "UpdatedAt": "local", "ConfigApplied": "local state", "PendingReboot": "local state",
+			"SettingsSentAt": "local state", "FirstHostname": "a reading", "SearchName": "what a search found",
+		})
+	check(reflect.TypeOf(configuration.ConfigTemplate{}), reflect.TypeOf(FileTemplate{}),
+		map[string]string{
+			"Name": "Name", "Description": "Description", "Scope": "Scope", "DeviceType": "DeviceType",
+			"Generation": "Generation", "Config": "Settings", "Variables": "Variables", "IsDefault": "IsDefault",
+		},
+		map[string]string{"ID": "a number of this database", "CreatedAt": "local", "UpdatedAt": "local"})
+}
+
+// A stored record that cannot be read fails the file by name, without a value of it.
+func TestDevicesFile_UnreadableRecordNamesTheDevice(t *testing.T) {
+	engine, manager := devicesFileEngine(t)
+	addFileDevice(t, manager, database.Device{MAC: "AABBCC000001", Name: "Kitchen plug", Overrides: `{"pass":"hidden"`})
+
+	_, err := engine.DevicesFile(context.Background(), true)
+
+	require.ErrorIs(t, err, ErrDevicesFileUnreadable)
+	assert.Contains(t, err.Error(), "Kitchen plug")
+	assert.NotContains(t, err.Error(), "hidden")
+}
+
+func TestDevicesFileProviders(t *testing.T) {
+	for _, name := range []string{"postgresql", "mysql"} {
+		t.Run(name, func(t *testing.T) {
+			manager := openImportManager(t, providerImportConfig(t, name))
+			engine := devicesFileEngineOn(t, manager)
+			template := addFileTemplate(t, manager, configuration.ConfigTemplate{
+				Name: "Home network", Scope: "global", Config: json.RawMessage(`{"wifi":{"ssid":"ExampleNet"}}`),
+			})
+			addFileDevice(t, manager, database.Device{
+				MAC: "AABBCC000001", IP: "192.0.2.21", Name: "Kitchen plug", TemplateIDs: asJSON(t, []uint{template}),
+				Settings: `{"auth_user":"admin","auth_pass":"pw"}`,
+			})
+
+			file, err := engine.DevicesFile(context.Background(), false)
+			require.NoError(t, err)
+
+			require.Len(t, file.Devices, 1)
+			assert.Equal(t, []string{"Home network"}, file.Devices[0].Templates)
+			assert.Equal(t, RedactedValue, file.Devices[0].Login.Password)
+			require.Len(t, file.Templates, 1)
+			assert.JSONEq(t, `{"wifi":{"ssid":"ExampleNet"}}`, asJSON(t, file.Templates[0].Settings))
+		})
+	}
+}
