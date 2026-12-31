@@ -157,12 +157,12 @@ Paths are below `internal/`.
 
 | Place | What, and form | Written by (main) | Read by (main) | Database compares it |
 |---|---|---|---|---|
-| `devices.settings` | device login; JSON | `database/manager.go`, `service/service.go`, `sync/import_store.go` | `service/service.go`, `configuration/device_auth.go`, `sync/engine.go` | no |
-| `devices.overrides` | Wi-Fi, broker and login passwords; JSON | `configuration/repository.go` | `configuration/repository.go` | no |
-| `devices.desired_config` | same; JSON | `configuration/repository.go`, `sync/import_store.go` | the same, `api/handlers_config_device.go` | no |
-| `config_templates.config` | same; JSON | `configuration/repository.go`, `sync/import_store.go` | `configuration/service.go`, `api/session_handlers.go` | `NULL` or not, in a migration |
-| `config_templates.variables` | values under secret names; JSON | `sync/import_store.go` | `sync/engine.go` | no |
-| `device_configs.config` | what a device reported, or an imported desired configuration; JSON | `configuration/service.go`, `sync/import_store.go` | `configuration/service.go` | no |
+| `devices.settings` | device login; JSON | `database/manager.go`, `service/service.go`, `sync/devices_file_import.go` | `service/service.go`, `configuration/device_auth.go`, `sync/engine.go`, `sync/devices_file.go` | no |
+| `devices.overrides` | Wi-Fi, broker and login passwords; JSON | `configuration/repository.go`, `sync/devices_file_import.go` | `configuration/repository.go`, `sync/devices_file.go` | no |
+| `devices.desired_config` | same; JSON | `configuration/repository.go` | the same, `api/handlers_config_device.go` | no |
+| `config_templates.config` | same; JSON | `configuration/repository.go`, `sync/devices_file_import.go` | `configuration/service.go`, `api/session_handlers.go`, `sync/devices_file.go` | `NULL` or not, in a migration |
+| `config_templates.variables` | values under secret names; JSON | `sync/devices_file_import.go` | `sync/engine.go`, `sync/devices_file.go` | no |
+| `device_configs.config` | what a device reported, or an imported desired configuration; JSON | `configuration/service.go`, `sync/devices_file_import.go` | `configuration/service.go` | no |
 | `config_histories.old_config`, `new_config`, `changes` | readings and differences; JSON | `configuration/service.go` | history API | no |
 | `desired_config_history.old_desired`, `new_desired` | masked when written; addresses with a login remain | `configuration/desired_history.go` | `api/handlers_config_rollback.go` | no |
 | `drift_detection_runs.results` | differences; masked, older rows maybe not | `configuration/scheduler.go` | `configuration/drift_run.go`, `configuration/schedule_runs.go` | null or not |
