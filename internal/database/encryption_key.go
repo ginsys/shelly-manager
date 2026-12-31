@@ -70,23 +70,28 @@ func readEncryptionKey(db *gorm.DB) (*EncryptionKey, error) {
 	return &rows[0], nil
 }
 
+// opensWord says whether key encrypted the word of the row, whatever id the row names.
+func opensWord(row *EncryptionKey, key *seal.Key) bool {
+	word, err := key.Open(row.Word)
+	return err == nil && string(word) == keyWord
+}
+
 // keyRefusal is why a server with key, which can be nil, may not use a database with this key row, or nil.
 func keyRefusal(row *EncryptionKey, key *seal.Key) error {
-	damaged := refusal("The encryption key row of this database is damaged. Nothing was changed.")
 	switch {
 	// The id is printed, so text of another shape is not.
 	case !keyIDForm.MatchString(row.KeyID):
-		return damaged
+		return errKeyRowDamaged
 	case key == nil:
 		return refusal("No encryption key. This database was encrypted with key %s. Set SHELLY_SECURITY_ENCRYPTION_KEY "+
 			"or SHELLY_SECURITY_ENCRYPTION_KEY_FILE to that key. If it is lost, set a new key: the server then says how to go on.", row.KeyID)
-	case row.KeyID != key.ID():
+	// A key that opens the word under another id is the right one: a loss is not offered then.
+	case row.KeyID != key.ID() && !opensWord(row, key):
 		return refusal("This database was encrypted with key %[1]s, and the key that is set is %[2]s. Nothing was changed. "+
 			"Set the right key. To replace the key, also give the old one in SHELLY_SECURITY_ENCRYPTION_KEY_OLD. If the old key "+
 			"is lost, set SHELLY_SECURITY_ENCRYPTION_KEY_OLD=lost:%[1]s: the stored passwords are then removed.", row.KeyID, key.ID())
-	}
-	if word, err := key.Open(row.Word); err != nil || string(word) != keyWord {
-		return damaged
+	case row.KeyID != key.ID() || !opensWord(row, key):
+		return errKeyRowDamaged
 	}
 	return nil
 }
@@ -99,8 +104,9 @@ func refusal(format string, args ...any) error {
 }
 
 var (
-	errKeyRowGone   = refusal("The encryption key row of this database is gone. This server stops.")
-	errEncryptedNow = refusal("This database was encrypted while this server ran: start it again.")
+	errKeyRowDamaged = refusal("The encryption key row of this database is damaged. Nothing was changed.")
+	errKeyRowGone    = refusal("The encryption key row of this database is gone. This server stops.")
+	errEncryptedNow  = refusal("This database was encrypted while this server ran: start it again.")
 )
 
 // keyWatch holds what one open database knows of its key.
@@ -134,7 +140,13 @@ func (w *keyWatch) atStart(db *gorm.DB) error {
 	case row == nil:
 		return nil
 	}
-	if why := keyRefusal(row, w.key); why != nil || w.used {
+	why := keyRefusal(row, w.key)
+	// The old key opens the word under another id: what keyRefusal says of a lost key would take
+	// passwords that the old key opens.
+	if why != nil && w.old != nil && row.KeyID != w.old.ID() && opensWord(row, w.old) {
+		return errKeyRowDamaged
+	}
+	if why != nil || w.used {
 		return why
 	}
 	w.used = true

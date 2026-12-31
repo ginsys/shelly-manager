@@ -84,9 +84,10 @@ small installation is not measured yet.
   file writes `[REDACTED]` for it.
 - **Right key.** A new one-row table `encryption_key` holds the `<id>`, an encrypted fixed word and a "cleanup
   owed" mark. A server start opens the word before it writes any stored data; SQLite may first switch the file's
-  journal mode, as at every start. Where the id is right and the word does not open, or the table holds more than one
-  row, it does not start: `The encryption key row of this database is damaged. Nothing was changed.` Opening a
-  backup file does not check the live key: the restore reads the backup's own row.
+  journal mode, as at every start. Where the id is right and the word does not open, where the word opens under
+  another id with the set key or the old one, or where the table holds more than one row, it does not start:
+  `The encryption key row of this database is damaged. Nothing was changed.` Opening a backup file does not check
+  the live key: the restore reads the backup's own row.
 - **One pass, four uses:** first encryption, key replacement, lost key, restore. It reads the raw column text in
   one transaction, from one key (or none) to another, all or nothing. It also runs the cleanup of old delivery
   errors that quote an address, and fails if that cleanup fails. After a lost key it marks every value that still

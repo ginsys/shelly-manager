@@ -34,6 +34,11 @@ func keyOf(t *testing.T, b byte) *seal.Key {
 	return key
 }
 
+// otherRow makes the key row that of another key: its id and its word.
+const otherRow = "UPDATE encryption_key SET key_id = ?, word = ?"
+
+func wordOf(key *seal.Key) string { return strings.Trim(string(key.Seal([]byte(keyWord))), `"`) }
+
 func withKey(cfg provider.DatabaseConfig, key *seal.Key) provider.DatabaseConfig {
 	cfg.Key = key
 	return cfg
@@ -238,7 +243,7 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 			t.Run("another key while the server runs", func(t *testing.T) {
 				cfg := encrypted(t, target.open(t), keyA)
 				m := openServer(t, withKey(cfg, keyA))
-				running("UPDATE encryption_key SET key_id = ?", keyB.ID())(t, cfg, m,
+				running(otherRow, keyB.ID(), wordOf(keyB))(t, cfg, m,
 					"encrypted with key "+keyB.ID()+", and the key that is set is "+keyA.ID())
 			})
 
@@ -275,7 +280,7 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 				repo := configuration.NewGormConfigRepository(m.GetDB(), testLogger(t))
 				require.NoError(t, repo.SetDeviceSettingsSentAt(1, time.Now()))
 				require.NoError(t, repo.SetDeviceConfigApplied(1, false))
-				require.NoError(t, openTarget(t, cfg).Exec("UPDATE encryption_key SET key_id = ?", keyB.ID()).Error)
+				require.NoError(t, openTarget(t, cfg).Exec(otherRow, keyB.ID(), wordOf(keyB)).Error)
 				lost(t, m, keyB.ID())
 				assert.ErrorContains(t, repo.SetDeviceSettingsSentAt(1, time.Now()), keyB.ID())
 				assert.ErrorContains(t, repo.SetDeviceConfigApplied(1, true), keyB.ID())
@@ -309,7 +314,7 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 				// And it goes on reading.
 				other := openTarget(t, cfg)
 				require.Eventually(t, func() bool {
-					return other.Exec("UPDATE encryption_key SET key_id = ?", keyB.ID()).Error == nil
+					return other.Exec(otherRow, keyB.ID(), wordOf(keyB)).Error == nil
 				}, 10*time.Second, 20*time.Millisecond, "the renewals keep the file busy")
 				lost(t, m, keyB.ID())
 			})

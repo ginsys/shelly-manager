@@ -135,6 +135,45 @@ func testPassLost(t *testing.T, target upgradeTarget, keyA, keyC *seal.Key) {
 		assert.Equal(t, "pending", status)
 	})
 
+	// The word decides which key a row has: a loss would take passwords that the set or the old key opens.
+	t.Run("a damaged id under a key that opens the word", func(t *testing.T) {
+		cfg, columns := filled(t, target)
+		started(t, keyed(cfg, keyA, nil, ""))
+		db := openTarget(t, cfg)
+		require.NoError(t, db.Exec("UPDATE encryption_key SET key_id = '00000000'").Error)
+		closeTarget(t, db)
+		before := stored(t, cfg, columns)
+		// The loss comes last: a start that takes it changes what the others would read.
+		for _, settings := range []provider.DatabaseConfig{
+			keyed(cfg, keyA, nil, ""),         // the set key opens the word
+			keyed(cfg, keyC, keyA, ""),        // the old key does
+			keyed(cfg, keyA, nil, "00000000"), // and lost:<the wrong id>
+		} {
+			_, _, err := start(t, settings)
+			if assert.ErrorContains(t, err, "The encryption key row of this database is damaged. Nothing was changed.") {
+				assert.NotContains(t, err.Error(), "lost")
+			}
+		}
+		assert.Equal(t, before, stored(t, cfg, columns))
+		assert.Equal(t, "00000000", keyRow(t, cfg).KeyID)
+	})
+
+	if target.name != "sqlite" {
+		t.Run("a server that runs", func(t *testing.T) {
+			cfg, columns := filled(t, target)
+			started(t, keyed(cfg, keyA, nil, ""))
+			openServer(t, keyed(cfg, keyA, nil, ""))
+			before := stored(t, cfg, columns)
+			passWaitLimit, passRetryEvery = 2*time.Second, 100*time.Millisecond
+			t.Cleanup(func() { passWaitLimit, passRetryEvery = upgradeWaitLimit, 2*time.Second })
+
+			_, logged, err := start(t, keyed(cfg, keyC, nil, keyA.ID()))
+			require.ErrorContains(t, err, "A server is still running on this database.")
+			assert.Contains(t, logged, "Waiting for a running server to stop before the passwords of the lost key are removed")
+			assert.Equal(t, before, stored(t, cfg, columns))
+		})
+	}
+
 	// Two starts saw the loss before either held the lock, and the first was killed after its commit,
 	// before it said anything: neither the second nor a later start may serve with the setting.
 	t.Run("a second start that finds the passwords removed", func(t *testing.T) {
