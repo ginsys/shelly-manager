@@ -55,21 +55,53 @@ func (h *Handler) GetDriftCheck(w http.ResponseWriter, r *http.Request) {
 	h.writeDriftCheck(w, r, check)
 }
 
+// driftCheckChange is the body of a change of the check; a field that is left out stays as it is.
+type driftCheckChange struct {
+	Enabled  *bool
+	CronSpec *string
+}
+
+// readDriftCheckChange reads one JSON object. It goes over the object's names itself: decoding into a
+// struct takes a null for a field left out, and "ENABLED" for enabled.
+func readDriftCheckChange(body io.Reader) (driftCheckChange, error) {
+	var in driftCheckChange
+	var fields map[string]json.RawMessage
+	decoder := json.NewDecoder(body)
+	if err := decoder.Decode(&fields); err != nil {
+		return in, err
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) { // one JSON value, nothing after it
+		return in, errors.New("unexpected text after the JSON value")
+	}
+	if fields == nil {
+		return in, errors.New("an object is needed")
+	}
+	for name, value := range fields {
+		var into any
+		switch name {
+		case "enabled":
+			into = &in.Enabled
+		case "cron_spec":
+			into = &in.CronSpec
+		default:
+			return in, fmt.Errorf("unknown field %q", name)
+		}
+		if string(value) == "null" {
+			return in, fmt.Errorf("%s is null", name)
+		}
+		if err := json.Unmarshal(value, into); err != nil {
+			return in, fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	return in, nil
+}
+
 // SetDriftCheck handles PUT /api/v1/config/drift-check: enabled, cron_spec or both. An unknown field
 // is refused.
 func (h *Handler) SetDriftCheck(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Enabled  *bool   `json:"enabled"`
-		CronSpec *string `json:"cron_spec"`
-	}
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&in); err != nil {
+	in, err := readDriftCheckChange(r.Body)
+	if err != nil {
 		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body: "+err.Error())
-		return
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) { // one JSON value, nothing after it
-		h.responseWriter().WriteValidationError(w, r, "Invalid JSON request body: unexpected text after the JSON value")
 		return
 	}
 	if in.Enabled != nil && *in.Enabled && !h.driftSchedulerEnabled {
