@@ -78,7 +78,7 @@ func resolveRecord[T any](incoming, view, masked *T) (resolved *T, different, lo
 		}
 	}
 	r := &resolver{}
-	value, _ := r.value("", object, stored, hidden, view != nil)
+	value, _ := r.value("", object, stored, hidden, view != nil, "")
 	result, ok := value.(map[string]any)
 	if !ok || holdsText(result, RedactedValue) {
 		// The marker is never stored.
@@ -123,13 +123,18 @@ func union(a, b map[string]any) map[string]bool {
 type resolver struct{ need []string }
 
 // value resolves one value of the file against the saved one and its masked form. A false result
-// means that nothing is saved for it and the place is left out.
-func (r *resolver) value(at string, in, stored, masked any, saved bool) (any, bool) {
+// means that nothing is saved for it and the place is left out. why is set where an owner around the
+// value changed: no marker under that owner is filled.
+func (r *resolver) value(at string, in, stored, masked any, saved bool, why string) (any, bool) {
 	if !holdsText(in, RedactedValue) {
 		return in, true
 	}
+	// A part with owners of its own answers for itself; everything else belongs to those around it.
+	if !bareMarker(in) {
+		why = ""
+	}
 	// What the export writes for the saved value stands for that value, and nothing else does.
-	if saved && !holdsText(stored, RedactedValue) && sameJSON(in, masked) {
+	if why == "" && saved && !holdsText(stored, RedactedValue) && sameJSON(in, masked) {
 		return stored, true
 	}
 	switch v := in.(type) {
@@ -140,27 +145,21 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool) (any, bo
 		if !isObject {
 			current = nil
 		}
-		why := ""
 		if owner := changedOwner(v, hidden, current); current != nil && owner != "" {
 			why = ": the " + owner + " changed, so type its password"
 		}
 		out := map[string]any{}
 		for _, name := range slices.Sorted(maps.Keys(v)) {
-			// A part with owners of its own answers for itself; everything else belongs to these.
-			if why != "" && bareMarker(v[name]) {
-				r.need = append(r.need, join(at, name)+why)
-				continue
-			}
 			child, has := current[name]
-			if result, ok := r.value(join(at, name), v[name], child, hidden[name], has); ok {
+			if result, ok := r.value(join(at, name), v[name], child, hidden[name], has, why); ok {
 				out[name] = result
 			}
 		}
 		return out, true
 	case []any:
-		return r.list(at, v, stored, masked)
+		return r.list(at, v, stored, masked, why)
 	}
-	r.need = append(r.need, at)
+	r.need = append(r.need, at+why)
 	return nil, false
 }
 
@@ -210,7 +209,7 @@ func changedOwner(object, masked, saved map[string]any) string {
 // list resolves the entries of a list. A position never says whose password a marker stands for: an
 // entry is found where exactly one saved entry reads like it without passwords, and a variable also
 // by its name.
-func (r *resolver) list(at string, in []any, stored, masked any) (any, bool) {
+func (r *resolver) list(at string, in []any, stored, masked any, why string) (any, bool) {
 	current, _ := stored.([]any)
 	hidden, _ := masked.([]any)
 	if len(hidden) != len(current) {
@@ -223,13 +222,15 @@ func (r *resolver) list(at string, in []any, stored, masked any) (any, bool) {
 			out = append(out, entry)
 			continue
 		}
-		if match, ok := onlyMatch(entry, current, hidden); ok {
+		// Under a changed owner a whole saved entry comes back only where it has its own.
+		whole := why == "" || !bareMarker(entry)
+		if match, ok := onlyMatch(entry, current, hidden); ok && whole {
 			out = append(out, match)
 			continue
 		}
 		// Actions have nothing to be told apart by but their place, so the saved one comes back only
 		// where the file has as many actions and the action at that place reads the same.
-		if strings.EqualFold(at, "settings.actions") && len(in) == len(current) && len(hidden) == len(current) &&
+		if whole && strings.EqualFold(at, "settings.actions") && len(in) == len(current) && len(hidden) == len(current) &&
 			sameJSON(entry, hidden[n]) && !holdsText(current[n], RedactedValue) {
 			out = append(out, current[n])
 			continue
@@ -240,13 +241,13 @@ func (r *resolver) list(at string, in []any, stored, masked any) (any, bool) {
 			child, childHidden, saved = current[m], hidden[m], true
 		}
 		if _, isObject := entry.(map[string]any); isObject {
-			result, _ := r.value(place, entry, child, childHidden, saved)
+			result, _ := r.value(place, entry, child, childHidden, saved, why)
 			out = append(out, result)
 			continue
 		}
 		// A list of texts with one that cannot be filled is left out whole: a shorter list of
 		// action addresses, or an empty one, would clear addresses on the device.
-		r.need = append(r.need, at)
+		r.need = append(r.need, at+why)
 		return nil, false
 	}
 	return out, true

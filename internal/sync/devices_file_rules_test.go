@@ -109,6 +109,20 @@ func TestResolveDevicesFile_PartWithoutAnOwner(t *testing.T) {
 	}
 }
 
+// Under a changed owner only the marker is left out: the plain values beside it stay, and an entry
+// of a list that has its own owner keeps its password.
+func TestResolveDevicesFile_PlainValuesUnderAChangedOwner(t *testing.T) {
+	got, _, _, need := resolveDevice(t,
+		`{"settings":{"wifi":{"ssid":"two","ap":{"enable":false,"pass":"[REDACTED]"},"nets":[{"ssid":"b","pass":"[REDACTED]"},{"id":1,"pass":"[REDACTED]"}]}}}`,
+		`{"settings":{"wifi":{"ssid":"one","ap":{"enable":false,"pass":"ap-pw"},"nets":[{"ssid":"b","pass":"b-pw"},{"id":1,"pass":"id-pw"}]}}}`)
+
+	assert.JSONEq(t, `{"settings":{"wifi":{"ssid":"two","ap":{"enable":false},"nets":[{"ssid":"b","pass":"b-pw"},{"id":1}]}}}`, got)
+	assert.Equal(t, []string{
+		"settings.wifi.ap.pass: the ssid changed, so type its password",
+		"settings.wifi.nets[1].pass: the ssid changed, so type its password",
+	}, need)
+}
+
 // Two spellings of "name" name no variable.
 func TestResolveDevicesFile_VariableWithTwoNames(t *testing.T) {
 	for range 20 {
