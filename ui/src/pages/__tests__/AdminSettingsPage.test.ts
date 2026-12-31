@@ -57,6 +57,14 @@ describe('AdminSettingsPage', () => {
     expect(headings()[1]).toBe('H2 Wi-Fi agents')
   })
 
+  it('skips no heading level, down to the last card', async () => {
+    const w = mount(AdminSettingsPage)
+    await flushPromises()
+    const levels = w.findAll('h1, h2, h3, h4, h5, h6').map((h) => Number(h.element.tagName[1]))
+    expect(levels.length).toBeGreaterThan(5)
+    levels.slice(1).forEach((level, i) => expect(level - levels[i], `after heading ${i}: ${levels}`).toBeLessThanOrEqual(1))
+  })
+
   it('says that the browser remembers the new key', () => {
     const text = mount(AdminSettingsPage).get('[data-testid="admin-rotate-note"]').text()
     expect(text).toContain('This browser remembers the new key until you choose Forget key or the server refuses it.')

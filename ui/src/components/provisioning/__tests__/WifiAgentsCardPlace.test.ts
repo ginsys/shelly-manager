@@ -75,6 +75,16 @@ describe('WifiAgentsCard', () => {
     expect(store.fetchAgents).not.toHaveBeenCalled()
   })
 
+  it('asks for no agent once the page was left before the server answered', async () => {
+    let answer!: () => void
+    vi.mocked(readAdminAuth).mockReturnValue(new Promise<void>((resolve) => (answer = resolve)))
+    const { wrapper, store } = await show()
+    wrapper.unmount()
+    answer()
+    await flushPromises()
+    expect(store.fetchAgents).not.toHaveBeenCalled()
+  })
+
   it('scrolls into view when the address names it, and else stays', async () => {
     await show()
     expect(scroll).not.toHaveBeenCalled()

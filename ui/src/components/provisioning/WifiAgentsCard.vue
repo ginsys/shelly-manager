@@ -157,6 +157,8 @@ onMounted(async () => {
   // The old address of the agents, and the link on New devices, name this card.
   if (route.hash === '#wifi-agents') card.value?.scrollIntoView?.()
   await readAdminAuth()
+  // The page can be left while the server answers.
+  if (!card.value) return
   ready.value = true
   if (!provisioningClosed.value) void store.fetchAgents()
 })
