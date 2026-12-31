@@ -138,6 +138,20 @@ func TestRemovePasswords_TypedConfigurationReads(t *testing.T) {
 	}
 }
 
+// The names in an agent's metadata are the agent's own: a name that takes a list elsewhere holds a text
+// here, so its mark is a text too and the agent reads.
+func TestRemovePasswords_AnAgentsNamesStayTexts(t *testing.T) {
+	source := openServer(t, copySources()[0].open(t))
+	require.NoError(t, source.GetDB().Create(&ProvisionerAgent{AgentID: "made-up-names", LastSeen: seededTime,
+		RegisteredAt: seededTime, Metadata: map[string]string{"urls": "office", "secret_urls": "desk"}}).Error)
+	copied, err := copyOf(t, source.GetDB())
+	require.NoError(t, err)
+	require.NoError(t, RemovePasswords(context.Background(), copied.GetDB()))
+	var agent ProvisionerAgent
+	require.NoError(t, copied.GetDB().First(&agent, "agent_id = ?", "made-up-names").Error)
+	assert.Equal(t, map[string]string{"urls": seal.Lost, "secret_urls": seal.Lost}, agent.Metadata)
+}
+
 // A file without passwords that is put in place by hand is a live database. Its later backups hold
 // passwords again, so a server start takes the mark away.
 func TestServerStartForgetsTheNoPasswordsMark(t *testing.T) {
