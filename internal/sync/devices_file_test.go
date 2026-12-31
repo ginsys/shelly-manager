@@ -327,7 +327,7 @@ func TestDevicesFile_AddressForms(t *testing.T) {
 		both("http://@192.0.2.9", kept),
 		both("@home", kept),
 		both("http://192.0.2.9:8443/users/a@example.com", kept),
-		both("http://broker.example:/users/a@example.net", kept),
+		both("http://broker.example:/users/a@example.net", whole),
 		both("http://[2001:db8::1]:8443/users/a@example.com", kept),
 		both("http://broker/users/a@example.com", kept),
 		both("http://192.0.2.9/?to=a@example.com", kept),
@@ -354,6 +354,13 @@ func TestDevicesFile_AddressForms(t *testing.T) {
 		bare(" u:Xk9@192.0.2.9", whole),
 		bare("at\nu:Xk9@192.0.2.9", whole),
 		bare("u:Xk9@192.0.2.9/x", whole),
+		// Nothing stands in for a host or a port that is empty.
+		both("///u:Xk9@192.0.2.9", whole),
+		both("http:///u:Xk9@192.0.2.9", whole),
+		both("//?u:Xk9@192.0.2.9", whole),
+		both("//#u:Xk9@192.0.2.9", whole),
+		both("http://john.doe:/Xk9@192.0.2.9", whole),
+		both("http://[2001:db8::1]:/Xk9@192.0.2.9", whole),
 		both("u:Xk9://@192.0.2.9", whole),
 	}
 	for _, c := range []string{"/", "?", "#", "@", " "} {
@@ -386,7 +393,7 @@ func TestDevicesFile_NoMadeAddressKeepsAPassword(t *testing.T) {
 	inPath := func(text string) bool {
 		before, after, _ := strings.Cut(text, "//")
 		host, _, path := strings.Cut(after, "/")
-		return path && (before == "" || before == "http:") && strings.Count(text, "//") == 1 &&
+		return path && host != "" && (before == "" || before == "http:") && strings.Count(text, "//") == 1 &&
 			!strings.Contains(text, " ") && !strings.Contains(host, word) && !strings.Contains(host, "@")
 	}
 
