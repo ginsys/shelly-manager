@@ -99,7 +99,10 @@ var notSealed = map[string]string{
 	"provisioning_session_devices.network": address, "provisioning_session_devices.model": noSecret,
 	"provisioning_session_devices.mac": address, "provisioning_session_devices.state": noSecret,
 	"provisioning_session_devices.reason": freeText, "provisioning_session_devices.task_id": noSecret,
-	"provisioning_session_devices.claim": "a short-lived token of the server itself, which the database compares",
+	"provisioning_session_devices.claim":   "a short-lived token of the server itself, which the database compares",
+	"provisioning_session_devices.reserve": noSecret, "provisioning_session_devices.reserve_address": address,
+	// The server's own reasons, and a refusal of the router that is cleared of key, secret and address.
+	"provisioning_session_devices.reserve_why": freeText,
 
 	"device_configs.sync_status":  noSecret,
 	"config_histories.action":     noSecret,
