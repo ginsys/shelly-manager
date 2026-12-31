@@ -2,13 +2,31 @@
 // says so (ginsys/shelly-manager#1246).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
 import ConfigSchemaField from '../ConfigSchemaField.vue'
-import DeviceSettingsTable from '../DeviceSettingsTable.vue'
+import DeviceSettingsTab from '@/pages/DeviceSettingsTab.vue'
 import { getConfigSchema } from '@/api/typedConfig'
+import {
+  getConfigStatusNew, getDesiredConfigNew, getDeviceOverridesNew, getDeviceTemplatesNew, setDeviceOverridesNew,
+} from '@/api/configNew'
 
 vi.mock('@/api/typedConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/typedConfig')>()),
   getConfigSchema: vi.fn(),
+}))
+vi.mock('@/api/configNew', () => ({
+  getDeviceTemplatesNew: vi.fn(),
+  setDeviceTemplatesNew: vi.fn(),
+  addDeviceTemplateNew: vi.fn(),
+  removeDeviceTemplateNew: vi.fn(),
+  getDeviceOverridesNew: vi.fn(),
+  setDeviceOverridesNew: vi.fn(),
+  patchDeviceOverridesNew: vi.fn(),
+  deleteDeviceOverridesNew: vi.fn(),
+  getDesiredConfigNew: vi.fn(),
+  getConfigStatusNew: vi.fn(),
+  applyDeviceConfigNew: vi.fn(),
 }))
 
 const SERVER_WORDS = "This password comes from the template, but the server is this device's own."
@@ -110,27 +128,35 @@ it('names the error of a table line first, then the note', () => {
   expect(wrapper.get('input').attributes('aria-describedby')).toBe(ids.join(' '))
 })
 
-describe('the settings table of a device', () => {
+describe('the Settings tab of a device', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     vi.mocked(getConfigSchema).mockReset().mockResolvedValue(schema as any)
+    const line = (path: string) => ({ path, state: 'not_checked' as const, source: 'House', secret: path === 'mqtt.pass' })
+    vi.mocked(getDeviceTemplatesNew).mockResolvedValue({ templates: [], template_ids: [] } as any)
+    vi.mocked(getDeviceOverridesNew).mockResolvedValue({ overrides: {} } as any)
+    vi.mocked(getConfigStatusNew).mockResolvedValue({ config_applied: true, pending_changes: false } as any)
+    vi.mocked(getDesiredConfigNew).mockResolvedValue({
+      config: template, sources: {}, inherited: template, inherited_sources: {},
+      comparison: { read_at: '2026-12-25T09:12:00Z', differs: 0, lines: [line('mqtt.server'), line('mqtt.pass')] },
+    } as any)
   })
 
-  it('says it under the password box while the other server is not saved yet', async () => {
-    const edit = (overrides: object) => ({ overrides, held: {}, inherited: template, sources: {}, errors: {}, unfinished: [], disabled: false })
-    const line = (path: string) => ({ path, state: 'not_checked' as const, source: 'House', secret: path === 'mqtt.pass' })
-    const wrapper = mount(DeviceSettingsTable, {
-      props: {
-        deviceId: 1,
-        comparison: { read_at: '2026-12-25T09:12:00Z', differs: 0, lines: [line('mqtt.server'), line('mqtt.pass')] },
-        edit: edit({}),
-      },
-    })
+  it('says it under the password box as another server is typed, and no more once that is reset', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/devices/:id/settings', component: DeviceSettingsTab }] })
+    router.push('/devices/7/settings')
+    await router.isReady()
+    const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { RouterLink: true } } })
     await flushPromises()
     await wrapper.get('[data-group="mqtt"] button.toggle').trigger('click')
-    const row = () => wrapper.get('tr[data-path="mqtt.pass"]')
-    expect(note(row())).toBe('')
+    const password = () => wrapper.get('tr[data-path="mqtt.pass"]')
+    expect(note(password())).toBe('')
 
-    await wrapper.setProps({ edit: edit(otherServer) })
-    expect(note(row())).toBe(SERVER_WORDS)
+    await wrapper.get('tr[data-path="mqtt.server"] input').setValue('192.0.2.20')
+    expect(note(password())).toBe(SERVER_WORDS)
+
+    await wrapper.get('tr[data-path="mqtt.server"] [data-action="reset"]').trigger('click')
+    expect(note(password())).toBe('')
+    expect(vi.mocked(setDeviceOverridesNew)).not.toHaveBeenCalled()
   })
 })
