@@ -1,0 +1,378 @@
+package database
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
+	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/notification"
+)
+
+// The pass is what a server start does when the stored passwords are not as its settings say: it
+// encrypts them, or encrypts them with another key, in one transaction and while no other server
+// writes.
+
+const oldKeyVar = "SHELLY_SECURITY_ENCRYPTION_KEY_OLD"
+
+var (
+	// passWaitLimit is how long a pass waits for the servers that run to stop, and passRetryEvery
+	// how often it looks. Both are variables for the tests.
+	passWaitLimit  = upgradeWaitLimit
+	passRetryEvery = 2 * time.Second
+)
+
+// settled stops a start over the settings, not over the database: a restore that was applied stays.
+type settled struct{ error }
+
+func (s settled) Unwrap() error { return s.error }
+
+var (
+	errRemoveOld        = settled{refusal("Remove " + oldKeyVar + " and start again.")}
+	errServerRuns       = errors.New("a server runs on this database")
+	errChangeElsewhere  = errors.New("a restore or a key change is running on this database: start again when it has ended")
+	errServerStaysAfter = refusal("A server is still running on this database. Nothing was changed. Stop every server, then start this one.")
+)
+
+// change is what a pass does: from no key, or from old.
+type change struct{ old *seal.Key }
+
+// lookAtKeyRow says whether db has the key table, and reads its row.
+func lookAtKeyRow(db *gorm.DB) (table bool, row *EncryptionKey, err error) {
+	ctx, done := context.WithTimeout(context.Background(), serverRenewLimit)
+	defer done()
+	db = db.WithContext(ctx)
+	if table, err = hasKeyTable(db); err == nil && table {
+		row, err = readEncryptionKey(db)
+	}
+	if err != nil {
+		err = fmt.Errorf("read the encryption key row: %w", provider.SealOperationError(err))
+	}
+	return table, row, err
+}
+
+// due is the change that this start has to make, or nil. Only a server start is given a change.
+func (w *keyWatch) due(table bool, row *EncryptionKey) *change {
+	switch {
+	case !w.server || w.key == nil || !table:
+		return nil
+	case row == nil:
+		if w.lostID != "" {
+			return nil
+		}
+		return &change{}
+	case !keyIDForm.MatchString(row.KeyID) || row.KeyID == w.key.ID():
+		return nil
+	case w.old != nil && keyRefusal(row, w.old) == nil:
+		return &change{old: w.old}
+	}
+	return nil
+}
+
+// stays refuses a lost key id where the set key fits or none is recorded: it cannot stay in the settings.
+func (w *keyWatch) stays(table bool, row *EncryptionKey) error {
+	if w.lostID == "" || !table || row != nil && keyRefusal(row, w.key) != nil {
+		return nil
+	}
+	return errRemoveOld
+}
+
+// keyState is what a start knows of the key row before it writes anything.
+type keyState struct{ table, due, owed bool }
+
+// beforeStart is atStart for a row that may be one a server start changes: such a row passes.
+func (w *keyWatch) beforeStart(db *gorm.DB) (keyState, error) {
+	table, row, err := lookAtKeyRow(db)
+	if err != nil {
+		return keyState{}, err
+	}
+	if err = w.stays(table, row); err != nil {
+		return keyState{}, err
+	}
+	state := keyState{table: table, due: w.due(table, row) != nil, owed: row != nil && row.CleanupOwed}
+	if !state.due {
+		err = w.atStart(db)
+	}
+	return state, err
+}
+
+// changeKey makes the change that is due, and removes what an earlier one left in the file.
+func (w *keyWatch) changeKey(db *gorm.DB, lock *fileLock) error {
+	table, row, err := lookAtKeyRow(db)
+	if err != nil {
+		return err
+	}
+	if !table {
+		if w.server && (w.old != nil || w.lostID != "") {
+			w.logger.WithFields(map[string]any{"component": "database"}).Warn(oldKeyVar + " is set: this version does not use it yet.")
+		}
+		return nil
+	}
+	if err = w.stays(table, row); err != nil {
+		return err
+	}
+	var made *change
+	if w.due(table, row) != nil {
+		if made, err = w.pass(db, lock); err != nil {
+			return err
+		}
+		reached("passed", db)
+	}
+	if made != nil && db.Name() == "sqlite" || row != nil && row.CleanupOwed {
+		cleanUp(db, lock, w.logger)
+	}
+	log := w.logger.WithFields(map[string]any{"component": "database"})
+	switch {
+	case made == nil:
+	case made.old != nil:
+		log.Info("Passwords encrypted again with key " + w.key.ID() + ". Remove " + oldKeyVar + ".")
+		return nil
+	default:
+		log.Info("Stored passwords are now encrypted with key " + w.key.ID() +
+			". Keep a copy of that key: without it the passwords cannot be read.")
+	}
+	if w.server && w.old != nil {
+		log.Warn(oldKeyVar + " is set and not needed. Remove it.")
+	}
+	return nil
+}
+
+// pass makes the change in one transaction and says which it made: nil where another server made it
+// first. SQLite takes the exclusive lock for it; the others wait until no server is listed.
+func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
+	in := func(tx *gorm.DB) error {
+		made = nil
+		table, row, readErr := lookAtKeyRow(tx)
+		if readErr != nil {
+			return readErr
+		}
+		due := w.due(table, row)
+		if due == nil {
+			return nil
+		}
+		if tx.Name() != "sqlite" {
+			servers, listErr := runningServers(tx)
+			if listErr != nil {
+				return listErr
+			}
+			if len(servers) > 0 {
+				return errServerRuns
+			}
+		}
+		if err = passTables(tx, due.old, w.key); err != nil {
+			return fmt.Errorf("change the stored passwords: %w", provider.SealOperationError(err))
+		}
+		if err = writeKeyRow(tx, w.key, tx.Name() == "sqlite"); err != nil {
+			return fmt.Errorf("write the encryption key row: %w", provider.SealOperationError(err))
+		}
+		reached("passing", tx)
+		made = due
+		return nil
+	}
+	if db.Name() == "sqlite" {
+		if !lock.exclusive() {
+			return nil, lock.busy()
+		}
+		return made, db.Transaction(in)
+	}
+
+	wait := &upgradeWait{logger: w.logger, limit: passWaitLimit}
+	for waiting, since := false, time.Now(); ; {
+		err = withUpgradeLock(db, wait, func(conn *gorm.DB) error {
+			return wait.retry("the stored passwords", func() error {
+				return upgradeTransaction(conn, func(tx *gorm.DB) error {
+					// A server that lists itself now waits for the end of this transaction.
+					var step int
+					if lockErr := tx.Raw("SELECT oldest_step FROM server_requirement WHERE id = 1 FOR UPDATE").Scan(&step).Error; lockErr != nil {
+						return lockErr
+					}
+					return in(tx)
+				}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+			})
+		})
+		switch {
+		case !errors.Is(err, errServerRuns):
+			return made, err
+		case time.Since(since) >= passWaitLimit:
+			return nil, errServerStaysAfter
+		case !waiting:
+			waiting = true
+			w.logger.WithFields(map[string]any{"component": "database", "limit": passWaitLimit.String()}).
+				Info("Waiting for a running server to stop before the stored passwords are encrypted")
+		}
+		time.Sleep(passRetryEvery)
+	}
+}
+
+// cleanUp rewrites a SQLite file, so that what it held before the pass is in none of its pages.
+func cleanUp(db *gorm.DB, lock *fileLock, logger *logging.Logger) {
+	run := func() error {
+		if !lock.exclusive() {
+			return errors.New("another program has the database open")
+		}
+		if err := db.Exec("VACUUM").Error; err != nil {
+			return err
+		}
+		var checkpoint struct{ Busy int }
+		if err := db.Raw("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&checkpoint).Error; err != nil {
+			return err
+		}
+		if checkpoint.Busy != 0 {
+			return errors.New("the write-ahead file is in use")
+		}
+		return db.Exec("UPDATE encryption_key SET cleanup_owed = ?", false).Error
+	}
+	if err := run(); err != nil {
+		logger.WithFields(map[string]any{"error": provider.SealOperationError(err).Error(), "component": "database"}).
+			Warn("The database file can still hold what it held before the passwords were encrypted. A later server start removes that.")
+	}
+}
+
+// passTables rewrites every sealed column of tx from old, nil for readable, to key. It takes no
+// server: the caller sees to it that nobody else writes.
+func passTables(tx *gorm.DB, old, key *seal.Key) error {
+	columns, err := sealedColumns(tx)
+	if err != nil {
+		return err
+	}
+	for _, column := range columns {
+		rules := seal.RulesFor(column.table, column.name)
+		err = column.rewrite(tx, func(text []byte) []byte {
+			if old != nil {
+				text = old.OpenText(text)
+			}
+			return key.SealText(text, rules)
+		})
+		if err != nil {
+			return fmt.Errorf("%s.%s: %w", column.table, column.name, err)
+		}
+	}
+	_, err = notification.RemoveLegacyDeliveryErrors(tx)
+	return err
+}
+
+type secretColumn struct{ table, id, name string }
+
+// sealedColumns are the columns of the models that are stored sealed. A test holds that none is
+// listed twice: the pass would encrypt it twice.
+func sealedColumns(db *gorm.DB) ([]secretColumn, error) {
+	var columns []secretColumn
+	for _, model := range baseModels() {
+		stmt := &gorm.Statement{DB: db}
+		if err := stmt.Parse(model); err != nil {
+			return nil, err
+		}
+		for _, field := range stmt.Schema.Fields {
+			if !seal.Sealed(field) {
+				continue
+			}
+			if len(stmt.Schema.PrimaryFields) != 1 {
+				return nil, fmt.Errorf("the table %s has no primary key of one column", stmt.Schema.Table)
+			}
+			columns = append(columns, secretColumn{stmt.Schema.Table, stmt.Schema.PrimaryFields[0].DBName, field.DBName})
+		}
+	}
+	return columns, nil
+}
+
+// passPage is how many values are held in memory at once.
+const passPage = 100
+
+// rewrite puts each value of the column through change, and writes those that changed.
+func (c secretColumn) rewrite(tx *gorm.DB, change func([]byte) []byte) error {
+	quote := tx.Statement.Quote
+	table, id, name := quote(c.table), quote(c.id), quote(c.name)
+	var last any
+	for {
+		query, args := "SELECT "+id+", "+name+" FROM "+table+" WHERE "+name+" IS NOT NULL", []any{}
+		if last != nil {
+			query, args = query+" AND "+id+" > ?", []any{last}
+		}
+		ids, values, err := readPage(tx, query+" ORDER BY "+id+" LIMIT ?", append(args, passPage))
+		if err != nil {
+			return err
+		}
+		for i, value := range values {
+			if changed := string(change([]byte(value))); changed != value {
+				// As a string: PostgreSQL stores bytes given to a text column as their hex.
+				if err := tx.Exec("UPDATE "+table+" SET "+name+" = ? WHERE "+id+" = ?", changed, ids[i]).Error; err != nil {
+					return err
+				}
+			}
+		}
+		if len(values) < passPage {
+			return nil
+		}
+		last = ids[len(ids)-1]
+	}
+}
+
+// readPage reads all of a page before it returns: SQLite has one connection.
+func readPage(tx *gorm.DB, query string, args []any) (ids []any, values []string, err error) {
+	rows, err := tx.Raw(query, args...).Rows()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var id any
+		var value string
+		if err := rows.Scan(&id, &value); err != nil {
+			return nil, nil, err
+		}
+		// MySQL gives bytes for a text key.
+		if text, ok := id.([]byte); ok {
+			id = string(text)
+		}
+		ids, values = append(ids, id), append(values, value)
+	}
+	return ids, values, rows.Err()
+}
+
+// fileLock is the lock a program holds on a SQLite file for as long as it has it open.
+type fileLock struct {
+	file   string         // "" where no SQLite file is locked
+	alone  *restore.Alone // the exclusive lock, while it is held
+	shared func()
+}
+
+// exclusive says whether no other program has the database open.
+func (l *fileLock) exclusive() bool { return l.file == "" || l.alone != nil }
+
+// busy is why a pass cannot run while the lock is shared.
+func (l *fileLock) busy() error {
+	return settled{refusal("Another program has this database open, so the stored passwords cannot be encrypted. Nothing was "+
+		"changed. Stop every other shelly-manager program, then start again. The lock file is %s.", restore.LockPath(l.file))}
+}
+
+// share lets others in again, where the lock was exclusive.
+func (l *fileLock) share() error {
+	if l.alone == nil {
+		return nil
+	}
+	err := l.alone.Share()
+	switch {
+	case errors.Is(err, restore.ErrLocked):
+		return errChangeElsewhere
+	case err != nil:
+		return err
+	}
+	l.shared, l.alone = l.alone.Release, nil
+	return nil
+}
+
+func (l *fileLock) release() {
+	if l.alone != nil {
+		l.alone.Release()
+	}
+	if l.shared != nil {
+		l.shared()
+	}
+}

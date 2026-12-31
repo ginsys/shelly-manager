@@ -41,6 +41,8 @@ func (c *Config) GetDatabaseConfig() provider.DatabaseConfig {
 
 		RequireSupportedMySQL: c.Security.ManagedDeployment,
 		Key:                   c.encryptionKey,
+		OldKey:                c.oldKey,
+		LostKeyID:             c.lostKeyID,
 	}
 
 	// Handle backward compatibility - if no provider specified, use legacy path

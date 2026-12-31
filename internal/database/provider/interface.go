@@ -74,6 +74,10 @@ type DatabaseConfig struct {
 	ServerStep int `mapstructure:"-"`
 	// Key is the encryption key that is set, or nil. It prints as its id only.
 	Key *seal.Key `mapstructure:"-" json:"-"`
+	// OldKey is the key that a server start replaces with Key, or nil; LostKeyID names instead a key
+	// that is lost, "" for none, which this version only refuses.
+	OldKey    *seal.Key `mapstructure:"-" json:"-"`
+	LostKeyID string    `mapstructure:"-" json:"-"`
 }
 
 // String prints the configuration for a log or a %v, so a %v or %+v of the

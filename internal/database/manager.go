@@ -77,45 +77,58 @@ func newManager(config provider.DatabaseConfig, logger *logging.Logger, server, 
 	// A restore staged before the last stop is swapped in now, before anything opens the file. If the
 	// restored database then cannot be opened or migrated, the previous one is put back and opened.
 	livePath, restorable := RestoreTarget(config)
-	unlock := func() {}
-	if file, ok := lockTarget(config); ok {
-		var err error
-		// A server with a key does not start where it cannot take the lock.
-		if unlock, err = lockDatabase(file, server && config.Key != nil, logger); err != nil {
-			return nil, err
+	// A server with a key does not start where it cannot take the lock.
+	takeLock := func() (*fileLock, error) {
+		if file, ok := lockTarget(config); ok {
+			return lockDatabase(file, server && config.Key != nil, logger)
 		}
+		return &fileLock{}, nil
+	}
+	lock, err := takeLock()
+	if err != nil {
+		return nil, err
 	}
 	applied := server && restorable && restore.ApplyPending(livePath, logger)
 	// Only a server start applies a restore, and only a server is entered in the server list.
-	m, err := openManager(factory, config, logger, server, checkKey)
-	if err != nil && applied && restore.Rollback(livePath, err, logger) {
-		m, err = openManager(factory, config, logger, server, checkKey)
+	m, err := openManager(factory, config, logger, server, checkKey, lock)
+	if err != nil && applied && !errors.As(err, new(settled)) && restore.Rollback(livePath, err, logger) {
+		lock.release()
+		if lock, err = takeLock(); err != nil {
+			return nil, err
+		}
+		m, err = openManager(factory, config, logger, server, checkKey, lock)
 	}
 	if err != nil {
-		unlock()
+		lock.release()
 		return nil, err
 	}
-	m.unlock = unlock
+	m.unlock = lock.release
 	return m, nil
 }
 
 // lockDatabase holds the lock that shuts out the restore command, for as long as the database is open.
-func lockDatabase(live string, required bool, logger *logging.Logger) (func(), error) {
+// A server with a key takes it exclusively where no other program holds it: its pass may need that.
+func lockDatabase(live string, required bool, logger *logging.Logger) (*fileLock, error) {
 	// The first start makes the directory later, when it connects; the lock needs it now.
 	_ = os.MkdirAll(filepath.Dir(live), 0o755) // #nosec G301 -- the mode the SQLite provider uses
+	if required {
+		if alone, err := restore.LockAlone(live); err == nil {
+			return &fileLock{file: live, alone: alone}, nil
+		}
+	}
 	release, err := restore.Lock(live, false)
 	switch {
 	case errors.Is(err, restore.ErrLocked):
-		return nil, errors.New("a restore is running on this database: start again when it has ended")
+		return nil, errChangeElsewhere
 	case err != nil && required:
 		return nil, fmt.Errorf("the lock file %s cannot be taken, and a server with an encryption key does not start without it: %w",
 			restore.LockPath(live), err)
 	case err != nil:
 		logger.WithFields(map[string]any{"file": restore.LockPath(live), "error": err.Error(), "component": "database"}).
 			Warn("The database lock cannot be taken, so the restore command does not see this program")
-		return func() {}, nil
+		return &fileLock{}, nil
 	}
-	return release, nil
+	return &fileLock{file: live, shared: release}, nil
 }
 
 // RestoreTarget returns the SQLite file a restore replaces for this configuration, or false when the
@@ -145,11 +158,13 @@ func lockTarget(config provider.DatabaseConfig) (string, bool) {
 	if decoded, err := url.PathUnescape(path); err == nil {
 		path = decoded
 	}
-	return path, ok
+	// A database in memory has no file, also where its name is escaped.
+	return path, ok && path != ":memory:"
 }
 
 // openManager creates the provider, connects, and upgrades the database.
-func openManager(factory *provider.Factory, config provider.DatabaseConfig, logger *logging.Logger, server, checkKey bool) (m *Manager, err error) {
+func openManager(factory *provider.Factory, config provider.DatabaseConfig, logger *logging.Logger, server, checkKey bool,
+	lock *fileLock) (m *Manager, err error) {
 	steps := upgradeSteps()
 	config.ServerStep = steps[len(steps)-1].number
 
@@ -186,8 +201,21 @@ func openManager(factory *provider.Factory, config provider.DatabaseConfig, logg
 	// Before the first write: a server whose key does not fit the database changes nothing.
 	if checkKey {
 		manager.key = &keyWatch{key: config.Key, logger: logger, lost: make(chan struct{})}
-		if err = manager.key.atStart(dbProvider.GetDB()); err != nil {
+		if server {
+			manager.key.server, manager.key.old, manager.key.lostID = true, config.OldKey, config.LostKeyID
+		}
+		var state keyState
+		if state, err = manager.key.beforeStart(dbProvider.GetDB()); err != nil {
 			return nil, err
+		}
+		switch {
+		case state.due && !lock.exclusive():
+			return nil, lock.busy()
+		// Without the table an upgrade step can still make it, and the pass is then due.
+		case !state.due && !state.owed && (state.table || !stepsPending(dbProvider.GetDB(), steps)):
+			if err = lock.share(); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -195,8 +223,14 @@ func openManager(factory *provider.Factory, config provider.DatabaseConfig, logg
 		return nil, err
 	}
 
-	// A server is listed before it writes anything else.
+	// A server is listed before it writes anything else, but for the pass, which wants none listed.
 	if server {
+		if err = manager.key.changeKey(dbProvider.GetDB(), lock); err != nil {
+			return nil, err
+		}
+		if err = lock.share(); err != nil {
+			return nil, err
+		}
 		if manager.serving, err = startServing(dbProvider.GetDB(), logger, manager.step, manager.key); err != nil {
 			return nil, err
 		}

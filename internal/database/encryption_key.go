@@ -32,9 +32,9 @@ func (EncryptionKey) TableName() string { return "encryption_key" }
 // keyWord is what every key row holds encrypted: a key that opens it is the database's key.
 const keyWord = "shelly-manager"
 
-// readEncryptionKey is the key row of db, or nil where there is no table or no row. The table is looked
-// for in the catalog: gorm's HasTable answers "no" for a database that does not answer.
-func readEncryptionKey(db *gorm.DB) (*EncryptionKey, error) {
+// hasKeyTable looks for the table in the catalog: gorm's HasTable answers "no" for a database that does
+// not answer.
+func hasKeyTable(db *gorm.DB) (bool, error) {
 	db = db.Session(&gorm.Session{NewDB: true})
 	table := "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'encryption_key'"
 	switch db.Name() {
@@ -44,17 +44,28 @@ func readEncryptionKey(db *gorm.DB) (*EncryptionKey, error) {
 		table = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'encryption_key'"
 	}
 	var tables int
-	if err := db.Raw(table).Scan(&tables).Error; err != nil || tables == 0 {
+	err := db.Raw(table).Scan(&tables).Error
+	return tables > 0, err
+}
+
+// readEncryptionKey is the key row of db, or nil where there is no table or no row.
+func readEncryptionKey(db *gorm.DB) (*EncryptionKey, error) {
+	db = db.Session(&gorm.Session{NewDB: true})
+	if table, err := hasKeyTable(db); err != nil || !table {
 		return nil, err
+	}
+	var count int
+	if err := db.Raw("SELECT COUNT(*) FROM encryption_key").Scan(&count).Error; err != nil || count == 0 {
+		return nil, err
+	}
+	// More than one row says nothing about the key, whatever the rows hold: an empty one reads as damaged.
+	if count > 1 {
+		return &EncryptionKey{}, nil
 	}
 	var rows []EncryptionKey
 	err := db.Raw("SELECT id, key_id, word, cleanup_owed FROM encryption_key").Scan(&rows).Error
 	if err != nil || len(rows) == 0 {
 		return nil, err
-	}
-	// More than one row says nothing about the key: an empty one reads as damaged.
-	if len(rows) > 1 {
-		return &EncryptionKey{}, nil
 	}
 	return &rows[0], nil
 }
@@ -95,6 +106,11 @@ var (
 // keyWatch holds what one open database knows of its key.
 type keyWatch struct {
 	key *seal.Key
+	// server says that a server start is opening the database, which may change the key: old is the
+	// key it replaces, lostID the id of a key that is lost.
+	server bool
+	old    *seal.Key
+	lostID string
 	// used says that the key row was there at the start, so the key is in use.
 	used    bool
 	logger  *logging.Logger
@@ -171,8 +187,10 @@ func (w *keyWatch) refuseWrites(db *gorm.DB) error {
 }
 
 // WriteEncryptionKey records key as the key of db. The table must be there.
-func WriteEncryptionKey(db *gorm.DB, key *seal.Key) error {
+func WriteEncryptionKey(db *gorm.DB, key *seal.Key) error { return writeKeyRow(db, key, false) }
+
+func writeKeyRow(db *gorm.DB, key *seal.Key, cleanupOwed bool) error {
 	return db.Save(&EncryptionKey{
-		ID: 1, KeyID: key.ID(), Word: strings.Trim(string(key.Seal([]byte(keyWord))), `"`),
+		ID: 1, KeyID: key.ID(), Word: strings.Trim(string(key.Seal([]byte(keyWord))), `"`), CleanupOwed: cleanupOwed,
 	}).Error
 }

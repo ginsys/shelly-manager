@@ -24,7 +24,7 @@ func TestOpenDatabaseShutsOutARestore(t *testing.T) {
 	release, err := restore.Lock(live, true)
 	require.NoError(t, err, "a closed database holds nothing")
 	_, err = NewManagerFromPath(live)
-	assert.ErrorContains(t, err, "a restore is running")
+	assert.ErrorContains(t, err, "a restore or a key change is running")
 	release()
 
 	m, err = NewManagerFromPath(live)
