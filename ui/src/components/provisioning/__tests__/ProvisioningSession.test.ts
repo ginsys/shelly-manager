@@ -457,6 +457,22 @@ describe('a session that reserves addresses', () => {
     expect(w.text()).not.toContain(DROPPED)
   })
 
+  // A poll that an older server answers has no canReserve: the choice of the person stays theirs.
+  it('keeps a ticked box and sends it, also where a later read names no router', async () => {
+    const w = await show({ session: null, canReserve: true })
+    await box(w)!.find('input').setValue(true)
+    vi.mocked(getSession).mockResolvedValue({ session: null })
+    await pass(60_000)
+    expect((box(w)!.find('input').element as HTMLInputElement).checked).toBe(true)
+
+    vi.mocked(startSession).mockResolvedValue({ session: session() })
+    vi.mocked(getSession).mockResolvedValue({ session: session() })
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(startSession).toHaveBeenCalledWith(7, false, true)
+    expect(w.text()).toContain(DROPPED)
+  })
+
   it('says on each row how the reservation ended', async () => {
     const w = await show({
       session: session({

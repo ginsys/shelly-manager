@@ -347,7 +347,7 @@ The **New devices** page starts and stops a session that gives every new device 
 template, and lists each device with its state. A line above the session says when a Wi-Fi agent waits for your
 approval or none is online, and links to the **Wi-Fi agents** card on the **Admin** page, where you approve, reject
 and pre-approve agents. **Earlier set-ups** opens the list of set-ups, with a filter by status. With **Ask before each device** on, a device gets it only after you
-press **Set up**, and **Change for this device** gives that one another name, template, Wi-Fi or login. Where the server has a router, **Reserve an address for each device** [reserves one on it](router.md#reserving-for-each-new-device-of-a-session) before the device gets your Wi-Fi. Under **Devices set up lately** you name the devices that were set up. See [Set up new devices in the web page](wifi-agent.md#6-set-up-new-devices-in-the-web-page).
+press **Set up**, and **Change for this device** gives that one another name, template, Wi-Fi or login. Where the server has a router, **Reserve an address for each device** [reserves one on it](router.md#reserving-for-each-new-device-of-a-session) for each new device. Under **Devices set up lately** you name the devices that were set up. See [Set up new devices in the web page](wifi-agent.md#6-set-up-new-devices-in-the-web-page).
 
 #### Which devices can take a template
 
