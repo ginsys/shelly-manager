@@ -43,7 +43,7 @@ async function fakeServer(page: Page) {
       data = { backup_id: 'b1', name: 'nightly', valid: true, file_size: 4096, record_count: 3, created_at: at }
     } else if (path === '/import/restore') {
       if (method === 'POST') pending = { backup_id: 'b1', staged_at: at, sha256: 'x' }
-      data = { applies: 'next_start', pending, last_result: null }
+      data = { applies: 'at the next start', pending, last_result: null }
     } else if (method === 'DELETE') {
       backups.splice(backups.findIndex((b) => path.endsWith(`/${b.backup_id}`)), 1)
     } else if (path === '/export/backups') {
