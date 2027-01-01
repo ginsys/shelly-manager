@@ -359,6 +359,12 @@ describe('a channel with lost values', () => {
   it('replaces the list with what a changed box holds', async () => {
     lose('recipients')
     const { wrapper, store } = await mountEdit({ ...email, config: { recipients: ['enc:lost'] } })
+    // The subject alone can be saved: the untouched box sends the lost list back.
+    await openEdit(wrapper)
+    await field(wrapper, 'channel-subject').setValue('New subject')
+    await save(wrapper)
+    expect(sentConfig(store).config).toEqual({ recipients: ['enc:lost'], subject: 'New subject' })
+    vi.mocked(store.saveChannel).mockClear()
     await openEdit(wrapper)
     expect(field(wrapper, 'channel-recipients').attributes('required')).toBeUndefined()
     await field(wrapper, 'channel-recipients').setValue('night@example.com')

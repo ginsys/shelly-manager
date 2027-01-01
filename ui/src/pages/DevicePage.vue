@@ -320,6 +320,8 @@ const login = computed(() => {
 // `?login` opens the card: the list of passwords to enter again links to it.
 const loginOpen = ref('login' in route.query)
 watch(() => route.params.id, () => { loginOpen.value = 'login' in route.query })
+// Back to such an address on this device opens it again; closed by hand, it stays closed while the address does.
+watch(() => 'login' in route.query, (asked) => { if (asked) loginOpen.value = true })
 
 function formatDate(iso?: string) {
   if (!iso) return '-'

@@ -402,6 +402,25 @@ describe('the Overview of a device', () => {
     expect(change.attributes('aria-expanded')).toBe('false')
   })
 
+  it('opens the card again on Back to ?login, and not while the address stays', async () => {
+    const { card, router } = await open('/devices/7?login')
+    const change = card('reaches-card').findAll('button').find((b) => b.text() === 'change')!
+    const open_ = () => change.attributes('aria-expanded')
+    await change.trigger('click')
+
+    // The same ?login: what was closed by hand stays closed.
+    await router.push('/devices/7?login#about')
+    await flushPromises()
+    expect(open_()).toBe('false')
+
+    await router.push('/devices/7')
+    await flushPromises()
+    expect(open_()).toBe('false')
+    router.back()
+    await flushPromises()
+    expect(open_()).toBe('true')
+  })
+
   it('says where no login is stored', async () => {
     vi.mocked(getDevice).mockResolvedValue({ ...device, settings: '{}' })
     const { card } = await open()
