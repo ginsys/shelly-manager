@@ -124,6 +124,16 @@ describe('RestoreModal, a backup of another key', () => {
     expect(wrapper.find('.stage-button').exists()).toBe(false)
   })
 
+  // A restore that is put back at once keeps the server's own set-up tasks, so none of them fails.
+  it.each([
+    ['says the set-up tasks fail where the restore is staged', {}, true],
+    ['says nothing of set-up tasks where the server puts it back', { live: true }, false],
+  ])('%s', (_name, props, said) => {
+    const wrapper = mountModal({ preview: other, ...props })
+
+    expect(wrapper.text().includes('set-up tasks fail')).toBe(said)
+  })
+
   it.each([
     ['without the id of another key', { preview: preview(true) }],
     ['for a backup that is not usable', { preview: { ...preview(false), other_key: 'k1a2b3' } }],

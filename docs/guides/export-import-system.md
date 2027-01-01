@@ -57,9 +57,10 @@ Where the database holds encrypted passwords, a restore puts the restored ones u
 server's key. For a backup whose passwords are encrypted with another key, the Backups page says so
 after the check, with a field **Old key** (the key the server had when the backup was made) and the
 buttons **Restore** and **Restore without the passwords**. Without the old key, what was encrypted
-with it is lost: passwords, hidden action addresses, texts with an `@` and stored export files, and
-unfinished set-up tasks fail. In the API the same is `old_key` or `without_passwords` in the
-request: see [the API page](../api/API_EXPORT_IMPORT.md).
+with it is lost: passwords, hidden action addresses, texts with an `@` and stored export files.
+On SQLite, where the restore is applied at the next start, unfinished set-up tasks also fail; a
+restore that the server puts back at once keeps its own set-up tasks. In the API the same is
+`old_key` or `without_passwords` in the request: see [the API page](../api/API_EXPORT_IMPORT.md).
 
 ### Uploading a backup file
 
