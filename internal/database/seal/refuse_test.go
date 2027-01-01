@@ -38,7 +38,10 @@ func TestCheckNamesThePlaceAndNeverTheValue(t *testing.T) {
 		{`{"actions":[{"secret_urls":["enc:lost"]}]}`, "actions.secret_urls: This address" + tail},
 		{`{"actions":[{"secret_urls":"enc:lost"}]}`, "actions.secret_urls: This address" + tail},
 		{`{"recipients":["a@example.org","enc:lost"]}`, "recipients: This address" + tail},
-		{`{"headers":"enc:lost"}`, "headers: This text" + tail},
+		{`{"headers":"enc:lost"}`, "headers: This password" + tail},
+		// A lost list or map holds the mark as its name too.
+		{`{"headers":{"enc:lost":"enc:lost"}}`, "headers: This password" + tail},
+		{`{"enc:lost":"enc:lost"}`, "settings: This text" + tail},
 		{`"enc:lost"`, "settings: This text" + tail},
 		{`enc:lost`, "settings: This text" + tail},
 		{`{"b":"enc:lost","a":"enc:lost"}`, "a: This text" + tail},

@@ -80,6 +80,8 @@
       @dismiss="clearActionError"
     />
 
+    <PasswordsToEnter ref="passwords" />
+
     <DeviceSearch ref="deviceSearch" @finished="store.fetchDevices()" />
 
     <!-- The same button element in both states, so a press keeps the focus on it. -->
@@ -260,6 +262,7 @@ import { useDevicesStore } from '../stores/devices'
 import DeviceForm from '../components/devices/DeviceForm.vue'
 import DeviceRenameForm from '../components/devices/DeviceRenameForm.vue'
 import DeviceSearch from '../components/devices/DeviceSearch.vue'
+import PasswordsToEnter from '../components/devices/PasswordsToEnter.vue'
 import ErrorState from '../components/shared/ErrorState.vue'
 import ErrorDisplay from '../components/shared/ErrorDisplay.vue'
 import EmptyState from '../components/shared/EmptyState.vue'
@@ -272,6 +275,7 @@ import { settingsKind, settingsWords } from '../utils/settingsSent'
 
 const store = useDevicesStore()
 const deviceSearch = ref<InstanceType<typeof DeviceSearch> | null>(null)
+const passwords = ref<InstanceType<typeof PasswordsToEnter> | null>(null)
 // A failed delete or control command. The list load keeps its own ErrorState above.
 const showBulkDialog = ref(false)
 const showCreateDialog = ref(false)
@@ -348,6 +352,7 @@ function handleRefresh() {
   store.fetchDevices()
   // The line about the last search or check goes with the list it stands above.
   void deviceSearch.value?.read()
+  void passwords.value?.read()
 }
 
 function isTypingTarget(target: EventTarget | null) {

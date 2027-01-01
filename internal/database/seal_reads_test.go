@@ -50,9 +50,13 @@ var readingAround = map[string]string{
 	"internal/configuration/models.go: BulkConfigOperation.Config":             "no table holds it",
 	"internal/configuration/models.go: BulkConfigOperation.Results":            "no table holds it",
 	"internal/configuration/repository.go: AddDeviceTag calls FirstOrCreate":   "device_tags has no sealed column",
+	"internal/sync/lost_places.go: lostRow.Config":                             marksOnly,
+	"internal/sync/lost_places.go: lostRow.Overrides":                          marksOnly,
+	"internal/sync/lost_places.go: lostRow.Settings":                           marksOnly,
 }
 
 const (
+	marksOnly   = "only the marks of lost values are read, and those are stored readable"
 	requestBody = "the body of a request"
 	answerBody  = "the body of an answer, filled from a model"
 	fromView    = "filled from a struct that has the serializer, not by gorm"

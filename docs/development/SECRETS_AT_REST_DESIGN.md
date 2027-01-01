@@ -1,6 +1,6 @@
 # Passwords, keys and tokens encrypted in the database
 
-Status: design for ginsys/shelly-manager#1220. Build steps 1, 2 and 3a to 3c are built; no database is encrypted,
+Status: design for ginsys/shelly-manager#1220. Build steps 1 to 5 are built; no database is encrypted,
 because no upgrade step makes the table `encryption_key`. That issue carries the rest.
 
 The database encrypts the values that the API already hides, and a few more places where a password can sit, one
@@ -33,7 +33,7 @@ rule the admin key follows.
 | A value that is no key | No start: `security.encryption_key is not 32 random bytes in base64`: make one with `openssl rand -base64 32`. The same for `_OLD`, which also takes `lost:<id>`. The value is never quoted. |
 | Replaced key | Stop all servers, set the new key and `..._OLD` (or `..._OLD_FILE`), start one. Log: `Passwords encrypted again with key <id2>. Remove ..._ENCRYPTION_KEY_OLD.` Backups from before still ask for the old key. |
 | Lost key | Set a new key and `..._OLD=lost:<id1>`. The server removes what it cannot open, marks each place, says `The passwords stored with key <id1> are removed. Remove ..._ENCRYPTION_KEY_OLD and start again.` and stops, so that the setting cannot stay behind. Devices, settings and templates are there. Hidden action addresses and texts with an `@` are gone too, stored export files made with that key cannot be opened, and unfinished set-up tasks are failed. |
-| After a loss | The Dashboard card **Passwords to enter again** lists each place (`Device Kitchen plug: login password`, `Template Plug default: Wi-Fi password`, `Channel Ops: address`) until a new value is saved. Anything that would send a lost password is refused: `This password is not saved here. Type it again.` |
+| After a loss | A notice on the Devices page, **Passwords to enter again**, lists each place (`Device Kitchen plug (AA0000000001): login password`, `Template Plug default: Wi-Fi password`, `Channel Ops: address`) until a new value is saved. Anything that would send a lost password is refused: `This password is not saved here. Type it again.` |
 | Restore, same key | Nothing new to do. |
 | Restore, other key | The check on the Backups page says `This backup's passwords are encrypted with another key (<id1>).`, with a field **Old key** and the buttons **Restore** and **Restore without the passwords**. The old key goes in the body of that request, is used in memory, and is neither stored nor logged. Without the old key, what was encrypted with it is missing: passwords, hidden action addresses, texts with an `@`, whole stored export files, a stored text that should be JSON and is not, and a list of differences of another shape. The restore command takes `..._OLD` or an option that drops the passwords. |
 | Backup from before encryption | Restores as before. On a server with a key, its passwords are encrypted before they reach the live database. |
@@ -175,8 +175,8 @@ small installation is not measured yet.
   - The step changes a backup only on a database with the key table. The check on the Backups page and
     the upload say `other_key`; they do not prepare. The restore request takes `old_key` or
     `without_passwords`.
-  - A restore without the passwords does not name the places that need one typed again; the screens
-    of step 5 list them.
+  - A restore without the passwords does not name the places that need one typed again; the notice on the
+    Devices page lists them.
   - A saved value that the server's key does not open is no password to keep: the place is named.
   - Where the key is replaced between staging and the next start, a start with the old key in
     `..._OLD` applies the restore. A start with the new key alone refuses and rolls nothing back: the
@@ -262,17 +262,13 @@ of step 2 applies at once.
 | 3b | Key reading, key row, start check. | A start with a wrong key writes no stored data; a file left in write-ahead mode stays byte for byte the same. |
 | 3c | Done. The pass with replace, lost and the lost mark, exclusion of other servers. | An interrupted pass changes no byte; after a kill that follows the commit the cleanup still happens; a server with the old key that waits to join the list while the pass works reads the new key row and stops. |
 | 4 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
-| 5 | Dashboard card and the refusal texts. | The list shrinks when a password is saved. |
+| 5 | Done. The notice on the Devices page and the refusal texts. | The list shrinks when a password is saved. |
 | 6 | Switch on: the upgrade step, writing with the callback, the first pass, `VACUUM`, the key rule, install files, guides. | A known word written to every place is in no column; the login save stores none; the tests of apply, recompute, rollback, session and import pass with a key set; upgrade, interrupted upgrade and two starting servers on SQLite, PostgreSQL and MySQL; a server of the release before, started on the encrypted database, refuses and changes no row. |
 
 To settle in the build: the option of the restore command; the words of the UI for a lost address; the exact paths of the
 action addresses a device reports; how the test of step 6 gets the server of the release before; whether a start
 with the right key also encrypts a value that it finds readable in a listed column, which reads every such column
 at each start (measure that first).
-
-Also to settle:
-
-- Before step 6: a full export and the files of the export plugins still write a lost value as it stands.
 
 ## Also decided
 

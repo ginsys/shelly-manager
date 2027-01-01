@@ -59,6 +59,9 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 		"change the admin key where the server gets it (SHELLY_SECURITY_ADMIN_API_KEY or its _FILE; in Kubernetes its Secret) and restart the server")).Methods("POST")
 	api.HandleFunc("/admin/configuration", admin(handler.GetConfiguration)).Methods("GET")
 
+	// The places whose password is gone, until somebody types it again.
+	api.HandleFunc("/passwords-to-enter", admin(handler.GetPasswordsToEnter)).Methods("GET")
+
 	// Device routes
 	api.HandleFunc("/devices", admin(handler.GetDevices)).Methods("GET")
 	api.HandleFunc("/devices", admin(handler.AddDevice)).Methods("POST")
