@@ -18,6 +18,7 @@ import (
 
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
@@ -273,6 +274,11 @@ func (eh *SyncHandlers) serveExportByID(w http.ResponseWriter, r *http.Request, 
 	// The content is read before the record: a delete removes both at once, so a record read after it
 	// is never one whose content the delete took away, which would be served from a file instead.
 	content, err := eh.syncEngine.GetExportContent(r.Context(), id)
+	var unopened *provider.Refusal
+	if errors.As(err, &unopened) {
+		rw.WriteError(w, r, http.StatusUnprocessableEntity, apiresp.ErrCodeBadRequest, unopened.Reason, nil)
+		return
+	}
 	if err != nil {
 		rw.WriteInternalError(w, r, err)
 		return
@@ -417,13 +423,13 @@ func (eh *SyncHandlers) ListBackupsCompat(w http.ResponseWriter, r *http.Request
 // reads the start of what the download gives, and by the same path checks: a file that is not there or
 // cannot be read says nothing.
 func (eh *SyncHandlers) withoutPasswords(ctx context.Context, id, pluginName, filePath string) bool {
-	start, err := eh.syncEngine.ExportContentStart(ctx, id, restore.StartSize)
+	without, stored, err := eh.syncEngine.StoredWithoutPasswords(ctx, id)
 	if err != nil {
 		eh.logger.Warn("The stored backup was not read", "export_id", id, "error", err)
 		return false
 	}
-	if start != nil {
-		return restore.HoldsNoPasswords(start)
+	if stored {
+		return without
 	}
 	// A record with no path names the working directory here, which is no file.
 	path, err := filepath.Abs(filePath)
@@ -437,7 +443,7 @@ func (eh *SyncHandlers) withoutPasswords(ctx context.Context, id, pluginName, fi
 	if info, statErr := os.Stat(path); statErr != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	without, err := restore.FileHoldsNoPasswords(path)
+	without, err = restore.FileHoldsNoPasswords(path)
 	return err == nil && without
 }
 

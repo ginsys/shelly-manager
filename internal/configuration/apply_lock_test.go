@@ -91,6 +91,7 @@ func openQuietSized(t *testing.T, dialector gorm.Dialector, maxOpen int) *gorm.D
 	sqlDB.SetMaxOpenConns(maxOpen)
 	sqlDB.SetMaxIdleConns(maxOpen)
 	t.Cleanup(func() { _ = sqlDB.Close() })
+	useTestKey(t, db)
 	return db
 }
 

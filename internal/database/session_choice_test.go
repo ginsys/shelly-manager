@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/provisioning/named"
 )
 
@@ -29,6 +30,10 @@ func (b *sessionBench) stored(network string) string {
 	var out string
 	require.NoError(b.t, b.db.GetDB().Raw("SELECT COALESCE(choice, '') FROM provisioning_session_devices WHERE network = ?",
 		network).Scan(&out).Error)
+	// With a key the test reads what is in the column, opened.
+	if key := seal.KeyOf(b.db.GetDB()); key != nil {
+		out = string(key.OpenText([]byte(out)))
+	}
 	return out
 }
 

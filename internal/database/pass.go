@@ -411,6 +411,9 @@ func passTables(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key) error {
 			return fmt.Errorf("%s.%s: %w", column.table, column.name, err)
 		}
 	}
+	if err = passFiles(tx, old, lost, key); err != nil {
+		return err
+	}
 	_, err = notification.RemoveLegacyDeliveryErrors(tx)
 	return err
 }

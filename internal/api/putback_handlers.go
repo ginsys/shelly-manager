@@ -16,6 +16,7 @@ import (
 
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/gate"
 	"github.com/ginsys/shelly-manager/internal/sync"
@@ -120,6 +121,10 @@ func refused(status int, reason string) error {
 // openStored opens the stored backup that rec names, in dir.
 func (ih *ImportHandlers) openStored(ctx context.Context, rec *database.ExportHistory, dir string) (*database.Manager, int, error) {
 	content, err := ih.syncEngine.GetExportContent(ctx, rec.ExportID)
+	var unopened *provider.Refusal
+	if errors.As(err, &unopened) {
+		return nil, 0, refused(http.StatusUnprocessableEntity, unopened.Reason)
+	}
 	if err != nil {
 		return nil, 0, err
 	}

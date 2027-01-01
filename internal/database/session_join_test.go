@@ -110,10 +110,26 @@ func checkJoin(t *testing.T, target upgradeTarget) {
 
 	require.NoError(t, b.store.ReleaseJoined(ctx, row.ID, "three"))
 	assert.Equal(t, SessionDone, joining()[0].State)
+	// A wait that is given up takes what was chosen with it, and only then.
+	choose := func(value string) {
+		t.Helper()
+		require.NoError(t, b.db.GetDB().Model(&ProvisioningSessionDevice{}).Where("id = ?", row.ID).
+			Update("choice", value).Error)
+	}
+	chosen := func() string {
+		t.Helper()
+		var now ProvisioningSessionDevice
+		require.NoError(t, b.db.GetDB().First(&now, row.ID).Error)
+		return now.Chosen
+	}
+	choose(`{"ssid":"home"}`)
 	require.NoError(t, b.store.GiveUpJoined(ctx, row.ID, row.JoinSince-1))
 	require.Len(t, joining(), 1, "a wait that began meanwhile goes on")
+	assert.Equal(t, `{"ssid":"home"}`, chosen())
 	require.NoError(t, b.store.GiveUpJoined(ctx, row.ID, row.JoinSince))
 	assert.Empty(t, joining())
+	assert.Equal(t, removedChoice, chosen())
+	choose("")
 	_, states := b.read()
 	assert.Equal(t, SessionNotSeen, states[row.Network])
 
@@ -127,6 +143,7 @@ func checkJoin(t *testing.T, target upgradeTarget) {
 	age(SessionClaimLimit + 2*time.Second)
 	require.NoError(t, b.store.GiveUpJoined(ctx, row.ID, joining()[0].JoinSince))
 	assert.Empty(t, joining())
+	assert.Empty(t, chosen(), "nothing was chosen, so nothing was dropped")
 	require.NoError(t, b.store.LookForSessionDevice(ctx, row.ID, b.now))
 	claimed, err = b.store.ClaimJoined(ctx, row.ID, row.JoinSince, "four")
 	require.NoError(t, err)

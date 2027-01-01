@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 )
 
 // Upload is a backup file that a person gave the server, checked by the caller.
@@ -52,6 +53,9 @@ func (e *SyncEngine) StoreUpload(ctx context.Context, upload Upload) (string, er
 	} else {
 		content = &database.ExportContent{ExportID: record.ExportID, Filename: filename}
 		content.Content, err = os.ReadFile(upload.Path)
+		if key := seal.KeyOf(e.dbManager.GetDB()); key != nil && err == nil {
+			content.Content = database.SealStoredFile(key, content.Content)
+		}
 	}
 	if err != nil {
 		return "", err

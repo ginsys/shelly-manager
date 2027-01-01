@@ -269,6 +269,9 @@ jobs:
     - name: Run security tests
       run: make test-security
 
+    - name: Run apply, recompute, rollback, session, import and put back tests with a key
+      run: make test-sealed
+
   action-pins:
     name: action-pins
     runs-on: ubuntu-latest

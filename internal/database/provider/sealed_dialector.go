@@ -7,6 +7,8 @@ import (
 	"errors"
 
 	"gorm.io/gorm"
+
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 )
 
 // openGORM is the only place a provider opens GORM. GORM records every error of
@@ -139,6 +141,11 @@ func sealOpenError(err error) error {
 	var refusal *Refusal
 	if errors.As(err, &refusal) {
 		return refusal
+	}
+	// It names a column and holds no driver text.
+	var value *seal.ValueError
+	if errors.As(err, &value) {
+		return value
 	}
 	// The dialector's Translate joins the sentinel it chose with the driver's own
 	// error ("duplicated key not allowed: ...: <driver text> (SQLSTATE 23505)"),

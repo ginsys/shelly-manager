@@ -52,7 +52,7 @@ func testSeal(t *testing.T, targets []upgradeTarget) {
 			keyed := func(t *testing.T) *gorm.DB {
 				t.Helper()
 				db := open(t)
-				require.NoError(t, seal.Use(db, testSealKey(t)))
+				require.NoError(t, seal.Use(db, testSealKey(t), baseModels()...))
 				return db
 			}
 			t.Run("every sealed column", func(t *testing.T) {
@@ -71,6 +71,8 @@ func testSeal(t *testing.T, targets []upgradeTarget) {
 					}
 				}
 			})
+			t.Run("writes of one column and of maps", func(t *testing.T) { testSealWrites(t, keyed(t), true) })
+			t.Run("writes of one column and of maps without a key", func(t *testing.T) { testSealWrites(t, open(t), false) })
 			t.Run("views of a device", func(t *testing.T) { testSealViews(t, keyed(t)) })
 			t.Run("copy and put back", func(t *testing.T) {
 				from := keyed(t)

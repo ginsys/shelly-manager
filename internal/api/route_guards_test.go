@@ -11,6 +11,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/metrics"
 	"github.com/ginsys/shelly-manager/internal/sync"
@@ -87,7 +88,12 @@ func guardWalkHandler(t *testing.T, adminKey, agentKey string) (*Handler, *loggi
 	t.Helper()
 	db, cleanup := testutil.TestDatabase(t)
 	t.Cleanup(cleanup)
+	return guardWalkHandlerOn(t, db, adminKey, agentKey)
+}
 
+// guardWalkHandlerOn is guardWalkHandler over a database of the caller.
+func guardWalkHandlerOn(t *testing.T, db *database.Manager, adminKey, agentKey string) (*Handler, *logging.Logger) {
+	t.Helper()
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 	require.NoError(t, err)
 
