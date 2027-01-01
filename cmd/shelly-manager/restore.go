@@ -104,13 +104,12 @@ func runRestore(w io.Writer, configPath, backup string, without bool) error {
 	staged, _ := restore.Pending(live)
 	name, kept := filepath.Base(backup), live+".pre-restore"
 	var need []string
-	already, err := restore.Now(context.Background(), live, backup, name, choice, quiet,
-		func(ctx context.Context, unpacked string) (err error) {
-			if need, err = sync.KeepPasswordsFromFile(ctx, live, unpacked, saved); err != nil {
-				return err
-			}
-			return keys.PrepareFile(ctx, unpacked, quiet)
-		})
+	keep := func(ctx context.Context, unpacked string) (err error) {
+		need, err = sync.KeepPasswordsFromFile(ctx, live, unpacked, saved)
+		return err
+	}
+	already, err := restore.Now(context.Background(), live, backup, name, choice, quiet, keep,
+		func(ctx context.Context, unpacked string) error { return keys.PrepareFile(ctx, unpacked, quiet) })
 	if errors.Is(err, sync.ErrSavedUnreadable) {
 		err = fmt.Errorf("the present database cannot be read, so its passwords cannot be kept. "+
 			"Move %s away to restore without them", live)
@@ -133,6 +132,10 @@ func runRestore(w io.Writer, configPath, backup string, without bool) error {
 	}
 	if already {
 		say("%s already holds this backup: it was not changed.", live)
+		// A run killed after the swap named nothing: a dry run names it, and stages nothing.
+		if err := restore.Stage(context.Background(), live, backup, name, true, keep); err != nil {
+			say("This run cannot tell whether something needs a password: %v", err)
+		}
 	} else {
 		say("Restored %s into %s.", name, live)
 	}

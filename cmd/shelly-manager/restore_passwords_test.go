@@ -108,9 +108,10 @@ func TestRestoreCommand_KeepsSavedPasswords(t *testing.T) {
 			t.Errorf("%s: settings %s, want %s", device, got, want)
 		}
 	}
-	// A repeat prepares nothing, so it has nothing to name.
 	out = r.restore(t, backup)
-	if !strings.Contains(out, "already holds this backup") || strings.Contains(out, "These need a password") {
-		t.Errorf("a repeated command: want only that the backup is in place:\n%s", out)
+	for _, want := range []string{"already holds this backup", named} {
+		if !strings.Contains(out, want) {
+			t.Errorf("a repeated command: want %q in the output:\n%s", want, out)
+		}
 	}
 }
