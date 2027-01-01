@@ -91,7 +91,7 @@ func newManager(config provider.DatabaseConfig, logger *logging.Logger, server, 
 	applied := server && restorable && restore.ApplyPending(livePath, logger)
 	// Only a server start applies a restore, and only a server is entered in the server list.
 	m, err := openManager(factory, config, logger, server, checkKey, lock)
-	if err != nil && applied && !errors.As(err, new(settled)) && !keyFitsNeither(livePath, config.Key) &&
+	if err != nil && applied && !errors.As(err, new(settled)) && !keyFitsNeither(livePath, config.Key, config.OldKey) &&
 		restore.Rollback(livePath, err, logger) {
 		lock.release()
 		if lock, err = takeLock(); err != nil {

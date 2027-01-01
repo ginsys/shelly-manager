@@ -223,12 +223,22 @@ func TestRestorePreparation_AFailureLeavesNothing(t *testing.T) {
 func TestRestorePreparation_TheKeyIsReplacedBeforeTheStart(t *testing.T) {
 	keyA, keyB := passKey(t, 'a'), passKey(t, 'b')
 	readable, columns := backupWith(t, nil)
-	staged := func(t *testing.T) (live string) {
+	staged := func(t *testing.T, statements ...string) (live string) {
 		t.Helper()
 		cfg := encrypted(t, sqliteUpgradeTargets()[0].open(t), keyA)
 		require.NoError(t, restore.Stage(context.Background(), cfg.DSN, readable, "backup-1", false,
 			func(ctx context.Context, unpacked string) error {
-				return RestoreKeys{Table: true, Server: keyA}.PrepareFile(ctx, unpacked, testLogger(t))
+				if err := (RestoreKeys{Table: true, Server: keyA}).PrepareFile(ctx, unpacked, testLogger(t)); err != nil {
+					return err
+				}
+				return onFile(ctx, unpacked, func(db *gorm.DB) error {
+					for _, statement := range statements {
+						if err := db.Exec(statement).Error; err != nil {
+							return err
+						}
+					}
+					return nil
+				})
 			}))
 		return cfg.DSN
 	}
@@ -247,6 +257,18 @@ func TestRestorePreparation_TheKeyIsReplacedBeforeTheStart(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, result)
 		assert.Equal(t, restore.StatusApplied, result.Status)
+	})
+	// Both files are of the old key, which the server still has: going back gives a server that starts.
+	t.Run("a restored database that fails to start", func(t *testing.T) {
+		cfg := keyed(sqlite(staged(t, "CREATE TRIGGER stop BEFORE UPDATE ON "+columns[0].table+
+			" BEGIN SELECT RAISE(ABORT, 'stop'); END")), keyB, keyA, "")
+		started(t, cfg)
+		assert.Equal(t, keyB.ID(), keyRow(t, cfg).KeyID)
+		assert.NoFileExists(t, cfg.DSN+".pre-restore")
+		result, err := restore.LastResult(cfg.DSN)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Equal(t, restore.StatusFailed, result.Status)
 	})
 	t.Run("with the new key alone", func(t *testing.T) {
 		live := staged(t)
