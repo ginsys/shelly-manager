@@ -20,6 +20,7 @@ func bareDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	useTestKey(t, db)
 	return db
 }
 

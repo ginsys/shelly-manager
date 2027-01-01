@@ -341,6 +341,8 @@ func (e *SyncEngine) GetExportContent(ctx context.Context, exportID string) (*da
 	}
 	id, _, sealed := seal.FileKey(content.Content)
 	switch {
+	case !sealed && seal.Marked(content.Content):
+		return nil, &provider.Refusal{Reason: damagedFile}
 	case !sealed:
 		return &content, nil
 	case id != key.ID():
@@ -348,10 +350,12 @@ func (e *SyncEngine) GetExportContent(ctx context.Context, exportID string) (*da
 			", which is not the key of this server. It cannot be opened."}
 	}
 	if content.Content, err = key.OpenFile(content.Content); err != nil {
-		return nil, &provider.Refusal{Reason: "This file is damaged or is no backup."}
+		return nil, &provider.Refusal{Reason: damagedFile}
 	}
 	return &content, nil
 }
+
+const damagedFile = "This file is damaged or is no backup."
 
 // StoredWithoutPasswords reports whether the database holds the content of an export, and whether that
 // says that it holds no passwords. A file that is encrypted whole says it in its first line.

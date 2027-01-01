@@ -141,9 +141,15 @@ func checkJoin(t *testing.T, target upgradeTarget) {
 	require.True(t, claimed)
 	// A dead server's claim also gives the row up once it ran out.
 	age(SessionClaimLimit + 2*time.Second)
+	// A row from before the column has NULL there.
+	require.NoError(t, b.db.GetDB().Exec("UPDATE provisioning_session_devices SET choice = NULL WHERE id = ?", row.ID).Error)
 	require.NoError(t, b.store.GiveUpJoined(ctx, row.ID, joining()[0].JoinSince))
 	assert.Empty(t, joining())
 	assert.Empty(t, chosen(), "nothing was chosen, so nothing was dropped")
+	var column *string
+	require.NoError(t, b.db.GetDB().Raw("SELECT choice FROM provisioning_session_devices WHERE id = ?", row.ID).
+		Row().Scan(&column))
+	require.NotNil(t, column, "the row is left with the empty text, as without a key before")
 	require.NoError(t, b.store.LookForSessionDevice(ctx, row.ID, b.now))
 	claimed, err = b.store.ClaimJoined(ctx, row.ID, row.JoinSince, "four")
 	require.NoError(t, err)

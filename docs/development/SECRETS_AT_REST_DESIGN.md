@@ -192,8 +192,9 @@ small installation is not measured yet.
     was given, because encrypting gives other bytes at every run.
 - **Stored export files** are encrypted whole, except a backup that this server wrote itself, which is encrypted
   inside. A file that is encrypted whole says so in its first line, with the id of its key and whether it holds
-  passwords. An upload is encrypted as it is stored. The pass at the first key encrypts every file that is there,
-  the server's own backups too, so without the key they are gone with everything in them. With a replaced key it
+  passwords. An upload that the database keeps is encrypted as it is stored; SQLite keeps an upload as a file
+  beside its backups, as it was given. The pass at the first key encrypts every file that the database holds, the
+  server's own backups too, so without the key they are gone with everything in them. With a replaced key it
   encrypts those files again. After a lost key they stay, and a download or restore says which key they need.
 - Without a key row, on PostgreSQL and MySQL an uploaded backup stays readable in `export_contents`.
 
