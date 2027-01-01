@@ -145,12 +145,16 @@ everything it names. The first five lines show; **Show all** opens the rest.
 
 On the **Settings** tab, the template and the channel, a lost value is an empty box that reads **Not saved here. Type
 it again.** A webhook channel also offers **Remove these headers** and **Remove this secret**, for one you no longer
-want. In an e-mail channel the box shows the addresses that are still saved: leave it as it is to keep the list, or
-type the whole list again.
+want, while you have typed nothing in its place. In an e-mail channel the box shows the addresses that are still
+saved: leave it as it is to keep the list, or type the whole list again. Before **Edit**, the channel page prints
+**Not saved here.** in place of a lost value.
 
-A line or a closed group with no box reads **Not saved here.** Where the page has no box for a lost value, **Reset**
-beside the line or **Reset everything set on this device** ends a device's line, and a template's line ends when the
-template is deleted.
+A setting that a template gives the device reads **Not saved here.** beside the name of the template. Type it on the
+template page, or type it on the **Settings** tab to give the device its own.
+
+A line with no box reads **Not saved here.**, and so does a closed group for the settings it names. Where the page has
+no box for a lost value, **Reset** beside the line or **Reset everything set on this device**, then **Save**, removes
+it. A template's line ends when the template is deleted.
 
 Lost values that are no password, such as a hidden address, are listed too. Not listed is what you cannot type
 on a page, such as a template's variables.

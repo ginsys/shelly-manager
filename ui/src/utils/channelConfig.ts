@@ -107,7 +107,7 @@ const OWNED_KEYS: Record<ChannelType, string[]> = {
 // the ASCII names the form compares, that is ASCII case plus two more spellings: the Kelvin sign (U+212A) for
 // k, which toLowerCase handles, and the long s (U+017F) for s, which it does not. Upper then lower case would
 // also turn the dotless i (U+0131) into i, which the server keeps apart, and drop a member that is not ours.
-function fold(name: string): string {
+export function fold(name: string): string {
   return name.toLowerCase().replace(/ſ/g, 's')
 }
 

@@ -63,7 +63,7 @@
                   :errors="edit.errors"
                   :disabled="edit.disabled"
                   :saved="getAt(edit.held, row.form!)"
-                  :lost="lost"
+                  :lost="lostOf(row)"
                   :unfinished="isUnfinished(row)"
                   @set="(path, value) => { keepOpen(group.key); emit('set', path, value) }"
                   @reset="(path) => { keepOpen(group.key); emit('reset', path) }"
@@ -157,6 +157,8 @@ const props = defineProps<{
   }
   // The places of the device's own settings whose saved value is gone.
   lost?: string[]
+  // The same of each template, by its name.
+  lostTemplates?: Map<string, string[]>
 }>()
 const emit = defineEmits<{
   read: []
@@ -232,7 +234,15 @@ const unsaved = (row: TableRow) => {
 // What a line without a box holds in the body, which only "Reset" can change.
 const ownValue = (row: TableRow): unknown =>
   (!props.edit || !row.reset || boxed(row) ? undefined : getAt(props.edit.overrides, row.reset))
-const isLost = (row: TableRow) => lostAt(props.lost ?? [], row.path)
+// The lost places that say something of a line: the device's own while its own value stands there, else those
+// of the template whose value it shows.
+function lostOf(row: TableRow): string[] {
+  const at = row.form ?? row.reset
+  const own = !!at && getAt(props.edit?.overrides, at) !== undefined
+  const source = own ? 'device-override' : row.form && props.edit ? boxSource(row) : row.line?.source
+  return (source === 'device-override' ? props.lost : props.lostTemplates?.get(source ?? '')) ?? []
+}
+const isLost = (row: TableRow) => lostAt(lostOf(row), row.path)
 // Only text, where nothing can be typed.
 const NOT_SAVED = 'Not saved here.'
 const savedText = (row: TableRow) => (isLost(row) ? NOT_SAVED : setText(row))

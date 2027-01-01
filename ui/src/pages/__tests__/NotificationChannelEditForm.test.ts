@@ -334,6 +334,42 @@ describe('a channel with lost values', () => {
     expect(sentConfig(store).config).toMatchObject({ headers: { 'X-Made-Up': 'made-up' }, secret: 'new-signing-secret' })
   })
 
+  it('shows no mask and no mark for a lost value before Edit', async () => {
+    lose('URL', 'recipients', 'subject')
+    const { wrapper } = await mountEdit({
+      ...webhook,
+      config: { URL: MASK, method: 'PUT', subject: 'enc:lost', recipients: ['ops@example.com', 'enc:lost'], secret: MASK },
+    })
+
+    expect(JSON.parse(wrapper.get('pre').text())).toEqual({
+      URL: 'Not saved here.', method: 'PUT', subject: 'Not saved here.',
+      recipients: ['ops@example.com', 'Not saved here.'], secret: MASK,
+    })
+  })
+
+  it('offers no removal while a replacement is typed', async () => {
+    lose('headers', 'secret')
+    const { wrapper } = await mountEdit(webhook)
+    await openEdit(wrapper)
+    await field(wrapper, 'channel-header-value').setValue('made-up')
+    await field(wrapper, 'channel-webhook-secret').setValue('new-signing-secret')
+
+    expect(field(wrapper, 'channel-drop-headers').exists()).toBe(false)
+    expect(field(wrapper, 'channel-drop-secret').exists()).toBe(false)
+  })
+
+  it('knows a lost slot whose name the channel holds in capitals', async () => {
+    lose('URL', 'Secret')
+    const { url, secret, ...rest } = webhook.config
+    const { wrapper, store } = await mountEdit({ ...webhook, config: { ...rest, URL: url, Secret: secret } })
+    await openEdit(wrapper)
+    expect(field(wrapper, 'channel-lost-url').exists()).toBe(true)
+    expect(field(wrapper, 'channel-lost-secret').exists()).toBe(true)
+    await save(wrapper)
+
+    expect(sentConfig(store).config).toMatchObject({ url: MASK, secret: MASK })
+  })
+
   it('does the same for the address of a Slack channel', async () => {
     lose('webhook_url')
     const { wrapper, store } = await mountEdit(slack)

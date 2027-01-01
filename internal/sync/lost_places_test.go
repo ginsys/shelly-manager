@@ -56,7 +56,7 @@ func wantedPlaces() []LostPlace {
 			Fields: []string{"login password"}},
 		{Kind: "device_settings", ID: 1, Name: "Kitchen plug (AA0000000001)", Missing: []string{
 			"MQTT password", "MQTT user name", "Wi-Fi password", "access point password", "action address"},
-			Fields: []string{"actions.secret_urls", "mqtt.pass", "mqtt.user", "wifi.ap.key", "wifi.ap.pass",
+			Fields: []string{"actions.0.secret_urls", "mqtt.pass", "mqtt.user", "wifi.ap.key", "wifi.ap.pass",
 				"wifi.password"}},
 		{Kind: "template", ID: 1, Name: "Plug default", Missing: []string{"Wi-Fi password", "login password"},
 			Fields: []string{"auth.pass", "wifi.password"}},
@@ -131,6 +131,26 @@ func TestLostPlaces(t *testing.T) {
 	testLostPlaces(t, func(t *testing.T) provider.DatabaseConfig {
 		return provider.DatabaseConfig{Provider: "sqlite", DSN: filepath.Join(t.TempDir(), "shelly.db")}
 	})
+}
+
+// An action is named by its position, so that typing one address again does not leave it named for another.
+func TestLostPlaces_ActionByPosition(t *testing.T) {
+	db := openImportManager(t, provider.DatabaseConfig{
+		Provider: "sqlite", DSN: filepath.Join(t.TempDir(), "shelly.db")}).GetDB()
+	(&madeUp{devices: []database.Device{{MAC: "AA0000000001", IP: "192.0.2.1", Name: "plug"}}}).seedInto(t, db)
+	fields := func(first string) []string {
+		require.NoError(t, db.Exec("UPDATE devices SET overrides = ?", `{"actions":[`+
+			`{"name":"out_on_url","index":0,"secret_urls":`+first+`},`+
+			`{"name":"out_off_url","index":0,"secret_urls":["enc:lost"]}]}`).Error)
+		places, err := LostPlaces(context.Background(), db)
+		require.NoError(t, err)
+		require.Len(t, places, 1)
+		assert.Equal(t, []string{"action address"}, places[0].Missing)
+		return places[0].Fields
+	}
+
+	assert.Equal(t, []string{"actions.0.secret_urls", "actions.1.secret_urls"}, fields(`["enc:lost"]`))
+	assert.Equal(t, []string{"actions.1.secret_urls"}, fields(`["http://hook.test/new"]`))
 }
 
 // The order is the same on every database: by the name a person reads, without regard to capitals.

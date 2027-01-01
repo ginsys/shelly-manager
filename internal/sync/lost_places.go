@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -52,6 +53,9 @@ var lostWords = map[string]string{
 	"headers":               "request headers",
 }
 
+// listPosition is the number by which a path names an entry of a list. The words for a place are without it.
+var listPosition = regexp.MustCompile(`\.[0-9]+\b`)
+
 // loginPlaces are the places of the settings that saving a login replaces.
 var loginPlaces = map[string]bool{
 	"login password": true, "auth_pass": true, "auth_user": true, "auth.password": true, "auth.username": true,
@@ -93,7 +97,7 @@ func LostPlaces(ctx context.Context, db *gorm.DB) ([]LostPlace, error) {
 	add := func(kind string, id uint, name string, places map[string]bool) {
 		words := map[string]bool{}
 		for place := range places {
-			if word, ok := lostWords[strings.ToLower(place)]; ok {
+			if word, ok := lostWords[strings.ToLower(listPosition.ReplaceAllString(place, ""))]; ok {
 				place = word
 			}
 			words[place] = true
@@ -146,7 +150,7 @@ func markedIn(column, text string) map[string]bool {
 		return places
 	}
 	if value, ok := redact.DecodeJSON([]byte(text)); ok {
-		markedPlaces("", column, value, places)
+		markedPlaces("", column, value, places, true)
 	} else {
 		places[column] = true
 	}

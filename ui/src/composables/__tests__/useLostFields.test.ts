@@ -40,12 +40,16 @@ describe('useLostFields', () => {
   })
 
   it('holds nothing after a read that failed', async () => {
-    vi.mocked(getPasswordsToEnter).mockResolvedValueOnce([place(7, 'url')]).mockRejectedValueOnce(new Error('no answer'))
-    const { fields, failed, read } = useLostFields('channel', () => 7)
+    const template: LostPlace = { ...place(2, 'wifi.password'), kind: 'template', name: 'House' }
+    vi.mocked(getPasswordsToEnter).mockResolvedValueOnce([place(7, 'url'), template])
+      .mockRejectedValueOnce(new Error('no answer'))
+    const { fields, templates, failed, read } = useLostFields('channel', () => 7)
     await read()
+    expect(templates.value.get('House')).toEqual(['wifi.password'])
     await read()
 
     expect(fields.value).toEqual([])
+    expect(templates.value.size).toBe(0)
     expect(failed.value).toBe(true)
   })
 })

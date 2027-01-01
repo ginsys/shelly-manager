@@ -48,7 +48,8 @@
       <template v-if="isLost('headers')">
         <p v-if="keep.headers" class="lost" data-testid="channel-lost-headers">{{ NOT_SAVED }}</p>
         <p v-else-if="!fields.headers.some((row) => row.key)" class="lost" data-testid="channel-lost-headers">{{ DROPPED }}</p>
-        <button v-if="keep.headers" type="button" class="link-button" data-testid="channel-drop-headers" @click="keep.headers = false">
+        <!-- Offered while nothing is typed: what stands in the boxes is what a save sends. -->
+        <button v-if="keep.headers && !fields.headers.some((row) => row.key || row.value)" type="button" class="link-button" data-testid="channel-drop-headers" @click="keep.headers = false">
           Remove these headers
         </button>
       </template>
@@ -78,7 +79,7 @@
       <template v-if="isLost('secret')">
         <p v-if="keep.secret" class="lost" data-testid="channel-lost-secret">{{ NOT_SAVED }}</p>
         <p v-else-if="!fields.secret" class="lost" data-testid="channel-lost-secret">{{ DROPPED }}</p>
-        <button v-if="keep.secret" type="button" class="link-button" data-testid="channel-drop-secret" @click="keep.secret = false">
+        <button v-if="keep.secret && !fields.secret" type="button" class="link-button" data-testid="channel-drop-secret" @click="keep.secret = false">
           Remove this secret
         </button>
       </template>
