@@ -98,7 +98,8 @@ All test commands are organized into logical groups and defined in the `Makefile
 - **Purpose**: tests that need a real server, such as those of the database
   upgrade, run against PostgreSQL and MySQL, not just SQLite.
 - **Where**: the `database-providers` job in `.github/workflows/test.yml`, using
-  health-checked `postgres:16` and `mysql:8` service containers.
+  health-checked `postgres:16` and `mysql:8` service containers. The job runs
+  once for each database, with only that database's test host set.
 - **Command**: the `go test` lines of that job in
   [test.yml](../../.github/workflows/test.yml), which pick the tests by name or
   name prefix.
