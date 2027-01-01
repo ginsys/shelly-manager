@@ -298,7 +298,8 @@ func (ih *ImportHandlers) putBackNow(w http.ResponseWriter, r *http.Request, bac
 		return
 	}
 	prepare := func() error { return ih.prepareOpened(ctx, keys, file.GetDB()) }
-	if !without {
+	// A file without passwords has no key to give up: asking for that is refused here, before the gate.
+	if !without || keys.Without {
 		if err = prepare(); err != nil {
 			if !dryRun {
 				result = howItEnded(rec, "", err)
