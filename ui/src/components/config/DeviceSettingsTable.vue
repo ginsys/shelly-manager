@@ -116,7 +116,7 @@ import type { KeptComparison } from '@/api/configNew'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import ConfigSchemaField from '@/components/config/ConfigSchemaField.vue'
 import {
-  getAt, isIPv6Literal, isSettings, lostAt, pathKey, sameValue,SAVED_SECRET_MASK, setAt, sourceKey, type ConfigBody, type ConfigPath,
+  getAt, isIPv6Literal, isSettings, lostAt, pathKey, sameValue, SAVED_SECRET_MASK, setAt, sourceKey, type ConfigBody, type ConfigPath,
 } from '@/utils/config-form'
 import { CHECKING, differsWords, verdict } from '@/utils/differences'
 import { notSentWords } from '@/utils/notSent'
@@ -233,7 +233,8 @@ const unsaved = (row: TableRow) => {
 const ownValue = (row: TableRow): unknown =>
   (!props.edit || !row.reset || boxed(row) ? undefined : getAt(props.edit.overrides, row.reset))
 const isLost = (row: TableRow) => lostAt(props.lost ?? [], row.path)
-const NOT_SAVED = 'Not saved here. Type it again.'
+// Only text, where nothing can be typed.
+const NOT_SAVED = 'Not saved here.'
 const savedText = (row: TableRow) => (isLost(row) ? NOT_SAVED : setText(row))
 const ownText = (row: TableRow) => {
   if (isLost(row)) return NOT_SAVED

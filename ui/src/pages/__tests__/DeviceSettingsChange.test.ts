@@ -894,8 +894,9 @@ describe('a lost password of this device', () => {
   it('reads as not saved, with an empty box and no mask, and is kept by a save of something else', async () => {
     lose('wifi.password')
     const { wrapper } = await mountTab()
-    // The closed group shows the line's value too.
-    expect(wrapper.get('[data-group="wifi"]').text()).toContain('Not saved here. Type it again.')
+    // The closed group shows the line's value too, where nothing can be typed.
+    expect(wrapper.get('[data-group="wifi"]').text()).toContain('Not saved here.')
+    expect(wrapper.get('[data-group="wifi"]').text()).not.toContain('Type it again')
     await openGroup(wrapper, 'wifi')
 
     expect(passwordCell(wrapper).get('[data-note="lost"]').text()).toBe('Not saved here. Type it again.')
@@ -940,7 +941,9 @@ describe('a lost password of this device', () => {
     const { wrapper } = await mountTab()
     await openGroup(wrapper, 'mqtt')
 
-    expect(passwordCellOf(wrapper, 'mqtt.pass').text()).toContain('Not saved here. Type it again.')
+    expect(passwordCellOf(wrapper, 'mqtt.pass').text()).toContain('Not saved here.')
+    expect(passwordCellOf(wrapper, 'mqtt.pass').text()).not.toContain('Type it again')
+    expect(passwordCellOf(wrapper, 'mqtt.pass').find('button.reset').exists()).toBe(true)
     expect(passwordCellOf(wrapper, 'mqtt.pass').text()).not.toMatch(/\bSet\b/)
   })
 

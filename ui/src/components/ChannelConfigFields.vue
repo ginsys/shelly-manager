@@ -45,7 +45,13 @@
       <label v-if="stored.headers && !isLost('headers')" class="keep">
         <input v-model="keep.headers" type="checkbox" data-testid="channel-keep-headers" /> Keep the stored headers
       </label>
-      <p v-if="isLost('headers')" class="lost" data-testid="channel-lost-headers">{{ NOT_SAVED }}</p>
+      <template v-if="isLost('headers')">
+        <p v-if="keep.headers" class="lost" data-testid="channel-lost-headers">{{ NOT_SAVED }}</p>
+        <p v-else-if="!fields.headers.some((row) => row.key)" class="lost" data-testid="channel-lost-headers">{{ DROPPED }}</p>
+        <button v-if="keep.headers" type="button" class="link-button" data-testid="channel-drop-headers" @click="keep.headers = false">
+          Remove these headers
+        </button>
+      </template>
       <template v-if="!keep.headers || isLost('headers')">
         <div v-for="(row, i) in fields.headers" :key="i" class="header-row">
           <input v-model="row.key" placeholder="Name" class="form-input" data-testid="channel-header-name" />
@@ -69,7 +75,13 @@
       <label v-if="stored.secret && !isLost('secret')" class="keep">
         <input v-model="keep.secret" type="checkbox" data-testid="channel-keep-secret" /> Keep the stored secret
       </label>
-      <p v-if="isLost('secret')" class="lost" data-testid="channel-lost-secret">{{ NOT_SAVED }}</p>
+      <template v-if="isLost('secret')">
+        <p v-if="keep.secret" class="lost" data-testid="channel-lost-secret">{{ NOT_SAVED }}</p>
+        <p v-else-if="!fields.secret" class="lost" data-testid="channel-lost-secret">{{ DROPPED }}</p>
+        <button v-if="keep.secret" type="button" class="link-button" data-testid="channel-drop-secret" @click="keep.secret = false">
+          Remove this secret
+        </button>
+      </template>
       <input
         v-if="!keep.secret || isLost('secret')"
         v-model="fields.secret"
@@ -133,6 +145,8 @@ const props = withDefaults(
 )
 
 const NOT_SAVED = 'Not saved here. Type it again.'
+// An optional lost value can be let go: its "keep" is then off, and nothing is sent for it.
+const DROPPED = 'Removed when you save.'
 const isLost = (slot: string) => lostAt(props.lost, slot)
 </script>
 
@@ -153,7 +167,20 @@ const isLost = (slot: string) => lostAt(props.lost, slot)
   color: #92400e;
   font-size: 13px;
 }
+.link-button {
+  margin-bottom: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #2563eb;
+  font-size: 13px;
+  cursor: pointer;
+}
+.link-button:hover {
+  text-decoration: underline;
+}
 .form-input {
+  box-sizing: border-box;
   width: 100%;
   padding: 8px;
   border: 1px solid #d1d5db;
