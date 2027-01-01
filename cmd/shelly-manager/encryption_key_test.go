@@ -78,7 +78,7 @@ func TestServerProcess_EncryptionKey(t *testing.T) {
 	// Another server replaces the key, under the running one.
 	quiet, err := logging.New(logging.Config{Level: "error", Format: "text", Output: "stderr"})
 	require.NoError(t, err)
-	db := provider.DatabaseConfig{Provider: "sqlite", DSN: filepath.Join(cmd.Dir, "server.db"), LogLevel: "silent"}
+	db := provider.DatabaseConfig{Provider: "sqlite", DSN: filepath.Join(cmd.Dir, "server.db"), LogLevel: "silent", Key: mineID}
 	m, err := database.NewManagerKeepingRestore(db, quiet)
 	require.NoError(t, err)
 	require.NoError(t, m.GetDB().AutoMigrate(&database.EncryptionKey{}))
@@ -108,7 +108,7 @@ func TestServerProcess_EncryptionKey(t *testing.T) {
 		require.NoError(t, p.listens(addr, 30*time.Second))
 		fillPipe(t, log)
 		m, err := database.NewManagerKeepingRestore(provider.DatabaseConfig{Provider: "sqlite",
-			DSN: filepath.Join(cmd.Dir, "server.db"), LogLevel: "silent"}, quiet)
+			DSN: filepath.Join(cmd.Dir, "server.db"), LogLevel: "silent", Key: mineID}, quiet)
 		require.NoError(t, err)
 		require.NoError(t, m.GetDB().AutoMigrate(&database.EncryptionKey{}))
 		require.NoError(t, database.WriteEncryptionKey(m.GetDB(), otherKey))
