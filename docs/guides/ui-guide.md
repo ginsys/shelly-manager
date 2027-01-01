@@ -712,6 +712,7 @@ With SQLite, a backup's **Restore** button opens a dialog. **Check backup** conf
 A restore of a backup without passwords keeps the ones saved here (see [the export and import
 guide](export-import-system.md#a-backup-without-passwords)). Before you say yes, and again after, the window lists under
 **These need a password:** what stays without one. Restore such a file only with this version or a newer one.
+A changed file can name other servers, so restore only a file you trust.
 
 ### Put a backup file back
 
