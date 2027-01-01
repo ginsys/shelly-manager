@@ -16,6 +16,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/logging"
 )
@@ -170,6 +171,14 @@ func TestRestoreCommand_Keys(t *testing.T) {
 		out, err = r.restore(readable, false)
 		require.NoError(t, err, out)
 		assert.Contains(t, out, "already holds this backup")
+		assert.NotContains(t, out, "cannot tell")
+
+		// A repeat that cannot look, here because something is in the way of its copy, still succeeds.
+		require.NoError(t, os.MkdirAll(filepath.Join(restore.Dir(r.live), "staged.sqlite.tmp", "in-the-way"), 0o700))
+		out, err = r.restore(readable, false)
+		require.NoError(t, err, out)
+		assert.Contains(t, out, "already holds this backup")
+		assert.Contains(t, out, "cannot tell whether something needs a password")
 	})
 
 	t.Run("a change of key that is not done keeps the saved passwords", func(t *testing.T) {
