@@ -198,6 +198,21 @@ jobs:
         # The released binaries are built without CGO, and a put back opens its file in the server.
         CGO_ENABLED=0 go test ./internal/database -run '^TestOpenBackup$' -v
 
+    # This case copies from PostgreSQL into MySQL. Both servers run in each job, and
+    # the matrix above names only one of them, so it skips there.
+    - name: Run the case that needs both databases
+      if: matrix.database == 'mysql'
+      env:
+        POSTGRES_TEST_HOST: '127.0.0.1'
+        POSTGRES_TEST_PORT: '5432'
+        POSTGRES_TEST_USER: postgres
+        POSTGRES_TEST_PASSWORD: postgres
+        MYSQL_TEST_HOST: '127.0.0.1'
+        MYSQL_TEST_PORT: '3306'
+        MYSQL_TEST_USER: root
+        MYSQL_TEST_PASSWORD: root
+      run: go test ./internal/database -run '^TestPutBack_FromPostgreSQLIntoMySQL$' -v
+
   vitest:
     name: Frontend Unit Tests
     runs-on: ubuntu-latest
