@@ -140,18 +140,32 @@ func (s *sleeper) holdWrites(t *testing.T) (release func()) {
 	return release
 }
 
-// add stores the stand-in as a device whose saved settings are not sent.
-func (s *sleeper) add(t *testing.T, db *database.Manager) uint {
+// freeAddress takes an address from the record of a case that has ended. The cases of one database
+// server share a database, and an address names one device: a new stand-in can get the port of such a
+// case, whose record still holds it.
+func freeAddress(t *testing.T, db *database.Manager, addr string) {
 	t.Helper()
-	// The cases of one database server share a database, and an address names one device: a new
-	// stand-in can get the port of a case that has ended, whose record still holds it.
 	var ended []uint
-	require.NoError(t, db.GetDB().Raw("SELECT id FROM devices WHERE ip = ?", s.addr).Scan(&ended).Error)
+	require.NoError(t, db.GetDB().Raw("SELECT id FROM devices WHERE ip = ?", addr).Scan(&ended).Error)
 	for _, id := range ended {
 		require.NoError(t, db.GetDB().Exec("UPDATE devices SET ip = ? WHERE id = ?", fmt.Sprintf("ended-%d", id), id).Error)
 		// A wait that its case left live would be looked at by a later one, at an address that is none.
 		require.NoError(t, db.GetDB().Exec("DELETE FROM device_waits WHERE device_id = ?", id).Error)
 	}
+}
+
+// leftAt stores such a record at the address of a stand-in, so that a case that gives a record this
+// address meets it on every run, not only when the system hands a port out again.
+func leftAt(t *testing.T, db *database.Manager, s *sleeper) {
+	t.Helper()
+	freeAddress(t, db, s.addr)
+	deviceAt(t, db, s.addr, "EE"+s.storedMAC[2:])
+}
+
+// add stores the stand-in as a device whose saved settings are not sent.
+func (s *sleeper) add(t *testing.T, db *database.Manager) uint {
+	t.Helper()
+	freeAddress(t, db, s.addr)
 	id := deviceAt(t, db, s.addr, s.storedMAC).ID
 	require.NoError(t, db.GetDB().Exec("UPDATE devices SET desired_config = ? WHERE id = ?", applyNamePatch, id).Error)
 	return id
@@ -477,6 +491,8 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 		pressedFor, other := newSleeper(t), newSleeper(t)
 		id := pressedFor.add(t, db)
 		press(t, h, id, true)
+		leftAt(t, db, other)
+		freeAddress(t, db, other.addr)
 		require.NoError(t, db.GetDB().Exec("UPDATE devices SET ip = ?, mac = ? WHERE id = ?",
 			other.addr, other.storedMAC, id).Error)
 		other.asleep.Store(false)
@@ -500,6 +516,8 @@ func checkDeviceWaits(t *testing.T, config provider.DatabaseConfig) {
 		id := first.add(t, db)
 		press(t, h, id, false)
 		press(t, h, id, true)
+		leftAt(t, db, second)
+		freeAddress(t, db, second.addr)
 		require.NoError(t, db.GetDB().Exec("UPDATE devices SET ip = ?, mac = ? WHERE id = ?",
 			second.addr, second.storedMAC, id).Error)
 		press(t, h, id, true)
