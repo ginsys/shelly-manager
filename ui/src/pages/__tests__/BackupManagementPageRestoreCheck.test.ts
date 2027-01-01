@@ -379,7 +379,7 @@ describe('BackupManagementPage backup check', () => {
       }
       vi.mocked(api.post as any).mockImplementation((path: string) =>
         path === '/import/restore'
-          ? Promise.resolve({ status: 202, data: { success: true, data: {} } })
+          ? Promise.resolve({ status: 202, data: { success: true, data: { applies: 'at the next start' } } })
           : Promise.resolve(checkAnswer('b', 2048)),
       )
       const wrapper = mount(BackupManagementPage)
@@ -387,6 +387,7 @@ describe('BackupManagementPage backup check', () => {
       await openChecked(wrapper)
       await wrapper.get('.restore-modal .stage-button').trigger('click')
       await flushPromises()
+      expect(wrapper.find('[data-testid="restore-staged"]').exists()).toBe(true)
       expect(wrapper.find('[data-testid="restore-pending"]').exists()).toBe(true)
 
       // The first read, taken before the restore was staged, answers now.
