@@ -9,9 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
@@ -413,6 +415,56 @@ func TestKeepPasswords_ALoginOfAChangedServerStaysOut(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, texts(t, file)["tpl proxy"], "proxy-word")
 	assert.Equal(t, []string{"Template proxy: proxy.auth.pass"}, need)
+}
+
+// The saved passwords are read at one moment: what is saved while they are read is not mixed in.
+func TestKeepPasswords_ReadsTheSavedRowsAtOneMoment(t *testing.T) {
+	keepsOneMoment(t, provider.DatabaseConfig{Provider: "sqlite", DSN: filepath.Join(t.TempDir(), "shelly.db")})
+}
+
+func TestExportStoreProviders_KeepPasswordsAtOneMoment(t *testing.T) {
+	for _, name := range []string{"postgresql", "mysql"} {
+		t.Run(name, func(t *testing.T) { keepsOneMoment(t, providerImportConfig(t, name)) })
+	}
+}
+
+func keepsOneMoment(t *testing.T, config provider.DatabaseConfig) {
+	t.Helper()
+	live := openImportManager(t, config).GetDB()
+	installation().seedInto(t, live)
+	var writer *gorm.DB
+	if config.Provider == "sqlite" {
+		// Without a wait for a lock: a save that the reading holds off fails at once.
+		var err error
+		writer, err = gorm.Open(sqlite.Open(config.DSN), &gorm.Config{Logger: logger.Discard})
+		require.NoError(t, err)
+		pool, err := writer.DB()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = pool.Close() })
+	} else {
+		writer = openImportManager(t, config).GetDB()
+	}
+	file := installation().fileWithoutPasswords(t)
+	saved := false
+	require.NoError(t, live.Callback().Query().After("gorm:query").Register("test:save", func(db *gorm.DB) {
+		if db.Statement.Table != "devices" || saved {
+			return
+		}
+		saved = true
+		// The templates are read after the devices.
+		err := writer.Table("config_templates").Where("name = ?", "base").UpdateColumn("config",
+			`{"mqtt":{"server":"broker.test:1883","pass":"later-word"}}`).Error
+		if config.Provider != "sqlite" {
+			assert.NoError(t, err)
+		}
+	}))
+
+	_, err := KeepPasswords(context.Background(), live, file, nil)
+
+	require.NoError(t, err)
+	require.True(t, saved, "the save ran between two reads")
+	assert.Contains(t, texts(t, file)["tpl base"], "template-word")
+	assert.NotContains(t, texts(t, file)["tpl base"], "later-word")
 }
 
 // Only a restore counts a saved entry once: the devices file fills each entry that reads like it.
