@@ -28,7 +28,8 @@ restore it:
   saved for;
 - where a server, user name or network in any template or device configuration reads differently from
   the one saved here, no password that stands there without a server or network of its own. A device's
-  own login and the addresses of actions are still kept.
+  own login and the addresses of actions are still kept. Other templates on a device count as a
+  difference too. A user name with an `@` is not in the file, so a change of it is not seen.
 
 What stays without a password is named before you say yes, and again in the answer (`need_password`),
 for example `Device kitchen (AA0000000001): login password`. Nothing is sent with a missing password:
