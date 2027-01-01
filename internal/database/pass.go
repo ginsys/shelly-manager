@@ -439,6 +439,19 @@ func sealedColumns(db *gorm.DB) ([]secretColumn, error) {
 	return columns, nil
 }
 
+// SealedColumns names, for each table, the columns that are stored sealed.
+func SealedColumns(db *gorm.DB) (map[string][]string, error) {
+	columns, err := sealedColumns(db)
+	if err != nil {
+		return nil, err
+	}
+	named := map[string][]string{}
+	for _, column := range columns {
+		named[column.table] = append(named[column.table], column.name)
+	}
+	return named, nil
+}
+
 // passPage is how many values are held in memory at once.
 const passPage = 100
 
