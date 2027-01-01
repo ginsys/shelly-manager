@@ -223,7 +223,9 @@ func TestRestoreCommand_Keys(t *testing.T) {
 }
 
 // hotJournal leaves at path what a program leaves that is killed inside a transaction with a rollback
-// journal: a database file that is changed in part, and the journal that takes the change back.
+// journal: the database file and the journal that takes the change back. Without syncs SQLite writes the
+// journal's header at once; else that waits until pages leave the cache, which other open databases of
+// this process can delay.
 func hotJournal(t *testing.T, path string) {
 	t.Helper()
 	from := filepath.Join(t.TempDir(), "writing.db")
@@ -233,6 +235,7 @@ func hotJournal(t *testing.T, path string) {
 	db.SetMaxOpenConns(1)
 	for _, statement := range []string{
 		"PRAGMA journal_mode=DELETE",
+		"PRAGMA synchronous=OFF",
 		"CREATE TABLE devices (id INTEGER PRIMARY KEY, filler BLOB)",
 		"INSERT INTO devices (filler) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 200) SELECT zeroblob(2000) FROM n",
 		"PRAGMA cache_size=1",
