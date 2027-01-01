@@ -1966,7 +1966,7 @@ paths:
                                     type: string
                                 fields:
                                   type: array
-                                  description: The same places as they are stored, such as wifi.password or headers.
+                                  description: The same places as they are stored, such as wifi.password, headers or actions.0.secret_urls. A device's flat login password reads "login password".
                                   items:
                                     type: string
 

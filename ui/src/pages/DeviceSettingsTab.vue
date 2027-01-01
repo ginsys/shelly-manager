@@ -48,6 +48,7 @@
     <DeviceSettingsTable
       ref="table"
       :lost="lostFields"
+        :lost-templates="lostTemplates"
       :key="String(deviceId)"
       :device-id="deviceId"
       :comparison="store.comparison"
@@ -147,7 +148,7 @@ const props = withDefaults(defineProps<{ shown?: boolean; notRead?: string; noAd
 // Follows the route: the router reuses this component when the address changes from one device
 // to another, and every save, apply and template change below must target the device on screen.
 const deviceId = computed<number | string>(() => route.params.id as string)
-const { fields: lostFields, failed: lostFailed, read: readLost } = useLostFields('device_settings', () => deviceId.value)
+const { fields: lostFields, templates: lostTemplates, failed: lostFailed, read: readLost } = useLostFields('device_settings', () => deviceId.value)
 // What the lines of the table write: the body a save sends.
 const overridesData = ref<Record<string, any>>({})
 // The schema of the device, which the table loads.

@@ -958,6 +958,63 @@ describe('a lost password of this device', () => {
     expect(bar(wrapper).exists()).toBe(false)
   })
 
+  // The password a template gives the device is typed on the template page, so its line names the template.
+  const loseIn = (name: string, ...fields: string[]) => vi.mocked(getPasswordsToEnter)
+    .mockResolvedValue([{ kind: 'template', id: 2, name, missing: [], fields }])
+  const inheritsPassword = () => {
+    delete saved.wifi
+    api.getDesiredConfigNew.mockResolvedValue({
+      config: {}, sources: {}, inherited: { wifi: { password: '********' } },
+      inherited_sources: { 'wifi.password': 'House' },
+      comparison: { read_at: '2026-12-01T10:00:00Z', differs: 0, lines: LINES },
+    } as never)
+  }
+
+  it('reads as not saved where a template gives it, beside the name of the template', async () => {
+    inheritsPassword()
+    loseIn('House', 'wifi.password')
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'wifi')
+
+    expect(passwordCell(wrapper).get('[data-note="lost"]').text()).toBe('Not saved here.')
+    expect(box(wrapper, 'wifi.password').attributes('placeholder')).toBe('')
+    expect(passwordCell(wrapper).text()).toContain('House')
+    await type(wrapper, 'wifi.password', 'x')
+    await type(wrapper, 'wifi.password', '')
+    expect(bar(wrapper).exists()).toBe(false)
+  })
+
+  it('keeps nothing of a lost value that is no password and comes from a template', async () => {
+    api.getDesiredConfigNew.mockResolvedValue({
+      config: {}, sources: {}, inherited: { mqtt: { server: 'enc:lost' } },
+      inherited_sources: { 'mqtt.server': 'House' },
+      comparison: { read_at: '2026-12-01T10:00:00Z', differs: 0, lines: LINES },
+    } as never)
+    delete saved.mqtt.server
+    loseIn('House', 'mqtt.server')
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'x')
+    await type(wrapper, 'mqtt.server', '')
+
+    expect(bar(wrapper).exists()).toBe(false)
+  })
+
+  it('counts only the line of whoever gives the value', async () => {
+    // The device's own password is saved: what its template has lost says nothing of it.
+    loseIn('House', 'wifi.password')
+    const own = await mountTab()
+    await openGroup(own.wrapper, 'wifi')
+    expect(passwordCell(own.wrapper).find('[data-note="lost"]').exists()).toBe(false)
+    own.wrapper.unmount()
+
+    // The template gives it: what is lost of the device's own says nothing of it.
+    inheritsPassword()
+    lose('wifi.password')
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'wifi')
+    expect(passwordCell(wrapper).find('[data-note="lost"]').exists()).toBe(false)
+  })
+
   it('says that it could not check', async () => {
     vi.mocked(getPasswordsToEnter).mockRejectedValue(new Error('no answer'))
     const { wrapper } = await mountTab()

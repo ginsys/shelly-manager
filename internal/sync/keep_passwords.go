@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/glebarez/sqlite"
@@ -429,7 +430,7 @@ func (k *keeper) column(table, column string, r, saved row, places map[string]bo
 		}
 	}
 	if value, ok := redact.DecodeJSON([]byte(text)); ok {
-		markedPlaces("", column, value, places)
+		markedPlaces("", column, value, places, false)
 	} else if strings.Contains(text, seal.Lost) {
 		places[column] = true
 	}
@@ -459,8 +460,9 @@ func fill(r *resolver, column, text, saved string, rules seal.Rules) (string, er
 }
 
 // markedPlaces adds the places of value that hold the mark. A place inside the column is named by its
-// path, and the column itself by its name.
-func markedPlaces(at, column string, value any, places map[string]bool) {
+// path, and the column itself by its name. numbered adds to the path of a list of settings the position
+// of the entry: "actions.0.secret_urls".
+func markedPlaces(at, column string, value any, places map[string]bool, numbered bool) {
 	here := func() {
 		switch {
 		case at == "":
@@ -482,11 +484,15 @@ func markedPlaces(at, column string, value any, places map[string]bool) {
 			return
 		}
 		for name, child := range v {
-			markedPlaces(join(at, name), column, child, places)
+			markedPlaces(join(at, name), column, child, places, numbered)
 		}
 	case []any:
-		for _, child := range v {
-			markedPlaces(at, column, child, places)
+		for i, child := range v {
+			place := at
+			if _, ok := child.(map[string]any); ok && numbered {
+				place = join(at, strconv.Itoa(i))
+			}
+			markedPlaces(place, column, child, places, numbered)
 		}
 	}
 }

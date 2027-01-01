@@ -131,7 +131,8 @@
       @blur="draft = null"
     />
 
-    <p v-if="untouched" class="field-lost" data-note="lost">Not saved here. Type it again.</p>
+    <!-- A line of the Settings tab that shows a template's value: it is typed on the template page. -->
+    <p v-if="untouched" class="field-lost" data-note="lost">{{ bare && !overridden ? 'Not saved here.' : 'Not saved here. Type it again.' }}</p>
     <p v-if="!bare && !overridden && !isLost && inheritedValue !== undefined" class="field-inherited">
       Inherited: {{ schema.format === 'password' ? '••••' : inheritedText }}<span v-if="source"> from {{ source }}</span>
     </p>

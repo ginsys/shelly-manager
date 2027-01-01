@@ -48,7 +48,7 @@
             Could not check which passwords are missing here.
           </p>
           <ChannelConfigFields
-            :lost="lostFields"
+            :lost="channelLost"
             :type="store.currentChannel.type"
             :fields="edit.fields"
             :stored="edit.stored"
@@ -63,7 +63,7 @@
             </button>
           </div>
         </form>
-        <pre v-else style="background:#f3f4f6;padding:8px;border-radius:4px">{{ JSON.stringify(store.currentChannel.config, null, 2) }}</pre>
+        <pre v-else style="background:#f3f4f6;padding:8px;border-radius:4px">{{ JSON.stringify(shownConfig, null, 2) }}</pre>
       </div>
 
       <div style="margin-top:24px;display:flex;gap:8px;align-items:center">
@@ -82,15 +82,16 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useNotificationsStore } from '@/stores/notifications'
 import { testChannel } from '@/api/notification'
-import { buildEditConfig, editFromConfig, type ChannelEdit } from '@/utils/channelConfig'
+import { buildEditConfig, editFromConfig, fold, type ChannelEdit } from '@/utils/channelConfig'
 import ChannelConfigFields from '@/components/ChannelConfigFields.vue'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useLateFailure, usePageError } from '@/composables/useNotice'
 import { useLostFields } from '@/composables/useLostFields'
+import { LOST_MARK, lostAt } from '@/utils/config-form'
 
 const route = useRoute()
 const store = useNotificationsStore()
@@ -100,6 +101,14 @@ const { error: actionError, setError: setActionError, clearError: clearActionErr
 
 const { fields: lostFields, failed: lostFailed, read: readLost } =
   useLostFields('channel', () => route.params.id as string)
+// The list spells a place as the channel stores it; the form matches a key without regard to case.
+const channelLost = computed(() => lostFields.value.map(fold))
+// The config as the page prints it before Edit: no mask and no mark stands where a value is lost.
+const shownConfig = computed(() => {
+  const mark = (value: unknown) => (value === LOST_MARK ? 'Not saved here.' : value)
+  return Object.fromEntries(Object.entries(store.currentChannel?.config ?? {}).map(([key, value]) => [key,
+    Array.isArray(value) ? value.map(mark) : lostAt(channelLost.value, fold(key)) ? 'Not saved here.' : mark(value)]))
+})
 
 onMounted(() => {
   const id = route.params.id as string
@@ -142,7 +151,7 @@ async function save() {
   const channel = store.currentChannel
   if (!channel || !edit.value || saving.value) return
   saveError.value = ''
-  const built = buildEditConfig(channel.type, channel.config, edit.value.fields, edit.value.keep, lostFields.value)
+  const built = buildEditConfig(channel.type, channel.config, edit.value.fields, edit.value.keep, channelLost.value)
   if (built.error !== undefined) {
     saveError.value = built.error
     return
