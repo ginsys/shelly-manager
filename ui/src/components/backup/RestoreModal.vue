@@ -33,6 +33,10 @@
           restart the server.
         </div>
 
+        <div v-if="staged && dropped" class="restore-notice">
+          The passwords of this backup were not restored. Type them again.
+        </div>
+
         <div v-if="!restoreSupported" class="form-error" data-testid="restore-sqlite-only">
           {{ RESTORE_SQLITE_ONLY }}. The check below still works.
         </div>
@@ -77,6 +81,16 @@
           </ul>
         </div>
 
+        <div v-if="otherKey" class="other-key">
+          <p>This backup's passwords are encrypted with another key ({{ otherKey }}).</p>
+          <label for="old-key">Old key</label>
+          <input id="old-key" v-model="oldKey" type="password" autocomplete="new-password" data-testid="old-key" />
+          <p class="other-key-help">
+            The key the server had when this backup was made. Without it, the passwords, hidden action addresses,
+            texts with an @ and stored export files encrypted with it are lost, and unfinished set-up tasks fail.
+          </p>
+        </div>
+
         <div v-if="error" class="form-error">
           <strong>Error:</strong> {{ error }}
         </div>
@@ -99,15 +113,34 @@
             >
               {{ loading ? 'Checking...' : 'Check backup' }}
             </button>
+            <template v-if="otherKey">
+              <button
+                type="button"
+                class="secondary-button"
+                data-testid="restore-without-passwords"
+                :disabled="staging"
+                @click="restoreOtherKey({ without_passwords: true })"
+              >
+                {{ staging && dropped ? busy : 'Restore without the passwords' }}
+              </button>
+              <button
+                type="button"
+                class="primary-button"
+                data-testid="restore-with-old-key"
+                :disabled="staging || !oldKey"
+                @click="restoreOtherKey({ old_key: oldKey })"
+              >
+                {{ staging && !dropped ? busy : 'Restore' }}
+              </button>
+            </template>
             <button
-              v-if="canStage"
+              v-else-if="canStage"
               type="button"
               class="primary-button stage-button"
               :disabled="staging"
               @click="emit('stage-restore')"
             >
-              <template v-if="atOnce">{{ staging ? 'Putting back...' : 'Put back' }}</template>
-              <template v-else>{{ staging ? 'Staging...' : 'Stage restore' }}</template>
+              {{ staging ? busy : atOnce ? 'Put back' : 'Stage restore' }}
             </button>
           </template>
         </div>
@@ -117,8 +150,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { RESTORE_SQLITE_ONLY, type BackupItem, type RestorePreview } from '@/api/export'
+import { computed, ref, watch } from 'vue'
+import { RESTORE_SQLITE_ONLY, type BackupItem, type RestoreChoice, type RestorePreview } from '@/api/export'
 
 interface Props {
   show: boolean
@@ -165,8 +198,29 @@ const canStage = computed(() => props.restoreSupported && props.preview?.valid =
 const emit = defineEmits<{
   close: []
   'preview-restore': []
-  'stage-restore': []
+  'stage-restore': [choice?: RestoreChoice]
 }>()
+
+const busy = computed(() => (atOnce.value ? 'Putting back...' : 'Staging...'))
+
+// A backup of another key is restored with that key or without its passwords, so the one button is two.
+const otherKey = computed(() => (canStage.value && !props.staged ? props.preview?.other_key : undefined))
+
+// The old key lives in this window only, and goes when the window closes.
+const oldKey = ref('')
+const dropped = ref(false) // the last press was the one without the passwords
+watch(
+  () => [props.show, props.backup?.backup_id],
+  () => {
+    oldKey.value = ''
+    dropped.value = false
+  },
+)
+
+function restoreOtherKey(choice: RestoreChoice) {
+  dropped.value = 'without_passwords' in choice
+  emit('stage-restore', choice)
+}
 
 /**
  * Format file size for display
@@ -314,6 +368,30 @@ function formatFileSize(bytes: number): string {
 
 .conflicts {
   color: #dc2626;
+}
+
+.other-key {
+  margin-bottom: 16px;
+  font-size: 0.875rem;
+  color: #1f2937;
+}
+
+.other-key label {
+  display: block;
+  font-weight: 500;
+}
+
+.other-key input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+}
+
+.other-key-help {
+  margin: 4px 0 0;
+  color: #4b5563;
 }
 
 .replaces-note {

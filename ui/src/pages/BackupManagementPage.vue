@@ -100,6 +100,7 @@ import {
   getRestoreStatus,
   cancelRestore,
   type BackupItem,
+    type RestoreChoice,
     type RestorePreview,
     type RestoreStatus as RestoreStatusData
   } from '@/api/export'
@@ -334,16 +335,16 @@ async function refreshAfterUpload() {
  * reason and stages nothing. After a 202 the status is read again, even if the dialog was closed
  * meanwhile: the server's state changed, not only the dialog's.
  */
-async function handleStageRestore() {
+async function handleStageRestore(choice?: RestoreChoice) {
   if (!restoreBackup.value) return
-  if (restorePreview.value?.content) return handlePutBack(restoreBackup.value.backup_id)
+  if (restorePreview.value?.content) return handlePutBack(restoreBackup.value.backup_id, choice)
 
   const mine = ++restoreCheckId
   restoreStaging.value = true
   restoreError.value = ''
 
   try {
-    const need = await stageRestore(restoreBackup.value.backup_id)
+    const need = await stageRestore(restoreBackup.value.backup_id, choice)
     if (mine === restoreCheckId) {
       restoreNeed.value = need
       restoreStaged.value = true
@@ -368,13 +369,13 @@ async function handleStageRestore() {
   }
 }
 
-async function handlePutBack(backupId: string) {
+async function handlePutBack(backupId: string, choice?: RestoreChoice) {
   const mine = ++restoreCheckId
   restoreStaging.value = true
   restoreError.value = ''
 
   try {
-    const { keptAs, needPassword } = await putBack(backupId)
+    const { keptAs, needPassword } = await putBack(backupId, choice)
     if (mine === restoreCheckId) {
       restoreKeptAs.value = keptAs
       restoreNeed.value = needPassword
