@@ -118,7 +118,8 @@ desired configuration.
   With SQLite it works on a file. It takes no path: the file is the one the export history records for that id, and it must
   be a regular file named like a backup inside the export directory. The answer says whether
   the file is present and can be opened, with its size and record count. It checks nothing
-  of the contents of a file with passwords, and restores nothing. A file without passwords it opens as
+  of the contents of a file with passwords, except on a database with the key table, where it runs the
+  checks of a restore and reads the key row of the file. It restores nothing. A file without passwords it opens as
   a restore does: it answers `need_password`, or `valid: false` with the reason. An empty file, or one the server cannot open,
   answers `200` with `valid: false` and a general message in `errors` (never a path). An
   unknown id, or an id of another plugin, answers `404`; a failed export, or a file that is

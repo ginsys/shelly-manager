@@ -34,10 +34,11 @@ restore it:
 
 A notification channel of the same name gets the saved value of each such part that the backup's
 channel has, also where that value was another when the backup was made: a webhook's address,
-secret and headers; a Slack channel's webhook address, but not where its user name differs; an
-email channel's recipients, only where there are as many as in the backup. A list of texts, such as
-recipients, of which only some entries could be filled stays without all of them. What is not kept
-is named.
+secret and headers; a Slack channel's webhook address, but not where its user name differs (a user
+name with an `@` is not in the file, so a change of it is not seen); an email channel's recipients,
+only where the channel's other settings and the number of recipients are as in the backup, or where
+the backup has one recipient and one is saved. A list of texts, such as recipients, of which only
+some entries could be filled stays without all of them. What is not kept is named.
 
 These checks are made for a file that Shelly Manager wrote and nobody changed. A changed file can
 name other servers, so restore only a file you trust.
@@ -58,8 +59,8 @@ server's key. For a backup whose passwords are encrypted with another key, the B
 after the check, with a field **Old key** (the key the server had when the backup was made) and the
 buttons **Restore** and **Restore without the passwords**. Without the old key, what was encrypted
 with it is lost: passwords, hidden action addresses, texts with an `@` and stored export files.
-On SQLite, where the restore is applied at the next start, unfinished set-up tasks also fail; a
-restore that the server puts back at once keeps its own set-up tasks. In the API the same is
+On SQLite, where the restore is applied at the next start, unfinished set-up tasks also fail; where
+the server puts the backup back at once, no set-up task fails for a lost key. In the API the same is
 `old_key` or `without_passwords` in the request: see [the API page](../api/API_EXPORT_IMPORT.md).
 
 ### Uploading a backup file
@@ -112,7 +113,10 @@ a path with a linked directory followed by `..`, where the cleaned path names an
 If the restored file cannot be opened or migrated, the start puts the `.pre-restore` copy
 back (it is moved, so it is used up) and runs on it. Any failed apply keeps the old database and records the reason:
 `GET /api/v1/import/restore` shows the staged restore and the result of the last start.
-`DELETE /api/v1/import/restore` cancels a staged restore.
+`DELETE /api/v1/import/restore` cancels a staged restore. One failed start is not undone: where
+neither the server's key nor the old one opens the restored database or the previous one, the start
+ends with the reason, the restored file stays, and the previous one is at
+`<database file>.pre-restore`.
 
 To put a database copy back by hand, to undo a restore with `.pre-restore` or to use another copy
 that has its own `-wal` or `-journal`:
@@ -130,10 +134,13 @@ that has its own `-wal` or `-journal`:
 Space: staging needs room for the unpacked backup, and the apply needs room for one copy
 of the live database and its `-wal` and `-journal`, all beside the database file. The check refuses a
 backup that does not fit, with the numbers. The `.pre-restore` copy stays until the next
-restore replaces it, or a rollback uses it. Staging is for SQLite only: with PostgreSQL or MySQL
-`POST /api/v1/import/restore` puts the backup back at once.
+restore replaces it, or a rollback uses it. Where the passwords have to be encrypted for the restore
+(a readable backup, or one of [another key](#a-backup-of-another-key), on a database with encrypted
+passwords), the check also asks for three times the size of the unpacked backup free beside the
+database, and twice that size in the temporary directory. Staging is for SQLite only: with PostgreSQL or MySQL `POST /api/v1/import/restore` puts the backup back at once.
 
-Not detected at restore: a backup made by a newer version. The next start decides. Where
+A backup made by a newer version is refused at restore only where its passwords have to be encrypted,
+because it is opened and upgraded for that. Otherwise the next start decides. Where
 the database in the backup records that it needs a newer server, the server does not start
 and says so; after a staged restore it tries to put the previous database back and to start
 on that. Otherwise the start goes on, runs the upgrade steps the backup has no record of, and leaves
@@ -163,9 +170,10 @@ file is. Use it when the server does not start.
 3. Start the server.
 
 It loads the configuration file and uses only the database, log and encryption key settings, so
-for example a missing admin key file does not stop it. A missing file of an encryption key does. It runs
-the checks of the staged restore, keeps the present file as `.pre-restore`, and does not open or
-upgrade the restored database, so it also replaces a damaged file or one from a newer version.
+for example a missing admin key file does not stop it. An encryption key file that it has to read and
+cannot does. It runs the checks of the staged restore, keeps the present file as `.pre-restore`,
+and does not open or upgrade the restored database (except as said below), so it also replaces a
+damaged file or one from a newer version.
 For a backup without passwords it takes them from the present file, and names what needs one. Where
 that file cannot be read, such a backup is refused, because its passwords would be lost: move the
 file away to restore without them.
@@ -175,7 +183,8 @@ Where the database holds encrypted passwords, the restored ones are encrypted wi
 backup of another key, set that key as `security.encryption_key_old`, or run the command with
 `--without-passwords`: what was encrypted is then lost. Give one of the two: with an old key set,
 the command refuses that option. A present database that cannot be read counts as none, and the
-command says so.
+command says so. Where the passwords have to be encrypted, the command opens and upgrades a copy of
+the backup first, and refuses one from a newer version.
 
 It exits non-zero and leaves the database as it was when a server or command has the database
 open, when the backup fails a check, and for PostgreSQL and MySQL. It also refuses a backup with
