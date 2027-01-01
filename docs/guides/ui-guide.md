@@ -139,8 +139,9 @@ without a summary.
 A password can be lost: the encryption key it was stored with is gone, or a backup was restored without its
 passwords. While one is missing, a notice **Passwords to enter again** stands above the device list. Each line
 names the device, template or notification channel and what is missing, and opens the page where you type it: the
-device page for the device's own login, the **Settings** tab for the device's settings, the template, or the
-channel. A line goes once you save a new value there. The first five lines show; **Show all** opens the rest.
+device page with its login form open, the **Settings** tab for the device's settings, the template, or the
+channel. On a template or a channel, press **Edit** first. A line goes once you save a new value there. The first
+five lines show; **Show all** opens the rest.
 Lost values that are no password, such as a hidden address, are listed too.
 
 #### What a scheduled check found

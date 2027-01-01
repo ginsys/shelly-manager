@@ -317,7 +317,9 @@ const login = computed(() => {
   if (!username) return 'No login stored'
   return password ? `${username} · password stored` : `${username} · no password`
 })
-const loginOpen = ref(false)
+// `?login` opens the card: the list of passwords to enter again links to it.
+const loginOpen = ref('login' in route.query)
+watch(() => route.params.id, () => { loginOpen.value = 'login' in route.query })
 
 function formatDate(iso?: string) {
   if (!iso) return '-'
