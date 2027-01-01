@@ -138,9 +138,8 @@ desired configuration.
   `GET /api/v1/import/restore` answers `{pending, last_result}`: the staged backup, and what
   the last start did with one (`applied`, or `failed` with the reason). `DELETE
   /api/v1/import/restore` cancels a staged restore (`204`, or `404` when none is staged).
-- Passwords and keys. This counts only on a database with the key table, which no version makes
-  yet; on any other, a backup is restored as it is. Restored passwords are under the key of this
-  server:
+- Passwords and keys. This counts only on a database with the key table; on any other, a backup is
+  restored as it is. Restored passwords are under the key of this server:
   - a readable backup is encrypted, and one of this server's key is taken as it is;
   - the upload and the preview answer `other_key`, the id of the backup's key, where it is another;
   - such a backup needs `"old_key"` in the restore request, the other server's key as it was set
