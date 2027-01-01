@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/redact"
@@ -35,6 +37,9 @@ var merged = map[string][]string{
 	"devices":          {"overrides", "desired_config"},
 	"device_configs":   {"config"},
 }
+
+// keptTables are the saved tables that a password is read from.
+var keptTables = []string{"devices", "device_configs", "config_templates", "notification_channels"}
 
 // row is one row as the database holds it: no hook and no serializer is between.
 type row = map[string]any
@@ -70,31 +75,53 @@ func rowsOf(db *gorm.DB, table string) ([]row, error) {
 	return rows, nil
 }
 
-// savedRows reads a table of what is saved here, with its encrypted values opened: they are matched
-// with, and written into, a file that holds none. A value that the key does not open is lost.
-func (k *keeper) savedRows(table string) ([]row, error) {
-	rows, err := rowsOf(k.live, table)
-	if err != nil || k.opens == nil {
-		return rows, err
+// savedRows reads what is saved here, at one moment: what is compared and what is filled in belong
+// together. Encrypted values are opened, because they are matched with, and written into, a file that
+// holds none. A value that the key does not open is lost.
+func savedRows(live *gorm.DB, key *seal.Key) (map[string][]row, error) {
+	var options []*sql.TxOptions
+	if live.Name() != "sqlite" {
+		options = append(options, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	}
+	saved := map[string][]row{}
+	err := provider.RepeatTransaction(live, func(tx *gorm.DB) error {
+		opens, err := database.SavedKey(tx.Statement.Context, tx, key)
+		if err != nil {
+			return err
+		}
+		for _, table := range keptTables {
+			rows, err := rowsOf(tx, table)
+			if err != nil {
+				return err
+			}
+			if opens != nil {
+				openRows(opens, table, rows)
+			}
+			saved[table] = rows
+		}
+		return nil
+	}, options...)
+	return saved, err
+}
+
+func openRows(opens *seal.Key, table string, rows []row) {
 	for _, r := range rows {
 		for column := range r {
 			if text := cell(r, column); text != "" {
-				read := k.opens.LoseText(k.opens.OpenText([]byte(text)), seal.RulesFor(table, column))
+				read := opens.LoseText(opens.OpenText([]byte(text)), seal.RulesFor(table, column))
 				if opened := string(read); opened != text {
 					r[column] = opened
 				}
 			}
 		}
 	}
-	return rows, nil
 }
 
-// keeper fills the rows of one unpacked file from what is saved in live.
+// keeper fills the rows of one unpacked file from what is saved here.
 type keeper struct {
-	live, file *gorm.DB
-	opens      *seal.Key // nil where nothing saved is encrypted
-	need       []string
+	file  *gorm.DB
+	saved map[string][]row
+	need  []string
 	// moved: something that decides a server of the layered configuration is not as saved.
 	moved bool
 }
@@ -114,22 +141,19 @@ func KeepPasswords(ctx context.Context, live, file *gorm.DB, key *seal.Key) ([]s
 	if mark != restore.NoPasswordsMark {
 		return nil, nil
 	}
-	if live != nil {
-		live = live.WithContext(ctx)
-	}
 	// A trigger of the file would see each password that is written into it.
 	if err := database.RefuseForeignObjects(file); errors.Is(err, database.ErrForeignObject) {
 		return nil, &restore.CheckError{Reason: "The file holds something a backup never holds."}
 	} else if err != nil {
 		return nil, err
 	}
-	k := &keeper{live: live}
+	k := &keeper{}
 	if live != nil {
-		opens, err := database.SavedKey(ctx, live, key)
+		saved, err := savedRows(live.WithContext(ctx), key)
 		if err != nil {
 			return nil, ErrSavedUnreadable
 		}
-		k.opens = opens
+		k.saved = saved
 	}
 	err := file.Transaction(func(tx *gorm.DB) (err error) {
 		k.file = tx
@@ -178,7 +202,7 @@ func KeepPasswordsFromFile(ctx context.Context, live, unpacked string, key *seal
 			return nil, ErrSavedUnreadable
 		}
 		defer done()
-		for _, table := range []string{"devices", "device_configs", "config_templates", "notification_channels"} {
+		for _, table := range keptTables {
 			if _, err := rowsOf(db, table); err != nil {
 				return nil, ErrSavedUnreadable
 			}
@@ -200,10 +224,9 @@ func KeepPasswordsFromFile(ctx context.Context, live, unpacked string, key *seal
 func (k *keeper) elsewhere() (bool, error) {
 	var saved, held [3][]row
 	for n, table := range []string{"config_templates", "devices", "device_configs"} {
-		var err, other error
-		saved[n], err = k.savedRows(table)
-		held[n], other = rowsOf(k.file, table)
-		if err = errors.Join(err, other); err != nil {
+		var err error
+		saved[n] = k.saved[table]
+		if held[n], err = rowsOf(k.file, table); err != nil {
 			return false, err
 		}
 	}
@@ -298,14 +321,7 @@ func byDevice(rows []row, id any) row {
 
 // devices fills the passwords of each device and of its stored configuration.
 func (k *keeper) devices() error {
-	saved, err := k.savedRows("devices")
-	if err != nil {
-		return err
-	}
-	stored, err := k.savedRows("device_configs")
-	if err != nil {
-		return err
-	}
+	saved, stored := k.saved["devices"], k.saved["device_configs"]
 	devices, err := rowsOf(k.file, "devices")
 	if err != nil {
 		return err
@@ -365,10 +381,7 @@ func sameDevice(saved []row, device row) row {
 
 // named fills the rows of a table that are known by their name.
 func (k *keeper) named(kind, table string, columns ...string) error {
-	saved, err := k.savedRows(table)
-	if err != nil {
-		return err
-	}
+	saved := k.saved[table]
 	rows, err := rowsOf(k.file, table)
 	if err != nil {
 		return err
