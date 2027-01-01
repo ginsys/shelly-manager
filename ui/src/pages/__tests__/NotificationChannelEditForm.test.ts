@@ -302,6 +302,38 @@ describe('a channel with lost values', () => {
     })
   })
 
+  it('drops lost headers and a lost secret on request, and no required value', async () => {
+    lose('headers', 'secret', 'url')
+    const { wrapper, store } = await mountEdit(webhook)
+    await openEdit(wrapper)
+    expect(field(wrapper, 'channel-drop-url').exists()).toBe(false)
+    for (const [slot, words] of [['headers', 'Remove these headers'], ['secret', 'Remove this secret']]) {
+      expect(field(wrapper, `channel-drop-${slot}`).text()).toBe(words)
+      await field(wrapper, `channel-drop-${slot}`).trigger('click')
+      expect(field(wrapper, `channel-drop-${slot}`).exists()).toBe(false)
+      expect(field(wrapper, `channel-lost-${slot}`).text()).toBe('Removed when you save.')
+    }
+    await save(wrapper)
+
+    expect(sentConfig(store).config).toEqual({ url: MASK, method: 'PUT', template: '{"text":"x"}', timeout: 10, retries: 5 })
+  })
+
+  it('sends what is typed after a lost value was removed, and then says nothing of removing', async () => {
+    lose('headers', 'secret')
+    const { wrapper, store } = await mountEdit(webhook)
+    await openEdit(wrapper)
+    await field(wrapper, 'channel-drop-headers').trigger('click')
+    await field(wrapper, 'channel-drop-secret').trigger('click')
+    await field(wrapper, 'channel-header-name').setValue('X-Made-Up')
+    await field(wrapper, 'channel-header-value').setValue('made-up')
+    await field(wrapper, 'channel-webhook-secret').setValue('new-signing-secret')
+    expect(field(wrapper, 'channel-lost-headers').exists()).toBe(false)
+    expect(field(wrapper, 'channel-lost-secret').exists()).toBe(false)
+    await save(wrapper)
+
+    expect(sentConfig(store).config).toMatchObject({ headers: { 'X-Made-Up': 'made-up' }, secret: 'new-signing-secret' })
+  })
+
   it('does the same for the address of a Slack channel', async () => {
     lose('webhook_url')
     const { wrapper, store } = await mountEdit(slack)

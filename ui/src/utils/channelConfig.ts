@@ -153,8 +153,8 @@ export function editFromConfig(type: ChannelType, config: Record<string, unknown
 // The config to send for an edit: every key of the read that the form does not own, the form's own keys as
 // typed, and for each kept slot the placeholder exactly as the server sent it, which the server takes back
 // as the stored value. A replaced slot goes as typed, and an empty one goes as no key (or, for a required
-// URL, as empty, and the server says why). A lost slot has no "Keep" choice: with nothing typed the
-// placeholder goes back, which keeps the mark.
+// URL, as empty, and the server says why). A lost slot shows no "Keep" choice: with nothing typed the
+// placeholder goes back, which keeps the mark, unless the person removed that optional value.
 export function buildEditConfig(
   type: ChannelType,
   read: Record<string, unknown>,
@@ -180,7 +180,7 @@ export function buildEditConfig(
   Object.assign(config, built.config)
   for (const slot of MASKED_SLOTS[type]) {
     const key = keyOf(read, slot)
-    if (key !== undefined && (kept(slot) || (lostAt(lost, slot) && !config[slot]))) config[slot] = read[key]
+    if (key !== undefined && (kept(slot) || (lostAt(lost, slot) && keep[slot] && !config[slot]))) config[slot] = read[key]
   }
   // An untouched box leaves the recipients as read, a lost address among them.
   const recipients = keyOf(read, 'recipients')
