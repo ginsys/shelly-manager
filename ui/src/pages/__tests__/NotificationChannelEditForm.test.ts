@@ -409,6 +409,50 @@ describe('a channel with lost values', () => {
     expect(sentConfig(store).config).toEqual({ recipients: ['night@example.com'] })
   })
 
+  // The subject, and a Slack channel and user name, are not masked: a lost one reads as the mark.
+  const lostTexts = [
+    { channel: email, slots: ['subject'], box: { subject: 'channel-subject' } },
+    { channel: slack, slots: ['channel', 'username'], box: { channel: 'channel-slack-channel', username: 'channel-slack-username' } },
+  ]
+  for (const { channel, slots, box } of lostTexts) {
+    const config = { ...channel.config, ...Object.fromEntries(slots.map((slot) => [slot, 'enc:lost'])) }
+    const boxOf = (wrapper: any, slot: string) => field(wrapper, (box as Record<string, string>)[slot])
+
+    it(`keeps a lost ${slots.join(' and ')} while nothing is typed, and shows an empty box`, async () => {
+      lose(...slots)
+      const { wrapper, store } = await mountEdit({ ...channel, config })
+      await openEdit(wrapper)
+
+      for (const slot of slots) {
+        expect((boxOf(wrapper, slot).element as HTMLInputElement).value).toBe('')
+        expect(field(wrapper, `channel-lost-${slot}`).text()).toBe('Not saved here. Type it again.')
+      }
+      await save(wrapper)
+
+      expect(sentConfig(store).config).toEqual(config)
+    })
+
+    it(`sends a typed ${slots.join(' and ')}, and removes an emptied one`, async () => {
+      for (const typed of ['made-up', '  ']) {
+        lose(...slots)
+        const { wrapper, store } = await mountEdit({ ...channel, config })
+        await openEdit(wrapper)
+        for (const slot of slots) {
+          await boxOf(wrapper, slot).setValue('x')
+          await boxOf(wrapper, slot).setValue(typed)
+          expect(field(wrapper, `channel-lost-${slot}`).text())
+            .toBe(typed.trim() ? 'Not saved here. Type it again.' : 'Removed when you save.')
+        }
+        // A channel read again while the form is open does not bring the lost value back.
+        store.currentChannel = { ...store.currentChannel!, config: { ...config } }
+        await flushPromises()
+        await save(wrapper)
+
+        for (const slot of slots) expect(sentConfig(store).config[slot]).toBe(typed.trim() || undefined)
+      }
+    })
+  }
+
   it('says that it could not check, and offers the form as before', async () => {
     vi.mocked(getPasswordsToEnter).mockRejectedValue(new Error('no answer'))
     const { wrapper } = await mountEdit(webhook)

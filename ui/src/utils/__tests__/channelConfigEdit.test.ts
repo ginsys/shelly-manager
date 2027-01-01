@@ -50,6 +50,15 @@ describe('editFromConfig', () => {
     expect(keep).toEqual({ webhook_url: true })
   })
 
+  // A lost optional text is not masked. Untouched, it goes back also where the list of lost values was not read.
+  it('shows an empty box for a lost optional text, and keeps its mark', () => {
+    const read = { webhook_url: MASK, channel: 'enc:lost', username: 'enc:lost' }
+    const { fields, keep } = editFromConfig('slack', read)
+    expect([fields.slackChannel, fields.slackUsername]).toEqual(['', ''])
+    expect(buildEditConfig('slack', read, fields, keep).config).toEqual(read)
+    expect(editFromConfig('email', { subject: 'enc:lost' }).fields.subject).toBe('')
+  })
+
   it('marks a slot with no stored value as not stored, so there is nothing to keep', () => {
     // The server masks only a slot that holds a value, so a webhook with no headers and no secret has neither key.
     const { stored, keep } = editFromConfig('webhook', { url: MASK, method: 'POST' })

@@ -536,11 +536,40 @@ describe('TemplateDetailPage with lost values', () => {
         },
       },
       mqtt: { type: 'object', title: 'MQTT', properties: { user: { type: 'string', 'x-applicable': true } } },
+      relay: {
+        type: 'object', title: 'Relay',
+        properties: {
+          relays: {
+            type: 'array',
+            items: { type: 'object', properties: { id: { type: 'integer' }, name: { type: 'string', 'x-applicable': true } } },
+          },
+        },
+      },
+      actions: {
+        type: 'array', title: 'Actions',
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', 'x-applicable': true },
+            secret_urls: { type: 'array', items: { type: 'string' }, 'x-applicable': true },
+          },
+        },
+      },
     },
   }
   const saved = {
-    ...stored, config: { wifi: { ssid: 'House' }, mqtt: { user: 'enc:lost' } },
+    ...stored, config: { wifi: { ssid: 'House' } },
     stored_secrets: ['wifi.password'], has_wifi_password: true,
+  }
+  // As the server reads a template whose values are gone: a lost password is in neither config nor
+  // stored_secrets, a lost text holds the mark, and an action comes without its lost addresses.
+  const gone = {
+    ...stored,
+    config: {
+      wifi: { ssid: 'House' }, mqtt: { user: 'enc:lost' },
+      relay: { relays: [{ id: 0, name: 'enc:lost' }] }, actions: [{ name: 'btn_on_url', index: 0 }],
+    },
+    stored_secrets: [],
   }
   const lose = (...fields: string[]) => vi.mocked(getPasswordsToEnter)
     .mockResolvedValue([{ kind: 'template', id: 1, name: 'plugs', missing: [], fields }])
@@ -550,13 +579,13 @@ describe('TemplateDetailPage with lost values', () => {
     vi.mocked(getConfigSchema).mockReset()
     vi.mocked(getConfigSchema).mockResolvedValue(withSecrets)
     vi.mocked(getTemplate).mockReset()
-    vi.mocked(getTemplate).mockResolvedValue(saved as any)
+    vi.mocked(getTemplate).mockResolvedValue(gone as any)
     vi.mocked(updateTemplate).mockReset()
-    vi.mocked(updateTemplate).mockResolvedValue({ template: saved, affected_devices: 0 } as any)
+    vi.mocked(updateTemplate).mockResolvedValue({ template: gone, affected_devices: 0 } as any)
     vi.mocked(getTemplateFit).mockReset()
     vi.mocked(getTemplateFit).mockResolvedValue([])
     vi.mocked(getPasswordsToEnter).mockReset()
-    lose('mqtt.user', 'wifi.ap.pass', 'wifi.password')
+    lose('actions.0.secret_urls', 'mqtt.user', 'relay.relays.0.name', 'wifi.ap.pass', 'wifi.password')
   })
 
   async function editing() {
@@ -564,7 +593,7 @@ describe('TemplateDetailPage with lost values', () => {
     await flushPromises()
     await toolbarButton(wrapper, 'Edit').trigger('click')
     await flushPromises()
-    for (const section of ['wifi', 'mqtt']) {
+    for (const section of ['wifi', 'mqtt', 'relay', 'actions']) {
       if (!wrapper.find(`[data-section="${section}"] .section-content`).exists()) {
         await wrapper.find(`[data-section="${section}"] .section-header`).trigger('click')
       }
@@ -610,7 +639,78 @@ describe('TemplateDetailPage with lost values', () => {
     wrapper.unmount()
   })
 
+  const note = (wrapper: ReturnType<typeof mountPage>, path: string, kind = 'lost') =>
+    at(wrapper, path).find(`[data-note="${kind}"]`)
+  const removal = (wrapper: ReturnType<typeof mountPage>) => at(wrapper, 'wifi.password').find('[data-action="clear-secret"]')
+  const sent = () => vi.mocked(updateTemplate).mock.calls[0][1].config as any
+
+  it('removes a lost password on request', async () => {
+    const wrapper = await editing()
+    await removal(wrapper).trigger('click')
+
+    expect(note(wrapper, 'wifi.password').exists()).toBe(false)
+    expect(note(wrapper, 'wifi.password', 'clears-secret').text()).toBe('The stored password is removed when you save.')
+    await save(wrapper)
+
+    expect(sent()).toEqual({ ...gone.config, wifi: { ssid: 'House', password: '' } })
+    wrapper.unmount()
+  })
+
+  it('shows a lost password as lost again after Reset', async () => {
+    const wrapper = await editing()
+    await removal(wrapper).trigger('click')
+    await at(wrapper, 'wifi.password').find('[data-action="reset"]').trigger('click')
+
+    expect(note(wrapper, 'wifi.password').text()).toBe('Not saved here. Type it again.')
+    expect(box(wrapper, 'wifi.password').element.value).toBe('')
+    expect(removal(wrapper).text()).toBe('Remove this password')
+    await save(wrapper)
+
+    expect(vi.mocked(updateTemplate).mock.calls[0][1]).not.toHaveProperty('config')
+    wrapper.unmount()
+  })
+
+  it('shows a lost name in a list as not saved, and keeps it while nothing is typed', async () => {
+    const wrapper = await editing()
+    const name = 'relay.relays.0.name'
+
+    expect(note(wrapper, name).text()).toBe('Not saved here. Type it again.')
+    expect(box(wrapper, name).element.value).toBe('')
+    expect(at(wrapper, 'relay.relays.0').find('legend').text()).toBe('Item 0')
+    await box(wrapper, name).setValue('x')
+    await box(wrapper, name).setValue('')
+    await box(wrapper, 'wifi.ssid').setValue('Shed')
+    await save(wrapper)
+
+    expect(sent().relay.relays[0].name).toBe('enc:lost')
+    wrapper.unmount()
+  })
+
+  it('puts the note under a JSON box that holds something lost, and keeps its text', async () => {
+    const wrapper = await editing()
+
+    expect(note(wrapper, 'actions').text()).toBe('Not saved here. Type it again.')
+    expect(at(wrapper, 'actions').find('textarea').element.value).toContain('btn_on_url')
+    wrapper.unmount()
+  })
+
+  it('prints no mark before Edit, in neither view', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('.config-view').text()).toContain('Not saved here.')
+    expect(wrapper.find('.config-view').text()).toContain('Item 0')
+    expect(wrapper.text()).not.toContain('enc:lost')
+    await wrapper.findAll('button').find((b) => b.text() === 'Raw JSON')!.trigger('click')
+
+    const raw = wrapper.find('textarea.code').element as HTMLTextAreaElement
+    expect(raw.value).toContain('"Not saved here."')
+    expect(raw.value).not.toContain('enc:lost')
+    wrapper.unmount()
+  })
+
   it('says that it could not check', async () => {
+    vi.mocked(getTemplate).mockResolvedValue(saved as any)
     vi.mocked(getPasswordsToEnter).mockRejectedValue(new Error('no answer'))
     const wrapper = mountPage()
     await flushPromises()
@@ -621,6 +721,7 @@ describe('TemplateDetailPage with lost values', () => {
   })
 
   it('shows nothing new where nothing of this template is lost', async () => {
+    vi.mocked(getTemplate).mockResolvedValue(saved as any)
     vi.mocked(getPasswordsToEnter).mockResolvedValue([])
     const wrapper = await editing()
 

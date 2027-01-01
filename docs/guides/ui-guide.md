@@ -141,13 +141,16 @@ passwords. While one is missing, a notice **Passwords to enter again** stands ab
 names the device, template or notification channel and what is missing, and opens the page where you type it: the
 device page with its login form open, the **Settings** tab for the device's settings, the template, or the
 channel. On a template or a channel, press **Edit** first. A line goes once you have saved a new value for
-everything it names. The first five lines show; **Show all** opens the rest.
+everything it names, or removed it. The first five lines show; **Show all** opens the rest.
 
 On the **Settings** tab, the template and the channel, a lost value is an empty box that reads **Not saved here. Type
-it again.** A webhook channel also offers **Remove these headers** and **Remove this secret**, for one you no longer
-want, while you have typed nothing in its place. In an e-mail channel the box shows the addresses that are still
-saved: leave it as it is to keep the list, or type the whole list again. Before **Edit**, the channel page prints
-**Not saved here.** in place of a lost value.
+it again.** A box that holds JSON text keeps its text and reads the same below it: type the lost value into the text.
+For a password you no longer want, a template offers **Remove this password**. A webhook channel offers **Remove these
+headers** and **Remove this secret**, while you have typed nothing in their place. The subject of an e-mail channel,
+and the channel and user name of a Slack channel, may stay empty: type in such a box and leave it empty, and it reads
+**Removed when you save.** In an e-mail channel the recipients box shows the addresses that are still saved: leave it
+as it is to keep the list, or type the whole list again. Before **Edit**, the template and the channel page print
+**Not saved here.** where they would show a lost value.
 
 Where the value of a template is lost, a setting that the template gives the device reads **Not saved here.** beside
 the name of the template. Type it on the template page, or type it on the **Settings** tab to give the device its own.

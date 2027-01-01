@@ -88,6 +88,12 @@ describe('ConfigView nested values', () => {
     expect(wrapper.findAll('.source-badge').map(b => b.text())).toEqual(['device overrides'])
   })
 
+  it('prints a lost entry of a list of plain values as not saved', () => {
+    const text = mountView({ config: { custom: ['kept', 'enc:lost'] } }).text()
+    expect(text).toContain('kept, Not saved here.')
+    expect(text).not.toContain('enc:lost')
+  })
+
   it('still says so for an empty configuration', () => {
     expect(mountView({ config: {} }).text()).toContain('No configuration data')
   })

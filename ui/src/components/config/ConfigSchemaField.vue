@@ -39,6 +39,7 @@
       :layer="layer"
       :errors="errors"
       :refusal="refusal"
+      :lost="lost"
       @set="(p, v) => emit('set', p, v)"
       @reset="p => emit('reset', p)"
       @remove="(p, button, secret) => emit('remove', p, button, secret)"
@@ -105,7 +106,7 @@
     />
 
     <textarea
-      v-else-if="schema.type === 'array' || schema.type === 'object'"
+      v-else-if="isJsonBox"
       :id="inputId"
       v-bind="aria"
       class="form-textarea"
@@ -132,7 +133,8 @@
     />
 
     <!-- A line of the Settings tab that shows a template's value: it is typed on the template page. -->
-    <p v-if="untouched" class="field-lost" data-note="lost">{{ bare && !overridden ? 'Not saved here.' : 'Not saved here. Type it again.' }}</p>
+    <!-- A JSON box keeps its text, so what in it is lost is said under it. -->
+    <p v-if="untouched || (isJsonBox && isLost)" class="field-lost" data-note="lost">{{ bare && !overridden ? 'Not saved here.' : 'Not saved here. Type it again.' }}</p>
     <p v-if="!bare && !overridden && !isLost && inheritedValue !== undefined" class="field-inherited">
       Inherited: {{ schema.format === 'password' ? '••••' : inheritedText }}<span v-if="source"> from {{ source }}</span>
     </p>
@@ -272,11 +274,12 @@ const itemIds = computed(() => {
 function itemLegend(id: number): string {
   const itemPath = [...props.path, itemKey(id)]
   const name = getAt(props.overrides, [...itemPath, 'name']) ?? getAt(props.inherited, [...itemPath, 'name'])
-  return typeof name === 'string' && name !== '' ? `Item ${id}: ${name}` : `Item ${id}`
+  return typeof name === 'string' && name !== '' && name !== LOST_MARK ? `Item ${id}: ${name}` : `Item ${id}`
 }
 
 // A list of text values is one value per line, never JSON.
 const isLineList = computed(() => props.schema.type === 'array' && props.schema.items?.type === 'string')
+const isJsonBox = computed(() => !isLineList.value && (props.schema.type === 'array' || props.schema.type === 'object'))
 
 const overridden = computed(() => hasAt(props.overrides, props.path))
 const override = computed(() => getAt(props.overrides, props.path))
@@ -336,12 +339,12 @@ const placeholder = computed(() => {
   return props.schema.default !== undefined ? shown(props.schema.default, '\n') : ''
 })
 
-// A template form shows a saved password as the mask. A save that leaves it out keeps it, so the
-// form offers an explicit way to remove it: an empty string clears it on the server.
-const isSavedSecret = computed(() =>
-  !!props.layer && props.schema.format === 'password' && inheritedValue.value === SAVED_SECRET_MASK)
-const keepsSecret = computed(() => isSavedSecret.value && !overridden.value)
-const clearsSecret = computed(() => isSavedSecret.value && overridden.value && override.value === '')
+// A template form shows a saved password as the mask, and a lost one as nothing. A save that leaves it
+// out keeps it, so the form offers an explicit way to remove it: an empty string clears it on the server.
+const holdsSecret = computed(() =>
+  !!props.layer && props.schema.format === 'password' && (inheritedValue.value === SAVED_SECRET_MASK || isLost.value))
+const keepsSecret = computed(() => holdsSecret.value && !overridden.value)
+const clearsSecret = computed(() => holdsSecret.value && overridden.value && override.value === '')
 
 const canUseDefault = computed(() =>
   props.schema.default !== undefined &&
