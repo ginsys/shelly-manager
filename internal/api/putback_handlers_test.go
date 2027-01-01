@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -20,6 +21,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/api/middleware"
+	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/gate"
@@ -180,7 +182,30 @@ func TestPutBackProviders(t *testing.T) {
 		t.Run(name+" without passwords", func(t *testing.T) {
 			checkPutBackWithoutPasswords(t, serverExportConfig(t, name), false)
 		})
+		t.Run(name+" without passwords, nothing changed", func(t *testing.T) {
+			checkPutBackKeepsAll(t, serverExportConfig(t, name))
+		})
 	}
+}
+
+// The file is SQLite and the saved rows are a database server's: where nothing changed, they read the
+// same, and every password is kept, also one of a template that names no server.
+func checkPutBackKeepsAll(t *testing.T, cfg provider.DatabaseConfig) {
+	rig := newPutBackRig(t, cfg, false)
+	addWithPassword(t, rig.manager)
+	rig.elsewhere(t)
+	only := &configuration.ConfigTemplate{Name: "only", Scope: "device_type", DeviceType: "SHSW-1", Generation: 2,
+		IsDefault: true, Variables: json.RawMessage(`[{"name":"room","default_value":"cellar"}]`),
+		Config: json.RawMessage(`{"mqtt":{"pass":"made-up-only-1219"}}`)}
+	require.NoError(t, rig.manager.GetDB().Create(only).Error)
+	require.NoError(t, rig.manager.GetDB().Model(&database.Device{}).Where("name = ?", "cellar").
+		UpdateColumn("template_ids", fmt.Sprintf("[%d]", only.ID)).Error)
+	id := rig.backUpWithout(t, "Bare")
+
+	rr := rig.putBack(t, id)
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Empty(t, answerData(t, rr.Body.Bytes())["need_password"])
 }
 
 func TestPutBack_Refusals(t *testing.T) {

@@ -285,6 +285,24 @@ func TestKeepPasswords_APasswordWithoutItsServerFollowsNoOtherServer(t *testing.
 			live.templates[0], live.templates[1] = live.templates[1], live.templates[0]
 			then.devices[0].TemplateIDs, live.devices[0].TemplateIDs = "[1]", "[1]"
 		},
+		"two templates that hold only a password have each other's number here": func(live, then *madeUp) {
+			only := configuration.ConfigTemplate{Name: "otheronly", Scope: "global",
+				Config: json.RawMessage(`{"mqtt":{"pass":"second-word"}}`)}
+			live.templates, then.templates = append(live.templates, only), append(then.templates, only)
+			live.templates[2], live.templates[3] = live.templates[3], live.templates[2]
+		},
+		// A variable can stand for a server, under any name.
+		"a variable's default changed": func(live, then *madeUp) {
+			then.templates[0].Variables = json.RawMessage(`[{"name":"broker","default_value":"broker.test"}]`)
+			live.templates[0].Variables = json.RawMessage(`[{"name":"broker","default_value":"spare.test"}]`)
+		},
+		"a template is for other devices here": func(live, _ *madeUp) {
+			live.templates[1].DeviceType = "SHSW-1"
+		},
+		"a device that uses templates is only in the file": func(_, then *madeUp) {
+			then.devices = append(then.devices, database.Device{MAC: "AA0000000009", IP: "192.0.2.9", Name: "attic",
+				TemplateIDs: "[1,3]"})
+		},
 		"a device with a server is only in the file": func(_, then *madeUp) {
 			then.devices = append(then.devices, database.Device{MAC: "AA0000000009", IP: "192.0.2.9", Name: "attic",
 				DesiredConfig: `{"mqtt":{"server":"broker.test:1883"}}`})
@@ -309,6 +327,49 @@ func TestKeepPasswords_APasswordWithoutItsServerFollowsNoOtherServer(t *testing.
 			assert.Contains(t, got["login kitchen"], "login-word")
 		})
 	}
+}
+
+// Once anything that decides a server differs, no password of a template comes back, also not one with
+// its server beside it: a device can put another server over that one.
+func TestKeepPasswords_ATemplateKeepsNoPasswordOnceAServerDiffers(t *testing.T) {
+	made := func(override string) *madeUp {
+		return &madeUp{
+			devices: []database.Device{{MAC: "AA0000000001", IP: "192.0.2.1", Name: "kitchen",
+				TemplateIDs: "[1]", Overrides: override}},
+			templates: []configuration.ConfigTemplate{{Name: "base", Scope: "global",
+				Config: json.RawMessage(`{"mqtt":{"server":"broker.test","pass":"beside-word"},` +
+					`"proxy":{"server":"one.test","auth":{"pass":"proxy-word"}},"auth":{"pass":"ap-word"}}`)}},
+		}
+	}
+	file := made(`{"mqtt":{"server":"other.test"}}`).fileWithoutPasswords(t)
+
+	need, err := KeepPasswords(context.Background(), made(`{}`).seed(t), file)
+
+	require.NoError(t, err)
+	got := texts(t, file)["tpl base"]
+	assert.NotContains(t, got, "beside-word")
+	assert.NotContains(t, got, "proxy-word", "a login inside a server's part is that server's")
+	assert.Contains(t, got, "ap-word", "the device's own login goes with the device")
+	assert.Equal(t, []string{"Template base: mqtt.pass, proxy.auth.pass"}, need)
+}
+
+// A setting that decides no server costs no password.
+func TestKeepPasswords_AnotherSettingOfATemplateCostsNoPassword(t *testing.T) {
+	saved, then := layered(), layered()
+	then.devices[0].TemplateIDs, saved.devices[0].TemplateIDs = "[1,3]", "[1, 3]"
+	// No template is the same, however it is written.
+	hall := database.Device{MAC: "AA0000000002", IP: "192.0.2.2", Name: "hall", TemplateIDs: "[]"}
+	then.devices = append(then.devices, hall)
+	hall.TemplateIDs = "null"
+	saved.devices = append(saved.devices, hall)
+	then.templates[1].Config = json.RawMessage(`{"mqtt":{"server":"spare.test:1883","keepalive":60}}`)
+	file := then.fileWithoutPasswords(t)
+
+	need, err := KeepPasswords(context.Background(), saved.seed(t), file)
+
+	require.NoError(t, err)
+	assert.Empty(t, need)
+	assert.Contains(t, texts(t, file)["tpl secretonly"], "orphan-word")
 }
 
 // The address of an action names its server itself, so another server elsewhere costs it nothing.
