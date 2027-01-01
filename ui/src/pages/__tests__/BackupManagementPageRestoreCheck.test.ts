@@ -129,7 +129,7 @@ describe('BackupManagementPage backup check', () => {
       await wrapper.get('.restore-modal .stage-button').trigger('click')
       await flushPromises()
 
-      expect(api.post).toHaveBeenCalledWith('/import/restore', { backup_id: 'b' })
+      expect(api.post).toHaveBeenCalledWith('/import/restore', { backup_id: 'b' }, expect.anything())
       expect(wrapper.get('[data-testid="restore-staged"]').text()).toContain('Restart the server to apply it.')
       expect(restoreStatusCalls()).toBe(before + 1)
       expect(wrapper.get('[data-testid="restore-pending"]').text()).toContain('second')

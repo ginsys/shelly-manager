@@ -387,6 +387,15 @@ describe('client admin-key handling', () => {
     await settled
   })
 
+  // A restore names the old encryption key in its body.
+  it('hands a page no old key in the error of a restore', async () => {
+    const { api, setAnswer } = await load()
+    setAnswer(() => ({ status: 500, body: { success: false } }))
+    const err: any = await api.post('/import/restore', { backup_id: 'b1', old_key: 'made-up-key' }).catch((e) => e)
+    expect(err.config.url).toBe('/import/restore')
+    expect(JSON.stringify([err.config, err.response?.config])).not.toContain('made-up-key')
+  })
+
   // The body of these two is a devices file, which can hold every password.
   it.each(['/devices-file/check', '/devices-file/import'])('hands a page no file in the error of %s', async (path) => {
     const { api, setAnswer } = await load()

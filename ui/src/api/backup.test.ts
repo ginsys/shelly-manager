@@ -228,7 +228,15 @@ describe('backup api', () => {
 
       await stageRestore('b1')
 
-      expect(api.post).toHaveBeenCalledWith('/import/restore', { backup_id: 'b1' })
+      expect(api.post).toHaveBeenCalledWith('/import/restore', { backup_id: 'b1' }, expect.anything())
+    })
+
+    it('waits for staging as long as the server takes, which can be longer than the client waits', async () => {
+      ;(api.post as any).mockResolvedValue({ status: 202, data: { success: true, data: {} } })
+
+      await stageRestore('b1')
+
+      expect((api.post as any).mock.lastCall[2]?.timeout).toBeGreaterThan(5 * 60 * 1000)
     })
 
     it('says so when the database is not SQLite', async () => {
