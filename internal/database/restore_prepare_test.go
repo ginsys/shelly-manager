@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -120,6 +121,8 @@ func TestRestorePreparation(t *testing.T) {
 		"the server's id with another word": {file: otherKey, keys: server, change: []string{"UPDATE encryption_key SET key_id = '" + keyA.ID() + "'"}, refused: "is damaged"},
 		// The server's key opens it, so nothing of it may be given up.
 		"the server's word under another id": {file: sameKey, keys: with("", true), change: []string{"UPDATE encryption_key SET key_id = '" + keyC.ID() + "'"}, refused: "is damaged"},
+		"another text of the server's key under another id": {file: sameKey, keys: with("", true), change: []string{"UPDATE encryption_key SET key_id = '" + keyC.ID() +
+			"', word = '" + strings.Trim(string(keyA.Seal([]byte("made-up-word"))), `"`) + "'"}, refused: "is damaged"},
 	} {
 		prepare := map[string]func(t *testing.T, path string) (*gorm.DB, error){
 			"at the next start": func(t *testing.T, path string) (*gorm.DB, error) {
@@ -281,6 +284,17 @@ func TestRestorePreparation_TheKeyIsReplacedBeforeTheStart(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, result)
 		assert.Equal(t, restore.StatusFailed, result.Status)
+	})
+	// Going back would give no server that starts: the previous database needs the current key too.
+	t.Run("with the old key alone", func(t *testing.T) {
+		live := staged(t)
+		_, _, err := start(t, keyed(sqlite(live), nil, keyA, ""))
+		require.ErrorContains(t, err, "No encryption key")
+		assert.FileExists(t, live+".pre-restore")
+		result, err := restore.LastResult(live)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Equal(t, restore.StatusApplied, result.Status)
 	})
 	t.Run("with the new key alone", func(t *testing.T) {
 		live := staged(t)
