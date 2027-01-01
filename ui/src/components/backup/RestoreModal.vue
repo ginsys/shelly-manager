@@ -87,7 +87,8 @@
           <input id="old-key" v-model="oldKey" type="password" autocomplete="new-password" data-testid="old-key" />
           <p class="other-key-help">
             The key the server had when this backup was made. Without it, the passwords, hidden action addresses,
-            texts with an @ and stored export files encrypted with it are lost, and unfinished set-up tasks fail.
+            texts with an @ and stored export files encrypted with it are
+            lost<template v-if="!atOnce">, and unfinished set-up tasks fail</template>.
           </p>
         </div>
 
