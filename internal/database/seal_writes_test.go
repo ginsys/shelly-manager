@@ -130,6 +130,31 @@ func testSealWrites(t *testing.T, db *gorm.DB, keyed bool) {
 		}
 	}
 
+	// MySQL also takes a column named with its table.
+	if db.Name() == "mysql" {
+		require.NoError(t, db.Table("devices").Where("id = ?", device.ID).Updates(map[string]any{"devices.overrides": sealText}).Error)
+		check(stored, "a name with its table")
+	}
+
+	// FirstOrCreate builds what Assign gives from a struct before the callbacks, so no key to seal is with
+	// it: on a row that is there the write fails, and stores nothing. A row read leaves a key that only
+	// opens.
+	scanned := db.Table("devices").Select("id").Scan(new(uint))
+	require.NoError(t, scanned.Error)
+	for what, from := range map[string]*gorm.DB{"as it is": db, "after a row read": db.WithContext(scanned.Statement.Context)} {
+		require.NoError(t, db.Model(&held).Update("overrides", "{}").Error)
+		early := from.Where("id = ?", device.ID).Assign(configuration.DbDevice{Overrides: sealText}).
+			FirstOrCreate(&configuration.DbDevice{}).Error
+		if !keyed {
+			require.NoError(t, early, what)
+			assert.Equal(t, sealText, stored.read(t, db), what)
+			continue
+		}
+		assert.NotContains(t, stored.read(t, db), sealWord, "a value built before the callbacks, %s", what)
+		require.ErrorContains(t, early, "devices.overrides", what)
+		assert.NotContains(t, early.Error(), sealWord, what)
+	}
+
 	// SQLite and MySQL also take a column name in capitals.
 	if db.Name() != "postgres" {
 		require.NoError(t, db.Table("devices").Where("id = ?", device.ID).Updates(map[string]any{"Overrides": sealText}).Error)
