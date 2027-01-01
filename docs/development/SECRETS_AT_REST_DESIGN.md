@@ -185,8 +185,8 @@ small installation is not measured yet.
   inside. The new column says which, and only the server's own backup code sets it. Files stored before the
   upgrade are encrypted whole, so without the key they are gone with everything in them. The new column and the
   pass over these files are part of step 6.
-- Until step 6 encrypts stored files, an uploaded backup stays readable in `export_contents`, also after it was
-  restored on a server with a key.
+- Until step 6 encrypts stored files, on PostgreSQL and MySQL an uploaded backup stays readable in
+  `export_contents`, also after it was restored on a server with a key.
 
 ## What stays readable
 
