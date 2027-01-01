@@ -30,7 +30,7 @@ func checkSettingsSentAt(t *testing.T, targets []upgradeTarget) {
 			started := time.Now()
 			require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), upgradeSteps(), time.Minute))
 			assertEveryStepRecordedOnce(t, cfg)
-			assert.Zero(t, recordedOldest(t, cfg), "an older server must still be able to run")
+			assert.Zero(t, needsOf(t, 8), "an older server must still be able to run")
 
 			read := func() []Device {
 				var devices []Device

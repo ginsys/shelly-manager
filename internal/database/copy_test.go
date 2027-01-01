@@ -251,8 +251,9 @@ func TestCopyToSQLite_EveryTableAndColumn(t *testing.T) {
 			require.NoError(t, err)
 			assert.Subset(t, append(have, "sqlite_sequence"), tables)
 			// A table without a model is not copied, so each one is named here with a reason: the upgrade
-			// writes the first two, the third says who runs now, the last is SQLite's own.
-			known := []string{"schema_steps", "server_requirement", "running_servers", "sqlite_sequence"}
+			// writes the first two, the third says who runs now, the fourth is SQLite's own, and the key
+			// table is copied by copyKeyTable.
+			known := []string{"schema_steps", "server_requirement", "running_servers", "sqlite_sequence", "encryption_key"}
 			for _, model := range baseModels() {
 				table, _ := tableContent(t, db, model)
 				known = append(known, table)

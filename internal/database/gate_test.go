@@ -26,6 +26,19 @@ func recordedOldest(t *testing.T, cfg provider.DatabaseConfig) int {
 	return step
 }
 
+// needsOf is the step an older server must know once step number ran; 0 where it goes on. The key
+// step keeps older servers out, so the record of a whole upgrade does not say this of another step.
+func needsOf(t *testing.T, number int) int {
+	t.Helper()
+	for _, step := range upgradeSteps() {
+		if step.number == number {
+			return step.needs
+		}
+	}
+	require.FailNow(t, "no such upgrade step", "%d", number)
+	return 0
+}
+
 // A step that needs a newer server than one that runs changes nothing until that server is gone.
 func TestUpgradeProviders_AnOldServerHoldsBackAStep(t *testing.T) {
 	for _, target := range serverUpgradeTargets() {
@@ -41,7 +54,7 @@ func TestUpgradeProviders_AnOldServerHoldsBackAStep(t *testing.T) {
 			err = upgradeDatabase(openTarget(t, knowing(cfg, highestStep())), logger, upgradeSteps(), 4*time.Second)
 			require.Error(t, err, "the start went past a running server of an earlier step")
 			assert.False(t, openTarget(t, cfg).Migrator().HasTable("probe_step"))
-			assert.Zero(t, recordedOldest(t, cfg))
+			assert.Equal(t, keyStep, recordedOldest(t, cfg), "the step that waits recorded nothing")
 			assert.NoError(t, old.Ready(context.Background()))
 			host, err := os.Hostname()
 			require.NoError(t, err)
@@ -76,6 +89,8 @@ func TestUpgradeProviders_AnOldServerHoldsBackAStep(t *testing.T) {
 		t.Run(target.name+"/meets the needs", func(t *testing.T) {
 			ShortServerTimes(t)
 			cfg := target.open(t)
+			// A step above the recorded need, for the old server to know and the next one to ask for.
+			AddStep(t, 0, func(*gorm.DB) error { return nil })
 			old := openServer(t, cfg)
 			kept := connection(t, knowing(cfg, highestStep()))
 			needs := highestStep()
@@ -333,7 +348,7 @@ func TestUpgradeProviders_ARunningServerOfAnotherUserHoldsBackAStep(t *testing.T
 			err := upgradeDatabase(openTarget(t, knowing(admin, highestStep())), testLogger(t), upgradeSteps(), 4*time.Second)
 			assert.ErrorContains(t, err, "too old for the next step")
 			assert.False(t, openTarget(t, admin).Migrator().HasTable("probe_step"))
-			assert.Zero(t, recordedOldest(t, admin))
+			assert.Equal(t, keyStep, recordedOldest(t, admin), "the step that waits recorded nothing")
 		})
 	}
 }
