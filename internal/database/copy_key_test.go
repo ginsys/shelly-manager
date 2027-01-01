@@ -3,10 +3,14 @@ package database
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 )
 
 // A copy of an encrypted database carries the key row: without it no server can open its values. A copy
@@ -44,6 +48,23 @@ func TestCopyToSQLite_KeyRow(t *testing.T) {
 			require.NoError(t, err)
 			assert.Nil(t, left, "a copy without passwords holds a key row")
 			assert.False(t, bytes.Contains(fileOf(t, copied), []byte(row.Word)), "the file holds the word of the key row")
+
+			// Such a copy put in place by hand: the step that makes the table is recorded and does not run
+			// again, so the table has to be there for a start with a key to encrypt.
+			live := filepath.Join(t.TempDir(), "live.db")
+			require.NoError(t, os.WriteFile(live, fileOf(t, copied), 0o600))
+			put := keyed(provider.DatabaseConfig{Provider: "sqlite", DSN: live}, key, nil, "")
+			started(t, put)
+			require.NotNil(t, keyRow(t, put), "the copy is not encrypted")
+
+			// A file from before the step holds no table, and gets none.
+			older, err := copyOf(t, db)
+			require.NoError(t, err)
+			require.NoError(t, older.GetDB().Exec("DROP TABLE encryption_key").Error)
+			require.NoError(t, RemovePasswords(context.Background(), older.GetDB()))
+			table, err := hasKeyTable(older.GetDB())
+			require.NoError(t, err)
+			assert.False(t, table)
 		})
 	}
 }

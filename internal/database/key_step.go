@@ -12,7 +12,7 @@ import (
 )
 
 // keyStep is the step that lets stored passwords be encrypted. A server without it does not know the
-// key row, so it does not join a database that has the step.
+// key row, so from v0.7.0-beta.1 on it does not join a database that has the step.
 const keyStep = 22
 
 // createKeyTable is step 22: the table of the key row, without which nothing is encrypted. A sealed
@@ -24,13 +24,14 @@ func createKeyTable(db *gorm.DB, _ *logging.Logger) error {
 	if db.Name() != "mysql" {
 		return nil
 	}
-	return provider.SealOperationError(widenSealedColumns(db))
+	return provider.SealOperationError(widenSealedColumns(db, true))
 }
 
 // widenSealedColumns changes the type of every sealed column that is not LONGTEXT, one statement for
 // each table. MySQL drops what MODIFY does not name, so the column is written back as MySQL itself
 // shows it, with the type changed. It commits each statement, so a step that stops runs again.
-func widenSealedColumns(db *gorm.DB) error {
+// With all, a table or column that is not there is an error.
+func widenSealedColumns(db *gorm.DB, all bool) error {
 	columns, err := sealedColumns(db)
 	if err != nil {
 		return err
@@ -45,7 +46,7 @@ func widenSealedColumns(db *gorm.DB) error {
 	}
 	for _, table := range tables {
 		// Step 1 comes here before the new tables and columns are there.
-		if !db.Migrator().HasTable(table) {
+		if !all && !db.Migrator().HasTable(table) {
 			continue
 		}
 		var name, shown string
@@ -54,11 +55,12 @@ func widenSealedColumns(db *gorm.DB) error {
 		}
 		var changes []string
 		for _, column := range named[table] {
-			// The name is quoted with " where the server's SQL mode has ANSI_QUOTES.
-			line := regexp.MustCompile("(?m)^ *[`\"]" + regexp.QuoteMeta(column) + "[`\"] ([^ \n]+?)((?: [^\n]*?)?),?$").
+			// The name is quoted with " where the server's SQL mode has ANSI_QUOTES, and not at all
+			// where sql_quote_show_create is off.
+			line := regexp.MustCompile("(?m)^ *[`\"]?" + regexp.QuoteMeta(column) + "[`\"]? ([^ \n]+?)((?: [^\n]*?)?),?$").
 				FindStringSubmatch(shown)
 			switch {
-			case line == nil && db.Migrator().HasColumn(table, column):
+			case line == nil && (all || db.Migrator().HasColumn(table, column)):
 				return fmt.Errorf("the table %s shows no column %s", table, column)
 			case line != nil && line[1] != "longtext":
 				changes = append(changes, "MODIFY "+db.Statement.Quote(column)+" longtext"+line[2])

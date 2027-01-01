@@ -415,5 +415,5 @@ The steps above use SQLite. For another database, add its settings to `.env`:
 | `SHELLY_DATABASE_USERNAME`, `SHELLY_DATABASE_PASSWORD` | PostgreSQL only: the login, kept out of the connection text |
 
 See [PostgreSQL](../development/postgresql-configuration.md) and
-[MySQL](../development/mysql-provider-usage.md). MySQL must be 8.0.17 or later; MariaDB is refused. The web page
-restores SQLite only: back up your database with its own tools.
+[MySQL](../development/mysql-provider-usage.md). MySQL must be 8.0.17 or later, with InnoDB tables;
+MariaDB is refused. The web page restores SQLite only: back up your database with its own tools.

@@ -41,9 +41,16 @@ func RemovePasswords(ctx context.Context, db *gorm.DB) error {
 		if _, err := notification.RemoveLegacyDeliveryErrors(tx); err != nil {
 			return err
 		}
-		// Nothing encrypted is left, so a restore must not ask for the key.
-		if err := tx.Exec("DROP TABLE IF EXISTS encryption_key").Error; err != nil {
+		// Nothing encrypted is left, so a restore must not ask for the key. The table stays: the step that
+		// made it does not run again, and without it no start would encrypt.
+		table, err := hasKeyTable(tx)
+		if err != nil {
 			return err
+		}
+		if table {
+			if err := tx.Exec("DELETE FROM encryption_key").Error; err != nil {
+				return err
+			}
 		}
 		return tx.Exec(fmt.Sprintf("PRAGMA application_id = %d", restore.NoPasswordsMark)).Error
 	})
