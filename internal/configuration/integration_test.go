@@ -17,6 +17,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("Failed to create test database: %v", err)
 	}
+	useTestKey(t, db)
 
 	// Auto-migrate all tables
 	err = db.AutoMigrate(

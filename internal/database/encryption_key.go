@@ -150,7 +150,7 @@ func (w *keyWatch) atStart(db *gorm.DB) error {
 		return why
 	}
 	w.used = true
-	return seal.Use(db, w.key)
+	return seal.Use(db, w.key, baseModels()...)
 }
 
 // refusal is keyRefusal for the set key. A row that is damaged for the old key is damaged: what is said of

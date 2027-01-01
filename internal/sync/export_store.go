@@ -18,6 +18,8 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 )
 
 const (
@@ -317,7 +319,8 @@ func (e *SyncEngine) inTransaction(ctx context.Context, fn func(tx *gorm.DB) err
 	return provider.RepeatTransaction(db.WithContext(ctx), fn)
 }
 
-// GetExportContent returns the stored content of an export, or nil when the database holds none.
+// GetExportContent returns the stored content of an export, or nil when the database holds none. A file
+// that cannot be opened is a *provider.Refusal, whose reason is for the page.
 func (e *SyncEngine) GetExportContent(ctx context.Context, exportID string) (*database.ExportContent, error) {
 	db := e.dbManager.GetDB()
 	if db == nil {
@@ -331,23 +334,47 @@ func (e *SyncEngine) GetExportContent(ctx context.Context, exportID string) (*da
 	if err != nil {
 		return nil, err
 	}
+	// A database without a key encrypts no file, so there no content is read as an encrypted one.
+	key := seal.KeyOf(db)
+	if key == nil {
+		return &content, nil
+	}
+	id, _, sealed := seal.FileKey(content.Content)
+	switch {
+	case !sealed:
+		return &content, nil
+	case id != key.ID():
+		return nil, &provider.Refusal{Reason: "This backup was encrypted with key " + id +
+			", which is not the key of this server. It cannot be opened."}
+	}
+	if content.Content, err = key.OpenFile(content.Content); err != nil {
+		return nil, &provider.Refusal{Reason: "This file is damaged or is no backup."}
+	}
 	return &content, nil
 }
 
-// ExportContentStart returns the first n bytes of an export's stored content, or nil when the database
-// holds none.
-func (e *SyncEngine) ExportContentStart(ctx context.Context, exportID string, n int) ([]byte, error) {
+// StoredWithoutPasswords reports whether the database holds the content of an export, and whether that
+// says that it holds no passwords. A file that is encrypted whole says it in its first line.
+func (e *SyncEngine) StoredWithoutPasswords(ctx context.Context, exportID string) (without, stored bool, err error) {
 	db := e.dbManager.GetDB()
 	if db == nil {
-		return nil, nil
+		return false, false, nil
 	}
 	var start []byte
-	err := db.WithContext(ctx).Model(&database.ExportContent{}).Where("export_id = ?", exportID).
-		Select("substr(content, 1, ?)", n).Row().Scan(&start)
+	err = db.WithContext(ctx).Model(&database.ExportContent{}).Where("export_id = ?", exportID).
+		Select("substr(content, 1, ?)", restore.StartSize).Row().Scan(&start)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return false, false, nil
 	}
-	return start, err
+	if err != nil {
+		return false, false, err
+	}
+	if seal.KeyOf(db) != nil {
+		if _, noted, sealed := seal.FileKey(start); sealed {
+			return noted, true, nil
+		}
+	}
+	return restore.HoldsNoPasswords(start), true, nil
 }
 
 // DeleteExport removes an export's record and content. With fileRoot it also removes the export's

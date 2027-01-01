@@ -67,8 +67,10 @@ small installation is not measured yet.
 - **One place.** The package `database/seal`: a gorm field serializer on every JSON column and the listed text
   columns. It wraps the column's own serializer and encrypts inside what that serializer makes, so a column is
   stored as the same type as before, a string on PostgreSQL included. A JSON serializer compacts a value given
-  to it formatted, as before. Still to build: one registered gorm callback for map and single-column writes,
-  which gorm does without the serializer. A callback also runs where model hooks do not, as in the login save.
+  to it formatted, as before. A write of a single column, of a map or of another struct than the model, which
+  gorm does without the serializer, is encrypted where the clauses that hold its values are built, so also where model hooks do not run, as in the
+  login save. A value there that is no text or bytes, such as an SQL expression, fails the write. Raw SQL and the
+  values that an upsert names itself are not reached.
 - **When.** Only on a database that has a key row. Then the writer encrypts every value at a secret place,
   whatever it starts with (only `"enc:lost"` stays as it is), and the reader opens only strings that the key
   authenticates. The writer also encrypts any other string that the key would open: a value copied to a plain
@@ -154,7 +156,7 @@ small installation is not measured yet.
 
 ## Database upgrade and way back
 
-- A new numbered step creates `encryption_key`, adds one column to `export_contents`, widens the encrypted
+- A new numbered step creates `encryption_key`, widens the encrypted
   `TEXT` columns on MySQL to `MEDIUMTEXT` (base64 adds a third), and needs itself. It encrypts nothing; the pass
   does, at a start that has a key and finds no key row. When interrupted, the transaction rolls back and the next
   start repeats it.
@@ -189,11 +191,11 @@ small installation is not measured yet.
     database, only a backup that has a key row is changed. A repeated command is known by what it
     was given, because encrypting gives other bytes at every run.
 - **Stored export files** are encrypted whole, except a backup that this server wrote itself, which is encrypted
-  inside. The new column says which, and only the server's own backup code sets it. Files stored before the
-  upgrade are encrypted whole, so without the key they are gone with everything in them. The new column and the
-  pass over these files are part of step 6.
-- Until step 6 encrypts stored files, on PostgreSQL and MySQL an uploaded backup stays readable in
-  `export_contents`, also after it was restored on a server with a key.
+  inside. A file that is encrypted whole says so in its first line, with the id of its key and whether it holds
+  passwords. An upload is encrypted as it is stored. The pass at the first key encrypts every file that is there,
+  the server's own backups too, so without the key they are gone with everything in them. With a replaced key it
+  encrypts those files again. After a lost key they stay, and a download or restore says which key they need.
+- Without a key row, on PostgreSQL and MySQL an uploaded backup stays readable in `export_contents`.
 
 ## What stays readable
 

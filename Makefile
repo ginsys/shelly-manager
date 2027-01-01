@@ -262,6 +262,11 @@ test-security:
 	@echo "Running security tests with production-like security settings..."
 	CGO_ENABLED=1 go test -v -short -timeout=20m -run "Security|Auth|Validation" ./...
 
+# The tests of apply, recompute, rollback, sessions, import and put back once more, with every database
+# used with a fixed key. The build tag sealtests is for this target alone.
+test-sealed:
+	CGO_ENABLED=1 go test -short -tags sealtests -run 'Apply|Recompute|Rollback|Session|Import|PutBack' ./internal/configuration ./internal/database ./internal/sync ./internal/api ./internal/service
+
 # ==============================================================================
 # COVERAGE TESTS
 # ==============================================================================

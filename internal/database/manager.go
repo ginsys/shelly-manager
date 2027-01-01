@@ -254,6 +254,10 @@ func openManager(factory *provider.Factory, config provider.DatabaseConfig, logg
 			Warn("An encryption key is set, but this version does not encrypt yet: passwords are stored readable.")
 	}
 
+	if err = afterOpen(dbProvider.GetDB()); err != nil {
+		return nil, err
+	}
+
 	warnFoldedCollationMySQL(dbProvider.GetDB(), logger)
 
 	// The enrolment columns were added as nullable; rows from before them become legacy.
@@ -268,6 +272,9 @@ func openManager(factory *provider.Factory, config provider.DatabaseConfig, logg
 
 	return manager, nil
 }
+
+// afterOpen runs on each database that a manager opened. Only a test build replaces it (sealtests.go).
+var afterOpen = func(*gorm.DB) error { return nil }
 
 // GetDB returns the underlying GORM database instance
 func (m *Manager) GetDB() *gorm.DB {

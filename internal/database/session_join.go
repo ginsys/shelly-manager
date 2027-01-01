@@ -108,10 +108,18 @@ func (s *ProvisionerStore) GiveUpJoined(ctx context.Context, row uint, since int
 	if err != nil {
 		return err
 	}
-	_, err = s.changeRows(ctx, map[string]any{"state": SessionNotSeen, "join_since": 0, "claim": "", "choice": removedInUpdate()},
-		"id = ? AND join_since = ? AND (state IN ? OR (state = ? AND claimed_at < ?))", row, since,
-		[]string{SessionDone, SessionNotKnown}, SessionSending, now.Add(-SessionClaimLimit).UnixMilli())
-	return err
+	return s.tx(ctx, func(tx *gorm.DB) error {
+		result := tx.Model(&ProvisioningSessionDevice{}).
+			Where("id = ? AND join_since = ? AND (state IN ? OR (state = ? AND claimed_at < ?))", row, since,
+				[]string{SessionDone, SessionNotKnown}, SessionSending, now.Add(-SessionClaimLimit).UnixMilli()).
+			Updates(map[string]any{"state": SessionNotSeen, "join_since": 0, "claim": ""})
+		if result.Error != nil || result.RowsAffected == 0 {
+			return result.Error
+		}
+		// A write of its own, after the row is this transaction's: an expression cannot be encrypted.
+		return tx.Model(&ProvisioningSessionDevice{}).Where("id = ? AND choice <> ?", row, "").
+			Update("choice", removedChoice).Error
+	})
 }
 
 // supersededReason ends the wait of a setup that a newer one of the same device stands for.

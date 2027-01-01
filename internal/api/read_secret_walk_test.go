@@ -21,6 +21,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/notification"
 	"github.com/ginsys/shelly-manager/internal/plugins/sync/backup"
 	"github.com/ginsys/shelly-manager/internal/sync"
@@ -195,6 +196,12 @@ func newSecretWalk(t *testing.T) (*secretWalk, *Handler) {
 	t.Chdir(t.TempDir()) // the exports write their files below the working directory
 
 	h, logger := guardWalkHandler(t, walkKey, "")
+	return secretWalkOver(t, h, logger), h
+}
+
+// secretWalkOver adds the backup plugin and the route table to a handler.
+func secretWalkOver(t *testing.T, h *Handler, logger *logging.Logger) *secretWalk {
+	t.Helper()
 	manager, ok := h.DB.(*database.Manager)
 	require.True(t, ok)
 	engine := sync.NewSyncEngine(manager, logger)
@@ -212,13 +219,16 @@ func newSecretWalk(t *testing.T) (*secretWalk, *Handler) {
 
 	router := mux.NewRouter()
 	registerAPIRoutes(router.PathPrefix("/api/v1").Subrouter(), h)
-	return &secretWalk{t: t, router: router}, h
+	return &secretWalk{t: t, router: router}
 }
 
-func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
-	walk, h := newSecretWalk(t)
+// fill puts a password in every place through the product: the stored device, its configuration, drift,
+// notification channels, provisioning tasks and a backup.
+func (walk *secretWalk) fill(h *Handler) (backupID, tasksAnswer string) {
+	t := walk.t
+	t.Helper()
 	live := walk.fakeDevice()
-	defer live.Close()
+	t.Cleanup(live.Close)
 
 	// The stored device: its login, and the settings, overrides and desired configuration.
 	device := testutil.TestDevice()
@@ -270,8 +280,18 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 	walk.seed("POST", "/provisioning/tasks", fmt.Sprintf(
 		`{"taskType":"provision_device","deviceId":"1","targetSsid":"net","config":{"wifi_password":%q}}`,
 		walk.password("page-task")))
-	code, out := walk.call("GET", "/api/v1/provisioner/tasks", "")
-	require.Equal(t, http.StatusOK, code, out)
+	code, tasksAnswer = walk.call("GET", "/api/v1/provisioner/tasks", "")
+	require.Equal(t, http.StatusOK, code, tasksAnswer)
+
+	// A backup at its default settings.
+	backupID, ok := walk.seed("POST", "/export/backup", `{"name":"e","config":{},"filters":{}}`)["export_id"].(string)
+	require.True(t, ok)
+	return backupID, tasksAnswer
+}
+
+func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
+	walk, h := newSecretWalk(t)
+	backupID, out := walk.fill(h)
 
 	var tasks struct {
 		Data struct {
@@ -283,12 +303,8 @@ func TestReadRoutes_NoAnswerShowsASavedPassword(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &tasks))
 	require.Len(t, tasks.Data.Tasks, 2)
 
-	// A backup at its default settings.
-	backupID, ok := walk.seed("POST", "/export/backup", `{"name":"e","config":{},"filters":{}}`)["export_id"].(string)
-	require.True(t, ok)
-
 	// Control: the backup holds every password, so every one of them is stored.
-	code, out = walk.call("GET", "/api/v1/export/backup/"+backupID+"/download", "")
+	code, out := walk.call("GET", "/api/v1/export/backup/"+backupID+"/download", "")
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, walk.places, walk.shown(out), "a password did not reach the database: the walk would prove nothing for it")
 

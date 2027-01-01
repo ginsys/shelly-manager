@@ -85,11 +85,6 @@ func (d *ProvisioningSessionDevice) keepNetwork(ssid string) error {
 	return err
 }
 
-// removedInUpdate is removeChoice in an update of rows that are not read.
-func removedInUpdate() any {
-	return gorm.Expr("CASE WHEN choice IS NULL OR choice = '' THEN '' ELSE ? END", removedChoice)
-}
-
 // NextChoice returns the row that the next poll of the session takes and what was chosen for it, or a row
 // without an ID where nothing was chosen.
 func (s *ProvisionerStore) NextChoice(ctx context.Context, session *ProvisioningSession) (

@@ -4,12 +4,15 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 )
 
@@ -22,11 +25,125 @@ func init() {
 
 type contextKey struct{}
 
-// carried is what a statement of a database with a key gives the serializers.
+// carried is what a statement of a database with a key gives the serializers and the clause builders.
 type carried struct {
-	key   *Key
-	table string // the table the statement writes, which the rules go by
-	reads bool   // opens and encrypts nothing
+	key     *Key
+	table   string          // the table the statement writes, which the rules go by
+	reads   bool            // opens and encrypts nothing
+	columns map[string]bool // the sealed columns, as "table.column"
+}
+
+// ValueError fails a write of a value that cannot be encrypted. It names the column and never the value.
+type ValueError struct{ Column string }
+
+func (e *ValueError) Error() string { return e.Column + ": a value of this kind cannot be encrypted" }
+
+// wrapped is what Use leaves in a database: its key, and clause builders that are wrapped once.
+type wrapped struct{ key *Key }
+
+const pluginName = "shelly:seal"
+
+func (*wrapped) Name() string { return pluginName }
+
+// Initialize wraps the builders of the two clauses that hold the values of a map.
+func (*wrapped) Initialize(db *gorm.DB) error {
+	for _, name := range []string{"SET", "VALUES"} {
+		db.ClauseBuilders[name] = sealRest(db.ClauseBuilders[name])
+	}
+	return nil
+}
+
+// KeyOf is the key Use gave db, nil for a database without one.
+func KeyOf(db *gorm.DB) *Key {
+	if db == nil {
+		return nil
+	}
+	if w, ok := db.Plugins[pluginName].(*wrapped); ok {
+		return w.key
+	}
+	return nil
+}
+
+// sealRest encrypts what is written to a sealed column and will not pass the sealing serializer: gorm
+// builds the values of a map, and of a struct whose field has no serializer, without it.
+func sealRest(next clause.ClauseBuilder) clause.ClauseBuilder {
+	return func(c clause.Clause, builder clause.Builder) {
+		if stmt, ok := builder.(*gorm.Statement); ok {
+			if now, keyed := carriedBy(stmt.Context); keyed {
+				switch e := c.Expression.(type) {
+				case clause.Set:
+					// A copy: a caller can give a SET of its own, and use that chain again.
+					e = slices.Clone(e)
+					for i := range e {
+						e[i].Value = now.seal(stmt, e[i].Column.Name, e[i].Value)
+					}
+					c.Expression = e
+				case clause.Values:
+					// gorm builds these rows itself, anew for each create.
+					for _, row := range e.Values {
+						for i, column := range e.Columns {
+							row[i] = now.seal(stmt, column.Name, row[i])
+						}
+					}
+				}
+			}
+		}
+		if next != nil {
+			next(c, builder)
+		} else {
+			c.Build(builder)
+		}
+	}
+}
+
+// seal is the value to write to a column. A value for a sealed column that is no text and does not seal
+// itself fails the statement, and is taken out of it: the error and the log must not show it.
+func (now carried) seal(stmt *gorm.Statement, column string, value any) any {
+	column = strings.ToLower(column)
+	if !now.columns[strings.ToLower(now.table)+"."+column] {
+		return value
+	}
+	var text []byte
+	switch v := value.(type) {
+	case nil:
+		return nil
+	case *string:
+		if v == nil {
+			return nil
+		}
+		text = []byte(*v)
+	case string:
+		text = []byte(v)
+	case []byte:
+		text = v
+	case json.RawMessage:
+		text = v
+	default:
+		if sealsItself(value) {
+			return value
+		}
+		_ = stmt.AddError(&ValueError{Column: now.table + "." + column})
+		return nil
+	}
+	if len(text) == 0 {
+		return value
+	}
+	return string(now.key.SealText(text, RulesFor(now.table, column)))
+}
+
+// sealsItself reports whether value is gorm's wrapper of a value that the sealing serializer encrypts
+// when the driver asks for it. gorm does not export the type: where its field is gone, the write fails.
+func sealsItself(value any) bool {
+	v := reflect.ValueOf(value)
+	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
+		return false
+	}
+	field := v.Elem().FieldByName("SerializeValuer")
+	if !field.IsValid() {
+		return false
+	}
+	_, ok := field.Interface().(sealing)
+	return ok
 }
 
 // writtenTable is the table a statement writes. gorm puts an alias in Statement.Table, and not the
@@ -48,19 +165,43 @@ func carriedBy(ctx context.Context) (carried, bool) {
 // Use gives db its key: from now on the models written through db are sealed and those read through it
 // are opened. A database that Use was not called for stores and reads as it did without this package.
 //
-// It does not reach a write of a single column or of a map, a value gorm builds before the create
+// A write of a single column, of a map or of another struct than the model is sealed too, into a sealed
+// column of one of models, where the value is a text or bytes. Another value fails the write.
+//
+// It does not reach raw SQL, the values an upsert names itself, a value gorm builds before the create
 // callbacks run (as FirstOrCreate does from Assign), a column read into a map or a single value, or the
 // row a Delete returns (clause.Returning), which comes back as stored. A context taken from a row read
 // of db (Scan, Rows) still opens, in whatever database it is given to, and one taken in a model's After
 // hook still seals there too.
-func Use(db *gorm.DB, key *Key) error {
+func Use(db *gorm.DB, key *Key, models ...any) error {
 	if key == nil || key.aead == nil {
 		return errors.New("no encryption key")
+	}
+	columns := map[string]bool{}
+	for _, model := range models {
+		stmt := &gorm.Statement{DB: db}
+		if err := stmt.Parse(model); err != nil {
+			return err
+		}
+		for _, field := range stmt.Schema.Fields {
+			if Sealed(field) {
+				columns[strings.ToLower(stmt.Schema.Table+"."+field.DBName)] = true
+			}
+		}
+	}
+	if KeyOf(db) == nil {
+		if err := db.Use(&wrapped{key: key}); err != nil {
+			return err
+		}
+	} else {
+		db.Plugins[pluginName].(*wrapped).key = key
 	}
 	carry := func(tx *gorm.DB, c carried) {
 		tx.Statement.Context = context.WithValue(tx.Statement.Context, contextKey{}, c)
 	}
-	give := func(tx *gorm.DB) { carry(tx, carried{key: key, table: writtenTable(tx.Statement)}) }
+	give := func(tx *gorm.DB) {
+		carry(tx, carried{key: key, table: writtenTable(tx.Statement), columns: columns})
+	}
 	// Taken back, so that a context taken from the statement later gives no other database the key.
 	take := func(tx *gorm.DB) { carry(tx, carried{}) }
 	// The caller of a row read scans after the callbacks, so its statement keeps the key, to open only.

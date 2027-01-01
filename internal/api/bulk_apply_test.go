@@ -17,6 +17,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/testutil"
 )
 
@@ -76,14 +77,22 @@ func storedOverrides(t *testing.T, db *database.Manager, id uint) string {
 	t.Helper()
 	var overrides string
 	require.NoError(t, db.GetDB().Raw("SELECT overrides FROM devices WHERE id = ?", id).Scan(&overrides).Error)
-	return overrides
+	return openStoredText(db, overrides)
 }
 
 func storedDesired(t *testing.T, db *database.Manager, id uint) string {
 	t.Helper()
 	var desired string
 	require.NoError(t, db.GetDB().Raw("SELECT desired_config FROM devices WHERE id = ?", id).Scan(&desired).Error)
-	return desired
+	return openStoredText(db, desired)
+}
+
+// openStoredText is what is in a column, opened where the database has a key.
+func openStoredText(db *database.Manager, text string) string {
+	if key := seal.KeyOf(db.GetDB()); key != nil {
+		return string(key.OpenText([]byte(text)))
+	}
+	return text
 }
 
 func setOverrides(t *testing.T, db *database.Manager, id uint, overrides string) {

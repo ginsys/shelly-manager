@@ -273,6 +273,7 @@ func testPass(t *testing.T, targets []upgradeTarget) {
 				started(t, keyed(cfg, keyC, nil, ""))
 			})
 
+			t.Run("stored files", func(t *testing.T) { testPassFiles(t, target, keyA, keyB, keyC) })
 			t.Run("a copied value", func(t *testing.T) { testPassCopies(t, target, keyA, keyB) })
 			t.Run("a lost key", func(t *testing.T) { testPassLost(t, target, keyA, keyC) })
 			switch target.name {
