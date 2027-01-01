@@ -1,6 +1,6 @@
 # Passwords, keys and tokens encrypted in the database
 
-Status: design for ginsys/shelly-manager#1220. Build steps 1 to 5 are built; no database is encrypted,
+Status: design for ginsys/shelly-manager#1220. Build steps 1 to 4 and part of step 5 are built; no database is encrypted,
 because no upgrade step makes the table `encryption_key`. That issue carries the rest.
 
 The database encrypts the values that the API already hides, and a few more places where a password can sit, one
@@ -262,7 +262,7 @@ of step 2 applies at once.
 | 3b | Key reading, key row, start check. | A start with a wrong key writes no stored data; a file left in write-ahead mode stays byte for byte the same. |
 | 3c | Done. The pass with replace, lost and the lost mark, exclusion of other servers. | An interrupted pass changes no byte; after a kill that follows the commit the cleanup still happens; a server with the old key that waits to join the list while the pass works reads the new key row and stops. |
 | 4 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
-| 5 | Done. The notice on the Devices page and the refusal texts. | The list shrinks when a password is saved. |
+| 5 | The notice on the Devices page, the refusal texts, and a lost value shown as not saved on the Settings tab and the webhook form. The first two are built. | The list shrinks when a password is saved. |
 | 6 | Switch on: the upgrade step, writing with the callback, the first pass, `VACUUM`, the key rule, install files, guides. | A known word written to every place is in no column; the login save stores none; the tests of apply, recompute, rollback, session and import pass with a key set; upgrade, interrupted upgrade and two starting servers on SQLite, PostgreSQL and MySQL; a server of the release before, started on the encrypted database, refuses and changes no row. |
 
 To settle in the build: the option of the restore command; the words of the UI for a lost address; the exact paths of the

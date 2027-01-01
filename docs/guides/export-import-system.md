@@ -44,7 +44,7 @@ name other servers, so restore only a file you trust.
 
 What stays without a password is named before you say yes, and again in the answer (`need_password`),
 for example `Device kitchen (AA0000000001): login password`. Nothing is sent with a missing password:
-type it again first; the Devices page lists each one under
+type it again first; the Devices page lists those you can type again under
 [Passwords to enter again](ui-guide.md#passwords-to-enter-again). The history of changes stays without passwords.
 
 With SQLite the passwords are read when the restore is staged, so one that you change before the next

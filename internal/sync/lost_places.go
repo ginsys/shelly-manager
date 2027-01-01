@@ -25,7 +25,10 @@ type LostPlace struct {
 // lostWords names a place of a column as a person knows it. A place without a word keeps its path.
 var lostWords = map[string]string{
 	"login password":        "login password",
+	"auth_pass":             "login password",
 	"auth_user":             "login user name",
+	"auth.password":         "login password",
+	"auth.username":         "login user name",
 	"auth.pass":             "login password",
 	"auth.user":             "login user name",
 	"wifi.password":         "Wi-Fi password",
@@ -96,9 +99,13 @@ func LostPlaces(ctx context.Context, db *gorm.DB) ([]LostPlace, error) {
 			mac = d.IP
 		}
 		name := knownAs(d.Name, mac)
-		// The rest of the settings is what the device said about itself: only the login is typed.
+		// The rest of the settings is what the device said about itself: only the login is typed, flat or
+		// as the "auth" pair that older versions wrote.
 		login := markedIn("settings", d.Settings)
-		maps.DeleteFunc(login, func(place string, _ bool) bool { return place != "login password" && place != "auth_user" })
+		maps.DeleteFunc(login, func(place string, _ bool) bool {
+			word := lostWords[strings.ToLower(place)]
+			return word != "login password" && word != "login user name"
+		})
 		add("device_login", d.ID, name, login)
 		add("device_settings", d.ID, name, markedIn("overrides", d.Overrides))
 	}

@@ -6,6 +6,7 @@ import DevicesPage from '../DevicesPage.vue'
 import { listDevices } from '@/api/devices'
 import api from '@/api/client'
 import { startDeviceSearch, type DeviceSearch } from '@/api/discovery'
+import { getPasswordsToEnter } from '@/api/passwords'
 import type { Device } from '@/api/types'
 
 vi.mock('@/api/devices', () => ({
@@ -69,6 +70,30 @@ async function mountPage() {
 }
 
 const text = (w: VueWrapper) => w.text().replace(/\s+/g, ' ')
+
+// ginsys/shelly-manager#1220: the list of passwords to enter again names devices.
+describe('the passwords to enter after a delete', () => {
+  it('are read again', async () => {
+    setActivePinia(createPinia())
+    vi.stubGlobal('confirm', () => true)
+    vi.mocked(listDevices).mockResolvedValue(list([device(1, 'Alpha')]))
+    vi.mocked(api.get).mockResolvedValue(answer(search()))
+    const w = await mountPage()
+    vi.mocked(getPasswordsToEnter).mockClear()
+
+    await w.get('button[title="Delete"]').trigger('click')
+    await flushPromises()
+
+    expect(getPasswordsToEnter).toHaveBeenCalledTimes(1)
+    // A bulk operation can delete devices too.
+    w.findComponent(Nothing).vm.$emit('complete')
+    await flushPromises()
+    expect(getPasswordsToEnter).toHaveBeenCalledTimes(2)
+    w.unmount()
+    mounted = null
+    vi.unstubAllGlobals()
+  })
+})
 
 // ginsys/shelly-manager#1153
 describe('a record without an address', () => {

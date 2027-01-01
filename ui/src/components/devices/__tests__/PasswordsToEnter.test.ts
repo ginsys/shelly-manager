@@ -57,6 +57,23 @@ describe('PasswordsToEnter', () => {
     expect(wrapper.findAll('li')).toHaveLength(8)
   })
 
+  it.each([
+    ['an answer', () => Promise.resolve(answer([])), () => Promise.reject(new Error('500')), 'could not be loaded'],
+    ['a failure', () => Promise.reject(new Error('500')), () => Promise.resolve(answer([lines[0]])), 'Kitchen plug']
+  ])('drops %s of an older read that ends after a newer one', async (_, older, newer, shown) => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    get.mockImplementationOnce(() => held.then(older)).mockImplementationOnce(newer)
+    const wrapper = await notice()
+
+    void (wrapper.vm as unknown as { read: () => Promise<void> }).read()
+    await flushPromises()
+    release()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(shown)
+  })
+
   it('shows nothing when nothing is missing', async () => {
     get.mockResolvedValue(answer([]))
 
