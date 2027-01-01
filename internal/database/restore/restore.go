@@ -422,6 +422,11 @@ func dropIfInPlace(live string, now applied) (bool, error) {
 	}
 	now.Live = sum
 	if err := writeJSON(record, now); err != nil {
+		// The run ends here, so what it staged may not wait for the next start. A marker that says the
+		// kept copy is the original stays, as in Stage.
+		if staged, _ := readPending(dir); staged != nil && !staged.Kept {
+			_ = clearPending(dir)
+		}
 		return false, fmt.Errorf("record what is restored, so nothing was replaced: %w", err)
 	}
 	return false, nil
