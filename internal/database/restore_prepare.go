@@ -123,7 +123,7 @@ func (k RestoreKeys) other(row *EncryptionKey) (string, error) {
 	}
 	damaged := keyReason("The encryption key row of this backup is damaged.")
 	// The id is printed, so text of another shape is not.
-	if !keyIDForm.MatchString(row.KeyID) {
+	if !keyIDForm.MatchString(row.KeyID) || !seal.Wellformed(row.Word) {
 		return "", damaged
 	}
 	switch {

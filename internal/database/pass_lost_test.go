@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -162,12 +163,19 @@ func testPassLost(t *testing.T, target upgradeTarget, keyA, keyC *seal.Key) {
 	t.Run("a damaged word", func(t *testing.T) {
 		keyB := passKey(t, 'b')
 		other := strings.Trim(string(keyC.Seal([]byte("made-up-word"))), `"`)
+		foreign := strings.Trim(string(keyB.Seal([]byte("made-up-word"))), `"`)
 		for name, c := range map[string]struct {
 			word     string
 			settings func(cfg provider.DatabaseConfig) provider.DatabaseConfig
 		}{
-			"the id of the old key": {"enc:v1:AAAA", func(cfg provider.DatabaseConfig) provider.DatabaseConfig {
+			"the id of the old key": {foreign, func(cfg provider.DatabaseConfig) provider.DatabaseConfig {
 				return keyed(cfg, keyC, keyA, "")
+			}},
+			"a word that no key made": {"enc:v1:AAAA", func(cfg provider.DatabaseConfig) provider.DatabaseConfig {
+				return keyed(cfg, keyC, nil, "")
+			}},
+			"no word, and the key of the row is named lost": {"", func(cfg provider.DatabaseConfig) provider.DatabaseConfig {
+				return keyed(cfg, keyC, nil, keyA.ID())
 			}},
 			"the set key opens another text": {other, func(cfg provider.DatabaseConfig) provider.DatabaseConfig {
 				return keyed(cfg, keyC, nil, "")
@@ -195,6 +203,19 @@ func testPassLost(t *testing.T, target upgradeTarget, keyA, keyC *seal.Key) {
 				assert.Equal(t, before, stored(t, cfg, columns))
 			})
 		}
+
+		// A running server says of such a row what its start says.
+		t.Run("under a running server", func(t *testing.T) {
+			cfg, _ := filled(t, target)
+			started(t, keyed(cfg, keyA, nil, ""))
+			db := openTarget(t, cfg)
+			defer closeTarget(t, db)
+			require.NoError(t, db.Exec("UPDATE encryption_key SET key_id = ?", keyB.ID()).Error)
+
+			why := (&keyWatch{server: true, key: keyC, old: keyA}).atRenewal(context.Background(), db)
+
+			assert.ErrorIs(t, why, errKeyRowDamaged)
+		})
 	})
 
 	if target.name != "sqlite" {
