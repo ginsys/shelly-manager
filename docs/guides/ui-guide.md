@@ -709,6 +709,10 @@ With PostgreSQL or MySQL a backup's **Restore** button opens a window that says 
 
 With SQLite, a backup's **Restore** button opens a dialog. **Check backup** confirms that the stored file is still there and can be opened (its size and record count are shown; the contents of a file with passwords are not read); **Stage restore** then runs the server's full checks and keeps a copy, and the live database is not touched. A restore is applied when the server next starts, so restart the server. In Kubernetes the base Deployment stops the old pod before it starts the new one; a Deployment on a rolling update must be scaled to 0 and back to 1, because a restore is never applied under a running server (see the export and import guide). The page shows a staged restore with a **Cancel restore** button, and after the restart the result of the last restore.
 
+Where a backup's passwords are encrypted with another key than the server's, the window asks for the
+**Old key** and offers **Restore** and **Restore without the passwords** (see [the export and import
+guide](export-import-system.md#a-backup-of-another-key)).
+
 A restore of a backup without passwords keeps the ones saved here (see [the export and import
 guide](export-import-system.md#a-backup-without-passwords)). Before you say yes, and again after, the window lists under
 **These need a password:** what stays without one. Restore such a file only with this version or a newer one.

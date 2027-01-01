@@ -33,6 +33,8 @@ spec:
             - --config=/app/configs/shelly-manager.yaml
             # Where the Backups page puts a backup, with the Output Directory it proposes.
             - /data/exports/data/backups/BACKUP-FILE-NAME
+            # Add the next line only when the old encryption key of the backup is lost.
+            # - --without-passwords
           env:
             - name: SHELLY_DATABASE_PROVIDER
               value: sqlite
