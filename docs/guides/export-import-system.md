@@ -26,10 +26,11 @@ restore it:
 - only where the server, user name and network beside a password read as saved, with the port and the
   certificate settings of a server, so that no password goes to another server than the one it was
   saved for;
-- where a server, user name or network in any template or device configuration reads differently from
-  the one saved here, no password that stands there without a server or network of its own. A device's
-  own login and the addresses of actions are still kept. Other templates on a device count as a
-  difference too. A user name with an `@` is not in the file, so a change of it is not seen.
+- if a server, user name, network, variable or the use of a template changed since the backup,
+  passwords in templates are not kept and are named. The same goes for a password in a device's
+  configuration that stands without a server or network of its own. A device's own login and the
+  addresses of actions are still kept. A user name with an `@` is not in the file, so a change of it is
+  not seen.
 
 What stays without a password is named before you say yes, and again in the answer (`need_password`),
 for example `Device kitchen (AA0000000001): login password`. Nothing is sent with a missing password:

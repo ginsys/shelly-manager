@@ -128,9 +128,11 @@ type resolver struct {
 	need   []string
 	// also are fields that say where a password is sent in this record, beside boundFields.
 	also []string
-	// moved: a server, user or network of the merged configuration changed, so only a server or a
+	// moved: something that decides a server of the merged configuration changed, so only a server or a
 	// network beside a password says that it still goes where it did.
 	moved bool
+	// template: where moved, not even that, because a device can put another server over a template's.
+	template bool
 }
 
 // movedWhy is the reason around a value of the merged configuration where moved.
@@ -170,8 +172,10 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool, why stri
 			// what stands beside it. Under a new name nothing saved for the default_value is used, also
 			// not where it has a server of its own.
 			childWhy := why
-			// The device's own login goes with the device, and an address names its server itself.
-			if why == movedWhy && (strings.EqualFold(name, "auth") || strings.Contains(strings.ToLower(name), "urls")) {
+			// The device's own login, at the top of a column, goes with the device, and an address names
+			// its server itself.
+			login := strings.EqualFold(name, "auth") && !strings.ContainsAny(at, ".[")
+			if why == movedWhy && (login || strings.Contains(strings.ToLower(name), "urls")) {
 				childWhy = ""
 			}
 			if current != nil && strings.EqualFold(name, "default_value") &&
@@ -209,7 +213,7 @@ func (r *resolver) bareMarker(value any) bool {
 	case map[string]any:
 		for name, child := range v {
 			owner := ownerField(name)
-			if child != nil && owner != "" && (!r.moved || owner == "server" || owner == "ssid") {
+			if child != nil && owner != "" && (!r.moved || !r.template && (owner == "server" || owner == "ssid")) {
 				return false
 			}
 		}

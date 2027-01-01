@@ -74,7 +74,7 @@ func rowsOf(db *gorm.DB, table string) ([]row, error) {
 type keeper struct {
 	live, file *gorm.DB
 	need       []string
-	// moved: a server, user or network name of the layered configuration is not the saved one.
+	// moved: something that decides a server of the layered configuration is not as saved.
 	moved bool
 }
 
@@ -166,8 +166,8 @@ func KeepPasswordsFromFile(ctx context.Context, live, unpacked string) ([]string
 	return KeepPasswords(ctx, saved, file)
 }
 
-// elsewhere reports whether the file names other servers, users or networks than are saved, in a
-// template or a device's configuration. A device that is only saved here does not count.
+// elsewhere reports whether anything that decides where a password is sent differs from what is saved,
+// in a template or in a device of the file. A device that is only saved here does not count.
 func (k *keeper) elsewhere() (bool, error) {
 	var saved, held [3][]row
 	for n, table := range []string{"config_templates", "devices", "device_configs"} {
@@ -180,16 +180,14 @@ func (k *keeper) elsewhere() (bool, error) {
 	}
 	here, there := map[string]string{}, map[string]string{}
 	for _, r := range saved[0] {
-		destinations(here, fmt.Sprint("template ", r["id"], " ", cell(r, "name")), "config_templates", r, true)
+		template(here, r, true)
 	}
 	for _, r := range held[0] {
-		destinations(there, fmt.Sprint("template ", r["id"], " ", cell(r, "name")), "config_templates", r, false)
+		template(there, r, false)
 	}
 	for _, device := range held[1] {
 		key := fmt.Sprint("device ", device["id"])
 		if match := sameDevice(saved[1], device); match != nil {
-			// The templates that a device uses say which server its passwords go to.
-			here[key+" templates"], there[key+" templates"] = cell(match, "template_ids"), cell(device, "template_ids")
 			destinations(here, key, "devices", match, true)
 			destinations(here, key, "device_configs", byDevice(saved[2], match["id"]), true)
 		}
@@ -199,8 +197,28 @@ func (k *keeper) elsewhere() (bool, error) {
 	return !maps.Equal(here, there), nil
 }
 
-// destinations adds the server, user and network fields of a row to into, by key, column and place. A
-// saved row is read as a file without passwords holds it.
+// template adds one template: its number and name, what says which devices take it, and what
+// destinations reads of it.
+func template(into map[string]string, r row, saved bool) {
+	key := fmt.Sprint("template ", r["id"], " ", cell(r, "name"))
+	// SQLite and MySQL hold a boolean as a number.
+	isDefault := slices.Contains([]string{"1", "true"}, fmt.Sprint(r["is_default"]))
+	into[key] = fmt.Sprintf("%q %q %v %t", cell(r, "scope"), cell(r, "device_type"), r["generation"], isDefault)
+	destinations(into, key, "config_templates", r, saved)
+}
+
+// oneText is the one text of a column that holds JSON, and any other as it is.
+func oneText(text []byte) string {
+	if value, ok := redact.DecodeJSON(text); ok {
+		one, _ := canonicalJSON(value)
+		return one
+	}
+	return string(text)
+}
+
+// destinations adds what of a row says where a password is sent: the server, user and network fields
+// by key, column and place, all variables, and a device's templates. A saved row is read as a file
+// without passwords holds it.
 func destinations(into map[string]string, key, table string, r row, saved bool) {
 	var add func(at string, value any)
 	add = func(at string, value any) {
@@ -228,6 +246,14 @@ func destinations(into map[string]string, key, table string, r row, saved bool) 
 		if value, ok := redact.DecodeJSON(text); ok {
 			add(key+" "+column, value)
 		}
+		// A variable can stand for a server, under any name.
+		if column == "variables" {
+			into[key+" variables"] = oneText(text)
+		}
+	}
+	// No list, null and an empty one are the same: no entry.
+	if list := oneText([]byte(cell(r, "template_ids"))); list != "" && list != "null" && list != "[]" {
+		into[key+" templates"] = list
 	}
 }
 
@@ -343,7 +369,8 @@ func (k *keeper) column(table, column string, r, saved row, places map[string]bo
 		return nil
 	}
 	if have := cell(saved, column); have != "" {
-		res := &resolver{marker: seal.Lost, keep: true, moved: k.moved && slices.Contains(merged[table], column)}
+		res := &resolver{marker: seal.Lost, keep: true, moved: k.moved && slices.Contains(merged[table], column),
+			template: table == "config_templates"}
 		if table == "notification_channels" {
 			// The address of a channel is where its other secrets go.
 			res.also = []string{"url", "webhook_url"}
