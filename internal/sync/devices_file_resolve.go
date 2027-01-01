@@ -297,8 +297,8 @@ func (r *resolver) list(at string, in []any, stored, masked any, why string) (an
 	return out, true
 }
 
-// onlyMatch is the one saved entry that reads like entry in a file without passwords. A saved entry
-// fills one place: taken has those that did.
+// onlyMatch is the one saved entry that reads like entry in a file without passwords. In a restore a
+// saved entry fills one place: taken has those that did.
 func (r *resolver) onlyMatch(entry any, stored, masked []any, taken map[int]bool) (any, bool) {
 	var found any
 	at, count := 0, 0
@@ -310,7 +310,7 @@ func (r *resolver) onlyMatch(entry any, stored, masked []any, taken map[int]bool
 		}
 	}
 	if count == 1 {
-		taken[at] = true
+		taken[at] = r.keep
 	}
 	return found, count == 1
 }

@@ -188,6 +188,8 @@ func (k *keeper) elsewhere() (bool, error) {
 	for _, device := range held[1] {
 		key := fmt.Sprint("device ", device["id"])
 		if match := sameDevice(saved[1], device); match != nil {
+			// The templates that a device uses say which server its passwords go to.
+			here[key+" templates"], there[key+" templates"] = cell(match, "template_ids"), cell(device, "template_ids")
 			destinations(here, key, "devices", match, true)
 			destinations(here, key, "device_configs", byDevice(saved[2], match["id"]), true)
 		}

@@ -277,6 +277,9 @@ func TestKeepPasswords_APasswordWithoutItsServerFollowsNoOtherServer(t *testing.
 			then.templates[0].Config = json.RawMessage(`{"mqtt":{"server":"broker.test:1883","user":"sensors"}}`)
 			live.templates[0].Config = json.RawMessage(`{"mqtt":{"server":"broker.test:1883","user":"cameras"}}`)
 		},
+		"the device has other templates": func(live, then *madeUp) {
+			then.devices[0].TemplateIDs, live.devices[0].TemplateIDs = "[1]", "[2]"
+		},
 		"a device with a server is only in the file": func(_, then *madeUp) {
 			then.devices = append(then.devices, database.Device{MAC: "AA0000000009", IP: "192.0.2.9", Name: "attic",
 				DesiredConfig: `{"mqtt":{"server":"broker.test:1883"}}`})
@@ -339,6 +342,17 @@ func TestKeepPasswords_ALoginOfAChangedServerStaysOut(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, texts(t, file)["tpl proxy"], "proxy-word")
 	assert.Equal(t, []string{"Template proxy: proxy.auth.pass"}, need)
+}
+
+// Only a restore counts a saved entry once: the devices file fills each entry that reads like it.
+func TestResolver_TheDevicesFileFillsEveryEntryThatReadsAlike(t *testing.T) {
+	saved := map[string]any{"password": "saved-word"}
+	hidden := map[string]any{"password": RedactedValue}
+	r := &resolver{marker: RedactedValue}
+
+	got, _ := r.value("variables", []any{hidden, hidden}, []any{saved}, []any{hidden}, true, "")
+
+	assert.Equal(t, []any{saved, saved}, got)
 }
 
 // A device added after the backup costs no password.
