@@ -507,7 +507,6 @@ func SecurityLoggingMiddleware(config *SecurityConfig, logger *logging.Logger) f
 					"client_ip":    clientIP,
 					"user_agent":   r.UserAgent(),
 					"content_type": r.Header.Get("Content-Type"),
-					"referer":      r.Header.Get("Referer"),
 					"component":    "security_logging",
 					"event_type":   "request_received",
 				}).Info("API request received")

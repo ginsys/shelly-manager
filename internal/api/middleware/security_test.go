@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,6 +20,24 @@ import (
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/security"
 )
+
+// The Referer of a request can hold a login or a token, so no log line takes it.
+func TestSecurityLoggingMiddleware_NoReferer(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "log")
+	logger, err := logging.New(logging.Config{Level: "debug", Format: "text", Output: out})
+	require.NoError(t, err)
+	handler := SecurityLoggingMiddleware(DefaultSecurityConfig(), logger)(
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/devices", nil)
+	req.Header.Set("Referer", "https://made-up-user:made-up-word@h.example/page?token=made-up-token#made-up-part")
+
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	logged, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(logged), "API request received")
+	assert.NotContains(t, string(logged), "made-up")
+}
 
 func TestSecurityHeadersMiddleware(t *testing.T) {
 	logger, _ := logging.New(logging.Config{Level: "debug", Format: "text", Output: "stdout"})
