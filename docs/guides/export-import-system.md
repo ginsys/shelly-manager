@@ -152,8 +152,8 @@ For a backup without passwords it takes them from the present file, and names wh
 that file cannot be read, such a backup is refused, because its passwords would be lost: move the
 file away to restore without them.
 
-Where the database holds encrypted passwords, which no release does yet, the restored ones are
-encrypted with the key of `security.encryption_key`, and without that key the command refuses. For a
+Where the database holds encrypted passwords, the restored ones are encrypted with the key of
+`security.encryption_key`, and without that key the command refuses. For a
 backup of another key, set that key as `security.encryption_key_old`, or run the command with
 `--without-passwords`: what was encrypted is then lost, and the command does not read the old key
 setting. A present database that cannot be read counts as none, and the command says so.
