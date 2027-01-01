@@ -43,7 +43,8 @@ export interface ListBackupsResult {
   meta?: Metadata
 }
 
-// The server gives this call five minutes: a database other than SQLite is copied first.
+// The server gives a backup, its check and a restore five minutes: a database other than SQLite is copied
+// first, and staging a restore can rewrite the passwords of the backup.
 const BACKUP_TIMEOUT = 5 * 60 * 1000 + 10_000
 
 export async function createBackup(req: BackupRequest): Promise<{ backup_id: string }> {
@@ -222,7 +223,11 @@ async function restoreFailure(e: any, fallback: string): Promise<Error & { statu
 // Answers with what will need a password after the restore.
 export async function stageRestore(backupId: string, choice?: RestoreChoice): Promise<string[]> {
   try {
-    const res = await api.post<APIResponse<{ need_password?: string[] }>>('/import/restore', { backup_id: backupId, ...choice })
+    const res = await api.post<APIResponse<{ need_password?: string[] }>>(
+      '/import/restore',
+      { backup_id: backupId, ...choice },
+      { timeout: BACKUP_TIMEOUT },
+    )
     return res.data?.data?.need_password ?? []
   } catch (e: any) {
     const err = await restoreFailure(e, 'Failed to stage the restore')
