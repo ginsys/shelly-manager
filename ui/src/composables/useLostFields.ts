@@ -20,7 +20,7 @@ export function useLostFields(kind: LostPlace['kind'], id: () => string | number
       failed.value = false
     }
     try {
-      const places = await getPasswordsToEnter()
+      const { places } = await getPasswordsToEnter()
       if (mine !== reads) return
       fields.value = places.find((place) => place.kind === kind && String(place.id) === record)?.fields ?? []
       templates.value = new Map(places.filter((place) => place.kind === 'template').map((place) => [place.name, place.fields]))

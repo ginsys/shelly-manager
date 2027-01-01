@@ -1,8 +1,9 @@
 # Passwords, keys and tokens encrypted in the database
 
-Status: design for ginsys/shelly-manager#1220. Build steps 1 to 4 and part of step 5 are built, and of step 6 the
-upgrade step that makes the table `encryption_key`, so that a server start with a key encrypts what is stored. The key
-rule, the install files and the guides are not built. That issue carries the rest.
+Status: design for ginsys/shelly-manager#1220. Build steps 1 to 5 are built, but for four rare places of step 5 that a
+small change repairs, and of step 6 the upgrade step that makes the table `encryption_key`, so that a server start with
+a key encrypts what is stored. The key rule, the install files and the guides are not built. That issue carries the
+rest.
 
 The database encrypts the values that the API already hides, and a few more places where a password can sit, one
 value at a time, with one key that is not in the database. Records, settings and templates stay readable without
