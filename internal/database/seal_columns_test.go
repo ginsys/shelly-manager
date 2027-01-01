@@ -37,7 +37,7 @@ var notSealed = map[string]string{
 	"export_histories.name": freeText, "export_histories.description": freeText, "export_histories.requested_by": noSecret,
 	"export_histories.file_path": noSecret, "export_histories.error_message": freeText,
 	"export_contents.export_id": noSecret, "export_contents.filename": noSecret,
-	"export_contents.content":    "a stored export file is encrypted whole, and its first line says so",
+	"export_contents.content":    "encrypted whole under a first line that says so; a backup of the server is encrypted inside instead",
 	"import_histories.import_id": noSecret, "import_histories.plugin_name": noSecret, "import_histories.format": noSecret,
 	"import_histories.requested_by": noSecret, "import_histories.error_message": freeText,
 

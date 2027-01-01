@@ -146,10 +146,18 @@ func checkJoin(t *testing.T, target upgradeTarget) {
 	require.NoError(t, b.store.GiveUpJoined(ctx, row.ID, joining()[0].JoinSince))
 	assert.Empty(t, joining())
 	assert.Empty(t, chosen(), "nothing was chosen, so nothing was dropped")
+	// The empty text as it is, and on SQLite a text and no empty bytes.
+	kind := "'text'"
+	if b.db.GetDB().Name() == "sqlite" {
+		kind = "typeof(choice)"
+	}
 	var column *string
-	require.NoError(t, b.db.GetDB().Raw("SELECT choice FROM provisioning_session_devices WHERE id = ?", row.ID).
-		Row().Scan(&column))
+	var stored string
+	require.NoError(t, b.db.GetDB().Raw("SELECT choice, "+kind+" FROM provisioning_session_devices WHERE id = ?",
+		row.ID).Row().Scan(&column, &stored))
 	require.NotNil(t, column, "the row is left with the empty text, as without a key before")
+	assert.Empty(t, *column)
+	assert.Equal(t, "text", stored)
 	require.NoError(t, b.store.LookForSessionDevice(ctx, row.ID, b.now))
 	claimed, err = b.store.ClaimJoined(ctx, row.ID, row.JoinSince, "four")
 	require.NoError(t, err)

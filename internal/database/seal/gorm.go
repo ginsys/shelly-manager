@@ -131,7 +131,8 @@ func (now carried) seal(stmt *gorm.Statement, column string, value any) any {
 		return value
 	}
 	sealed := now.key.SealText(text, RulesFor(now.table, column))
-	if asBytes {
+	// Only SQLite: in two of its modes pgx stores bytes in a text column as the hex of a bytea.
+	if asBytes && stmt.Name() == "sqlite" {
 		return sealed
 	}
 	return string(sealed)

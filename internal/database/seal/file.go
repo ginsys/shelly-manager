@@ -37,12 +37,13 @@ func FileKey(start []byte) (id string, withoutPasswords, sealed bool) {
 	if len(start) < fileHead || !Marked(start) || start[fileHead-3] != ' ' || start[fileHead-1] != '\n' {
 		return "", false, false
 	}
-	// The id goes into messages: it is shown only where it has the form of one.
+	// The id goes into messages: it is shown only where the line is one that SealFile writes.
 	id = string(start[len(fileMark) : len(fileMark)+8])
-	if strings.Trim(id, "0123456789abcdef") != "" {
+	note := start[fileHead-2]
+	if strings.Trim(id, "0123456789abcdef") != "" || (note != '0' && note != '1') {
 		return "", false, false
 	}
-	return id, start[fileHead-2] == '1', true
+	return id, note == '1', true
 }
 
 // OpenFile returns the file that SealFile encrypted. It uses the memory of sealed.

@@ -76,6 +76,11 @@ func checkEncryptedUpload(t *testing.T, cfg provider.DatabaseConfig, hideFile bo
 			"the last byte":         func(file []byte) { file[len(file)-1] ^= 1 },
 			"the end of the line":   func(file []byte) { file[bytes.IndexByte(file, '\n')] = ' ' },
 			"an id that is no such": func(file []byte) { copy(file[len("shelly-enc:v1 "):], "made-up!") },
+			// An id of the right form, which is not this server's, under a note that no file has.
+			"a note that is no such": func(file []byte) {
+				copy(file[len("shelly-enc:v1 "):], "0badc0de")
+				file[bytes.IndexByte(file, '\n')-1] = 'x'
+			},
 		} {
 			damaged := cfg.Key.SealFile([]byte("made-up bytes"), false)
 			damage(damaged)
@@ -85,6 +90,7 @@ func checkEncryptedUpload(t *testing.T, cfg provider.DatabaseConfig, hideFile bo
 			assert.Equal(t, http.StatusUnprocessableEntity, got.Code, what)
 			assert.Contains(t, got.Body.String(), "This file is damaged or is no backup.", what)
 			assert.NotContains(t, got.Body.String(), "made-up!", what)
+			assert.NotContains(t, got.Body.String(), "0badc0de", what)
 		}
 
 		removed := rig.call(t, http.MethodDelete, "/api/v1/export/backup/"+ownID, nil)

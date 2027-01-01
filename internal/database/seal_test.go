@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -17,7 +18,9 @@ import (
 	"gorm.io/gorm/schema"
 
 	"github.com/ginsys/shelly-manager/internal/configuration"
+	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/seal"
+	"github.com/ginsys/shelly-manager/internal/notification"
 )
 
 // Every value here is made up.
@@ -73,6 +76,9 @@ func testSeal(t *testing.T, targets []upgradeTarget) {
 			})
 			t.Run("writes of one column and of maps", func(t *testing.T) { testSealWrites(t, keyed(t), true) })
 			t.Run("writes of one column and of maps without a key", func(t *testing.T) { testSealWrites(t, open(t), false) })
+			if target.name == "postgresql" {
+				t.Run("exec modes", func(t *testing.T) { testSealExecModes(t, target.open(t)) })
+			}
 			t.Run("views of a device", func(t *testing.T) { testSealViews(t, keyed(t)) })
 			t.Run("copy and put back", func(t *testing.T) {
 				from := keyed(t)
@@ -97,6 +103,47 @@ func testSeal(t *testing.T, targets []upgradeTarget) {
 				}
 			})
 		})
+	}
+}
+
+// In two of its modes pgx takes the type from the Go value, so sealed bytes would be stored as the hex
+// of a bytea. The modes are those of testRawExecModes.
+func testSealExecModes(t *testing.T, cfg provider.DatabaseConfig) {
+	require.NoError(t, upgradeDatabase(openTarget(t, cfg), testLogger(t), upgradeSteps(), time.Minute))
+	// A text is the right thing to hand over only while every sealed column is a text one.
+	columns, err := SealedColumns(openTarget(t, cfg))
+	require.NoError(t, err)
+	for table, names := range columns {
+		for _, name := range names {
+			var kind string
+			require.NoError(t, openTarget(t, cfg).Raw("SELECT data_type FROM information_schema.columns "+
+				"WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?", table, name).Row().Scan(&kind))
+			assert.Contains(t, []string{"text", "character varying"}, kind, "%s.%s", table, name)
+		}
+	}
+	for _, mode := range []string{"cache_statement", "cache_describe", "describe_exec", "exec", "simple_protocol"} {
+		withMode := cfg
+		withMode.Options = map[string]string{"default_query_exec_mode": mode}
+		maps.Copy(withMode.Options, cfg.Options)
+		db := openTarget(t, withMode)
+		require.NoError(t, seal.Use(db, testSealKey(t), baseModels()...))
+		row := notification.NotificationChannel{Name: mode, Type: "webhook", Config: json.RawMessage(`{}`)}
+		require.NoError(t, db.Create(&row).Error)
+		check := func(name, what string) {
+			t.Helper()
+			var stored string
+			require.NoError(t, db.Raw("SELECT config FROM notification_channels WHERE name = ?", name).Row().Scan(&stored))
+			assert.True(t, json.Valid([]byte(stored)), "%s: %.20q", what, stored)
+			assert.Contains(t, stored, "enc:v1:", what)
+		}
+		for kind, value := range map[string]any{"bytes": []byte(sealText), "raw": json.RawMessage(sealText)} {
+			require.NoError(t, db.Model(&row).Update("config", value).Error)
+			check(row.Name, mode+" write of "+kind)
+			name := mode + " " + kind
+			require.NoError(t, db.Model(&notification.NotificationChannel{}).
+				Create(map[string]any{"name": name, "type": "webhook", "config": value}).Error)
+			check(name, mode+" create of "+kind)
+		}
 	}
 }
 
