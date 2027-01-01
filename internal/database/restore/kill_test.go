@@ -115,6 +115,43 @@ func TestARepeatStagesNothing(t *testing.T) {
 	assert.Equal(t, []string{"old-1", "old-2"}, readNames(t, r.live+".pre-restore"))
 }
 
+// blockRecord makes the next write of the repeat record fail: a directory lies where it is written.
+func blockRecord(t *testing.T, r *rig) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Join(Dir(r.live), appliedName+".tmp", "in-the-way"), 0o700))
+}
+
+// A run that says nothing was replaced may not leave a restore that the next start applies.
+func TestNoRecordLeavesNothingStaged(t *testing.T) {
+	t.Run("the run's own restore is forgotten", func(t *testing.T) {
+		r := newRig(t)
+		backup := r.backup(t, "b.sqlite", "new-1")
+		blockRecord(t, r)
+
+		_, err := Now(context.Background(), r.live, backup, "b", "", testLogger(t))
+		require.ErrorContains(t, err, "nothing was replaced")
+
+		pending, err := Pending(r.live)
+		require.NoError(t, err)
+		assert.Nil(t, pending)
+		assert.False(t, ApplyPending(r.live, testLogger(t)))
+		assert.Equal(t, []string{"old-1", "old-2"}, readNames(t, r.live))
+	})
+	t.Run("one that alone says the kept copy is the original stays", func(t *testing.T) {
+		r := killRig(t)
+		killedRun(t, r, "kept")
+		blockRecord(t, r)
+
+		_, err := Now(context.Background(), r.live, filepath.Join(r.dir, "b.sqlite"), "b", "", testLogger(t), otherBytes)
+		require.ErrorContains(t, err, "nothing was replaced")
+
+		pending, err := Pending(r.live)
+		require.NoError(t, err)
+		require.NotNil(t, pending)
+		assert.True(t, pending.Kept)
+	})
+}
+
 // killedRun restores the rig's backup "b.sqlite" in a process of its own that is killed at step.
 func killedRun(t *testing.T, r *rig, step string) {
 	t.Helper()
