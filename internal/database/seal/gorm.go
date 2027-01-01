@@ -99,7 +99,8 @@ func sealRest(next clause.ClauseBuilder) clause.ClauseBuilder {
 // seal is the value to write to a column. A value for a sealed column that is no text and does not seal
 // itself fails the statement, and is taken out of it: the error and the log must not show it.
 func (now carried) seal(stmt *gorm.Statement, column string, value any) any {
-	column = strings.ToLower(column)
+	// MySQL also takes a column named with its table.
+	column = strings.ToLower(bareName(column))
 	if !now.columns[strings.ToLower(now.table)+"."+column] {
 		return value
 	}
@@ -132,18 +133,26 @@ func (now carried) seal(stmt *gorm.Statement, column string, value any) any {
 }
 
 // sealsItself reports whether value is gorm's wrapper of a value that the sealing serializer encrypts
-// when the driver asks for it. gorm does not export the type: where its field is gone, the write fails.
+// when the driver asks for it: one that was built with the key in its context. One built before the
+// callbacks has none. gorm does not export the type: where a field of it is gone, the write fails.
 func sealsItself(value any) bool {
 	v := reflect.ValueOf(value)
 	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
 		return false
 	}
-	field := v.Elem().FieldByName("SerializeValuer")
-	if !field.IsValid() {
+	valuer, builtWith := v.Elem().FieldByName("SerializeValuer"), v.Elem().FieldByName("Context")
+	if !valuer.IsValid() || !builtWith.IsValid() {
 		return false
 	}
-	_, ok := field.Interface().(sealing)
-	return ok
+	if _, ok := valuer.Interface().(sealing); !ok {
+		return false
+	}
+	ctx, ok := builtWith.Interface().(context.Context)
+	if !ok {
+		return false
+	}
+	now, keyed := carriedBy(ctx)
+	return keyed && !now.reads
 }
 
 // writtenTable is the table a statement writes. gorm puts an alias in Statement.Table, and not the
@@ -151,10 +160,15 @@ func sealsItself(value any) bool {
 func writtenTable(stmt *gorm.Statement) string {
 	if stmt.TableExpr != nil {
 		if words := strings.Fields(stmt.TableExpr.SQL); len(words) > 0 {
-			return strings.Trim(words[0][strings.LastIndex(words[0], ".")+1:], "`\"")
+			return bareName(words[0])
 		}
 	}
 	return stmt.Table
+}
+
+// bareName is a name without its quotes and without what stands before its last dot.
+func bareName(name string) string {
+	return strings.Trim(name[strings.LastIndex(name, ".")+1:], "`\"")
 }
 
 func carriedBy(ctx context.Context) (carried, bool) {
@@ -166,13 +180,14 @@ func carriedBy(ctx context.Context) (carried, bool) {
 // are opened. A database that Use was not called for stores and reads as it did without this package.
 //
 // A write of a single column, of a map or of another struct than the model is sealed too, into a sealed
-// column of one of models, where the value is a text or bytes. Another value fails the write.
+// column of one of models, where the value is a text or bytes. Another value fails the write, also one
+// that gorm built before the callbacks ran (as FirstOrCreate does from a struct given to Assign, on a
+// row that is there).
 //
-// It does not reach raw SQL, the values an upsert names itself, a value gorm builds before the create
-// callbacks run (as FirstOrCreate does from Assign), a column read into a map or a single value, or the
-// row a Delete returns (clause.Returning), which comes back as stored. A context taken from a row read
-// of db (Scan, Rows) still opens, in whatever database it is given to, and one taken in a model's After
-// hook still seals there too.
+// It does not reach raw SQL, the values an upsert names itself, a column read into a map or a single
+// value, or the row a Delete returns (clause.Returning), which comes back as stored. A context taken
+// from a row read of db (Scan, Rows) still opens, in whatever database it is given to, and one taken in
+// a model's After hook still seals there too.
 func Use(db *gorm.DB, key *Key, models ...any) error {
 	if key == nil || key.aead == nil {
 		return errors.New("no encryption key")

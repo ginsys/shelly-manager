@@ -28,7 +28,8 @@ import (
 //
 //   - a struct field of a text type, named as a sealed column, without a sealing serializer tag;
 //   - a Pluck of a sealed column, by any spelling written out, which scans with no serializer;
-//   - a FirstOrCreate or FirstOrInit, which builds what Assign gives before the key is there.
+//   - a FirstOrCreate or FirstOrInit, which builds what Assign gives before the key is there: a write of
+//     it from a struct, on a row that is there, fails.
 //
 // It does not see raw SQL, a Scan into a map or a single value, Rows, a write of a single column or of a
 // map, or a column name that is not written out in the call.

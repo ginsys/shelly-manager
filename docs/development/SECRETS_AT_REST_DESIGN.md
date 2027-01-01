@@ -68,9 +68,9 @@ small installation is not measured yet.
   columns. It wraps the column's own serializer and encrypts inside what that serializer makes, so a column is
   stored as the same type as before, a string on PostgreSQL included. A JSON serializer compacts a value given
   to it formatted, as before. A write of a single column, of a map or of another struct than the model, which
-  gorm does without the serializer, is encrypted where the clauses that hold its values are built, so also where model hooks do not run, as in the
-  login save. A value there that is no text or bytes, such as an SQL expression, fails the write. Raw SQL and the
-  values that an upsert names itself are not reached.
+  gorm does without the serializer, is encrypted where the clauses that hold its values are built, so also where
+  model hooks do not run, as in the login save. A value there that is no text or bytes, such as an SQL
+  expression, fails the write. Raw SQL and the values that an upsert names itself are not reached.
 - **When.** Only on a database that has a key row. Then the writer encrypts every value at a secret place,
   whatever it starts with (only `"enc:lost"` stays as it is), and the reader opens only strings that the key
   authenticates. The writer also encrypts any other string that the key would open: a value copied to a plain
