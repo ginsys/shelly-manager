@@ -417,6 +417,32 @@ func TestKeepPasswords_ALoginOfAChangedServerStaysOut(t *testing.T) {
 	assert.Equal(t, []string{"Template proxy: proxy.auth.pass"}, need)
 }
 
+// Gen1 names the device's own login "login": it goes with the device as auth does, for the same user.
+func TestKeepPasswords_TheLoginOfAGen1DeviceGoesWithIt(t *testing.T) {
+	made := func(override, user string) *madeUp {
+		return &madeUp{
+			devices: []database.Device{{MAC: "AA0000000001", IP: "192.0.2.1", Name: "kitchen",
+				TemplateIDs: "[1]", Overrides: override}},
+			templates: []configuration.ConfigTemplate{{Name: "base", Scope: "global",
+				Config: json.RawMessage(`{"login":{"username":"` + user + `","password":"gen1-word"}}`)}},
+		}
+	}
+	for user, kept := range map[string]bool{"admin": true, "root": false} {
+		file := made(`{"mqtt":{"server":"other.test"}}`, "admin").fileWithoutPasswords(t)
+
+		need, err := KeepPasswords(context.Background(), made(`{}`, user).seed(t), file, nil)
+
+		require.NoError(t, err)
+		if kept {
+			assert.Contains(t, texts(t, file)["tpl base"], "gen1-word")
+			assert.Empty(t, need)
+		} else {
+			assert.NotContains(t, texts(t, file)["tpl base"], "gen1-word", "another user's password")
+			assert.Equal(t, []string{"Template base: login.password"}, need)
+		}
+	}
+}
+
 // The saved passwords are read at one moment: what is saved while they are read is not mixed in.
 func TestKeepPasswords_ReadsTheSavedRowsAtOneMoment(t *testing.T) {
 	keepsOneMoment(t, provider.DatabaseConfig{Provider: "sqlite", DSN: filepath.Join(t.TempDir(), "shelly.db")})

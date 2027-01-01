@@ -172,9 +172,9 @@ func (r *resolver) value(at string, in, stored, masked any, saved bool, why stri
 			// what stands beside it. Under a new name nothing saved for the default_value is used, also
 			// not where it has a server of its own.
 			childWhy := why
-			// The device's own login, at the top of a column, goes with the device, and an address names
-			// its server itself.
-			login := strings.EqualFold(name, "auth") && !strings.ContainsAny(at, ".[")
+			// The device's own login, at the top of a column (Gen1 names it login), goes with the device,
+			// and an address names its server itself.
+			login := (strings.EqualFold(name, "auth") || strings.EqualFold(name, "login")) && !strings.ContainsAny(at, ".[")
 			if why == movedWhy && (login || strings.Contains(strings.ToLower(name), "urls")) {
 				childWhy = ""
 			}
