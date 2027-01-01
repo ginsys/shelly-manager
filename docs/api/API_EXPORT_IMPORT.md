@@ -133,8 +133,9 @@ desired configuration.
   the server (in Kubernetes, restart the pod). A dry run runs the same checks, stages nothing
   and answers `200`. Both answers hold `need_password`, one line per device, template or channel
   that stays without a password. A backup that fails a check, or that needs more free space than the
-  database's directory has, answers `422` with the reason (never a path); a body with any other
-  field answers `400`. Staging a second backup replaces the first.
+  database's directory has (or, to rewrite its passwords, the server's temporary directory), answers
+  `422` with the reason (never a path); a body with any other field answers `400`. Staging a second
+  backup replaces the first.
   `GET /api/v1/import/restore` answers `{pending, last_result}`: the staged backup, and what
   the last start did with one (`applied`, or `failed` with the reason). `DELETE
   /api/v1/import/restore` cancels a staged restore (`204`, or `404` when none is staged).

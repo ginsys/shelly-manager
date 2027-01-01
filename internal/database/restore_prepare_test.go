@@ -218,6 +218,18 @@ func TestRestorePreparation_AFailureLeavesNothing(t *testing.T) {
 	assert.Len(t, files, 2, "the staged file and its marker")
 }
 
+// The rewrite of a large backup must not take the disk room of the running database.
+func TestRestorePreparation_NoRoomToRewrite(t *testing.T) {
+	readable, _ := backupWith(t, nil)
+	path := changedCopy(t, readable)
+	// A sparse file: SQLite reads the size in its header, the check reads the size on disk.
+	require.NoError(t, os.Truncate(path, 1<<43))
+	err := RestoreKeys{Table: true, Server: passKey(t, 'a')}.PrepareFile(context.Background(), path, testLogger(t))
+	var refused *restore.CheckError
+	require.ErrorAs(t, err, &refused)
+	assert.Contains(t, refused.Reason, "not enough free space beside the database")
+}
+
 // Between staging and the next start the operator can replace the server's key. The staged file then has
 // the row of the old one.
 func TestRestorePreparation_TheKeyIsReplacedBeforeTheStart(t *testing.T) {
