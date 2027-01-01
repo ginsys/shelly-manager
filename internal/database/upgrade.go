@@ -214,6 +214,12 @@ func createBaseSchema(db *gorm.DB, logger *logging.Logger) error {
 	if err := runPreMigrationFixups(db, logger); err != nil {
 		return fmt.Errorf("failed to prepare database schema for migration: %w", err)
 	}
+	// AutoMigrate would widen the sealed columns one by one, and drop their collation.
+	if db.Name() == "mysql" {
+		if err := provider.SealOperationError(widenSealedColumns(db)); err != nil {
+			return fmt.Errorf("failed to widen the password columns: %w", err)
+		}
+	}
 	// The migrator reads some things from database/sql directly, so its error is sealed here.
 	if err := provider.SealOperationError(db.AutoMigrate(baseModels()...)); err != nil {
 		return fmt.Errorf("failed to migrate database: %w", err)

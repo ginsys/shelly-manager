@@ -163,8 +163,9 @@ const macColumnStatements = "idx_devices_mac|ALTER TABLE devices " +
 	"(ADD COLUMN mac_new|DROP COLUMN mac|RENAME COLUMN mac_new|MODIFY mac|ALTER COLUMN mac DROP NOT NULL)"
 
 // The first start on a database of the last release changes no existing table but devices, where it
-// changes the mac column and adds columns, and the drift schedules, which gain the_check. A start on an
-// up-to-date database changes no schema at all.
+// changes the mac column and adds columns, and the drift schedules, which gain the_check. On MySQL it
+// also widens the sealed columns, and each keeps what it holds. A start on an up-to-date database
+// changes no schema at all.
 func testOldAndUpToDateDatabase(t *testing.T, targets []upgradeTarget) {
 	for _, target := range targets {
 		t.Run(target.name+"/empty", func(t *testing.T) {
@@ -174,12 +175,24 @@ func testOldAndUpToDateDatabase(t *testing.T, targets []upgradeTarget) {
 		t.Run(target.name, func(t *testing.T) {
 			cfg := target.open(t)
 			makeReleaseDatabase(t, cfg)
+			if cfg.Provider == "mysql" {
+				require.NoError(t, openTarget(t, cfg).Exec("ALTER TABLE devices MODIFY settings TEXT COLLATE utf8mb4_bin").Error)
+			}
 
 			for _, statement := range schemaStatement.FindAllString(startOnce(t, cfg), -1) {
+				if strings.HasPrefix(statement, "SHOW ") {
+					continue // a read
+				}
 				assert.Regexp(t, "schema_steps|export_contents|server_requirement|running_servers|websocket_keys|device_searches|"+
-					"base_templates|provisioning_session|search_schedules|device_waits|ALTER TABLE \\W+devices\\W+ADD\\W+(settings_sent_at|hostname|first_hostname|search_name|description)\\W|"+
-					"ALTER TABLE \\W+drift_detection_schedules\\W+ADD\\W+the_check\\W|"+macColumnStatements,
+					"base_templates|provisioning_session|search_schedules|device_waits|encryption_key|ALTER TABLE \\W+devices\\W+ADD\\W+(settings_sent_at|hostname|first_hostname|search_name|description)\\W|"+
+					"ALTER TABLE \\W+drift_detection_schedules\\W+ADD\\W+the_check\\W|ALTER TABLE `\\w+` MODIFY `\\w+` longtext|"+macColumnStatements,
 					statement, "the first start changes an existing table")
+			}
+			if cfg.Provider == "mysql" {
+				var kept string
+				require.NoError(t, openTarget(t, cfg).Raw("SELECT CONCAT_WS('|', column_type, collation_name) FROM information_schema.columns "+
+					"WHERE table_schema = DATABASE() AND table_name = 'devices' AND column_name = 'settings'").Row().Scan(&kept))
+				assert.Equal(t, "longtext|utf8mb4_bin", kept)
 			}
 			assertReleaseRowsKept(t, cfg)
 			assert.Empty(t, schemaStatement.FindAllString(startOnce(t, cfg), -1), "the second start changes the schema")
