@@ -162,8 +162,10 @@ func testPassLost(t *testing.T, target upgradeTarget, keyA, keyC *seal.Key) {
 	// A word that is damaged under the id of a key that is there is a damaged row, never a lost key.
 	t.Run("a damaged word", func(t *testing.T) {
 		keyB := passKey(t, 'b')
-		other := strings.Trim(string(keyC.Seal([]byte("made-up-word"))), `"`)
-		foreign := strings.Trim(string(keyB.Seal([]byte("made-up-word"))), `"`)
+		// Of the length of the fixed word, so that only opening it tells it apart.
+		other := strings.Trim(string(keyC.Seal([]byte("made-up-word-2"))), `"`)
+		foreign := strings.Trim(string(keyB.Seal([]byte("made-up-word-2"))), `"`)
+		short := strings.Trim(string(keyB.Seal([]byte("made-up-word"))), `"`)
 		for name, c := range map[string]struct {
 			word     string
 			settings func(cfg provider.DatabaseConfig) provider.DatabaseConfig
@@ -172,6 +174,9 @@ func testPassLost(t *testing.T, target upgradeTarget, keyA, keyC *seal.Key) {
 				return keyed(cfg, keyC, keyA, "")
 			}},
 			"a word that no key made": {"enc:v1:AAAA", func(cfg provider.DatabaseConfig) provider.DatabaseConfig {
+				return keyed(cfg, keyC, nil, "")
+			}},
+			"a word cut short": {short, func(cfg provider.DatabaseConfig) provider.DatabaseConfig {
 				return keyed(cfg, keyC, nil, "")
 			}},
 			"no word, and the key of the row is named lost": {"", func(cfg provider.DatabaseConfig) provider.DatabaseConfig {

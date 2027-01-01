@@ -74,11 +74,11 @@ func (k *Key) Seal(value []byte) []byte {
 	return append(text, '"')
 }
 
-// Wellformed says whether some key could have made stored: it holds at least a nonce and a tag.
-func Wellformed(stored string) bool {
+// Wellformed says whether some key could have made stored of n bytes: a nonce, those bytes and a tag.
+func Wellformed(stored string, n int) bool {
 	encoded, ok := strings.CutPrefix(stored, prefix)
 	sealed, err := encoding.DecodeString(encoded)
-	return ok && err == nil && len(sealed) >= 12+16
+	return ok && err == nil && len(sealed) == 12+n+16
 }
 
 // Open returns the value of the text of such a JSON string, without its quotes.

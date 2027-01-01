@@ -134,7 +134,7 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 			for name, change := range map[string][]any{
 				"a word that does not open": {"UPDATE encryption_key SET word = ?", "enc:v1:AAAA"},
 				"another word": {"UPDATE encryption_key SET word = ?",
-					strings.Trim(string(keyA.Seal([]byte("made-up-word"))), `"`)},
+					strings.Trim(string(keyA.Seal([]byte("made-up-word-2"))), `"`)},
 				"an id of another shape": {"UPDATE encryption_key SET key_id = ?", "not-an-i"},
 			} {
 				t.Run(name, func(t *testing.T) {

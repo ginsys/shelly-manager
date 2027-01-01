@@ -86,7 +86,7 @@ func decryptsWord(row *EncryptionKey, key *seal.Key) bool {
 func keyRefusal(row *EncryptionKey, key *seal.Key) error {
 	switch {
 	// The id is printed, so text of another shape is not. A word that no key made tells of no key.
-	case !keyIDForm.MatchString(row.KeyID) || !seal.Wellformed(row.Word):
+	case !keyIDForm.MatchString(row.KeyID) || !seal.Wellformed(row.Word, len(keyWord)):
 		return errKeyRowDamaged
 	case key == nil:
 		return refusal("No encryption key. This database was encrypted with key %s. Set SHELLY_SECURITY_ENCRYPTION_KEY "+
