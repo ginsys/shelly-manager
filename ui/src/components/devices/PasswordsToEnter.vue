@@ -20,12 +20,18 @@ import ShortList from '@/components/backup/ShortList.vue'
 const places = ref<LostPlace[]>([])
 const failed = ref(false)
 
+// Only the answer of the latest read counts: an older one could hide a newer failure.
+let reads = 0
+
 async function read() {
+  const mine = ++reads
   try {
-    places.value = await getPasswordsToEnter()
+    const answer = await getPasswordsToEnter()
+    if (mine !== reads) return
+    places.value = answer
     failed.value = false
   } catch {
-    failed.value = true
+    if (mine === reads) failed.value = true
   }
 }
 

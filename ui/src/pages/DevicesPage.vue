@@ -247,7 +247,7 @@
       :checking="store.checkingSelection"
       :removedCount="store.removedFromSelection"
       @close="showBulkDialog = false"
-      @complete="store.fetchDevices()"
+      @complete="store.fetchDevices(); passwords?.read()"
       @remove="store.deselect([$event])"
       @check="deviceSearch?.check($event)"
     />
@@ -461,6 +461,8 @@ async function saveDevice(save: () => Promise<unknown>) {
   try {
     await save()
     if (deviceFormRef.value === form) closeDialogs()
+    // The list of passwords to enter again names devices too.
+    void passwords.value?.read()
     await store.fetchDevices()
   } catch (e: any) {
     // The dialog shows its own failure. With that dialog gone (cancelled, replaced, or the page
@@ -488,6 +490,7 @@ async function handleDelete(id: number) {
   try {
     await deleteDevice(id)
     store.deselect([id])
+    void passwords.value?.read()
     await store.fetchDevices()
   } catch (e: any) {
     if (isAbortError(e)) return

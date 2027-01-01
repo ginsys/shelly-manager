@@ -132,8 +132,10 @@ export function editFromConfig(type: ChannelType, config: Record<string, unknown
   const fields = emptyChannelFields()
   if (type === 'email') {
     const recipients = config[keyOf(config, 'recipients') ?? '']
-    // A lost recipient is read as the server's mark for it, which is no address to keep in the box.
-    fields.recipients = Array.isArray(recipients) ? recipients.filter((r) => r !== 'enc:lost').join('\n') : ''
+    // A lost list is read as the server's mark alone, which is no address to keep in the box. Beside other
+    // addresses the mark stays, so that a save of another field drops none.
+    const lost = Array.isArray(recipients) && recipients.every((r) => r === 'enc:lost')
+    fields.recipients = Array.isArray(recipients) && !lost ? recipients.join('\n') : ''
     fields.subject = textOf(config, 'subject')
   } else if (type === 'webhook') {
     fields.method = textOf(config, 'method') || 'POST'

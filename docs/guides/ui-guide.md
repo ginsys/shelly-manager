@@ -140,9 +140,10 @@ A password can be lost: the encryption key it was stored with is gone, or a back
 passwords. While one is missing, a notice **Passwords to enter again** stands above the device list. Each line
 names the device, template or notification channel and what is missing, and opens the page where you type it: the
 device page with its login form open, the **Settings** tab for the device's settings, the template, or the
-channel. On a template or a channel, press **Edit** first. A line goes once you save a new value there. The first
-five lines show; **Show all** opens the rest.
-Lost values that are no password, such as a hidden address, are listed too.
+channel. On a template or a channel, press **Edit** first. A line goes once you have saved a new value for
+everything it names. The first five lines show; **Show all** opens the rest.
+Lost values that are no password, such as a hidden address, are listed too. Not listed is what you cannot type
+on a page, such as a template's variables.
 
 #### What a scheduled check found
 
@@ -725,7 +726,7 @@ guide](export-import-system.md#a-backup-of-another-key)).
 
 A restore of a backup without passwords keeps the ones saved here (see [the export and import
 guide](export-import-system.md#a-backup-without-passwords)). Before you say yes, and again after, the window lists under
-**These need a password:** what stays without one; afterwards the Devices page lists them under
+**These need a password:** what stays without one; afterwards the Devices page lists what you can type again under
 [Passwords to enter again](#passwords-to-enter-again). Restore such a file only with this version or a newer one.
 A changed file can name other servers, so restore only a file you trust.
 

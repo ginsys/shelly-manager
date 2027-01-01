@@ -32,8 +32,12 @@ describe('editFromConfig', () => {
   it('reads an email config as one recipient per line', () => {
     const { fields, stored } = editFromConfig('email', { recipients: ['a@example.com', 'b@example.com'], subject: 'Alert' })
     expect(fields.recipients).toBe('a@example.com\nb@example.com')
-    // The mark of a lost recipient is no address: the box is empty until one is typed.
+    // The mark of a lost list is no address: the box is empty until one is typed.
     expect(editFromConfig('email', { recipients: ['enc:lost'] }).fields.recipients).toBe('')
+    // Beside another address it stays: a save with nothing changed sends both back.
+    const read = { recipients: ['a@example.com', 'enc:lost'], subject: 'Alert' }
+    const edit = editFromConfig('email', read)
+    expect(buildEditConfig('email', read, edit.fields, edit.keep).config).toEqual(read)
     expect(fields.subject).toBe('Alert')
     expect(stored).toEqual({})
   })

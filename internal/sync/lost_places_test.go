@@ -29,7 +29,8 @@ func lostInstallation() *madeUp {
 					`"mqtt":{"user":"me@example.test","pass":"own-mqtt"},` +
 					`"actions":[{"name":"out_on_url","index":0,"secret_urls":["http://hook.test/a"]}]}`,
 				DesiredConfig: `{"wifi":{"password":"own-word"}}`},
-			{IP: "192.0.2.2", Name: "hall", Settings: `{"gen":1}`},
+			// The login as older versions wrote it.
+			{IP: "192.0.2.2", Name: "hall", Settings: `{"gen":1,"auth":{"username":"admin","password":"old-word"}}`},
 		},
 		typed: map[string]string{"AA0000000001": `{"mqtt":{"pass":"read-mqtt"}}`},
 		templates: []configuration.ConfigTemplate{
@@ -50,6 +51,7 @@ func wantedPlaces() []LostPlace {
 		{Kind: "device_login", ID: 1, Name: "Kitchen plug (AA0000000001)", Missing: []string{"login password"}},
 		{Kind: "device_settings", ID: 1, Name: "Kitchen plug (AA0000000001)", Missing: []string{
 			"MQTT password", "MQTT user name", "Wi-Fi password", "access point password", "action address"}},
+		{Kind: "device_login", ID: 2, Name: "hall (192.0.2.2)", Missing: []string{"login password"}},
 		{Kind: "template", ID: 1, Name: "Plug default", Missing: []string{"Wi-Fi password", "login password"}},
 		{Kind: "channel", ID: 2, Name: "Mail", Missing: []string{"address"}},
 		{Kind: "channel", ID: 1, Name: "Ops", Missing: []string{"address", "request headers", "signing secret"}},
