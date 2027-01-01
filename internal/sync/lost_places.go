@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -81,7 +82,7 @@ func LostPlaces(ctx context.Context, db *gorm.DB) ([]LostPlace, error) {
 		{"config_templates", "id, name, config", &templates},
 		{"notification_channels", "id, name, config", &channels},
 	} {
-		if err := db.Table(read.table).Select(read.columns).Order("name, id").Scan(read.into).Error; err != nil {
+		if err := db.Table(read.table).Select(read.columns).Scan(read.into).Error; err != nil {
 			return nil, fmt.Errorf("read %s: %w", read.table, err)
 		}
 	}
@@ -98,18 +99,24 @@ func LostPlaces(ctx context.Context, db *gorm.DB) ([]LostPlace, error) {
 			list = append(list, LostPlace{Kind: kind, ID: id, Name: name, Missing: slices.Sorted(maps.Keys(words))})
 		}
 	}
-	for _, d := range devices {
+	// A device is shown, and so sorted, by its name and what tells it apart.
+	for i, d := range devices {
 		mac := d.MAC
 		if mac == "" {
 			mac = d.IP
 		}
-		name := knownAs(d.Name, mac)
+		devices[i].Name = knownAs(d.Name, mac)
+	}
+	sortByName(devices)
+	sortByName(templates)
+	sortByName(channels)
+	for _, d := range devices {
 		// The rest of the settings is what the device said about itself: only the login is typed, flat or
 		// as the "auth" pair that older versions wrote.
 		login := markedIn("settings", d.Settings)
 		maps.DeleteFunc(login, func(place string, _ bool) bool { return !loginPlaces[strings.ToLower(place)] })
-		add("device_login", d.ID, name, login)
-		add("device_settings", d.ID, name, markedIn("overrides", d.Overrides))
+		add("device_login", d.ID, d.Name, login)
+		add("device_settings", d.ID, d.Name, markedIn("overrides", d.Overrides))
 	}
 	for _, t := range templates {
 		add("template", t.ID, t.Name, markedIn("config", t.Config))
@@ -118,6 +125,14 @@ func LostPlaces(ctx context.Context, db *gorm.DB) ([]LostPlace, error) {
 		add("channel", c.ID, c.Name, markedIn("config", c.Config))
 	}
 	return list, nil
+}
+
+// sortByName orders rows by their name without regard to capitals, then by id. The databases order
+// text each in their own way, so no query does this.
+func sortByName(rows []lostRow) {
+	slices.SortFunc(rows, func(a, b lostRow) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+	})
 }
 
 // markedIn is markedPlaces of the text of a column, which names the column where it is no JSON.
