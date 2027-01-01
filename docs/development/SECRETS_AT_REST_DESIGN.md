@@ -143,7 +143,9 @@ small installation is not measured yet.
   when it is saved, and nothing is stored: `The template reads SHELLY_<name>, a setting of this server. A
   template cannot read it.` The rule goes by name, so keep other secrets out of the server's environment.
 - **Kubernetes:** a Secret. The ResourceSet install and the restore Job get an input for its name; the plain
-  manifests take it with `optional: true`. Compose and systemd use `_FILE`.
+  manifests take it with `optional: true`. Compose and systemd use `_FILE`. The restore Job takes both keys, the
+  key and the old one, with `optional: true`, in the step that adds the Secret (step 6): until it does, the
+  restore command refuses an encrypted database.
 - **Older servers.** An older server reads, writes and sends nothing encrypted: the upgrade step states that it
   `needs` this version, so the new server waits while an older one runs, and changes nothing. The ResourceSet
   uses a rolling update on PostgreSQL and MySQL: there the new pod waits and gives up while the old one keeps

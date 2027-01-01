@@ -32,6 +32,12 @@ restore it:
   addresses of actions are still kept. A user name with an `@` is not in the file, so a change of it is
   not seen.
 
+A notification channel of the same name gets the saved value of each such part that the backup's
+channel has, also where that value was another when the backup was made: a webhook's address,
+secret and headers; a Slack channel's webhook address, but not where its user name differs; an
+email channel's recipients, only where there are as many as in the backup. What is not kept is
+named.
+
 These checks are made for a file that Shelly Manager wrote and nobody changed. A changed file can
 name other servers, so restore only a file you trust.
 
@@ -43,6 +49,16 @@ With SQLite the passwords are read when the restore is staged, so one that you c
 start is overwritten. With PostgreSQL or MySQL they are read while the server takes no other requests,
 before the copy of what is there is made. That copy holds the passwords, and so does the `.pre-restore`
 copy. A file without passwords that holds something a backup never holds, such as a trigger, is refused.
+
+### A backup of another key
+
+Where the database holds encrypted passwords, a restore puts the restored ones under this
+server's key. For a backup whose passwords are encrypted with another key, the Backups page says so
+after the check, with a field **Old key** (the key the server had when the backup was made) and the
+buttons **Restore** and **Restore without the passwords**. Without the old key, what was encrypted
+with it is lost: passwords, hidden action addresses, texts with an `@` and stored export files, and
+unfinished set-up tasks fail. In the API the same is `old_key` or `without_passwords` in the
+request: see [the API page](../api/API_EXPORT_IMPORT.md).
 
 ### Uploading a backup file
 

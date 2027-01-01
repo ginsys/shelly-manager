@@ -165,7 +165,8 @@ A backup you downloaded has to be on the volume first: on a new volume, follow s
    ```
 
 2. In `shelly-manager-deploy/restore-job.yaml`, replace `BACKUP-FILE-NAME` with the name of your backup. With a
-   private registry, also change the image and add your `imagePullSecrets`.
+   private registry, also change the image and add your `imagePullSecrets`. Where the backup's passwords are
+   encrypted with a key that is lost, also add `- --without-passwords` below the file name.
 3. Run it, and watch its pod:
 
    ```sh
