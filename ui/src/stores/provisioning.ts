@@ -97,18 +97,16 @@ export const useProvisioningStore = defineStore('provisioning', {
     async cancelProvisioningTask(id: string) {
       this.tasksLoading = true
       try {
-        await cancelTask(id)
-        const task = this.tasks.find((t) => t.id === id)
-        if (task) {
-          task.status = 'failed'
-        }
-        if (this.currentTask?.id === id) {
-          this.currentTask.status = 'failed'
-        }
+        // A set-up that had already finished stays as it was: only the answer says how it stands.
+        const task = await cancelTask(id)
+        const row = this.tasks.findIndex((t) => t.id === id)
+        if (row >= 0) this.tasks[row] = task
+        if (this.currentTask?.id === id) this.currentTask = task
         // A list read that started before the cancel ended may hold the old row: asking again drops it.
         if (listReadUnderWay) await this.fetchTasks(listReadUnderWay.params)
       } finally {
-        this.tasksLoading = false
+        // A list read still under way ends the loading itself.
+        this.tasksLoading = listReadUnderWay !== null
       }
     },
 

@@ -65,16 +65,16 @@ describe('Earlier set-ups, the status filter', () => {
   it('does not bring a cancelled set-up back with a read that started before the cancel ended', async () => {
     vi.mocked(document.createElement).mockImplementation(((tag: string, opts?: any) => realCreateElement(tag, opts)) as any)
     vi.stubGlobal('confirm', () => true)
-    // A new object each time: the cancel writes into the row it has.
     const running = () => [task('3', 'Attic plug', 'running')]
+    const canceled = task('3', 'Attic plug', 'failed')
     let answerOld!: (tasks: ProvisioningTask[]) => void
     vi.mocked(getTasks).mockReset()
       .mockResolvedValueOnce(running())
       .mockImplementationOnce(() => new Promise((resolve) => (answerOld = resolve)))
-      .mockResolvedValue([task('3', 'Attic plug', 'failed')])
+      .mockResolvedValue([canceled])
     let endCancel!: () => void
-    vi.mocked(cancelTask).mockImplementationOnce(() => new Promise<any>((resolve) => (endCancel = () => resolve(undefined))))
-      .mockResolvedValue(undefined as any)
+    vi.mocked(cancelTask).mockImplementationOnce(() => new Promise((resolve) => (endCancel = () => resolve(canceled))))
+      .mockResolvedValue(canceled)
     const pinia = createPinia()
     setActivePinia(pinia)
     const page = mount(ProvisioningTasksPage, { global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } } })

@@ -97,15 +97,16 @@ describe('provisioning api', () => {
       expect(api.get).toHaveBeenCalledWith('/provisioning/tasks/1')
     })
 
-    it('cancelTask cancels a running task', async () => {
+    it('cancelTask cancels a running task and returns it as the server has it', async () => {
       ;(api.post as any).mockResolvedValue({
         data: {
           success: true,
+          data: { id: '1', status: 'failed' },
           timestamp: new Date().toISOString()
         }
       })
 
-      await cancelTask('1')
+      await expect(cancelTask('1')).resolves.toEqual({ id: '1', status: 'failed' })
       // Empty {} body is sent so axios emits Content-Type for the backend's
       // ValidateContentTypeMiddleware.
       expect(api.post).toHaveBeenCalledWith('/provisioning/tasks/1/cancel', {})
