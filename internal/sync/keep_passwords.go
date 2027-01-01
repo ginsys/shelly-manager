@@ -202,11 +202,6 @@ func KeepPasswordsFromFile(ctx context.Context, live, unpacked string, key *seal
 			return nil, ErrSavedUnreadable
 		}
 		defer done()
-		for _, table := range keptTables {
-			if _, err := rowsOf(db, table); err != nil {
-				return nil, ErrSavedUnreadable
-			}
-		}
 		saved = db
 	} else if !errors.Is(found, fs.ErrNotExist) {
 		return nil, fmt.Errorf("read the saved passwords: %w", found)

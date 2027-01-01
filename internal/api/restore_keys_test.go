@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
@@ -147,6 +148,15 @@ func checkRestoreWithKeys(t *testing.T, cfg provider.DatabaseConfig, hideFile bo
 	ask(http.StatusOK, restorePath, map[string]any{"backup_id": id, "old_key": textB, "dry_run": true})
 	// A backup without passwords gets the saved ones, and is encrypted with this server's key.
 	if !staged {
+		// It has no key to give up. That is refused before the gate closes, so nothing is written first.
+		listed, closed := ih.live.servers, false
+		ih.live.servers = func(ctx context.Context) (int, bool, error) {
+			closed = true
+			return listed(ctx)
+		}
+		ask(http.StatusUnprocessableEntity, restorePath, map[string]any{"backup_id": bare, "without_passwords": true})
+		assert.False(t, closed, "the server was closed for a restore that is refused")
+		ih.live.servers = listed
 		ask(restored, restorePath, map[string]any{"backup_id": bare})
 		assertSealed(t, rig.manager, keyA, backupWord)
 	}
