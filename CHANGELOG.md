@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The project follows Con
 
 ## [Unreleased]
 
+## [0.7.0-beta.9] - 2027-01-01
+
+### Added
+- A session that sets up new devices can reserve an address on the router for each one, as a rule before the device
+  gets the Wi-Fi. Each new reservation restarts the DHCP service of the router for a moment.
+  Fixes ginsys/shelly-manager#1131.
+- A backup can leave the passwords out: turn off **Include passwords** under Options on the Backups
+  page. A restore of such a file keeps the passwords saved here, and names what still needs one before
+  you say yes. The copy made by itself before a restore always holds them. Restore such a file only
+  with this version or a newer one. Fixes ginsys/shelly-manager#1219.
+
+### Changed
+- Everything about backups is on one page, **Backups**, behind one link in the top bar: **Make a backup**,
+  **Upload a backup file** and the list. The export history, the import history and their result pages are gone,
+  and their addresses lead to Backups. Fixes ginsys/shelly-manager#1211.
+
+### Removed
+- The old JSON, YAML and OPNsense firewall alias exports and the import history are gone from the
+  server, with their API routes, the plugin list and schemas, and the list **Older JSON and YAML
+  exports** on the Backups page. Download an older export that you want to keep before you update; the
+  file with devices and templates holds more. Backups and the address reservations of an OPNsense
+  router stay. The setting `sync.import_base_dir` has no effect any more. A stored device or template
+  value that the server cannot read no longer makes a backup fail. Fixes ginsys/shelly-manager#1216.
+
 ## [0.7.0-beta.8] - 2026-12-31
 
 ### Added
