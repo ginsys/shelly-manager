@@ -116,12 +116,14 @@ func keyReason(format string, args ...any) error {
 	return &restore.CheckError{Reason: fmt.Sprintf(format, args...) + " Nothing was changed."}
 }
 
+const damagedRow = "The encryption key row of this backup is damaged."
+
 // other is the id of the key of a backup with this key row, where that is not the key of this server.
 func (k RestoreKeys) other(row *EncryptionKey) (string, error) {
 	if row == nil || !k.Table {
 		return "", nil
 	}
-	damaged := keyReason("The encryption key row of this backup is damaged.")
+	damaged := keyReason(damagedRow)
 	// The id is printed, so text of another shape is not.
 	if !keyIDForm.MatchString(row.KeyID) || !seal.Wellformed(row.Word, len(keyWord)) {
 		return "", damaged
@@ -172,6 +174,10 @@ func (k RestoreKeys) change(row *EncryptionKey) (*keyChange, error) {
 		return nil, keyReason("The old key is not 32 random bytes in base64.")
 	}
 	if keyRefusal(row, old) != nil {
+		// Its word under another id, or another word under its id: the row is wrong, not the key.
+		if row.KeyID == old.ID() || decryptsWord(row, old) {
+			return nil, keyReason(damagedRow)
+		}
 		return nil, keyReason("The old key is not the key of this backup (%s).", other)
 	}
 	return &keyChange{old: old}, nil

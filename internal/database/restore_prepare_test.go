@@ -124,6 +124,10 @@ func TestRestorePreparation(t *testing.T) {
 		"another text of the server's key under another id": {file: sameKey, keys: with("", true), change: []string{"UPDATE encryption_key SET key_id = '" + keyC.ID() +
 			"', word = '" + strings.Trim(string(keyA.Seal([]byte("made-up-word-2"))), `"`) + "'"}, refused: "is damaged"},
 		"a word that no key made": {file: otherKey, keys: with("", true), change: []string{"UPDATE encryption_key SET word = ''"}, refused: "is damaged"},
+		// The old key is right, so the row is not: the person is not told to look for another key.
+		"the old key's word under another id": {file: otherKey, keys: with(old, false), change: []string{"UPDATE encryption_key SET key_id = '" + keyC.ID() + "'"}, refused: "is damaged"},
+		"the old key's id with another word": {file: otherKey, keys: with(old, false), change: []string{"UPDATE encryption_key SET word = '" +
+			strings.Trim(string(keyC.Seal([]byte("made-up-word-3"))), `"`) + "'"}, refused: "is damaged"},
 	} {
 		prepare := map[string]func(t *testing.T, path string) (*gorm.DB, error){
 			"at the next start": func(t *testing.T, path string) (*gorm.DB, error) {

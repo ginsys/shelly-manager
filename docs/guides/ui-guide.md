@@ -134,6 +134,15 @@ other; leaving the page does the same, and the result then shows in the notice a
 server refuses more requests or the admin key. When it ends, no device is ticked. Reloading the browser ends a run
 without a summary.
 
+#### Passwords to enter again
+
+A password can be lost: the encryption key it was stored with is gone, or a backup was restored without its
+passwords. While one is missing, a notice **Passwords to enter again** stands above the device list. Each line
+names the device, template or notification channel and what is missing, and opens the page where you type it: the
+device page for the device's own login, the **Settings** tab for the device's settings, the template, or the
+channel. A line goes once you save a new value there. The first five lines show; **Show all** opens the rest.
+Lost values that are no password, such as a hidden address, are listed too.
+
 #### What a scheduled check found
 
 **Recent checks** on the **Past checks** page lists the checks of the [scheduled check](#admin-page-scheduled-check). A
@@ -715,7 +724,8 @@ guide](export-import-system.md#a-backup-of-another-key)).
 
 A restore of a backup without passwords keeps the ones saved here (see [the export and import
 guide](export-import-system.md#a-backup-without-passwords)). Before you say yes, and again after, the window lists under
-**These need a password:** what stays without one. Restore such a file only with this version or a newer one.
+**These need a password:** what stays without one; afterwards the Devices page lists them under
+[Passwords to enter again](#passwords-to-enter-again). Restore such a file only with this version or a newer one.
 A changed file can name other servers, so restore only a file you trust.
 
 ### Put a backup file back

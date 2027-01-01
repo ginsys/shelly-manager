@@ -1920,6 +1920,50 @@ paths:
         '400':
           description: VALIDATION_FAILED, for example when ip is not a device address
 
+  /api/v1/passwords-to-enter:
+    get:
+      tags: [Devices]
+      summary: The places whose saved password is gone
+      description: >-
+        A password is gone after a lost encryption key or a restore without passwords. A place leaves the list
+        when a new value is saved. Needs the admin key; contacts no device.
+      operationId: getPasswordsToEnter
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: The places; an empty list when nothing is gone.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/APIResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [places]
+                        properties:
+                          places:
+                            type: array
+                            items:
+                              type: object
+                              required: [kind, id, name, missing]
+                              properties:
+                                kind:
+                                  type: string
+                                  enum: [device_login, device_settings, template, channel]
+                                id:
+                                  type: integer
+                                  description: The id of the device, template or notification channel.
+                                name:
+                                  type: string
+                                missing:
+                                  type: array
+                                  items:
+                                    type: string
+
   /api/v1/devices/differences:
     get:
       tags: [Devices]

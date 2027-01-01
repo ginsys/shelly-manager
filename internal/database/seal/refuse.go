@@ -22,7 +22,7 @@ func (e goneError) Error() string {
 	switch {
 	case strings.Contains(lower, "url") || lower == "recipients" || lower == "server" || lower == "host" || lower == "address":
 		what = "address"
-	case redact.SecretKey(name):
+	case redact.SecretKey(name) || lower == "headers":
 		what = "password"
 	}
 	return e.place + ": This " + what + " is not saved here. Type it again."
@@ -98,7 +98,11 @@ func gonePlace(place string, node any) (string, bool) {
 	case map[string]any:
 		for _, name := range slices.Sorted(maps.Keys(v)) {
 			child := name
-			if place != "" {
+			switch {
+			// A lost list or map holds the mark as its name too: the place is the one that holds it.
+			case name == Lost:
+				child = place
+			case place != "":
 				child = place + "." + name
 			}
 			if found, ok := gonePlace(child, v[name]); ok {

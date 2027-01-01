@@ -186,6 +186,10 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
 ## 5. Features whose state is not obvious
 
+- **Passwords to enter again** (`components/devices/PasswordsToEnter.vue`, `api/passwords.ts`) stands on the
+  Devices page only while `GET /api/v1/passwords-to-enter` names a place, and links each line to the page where
+  the value is typed.
+
 - **Search for devices is on the Devices page** (`components/devices/DeviceSearch.vue`, `api/discovery.ts`).
   `POST /api/v1/discover` starts it, and the page reads `GET /api/v1/discover` every 2 seconds only while one
   runs. The state is one database row, so every server answers alike. The password goes in the request and is not
