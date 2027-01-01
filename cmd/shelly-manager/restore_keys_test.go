@@ -150,9 +150,17 @@ func TestRestoreCommand_Keys(t *testing.T) {
 		t.Setenv(keyVar, textA)
 		r.refused(t, same, true, "Only a backup encrypted with another key")
 		t.Setenv(oldKeyVar, textB)
-		r.refused(t, other, true, "Only a backup encrypted with another key")
+		r.refused(t, other, true, "Only one of the two can be given")
 		t.Setenv(oldKeyVar, "")
 		out, err := r.restore(other, true)
+		require.NoError(t, err, out)
+
+		// Also where it is a repeat of a restore that is in place.
+		t.Setenv(oldKeyVar, textB)
+		out, err = r.restore(other, true)
+		require.ErrorContains(t, err, "Only one of the two can be given", out)
+		t.Setenv(oldKeyVar, "")
+		out, err = r.restore(other, true)
 		require.NoError(t, err, out)
 		assert.Contains(t, settingsOf(t, r.live, "cellar"), seal.Lost)
 	})
