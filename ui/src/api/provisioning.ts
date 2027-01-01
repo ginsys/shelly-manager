@@ -92,14 +92,15 @@ export async function getTask(id: string): Promise<ProvisioningTask> {
   return res.data.data
 }
 
-export async function cancelTask(id: string): Promise<void> {
+export async function cancelTask(id: string): Promise<ProvisioningTask> {
   // Empty-body POST: pass {} so axios emits Content-Type for the backend's
   // ValidateContentTypeMiddleware.
-  const res = await api.post<APIResponse<void>>(`/provisioning/tasks/${id}/cancel`, {})
-  if (!res.data.success) {
+  const res = await api.post<APIResponse<ProvisioningTask>>(`/provisioning/tasks/${id}/cancel`, {})
+  if (!res.data.success || !res.data.data) {
     const msg = res.data.error?.message || 'Failed to cancel provisioning task'
     throw new Error(msg)
   }
+  return res.data.data
 }
 
 // Agents
