@@ -535,7 +535,10 @@ describe('TemplateDetailPage with lost values', () => {
           ap: { type: 'object', title: 'Access point', properties: { pass: password } },
         },
       },
-      mqtt: { type: 'object', title: 'MQTT', properties: { user: { type: 'string', 'x-applicable': true } } },
+      mqtt: {
+        type: 'object', title: 'MQTT',
+        properties: { user: { type: 'string', 'x-applicable': true }, password: { ...password, 'x-no-device': true } },
+      },
       network: {
         type: 'object', title: 'Network',
         properties: {
@@ -543,7 +546,6 @@ describe('TemplateDetailPage with lost values', () => {
             type: 'object', title: 'Wi-Fi',
             properties: {
               sta: { type: 'object', title: 'Station', properties: { pass: { ...password, 'x-applicable': false } } },
-              ap: { type: 'object', title: 'Access point', properties: { pass: { ...password, 'x-no-device': true } } },
             },
           },
         },
@@ -717,10 +719,15 @@ describe('TemplateDetailPage with lost values', () => {
   }
 
   it('keeps the box of a lost password that no device in use can take, and offers to remove it', async () => {
-    const path = 'network.wifi.ap.pass'
-    const wrapper = await networkBox(path)
+    lose('mqtt.password')
+    const wrapper = await editing()
 
-    expect(at(wrapper, path).find('[data-action="clear-secret"]').text()).toBe('Remove this password')
+    const remove = at(wrapper, 'mqtt.password').find('[data-action="clear-secret"]')
+    expect(remove.text()).toBe('Remove this password')
+    await remove.trigger('click')
+    await save(wrapper)
+
+    expect(sent().mqtt.password).toBe('')
     wrapper.unmount()
   })
 
@@ -762,6 +769,32 @@ describe('TemplateDetailPage with lost values', () => {
     expect(raw.value).toContain('"Not saved here."')
     expect(raw.value).not.toContain('enc:lost')
     wrapper.unmount()
+  })
+
+  it('removes a lost text that apply cannot write as it removes a saved one', async () => {
+    const path = 'network.wifi.sta.ssid'
+    const schema = structuredClone(withSecrets) as any
+    schema.properties.network.properties.wifi.properties.sta.properties.ssid = { type: 'string', 'x-applicable': false }
+    vi.mocked(getConfigSchema).mockResolvedValue(schema)
+    const after = async (ssid: string, ...lost: string[]) => {
+      vi.mocked(getTemplate).mockResolvedValue({ ...saved, config: { network: { wifi: { sta: { ssid } } } } } as any)
+      vi.mocked(updateTemplate).mockClear()
+      lose(...lost)
+      const wrapper = await editing()
+      const section = wrapper.find('[data-section="network"]')
+      if (!section.find('.section-content').exists()) await section.find('.section-header').trigger('click')
+      await at(wrapper, path).find('[data-action="remove"]').trigger('click')
+      await flushPromises()
+      const shown = at(wrapper, path).exists()
+      await save(wrapper)
+      const body = vi.mocked(updateTemplate).mock.calls[0][1]
+      wrapper.unmount()
+      return { shown, body }
+    }
+
+    const saw = await after('House')
+    expect(saw.shown).toBe(false)
+    expect(await after('enc:lost', path)).toEqual(saw)
   })
 
   it('prints a text that only ends like the mark as it is', async () => {

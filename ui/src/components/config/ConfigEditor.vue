@@ -151,7 +151,7 @@ import {
   countOverrides,
   countSettings,
   deleteAt,
-  devicesTake,
+  devicesTake, getAt,
   notOnText,
   offeredSections,
   setAt,
@@ -226,14 +226,16 @@ const errors = computed<Record<string, string>>(() =>
 const offering = computed(() => !!props.layer && schema.value?.['x-apply-supported'] !== false)
 const offered = computed(() => {
   const all = schema.value?.properties ?? {}
-  return offering.value ? offeredSections(all, localConfig.value, baseline.value, props.lost) : all
+  return offering.value ? offeredSections(all, localConfig.value, baseline.value, lostLeftOut.value) : all
 })
 // What the body held when the form opened: a setting emptied since stays in sight.
 const opened = clone(props.modelValue || {})
+// A lost password is left out of the body and stays held; a lost text is in it, so removing it ends that.
+const lostLeftOut = computed(() => (props.lost ?? []).filter((name) => getAt(opened, name.split('.')) === undefined))
 // Off at each opening. It only shows more: the body is the same either way.
 const showAll = ref(false)
 const takeable = computed(() => offering.value
-  ? devicesTake(offered.value, [localConfig.value, opened], baseline.value, props.lost)
+  ? devicesTake(offered.value, [localConfig.value, opened], baseline.value, lostLeftOut.value)
   : offered.value)
 const hidden = computed(() => countSettings(offered.value) - countSettings(takeable.value))
 const sections = computed(() => (showAll.value ? offered.value : takeable.value))
