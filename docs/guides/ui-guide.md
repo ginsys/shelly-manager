@@ -145,20 +145,22 @@ everything it names, or removed it. The first five lines show; **Show all** open
 
 On the **Settings** tab, the template and the channel, a lost value is an empty box that reads **Not saved here. Type
 it again.** A box that holds JSON text keeps its text and reads the same below it: type the lost value into the text.
-For a password you no longer want, a template offers **Remove this password**. A webhook channel offers **Remove these
-headers** and **Remove this secret**, while you have typed nothing in their place. The subject of an e-mail channel,
-and the channel and user name of a Slack channel, may stay empty: type in such a box and leave it empty, and it reads
-**Removed when you save.** In an e-mail channel the recipients box shows the addresses that are still saved: leave it
-as it is to keep the list, or type the whole list again. Before **Edit**, the template and the channel page print
-**Not saved here.** where they would show a lost value.
+For a password you no longer want, a template offers **Remove this password**. A password that no device can take, such
+as the station password under **Network Settings**, cannot be typed: its box reads **Not saved here.**, and **Remove**
+takes it out of the template. A webhook channel offers **Remove these headers** and **Remove this secret**, while you
+have typed nothing in their place. The subject of an e-mail channel, and the channel and user name of a Slack channel,
+may stay empty: type in such a box and leave it empty, and it reads **Removed when you save.** In an e-mail channel the
+recipients box shows the addresses that are still saved: leave it as it is to keep the list, or type the whole list
+again. Before **Edit**, the template and the channel page print **Not saved here.** where they would show a lost
+value.
 
 Where the value of a template is lost, a setting that the template gives the device reads **Not saved here.** beside
 the name of the template. Type it on the template page, or type it on the **Settings** tab to give the device its own.
 
 A line with no box reads **Not saved here.**, and so does a closed group for the settings it names. Where the page has
 no box for a lost value of the device itself, **Reset** beside the line or **Reset everything set on this device**,
-then **Save**, removes the device's own value, and that ends the device's line when nothing else in it is missing. A
-template's line ends when the template is deleted.
+then **Save**, removes the device's own value, and that ends the device's line when nothing else in it is missing. Where
+the template page has no box for a lost value, the template's line ends when the template is deleted.
 
 Lost values that are no password, such as a hidden address, are listed too. Not listed is what you cannot type
 on a page, such as a template's variables.

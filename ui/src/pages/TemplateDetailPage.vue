@@ -187,7 +187,8 @@ const edit = ref<{ name: string; description?: string; scope: TemplateScope; dev
 
 const configJson = ref<string>('{}')
 // The text the page prints: no mark stands where a value is lost. Copy takes configJson, the config as it is.
-const shownJson = computed(() => configJson.value.replaceAll(`"${LOST_MARK}"`, '"Not saved here."'))
+const shownJson = computed(() => JSON.stringify(
+  JSON.parse(configJson.value), (_, value) => (value === LOST_MARK ? 'Not saved here.' : value), 2))
 const showRawJson = ref(false)
 const configBody = ref<ConfigBody>({})
 const configValid = ref(true)

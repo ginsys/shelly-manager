@@ -122,7 +122,7 @@ function textOf(config: Record<string, unknown>, name: string): string {
 }
 
 // The optional texts the server does not mask: a lost one reads as the mark, which is not shown.
-const OPTIONAL_TEXTS = ['subject', 'channel', 'username']
+const OPTIONAL_TEXTS: Record<ChannelType, string[]> = { email: ['subject'], webhook: [], slack: ['channel', 'username'] }
 
 // The box of an e-mail channel's recipients. A lost address is the server's mark, which is not shown.
 function shownRecipients(recipients: unknown): string {
@@ -152,7 +152,7 @@ export function editFromConfig(type: ChannelType, config: Record<string, unknown
   const stored: Record<string, boolean> = {}
   for (const slot of MASKED_SLOTS[type]) stored[slot] = textOf(config, slot) !== ''
   const keep = { ...stored }
-  for (const name of OPTIONAL_TEXTS) if (textOf(config, name) === LOST_MARK) keep[name] = true
+  for (const name of OPTIONAL_TEXTS[type]) if (textOf(config, name) === LOST_MARK) keep[name] = true
   return { fields, stored, keep }
 }
 
@@ -184,7 +184,7 @@ export function buildEditConfig(
     if (!owned.has(fold(key)) && !(fold(key) === 'template' && value === LOST_MARK)) config[key] = value
   }
   Object.assign(config, built.config)
-  for (const slot of [...MASKED_SLOTS[type], ...OPTIONAL_TEXTS]) {
+  for (const slot of [...MASKED_SLOTS[type], ...OPTIONAL_TEXTS[type]]) {
     const key = keyOf(read, slot)
     if (key !== undefined && (kept(slot) || (lostAt(lost, slot) && keep[slot] && !config[slot]))) config[slot] = read[key]
   }
