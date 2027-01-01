@@ -7,6 +7,8 @@ export interface LostPlace {
   id: number
   name: string
   missing: string[]
+  // The places of `missing` as they are stored, such as wifi.password.
+  fields: string[]
 }
 
 // getPasswordsToEnter throws on any answer without a list: a failed read is never an empty one.

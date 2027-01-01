@@ -7,6 +7,7 @@ import * as configNewApi from '@/api/configNew'
 import { getStoredDeviceConfig, getTypedReading, readDeviceSettings } from '@/api/deviceConfig'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import { TemplateSaveError } from '@/api/templates'
+import { getPasswordsToEnter } from '@/api/passwords'
 import { forgetReads } from './deviceTabs'
 
 vi.mock('@/api/deviceConfig', async (importOriginal) => ({
@@ -28,6 +29,8 @@ vi.mock('@/api/configNew', () => ({
   applyDeviceConfigNew: vi.fn(),
   deleteDeviceOverridesNew: vi.fn(),
 }))
+
+vi.mock('@/api/passwords', () => ({ getPasswordsToEnter: vi.fn() }))
 
 // ginsys/shelly-manager#1067: a person changes a value in its line of the settings table, and one bar says
 // what a save will write. Every device and address here is made up, and nothing leaves the test.
@@ -89,6 +92,7 @@ beforeEach(() => {
   forgetReads()
   saved = JSON.parse(JSON.stringify(SAVED))
   pending = false
+  vi.mocked(getPasswordsToEnter).mockResolvedValue([])
   vi.mocked(getConfigSchema).mockResolvedValue(schema)
   vi.mocked(getStoredDeviceConfig).mockResolvedValue(null)
   vi.mocked(getTypedReading).mockResolvedValue({ configuration: {}, since_before: null } as never)
@@ -876,5 +880,95 @@ describe('a change made in the line of a channel', () => {
 
     expect(box(wrapper, 'relay.relays.3.auto_off').element.value).toBe('5')
     expect(bar(wrapper).text()).toContain('Relay 3 › Auto off')
+  })
+})
+
+// ginsys/shelly-manager#1220: a password of this device whose saved value is gone is read as the same mask as a
+// stored one. The list of passwords to enter again says which it is.
+describe('a lost password of this device', () => {
+  const lose = (...fields: string[]) => vi.mocked(getPasswordsToEnter)
+    .mockResolvedValue([{ kind: 'device_settings', id: 7, name: 'Kitchen', missing: [], fields }])
+  const passwordCellOf = (wrapper: VueWrapper<any>, path: string) => cell(wrapper, path, 'set')
+  const passwordCell = (wrapper: VueWrapper<any>) => passwordCellOf(wrapper, 'wifi.password')
+
+  it('reads as not saved, with an empty box and no mask, and is kept by a save of something else', async () => {
+    lose('wifi.password')
+    const { wrapper } = await mountTab()
+    // The closed group shows the line's value too.
+    expect(wrapper.get('[data-group="wifi"]').text()).toContain('Not saved here. Type it again.')
+    await openGroup(wrapper, 'wifi')
+
+    expect(passwordCell(wrapper).get('[data-note="lost"]').text()).toBe('Not saved here. Type it again.')
+    expect(box(wrapper, 'wifi.password').element.value).toBe('')
+    expect(box(wrapper, 'wifi.password').attributes('placeholder')).toBe('')
+    expect(passwordCell(wrapper).text()).not.toContain('••••')
+    await type(wrapper, 'mqtt.server', 'other.example')
+    await save(wrapper)
+
+    expect(sent()[0]).toEqual({ wifi: { password: '********' }, mqtt: { enable: true, server: 'other.example' } })
+    // Read again, for what the save ended.
+    expect(getPasswordsToEnter).toHaveBeenCalledTimes(2)
+  })
+
+  it('goes back to what the server gave when it is typed and emptied again', async () => {
+    lose('wifi.password')
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'wifi.password', 'x')
+    expect(passwordCell(wrapper).find('[data-note="lost"]').exists()).toBe(false)
+    await type(wrapper, 'wifi.password', '')
+
+    expect(passwordCell(wrapper).find('[data-note="lost"]').exists()).toBe(true)
+    expect(bar(wrapper).exists()).toBe(false)
+  })
+
+  it('is read again once "Save and send" has saved, while the send still runs', async () => {
+    lose('wifi.password')
+    api.applyDeviceConfigNew.mockReturnValue(new Promise(() => {}) as never)
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'wifi.password', 'hunter2-made-up')
+    await wrapper.get('[data-testid="save-and-send"]').trigger('click')
+    await flushPromises()
+
+    expect(api.applyDeviceConfigNew).toHaveBeenCalledTimes(1)
+    expect(getPasswordsToEnter).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads as not saved, not as "Set", in a line that has no box', async () => {
+    // A password the schema does not name: its line has no box, and only "Reset" changes it.
+    saved.mqtt.pass = '********'
+    lose('mqtt.pass')
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'mqtt')
+
+    expect(passwordCellOf(wrapper, 'mqtt.pass').text()).toContain('Not saved here. Type it again.')
+    expect(passwordCellOf(wrapper, 'mqtt.pass').text()).not.toMatch(/\bSet\b/)
+  })
+
+  it('does the same for a lost value that is no password', async () => {
+    saved.mqtt.server = '********'
+    lose('mqtt.server')
+    const { wrapper } = await mountTab()
+    await type(wrapper, 'mqtt.server', 'x')
+    await type(wrapper, 'mqtt.server', '')
+
+    expect(box(wrapper, 'mqtt.server').element.value).toBe('')
+    expect(bar(wrapper).exists()).toBe(false)
+  })
+
+  it('says that it could not check', async () => {
+    vi.mocked(getPasswordsToEnter).mockRejectedValue(new Error('no answer'))
+    const { wrapper } = await mountTab()
+
+    expect(wrapper.get('[data-testid="lost-unknown"]').text()).toBe('Could not check which passwords are missing here.')
+  })
+
+  it('shows nothing new where the lost password is another device\'s', async () => {
+    vi.mocked(getPasswordsToEnter)
+      .mockResolvedValue([{ kind: 'device_settings', id: 8, name: 'Hall', missing: [], fields: ['wifi.password'] }])
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'wifi')
+
+    expect(wrapper.text()).not.toContain('Not saved here')
+    expect(wrapper.find('[data-testid="lost-unknown"]').exists()).toBe(false)
   })
 })

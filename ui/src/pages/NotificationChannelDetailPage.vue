@@ -44,7 +44,11 @@
         <span class="label">Config:</span>
         <form v-if="edit" class="edit-form" @submit.prevent="save">
           <p v-if="saveError" class="form-error" role="alert" data-testid="channel-save-error">{{ saveError }}</p>
+          <p v-if="lostFailed" class="form-error" role="alert" data-testid="lost-unknown">
+            Could not check which passwords are missing here.
+          </p>
           <ChannelConfigFields
+            :lost="lostFields"
             :type="store.currentChannel.type"
             :fields="edit.fields"
             :stored="edit.stored"
@@ -86,6 +90,7 @@ import { buildEditConfig, editFromConfig, type ChannelEdit } from '@/utils/chann
 import ChannelConfigFields from '@/components/ChannelConfigFields.vue'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { useLateFailure, usePageError } from '@/composables/useNotice'
+import { useLostFields } from '@/composables/useLostFields'
 
 const route = useRoute()
 const store = useNotificationsStore()
@@ -93,10 +98,14 @@ const reportLate = useLateFailure()
 // The failure of an update, above the details. The store keeps no action failure (ginsys/shelly-manager#701).
 const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError()
 
+const { fields: lostFields, failed: lostFailed, read: readLost } =
+  useLostFields('channel', () => route.params.id as string)
+
 onMounted(() => {
   const id = route.params.id as string
   if (id) {
     store.fetchChannel(id)
+    void readLost()
   }
 })
 
@@ -133,7 +142,7 @@ async function save() {
   const channel = store.currentChannel
   if (!channel || !edit.value || saving.value) return
   saveError.value = ''
-  const built = buildEditConfig(channel.type, channel.config, edit.value.fields, edit.value.keep)
+  const built = buildEditConfig(channel.type, channel.config, edit.value.fields, edit.value.keep, lostFields.value)
   if (built.error !== undefined) {
     saveError.value = built.error
     return
@@ -141,6 +150,7 @@ async function save() {
   saving.value = true
   try {
     await store.saveChannel(channel.id, { ...channel, config: built.config })
+    void readLost()
     cancelEdit()
   } catch (e) {
     // The form stays open with what was typed. After the user left the page, the app notice says it.

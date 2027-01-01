@@ -6,6 +6,7 @@
 // the credentials; editFromConfig and buildEditConfig below say which are kept and which are replaced.
 
 import type { ChannelType } from '@/api/notification'
+import { LOST_MARK, lostAt } from '@/utils/config-form'
 
 export interface ChannelFields {
   recipients: string
@@ -120,6 +121,11 @@ function textOf(config: Record<string, unknown>, name: string): string {
   return typeof value === 'string' ? value : ''
 }
 
+// The box of an e-mail channel's recipients. A lost address is the server's mark, which is not shown.
+function shownRecipients(recipients: unknown): string {
+  return Array.isArray(recipients) ? recipients.filter((r) => r !== LOST_MARK).join('\n') : ''
+}
+
 export interface ChannelEdit {
   fields: ChannelFields
   // Per masked slot: does the read hold a stored credential, and does the user keep it (the default).
@@ -131,11 +137,7 @@ export interface ChannelEdit {
 export function editFromConfig(type: ChannelType, config: Record<string, unknown>): ChannelEdit {
   const fields = emptyChannelFields()
   if (type === 'email') {
-    const recipients = config[keyOf(config, 'recipients') ?? '']
-    // A lost list is read as the server's mark alone, which is no address to keep in the box. Beside other
-    // addresses the mark stays, so that a save of another field drops none.
-    const lost = Array.isArray(recipients) && recipients.every((r) => r === 'enc:lost')
-    fields.recipients = Array.isArray(recipients) && !lost ? recipients.join('\n') : ''
+    fields.recipients = shownRecipients(config[keyOf(config, 'recipients') ?? ''])
     fields.subject = textOf(config, 'subject')
   } else if (type === 'webhook') {
     fields.method = textOf(config, 'method') || 'POST'
@@ -151,30 +153,39 @@ export function editFromConfig(type: ChannelType, config: Record<string, unknown
 // The config to send for an edit: every key of the read that the form does not own, the form's own keys as
 // typed, and for each kept slot the placeholder exactly as the server sent it, which the server takes back
 // as the stored value. A replaced slot goes as typed, and an empty one goes as no key (or, for a required
-// URL, as empty, and the server says why).
+// URL, as empty, and the server says why). A lost slot has no "Keep" choice: with nothing typed the
+// placeholder goes back, which keeps the mark.
 export function buildEditConfig(
   type: ChannelType,
   read: Record<string, unknown>,
   fields: ChannelFields,
-  keep: Record<string, boolean>
+  keep: Record<string, boolean>,
+  lost: string[] = []
 ): ReturnType<typeof buildChannelConfig> {
+  const kept = (slot: string) => keep[slot] && !lostAt(lost, slot)
   const typed: ChannelFields = { ...fields }
-  if (keep.url) typed.webhookUrl = ''
-  if (keep.headers) typed.headers = []
-  if (keep.secret) typed.secret = ''
-  if (keep.webhook_url) typed.slackUrl = ''
+  if (kept('url')) typed.webhookUrl = ''
+  if (kept('headers')) typed.headers = []
+  if (kept('secret')) typed.secret = ''
+  if (kept('webhook_url')) typed.slackUrl = ''
   const built = buildChannelConfig(type, typed)
   if (built.error !== undefined) return built
 
   const owned = new Set(OWNED_KEYS[type])
   const config: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(read)) {
-    if (!owned.has(fold(key))) config[key] = value
+    // A lost message text is left out: sent back it would keep the channel from sending.
+    if (!owned.has(fold(key)) && !(fold(key) === 'template' && value === LOST_MARK)) config[key] = value
   }
   Object.assign(config, built.config)
   for (const slot of MASKED_SLOTS[type]) {
     const key = keyOf(read, slot)
-    if (keep[slot] && key !== undefined) config[slot] = read[key]
+    if (key !== undefined && (kept(slot) || (lostAt(lost, slot) && !config[slot]))) config[slot] = read[key]
+  }
+  // An untouched box leaves the recipients as read, a lost address among them.
+  const recipients = keyOf(read, 'recipients')
+  if (type === 'email' && recipients !== undefined && fields.recipients === shownRecipients(read[recipients])) {
+    config.recipients = read[recipients]
   }
   return { config }
 }

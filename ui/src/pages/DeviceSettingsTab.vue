@@ -41,8 +41,13 @@
       :change="changeTemplate"
     />
 
+    <p v-if="lostFailed" class="warn" role="alert" data-testid="lost-unknown">
+      Could not check which passwords are missing here.
+    </p>
+
     <DeviceSettingsTable
       ref="table"
+      :lost="lostFields"
       :key="String(deviceId)"
       :device-id="deviceId"
       :comparison="store.comparison"
@@ -116,6 +121,7 @@ import {
 } from '@/components/devices/settingsReads'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import { usePageError, useLateResult } from '@/composables/useNotice'
+import { useLostFields } from '@/composables/useLostFields'
 import SettingsChangeBar from '@/components/config/SettingsChangeBar.vue'
 import {
   deleteAt, formErrorKey, getAt, hasAt, isSettings, nullRemovedSecrets, pathKey, sameValue,
@@ -141,6 +147,7 @@ const props = withDefaults(defineProps<{ shown?: boolean; notRead?: string; noAd
 // Follows the route: the router reuses this component when the address changes from one device
 // to another, and every save, apply and template change below must target the device on screen.
 const deviceId = computed<number | string>(() => route.params.id as string)
+const { fields: lostFields, failed: lostFailed, read: readLost } = useLostFields('device_settings', () => deviceId.value)
 // What the lines of the table write: the body a save sends.
 const overridesData = ref<Record<string, any>>({})
 // The schema of the device, which the table loads.
@@ -368,6 +375,7 @@ let routeGeneration = 0
 // What a device change and the first load read.
 async function loadPage() {
   const id = deviceId.value
+  void readLost()
   try {
     await store.refresh(id)
   } catch (e: any) {
@@ -495,7 +503,10 @@ async function handleSaveOverrides(thenSend = false): Promise<boolean> {
     loadOverrides(store.overrides)
     saving.value = false
     saved.value = true
-    if (!thenSend) await handleRefresh()
+    // The refresh reads the lost fields too. Before a send they are read now: what was typed is saved,
+    // however long the send takes.
+    if (thenSend) void readLost()
+    else await handleRefresh()
     return true
   } catch (e: any) {
     if (e instanceof TemplateSaveError) {

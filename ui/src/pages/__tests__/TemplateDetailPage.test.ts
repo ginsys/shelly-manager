@@ -26,6 +26,9 @@ vi.mock('@/api/templates', async (importOriginal) => {
   }
 })
 
+vi.mock('@/api/passwords', () => ({ getPasswordsToEnter: vi.fn() }))
+
+import { getPasswordsToEnter } from '@/api/passwords'
 import { getConfigSchema } from '@/api/typedConfig'
 import {
   deleteTemplate,
@@ -514,6 +517,117 @@ describe('TemplateDetailPage outcomes of its actions', () => {
     vi.mocked(listDeviceTypes).mockRejectedValue(new Error('down'))
     const wrapper = await shown(oneModel)
     expect(which(wrapper)).toBe('Which devices can take it: SHPLG-S')
+    wrapper.unmount()
+  })
+})
+
+// ginsys/shelly-manager#1220: a template whose saved values are gone says so, and not that it has them.
+describe('TemplateDetailPage with lost values', () => {
+  const password = { type: 'string', format: 'password', 'x-applicable': true } as const
+  const withSecrets: ConfigSchema = {
+    type: 'object',
+    'x-apply-supported': true,
+    properties: {
+      wifi: {
+        type: 'object', title: 'Wi-Fi',
+        properties: {
+          ssid: { type: 'string', 'x-applicable': true }, password,
+          ap: { type: 'object', title: 'Access point', properties: { pass: password } },
+        },
+      },
+      mqtt: { type: 'object', title: 'MQTT', properties: { user: { type: 'string', 'x-applicable': true } } },
+    },
+  }
+  const saved = {
+    ...stored, config: { wifi: { ssid: 'House' }, mqtt: { user: 'enc:lost' } },
+    stored_secrets: ['wifi.password'], has_wifi_password: true,
+  }
+  const lose = (...fields: string[]) => vi.mocked(getPasswordsToEnter)
+    .mockResolvedValue([{ kind: 'template', id: 1, name: 'plugs', missing: [], fields }])
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.mocked(getConfigSchema).mockReset()
+    vi.mocked(getConfigSchema).mockResolvedValue(withSecrets)
+    vi.mocked(getTemplate).mockReset()
+    vi.mocked(getTemplate).mockResolvedValue(saved as any)
+    vi.mocked(updateTemplate).mockReset()
+    vi.mocked(updateTemplate).mockResolvedValue({ template: saved, affected_devices: 0 } as any)
+    vi.mocked(getTemplateFit).mockReset()
+    vi.mocked(getTemplateFit).mockResolvedValue([])
+    vi.mocked(getPasswordsToEnter).mockReset()
+    lose('mqtt.user', 'wifi.ap.pass', 'wifi.password')
+  })
+
+  async function editing() {
+    const wrapper = mountPage()
+    await flushPromises()
+    await toolbarButton(wrapper, 'Edit').trigger('click')
+    await flushPromises()
+    for (const section of ['wifi', 'mqtt']) {
+      if (!wrapper.find(`[data-section="${section}"] .section-content`).exists()) {
+        await wrapper.find(`[data-section="${section}"] .section-header`).trigger('click')
+      }
+    }
+    return wrapper
+  }
+  const at = (wrapper: ReturnType<typeof mountPage>, path: string) => wrapper.find(`[data-path="${path}"]`)
+  const box = (wrapper: ReturnType<typeof mountPage>, path: string) => at(wrapper, path).find('input')
+  const save = async (wrapper: ReturnType<typeof mountPage>) => {
+    await wrapper.find('[data-testid="save-template"]').trigger('click')
+    await flushPromises()
+  }
+
+  it('says under Secrets that they are to enter again', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="secrets-lost"]').text()).toBe('to enter again')
+    expect(wrapper.text()).not.toContain('has secrets')
+    wrapper.unmount()
+  })
+
+  it('shows an empty box for each, with no mask, and sends neither while nothing is typed', async () => {
+    const wrapper = await editing()
+
+    for (const path of ['wifi.password', 'wifi.ap.pass', 'mqtt.user']) {
+      expect(at(wrapper, path).find('[data-note="lost"]').text()).toBe('Not saved here. Type it again.')
+      expect(box(wrapper, path).element.value).toBe('')
+    }
+    expect(box(wrapper, 'wifi.password').attributes('placeholder')).toBe('')
+    expect(at(wrapper, 'wifi.password').text()).not.toContain('••••')
+    expect(at(wrapper, 'wifi.password').find('[data-action="clear-secret"]').text()).toBe('Remove this password')
+    // Typed and emptied again, both are as they were: the update leaves the config out.
+    for (const path of ['wifi.password', 'mqtt.user']) {
+      await box(wrapper, path).setValue('x')
+      await box(wrapper, path).setValue('')
+    }
+    await save(wrapper)
+
+    expect(vi.mocked(updateTemplate).mock.calls[0][1]).not.toHaveProperty('config')
+    // The page is read again after the save, and the list with it.
+    expect(getPasswordsToEnter).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('says that it could not check', async () => {
+    vi.mocked(getPasswordsToEnter).mockRejectedValue(new Error('no answer'))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="lost-unknown"]').text()).toBe('Could not check which passwords are missing here.')
+    expect(wrapper.text()).toContain('has secrets')
+    wrapper.unmount()
+  })
+
+  it('shows nothing new where nothing of this template is lost', async () => {
+    vi.mocked(getPasswordsToEnter).mockResolvedValue([])
+    const wrapper = await editing()
+
+    expect(wrapper.text()).toContain('has secrets')
+    expect(wrapper.find('[data-testid="lost-unknown"]').exists()).toBe(false)
+    expect(wrapper.find('[data-note="lost"]').exists()).toBe(false)
+    expect(at(wrapper, 'wifi.password').find('[data-action="clear-secret"]').text()).toBe('Clear stored password')
     wrapper.unmount()
   })
 })

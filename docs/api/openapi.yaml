@@ -1949,7 +1949,7 @@ paths:
                             type: array
                             items:
                               type: object
-                              required: [kind, id, name, missing]
+                              required: [kind, id, name, missing, fields]
                               properties:
                                 kind:
                                   type: string
@@ -1961,6 +1961,12 @@ paths:
                                   type: string
                                 missing:
                                   type: array
+                                  description: What is missing, in the words a person reads.
+                                  items:
+                                    type: string
+                                fields:
+                                  type: array
+                                  description: The same places as they are stored, such as wifi.password or headers.
                                   items:
                                     type: string
 
