@@ -31,6 +31,16 @@ type Key struct {
 	id   string
 }
 
+// ParseKey reads a key as an operator writes it: 32 bytes in base64. The error can name a byte of text,
+// so it is never shown.
+func ParseKey(text string) (*Key, error) {
+	raw, err := base64.StdEncoding.DecodeString(text)
+	if err != nil {
+		return nil, err
+	}
+	return NewKey(raw)
+}
+
 // NewKey makes a key of 32 bytes (AES-256-GCM).
 func NewKey(raw []byte) (*Key, error) {
 	if len(raw) != 32 {

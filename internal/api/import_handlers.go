@@ -16,6 +16,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
+	"github.com/ginsys/shelly-manager/internal/database/seal"
 	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/security"
 	"github.com/ginsys/shelly-manager/internal/security/apikey"
@@ -36,6 +37,7 @@ type ImportHandlers struct {
 	restoreLive string
 	onSQLite    bool // a SQLite database without a file is none of those others
 	live        *livePutBack
+	key         *seal.Key // of this server, nil where none is set
 	uploading   stdsync.Mutex
 }
 
@@ -209,11 +211,22 @@ func (ih *ImportHandlers) PreviewRestore(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	valid := res.Valid
-	// A file without passwords is also opened as a restore opens it, to name what will need one.
-	need := []string{}
-	if without, err := restore.FileHoldsNoPasswords(path); err == nil && without && valid && ih.restoreLive != "" {
+	// A file without passwords is also opened as a restore opens it, to name what will need one. So is
+	// any file on a server with a key table, to say whether it is of another key.
+	need, other := []string{}, ""
+	keys, err := ih.restoreKeys(r.Context(), database.RestoreKeys{})
+	if err != nil {
+		ih.logger.Error("Restore preview: check failed", "export_id", rec.ExportID, "error", err)
+		rw.WriteInternalError(w, r, err)
+		return
+	}
+	if without, err := restore.FileHoldsNoPasswords(path); err == nil && (without || keys.Table) && valid && ih.restoreLive != "" {
 		var refused *restore.CheckError
-		err = restore.Stage(r.Context(), ih.restoreLive, path, rec.ExportID, true, ih.keepSaved(&need))
+		err = restore.Stage(r.Context(), ih.restoreLive, path, rec.ExportID, true, ih.keepSaved(&need),
+			func(ctx context.Context, unpacked string) (err error) {
+				other, err = keys.OtherKey(ctx, unpacked)
+				return err
+			})
 		switch {
 		case errors.As(err, &refused):
 			valid, problems = false, append(problems, refused.Reason)
@@ -224,7 +237,7 @@ func (ih *ImportHandlers) PreviewRestore(w http.ResponseWriter, r *http.Request)
 		}
 		warnings = []string{}
 	}
-	rw.WriteSuccess(w, r, map[string]interface{}{
+	answer := map[string]interface{}{
 		"backup_id":     rec.ExportID,
 		"name":          rec.Name,
 		"valid":         valid,
@@ -234,5 +247,9 @@ func (ih *ImportHandlers) PreviewRestore(w http.ResponseWriter, r *http.Request)
 		"errors":        problems,
 		"warnings":      warnings,
 		"need_password": need,
-	})
+	}
+	if other != "" {
+		answer["other_key"] = other
+	}
+	rw.WriteSuccess(w, r, answer)
 }

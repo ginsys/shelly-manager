@@ -34,6 +34,7 @@ type putBackRig struct {
 	router  http.Handler
 	handler *Handler
 	manager *database.Manager
+	server  *database.Manager
 	forgot  int
 }
 
@@ -41,6 +42,11 @@ func newPutBackRig(t *testing.T, cfg provider.DatabaseConfig, hideFile bool) *pu
 	t.Helper()
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})
 	require.NoError(t, err)
+	return newPutBackRigLogging(t, cfg, hideFile, logger)
+}
+
+func newPutBackRigLogging(t *testing.T, cfg provider.DatabaseConfig, hideFile bool, logger *logging.Logger) *putBackRig {
+	t.Helper()
 	server, err := database.NewManagerWithLogger(cfg, logger)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })
@@ -52,7 +58,7 @@ func newPutBackRig(t *testing.T, cfg provider.DatabaseConfig, hideFile bool) *pu
 
 	root := t.TempDir()
 	engine := backupEngine(t, manager, hideFile, root, logger)
-	rig := &putBackRig{manager: manager}
+	rig := &putBackRig{manager: manager, server: server}
 	rig.handler = NewHandlerWithLogger(manager, testShellyService(t, manager), testNotificationHandler(t, manager), nil, logger)
 	t.Cleanup(rig.handler.WaitBackground)
 	rig.handler.ExportHandlers = NewSyncHandlers(engine, logger)

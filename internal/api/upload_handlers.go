@@ -63,7 +63,8 @@ func (ih *ImportHandlers) UploadBackup(w http.ResponseWriter, r *http.Request) {
 		ih.refuseUploadError(w, r, fmt.Errorf("%w: %w", errNotReceived, err))
 		return
 	}
-	if upload.Devices, err = ih.checkUploaded(r.Context(), upload.Path, dir); err != nil {
+	var other string
+	if upload.Devices, other, err = ih.checkUploaded(r.Context(), upload.Path, dir); err != nil {
 		// Nothing is stored yet, so whatever failed, nothing was added.
 		ih.refuseUploadError(w, r, fmt.Errorf("%w: %w", errNotOpened, err))
 		return
@@ -74,7 +75,11 @@ func (ih *ImportHandlers) UploadBackup(w http.ResponseWriter, r *http.Request) {
 		ih.refuseUploadError(w, r, err)
 		return
 	}
-	apiresp.NewResponseWriter(ih.logger).WriteCreated(w, r, map[string]any{"backup_id": id, "name": upload.Name})
+	answer := map[string]any{"backup_id": id, "name": upload.Name}
+	if other != "" {
+		answer["other_key"] = other
+	}
+	apiresp.NewResponseWriter(ih.logger).WriteCreated(w, r, answer)
 }
 
 var (
@@ -186,16 +191,23 @@ func readFailure(err error) error {
 }
 
 // checkUploaded opens the file as a put back does, with the further checks of an upload, and returns
-// how many devices it holds.
-func (ih *ImportHandlers) checkUploaded(ctx context.Context, path, dir string) (int, error) {
+// how many devices it holds and the id of its key, where that is not this server's.
+func (ih *ImportHandlers) checkUploaded(ctx context.Context, path, dir string) (int, string, error) {
 	opened, err := database.OpenUpload(ctx, path, dir, ih.logger)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	defer func() { _ = opened.Close() }()
 	var devices int64
-	err = opened.GetDB().WithContext(ctx).Model(&database.Device{}).Count(&devices).Error
-	return int(devices), err
+	if err = opened.GetDB().WithContext(ctx).Model(&database.Device{}).Count(&devices).Error; err != nil {
+		return 0, "", err
+	}
+	keys, err := ih.restoreKeys(ctx, database.RestoreKeys{})
+	if err != nil {
+		return 0, "", err
+	}
+	other, err := keys.OtherKeyOf(ctx, opened.GetDB())
+	return int(devices), other, err
 }
 
 // refuseUpload answers an upload that added nothing.

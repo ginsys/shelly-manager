@@ -70,9 +70,30 @@ func rowsOf(db *gorm.DB, table string) ([]row, error) {
 	return rows, nil
 }
 
+// savedRows reads a table of what is saved here, with its encrypted values opened: they are matched
+// with, and written into, a file that holds none. A value that the key does not open is lost.
+func (k *keeper) savedRows(table string) ([]row, error) {
+	rows, err := rowsOf(k.live, table)
+	if err != nil || k.opens == nil {
+		return rows, err
+	}
+	for _, r := range rows {
+		for column := range r {
+			if text := cell(r, column); text != "" {
+				read := k.opens.LoseText(k.opens.OpenText([]byte(text)), seal.RulesFor(table, column))
+				if opened := string(read); opened != text {
+					r[column] = opened
+				}
+			}
+		}
+	}
+	return rows, nil
+}
+
 // keeper fills the rows of one unpacked file from what is saved in live.
 type keeper struct {
 	live, file *gorm.DB
+	opens      *seal.Key // nil where nothing saved is encrypted
 	need       []string
 	// moved: something that decides a server of the layered configuration is not as saved.
 	moved bool
@@ -81,9 +102,10 @@ type keeper struct {
 // KeepPasswords gives a backup without passwords, unpacked in file, the passwords saved in live, and
 // names what stays without one. A password comes back to the device with the same MAC address, without
 // one with the same address, and to the template or channel of the same name, and only where what says
-// where it is sent reads as saved. live is nil where nothing is saved here. A file with passwords is
-// left as it is.
-func KeepPasswords(ctx context.Context, live, file *gorm.DB) ([]string, error) {
+// where it is sent reads as saved. live is nil where nothing is saved here, and key is the key of this
+// server, nil where none is set. The file gets the passwords readable. A file with passwords is left as
+// it is.
+func KeepPasswords(ctx context.Context, live, file *gorm.DB, key *seal.Key) ([]string, error) {
 	file = file.WithContext(ctx)
 	var mark int64
 	if err := file.Raw("PRAGMA application_id").Scan(&mark).Error; err != nil {
@@ -102,6 +124,13 @@ func KeepPasswords(ctx context.Context, live, file *gorm.DB) ([]string, error) {
 		return nil, err
 	}
 	k := &keeper{live: live}
+	if live != nil {
+		opens, err := database.SavedKey(ctx, live, key)
+		if err != nil {
+			return nil, ErrSavedUnreadable
+		}
+		k.opens = opens
+	}
 	err := file.Transaction(func(tx *gorm.DB) (err error) {
 		k.file = tx
 		if k.moved, err = k.elsewhere(); err != nil {
@@ -127,7 +156,7 @@ func KeepPasswords(ctx context.Context, live, file *gorm.DB) ([]string, error) {
 
 // KeepPasswordsFromFile is KeepPasswords for a backup that a restore has unpacked, with what the SQLite
 // file at live holds. Where that file is not there, nothing is saved.
-func KeepPasswordsFromFile(ctx context.Context, live, unpacked string) ([]string, error) {
+func KeepPasswordsFromFile(ctx context.Context, live, unpacked string, key *seal.Key) ([]string, error) {
 	if without, err := restore.FileHoldsNoPasswords(unpacked); err != nil || !without {
 		return nil, err
 	}
@@ -163,7 +192,7 @@ func KeepPasswordsFromFile(ctx context.Context, live, unpacked string) ([]string
 		return nil, err
 	}
 	defer done()
-	return KeepPasswords(ctx, saved, file)
+	return KeepPasswords(ctx, saved, file, key)
 }
 
 // elsewhere reports whether anything that decides where a password is sent differs from what is saved,
@@ -172,7 +201,7 @@ func (k *keeper) elsewhere() (bool, error) {
 	var saved, held [3][]row
 	for n, table := range []string{"config_templates", "devices", "device_configs"} {
 		var err, other error
-		saved[n], err = rowsOf(k.live, table)
+		saved[n], err = k.savedRows(table)
 		held[n], other = rowsOf(k.file, table)
 		if err = errors.Join(err, other); err != nil {
 			return false, err
@@ -269,11 +298,11 @@ func byDevice(rows []row, id any) row {
 
 // devices fills the passwords of each device and of its stored configuration.
 func (k *keeper) devices() error {
-	saved, err := rowsOf(k.live, "devices")
+	saved, err := k.savedRows("devices")
 	if err != nil {
 		return err
 	}
-	stored, err := rowsOf(k.live, "device_configs")
+	stored, err := k.savedRows("device_configs")
 	if err != nil {
 		return err
 	}
@@ -336,7 +365,7 @@ func sameDevice(saved []row, device row) row {
 
 // named fills the rows of a table that are known by their name.
 func (k *keeper) named(kind, table string, columns ...string) error {
-	saved, err := rowsOf(k.live, table)
+	saved, err := k.savedRows(table)
 	if err != nil {
 		return err
 	}

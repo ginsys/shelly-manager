@@ -49,6 +49,12 @@ func (m *madeUp) seed(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := openImportManager(t, provider.DatabaseConfig{Provider: "sqlite",
 		DSN: filepath.Join(t.TempDir(), "shelly.db")}).GetDB()
+	m.seedInto(t, db)
+	return db
+}
+
+func (m *madeUp) seedInto(t *testing.T, db *gorm.DB) {
+	t.Helper()
 	for n := range m.devices {
 		device := m.devices[n]
 		device.LastSeen = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -67,7 +73,6 @@ func (m *madeUp) seed(t *testing.T) *gorm.DB {
 	}
 	require.NoError(t, db.Create(&configuration.ConfigHistory{DeviceID: 1, Action: "apply",
 		NewConfig: json.RawMessage(`{"mqtt":{"pass":"history-word"}}`)}).Error)
-	return db
 }
 
 // fileWithoutPasswords is what a backup without passwords of m holds.
@@ -117,7 +122,7 @@ func TestKeepPasswords_TheSameRowsKeepTheirs(t *testing.T) {
 	file := installation().fileWithoutPasswords(t)
 	require.EqualValues(t, restore.NoPasswordsMark, markOf(t, file))
 
-	need, err := KeepPasswords(context.Background(), live, file)
+	need, err := KeepPasswords(context.Background(), live, file, nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, need)
@@ -146,7 +151,7 @@ func TestKeepPasswords_NamesWhatIsNotSavedHere(t *testing.T) {
 		Config: json.RawMessage(`{"webhook_url":"https://hooks.test/bbb"}`)})
 	file := then.fileWithoutPasswords(t)
 
-	need, err := KeepPasswords(context.Background(), live, file)
+	need, err := KeepPasswords(context.Background(), live, file, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{
@@ -168,7 +173,7 @@ func TestKeepPasswords_NamesWhatIsNotSavedHere(t *testing.T) {
 func TestKeepPasswords_WithNothingSavedHere(t *testing.T) {
 	file := installation().fileWithoutPasswords(t)
 
-	need, err := KeepPasswords(context.Background(), nil, file)
+	need, err := KeepPasswords(context.Background(), nil, file, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{
@@ -189,7 +194,7 @@ func TestKeepPasswords_AMarkSavedHereIsNoPassword(t *testing.T) {
 	saved.devices[1].Settings = `{"auth_pass":"enc:lost"}`
 	live := saved.seed(t)
 	first := installation().fileWithoutPasswords(t)
-	need, err := KeepPasswords(context.Background(), live, first)
+	need, err := KeepPasswords(context.Background(), live, first, nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{
 		"Device kitchen (AA0000000001): mqtt.pass",
@@ -198,7 +203,7 @@ func TestKeepPasswords_AMarkSavedHereIsNoPassword(t *testing.T) {
 	require.Contains(t, texts(t, first)["desired kitchen"], "wifi-word")
 	second := installation().fileWithoutPasswords(t)
 
-	repeated, err := KeepPasswords(context.Background(), first, second)
+	repeated, err := KeepPasswords(context.Background(), first, second, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, need, repeated)
@@ -221,7 +226,7 @@ func TestKeepPasswordsFromFile_RefusesADatabaseThatCannotBeRead(t *testing.T) {
 	require.NoError(t, odd.Exec("CREATE TABLE config_templates (name text)").Error)
 
 	for _, live := range []string{garbage, broken} {
-		_, err := KeepPasswordsFromFile(context.Background(), live, unpacked)
+		_, err := KeepPasswordsFromFile(context.Background(), live, unpacked, nil)
 
 		var refused *restore.CheckError
 		require.ErrorAs(t, err, &refused, live)
@@ -313,7 +318,7 @@ func TestKeepPasswords_APasswordWithoutItsServerFollowsNoOtherServer(t *testing.
 			change(saved, then)
 			file := then.fileWithoutPasswords(t)
 
-			need, err := KeepPasswords(context.Background(), saved.seed(t), file)
+			need, err := KeepPasswords(context.Background(), saved.seed(t), file, nil)
 
 			require.NoError(t, err)
 			assert.Contains(t, need, "Template secretonly: mqtt.pass")
@@ -343,7 +348,7 @@ func TestKeepPasswords_ATemplateKeepsNoPasswordOnceAServerDiffers(t *testing.T) 
 	}
 	file := made(`{"mqtt":{"server":"other.test"}}`).fileWithoutPasswords(t)
 
-	need, err := KeepPasswords(context.Background(), made(`{}`).seed(t), file)
+	need, err := KeepPasswords(context.Background(), made(`{}`).seed(t), file, nil)
 
 	require.NoError(t, err)
 	got := texts(t, file)["tpl base"]
@@ -365,7 +370,7 @@ func TestKeepPasswords_AnotherSettingOfATemplateCostsNoPassword(t *testing.T) {
 	then.templates[1].Config = json.RawMessage(`{"mqtt":{"server":"spare.test:1883","keepalive":60}}`)
 	file := then.fileWithoutPasswords(t)
 
-	need, err := KeepPasswords(context.Background(), saved.seed(t), file)
+	need, err := KeepPasswords(context.Background(), saved.seed(t), file, nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, need)
@@ -383,7 +388,7 @@ func TestKeepPasswords_AnActionAddressNeedsNoServerBesideIt(t *testing.T) {
 	saved.templates[0].Config = server("other.test:1883")
 	file := then.fileWithoutPasswords(t)
 
-	_, err := KeepPasswords(context.Background(), saved.seed(t), file)
+	_, err := KeepPasswords(context.Background(), saved.seed(t), file, nil)
 
 	require.NoError(t, err)
 	var overrides string
@@ -403,7 +408,7 @@ func TestKeepPasswords_ALoginOfAChangedServerStaysOut(t *testing.T) {
 	}
 	file := proxy("one.test").fileWithoutPasswords(t)
 
-	need, err := KeepPasswords(context.Background(), proxy("two.test").seed(t), file)
+	need, err := KeepPasswords(context.Background(), proxy("two.test").seed(t), file, nil)
 
 	require.NoError(t, err)
 	assert.NotContains(t, texts(t, file)["tpl proxy"], "proxy-word")
@@ -428,7 +433,7 @@ func TestKeepPasswords_ADeviceAddedSinceChangesNothing(t *testing.T) {
 		DesiredConfig: `{"mqtt":{"server":"new.test:1883"}}`})
 	file := layered().fileWithoutPasswords(t)
 
-	need, err := KeepPasswords(context.Background(), saved.seed(t), file)
+	need, err := KeepPasswords(context.Background(), saved.seed(t), file, nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, need)
@@ -448,7 +453,7 @@ func TestKeepPasswords_AChannelAtAnotherAddressGetsNoHeaders(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, file.Exec("UPDATE notification_channels SET config = ?", string(moved)).Error)
 
-	need, err := KeepPasswords(context.Background(), installation().seed(t), file)
+	need, err := KeepPasswords(context.Background(), installation().seed(t), file, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Channel ops: headers, secret"}, need)
@@ -466,7 +471,7 @@ func TestKeepPasswords_ASavedRecipientCountsOnce(t *testing.T) {
 	}
 	file := mail(`"a@home.test","b@home.test"`).fileWithoutPasswords(t)
 
-	need, err := KeepPasswords(context.Background(), mail(`"a@home.test"`).seed(t), file)
+	need, err := KeepPasswords(context.Background(), mail(`"a@home.test"`).seed(t), file, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Channel mail: recipients"}, need)
@@ -479,7 +484,7 @@ func TestKeepPasswords_RefusesAFileThatCanRunSomething(t *testing.T) {
 	file := installation().fileWithoutPasswords(t)
 	require.NoError(t, file.Exec(trigger).Error)
 
-	_, err := KeepPasswords(context.Background(), installation().seed(t), file)
+	_, err := KeepPasswords(context.Background(), installation().seed(t), file, nil)
 
 	var refused *restore.CheckError
 	require.ErrorAs(t, err, &refused)
@@ -488,7 +493,7 @@ func TestKeepPasswords_RefusesAFileThatCanRunSomething(t *testing.T) {
 	// A file with passwords is restored as before.
 	full := installation().seed(t)
 	require.NoError(t, full.Exec(trigger).Error)
-	_, err = KeepPasswords(context.Background(), installation().seed(t), full)
+	_, err = KeepPasswords(context.Background(), installation().seed(t), full, nil)
 	require.NoError(t, err)
 }
 
@@ -499,7 +504,7 @@ func TestKeepPasswords_LeavesAFileWithPasswords(t *testing.T) {
 	file := then.seed(t)
 	want := texts(t, file)
 
-	need, err := KeepPasswords(context.Background(), installation().seed(t), file)
+	need, err := KeepPasswords(context.Background(), installation().seed(t), file, nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, need)

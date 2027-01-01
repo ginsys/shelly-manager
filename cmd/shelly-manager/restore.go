@@ -73,7 +73,8 @@ func runRestore(w io.Writer, configPath, backup string) error {
 	var need []string
 	already, err := restore.Now(context.Background(), live, backup, name, quiet,
 		func(ctx context.Context, unpacked string) (err error) {
-			need, err = sync.KeepPasswordsFromFile(ctx, live, unpacked)
+			// The command reads no key yet, so it refuses an encrypted database here.
+			need, err = sync.KeepPasswordsFromFile(ctx, live, unpacked, nil)
 			return err
 		})
 	if errors.Is(err, sync.ErrSavedUnreadable) {
