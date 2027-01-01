@@ -86,7 +86,7 @@ describe.each([
     await flushPromises()
 
     expect(sent()).toEqual([{ backup_id: 'b1', without_passwords: true }])
-    expect(wrapper.get('.restore-modal').text()).toContain('The passwords of this backup were not restored.')
+    expect(wrapper.get('.restore-modal').text()).toContain('The passwords of this backup are not restored.')
     wrapper.unmount()
   })
 

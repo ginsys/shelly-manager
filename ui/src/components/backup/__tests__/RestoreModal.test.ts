@@ -88,6 +88,12 @@ describe('RestoreModal', () => {
     expect(wrapper.text()).toContain('This replaces the restore already staged.')
   })
 
+  it('does not say it about the restore the window staged itself', () => {
+    const wrapper = mountModal({ preview: preview(true), replacesPending: true, staged: true })
+
+    expect(wrapper.text()).not.toContain('This replaces the restore already staged.')
+  })
+
   it('withholds Stage restore while a check runs', () => {
     const wrapper = mountModal({ preview: preview(true), loading: true })
 
@@ -106,7 +112,7 @@ describe('RestoreModal, a backup of another key', () => {
   const field = '[data-testid="old-key"]'
   const withKey = '[data-testid="restore-with-old-key"]'
   const without = '[data-testid="restore-without-passwords"]'
-  const DROPPED = 'The passwords of this backup were not restored. Type them again.'
+  const DROPPED = 'The passwords of this backup are not restored. Type them again afterwards.'
 
   it('asks for the old key and offers two ways in place of Stage restore', () => {
     const wrapper = mountModal({ preview: other })
