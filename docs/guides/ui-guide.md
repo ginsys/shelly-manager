@@ -149,12 +149,13 @@ want, while you have typed nothing in its place. In an e-mail channel the box sh
 saved: leave it as it is to keep the list, or type the whole list again. Before **Edit**, the channel page prints
 **Not saved here.** in place of a lost value.
 
-A setting that a template gives the device reads **Not saved here.** beside the name of the template. Type it on the
-template page, or type it on the **Settings** tab to give the device its own.
+Where the value of a template is lost, a setting that the template gives the device reads **Not saved here.** beside
+the name of the template. Type it on the template page, or type it on the **Settings** tab to give the device its own.
 
 A line with no box reads **Not saved here.**, and so does a closed group for the settings it names. Where the page has
-no box for a lost value, **Reset** beside the line or **Reset everything set on this device**, then **Save**, removes
-it. A template's line ends when the template is deleted.
+no box for a lost value of the device itself, **Reset** beside the line or **Reset everything set on this device**,
+then **Save**, removes the device's own value, and that ends the device's line when nothing else in it is missing. A
+template's line ends when the template is deleted.
 
 Lost values that are no password, such as a hidden address, are listed too. Not listed is what you cannot type
 on a page, such as a template's variables.

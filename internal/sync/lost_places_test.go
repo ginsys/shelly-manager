@@ -153,6 +153,29 @@ func TestLostPlaces_ActionByPosition(t *testing.T) {
 	assert.Equal(t, []string{"actions.1.secret_urls"}, fields(`["http://hook.test/new"]`))
 }
 
+// A channel is named as the settings table addresses it: by its id, and by its position where the ids
+// do not tell the channels apart. The words for the place hold neither.
+func TestLostPlaces_ChannelByID(t *testing.T) {
+	db := openImportManager(t, provider.DatabaseConfig{
+		Provider: "sqlite", DSN: filepath.Join(t.TempDir(), "shelly.db")}).GetDB()
+	(&madeUp{devices: []database.Device{{MAC: "AA0000000001", IP: "192.0.2.1", Name: "plug"}}}).seedInto(t, db)
+	for channels, want := range map[string]string{
+		`[{"id":1,"name":"enc:lost"},{"id":0,"name":"lamp"}]`: "relay.relays.1.name",
+		`[{"id":1,"name":"lamp"},{"id":0,"name":"enc:lost"}]`: "relay.relays.0.name",
+		`[{"name":"lamp"},{"name":"enc:lost"}]`:               "relay.relays.1.name",
+		`[{"id":2,"name":"lamp"},{"id":2,"name":"enc:lost"}]`: "relay.relays.1.name",
+	} {
+		require.NoError(t, db.Exec("UPDATE devices SET overrides = ?", `{"relay":{"relays":`+channels+`}}`).Error)
+
+		places, err := LostPlaces(context.Background(), db)
+
+		require.NoError(t, err)
+		require.Len(t, places, 1)
+		assert.Equal(t, []string{want}, places[0].Fields, channels)
+		assert.Equal(t, []string{"relay.relays.name"}, places[0].Missing, channels)
+	}
+}
+
 // The order is the same on every database: by the name a person reads, without regard to capitals.
 func TestLostPlaces_Order(t *testing.T) {
 	db := openImportManager(t, provider.DatabaseConfig{

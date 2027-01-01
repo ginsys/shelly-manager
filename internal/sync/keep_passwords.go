@@ -460,8 +460,8 @@ func fill(r *resolver, column, text, saved string, rules seal.Rules) (string, er
 }
 
 // markedPlaces adds the places of value that hold the mark. A place inside the column is named by its
-// path, and the column itself by its name. numbered adds to the path of a list of settings the position
-// of the entry: "actions.0.secret_urls".
+// path, and the column itself by its name. numbered adds to the path of a list of settings the number of
+// the entry (entryNumbers): "actions.0.secret_urls".
 func markedPlaces(at, column string, value any, places map[string]bool, numbered bool) {
 	here := func() {
 		switch {
@@ -487,14 +487,35 @@ func markedPlaces(at, column string, value any, places map[string]bool, numbered
 			markedPlaces(join(at, name), column, child, places, numbered)
 		}
 	case []any:
+		numbers := entryNumbers(v)
 		for i, child := range v {
 			place := at
 			if _, ok := child.(map[string]any); ok && numbered {
-				place = join(at, strconv.Itoa(i))
+				place = join(at, strconv.Itoa(numbers[i]))
 			}
 			markedPlaces(place, column, child, places, numbered)
 		}
 	}
+}
+
+// entryNumbers is what the settings table calls each entry of a list: its id, as the server merges lists
+// of channels (channelIDs in internal/configuration), and its position where the ids, 0 for none, do not
+// tell the entries apart. An action has no id.
+func entryNumbers(list []any) []int {
+	ids, positions := make([]int, len(list)), make([]int, len(list))
+	seen, usable := map[int64]bool{}, true
+	for i, entry := range list {
+		object, _ := entry.(map[string]any)
+		number, _ := object["id"].(json.Number)
+		id, _ := number.Int64() // no id reads as 0
+		ids[i], positions[i] = int(id), i
+		usable = usable && id >= 0 && !seen[id]
+		seen[id] = true
+	}
+	if usable {
+		return ids
+	}
+	return positions
 }
 
 // name adds the line of one row, where a place of it stays without.
