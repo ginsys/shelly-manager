@@ -15,6 +15,7 @@ import (
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/restore"
 	"github.com/ginsys/shelly-manager/internal/logging"
+	"github.com/ginsys/shelly-manager/internal/security/secrets"
 	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
@@ -25,15 +26,32 @@ var restoreCmd = &cobra.Command{
 	SilenceErrors: true, // main prints the error, once
 	SilenceUsage:  true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runRestore(cmd.OutOrStdout(), configFile, args[0])
+		without, err := cmd.Flags().GetBool(withoutPasswords)
+		if err != nil {
+			return err
+		}
+		return runRestore(cmd.OutOrStdout(), configFile, args[0], without)
 	},
 }
 
-// runRestore loads only the database settings: it must work where a server cannot start, and it must
-// not open or upgrade the database (initApp leaves this command alone).
-func runRestore(w io.Writer, configPath, backup string) error {
+const withoutPasswords = "without-passwords"
+
+func init() {
+	restoreCmd.Flags().Bool(withoutPasswords, false,
+		"restore a backup of another encryption key without its passwords, where nobody has that key")
+}
+
+// runRestore loads only the database and key settings: it must work where a server cannot start, and
+// it must not open or upgrade the database (initApp leaves this command alone).
+func runRestore(w io.Writer, configPath, backup string, without bool) error {
 	loaded, err := config.Load(configPath)
 	if err != nil {
+		return err
+	}
+	if err = secrets.ApplyEncryptionKeys(loaded); err != nil {
+		return err
+	}
+	if err = loaded.ValidateEncryptionKeys(); err != nil {
 		return err
 	}
 	dbConfig := loaded.GetDatabaseConfig()
@@ -67,15 +85,31 @@ func runRestore(w io.Writer, configPath, backup string) error {
 	}
 	defer unlock()
 
+	// The old key is the setting a server start takes too; without the passwords it is not asked.
+	keys := database.RestoreKeys{Server: dbConfig.Key, Without: without,
+		Choose: "Set SHELLY_SECURITY_ENCRYPTION_KEY_OLD, or run again with --" + withoutPasswords + "."}
+	if dbConfig.OldKey != nil && !without {
+		keys.Old = database.Secret(loaded.Security.EncryptionKeyOld)
+	}
+	saved, unreadable, err := keys.ReadFile(context.Background(), live, dbConfig.OldKey)
+	if err != nil {
+		return err
+	}
+	choice := fmt.Sprintf("without=%t", without)
+	if dbConfig.Key != nil {
+		choice += " key=" + dbConfig.Key.ID()
+	}
+
 	_, statErr := os.Stat(live)
 	staged, _ := restore.Pending(live)
 	name, kept := filepath.Base(backup), live+".pre-restore"
 	var need []string
-	already, err := restore.Now(context.Background(), live, backup, name, quiet,
+	already, err := restore.Now(context.Background(), live, backup, name, choice, quiet,
 		func(ctx context.Context, unpacked string) (err error) {
-			// The command reads no key yet, so it refuses an encrypted database here.
-			need, err = sync.KeepPasswordsFromFile(ctx, live, unpacked, nil)
-			return err
+			if need, err = sync.KeepPasswordsFromFile(ctx, live, unpacked, saved); err != nil {
+				return err
+			}
+			return keys.PrepareFile(ctx, unpacked, quiet)
 		})
 	if errors.Is(err, sync.ErrSavedUnreadable) {
 		err = fmt.Errorf("the present database cannot be read, so its passwords cannot be kept. "+
@@ -94,6 +128,9 @@ func runRestore(w io.Writer, configPath, backup string) error {
 			}
 		}
 	}()
+	if unreadable {
+		say("The database that was there could not be read: whether it held encrypted passwords is not known.")
+	}
 	if already {
 		say("%s already holds this backup: it was not changed.", live)
 	} else {

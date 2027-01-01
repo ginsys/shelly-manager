@@ -20,6 +20,8 @@ const (
 	killStepEnv = "RESTORE_KILL_STEP"
 	killDirEnv  = "RESTORE_KILL_DIR"
 	killMarker  = "kill-test-dir"
+	// killNonceEnv makes the killed run change the bytes of what it restores.
+	killNonceEnv = "RESTORE_KILL_NONCE"
 )
 
 // TestKillHelper is the run that is killed. It is a no-op unless killedRun starts it, and it works only
@@ -45,8 +47,44 @@ func TestKillHelper(t *testing.T) {
 		}
 	}
 	live := filepath.Join(dir, "data", "shelly.db")
-	_, err := Now(context.Background(), live, filepath.Join(dir, "backups", "b.sqlite"), "b", testLogger(t))
+	var keep []Keep
+	if os.Getenv(killNonceEnv) != "" {
+		keep = append(keep, otherBytes)
+	}
+	_, err := Now(context.Background(), live, filepath.Join(dir, "backups", "b.sqlite"), "b", "", testLogger(t), keep...)
 	t.Fatalf("the run was not killed at %q: %v", step, err)
+}
+
+// otherBytes is a Keep that gives other bytes at every run, as encrypting does.
+func otherBytes(ctx context.Context, path string) error {
+	db, err := sql.Open(sqlite.DriverName, path)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, "CREATE TABLE nonce AS SELECT randomblob(16) AS n")
+	return errors.Join(err, db.Close())
+}
+
+// A repeat may never cost the kept original, also where what is restored differs at every run.
+func TestKilledRunThatChangesTheBytesKeepsTheOriginal(t *testing.T) {
+	t.Setenv(killNonceEnv, "1")
+	for _, step := range []string{"kept", "sides", "swapped", "result"} {
+		t.Run(step, func(t *testing.T) {
+			r := killRig(t)
+			killedRun(t, r, step)
+			run := func() bool {
+				already, err := Now(context.Background(), r.live, filepath.Join(r.dir, "b.sqlite"), "b", "", testLogger(t), otherBytes)
+				require.NoError(t, err)
+				return already
+			}
+
+			run()
+			assert.True(t, run(), "a third run finds the backup in place")
+
+			assert.Equal(t, []string{"new-1"}, readNames(t, r.live))
+			assert.Equal(t, original, keptNames(t, r.live))
+		})
+	}
 }
 
 // killedRun restores the rig's backup "b.sqlite" in a process of its own that is killed at step.
@@ -105,7 +143,7 @@ func keptNames(t *testing.T, live string) []string {
 // again is the command run a second time, in this process.
 func again(t *testing.T, r *rig, backup string) (already bool) {
 	t.Helper()
-	already, err := Now(context.Background(), r.live, filepath.Join(r.dir, backup), backup, testLogger(t))
+	already, err := Now(context.Background(), r.live, filepath.Join(r.dir, backup), backup, "", testLogger(t))
 	require.NoError(t, err)
 	return already
 }
