@@ -34,11 +34,10 @@ restore it:
 
 A notification channel of the same name gets the saved value of each such part that the backup's
 channel has, also where that value was another when the backup was made: a webhook's address,
-secret and headers; a Slack channel's webhook address, but not where its user name differs (a user
-name with an `@` is not in the file, so a change of it is not seen); an email channel's recipients,
-only where the channel's other settings and the number of recipients are as in the backup, or where
-the backup has one recipient and one is saved. A list of texts, such as recipients, of which only
-some entries could be filled stays without all of them. What is not kept is named.
+secret and headers; a Slack channel's webhook address, but not where its user name differs (a change
+from one user name with an `@` to another is not seen); an email channel's recipients, only where
+there are as many as in the backup. A list of texts, such as recipients, of which only some entries
+could be filled stays without all of them. What is not kept is named.
 
 These checks are made for a file that Shelly Manager wrote and nobody changed. A changed file can
 name other servers, so restore only a file you trust.
@@ -134,13 +133,14 @@ that has its own `-wal` or `-journal`:
 Space: staging needs room for the unpacked backup, and the apply needs room for one copy
 of the live database and its `-wal` and `-journal`, all beside the database file. The check refuses a
 backup that does not fit, with the numbers. The `.pre-restore` copy stays until the next
-restore replaces it, or a rollback uses it. Where the passwords have to be encrypted for the restore
-(a readable backup, or one of [another key](#a-backup-of-another-key), on a database with encrypted
-passwords), the check also asks for three times the size of the unpacked backup free beside the
-database, and twice that size in the temporary directory. Staging is for SQLite only: with PostgreSQL or MySQL `POST /api/v1/import/restore` puts the backup back at once.
+restore replaces it, or a rollback uses it. Where the restore has to rewrite the passwords (a readable
+backup on a server with a key, or one of [another key](#a-backup-of-another-key), with the old key or
+without), the check also asks for three times the size of the unpacked backup free beside the
+database, and twice that size in the temporary directory. Staging is for SQLite only: with PostgreSQL
+or MySQL `POST /api/v1/import/restore` puts the backup back at once.
 
-A backup made by a newer version is refused at restore only where its passwords have to be encrypted,
-because it is opened and upgraded for that. Otherwise the next start decides. Where
+A backup made by a newer version is refused at restore only where the restore has to rewrite its
+passwords. Otherwise the next start decides. Where
 the database in the backup records that it needs a newer server, the server does not start
 and says so; after a staged restore it tries to put the previous database back and to start
 on that. Otherwise the start goes on, runs the upgrade steps the backup has no record of, and leaves
@@ -183,8 +183,8 @@ Where the database holds encrypted passwords, the restored ones are encrypted wi
 backup of another key, set that key as `security.encryption_key_old`, or run the command with
 `--without-passwords`: what was encrypted is then lost. Give one of the two: with an old key set,
 the command refuses that option. A present database that cannot be read counts as none, and the
-command says so. Where the passwords have to be encrypted, the command opens and upgrades a copy of
-the backup first, and refuses one from a newer version.
+command says so. Where the restore has to rewrite the passwords, the command opens and upgrades a copy
+of the backup first, and refuses one from a newer version.
 
 It exits non-zero and leaves the database as it was when a server or command has the database
 open, when the backup fails a check, and for PostgreSQL and MySQL. It also refuses a backup with
