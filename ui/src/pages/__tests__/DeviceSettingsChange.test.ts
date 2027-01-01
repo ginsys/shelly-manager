@@ -1015,6 +1015,33 @@ describe('a lost password of this device', () => {
     expect(passwordCell(wrapper).find('[data-note="lost"]').exists()).toBe(false)
   })
 
+  it('reads as not saved in the row of the one action that lost its address', async () => {
+    const action = (at: number) => line(`actions.${at}.secret_urls`,
+      { state: 'not_checked', secret: true, set: '********', device: undefined, source: 'device-override' })
+    api.getDesiredConfigNew.mockResolvedValue({
+      config: {}, sources: {}, inherited: {}, inherited_sources: {},
+      comparison: { read_at: '2026-12-01T10:00:00Z', differs: 0, lines: [action(0), action(1)] },
+    } as never)
+    lose('actions.1.secret_urls')
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'actions')
+
+    expect(passwordCellOf(wrapper, 'actions.1.secret_urls').text()).toContain('Not saved here.')
+    expect(passwordCellOf(wrapper, 'actions.0.secret_urls').text()).not.toContain('Not saved here')
+  })
+
+  it('keeps the lost label of a channel that is typed and emptied again', async () => {
+    saved.relay = { relays: [{ id: 3, name: 'enc:lost' }] }
+    lose('relay.relays.3.name')
+    const { wrapper } = await mountTab()
+    await openGroup(wrapper, 'relay')
+    await type(wrapper, 'relay.relays.3.name', 'x')
+    await type(wrapper, 'relay.relays.3.name', '')
+
+    expect(box(wrapper, 'relay.relays.3.name').element.value).toBe('')
+    expect(bar(wrapper).exists()).toBe(false)
+  })
+
   it('says that it could not check', async () => {
     vi.mocked(getPasswordsToEnter).mockRejectedValue(new Error('no answer'))
     const { wrapper } = await mountTab()

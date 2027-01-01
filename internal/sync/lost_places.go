@@ -53,8 +53,8 @@ var lostWords = map[string]string{
 	"headers":               "request headers",
 }
 
-// listPosition is the number by which a path names an entry of a list. The words for a place are without it.
-var listPosition = regexp.MustCompile(`\.[0-9]+\b`)
+// listNumber is the number by which a path names an entry of a list. The words for a place are without it.
+var listNumber = regexp.MustCompile(`\.[0-9]+\b`)
 
 // loginPlaces are the places of the settings that saving a login replaces.
 var loginPlaces = map[string]bool{
@@ -97,7 +97,8 @@ func LostPlaces(ctx context.Context, db *gorm.DB) ([]LostPlace, error) {
 	add := func(kind string, id uint, name string, places map[string]bool) {
 		words := map[string]bool{}
 		for place := range places {
-			if word, ok := lostWords[strings.ToLower(listPosition.ReplaceAllString(place, ""))]; ok {
+			place = listNumber.ReplaceAllString(place, "")
+			if word, ok := lostWords[strings.ToLower(place)]; ok {
 				place = word
 			}
 			words[place] = true

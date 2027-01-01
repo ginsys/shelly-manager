@@ -1966,7 +1966,7 @@ paths:
                                     type: string
                                 fields:
                                   type: array
-                                  description: The same places as they are stored, such as wifi.password, headers or actions.0.secret_urls. A device's flat login password reads "login password".
+                                  description: The same places by their names in the stored settings, such as wifi.password or headers. A channel of a list of channels is named by its id (relay.relays.1.name), and any other entry of a list of settings by its position (actions.0.secret_urls), also a channel whose list has no telling ids. A device's flat login password reads "login password".
                                   items:
                                     type: string
 

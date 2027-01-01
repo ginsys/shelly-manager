@@ -48,7 +48,7 @@
     <DeviceSettingsTable
       ref="table"
       :lost="lostFields"
-        :lost-templates="lostTemplates"
+      :lost-templates="lostTemplates"
       :key="String(deviceId)"
       :device-id="deviceId"
       :comparison="store.comparison"
