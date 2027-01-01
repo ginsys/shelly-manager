@@ -118,6 +118,8 @@ func TestRestorePreparation(t *testing.T) {
 		"other key, a trigger":              {file: otherKey, keys: with(old, false), change: []string{trigger}, refused: "never holds"},
 		"a key row with a made-up id":       {file: otherKey, keys: server, change: []string{"UPDATE encryption_key SET key_id = 'x y'"}, refused: "is damaged"},
 		"the server's id with another word": {file: otherKey, keys: server, change: []string{"UPDATE encryption_key SET key_id = '" + keyA.ID() + "'"}, refused: "is damaged"},
+		// The server's key opens it, so nothing of it may be given up.
+		"the server's word under another id": {file: sameKey, keys: with("", true), change: []string{"UPDATE encryption_key SET key_id = '" + keyC.ID() + "'"}, refused: "is damaged"},
 	} {
 		prepare := map[string]func(t *testing.T, path string) (*gorm.DB, error){
 			"at the next start": func(t *testing.T, path string) (*gorm.DB, error) {
