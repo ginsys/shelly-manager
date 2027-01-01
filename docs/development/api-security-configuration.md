@@ -479,7 +479,7 @@ services:
       resources:
         limits:
           cpus: '1.0'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.5'
           memory: 256M
@@ -590,7 +590,7 @@ spec:
             memory: 128Mi
           limits:
             cpu: 500m
-            memory: 256Mi
+            memory: 768Mi
         
         # Health checks
         livenessProbe:

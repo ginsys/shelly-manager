@@ -18,7 +18,9 @@ vi.mock('@/api/devices', () => ({
   isAbortError: () => false
 }))
 vi.mock('@/api/client', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
-vi.mock('@/api/passwords', () => ({ getPasswordsToEnter: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/api/passwords', () => ({
+  getPasswordsToEnter: vi.fn().mockResolvedValue({ places: [], storedReadable: false })
+}))
 
 const MARKER = 'marker-password-1030'
 

@@ -79,8 +79,6 @@ func loggedStart(t *testing.T, cfg provider.DatabaseConfig) (*Manager, func() st
 	}
 }
 
-const notYet = "does not encrypt yet"
-
 func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 	every, limit := serverRenewEvery, serverRenewLimit
 	t.Cleanup(func() { serverRenewEvery, serverRenewLimit = every, limit })
@@ -95,7 +93,7 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 
 			t.Run("the right key", func(t *testing.T) {
 				cfg := encrypted(t, target.open(t), keyA)
-				m, logged := loggedStart(t, withKey(cfg, keyA))
+				m, _ := loggedStart(t, withKey(cfg, keyA))
 				require.NoError(t, m.GetDB().Create(&ConfigTemplate{
 					Name: "sealed", Scope: "global", DeviceType: "all",
 					Config: json.RawMessage(`{"wifi":{"sta":{"pass":"made-up-word"}}}`),
@@ -104,7 +102,6 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 				require.NoError(t, m.GetDB().Raw("SELECT config FROM config_templates WHERE name = 'sealed'").Scan(&stored).Error)
 				assert.Contains(t, stored, "enc:v1:", "the key is not in use")
 				assert.NotContains(t, stored, "made-up-word")
-				assert.NotContains(t, logged(), notYet)
 			})
 
 			t.Run("another key", func(t *testing.T) {
@@ -195,18 +192,6 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 				assert.ErrorContains(t, refusedStart(t, cfg), noKeyText)
 			})
 
-			t.Run("a key and no table", func(t *testing.T) {
-				cfg := target.open(t)
-				m, logged := loggedStart(t, withKey(cfg, keyA))
-				assert.Contains(t, logged(), notYet)
-				require.NoError(t, m.GetDB().Create(&ConfigTemplate{
-					Name: "plain", Scope: "global", DeviceType: "all", Config: json.RawMessage(`{"wifi":{"sta":{"pass":"made-up-word"}}}`),
-				}).Error)
-				var stored string
-				require.NoError(t, m.GetDB().Raw("SELECT config FROM config_templates WHERE name = 'plain'").Scan(&stored).Error)
-				assert.Contains(t, stored, "made-up-word")
-			})
-
 			t.Run("the row changes while the server joins the list", func(t *testing.T) {
 				cfg := encrypted(t, target.open(t), keyA)
 				other := openTarget(t, cfg)
@@ -253,23 +238,14 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 				running("DELETE FROM encryption_key")(t, cfg, m, "The encryption key row of this database is gone.")
 			})
 
-			for name, c := range map[string]struct {
-				key  *seal.Key
-				want string
-			}{
-				"a row comes, no key":  {want: noKeyText},
-				"a row comes, the key": {key: keyA, want: "encrypted while this server ran: start it again"},
-			} {
-				t.Run(name, func(t *testing.T) {
-					cfg := target.open(t)
-					m := openServer(t, withKey(cfg, c.key))
-					db := openTarget(t, cfg)
-					require.NoError(t, db.AutoMigrate(&EncryptionKey{}))
-					require.NoError(t, WriteEncryptionKey(db, keyA))
-					lost(t, m, c.want)
-					assert.Empty(t, listedServers(t, cfg))
-				})
-			}
+			// A server with a key writes the row at its start, so a row can only come to one without.
+			t.Run("a row comes, no key", func(t *testing.T) {
+				cfg := target.open(t)
+				m := openServer(t, cfg)
+				require.NoError(t, WriteEncryptionKey(openTarget(t, cfg), keyA))
+				lost(t, m, noKeyText)
+				assert.Empty(t, listedServers(t, cfg))
+			})
 
 			// A send marks the device pending before its first write to it. The key is lost under it, so
 			// it cannot record the end, as when the server is killed.

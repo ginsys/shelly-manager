@@ -60,7 +60,8 @@ spec:
               memory: 128Mi
               cpu: 100m
             limits:
-              memory: 256Mi
+              # The first start with an encryption key holds one stored export at a time, several times over.
+              memory: 768Mi
               cpu: 250m
           # A new release may wait 15 minutes for another pod to upgrade the database.
           startupProbe:

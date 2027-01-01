@@ -1923,10 +1923,11 @@ paths:
   /api/v1/passwords-to-enter:
     get:
       tags: [Devices]
-      summary: The places whose saved password is gone
+      summary: The places whose saved password is gone, and whether passwords are stored readable
       description: >-
         A password is gone after a lost encryption key or a restore without passwords. A place leaves the list
-        when a new value is saved. Needs the admin key; contacts no device.
+        when a new value is saved. The answer also says whether passwords are stored readable. Needs the admin key;
+        contacts no device.
       operationId: getPasswordsToEnter
       security:
         - BearerAuth: []
@@ -1943,8 +1944,13 @@ paths:
                     properties:
                       data:
                         type: object
-                        required: [places]
+                        required: [places, stored_readable]
                         properties:
+                          stored_readable:
+                            type: boolean
+                            description: >-
+                              True while the database has no encryption key: passwords are stored readable. It turns
+                              false when a server start with a key has encrypted what is stored.
                           places:
                             type: array
                             items:

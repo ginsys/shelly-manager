@@ -121,9 +121,6 @@ func (w *keyWatch) changeKey(db *gorm.DB, lock *fileLock) error {
 		return err
 	}
 	if !table {
-		if w.server && (w.old != nil || w.lostID != "") {
-			w.logger.WithFields(map[string]any{"component": "database"}).Warn(oldKeyVar + " is set: this version does not use it yet.")
-		}
 		return nil
 	}
 	if err = w.stays(table, row); err != nil {
@@ -210,7 +207,11 @@ func (w *keyWatch) pass(db *gorm.DB, lock *fileLock) (made *change, err error) {
 			}()
 		}
 		at = "changing the stored passwords"
-		if err = passTables(tx, due.old, due.lost != "", w.key); err != nil {
+		log := w.logger.WithFields(map[string]any{"component": "database"})
+		log.Info("Changing the stored passwords. Nothing is changed until this has finished; " +
+			"a start that is interrupted begins again.")
+		progress := func(done, total int) { log.Info(fmt.Sprintf("Stored export %d of %d done", done, total)) }
+		if err = passTables(tx, due.old, due.lost != "", w.key, progress); err != nil {
 			return fmt.Errorf("change the stored passwords: %w", provider.SealOperationError(err))
 		}
 		at = "writing the encryption key row"
@@ -384,8 +385,9 @@ func cleanUp(db *gorm.DB, lock *fileLock, logger *logging.Logger) {
 
 // passTables rewrites every sealed column of tx from old, nil for readable, to key. lost marks what was
 // encrypted with a key that is gone, and ends the tasks that wait for such a value. It takes no
-// server: the caller sees to it that nobody else writes.
-func passTables(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key) error {
+// server: the caller sees to it that nobody else writes. progress, where one is given, hears of each
+// stored export that is done.
+func passTables(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key, progress func(done, total int)) error {
 	// Before the columns: the passwords of a task are removed while none is sealed as part of more.
 	if lost {
 		if err := endTasks(tx); err != nil {
@@ -411,7 +413,7 @@ func passTables(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key) error {
 			return fmt.Errorf("%s.%s: %w", column.table, column.name, err)
 		}
 	}
-	if err = passFiles(tx, old, lost, key); err != nil {
+	if err = passFiles(tx, old, lost, key, progress); err != nil {
 		return err
 	}
 	_, err = notification.RemoveLegacyDeliveryErrors(tx)

@@ -1,4 +1,5 @@
 <template>
+  <p v-if="readable" class="quiet" data-testid="passwords-readable">Passwords are stored readable: no encryption key is set.</p>
   <div v-if="failed" class="notice" role="alert" data-testid="passwords-failed">
     <p>The list of passwords to enter again could not be loaded.</p>
     <button type="button" class="btn" @click="read">Try again</button>
@@ -19,6 +20,7 @@ import ShortList from '@/components/backup/ShortList.vue'
 
 const places = ref<LostPlace[]>([])
 const failed = ref(false)
+const readable = ref(false)
 
 // Only the answer of the latest read counts: an older one could hide a newer failure.
 let reads = 0
@@ -28,7 +30,8 @@ async function read() {
   try {
     const answer = await getPasswordsToEnter()
     if (mine !== reads) return
-    places.value = answer
+    places.value = answer.places
+    readable.value = answer.storedReadable
     failed.value = false
   } catch {
     if (mine === reads) failed.value = true
@@ -60,6 +63,7 @@ defineExpose({ read })
   background: #fffbeb;
   color: #334155;
 }
+.quiet { margin: 0 0 12px; color: #64748b; font-size: 13px; }
 .notice p { margin: 4px 0; }
 .notice a { color: #2563eb; }
 .btn { padding: 6px 10px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; }

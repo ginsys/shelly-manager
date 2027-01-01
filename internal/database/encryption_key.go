@@ -16,7 +16,7 @@ import (
 )
 
 // EncryptionKey is the one row of the table encryption_key: the key the database is encrypted with.
-// No upgrade step makes the table yet, so a database has none until the pass that encrypts it.
+// An upgrade step makes the table (key_step.go); the pass that encrypts the database writes the row.
 type EncryptionKey struct {
 	ID    int    `gorm:"primaryKey;autoIncrement:false"`
 	KeyID string `gorm:"size:8;not null"`
@@ -46,6 +46,12 @@ func hasKeyTable(db *gorm.DB) (bool, error) {
 	var tables int
 	err := db.Raw(table).Scan(&tables).Error
 	return tables > 0, err
+}
+
+// StoredReadable says that passwords are stored readable: the database has no key row.
+func StoredReadable(db *gorm.DB) (bool, error) {
+	row, err := readEncryptionKey(db)
+	return row == nil, provider.SealOperationError(err)
 }
 
 // readEncryptionKey is the key row of db, or nil where there is no table or no row.

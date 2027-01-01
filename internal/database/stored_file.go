@@ -20,7 +20,7 @@ func SealStoredFile(key *seal.Key, data []byte) []byte {
 // passFiles is passTables for the stored exports, which are encrypted whole: every one at the first
 // key, and with a replaced key those that old encrypted. A file of a lost key stays as it is. One file
 // is held at a time.
-func passFiles(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key) error {
+func passFiles(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key, progress func(done, total int)) error {
 	if lost {
 		return nil
 	}
@@ -28,9 +28,12 @@ func passFiles(tx *gorm.DB, old *seal.Key, lost bool, key *seal.Key) error {
 	if err := tx.Model(&ExportContent{}).Pluck("export_id", &ids).Error; err != nil {
 		return err
 	}
-	for _, id := range ids {
+	for i, id := range ids {
 		if err := passFile(tx, id, old, key); err != nil {
 			return fmt.Errorf("export_contents.content: %w", err)
+		}
+		if progress != nil {
+			progress(i+1, len(ids))
 		}
 	}
 	return nil

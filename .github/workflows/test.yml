@@ -188,6 +188,7 @@ jobs:
         go test ./internal/database -run '^TestUpgradeProviders_' -timeout 12m -v
         go test ./internal/metrics -run '^TestMetricsProviders_' -v
         go test ./internal/database -run '^(TestRawJSONProviders|TestTemplateCreatedAtProviders|TestSealProviders|TestEncryptionKeyProviders|TestPassProviders)$' -v
+        go test ./internal/database -run '^TestSwitchProviders$' -timeout 12m -v
         go test ./internal/database -run '^TestProvisioningSessionProviders_' -v
         go test ./internal/database -run '^TestCopyToSQLite_' -v
         go test ./internal/api -run '^(TestBackupFileProviders|TestBackupCountProviders)$' -v

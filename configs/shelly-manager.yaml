@@ -113,7 +113,7 @@ security:
     allowed_headers: ["Content-Type", "Authorization", "X-Requested-With"]
     max_age: 86400
   admin_api_key: ""                # Optional: when set, every /api/v1 route except GET /version and GET /metrics/prometheus (see metrics_api_key) needs it (the six agent routes also take agent_api_key; the web UI asks for it in a dialog, or takes it built in as VITE_ADMIN_KEY). Prefer env (SHELLY_SECURITY_ADMIN_API_KEY or _FILE; a _FILE that cannot be read stops start-up, so a typo in the path cannot leave the routes open).
-  encryption_key: ""               # 32 random bytes in base64. This version encrypts nothing yet. Prefer env (SHELLY_SECURITY_ENCRYPTION_KEY or _FILE).
+  encryption_key: ""               # 32 random bytes in base64. A start with it encrypts what is stored. Prefer env (SHELLY_SECURITY_ENCRYPTION_KEY or _FILE).
   encryption_key_old: ""           # Empty, but to replace a key (the old one, or lost:<id> where it is gone). Prefer env (SHELLY_SECURITY_ENCRYPTION_KEY_OLD or _FILE).
   admin_auth: "key"                # "key" (default): admin_api_key guards the routes. "none": no key at all, so anybody who reaches the server can use it, and the Wi-Fi agent is off unless server.agent_port is set; see docs/security/SECURITY_SECRETS.md, "Without an admin key". Env: SHELLY_SECURITY_ADMIN_AUTH.
   managed_deployment: false        # true when the installation is set up from outside (for example Kubernetes): the start needs admin_api_key or admin_auth "none", the admin key and metrics on/off cannot be changed at run time, an empty cors.allowed_origins allows no other origin, and MySQL must be 8.0.17 or later (no MariaDB). Env: SHELLY_SECURITY_MANAGED_DEPLOYMENT.

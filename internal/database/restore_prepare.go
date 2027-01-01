@@ -320,7 +320,7 @@ func (c *keyChange) run(db *gorm.DB, key *seal.Key) error {
 		if err := tx.AutoMigrate(&EncryptionKey{}); err != nil {
 			return err
 		}
-		if err := passTables(tx, c.old, c.lost, key); err != nil {
+		if err := passTables(tx, c.old, c.lost, key, nil); err != nil {
 			return err
 		}
 		return writeKeyRow(tx, key, false)

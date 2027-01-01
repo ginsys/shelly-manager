@@ -64,9 +64,9 @@ type ConfigTemplate struct {
 	Generation  int    `json:"generation"`                           // 1 for Gen1, 2 for Gen2+, 0 for all
 	// Nullable on purpose: a row an older release wrote has no value here, and
 	// adding a NOT NULL column to a populated table fails on SQLite and PostgreSQL.
-	Config    json.RawMessage `json:"config" gorm:"type:text;not null;serializer:rawtext"`
-	Variables json.RawMessage `json:"variables" gorm:"type:text;serializer:rawtext"` // Variable definitions for template
-	IsDefault bool            `json:"is_default"`                                    // Default template for device type
+	Config    json.RawMessage `json:"config" gorm:"not null;serializer:rawtext"`
+	Variables json.RawMessage `json:"variables" gorm:"serializer:rawtext"` // Variable definitions for template
+	IsDefault bool            `json:"is_default"`                          // Default template for device type
 	CreatedAt time.Time       `json:"created_at"`
 	UpdatedAt time.Time       `json:"updated_at"`
 }
@@ -87,7 +87,7 @@ type DeviceConfig struct {
 	ID         uint            `json:"id" gorm:"primaryKey"`
 	DeviceID   uint            `json:"device_id" gorm:"index;not null"`
 	TemplateID *uint           `json:"template_id" gorm:"index"` // Optional template reference
-	Config     json.RawMessage `json:"config" gorm:"type:text;serializer:rawtext"`
+	Config     json.RawMessage `json:"config" gorm:"serializer:rawtext"`
 	LastSynced *time.Time      `json:"last_synced"`
 	SyncStatus string          `json:"sync_status"` // "synced" or "pending"; see above
 	CreatedAt  time.Time       `json:"created_at"`
@@ -100,10 +100,10 @@ type ConfigHistory struct {
 	DeviceID  uint            `json:"device_id" gorm:"index;not null"`
 	ConfigID  uint            `json:"config_id" gorm:"index;not null"`
 	Action    string          `json:"action"` // "import", "export", "sync", "manual"
-	OldConfig json.RawMessage `json:"old_config" gorm:"type:text;serializer:rawtext"`
-	NewConfig json.RawMessage `json:"new_config" gorm:"type:text;serializer:rawtext"`
-	Changes   json.RawMessage `json:"changes" gorm:"type:text;serializer:rawtext"` // Diff between old and new
-	ChangedBy string          `json:"changed_by"`                                  // User or system
+	OldConfig json.RawMessage `json:"old_config" gorm:"serializer:rawtext"`
+	NewConfig json.RawMessage `json:"new_config" gorm:"serializer:rawtext"`
+	Changes   json.RawMessage `json:"changes" gorm:"serializer:rawtext"` // Diff between old and new
+	ChangedBy string          `json:"changed_by"`                        // User or system
 	CreatedAt time.Time       `json:"created_at"`
 }
 
@@ -340,8 +340,8 @@ type DriftDetectionSchedule struct {
 	Name         string          `json:"name" gorm:"not null"`
 	Description  string          `json:"description"`
 	Enabled      bool            `json:"enabled" gorm:"default:true"`
-	CronSpec     string          `json:"cron_spec" gorm:"not null"`                         // Cron expression (e.g., "0 */6 * * *" for every 6 hours)
-	DeviceFilter json.RawMessage `json:"device_filter" gorm:"type:text;serializer:rawtext"` // not read; kept with the old rows
+	CronSpec     string          `json:"cron_spec" gorm:"not null"`               // Cron expression (e.g., "0 */6 * * *" for every 6 hours)
+	DeviceFilter json.RawMessage `json:"device_filter" gorm:"serializer:rawtext"` // not read; kept with the old rows
 	LastRun      *time.Time      `json:"last_run"`
 	NextRun      *time.Time      `json:"next_run"`
 	RunCount     int             `json:"run_count" gorm:"default:0"`
@@ -387,9 +387,9 @@ type DriftReport struct {
 	ScheduleID          *uint                 `json:"schedule_id,omitempty" gorm:"index"`
 	Summary             DriftSummary          `json:"summary" gorm:"embedded"`
 	Devices             []DeviceDriftAnalysis `json:"devices" gorm:"-"`
-	DevicesJSON         json.RawMessage       `json:"-" gorm:"column:devices;type:text;serializer:rawtext"`
+	DevicesJSON         json.RawMessage       `json:"-" gorm:"column:devices;serializer:rawtext"`
 	Recommendations     []DriftRecommendation `json:"recommendations" gorm:"-"`
-	RecommendationsJSON json.RawMessage       `json:"-" gorm:"column:recommendations;type:text;serializer:rawtext"`
+	RecommendationsJSON json.RawMessage       `json:"-" gorm:"column:recommendations;serializer:rawtext"`
 	GeneratedAt         time.Time             `json:"generated_at"`
 	CreatedAt           time.Time             `json:"created_at"`
 }
@@ -404,9 +404,9 @@ type DriftSummary struct {
 	WarningIssues          int             `json:"warning_issues"`
 	InfoIssues             int             `json:"info_issues"`
 	CategoriesAffected     map[string]int  `json:"categories_affected" gorm:"-"`
-	CategoriesAffectedJSON json.RawMessage `json:"-" gorm:"column:categories_affected;type:text;serializer:rawtext"`
+	CategoriesAffectedJSON json.RawMessage `json:"-" gorm:"column:categories_affected;serializer:rawtext"`
 	MostCommonDrifts       []CommonDrift   `json:"most_common_drifts" gorm:"-"`
-	MostCommonDriftsJSON   json.RawMessage `json:"-" gorm:"column:most_common_drifts;type:text;serializer:rawtext"`
+	MostCommonDriftsJSON   json.RawMessage `json:"-" gorm:"column:most_common_drifts;serializer:rawtext"`
 	SecurityConcerns       int             `json:"security_concerns"`
 	NetworkChanges         int             `json:"network_changes"`
 }

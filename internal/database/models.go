@@ -25,7 +25,7 @@ type Device struct {
 	Firmware  string    `json:"firmware"`
 	Status    string    `json:"status" gorm:"size:191;index"`
 	LastSeen  time.Time `json:"last_seen" gorm:"index"`
-	Settings  string    `json:"settings" gorm:"type:text;serializer:text"` // JSON string
+	Settings  string    `json:"settings" gorm:"serializer:text"` // JSON string
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
@@ -34,8 +34,8 @@ type Device struct {
 	// AutoMigrate fail outright there ("BLOB, TEXT, GEOMETRY or JSON column
 	// 'template_ids' can't have a default value").
 	TemplateIDs   string `json:"template_ids" gorm:"type:text"`
-	Overrides     string `json:"overrides" gorm:"type:text;serializer:text"`
-	DesiredConfig string `json:"desired_config" gorm:"type:text;serializer:text"`
+	Overrides     string `json:"overrides" gorm:"serializer:text"`
+	DesiredConfig string `json:"desired_config" gorm:"serializer:text"`
 	ConfigApplied bool   `json:"config_applied" gorm:"default:false"`
 
 	// PendingReboot is set by an apply that wrote a setting the device only runs after a
