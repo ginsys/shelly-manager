@@ -244,6 +244,7 @@ async function handleDelete(id: string) {
   font-weight: 500;
 }
 .form-input {
+  box-sizing: border-box;
   width: 100%;
   padding: 8px;
   border: 1px solid #d1d5db;
